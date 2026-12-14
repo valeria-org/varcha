@@ -341,6 +341,64 @@ Layout moves the unchanged loops by up to about 0.8 ns between builds. One pairi
 
 Same host, compiler and inputs, at high priority on core 3 (`/affinity 0x08`) while other owners built and tested on the remaining cores. The vector streams come from the prepared corpus (`sse`, `avx`, `evex`) and the 16/32-bit streams from the `x86-legacy` runner, as in the second round. Each change was paired against its parent in alternating runs, two pairs of three rounds unless noted; cells are the median of the runs' medians in ns per instruction. `VARCHA_BENCH_JOBS` restricts the timed jobs to a comma-separated list, like `VARCHA_BENCH_STREAMS` for streams.
 
+### Standing after the third round
+
+Three alternating pairs of the round's starting tree (`29d5e53`) and the final tree, merged with main at `b5cd06d`, three rounds each, at high priority on core 3 while other owners built on the remaining cores. Each cell is the median of the three runs' medians in ns per instruction. iced and yaxpeax are from the newer binary.
+
+| Stream | iced | yaxpeax | inst-next | summary | compact | full |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 8.47 | 9.79 | 12.66 → 12.23 | 9.04 → 9.03 | 10.19 → 10.88 | 75.16 → 74.32 |
+| backend | 15.25 | 17.87 | 18.76 → 17.43 | 12.26 → 11.31 | 13.95 → 14.73 | 82.97 → 81.50 |
+| cpp | 10.99 | 13.04 | 14.94 → 14.32 | 10.34 → 10.34 | 12.03 → 12.41 | 78.43 → 75.94 |
+| holdout | 15.18 | 17.76 | 17.73 → 17.33 | 11.34 → 11.02 | 13.21 → 13.59 | 79.74 → 79.28 |
+| sse | 12.53 | 13.50 | 18.01 → 14.14 | 12.20 → 10.16 | 13.12 → 13.39 | 107.35 → 105.73 |
+| avx | 13.19 | 16.92 | 23.32 → 16.33 | 15.70 → 11.07 | 16.57 → 16.91 | 133.44 → 132.61 |
+| evex | 13.97 | 22.81 | 30.67 → 18.07 | 21.90 → 12.10 | 23.87 → 23.27 | 139.05 → 134.61 |
+| address16 | 9.63 | 13.08 | 16.60 → 15.06 | 12.18 → 10.98 | 12.02 → 12.30 | 88.17 → 87.76 |
+| arithmetic16 | 10.49 | 13.86 | 15.47 → 14.32 | 12.73 → 11.86 | 14.42 → 13.58 | 92.47 → 91.82 |
+| branch16 | 9.23 | 12.62 | 11.68 → 11.01 | 11.28 → 10.53 | 11.57 → 11.40 | 76.03 → 78.47 |
+| compiler16 | 11.53 | 10.88 | 14.68 → 13.68 | 11.98 → 11.15 | 12.69 → 12.33 | 85.37 → 85.78 |
+| address32 | 8.45 | 12.51 | 16.01 → 13.72 | 11.77 → 9.90 | 11.51 → 11.30 | 87.84 → 86.56 |
+| arithmetic32 | 10.54 | 12.64 | 17.47 → 15.27 | 13.35 → 12.22 | 15.39 → 14.55 | 93.03 → 92.61 |
+| branch32 | 9.91 | 10.43 | 11.84 → 11.19 | 11.46 → 10.61 | 11.74 → 11.62 | 77.06 → 79.64 |
+| compiler32 | 7.46 | 9.43 | 13.38 → 10.90 | 10.98 → 9.27 | 11.32 → 10.86 | 80.28 → 80.59 |
+
+Operand access in the same run (`inst+name` is new in this round):
+
+| Stream | iced+ops | inst+access | inst+kinds | inst+ops | stream | inst+name |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 9.89 | 20.85 → 22.20 | 15.47 → 16.60 | 24.27 → 20.31 | 15.19 → 14.58 | 15.26 |
+| backend | 16.42 | 27.12 → 27.25 | 21.83 → 21.91 | 30.24 → 24.74 | 20.87 → 19.35 | 21.62 |
+| cpp | 12.28 | 23.10 → 24.08 | 18.05 → 18.88 | 26.71 → 21.92 | 17.22 → 16.68 | 18.69 |
+| holdout | 16.52 | 26.49 → 27.07 | 20.71 → 21.88 | 29.95 → 24.33 | 20.06 → 19.11 | 21.20 |
+| sse | 13.88 | 27.07 → 25.29 | 21.21 → 19.67 | 30.42 → 22.40 | 20.07 → 16.02 | 26.76 |
+| avx | 14.74 | 34.78 → 29.59 | 27.64 → 22.52 | 36.22 → 25.93 | 25.13 → 18.51 | 32.55 |
+| evex | 15.49 | 41.64 → 30.83 | 36.13 → 24.29 | 43.60 → 26.63 | 31.68 → 19.51 | 36.16 |
+| address16 | 11.84 | 27.40 → 25.37 | 20.42 → 20.95 | 29.47 → 23.68 | 16.35 → 15.05 | 31.72 |
+| arithmetic16 | 11.93 | 25.76 → 25.54 | 19.32 → 19.79 | 27.89 → 21.96 | 16.46 → 14.14 | 19.02 |
+| branch16 | 10.52 | 18.57 → 18.42 | 14.13 → 15.44 | 23.33 → 17.45 | 13.01 → 11.16 | 15.43 |
+| compiler16 | 13.15 | 23.99 → 23.85 | 18.29 → 18.94 | 26.36 → 21.87 | 15.60 → 14.11 | 25.50 |
+| address32 | 10.79 | 27.16 → 25.32 | 19.74 → 19.35 | 29.47 → 21.11 | 15.59 → 14.11 | 19.49 |
+| arithmetic32 | 11.85 | 27.39 → 27.06 | 20.65 → 21.43 | 30.10 → 23.34 | 17.70 → 15.69 | 20.26 |
+| branch32 | 11.13 | 18.35 → 18.77 | 14.22 → 15.72 | 23.64 → 17.61 | 13.22 → 10.86 | 15.46 |
+| compiler32 | 8.76 | 21.20 → 19.18 | 16.23 → 15.34 | 25.49 → 19.15 | 14.76 → 12.08 | 15.90 |
+
+Gate C1 compares `inst-next` with the faster engine. No stream passes: long mode is at 1.14 to 1.44 times, vector at 1.13 to 1.29 (2.0 to 2.2 at the start of the round), 16/32-bit at 1.13 to 1.62. Gate C2, `x86::Inst` at most 1.25 times iced, passes on backend (1.14), holdout (1.14), sse (1.13), avx (1.24), branch16 (1.19), compiler16 (1.19) and branch32 (1.13); evex (1.29), cpp (1.30) and arithmetic16 (1.37) are the nearest misses. Gate C3, `summary` at most 0.8 times iced, passes on backend (0.74) and holdout (0.73); sse (0.81), avx (0.84) and evex (0.87) are next, then cpp (0.94) and compiler16 (0.97). Placement alone moves the cursor loop by up to 0.9 ns between builds with byte-identical code (step 16), so the avx C2 pass and the near misses above sit within that band.
+
+The general decoder (`full`) moved by −3.2 to +3.3%, branch16 and branch32 slower and most other streams faster. The facade record cursor (`stream`) is within 2.4 ns of `inst-next`. The scalar accessors (`inst+kinds`) add 4.4 to 6.2 ns to the cursor. On the long-mode streams that is 1.4 to 1.6 ns more than at the start of the round with the accessor code unchanged: it first appeared with step 14, whose IP wrap and legacy copies are inlined into that loop. `inst+ops` and `inst+name` gained 3 to 8 ns from step 16.
+
+Code size: the `inst-next`, `inst`, `summary` and `compact` loops are 21,013, 20,689, 4,074 and 1,421 bytes with frames of 392, 376, 296 and 216 bytes, against 19,708, 20,584, 2,607 and 1,464 bytes with 328, 328, 280 and 216 at the start. `extended_inst` is 7,445 bytes with a 152-byte frame (4,547 and 232 after round 2), `other_inst` 8,408 bytes with 216, `long_summary` 4,837 bytes with 120. The constant vector tables of step 13 add 47 KB of `.rdata` and the larger plain cache 2.8 KB. `x86::Inst` stays at 48 bytes.
+
+The checks all pass on the final tree: `check` (24,598,108 matching records and 10,920,004 matching errors, 0 mismatches), the workspace tests with all features, the release walks `effects_ledger`, `form_identity` and `x86_assembly_ledger`, and `format_equal` against a baseline listed from main's sources (523,962 decodes and 494,838 packed records, byte-identical).
+
+### Remaining work
+
+* The plain long-mode path is instruction-bound. A stream of one repeated `48 8B 44 24 20` takes about 12.2 ns per record and 9.3 ns per summary against 9.1 ns for iced, so recognition alone costs as much as iced's complete decode. The summary loop executes about 110 instructions per record, a fifth of them copying the result, and the record's fill spills several values across the layout dispatch. Mixed needs 30% less time per record for C1 and 13% for C2, cpp 23% and 4%.
+* The 16/32-bit address forms are the slowest records: address16 and address32 are at 1.56 and 1.62 times iced. 80% of the address16 rows carry 67 and take the one-prefix copy of step 14.
+* On repeated single-instruction streams a VEX record costs about 3.6 ns more than a plain one (3.1 ns per summary): the failed plain probe, the out-of-line call and the result returned through memory. An EVEX record costs 5 ns more than a VEX one (2.6 ns per summary). The vector summaries need 0.1 (sse), 0.5 (avx) and 0.9 ns (evex) less for C3, evex records 0.6 ns less for C2.
+* Alignment NOPs and LOCK forms take 24 to 30 ns, about 0.7 ns per instruction in cpp (step 15); moving them ahead of the vector heads cost the vector streams more than it gained. `REP MOVS` and `STOS` (190 ns), maps 0F38 and 0F3A forms with an opmask destination, VSIB, AVX10.2, AVX-VNNI and register-in-imm8 forms still take the packed or general reader.
+* `Inst::mnemonic` rebuilds the name through `form_name` for maps 0F38 and 0F3A and for legacy forms with 66 or 67, 10 to 18 ns per record (`inst+name` 31.7 on address16).
+
 ### 13. Maps 0F38 and 0F3A and the supplemental map 0F from constant descriptors
 
 `read/compact/maps.rs` recognizes VEX and EVEX maps 0F38 and 0F3A, including the explicit broadcasts, and the supplemental map 0F forms of `simd0f` with legacy SSE or VEX prefixes, in a complete long-mode window. Their rules became `const fn`: `map38::rules` (everything `map38::form` decides except the two AVX10 conversions), `map3a::form`, `simd0f::form`, `fields`, `valid_modrm`, `available`, the group, length, memory-size, displacement, decorator and feature rules, and the routing predicates of the general reader (`apx::promoted_key`, `amx::map2`, `ace::lookup`, `map2::contains`, the AVX10 version tests and others). Closures in `simd0f::form` and `valid_kind` became `const fn` helpers. A compile-time builder evaluates them for every raw prefix key and stores a 64-bit descriptor: the form ID, operand pattern, register classes, memory and broadcast widths, compressed displacement, mask, broadcast and embedded-control validity, ModRM restrictions and an index into a table of feature masks. Forms that another family selects, that need other profile words (AVX10.2, AVX-VNNI and others), take an opmask, VSIB or a register in the imm8 fall through to the packed and general readers, which keep error precedence and every structural relaxation. A test compares every accepted head with the general reader's record and summary under nine profiles: 30,012 supplemental, 14,760 VEX and 50,049 EVEX inputs, covering every opcode, selector, W, length, EVEX.b and ModRM.reg selector.
