@@ -121,16 +121,17 @@ The comparison raised three questions for the decoder. Each answer below has bee
 
 ## APX and AVX10.2
 
-iced predates APX and AVX10.2, so these forms take their second reference from the pinned [Intel XED 65b44abb](https://github.com/intelxed/xed/tree/65b44abb914477fa25fbe78f0dcc6abd4d6586f1) and from LLVM 21: `llvm-mc` 21.1.8 and the X86 TableGen records of `llvmorg-21.1.0`. [The checker](../../tools/check_opinfo_refs.py) compares the canonical encoding and every `OpInfo` field with a counterpart. All three are read at run time. Nothing enters the product.
+iced predates APX, AVX10.2 and AVX10.3, so these forms take their second reference from the pinned [Intel XED 65b44abb](https://github.com/intelxed/xed/tree/65b44abb914477fa25fbe78f0dcc6abd4d6586f1) and from LLVM 21: `llvm-mc` 21.1.8 and the X86 TableGen records of `llvmorg-21.1.0`. [The checker](../../tools/check_opinfo_refs.py) compares the canonical encoding and every `OpInfo` field with a counterpart. All three are read at run time. Nothing enters the product.
 
 ### Method
 
-The [`opinfo_refs` example](examples/opinfo_refs.rs) lists every form ID of the default profile in the three modes with a register and a memory representative where they exist: its bytes from `encode` at IP 0, the Intel listing, every `OpInfo` field, `cpuid::requirements`, the explicit operands the representative reads and writes and the flags it reads and changes. With `--decode` it reads bytes back. A form is selected when Varcha (REX2, map 4 or an APX_F test, or an AVX10 version 2 test), XED's CPUID records (`APX_F`, `AVX10_VER2`) or LLVM's predicates call it APX or AVX10.2.
+The [`opinfo_refs` example](examples/opinfo_refs.rs) lists every form ID of the default profile in the three modes with a register and a memory representative where they exist: its bytes from `encode` at IP 0, the Intel listing, every `OpInfo` field, `cpuid::requirements`, the explicit operands the representative reads and writes and the flags it reads and changes. With `--decode` it reads bytes back. A form is selected when Varcha (REX2, map 4 or an APX_F test, or an AVX10 version 2 test), XED's CPUID records (`APX_F`, `AVX10_VER2`) or LLVM's predicates call it APX or AVX10.2. Varcha's AVX10 version 3 forms are included as well. LLVM 21 has none of them, so XED is their only reference.
 
 | Class | 16-bit IDs | 32-bit IDs | 64-bit IDs | Rows |
 |---|---:|---:|---:|---:|
 | APX | | | 2,962 | 5,302 |
 | AVX10.2 | 258 | 258 | 262 | 1,556 |
+| AVX10.3 | 171 | 171 | 171 | 990 |
 | Named AVX10.2 only by LLVM's predicates: EVEX SM4, VMOVRS and the AMX-AVX512 row transfers | 6 | 6 | 30 | 60 |
 
 The [test-only XED adapter](../../tools/xed_opinfo.c) decodes each byte string with chip `ALL` and prints the IFORM, the ISA set with its CPUID records, the attributes, every non-zero decoder field (map, VEX prefix, W, VL and VL_IGN, REX2, ND, NF, EOSZ, broadcast and rounding fields), each operand's visibility, action, width and register, the RFLAGS record and XED's own encoding of what it decoded. `llvm-mc --disassemble --show-encoding --show-inst` gives LLVM's record and LLVM's own encoding of it, and the record's TableGen fields give the map, prefix, opcode, form, W, L, EVEX capabilities, operands, constraints, predicates and EFLAGS uses. Both references also decode single-field variants of each row: W flipped, ModRM.reg flipped, a writemask, zeroing, EVEX.b, and for memory forms a LOCK prefix. XED says W is ignored when the flipped bytes give the same IFORM and operands, and ModRM.reg selects the form when the flipped value changes the IFORM. LLVM says W is ignored when its disassembler returns the same record.
@@ -139,33 +140,34 @@ Each field of each row is compared with each reference that has a counterpart. W
 
 ### Results
 
-The table counts rows. Of 138,591 XED and 104,465 LLVM field observations, 131,254 and 99,576 agree. Every difference belongs to one of the 29 XED and 21 LLVM classes below, and the checker pins each count.
+The table counts rows. Of 160,812 XED and 105,455 LLVM field observations, 153,136 and 99,576 agree. Every difference belongs to one of the 30 XED and 22 LLVM classes below, and the checker pins each count.
 
 | Field | XED agree | XED reviewed | LLVM agree | LLVM reviewed |
 |---|---:|---:|---:|---:|
-| Full-span decoding | 6,904 | 14 | 6,586 | 332 |
-| Re-encoded bytes | 3,734 | 3,170 | 4,685 | 1,901 |
-| Encoding space | 6,904 | 0 | 4,689 | 1,897 |
-| Map | 6,904 | 0 | 6,586 | 0 |
-| Mandatory prefix or pp | 4,910 | 0 | 6,573 | 13 |
-| Opcode | 6,904 | 0 | 6,585 | 1 |
-| ModRM.reg extension | 6,514 | 267 | 6,579 | 7 |
+| Full-span decoding | 7,894 | 14 | 6,586 | 1,322 |
+| Re-encoded bytes | 4,394 | 3,500 | 4,685 | 1,901 |
+| Encoding space | 7,894 | 0 | 4,689 | 1,897 |
+| Map | 7,894 | 0 | 6,586 | 0 |
+| Mandatory prefix or pp | 5,900 | 0 | 6,573 | 13 |
+| Opcode | 7,894 | 0 | 6,585 | 1 |
+| ModRM.reg extension | 7,504 | 267 | 6,579 | 7 |
 | Fixed ModRM.rm | | | 109 | 0 |
 | Operand size | 2,651 | 4 | 832 | 16 |
-| W | 5,219 | 37 | 4,613 | 69 |
-| L | 4,874 | 36 | 1,592 | 24 |
-| Operand kinds in order | 6,622 | 282 | 6,271 | 315 |
-| Memory width | 3,326 | 30 | 3,145 | 7 |
-| Broadcast element width | 808 | 0 | 808 | 0 |
-| Writemask, zeroing | 1,616 and 1,616 | 0 | 1,616 and 1,616 | 0 |
-| Rounding, SAE | 808 and 808 | 0 | 808 and 808 | 0 |
-| LOCK, XACQUIRE, XRELEASE | 3,356 each | 0 | | |
-| CPL 0 | 6,889 | 15 | | |
-| NDD, NF, ZU | 6,900, 6,904, 6,904 | 4 | 6,586 each | 0 |
-| CPUID | 4,452 | 2,452 | 2,665 | 60 |
+| W | 6,209 | 37 | 4,613 | 69 |
+| L | 5,864 | 36 | 1,592 | 24 |
+| Operand kinds in order | 7,612 | 282 | 6,271 | 315 |
+| Memory width | 3,803 | 30 | 3,145 | 7 |
+| Broadcast element width | 1,285 | 0 | 808 | 0 |
+| Writemask | 2,606 | 0 | 1,616 | 0 |
+| Zeroing | 2,597 | 9 | 1,616 | 0 |
+| Rounding, SAE | 1,321 each | 0 | 808 each | 0 |
+| LOCK, XACQUIRE, XRELEASE | 3,833 each | 0 | | |
+| CPL 0 | 7,879 | 15 | | |
+| NDD, NF, ZU | 7,890, 7,894, 7,894 | 4 | 6,586 each | 0 |
+| CPUID | 5,442 | 2,452 | 2,665 | 60 |
 | 64-bit-only modes | 5,320 | 0 | | |
-| Explicit operand access | 6,575 | 242 | 6,222 | 91 |
-| RFLAGS read and changed | 6,120 | 784 | 6,430 | 156 |
+| Explicit operand access | 7,565 | 242 | 6,222 | 91 |
+| RFLAGS read and changed | 7,110 | 784 | 6,430 | 156 |
 
 ### Reviewed classes
 
@@ -180,7 +182,7 @@ Counts are rows. Several classes name a reference limitation, a difference where
 | bytes | XED | equivalent:movzxc | 8 | XED encodes the AVX10.2 zero-extending VMOVD and VMOVW memory forms with the AVX-512 opcodes, which perform the same transfer. |
 | bytes | LLVM | equivalent:ignored-66, ignored-w, modrm-rm | 18 + 21 + 21 | With REX2 removed, LLVM drops a 66 or W that MOV Sreg and NOP ignore and the ModRM.rm that LFENCE, MFENCE and SFENCE ignore. Varcha's form IDs keep them. |
 | bytes | both | rex2-identity+legacy-inherited | 1 XED, 9 LLVM | As the legacy twin. |
-| bytes | XED | xed-encoder-evex16 | 528 | XED's encoder cannot encode EVEX in 16-bit code. Its decoder reads the bytes. |
+| bytes | XED | xed-encoder-evex16 | 858 | XED's encoder cannot encode EVEX in 16-bit code. Its decoder reads the bytes. |
 | bytes | XED | xed-encoder-movzxc | 8 | XED's encoder fails on the register forms of the AVX10.2 VMOVD zero-extending copies. |
 | bytes | XED | xed-encoder-drops-zu | 56 | XED re-encodes IMULZU as IMUL without EVEX.ND, which its own decoder reads as IMUL. |
 | bytes | XED | xed-encoder-other-iclass | 20 | XED's encoder emits bytes that its own decoder reads as another instruction: PREFETCHWT1 for the reserved 0F 0D /4 to /7 prefetches and RDSSPQ for the register forms of the reserved NOPs 0F 19 to 0F 1E. |
@@ -188,8 +190,10 @@ Counts are rows. Several classes name a reference limitation, a difference where
 | bytes, pp, operands, RFLAGS | LLVM | llvm-rex2-mandatory-prefix | 13 + 13 + 10 + 2 | LLVM 21 ignores a mandatory 66 or F3 before REX2: it reads VMGEXIT as VMMCALL, MCOMMIT as MONITORX, TPAUSE as a fence and MOVMSKPD, MOVQ, PEXTRW, PINSRW and PMOVMSKB as their MMX or packed-single forms. XED reads them as Varcha does. |
 | bytes | LLVM | llvm-drops-operand-size | 6 | LLVM drops 66 from REX2 ENTER, LEAVE, FLDENV, FNSTENV, FRSTOR and FNSAVE, which changes the stack or image width. XED keeps it. |
 | decode | LLVM | llvm-lacks-test-alias, llvm-lacks-sal-alias, llvm-lacks-nf-zu | 128 + 96 + 12 | LLVM has no CTEST F6/F7 /1 or EVEX SAL /6 record and no `{nf} imulzu`. XED reads all three. |
+| decode | LLVM | llvm-predates-avx10.3 | 990 | LLVM 21 has no AVX10.3 records. |
 | decode | XED | xed-predates-amx-transpose | 8 | The promoted AMX-TRANSPOSE pair loads postdate the kit. See [AMX.md](AMX.md#apx-tile-memory). |
 | group | XED | alias-group | 256 | XED reads CTEST /0 and /1 and the EVEX SHL /4 and SAL /6 with one IFORM. Varcha decodes the other ModRM.reg value, available, with the same listing but its own alias form ID, so ModRM.reg is part of the ID. |
+| zeroing | XED | zeroing-memory-destination | 9 | The AVX10.3 VPMOVSSDB form ID takes `{z}` on its register destination. With a memory destination zeroing raises #UD, and Varcha's reader marks that variant unavailable, as XED rejects it. The flag describes the form ID, as iced's down-converting stores do. |
 | L | both | comx-ll-zero | 36 XED, 24 LLVM | VCOMXSS, VCOMXSD, VCOMXSH and their unordered forms. Varcha's reader requires L'L = 00, after [Intel 361050-004 chapter 8](https://cdrdv2-public.intel.com/855340/361050-004-intel-avx10.2-spec.pdf), and `op_info` reports L0. XED reads them as LIG, like VCOMISS, and LLVM marks the SS and SD records LIG but not the SH ones. |
 | W | LLVM | llvm-rejects-ignored-w | 69 | LLVM rejects EVEX.W=1 on the promoted SETcc, SETZUcc, ENQCMD, ENQCMDS, MOVDIR64B, RDMSR and WRMSRNS. XED's patterns leave W free and Varcha ignores it. |
 | memory width | LLVM | llvm-movzxc-store-width | 3 | As the `llvm-movzxc-store-width` row of [DIFFERENCES.psv](DIFFERENCES.psv). |
