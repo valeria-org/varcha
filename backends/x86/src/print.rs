@@ -1763,9 +1763,23 @@ fn general<'s, 'a, O: Out<'s>, H: Hook<'a>>(
     if notrack(i) {
         prefix(out, "notrack");
     }
-    // NASM spells the 64-bit SYSRET and SYSEXIT with an operand-size prefix.
-    if nasm && matches!(i.mnemonic, "sysretq" | "sysexitq") {
-        prefix(out, "o64");
+    if nasm {
+        match (key, group) {
+            // NASM spells the 64-bit SYSRET and SYSEXIT with an
+            // operand-size prefix.
+            (0x107 | 0x135, _) if matches!(i.mnemonic, "sysretq" | "sysexitq") => {
+                prefix(out, "o64")
+            }
+            // NASM 3.01 picks the AVX10.2 EVEX form of the AVX-VNNI-INT8
+            // and AVX-VNNI-INT16 dot products, where LLVM MC and GNU as keep
+            // VEX. AVX-VNNI's own forms take `{vex}` below in every syntax
+            // that assembles. Testing the key here, only in NASM listings,
+            // leaves the other listings' instructions as they were.
+            (0x750 | 0x751, 0 | 2 | 3) | (0x7d2 | 0x7d3, _) if i.modifiers & EVEX == 0 => {
+                prefix(out, "{vex}")
+            }
+            _ => {}
+        }
     }
     if matches!(key, 0xca | 0xcb) && !gas && !fast && size == 16 && i.profile.mode != 16 {
         prefix(out, if nasm { "o16" } else { "data16" });

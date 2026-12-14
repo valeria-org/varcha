@@ -144,6 +144,17 @@ fn nasm_marks_encoding_spaces_and_places_rounding_as_nasm_reassembles() {
     assert_eq!(spelling(&vnni, Intel), "{vex} vpdpbusd xmm0, xmm1, xmm2");
     assert_eq!(spelling(&vnni, Nasm), "{vex} vpdpbusd xmm0, xmm1, xmm2");
     assert_eq!(spelling(&vnni, Masm), "vpdpbusd xmm0, xmm1, xmm2");
+    // NASM 3.01 also defaults to the AVX10.2 EVEX form of the AVX-VNNI-INT8
+    // and AVX-VNNI-INT16 dot products, which LLVM MC and GNU as keep VEX.
+    let int8 = [0xc4, 0x62, 0x48, 0x50, 0xd3];
+    assert_eq!(spelling(&int8, Nasm), "{vex} vpdpbuud xmm10, xmm6, xmm3");
+    assert_eq!(spelling(&int8, Intel), "vpdpbuud xmm10, xmm6, xmm3");
+    assert_eq!(spelling(&int8, Gas), "vpdpbuud %xmm3, %xmm6, %xmm10");
+    let int16 = [0xc4, 0xe2, 0x49, 0xd2, 0xd3];
+    assert_eq!(spelling(&int16, Nasm), "{vex} vpdpwusd xmm2, xmm6, xmm3");
+    assert_eq!(spelling(&int16, Fast), "vpdpwusd xmm2,xmm6,xmm3");
+    let evex = [0x62, 0xf2, 0x4c, 0x08, 0x50, 0xd3];
+    assert_eq!(spelling(&evex, Nasm), "{evex} vpdpbuud xmm2, xmm6, xmm3");
     // NASM reads the rounding of VCVTSI2SS, SD and SH after the GPR
     // source, and that of VCVTUSI2SS and SD before it.
     let cvt = [0x62, 0x61, 0xf7, 0x10, 0x2a, 0xc0];
