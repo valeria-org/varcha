@@ -288,80 +288,157 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
 pub struct Evex0f(u8, u8, u8);
 #[cfg(feature = "encode")]
 impl Evex0f {
+    /// `vmovlps`, map 0F opcode 12h.
     pub const MOVLPS: Self = Self(0x12, 8, 0);
+    /// `vmovhlps`, map 0F opcode 12h.
     pub const MOVHLPS: Self = Self(0x12, 12, 0);
+    /// `vmovlpd`, map 0F opcode 12h.
     pub const MOVLPD: Self = Self(0x12, 13, 0);
+    /// `vmovsldup`, map 0F opcode 12h.
     pub const MOVSLDUP: Self = Self(0x12, 10, 0);
+    /// `vmovddup`, map 0F opcode 12h.
     pub const MOVDDUP: Self = Self(0x12, 15, 0);
+    /// `vmovlps` storing to memory, map 0F opcode 13h.
     pub const MOVLPS_STORE: Self = Self(0x13, 8, 0);
+    /// `vmovlpd` storing to memory, map 0F opcode 13h.
     pub const MOVLPD_STORE: Self = Self(0x13, 13, 0);
+    /// `vmovhps`, map 0F opcode 16h.
     pub const MOVHPS: Self = Self(0x16, 8, 0);
+    /// `vmovlhps`, map 0F opcode 16h.
     pub const MOVLHPS: Self = Self(0x16, 12, 0);
+    /// `vmovhpd`, map 0F opcode 16h.
     pub const MOVHPD: Self = Self(0x16, 13, 0);
+    /// `vmovshdup`, map 0F opcode 16h.
     pub const MOVSHDUP: Self = Self(0x16, 10, 0);
+    /// `vmovhps` storing to memory, map 0F opcode 17h.
     pub const MOVHPS_STORE: Self = Self(0x17, 8, 0);
+    /// `vmovhpd` storing to memory, map 0F opcode 17h.
     pub const MOVHPD_STORE: Self = Self(0x17, 13, 0);
+    /// `vcvtsi2ss`, map 0F opcode 2Ah.
     pub const CVTSI2SS: Self = Self(0x2a, 10, 0);
+    /// `vcvtsi2sd`, map 0F opcode 2Ah.
     pub const CVTSI2SD: Self = Self(0x2a, 11, 0);
+    /// `vmovntps`, map 0F opcode 2Bh.
     pub const MOVNTPS: Self = Self(0x2b, 8, 0);
+    /// `vmovntpd`, map 0F opcode 2Bh.
     pub const MOVNTPD: Self = Self(0x2b, 13, 0);
+    /// `vcvttss2si`, map 0F opcode 2Ch.
     pub const CVTTSS2SI: Self = Self(0x2c, 10, 0);
+    /// `vcvttsd2si`, map 0F opcode 2Ch.
     pub const CVTTSD2SI: Self = Self(0x2c, 11, 0);
+    /// `vcvtss2si`, map 0F opcode 2Dh.
     pub const CVTSS2SI: Self = Self(0x2d, 10, 0);
+    /// `vcvtsd2si`, map 0F opcode 2Dh.
     pub const CVTSD2SI: Self = Self(0x2d, 11, 0);
+    /// `vmovd`, map 0F opcode 6Eh.
     pub const MOVD: Self = Self(0x6e, 9, 0);
+    /// `vmovq` from a general register, map 0F opcode 6Eh.
     pub const MOVQ_FROM_GPR: Self = Self(0x6e, 13, 0);
+    /// `vpsrlw`, map 0F opcode 71h.
     pub const PSRLW: Self = Self(0x71, 9, 2);
+    /// `vpsraw`, map 0F opcode 71h.
     pub const PSRAW: Self = Self(0x71, 9, 4);
+    /// `vpsllw`, map 0F opcode 71h.
     pub const PSLLW: Self = Self(0x71, 9, 6);
+    /// `vprord`, map 0F opcode 72h.
     pub const PRORD: Self = Self(0x72, 9, 0);
+    /// `vprorq`, map 0F opcode 72h.
     pub const PRORQ: Self = Self(0x72, 13, 0);
+    /// `vprold`, map 0F opcode 72h.
     pub const PROLD: Self = Self(0x72, 9, 1);
+    /// `vprolq`, map 0F opcode 72h.
     pub const PROLQ: Self = Self(0x72, 13, 1);
+    /// `vpsrld`, map 0F opcode 72h.
     pub const PSRLD: Self = Self(0x72, 9, 2);
+    /// `vpsrad`, map 0F opcode 72h.
     pub const PSRAD: Self = Self(0x72, 9, 4);
+    /// `vpsraq`, map 0F opcode 72h.
     pub const PSRAQ: Self = Self(0x72, 13, 4);
+    /// `vpslld`, map 0F opcode 72h.
     pub const PSLLD: Self = Self(0x72, 9, 6);
+    /// `vpsrlq`, map 0F opcode 73h.
     pub const PSRLQ: Self = Self(0x73, 13, 2);
+    /// `vpsrldq`, map 0F opcode 73h.
     pub const PSRLDQ: Self = Self(0x73, 9, 3);
+    /// `vpsllq`, map 0F opcode 73h.
     pub const PSLLQ: Self = Self(0x73, 13, 6);
+    /// `vpslldq`, map 0F opcode 73h.
     pub const PSLLDQ: Self = Self(0x73, 9, 7);
+    /// `vcvttps2udq`, map 0F opcode 78h.
     pub const CVTTPS2UDQ: Self = Self(0x78, 8, 0);
+    /// `vcvttpd2udq`, map 0F opcode 78h.
     pub const CVTTPD2UDQ: Self = Self(0x78, 12, 0);
+    /// `vcvttps2uqq`, map 0F opcode 78h.
     pub const CVTTPS2UQQ: Self = Self(0x78, 9, 0);
+    /// `vcvttpd2uqq`, map 0F opcode 78h.
     pub const CVTTPD2UQQ: Self = Self(0x78, 13, 0);
+    /// `vcvttss2usi`, map 0F opcode 78h.
     pub const CVTTSS2USI: Self = Self(0x78, 10, 0);
+    /// `vcvttsd2usi`, map 0F opcode 78h.
     pub const CVTTSD2USI: Self = Self(0x78, 11, 0);
+    /// `vcvtps2udq`, map 0F opcode 79h.
     pub const CVTPS2UDQ: Self = Self(0x79, 8, 0);
+    /// `vcvtpd2udq`, map 0F opcode 79h.
     pub const CVTPD2UDQ: Self = Self(0x79, 12, 0);
+    /// `vcvtps2uqq`, map 0F opcode 79h.
     pub const CVTPS2UQQ: Self = Self(0x79, 9, 0);
+    /// `vcvtpd2uqq`, map 0F opcode 79h.
     pub const CVTPD2UQQ: Self = Self(0x79, 13, 0);
+    /// `vcvtss2usi`, map 0F opcode 79h.
     pub const CVTSS2USI: Self = Self(0x79, 10, 0);
+    /// `vcvtsd2usi`, map 0F opcode 79h.
     pub const CVTSD2USI: Self = Self(0x79, 11, 0);
+    /// `vcvttps2qq`, map 0F opcode 7Ah.
     pub const CVTTPS2QQ: Self = Self(0x7a, 9, 0);
+    /// `vcvttpd2qq`, map 0F opcode 7Ah.
     pub const CVTTPD2QQ: Self = Self(0x7a, 13, 0);
+    /// `vcvtudq2pd`, map 0F opcode 7Ah.
     pub const CVTUDQ2PD: Self = Self(0x7a, 10, 0);
+    /// `vcvtuqq2pd`, map 0F opcode 7Ah.
     pub const CVTUQQ2PD: Self = Self(0x7a, 14, 0);
+    /// `vcvtudq2ps`, map 0F opcode 7Ah.
     pub const CVTUDQ2PS: Self = Self(0x7a, 11, 0);
+    /// `vcvtuqq2ps`, map 0F opcode 7Ah.
     pub const CVTUQQ2PS: Self = Self(0x7a, 15, 0);
+    /// `vcvtps2qq`, map 0F opcode 7Bh.
     pub const CVTPS2QQ: Self = Self(0x7b, 9, 0);
+    /// `vcvtpd2qq`, map 0F opcode 7Bh.
     pub const CVTPD2QQ: Self = Self(0x7b, 13, 0);
+    /// `vcvtusi2ss`, map 0F opcode 7Bh.
     pub const CVTUSI2SS: Self = Self(0x7b, 10, 0);
+    /// `vcvtusi2sd`, map 0F opcode 7Bh.
     pub const CVTUSI2SD: Self = Self(0x7b, 11, 0);
+    /// `vmovd` to a general register or memory, map 0F opcode 7Eh.
     pub const MOVD_STORE: Self = Self(0x7e, 9, 0);
+    /// `vmovq` to a general register, map 0F opcode 7Eh.
     pub const MOVQ_TO_GPR: Self = Self(0x7e, 13, 0);
+    /// `vmovq` into a vector register, with F3, map 0F opcode 7Eh.
     pub const MOVQ: Self = Self(0x7e, 14, 0);
+    /// `vcmpps`, map 0F opcode C2h.
     pub const CMPPS: Self = Self(0xc2, 8, 0);
+    /// `vcmppd`, map 0F opcode C2h.
     pub const CMPPD: Self = Self(0xc2, 13, 0);
+    /// `vcmpss`, map 0F opcode C2h.
     pub const CMPSS: Self = Self(0xc2, 10, 0);
+    /// `vcmpsd`, map 0F opcode C2h.
     pub const CMPSD: Self = Self(0xc2, 15, 0);
+    /// `vpinsrw`, map 0F opcode C4h.
     pub const PINSRW: Self = Self(0xc4, 9, 0);
+    /// `vpextrw`, map 0F opcode C5h.
     pub const PEXTRW: Self = Self(0xc5, 9, 0);
+    /// `vshufps`, map 0F opcode C6h.
     pub const SHUFPS: Self = Self(0xc6, 8, 0);
+    /// `vshufpd`, map 0F opcode C6h.
     pub const SHUFPD: Self = Self(0xc6, 13, 0);
+    /// `vmovq` from a vector register, map 0F opcode D6h.
     pub const MOVQ_STORE: Self = Self(0xd6, 13, 0);
+    /// `vmovntdq`, map 0F opcode E7h.
     pub const MOVNTDQ: Self = Self(0xe7, 9, 0);
 
+    /// Build the form with `bits` (128, 256 or 512), operands `ops` in
+    /// Intel order and the decorators of `options`. Returns
+    /// [`Error::Operand`] for another width, and an error for operands or
+    /// decorators the form does not accept.
     pub fn build(
         self,
         p: Profile,
