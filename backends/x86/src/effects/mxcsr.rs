@@ -99,6 +99,12 @@ fn wide(t: &str) -> u8 {
 /// reports them as an explicit unknown. See EFFECTS.md.
 pub(crate) fn unclassified(name: &str) -> bool {
     let s = name.strip_prefix('v').unwrap_or(name);
+    if saturating(s)
+        || matches!(s, "dpphps" | "cvtbf162ibs" | "cvtbf162iubs")
+        || matches!(s, "cvttbf162ibs" | "cvttbf162iubs")
+    {
+        return false;
+    }
     let Some(rest) = s.strip_prefix("cvt") else {
         return matches!(s, "dpphps" | "frczps" | "frczpd" | "frczss" | "frczsd")
             || s.starts_with("exp2")
@@ -117,6 +123,21 @@ pub(crate) fn unclassified(name: &str) -> bool {
             .is_some_and(|(_, d)| d.len() > 2 && d.ends_with('s') && !float(d))
 }
 
+/// AVX10.2 truncating conversions that saturate instead of returning the
+/// integer indefinite: VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S and VCVTT{SS,SD}2[U]SIS.
+/// LLVM 21 and XED 2025.06.08 both report SIMD floating-point exceptions
+/// for them. They take the class of the non-saturating truncations.
+fn saturating(s: &str) -> bool {
+    s.strip_prefix("cvtt")
+        .and_then(|r| r.split_once('2'))
+        .is_some_and(|(src, dst)| {
+            float(src)
+                && dst
+                    .strip_suffix('s')
+                    .is_some_and(|d| matches!(d, "dq" | "udq" | "qq" | "uqq" | "si" | "usi"))
+        })
+}
+
 // Conversions: `cvt[t][2]SRC2DST`, with the BIAS, NE and RO prefixes.
 fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
     let (truncating, rest) = match rest.strip_prefix('t') {
@@ -126,6 +147,11 @@ fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
     let rest = rest.strip_prefix('2').unwrap_or(rest);
     let (src, dst) = rest.split_once('2')?;
     let src = src.strip_prefix('2').unwrap_or(src);
+    // A saturating truncation's destination carries an `s` suffix.
+    let dst = match dst.strip_suffix('s') {
+        Some(d) if truncating && INTEGERS.contains(&d) => d,
+        _ => dst,
+    };
     let integer = |t: &str| INTEGERS.contains(&t);
     let m = |exceptions, rounding| {
         Some(Mxcsr {

@@ -16,7 +16,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 
 | Representation | Size on x64 | Owns its data | Operands | Effects | Use |
 |---|---:|---|---|---|---|
-| `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86_effects` | Default x86 record. Store, edit and stream it. |
+| `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86::analyze_inst`, `x86::usage_inst` and the facade's `x86_effects` | Default x86 record. Store, edit and stream it. |
 | `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
 | `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word | Included in `to_instruction` | Default A64 record. Store, edit and stream it. |
 | `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word | Through `expand` | Scanning |

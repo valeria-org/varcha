@@ -248,4 +248,4 @@ pub(crate) fn delta_name(op: u16, g: u8) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
