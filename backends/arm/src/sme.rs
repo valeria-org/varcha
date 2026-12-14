@@ -36,18 +36,24 @@ pub fn tile(index: u8) -> Result<Operand<'static>> {
     Ok(Reg(FIRST_TILE + u16::from(index)))
 }
 
+/// The tile number, 0–15, of a numbered tile register ID from [`tile`], or
+/// None for other IDs, including [`ZA`] and [`ZT0`].
 pub fn tile_index(id: u16) -> Option<u8> {
     (FIRST_TILE..ZA)
         .contains(&id)
         .then(|| (id - FIRST_TILE) as u8)
 }
 
+/// Direction of the ZA tile slices that an instruction accesses.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Orientation {
+    /// No tile-slice access.
     #[default]
     None,
+    /// Horizontal slices (`ZAnH`), and whole ZA rows.
     Horizontal,
+    /// Vertical slices (`ZAnV`).
     Vertical,
 }
 
@@ -64,29 +70,45 @@ pub struct Info {
     /// satisfies SME_F8F32. SME2P3 implies SME2P2 and SME2P2 implies
     /// SME2P1. None of these enables the SME2 option on its own.
     pub extensions: u64,
+    /// Element width in bits of each operand that has one: tiles, Z register
+    /// lists and typed predicates. Zero for other operands.
     pub element_bits: [u16; 5],
     /// Count of consecutive or strided Z registers at each operand.
     pub registers: [u8; 5],
+    /// Register-number distance between the members of the Z register list
+    /// at each operand: 1 for consecutive registers, 4 or 8 for strided
+    /// groups, zero for other operands.
     pub stride: [u8; 5],
+    /// Z registers read, bit n for Zn, including every member of a list.
     pub vector_read: u32,
+    /// Z registers written, bit n for Zn.
     pub vector_written: u32,
     /// Bit 31 represents SP. The zero register has no backing bit.
     pub gpr_read: u32,
+    /// General-purpose registers written, with the same bit layout as
+    /// [`Self::gpr_read`].
     pub gpr_written: u32,
     /// PN8 through PN15 alias the corresponding P registers.
     pub predicate_read: u16,
+    /// P registers written, bit n for Pn.
     pub predicate_written: u16,
     /// One bit per alias tile ZA0.Q through ZA15.Q. Access to an
     /// unknown slice may touch any part of the indicated tiles.
     pub za_read: u16,
+    /// Tiles written, with the same bit layout as [`Self::za_read`].
     pub za_written: u16,
+    /// Reads the SME2 lookup table [`ZT0`].
     pub zt0_read: bool,
+    /// Writes [`ZT0`].
     pub zt0_written: bool,
     /// Required SVCR bits, checked separately from profile availability.
     pub state_required: u8,
     /// Bits assigned by an immediate SMSTART or SMSTOP.
     pub state_written: u8,
+    /// Values assigned to the bits of [`Self::state_written`]: set by
+    /// SMSTART and cleared by SMSTOP.
     pub state_value: u8,
+    /// Direction of a tile-slice access, [`Orientation::None`] otherwise.
     pub orientation: Orientation,
     /// Element view of the tile or array, zero if untyped.
     pub za_bits: u16,
@@ -96,9 +118,12 @@ pub struct Info {
     pub vgx: u8,
     /// Transfer element size. Zero for untyped scalable rows, 512 for ZT0.
     pub memory_bits: u16,
+    /// Number of vector-length units transferred, Z registers or ZA rows.
+    /// Zero without a scalable memory transfer.
     pub memory_vectors: u8,
     /// The memory displacement is a multiplier of SVL in bytes.
     pub scaled: bool,
+    /// Non-temporal LDNT1 or STNT1.
     pub non_temporal: bool,
 }
 
@@ -107,9 +132,14 @@ pub struct Info {
 /// disabling it leaves that state arbitrary. ZT0 participates on SME2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transition {
+    /// SVCR bits [`SM`] and [`ZA_ENABLED`] after the instruction.
     pub state: u8,
+    /// SM changes: Z, P and FFR are zeroed and FP status is reset. See
+    /// [`Self::fpsr_reset`] and [`Self::fpmr_reset`].
     pub reset_sve: bool,
+    /// ZA becomes enabled, which zeroes ZA, and ZT0 on SME2.
     pub zero_za: bool,
+    /// ZA becomes disabled, which leaves ZA, and ZT0 on SME2, arbitrary.
     pub invalidate_za: bool,
 }
 impl Transition {
@@ -181,6 +211,9 @@ impl Info {
         }
         Some(self.length_bytes(svl_bits)? * u32::from(self.memory_vectors))
     }
+    /// Byte offset of a `MUL VL` address for an SVL in bits: the multiplier
+    /// times SVL in bytes. None for an unscaled address, a length that
+    /// [`Self::accepts_length`] rejects, or overflow.
     pub fn byte_offset(self, svl_bits: u16, multiplier: i64) -> Option<i64> {
         if !self.scaled {
             return None;
@@ -193,18 +226,32 @@ impl Info {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Op(u32);
 impl Op {
+    /// Wrap a word as a candidate form ID without checking it. Assembly and
+    /// the catalogs reject a word that is not an SME form ID.
     pub const fn from_code(code: u32) -> Self {
         Self(code)
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// SMSTART with its SVCR mask clear. The operand is the mask: [`SM`],
+    /// [`ZA_ENABLED`] or both.
     pub const SMSTART: Self = Self(0xd503_417f);
+    /// SMSTOP with its SVCR mask clear. The operand is the mask: [`SM`],
+    /// [`ZA_ENABLED`] or both.
     pub const SMSTOP: Self = Self(0xd503_407f);
+    /// ZERO { mask }: zero the ZA.D tiles selected by an eight-bit mask.
     pub const ZERO: Self = Self(0xc008_0000);
+    /// ZERO { ZT0 }: zero the SME2 lookup table.
     pub const ZERO_ZT0: Self = Self(0xc048_0001);
+    /// ADDSVL Xd|SP, Xn|SP, #imm: add a multiple of the streaming vector
+    /// length in bytes.
     pub const ADDSVL: Self = Self(0x0420_5800);
+    /// ADDSPL Xd|SP, Xn|SP, #imm: add a multiple of the streaming predicate
+    /// length in bytes.
     pub const ADDSPL: Self = Self(0x0460_5800);
+    /// RDSVL Xd, #imm: a multiple of the streaming vector length in bytes.
     pub const RDSVL: Self = Self(0x04bf_5800);
     fn form(self) -> Option<Form> {
         let f = recipe(self.0)?;
@@ -220,6 +267,8 @@ impl Op {
         i.advance = 4;
         Ok(i)
     }
+    /// The form of a decoded or assembled SME instruction, including an
+    /// unavailable one, or None for other targets, modes and forms.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::instruction_form(i)?;
         Some(Self(i.code))

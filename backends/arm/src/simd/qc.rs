@@ -10,12 +10,17 @@ pub const FPSR_QC: u32 = 1 << 27;
 pub struct Saturation {
     /// Required extra option in addition to Advanced SIMD. Zero or [RDM].
     pub feature: u64,
+    /// Whether the decoding profile provides the form, Advanced SIMD and
+    /// [`Saturation::feature`].
     pub available: bool,
+    /// Backing registers read and written.
     pub registers: Effects,
     /// [FPSR_QC] if saturation is possible, zero when it is ruled out.
     /// The mask is conservative and independent of profile availability.
     pub fpsr_may_set: u32,
+    /// Element width of the first source, operand 1, in bits.
     pub source_bits: u8,
+    /// Element width of the destination, in bits.
     pub result_bits: u8,
     /// Number of arithmetic results, excluding any preserved low half.
     pub lanes: u8,

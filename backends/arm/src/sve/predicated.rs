@@ -125,21 +125,28 @@ impl Arithmetic {
         Self::from_code(Op::of(i)?.code())
     }
 
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.op.code()
     }
+    /// The general SVE identity of this form.
     pub const fn op(self) -> Op {
         self.op
     }
+    /// Canonical lowercase mnemonic, for example `"asr"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Element width of the destination in bits: 8, 16, 32 or 64.
     pub const fn element_bits(self) -> u16 {
         self.element_bits
     }
+    /// The operand arrangement.
     pub const fn shape(self) -> Shape {
         self.shape
     }
+    /// Inactive-lane policy of the governing predicate, fixed by the
+    /// operation.
     pub const fn policy(self) -> Policy {
         self.policy
     }

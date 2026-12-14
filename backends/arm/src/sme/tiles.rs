@@ -100,6 +100,8 @@ impl Form {
         })
     }
 
+    /// Resolve an exact form ID returned by [`Form::code`]. Returns None for
+    /// other words and for words with operand fields set.
     pub fn from_code(code: u32) -> Option<Self> {
         if !matches!(code >> 24, 0xc0 | 0xe0 | 0xe1) {
             return None;
@@ -150,15 +152,19 @@ impl Form {
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }
+    /// The SME identity of this form.
     pub const fn op(self) -> Op {
         self.op
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.op.code()
     }
+    /// Canonical lowercase mnemonic. MOVA forms report `"mov"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// The operation on the tile, slice or array view.
     pub const fn shape(self) -> Shape {
         self.shape
     }
@@ -166,6 +172,8 @@ impl Form {
     pub const fn za_bits(self) -> u16 {
         self.za_bits
     }
+    /// Slice direction, [`Orientation::Horizontal`] for whole rows and
+    /// [`Orientation::None`] for additions and array moves.
     pub const fn orientation(self) -> Orientation {
         self.orientation
     }

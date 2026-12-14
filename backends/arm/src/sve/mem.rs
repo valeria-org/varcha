@@ -19,7 +19,13 @@ pub enum PrefetchAddress {
     /// Scalar base plus a scalar register scaled by the element size.
     Scalar,
     /// Scalar base plus a vector index. S lanes always use UXTW or SXTW.
-    Offset { lanes: Element, extend: Extend },
+    Offset {
+        /// Lane size of the vector index, S or D.
+        lanes: Element,
+        /// Extension of each index. [`Extend::None`] selects 64-bit indices
+        /// and needs D lanes.
+        extend: Extend,
+    },
     /// Vector base and unsigned displacement in units of the element.
     VectorBase(Element),
 }
@@ -30,15 +36,25 @@ pub enum PrefetchAddress {
 /// immediate addresses. Set predicate only for a whole P transfer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Shape {
+    /// Element width in bits of the destination or source register, zero for
+    /// prefetches and whole-register transfers.
     pub element_bits: u16,
+    /// Address class, as in [`super::Info::address`].
     pub address: Address,
+    /// Lane width of a vector address, 32 or 64, zero for a scalar base.
     pub address_bits: u8,
+    /// Extension of a vector index.
     pub extend: Extend,
+    /// Index multiplier in bytes for an indexed address, zero for an
+    /// immediate or `MUL VL` address.
     pub scale: u8,
+    /// True for LDR or STR of a whole P register.
     pub predicate: bool,
 }
 
 impl Shape {
+    /// The shape of a decoded or assembled SVE transfer, or None for other
+    /// instructions.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         let detail = super::info(i)?;
         let Mem(m) = *i.operands().last()? else {
@@ -77,6 +93,9 @@ impl Transfer {
         })
     }
 
+    /// Resolve an exact form ID returned by [`Transfer::code`]: an SVE load,
+    /// store or prefetch with every operand field clear. Returns None for
+    /// other words.
     pub fn from_code(code: u32) -> Option<Self> {
         if code >> 31 == 0 || !matches(code) {
             return None;
@@ -88,12 +107,16 @@ impl Transfer {
             .any(|a| matches!(a, Addressing(_) | Indirect(_)))
             .then_some(Self(op))
     }
+    /// The form of a decoded or assembled transfer, including an unavailable
+    /// one, or None for other instructions.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }
+    /// The general SVE identity of this form.
     pub const fn op(self) -> Op {
         self.0
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0.code()
     }
@@ -145,6 +168,9 @@ impl Transfer {
     pub fn quad_vector(store: bool) -> Self {
         Self(Op(if store { 0xe420_2000 } else { 0xc400_a000 }))
     }
+    /// PRFB, PRFH, PRFW or PRFD for a `memory` element of B, H, S or D.
+    /// Returns [`Error::Operand`] for a vector address with B or H lanes and
+    /// for S-lane offsets without UXTW or SXTW.
     pub fn prefetch(memory: Element, address: PrefetchAddress) -> Result<Self> {
         use PrefetchAddress::*;
         let m = memory as u32;

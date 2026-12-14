@@ -30,6 +30,8 @@ pub(super) use text::render;
 /// Policy for inactive lanes under the governing predicate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Policy {
+    /// No governing predicate. This is also the [`Info::policy`] of an
+    /// unpredicated form.
     #[default]
     None,
     /// Merge inactive lanes from the old destination.
@@ -46,9 +48,15 @@ pub enum Policy {
 /// A VL-scaled address retains the printed multiplier in Memory.displacement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Address {
+    /// No SVE memory operand.
     #[default]
     None,
+    /// Xn/SP plus a scalar index register. [`Memory`] holds the index and its
+    /// byte scale, the in-memory element size in bytes.
     Scalar,
+    /// Xn/SP plus a signed multiple of the vector length (`MUL VL`).
+    /// [`Memory`] holds the printed multiplier as its displacement. Use
+    /// [`Info::byte_offset`] for the offset in bytes.
     Scaled,
     /// Xn/SP plus one byte offset or scaled index per Zm element.
     VectorOffset,
@@ -64,9 +72,12 @@ pub enum Address {
 /// sign extension of loaded data.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Extend {
+    /// The index is used unchanged: 64-bit offsets, or no vector index.
     #[default]
     None,
+    /// Zero-extend the low 32 bits of each index (UXTW).
     Uxtw,
+    /// Sign-extend the low 32 bits of each index (SXTW).
     Sxtw,
 }
 impl Address {
@@ -106,24 +117,45 @@ pub struct Info {
     /// Left shift applied to the encoded arithmetic or DUP immediate.
     /// For ADR, the shift applied to the extended vector index.
     pub immediate_shift: u8,
+    /// Inactive-lane policy of the governing predicate, [`Policy::None`]
+    /// when the form has none.
     pub policy: Policy,
+    /// Z registers read, bit n for Zn, including vector address operands.
     pub vector_read: u32,
+    /// Z registers written, bit n for Zn.
     pub vector_written: u32,
+    /// P registers read, bit n for Pn, including the governing predicate.
     pub predicate_read: u16,
+    /// P registers written, bit n for Pn.
     pub predicate_written: u16,
+    /// General-purpose registers read, bit n for Xn or Wn and bit 31 for SP,
+    /// including address bases and indices.
     pub gpr_read: u32,
+    /// General-purpose registers written, with the same bit layout as
+    /// [`Self::gpr_read`].
     pub gpr_written: u32,
+    /// Reads the first-fault register FFR.
     pub ffr_read: bool,
+    /// Writes the first-fault register FFR.
     pub ffr_written: bool,
     /// First-fault load. A non-fault load also accesses FFR but leaves
     /// this field clear.
     pub first_fault: bool,
+    /// Class of the memory address, [`Address::None`] without a memory
+    /// operand. ADR reports its index extension in [`Self::extend`] and
+    /// [`Self::address_bits`] but has no memory operand.
     pub address: Address,
     /// Z address lane width, 32 or 64 bits. Zero for contiguous transfers.
     /// An unpacked UXTW/SXTW offset has 64-bit lanes with 32-bit indices.
     pub address_bits: u8,
+    /// Extension of the vector index of a gather, scatter, vector prefetch
+    /// or ADR.
     pub extend: Extend,
+    /// The load sign-extends each element from [`Self::memory_bits`] to the
+    /// element size.
     pub signed_load: bool,
+    /// Non-temporal access: LDNT1 or STNT1, or a prefetch with a streaming
+    /// (STRM) operation.
     pub non_temporal: bool,
     /// Raw four-bit PRF operation, including the unnamed hints.
     pub prefetch: Option<u8>,
@@ -217,9 +249,12 @@ impl Op {
     pub const fn from_code(code: u32) -> Self {
         Self(code)
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// The form of a decoded or assembled SVE instruction, including an
+    /// unavailable one, or None for other targets, modes and forms.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::instruction_form(i)?;
         Some(Self(i.code))
@@ -265,9 +300,13 @@ impl Op {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Element {
+    /// 8-bit bytes.
     B,
+    /// 16-bit halfwords.
     H,
+    /// 32-bit words.
     S,
+    /// 64-bit doublewords.
     D,
 }
 
@@ -275,27 +314,42 @@ impl Element {
     fn op(self, base: u32) -> Op {
         Op(base | (self as u32) << 22)
     }
+    /// PTRUE Pd.T{, pattern}: set the elements selected by the pattern to
+    /// true and the rest to false.
     pub fn ptrue(self) -> Op {
         self.op(0x2518_e000)
     }
+    /// WHILELO Pd.T, Rn, Rm: set each element while the incrementing
+    /// unsigned counter Rn is lower than Rm. Sets NZCV. `x` selects X rather
+    /// than W operands.
     pub fn whilelo(self, x: bool) -> Op {
         self.op(0x2520_0c00 | u32::from(x) << 12)
     }
+    /// INDEX Zd.T, #imm, #imm: an index vector from an immediate start and
+    /// step.
     pub fn index_immediate(self) -> Op {
         self.op(0x0420_4000)
     }
+    /// CNTB, CNTH, CNTW or CNTD Xd{, pattern{, MUL #imm}} for B, H, S or D:
+    /// the element count of the pattern times the multiplier.
     pub fn count(self) -> Op {
         self.op(0x0420_e000)
     }
+    /// INCB, INCH, INCW or INCD Xdn{, pattern{, MUL #imm}} for B, H, S or D:
+    /// add the element count of the pattern times the multiplier to Xdn.
     pub fn increment(self) -> Op {
         self.op(0x0430_e000)
     }
+    /// Unpredicated ADD Zd.T, Zn.T, Zm.T.
     pub fn add(self) -> Op {
         self.op(0x0420_0000)
     }
+    /// ADD Zdn.T, Pg/M, Zdn.T, Zm.T under a merging predicate.
     pub fn add_merge(self) -> Op {
         self.op(0x0400_0000)
     }
+    /// SEL Zd.T, Pg, Zn.T, Zm.T: active elements from Zn, inactive ones from
+    /// Zm. Printed as MOV when Zm is Zd.
     pub fn sel(self) -> Op {
         self.op(0x0520_c000)
     }

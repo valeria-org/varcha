@@ -30,7 +30,10 @@ pub fn constant(view: FpView, value: f64) -> Result<Operand<'static>> {
 /// They do not predict physical operand fetches, FP traps or timing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// Backing V and general-purpose registers read and written.
     pub registers: super::Effects,
+    /// The instruction's operand and flag effects, narrowed to the taken
+    /// path of FCSEL, FCCMP or FCCMPE when the condition is resolved.
     pub effects: varcha_core::Effects,
     /// None for unconditional forms and unresolved predicates.
     pub condition_passed: Option<bool>,

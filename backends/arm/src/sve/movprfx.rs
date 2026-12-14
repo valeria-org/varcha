@@ -11,19 +11,27 @@ use super::*;
 pub enum Violation {
     /// This instruction class cannot consume MOVPRFX.
     Follower,
+    /// The consumer's destination is not the prefix's destination.
     Destination,
     /// Another input aliases the destination. The index is zero-based in
     /// the consumer's operand array, including its destination.
     SourceOverlap(usize),
+    /// The consumer accepts only an unpredicated MOVPRFX, for example because
+    /// it has no merging governing predicate.
     UnpredicatedRequired,
+    /// The consumer's governing predicate differs from the prefix's.
     Predicate,
+    /// The predicated prefix's element size differs from the consumer's,
+    /// taken as the wider of its destination and first source.
     ElementSize,
 }
 
 /// Only [Verdict::Compatible] permits checked emission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Verdict {
+    /// Every checked constraint holds.
     Compatible,
+    /// The pair breaks the given constraint.
     Rejected(Violation),
     /// The pair is outside the corroborated set or evidence conflicts.
     Unverified,
@@ -33,8 +41,13 @@ pub enum Verdict {
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Prefix {
+    /// MOVPRFX Zd, Zn.
     Unpredicated,
+    /// MOVPRFX Zd.T, Pg/M, Zn.T with the element size and governing
+    /// predicate number.
     Merge(Element, u8),
+    /// MOVPRFX Zd.T, Pg/Z, Zn.T with the element size and governing
+    /// predicate number.
     Zero(Element, u8),
 }
 

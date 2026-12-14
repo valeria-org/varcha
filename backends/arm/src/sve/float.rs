@@ -168,18 +168,28 @@ impl Element {
         }
         Ok(self.op(base))
     }
+    /// Unpredicated FADD Zd.T, Zn.T, Zm.T. Returns [`Error::Operand`] for B.
     pub fn fadd(self) -> Result<Op> {
         self.fp_op(0x6500_0000)
     }
+    /// FADD Zdn.T, Pg/M, Zdn.T, Zm.T under a merging predicate. Returns
+    /// [`Error::Operand`] for B.
     pub fn fadd_merge(self) -> Result<Op> {
         self.fp_op(0x6500_8000)
     }
+    /// FADD Zdn.T, Pg/M, Zdn.T, #imm with an immediate of 0.5 or 1.0.
+    /// Returns [`Error::Operand`] for B.
     pub fn fadd_immediate(self) -> Result<Op> {
         self.fp_op(0x6518_8000)
     }
+    /// FMLA Zda.T, Pg/M, Zn.T, Zm.T: fused multiply-add into the accumulator
+    /// under a merging predicate. Returns [`Error::Operand`] for B.
     pub fn fmla_merge(self) -> Result<Op> {
         self.fp_op(0x6520_0000)
     }
+    /// Unpredicated FMLA Zda.T, Zn.T, Zm.T\[imm\], with the lane counted in
+    /// each 128-bit segment. The H form ID clears bit 22, which holds part of
+    /// the lane. Returns [`Error::Operand`] for B.
     pub fn fmla_indexed(self) -> Result<Op> {
         if self == Element::H {
             Ok(Op(0x6420_0000))
@@ -200,6 +210,9 @@ impl Element {
             _ => Err(Error::Operand),
         }
     }
+    /// FCADD Zdn.T, Pg/M, Zdn.T, Zm.T, #rot: complex add with a rotation of
+    /// 90 or 270 degrees as the fifth operand. Returns [`Error::Operand`]
+    /// for B.
     pub fn fcadd_merge(self) -> Result<Op> {
         self.fp_op(0x6400_8000)
     }
@@ -217,12 +230,19 @@ impl Element {
             _ => return Err(Error::Operand),
         }))
     }
+    /// FDUP Zd.T, #imm, printed as FMOV: broadcast an eight-bit encoded
+    /// floating-point immediate. Returns [`Error::Operand`] for B.
     pub fn fdup(self) -> Result<Op> {
         self.fp_op(0x2539_c000)
     }
+    /// FCPY Zd.T, Pg/M, #imm, printed as FMOV: copy an eight-bit encoded
+    /// floating-point immediate into the active elements. Returns
+    /// [`Error::Operand`] for B.
     pub fn fcpy(self) -> Result<Op> {
         self.fp_op(0x0510_c000)
     }
+    /// FMMLA Zda.T, Zn.T, Zm.T for S or D, which need [`F32MM`] or
+    /// [`F64MM`]. Returns [`Error::Operand`] for B and H.
     pub fn fmmla(self) -> Result<Op> {
         if !matches!(self, Element::S | Element::D) {
             return Err(Error::Operand);

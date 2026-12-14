@@ -407,7 +407,7 @@ pub(crate) fn encode64(i: &Instruction<'_>) -> Result<u32> {
     Ok(i.code | word)
 }
 
-/// The barrier instruction built by [`barrier`].
+/// The barrier instruction that `barrier` (feature `asm`) builds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Barrier {
     /// DMB, data memory barrier.

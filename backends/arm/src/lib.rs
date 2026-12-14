@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 #![doc=include_str!("../README.md")]
 use Operand::{Imm, Mem, Reg, Target as To};
 use varcha_core::{

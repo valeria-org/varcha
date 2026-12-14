@@ -221,11 +221,19 @@ pub struct Integer(Op);
 /// in `zn` and consumes the next Z register implicitly.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Arguments {
+    /// Destination Z register number, 0–31.
     pub zd: u8,
+    /// First source Z register number, the even first register of a pair.
     pub zn: u8,
+    /// Second source Z register number, including the indexed source of an
+    /// indexed form.
     pub zm: Option<u8>,
+    /// Element, complex pair or group index within each 128-bit segment.
     pub index: Option<u8>,
+    /// Rotation in degrees: 0, 90, 180 or 270, or 90 and 270 only for CADD
+    /// and SQCADD.
     pub rotation: Option<u16>,
+    /// Shift amount as printed, for shift forms.
     pub shift: Option<u8>,
 }
 
@@ -242,6 +250,8 @@ pub fn forms() -> impl Iterator<Item = Integer> {
 }
 
 impl Integer {
+    /// Resolve an exact form ID returned by [`Integer::code`]. Returns None
+    /// for words outside these groups and for words with operand fields set.
     pub fn from_code(code: u32) -> Option<Self> {
         if !contains(code) {
             return None;
@@ -250,12 +260,16 @@ impl Integer {
         op.form()?;
         Some(Self(op))
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0.code()
     }
+    /// The general SVE identity of this form.
     pub const fn op(self) -> Op {
         self.0
     }
+    /// The form of a decoded or assembled instruction, including an
+    /// unavailable one, or None when it is not in these groups.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }

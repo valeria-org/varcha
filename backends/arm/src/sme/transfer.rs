@@ -12,7 +12,9 @@ use varcha_core::Result;
 /// by the vector length in bytes, using the active execution mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Address {
+    /// `[Xn|SP, Xm, LSL #s]`: a scalar index scaled by the element size.
     Index,
+    /// `[Xn|SP{, #imm, MUL VL}]`: a signed multiple of the vector length.
     Scaled,
 }
 
@@ -107,30 +109,40 @@ impl Transfer {
         Self::from_code(Op::of(i)?.code())
     }
 
+    /// The SME identity of this form.
     pub const fn op(self) -> Op {
         self.op
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.op.code()
     }
+    /// Canonical lowercase mnemonic, for example `"ld1b"` or `"stnt1d"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Number of Z registers transferred, 2 or 4.
     pub const fn count(self) -> u8 {
         self.count
     }
+    /// Register-number distance between group members: 1 for consecutive
+    /// registers, 8 for a strided pair or 4 for a strided group of four.
     pub const fn stride(self) -> u8 {
         self.stride
     }
+    /// Element size in bits: 8, 16, 32 or 64.
     pub fn element_bits(self) -> u16 {
         bits(self.size)
     }
+    /// Address form.
     pub const fn address(self) -> Address {
         self.address
     }
+    /// True for ST1 and STNT1, false for loads.
     pub fn store(self) -> bool {
         self.name.starts_with("st")
     }
+    /// True for the non-temporal LDNT1 and STNT1.
     pub fn non_temporal(self) -> bool {
         self.name.starts_with("ldnt") || self.name.starts_with("stnt")
     }

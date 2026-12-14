@@ -244,9 +244,17 @@ fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'
     }
 }
 
+/// Write the listing of an A64 instruction with default options. A64 has
+/// one assembly syntax, so `syntax` does not change the text. Errors as
+/// [`render`].
 pub fn format(i: &Instruction<'_>, syntax: varcha_core::Syntax, o: &mut dyn Write) -> Fmt {
     render(i, &mut Printer::plain(o, syntax))
 }
+/// Render through a printer with the shared options. Spans, operand slots
+/// and symbol resolution follow the printing contract. Radix, case and
+/// alias options apply; the syntax option applies only to x86. Returns an
+/// error for another target or mode, for an operand the form cannot
+/// print, or when the output fails.
 pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     if i.profile.target != Target::Arm || (!cfg!(feature = "wip-arm32") && i.profile.mode != 64) {
         return Err(core::fmt::Error);
