@@ -20,13 +20,13 @@ varcha = { path = "../varcha/crates/disasm", features = ["x86", "format", "info"
 ```
 
 ```rust
-use varcha::{Decoder, Display, Syntax, x86};
+use varcha::{Decoder, InstructionText, Syntax, x86};
 
 fn main() -> varcha::Result<()> {
     let code = [0x62, 0xf4, 0xec, 0x14, 1, 0xd8, 0xc3];
     let mut decoder = Decoder::with_ip(x86::DEFAULT, &code, 0x1000)?;
     while let Some(i) = decoder.try_decode()? {
-        println!("{:x}  {}", i.ip, Display(&i, Syntax::Intel));
+        println!("{:x}  {}", i.ip, InstructionText(&i, Syntax::Intel));
     }
     Ok(())
 }
