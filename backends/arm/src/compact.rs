@@ -116,17 +116,31 @@ impl CompactDecoder {
             if let Some(h) = a64::simd::brief(&self.profile, w)? {
                 return Ok((h, state));
             }
-            // The Advanced SIMD group never overlaps these, so the order of
-            // the general reader reduces to SME before SVE.
-            if sme::matches(w) {
-                if let Some(h) = sme::brief(&self.profile, w)? {
-                    return Ok((h, state));
-                }
-            } else if sve::matches(w) {
-                return Ok((sve::brief(&self.profile, w)?, state));
+            // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:
+            // exactly the words for which sme::matches or sve::matches holds.
+            if sve::matches(w)
+                || w & 0x9e00_0000 == 0x8000_0000
+                || w >> 24 == 0xd5 && sme::matches(w)
+            {
+                return self.scalable(source, w, ip, state);
             }
         }
         self.remainder(source, w, ip, state)
+    }
+
+    // Kept apart so that the recipe's frame stays off the path of the
+    // other extensions.
+    #[inline(never)]
+    fn scalable(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
+        // The Advanced SIMD group never overlaps these, so the order of
+        // the general reader reduces to SME before SVE.
+        if !sme::matches(w) {
+            return Ok((sve::brief(&self.profile, w)?, state));
+        }
+        match sme::brief(&self.profile, w)? {
+            Some(h) => Ok((h, state)),
+            None => self.remainder(source, w, ip, state),
+        }
     }
 
     #[inline(never)]

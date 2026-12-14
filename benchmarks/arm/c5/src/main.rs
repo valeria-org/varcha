@@ -1,15 +1,18 @@
-//! Gate C5: paired A64 decode and print timings for Varcha against fARM64
-//! and LLVM-C on every stream. Every engine must accept every word with the
-//! same boundaries, and Varcha's owned record must equal its compact view,
-//! before any timing runs.
+//! Gate C5: paired A64 decode and print timings for Varcha against fARM64,
+//! LLVM-C and optionally Capstone on every stream. Varcha, fARM64 and LLVM
+//! must accept every word with the same boundaries, and Varcha's owned
+//! record must equal its compact view, before any timing runs. Capstone's
+//! rejections are counted; its loop skips a rejected word.
 //!
-//! Usage: c5 DIR [ROUNDS] [MIN_WORDS_PER_SAMPLE] [--llvm DLL] [--samples CSV]
+//! Usage: c5 DIR [ROUNDS] [MIN_WORDS_PER_SAMPLE] [--llvm DLL] [--capstone DLL]
+//!        [--samples CSV]
 //! VARCHA_C5_STREAMS and VARCHA_C5_JOBS select comma-separated subsets.
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use varcha_a64_c5::{BASE, FULL, Stream, llvm::Disasm, load, sha256};
+use varcha_a64_c5::{BASE, FULL, Stream, capstone::Capstone, llvm::Disasm, load, sha256};
 use varcha_arm::{CompactDecoder, decode, format};
 use varcha_core::{State, Syntax};
 
@@ -17,6 +20,8 @@ use fARM64::Formatter as _;
 
 struct Ctx<'a> {
     llvm: &'a Disasm,
+    // Without and with operand details.
+    capstone: Option<[RefCell<Capstone>; 2]>,
 }
 
 fn check(s: &Stream, cx: &Ctx<'_>) {
@@ -25,6 +30,7 @@ fn check(s: &Stream, cx: &Ctx<'_>) {
     let mut text = String::new();
     let mut llvm_text = [0u8; 256];
     let mut same_text = 0usize;
+    let mut capstone_rejects = 0usize;
     let mut fd = fARM64::Decoder::new(b, BASE, fARM64::DecoderOptions::NONE);
     let mut fi = fARM64::Instruction::default();
     for at in (0..b.len()).step_by(4) {
@@ -89,6 +95,11 @@ fn check(s: &Stream, cx: &Ctx<'_>) {
         if Disasm::text(&llvm_text).trim().replace('\t', " ") == text {
             same_text += 1;
         }
+        if let Some([c, _]) = &cx.capstone
+            && c.borrow_mut().next(&src[..4], ip) != 4
+        {
+            capstone_rejects += 1;
+        }
     }
     let n = s.words();
     print!(
@@ -102,7 +113,11 @@ fn check(s: &Stream, cx: &Ctx<'_>) {
             s.dropped[0], s.dropped[1], s.dropped[2]
         );
     }
-    println!(", Varcha text equals LLVM's on {same_text}");
+    print!(", Varcha text equals LLVM's on {same_text}");
+    if cx.capstone.is_some() {
+        print!(", Capstone rejects {capstone_rejects}");
+    }
+    println!();
 }
 
 type Job = fn(&Stream, &Ctx<'_>, &mut String) -> u64;
@@ -232,7 +247,29 @@ fn llvm(s: &Stream, cx: &Ctx<'_>, _: &mut String) -> u64 {
     sum
 }
 
-const JOBS: [(&str, Job); 9] = [
+// Capstone always prints. A rejected word is skipped, as `check` reports.
+fn capstone_job(s: &Stream, c: &RefCell<Capstone>) -> u64 {
+    let mut c = c.borrow_mut();
+    let (b, mut at, mut sum) = (&s.bytes[..], 0usize, 0u64);
+    while at < b.len() {
+        let n = c.next(&b[at..], BASE + at as u64);
+        at += if n == 0 { 4 } else { n };
+        let i = c.insn();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(i.id) ^ u64::from(i.mnemonic[0]));
+        black_box(i);
+    }
+    sum
+}
+
+fn capstone(s: &Stream, cx: &Ctx<'_>, _: &mut String) -> u64 {
+    capstone_job(s, &cx.capstone.as_ref().unwrap()[0])
+}
+
+fn capstone_detail(s: &Stream, cx: &Ctx<'_>, _: &mut String) -> u64 {
+    capstone_job(s, &cx.capstone.as_ref().unwrap()[1])
+}
+
+const JOBS: [(&str, Job); 11] = [
     ("compact", compact),
     ("record", record),
     ("compact+ops", compact_operands),
@@ -242,6 +279,8 @@ const JOBS: [(&str, Job); 9] = [
     ("farm", farm),
     ("farm+print", farm_print),
     ("llvm", llvm),
+    ("capstone", capstone),
+    ("capstone+detail", capstone_detail),
 ];
 
 fn main() {
@@ -255,11 +294,17 @@ fn main() {
     let dll =
         flag("--llvm").map_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"), PathBuf::from);
     let samples_path = flag("--samples");
+    let capstone_dll = flag("--capstone").map(PathBuf::from);
     let dir = Path::new(&args[0]);
     let rounds: usize = args.get(1).map_or(7, |s| s.parse().unwrap());
     let target: usize = args.get(2).map_or(300_000, |s| s.parse().unwrap());
     let llvm = Disasm::new(&dll).unwrap();
-    let cx = Ctx { llvm: &llvm };
+    let capstone = capstone_dll
+        .map(|dll| [false, true].map(|detail| RefCell::new(Capstone::new(&dll, detail).unwrap())));
+    let cx = Ctx {
+        llvm: &llvm,
+        capstone,
+    };
     let only = std::env::var("VARCHA_C5_STREAMS").ok();
     let streams = load(dir, only.as_deref(), &llvm);
     assert!(!streams.is_empty(), "no streams in {}", dir.display());
@@ -270,6 +315,7 @@ fn main() {
     let jobs: Vec<(&str, Job)> = JOBS
         .iter()
         .copied()
+        .filter(|(name, _)| cx.capstone.is_some() || !name.starts_with("capstone"))
         .filter(|(name, _)| {
             pick.as_ref()
                 .is_none_or(|p| p.split(',').any(|x| x == *name))

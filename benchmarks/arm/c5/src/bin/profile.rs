@@ -5,6 +5,7 @@
 //! Usage: profile DIR STREAM [JOB] [TOP] [kind]
 //! JOB is compact, ops, expand or print (default compact). With `kind` the
 //! rows group by the record's internal layout kind instead of the mnemonic.
+//! A numeric last argument keeps only words of that layout kind.
 use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Instant;
@@ -24,6 +25,7 @@ fn main() {
     let d = CompactDecoder::new(FULL).unwrap();
     let mut text = String::new();
     let by_kind = args.get(5).is_some_and(|a| a == "kind");
+    let only: Option<u64> = args.get(5).and_then(|a| a.parse().ok());
     let mut groups: BTreeMap<String, (f64, usize)> = BTreeMap::new();
     let mut total = 0.0;
     const REPS: u32 = 200;
@@ -32,6 +34,9 @@ fn main() {
         let Ok((v, _)) = d.read(word, ip, State::default(), true) else {
             continue;
         };
+        if only.is_some_and(|k| v.inst().to_bits()[3] & 0xff != k) {
+            continue;
+        }
         let key = if by_kind {
             format!("kind {}", v.inst().to_bits()[3] & 0xff)
         } else {
