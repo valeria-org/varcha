@@ -63,33 +63,33 @@ The equality checks covered 24,598,228 successful decodes and 10,919,884 matchin
 
 ## Standing after this work
 
-Paired run of the original tree (`4314d51`) against `93720bc`, alternating the two binaries twice with four rounds each on core 3. Each cell is the median of the two runs' medians in ns per instruction. The iced and yaxpeax columns are from the second binary's runs.
+Paired run of the original tree (`4314d51`) against `9a58ec7`, alternating the two binaries twice with four rounds each on core 3. Each cell is the median of the two runs' medians in ns per instruction. The iced and yaxpeax columns come from the original binary. In the newer binary the plain `iced` loop ran 1 to 3 ns slower although its code is identical, while `iced+ops` did not. Such layout effects, probably the Skylake jump alignment erratum, limit every comparison here to a few percent.
 
 | Stream | iced | yaxpeax | inst | inst-next | summary | compact | full |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| mixed | 8.86 | 10.00 | 19.46 → 12.35 | 12.00 | 9.18 → 9.33 | 9.92 → 10.36 | 82.30 → 77.21 |
-| backend | 15.51 | 17.86 | 30.58 → 19.04 | 18.68 | 11.96 → 12.69 | 14.61 → 14.32 | 88.66 → 85.56 |
-| cpp | 11.02 | 13.32 | 24.50 → 15.06 | 14.52 | 10.38 → 10.68 | 12.12 → 11.89 | 85.88 → 81.08 |
-| holdout | 15.54 | 17.96 | 28.09 → 18.09 | 17.69 | 11.20 → 11.75 | 13.52 → 13.47 | 87.21 → 84.17 |
-| sse | 12.37 | 13.98 | 59.70 → 29.82 | 29.64 | 14.74 → 15.73 | 15.79 → 15.85 | 111.39 → 113.78 |
-| avx | 13.27 | 17.50 | 109.30 → 51.98 | 52.05 | 21.71 → 23.44 | 22.20 → 22.51 | 134.19 → 134.48 |
-| evex | 14.04 | 22.80 | 124.60 → 59.67 | 60.37 | 28.30 → 30.06 | 29.61 → 29.41 | 143.98 → 140.22 |
-| address16 | 9.92 | 13.13 | 99.59 → 17.08 | 17.04 | 14.13 → 12.59 | 12.46 → 12.33 | 83.02 → 84.36 |
-| arithmetic16 | 10.70 | 14.03 | 109.53 → 15.93 | 16.60 | 17.30 → 13.35 | 15.79 → 15.00 | 90.34 → 92.19 |
-| branch16 | 9.25 | 13.11 | 101.87 → 17.94 | 17.63 | 17.52 → 15.72 | 16.29 → 15.92 | 87.69 → 89.06 |
-| compiler16 | 11.41 | 11.09 | 104.50 → 15.20 | 15.29 | 14.23 → 12.29 | 13.05 → 12.89 | 86.16 → 87.34 |
-| address32 | 8.68 | 12.78 | 99.47 → 16.14 | 15.97 | 13.37 → 12.01 | 11.79 → 11.68 | 82.38 → 83.64 |
-| arithmetic32 | 10.57 | 12.78 | 109.14 → 17.03 | 16.96 | 17.77 → 13.55 | 16.20 → 15.31 | 91.46 → 91.40 |
-| branch32 | 9.78 | 10.50 | 101.33 → 17.82 | 17.73 | 17.32 → 15.62 | 16.19 → 15.80 | 88.14 → 88.22 |
-| compiler32 | 7.52 | 9.37 | 93.00 → 13.90 | 13.63 | 13.36 → 11.05 | 12.16 → 11.43 | 79.20 → 80.97 |
+| mixed | 8.79 | 9.92 | 19.55 → 12.33 | 12.41 | 9.13 → 9.01 | 9.83 → 10.12 | 80.25 → 78.42 |
+| backend | 15.37 | 17.48 | 29.91 → 19.11 | 19.18 | 11.82 → 12.31 | 14.23 → 14.41 | 87.02 → 86.68 |
+| cpp | 11.10 | 12.97 | 24.27 → 15.23 | 15.07 | 10.25 → 10.48 | 11.94 → 11.93 | 83.14 → 82.71 |
+| holdout | 15.68 | 17.52 | 28.21 → 17.98 | 17.93 | 11.04 → 11.41 | 13.48 → 13.40 | 87.07 → 84.27 |
+| sse | 12.81 | 13.64 | 59.75 → 29.37 | 29.90 | 14.64 → 14.75 | 15.46 → 15.86 | 109.81 → 111.74 |
+| avx | 13.28 | 16.67 | 106.92 → 53.36 | 53.04 | 20.94 → 21.60 | 21.52 → 22.93 | 128.93 → 133.38 |
+| evex | 13.98 | 22.49 | 121.28 → 58.67 | 58.97 | 27.39 → 27.75 | 28.72 → 28.48 | 137.46 → 135.20 |
+| address16 | 9.72 | 13.36 | 98.75 → 17.34 | 16.86 | 14.43 → 12.34 | 13.17 → 12.27 | 80.03 → 85.31 |
+| arithmetic16 | 10.46 | 14.04 | 108.72 → 15.77 | 15.79 | 17.27 → 13.09 | 15.81 → 15.02 | 87.84 → 93.21 |
+| branch16 | 9.29 | 13.20 | 101.35 → 17.18 | 16.38 | 17.50 → 15.38 | 16.48 → 15.65 | 86.78 → 88.55 |
+| compiler16 | 11.43 | 11.18 | 103.44 → 15.29 | 14.57 | 14.43 → 12.00 | 13.59 → 12.52 | 85.40 → 88.69 |
+| address32 | 8.53 | 12.82 | 98.58 → 16.19 | 15.96 | 13.54 → 11.80 | 12.19 → 11.54 | 79.87 → 84.78 |
+| arithmetic32 | 10.57 | 12.98 | 110.85 → 16.94 | 17.10 | 18.03 → 13.30 | 16.56 → 15.04 | 91.80 → 93.50 |
+| branch32 | 9.88 | 10.39 | 101.41 → 17.59 | 16.74 | 17.59 → 15.60 | 16.48 → 15.59 | 86.92 → 89.12 |
+| compiler32 | 7.71 | 9.37 | 92.76 → 13.66 | 13.27 | 13.23 → 10.90 | 12.09 → 11.23 | 78.57 → 82.09 |
 
-Gate C1 compares `inst-next` with the faster of iced and yaxpeax. No stream passes. The long-mode streams are at 1.14 to 1.36 times the faster engine, and the held-out and backend streams are below yaxpeax. The 16- and 32-bit streams are at 1.38 to 1.91 times, and the vector streams at 2.4 to 4.3 times. Gate C3 asks for `summary` at most 0.8 times iced. The held-out stream passes at 0.76 and the backend stream measured 0.80 to 0.82. Mixed and C++ are at 0.97 to 1.05, the 16/32-bit streams at 1.08 to 1.70 and the vector streams at 1.27 to 2.14.
+Gate C1 compares `inst-next` with the faster of iced and yaxpeax. No stream passes. The long-mode streams are at 1.14 to 1.41 times the faster engine. The held-out and backend streams are below yaxpeax. The 16- and 32-bit streams are at 1.30 to 1.87 times, and the vector streams at 2.3 to 4.2 times. Vector recognition alone, the `summary` column, is slower than iced's complete decode. Gate C3 asks for `summary` at most 0.8 times iced. The held-out stream passes at 0.73 and the backend stream measured 0.80 to 0.82. Mixed and C++ are at 0.94 to 1.05, the 16/32-bit streams at 1.05 to 1.66 and the vector streams at 1.15 to 1.98.
 
-Reading operands costs more than decoding them. `inst+access`, which mirrors `iced+ops`, takes 21.6 to 30.0 ns on the integer streams against 8.9 to 17.5 ns for iced, because each `Inst::operand` builds a full `Operand` value. Scalar accessors in the style of iced would need a public operand-kind type in the crate root.
+Reading operands costs more than decoding them. `inst+access`, which mirrors `iced+ops`, takes 21.2 to 29.9 ns on the integer streams against 8.9 to 17.1 ns for iced, because each `Inst::operand` builds a full `Operand` value. Scalar accessors in the style of iced need a public operand-kind type in the crate root.
 
-The general decoder (`full`) is 3 to 6% faster in long mode. In 16- and 32-bit modes it measured within 2.2% of the original in this run and at or below it in the paired run of step 6.
+The general decoder (`full`) is 0 to 3% faster in long mode. In 16- and 32-bit modes it measured 2 to 6% slower in this run, but within 1.5% of the original or faster in the paired run of step 6, with the same code. Vector `full` moved by -2 to +3%.
 
-Code size: the backend object's `.text` grows from 353,882 to 366,366 bytes and `.rdata` shrinks from 134,587 to 126,620 bytes, with one codegen unit. The `inst` loop with `decode_inst` inlined grows from 12,812 to 20,586 bytes because it inlines the one-pass legacy reader as well. Its frame shrinks from 440 to 344 bytes plus eight pushes. `x86::Inst` stays at 48 bytes.
+Code size: the backend object's `.text` grows from 353,882 to 366,366 bytes and `.rdata` shrinks from 134,587 to 126,620 bytes, with one codegen unit, measured at step 5. The `inst` loop with `decode_inst` inlined grows from 12,812 to 20,586 bytes because it inlines the one-pass legacy reader as well. Its frame shrinks from 440 to 344 bytes plus eight pushes. `x86::Inst` stays at 48 bytes.
 
 ## Optimization log
 
@@ -193,6 +193,10 @@ After step 5, the general decoder in 16- and 32-bit modes was 3 to 8% slower tha
 | address32 | 83.77, 86.19, 83.59 |
 | branch32 | 89.58, 90.88, 87.72 |
 | compiler32 | 81.56, 83.83, 80.84 |
+
+### 7. One summary head per mode
+
+After step 6 the long-mode `summary` was up to 6% slower than the original, because `summary_at` merged the heads of both inline window readers. Each mode now returns its own head, and long mode keeps its original sequence. In a three-way paired run the long-mode summaries were within 2.3% of the original, against up to 6% before, and the 16/32-bit summaries kept the step 4 gain: address16 13.98, 12.37, 12.21 and compiler32 13.05, 11.10, 11.00 ns for the original, step 6 and this step.
 
 ### Tried and rejected
 
