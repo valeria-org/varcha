@@ -240,7 +240,76 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
     })
 }
 
+// Bits 31:29, 24, 23:21 and 15:13 of an SVE memory word.
+const fn quad_key(w: u32) -> u32 {
+    (w >> 22 & 0x380) | (w >> 18 & 0x78) | (w >> 13 & 7)
+}
+
+// The SVE2.1 quadword forms of [more] under 0xfff0_e000 and 0xffe0_e000,
+// marked by [quad_key].
+const QUADWORD: [u64; 16] = {
+    const FORMS: [u32; 22] = [
+        0xa510_2000,
+        0xe500_e000,
+        0xa590_2000,
+        0xe5c0_e000,
+        0xa490_e000,
+        0xa510_e000,
+        0xa590_e000,
+        0xe440_0000,
+        0xe480_0000,
+        0xe4c0_0000,
+        0xa500_8000,
+        0xe500_4000,
+        0xa580_8000,
+        0xe5c0_4000,
+        0xa4a0_8000,
+        0xa520_8000,
+        0xa5a0_8000,
+        0xe460_0000,
+        0xe4a0_0000,
+        0xe4e0_0000,
+        0xc400_a000,
+        0xe420_2000,
+    ];
+    let mut table = [0; 16];
+    let mut n = 0;
+    while n < FORMS.len() {
+        let k = quad_key(FORMS[n]);
+        table[(k >> 6) as usize] |= 1 << (k & 63);
+        n += 1;
+    }
+    table
+};
+
+/// A necessary condition for [more]: LD1R, LD1RQ and LD1RO, the
+/// prefetches and the SVE2.1 quadword forms. The tests combine without
+/// branches.
+#[inline(always)]
+fn more_candidate(w: u32) -> bool {
+    let k = quad_key(w);
+    let quadword = QUADWORD[(k >> 6) as usize] >> (k & 63) & 1 != 0;
+    let prefetch = (w & 0xfe60_e000 == 0x8400_c000)
+        | (w & 0xffc0_8000 == 0x85c0_0000)
+        | (w & 0xbe60_e000 == 0x8400_e000)
+        | (w & 0xbfa0_8000 == 0x8420_0000)
+        | (w & 0xffe0_8000 == 0xc460_8000);
+    (w & 0xfe40_8000 == 0x8440_8000)
+        | (w & 0xfe40_e000 == 0xa400_0000)
+        | (w & 0xfe50_e000 == 0xa400_2000)
+        | (w & 16 == 0) & prefetch
+        | quadword
+}
+
+#[inline(always)]
 fn more(w: u32) -> Option<Form> {
+    if !more_candidate(w) {
+        return None;
+    }
+    more_forms(w)
+}
+
+fn more_forms(w: u32) -> Option<Form> {
     let high = (w >> 23 & 3) as u8;
     let low = (w >> 13 & 3) as u8;
     let xm = w >> 16 & 31;
@@ -405,4 +474,20 @@ fn prefetch(size: u8, addr: Arg) -> Form {
     // Read the predicate and address registers. No architecturally
     // guaranteed data access and no update to the base or index.
     form(name, [Prefetch, Pg(Policy::Filter, 10, 3), addr, End], 2).writes(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The selection reads only bits 31:13 and 4.
+    #[test]
+    fn more_candidate_is_necessary() {
+        for x in 0..1u32 << 20 {
+            let w = (x >> 1) << 13 | (x & 1) << 4;
+            if more_forms(w).is_some() {
+                assert!(more_candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

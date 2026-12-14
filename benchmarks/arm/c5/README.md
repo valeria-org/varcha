@@ -47,7 +47,7 @@ The timing arguments are rounds and the minimum words per sample. Each round rot
 | `llvm` | `LLVMDisasmInstruction` into a reused buffer, `+all` features |
 | `capstone`, `capstone+detail` | With `--capstone DLL`: `cs_disasm_iter` into a reused instruction, without and with operand details |
 
-LLVM's C interface only offers decoding and printing together, and so does Capstone's. The check counts the words Capstone rejects. Its loop skips a rejected word, so its times on a stream with rejections cover a different workload. [summarize.py](summarize.py) tabulates the medians of several `--samples` files per build. The [profile](src/bin/profile.rs) tool times each word of a stream repeatedly with warm branch history and groups the cost by mnemonic or by internal layout kind.
+LLVM's C interface only offers decoding and printing together, and so does Capstone's. The check counts the words Capstone rejects. Its loop skips a rejected word, so its times on a stream with rejections cover a different workload. [summarize.py](summarize.py) tabulates the medians of several `--samples` files per build. The [profile](src/bin/profile.rs) tool times each word of a stream repeatedly with warm branch history and groups the cost by mnemonic or by internal layout kind. The [sample](src/bin/sample.rs) tool reads a stream in a loop on one core while a second thread suspends it about every 40 µs and records its instruction pointer. `llvm-symbolizer` maps the addresses to functions, inlined frames and lines. A mispredicted branch shows up as samples at the first instructions of its target.
 
 The texts follow different conventions: LLVM prints branch targets relative to the instruction and separates the mnemonic with a tab. The check counts how many Varcha texts equal LLVM's after replacing the tab.
 
@@ -77,74 +77,80 @@ target\release\sweep.exe --threads 3                                         # e
 target\release\sweep.exe --mask 0a000000 --value 08000000 --profiles full    # loads and stores
 ```
 
-## Results, 14 December 2026
+## Results, 14 December 2026, third round
 
-Intel Core i5-9600KF, Windows x64, rustc 1.100.1, release profile with one codegen unit. Each run ran at high priority pinned to core 1 (`start /high /affinity 0x02`) while other owners' builds and a fuzz campaign kept the other cores at 85–100% load. Six runs alternated the two builds as base, new, new, base, base, new, each with seven rotating rounds and at least 300,000 words per sample. Cells are medians of the 21 samples of each build in ns per word. [Raw samples](results/round-2/) · [first round](results/) · [summary script](summarize.py)
+Intel Core i5-9600KF, Windows x64, rustc 1.100.1, release profile with one codegen unit. Each run ran at high priority, pinned to core 1 (`start /high /affinity 0x02`). Other owners' builds kept the other cores busy, and a 2^32 sweep ran at below-normal priority on cores 0, 4 and 5. Six runs alternated the builds as base, new, new, base, base, new. Each run had seven rotating rounds and at least 300,000 words per sample. Cells are medians of the 21 samples of each build, in ns per word. [Raw samples](results/round-3/) · [second round](results/round-2/) · [first round](results/) · [summary script](summarize.py)
 
-* **Base**: commit `b5cd06d`, the merged first round. Its `varcha-arm` object is identical in size to the first round's final commit `b0f84a0`.
-* **New**: commit `8fa49f6`.
-* **References**: fARM64 at `../fARM64` with `full` and LLVM-C 21.1.0 (`LLVM-C.dll` SHA-256 `9ab3481c…5c45`) with `+all`. The AArch64 Capstone 5.0.9 build of the first round was not available, so Capstone was not rerun. In the first round it printed at 700–1,004 ns per word and rejected 26 words of the Clang SME2 stream and 933 to 8,999 words of each inventory stream.
+* **Base**: commit `7f9105e`, the merged second round.
+* **New**: commit `a92dd0e`.
+* **References**: fARM64 at `../fARM64` with `full`, and LLVM-C 21.1.0 with `+all`. Capstone was not rerun, as in the second round.
 
-Reference medians agreed within 2.7% between the base and new runs. Gate comparisons use the reference figures from the new build's runs. Code layout alone moved single streams by up to 3% between builds that differ only in unrelated functions, for example the Advanced SIMD inventory by ±1 ns when the extension reader's other paths changed. Ratios within 3% of 1 are parity, not a margin.
+The fARM64 medians of the base and new runs agreed within 1.6% on eight streams, 3.0% on the mixed stream and 5.6% on the Clang SVE2 stream. LLVM's agreed within 7%. Ratios use each build's own reference figures. Code placement alone moved single streams by up to 10%. Two builds with the same instructions in the compact read loop, differing only in functions that loop does not reach, timed the backend stream at 9.1 and 10.2 ns.
 
 ### Decoding
 
-fARM64, which builds a 104-byte record with operands, is the fastest reference on every stream.
+fARM64 builds a 104-byte record with operands. It is the fastest reference on every stream.
 
 | Stream | Compact view | Owned record | fARM64 | LLVM | Compact / fARM64 |
 |---|---:|---:|---:|---:|---:|
-| backend | 10.48 → 9.52 | 10.64 → 9.85 | 18.39 | 370.25 | 0.574 → 0.518 |
-| isolated | 10.32 → 9.32 | 10.57 → 9.70 | 17.98 | 368.29 | 0.568 → 0.518 |
-| mixed | 8.76 → 6.80 | 8.68 → 7.16 | 16.38 | 384.31 | 0.521 → 0.415 |
-| simd | 10.75 → 9.01 | 10.45 → 9.11 | 16.31 | 390.25 | 0.662 → 0.552 |
-| sve | 16.70 → 12.86 | 16.77 → 12.32 | 17.55 | 404.94 | 0.957 → 0.733 |
-| sme | 22.37 → 16.98 | 22.19 → 17.27 | 19.94 | 431.73 | 1.130 → 0.852 |
-| inv-base | 50.52 → 32.10 | 50.54 → 32.44 | 31.86 | 525.03 | 1.566 → **1.008** |
-| inv-simd | 41.77 → 35.52 | 41.80 → 35.61 | 35.55 | 479.29 | 1.161 → **0.999** |
-| inv-sve | 55.23 → 43.56 | 55.26 → 43.95 | 40.65 | 600.88 | 1.352 → **1.072** |
-| inv-sme | 57.39 → 51.01 | 56.97 → 51.37 | 67.28 | 744.00 | 0.850 → 0.758 |
+| backend | 10.42 → 10.04 | 10.67 → 10.29 | 18.94 | 394.00 | 0.557 → 0.530 |
+| isolated | 10.33 → 9.94 | 10.48 → 10.25 | 18.72 | 404.12 | 0.551 → 0.531 |
+| mixed | 7.60 → 7.23 | 8.34 → 7.36 | 17.64 | 417.13 | 0.444 → 0.410 |
+| simd | 9.54 → 8.64 | 10.11 → 8.81 | 16.69 | 407.59 | 0.564 → 0.518 |
+| sve | 13.65 → 11.76 | 13.99 → 12.17 | 17.84 | 428.54 | 0.723 → 0.659 |
+| sme | 18.63 → 16.75 | 19.02 → 17.16 | 20.97 | 450.76 | 0.875 → 0.799 |
+| inv-base | 33.36 → 28.50 | 33.70 → 28.55 | 33.64 | 565.72 | 0.999 → **0.847** |
+| inv-simd | 37.21 → 31.42 | 37.49 → 31.44 | 37.10 | 517.96 | 1.018 → **0.847** |
+| inv-sve | 47.32 → 40.65 | 47.29 → 41.15 | 43.49 | 662.70 | 1.106 → **0.935** |
+| inv-sme | 55.21 → 54.01 | 54.38 → 54.21 | 69.94 | 827.64 | 0.778 → 0.772 |
 
 Reading operands and the editable record:
 
 | Stream | Compact and operands | Record and operands | Expansion | fARM64 |
 |---|---:|---:|---:|---:|
-| backend | 24.64 → 23.21 | 37.18 → 35.48 | 31.19 → 29.73 | 18.39 |
-| isolated | 24.73 → 23.29 | 37.11 → 35.59 | 31.18 → 29.92 | 17.98 |
-| mixed | 25.04 → 23.55 | 38.33 → 36.55 | 31.36 → 29.98 | 16.38 |
-| simd | 29.13 → 27.34 | 42.33 → 40.02 | 36.00 → 33.99 | 16.31 |
-| sve | 47.48 → 42.08 | 61.60 → 55.55 | 56.54 → 51.61 | 17.55 |
-| sme | 60.60 → 55.28 | 74.97 → 69.14 | 70.91 → 65.89 | 19.94 |
-| inv-base | 95.44 → 82.36 | 104.81 → 90.16 | 95.91 → 83.52 | 31.86 |
-| inv-simd | 80.77 → 74.09 | 92.55 → 85.02 | 85.37 → 78.00 | 35.55 |
-| inv-sve | 139.18 → 123.08 | 151.98 → 137.59 | 151.92 → 134.98 | 40.65 |
-| inv-sme | 124.99 → 121.04 | 141.96 → 137.55 | 137.05 → 132.05 | 67.28 |
+| backend | 24.11 → 25.01 | 35.95 → 36.25 | 30.98 → 30.20 | 18.94 |
+| isolated | 24.40 → 24.87 | 36.32 → 36.59 | 30.79 → 30.73 | 18.72 |
+| mixed | 25.21 → 25.14 | 37.59 → 36.97 | 31.38 → 30.69 | 17.64 |
+| simd | 28.88 → 28.66 | 41.13 → 40.44 | 36.14 → 34.32 | 16.69 |
+| sve | 45.57 → 44.01 | 59.52 → 56.20 | 55.38 → 52.27 | 17.84 |
+| sme | 59.44 → 57.58 | 72.39 → 71.72 | 70.96 → 67.34 | 20.97 |
+| inv-base | 87.05 → 82.60 | 97.32 → 89.63 | 89.72 → 82.37 | 33.64 |
+| inv-simd | 78.44 → 69.17 | 89.05 → 79.96 | 83.88 → 71.91 | 37.10 |
+| inv-sve | 132.80 → 124.38 | 146.88 → 139.47 | 148.74 → 136.71 | 43.49 |
+| inv-sme | 128.87 → 128.23 | 145.98 → 145.50 | 139.10 → 139.60 | 69.94 |
 
 ### Printing
 
-Varcha's column includes decoding and expansion, as LLVM's does. Extension words still expand through their family decoders, so printing changed little apart from the inventories.
+Varcha's column includes decoding and expansion, as LLVM's does.
 
 | Stream | Varcha | fARM64 | LLVM | Varcha / LLVM |
 |---|---:|---:|---:|---:|
-| backend | 155.17 → 156.47 | 88.00 | 370.25 | 0.423 |
-| isolated | 155.94 → 156.48 | 87.64 | 368.29 | 0.425 |
-| mixed | 166.90 → 168.59 | 92.95 | 384.31 | 0.439 |
-| simd | 185.48 → 186.09 | 94.64 | 390.25 | 0.477 |
-| sve | 215.35 → 208.20 | 98.46 | 404.94 | 0.514 |
-| sme | 231.71 → 226.37 | 107.88 | 431.73 | 0.524 |
-| inv-base | 303.43 → 283.08 | 154.99 | 525.03 | 0.539 |
-| inv-simd | 277.33 → 267.34 | 134.31 | 479.29 | 0.558 |
-| inv-sve | 439.63 → 415.97 | 198.43 | 600.88 | 0.692 |
-| inv-sme | 425.92 → 414.78 | 264.65 | 744.00 | 0.557 |
+| backend | 166.56 → 165.11 | 90.90 | 394.00 | 0.419 |
+| isolated | 166.24 → 166.01 | 92.53 | 404.12 | 0.411 |
+| mixed | 183.85 → 177.04 | 95.74 | 417.13 | 0.424 |
+| simd | 197.85 → 193.90 | 96.70 | 407.59 | 0.476 |
+| sve | 229.26 → 223.18 | 102.22 | 428.54 | 0.521 |
+| sme | 256.32 → 237.13 | 112.59 | 450.76 | 0.526 |
+| inv-base | 319.83 → 295.42 | 166.32 | 565.72 | 0.522 |
+| inv-simd | 293.17 → 277.03 | 141.31 | 517.96 | 0.535 |
+| inv-sve | 458.71 → 434.78 | 212.99 | 662.70 | 0.656 |
+| inv-sme | 451.11 → 440.21 | 281.37 | 827.64 | 0.532 |
 
 ### Gate C5
 
-Printing is below LLVM on all ten streams (0.42–0.69). Decoding is below fARM64 with a margin on seven streams: the four pinned compiler streams, Clang SVE2 (0.73), Clang SME2 (0.85, was 1.13) and the SME inventory (0.76). The base inventory (1.01, was 1.57) and the scalar FP and Advanced SIMD inventory (1.00, was 1.16) are at parity, within the run-to-run and layout variation. The SVE inventory is at 1.07 (was 1.35). The gate stays Partial.
+Decoding is below fARM64 on all ten streams, at most 0.935 of fARM64: 0.41–0.53 on the four compiler streams, 0.66 on Clang SVE2, 0.80 on Clang SME2, 0.85 on the base and SIMD inventories, 0.94 on the SVE inventory and 0.77 on the SME inventory. The owned record is at most 0.95 of fARM64 on every stream (0.946 on the SVE inventory). Printing is below LLVM on all ten (0.41–0.66). In the comparisons of individual steps, builds of the same code put the SVE inventory between 0.92 and 0.95. Its margin is the smallest. Capstone, which prints with every decode and was 700–1,004 ns per word in the first round, was not rerun; the gate holds against fARM64 and LLVM, the faster references.
 
-The base inventory no longer builds an editable record for any family of its candidates. In a warm per-word profile after the third step its extension words cost 22.8 ns on average against 40.5 before, and the Advanced SIMD words of the SIMD inventory 23.6 against 27.8. Timing the words of each top byte apart, in stream order, the SVE inventory averages about 33 ns against 47 ns for the whole shuffled stream: about a third of a word's cost is mispredicted dispatch between groups. In the SVE inventory a word costs 17–30 ns warm. The path into the recipe, the recipe's top-level dispatch and its lookups' decision trees each mispredict in the shuffled stream.
+Two measurements located the remaining cost. In a stream sorted by word, where neighbouring words share a form, Varcha's SVE reads cost 27.7 ns against fARM64's 20.8. In the SVE inventory restricted to one top byte, in shuffled order, Varcha was 1.04 to 1.36 times fARM64 in every group, most in the floating-point and 0x04 integer groups. fARM64 loses more than Varcha to the dispatch between groups. Varcha's deficit was work per word. The sampling profile showed that work spread thinly over the recipe and its lookups.
 
 ## Changes
 
-Each step passed the equality oracle with no difference in 5,910,594 cases, the self-consistency sweep over all 2^32 words on the four oracle profiles, and the workspace tests, clippy, rustfmt and rustdoc. Figures are compact reads in ns per word from paired pinned runs at each step, against the previous step.
+Each step passed the equality oracle with no difference in 5,910,594 cases, the self-consistency sweep over all 2^32 words on the four oracle profiles, and the workspace tests, clippy, rustfmt and rustdoc. Figures are compact reads in ns per word from paired pinned runs at each step, against the previous step. The third round's step figures come from three or four alternating runs of five rounds on the named streams.
+
+### Third round
+
+9. **Necessary conditions before compare trees** (`60971cf`). The Advanced SIMD selection called the crypto lookup and the mixed-precision selector, and tried the optional three-same extensions, before its main classes. The load and store chain tried RCW, the 64-byte and GCS stores and the atomic classes. Every SVE memory word passed the replicating loads, the prefetches and the SVE2.1 quadword forms of the transfer extras first. Each ended in a compare tree over sparse constants. Its branches depend on the word even when nothing matches, so shuffled streams mispredicted them for most words. Each family now starts with a branchless necessary condition: mask compares, a bit test over opcode bits 15:10, or for the quadword forms a bit table built in a `const` block from their codes. SVE words that SME might claim used to build the SME form to find out. A predicate now decides from the encodings. Unit tests check every condition against the selection it guards, exhaustively over the bits that selection reads. Advanced SIMD inventory 35.96 → 31.12, then base inventory 31.79 → 30.41, SVE inventory ratio 1.088 → 1.063 (SME claim) and 41.91 → 40.77 (transfer extras).
+10. **SVE words skip the common selector** (`3484105`). Every compact read called the common selector. SVE words, which it never claims, then entered the extension reader, whose prologue saves eight registers, and only then reached the SVE selection. The reader now picks the common selector or a new SVE selector with a conditional move and calls through the pointer, so the inlined read loop keeps one call site and gains no branch. Words that SME claims still go to the extension reader. SVE inventory 44.61 → 39.93, Clang SVE2 12.24 → 11.63, Clang SME2 17.43 → 16.45, backend 10.05 → 9.87, mixed 7.26 → 7.06. Variants with a branch in the reader are among the rejected attempts. The extension reader lost its SVE test.
+11. **Atomic form IDs from the word** (`a92dd0e`). A compact read of an atomic parsed the word into an operation, order and size, then re-encoded them into the form ID through a second set of matches and a search of the operation table. The single-register LSE class, the exclusive, ordered and compare-and-swap class and the RCPC unscaled class now take the form ID, availability and Should-Be-One state from the word with masks. The general decoder still parses and re-encodes. Sweeps of the three classes on the four profiles (2^23, 2^23 and 2^26 words), then of all 2^32 words, found no difference between the two. Base inventory 31.61 → 28.08, other streams unchanged.
 
 ### Second round
 
@@ -163,6 +169,18 @@ Each step passed the equality oracle with no difference in 5,910,594 cases, the 
 In the first round's own paired runs (base `29d5e53`, new `b0f84a0`), printing fell below LLVM on every stream, compact reads of the Clang SVE2 stream fell from 37.2 to 17.2 ns and of the SVE inventory from 150.6 to 58.9 ns, and the base and Advanced SIMD inventories measured 6.9% and 2.4% slower. Those samples are in [results](results/).
 
 ### Rejected attempts
+
+Third round. Times are compact reads from paired runs against the state the attempt was tried on. Code size was measured only for the head layout; none of the others reached a measurable gain.
+
+* A dense four-bit dispatch for the SVE recipe on bits 31:29 and 24, with the permutation and unary tests inside the arms. SVE inventory 45.47 → 45.99 alone, 43.35 → 42.46 together with a branchless SME claim test, and 38.89 → 38.67 on the final tree, within noise.
+* Branchless forms of the SVE unary group test (a bit test over a six-bit key) and of the integer-extension group test (a four-entry table). SVE inventory 42.13 → 43.81 and 43.06. The branches they replace sit before the recipe's top-byte dispatch and train its prediction.
+* Routing SVE words in the reader with a branch. Ahead of the selector: SVE inventory 41.36 → 39.00, but backend 10.17 → 10.43, mixed 7.22 → 7.82 and Advanced SIMD 8.94 → 9.29. Skipping only the selector: backend 10.05 → 10.72, mixed 7.22 → 8.26. Into the selector's result slot: SVE inventory 41.15 → 39.13, backend 9.99 → 10.35. After the selector returns nothing: backend 10.28 → 12.72, mixed 7.29 → 11.69.
+* An SVE arm in the selector's jump table. SVE inventory 41.36 → 41.26. With a second copy of the selector for the general decoder, the base inventory sorted by word slowed from 18.24 to 20.13.
+* Splitting the extension reader into a light dispatcher and the families. SVE inventory 42.16 → 42.33, Advanced SIMD inventory 35.33 → 36.49.
+* A three-entry selector table, indexed by the SVE test and a test for the load and store extension classes, which would send those classes straight to their families. Base inventory 30.39 → 32.26, backend 9.87 → 10.83: the indirect call's target alternates in the shuffled base inventory.
+* The selected head's word in the layout of the view's last word, so that a read stores it whole. Without extra inlining hints the owned record lost the inlining of the view's kind accessor: backend record 10.39 → 13.44, mixed 7.39 → 13.43. With the hints every stream measured slower than without the change (backend 9.96 → 10.20, base inventory 30.76 → 31.02, SVE inventory 38.84 → 39.25). The read loop's instructions were identical to those of an earlier build that had timed the backend at 9.12. Code size +1,604 bytes with the MTE and PAuth tests below.
+* Top-byte bit tests before the MTE and PAuth selections. Base inventory 31.32 → 31.06, within noise.
+* Branchless class tests before the LSUI and ordered selections. Base inventory 30.67 → 31.06.
 
 Second round. Code and read-only data are for the attempt applied to the final tree, against 350,333 and 113,701 bytes. Times are compact reads from paired runs against the state the attempt was tried on, except where marked warm.
 
@@ -195,6 +213,24 @@ Windows COFF object of `varcha-arm` with `format`, one codegen unit. Frames incl
 
 `arm::Inst`, the compact view, the decoder and the editable record stay 32, 40, 40 and 304 bytes. The second round added 11,853 code bytes, mostly the family heads and the dispatcher inlined into the extension reader, and 2,046 bytes of read-only data, mostly jump tables.
 
+Third round, measured from all `.text` and `.rdata` sections of the same object with `llvm-size`. That count gives 2,250 more read-only bytes than the figure above for step 8, so compare read-only data within this table only.
+
+| | Round 3 start | 9 | 10 | 11 |
+|---|---:|---:|---:|---:|
+| Code bytes | 350,333 | 349,909 | 349,969 | 350,953 |
+| Read-only data bytes | 115,951 | 116,071 | 116,071 | 115,999 |
+
+| Function | Code bytes before → after | Frame bytes before → after |
+|---|---:|---:|
+| `CompactDecoder::extended`, now also with the atomic briefs inlined | 9,142 → 9,761 | 312 → 296 |
+| `a64::base::scalable` (new), with the SVE brief inlined | 493 | 184 |
+| `sve::transfer::lookup`, with the extras inlined | 6,120 → 5,943 | 264 → 360 |
+| `simd::mixed::forms::vector_form` (was `vector`) | 1,429 → 1,429 | 32 → 32 |
+| `sve::recipe` | 13,764 → 13,764 | 312 → 312 |
+| `a64::base::select` | 2,389 → 2,389 | 56 → 56 |
+
+A compact SVE read stacked the extension reader and the recipe: 624 bytes. It now stacks the SVE selector and the recipe: 496 bytes. An SVE memory word adds the transfer lookup, so 888 bytes become 856.
+
 | Function | Code bytes before → after | Frame bytes before → after |
 |---|---:|---:|
 | `CompactDecoder::extended`, with the dispatcher, Advanced SIMD and SVE briefs inlined | 384 → 9,140 | 168 → 312 |
@@ -211,6 +247,6 @@ A compact SVE read previously stacked the extension reader, the scalable selecto
 
 ## Remaining work
 
-* The SVE inventory (1.07). Timed one top byte at a time it would beat fARM64; mixed, it pays for mispredicted dispatch on top of 17–30 ns of warm work per word. The recipe still builds the full 112-byte form, including the name and operand recipe, for a compact read that needs only its field mask, gates and index flag.
-* The base and Advanced SIMD inventories are at parity, within layout variation. The Advanced SIMD selector tests its classes in sequence, for example the three-same extensions before the three-same forms, and the load and store families form a chain of up to ten tests.
+* The SVE inventory (0.935) has the smallest margin. Within each top byte Varcha still does more work per word than fARM64: the recipe builds the full 112-byte form, including the name and operand recipe, for a compact read that needs only its field mask, gates and index flag.
+* Code placement moves single streams by up to 10%. Two builds with an identical read loop differed by that much on the backend stream, so step figures of a few percent are uncertain.
 * Operand reads and expansion stay above fARM64's complete decode on every stream. The 48-byte `Operand` and the 304-byte record are shared with x86.

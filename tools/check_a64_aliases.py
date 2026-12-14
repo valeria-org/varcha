@@ -1,6 +1,6 @@
 """Cross-check AARCHMRS build 751 A64 non-SYS alias children against LLVM MC 21.1.
 
-The assembly examples are handwritten. The JSON is used only to identify rows,
+The assembly examples are stated explicitly in the checker. The JSON is used only to identify rows,
 check parent bit diagrams and classify preferred versus assembly-only aliases.
 No Arm instruction is executed.
 """

@@ -9,6 +9,12 @@
 //! an undersized buffer, is hashed. OUT_FILE receives one line per decoded
 //! record with the digest of all its variants. Standard output gives the
 //! totals per section. Compare both with an earlier build.
+//!
+//! With `VARCHA_ENCODE_INST=1` every variant that packs into an `x86::Inst`
+//! is also encoded through `x86::encode_inst` and compared, result and
+//! buffer, with `x86::encode` of its `Inst::to_instruction` expansion. The
+//! digests are unchanged; each section line then ends with the number of
+//! packed variants and of differences, which must be zero.
 use std::fmt::Write as _;
 use std::io::Write as _;
 use varcha::{Error, Flow, Instruction, Memory, Operand, Profile, State, Target, named_profile, x86};
@@ -51,10 +57,34 @@ fn error_code(e: Error) -> u64 {
 struct Tally {
     ok: u64,
     errors: [u64; 16],
+    /// Compare packed records too.
+    inst: bool,
+    packed: u64,
+    differ: u64,
+}
+
+/// `encode_inst` against the encoding of the expanded record.
+fn packed(t: &mut Tally, i: &Instruction<'_>, ip: u64, cap: usize) {
+    let Ok(inst) = x86::Inst::from_instruction(i) else {
+        return;
+    };
+    let (mut a, mut b) = ([0xccu8; 16], [0xccu8; 16]);
+    let x = x86::encode_inst(&inst, i.profile, ip, &mut a[..cap]);
+    let y = x86::encode(&inst.to_instruction(i.profile, &[]), ip, &mut b[..cap]);
+    t.packed += 1;
+    if x != y || a != b {
+        t.differ += 1;
+        if t.differ <= 5 {
+            eprintln!("packed difference: {inst:?} at {ip:#x} cap {cap}: {x:?} {y:?}");
+        }
+    }
 }
 
 /// Encode one variant into a canary-filled buffer and hash the result and buffer.
 fn run(h: &mut Fnv, t: &mut Tally, i: &Instruction<'_>, ip: u64, cap: usize) {
+    if t.inst {
+        packed(t, i, ip, cap);
+    }
     let mut buf = [0xccu8; 16];
     let r = x86::encode(i, ip, &mut buf[..cap]);
     match r {
@@ -218,6 +248,7 @@ struct Section {
 
 fn section(name: String, inputs: &[(u64, Vec<u8>)], p: Profile, profiles: &[Profile], full: bool, stream: bool) -> Section {
     let mut s = Section { name, lines: String::new(), tally: Tally::default(), decoded: 0, rejected: 0, digest: 0 };
+    s.tally.inst = std::env::var_os("VARCHA_ENCODE_INST").is_some();
     let mut all = Fnv::new();
     for (index, (ip, bytes)) in inputs.iter().enumerate() {
         let mut at = 0;
@@ -298,7 +329,8 @@ fn main() {
         total.u64(s.digest);
         const KINDS: [&str; 16] = ["?", "need", "truncated", "invalid", "unsupported", "profile", "operand", "range", "capacity", "scratch", "context", "unbound", "overlap", "alignment", "overflow", "?"];
         let errors: Vec<String> = s.tally.errors.iter().enumerate().filter(|(_, n)| **n != 0).map(|(k, n)| format!("{}={n}", KINDS[k])).collect();
-        println!("{} decoded={} rejected={} ok={} {} digest={:016x}", s.name, s.decoded, s.rejected, s.tally.ok, errors.join(" "), s.digest);
+        let packed = if s.tally.inst { format!(" packed={} differ={}", s.tally.packed, s.tally.differ) } else { String::new() };
+        println!("{} decoded={} rejected={} ok={} {} digest={:016x}{packed}", s.name, s.decoded, s.rejected, s.tally.ok, errors.join(" "), s.digest);
     }
     println!("total {:016x}", total.0);
 }

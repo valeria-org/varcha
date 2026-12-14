@@ -1,4 +1,4 @@
-//! Handwritten checks independent of the archived decoder.
+//! Explicit checks independent of the archived decoder.
 #[cfg(not(feature = "wip-arm32"))]
 include!("common/rejected_profiles.rs");
 

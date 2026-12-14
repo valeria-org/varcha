@@ -384,6 +384,10 @@ fn x86_moved_address(i: &Instruction<'_>, operand: usize) -> Option<u64> {
 pub fn assemble(blocks: &[Block<'_>], map: &mut [Mapping], out: &mut [u8]) -> Outcome<usize> {
     assemble_with(blocks, map, out, Options::default())
 }
+/// As [assemble], with the branch policy and external symbols of `options`.
+/// Fails with `Profile` at the first instruction that is unavailable on its
+/// profile, has a different target than the instructions before it, or is
+/// not A64 under an A64 veneer policy.
 pub fn assemble_with(
     blocks: &[Block<'_>],
     map: &mut [Mapping],
@@ -503,12 +507,15 @@ fn check_lua_fragments(p: Profile, blocks: &[Block<'_>]) -> Outcome<()> {
     }
     Ok(())
 }
+/// Allocate the packed output and map of [assemble], as
+/// [assemble_owned_with] with default options.
 #[cfg(feature = "alloc")]
 pub fn assemble_owned(
     blocks: &[Block<'_>],
 ) -> Outcome<(alloc::vec::Vec<u8>, alloc::vec::Vec<Mapping>)> {
     assemble_owned_with(blocks, Options::default())
 }
+/// As [assemble_owned_with_pairs], without page pairs.
 #[cfg(feature = "alloc")]
 pub fn assemble_owned_with(
     blocks: &[Block<'_>],

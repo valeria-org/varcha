@@ -1,4 +1,4 @@
-//! Sweep the primary and extended selectors independently of the handwritten
+//! Sweep the primary and extended selectors independently of the explicit
 //! recipes. The external test feeds canonical text to LLVM and checks bytes.
 #![cfg(all(feature = "encode", feature = "format"))]
 mod support;

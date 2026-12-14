@@ -16,7 +16,7 @@ Arm AARCHMRS 2026-03_rel build 751 contains 292 A64 `InstructionAlias` children.
 | 284–292 | Advanced SIMD copies, logic and widening | 9 | 9 | 0 |
 | **Total** | | **269** | **231** | **38** |
 
-Each sample starts with a handwritten assembly spelling. LLVM MC 21.1.0 assembles it with `-triple=aarch64 -mattr=+all`. The checker verifies the parent bit diagram, evaluates the alias condition and preference for that word, then checks availability, length, exact replay, encoding and both Varcha renderings. It checks the original operand indices on tokens in both modes. The expression reader supports only the conditions in this pinned set. The move-wide and SVE mask preference helpers accept only the specific sample bit masks and reject other inputs.
+Each sample starts with an explicit assembly spelling. LLVM MC 21.1.0 assembles it with `-triple=aarch64 -mattr=+all`. The checker verifies the parent bit diagram, evaluates the alias condition and preference for that word, then checks availability, length, exact replay, encoding and both Varcha renderings. It checks the original operand indices on tokens in both modes. The expression reader supports only the conditions in this pinned set. The move-wide and SVE mask preference helpers accept only the specific sample bit masks and reject other inputs.
 
 The 269 words are distinct. All 231 preferred examples print the alias. The other 38 have constant-false preference in the Arm data. For example, `cbge x1, #7, #8` assembles as a `cbgt` with the comparison threshold reduced by one. The alias-free view uses the parent mnemonic in all 269 cases. LLVM reassembled both views of each word at address zero to the original four bytes, for 538 comparisons. The check uses LLVM as its text assembler. Varcha's Rust API builds typed instructions.
 
@@ -31,7 +31,7 @@ The [widening tests](tests/alias_widening.rs) cover all 12,288 zero-shift words,
 
 ## Typed alias selection
 
-The same checker supplies typed operands from the handwritten examples to `arm_select`. It uses the input spelling to choose register classes, bit widths, immediates and condition codes. It does this independently of decoded operands or form IDs.
+The same checker supplies typed operands from the explicit examples to `arm_select`. It uses the input spelling to choose register classes, bit widths, immediates and condition codes. It does this independently of decoded operands or form IDs.
 
 - Among the 93 scalar examples in rows 64–106 and 234–283, 91 select the LLVM word directly. Rows 250 and 253 use CMN and CMP with W registers and ASR #3. The pair of numeric fields (2, 3) can also denote UXTW #3. Both requests return `Context`. The two explicit forms produce distinct words, each checked against LLVM.
 - All 76 LSUI and LSE store aliases in rows 158–233 select the LLVM word from a source register and a base-only memory operand.

@@ -1,4 +1,4 @@
-//! Handwritten A64 mnemonic selection. Family constructors validate
+//! Explicit A64 mnemonic selection rules. Family constructors validate
 //! register roles, extensions, reserved fields and displacement ranges.
 use super::*;
 use branch64::TestBit;

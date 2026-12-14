@@ -19,7 +19,9 @@ pub enum PageTarget {
 /// a single unsigned-offset scalar or FP/SIMD load/store through the same Xn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PagePair {
+    /// Flat index of the ADRP. The second member is the next statement.
     pub statement: usize,
+    /// How the full target address is found.
     pub target: PageTarget,
     /// Signed byte adjustment to the resolved address, applied before splitting.
     pub addend: i64,

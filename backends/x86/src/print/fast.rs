@@ -64,55 +64,7 @@ static OPERAND: [[&str; COUNT]; 2] = [registers(&FIRST_BLOB, 1), registers(&NEXT
 /// An index register after a base.
 static PLUS: [&str; COUNT] = registers(&PLUS_BLOB, 1);
 
-/// Separator, size keyword and opening bracket of a memory operand. Entry
-/// zero has no keyword and the last one is the unknown width.
-static OPEN: [[&str; 11]; 2] = [
-    [
-        " [",
-        " byte ptr [",
-        " word ptr [",
-        " dword ptr [",
-        " fword ptr [",
-        " qword ptr [",
-        " tbyte ptr [",
-        " xmmword ptr [",
-        " ymmword ptr [",
-        " zmmword ptr [",
-        " ? ptr [",
-    ],
-    [
-        ",[",
-        ",byte ptr [",
-        ",word ptr [",
-        ",dword ptr [",
-        ",fword ptr [",
-        ",qword ptr [",
-        ",tbyte ptr [",
-        ",xmmword ptr [",
-        ",ymmword ptr [",
-        ",zmmword ptr [",
-        ",? ptr [",
-    ],
-];
-
 static SCALE: [&str; 10] = ["*0", "*1", "*2", "*3", "*4", "*5", "*6", "*7", "*8", "*9"];
-
-const fn pairs() -> [u8; 512] {
-    let digits = b"0123456789ABCDEF";
-    let mut blob = [0u8; 512];
-    let mut b = 0;
-    while b < 256 {
-        blob[2 * b] = digits[b >> 4];
-        blob[2 * b + 1] = digits[b & 15];
-        b += 1;
-    }
-    blob
-}
-
-const PAIR_BLOB: [u8; 512] = pairs();
-/// Every byte as two upper-case hex digits.
-static PAIRS: &str = text(&PAIR_BLOB);
-static DIGITS: &str = "0123456789ABCDEF";
 
 /// Write a short ASCII piece one character at a time. For a `String`
 /// each character is an inline store, where `write_str` would call
@@ -144,42 +96,19 @@ fn operand_register<W: Write + ?Sized>(out: &mut W, first: bool, id: u16) -> fmt
 }
 
 /// Fast's hexadecimal spelling: upper-case digits, a leading zero before
-/// a letter and the suffix `h`. Digits go out in pairs.
+/// a letter and the suffix `h`. Each digit is one character from a byte
+/// table, without the boundary checks of string slices.
 #[inline(always)]
 fn hex<W: Write + ?Sized>(out: &mut W, n: u64) -> fmt::Result {
-    let mut left = (67 - (n | 1).leading_zeros()) / 4;
-    let top = ((n >> ((left - 1) * 4)) & 15) as usize;
-    if left & 1 == 1 {
-        // A pair with a zero high digit supplies the leading zero.
-        put(
-            out,
-            if top > 9 {
-                &PAIRS[2 * top..2 * top + 2]
-            } else {
-                &DIGITS[top..top + 1]
-            },
-        )?;
-        left -= 1;
-    } else if top > 9 {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let digits = (67 - (n | 1).leading_zeros()) / 4;
+    if (n >> ((digits - 1) * 4)) & 15 > 9 {
         out.write_char('0')?;
     }
-    while left > 0 {
-        let b = ((n >> ((left - 2) * 4)) & 0xff) as usize;
-        out.write_str(&PAIRS[2 * b..2 * b + 2])?;
-        left -= 2;
+    for k in (0..digits).rev() {
+        out.write_char(char::from(HEX[((n >> (4 * k)) & 15) as usize]))?;
     }
     out.write_char('h')
-}
-
-/// Whether an operand can be listed here.
-#[inline(always)]
-fn listed(o: &Operand<'_>) -> bool {
-    match o {
-        Operand::Reg(_) | Operand::Imm(_) | Operand::Signed(_) | Operand::Target(_) => true,
-        // A scale is one decimal digit on every decoded record.
-        Operand::Mem(m) => m.scale < 10,
-        _ => false,
-    }
 }
 
 /// Format with the default Fast options, or return `None` without
@@ -187,22 +116,12 @@ fn listed(o: &Operand<'_>) -> bool {
 #[inline]
 pub(super) fn fast<'a, V: View<'a>, W: Write + ?Sized>(i: &V, out: &mut W) -> Option<fmt::Result> {
     let (key, size, _) = i.eligible()?;
-    // Constant operand indices keep packed reads short. A packed record
-    // reads each operand twice: once for its kind, then where it is
-    // written. Both reads cost less than one materialized array.
-    let count = i.count();
-    let ok = count < 1
-        || listed(&i.operand(0))
-            && (count < 2
-                || listed(&i.operand(1))
-                    && (count < 3
-                        || listed(&i.operand(2))
-                            && (count < 4
-                                || listed(&i.operand(3)) && (count < 5 || listed(&i.operand(4))))));
-    if !ok {
+    // A packed record reads each operand twice: once for its kind, then
+    // where it is written. Both reads cost less than one materialized array.
+    if !i.fast_operands() {
         return None;
     }
-    Some(write(i, count, key, size, out))
+    Some(write(i, i.count(), key, size, out))
 }
 
 #[inline(always)]
@@ -263,23 +182,6 @@ fn operand<'a, V: View<'a>, W: Write + ?Sized>(
     }
 }
 
-/// Index of the size keyword in `OPEN`.
-#[inline(always)]
-fn keyword(width: u16) -> usize {
-    match width {
-        8 => 1,
-        16 => 2,
-        32 => 3,
-        48 => 4,
-        64 => 5,
-        80 => 6,
-        128 => 7,
-        256 => 8,
-        512 => 9,
-        _ => 10,
-    }
-}
-
 #[inline]
 fn memory<'a, V: View<'a>, W: Write + ?Sized>(
     out: &mut W,
@@ -288,12 +190,25 @@ fn memory<'a, V: View<'a>, W: Write + ?Sized>(
     m: Memory,
     first: bool,
 ) -> fmt::Result {
-    let size = if m.width != 0 && size_shown(i, key, &m) {
-        keyword(m.width)
+    out.write_char(if first { ' ' } else { ',' })?;
+    // Each keyword is a literal, which a `String` copies in fixed-size
+    // pieces instead of a character at a time.
+    if m.width != 0 && size_shown(i, key, &m) {
+        out.write_str(match m.width {
+            8 => "byte ptr [",
+            16 => "word ptr [",
+            32 => "dword ptr [",
+            48 => "fword ptr [",
+            64 => "qword ptr [",
+            80 => "tbyte ptr [",
+            128 => "xmmword ptr [",
+            256 => "ymmword ptr [",
+            512 => "zmmword ptr [",
+            _ => "? ptr [",
+        })?;
     } else {
-        0
-    };
-    put(out, OPEN[usize::from(!first)][size])?;
+        out.write_char('[')?;
+    }
     if let Some(target) = m.target {
         // Fast lists the absolute address of a PC-relative operand.
         hex(out, target)?;
@@ -385,6 +300,5 @@ mod tests {
         assert_eq!(OPERAND[0][97], " rax");
         assert_eq!(OPERAND[1][128], ",r31");
         assert_eq!(PLUS[105], "+r8");
-        assert_eq!(&PAIRS[2 * 0xa5..2 * 0xa5 + 2], "A5");
     }
 }

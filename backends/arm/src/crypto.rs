@@ -205,6 +205,17 @@ pub fn q32(n: u8) -> Result<Operand<'static>> {
     }
 }
 
+/// A necessary condition for [lookup64] on an Advanced SIMD vector word,
+/// whose top byte is never 0xce, 0x1a or 0x9a: PMULL with 64-bit elements,
+/// the two-register AES and SHA forms, and the three-register SHA forms.
+/// The tests combine without branches.
+#[inline(always)]
+pub(crate) fn vector_candidate(w: u32) -> bool {
+    (w & 0xbfe0_fc00 == 0x0ee0_e000)
+        | (w & 0xafff_0c00 == 0x0e28_0800)
+        | (w & 0xffe0_8c00 == 0x5e00_0000)
+}
+
 pub(crate) fn lookup64(w: u32) -> Option<Op> {
     let op = match w >> 24 {
         0x4e | 0x0e | 0x5e | 0xce => {
@@ -553,4 +564,22 @@ pub fn assemble(
     }
     i.advance = 4;
     Ok(i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Neither function reads bits 9:0, so every other bit pattern of the
+    // Advanced SIMD vector words is covered.
+    #[test]
+    fn vector_candidate_is_necessary() {
+        for high in 0..1u32 << 22 {
+            let w = high << 10;
+            let vector = w & 0x9e00_0000 == 0x0e00_0000 || w & 0xde00_0000 == 0x5e00_0000;
+            if vector && lookup64(w).is_some() {
+                assert!(vector_candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

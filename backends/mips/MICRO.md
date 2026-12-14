@@ -66,7 +66,7 @@ The excluded 767 GNU signatures are MSA and MSA64 (532), D32 and D33 (161), MT32
 
 ### Independent assembly and conflicting sources
 
-The [LLVM comparison](tests/micro_extra_llvm.rs) uses `LLVM_BIN` with MIPS-enabled llc and llvm-objcopy. LLVM 23.1.5 matched 47 handwritten MIPS32r5 and 64 MIPS32r6 statements in each byte order, 222 total. It checks normalized text, typed rebuilds, emitted bytes and LLVM reassembly. The assembler here lacks microMIPS64. The [manual regression tests](tests/micro_extra.rs) cover the following differences separately.
+The [LLVM comparison](tests/micro_extra_llvm.rs) uses `LLVM_BIN` with MIPS-enabled llc and llvm-objcopy. LLVM 23.1.5 matched 47 MIPS32r5 and 64 MIPS32r6 test statements in each byte order, 222 total. It checks normalized text, typed rebuilds, emitted bytes and LLVM reassembly. The assembler here lacks microMIPS64. The [manual regression tests](tests/micro_extra.rs) cover the following differences separately.
 
 - [JIALC and JIC](https://docs.alexrp.com/mips/micromips64_insns_v6_05.pdf#page=272) use majors 40 and 32. The 6.05 manual and [QEMU 10.2.0](https://github.com/qemu/qemu/blob/v10.2.0/target/mips/tcg/micromips_translate.c.inc#L2865-L2895) agree. LLVM 23 reverses the pair.
 - [LSA and DLSA](https://docs.alexrp.com/mips/micromips64_insns_v6_05.pdf#page=300) use the operation's destination-first order `rd, rs, rt, shift`. The format line and LLVM's LSA place `rt` first. The DLSA low nine bits use 0x100 from table 11.14 because 0x104 in the drawing collides with DINSM. [ALIGN and DALIGN](https://docs.alexrp.com/mips/micromips64_insns_v6_05.pdf#page=134) take `rd, rs, rt, bp` with `rs` in bits 20–16 as drawn. LLVM reverses the ALIGN sources.

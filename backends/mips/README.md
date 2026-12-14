@@ -74,7 +74,7 @@ A second pass uses the public presets with one even-register assignment per incl
 | mips32r6-fre | 330 | 33 | 0 |
 | mips64r6 | 407 | 37 | 0 |
 
-Separately, [the LLVM test](tests/standard_llvm.rs) uses `LLVM_BIN` with MIPS-enabled llc and llvm-objcopy. LLVM 23.1.5 assembled 524 handwritten statements across the four CPU selections and two byte orders. For each order the counts were 58 MIPS32r2, 59 MIPS32r6, 70 MIPS64r2 and 75 MIPS64r6. Each run enables EVA and disables instruction reordering. Decoding must match the input text after converting absolute targets and default zero selectors to LLVM syntax. Checked reconstruction and LLVM reassembly must match the initial bytes. GNU and [literal ISA checks](tests/standard.rs) cover cases outside the LLVM sample, including pre-R6 BC2 branches, shadow GPRs, arbitrary COP2 selectors and nonzero WAIT payloads.
+Separately, [the LLVM test](tests/standard_llvm.rs) uses `LLVM_BIN` with MIPS-enabled llc and llvm-objcopy. LLVM 23.1.5 assembled 524 test statements across the four CPU selections and two byte orders. For each order the counts were 58 MIPS32r2, 59 MIPS32r6, 70 MIPS64r2 and 75 MIPS64r6. Each run enables EVA and disables instruction reordering. Decoding must match the input text after converting absolute targets and default zero selectors to LLVM syntax. Checked reconstruction and LLVM reassembly must match the initial bytes. GNU and [literal ISA checks](tests/standard.rs) cover cases outside the LLVM sample, including pre-R6 BC2 branches, shadow GPRs, arbitrary COP2 selectors and nonzero WAIT payloads.
 
 ## MIPS16e on MIPS32
 

@@ -1,4 +1,4 @@
-//! Small hand-written wire records. These need neither LuaJIT nor a fixture checkout.
+//! Small explicit wire records. These need neither LuaJIT nor a fixture checkout.
 use varcha_core::{Error, Operand};
 use varcha_lua::{BIG_ENDIAN, chunk::Constant, jit::*};
 

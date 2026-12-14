@@ -1,4 +1,4 @@
-//! Handwritten Intel/AMD pseudo-operations. Keep the final imm8 in the
+//! Explicit Intel/AMD pseudo-operations. Keep the final imm8 in the
 //! instruction so edits, exact reconstruction and formatting use the same
 //! representation as a canonical spelling.
 use super::{Error, Result, VectorMnemonic};

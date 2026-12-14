@@ -16,7 +16,7 @@ Provide architecture-specific compact records behind a unified stream and access
 
 Ordinary decoding should establish instruction identity, structural validity, length, availability and the operands needed to interpret it. Defer expanded addresses, effects, implicit register and memory usage, processor observations and printing until requested. A scanner should avoid constructing the expanded instruction. All projections must share the same parsing and validation rules. Preserve recognition of unusual and historical encodings, unsupported processor features, invalid LOCK uses, wide NOPs and all truncation, error and finality policies.
 
-Investigate direct opcode dispatch, handwritten tables, common operand layouts, compile-time specialization, prefix handling, ModRM/SIB costs, profile validation outside loops, repeated family classification, intermediate copies, branch prediction and code locality. Verify a proposed shortcut against the reference and the current decoder before using it. Keep the handwritten, dependency-free, allocator-free core. Do not generate instruction implementations.
+Investigate direct opcode dispatch, explicit tables in source, common operand layouts, compile-time specialization, prefix handling, ModRM/SIB costs, profile validation outside loops, repeated family classification, intermediate copies, branch prediction and code locality. Verify a proposed shortcut against the reference and the current decoder before using it. Keep the non-generated, dependency-free, allocator-free core. Do not generate instruction implementations.
 
 ## Measurement and review
 

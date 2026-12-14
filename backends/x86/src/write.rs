@@ -646,16 +646,103 @@ fn mod_bits(n: u8) -> u8 {
     }
 }
 
+/// Encode `i` at `ip` into `out` and return the length. The bytes are
+/// those of a checked encoding of the record's form and operands; a record
+/// the encoder cannot represent returns an error and writes nothing. An
+/// `out` too short for the encoding returns `Capacity` with the length.
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
-    if let Some(b) = plain::encode(i, ip) {
-        // As varcha_core::emit, inline.
-        let n = b.len;
-        out.get_mut(..n)
-            .ok_or(Error::Capacity(n))?
-            .copy_from_slice(&b.buf[..n]);
-        return Ok(n);
+    let mut b = Bytes::default();
+    if plain::encode(i, ip, &mut b).is_some() {
+        return commit(&b, out);
     }
     general(i, ip, out)
+}
+
+/// As varcha_core::emit, inline: two overlapping fixed-size copies
+/// instead of a call to `memcpy`.
+#[inline(always)]
+fn commit(b: &Bytes, out: &mut [u8]) -> Result<usize> {
+    let n = b.len;
+    let dst = out.get_mut(..n).ok_or(Error::Capacity(n))?;
+    let src = &b.buf;
+    if n >= 8 {
+        dst[..8].copy_from_slice(&src[..8]);
+        dst[n - 8..].copy_from_slice(&src[n - 8..n]);
+    } else if n >= 4 {
+        dst[..4].copy_from_slice(&src[..4]);
+        dst[n - 4..].copy_from_slice(&src[n - 4..n]);
+    } else {
+        for (d, s) in dst.iter_mut().zip(src) {
+            *d = *s;
+        }
+    }
+    Ok(n)
+}
+
+/// Encode a packed record under `profile`. The result, bytes and errors
+/// included, is that of `encode(&inst.to_instruction(profile, &[]), ip, out)`.
+/// Use an [`InstEncoder`] to encode many records under one profile: it
+/// checks the profile once.
+pub fn encode_inst(inst: &Inst, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+    InstEncoder::with_profile(profile).encode(inst, ip, out)
+}
+
+/// Encodes packed records under one profile.
+///
+/// Most compiled code encodes through a direct path for the plain integer
+/// and legacy SSE forms, which reads the packed fields without expanding
+/// the record. Every other record, every error included, is expanded with
+/// [`Inst::to_instruction`] and goes to [`encode`].
+///
+/// ```
+/// use varcha_x86::{CompactDecoder, DEFAULT, InstEncoder};
+/// let code = [0x48, 0x8b, 0x44, 0x24, 0x20];
+/// let i = CompactDecoder::new(DEFAULT)?.decode_inst(&code, 0x1000, true)?;
+/// let e = InstEncoder::new(DEFAULT)?;
+/// let mut out = [0u8; 15];
+/// let n = e.encode(&i, 0x2000, &mut out)?;
+/// assert_eq!(&out[..n], &code);
+/// # Ok::<(), varcha_core::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct InstEncoder {
+    profile: Profile,
+    /// The direct path serves the profile.
+    direct: bool,
+}
+
+impl InstEncoder {
+    /// An encoder for `profile`. Returns `Profile` for a profile that
+    /// [`check_profile`] rejects; [`encode_inst`] then fails the same way
+    /// for every record.
+    pub fn new(profile: Profile) -> Result<Self> {
+        check(profile)?;
+        Ok(Self::with_profile(profile))
+    }
+    #[inline(always)]
+    fn with_profile(profile: Profile) -> Self {
+        Self {
+            profile,
+            direct: plain::serves(&profile),
+        }
+    }
+    /// The profile records are encoded under.
+    pub fn profile(&self) -> Profile {
+        self.profile
+    }
+    /// Encode one record at `ip`, as [`encode_inst`] with this profile.
+    #[inline]
+    pub fn encode(&self, inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
+        let mut b = Bytes::default();
+        if self.direct && plain::encode_inst(inst, &self.profile, ip, &mut b).is_some() {
+            return commit(&b, out);
+        }
+        self.expanded(inst, ip, out)
+    }
+    #[inline(never)]
+    fn expanded(&self, inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
+        encode(&inst.to_instruction(self.profile, &[]), ip, out)
+    }
 }
 
 /// The checked encoder for every form. It owns validation and error precedence.

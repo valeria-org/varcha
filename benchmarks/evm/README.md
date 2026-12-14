@@ -38,7 +38,7 @@ A pass through the contracts has 23,671 instructions across WETH9, USDC proxy, Z
 
 ## Memory and compiler output
 
-An editable instruction occupies 304 bytes, the borrowed instruction 32 bytes, its decoder 4 bytes, and the common summary 40 bytes. A static 1,024-byte lookup projects four fields from the handwritten descriptors. The fourth byte packs the two stack counts. Both are range checked during constant evaluation. This trades an additional byte per entry for querying effects without looking up a name. The full decoder permits cross-crate inlining so a caller can discard unobserved fields.
+An editable instruction occupies 304 bytes, the borrowed instruction 32 bytes, its decoder 4 bytes, and the common summary 40 bytes. A static 1,024-byte lookup projects four fields from the explicit descriptors. The fourth byte packs the two stack counts. Both are range checked during constant evaluation. This trades an additional byte per entry for querying effects without looking up a name. The full decoder permits cross-crate inlining so a caller can discard unobserved fields.
 
 The Windows x64 probe links the same retained-summary consumer separately with each decoder. The table shows PE section virtual sizes and the scanner's local frame in bytes. The frame sums the compiler's `.seh_stackalloc` and saved-register annotations. It excludes callees and the return address. PE sizes include shared runtime code and data. A larger application may have different inlining and linker behavior.
 

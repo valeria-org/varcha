@@ -1,4 +1,4 @@
-//! Handwritten module records for features beyond Core 1.0.
+//! Explicit module records for features beyond Core 1.0.
 use varcha_core::{Error, Profile, Result};
 use varcha_wasm::{
     DEFAULT, MEMORY64, MULTI_MEMORY, MVP, RELAXED_SIMD,

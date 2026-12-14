@@ -2,7 +2,34 @@
 use super::*;
 use View::*;
 
+/// A necessary condition for [decode]: TBL and TBX, BFCVTN, FRINT32 and
+/// FRINT64, FCMLA and FCADD, and opcode bits 15:10 of the remaining
+/// three-register forms. The tests combine without branches.
+#[inline(always)]
+pub(super) fn candidate(w: u32) -> bool {
+    // 0x8400, 0x8c00, 0x9400, 0x9c00, 0xa400, 0xac00, 0xcc00, 0xec00 and
+    // 0xfc00.
+    const SAME: u64 =
+        1 << 33 | 1 << 35 | 1 << 37 | 1 << 39 | 1 << 41 | 1 << 43 | 1 << 51 | 1 << 59 | 1 << 63;
+    let code = w & 0xffe0_fc00;
+    let pair = w & 0xffff_fc00;
+    (w & 0xbfe0_8c00 == 0x0e00_0000)
+        | (pair & 0xbfff_ffff == 0x0ea1_6800)
+        | (pair & 0x9fbf_efff == 0x0e21_e800)
+        | (code & 0xbf20_e400 == 0x2e00_c400)
+        | (code & 0xbf20_ec00 == 0x2e00_e400)
+        | (SAME >> (w >> 10 & 63) & 1 != 0)
+}
+
+#[inline(always)]
 pub(super) fn decode(i: &mut Row<impl Slots>, w: u32) -> Option<Result<()>> {
+    if !candidate(w) {
+        return None;
+    }
+    matched(i, w)
+}
+
+fn matched(i: &mut Row<impl Slots>, w: u32) -> Option<Result<()>> {
     let q = w & 1 << 30 != 0;
     let size = w >> 22 & 3;
     let code = w & 0xffe0_fc00;
@@ -114,4 +141,31 @@ pub(super) fn decode(i: &mut Row<impl Slots>, w: u32) -> Option<Result<()>> {
     i.available &= i.options & feature != 0;
     three(i, w, name, views, true);
     Some(Ok(()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fields::Brief;
+
+    // The selection never reads bits 9:0.
+    #[test]
+    fn candidate_is_necessary() {
+        for high in 0..1u32 << 22 {
+            let w = high << 10;
+            let mut row = Row {
+                options: 0,
+                available: true,
+                modifiers: 0,
+                code: 0,
+                name: "",
+                reads: 0,
+                writes: 0,
+                slots: Brief,
+            };
+            if matched(&mut row, w).is_some() {
+                assert!(candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

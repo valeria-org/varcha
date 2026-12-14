@@ -1,22 +1,36 @@
 //! Inspect finalized bytes, including expanded transfers, in packed output order.
 use super::*;
 
+/// What the bytes of a [Part] hold.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum PartKind {
+    /// One encoded instruction. An expanded transfer reports one part per
+    /// emitted instruction.
     Instruction = 1,
+    /// The bytes of a Data statement.
     Data,
+    /// The fill bytes of an Align statement.
     Padding,
+    /// The inline 8-byte little-endian address of an x86 indirect expansion.
     Literal,
 }
+/// A span of the packed output that belongs to one statement. Data and
+/// Align statements report one part even when they emit no bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Part {
+    /// Flat index of the statement that emitted the bytes.
     pub statement: usize,
+    /// What the bytes hold.
     pub kind: PartKind,
+    /// Output address of the first byte, linear as in [Mapping::ip].
     pub ip: u64,
+    /// Byte offset of the first byte in the packed output.
     pub offset: usize,
+    /// Number of bytes.
     pub len: usize,
 }
+/// How a [Fixup] field encodes its target.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum FieldKind {
@@ -34,19 +48,40 @@ pub enum FieldKind {
 /// finalized encoding. Only explicitly labeled data is interpreted as an address.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fixup {
+    /// Flat index of the statement whose output holds the field.
     pub statement: usize,
+    /// How the field encodes `target`.
     pub kind: FieldKind,
+    /// Byte offset of the field in the packed output. For an Instruction
+    /// field, the offset of the whole instruction.
     pub offset: usize,
+    /// Length of the field in bytes. For an Instruction field, the length of
+    /// the whole instruction.
     pub len: usize,
+    /// The address the field is relative to. For a Relative field, the
+    /// address the displacement is added to, such as the end of an x86
+    /// instruction. For an Instruction field, the instruction's address or,
+    /// for an A64 page field, the 4 KiB page the field is relative to. Zero
+    /// for Absolute fields and for fields holding absolute bits, such as
+    /// A64 MOVZ and MOVK.
     pub base: u64,
     /// Arithmetic width for relative fixups. Zero for other field kinds.
     pub address_bits: u8,
+    /// The full address the field encodes, decoded from the output.
     pub target: u64,
+    /// The label that names the target: that of a Reference statement, or
+    /// of a page pair with a label target when visited with
+    /// [visit_layout_with_pairs]. `None` for the local edges of an
+    /// expansion and for fields the label does not name.
     pub label: Option<Label>,
 }
+/// An item that [visit_layout] reports, in packed output order. Each part
+/// precedes the fixups of the fields inside it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Record {
+    /// A span of output bytes.
     Part(Part),
+    /// An address field inside the preceding part.
     Fixup(Fixup),
 }
 

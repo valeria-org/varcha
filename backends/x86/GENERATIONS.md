@@ -1,6 +1,6 @@
 # Processor generations before CPUID
 
-Every x86 form has the processor generation that introduced it. A profile can name an earlier processor, from the 8086 to the later 80486 that added CPUID. Forms that a later generation introduced are then reported as unavailable. The [rules](src/generation.rs) are handwritten from the Intel manuals below and compared with iced's per-code `CpuidFeature` values for every form ID of the 16- and 32-bit dialect profiles.
+Every x86 form has the processor generation that introduced it. A profile can name an earlier processor, from the 8086 to the later 80486 that added CPUID. Forms that a later generation introduced are then reported as unavailable. The [rules](src/generation.rs) are written out from the Intel manuals below and compared with iced's per-code `CpuidFeature` values for every form ID of the 16- and 32-bit dialect profiles.
 
 * Default decoding recognizes a later form structurally, with the same length, operands and form ID. `available` is false.
 * Strict decoding (`STRICT_ENCODING`) returns `Error::Invalid` for it.

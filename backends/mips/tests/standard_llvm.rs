@@ -1,4 +1,4 @@
-//! Handwritten MC source. Assemble first, then compare native decoding,
+//! Explicit MC source. Assemble first, then compare native decoding,
 //! operand text, typed reconstruction and reassembly of the normalized text.
 #![cfg(all(feature = "asm", feature = "format"))]
 mod support;

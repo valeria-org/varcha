@@ -65,3 +65,5 @@ For the 128 grouped Z transfer forms, use `va_arm_sme_transfer_select` with the 
 Use `va_arm_system_id` and `va_arm_system_register` for A64 system selector fields and `va_arm_vector_effects` for supported vector and GPR masks. Use `va_arm_system_register_named` to resolve a symbolic MRS or MSR operand and `va_arm_system_pair_register` to get the corresponding MRRS or MSRR name, if any.
 
 For APX CMOVcc and CFCMOVcc, `va_x86_conditional_move` reports operand accesses given the input flags. JMPABS references appear as absolute address fields.
+
+Varcha is available under the MIT license. See `LICENSE` in this directory.

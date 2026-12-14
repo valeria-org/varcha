@@ -1,4 +1,4 @@
-//! Independent, handwritten MC cases for the integer and system additions.
+//! Independent, explicit MC cases for the integer and system additions.
 //! GNU signatures and disputed MC encodings have separate manual checks.
 #![cfg(all(feature = "asm", feature = "format", feature = "info"))]
 mod support;

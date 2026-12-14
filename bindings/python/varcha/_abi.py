@@ -1,4 +1,4 @@
-"""Handwritten bindings for the Varcha C ABI. Pointers stay inside private calls."""
+"""ctypes bindings for the Varcha C ABI. Pointers stay inside private calls."""
 from __future__ import annotations
 
 import ctypes as C
