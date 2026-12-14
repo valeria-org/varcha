@@ -54,6 +54,40 @@ fn matches_compact_streams_at_every_split() {
     }
 }
 
+// The record cursor of a compact stream visits the same records and
+// checkpoints, mixes with summaries and views, and keeps its checkpoint
+// on a failure.
+#[cfg(feature = "x86")]
+#[test]
+fn stream_records_follow_visit_records() {
+    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
+    let mut at = Checkpoint {
+        ip: 0x1000,
+        ..Default::default()
+    };
+    let (r, expected) = records(&d, STREAM, &mut at, true);
+    assert_eq!(r, Ok(expected.len()));
+    for skip in 0..expected.len() {
+        let mut s = CompactStream::with_ip(&d, STREAM, 0x1000);
+        for _ in 0..skip {
+            s.try_summary().unwrap().unwrap();
+        }
+        for (c, i) in &expected[skip..] {
+            assert_eq!(s.checkpoint(), *c);
+            assert_eq!(s.try_record(), Ok(Some(*i)));
+        }
+        assert_eq!(s.checkpoint(), at);
+        assert_eq!(s.try_record(), Ok(None));
+    }
+    let mut s = CompactStream::with_ip(&d, &STREAM[..2], 0x1000);
+    assert_eq!(s.try_record(), Err(Error::Truncated));
+    assert_eq!(s.position(), 0);
+    let mut s = CompactStream::with_ip(&d, STREAM, 0x1000);
+    assert_eq!(s.try_record().unwrap().unwrap().mnemonic(), "mov");
+    assert_eq!(s.try_decode().unwrap().unwrap().mnemonic(), "mov");
+    assert_eq!(s.try_record().unwrap().unwrap().mnemonic(), "xadd");
+}
+
 #[cfg(feature = "x86")]
 #[test]
 fn callback_errors_keep_the_cursor() {

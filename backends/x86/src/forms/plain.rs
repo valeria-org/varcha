@@ -147,6 +147,10 @@ pub(crate) const fn recipe(op: u16, g: u8, mods: u64) -> Option<(&'static str, L
         0xc6 | 0xc7 if g == 0 => ("mov", RmImm),
         0xc9 => ("leave", Empty),
         0xcc => ("int3", Empty),
+        0xe0..=0xe2 => (["loopne", "loope", "loop"][(op & 3) as usize], Relative),
+        // The name of E3 depends on the address size. Readers name it
+        // with `forms::form`.
+        0xe3 => ("jrcxz", Relative),
         0xe8 => ("call", Relative),
         0xe9 | 0xeb => ("jmp", Relative),
         0xf6 | 0xf7 if g <= 1 => ("test", RmImm),

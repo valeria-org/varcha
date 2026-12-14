@@ -139,5 +139,5 @@ fn every_default_form() {
             total += 1;
         }
     }
-    assert_eq!(total, 4498 + 4498 + 7853);
+    assert_eq!(total, 4498 + 4498 + 7861);
 }

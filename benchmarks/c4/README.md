@@ -7,7 +7,7 @@ cargo build --offline --release --manifest-path benchmarks/c4/Cargo.toml
 cmd /c start "" /b /wait /high /affinity 0x20 target\c4-bench\release\varcha-c4.exe target\inputs 5 200000
 ```
 
-Prepare `target\inputs` as described in [the packed-record benchmark](../inst/README.md). The arguments are the input folder, rounds, the minimum instructions per sample and an optional operation prefix such as `format`. The output gives the median ns per instruction for each engine and their ratio.
+Prepare `target\inputs` as described in [the packed-record benchmark](../inst/README.md). The arguments are the input folder, rounds, the minimum instructions per sample and an optional operation prefix such as `format`. `VARCHA_C4_ONLY=encode,relocate` restricts a run to the named operations. The output gives the median ns per instruction for each engine and their ratio.
 
 | Operation | Varcha | iced |
 |---|---|---|
@@ -122,3 +122,74 @@ Pinned runs on the i5-9600KF, 14 December 2026, ns per instruction:
 | holdout | 140.2 | 57.6 | 27.0 | 2.14 |
 
 The change dispatches the common integer and legacy SSE move forms directly in `analyze` and `usage` (see [USAGE.md](../../backends/x86/USAGE.md#cost)). Results are unchanged: the [effects digest](../../backends/x86/examples/effects_digest.rs) matched the previous build on all 15,957,076 records. On the backend stream `touch` alone takes 11–14 ns, because each 304-byte `Instruction` is streamed from memory, against iced's 40-byte record. `analyze` takes about 31 ns and `usage` about 52 ns when run alone. Only 1.5% of the instructions in the three large streams still take the general rules.
+
+## Encoding and relocation, 14 December 2026
+
+Same host and pinning as above, two alternating runs of the previous build (`a0e6ad8`) and this one, both with the current harness. The harness now allocates relocation storage once per stream, as the table above describes. Before this change it allocated and filled the statement slots inside every timed call, which added 100–150 ns per instruction to Varcha. Cells give Varcha / iced in ns per instruction from the second run. The first run is within 3%.
+
+| Stream | encode before | encode after | relocate before | relocate after |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 220 / 26 | 36 / 26 | 689 / 130 | 221 / 127 |
+| Rust backend | 234 / 35 | 51 / 35 | 1,133 / 248 | 361 / 235 |
+| C++ client | 236 / 30 | 47 / 30 | 1,109 / 202 | 320 / 198 |
+| Held-out Rust | 235 / 36 | 51 / 36 | 803 / 231 | 303 / 245 |
+
+Encoding is 4.6–6.0 times faster and relocation 2.6–3.5 times. Both still trail iced: encoding by 1.4–1.6×, relocation by 1.2–1.7×. Gate C4 is not met for these rows.
+
+### What changed
+
+* **Direct encoding of common forms** ([write/plain.rs](../../backends/x86/src/write/plain.rs)). The checked encoder rebuilt the form, validated it and walked the generic slot and prefix rules on every call: about 85 ns for the form and its checks, 50 for the operand slots and 58 for the prefixes. A table evaluated at compile time from the handwritten recipes now covers the plain integer forms of the primary and 0F maps, the wide NOP and the legacy SSE forms with XMM operands. Each entry holds the recipe name and operand layout, the LOCK policy, the operand size that 66h or REX.W selects in each mode and the SSE memory width. The path accepts only records the checked encoder accepts, with the same bytes. Any other record, every error included, goes to the general encoder, which keeps validation and error precedence. On the pinned streams 99.6–99.9% of instructions take the direct path. The rest are mostly UD2, CDQE, TZCNT, MOVD and MOVQ.
+* **Smaller per-call costs.** Register field checks use a table derived from the `Register` predicates. Compressed displacements divide by a power of two with a shift. Decoded mnemonics are separate copies of the recipe names, so pointer equality never holds; names are compared with word loads instead of a `memcmp` call. The general encoder and the direct path stay out of line.
+* **Layout passes** ([layout](../../crates/layout/src/lib.rs)). Passes borrow statements instead of copying the 320-byte statement and instruction values, and copy an instruction only when the pass edits it. After a pass in which every statement encoded, an instruction without relative or IP-relative operands keeps its size without being encoded again until emission. The x86 driver reports this through the new `Engine::position_independent` hook. Moved targets are searched outward from the referring statement before the binary search: the full binary search took about 90 ns per target, 15–19 ns per instruction per pass. Placement skips reading statements when none aligns, the wrap check is skipped when no instruction has a narrow address space, and group queries are skipped for x86 through `Engine::implicit_groups`.
+* **Relocation** ([relocate.rs](../../crates/disasm/src/relocate.rs)) runs the assembler's profile check on each instruction while decoding it instead of in a separate pass.
+
+Approximate effect of each step on the development runs, with the old per-call allocation still in the harness for the first three: direct integer path, encode 225–244 to 47–84 and relocate 720–1,245 to 356–777. Layout borrowing and reuse, held-out assembly 373 to 253. SSE entries, C++ encode 84 to 57. Trims, encode about 57 to 48. Target search and the fused check, relocate 15–60 lower. Alignment-free placement, 10–20 lower. Wide NOP, C++ encode about 3 lower.
+
+### Equality checks
+
+```powershell
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin encode_digest -- D:\binsnake\disassemblers\varcha\target\inputs D:\binsnake\disassemblers\varcha\target\xed-inventory\inputs.tsv target\encode_lines.txt
+```
+
+[`encode_digest`](src/bin/encode_digest.rs) decodes every instruction of the four pinned streams and every XED witness input under 26 profiles: the three modes, Knights Corner, early 16-bit, strict, MPX, historical, Cyrix and AMD branch dialects and the processor table. Each record is encoded as decoded and in edited variants: six other addresses, every output size from 0 to 15, a cleared source span, three mnemonics, availability, every modifier and form-ID bit with and without the span, 5 to 23 edits per operand and 17 profile changes. It hashes each result with its exact error and the full contents of a canary-filled buffer. About 171 million encodes of 1.7 million decoded records produce one digest line per record. The lines and the per-section summary are identical to the previous build. So is the output of `relocate_digest` for all 12 placements. The encoder comparison with iced, the per-form round trip and all workspace tests pass. Unit tests check the table against `forms::form`, `profile_size`, `invalid_mode` and the memory rules for every entry, compare the public and general encoders on about 158,000 randomized records shaped after the entries, compare the inline memory and name rules with the general ones and the hinted search with a linear search from every hint, and compare relocation with decoding followed by the checked assembler.
+
+### Cost, code size and stack
+
+`relocate_digest.exe` grows by 12.8 KB of code (381,864 to 394,616 bytes of `.text`) and 18.7 KB of read-only data (161,376 to 180,096), mostly the entry, slot and register tables. `x86::encode` used a 712-byte frame. It now uses 128 bytes and calls the direct path (296) or the general encoder (744). A record that falls back therefore needs about 160 bytes more stack than before. The layout passes no longer hold copies of statements or instructions on the stack except for edited instructions.
+
+### Where the time goes
+
+Encoding reads the 304-byte record: on these streams that alone costs 15–18 ns per instruction, against 2–5 ns when the records fit in cache. On a cache-resident subset the direct path takes 36–41 ns, spread over the profile and form checks (about 16), operands (9), prefixes and opcode (5) and fields.
+
+For the held-out stream, relocation spends about 95 ns decoding into statements, 23 on the source map, 5 on group fields, 12 per pass placing statements, 84 in its single sizing pass and 90 emitting. The Rust backend and C++ client streams need a second sizing pass, which re-encodes only the 16–25% of instructions with relative operands but still reads every statement. Of the decoding, 30–40 ns is the eager effects analysis of the general record, and the stream decoder with its 320-byte statement writes adds about 15 over a plain `x86::decode` loop.
+
+### Relocation through packed records
+
+Measured after the merge, on core 2 (`/affinity 0x04`), with five rounds of at least 200,000 instructions. `relocate`, `relocate_with`, `relocate_with_pairs` and `relocate_owned` now decode x86 input with `CompactDecoder::decode_inst` and expand each record with `Inst::to_instruction`, which computes no effects. Layout never reads effects. `CodeBlock::decode_in` still returns complete records, and the `relocate` documentation states that its scratch statements carry no x86 effects. `Inst::mnemonic` now takes the name of plain primary and 0F forms straight from the recipe, at about 1 ns instead of 17. Forms named by address size (LOOP and JCXZ, opcodes E0–E3), address-size overrides, PPX and ZU still rebuild the form.
+
+| Stream | relocate before | relocate after | iced | after / iced | encode | iced |
+|---|---:|---:|---:|---:|---:|---:|
+| Mixed Rust | 221 | 182 | 130 | 1.40 | 39.8 | 26.7 |
+| Rust backend | 361 | 326 | 228 | 1.43 | 54.8 | 36.6 |
+| C++ client | 320 | 283 | 199 | 1.42 | 46.9 | 30.9 |
+| Held-out Rust | 303 | 262 | 250 | 1.05 | 51.2 | 36.6 |
+
+Decoding one instruction into the general record took 74–80 ns through `x86::decode` with effects. Through `decode_inst` and `to_instruction` it took 61–65 ns before the mnemonic change and 44–48 ns after.
+
+Checks:
+
+* `relocate_digest` output is identical for all 12 placements.
+* The packed-record check matches all 24,598,228 decodes, including the rebuilt mnemonic.
+* [`relocate_records`](../../crates/disasm/tests/relocate_records.rs) generates 24 random x86 streams in each mode and relocates each one, plus two truncated copies of it, to one of three kinds of destination. `relocate` and `relocate_owned` must give the same bytes, mappings and failures as `decode_in` followed by `assemble`. The scratch statements must equal `decode_in`'s apart from their effects, and `decode_in`'s effects must equal `x86::decode`'s. 51 of the 216 cases relocate successfully, and the rest fail with `Range` or `Truncated`. Two mutations fail the test: `decode_in` without effects, and a shifted failure index.
+
+Merging this branch with the second decode round exposed a bug: round 2 had added opcode E3 to the plain recipes under the single name `jrcxz`, and the direct encoding table assumes a recipe name holds in every address size. The direct path then encoded `jrcxz` in 32-bit mode, where the general encoder refuses it. The unit tests of the direct table caught it after the merge. E3 now takes the general path (`b93e1e0`). `encode_digest` gives identical lines and summaries before the encoder change (`364c24f`) and after it with this fix.
+
+### Tried and not kept
+
+* **Exact replay of unchanged instructions.** Re-encoding is canonical and changes 211 instructions of the backend stream and 931 of the C++ stream, some at equal length, for example by reordering prefixes. Replay would need the sizing pass's comparison to reach emission, and the public `Mapping` has no field for it.
+* **Writing output during the final sizing pass** to skip the emission encode. A later check can still fail, and layout promises no bytes before all checks pass.
+* **Decoding relocation input into `x86::Inst`.** The caller's slots must hold the decoded statements afterwards, for example for `visit_layout`, and a packed record converts back without effects, so it saves nothing while slots keep the general record. The [follow-up](#relocation-through-packed-records) keeps this path for `relocate`, whose slots are scratch storage, and keeps complete records for `decode_in`: skipping the effects is itself the saving.
+* **Decoding with one copy per record** in relocation: no measurable change.
+* **Pointer comparison of mnemonics:** never true, as noted above.
+* **Inlining the direct path into `encode`:** the same speed and a 360-byte frame under every fallback.
+* **A runtime cache of recipes or mnemonic pointers:** it would add mutable global state to the encoder.

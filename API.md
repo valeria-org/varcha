@@ -42,16 +42,31 @@ All stream functions share one cursor contract. The first byte of the input corr
 2. **Derived data on request.** The packed record computes its mnemonic, effects and expanded form when asked.
 3. **Lossless conversion.** Packing refuses any instruction it cannot reproduce exactly, with `Error::Operand`.
 4. **Opaque C records.** The C ABI treats `va_x86_inst` as opaque 48 bytes and reads it through accessors, so the packing can change without breaking C callers.
+5. **`Instruction` stays complete.** The generic record keeps its eager effects. It is the interchange form for encoding, formatting and layout, and the full answer for callers who want everything. Code that streams many instructions should read records (`x86::Inst`, `arm::Inst`, `NativeRecord`) and ask for effects only where it needs them.
 
 ## Required before freezing
 
 | Item | Status |
 |---|---|
 | `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Done. Across all 12 presets and 3,000,000 random words, 14,513,460 records matched their compact views and 21,486,540 errors matched. |
-| Remove eager effects from the generic `Instruction`. Replace the `effects` field with an `effects(&Instruction)` query per target and in the facade, and update the C record and bindings | Open. Touches both backends, the C ABI and Python. Do it after the A64 branch merges. |
+| Eager effects in the generic `Instruction` | Decided on 14 December: kept. `Instruction` stays the complete expanded form, effects included. Fast paths use the owned records, which compute effects on request, so removing the field would break about 186 call sites and the C record without speeding up any measured path. Internal consumers that never read effects skip them: x86 relocation decodes through `x86::Inst` and expands without effects, which took relocation decoding from about 78 to 45 ns per instruction. |
 | `NativeRecord`, a runtime-dispatched owned record over both families | Done. `NativeDecoder` implements `RecordReader`. |
-| A cursor-owning record stream, so the next read does not wait on the record's length field | Open. Under evaluation by the x86 decode performance owner. |
+| A cursor-owning record stream, so the next read does not wait on the record's length field | Done. `x86::CompactDecoder::decode_inst_next` and `CompactStream::try_record`. The facade's `record_at` takes the length from the cursor. |
 | Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Open. On 14 December the `missing_docs` lint reported 2,289 items in `varcha-x86`, 826 in `varcha-arm`, 191 in `varcha`, 162 in `varcha-core` and 56 in `varcha-layout`. Schedule this after the feature and performance owners finish, since it touches every file. Prune items that should not be public first. |
-| Review names across the stream APIs (`visit`, `visit_compact`, `visit_records`, `visit_summaries`, `CompactStream`) and remove redundant entry points | Open |
-| Decide whether the inactive `wip-*` match arms in shared files stay. [WIP.md](WIP.md) currently keeps them as inert integration points. | Open |
-| A semver and form-ID stability policy. Form IDs are append-only today. | Open |
+| Review names across the stream APIs and remove redundant entry points | Reviewed on 14 December, names kept. Free visitors are named by what they deliver: `visit` for complete instructions, then `visit_summaries`, `visit_compact` and `visit_records`. Streams use the same nouns: `Decoder` and `CompactStream` offer `try_decode`, `try_summary`, `try_record` and `try_snapshot` where they apply. `NativeDecoder::visit` dispatches on the target at run time, while `visit_compact` takes a decoder type chosen at compile time, so neither duplicates the other. |
+| Decide whether the inactive `wip-*` match arms in shared files stay | Decided on 14 December: they stay. The 378 arms name no Cargo feature, so they compile to nothing in every configuration, including `--all-features`. `unexpected_cfgs` lists their names, so a misspelt `cfg` still warns. They add no public item: `Target` omits IDs 3–9. Removing them would edit most shared layout files without changing any build. |
+| A semver and form-ID stability policy | Done. See [Stability](#stability) below. Each backend's `tests/form_identity.rs` enforces the form-ID locks. |
+
+## Stability
+
+These rules apply from the 0.1.0 release.
+
+**Rust versions.** All crates share one version and follow Cargo's rules for 0.x releases. A 0.1.x release adds items and fixes bugs; anything that breaks a caller waits for 0.2. Exhaustive public enums gain variants only in a minor release: `Error`, `Operand`, `Flow`, `Syntax`, `Statement`, `BranchPolicy`, `Expansion`, `TokenKind`, `Role`, `ReferenceKind`, `Radix`, `x86::OpKind` and `x86::Condition`. `Target`, `NativeDecoder`, `NativeView` and `NativeRecord` are `#[non_exhaustive]` and can gain variants in a patch release, so a new backend does not break callers. The minimum supported Rust version is 1.97. Rust 1.88 fails to build the product crates, and 1.97.1 is the oldest installed toolchain that builds them.
+
+**Form IDs.** A published form ID keeps its meaning in every later release and is never reused. New forms take new IDs. Form IDs are built from encoding fields, not table positions, so adding a form cannot renumber others. [`backends/x86/FORMS.psv`](backends/x86/FORMS.psv) locks 17,410 x86 IDs: 4,595, 4,594 and 8,221 in 16-, 32- and 64-bit mode, each with the first dialect profile that has it and its mnemonic. [`backends/arm/FORMS.psv`](backends/arm/FORMS.psv) locks 7,648 A64 IDs, each with a representative word and its mnemonic. Rows may be appended and never changed or removed. `tests/form_identity.rs` in each backend resolves every row again. The x86 release-mode walk and the A64 effects ledger report forms that are not locked yet. Set `VARCHA_LOCK_APPEND` to append them. A form that becomes unavailable or reserved keeps its row.
+
+**Decoded results.** A 0.1.x release changes decoded lengths, form IDs, operands or availability only to correct them against the independent references, and lists each change with its evidence. Formatted text is checked by reassembly, but its exact spelling is not frozen. Formatting options select the stable conventions.
+
+**Records.** `x86::Inst`, `arm::Inst`, `Snapshot` and the C records `va_x86_inst` and `va_arm_inst` are in-memory values, not a storage format. Their layout, including the output of `arm::Inst::to_bits`, can change in any release. To keep an instruction, store its bytes, profile and address.
+
+**C, C++ and Python.** Callers check `va_version() == VA_ABI_VERSION` before using the library, so a header always pairs with the library it came with. The ABI version, now 5, increases whenever a function, record or enum value changes or disappears. A 0.1.x release only adds exports and keeps the version. [`tools/verify.py`](tools/verify.py) runs [`check_rust_abi.py`](tools/check_rust_abi.py), which compares the header with the Rust definitions. [`check_native_abi.py`](tools/check_native_abi.py) separately compares the layouts a C compiler gives the header with the library's. The C++ header and the Python package follow the C ABI version they load.

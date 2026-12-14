@@ -33,6 +33,8 @@ The timing arguments are the input folder, rounds and the minimum instructions p
 | `inst+ops` | Packed record, then all operands expanded to `Operand` values |
 | `inst-next` | Packed record through the `decode_inst_next` cursor, which advances the position and IP itself |
 | `inst+access` | As `iced+ops`: the cursor, each `Inst::operand`, then `Inst::memory` |
+| `inst+kinds` | As `iced+ops` with the scalar accessors: the cursor, each `op_kind` and `op_register`, then the memory base, index and displacement and the immediate |
+| `stream`, `visit` | The facade record cursor `CompactStream::try_record`, and `visit_records` |
 | `inst-widths` | As `inst`, advancing by the saved widths to remove the loop-carried length dependency |
 | `summary-widths`, `compact-widths` | As `summary` and `compact`, advancing by the saved widths |
 | `full` | Generic editable `Instruction` with effects |
@@ -225,3 +227,111 @@ Each of these was measured paired against its parent and reverted.
 | Reading both window readers inline in `decode` | Long-mode view 0.5 to 1 ns faster, legacy view 2.5 to 3 ns slower |
 | Sending complete windows straight to the extended summary | Long-mode summary 0.8 to 1 ns slower |
 | Rebuilding all five operands in `Inst::operands` through the single-operand reader | `inst+ops` 1.5 to 2 ns slower |
+
+## Second round
+
+Same host, compiler and inputs as above, at high priority on core 3 (`/affinity 0x08`) while other owners built on the remaining cores. Every change was paired against its parent in alternating runs. The vector and 16/32-bit streams come from the prepared corpus described above (`sse`, `avx`, `evex` and the eight `x86-legacy` streams). [`src/bin/profile.rs`](src/bin/profile.rs) times each instruction of a stream in isolation and groups the costs by mnemonic. It finds slow paths such as general decoder fallbacks: `profile FOLDER STREAM [TOP]`, with `PROFILE_FULL=1` also timing the general decoder and `Inst::from_instruction` for instructions above 100 ns.
+
+### Standing after the second round
+
+Three alternating pairs of the original tree (`01e8532`) and `f1f343c`, three rounds each. Each cell is the median of the three runs' medians in ns per instruction. iced and yaxpeax are from the newer binary. The loop code of `inst-next` is byte-identical in both binaries except for its address, so the long-mode differences of up to 0.4 ns are layout effects.
+
+| Stream | iced | yaxpeax | inst-next | summary | compact | full |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 8.63 | 9.99 | 12.33 → 12.75 | 9.09 → 8.97 | 10.22 → 10.10 | 77.08 → 79.59 |
+| backend | 15.39 | 17.98 | 18.72 → 18.60 | 12.05 → 12.07 | 14.15 → 14.13 | 84.75 → 86.42 |
+| cpp | 11.07 | 13.39 | 14.68 → 15.03 | 10.26 → 10.34 | 11.73 → 11.92 | 80.94 → 82.01 |
+| holdout | 15.51 | 18.02 | 17.61 → 17.92 | 11.20 → 11.36 | 13.26 → 13.39 | 83.24 → 84.76 |
+| sse | 12.51 | 13.72 | 29.29 → 18.20 | 14.69 → 12.20 | 15.64 → 13.07 | 110.39 → 108.57 |
+| avx | 13.50 | 16.72 | 52.07 → 23.64 | 21.11 → 15.60 | 22.93 → 16.88 | 131.16 → 130.52 |
+| evex | 14.17 | 22.57 | 58.37 → 30.75 | 27.66 → 21.92 | 29.54 → 23.53 | 136.33 → 137.04 |
+| address16 | 9.55 | 14.54 | 16.73 → 16.52 | 12.27 → 12.16 | 12.04 → 12.12 | 85.70 → 84.49 |
+| arithmetic16 | 10.59 | 13.84 | 15.67 → 15.40 | 12.90 → 12.82 | 14.68 → 14.47 | 95.17 → 92.61 |
+| branch16 | 9.18 | 12.95 | 16.41 → 11.76 | 15.41 → 11.24 | 15.61 → 11.62 | 89.46 → 86.75 |
+| compiler16 | 11.34 | 11.10 | 14.55 → 14.61 | 11.94 → 11.88 | 12.48 → 12.49 | 88.55 → 88.27 |
+| address32 | 8.38 | 13.74 | 16.00 → 15.82 | 11.73 → 11.71 | 11.51 → 11.58 | 85.12 → 83.54 |
+| arithmetic32 | 10.27 | 13.60 | 16.80 → 16.89 | 13.18 → 13.06 | 15.01 → 14.90 | 93.37 → 93.20 |
+| branch32 | 9.68 | 11.38 | 16.67 → 11.78 | 15.34 → 11.24 | 15.68 → 11.66 | 89.87 → 86.94 |
+| compiler32 | 7.63 | 9.92 | 13.27 → 13.38 | 10.86 → 10.86 | 11.28 → 11.54 | 82.33 → 82.41 |
+
+Operand access in the same run:
+
+| Stream | iced+ops | inst+access | inst+kinds | stream |
+|---|---:|---:|---:|---:|
+| mixed | 10.09 | 22.94 → 20.84 | 15.61 | 15.26 |
+| backend | 16.89 | 29.30 → 27.13 | 21.56 | 20.65 |
+| cpp | 12.60 | 24.90 → 23.12 | 17.86 | 17.13 |
+| holdout | 16.95 | 28.51 → 26.45 | 20.61 | 19.91 |
+| sse | 13.88 | 42.29 → 27.44 | 21.80 | 20.21 |
+| avx | 14.81 | 67.33 → 34.82 | 27.48 | 25.41 |
+| evex | 15.69 | 74.02 → 42.04 | 35.20 | 32.83 |
+| address16 | 11.68 | 28.09 → 27.46 | 20.30 | 16.40 |
+| arithmetic16 | 12.21 | 27.07 → 25.56 | 19.20 | 16.41 |
+| branch16 | 10.45 | 23.28 → 18.42 | 14.05 | 12.96 |
+| compiler16 | 12.52 | 24.72 → 23.52 | 17.91 | 15.32 |
+| address32 | 10.76 | 27.38 → 26.89 | 19.37 | 15.36 |
+| arithmetic32 | 11.86 | 27.35 → 26.88 | 20.10 | 17.28 |
+| branch32 | 10.95 | 23.69 → 18.14 | 14.00 | 13.13 |
+| compiler32 | 8.70 | 21.22 → 20.99 | 16.13 | 14.61 |
+
+Gate C1 compares `inst-next` with the faster engine. No stream passes: long mode is at 1.16 to 1.48 times, 16/32-bit at 1.22 to 1.89 and vector at 1.45 to 2.17, down from 2.3 to 4.2. Gate C2, the editable `x86::Inst` at most 1.25 times iced, passes on backend (1.21), holdout (1.16) and branch32 (1.22). branch16 (1.28), compiler16 (1.29) and cpp (1.36) are the nearest misses. Gate C3, `summary` at most 0.8 times iced, passes on backend (0.78) and holdout (0.73). Mixed (1.04), cpp (0.93) and sse (0.98) are next. avx is at 1.16, evex 1.55 and the 16/32-bit streams 1.05 to 1.42.
+
+Reading every operand through the scalar accessors (`inst+kinds`) adds 2.2 to 4.5 ns to the decode. Reading them as `Operand` values (`inst+access`) added 6.9 to 15.7 ns before this round and adds 6.4 to 11.3 now. iced+ops adds 1.1 to 2.4 ns to iced. The facade record cursor (`stream`) is within 2.5 ns of the bare `decode_inst_next` cursor.
+
+Code size: the `inst`, `inst-next`, `summary` and `compact` loops and their frames are unchanged at 20,586, 19,710, 2,609 and 1,466 bytes. `extended_inst` grows from 631 to 4,547 bytes and its frame from 136 to 232 bytes, since it inlines the vector heads. `long_summary` (2,346 bytes, 120-byte frame) and `long_decode` (2,748 bytes, 152-byte frame) are new. The vector descriptor table adds 32,768 bytes of `.rdata` and the EVEX rule table 2,048. `x86::Inst` stays at 48 bytes.
+
+### 8. Map 0F vector heads from constant descriptors
+
+`read/compact/vex.rs` recognizes legacy SSE with one mandatory selector, VEX and EVEX map 0F forms in a complete long-mode window. A constant table indexed by opcode byte, form group and vector size holds each form's operand pattern, register widths, memory width and compressed displacement. It is computed at compile time from `vector::recipe_0f` and the map 0F memory-size rule, and `vector::scalar_0f` became a `const fn` for it. The record is then packed without constructing a `Form` or walking `Form::memory_size`, `disp8_scale` and `memory_bits` for each operand. Everything outside the table falls through to the packed and general readers, which keep error precedence. One test compares all 778 descriptors with the form rules, including broadcast widths. Another compares every accepted head with the packed reader's compact view, record and summary over all opcodes, selectors, widths and decorators under eight profiles.
+
+| Stream | inst-next | summary |
+|---|---:|---:|
+| sse | 29.01 → 17.69 | 14.56 → 12.27 |
+| avx | 51.45 → 23.68 | 22.35 → 15.63 |
+| evex | 58.16 → 31.51 | 27.77 → 23.04 |
+
+Other streams within 0.4 ns. A first version returned the vector record and its length from a separate out-of-line function in the long-mode branch of `decode_inst_len`. That slowed the plain integer heads by 1.2 to 4.3 ns on every scalar stream, so the vector heads now sit inside `extended_inst`, which keeps `decode_inst_len` unchanged.
+
+### 9. EVEX length and group rules inlined
+
+A 2,048-byte constant table of each opcode byte, pp and W's decorator exception class, scalar width, COMX restriction and group replaces the out-of-line `evex::length` and `evex::group` calls. A test compares it with both for every P2 byte. `evex::exceptions` became a `const fn`. evex summary 23.6 → 22.4 ns. inst-next within the run spread.
+
+### 10. Scalar operand accessors
+
+`x86::OpKind`, exported from the crate root, gives each explicit operand's kind. `Inst::op_kind`, `op_register`, `op_immediate`, `immediate`, `branch_target`, `has_memory` and `memory_base`, `memory_index`, `memory_scale`, `memory_width`, `memory_displacement` and `memory_target` read the packed fields without building an `Operand`. `operand_count` counts the kind fields with arithmetic. Counting with `count_ones` cost 4 ns more per record, because the default target lacks POPCNT; a multiply sums the 3-bit fields instead. A test checks every accessor against `operands()` for every combination of kinds. `inst+kinds` takes 15.5 ns on mixed against 12.0 for the decode alone.
+
+### 11. Record cursor in the facade
+
+`CompactStream::try_record` decodes owned records on a compact stream, mixed with views and summaries. The x86 `RecordReader::record_at` takes the length from `decode_inst_next` and is `#[inline(always)]` like the cursor it wraps. As an ordinary call it was not inlined (17.9 KB), so its record, length and state returned through memory. A facade test checks the stream against `visit_records`, including truncation and mixing.
+
+| Stream | stream before → after | visit before → after | inst-next |
+|---|---:|---:|---:|
+| mixed | 18.73 → 15.13 | 18.62 → 15.25 | 12.63 |
+| cpp | 20.93 → 16.97 | 20.69 → 16.89 | 15.00 |
+| sse | 23.77 → 20.02 | 23.73 → 20.31 | 18.30 |
+| address32 | 21.13 → 15.44 | 21.19 → 17.16 | 15.78 |
+| compiler32 | 19.03 → 14.57 | 19.00 → 15.12 | 13.28 |
+
+### 12. LOOP and JCXZ in the plain readers
+
+E0 to E3 are ordinary rel8 branches with conditional flow, but took the general reader at about 190 ns. They join the plain recipe. The general reader matches them before the plain recipe, so its result is unchanged. The plain name of E3 comes from `forms::form` with the record's modifiers, since it follows the address size. branch16 inst-next 16.95 → 11.84 ns and summary 15.59 → 11.30. branch32 17.09 → 11.85 and 15.55 → 11.30. Other streams within the run spread.
+
+### Tried and rejected in this round
+
+| Change | Result |
+|---|---|
+| Vector heads in their own out-of-line function returning record and length, called from `decode_inst_len` | Integer heads 1.2 to 4.3 ns slower on every scalar stream |
+| `Inst::operand` and `Inst::memory` through the arithmetic slot count | `inst+access` 0.9 to 3.0 ns slower than the original loops, which stay |
+| `visit_records` keeping its checkpoint in a local instead of the caller's reference | `visit` 0.4 to 1.1 ns slower |
+| A separate exit for a lone 66 in the legacy prefix scan | 16-bit streams 0.2 to 0.9 ns slower. In the same pairing the unchanged long-mode loop moved by 0.8 ns, so layout alone spans about that much. |
+| A runtime-rule head for VEX and EVEX maps 0F38 and 0F3A, like the packed broadcast reader | Not built. Release timings of the general reader on vpternlogd, vpbroadcastd r32, vpermps and cdqe: `prefixes` 20 to 39 ns, `forms::form` 13 to 36, `Form::validate` 11 to 31, `check_memory` 5 to 26, `forms::available` 6 to 28, `Inst::from_instruction` 22 to 59. The same calls in a fast path cannot approach iced. |
+
+### Branch alignment
+
+Layout moves the unchanged loops by up to about 0.8 ns between builds. One pairing built the same tree with `RUSTFLAGS="-C llvm-args=-x86-branches-within-32B-boundaries"`, which keeps jumps clear of the Skylake JCC erratum, against the ordinary build. With the flag, Varcha `inst-next` was 0.3 to 1.4 ns faster (mixed 12.85 → 11.78, backend 19.30 → 17.88, avx 24.68 → 24.07, arithmetic32 17.53 → 16.28) and `summary` within -0.5 to +0.9 ns. yaxpeax gained up to 3.2 ns (address16 14.63 → 11.44) and iced 0 to 0.7 ns. The ratios to the faster engine change little: mixed 1.46 → 1.40, and on the 16/32-bit streams yaxpeax overtakes iced. All tables here use the ordinary build.
+
+### Remaining work
+
+* Maps 0F38 and 0F3A, VEX broadcasts and the supplemental map 0F forms still take the packed reader (45 to 60 ns) or the general reader (250 to 400 ns). In the evex stream vpternlogd, vpbroadcastd r32 and vpbroadcastw r32 alone add 8.8 ns per instruction, vpermps and vinsertps 2.9 ns in avx, and shufps, movd and movq 3.5 ns in sse. Constant descriptors like step 8 need `map38::form`, `map3a::form`, their group, length and memory-size rules, `map38::broadcast_form` and `simd0f::form` as `const fn`. Those files belong to the decode coverage owner.
+* Remaining scalar fallbacks: `F3 0F BC` (tzcnt, 300 ns) and `48 98` (cdqe, 170 ns) cost backend 0.4 ns per instruction. Wide NOPs with 66 or segment prefixes and LOCK forms take the alignment and LOCK readers at 25 to 35 ns. They cost cpp about 0.35 ns per instruction.
+* The plain integer paths are throughput-bound: the width-driven jobs match the cursor jobs. To reach iced, long mode needs 14 to 32% less time per record and the 16/32-bit paths 18 to 47% less. The isolated profile puts the 16-bit address forms at 17 ns per record against 13 to 15 for long-mode moves.

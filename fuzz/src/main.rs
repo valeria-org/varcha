@@ -1,0 +1,1039 @@
+//! Varcha external differential fuzzer. See fuzz/README.md.
+mod asm;
+mod check;
+mod classify;
+mod cpu;
+mod gen_a64;
+mod gen_x86;
+mod llvm;
+mod oracle;
+mod rng;
+mod sink;
+mod stream;
+
+use check::{Ctx, Family};
+use rng::Rng;
+use sink::{AsmItem, Finding, Sink, hex, unhex};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const USAGE: &str = "\
+varcha-fuzz run --family x86|a64 [--mode 16|32|64] [--gen random|structured|corpus|mix]
+                [--seed N] [--iters N | --time SECONDS] [--threads N] [--out DIR]
+                [--corpus DIR] [--a64-corpus FILE[,FILE...]] [--stream-every N]
+                [--asm-batch N] [--no-asm] [--llvm-dll PATH] [--regressions DIR]
+varcha-fuzz case --family x86|a64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
+varcha-fuzz replay [--regressions DIR]
+";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gen {
+    Random,
+    Structured,
+    Corpus,
+    Mix,
+}
+
+impl Gen {
+    fn parse(s: &str) -> Result<Self, String> {
+        Ok(match s {
+            "random" => Gen::Random,
+            "structured" => Gen::Structured,
+            "corpus" => Gen::Corpus,
+            "mix" => Gen::Mix,
+            _ => return Err(format!("unknown generator {s}")),
+        })
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Gen::Random => "random",
+            Gen::Structured => "structured",
+            Gen::Corpus => "corpus",
+            Gen::Mix => "mix",
+        }
+    }
+}
+
+struct Config {
+    family: Family,
+    mode: u32,
+    generator: Gen,
+    seed: u64,
+    iters: Option<u64>,
+    time: Option<f64>,
+    threads: usize,
+    out: PathBuf,
+    regressions: PathBuf,
+    corpus: Option<PathBuf>,
+    a64_corpus: Vec<PathBuf>,
+    stream_every: u64,
+    asm_batch: usize,
+    reassemble: bool,
+    dll: PathBuf,
+    bytes: Option<Vec<u8>>,
+    ip: Option<u64>,
+    case_seed: Option<u64>,
+    dump: Option<PathBuf>,
+}
+
+fn parse_u64(s: &str) -> Result<u64, String> {
+    let r = if let Some(h) = s.strip_prefix("0x") {
+        u64::from_str_radix(h, 16)
+    } else {
+        s.parse()
+    };
+    r.map_err(|e| format!("{s}: {e}"))
+}
+
+fn parse_args(args: &[String]) -> Result<Config, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut c = Config {
+        family: Family::X86,
+        mode: 64,
+        generator: Gen::Mix,
+        seed: 1,
+        iters: None,
+        time: None,
+        threads: 1,
+        out: root.join("../target/fuzz"),
+        regressions: root.join("regressions"),
+        corpus: None,
+        a64_corpus: Vec::new(),
+        stream_every: 16,
+        asm_batch: 8000,
+        reassemble: true,
+        dll: PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"),
+        bytes: None,
+        ip: None,
+        case_seed: None,
+        dump: None,
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{a} needs a value"))
+        };
+        match a.as_str() {
+            "--family" => {
+                c.family = match val()?.as_str() {
+                    "x86" => Family::X86,
+                    "a64" | "arm" => Family::A64,
+                    f => return Err(format!("unknown family {f}")),
+                }
+            }
+            "--mode" => c.mode = val()?.parse().map_err(|e| format!("mode: {e}"))?,
+            "--gen" => c.generator = Gen::parse(&val()?)?,
+            "--seed" => c.seed = parse_u64(&val()?)?,
+            "--iters" => c.iters = Some(parse_u64(&val()?)?),
+            "--time" => c.time = Some(val()?.parse().map_err(|e| format!("time: {e}"))?),
+            "--threads" => c.threads = val()?.parse().map_err(|e| format!("threads: {e}"))?,
+            "--out" => c.out = PathBuf::from(val()?),
+            "--regressions" => c.regressions = PathBuf::from(val()?),
+            "--corpus" => c.corpus = Some(PathBuf::from(val()?)),
+            "--a64-corpus" => c.a64_corpus = val()?.split(',').map(PathBuf::from).collect(),
+            "--stream-every" => c.stream_every = parse_u64(&val()?)?,
+            "--asm-batch" => c.asm_batch = val()?.parse().map_err(|e| format!("asm-batch: {e}"))?,
+            "--no-asm" => c.reassemble = false,
+            "--llvm-dll" => c.dll = PathBuf::from(val()?),
+            "--bytes" => c.bytes = Some(unhex(&val()?).ok_or("bad hex")?),
+            "--ip" => c.ip = Some(parse_u64(&val()?)?),
+            "--case-seed" => c.case_seed = Some(parse_u64(&val()?)?),
+            "--dump" => c.dump = Some(PathBuf::from(val()?)),
+            _ => return Err(format!("unknown argument {a}\n{USAGE}")),
+        }
+    }
+    if c.family == Family::A64 {
+        c.mode = 64;
+    }
+    if !matches!(c.mode, 16 | 32 | 64) {
+        return Err("mode must be 16, 32 or 64".into());
+    }
+    if c.threads == 0 {
+        c.threads = 1;
+    }
+    Ok(c)
+}
+
+/// Shared generator inputs.
+struct Inputs {
+    x86: Option<gen_x86::Corpus>,
+    a64: Option<gen_a64::Words>,
+}
+
+fn load_inputs(c: &Config) -> Result<Inputs, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let want_corpus = matches!(c.generator, Gen::Corpus | Gen::Mix);
+    let mut inputs = Inputs {
+        x86: None,
+        a64: None,
+    };
+    if !want_corpus {
+        return Ok(inputs);
+    }
+    match c.family {
+        Family::X86 => {
+            let dir = c
+                .corpus
+                .clone()
+                .unwrap_or_else(|| root.join("../target/inputs"));
+            match gen_x86::Corpus::load_x86(&dir) {
+                Ok(x) => inputs.x86 = Some(x),
+                Err(e) if c.generator == Gen::Mix => {
+                    eprintln!("note: no x86 corpus ({e}); mix omits mutation")
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Family::A64 => {
+            let paths: Vec<&Path> = c.a64_corpus.iter().map(|p| p.as_path()).collect();
+            match gen_a64::Words::load(&paths) {
+                Ok(w) => inputs.a64 = Some(w),
+                Err(e) if c.generator == Gen::Mix => {
+                    eprintln!("note: no A64 corpus ({e}); mix omits mutation")
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(inputs)
+}
+
+/// Pick the concrete generator for one case and produce its bytes.
+fn generate(
+    family: Family,
+    mode: u32,
+    g: Gen,
+    rng: &mut Rng,
+    inputs: &Inputs,
+) -> (&'static str, Vec<u8>) {
+    let g = if g == Gen::Mix {
+        let have = match family {
+            Family::X86 => inputs.x86.is_some(),
+            Family::A64 => inputs.a64.is_some(),
+        };
+        match rng.below(if have { 3 } else { 2 }) {
+            0 => Gen::Random,
+            1 => Gen::Structured,
+            _ => Gen::Corpus,
+        }
+    } else {
+        g
+    };
+    let bytes = match (family, g) {
+        (Family::X86, Gen::Random) => gen_x86::random(rng),
+        (Family::X86, Gen::Structured) => gen_x86::structured(rng, mode),
+        (Family::X86, _) => gen_x86::corpus(rng, inputs.x86.as_ref().unwrap(), mode),
+        (Family::A64, Gen::Random) => gen_a64::random(rng).to_le_bytes().to_vec(),
+        (Family::A64, Gen::Structured) => gen_a64::structured(rng).0.to_le_bytes().to_vec(),
+        (Family::A64, _) => gen_a64::corpus(rng, inputs.a64.as_ref().unwrap())
+            .to_le_bytes()
+            .to_vec(),
+    };
+    (g.name(), bytes)
+}
+
+fn case_ip(family: Family, mode: u32, rng: &mut Rng) -> u64 {
+    let width_mask = match (family, mode) {
+        (Family::X86, 16) => 0xffff,
+        (Family::X86, 32) => 0xffff_ffff,
+        _ => u64::MAX,
+    };
+    let ip = match rng.below(4) {
+        0 => 0x1000,
+        1 => width_mask - rng.below(32),
+        _ => rng.next_u64() & width_mask,
+    };
+    match family {
+        Family::X86 => ip,
+        Family::A64 => ip & !3,
+    }
+}
+
+/// Build a stream sequence: generated instructions cut to Varcha's first
+/// instruction span, then sometimes a malformed or truncated tail.
+fn sequence(ctx: &Ctx, g: Gen, rng: &mut Rng, inputs: &Inputs) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let want = rng.range(2, 10);
+    let mut tries = 0;
+    let mut count = 0;
+    while count < want && tries < 4 * want {
+        tries += 1;
+        let (_, b) = generate(ctx.family, ctx.mode, g, rng, inputs);
+        match varcha::step(ctx.profile, &b, 0, varcha::State::default(), true) {
+            Ok((i, _)) => {
+                buf.extend_from_slice(i.bytes);
+                count += 1;
+            }
+            // Keep some malformed input inside the sequence.
+            Err(_) if rng.chance(1, 4) => {
+                let n = rng.range(1, b.len());
+                buf.extend_from_slice(&b[..n]);
+                break;
+            }
+            Err(_) => {}
+        }
+    }
+    if rng.chance(1, 4) {
+        let (_, b) = generate(ctx.family, ctx.mode, g, rng, inputs);
+        let n = rng.range(1, b.len().min(3));
+        buf.extend_from_slice(&b[..n]);
+    }
+    buf
+}
+
+thread_local! {
+    static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "panic".to_string()
+        };
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}", l.file().replace('\\', "/"), l.line()))
+            .unwrap_or_default();
+        PANIC.with(|p| *p.borrow_mut() = Some(format!("{loc}: {msg}")));
+    }));
+}
+
+fn take_panic() -> String {
+    PANIC
+        .with(|p| p.borrow_mut().take())
+        .unwrap_or_else(|| "panic".into())
+}
+
+/// Run the single-input checks in isolation, converting a panic to a finding.
+fn guarded_case(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    generator: &'static str,
+    seed: u64,
+    s: &mut Sink,
+) {
+    let mut local = Sink::default();
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        check::check(ctx, bytes, ip, generator, seed, &mut local)
+    }));
+    if r.is_err() {
+        let msg = take_panic();
+        let loc = msg.split(": ").next().unwrap_or("").to_string();
+        local.fail(
+            "panic",
+            loc,
+            format!("bytes {} mode {} ip {ip:#x}\n  {msg}", hex(bytes), ctx.mode),
+        );
+    }
+    s.merge_counts(&local.counts);
+    s.findings.extend(local.findings);
+    s.asm.extend(local.asm);
+    s.softfail.extend(local.softfail);
+}
+
+fn guarded_stream(ctx: &Ctx, bytes: &[u8], ip: u64, s: &mut Sink) {
+    let mut local = Sink::default();
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        stream::check(ctx.profile, bytes, ip, &mut local)
+    }));
+    if r.is_err() {
+        let msg = take_panic();
+        let loc = msg.split(": ").next().unwrap_or("").to_string();
+        local.fail(
+            "panic",
+            loc,
+            format!(
+                "stream bytes {} mode {} ip {ip:#x}\n  {msg}",
+                hex(bytes),
+                ctx.mode
+            ),
+        );
+    }
+    s.merge_counts(&local.counts);
+    s.findings.extend(local.findings);
+}
+
+/// A recorded failure with enough context to reproduce it.
+#[derive(Clone)]
+struct Repro {
+    kind: &'static str,
+    family: Family,
+    mode: u32,
+    ip: u64,
+    bytes: Vec<u8>,
+    syntax: Option<varcha::Syntax>,
+    finding: Finding,
+    generator: String,
+    case_seed: u64,
+    campaign_seed: u64,
+}
+
+/// Does running `kind` on `bytes` still produce a finding with this key and signature?
+fn reproduces(
+    ctx: &Ctx,
+    kind: &str,
+    bytes: &[u8],
+    ip: u64,
+    key: &str,
+    signature: Option<&str>,
+) -> bool {
+    let mut s = Sink::default();
+    match kind {
+        "stream" => guarded_stream(ctx, bytes, ip, &mut s),
+        _ => guarded_case(ctx, bytes, ip, "minimize", 0, &mut s),
+    }
+    if !s.softfail.is_empty() {
+        let mut a = llvm::scratch_assembler("min");
+        let words: Vec<Vec<u8>> = s.softfail.iter().map(|it| it.bytes.clone()).collect();
+        let status = a.a64_word_status(&words).unwrap_or_default();
+        for (k, it) in s.softfail.drain(..).enumerate() {
+            if status.get(k) != Some(&llvm::WordStatus::SoftFail) {
+                s.findings.push(Finding {
+                    key: "diff.llvm".into(),
+                    signature: it.signature,
+                    detail: it.detail,
+                });
+            }
+        }
+    }
+    s.findings
+        .iter()
+        .any(|f| f.key == key && signature.is_none_or(|sig| f.signature == sig))
+}
+
+/// Greedy minimisation: drop trailing bytes, then single bytes, then zero bytes.
+fn minimize(ctx: &Ctx, r: &mut Repro) {
+    if r.kind == "asm" || r.family == Family::A64 && r.kind == "case" {
+        return;
+    }
+    let key = r.finding.key.clone();
+    let sig = r.finding.signature.clone();
+    let strict = Some(sig.as_str());
+    let mut budget = 400;
+    let mut cur = r.bytes.clone();
+    let check = |b: &[u8], budget: &mut i32| -> bool {
+        if *budget <= 0 || b.is_empty() {
+            return false;
+        }
+        *budget -= 1;
+        reproduces(ctx, r.kind, b, r.ip, &key, strict)
+    };
+    while cur.len() > 1 && check(&cur[..cur.len() - 1], &mut budget) {
+        cur.pop();
+    }
+    let mut i = 0;
+    while i < cur.len() && cur.len() > 1 {
+        let mut c = cur.clone();
+        c.remove(i);
+        if check(&c, &mut budget) {
+            cur = c;
+        } else {
+            i += 1;
+        }
+    }
+    for i in 0..cur.len() {
+        if cur[i] != 0 {
+            let mut c = cur.clone();
+            c[i] = 0;
+            if check(&c, &mut budget) {
+                cur = c;
+            }
+        }
+    }
+    if cur != r.bytes {
+        // Re-derive the evidence for the minimised input.
+        let mut s = Sink::default();
+        match r.kind {
+            "stream" => guarded_stream(ctx, &cur, r.ip, &mut s),
+            _ => guarded_case(ctx, &cur, r.ip, "minimize", 0, &mut s),
+        }
+        if let Some(f) = s
+            .findings
+            .into_iter()
+            .find(|f| f.key == key && f.signature == sig)
+        {
+            r.finding = f;
+        }
+        r.bytes = cur;
+    }
+}
+
+fn sanitize(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(60)
+        .collect()
+}
+
+fn write_repro(dir: &Path, r: &Repro) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let name = format!(
+        "{}-{}-{}-{}-{}.repro",
+        r.family.name(),
+        r.mode,
+        sanitize(&r.finding.key),
+        sanitize(&r.finding.signature),
+        &hex(&r.bytes)[..hex(&r.bytes).len().min(24)]
+    );
+    let path = dir.join(name);
+    let mut t = String::new();
+    let _ = writeln!(
+        t,
+        "# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay"
+    );
+    let _ = writeln!(t, "kind = {}", r.kind);
+    let _ = writeln!(t, "family = {}", r.family.name());
+    let _ = writeln!(t, "mode = {}", r.mode);
+    let _ = writeln!(t, "ip = {:#x}", r.ip);
+    let _ = writeln!(t, "bytes = {}", hex(&r.bytes));
+    if let Some(s) = r.syntax {
+        let _ = writeln!(t, "syntax = {}", asm::syntax_name(s));
+    }
+    let _ = writeln!(t, "key = {}", r.finding.key);
+    let _ = writeln!(t, "signature = {}", r.finding.signature);
+    let _ = writeln!(t, "generator = {}", r.generator);
+    let _ = writeln!(t, "case_seed = {:#x}", r.case_seed);
+    let _ = writeln!(t, "campaign_seed = {:#x}", r.campaign_seed);
+    let _ = writeln!(t, "status = open");
+    let _ = writeln!(t, "evidence:");
+    for l in r.finding.detail.lines() {
+        let _ = writeln!(t, "  {l}");
+    }
+    std::fs::write(&path, t)?;
+    Ok(path)
+}
+
+#[derive(Default)]
+struct Totals {
+    counts: BTreeMap<String, u64>,
+    repros: Vec<Repro>,
+    seen: BTreeSet<(String, String)>,
+    per_key: BTreeMap<String, usize>,
+    findings: u64,
+    cpu: f64,
+    child_cpu: f64,
+    asm_runs: u64,
+    cases: u64,
+}
+
+const REPROS_PER_KEY: usize = 40;
+
+fn run(c: Config) -> Result<bool, String> {
+    install_panic_hook();
+    llvm::set_dll(c.dll.clone());
+    let inputs = Arc::new(load_inputs(&c)?);
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mc = llvm::find_llvm_mc(&c.dll);
+    let totals = Mutex::new(Totals::default());
+    let stop = AtomicBool::new(false);
+    let issued = AtomicU64::new(0);
+    let started = Instant::now();
+    let deadline = c.time.map(|t| started + Duration::from_secs_f64(t));
+    let profile_note = Mutex::new(String::new());
+    std::thread::scope(|scope| {
+        for worker in 0..c.threads {
+            let c = &c;
+            let inputs = inputs.clone();
+            let totals = &totals;
+            let stop = &stop;
+            let issued = &issued;
+            let tmp = tmp.clone();
+            let mc = mc.clone();
+            let profile_note = &profile_note;
+            scope.spawn(move || {
+                let cpu0 = cpu::thread_seconds();
+                let ctx = match Ctx::new(c.family, c.mode, c.reassemble) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        eprintln!("worker {worker}: {e}");
+                        stop.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                };
+                if worker == 0 {
+                    *profile_note.lock().unwrap() = format!("{:?}", ctx.profile);
+                }
+                let mut assembler = llvm::Assembler::new(mc, tmp, format!("w{worker}-{}", c.seed));
+                let mut sink = Sink::default();
+                let mut local_iter = 0u64;
+                let mut pending_repro: Vec<Repro> = Vec::new();
+                let mut gen_of: Vec<(&'static str, u64, u64, Vec<u8>)> = Vec::new();
+                let mut dump = c.dump.as_ref().map(|p| {
+                    let mut name = p.as_os_str().to_owned();
+                    name.push(format!(".w{worker}"));
+                    std::io::BufWriter::new(std::fs::File::create(PathBuf::from(name)).unwrap())
+                });
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(limit) = c.iters
+                        && issued.fetch_add(1, Ordering::Relaxed) >= limit
+                    {
+                        break;
+                    }
+                    if let Some(d) = deadline
+                        && local_iter % 64 == 0
+                        && Instant::now() >= d
+                    {
+                        break;
+                    }
+                    let seed = rng::case_seed(c.seed, worker as u64, local_iter);
+                    local_iter += 1;
+                    let mut rng = Rng::new(seed);
+                    let (gname, bytes) = generate(c.family, c.mode, c.generator, &mut rng, &inputs);
+                    let ip = case_ip(c.family, c.mode, &mut rng);
+                    let before = sink.findings.len();
+                    guarded_case(&ctx, &bytes, ip, gname, seed, &mut sink);
+                    sink.count(format!("cases.{gname}"));
+                    for f in &sink.findings[before..] {
+                        gen_of.push((gname, seed, ip, bytes.clone()));
+                        let _ = f;
+                    }
+                    if c.stream_every > 0 && rng.below(c.stream_every) == 0 {
+                        let buf = sequence(&ctx, c.generator, &mut rng, &inputs);
+                        let base = case_ip(c.family, c.mode, &mut rng);
+                        let before = sink.findings.len();
+                        guarded_stream(&ctx, &buf, base, &mut sink);
+                        for _ in before..sink.findings.len() {
+                            gen_of.push(("stream", seed, base, buf.clone()));
+                        }
+                    }
+                    // Turn new findings into reproducers.
+                    let new: Vec<Finding> = sink.findings.drain(..).collect();
+                    for (f, (g, sd, ip, b)) in new.into_iter().zip(gen_of.drain(..)) {
+                        pending_repro.push(Repro {
+                            kind: if g == "stream" { "stream" } else { "case" },
+                            family: c.family,
+                            mode: c.mode,
+                            ip,
+                            bytes: b,
+                            syntax: None,
+                            finding: f,
+                            generator: format!(
+                                "{}",
+                                if g == "stream" { c.generator.name() } else { g }
+                            ),
+                            case_seed: sd,
+                            campaign_seed: c.seed,
+                        });
+                    }
+                    if sink.asm.len() >= c.asm_batch || sink.softfail.len() >= 256 {
+                        flush_asm(&ctx, &mut assembler, &mut sink, &mut pending_repro, c);
+                    }
+                    if !pending_repro.is_empty() || local_iter % 4096 == 0 {
+                        publish(&ctx, c, totals, &mut sink, &mut pending_repro, &mut dump);
+                    }
+                }
+                flush_asm(&ctx, &mut assembler, &mut sink, &mut pending_repro, c);
+                publish(&ctx, c, totals, &mut sink, &mut pending_repro, &mut dump);
+                let mut t = totals.lock().unwrap();
+                t.cpu += cpu::thread_seconds() - cpu0;
+                t.child_cpu += assembler.child_cpu;
+                t.asm_runs += assembler.invocations;
+                t.cases += local_iter;
+            });
+        }
+    });
+    let wall = started.elapsed().as_secs_f64();
+    let t = totals.into_inner().unwrap();
+    let profile = profile_note.into_inner().unwrap();
+    write_summary(&c, &t, wall, &profile)
+}
+
+fn flush_asm(
+    ctx: &Ctx,
+    assembler: &mut llvm::Assembler,
+    sink: &mut Sink,
+    pending: &mut Vec<Repro>,
+    c: &Config,
+) {
+    if !sink.softfail.is_empty() {
+        let items = std::mem::take(&mut sink.softfail);
+        let words: Vec<Vec<u8>> = items.iter().map(|it| it.bytes.clone()).collect();
+        let status = assembler.a64_word_status(&words);
+        for (k, it) in items.into_iter().enumerate() {
+            match status.as_ref().map(|s| s[k]) {
+                Ok(llvm::WordStatus::SoftFail) => {
+                    sink.count("diff.llvm.llvm-softfail-unpredictable")
+                }
+                other => {
+                    sink.count("FAIL.diff.llvm");
+                    pending.push(Repro {
+                        kind: "case",
+                        family: c.family,
+                        mode: c.mode,
+                        ip: it.ip,
+                        bytes: it.bytes,
+                        syntax: None,
+                        finding: Finding {
+                            key: "diff.llvm".into(),
+                            signature: it.signature,
+                            detail: format!("{}  llvm-mc -disassemble: {other:?}", it.detail),
+                        },
+                        generator: it.generator.to_string(),
+                        case_seed: it.case_seed,
+                        campaign_seed: c.seed,
+                    })
+                }
+            }
+        }
+    }
+    if sink.asm.is_empty() {
+        return;
+    }
+    let items: Vec<AsmItem> = std::mem::take(&mut sink.asm);
+    for syntax in [
+        varcha::Syntax::Default,
+        varcha::Syntax::Intel,
+        varcha::Syntax::Gas,
+    ] {
+        let all: Vec<&AsmItem> = items.iter().filter(|it| it.syntax == syntax).collect();
+        let (branches, others): (Vec<&AsmItem>, Vec<&AsmItem>) =
+            all.iter().partition(|it| asm::is_branch(ctx, &it.bytes));
+        let mut local = Sink::default();
+        for batch in [&others, &branches] {
+            if batch.is_empty() {
+                continue;
+            }
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                asm::run_batch(ctx, assembler, syntax, batch, &mut local)
+            }));
+            if r.is_err() {
+                local.fail("panic", "asm-batch", take_panic());
+            }
+        }
+        let batch = all;
+        sink.merge_counts(&local.counts);
+        for f in local.findings {
+            // Recover the item from the evidence's byte string.
+            let item = f
+                .detail
+                .split_whitespace()
+                .nth(1)
+                .and_then(unhex)
+                .and_then(|b| batch.iter().find(|it| it.bytes == b).copied());
+            let (bytes, seed, generator) = item.map_or((Vec::new(), 0, "?"), |it| {
+                (it.bytes.clone(), it.case_seed, it.generator)
+            });
+            pending.push(Repro {
+                kind: "asm",
+                family: c.family,
+                mode: c.mode,
+                ip: asm::asm_ip(c.family),
+                bytes,
+                syntax: Some(syntax),
+                finding: f,
+                generator: generator.to_string(),
+                case_seed: seed,
+                campaign_seed: c.seed,
+            });
+        }
+    }
+}
+
+fn publish(
+    ctx: &Ctx,
+    c: &Config,
+    totals: &Mutex<Totals>,
+    sink: &mut Sink,
+    pending: &mut Vec<Repro>,
+    dump: &mut Option<std::io::BufWriter<std::fs::File>>,
+) {
+    if let Some(w) = dump.as_mut() {
+        use std::io::Write as _;
+        for r in pending.iter() {
+            let _ = writeln!(
+                w,
+                "{}\t{}\t{}\t{}",
+                r.finding.key,
+                r.finding.signature,
+                hex(&r.bytes),
+                r.finding.detail.replace('\n', " | ")
+            );
+        }
+    }
+    let counts = std::mem::take(&mut sink.counts);
+    let mut fresh = Vec::new();
+    {
+        let mut t = totals.lock().unwrap();
+        for (k, v) in &counts {
+            *t.counts.entry(k.clone()).or_default() += v;
+        }
+        for r in pending.drain(..) {
+            t.findings += 1;
+            let id = (r.finding.key.clone(), r.finding.signature.clone());
+            let n = *t.per_key.get(&r.finding.key).unwrap_or(&0);
+            if !t.seen.contains(&id) && n < REPROS_PER_KEY {
+                *t.per_key.entry(r.finding.key.clone()).or_default() += 1;
+                t.seen.insert(id);
+                fresh.push(r);
+            }
+        }
+    }
+    for mut r in fresh {
+        minimize(ctx, &mut r);
+        match write_repro(&c.regressions, &r) {
+            Ok(p) => eprintln!(
+                "FAIL {} [{}] -> {}",
+                r.finding.key,
+                r.finding.signature,
+                p.display()
+            ),
+            Err(e) => eprintln!("cannot write reproducer: {e}"),
+        }
+        totals.lock().unwrap().repros.push(r);
+    }
+}
+
+fn write_summary(c: &Config, t: &Totals, wall: f64, profile: &str) -> Result<bool, String> {
+    std::fs::create_dir_all(&c.out).map_err(|e| e.to_string())?;
+    let cpu = t.cpu + t.child_cpu;
+    let mut s = String::new();
+    let _ = writeln!(s, "# varcha-fuzz summary");
+    let _ = writeln!(s);
+    let _ = writeln!(s, "| Field | Value |");
+    let _ = writeln!(s, "|---|---|");
+    let _ = writeln!(s, "| family | {} |", c.family.name());
+    let _ = writeln!(s, "| mode | {} |", c.mode);
+    let _ = writeln!(s, "| generator | {} |", c.generator.name());
+    let _ = writeln!(s, "| campaign seed | {:#x} |", c.seed);
+    let _ = writeln!(s, "| threads | {} |", c.threads);
+    let _ = writeln!(s, "| cases | {} |", t.cases);
+    let _ = writeln!(s, "| wall seconds | {wall:.1} |");
+    let _ = writeln!(s, "| worker CPU seconds | {:.1} |", t.cpu);
+    let _ = writeln!(
+        s,
+        "| llvm-mc CPU seconds | {:.1} ({} runs) |",
+        t.child_cpu, t.asm_runs
+    );
+    let _ = writeln!(s, "| total CPU hours | {:.4} |", cpu / 3600.0);
+    let _ = writeln!(s, "| failures (unexplained) | {} |", t.findings);
+    let _ = writeln!(s, "| distinct reproducers | {} |", t.repros.len());
+    let _ = writeln!(s, "| profile | `{profile}` |");
+    let _ = writeln!(s);
+    let _ = writeln!(s, "## Counts");
+    let _ = writeln!(s);
+    let _ = writeln!(s, "| Key | Count |");
+    let _ = writeln!(s, "|---|---:|");
+    for (k, v) in &t.counts {
+        let _ = writeln!(s, "| {k} | {v} |");
+    }
+    if !t.repros.is_empty() {
+        let _ = writeln!(s);
+        let _ = writeln!(s, "## Reproducers");
+        let _ = writeln!(s);
+        for r in &t.repros {
+            let _ = writeln!(
+                s,
+                "- `{}` [{}] bytes `{}` seed `{:#x}`",
+                r.finding.key,
+                r.finding.signature,
+                hex(&r.bytes),
+                r.case_seed
+            );
+        }
+    }
+    let name = format!(
+        "summary-{}-{}-{}-{:x}.md",
+        c.family.name(),
+        c.mode,
+        c.generator.name(),
+        c.seed
+    );
+    let path = c.out.join(name);
+    std::fs::write(&path, &s).map_err(|e| e.to_string())?;
+    println!("{s}");
+    println!("summary written to {}", path.display());
+    Ok(t.findings == 0)
+}
+
+/// Run one input verbosely.
+fn run_case(c: Config) -> Result<bool, String> {
+    install_panic_hook();
+    llvm::set_dll(c.dll.clone());
+    let ctx = Ctx::new(c.family, c.mode, c.reassemble)?;
+    let inputs = load_inputs(&c)?;
+    let (gname, bytes, ip, seed) = if let Some(b) = c.bytes.clone() {
+        ("bytes", b, c.ip.unwrap_or(0x1000), 0)
+    } else {
+        let seed = c.case_seed.ok_or("--bytes or --case-seed required")?;
+        let mut rng = Rng::new(seed);
+        let (g, b) = generate(c.family, c.mode, c.generator, &mut rng, &inputs);
+        let ip = c.ip.unwrap_or_else(|| case_ip(c.family, c.mode, &mut rng));
+        (g, b, ip, seed)
+    };
+    let mut sink = Sink::default();
+    guarded_case(&ctx, &bytes, ip, gname, seed, &mut sink);
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mut assembler = llvm::Assembler::new(llvm::find_llvm_mc(&c.dll), tmp, "case".into());
+    let mut pending = Vec::new();
+    flush_asm(&ctx, &mut assembler, &mut sink, &mut pending, &c);
+    println!("bytes {} ip {ip:#x} generator {gname}", hex(&bytes));
+    println!("varcha: {}", check::describe_bytes(&ctx, &bytes, ip));
+    if let Some((n, t)) = ctx.llvm.decode(&bytes, ip) {
+        println!("llvm: {n} {t}");
+    } else {
+        println!("llvm: reject");
+    }
+    if c.family == Family::X86 {
+        println!(
+            "iced: {}",
+            oracle::iced_text(c.mode, &bytes, ip, oracle::ICED_DEFAULT)
+        );
+        println!(
+            "iced-nic: {}",
+            oracle::iced_text(c.mode, &bytes, ip, oracle::ICED_NO_INVALID_CHECK)
+        );
+        let (v, t) = oracle::yaxpeax(c.mode, &bytes);
+        println!("yaxpeax: {} {}", v.tag(), t);
+    }
+    for (k, v) in &sink.counts {
+        println!("  {k} = {v}");
+    }
+    let mut ok = sink.findings.is_empty() && pending.is_empty();
+    for f in sink
+        .findings
+        .iter()
+        .chain(pending.iter().map(|r| &r.finding))
+    {
+        println!("FAIL {} [{}]\n{}", f.key, f.signature, f.detail);
+    }
+    // Also stream-check the bytes as a sequence.
+    let mut ss = Sink::default();
+    guarded_stream(&ctx, &bytes, ip, &mut ss);
+    for f in &ss.findings {
+        ok = false;
+        println!("FAIL {} [{}]\n{}", f.key, f.signature, f.detail);
+    }
+    Ok(ok)
+}
+
+/// Re-run every reproducer. Reports which still fail.
+fn replay(c: Config) -> Result<bool, String> {
+    install_panic_hook();
+    llvm::set_dll(c.dll.clone());
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&c.regressions)
+        .map_err(|e| format!("{}: {e}", c.regressions.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "repro"))
+        .collect();
+    files.sort();
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mut contexts: BTreeMap<(String, u32), Ctx> = BTreeMap::new();
+    let (mut open, mut fixed) = (0, 0);
+    for path in &files {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let field = |name: &str| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(&format!("{name} = ")))
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string()
+        };
+        let family = if field("family") == "a64" {
+            Family::A64
+        } else {
+            Family::X86
+        };
+        let mode: u32 = field("mode").parse().unwrap_or(64);
+        let ip = parse_u64(&field("ip")).unwrap_or(0);
+        let bytes = unhex(&field("bytes")).unwrap_or_default();
+        let key = field("key");
+        let kind = field("kind");
+        let ctx = match contexts.entry((family.name().to_string(), mode)) {
+            std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
+            std::collections::btree_map::Entry::Vacant(v) => {
+                v.insert(Ctx::new(family, mode, true)?)
+            }
+        };
+        let still = match kind.as_str() {
+            "asm" => {
+                let syntax = match field("syntax").as_str() {
+                    "intel" => varcha::Syntax::Intel,
+                    "att" => varcha::Syntax::Gas,
+                    _ => varcha::Syntax::Default,
+                };
+                let mut assembler =
+                    llvm::Assembler::new(llvm::find_llvm_mc(&c.dll), tmp.clone(), "replay".into());
+                let item = AsmItem {
+                    bytes: bytes.clone(),
+                    ip,
+                    syntax,
+                    case_seed: 0,
+                    generator: "replay",
+                };
+                let mut s = Sink::default();
+                asm::run_batch(ctx, &mut assembler, syntax, &[&item], &mut s);
+                s.findings.iter().any(|f| f.key == key)
+            }
+            k => reproduces(ctx, k, &bytes, ip, &key, None),
+        };
+        if still {
+            open += 1;
+            println!("OPEN  {}", path.display());
+        } else {
+            fixed += 1;
+            println!("FIXED {}", path.display());
+        }
+    }
+    println!(
+        "{} reproducers: {open} still fail, {fixed} pass",
+        files.len()
+    );
+    Ok(open == 0)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first() else {
+        eprint!("{USAGE}");
+        std::process::exit(2);
+    };
+    let config = match parse_args(&args[1..]) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
+    let r = match cmd.as_str() {
+        "run" => run(config),
+        "case" => run_case(config),
+        "replay" => replay(config),
+        _ => Err(format!("unknown command {cmd}\n{USAGE}")),
+    };
+    match r {
+        Ok(true) => {}
+        Ok(false) => std::process::exit(1),
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
+    }
+}

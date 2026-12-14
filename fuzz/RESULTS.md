@@ -1,0 +1,232 @@
+# Fuzzing results
+
+Recorded campaign of 14 December 2026, run with `fuzz/campaign.sh 10 8 20261214`. x86-64 ran for 10 minutes per generator, and x86-32, x86-16 and A64 for 8 minutes per generator. Each run used two worker threads on a shared six-core Intel Core i5-9600KF under Windows 11. The toolchain was rustc 1.100.1 with iced-x86 1.22.0, yaxpeax-x86 2.2.1 and LLVM 21.1.0 (`LLVM-C.dll` and `llvm-mc.exe`). The harness source is commit d86dbbc, with the campaign flags `--asm-batch 30000 --stream-every 8` added in the next commit. Per-run summaries with every counter are in [campaign/](campaign/). See [README.md](README.md) for the checks and categories.
+
+CPU time is measured, not wall time multiplied by threads. It is the sum of worker-thread time (`GetThreadTimes`) and the llvm-mc child processes (`GetProcessTimes`). Time spent waiting for llvm-mc to start is not counted.
+
+## Campaign
+
+Inputs counts the generated cases. Each case runs the full single-input checks, including the encode, construct and replay round trips and, for instructions LLVM also accepts, Intel and AT&T (x86) or default (A64) listing round trips. Oracle agreements and classified differences count per oracle (three for x86-64; iced and LLVM, with yaxpeax as a vote only, for x86-32/16; LLVM for A64). "Unexplained now" counts the differences that are still unexplained with the final harness. All of them belong to the three product findings below.
+
+| Family | Mode | Generator | Inputs | Oracle agreements | Classified differences | Stream sequences | Stream splits | CPU-hours | Unexplained: product findings | Unexplained: classified in triage | Unexplained now |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| x86 | 64 | random | 5,794,880 | 15,630,886 | 1,753,754 | 724,334 | 12,421,426 | 0.223 | 0 | 0 | 0 |
+| x86 | 64 | structured | 11,935,808 | 30,796,872 | 5,009,921 | 1,493,959 | 28,696,800 | 0.273 | 632 | 0 | 632 |
+| x86 | 64 | corpus | 5,270,720 | 14,773,269 | 1,038,869 | 659,177 | 17,775,875 | 0.278 | 22 | 14 | 22 |
+| x86 | 32 | random | 5,734,016 | 11,257,757 | 210,275 | 716,507 | 11,376,177 | 0.201 | 0 | 0 | 0 |
+| x86 | 32 | structured | 8,437,632 | 15,123,628 | 1,751,280 | 1,055,347 | 20,787,329 | 0.218 | 356 | 0 | 356 |
+| x86 | 32 | corpus | 6,515,712 | 12,600,528 | 430,888 | 814,599 | 13,685,888 | 0.231 | 8 | 0 | 8 |
+| x86 | 16 | random | 5,948,032 | 11,674,679 | 221,385 | 743,263 | 10,172,416 | 0.214 | 0 | 0 | 0 |
+| x86 | 16 | structured | 1,815,168 | 3,249,447 | 380,806 | 227,856 | 4,291,604 | 0.131 | 83 | 0 | 83 |
+| x86 | 16 | corpus | 809,152 | 1,563,748 | 54,554 | 101,164 | 1,484,963 | 0.073 | 2 | 0 | 2 |
+| A64 | 64 | random | 16,880,832 | 16,648,003 | 232,804 | 2,108,722 | 25,427,265 | 0.200 | 0 | 25 | 0 |
+| A64 | 64 | structured | 18,216,704 | 18,071,635 | 145,041 | 2,277,934 | 25,083,071 | 0.190 | 0 | 28 | 0 |
+| A64 | 64 | corpus | 5,034,688 | 5,016,519 | 18,169 | 630,314 | 14,663,414 | 0.167 | 0 | 0 | 0 |
+| **Total** | | | **92,393,344** | **156,406,971** | **11,247,746** | **11,553,176** | **185,866,228** | **2.40** | **1,103** | **67** | **1,103** |
+
+The listing round trip held, with identical bytes, identical re-read text or a reviewed equivalence, for 34,664,974 x86 Intel listings (26,770,284 byte-identical), 34,984,281 x86 AT&T listings (27,385,086 byte-identical) and 17,374,857 A64 listings (17,211,647 byte-identical). Reviewed LLVM MC limitations account for 559,558 Intel, 240,250 AT&T and 157 A64 listings. The largest groups are LLVM truncating 64-bit absolute addresses in Intel syntax, the MASM `far` keyword, the `bnd` prefix keyword and listings LLVM cannot round-trip itself. The remaining AT&T listing is the ambiguous VCVTPH2BF8 of product finding 2. Canonical encoding succeeded for 53,185,175 available records, and every one re-decoded to an equivalent record (48,120,450 byte-identical). x86 construction from form ID, modifiers and operands reproduced the same bytes in all 35,785,224 cases. Structural records were refused 3,188,719 times, as required. Exact replay and snapshot views held for all 56,374,731 accepted inputs.
+
+## Findings
+
+No panic and no API inconsistency occurred. The API checks cover decode, compact views, summaries, expansion, formatting in six syntaxes, render spans, encoding, construction, replay, snapshots, diagnostics, and effect and usage queries. No stream check failed. Every unexplained difference in the recorded campaign is either one of the three product findings below or one of the 67 differences classified after the campaign. Reproducers are in [regressions/](regressions/). Run `cargo run --release --frozen -- replay` in `fuzz/` to see which are still open.
+
+### Product findings (open)
+
+1. **GETSEC with an operand-size prefix (x86, all modes).** `66 0F 37` decodes as an available `getsec`, and `66 REX.W 0F 37` as `getsecq`, in 16-, 32- and 64-bit mode. The SDM lists GETSEC as `NP 0F 37`, where a 66, F2 or F3 prefix causes #UD or selects another instruction. iced 1.22 rejects the encoding (its table lists 66/F2/F3 as invalid for 0F 37), yaxpeax has no GETSEC, and LLVM 21 accepts it. Varcha already returns `Unsupported` for `F2 0F 37` and `F3 0F 37`. Expected result: reject the encoding, or decode it as a structural record that is not available. Minimal reproducers: [x86-64](regressions/x86-64-diff_iced-getsec_len3_reject-660f37.repro), [x86-32](regressions/x86-32-diff_iced-getsec_len3_reject-660f37.repro) and the x86-16 file of the same name. All other `getsec` files are the same finding with extra prefixes. This finding produces all but one of the `diff.iced` and `diff.yaxpeax` failures in the table.
+2. **Ambiguous AT&T listing for VCVTPH2BF8 and VCVTPH2BF8S with a memory source (x86, all modes, GAS formatter).** `62 F2 7E 28 74 00` (256-bit source) and `62 F2 7E 08 74 00` (128-bit source) both print `vcvtph2bf8 (%rax), %xmm0`. The listing does not identify the source width, so it cannot be reassembled unambiguously. LLVM MC requires `vcvtph2bf8y` or `vcvtph2bf8x`, as it does for `vcvtpd2psx/y`, which Varcha already gets right. The confirmation runs found the same problem for VCVTPH2BF8S and in 16- and 32-bit mode. The other xmm-destination AVX10.2 FP8 conversions probably share it. Intel syntax is unambiguous (`xmmword`/`ymmword ptr`). Reproducers: `regressions/*-asm_att_rejected-vcvtph2bf8*.repro`, for example [x86-64](regressions/x86-64-asm_att_rejected-vcvtph2bf8-626a7e2874bc24ef6f9cf0.repro).
+3. **EVEX.b accepted on register-form VCVTTBF162IBS/VCVTTBF162IUBS (x86-64, AVX10.2).** `2E 62 65 7F FA 6A E8` decodes as an available `vcvttbf162iubs zmm29{k2}{z}, zmm0`. With EVEX.b = 1 in the register form, Varcha takes the vector length as 512 bits and prints no `{sae}`. These BF16 conversions have no SAE or embedded rounding: LLVM 21 refuses `{sae}` on them but accepts it on `vcvttph2iubs`. LLVM 21 rejects the encoding, while iced and yaxpeax do not know the instruction. Varcha itself rejects EVEX.b on the register forms of the non-truncating VCVTBF162IBS/IUBS and of VPADDD. Expected result: invalid (or structural), as for those forms. Reproducer: [x86-64-diff_llvm-vcvttbf162iubs](regressions/x86-64-diff_llvm-vcvttbf162iubs_len7_reject-2e62657ffa6ae8.repro). The `diff_iced` and `diff_yaxpeax` files with the same bytes are the same finding.
+
+### Differences classified after the campaign
+
+Triage of the recorded campaign found 67 unexplained differences that are not product defects. They are now reviewed categories, and their reproducers replay as passing with the final harness. They were removed from `regressions/`.
+
+* 14 x86-64 corpus listings. `64 48 B8 FF FF FF FF FF FF FF FF` (FS-prefixed `mov rax, imm64`) reassembled as `48 C7 C0 FF FF FF FF`. The re-read differs only in the dropped FS prefix and the immediate encoding. An FS override without a memory operand has no effect, and the listing does not show it. Category: `equivalent.segment-without-memory-dropped`.
+* 53 A64 words (25 random, 28 structured), with reproducers in two groups. One is the unpredicated SVE `UCVTF Zd.D, Zn.S` (form 0x65cc3400), the other the two-register narrowing `UQRSHRN Zd.B, {Zn.H-Zn+1.H}, #imm` (form 0x45a83800). LLVM 21 does not know either. They are the unsigned counterparts of SCVTF 0x65cc3000 and SQRSHRN 0x45a82800, which were already reviewed, and were added to `llvm21-lacks-newer-record` together with UCVTF 0x658c3400. The campaign binary deduplicated A64 reproducers by mnemonic, so not every instance was recorded on its own. Signatures now include the form ID. The confirmation runs below, with the same seed, found no other unknown form.
+
+### Confirmation runs with the final harness
+
+After triage the final harness ran each A64 generator with the campaign seed, and x86 structured inputs in each mode with seed 20261215, for 160 seconds each with two threads. Summaries are in [campaign/confirm/](campaign/confirm/).
+
+| Family | Mode | Generator | Inputs | CPU-hours | Unexplained | Of which product findings |
+|---|---|---|---:|---:|---:|---:|
+| A64 | 64 | random | 4,831,872 | 0.058 | 0 | 0 |
+| A64 | 64 | structured | 5,508,352 | 0.058 | 0 | 0 |
+| A64 | 64 | corpus | 2,142,592 | 0.071 | 0 | 0 |
+| x86 | 64 | structured | 1,936,256 | 0.046 | 81 | 81 |
+| x86 | 32 | structured | 1,588,544 | 0.043 | 79 | 79 |
+| x86 | 16 | structured | 485,056 | 0.035 | 33 | 33 |
+| **Total** | | | **16,492,672** | **0.31** | **193** | **193** |
+
+All 193 are findings 1 and 2. The runs added the reproducers for VCVTPH2BF8S and for 32- and 16-bit mode to finding 2.
+
+## Streaming (D2)
+
+The campaign checked 11,553,176 generated sequences: 174,313,052 bytes and 41,112,211 complete instructions, followed in many sequences by malformed or truncated tails. It checked them at all 185,866,228 split points, each with three visitors (full, compact and summary), the prefix as final input and `checkpoint_at`. No check failed.
+
+| Family | Sequences | Bytes | Instructions | Split points | NeedMore requests | Non-final exact chunks | Early errors in a non-final chunk | Truncated final prefixes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| x86 (16, 32, 64) | 6,536,206 | 114,156,272 | 28,821,340 | 120,692,478 | 240,255,516 | 86,464,020 | 35,357,898 | 73,548,966 |
+| A64 | 5,016,970 | 60,156,780 | 12,290,871 | 65,173,750 | 153,093,855 | 36,872,613 | 5,554,782 | 46,014,315 |
+
+Every `NeedMore(n)` was positive, never asked for more bytes than the instruction or the 15-byte limit allows, and never occurred for a complete instruction. Resuming with the rest of the buffer always reproduced the whole-buffer records, result and cursor. An early error in a non-final chunk was always the whole buffer's error at the same position. A declared-final prefix never decoded a different shorter instruction (`stream.final-prefix-redecode` = 0) and never returned an error other than `Truncated` for a crossing instruction. `checkpoint_at` returned the expected boundary checkpoint, `Alignment` or fault at every split. The single-input checks separately compared each case's non-final read and `diagnose` with its final read: 92,393,344 cases, 36,018,613 of them rejected or truncated, with no failure.
+
+## Triage history
+
+Before the recorded campaign, development runs triaged all differences into the categories in README.md. They included exploratory mixed-generator runs of 0.2–0.4 million cases per configuration, repeated after each rule change, and a first campaign attempt (x86-64 random: 3,331,968 cases, 0 unexplained; x86-64 structured: 552 unexplained). Structured pre-checks followed: 8,347,520 x86 cases in three modes and 5,254,464 mixed A64 cases (0.26 CPU-hours). Each kind of unexplained difference was reviewed. If the cause was an oracle limitation or a reviewed equivalence, a rule was added and the reproducer replayed as passing. If it was a Varcha defect, the case stayed open. The triage found three harness errors, all now fixed:
+
+* The LLVM-C triple `i386-unknown-linux-gnu-code16` gives environment `gnu-code16`, and LLVM then disassembles 32-bit code. `i386-unknown-unknown-code16` gives 16-bit decoding.
+* Listing labels must use the relative field's own wrap width. `data32 jcc` in 16-bit code computes a 32-bit target.
+* The iced dialect-option rule must require the same mnemonic. Otherwise an unrelated Cyrix decoding of equal length would explain away `66 0F 37`.
+
+## Category counts
+
+Counters summed over the three generators. `FAIL.*` rows are the unexplained findings at campaign time, explained above. `agree.*` counts agreements per oracle. Category names are explained in [README.md](README.md#classification-categories).
+
+| Counter | x86-64 | x86-32 | x86-16 | A64 |
+|---|---:|---:|---:|---:|
+| `FAIL.asm.att.rejected` | 1 |  |  |  |
+| `FAIL.asm.att.text-differs` | 7 |  |  |  |
+| `FAIL.asm.intel.text-differs` | 7 |  |  |  |
+| `FAIL.diff.iced` | 326 | 364 | 85 |  |
+| `FAIL.diff.llvm` | 1 |  |  | 53 |
+| `FAIL.diff.yaxpeax` | 326 |  |  |  |
+| `agree.iced` | 20,613,145 | 19,803,350 | 8,336,296 |  |
+| `agree.llvm` | 20,192,409 | 19,178,563 | 8,151,578 | 39,736,157 |
+| `agree.yaxpeax` | 20,395,473 |  |  |  |
+| `asm.att.equivalent.default-segment-dropped` | 14,120 | 13,210 | 3,504 |  |
+| `asm.att.equivalent.encoding-choice` | 779 | 489 | 1,897 |  |
+| `asm.att.equivalent.ignored-segment-dropped` | 60 |  |  |  |
+| `asm.att.equivalent.x87-st0-st0` | 50 | 31 | 13 |  |
+| `asm.att.equivalent.xchg-operand-order` | 18,922 | 13,961 | 10,415 |  |
+| `asm.att.rejected.bnd-prefix-keyword` | 54,544 | 49,933 | 8,606 |  |
+| `asm.att.rejected.llvm-imm32-requires-signed-spelling` | 1 |  |  |  |
+| `asm.att.rejected.llvm-own-listing-also-fails` | 51,077 | 14,649 | 17,141 |  |
+| `asm.att.rejected.llvm-rejects-addr32-in-code16` |  |  | 586 |  |
+| `asm.att.rejected.llvm-size-prefix-keyword-sequence` |  | 12 | 1,645 |  |
+| `asm.att.rejected.rel-target-unreachable-without-redundant-prefixes` | 175 | 45 | 1,748 |  |
+| `asm.att.rejected.reservednop-mnemonic` | 7 | 15 | 1 |  |
+| `asm.att.same-bytes` | 8,926,540 | 12,112,262 | 6,346,284 |  |
+| `asm.att.same-text` | 4,303,794 | 2,558,460 | 658,601 |  |
+| `asm.att.text-differs.equivalent.branch-relaxation-f2-spelling` | 3 | 6 |  |  |
+| `asm.att.text-differs.equivalent.xchg-operand-order` | 692 | 152 | 36 |  |
+| `asm.att.text-differs.llvm-data16-branch-rel32` | 2 | 23,867 |  |  |
+| `asm.att.text-differs.llvm-drops-size-prefix-on-short-branch` |  |  | 5,031 |  |
+| `asm.att.text-differs.llvm-own-listing-also-fails` | 1,813 | 8,358 | 945 |  |
+| `asm.att.text-differs.llvm-urdmsr-register-order` | 49 |  |  |  |
+| `asm.default.rejected.sys-alias-unknown-to-llvm21` |  |  |  | 12 |
+| `asm.default.rejected.sysreg-name-unknown-to-llvm21` |  |  |  | 145 |
+| `asm.default.same-bytes` |  |  |  | 17,211,647 |
+| `asm.default.same-text` |  |  |  | 163,210 |
+| `asm.intel.equivalent.default-segment-dropped` | 14,120 | 13,210 | 3,504 |  |
+| `asm.intel.equivalent.encoding-choice` | 12,448 | 234,307 | 83,241 |  |
+| `asm.intel.equivalent.ignored-segment-dropped` | 5,899 |  |  |  |
+| `asm.intel.equivalent.x87-st0-st0` | 132 | 103 | 33 |  |
+| `asm.intel.equivalent.xchg-operand-order` | 18,922 | 13,961 | 10,415 |  |
+| `asm.intel.rejected.bnd-prefix-keyword` | 54,544 | 47,864 | 7,274 |  |
+| `asm.intel.rejected.intel-far-keyword` | 573 | 59,371 | 51,271 |  |
+| `asm.intel.rejected.llvm-imm32-requires-signed-spelling` | 1 |  |  |  |
+| `asm.intel.rejected.llvm-own-listing-also-fails` | 57,636 | 23,710 | 17,704 |  |
+| `asm.intel.rejected.llvm-rejects-addr32-in-code16` |  |  | 567 |  |
+| `asm.intel.rejected.llvm-size-prefix-keyword-sequence` |  |  | 1,642 |  |
+| `asm.intel.rejected.rel-target-unreachable-without-redundant-prefixes` | 175 | 45 | 1,746 |  |
+| `asm.intel.rejected.reservednop-mnemonic` | 7 | 15 | 1 |  |
+| `asm.intel.same-bytes` | 8,800,639 | 11,813,519 | 6,156,126 |  |
+| `asm.intel.same-text` | 4,261,329 | 2,532,305 | 689,872 |  |
+| `asm.intel.text-differs.equivalent.branch-relaxation-f2-spelling` | 3 | 6 |  |  |
+| `asm.intel.text-differs.equivalent.xchg-operand-order` | 692 | 152 | 36 |  |
+| `asm.intel.text-differs.llvm-absolute-address-truncated` | 129,765 |  | 19 |  |
+| `asm.intel.text-differs.llvm-data16-branch-rel32` | 2 | 23,867 |  |  |
+| `asm.intel.text-differs.llvm-drops-size-prefix-on-short-branch` |  |  | 5,031 |  |
+| `asm.intel.text-differs.llvm-intel-code16-call-adds-data32` |  |  | 18,238 |  |
+| `asm.intel.text-differs.llvm-intel-moffs64-truncated` | 1,288 |  |  |  |
+| `asm.intel.text-differs.llvm-own-listing-also-fails` | 14,405 | 33,015 | 9,733 |  |
+| `asm.intel.text-differs.llvm-urdmsr-register-order` | 49 |  |  |  |
+| `construct.same-bytes` | 13,631,543 | 15,005,900 | 7,147,781 |  |
+| `diff.iced.iced-dialect-option.cyrix` |  | 21,352 | 4,540 |  |
+| `diff.iced.newer-than-oracles.ace` | 4 |  |  |  |
+| `diff.iced.newer-than-oracles.avx10-bmm-bfly` | 12 | 1 |  |  |
+| `diff.iced.newer-than-oracles.avx10.3` | 786 | 154 | 34 |  |
+| `diff.iced.oracle-lacks-apx` | 667,722 |  |  |  |
+| `diff.iced.oracle-lacks-isa` | 3,504 | 653 | 120 |  |
+| `diff.iced.structural.i64-opcode` | 698,016 |  |  |  |
+| `diff.iced.structural.iced-nic-length` | 567,973 | 626,881 | 140,325 |  |
+| `diff.iced.structural.invalid-lock` | 102,100 | 16,048 | 3,557 |  |
+| `diff.iced.structural.reserved-encoding` | 89,723 | 66,939 | 46,225 |  |
+| `diff.iced.structural.unavailable` | 219,383 | 151,618 | 41,170 |  |
+| `diff.iced.udb` | 38,714 |  |  |  |
+| `diff.llvm.llvm-accepts-rex2-reserved-opcode` | 170,286 |  |  |  |
+| `diff.llvm.llvm-accepts-rex2-vendor-opcode` | 2,251 |  |  |  |
+| `diff.llvm.llvm-amd-rel16-branch` | 11,582 |  |  |  |
+| `diff.llvm.llvm-apx-evex-short-modrm` | 41 |  |  |  |
+| `diff.llvm.llvm-apx-length.iced-base-form-agrees` | 2 |  |  |  |
+| `diff.llvm.llvm-apx-sib-base101` | 621 |  |  |  |
+| `diff.llvm.llvm-decodes-retired-tme` |  |  |  | 973 |
+| `diff.llvm.llvm-exceeds-15-bytes` | 57,459 | 32,052 | 7,094 |  |
+| `diff.llvm.llvm-generic-sysreg-op0` |  |  |  | 15,588 |
+| `diff.llvm.llvm-ignores-field.evex-aaa` | 1,359 |  |  |  |
+| `diff.llvm.llvm-ignores-field.evex-b4` |  | 1,958 | 403 |  |
+| `diff.llvm.llvm-ignores-field.evex-ll` | 7,418 | 1,390 | 288 |  |
+| `diff.llvm.llvm-ignores-field.evex-pp` | 290 |  |  |  |
+| `diff.llvm.llvm-ignores-field.evex-r4` | 317 |  |  |  |
+| `diff.llvm.llvm-ignores-field.evex-u` | 1,650 | 731 | 155 |  |
+| `diff.llvm.llvm-ignores-field.evex-v4` |  | 6,030 | 1,280 |  |
+| `diff.llvm.llvm-ignores-field.evex-z` | 222 |  |  |  |
+| `diff.llvm.llvm-ignores-field.mandatory-prefix` | 101,027 | 75,544 | 16,131 |  |
+| `diff.llvm.llvm-ignores-field.modrm-reg` | 160 | 137 |  |  |
+| `diff.llvm.llvm-ignores-field.prefix-and-fields` | 7,858 | 6,115 | 1,348 |  |
+| `diff.llvm.llvm-ignores-field.rex-before-escape` | 3,620 |  |  |  |
+| `diff.llvm.llvm-ignores-field.several` | 14,747 | 8,655 | 1,903 |  |
+| `diff.llvm.llvm-ignores-field.vex-map` |  | 264 | 58 |  |
+| `diff.llvm.llvm-ignores-field.vex-w` | 2 |  |  |  |
+| `diff.llvm.llvm-lacks-apx-evex-form` | 31 |  |  |  |
+| `diff.llvm.llvm-lacks-rex2-form` | 20,492 |  |  |  |
+| `diff.llvm.llvm-length.iced-agrees` | 1 | 1,587 | 92 |  |
+| `diff.llvm.llvm-only-accepts` | 6,191 | 19,891 | 4,376 |  |
+| `diff.llvm.llvm-prefix-token` | 1,154,913 | 928,180 | 211,068 |  |
+| `diff.llvm.llvm-rejects-variant.nf` | 1 |  |  |  |
+| `diff.llvm.llvm-rejects-variant.operand-size-prefix` | 6,014 | 4,120 | 10 |  |
+| `diff.llvm.llvm-rejects-variant.sal-alias` | 34,281 | 26,852 | 18,831 |  |
+| `diff.llvm.llvm-rejects-variant.test-alias` | 14,408 | 10,567 | 6,305 |  |
+| `diff.llvm.llvm-rejects-variant.w1-on-w-ignored-form` | 216 | 41 | 10 |  |
+| `diff.llvm.llvm-rejects.iced-agrees` | 95,722 | 113,200 | 52,903 |  |
+| `diff.llvm.llvm-rejects.iced-dialect-option-agrees` |  | 21,352 | 4,540 |  |
+| `diff.llvm.llvm-softfail-unpredictable` |  |  |  | 3,744 |
+| `diff.llvm.llvm21-lacks-newer-record` |  |  |  | 20,242 |
+| `diff.llvm.newer-than-oracles.ace` | 4 |  |  |  |
+| `diff.llvm.newer-than-oracles.avx10-bmm-bfly` | 12 | 1 |  |  |
+| `diff.llvm.newer-than-oracles.avx10.3` | 786 | 154 | 34 |  |
+| `diff.llvm.prefix-before-vector-escape` | 30,618 | 14,314 | 3,015 |  |
+| `diff.llvm.structural.i64-opcode` | 697,694 |  |  |  |
+| `diff.llvm.structural.iced-nic-length` | 11,077 | 13,601 | 2,882 |  |
+| `diff.llvm.structural.invalid-lock` | 13,537 | 4,947 | 1,074 |  |
+| `diff.llvm.structural.reserved-encoding` | 85,848 | 66,020 | 45,917 |  |
+| `diff.llvm.structural.unavailable` | 217,526 | 151,094 | 41,057 | 355,467 |
+| `diff.llvm.udb` | 38,714 |  |  |  |
+| `diff.yaxpeax.newer-than-oracles.ace` | 4 |  |  |  |
+| `diff.yaxpeax.newer-than-oracles.avx10-bmm-bfly` | 12 |  |  |  |
+| `diff.yaxpeax.newer-than-oracles.avx10.3` | 786 |  |  |  |
+| `diff.yaxpeax.oracle-lacks-apx` | 667,722 |  |  |  |
+| `diff.yaxpeax.oracle-lacks-isa` | 5,804 |  |  |  |
+| `diff.yaxpeax.prefix-before-vector-escape` | 13,347 |  |  |  |
+| `diff.yaxpeax.structural.i64-opcode` | 698,016 |  |  |  |
+| `diff.yaxpeax.structural.iced-nic-length` | 569,679 |  |  |  |
+| `diff.yaxpeax.structural.invalid-lock` | 102,100 |  |  |  |
+| `diff.yaxpeax.structural.reserved-encoding` | 87,342 |  |  |  |
+| `diff.yaxpeax.structural.unavailable` | 219,383 |  |  |  |
+| `diff.yaxpeax.udb` | 38,714 |  |  |  |
+| `diff.yaxpeax.yaxpeax-ignores-field.mandatory-prefix` | 13 |  |  |  |
+| `diff.yaxpeax.yaxpeax-ignores-field.other` | 1 |  |  |  |
+| `diff.yaxpeax.yaxpeax-only-accepts` | 1,053 |  |  |  |
+| `diff.yaxpeax.yaxpeax-rejects.iced-agrees` | 201,633 |  |  |  |
+| `encode.identical` | 10,058,204 | 13,775,247 | 6,887,048 | 17,399,951 |
+| `encode.ok` | 13,631,543 | 15,005,900 | 7,147,781 | 17,399,951 |
+| `encode.refused-structural` | 1,679,390 | 864,063 | 231,827 | 413,439 |
+| `encode.refused.rel8-out-of-range-without-redundant-prefixes` | 687 | 120 | 30 |  |
+| `encode.roundtrip-equivalent` | 13,631,543 | 15,005,900 | 7,147,781 | 17,399,951 |
+| `replay.exact` | 15,311,620 | 15,870,083 | 7,379,638 | 17,813,390 |
+| `varcha.accepted` | 15,311,620 | 15,870,083 | 7,379,638 | 17,813,390 |
+| `varcha.error.Invalid` | 3,603,437 | 1,849,249 | 428,760 | 2,976,045 |
+| `varcha.error.Operand` | 3,861 | 834 | 176 |  |
+| `varcha.error.Truncated` | 904,018 | 621,733 | 231,365 |  |
+| `varcha.error.Unsupported` | 3,178,472 | 2,345,461 | 532,413 | 19,342,789 |
+| `varcha.unavailable` | 1,679,390 | 864,063 | 231,827 | 413,439 |

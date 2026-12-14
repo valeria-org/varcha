@@ -30,6 +30,8 @@ pub use records::*;
 struct Driver<'a> {
     _blocks: &'a [Block<'a>],
     pairs: &'a [PagePair],
+    /// Whether `group_len` can be nonzero for the common target.
+    groups: bool,
     #[cfg(feature = "arm")]
     veneers: bool,
 }
@@ -221,6 +223,21 @@ impl varcha_layout::Engine for Driver<'_> {
         }
         Ok(())
     }
+    fn position_independent(&self, i: &Instruction<'_>) -> bool {
+        // An x86 encoding uses its address only for relative branch and
+        // IP-relative memory fields, both of which carry an absolute target.
+        i.profile.target == Target::X86
+            && !i.operands.iter().any(|op| {
+                matches!(
+                    op,
+                    Operand::Target(_)
+                        | Operand::Mem(Memory {
+                            target: Some(_),
+                            ..
+                        })
+                )
+            })
+    }
     fn control_target(&self, i: &Instruction<'_>) -> bool {
         // Target is also used for materialized data addresses. Keep those
         // fixed unless a Reference explicitly requests rebinding.
@@ -244,6 +261,9 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::X86 => true,
             _ => false,
         }
+    }
+    fn implicit_groups(&self) -> bool {
+        self.groups
     }
     fn group_len(&self, i: &Instruction<'_>, _tail: &[Statement<'_>]) -> Result<usize> {
         match i.profile.target {
@@ -350,12 +370,7 @@ pub fn assemble_with_pairs(
     let mut profile: Option<Profile> = None;
     for (statement, s) in blocks.iter().flat_map(|b| b.statements).enumerate() {
         if let Statement::Instruction(i) | Statement::Reference(i, ..) = s {
-            let incompatible = profile.is_some_and(|p| p.target != i.profile.target);
-            let wrong_isa = options.branches.a64_scratch().is_some()
-                && (!cfg!(feature = "arm")
-                    || i.profile.target != Target::Arm
-                    || i.profile.mode != 64);
-            if !i.available || incompatible || wrong_isa {
+            if rejects(profile, i, options) {
                 return Err(Failure {
                     statement,
                     reason: Error::Profile,
@@ -364,6 +379,32 @@ pub fn assemble_with_pairs(
             profile = Some(i.profile);
         }
     }
+    assemble_checked(blocks, map, out, options, pairs, profile)
+}
+
+/// Whether [assemble_with_pairs] rejects an instruction with `Profile`,
+/// given the profile of the instructions before it.
+pub(crate) fn rejects(
+    previous: Option<Profile>,
+    i: &Instruction<'_>,
+    options: Options<'_>,
+) -> bool {
+    let incompatible = previous.is_some_and(|p| p.target != i.profile.target);
+    let wrong_isa = options.branches.a64_scratch().is_some()
+        && (!cfg!(feature = "arm") || i.profile.target != Target::Arm || i.profile.mode != 64);
+    !i.available || incompatible || wrong_isa
+}
+
+/// [assemble_with_pairs] after its pair and statement checks. `profile` is
+/// that of the instructions, all of which passed [rejects].
+pub(crate) fn assemble_checked(
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    pairs: &[PagePair],
+    profile: Option<Profile>,
+) -> Outcome<usize> {
     #[cfg(feature = "wip-lua")]
     if let Some(p) = profile.filter(|p| p.target == Target::Lua) {
         check_lua_fragments(p, blocks)?;
@@ -372,6 +413,9 @@ pub fn assemble_with_pairs(
         &Driver {
             _blocks: blocks,
             pairs,
+            // Only Arm and MIPS instructions form groups. All x86 statements
+            // are standalone.
+            groups: profile.is_some_and(|p| p.target != Target::X86),
             #[cfg(feature = "arm")]
             veneers: options.branches.a64_scratch().is_some(),
         },

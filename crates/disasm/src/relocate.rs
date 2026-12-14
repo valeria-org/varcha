@@ -62,16 +62,91 @@ impl<'a> CodeBlock<'a> {
     where
         'a: 'b,
     {
-        let mut count = 0;
-        for result in self.decoder()? {
-            let i = result.map_err(|f| Failure {
-                statement: count,
-                reason: f.error,
+        Ok(self.decode_checked(slots, Options::default(), true)?.0)
+    }
+
+    /// Decode an x86 stream through packed records for relocation. Layout
+    /// never reads effects, so each statement is the full decoder's record
+    /// without them. `count` numbers the statements for failures.
+    #[cfg(feature = "x86")]
+    fn decode_x86(&self, mut keep: impl FnMut(Instruction<'a>), count: &mut usize) -> Outcome<()> {
+        // Validate exactly as the general stream decoder does.
+        self.decoder().map_err(|f| Failure {
+            statement: *count,
+            reason: f.reason,
+        })?;
+        let d = x86::CompactDecoder::new(self.profile).map_err(|reason| Failure {
+            statement: *count,
+            reason,
+        })?;
+        let (mut at, mut ip) = (0, self.ip);
+        while at < self.bytes.len() {
+            let rest = &self.bytes[at..];
+            let record = d.decode_inst(rest, ip, true).map_err(|reason| Failure {
+                statement: *count,
+                reason,
             })?;
+            let len = record.len();
+            keep(record.to_instruction(self.profile, rest));
+            at += len;
+            ip = self.profile.next_ip(ip, len as u64);
+            *count += 1
+        }
+        Ok(())
+    }
+
+    /// As [Self::decode_in]. Also return the first statement that the layout
+    /// statement check rejects under `options`, while it is still in cache.
+    /// Unless `complete`, x86 statements omit effects, which layout never
+    /// reads.
+    fn decode_checked<'b>(
+        &self,
+        slots: &'b mut [Statement<'a>],
+        options: Options<'_>,
+        complete: bool,
+    ) -> Outcome<(Block<'b>, Option<usize>)>
+    where
+        'a: 'b,
+    {
+        let mut count = 0;
+        let mut rejected = None;
+        let mut keep = |count: usize, i: Instruction<'a>, slots: &mut [Statement<'a>]| {
             if let Some(slot) = slots.get_mut(count) {
-                *slot = Statement::Instruction(i.edit())
+                // Every instruction of one stream has the same profile.
+                if rejected.is_none() && layout::rejects(Some(i.profile), &i, options) {
+                    rejected = Some(count);
+                }
+                *slot = Statement::Instruction(i)
             }
-            count += 1
+        };
+        #[cfg(feature = "x86")]
+        let packed = !complete && self.profile.target == Target::X86;
+        #[cfg(not(feature = "x86"))]
+        let packed = {
+            let _ = complete;
+            false
+        };
+        if packed {
+            #[cfg(feature = "x86")]
+            {
+                let mut n = 0;
+                self.decode_x86(
+                    |i| {
+                        keep(n, i, slots);
+                        n += 1
+                    },
+                    &mut count,
+                )?
+            }
+        } else {
+            for result in self.decoder()? {
+                let i = result.map_err(|f| Failure {
+                    statement: count,
+                    reason: f.error,
+                })?;
+                keep(count, i.edit(), slots);
+                count += 1
+            }
         }
         if slots.len() < count {
             return Err(Failure {
@@ -79,10 +154,11 @@ impl<'a> CodeBlock<'a> {
                 reason: Error::Scratch(count),
             });
         }
-        Ok(Block {
+        let block = Block {
             base: self.base,
             statements: &slots[..count],
-        })
+        };
+        Ok((block, rejected))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +168,9 @@ pub struct Relocated {
 }
 /// Convert a single stream without a heap. For multiple caller-owned streams
 /// use CodeBlock::decode_in for each and pass the resulting blocks to assemble.
+/// The slots are scratch storage: afterwards they hold the decoded
+/// statements, whose x86 effects are not computed. Use
+/// [CodeBlock::decode_in] for complete records.
 pub fn relocate<'a>(
     input: CodeBlock<'a>,
     slots: &mut [Statement<'a>],
@@ -120,8 +199,24 @@ pub fn relocate_with_pairs<'a>(
     options: Options<'_>,
     pairs: &[PagePair],
 ) -> Outcome<Relocated> {
-    let b = input.decode_in(slots)?;
-    let bytes = assemble_with_pairs(&[b], map, out, options, pairs)?;
+    let (b, rejected) = input.decode_checked(slots, options, false)?;
+    // The checks of assemble_with_pairs, in its order, with the statement
+    // check already made during decoding.
+    #[cfg(not(feature = "arm"))]
+    if let Some(pair) = pairs.first() {
+        return Err(Failure {
+            statement: pair.statement,
+            reason: Error::Profile,
+        });
+    }
+    if let Some(statement) = rejected {
+        return Err(Failure {
+            statement,
+            reason: Error::Profile,
+        });
+    }
+    let profile = (!b.statements.is_empty()).then_some(input.profile);
+    let bytes = layout::assemble_checked(&[b], map, out, options, pairs, profile)?;
     Ok(Relocated {
         bytes,
         instructions: b.statements.len(),
@@ -153,6 +248,14 @@ pub fn relocate_owned_with_pairs(
     let mut ranges = alloc::vec::Vec::new();
     for input in inputs {
         let start = data.len();
+        // The statements stay internal, so x86 skips effects as above.
+        #[cfg(feature = "x86")]
+        if input.profile.target == Target::X86 {
+            let mut count = start;
+            input.decode_x86(|i| data.push(Statement::Instruction(i)), &mut count)?;
+            ranges.push((input.base, start..data.len()));
+            continue;
+        }
         let d = input.decoder().map_err(|f| Failure {
             statement: start,
             reason: f.reason,
@@ -202,4 +305,93 @@ pub fn map_offset(
     end.ok_or(Error::Context)?
         .checked_sub(new_base)
         .ok_or(Error::Range)
+}
+
+#[cfg(all(test, feature = "x86"))]
+mod tests {
+    use super::*;
+
+    /// The general path: decode into the slots, then the checked assembler.
+    fn reference<'a>(
+        input: CodeBlock<'a>,
+        slots: &mut [Statement<'a>],
+        map: &mut [Mapping],
+        out: &mut [u8],
+        options: Options<'_>,
+        pairs: &[PagePair],
+    ) -> Outcome<Relocated> {
+        let b = input.decode_in(slots)?;
+        let bytes = assemble_with_pairs(&[b], map, out, options, pairs)?;
+        Ok(Relocated {
+            bytes,
+            instructions: b.statements.len(),
+        })
+    }
+
+    /// Relocation checks statements while decoding, with the same result,
+    /// output, map and error precedence as the general path.
+    #[test]
+    fn decoding_check_matches_assembler_check() {
+        // A short jump, an AVX add, which needs a feature, and a return.
+        let code: &[u8] = &[0xeb, 0x04, 0xc5, 0xf8, 0x58, 0xc1, 0xc3];
+        let profiles = [
+            x86::DEFAULT,
+            x86::DEFAULT.with_options(0),
+            Profile::new(Target::X86, 32),
+        ];
+        let pairs = [PagePair::absolute(1, 0x1000, 0)];
+        for profile in profiles {
+            for branches in [
+                BranchPolicy::Widen,
+                BranchPolicy::Exact,
+                BranchPolicy::A64VeneerIp0,
+            ] {
+                for pairs in [&[][..], &pairs[..]] {
+                    for slots in [1, 3, 4] {
+                        for base in [0x2000, 0x1000_0000] {
+                            let input = CodeBlock {
+                                profile,
+                                bytes: code,
+                                ip: 0x1000,
+                                base,
+                            };
+                            let options = Options {
+                                branches,
+                                symbols: &[],
+                            };
+                            let mut a = (
+                                [Statement::Data(&[]); 4],
+                                [Mapping::default(); 4],
+                                [0u8; 32],
+                            );
+                            let mut b = (
+                                [Statement::Data(&[]); 4],
+                                [Mapping::default(); 4],
+                                [0u8; 32],
+                            );
+                            let x = relocate_with_pairs(
+                                input,
+                                &mut a.0[..slots],
+                                &mut a.1,
+                                &mut a.2,
+                                options,
+                                pairs,
+                            );
+                            let y = reference(
+                                input,
+                                &mut b.0[..slots],
+                                &mut b.1,
+                                &mut b.2,
+                                options,
+                                pairs,
+                            );
+                            assert_eq!(x, y, "{profile:?} {branches:?} {pairs:?} {slots}");
+                            assert_eq!(a.1, b.1);
+                            assert_eq!(a.2, b.2);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

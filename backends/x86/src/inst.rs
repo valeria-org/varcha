@@ -50,6 +50,52 @@ pub(crate) mod words {
 }
 
 const KIND_MASK: u32 = 7;
+/// The low bit of each of the five operand kind fields in `meta`.
+const KIND_LOW: u32 = 0o11111;
+
+/// Kind of an explicit operand of a decoded [`Inst`], read without building
+/// an [`Operand`]. Each kind names the accessor that reads its value. The
+/// operand shapes of a form's encoding are a separate `OperandKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum OpKind {
+    /// No operand at this position.
+    None = NONE as u8,
+    /// A register: [`Inst::op_register`].
+    Register = REG as u8,
+    /// An unsigned immediate: [`Inst::op_immediate`].
+    Immediate = IMM as u8,
+    /// A sign-extended immediate: [`Inst::op_immediate`] holds its two's
+    /// complement.
+    SignedImmediate = SIGNED as u8,
+    /// An absolute branch target: [`Inst::branch_target`].
+    Target = TARGET as u8,
+    /// The memory operand: [`Inst::memory_base`] and the other memory
+    /// accessors.
+    Memory = MEM as u8,
+    /// A number held in a register field, as [`Operand::Index`]:
+    /// [`Inst::op_register`] returns it.
+    Index = INDEX as u8,
+    /// The second memory operand of a string instruction. Only its base,
+    /// [`Inst::op_register`], differs from the first.
+    StringMemory = MEM2 as u8,
+}
+
+impl OpKind {
+    #[inline(always)]
+    const fn from_bits(bits: u32) -> Self {
+        match bits & KIND_MASK {
+            NONE => Self::None,
+            REG => Self::Register,
+            IMM => Self::Immediate,
+            SIGNED => Self::SignedImmediate,
+            TARGET => Self::Target,
+            MEM => Self::Memory,
+            INDEX => Self::Index,
+            _ => Self::StringMemory,
+        }
+    }
+}
 const LEN_SHIFT: u32 = 15;
 const OFFSET_SHIFT: u32 = 19;
 const FLOW_SHIFT: u32 = 23;
@@ -65,7 +111,10 @@ const WIDTH_SHIFT: u32 = 48;
 const BASE_SLOT: u32 = 3;
 const INDEX_SLOT: u32 = 4;
 
-/// A packed x86 instruction. See the [module documentation](self) for the layout.
+/// A packed x86 instruction in 48 bytes: the address, displacement or
+/// target, immediates, decoder modifiers, five 9-bit register slots with
+/// the memory scale and width, the form ID, and a word of operand kinds,
+/// length, opcode offset, flow, mode and status bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inst {
     ip: u64,
@@ -83,6 +132,14 @@ const fn mode_bits(mode: u32) -> u32 {
         32 => 1,
         _ => 0,
     }
+}
+
+/// Number of set kind fields in a mask of `KIND_LOW` bits. The bits are
+/// three apart, so the product's field 4 sums all five without a carry.
+/// Unlike `count_ones` this needs no POPCNT target feature.
+#[inline(always)]
+const fn fields(bits: u32) -> u32 {
+    (bits.wrapping_mul(KIND_LOW) >> 12) & 7
 }
 
 const fn flow_bits(f: Flow) -> u32 {
@@ -298,6 +355,18 @@ impl Inst {
     /// Mnemonic in lower case, reconstructed from the form.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
+        // Plain primary and 0F forms without variant bits take their name
+        // straight from the recipe. Everything else rebuilds the form.
+        let op = crate::forms::key(self.code);
+        if self.code >> 18 == 0
+            && op < 0x200
+            && !matches!(op, 0x40 | 0x48 | 0xe0..=0xe3)
+            && self.modifiers & (crate::PPX | crate::ZU | crate::ADDR_OVERRIDE) == 0
+            && let Some((name, _)) =
+                crate::forms::plain::recipe(op, ((self.code >> 10) & 15) as u8, 0)
+        {
+            return name;
+        }
         form_name(
             Profile::new(varcha_core::Target::X86, self.mode()),
             self.code,
@@ -309,11 +378,155 @@ impl Inst {
     /// Number of explicit operands.
     #[inline]
     pub const fn operand_count(&self) -> usize {
-        let mut n = 0;
-        while n < 5 && self.kind(n) != NONE {
-            n += 1;
+        // Kinds are contiguous, so count the nonzero fields.
+        let t = self.meta & 0x7fff;
+        fields((t | t >> 1 | t >> 2) & KIND_LOW) as usize
+    }
+
+    /// Fields with a register slot (`REG`, `INDEX`, `MEM2`) and with an
+    /// immediate (`IMM`, `SIGNED`), as the low bit of each kind field.
+    #[inline(always)]
+    const fn slot_fields(&self) -> (u32, u32) {
+        let t = self.meta & 0x7fff;
+        let (a, b, c) = (t >> 2, t >> 1, t);
+        ((!a & !b & c | a & b) & KIND_LOW, !a & b & KIND_LOW)
+    }
+
+    /// Register slots and immediates taken by the operands before `n`.
+    #[inline(always)]
+    const fn before(&self, n: usize) -> (u32, u32) {
+        let (regs, imms) = self.slot_fields();
+        let below = (1 << (3 * n as u32)) - 1;
+        (fields(regs & below), fields(imms & below))
+    }
+
+    /// Kind of explicit operand `n`, or `OpKind::None` past the last.
+    ///
+    /// ```
+    /// use varcha_x86::{CompactDecoder, DEFAULT, OpKind};
+    /// let d = CompactDecoder::new(DEFAULT).unwrap();
+    /// // mov rax, [rsp + 0x20]
+    /// let i = d.decode_inst(&[0x48, 0x8b, 0x44, 0x24, 0x20], 0x1000, true).unwrap();
+    /// assert_eq!(i.op_kind(0), OpKind::Register);
+    /// assert_eq!(i.op_kind(1), OpKind::Memory);
+    /// assert_eq!(i.op_register(0), varcha_x86::Register::RAX.id());
+    /// assert_eq!((i.memory_base(), i.memory_displacement()), (varcha_x86::Register::RSP.id(), 0x20));
+    /// ```
+    #[inline]
+    pub const fn op_kind(&self, n: usize) -> OpKind {
+        if n >= 5 {
+            return OpKind::None;
         }
-        n
+        OpKind::from_bits(self.kind(n))
+    }
+
+    /// Register ID of operand `n` for `Register`, `Index` and
+    /// `StringMemory` kinds (the second memory operand's base), else zero.
+    #[inline]
+    pub const fn op_register(&self, n: usize) -> u16 {
+        if n >= 5 || !matches!(self.kind(n), REG | INDEX | MEM2) {
+            return 0;
+        }
+        self.slot(self.before(n).0)
+    }
+
+    /// Value of immediate operand `n`, sign-extended for
+    /// `SignedImmediate`, else zero.
+    #[inline]
+    pub const fn op_immediate(&self, n: usize) -> u64 {
+        if n >= 5 || !matches!(self.kind(n), IMM | SIGNED) {
+            return 0;
+        }
+        self.immediate_at(self.before(n).1)
+    }
+
+    /// The first immediate, or zero.
+    #[inline]
+    pub const fn immediate(&self) -> u64 {
+        if self.slot_fields().1 == 0 {
+            0
+        } else {
+            self.immediate_at(0)
+        }
+    }
+
+    #[inline(always)]
+    const fn immediate_at(&self, k: u32) -> u64 {
+        if k != 0 {
+            self.imm >> 32
+        } else if self.meta & IMM2 != 0 {
+            self.imm & u32::MAX as u64
+        } else {
+            self.imm
+        }
+    }
+
+    /// Absolute target of a relative branch operand.
+    #[inline]
+    pub const fn branch_target(&self) -> Option<u64> {
+        let t = self.meta & 0x7fff;
+        // A TARGET field reads 100.
+        if (t >> 2 & !(t >> 1) & !t & KIND_LOW) != 0 {
+            Some(self.disp)
+        } else {
+            None
+        }
+    }
+
+    /// Whether an operand is the memory operand.
+    #[inline]
+    pub const fn has_memory(&self) -> bool {
+        let t = self.meta & 0x7fff;
+        // A MEM field reads 101.
+        (t >> 2 & !(t >> 1) & t & KIND_LOW) != 0
+    }
+
+    /// Base register of the memory operand, or zero.
+    #[inline]
+    pub const fn memory_base(&self) -> u16 {
+        self.slot(BASE_SLOT) * self.has_memory() as u16
+    }
+
+    /// Index register of the memory operand, or zero.
+    #[inline]
+    pub const fn memory_index(&self) -> u16 {
+        self.slot(INDEX_SLOT) * self.has_memory() as u16
+    }
+
+    /// Scale of the memory index: 1, 2, 4 or 8.
+    #[inline]
+    pub const fn memory_scale(&self) -> u8 {
+        1 << ((self.regs >> SCALE_SHIFT) & 3)
+    }
+
+    /// Width of the memory access in bits, or zero without memory.
+    #[inline]
+    pub const fn memory_width(&self) -> u16 {
+        (self.regs >> WIDTH_SHIFT) as u16
+    }
+
+    /// Displacement of the memory operand as in [`Memory::displacement`].
+    /// A PC-relative operand reports its distance from the next
+    /// instruction; [`Inst::memory_target`] gives the address.
+    #[inline]
+    pub const fn memory_displacement(&self) -> i64 {
+        if !self.has_memory() {
+            0
+        } else if self.meta & PCREL != 0 {
+            self.disp.wrapping_sub(self.next_ip()) as i32 as i64
+        } else {
+            self.disp as i64
+        }
+    }
+
+    /// Absolute address of a PC-relative memory operand.
+    #[inline]
+    pub const fn memory_target(&self) -> Option<u64> {
+        if self.meta & PCREL != 0 {
+            Some(self.disp)
+        } else {
+            None
+        }
     }
 
     fn address(&self, next_ip: u64) -> Memory {
@@ -341,7 +554,8 @@ impl Inst {
             return Operand::None;
         }
         // Registers fill slots in operand order, and a second immediate
-        // follows the first.
+        // follows the first. This loop measured faster here than the
+        // arithmetic count of `op_register`.
         let mut regs = 0;
         let mut imms = 0;
         for k in 0..n {
@@ -656,5 +870,93 @@ mod tests {
     #[test]
     fn size() {
         assert_eq!(core::mem::size_of::<Inst>(), 48);
+    }
+
+    // Every combination of up to five kinds, with distinct field values.
+    #[test]
+    fn scalar_accessors_match_operands() {
+        for code in 0..8u32.pow(5) {
+            let mut kinds = [0; 5];
+            let mut c = code;
+            for k in &mut kinds {
+                *k = c & 7;
+                c /= 8;
+            }
+            // Kinds are contiguous and hold at most one memory operand,
+            // whose second string form follows it.
+            let n = kinds.iter().position(|k| *k == NONE).unwrap_or(5);
+            if kinds[n..].iter().any(|k| *k != NONE)
+                || kinds.iter().filter(|k| **k == MEM).count() > 1
+                || kinds.iter().filter(|k| matches!(**k, IMM | SIGNED)).count() > 2
+                || kinds.iter().filter(|k| **k == TARGET).count() > 1
+            {
+                continue;
+            }
+            let mut meta = 7 << LEN_SHIFT;
+            for (n, k) in kinds.iter().enumerate() {
+                meta |= k << (3 * n);
+            }
+            let two = kinds.iter().filter(|k| matches!(**k, IMM | SIGNED)).count() == 2;
+            if two {
+                meta |= IMM2;
+            }
+            for pcrel in [false, true] {
+                let i = Inst {
+                    ip: 0x1000,
+                    disp: 0xffff_fff0,
+                    imm: if two {
+                        0xab_8765_4321
+                    } else {
+                        0xfedc_ba98_7654_3210
+                    },
+                    modifiers: 0,
+                    regs: 0o123_456_701_234_567 | 2 << SCALE_SHIFT | 64 << WIDTH_SHIFT,
+                    code: 0,
+                    meta: meta | if pcrel { PCREL } else { 0 },
+                };
+                let ops = i.operands();
+                assert_eq!(i.operand_count(), n);
+                for (k, op) in ops.into_iter().chain([Operand::None]).enumerate() {
+                    assert_eq!(i.operand(k), op);
+                    let kind = i.op_kind(k);
+                    let (reg, imm) = match op {
+                        Operand::Reg(r) => (r, 0),
+                        Operand::Index(v) => (v as u16, 0),
+                        Operand::Imm(v) => (0, v),
+                        Operand::Signed(v) => (0, v as u64),
+                        Operand::Mem(m) if kind == OpKind::StringMemory => (m.base, 0),
+                        _ => (0, 0),
+                    };
+                    assert_eq!(
+                        (i.op_register(k), i.op_immediate(k)),
+                        (reg, imm),
+                        "{kinds:?} {k}"
+                    );
+                    assert_eq!(kind == OpKind::None, matches!(op, Operand::None));
+                }
+                let mem = i.memory();
+                assert_eq!(i.has_memory(), mem.is_some());
+                let m = mem.unwrap_or_default();
+                assert_eq!(
+                    (i.memory_base(), i.memory_index(), i.memory_displacement()),
+                    (m.base, m.index, m.displacement)
+                );
+                if let Some(m) = mem {
+                    assert_eq!((i.memory_scale(), i.memory_width()), (m.scale, m.width));
+                    assert_eq!(i.memory_target(), m.target);
+                }
+                let first = ops.iter().find_map(|o| match o {
+                    Operand::Imm(v) => Some(*v),
+                    Operand::Signed(v) => Some(*v as u64),
+                    _ => None,
+                });
+                assert_eq!(i.immediate(), first.unwrap_or(0));
+                let target = ops.iter().find_map(|o| match o {
+                    Operand::Target(t) => Some(*t),
+                    _ => None,
+                });
+                assert_eq!(i.branch_target(), target);
+            }
+        }
     }
 }

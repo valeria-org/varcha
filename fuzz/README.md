@@ -1,0 +1,170 @@
+# External differential fuzzer
+
+`varcha-fuzz` checks the x86 (16-, 32- and 64-bit) and A64 backends against independent decoders and assemblers. It covers release gates D1 and D2 in the [ledger](../STATUS.md). Results of the recorded campaign are in [RESULTS.md](RESULTS.md).
+
+The fuzzer is a separate Cargo workspace like the [comparison workspace](../benchmarks/comparison/Cargo.toml). It path-depends on `crates/disasm` with `targets, format, info, encode, std`. No product crate depends on it, so product crates keep zero third-party dependencies. The oracle crates come from the local registry cache, pinned in [Cargo.lock](Cargo.lock): iced-x86 1.22.0, yaxpeax-x86 2.2.1 and yaxpeax-arch 0.3.3. LLVM 21.1.0 is used without bindings. `LLVM-C.dll` is loaded at run time with `LoadLibraryW` and `GetProcAddress`, and `llvm-mc.exe` from the same directory reassembles listings. The harness targets Windows and uses Win32 calls for library loading and CPU accounting.
+
+## Build
+
+Run from the repository root:
+
+```sh
+cd fuzz
+CARGO_TARGET_DIR=../target cargo build --release --frozen
+```
+
+The release profile keeps optimisation but enables debug assertions and overflow checks, so arithmetic faults in the product crates become panics. It unwinds so `catch_unwind` can record them. Output goes to the repository's `target/` directory. Set `TMP` and `TEMP` to a directory under `target/` if the system drive is short of space. llvm-mc batch files go to `--out DIR/tmp`, which defaults to `target/fuzz/tmp`.
+
+## Run
+
+```sh
+B=target/release/varcha-fuzz.exe
+$B run --family x86 --mode 64 --gen mix --seed 1 --time 600 --threads 2 \
+       --corpus D:/binsnake/disassemblers/varcha/target/inputs
+$B run --family a64 --gen structured --seed 1 --iters 1000000 --threads 2
+$B case --family x86 --mode 16 --bytes 660f37        # one input, verbose
+$B case --family a64 --gen random --case-seed 0x1234 # regenerate a seeded case
+$B replay                                            # every fuzz/regressions/*.repro
+```
+
+| Option | Meaning |
+|---|---|
+| `--family x86\|a64`, `--mode 16\|32\|64` | Target. A64 is always 64. |
+| `--gen random\|structured\|corpus\|mix` | Generator. `mix` picks one of the three for each case. |
+| `--seed N` | Campaign seed. Case seeds are derived from it, the worker and the iteration. |
+| `--iters N` or `--time S` | Stop after N cases or S seconds of wall time. |
+| `--threads N` | Worker threads, each with its own decoders and LLVM contexts. |
+| `--corpus DIR` | x86 streams as `NAME.bin` with `NAME.widths` (one length byte per instruction). |
+| `--a64-corpus F1,F2` | Little-endian A64 word files. |
+| `--stream-every N` | Also check a generated sequence at every split for about one case in N. The default is 16. |
+| `--asm-batch N`, `--no-asm` | Listings per llvm-mc batch (default 8000), or skip reassembly. |
+| `--out DIR`, `--regressions DIR` | Summary directory (default `target/fuzz`) and reproducer directory (default `fuzz/regressions`). |
+| `--llvm-dll PATH` | Defaults to `C:/LLVM21/bin/LLVM-C.dll`. `llvm-mc.exe` must be next to it. |
+| `--dump PATH` | Write every unexplained finding before deduplication, one line each. Used for triage. |
+
+`run` writes `summary-FAMILY-MODE-GEN-SEED.md` to `--out`. It contains the case count, wall time, worker and llvm-mc CPU seconds, every counter and the reproducers. It exits with status 1 if any finding is unexplained. [campaign.sh](campaign.sh) runs the recorded campaign: three generators for each of x86-64, x86-32, x86-16 and A64.
+
+## Reproduce a failure
+
+Each unexplained finding is minimised and written to `fuzz/regressions/` as a text `.repro` file, at most one per category and signature and 40 per category. The signature is the mnemonic and both verdicts. For A64 it also includes the form ID. The file records the kind (`case`, `stream` or `asm`), family, mode, IP, bytes, syntax, category key and signature, generator, case seed, campaign seed and the evidence from every oracle. Minimisation greedily drops trailing bytes, then single bytes, then zeroes bytes while the same category and signature still occur. `replay` runs every file and prints `OPEN` while the failure still occurs and `FIXED` once it does not. It exits with status 1 while any file is open. `case --bytes HEX [--ip N]` prints all oracle outputs for one input and also checks it as a stream.
+
+## Generators
+
+All randomness comes from a self-contained SplitMix64 and xoshiro256** generator ([rng.rs](src/rng.rs)). A case is fully determined by its family, mode, generator and 64-bit case seed. The IP is drawn from the same seed: 0x1000, just below wraparound in the mode's address width, or random (four-byte aligned on A64).
+
+* **x86 random:** 15–20 uniform bytes, or 1–6 bytes in one case in eight for truncation.
+* **x86 structured** ([gen_x86.rs](src/gen_x86.rs)): 0–14 legacy prefixes, including repeated, conflicting and illegal LOCK, REP, segment, 66 and 67, and REX bytes before and after them. Encodings cover legacy maps 0, 0F, 0F38 and 0F3A with optional REX, REX2 with either map bit, VEX2 and VEX3, and EVEX with maps 0–7 (including APX map 4, FP16 maps 5 and 6, APX B4 and inverted X4/U bits). They also cover XOP maps 8–0A and 3DNow! with documented and random suffixes. ModRM, SIB and displacement sizes follow the address width, followed by a random immediate. Outside 64-bit mode the generator usually sets the VEX/EVEX selector bits that distinguish them from LDS, LES and BOUND. The bytes are padded with random data so that the decoder determines the length, except that one case in ten is truncated.
+* **x86 corpus:** one instruction from the pinned streams (`target/inputs/*.bin`: backend, cpp, holdout, mixed), with 0–3 mutations. Mutations flip bits, replace or duplicate bytes, insert legacy or REX prefixes, delete bytes or truncate. The original following bytes are appended as a realistic tail.
+* **A64 random:** uniform 32-bit words.
+* **A64 structured** ([gen_a64.rs](src/gen_a64.rs)): a random word forced into one of the top-level groups selected by op0 (bits 28:25) and bit 31: reserved, SME, SVE, data processing with immediates, branches/exceptions/system, loads and stores, data processing with registers, SIMD and FP, and the unallocated values. Register fields are biased to 0, 1, 16, 30 and 31, and random contiguous fields are cleared or filled.
+* **A64 corpus:** compiler words (`target/fp71/corpus/*.bin`) with 0–3 edits: bit flips, a replaced register field, a spliced upper part of another word, or an inverted short field.
+
+Stream sequences concatenate 2–9 generated instructions, each cut to Varcha's first span. Malformed input sometimes ends the sequence, followed sometimes by a 1–3 byte truncated tail.
+
+## Checks
+
+Every check on one input runs under `catch_unwind`. A panic anywhere is the `panic` finding.
+
+1. **Self-consistency** ([check.rs](src/check.rs)). Every API must give the same result: `step` twice, `x86::decode_fields`, the compact view (`bytes`, `code`, `modifiers`, availability, flow, mnemonic, operands, opcode offset, `fields`, `expand`, `expand_fields` and `summary`), `decode_summary` and `CompactDecoder::summary`, the A64 compact `read` and `scan`, and `diagnose`. The span must be a nonempty prefix of at most 15 bytes on x86 and exactly four on A64. A non-final read must either equal the final read or ask for more input. A64 must keep the default state.
+2. **No panic in queries.** Every syntax is formatted with `format_owned` and `render`. `render` must reproduce `format`, and its spans must be nonempty and contiguous and cover the text. Radix, case, alias and resolver options are also rendered. The checks call every public x86 effect and usage query, including `usage*`, `flags`, `analyze`, `diagnostics` at unknown CPL and CPL 0 and 3, `cpuid::requirements*`, and about 40 operation classifiers. A64 calls `scalar64`, `atomic`, `fpatomic`, `load`, `lsui`, `mops`, `mte`, `ordered`, `pauth`, `rcw`, `crypto`, `simd*`, `sve` and `sme` information, `condition`, `fp_immediate` and `check_move`.
+3. **Exact replay.** `Decoder` on the span must return the same record. `Decoded::replay` must return the original bytes at the original IP and `Context` elsewhere. `Snapshot::view` must reproduce the record and `Snapshot::replay` the bytes.
+4. **Canonical encoding.** Structural records (unavailable, `INVALID_LOCK`, `INVALID_ENCODING`) must be refused (CONTRACT.md). For every other record `encode` must succeed or have a classified refusal. Encoding into a slice one byte short must return exactly `Capacity(n)`, `encode_fields` must emit the same bytes, and re-decoding must give the same form, mnemonic, operands, modifiers, flow, availability and effects. PC-relative memory is compared by target, because a shorter canonical encoding changes the displacement. On x86, `from_code(profile, code, modifiers, operands)` must rebuild an instruction that encodes to the same bytes or an equivalent instruction.
+5. **Decode differential.** Varcha's verdict on the first instruction (length, reject or truncated) is compared with iced (`DecoderOptions::NONE`; `NO_INVALID_CHECK` and dialect options are consulted for classification), LLVM-C and yaxpeax in 64-bit mode. Triples are `x86_64-unknown-linux-gnu`, `i386-unknown-linux-gnu`, `i386-unknown-unknown-code16` and `aarch64-unknown-linux-gnu` with `+all`. yaxpeax also votes in 16- and 32-bit mode, but its own differences are only classified in 64-bit mode. Two rejections agree. Lengths must be equal. Every disagreement is classified below or is a failure. A64 words that only Varcha accepts are passed to `llvm-mc -disassemble` in batches, because LLVM-C returns zero both for an unknown word and for LLVM's SoftFail.
+6. **Listing round trip** ([asm.rs](src/asm.rs)). Available, valid instructions with the same length in LLVM are re-decoded at a fixed address (0x1000 on x86, 0 on A64). They are rendered in Intel and AT&T syntax for x86 and the default syntax for A64, then assembled by llvm-mc into an ELF object, one batch per process. Every line is labelled `fzK:` … `feK:`, so the harness reads each instruction's bytes from the symbol table. Relocations are detected. x86 branch targets are rendered through the resolver as `fzK±d`, so they do not depend on where llvm-mc places the line. Here d is the encoded displacement, wrapped at the relative field's target width, plus the instruction length. A64 numeric targets are already PC-relative at address 0. JMPABS keeps its absolute address. Errors are attributed to lines from llvm-mc's diagnostics. An error without a line is located by bisection inside a separate batch of branches. The round trip holds when the bytes are identical or the re-decoded instruction prints the same text. If not, the classifier checks the reviewed equivalences and LLVM limitations below. It also asks whether LLVM can round-trip its own listing of the same bytes.
+7. **Streaming at every split (D2)** ([stream.rs](src/stream.rs)). The sequence is decoded once as a final buffer by `visit`. `visit_compact` with `NativeDecoder`, `visit_summaries` and the `Decoder` iterator must agree with it on records, error and fault checkpoint. Then, for every split k from 0 to n:
+   * Each of the three visitors reads `buf[..k]` as non-final input. Accepted records must be a prefix of the reference and the cursor must end after the last of them. The result must be `Ok` with the cursor at k, `NeedMore(n)` with n ≥ 1, or the reference's own error at the same position. A `NeedMore` must not overshoot the instruction or the 15-byte limit, and must not occur for a complete instruction. The rest is then resumed as final input, and the combined records, result and cursor must equal the reference.
+   * The prefix alone is read as final input. Instructions that fit must match. A crossing instruction must give `Truncated`, a legitimately shorter decode, which is counted, or another error, which is counted for review.
+   * `checkpoint_at(k)` must return the checkpoint at a boundary, `Alignment` at the containing instruction's start for an interior position, and the reference fault past a fault.
+
+## Classification categories
+
+A difference counts as explained only if a predicate below matches it, and each predicate is checked automatically in [classify.rs](src/classify.rs). Counts appear in each summary as `diff.ORACLE.CATEGORY`, `encode.*`, `construct.*` and `asm.SYNTAX.*`. Categories are ordered as listed. Every rule was written after reviewing sampled instances during triage, and a new kind of difference fails until it is reviewed.
+
+### x86 decoding
+
+Varcha decodes some illegal forms as structural records with `available = false` (CONTRACT.md, Operands and effects).
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `structural.iced-nic-length` | Varcha returns a structural record and the oracle rejects. iced with `NO_INVALID_CHECK` accepts with the same length. | Same boundary as iced. iced only refuses it by default. |
+| `structural.invalid-lock` | As above, with `INVALID_LOCK` set. | CONTRACT.md: an illegal LOCK permits structural inspection and replay. |
+| `structural.i64-opcode` | As above, in 64-bit mode, with the opcode at Varcha's opcode offset in the i64 set: 06, 07, 0E, 16, 17, 1E, 1F, 27, 2F, 37, 3F, 60, 61, 82, 9A, CE, D4, D5, D6, EA. | SDM Vol. 2D, Table A-2 marks these opcodes invalid in 64-bit mode. |
+| `structural.reserved-encoding` | As above, with `INVALID_ENCODING` set. | A recognized form with a reserved field (for example C6/C7 with ModRM.reg ≠ 0, or EVEX zeroing without a mask). |
+| `structural.unavailable` | As above, otherwise unavailable on the profile. | Examples: undefined 3DNow! suffixes, register forms of memory-only far CALL/JMP, nonexistent CR/DR numbers. |
+| `udb` | Varcha reads 64-bit D6 as `udb`. | A defined always-#UD byte. Varcha's diagnostics report #UD. The oracles reject it. The one-byte boundary is not in question. |
+| `newer-than-oracles.avx10.3`, `.ace`, `.avx10-bmm-bfly` | `avx10_version ≥ 3`, `ace_op` set, or VBITREV, VBMACOR/VBMACXOR16X16X16 or VPMLDSABFLYDQ, and iced and LLVM both reject. | Intel AVX10.3, ACE and the AVX10 bit-matrix and ML-DSA butterfly extensions (Varcha `AVX10_BMM`, `AVX10_BFLY`) postdate iced 1.22, LLVM 21 and yaxpeax 2.2.1. EVEX lengths follow the fixed EVEX layout. |
+| `oracle-lacks-apx` | iced or yaxpeax rejects an APX encoding (REX2, EVEX map 4, EVEX B4 or X4, or a form whose Varcha CPUID requirement is APX_F in every alternative). LLVM accepts the same length, or iced accepts the non-APX base form. | iced 1.22 and yaxpeax 2.2.1 have no APX support. |
+| `oracle-lacks-isa` | iced or yaxpeax rejects. LLVM accepts the same length, or a one-field variant (below). The mnemonic is not among iced's `Mnemonic` values, or the form is AVX10.2, or it is EVEX with an AVX10 CPUID requirement (for example EVEX SM4). | The extension postdates the oracle. The check uses iced's own mnemonic list and Varcha's CPUID requirement. |
+| `iced-dialect-option.NAME` | iced rejects by default, but one dialect option (Cyrix, MPX, OldFpu, MovTr, Umov, Xbts, Cmpxchg486A, Loadall286/386, Cl1invmb, Jmpe, Altinst, Udbg, Pcommit, AMD) gives the same length and mnemonic. | Varcha's presets enable these decodings and iced gates them behind options. See [OPTIONS.md](../benchmarks/comparison/OPTIONS.md). |
+| `llvm-rejects.iced-dialect-option-agrees`, `yaxpeax-rejects.iced-dialect-option-agrees` | The same dialect evidence when LLVM or yaxpeax rejects. | As above. |
+| `llvm-rejects.iced-agrees`, `yaxpeax-rejects.iced-agrees` | iced accepts with Varcha's length by default. | Two decoders against one. Sampled causes are LLVM dropping 3DNow! in LLVM 19, missing reserved-NOP, INT1 and FSTP1 aliases and SAL, and yaxpeax prefix strictness. |
+| `iced-rejects.others-agree` | iced rejects, and LLVM and yaxpeax both accept with Varcha's length. | Two decoders against one. |
+| `llvm-rejects-variant.FIELD` | LLVM rejects an instruction Varcha accepts, but accepts a variant at the corresponding length that Varcha decodes to the same operands. Variants clear EVEX/VEX.W (`w1-on-w-ignored-form`), set EVEX.U with no index (`x4-without-index`), clear map-4 NF (`nf`), remove 66 (`operand-size-prefix`), or replace SAL /6 with SHL /4 or TEST /1 with /0 (`sal-alias`, `test-alias`). `several` combines them. | LLVM does not decode W-ignored forms with W1, the X4 bit without an index register, NF on some APX forms, 66 on fixed-size forms such as USER_MSR, or the SAL and TEST aliases that iced and XED decode. |
+| `llvm-lacks-rex2-form` | LLVM rejects a REX2 form whose REX base form iced accepts with the matching length. | REX2 is legal outside the reserved rows (APX 355828). LLVM 21 lacks REX2 for reserved NOPs, UD0, INT1, SAL, x87 and others. |
+| `llvm-lacks-apx-evex-form` | LLVM rejects an EVEX form with B4 or X4. iced accepts it with B4 cleared and U set at the same length. | These bits only extend register numbers, so iced vouches for the base form. Sampled causes are missing APX forms and LLVM rejecting EVEX.W1 on WIG forms such as `62 C9 E5 0E D1 2A` (VPSRLW, `EVEX.128.66.0F.WIG D1`), which it also rejects without B4. For a register ModRM.rm, Varcha ignores B4 on vector registers by design (comment in backends/x86/src/read.rs). |
+| `llvm-prefix-token` | LLVM's length covers only legacy and REX prefix bytes. | LLVM-C reports a prefix run before an undecodable or illegal instruction as its own token ("lock", "rep", "fs"). See [COMPACT.md](../benchmarks/comparison/COMPACT.md). |
+| `llvm-exceeds-15-bytes` | Varcha rejects and LLVM accepts more than 15 bytes. | SDM Vol. 2A 2.3.11: the maximum instruction length is 15 bytes. |
+| `prefix-before-vector-escape` | Removing 66, F2, F3, F0 and REX before a VEX, EVEX or XOP escape makes Varcha decode the oracle's length minus the removed bytes. | SDM Vol. 2A 2.3.2–2.3.4: these prefixes before VEX/EVEX raise #UD. LLVM and yaxpeax ignore them. |
+| `llvm-amd-rel16-branch` | 64-bit 66 with near Jcc, JMP or CALL. LLVM is two bytes shorter (or accepts where Varcha and iced need more input), and iced or iced-NIC agrees with Varcha. | Intel ignores 66 on 64-bit near branches (SDM Jcc/JMP/CALL). LLVM decodes AMD's rel16. Varcha models AMD with `AMD_BRANCHES`. |
+| `llvm-accepts-rex2-reserved-opcode` | The byte after the REX2 payload is in APX's REX2-reserved set: map 0 rows 4, 7, A, E, 0F, prefixes, 62, C4, C5 and D5; map 1 rows 3 and 8 and 0F. | APX 355828 reserves these. Varcha's list is `reserved_rex2` in backends/x86/src/apx.rs. |
+| `llvm-accepts-rex2-vendor-opcode` | REX2 on PadLock 0F A6/A7 or FEMMS 0F 0E. | APX defines no REX2 form for VIA or AMD 3DNow! opcodes. Varcha rejects REX2 there. |
+| `llvm-apx-sib-base101` | APX B4 set, ModRM.mod = 00 and SIB.base = 101. LLVM reads r21/r29 as a base without a displacement, four bytes shorter or with Varcha still needing bytes. | SDM Vol. 2A Table 2-3 makes base 101 with mod 00 mean disp32 without a base, using the three-bit field (r13 behaves the same). Varcha applies this to r21 and r29. |
+| `llvm-ignores-field.FIELD` | After editing only the named fields, Varcha decodes the LLVM length. For non-APX encodings iced must also reject the original and accept the edit. Fields: mandatory 66/F2/F3, LOCK, REX before an escape, ModRM.reg of a /0 group form, REX2 R4/X4/B4, VEX vvvv/L/W/map, EVEX L'L/aaa/z/b/V'/vvvv/U/B4/W/pp/R4, `several` (2–6 combined) and `prefix-and-fields`. `yaxpeax-ignores-field.*` applies the same edits to yaxpeax. | LLVM's disassembler does not check these reserved or #UD fields. The edit shows the disagreement is only that check. |
+| `llvm-apx-length.iced-base-form-agrees` | APX encoding. iced on the non-APX base form gives Varcha's verdict, either needing more input or giving the same length, and LLVM differs. | iced confirms the length. |
+| `llvm-apx-evex-short-modrm` | APX EVEX encoding. LLVM's length is shorter than the ModRM/SIB/displacement layout requires. | LLVM 21 drops the displacement in these encodings, seen with EVEX.U = 0 or B4 set. Example: `62 79 49 72 DF AF` has mod = 10 but is decoded as six bytes. |
+| `llvm-only-accepts`, `yaxpeax-only-accepts` | The oracle alone accepts. Varcha, iced (also with NIC for LLVM) and the third decoder reject, and the encoding is not APX. | Three decoders against one. An example is yaxpeax ignoring ModRM.reg on XABORT/XBEGIN. |
+| `llvm-length.iced-agrees`, `yaxpeax-length.iced-agrees` | Both accept and iced or iced-NIC agrees with Varcha's length. | Two decoders against one. |
+
+### A64 decoding
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `structural.unavailable` | Varcha's record is unavailable on the all-features profile and LLVM rejects. | Constrained, reserved or unpredictable fields kept for replay. See backends/arm/A64-PROFILES.md. |
+| `llvm21-lacks-newer-record` | Varcha accepts a mnemonic absent from LLVM 21 (ADDQP, ADDSUBP, SUBP, LUTI6, SETGO*, TCHANGEB/F, LDAP/LDAPP, STLP/STLPP, SCVTFLT/UCVTFLT, FCVTZSN/FCVTZUN, TENTER/TEXIT) or a reviewed new form ID of an existing mnemonic (FP16 FDOT/FMMLA and SVE SABAL, UABAL, 16-bit SDOT/UDOT, narrowing SQSHRN/SQRSHRN/SQSHRUN/SQRSHRUN/UQSHRN/UQRSHRN, unpredicated SCVTF/UCVTF and non-widening BFMMLA). | backends/arm/INVENTORY.md: LLVM 21 leaves 58 AARCHMRS records without a witness, and LLVM 23 adds SETGO, LSCP, TIndex, hints, half-precision SIMD, SME LUTI6 and more SVE records. Unlisted IDs fail. |
+| `llvm-softfail-unpredictable` | `llvm-mc -disassemble -mattr=+all` reports "potentially undefined instruction encoding". | LLVM recognizes the word but flags it as UNPREDICTABLE (SoftFail). Varcha keeps it. |
+| `llvm-decodes-retired-tme` | TSTART, TTEST, TCOMMIT or TCANCEL. | The pinned AARCHMRS release has no TME records, so Varcha reports Unsupported. LLVM 21 still decodes them. |
+| `llvm-generic-sysreg-op0` | An MSR/MRS or MSRR/MRRS class word with bit 20 clear, which LLVM prints as a generic `S0_…` or `S1_…` register. | These moves encode op0 as `1:o0`, so op0 is 2 or 3. Arm ARM DDI 0487, MSR/MRS (register). |
+
+### Encoding
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `encode.refused-structural` | Canonical encoding refuses a structural record. | Required by CONTRACT.md. Accepting one is the failure `encode.accepted-structural`. |
+| `encode.refused.rel8-out-of-range-without-redundant-prefixes` | `Range` for a short branch that reaches its target from its original end but not from the end of a version without the redundant prefixes. The IP wraps at `branch_bits` (16 bits for a 66-prefixed short branch in 32-bit code). | CONTRACT.md: return `Range` for an unrepresentable displacement. The form ID fixes rel8. |
+
+### Listings
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `same-bytes`, `same-text` | Identical bytes, or identical re-read text. | Round trip holds. |
+| `equivalent.encoding-choice` | Same mnemonic, modifiers and segment. Immediates are equal modulo the operand width and PC-relative memory has the same target. | Example: `mov rax, 0xfffffffffffffffe` as C7 with a sign-extended imm32. |
+| `equivalent.xchg-operand-order` | Only the two XCHG operands are swapped. | XCHG is symmetric. |
+| `equivalent.segment-without-memory-dropped` | Only a segment prefix disappears, and neither instruction has a memory operand. | A segment override without a memory operand has no effect (SDM Vol. 2A 2.1.1). The listing does not show it. |
+| `equivalent.default-segment-dropped` | Only a DS prefix disappears, and the base is not BP or SP. | DS is the default segment. |
+| `equivalent.ignored-segment-dropped` | 64-bit CS, DS, ES or SS prefix dropped, otherwise equivalent. | SDM Vol. 1 3.4.2.1: in 64-bit mode these segments have base zero, so the override has no effect. |
+| `equivalent.branch-relaxation-f2-spelling` | Equal after spelling F2 as `bnd` in both texts. | LLVM relaxed a short branch to rel32 because the dropped redundant prefixes shortened it. Varcha spells F2 on a short JMP/Jcc as `repne` and on the rel32 form as `bnd`. The target is the same. |
+| `equivalent.x87-st0-st0` | x87 arithmetic with ST(0) as both operands. | The D8 and DC encodings compute the same result. |
+| `llvm-own-listing-also-fails` | LLVM's own disassembly of the same bytes in the same syntax does not reassemble to an instruction Varcha prints identically (x86 branches excluded). | The loss is LLVM's. Examples: `push fs` gains 66, `mov dx, es` loses 66, `bswap r16`, `movzx r16, r16` and `movsxd r32` cannot be assembled. |
+| `llvm-intel-moffs64-truncated`, `llvm-absolute-address-truncated` | The listing has an absolute address that needs a 64-bit moffs or 67, and LLVM emits a shorter displacement with the truncated value. | LLVM truncates silently. FORMAT.md records the AT&T variant (`movabs`, `addr32`). |
+| `llvm-drops-size-prefix-on-short-branch` | Only a `data16` or `data32` keyword disappears from a branch. | At address 0x1000 the target does not wrap, so the IP width does not matter. LLVM drops the keyword. |
+| `llvm-intel-code16-call-adds-data32` | In Intel `.code16`, LLVM emits `66 E8 rel32` for `call`. | LLVM Intel-parser behaviour. AT&T keeps rel16. |
+| `llvm-data16-branch-rel32` | For `data16` branches in 32/64-bit code LLVM emits 66 with a four-byte displacement. | Same isolated-66 behaviour as FORMAT.md records for PUSH. |
+| `llvm-urdmsr-register-order` | Only URDMSR's two registers are swapped. | MSR.md: Intel APX 6.69–6.70 and XED place the destination in ModRM.r/m. LLVM MC 21 reverses them. |
+| `rejected.bnd-prefix-keyword` | The listing contains `bnd`. | MPX BND prefix (SDM Vol. 1, MPX chapter). GNU as accepts it. LLVM 21 has no keyword. |
+| `rejected.reservednop-mnemonic` | Varcha's `reservednop` name. | Hint-space NOPs outside the assigned hints. iced calls them Reservednop_*. No assembler mnemonic exists. |
+| `rejected.intel-far-keyword` | The Intel listing contains `far`. | MASM-style far pointer and indirect syntax. LLVM spells these `ljmp`, `lcall` or `call fword ptr`. |
+| `rejected.rel-target-unreachable-without-redundant-prefixes` | Fixup overflow for a 1- or 2-byte field. | A rel8-only branch (LOOPcc, JrCXZ), or a rel16 branch in 16-bit code, without the original redundant prefixes cannot reach the target. Same cause as the encoder category. |
+| `rejected.llvm-imm32-requires-signed-spelling` | The listing has a hex imm32 of at least 0x80000000 on a 64-bit operation, and LLVM's own listing prints the same value negative. | LLVM's parser accepts only the sign-extended spelling. MSR.md records the same for immediate MSR addresses. |
+| `rejected.llvm-rejects-addr32-in-code16` | `addr32` in `.code16`. | FORMAT.md: LLVM rejects `addr32` in `.code16`. |
+| `rejected.llvm-size-prefix-keyword-sequence` | `data16` or `data32` next to another prefix keyword (`rep`, `lock`, `notrack`, a segment and so on). | LLVM's parser treats the size keyword as a standalone statement and fails on the sequence. Its own listing uses a mnemonic suffix (`jmpw`). |
+| `rejected.sys-alias-unknown-to-llvm21` | An A64 SYS alias (for example GICv5 `gic`) that LLVM rejects. LLVM's own listing is `sys`. | The alias postdates LLVM 21. |
+| `rejected.sysreg-name-unknown-to-llvm21` | An A64 system register name that LLVM rejects. LLVM's own listing uses the generic `S2_`/`S3_` form. | The register postdates LLVM 21. |
+
+An unexplained listing difference gets the key `asm.SYNTAX.text-differs` or `asm.SYNTAX.rejected`. The decode, encode and API failures use the keys `diff.ORACLE`, `encode.*`, `construct.*`, `api.*`, `format.*`, `stream.*` and `panic`.
+
+## Limitations
+
+* The oracles disagree on some encodings. A majority category (`*.iced-agrees`, `*-only-accepts`, `others-agree`) records that one decoder dissents from two others, not which of them follows the processor. Category counts and reproducers are kept so they can be reviewed.
+* The listing check covers instructions LLVM can disassemble, with the same length, on the all-features profile. NASM, MASM and Fast syntax are only checked for panics, render consistency and spans.
+* LLVM 21 is the only assembler. GNU as and LLVM 23 are not available offline on this machine.
+* Both x86 profiles enable every default feature. Named processor presets, KNC and the early 16-bit dialect are not fuzzed.
