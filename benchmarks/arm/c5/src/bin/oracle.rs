@@ -16,6 +16,11 @@
 //!   oracle STREAMS INVENTORY OUT [--against BASE] [--random N] [--threads N]
 //!   oracle --show WORD [IP]
 //!
+//! Separately from the digest, every decoded case checks that `format_inst`
+//! of the owned record writes the same text and result as `format` of the
+//! general record, and of `Inst::to_instruction`. The run fails on any
+//! difference.
+//!
 //! OUT receives one little-endian 64-bit digest per case. With --against the
 //! run fails if any case differs from the baseline file and lists the first
 //! differences. --show prints the recorded text of one word on every profile.
@@ -23,7 +28,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use varcha_a64_c5::{BASE, FULL, Fnv, NAMES, sha256};
 use varcha_arm::{
-    A64, APPLE_AMX, APPLE_M1_SYS, CompactDecoder, Inst, NO_FP, decode, format, render,
+    A64, APPLE_AMX, APPLE_M1_SYS, CompactDecoder, Inst, NO_FP, decode, format, format_inst, render,
 };
 use varcha_core::printing::{Options, Part, Printer, Radix, Reference, Symbol};
 use varcha_core::{Profile, State, Syntax};
@@ -142,8 +147,9 @@ fn cases(streams: &Path, inventory: &Path, random: usize) -> Vec<Case> {
     out
 }
 
-/// Every public result for one case, as text.
-fn describe(c: Case, s: &mut String) {
+/// Every public result for one case, as text. Returns whether the owned
+/// record printed a different text, which the digest does not record.
+fn describe(c: Case, s: &mut String) -> bool {
     let p = PROFILES[usize::from(c.profile)].1;
     let bytes = c.word.to_le_bytes();
     let ip = c.ip;
@@ -216,12 +222,22 @@ fn describe(c: Case, s: &mut String) {
         d.read(&bytes, ip, State { a: 1, b: 0 }, true).map(|_| ())
     )
     .unwrap();
-    let Ok((i, _)) = full else { return };
+    let Ok((i, _)) = full else { return false };
     let mut text = String::new();
+    let mut differs = false;
     for syntax in SYNTAXES {
         text.clear();
         let r = format(&i, syntax, &mut text);
         writeln!(s, "{syntax:?} {r:?} {text}").unwrap();
+        if syntax == Syntax::Default
+            && let Ok(inst) = d.decode_inst(&bytes, ip, true)
+        {
+            let mut owned = String::new();
+            let ro = format_inst(&inst, p, &mut owned);
+            let mut expanded = String::new();
+            let re = format(&inst.to_instruction(p, &bytes), syntax, &mut expanded);
+            differs = (ro, &owned) != (r, &text) || (re, &expanded) != (r, &text);
+        }
     }
     let variants = [
         Options {
@@ -278,6 +294,7 @@ fn describe(c: Case, s: &mut String) {
         writeln!(s, "resolved {r:?} {text}").unwrap();
     }
     writeln!(s, "{refs:?}\n{parts:?}").unwrap();
+    differs
 }
 
 fn main() {
@@ -319,14 +336,19 @@ fn main() {
     };
     let cases = cases(Path::new(streams), Path::new(inventory), random);
     let mut digests = vec![0u64; cases.len()];
+    let mut owned = vec![false; cases.len()];
     let chunk = cases.len().div_ceil(threads);
     std::thread::scope(|scope| {
-        for (cs, ds) in cases.chunks(chunk).zip(digests.chunks_mut(chunk)) {
+        for ((cs, ds), os) in cases
+            .chunks(chunk)
+            .zip(digests.chunks_mut(chunk))
+            .zip(owned.chunks_mut(chunk))
+        {
             scope.spawn(move || {
                 let mut s = String::new();
-                for (c, d) in cs.iter().zip(ds) {
+                for ((c, d), o) in cs.iter().zip(ds).zip(os) {
                     s.clear();
-                    describe(*c, &mut s);
+                    *o = describe(*c, &mut s);
                     let mut h = Fnv::default();
                     h.add(s.as_bytes());
                     *d = h.0;
@@ -347,6 +369,25 @@ fn main() {
         println!("{set}: {count} cases, digest {:016x}", h.0);
     }
     println!("total: {} cases, SHA-256 {}", cases.len(), sha256(&bytes));
+    let mismatched: Vec<&Case> = cases
+        .iter()
+        .zip(&owned)
+        .filter(|(_, o)| **o)
+        .map(|(c, _)| c)
+        .collect();
+    for c in mismatched.iter().take(20) {
+        println!(
+            "format_inst differs: {} {} {:08x} @ {:#x}",
+            SETS[usize::from(c.set)],
+            PROFILES[usize::from(c.profile)].0,
+            c.word,
+            c.ip
+        );
+    }
+    println!("format_inst: {} texts differ from format", mismatched.len());
+    if !mismatched.is_empty() {
+        std::process::exit(1);
+    }
     let Some(base) = against else { return };
     let base = std::fs::read(base).unwrap();
     assert_eq!(base.len(), bytes.len(), "case counts differ");

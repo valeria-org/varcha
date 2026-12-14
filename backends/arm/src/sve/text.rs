@@ -155,6 +155,27 @@ fn move_mask(size: u8, value: u64) -> bool {
 
 pub(crate) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let f = Op(i.code).form().ok_or(fmt::Error)?;
+    form_text(&f, i, o)
+}
+
+/// The text of an SVE word that a reader selected, from one recipe and
+/// without the effects of the expansion. Equals [render] of the
+/// expansion.
+pub(crate) fn listing<O: Out>(
+    p: &Profile,
+    ip: u64,
+    bytes: &[u8],
+    w: u32,
+    o: &mut O,
+) -> fmt::Result {
+    let f = recipe(w).ok_or(fmt::Error)?;
+    let mut i = Instruction::new(*p, ip, bytes, w & !f.mask(), f.name);
+    i.modifiers = f.modifiers();
+    i.operands = f.args.map(|a| a.get(w));
+    form_text(&f, &i, o)
+}
+
+fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let [a, b, c, d, _] = i.operands;
     let aliases = !o.options().no_aliases;
     let mut name = f.name;

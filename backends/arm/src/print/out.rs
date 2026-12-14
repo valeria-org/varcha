@@ -280,7 +280,7 @@ impl<'w> Text<'w> {
     /// Text written before an error is written too, as a printer would
     /// have.
     #[inline]
-    pub(crate) fn finish(mut self, result: Fmt) -> Fmt {
+    pub(crate) fn finish(&mut self, result: Fmt) -> Fmt {
         self.flush();
         if self.failed {
             return Err(core::fmt::Error);
@@ -293,13 +293,17 @@ impl<'w> Text<'w> {
         // The UTF-8 check costs about as much as a short line. A fixed,
         // aligned window keeps it short: bytes after the line are zero, or
         // text of an earlier part when a long line was split.
-        let text = if len <= WINDOW {
-            core::str::from_utf8(&self.buf.0[..WINDOW])
-                .ok()
-                .and_then(|block| block.get(..len))
+        let window = if len <= 32 {
+            32
+        } else if len <= WINDOW {
+            WINDOW
         } else {
-            core::str::from_utf8(&self.buf.0[..len]).ok()
+            len
         };
+        let text = core::str::from_utf8(&self.buf.0[..window])
+            .ok()
+            .and_then(|block| block.get(..len))
+            .or_else(|| core::str::from_utf8(&self.buf.0[..len]).ok());
         match text {
             Some("") => (),
             Some(s) => {

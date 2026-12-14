@@ -46,7 +46,11 @@ impl Inst {
 
     // A view over a local copy of the word. Only the profile and the word
     // are borrowed, and only for the duration of the caller.
-    fn with_view<T>(&self, profile: &Profile, f: impl FnOnce(&CompactInstruction<'_>) -> T) -> T {
+    pub(crate) fn with_view<T>(
+        &self,
+        profile: &Profile,
+        f: impl FnOnce(&CompactInstruction<'_>) -> T,
+    ) -> T {
         let bytes = self.word.to_le_bytes();
         let view = CompactInstruction::from_parts(
             profile,

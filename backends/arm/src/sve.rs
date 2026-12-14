@@ -25,7 +25,7 @@ mod text;
 mod transfer;
 pub mod unary;
 #[cfg(feature = "format")]
-pub(super) use text::render;
+pub(super) use text::{listing, render};
 
 /// Policy for inactive lanes under the governing predicate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

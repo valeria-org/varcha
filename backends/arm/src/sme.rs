@@ -15,7 +15,7 @@ pub mod transfer;
 mod vector;
 use fields::{Arg, Arg::*, Field};
 #[cfg(feature = "format")]
-pub(super) use text::render;
+pub(super) use text::{listing, render};
 
 /// Whole matrix storage. Numbered tile IDs are distinct from this ID.
 pub const ZA: u16 = 688;

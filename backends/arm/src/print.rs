@@ -261,6 +261,41 @@ pub fn format(i: &Instruction<'_>, syntax: varcha_core::Syntax, o: &mut dyn Writ
     let r = body(i, &mut text);
     text.finish(r)
 }
+/// Write the listing of an owned A64 record with default options, without
+/// expanding it to the general record. `profile` names system registers,
+/// as for [`Inst::to_instruction`]. The text and result equal those of
+/// [`format`] for `inst.to_instruction(profile, source)` with any source.
+/// A profile of another target or mode returns an error.
+pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
+    if profile.target != Target::Arm || profile.mode != 64 {
+        return Err(core::fmt::Error);
+    }
+    inst.with_view(&profile, |v| {
+        let mut text = out::Text::new(out);
+        let r = listing(v, &mut text);
+        text.finish(r)
+    })
+}
+
+/// The text of a view, from its layout without the expansion's effects
+/// where the layout allows.
+fn listing<O: Out>(v: &CompactInstruction<'_>, o: &mut O) -> Fmt {
+    use a64::base::{Head, Kind};
+    let w = v.a64_word();
+    match v.kind() {
+        Kind::Scalable => sve::listing(v.profile(), v.ip(), v.bytes(), w, o),
+        Kind::Matrix => sme::listing(v.profile(), v.ip(), v.bytes(), w, o),
+        Kind::Extended => body(&v.expand(), o),
+        kind => {
+            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+            Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
+                .fill(&mut i, w)
+                .map_err(|_| core::fmt::Error)?;
+            body(&i, o)
+        }
+    }
+}
+
 /// Render through a printer with the shared options. Spans, operand slots
 /// and symbol resolution follow the printing contract. Radix, case and
 /// alias options apply; the syntax option applies only to x86. Returns an
