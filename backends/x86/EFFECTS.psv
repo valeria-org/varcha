@@ -10946,6 +10946,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 64|001061c0|default|xadd|usage|usage|-|flags|-|-
 64|0010621e|default|endbr64|-|-|-|-|-|-
 64|0010631e|default|endbr32|-|-|-|-|-|-
+64|00106390|default|pause|-|-|-|-|-|-
 64|00106501|default|wrmsrlist|usage|?msr-list|-|-|-|-
 64|00106901|default|tdcall|?vm-transfer|?vm-transfer|?vm-transfer|?vm-transfer|-|-
 64|00106d01|default|enclu|?enclave|?enclave|-|?enclave|-|-

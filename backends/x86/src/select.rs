@@ -1761,7 +1761,7 @@ fn select_any(
     {
         // Only the embedded-register forms 90..97. Memory XCHG has
         // separate HLE controls. On 90 the checked encoder distinguishes
-        // F3 REX.B under NO_PAUSE from PAUSE and the REX2 restriction.
+        // F3 with REX or REX2 B3/B4 under NO_PAUSE from PAUSE.
         let i = select_base(p, op, args, Modifiers::NONE)?;
         let prefix = if flags == Modifiers::REP {
             HINT_F3

@@ -110,6 +110,38 @@ fn wrapped_and_pc_relative_addresses() {
     }
 }
 
+// F3 REX2 90 is PAUSE with every payload, or REP NOP/XCHG under NO_PAUSE.
+#[test]
+fn rex2_pause_matches_the_full_decoder() {
+    let hi = DEFAULT.extensions_hi | NO_PAUSE;
+    for p in [
+        DEFAULT,
+        DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING),
+        DEFAULT.with_options(DEFAULT.options & !APX),
+        DEFAULT.with_extensions_hi(hi),
+    ] {
+        let decoder = CompactDecoder::new(p).unwrap();
+        for lead in [
+            &[0xf3][..],
+            &[0x66, 0xf3],
+            &[0xf3, 0xf3],
+            &[0xf2, 0xf3],
+            &[0x2e, 0xf3],
+        ] {
+            for payload in 0..0x80u8 {
+                let mut stream = lead.to_vec();
+                stream.extend([0xd5, payload, 0x90]);
+                stream.extend(&TAIL[..4]);
+                assert!(compare(&decoder, &stream, 0x1000, true), "{stream:02x?}");
+                for cut in 0..lead.len() + 3 {
+                    compare(&decoder, &stream[..cut], 0x1000, false);
+                    compare(&decoder, &stream[..cut], 0x1000, true);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn edits_keep_targets_absolute() {
     let decoder = CompactDecoder::new(DEFAULT).unwrap();

@@ -666,7 +666,7 @@ fn every_form_is_selected_or_explained_and_assembles() {
     // equivalent instruction, and these the identical form.
     eprintln!("rebuilt [other form, same form] {rebuilt:?}");
     let forms: usize = totals.values().sum();
-    assert_eq!(forms, 17_416);
+    assert_eq!(forms, 17_417);
 }
 
 #[test]

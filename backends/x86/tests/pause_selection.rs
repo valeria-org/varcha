@@ -69,12 +69,9 @@ fn short_exchange_and_nop_prefixes_keep_the_selected_operation() {
                             }
                             raw.push(0x90 | (index & 7));
                             for args in [[acc, other], [other, acc]] {
-                                // F3 with a low opcode of 90 would select PAUSE or
-                                // collide with the reserved REX2 form.
-                                if flags == M::REP
-                                    && index % 8 == 0
-                                    && (pause_enabled || index >= 16)
-                                {
+                                // F3 with a low opcode of 90 selects PAUSE, with
+                                // any REX or REX2 payload.
+                                if flags == M::REP && index % 8 == 0 && pause_enabled {
                                     assert_eq!(select(p, Xchg, &args, flags), Err(Error::Operand));
                                     rejected[1] += 1;
                                 } else {
@@ -88,7 +85,7 @@ fn short_exchange_and_nop_prefixes_keep_the_selected_operation() {
             }
         }
     }
-    assert_eq!((accepted, rejected), ([18, 1876], [6, 60]));
+    assert_eq!((accepted, rejected), ([18, 1900], [6, 36]));
 }
 
 #[test]
@@ -131,6 +128,44 @@ fn prefix_controls_stay_local_to_the_short_forms() {
         &[gpr(8, 32), gpr(0, 32)],
         M::NONE,
         &[0x41, 0x90],
+    );
+}
+
+#[test]
+fn rex2_pause_has_its_own_form_and_no_pause_keeps_xchg() {
+    let old = no_pause(DEFAULT);
+    let (eax, r16) = (gpr(0, 32), gpr(16, 32));
+    // Selection adds no redundant REX2. The decoded form rebuilds by ID.
+    check(DEFAULT, Mnemonic::Pause, &[], M::NONE, &[0xf3, 0x90]);
+    for payload in [0, 0x01, 0x08, 0x10, 0x11, 0x7f] {
+        let raw = [0xf3, 0xd5, payload, 0x90];
+        let read = decode_fields(DEFAULT, &raw, 0, true).unwrap().0;
+        assert_eq!(
+            (read.mnemonic, read.code, read.modifiers),
+            ("pause", 0x10_6390, REX2)
+        );
+        let built = from_code(DEFAULT, read.code, read.modifiers, &[]).unwrap();
+        let mut out = [0; 15];
+        let len = encode(&built, 0, &mut out).unwrap();
+        assert_eq!(&out[..len], [0xf3, 0xd5, 0, 0x90]);
+        assert_eq!(
+            from_code(old, read.code, read.modifiers, &[]).map(|i| i.code),
+            Err(Error::Profile)
+        );
+    }
+    // F3 REX2 90 is PAUSE by default, so a REP request on XCHG with R16
+    // or R24 is refused there and kept under NO_PAUSE.
+    for args in [[eax, r16], [r16, eax]] {
+        assert_eq!(select(DEFAULT, Xchg, &args, M::REP), Err(Error::Operand));
+        check(old, Xchg, &args, M::REP, &[0xf3, 0xd5, 0x10, 0x90]);
+        check(DEFAULT, Xchg, &args, M::REPNE, &[0xf2, 0xd5, 0x10, 0x90]);
+    }
+    check(
+        old,
+        Xchg,
+        &[gpr(24, 64), gpr(0, 64)],
+        M::REP,
+        &[0xf3, 0xd5, 0x19, 0x90],
     );
 }
 

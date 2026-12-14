@@ -26,7 +26,7 @@ Release gate A3 requires register, memory, stack, flag and x87/MXCSR effects for
 
 ## Totals
 
-The ledger lists 17,416 form IDs: 4,598, 4,597 and 8,221 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,105 forms have no unknown category.
+The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,106 forms have no unknown category.
 
 | Category | None | Known | Unknown |
 |---|---:|---:|---:|
@@ -154,8 +154,8 @@ cargo run --frozen --release --manifest-path benchmarks/comparison/Cargo.toml --
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 16 | 4,498 | 7,981 | 878 | 7,101 | 6,911 | 7,023 | 7,037 | 7,033 | 7,081 |
 | 32 | 4,498 | 7,981 | 878 | 7,101 | 6,911 | 7,023 | 7,037 | 7,033 | 7,081 |
-| 64 | 7,861 | 13,916 | 6,283 | 7,633 | 7,409 | 7,534 | 7,560 | 7,565 | 7,610 |
-| **Total** | **16,857** | **29,878** | **8,039** | **21,835** | **21,231** | **21,580** | **21,634** | **21,631** | **21,772** |
+| 64 | 7,862 | 13,917 | 6,284 | 7,633 | 7,409 | 7,534 | 7,560 | 7,565 | 7,610 |
+| **Total** | **16,858** | **29,879** | **8,040** | **21,835** | **21,231** | **21,580** | **21,634** | **21,631** | **21,772** |
 
 iced cannot decode APX REX2 and map 4, AVX10.2, BF16 and FP8, the newer AMX forms, MSR immediates, MOVRS and UDB. Another 22 representatives need an iced decoder option and 18 of them are compared. Every one of the 604 differing instructions falls into one or more of 35 reviewed classes, and the client prints each class with its count:
 
