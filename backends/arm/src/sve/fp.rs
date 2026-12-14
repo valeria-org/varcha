@@ -61,29 +61,45 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Recipe> {
     if op == 0x6500_0000 && k >> 3 == 5 {
         return float::lookup(w, s, k, m);
     }
-    let extra = match op {
-        0x6400_0000 if k >> 3 == 5 => upper(s, m),
-        0x6420_0000 => products(s, k),
-        0x6500_0000 => arithmetic(w, s, k, m),
-        0x6520_0000 if s == B && k < 16 => Some(both(
-            form(
-                if k < 8 { "bfmla" } else { "bfmls" },
-                [VecReg(H, 0), MERGE, VecReg(H, 5), VecReg(H, 16)],
-                15,
-            ),
-            SVE_B16B16,
-        )),
-        _ => None,
-    };
-    if extra.is_some() {
-        return extra;
+    // Each candidate writes the result in place rather than through a
+    // local option that would be copied.
+    match op {
+        0x6400_0000 if k >> 3 == 5 => {
+            if let Some(f) = upper(s, m) {
+                return Some(f);
+            }
+        }
+        0x6420_0000 => {
+            if let Some(f) = products(s, k) {
+                return Some(f);
+            }
+        }
+        0x6500_0000 => {
+            if let Some(f) = arithmetic(w, s, k, m) {
+                return Some(f);
+            }
+        }
+        0x6520_0000 if s == B && k < 16 => {
+            return Some(both(
+                form(
+                    if k < 8 { "bfmla" } else { "bfmls" },
+                    [VecReg(H, 0), MERGE, VecReg(H, 5), VecReg(H, 16)],
+                    15,
+                ),
+                SVE_B16B16,
+            ));
+        }
+        _ => (),
     }
-    let f = float::lookup(w, s, k, m)?;
+    let mut found = float::lookup(w, s, k, m);
     // These legacy operations have no alternative SME feature gate.
-    if matches!(f.name, "ftsmul" | "ftmad" | "fadda" | "fmmla" | "bfmmla") {
-        return Some(f);
+    if let Some(f) = &mut found
+        && !matches!(f.name, "ftsmul" | "ftmad" | "fadda" | "fmmla" | "bfmmla")
+    {
+        f.streaming_feature = SME | (f.feature & BF16);
+        f.streaming_extensions = 0;
     }
-    Some(f.streaming(SME | (f.feature & BF16), 0))
+    found
 }
 
 fn upper(s: u8, m: u8) -> Option<Recipe> {

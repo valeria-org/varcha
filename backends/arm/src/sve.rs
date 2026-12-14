@@ -819,16 +819,25 @@ fn recipe(w: u32) -> Option<Form> {
                 2 | u8::from(merge),
             ))
         }
+        // Each lookup writes the result in place. A fallback through
+        // Option::or_else copies the form between the two results.
         0x64 | 0x65 => fp::lookup(w, s, k, m),
-        0x04 | 0x05 => float::extra(w, s).or_else(|| integer::lookup(w, s, k, m)),
+        0x04 | 0x05 => match float::extra(w, s) {
+            None => integer::lookup(w, s, k, m),
+            found => found,
+        },
         0x44 | 0x45 if intx::contains(w) => intx::lookup(w, s, k, m),
         0x45 if w & 0x0020_0000 != 0 && matches!(k, 41..=47 | 56..=63) => extra::lookup(w, s, k, m),
         0x44 | 0x45 => integer::lookup(w, s, k, m),
         0x24 => predicate::lookup(w, s, k, m),
-        0x25 => float::extra(w, s).or_else(|| predicate::lookup(w, s, k, m)),
-        0x84 | 0x85 | 0xc4 | 0xc5 | 0xe4 | 0xe5 => {
-            transfer::lookup(w).or_else(|| gather::lookup(w))
-        }
+        0x25 => match float::extra(w, s) {
+            None => predicate::lookup(w, s, k, m),
+            found => found,
+        },
+        0x84 | 0x85 | 0xc4 | 0xc5 | 0xe4 | 0xe5 => match transfer::lookup(w) {
+            None => gather::lookup(w),
+            found => found,
+        },
         0xa4 | 0xa5 => transfer::lookup(w),
         _ => None,
     }

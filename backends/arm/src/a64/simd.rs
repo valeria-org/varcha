@@ -4,7 +4,7 @@ use super::*;
 use float::FpView as View;
 mod extra;
 pub(super) mod fields;
-use fields::{Row, Slots, set};
+use fields::{Brief, Row, Slots, set};
 mod index;
 mod scalar;
 
@@ -374,7 +374,7 @@ pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<base::Head>> {
         let available = form.enabled(*p);
         return Ok(Some(base::Head::extended(form.code(), 0, available)));
     }
-    let row = select(p.options, w, ())?;
+    let row = select(p.options, w, Brief)?;
     Ok(Some(base::Head::of(
         base::Kind::Simd,
         row.code,
