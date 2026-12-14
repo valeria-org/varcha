@@ -69,6 +69,9 @@ from ._engine import (
     X86PadLockOp, X86PadLockInfo, X86PadLockAccess, X86PadLockModel, X86D3NowInfo,
     X86Legacy38Implicit,
     X86Conditional,
+    X86EffectCategory, X86CoverageKind, X86EffectSource, X86EffectGap, X86Coverage, X86EffectAudit,
+    X86MxcsrFlag, X86Mxcsr, X87State, X86OperationFamily, X86Traits,
+    ArmArrangement, arm_select_arranged, arm_scalable_forms, arm_sme_tile_index,
 )
 from ._arm_movprfx import (
     ArmMovprfxKind, ArmMovprfxInfo, ArmMovprfxVerdict, ArmMovprfxViolation,
@@ -89,11 +92,13 @@ from ._layout import (
     BranchPolicy, Expansion, PartKind, Part, FieldKind, Fixup, PagePair,
     A64Veneer, a64_veneer_info,
     Align, ArmAssembler, Assembler, Assembly, Bind, Block, Item, Label, Mapping, Reference, assemble,
+    CodeBlock, relocate,
 )
 from ._x86_info import (
     X86Encoding, X86OpcodeMap, X86MandatoryPrefix, X86WBit, X86VectorLength, X86RegisterClass,
     X86Field, X86OperandKind, X86OperandShape, X86OpFlags, X86OpOperand, X86OpInfo,
     x86_op_info, x86_forms, x86_representative, x86_form_name,
+    X86RegisterInfo, x86_register_info,
 )
 from ._x86 import (
     X86Assembler, X86Modifiers, x86_cr, x86_dr, x86_tr, x86_bnd, x86_gpr, x86_high8, x86_mm, x86_st, x86_mnemonics,
@@ -104,6 +109,7 @@ from ._x86 import (
     VectorAddress, VectorCandidate, VectorOptions, VectorPrefix, x86_select_vector, x86_vector_candidates,
     x86_vector_forms, x86_vector_info, x86_xmm, x86_ymm, x86_bsr0,
     KncForm, MvexOptions, MvexTransform, x86_knc_forms, x86_knc_info, x86_zmm, x86_opmask,
+    x86_select_knc, x86_select_query,
 )
 
 __all__ = [
@@ -197,4 +203,9 @@ __all__ = [
     "X86Encoding", "X86OpcodeMap", "X86MandatoryPrefix", "X86WBit", "X86VectorLength",
     "X86RegisterClass", "X86Field", "X86OperandKind", "X86OperandShape", "X86OpFlags",
     "X86OpOperand", "X86OpInfo", "x86_op_info", "x86_forms", "x86_representative", "x86_form_name",
+    "X86RegisterInfo", "x86_register_info", "x86_select_knc", "x86_select_query",
+    "X86EffectCategory", "X86CoverageKind", "X86EffectSource", "X86EffectGap", "X86Coverage",
+    "X86EffectAudit", "X86MxcsrFlag", "X86Mxcsr", "X87State", "X86OperationFamily", "X86Traits",
+    "ArmArrangement", "arm_select_arranged", "arm_scalable_forms", "arm_sme_tile_index",
+    "CodeBlock", "relocate",
 ]

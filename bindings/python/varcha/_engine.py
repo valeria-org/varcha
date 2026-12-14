@@ -1025,6 +1025,177 @@ class ArmEffectAudit:
         return cls(*(entry(c) for c in ArmEffectCategory))
 
 
+class X86EffectCategory(IntEnum):
+    REGISTERS = 0
+    MEMORY = 1
+    STACK = 2
+    FLAGS = 3
+    X87 = 4
+    MXCSR = 5
+
+
+class X86CoverageKind(IntEnum):
+    NONE = 0
+    KNOWN = 1
+    UNKNOWN = 2
+
+
+class X86EffectSource(IntEnum):
+    """The query that reports a category: x86_usage, the flags in
+    Instruction.effects and x86_details, the x87 queries, or x86_mxcsr."""
+    USAGE = 1
+    FLAGS = 2
+    X87 = 3
+    MXCSR = 4
+
+
+class X86EffectGap(IntEnum):
+    """Why a category stays unknown. See backends/x86/EFFECTS.md."""
+    INTERRUPT = 1
+    FAR_TRANSFER = 2
+    SYSTEM_CALL = 3
+    VM_TRANSFER = 4
+    ENCLAVE = 5
+    SMM = 6
+    XSTATE = 7
+    TRANSACTION = 8
+    SNP = 9
+    MSR_LIST = 10
+    BOUNDS_TABLE = 11
+    BIT_STRING = 12
+    TILE = 13
+    LWP = 14
+    HIDDEN_STATE = 15
+    SHADOW_STACK = 16
+    PADLOCK = 17
+    HISTORICAL = 18
+    REPEAT_F2 = 19
+    KNC = 20
+    CACHE_LINE = 21
+    MXCSR_CLASS = 22
+    UNCLASSIFIED = 23
+
+
+@dataclass(frozen=True, slots=True)
+class X86Coverage:
+    kind: X86CoverageKind
+    source: X86EffectSource | None = None
+    gap: X86EffectGap | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class X86EffectAudit:
+    """Coverage of each effect category for one x86 form."""
+    registers: X86Coverage
+    memory: X86Coverage
+    stack: X86Coverage
+    flags: X86Coverage
+    x87: X86Coverage
+    mxcsr: X86Coverage
+
+    def get(self, category: X86EffectCategory) -> X86Coverage:
+        return getattr(self, X86EffectCategory(category).name.lower())
+
+    @property
+    def complete(self) -> bool:
+        return all(self.get(c).kind != X86CoverageKind.UNKNOWN for c in X86EffectCategory)
+
+    @classmethod
+    def _copy(cls, raw: abi.X86EffectAudit) -> X86EffectAudit:
+        def entry(c: abi.X86Coverage) -> X86Coverage:
+            kind = X86CoverageKind(c.kind)
+            if kind == X86CoverageKind.KNOWN:
+                return X86Coverage(kind, source=X86EffectSource(c.detail))
+            if kind == X86CoverageKind.UNKNOWN:
+                return X86Coverage(kind, gap=X86EffectGap(c.detail))
+            return X86Coverage(kind)
+        return cls(*(entry(getattr(raw, c.name.lower())) for c in X86EffectCategory))
+
+
+class X86MxcsrFlag(IntFlag):
+    """MXCSR exception flags. Each mask bit sits seven positions higher."""
+    IE = 1
+    DE = 2
+    ZE = 4
+    OE = 8
+    UE = 16
+    PE = 32
+
+
+@dataclass(frozen=True, slots=True)
+class X86Mxcsr:
+    """MXCSR uses of one SSE, AVX or AVX-512 floating-point form.
+
+    rounding means RC selects the rounding and daz that DAZ applies to the
+    inputs. UE in exceptions implies that FTZ applies. image is the access
+    of a whole-register transfer such as LDMXCSR or FXSAVE.
+    """
+    rounding: bool
+    daz: bool
+    exceptions: X86MxcsrFlag
+    image: X86Access | None
+
+
+@dataclass(frozen=True, slots=True)
+class X87State:
+    """x87 control word, tag word and exception status uses beside TOP and C0-C3."""
+    control: X86Access | None
+    tags: X86Access | None
+    status: X86Access | None
+    top_reset: bool
+
+
+class X86OperationFamily(IntEnum):
+    SYSTEM = 0
+    STATE = 1
+    DESCRIPTOR = 2
+    MSR = 3
+    MPX = 4
+    FIXED01 = 5
+    HISTORICAL = 6
+    CYRIX = 7
+    KEY_LOCKER = 8
+    AMX = 9
+
+
+@dataclass(frozen=True, slots=True)
+class X86Traits:
+    """Structural facts of an x86 record.
+
+    far_pointer is (selector, offset) of a direct far CALL or JMP. condition
+    is the code of Jcc, SETcc, CMOVcc and their APX forms, and
+    condition_reads the RFLAGS bits it tests.
+    """
+    far_pointer: tuple[int, int] | None
+    far_offset_bits: int | None
+    loaded_segment: int | None
+    amx_pair: tuple[int, int] | None
+    operand_bits: int
+    condition: int | None
+    condition_reads: int
+    address_bits: int
+    jmpabs: bool
+    xbegin: bool
+    xop: bool
+    simd0f: bool
+    amx: bool
+
+    @property
+    def inverse_condition(self) -> int | None:
+        return None if self.condition is None else self.condition ^ 1
+
+    @classmethod
+    def _copy(cls, t: abi.X86Traits) -> X86Traits:
+        def optional(value: int) -> int | None:
+            return value or None
+        return cls((t.far_selector, t.far_offset) if t.far_pointer else None,
+                   optional(t.far_offset_bits), optional(t.loaded_segment),
+                   (t.amx_pair[0], t.amx_pair[1]) if t.amx_pair[0] else None,
+                   t.operand_bits, None if t.condition == 255 else t.condition,
+                   t.condition_reads, t.address_bits, bool(t.jmpabs), bool(t.xbegin),
+                   bool(t.xop), bool(t.simd0f), bool(t.amx))
+
+
 # Form ID of an MSR (immediate) word with an unallocated PSTATE selector.
 # It decodes as an unavailable trap. Encoding raises Status.PROFILE, or
 # Status.INVALID once the record is marked available.
@@ -1523,6 +1694,59 @@ def arm_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | 
         def build(p, at, name, cond, ops, count, out):
             return dll.va_arm_select_with(p, at, name, cond, ops, count, raw, out)
     return _arm64_conditional(build, profile, mnemonic, operands, condition, ip)
+
+
+def arm_select_arranged(mnemonic: str, *args: Operand | Memory | int,
+                        arrangement: ArmArrangement, profile: Profile | None = None,
+                        ip: int = 0) -> Instruction:
+    """Select an SVE or SME form by name, operands and element arrangement.
+
+    Integers are unsigned immediates. Exactly one form must match: several
+    raise VarchaError with Status.CONTEXT.
+    """
+    if not isinstance(mnemonic, str):
+        raise TypeError("expected a mnemonic string")
+    if not isinstance(arrangement, ArmArrangement):
+        raise TypeError("expected an ArmArrangement")
+    if profile is None:
+        profile = Profile.default(Target.ARM)
+    operands = tuple(a if isinstance(a, Operand) else
+                     Operand.mem(a) if isinstance(a, Memory) else Operand.imm(_uint(a))
+                     for a in args)
+    raw = arrangement._raw()
+    dll = abi.lib()
+
+    def build(p, at, name, cond, ops, count, out):
+        return dll.va_arm_select_arranged(p, at, name, ops, count, C.byref(raw), out)
+    return _arm64_conditional(build, profile, mnemonic, operands, None, ip)
+
+
+def arm_scalable_forms(name: str | None = None) -> tuple[int, ...]:
+    """SVE and SME form IDs with a canonical name, or all of them, sorted by name and ID."""
+    buffers = abi.Buffers()
+    key = None
+    if name is not None:
+        raw = name.encode("utf-8")
+        key = C.byref(abi.Name(buffers.address(raw), len(raw)))
+    dll = abi.lib()
+    needed = abi.Size()
+    rc = dll.va_arm_scalable_forms(key, None, 0, needed)
+    if rc not in (Status.OK, Status.CAPACITY):
+        raise VarchaError(Status(rc))
+    codes = (abi.U32 * needed.value)()
+    rc = dll.va_arm_scalable_forms(key, codes, len(codes), needed)
+    if rc:
+        raise VarchaError(Status(rc))
+    return tuple(codes)
+
+
+def arm_sme_tile_index(register: int) -> int:
+    """The tile number of a ZA tile register ID."""
+    out = abi.U8()
+    rc = abi.lib().va_arm_sme_tile_index(_uint(register, 16), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return out.value
 
 
 def _arm64_conditional(build, profile: Profile, code: int | str, args: tuple[Operand, ...],
@@ -2534,6 +2758,121 @@ class ArmSveExtend(IntEnum):
     NONE = 0
     UXTW = 1
     SXTW = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ArmArrangement:
+    """Element arrangement of an SVE or SME request, as assembly writes it.
+
+    element_bits holds the suffix width of each operand in bits, zero for
+    none, so z0.s, p0/m, z0.s, z1.s is elements(32, 0, 32, 32). An int
+    applies one width to every sized operand. Add constraints with the
+    with_* methods. Instruction.arm_arrangement recovers one.
+    """
+    element_bits: tuple[int, int, int, int, int] | int = (0, 0, 0, 0, 0)
+    predicate: ArmSvePolicy | None = None
+    shift: int | None = None
+    registers: tuple[tuple[int, ...], tuple[int, ...]] | None = None
+    group: tuple[int, int] | None = None
+    za_bits: int | None = None
+    orientation: ArmSmeOrientation | None = None
+    extend: tuple[ArmSveExtend, int] | None = None
+
+    @classmethod
+    def elements(cls, *bits: int) -> ArmArrangement:
+        """The exact width of each operand position, zero for no suffix."""
+        if len(bits) > 5:
+            raise ValueError("an arrangement has at most five operands")
+        return cls(tuple(bits) + (0,) * (5 - len(bits)))  # type: ignore[arg-type]
+
+    @classmethod
+    def uniform(cls, bits: int) -> ArmArrangement:
+        """One width for every sized operand, as in add z0.s, z1.s, z2.s."""
+        return cls(bits)
+
+    @property
+    def is_uniform(self) -> bool:
+        return isinstance(self.element_bits, int)
+
+    def with_predicate(self, policy: ArmSvePolicy) -> ArmArrangement:
+        """Require /m (MERGE) or /z (ZERO) on the governing predicate."""
+        return replace(self, predicate=ArmSvePolicy(policy))
+
+    def with_shift(self, bits: int) -> ArmArrangement:
+        """Require the LSL of an immediate, 0 or 8."""
+        return replace(self, shift=bits)
+
+    def with_registers(self, registers: Iterable[int], stride: Iterable[int]) -> ArmArrangement:
+        """Require the register count and stride of each operand's list."""
+        return replace(self, registers=(tuple(registers), tuple(stride)))
+
+    def with_group(self, vgx: int, slices: int) -> ArmArrangement:
+        """Require a ZA array group (0, 2 or 4) and slice count."""
+        return replace(self, group=(vgx, slices))
+
+    def with_za(self, bits: int) -> ArmArrangement:
+        """Require the element width of the ZA tile or array view, 0 if untyped."""
+        return replace(self, za_bits=bits)
+
+    def with_orientation(self, orientation: ArmSmeOrientation) -> ArmArrangement:
+        return replace(self, orientation=ArmSmeOrientation(orientation))
+
+    def with_extend(self, extend: ArmSveExtend, address_bits: int) -> ArmArrangement:
+        """Require the extend and lane width of a vector address."""
+        return replace(self, extend=(ArmSveExtend(extend), address_bits))
+
+    def _raw(self) -> abi.ArmArrangement:
+        out = abi.ArmArrangement()
+        if isinstance(self.element_bits, int):
+            out.element_bits[0] = _uint(self.element_bits, 16)
+            out.uniform = 1
+        else:
+            if len(self.element_bits) != 5:
+                raise ValueError("element_bits needs five widths")
+            for k, bits in enumerate(self.element_bits):
+                out.element_bits[k] = _uint(bits, 16)
+        if self.predicate is not None:
+            out.require |= 1
+            out.predicate = _uint(self.predicate, 8)
+        if self.shift is not None:
+            out.require |= 2
+            out.shift = _uint(self.shift, 8)
+        if self.registers is not None:
+            registers, stride = self.registers
+            if len(registers) > 5 or len(stride) > 5:
+                raise ValueError("an arrangement has at most five operands")
+            out.require |= 4
+            for k, n in enumerate(registers):
+                out.registers[k] = _uint(n, 8)
+            for k, n in enumerate(stride):
+                out.stride[k] = _uint(n, 8)
+        if self.group is not None:
+            out.require |= 8
+            out.vgx, out.slices = (_uint(v, 8) for v in self.group)
+        if self.za_bits is not None:
+            out.require |= 16
+            out.za_bits = _uint(self.za_bits, 16)
+        if self.orientation is not None:
+            out.require |= 32
+            out.orientation = _uint(self.orientation, 8)
+        if self.extend is not None:
+            out.require |= 64
+            out.extend = _uint(self.extend[0], 8)
+            out.address_bits = _uint(self.extend[1], 8)
+        return out
+
+    @classmethod
+    def _copy(cls, r: abi.ArmArrangement) -> ArmArrangement:
+        bits: tuple[int, int, int, int, int] | int = (
+            r.element_bits[0] if r.uniform else tuple(r.element_bits))  # type: ignore[assignment]
+        return cls(bits,
+                   ArmSvePolicy(r.predicate) if r.require & 1 else None,
+                   r.shift if r.require & 2 else None,
+                   (tuple(r.registers), tuple(r.stride)) if r.require & 4 else None,
+                   (r.vgx, r.slices) if r.require & 8 else None,
+                   r.za_bits if r.require & 16 else None,
+                   ArmSmeOrientation(r.orientation) if r.require & 32 else None,
+                   (ArmSveExtend(r.extend), r.address_bits) if r.require & 64 else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3930,6 +4269,92 @@ class Instruction:
             return None
         return ArmEffectAudit._copy(out)
 
+    def arm_arrangement(self) -> ArmArrangement | None:
+        """The element arrangement of an SVE or SME form, or None."""
+        out = abi.ArmArrangement()
+        if not self._arm_query("va_arm_arrangement_query", out):
+            return None
+        return ArmArrangement._copy(out)
+
+    def arm_sme_accepts_length(self, bits: int) -> bool | None:
+        """Whether an SME form accepts a streaming vector length in bits, or None."""
+        source = self._query_source()
+        buffers = abi.Buffers()
+        out = abi.U8()
+        rc = abi.lib().va_arm_sme_accepts_length(source._raw(buffers), _uint(bits, 16), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return bool(out.value)
+
+    def x86_audit(self) -> X86EffectAudit | None:
+        """Which query reports each effect category of the x86 form, or None for A64."""
+        out = abi.X86EffectAudit()
+        if not self._arm_query("va_x86_audit", out):
+            return None
+        return X86EffectAudit._copy(out)
+
+    def x86_mxcsr(self) -> X86Mxcsr | None:
+        """MXCSR uses of a SIMD floating-point form, or None."""
+        out = abi.X86Mxcsr()
+        if not self._arm_query("va_x86_mxcsr_query", out):
+            return None
+        return X86Mxcsr(bool(out.rounding), bool(out.daz), X86MxcsrFlag(out.exceptions),
+                        X86Access(out.image) if out.image else None)
+
+    def x87_state(self) -> X87State | None:
+        """x87 control, tag and status word uses, or None without x87 state."""
+        out = abi.X87State()
+        if not self._arm_query("va_x87_state_query", out):
+            return None
+        def access(value: int) -> X86Access | None:
+            return X86Access(value) if value else None
+        return X87State(access(out.control), access(out.tags), access(out.status),
+                        bool(out.top_reset))
+
+    def x86_traits(self) -> X86Traits | None:
+        """Far pointers, loaded segments, AMX pairs, conditions and widths, or None for A64."""
+        out = abi.X86Traits()
+        if not self._arm_query("va_x86_traits_query", out):
+            return None
+        return X86Traits._copy(out)
+
+    def x86_operation(self, family: X86OperationFamily) -> str | None:
+        """The operation name in one classifier family, or None outside it."""
+        source = self._query_source()
+        buffers = abi.Buffers()
+        out = abi.Name()
+        rc = abi.lib().va_x86_operation(source._raw(buffers), _uint(X86OperationFamily(family), 32), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return C.string_at(out.data, out.len).decode()
+
+    def x86_relative_target_bits(self, field_bytes: int) -> int:
+        """The wrap width of a relative target with a 1-, 2- or 4-byte field."""
+        source = self._query_source()
+        buffers = abi.Buffers()
+        out = abi.U8()
+        rc = abi.lib().va_x86_relative_target_bits(source._raw(buffers), _uint(field_bytes, 8), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
+    def x86_encode_fields(self, ip: int | None = None) -> tuple[bytes, X86FieldSummary]:
+        """Encode at ip and describe the new physical fields."""
+        buffers = abi.Buffers()
+        wire = (abi.U8 * 15)()
+        needed = abi.Size()
+        row = abi.X86FieldSummary()
+        at = self.ip if ip is None else ip
+        rc = abi.lib().va_x86_encode_fields(self._raw(buffers), _uint(at), wire, len(wire),
+                                            needed, row)
+        if rc:
+            raise VarchaError(Status(rc), needed=needed.value)
+        return bytes(wire[:needed.value]), X86FieldSummary._from_fields(row)
+
     def arm_fp_status(self, nzcv: int | None = None) -> ArmFpStatus | None:
         """Resolve A64 scalar FPCR use, potential FPSR updates and conditional upper merges."""
         out = abi.ArmFpStatus()
@@ -4328,11 +4753,14 @@ class Instruction:
     def render(self, syntax: Syntax = Syntax.DEFAULT, *, radix: Radix = Radix.NATIVE,
                symbols: Mapping[int, str | Symbol] | None = None,
                uppercase_mnemonics: bool = False, uppercase_registers: bool = False,
-               aliases: bool = True, tokens: bool = True) -> Formatted:
+               aliases: bool = True, tokens: bool = True,
+               x86: X86FormatOptions | None = None) -> Formatted:
         """Return formatted text with optional tokens and inline address names.
 
         Name keys match only explicit destinations, PC-relative memory and switch
         targets. Token offsets count UTF-8 bytes. Symbols are emitted verbatim.
+        Explicit x86 listing options replace the syntax, radix, case and alias
+        arguments.
         """
         source = self._format_source()
         buffers = abi.Buffers()
@@ -4350,6 +4778,12 @@ class Instruction:
                                     flags, table, len(table))
         counts = abi.RenderCounts()
         render = abi.lib().va_render
+        if x86 is not None:
+            listing = x86._raw(buffers)
+
+            def render(view, options, out, cap, spans, room, counts):
+                return abi.lib().va_render_with(view, options, C.byref(listing), out, cap,
+                                                spans, room, counts)
         status = render(view, options, None, 0, None, 0, counts)
         if status not in (Status.CAPACITY, Status.OK):
             raise VarchaError(Status(status))

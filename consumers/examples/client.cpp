@@ -2228,8 +2228,11 @@ int main(int argc, char **argv) {
             if (x86::select(p,"test_r1",{al,x86::immediate(1)},made) ||
                 made.encode(0,wire) || wire!=bytes{0xf6,0xc8,1}) return 621;
             if (x86::select(p,"sal_r6",{a,x86::immediate(1)},made,VA_X86_EVEX|VA_X86_FULL_IMMEDIATE) ||
-                x86::select(p,"add",{a,b},made,VA_X86_EVEX)!=VA_OPERAND ||
+                x86::select(p,"test_r1",{al,x86::immediate(1)},made,VA_X86_EVEX)!=VA_OPERAND ||
                 made.encode(0,wire) || wire!=bytes{0x62,0xf4,0x7c,0x08,0xc1,0xf0,1}) return 622;
+            // EVEX promotes any operation with an APX form, as {evex} does.
+            if (x86::select(p,"add",{a,b},made,VA_X86_EVEX) || made.encode(0,wire) ||
+                wire!=bytes{0x62,0xf4,0x7c,0x08,0x01,0xd8}) return 623;
         }
         if (x86::select(p,"RESERVEDNOP_0F1F",{a,b},made,VA_X86_REPNE) ||
             x86::select(p,"reservednop_0f1f",{a,a},made)!=VA_OPERAND ||

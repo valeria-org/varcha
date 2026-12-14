@@ -158,9 +158,15 @@ enum va_x86_select_flags {VA_X86_NF=1,VA_X86_LOCK=2,VA_X86_FULL_IMMEDIATE=4,VA_X
                           VA_X86_DS=0x20000,VA_X86_FS=0x40000,VA_X86_GS=0x80000,
                           /* Stack operand size for PUSH/POP, PUSHF/POPF and ENTER/LEAVE. */
                           VA_X86_STACK16=1<<24, VA_X86_STACK32=1<<25, VA_X86_STACK64=1<<26};
-/* Require EVEX, currently for APX Group 2 rotates/shifts only. This bit
-   exceeds the range of a portable C11 int enumerator. FULL_IMMEDIATE
-   requests a count byte even when the rotate/shift count is one. */
+/* Require an APX EVEX encoding, like the {evex} pseudo prefix. The selector
+   first chooses the ordinary operation, width and direction. It keeps an
+   EVEX form already implied by NF, a new data destination, ZU or extended
+   registers, and otherwise rebuilds the same form in the promoted map.
+   Short accumulator and embedded-register forms use their ModRM
+   equivalents. Operations without an EVEX form return VA_OPERAND. The flag
+   requests neither NF nor a new data destination. This bit exceeds the
+   range of a portable C11 int enumerator. FULL_IMMEDIATE requests a count
+   byte even when a rotate or shift count is one. */
 #define VA_X86_EVEX UINT32_C(0x80000000)
 int32_t va_x86_mnemonic_at(size_t index,va_name *name);
 int32_t va_x86_gpr(uint8_t index,uint16_t width,va_operand *out);
@@ -274,6 +280,14 @@ int32_t va_x86_knc_at(size_t index,va_x86_knc_info *out);
 int32_t va_x86_knc_query(const va_instruction *view,va_x86_knc_info *out);
 int32_t va_x86_knc_make(va_profile profile,uint32_t code,const va_operand *args,
  size_t count,va_mvex_options options,va_instruction *out);
+/* Select a Knights Corner form by case-insensitive published name, as
+   va_x86_select_vector does for the modern catalog. Each form with that name
+   that builds with the operands and options is a candidate. The shortest
+   encoding wins, then the lower form ID. A direct mask branch takes its
+   short form, which layout may widen. Use va_x86_knc_make for the undoc
+   selectors. Set out->size first. */
+int32_t va_x86_select_knc(va_profile profile,va_name name,const va_operand *args,
+ size_t count,va_mvex_options options,va_instruction *out);
 /* Segment register indices 0 through 5 select ES, CS, SS, DS, FS and GS. */
 int32_t va_x86_segment(uint8_t index,va_operand *out);
 /* Widths are in bits. NULL release omits the RETF immediate, unlike &zero. */
@@ -293,6 +307,17 @@ int32_t va_x86_reserved_nop(va_profile profile,uint8_t byte,const va_operand *ds
    reserved NOPs. The profile must permit the requested interpretation. */
 int32_t va_x86_select(va_profile profile,va_name name,const va_operand *args,
                       size_t count,uint32_t flags,va_instruction *out);
+/* The va_x86_select name and flags that rebuild a decoded or constructed
+   scalar instruction. Names shared by several encodings map to their
+   qualified selectors: far transfers, reserved NOPs, Cyrix duplicates,
+   sal_r6, the _82 forms and test_r1. The flags carry the APX controls
+   including VA_X86_EVEX, LOCK and HLE hints, BND, repeat prefixes, stack,
+   branch and far widths, address size, segments and the CCMP or CTEST
+   default flags. Selecting with them reproduces the form ID except where
+   several encodings share the operands. SIMD and Knights Corner forms
+   return VA_UNSUPPORTED: see va_x86_vector_options_query and
+   va_x86_knc_query. The name is static. */
+int32_t va_x86_select_query(const va_instruction *view,va_name *name,uint32_t *flags);
 /* Choose the short form of a checked direct JMP, Jcc, JKcc or XBEGIN, the
    near form of a relative branch, or switch a PC-relative memory operand
    between RIP (64) and zero-extended EIP (32) in long mode. Layout checks
@@ -302,6 +327,42 @@ int32_t va_x86_select(va_profile profile,va_name name,const va_operand *args,
 int32_t va_x86_shorten(const va_instruction *view,va_instruction *out);
 int32_t va_x86_promote(const va_instruction *view,va_instruction *out);
 int32_t va_x86_set_relative_ip_width(const va_instruction *view,uint8_t bits,va_instruction *out);
+/* Operation classifiers. VA_OK writes the static name of the instruction's
+   operation in that family, which is also its scalar selector. AMX names
+   the form. VA_UNSUPPORTED means the instruction is outside the family. */
+enum va_x86_operation_family {
+ VA_X86_FAMILY_SYSTEM, VA_X86_FAMILY_STATE, VA_X86_FAMILY_DESCRIPTOR, VA_X86_FAMILY_MSR,
+ VA_X86_FAMILY_MPX, VA_X86_FAMILY_FIXED01, VA_X86_FAMILY_HISTORICAL, VA_X86_FAMILY_CYRIX,
+ VA_X86_FAMILY_KEY_LOCKER, VA_X86_FAMILY_AMX
+};
+int32_t va_x86_operation(const va_instruction *view,uint32_t family,va_name *name);
+/* Structural facts of a record. far_pointer marks a direct far CALL or JMP
+   with far_selector and far_offset. far_offset_bits is the offset width of
+   any far transfer. loaded_segment is the segment register written by a
+   far-pointer load or LKGS. amx_pair holds both tiles of a pair load.
+   operand_bits is the operand width. condition is the code 0..15 of Jcc,
+   SETcc, CMOVcc and their APX forms, or 255. Its inverse is condition ^ 1
+   and condition_reads holds the RFLAGS bits it tests. address_bits is the
+   effective address width. Absent IDs and widths are zero. */
+typedef struct {
+ uint64_t far_offset;
+ uint16_t far_selector,far_offset_bits,loaded_segment,amx_pair[2],operand_bits;
+ uint32_t condition_reads;
+ uint8_t address_bits,condition,far_pointer,jmpabs,xbegin,xop,simd0f,amx;
+} va_x86_traits;
+int32_t va_x86_traits_query(const va_instruction *view,va_x86_traits *out);
+/* The width at which a relative target with a 1-, 2- or 4-byte field wraps.
+   This is the branch width, except that XBEGIN uses the EIP or RIP width. */
+int32_t va_x86_relative_target_bits(const va_instruction *view,uint8_t field_bytes,uint8_t *bits);
+/* Width in bits, VA_X86_CLASS_* class and index of a register ID. high_byte
+   marks AH, CH, DH and BH. An unknown ID returns VA_OPERAND. */
+typedef struct { uint16_t bits; uint8_t register_class,index,high_byte,reserved[3]; } va_x86_register;
+int32_t va_x86_register_query(uint16_t id,va_x86_register *out);
+/* Encode like va_encode and describe the new physical fields, including a
+   shrunk displacement, in a field summary at position zero. On VA_CAPACITY
+   only needed changes. */
+int32_t va_x86_encode_fields(const va_instruction *view,uint64_t ip,uint8_t *out,size_t cap,
+ size_t *needed,va_x86_field_summary *fields);
 
 enum va_x86_cpu {VA_ARCHITECTURAL,VA_INTEL_13900P,VA_RYZEN_7700X,
                  VA_INTEL_13900E,VA_RYZEN_3900X,VA_XEON_SILVER_4110,
@@ -553,6 +614,49 @@ typedef struct {
     uint8_t c1,reserved;
 } va_x87_condition_info;
 int32_t va_x87_condition(const va_instruction *view,va_x87_condition_info *out);
+/* Per-form effects coverage, as va_arm_audit. Each category has a
+   va_x86_coverage_kind. KNOWN names in detail the va_x86_effect_source query
+   that reports the category, UNKNOWN names a va_x86_effect_gap, and NONE has
+   detail zero. complete is set when no category is unknown. Unavailable
+   forms report their nominal effects. */
+enum va_x86_coverage_kind {
+ VA_X86_COVERAGE_NONE, VA_X86_COVERAGE_KNOWN, VA_X86_COVERAGE_UNKNOWN
+};
+enum va_x86_effect_source {
+ VA_X86_SOURCE_USAGE=1, VA_X86_SOURCE_FLAGS, VA_X86_SOURCE_X87, VA_X86_SOURCE_MXCSR
+};
+enum va_x86_effect_gap {
+ VA_X86_GAP_INTERRUPT=1, VA_X86_GAP_FAR_TRANSFER, VA_X86_GAP_SYSTEM_CALL,
+ VA_X86_GAP_VM_TRANSFER, VA_X86_GAP_ENCLAVE, VA_X86_GAP_SMM, VA_X86_GAP_XSTATE,
+ VA_X86_GAP_TRANSACTION, VA_X86_GAP_SNP, VA_X86_GAP_MSR_LIST, VA_X86_GAP_BOUNDS_TABLE,
+ VA_X86_GAP_BIT_STRING, VA_X86_GAP_TILE, VA_X86_GAP_LWP, VA_X86_GAP_HIDDEN_STATE,
+ VA_X86_GAP_SHADOW_STACK, VA_X86_GAP_PADLOCK, VA_X86_GAP_HISTORICAL, VA_X86_GAP_REPEAT_F2,
+ VA_X86_GAP_KNC, VA_X86_GAP_CACHE_LINE, VA_X86_GAP_MXCSR_CLASS, VA_X86_GAP_UNCLASSIFIED
+};
+typedef struct { uint8_t kind,detail; } va_x86_coverage;
+typedef struct {
+ va_x86_coverage registers,memory,stack,flags,x87,mxcsr;
+ uint8_t complete,reserved[3];
+} va_x86_effect_audit;
+int32_t va_x86_audit(const va_instruction *view,va_x86_effect_audit *out);
+/* MXCSR uses of an SSE, AVX or AVX-512 floating-point form on successful
+   execution. rounding means RC selects the rounding and daz that DAZ
+   applies to the inputs. exceptions holds the VA_X86_MXCSR_* flags the
+   operation can set, each read from its mask bit. UE implies that FTZ
+   applies. image is a va_x86_access for a transfer of the whole register,
+   or zero. VA_UNSUPPORTED means no MXCSR use or an unclassified form. */
+enum va_x86_mxcsr_exception {
+ VA_X86_MXCSR_IE=1, VA_X86_MXCSR_DE=2, VA_X86_MXCSR_ZE=4, VA_X86_MXCSR_OE=8,
+ VA_X86_MXCSR_UE=16, VA_X86_MXCSR_PE=32
+};
+typedef struct { uint8_t rounding,daz,exceptions,image; } va_x86_mxcsr;
+int32_t va_x86_mxcsr_query(const va_instruction *view,va_x86_mxcsr *out);
+/* Uses of the x87 control word, of the tag word beyond the tag of a pushed
+   or popped register, and of the exception status. Each is a va_x86_access
+   or zero. top_reset marks MMX forms, which set TOP to zero. TOP and C0-C3
+   have va_x87_stack and va_x87_condition. VA_UNSUPPORTED means no x87 use. */
+typedef struct { uint8_t control,tags,status,top_reset; } va_x87_state;
+int32_t va_x87_state_query(const va_instruction *view,va_x87_state *out);
 
 typedef struct {const uint8_t *data; size_t len;} va_span;
 typedef struct {
@@ -1055,6 +1159,40 @@ typedef struct { uint8_t kind,extend,shifted,reserved; } va_arm_addressing;
 int32_t va_arm_select_with(va_profile profile,uint64_t ip,va_name name,int32_t condition,
                            const va_operand *args,size_t count,va_arm_addressing addressing,
                            va_instruction *out);
+/* Element arrangement of an SVE or SME request, as assembly writes it.
+   element_bits holds each operand's suffix width in bits, zero for none, so
+   z0.s, p0/m, z0.s, z1.s is {32,0,32,32,0}. uniform=1 applies element_bits[0]
+   to every sized operand and needs the others zero. Each VA_ARM_ARRANGE_*
+   bit in require adds one constraint: predicate (VA_SVE_MERGE or
+   VA_SVE_ZERO), shift (an LSL amount in bits), registers and stride per
+   operand ({z0.s-z3.s} is 4 with stride 1), vgx and slices of a ZA array,
+   za_bits of the ZA view, orientation (va_arm_sme_orientation), or extend
+   (va_arm_sve_extend) with address_bits. Zero the fields of absent
+   constraints and reserved, or the call returns VA_ARGUMENT. */
+enum va_arm_arrange {
+ VA_ARM_ARRANGE_PREDICATE=1, VA_ARM_ARRANGE_SHIFT=2, VA_ARM_ARRANGE_REGISTERS=4,
+ VA_ARM_ARRANGE_GROUP=8, VA_ARM_ARRANGE_ZA=16, VA_ARM_ARRANGE_ORIENTATION=32,
+ VA_ARM_ARRANGE_EXTEND=64
+};
+typedef struct {
+ uint16_t element_bits[5],za_bits;
+ uint8_t registers[5],stride[5];
+ uint8_t require,uniform,predicate,shift,vgx,slices,orientation,extend,address_bits,reserved[3];
+} va_arm_arrangement;
+/* Select an SVE or SME form by case-insensitive name, operands and
+   arrangement. Exactly one form must match: VA_CONTEXT reports several and
+   VA_UNSUPPORTED a name without scalable forms. The library builds a sorted
+   index of the scalable forms on first use. */
+int32_t va_arm_select_arranged(va_profile profile,uint64_t ip,va_name name,const va_operand *args,
+                               size_t count,const va_arm_arrangement *arrangement,
+                               va_instruction *out);
+/* The arrangement of a decoded or built scalable instruction, with every
+   qualifier that distinguishes its form. Other forms return VA_UNSUPPORTED. */
+int32_t va_arm_arrangement_query(const va_instruction *view,va_arm_arrangement *out);
+/* Scalable form IDs with a canonical name, or all of them for a NULL name,
+   sorted by name and then ID. Query with NULL,0 first. On VA_CAPACITY only
+   needed changes. */
+int32_t va_arm_scalable_forms(const va_name *name,uint32_t *codes,size_t capacity,size_t *needed);
 int32_t va_arm_branch64_at(size_t index,va_arm_branch64_form *out);
 /* Catalog entry of a decoded branch form ID, and an editable example at IP
    zero whose profile enables the form's feature. Set out->size first. */
@@ -1409,8 +1547,13 @@ int32_t va_arm_sme_query_ex(const va_instruction *view,uint16_t svl_bits,va_arm_
    disabled form or requesting a smaller transfer scale remains valid.
    As with query_ex, decoded views use the original bytes. */
 int32_t va_arm_sme_minimum_svl(const va_instruction *view,uint16_t *out);
+/* Whether an SME form accepts a streaming vector length in bits: a power of
+   two from 128 to 2048, or any multiple of 128 where SVE2.1 also applies. */
+int32_t va_arm_sme_accepts_length(const va_instruction *view,uint16_t bits,uint8_t *accepted);
 int32_t va_arm_sme_transition(const va_instruction *view,uint8_t incoming,va_arm_sme_change *out);
 int32_t va_arm_sme_tile(uint8_t index,va_operand *out);
+/* The tile number of a ZA tile register ID, or VA_OPERAND. */
+int32_t va_arm_sme_tile_index(uint16_t id,uint8_t *index);
 /* Tile operations. Enumerate to VA_END. ZA width is in bits. Use
    VA_SME_HORIZONTAL and width 0 for LDR/STR of a whole row. ADDHA,
    ADDVA and ZA.D array moves use VA_SME_NONE. Count is the Z group
@@ -1991,6 +2134,13 @@ int32_t va_x86_format_defaults(uint32_t syntax,va_x86_format_options *out);
    defaults of a syntax the text equals va_format's. */
 int32_t va_format_with(const va_instruction *instruction,const va_x86_format_options *options,
  uint8_t *out,size_t cap,size_t *needed);
+/* va_render with explicit x86 listing options, as Rust x86::render_with.
+   The names table and VA_TEXT_ONLY come from options. The listing options
+   replace its syntax, radix and case flags. Other targets return
+   VA_UNSUPPORTED. */
+int32_t va_render_with(const va_instruction *instruction,const va_format_options *options,
+ const va_x86_format_options *x86,uint8_t *out,size_t capacity,va_token *tokens,
+ size_t token_capacity,va_render_counts *counts);
 /* Format a packed record without expanding it. Pass the original bytes, or
    NULL with len zero for an edited record. The text equals va_format_with on
    the record that va_x86_inst_expand gives under the default profile of the
@@ -2023,6 +2173,16 @@ int32_t va_layout_ex(const va_block *blocks,size_t count,va_mapping *map,size_t 
    Their ip fields give the ADRP page and target page, respectively.
    With options=NULL this emits bytes and mappings without record collection. */
 int32_t va_layout_pairs(const va_block *blocks,size_t count,va_mapping *map,size_t map_cap,
+ uint8_t *out,size_t cap,va_result *result,va_layout_options *options,
+ const va_page_pair *pairs,size_t pair_count);
+/* One-call relocation. Each va_code_block decodes len bytes from ip under
+   its profile and places the instructions at base. Keep a complete A64 MOPS
+   group in one stream. The decoded instructions are then laid out as by
+   va_layout_pairs, with the same options, records and outputs. Page pairs
+   and result.statement count decoded instructions across all streams.
+   result.mappings is the required map capacity, one per instruction. */
+typedef struct { va_profile profile; const uint8_t *bytes; size_t len; uint64_t ip,base; } va_code_block;
+int32_t va_relocate(const va_code_block *blocks,size_t count,va_mapping *map,size_t map_cap,
  uint8_t *out,size_t cap,va_result *result,va_layout_options *options,
  const va_page_pair *pairs,size_t pair_count);
 /* Translate a boundary of a relocated source block to an offset in its

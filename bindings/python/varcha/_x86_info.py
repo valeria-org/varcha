@@ -325,3 +325,23 @@ def x86_form_name(profile: Target | Profile, code: int, modifiers: int = 0) -> s
     if status:
         raise VarchaError(Status(status))
     return C.string_at(name.data, name.len).decode("utf-8")
+
+
+@dataclass(frozen=True)
+class X86RegisterInfo:
+    """Width in bits, class and index of a register ID. high_byte marks AH to BH."""
+    register: int
+    bits: int
+    register_class: X86RegisterClass
+    index: int
+    high_byte: bool
+
+
+def x86_register_info(register: int) -> X86RegisterInfo:
+    """Describe a register ID, as Register::bits and RegisterClass::of in Rust."""
+    out = abi.X86Register()
+    status = abi.lib().va_x86_register_query(_uint(register, 16), out)
+    if status:
+        raise VarchaError(Status(status))
+    return X86RegisterInfo(register, out.bits, X86RegisterClass(out.register_class), out.index,
+                           bool(out.high_byte))
