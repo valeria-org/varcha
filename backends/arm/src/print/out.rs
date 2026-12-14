@@ -6,6 +6,7 @@
 //! A64 text goes to an [`Out`]: the shared `Printer`, which reports spans,
 //! resolves addresses and applies every option, or a plain [`Text`] line,
 //! which has the default options and writes its bytes once.
+use crate::FpView;
 use core::fmt::{Display, Result as Fmt, Write};
 use varcha_core::printing::{Options, Printer, Radix, ReferenceKind, Role};
 
@@ -16,7 +17,53 @@ pub(crate) trait Piece: Write {
     fn digits(&mut self, n: u64) -> Fmt {
         digits(self, n)
     }
+    /// FP or Advanced SIMD register `k` of a view: the element letter and
+    /// number of a scalar, otherwise V, the number, and the lane count and
+    /// element letter after a dot.
+    #[inline]
+    fn fp(&mut self, view: FpView, k: u8) -> Fmt {
+        let letter = match view.element_bits() {
+            8 => 'b',
+            16 => 'h',
+            32 => 's',
+            64 => 'd',
+            _ => 'q',
+        };
+        if matches!(
+            view,
+            FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
+        ) {
+            self.write_char(letter)?;
+            self.digits(k.into())
+        } else {
+            self.write_char('v')?;
+            self.digits(k.into())?;
+            self.write_char('.')?;
+            self.digits(view.lanes().into())?;
+            self.write_char(letter)
+        }
+    }
 }
+
+/// The text of [`Piece::fp`] by view discriminant: the bank letter, then
+/// the arrangement padded to four bytes and its length.
+const FP_TEXT: [(u8, [u8; 4], u8); 15] = [
+    (b'b', *b"    ", 0),
+    (b'h', *b"    ", 0),
+    (b's', *b"    ", 0),
+    (b'd', *b"    ", 0),
+    (b'q', *b"    ", 0),
+    (b'v', *b".8b ", 3),
+    (b'v', *b".16b", 4),
+    (b'v', *b".4h ", 3),
+    (b'v', *b".8h ", 3),
+    (b'v', *b".2s ", 3),
+    (b'v', *b".4s ", 3),
+    (b'v', *b".1d ", 3),
+    (b'v', *b".2d ", 3),
+    (b'v', *b".1q ", 3),
+    (b'v', *b".2h ", 3),
+];
 
 impl Piece for Printer<'_, '_> {}
 impl Piece for Token {}
@@ -414,6 +461,34 @@ impl Piece for Text<'_> {
         let mut buf = [0; 20];
         self.put_long(decimal(n, &mut buf))
     }
+    #[inline(always)]
+    fn fp(&mut self, view: FpView, k: u8) -> Fmt {
+        let (bank, tail, len) = FP_TEXT[view as usize];
+        let at = self.len;
+        // The bank letter, two digits and the arrangement fit in seven bytes.
+        let Some(dst) = self.buf.0.get_mut(at..at + 8) else {
+            return self.spill_fp(view, k);
+        };
+        dst[0] = bank;
+        let d = SMALL[usize::from(k % 100)];
+        let wide = usize::from(k >= 10);
+        dst[1] = d[1 - wide];
+        dst[2] = d[1];
+        let end = 2 + wide;
+        dst[end..end + 4].copy_from_slice(&tail);
+        self.len = at + end + usize::from(len);
+        Ok(())
+    }
+}
+
+impl Text<'_> {
+    #[cold]
+    fn spill_fp(&mut self, view: FpView, k: u8) -> Fmt {
+        let (bank, tail, len) = FP_TEXT[view as usize];
+        self.byte(bank)?;
+        self.digits(k.into())?;
+        self.put(core::str::from_utf8(&tail[..usize::from(len)]).map_err(|_| core::fmt::Error)?)
+    }
 }
 
 impl Out for Text<'_> {
@@ -474,11 +549,28 @@ mod tests {
     use super::*;
 
     struct Buf([u8; 24], usize);
+    impl Piece for Buf {}
     impl Write for Buf {
         fn write_str(&mut self, s: &str) -> Fmt {
             self.0[self.1..self.1 + s.len()].copy_from_slice(s.as_bytes());
             self.1 += s.len();
             Ok(())
+        }
+    }
+
+    #[test]
+    fn fp_text_follows_the_views() {
+        for view in 0..15u16 {
+            let (view, _) = crate::fp_register(192 + 32 * view).unwrap();
+            for k in [0u8, 7, 9, 10, 31] {
+                let mut expected = Buf([0; 24], 0);
+                expected.fp(view, k).unwrap();
+                let mut line = Buf([0; 24], 0);
+                let mut text = Text::new(&mut line);
+                text.fp(view, k).unwrap();
+                text.finish(Ok(())).unwrap();
+                assert_eq!(&line.0[..line.1], &expected.0[..expected.1], "{view:?}");
+            }
         }
     }
 

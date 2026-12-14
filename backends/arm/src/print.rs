@@ -32,26 +32,7 @@ pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
                 128..=143 => numbered(o, "p", n - 128),
                 _ => {
                     let (view, k) = fp_register(n).ok_or(core::fmt::Error)?;
-                    let letter = match view.element_bits() {
-                        8 => 'b',
-                        16 => 'h',
-                        32 => 's',
-                        64 => 'd',
-                        _ => 'q',
-                    };
-                    if matches!(
-                        view,
-                        FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
-                    ) {
-                        o.write_char(letter)?;
-                        o.digits(k.into())
-                    } else {
-                        o.write_char('v')?;
-                        o.digits(k.into())?;
-                        o.write_char('.')?;
-                        o.digits(view.lanes().into())?;
-                        o.write_char(letter)
-                    }
+                    o.fp(view, k)
                 }
             }
         } else {
