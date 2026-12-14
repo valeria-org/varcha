@@ -17,7 +17,7 @@ The scope excludes Thumb-16, the [separate core-register selects and MVE wide sh
 
 ## Profiles and operands
 
-The tested Rust profile is `THUMB.with_options(M_PROFILE | DSP).with_extensions_hi(mve::MAIN)`. The matching discovery names are `t32-m`, option `dsp` and high extension `v8.1m`. The 90 keys requiring DSP retain operands with `available = false` on Mainline without DSP or MVE. Checked assembly and encoding reject them. The 28 shifted-register forms use the existing profile masks.
+The tested Rust profile is `THUMB.with_options(M_PROFILE | DSP).with_extensions_1(mve::MAIN)`. The matching discovery names are `t32-m`, option `dsp` and high extension `v8.1m`. The 90 keys requiring DSP retain operands with `available = false` on Mainline without DSP or MVE. Checked assembly and encoding reject them. The 28 shifted-register forms use the existing profile masks.
 
 [ADD with SP](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=539) and [SUB with SP](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=944) permit a destination SP only with a base SP and LSL by 0 to 3. CMP and CMN permit a left SP. [MOV T3](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=748) permits one SP in an unshifted, non-flag-setting copy. Other shifted-register uses of SP are invalid for M-profile. A-profile retains its existing R13 handling. The v8.1-M selectors for conditional select and wide shifts take precedence at decode.
 

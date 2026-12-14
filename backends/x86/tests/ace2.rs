@@ -6,7 +6,7 @@ use varcha_x86::{Register as R, *};
 fn profile(ace: bool, extra: u64) -> Profile {
     Profile::new(Target::X86, 64)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(if ace { ACE1 } else { 0 })
+        .with_extensions_1(if ace { ACE1 } else { 0 })
         .with_extensions_2(extra)
 }
 

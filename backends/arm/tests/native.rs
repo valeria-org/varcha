@@ -145,7 +145,7 @@ fn supported_words_rebuild() {
                     if !meta.constrained {
                         let p = p
                             .with_options(p.options | M_FP | FP16)
-                            .with_extensions_hi(mve::FLOAT);
+                            .with_extensions_1(mve::FLOAT);
                         let enabled = decode(p, &bytes, i.ip, State::default(), true).unwrap().0;
                         assert!(enabled.available);
                         assert_eq!(encode(&enabled, i.ip, &mut raw), Ok(4));
@@ -189,8 +189,8 @@ fn supported_words_rebuild() {
                         assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                         assert_eq!(raw, [0; 4]);
                     }
-                    let enabled = p.with_extensions_hi(
-                        p.extensions_hi | mve::MAIN | status::SECURITY | status::PACBTI,
+                    let enabled = p.with_extensions_1(
+                        p.extensions_1 | mve::MAIN | status::SECURITY | status::PACBTI,
                     );
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()

@@ -11,7 +11,7 @@ use varcha_core::{
     Profile, State, Syntax,
 };
 const INT: Profile = THUMB.with_options(M_PROFILE | MVE);
-const FULL: Profile = INT.with_extensions_hi(SECURITY);
+const FULL: Profile = INT.with_extensions_1(SECURITY);
 const BASE: Profile = THUMB.with_options(M_PROFILE);
 fn bytes(w: u32, big: bool) -> [u8; 4] {
     if big {
@@ -161,9 +161,9 @@ fn assignments() {
 fn feature_matrix() {
     let state = State::default();
     let scalar = BASE.with_options(M_PROFILE | M_FP);
-    let secure = BASE.with_extensions_hi(SECURITY);
-    let v81 = secure.with_extensions_hi(SECURITY | mve::MAIN);
-    let scalar81 = scalar.with_extensions_hi(mve::MAIN);
+    let secure = BASE.with_extensions_1(SECURITY);
+    let v81 = secure.with_extensions_1(SECURITY | mve::MAIN);
+    let scalar81 = scalar.with_extensions_1(mve::MAIN);
     for (w, profiles) in [
         (0xeef1_0a10, &[scalar, scalar81, INT, FULL][..]),
         (0xeee2_0a10, &[scalar81, INT, FULL]),
@@ -195,8 +195,8 @@ fn feature_matrix() {
         }
         assert!(decode(INT, &b[..3], 0, state, true).is_err());
     }
-    assert!(check_profile(THUMB.with_extensions_hi(SECURITY)).is_err());
-    assert!(check_profile(A64.with_extensions_hi(SECURITY)).is_err());
+    assert!(check_profile(THUMB.with_extensions_1(SECURITY)).is_err());
+    assert!(check_profile(A64.with_extensions_1(SECURITY)).is_err());
     let b = bytes(0xeef1_fa10, false);
     let i = decode(FULL, &b, 0, state, true).unwrap().0;
     assert_eq!(vfp::Op::of(&i), Some(vfp::System::Fpscr.op(true).unwrap()));

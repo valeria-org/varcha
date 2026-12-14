@@ -147,7 +147,7 @@ fn intentional_prefix_and_rounding_differences() {
 #[test]
 fn pause_ignores_the_rex2_payload() {
     let strict = DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING);
-    let old = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | NO_PAUSE);
+    let old = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | NO_PAUSE);
     let no_apx = DEFAULT.with_options(DEFAULT.options & !APX);
     let apx_f = cpuid::Test {
         leaf: 7,

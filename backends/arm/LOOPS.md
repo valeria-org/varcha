@@ -1,6 +1,6 @@
 # Armv8.1-M Low Overhead Branch
 
-Select `THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN)` for Armv8.1-M Mainline. In the bindings the extension name is `v8.1m`. Select `THUMB.with_options(M_PROFILE | MVE)` or `t32-mve` to add tail predication. The latter implies Mainline for these instructions. No scalar or vector floating-point arithmetic option is required.
+Select `THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN)` for Armv8.1-M Mainline. In the bindings the extension name is `v8.1m`. Select `THUMB.with_options(M_PROFILE | MVE)` or `t32-mve` to add tail predication. The latter implies Mainline for these instructions. No scalar or vector floating-point arithmetic option is required.
 
 Arm [DDI0553B.v B3.28](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=137) requires low-overhead branching in Armv8.1-M. The [encoding tables](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=517) distinguish a zero branch-point field for loop instructions from a nonzero field for Branch Future. [`loops::forms()`](src/loops.rs) lists 19 distinct form codes.
 

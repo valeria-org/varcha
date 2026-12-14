@@ -247,7 +247,7 @@ pub(crate) fn decode32(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     if name == "dsb"
         && matches!(w & 15, 0 | 4)
         && condition(i).is_some()
-        && i.profile.extensions_hi & R_PROFILE == 0
+        && i.profile.extensions_1 & R_PROFILE == 0
     {
         return Some(Err(Error::Context));
     }

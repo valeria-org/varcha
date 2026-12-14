@@ -6,7 +6,7 @@ Use `VectorForm::all()` to discover concrete encodings and `VectorForm::of(&inst
 
 ## Feature selection
 
-For a custom profile, select the advertised features in `Profile::extensions_hi`. The decoder preserves known instructions with `available = false` when the selected profile lacks the required bits. Checked assembly and encoding reject those unavailable forms. Replay still returns the input bytes. Feature selections for different versions are independent, so a custom version 3 profile that also accepts version 2 forms should set both bits.
+For a custom profile, select the advertised features in `Profile::extensions_1`. The decoder preserves known instructions with `available = false` when the selected profile lacks the required bits. Checked assembly and encoding reject those unavailable forms. Replay still returns the input bytes. Feature selections for different versions are independent, so a custom version 3 profile that also accepts version 2 forms should set both bits.
 
 | Family | Feature path | Typed Rust interface |
 |---|---|---|

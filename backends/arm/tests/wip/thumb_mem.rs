@@ -11,7 +11,7 @@ use varcha_core::{
     printing::{Options, Printer},
 };
 
-const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 fn read(p: Profile, raw: &[u8], ip: u64) -> varcha_core::Result<Instruction<'_>> {
     decode(p, raw, ip, State::default(), true).map(|p| p.0)
 }

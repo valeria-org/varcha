@@ -62,7 +62,7 @@ fn masked_snapshot_and_three_valued_alternatives() {
                     let opts = (u64::from(apx) * APX) | (u64::from(legacy) * isa);
                     let p = DEFAULT
                         .with_options(opts)
-                        .with_extensions_hi(u64::from(avx10) * AVX10);
+                        .with_extensions_1(u64::from(avx10) * AVX10);
                     let (i, _) = decode_fields(p, &bytes, 0, true).unwrap();
                     assert_eq!(i.available, answer, "{bytes:x?} {p:?}");
                     assert_eq!(cpuid::requirements(&i), Some(req));

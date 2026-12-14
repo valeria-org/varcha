@@ -176,7 +176,7 @@ fn classify(p: Profile, op: u16, mr: u8, os: bool, w: bool, rep: u8) -> (u16, u8
         (0x118, 0..=3 | 6 | 7, false) | (0x11f, 0, _) => (op, g),
         (0x118, 4, false) if p.options & MOVRS != 0 => (op, g),
         (0x11e, 7, true)
-            if mr == 0xf8 && w && rep == 0xf3 && p.mode == 64 && p.extensions_hi & IBHF != 0 =>
+            if mr == 0xf8 && w && rep == 0xf3 && p.mode == 64 && p.extensions_1 & IBHF != 0 =>
         {
             (op, g)
         }
@@ -194,7 +194,7 @@ fn classify(p: Profile, op: u16, mr: u8, os: bool, w: bool, rep: u8) -> (u16, u8
     }
 }
 pub(super) fn decode(p: Profile, op: u16, mr: u8, os: bool, w: bool, rep: u8) -> (u16, u8, u64) {
-    let (key, g) = if p.extensions_hi & FORCE_RESERVED_NOP != 0 {
+    let (key, g) = if p.extensions_1 & FORCE_RESERVED_NOP != 0 {
         (op, RESERVED)
     } else {
         classify(p, op, mr, os, w, rep)
@@ -280,22 +280,22 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
 }
 pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
     let prefix = mods & PREFIXES;
-    if f.op == 0x11e && f.g == 7 && (p.mode != 64 || p.extensions_hi & IBHF == 0)
+    if f.op == 0x11e && f.g == 7 && (p.mode != 64 || p.extensions_1 & IBHF == 0)
         || f.op == 0x118 && f.g == 4 && p.options & MOVRS == 0
     {
         return Err(Error::Profile);
     }
-    if opcode(f.op) && (f.subop == FORCED) != (p.extensions_hi & FORCE_RESERVED_NOP != 0) {
+    if opcode(f.op) && (f.subop == FORCED) != (p.extensions_1 & FORCE_RESERVED_NOP != 0) {
         return Err(Error::Profile);
     }
     if matches!(prefix, HINT_F2 | HINT_F3) {
         match f.op {
-            0x90 if prefix == HINT_F2 || p.extensions_hi & NO_PAUSE != 0 => {
+            0x90 if prefix == HINT_F2 || p.extensions_1 & NO_PAUSE != 0 => {
                 return Ok(());
             }
             forms::XCHG_ACC | 0xc0 | 0xc1 | 0xd0..=0xd3 | 0xe2 | 0xe3 => return Ok(()),
             0xe0 | 0xe1 => {
-                if p.extensions_hi & P5_REP != 0 && (f.op == 0xe0) != (prefix == HINT_F2) {
+                if p.extensions_1 & P5_REP != 0 && (f.op == 0xe0) != (prefix == HINT_F2) {
                     return Err(Error::Operand);
                 }
                 return Ok(());

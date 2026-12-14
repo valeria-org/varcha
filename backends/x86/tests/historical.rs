@@ -2,7 +2,7 @@ use varcha_core::{Effects, Error, Flow, Operand, Profile, Target};
 use varcha_x86::{HistoricalOp::*, Register as R, *};
 
 fn profile(mode: u32, ext: u64) -> Profile {
-    Profile::new(Target::X86, mode).with_extensions_hi(ext)
+    Profile::new(Target::X86, mode).with_extensions_1(ext)
 }
 
 #[cfg(feature = "encode")]
@@ -21,7 +21,7 @@ fn encoded(i: &varcha_core::Instruction<'_>, ip: u64) -> Vec<u8> {
 
 #[test]
 fn fixed_forms_and_long_mode_boundaries() {
-    assert_eq!(DEFAULT.extensions_hi & HISTORICAL, 0);
+    assert_eq!(DEFAULT.extensions_1 & HISTORICAL, 0);
     for (op, bytes, privileged) in [
         (Storeall, &[0x0f, 0x04][..], true),
         (Loadall286, &[0x0f, 0x05], true),
@@ -249,7 +249,7 @@ fn existing_modern_forms_cannot_be_retagged() {
         let (mut i, _) = decode_fields(p, raw, 0, true).unwrap();
         assert!(i.available, "{i:?}");
         assert_eq!(encoded(&i, 0), raw);
-        i.profile = p.with_extensions_hi(option);
+        i.profile = p.with_extensions_1(option);
         assert!(encode(&i, 0, &mut [0; 15]).is_err(), "{i:?}");
         assert!(
             from_code(i.profile, i.code, i.modifiers, i.operands()).is_err(),

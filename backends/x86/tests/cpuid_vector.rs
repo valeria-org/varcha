@@ -59,7 +59,7 @@ fn shared_avx10_availability_in_full_and_compact_readers() {
         ] {
             let raw = bytes(hex);
             let earlier = check(base.with_options(legacy | extra), &raw, true);
-            let new = base.with_extensions_hi(AVX10);
+            let new = base.with_extensions_1(AVX10);
             assert_eq!(earlier, check(new.with_options(extra), &raw, true));
             assert_eq!(earlier, check(base.with_options(extra), &raw, false));
             if extra != 0 {
@@ -82,7 +82,7 @@ fn convergence_excludes_specialized_extensions() {
         ("62d27d45c654e67f", AVX512PF),
     ] {
         let raw = bytes(hex);
-        let p = DEFAULT.with_extensions_hi(AVX10);
+        let p = DEFAULT.with_extensions_1(AVX10);
         let full = check(p.with_options(feature | AVX512F), &raw, true);
         assert_eq!(full, check(p.with_options(0), &raw, false));
         assert_eq!(full, check(p.with_options(feature), &raw, false));

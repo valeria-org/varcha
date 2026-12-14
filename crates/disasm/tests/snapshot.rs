@@ -46,9 +46,9 @@ fn validate_without_consuming_a_byte() {
             reject(profile.with_extensions_2(x86::EARLY_16));
             reject(Profile {
                 mode: 32,
-                ..profile.with_extensions_hi(x86::KNC)
+                ..profile.with_extensions_1(x86::KNC)
             });
-            reject(profile.with_extensions_hi(x86::P5_REP));
+            reject(profile.with_extensions_1(x86::P5_REP));
         }
         #[cfg(feature = "arm")]
         if target == Target::Arm {

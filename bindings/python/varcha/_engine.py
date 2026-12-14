@@ -664,12 +664,12 @@ class Profile:
     mode: int
     options: int = 0
     extensions: int = 0
-    extensions_hi: int = 0
+    extensions_1: int = 0
     extensions_2: int = 0
 
     @classmethod
     def _from_abi(cls, p: abi.Profile) -> Profile:
-        return cls(Target(p.target), p.mode, p.options, p.extensions, p.extensions_hi, p.extensions_2)
+        return cls(Target(p.target), p.mode, p.options, p.extensions, p.extensions_1, p.extensions_2)
 
     @classmethod
     def default(cls, target: Target) -> Profile:
@@ -698,7 +698,7 @@ class Profile:
         if self.target == Target.ARM and mode != 64:
             raise VarchaError(Status.PROFILE)
         return abi.Profile(Target(self.target), 0, mode, _uint(self.options),
-                           _uint(self.extensions), _uint(self.extensions_hi), _uint(self.extensions_2))
+                           _uint(self.extensions), _uint(self.extensions_1), _uint(self.extensions_2))
 
 
 @dataclass(frozen=True, slots=True)
@@ -857,9 +857,9 @@ def profile_extensions(target: Target) -> dict[str, int]:
     return _bits(target, abi.lib().va_extension_at, abi.U64())
 
 
-def profile_extensions_hi(target: Target) -> dict[str, int]:
-    """Return additional features stored in Profile.extensions_hi."""
-    return _bits(target, abi.lib().va_extension_hi_at, abi.U64())
+def profile_extensions_1(target: Target) -> dict[str, int]:
+    """Return additional features stored in Profile.extensions_1."""
+    return _bits(target, abi.lib().va_extension_1_at, abi.U64())
 
 
 def profile_extensions_2(target: Target) -> dict[str, int]:

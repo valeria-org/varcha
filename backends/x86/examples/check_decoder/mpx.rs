@@ -105,7 +105,7 @@ impl Rows {
             assert_eq!(row[3], "MPX");
             let p = Profile::new(Target::X86, mode);
             let bytes = hex(row[0]);
-            let i = decode_fields(p.with_extensions_hi(MPX), &bytes, 0, true)
+            let i = decode_fields(p.with_extensions_1(MPX), &bytes, 0, true)
                 .unwrap()
                 .0;
             assert!(i.available && i.bytes == bytes);

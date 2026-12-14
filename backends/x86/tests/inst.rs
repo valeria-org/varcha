@@ -113,12 +113,12 @@ fn wrapped_and_pc_relative_addresses() {
 // F3 REX2 90 is PAUSE with every payload, or REP NOP/XCHG under NO_PAUSE.
 #[test]
 fn rex2_pause_matches_the_full_decoder() {
-    let hi = DEFAULT.extensions_hi | NO_PAUSE;
+    let hi = DEFAULT.extensions_1 | NO_PAUSE;
     for p in [
         DEFAULT,
         DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING),
         DEFAULT.with_options(DEFAULT.options & !APX),
-        DEFAULT.with_extensions_hi(hi),
+        DEFAULT.with_extensions_1(hi),
     ] {
         let decoder = CompactDecoder::new(p).unwrap();
         for lead in [

@@ -79,7 +79,7 @@ fn mandatory_prefixes_modes_and_flow() {
 
 #[test]
 fn profile_alias_and_feature_boundaries() {
-    let only_svm = DEFAULT.with_extensions_hi(SVM);
+    let only_svm = DEFAULT.with_extensions_1(SVM);
     for (prefix, kind, hint) in [(0xf3, Vmgexit, HINT_F3), (0xf2, VmgexitF2, HINT_F2)] {
         let raw = [prefix, 0x0f, 0x01, 0xd9];
         let guest = read(DEFAULT, &raw);
@@ -89,7 +89,7 @@ fn profile_alias_and_feature_boundaries() {
         assert_eq!(host.modifiers, hint);
         assert!(host.available && guest.available);
         assert_eq!(diagnostics(&host, None).unwrap().fault, None);
-        let absent = read(DEFAULT.with_extensions_hi(0), &raw);
+        let absent = read(DEFAULT.with_extensions_1(0), &raw);
         assert_eq!(absent.code, guest.code);
         assert!(!absent.available);
         #[cfg(feature = "encode")]
@@ -104,13 +104,13 @@ fn profile_alias_and_feature_boundaries() {
     for byte in [0xdc, 0xde] {
         let raw = [0x0f, 0x01, byte];
         assert!(read(only_svm, &raw).available);
-        assert!(read(DEFAULT.with_extensions_hi(SKINIT), &raw).available);
-        assert!(!read(DEFAULT.with_extensions_hi(SEV_ES), &raw).available);
+        assert!(read(DEFAULT.with_extensions_1(SKINIT), &raw).available);
+        assert!(!read(DEFAULT.with_extensions_1(SEV_ES), &raw).available);
     }
     let raw = [0xd5, 0x80, 0x01, 0xe8];
     assert!(read(DEFAULT, &raw).available);
     assert!(!read(DEFAULT.with_options(ALL_FEATURES & !APX), &raw).available);
-    assert!(!read(DEFAULT.with_extensions_hi(0), &[0x0f, 0x01, 0xe8]).available);
+    assert!(!read(DEFAULT.with_extensions_1(0), &[0x0f, 0x01, 0xe8]).available);
     assert!(
         !read(
             DEFAULT.with_options(ALL_FEATURES & !CET_SS),

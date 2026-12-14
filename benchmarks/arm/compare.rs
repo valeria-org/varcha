@@ -165,7 +165,7 @@ fn regression() {
         A64,
         wide,
         A64.with_options(1), // Reserved legacy big-endian bit.
-        A64.with_extensions_hi(1),
+        A64.with_extensions_1(1),
         A64.with_extensions_2(1),
     ] {
         for ip in [0, 1, 2, 3, 4, 0xffff_ffff, 0x1_0000_0000, u64::MAX - 3] {

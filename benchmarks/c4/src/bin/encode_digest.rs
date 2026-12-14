@@ -217,11 +217,11 @@ fn variants(i: &Instruction<'_>, profiles: &[Profile], full: bool, t: &mut Tally
         base.with_options(0),
         base.with_options(base.options ^ x86::APX),
         base.with_extensions(0),
-        base.with_extensions_hi(base.extensions_hi ^ x86::KNC),
-        base.with_extensions_hi(base.extensions_hi ^ x86::MPX),
-        base.with_extensions_hi(base.extensions_hi ^ x86::HISTORICAL),
-        base.with_extensions_hi(base.extensions_hi ^ x86::NO_PAUSE),
-        base.with_extensions_hi(0),
+        base.with_extensions_1(base.extensions_1 ^ x86::KNC),
+        base.with_extensions_1(base.extensions_1 ^ x86::MPX),
+        base.with_extensions_1(base.extensions_1 ^ x86::HISTORICAL),
+        base.with_extensions_1(base.extensions_1 ^ x86::NO_PAUSE),
+        base.with_extensions_1(0),
         base.with_extensions_2(base.extensions_2 ^ x86::EARLY_16),
         Profile { mode: 48, ..base },
         Profile { target: Target::Arm, ..base },
@@ -291,9 +291,9 @@ fn main() {
         named.push((format!("{n}-strict"), strict(x86p(n)), false));
     }
     let p32 = x86p("x86-32");
-    named.push(("x86-32-mpx-historical-cyrix".into(), p32.with_extensions_hi(p32.extensions_hi | x86::MPX | x86::HISTORICAL | x86::CYRIX | x86::CYRIX_DMI | x86::CYRIX_SMINT_0F7E), false));
+    named.push(("x86-32-mpx-historical-cyrix".into(), p32.with_extensions_1(p32.extensions_1 | x86::MPX | x86::HISTORICAL | x86::CYRIX | x86::CYRIX_DMI | x86::CYRIX_SMINT_0F7E), false));
     let p64 = x86p("x86-64");
-    named.push(("x86-64-mpx-nopause-old".into(), p64.with_extensions_hi(p64.extensions_hi | x86::MPX | x86::NO_PAUSE | x86::FORCE_RESERVED_NOP | x86::NO_WBNOINVD), false));
+    named.push(("x86-64-mpx-nopause-old".into(), p64.with_extensions_1(p64.extensions_1 | x86::MPX | x86::NO_PAUSE | x86::FORCE_RESERVED_NOP | x86::NO_WBNOINVD), false));
     for (k, cpu) in x86::PROCESSORS.iter().enumerate() {
         for mode in [32, 64] {
             if mode == 64 || k % 3 == 0 {

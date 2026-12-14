@@ -12,7 +12,7 @@ use varcha_core::{
 const MAIN: Profile = THUMB.with_options(M_PROFILE);
 const DSP_MAIN: Profile = THUMB.with_options(M_PROFILE | DSP);
 const FULL_MAIN: Profile =
-    DSP_MAIN.with_extensions_hi(mve::MAIN | status::SECURITY | status::PACBTI);
+    DSP_MAIN.with_extensions_1(mve::MAIN | status::SECURITY | status::PACBTI);
 const ALL: u32 = NZCV | media::Q | media::GE;
 const NE: State = State { a: 0x18, b: 0 };
 

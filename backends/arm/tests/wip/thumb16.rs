@@ -7,10 +7,10 @@ use varcha_arm::{
 use varcha_core::Operand::{Imm, Reg, Target as To};
 use varcha_core::{Error, Flow, Profile, State};
 
-const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
-const S: Profile = M.with_extensions_hi(mve::MAIN | status::SECURITY);
-const BASE: Profile = M.with_extensions_hi(thumb16::BASELINE);
-const SECURE: Profile = M.with_extensions_hi(thumb16::BASELINE | status::SECURITY);
+const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
+const S: Profile = M.with_extensions_1(mve::MAIN | status::SECURITY);
+const BASE: Profile = M.with_extensions_1(thumb16::BASELINE);
+const SECURE: Profile = M.with_extensions_1(thumb16::BASELINE | status::SECURITY);
 const EMPTY: State = State { a: 0, b: 0 };
 const IP: u64 = 0x1000;
 
@@ -149,12 +149,12 @@ fn differences_and_examples() {
         }
     }
     for p in [
-        THUMB.with_extensions_hi(thumb16::BASELINE),
+        THUMB.with_extensions_1(thumb16::BASELINE),
         BASE.with_options(M_PROFILE | MVE),
         BASE.with_options(M_PROFILE | DSP),
         BASE.with_options(M_PROFILE | M_FP),
-        BASE.with_extensions_hi(thumb16::BASELINE | mve::MAIN),
-        BASE.with_extensions_hi(thumb16::BASELINE | status::PACBTI),
+        BASE.with_extensions_1(thumb16::BASELINE | mve::MAIN),
+        BASE.with_extensions_1(thumb16::BASELINE | status::PACBTI),
     ] {
         assert_eq!(check_profile(p), Err(Error::Profile));
     }

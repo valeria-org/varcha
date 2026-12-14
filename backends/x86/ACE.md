@@ -10,7 +10,7 @@ The 64-bit backend recognizes all 25 encoding patterns in [Intel XED's ACE v1 ta
 | TILEMOVROW to ZMM and TCVTROW* | `ACE1` or `AMX_AVX512` |
 | LDTILECFG, STTILECFG, TILERELEASE, TILEZERO | `ACE1` or `AMX_TILE` |
 
-`ACE1` and `AMX_AVX512` occupy bits 62 and 63 of `Profile::extensions_hi`. Both are enabled by default. Extended general-purpose index registers and addresses require APX. The gates describe the individual instruction. Runtime support for the complete ACE package also depends on the processor version, AVX10 prerequisites, enabled OS state, tile palette and configured dimensions.
+`ACE1` and `AMX_AVX512` occupy bits 62 and 63 of `Profile::extensions_1`. Both are enabled by default. Extended general-purpose index registers and addresses require APX. The gates describe the individual instruction. Runtime support for the complete ACE package also depends on the processor version, AVX10 prerequisites, enabled OS state, tile palette and configured dimensions.
 
 Use `ace_op` to identify a form and `AceOp::build(profile, operands)` to construct it in Intel order. The shared controls use `AmxOp`. A register or an immediate selects the row or column encoding. The destination bank selects the TILEMOVROW direction. Tile writes preserve the rest of the tile and outer products accumulate, so both read and write destination operand zero.
 

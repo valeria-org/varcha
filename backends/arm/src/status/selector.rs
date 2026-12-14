@@ -275,19 +275,19 @@ impl Op {
             // DDI0568A.b pp. 270, 272. No Monitor mode or EL3.
             // ELR_hyp is accessible in Hyp. SP_hyp and SPSR_hyp
             // require Monitor mode even though EL2 exists.
-            && !(p.extensions_hi & R_PROFILE != 0
+            && !(p.extensions_1 & R_PROFILE != 0
                 && matches!(self.register, Register::Banked(28 | 29 | 31 | 60 | 62)))
             && (!thumb16::baseline(p)
                 || match self.register {
                     // MSPLIM and PSPLIM exist only as Secure banks without
                     // the Main Extension. BASEPRI and FAULTMASK are absent.
-                    Register::Mainline(10 | 11) => p.extensions_hi & SECURITY != 0,
+                    Register::Mainline(10 | 11) => p.extensions_1 & SECURITY != 0,
                     Register::Mainline(17..=19 | 138 | 139 | 145 | 147) => false,
                     _ => true,
                 })
             && (!self.requires_dsp() || dsp(p))
-            && (!self.requires_security() || p.extensions_hi & SECURITY != 0)
-            && (!self.requires_pacbti() || p.extensions_hi & PACBTI != 0)
+            && (!self.requires_security() || p.extensions_1 & SECURITY != 0)
+            && (!self.requires_pacbti() || p.extensions_1 & PACBTI != 0)
     }
 
     /// The form key excludes ordinary GPR numbers, immediate payloads and

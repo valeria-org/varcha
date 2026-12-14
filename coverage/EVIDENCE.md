@@ -36,7 +36,7 @@ The [detached assembly API](../bindings/README.md) lets native and Python caller
 
 A [shared regression matrix](../consumers/examples/parity.psv) covers 507 cases across all 17 named presets. The Rust, C, C++17 and Python clients compare the complete input, canonical encoding, form ID, advance, flow, availability, modifiers, explicit operands, effects, default text and semantic span boundaries. A separate [stream comparison](../tools/check_batches.py) checks partial input, batch decoding, summaries and renderings. These checks measure API consistency.
 
-**ABI 5 requires matching native clients and wheels.** Rebuild and reinstall when upgrading from ABI 1–4. Removing the WIP exports changes the interface. The 40-byte profile still carries `options`, `extensions`, `extensions_hi` and `extensions_2`.
+**ABI 6 requires matching native clients and wheels.** Rebuild and reinstall when upgrading from ABI 1–5. ABI 5 removed the WIP exports. ABI 6 renames `va_profile.extensions_hi` to `extensions_1` and `va_extension_hi_at` to `va_extension_1_at` without changing a layout. The 40-byte profile carries `options`, `extensions`, `extensions_1` and `extensions_2`.
 
 ### GNU/Linux packages on rustbox
 

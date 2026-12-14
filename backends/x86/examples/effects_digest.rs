@@ -281,7 +281,7 @@ fn walk(
 fn dialects(mode: u32) -> Vec<(&'static str, varcha_core::Profile)> {
     let mut base = DEFAULT;
     base.mode = mode;
-    let hi = |p: varcha_core::Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+    let hi = |p: varcha_core::Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
     let mut out = vec![
         ("default", base),
         ("mpx", hi(base, MPX)),

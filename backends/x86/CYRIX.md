@@ -29,7 +29,7 @@ use varcha_core::{Profile, Target};
 use varcha_x86::{CyrixOp, MMX, CYRIX_EMMI, Register, cyrix_effects};
 let p = Profile::new(Target::X86, 32)
     .with_options(MMX)
-    .with_extensions_hi(CYRIX_EMMI);
+    .with_extensions_1(CYRIX_EMMI);
 let a = Register::mm(1).unwrap().operand();
 let b = Register::mm(5).unwrap().operand();
 let i = CyrixOp::Paddsiw.build(p, &[a, b]).unwrap();

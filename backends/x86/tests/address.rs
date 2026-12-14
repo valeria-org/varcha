@@ -124,7 +124,7 @@ fn vsib_sign_extension_lane_bounds_and_scale() {
 #[test]
 fn mib_pointer_is_read_separately_from_the_address() {
     let p = Profile {
-        extensions_hi: DEFAULT.extensions_hi | MPX,
+        extensions_1: DEFAULT.extensions_1 | MPX,
         ..DEFAULT
     };
     for op in [0x1a, 0x1b] {
@@ -197,7 +197,7 @@ fn reversed_word_pairs_preserve_default_ss_and_zero_scale_means_one() {
 
 #[test]
 fn undocumented_knights_corner_form_keeps_its_encoded_vsib() {
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | KNC);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | KNC);
     let bytes = [0x62, 0xf2, 0x79, 0x0b, 0xb0, 0x54, 0xa1, 1];
     let m = first(p, &bytes, 0);
     assert_eq!(

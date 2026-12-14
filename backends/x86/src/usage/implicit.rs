@@ -258,7 +258,7 @@ impl Uses<'_> {
     fn xstate(&mut self, access: Access) -> Result<()> {
         self.summary.unknown |= UNKNOWN_REGISTERS | UNKNOWN_CONDITION | UNKNOWN_WIDTH;
         let p = self.i.profile;
-        let wide = p.options & AVX512F != 0 || p.extensions_hi & AVX10 != 0;
+        let wide = p.options & AVX512F != 0 || p.extensions_1 & AVX10 != 0;
         for n in 0..8 {
             if p.options & NO_X87 == 0 {
                 self.implicit_reg(R::st(n)?, access);
@@ -293,7 +293,7 @@ impl Uses<'_> {
             };
             self.implicit_reg(reg, access);
         }
-        if p.extensions_hi & MPX != 0 {
+        if p.extensions_1 & MPX != 0 {
             for n in 0..4 {
                 self.implicit_reg(R::bnd(n)?, access);
             }

@@ -525,8 +525,8 @@ pub(super) fn shared_row(f: Form) -> bool {
 
 pub(super) fn enabled(kind: AceOp, f: Form, p: Profile) -> bool {
     let extra = kind.extension_2();
-    (p.extensions_hi & ACE1 != 0 && p.extensions_2 & extra == extra)
-        || shared_row(f) && p.extensions_hi & AMX_AVX512 != 0
+    (p.extensions_1 & ACE1 != 0 && p.extensions_2 & extra == extra)
+        || shared_row(f) && p.extensions_1 & AMX_AVX512 != 0
 }
 
 pub(super) fn invalid_pair(f: Form, ops: &[Operand<'_>]) -> bool {

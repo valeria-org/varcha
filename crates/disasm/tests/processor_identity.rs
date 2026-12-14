@@ -24,7 +24,7 @@ fn processor_identities_are_mode_specific() {
         assert_eq!(u64::from(profile.mode), number(2), "{name}");
         assert_eq!(profile.options, number(3), "{name}");
         assert_eq!(profile.extensions, number(4), "{name}");
-        assert_eq!(profile.extensions_hi, number(5), "{name}");
+        assert_eq!(profile.extensions_1, number(5), "{name}");
         assert_eq!(profile.extensions_2, number(6), "{name}");
         assert_eq!(number(9), (10..14).map(number).sum::<u64>(), "{name}");
         let vendor = match cpu.vendor {

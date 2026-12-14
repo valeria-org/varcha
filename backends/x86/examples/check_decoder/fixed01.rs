@@ -61,7 +61,7 @@ fn profile(mode: u32, name: &str) -> Profile {
         "TSXLDTRK" => TSXLDTRK,
         _ => panic!("{name}"),
     };
-    p.with_extensions_hi(extra)
+    p.with_extensions_1(extra)
 }
 
 pub(super) fn compare(root: &Path, mode: u32) {
@@ -112,7 +112,7 @@ pub(super) fn compare(root: &Path, mode: u32) {
             assert_eq!(missing.code, i.code, "{line}");
         }
         if row[3] == "SKINIT_or_SVM" {
-            assert!(decode(p.with_extensions_hi(SVM)).available);
+            assert!(decode(p.with_extensions_1(SVM)).available);
         }
         let attrs = row[4];
         let privileged = attrs.split_ascii_whitespace().any(|s| s == "priv");

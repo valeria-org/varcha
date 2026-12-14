@@ -140,7 +140,7 @@ impl Op {
     fn supported(self, p: Profile) -> bool {
         p.mode == 16
             && p.options & M_PROFILE != 0
-            && (p.options & MVE != 0 || !self.needs_mve() && p.extensions_hi & mve::MAIN != 0)
+            && (p.options & MVE != 0 || !self.needs_mve() && p.extensions_1 & mve::MAIN != 0)
     }
     const fn while_loop(self) -> bool {
         matches!(self, Wls | Wlstp8 | Wlstp16 | Wlstp32 | Wlstp64)

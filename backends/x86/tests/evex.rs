@@ -208,7 +208,7 @@ fn flags_masking_and_feature_profiles() {
         (10, AVX512F | AVX512VL | AVX512BW, true),
     ] {
         let i = decode_fields(
-            DEFAULT.with_options(profile).with_extensions_hi(0),
+            DEFAULT.with_options(profile).with_extensions_1(0),
             CASES[n].0,
             0,
             true,

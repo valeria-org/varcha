@@ -332,24 +332,24 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
 }
 
 pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
-    if f.op == 0x109 && f.g == 2 && p.extensions_hi & NO_WBNOINVD != 0
+    if f.op == 0x109 && f.g == 2 && p.extensions_1 & NO_WBNOINVD != 0
         || matches!(f.op, 0x1b2 | 0x1b4 | 0x1b5)
             && f.size == 8
-            && p.extensions_hi & AMD_SEGMENT_LOAD != 0
+            && p.extensions_1 & AMD_SEGMENT_LOAD != 0
     {
         return Err(Error::Profile);
     }
     let repeat = mods & (HINT_F2 | HINT_F3);
     let ignored = if matches!(repeat, HINT_F2 | HINT_F3) && hints::scalar_repeat(f.op) {
         repeat
-    } else if f.op == 0x109 && f.g == NONE && p.extensions_hi & NO_WBNOINVD != 0 {
+    } else if f.op == 0x109 && f.g == NONE && p.extensions_1 & NO_WBNOINVD != 0 {
         HINT_F3
     } else {
         0
     };
     if matches!(f.op, 0x124 | 0x126)
         && p.options & STRICT_ENCODING != 0
-        && (p.mode == 64 || p.extensions_hi & MOV_TR == 0)
+        && (p.mode == 64 || p.extensions_1 & MOV_TR == 0)
     {
         return Err(Error::Invalid);
     }
@@ -395,7 +395,7 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
         return false;
     }
     let required = match f.op {
-        0x124 | 0x126 => return i.profile.mode != 64 && i.profile.extensions_hi & MOV_TR != 0,
+        0x124 | 0x126 => return i.profile.mode != 64 && i.profile.extensions_1 & MOV_TR != 0,
         0x105 | 0x107 => SYSCALL,
         0x109 if f.g == 2 => WBNOINVD,
         0x120 | 0x122 if f.g == 1 => ALT_MOV_CR8,

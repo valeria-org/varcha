@@ -9,7 +9,7 @@ use varcha_core::{Error, Instruction, Profile, State, Target};
 
 #[test]
 fn normal_build_rejects_legacy_profiles_before_reading_input() {
-    assert_eq!(EXTENSIONS_HI, 0);
+    assert_eq!(EXTENSIONS_1, 0);
     for p in [
         A32,
         THUMB,
@@ -18,7 +18,7 @@ fn normal_build_rejects_legacy_profiles_before_reading_input() {
         THUMB.with_options(M_PROFILE | MVE),
         Profile::new(Target::Arm, 0),
         Profile::new(Target::Arm, 8),
-        A64.with_extensions_hi(1),
+        A64.with_extensions_1(1),
         A64.with_options(M_PROFILE),
         A64.with_options(BIG_ENDIAN),
     ] {

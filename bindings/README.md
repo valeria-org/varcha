@@ -1,10 +1,10 @@
-# Varcha preview ABI 5
+# Varcha preview ABI 6
 
 Use the [C header](c/include/varcha.h) directly or include [varcha.hpp](cpp/include/varcha.hpp) for C++17. The installed CMake package exposes `Varcha::varcha` for the shared library and `Varcha::static` for the static library on Windows and [GNU/Linux](../cmake/LINUX.md). The [example clients](../consumers/examples/) consume an installed SDK and share no Cargo source. Python uses the same [C ABI](python/README.md) via the standard library.
 
 The SDK supports AMD64 (including 32- and 16-bit x86) and ARM64. Select `VA_X86` with mode 16, 32 or 64, or `VA_ARM` with mode 64. Use `va_preset_at` to discover the 17 supported configurations. Other target IDs remain reserved.
 
-**Rebuild native clients and reinstall the matching wheel when upgrading from ABI 1–4.** ABI 5 removes the disabled targets’ exports. The two active target IDs and the 40-byte profile introduced with ABI 4 retain their values and layout. Before passing any records, check `va_version() == VA_ABI_VERSION` and `va_instruction_size() == sizeof(va_instruction)` in C or call `varcha::compatible_abi()` in C++17. Replace an older prebuilt library and its headers together, even within ABI 5. The C++17 helper `varcha::runtime_abi()` reports `version` and `instruction_size`. It leaves the size at zero when the version differs. Its `compatible()` method checks these two values only. A missing imported function can cause a link or load failure before the program runs.
+**Rebuild native clients and reinstall the matching wheel when upgrading from ABI 1–5.** ABI 6 renames the second extension word of `va_profile` from `extensions_hi` to `extensions_1` and its discovery function from `va_extension_hi_at` to `va_extension_1_at`, following the [naming decisions](../API.md#naming-decisions-14-december-2026). ABI 5 removed the disabled targets’ exports. The two active target IDs and the 40-byte profile introduced with ABI 4 retain their values and layout. Before passing any records, check `va_version() == VA_ABI_VERSION` and `va_instruction_size() == sizeof(va_instruction)` in C or call `varcha::compatible_abi()` in C++17. Replace an older prebuilt library and its headers together, even within ABI 6. The C++17 helper `varcha::runtime_abi()` reports `version` and `instruction_size`. It leaves the size at zero when the version differs. Its `compatible()` method checks these two values only. A missing imported function can cause a link or load failure before the program runs.
 
 The [parity table](PARITY.md) records which Rust capabilities each language exposes and which stay Rust-only.
 
@@ -21,7 +21,7 @@ The [ABI check](../tools/check_native_abi.py) compares function declarations and
 | `mode` | 4 | `uint32_t` | Target-specific mode |
 | `options` | 8 | `uint64_t` | Primary feature and policy mask |
 | `extensions` | 16 | `uint64_t` | Independent target-specific feature mask |
-| `extensions_hi` | 24 | `uint64_t` | Second target-specific extension mask |
+| `extensions_1` | 24 | `uint64_t` | Second target-specific extension mask |
 | `extensions_2` | 32 | `uint64_t` | Third target-specific extension mask |
 
 The profile occupies 40 bytes. Use `va_default` or a named preset to initialize all fields. A nonzero reserved word or an unknown bit in any extension word returns `VA_PROFILE`. To migrate a custom profile, preserve the existing masks and initialize new words to zero. Copy every word when retaining a named preset.
@@ -56,7 +56,7 @@ decoded operands. For example, `0F 20 C9` names CR1. The default profile
 reports the instruction unavailable and the diagnostic marks the invalid
 operand. Strict decoding rejects it, as does checked MOV assembly.
 
-`va_x86_tr(index, &operand)` and `x86::tr(index, operand)` name the 32-bit test-register fields 0 through 7. The generic profile recognizes [historical transfers](../backends/x86/SYSTEM.md). To assemble TR3 through TR7, select a 16- or 32-bit profile and set the `mov-tr` bit of `extensions_hi`.
+`va_x86_tr(index, &operand)` and `x86::tr(index, operand)` name the 32-bit test-register fields 0 through 7. The generic profile recognizes [historical transfers](../backends/x86/SYSTEM.md). To assemble TR3 through TR7, select a 16- or 32-bit profile and set the `mov-tr` bit of `extensions_1`.
 
 Use `va_x86_processor_at_mode(index, mode, &cpu)` or `varcha::x86_processor(name, cpu, mode)` for a [processor baseline](../backends/x86/PROCESSORS.md). The shorter forms default to 64 bits. Repeat the lookup when changing modes to obtain the corresponding feature masks.
 
@@ -813,7 +813,7 @@ The decoder retains all input for seeking. Feeding a nonempty chunk may allocate
 
 Pass a `uint64_t *` to `va_extension_at` for the individual masks in `va_profile.extensions`. In C++ use `std::uint64_t bit{}` and `extension_bit(VA_X86, "padlock-ace2", bit)`. This extension uses bit 16. Generic x86 presets also set both `rtm` and `hle`. Clearing these two bits excludes XBEGIN, XABORT, XEND and XTEST. Prefix recognition is independent of these bits.
 
-Use `va_extension_hi_at` or `extension_hi_bit(VA_X86, "lkgs", bit)` for the masks in `va_profile.extensions_hi`. Use `va_extension_2_at` or `extension_2_bit(VA_X86, "ace-2", bit)` for `va_profile.extensions_2`. These masks start at bit zero in their own word. For example, RTM and LKGS both have value 1 but live in different words. An empty extension list returns `VA_END` at index zero in C. C++ returns `VA_PROFILE` for an unknown name.
+Use `va_extension_1_at` or `extension_1_bit(VA_X86, "lkgs", bit)` for the masks in `va_profile.extensions_1`. Use `va_extension_2_at` or `extension_2_bit(VA_X86, "ace-2", bit)` for `va_profile.extensions_2`. These masks start at bit zero in their own word. For example, RTM and LKGS both have value 1 but live in different words. An empty extension list returns `VA_END` at index zero in C. C++ returns `VA_PROFILE` for an unknown name.
 
 Select `x86-16-early` for the [early 16-bit aliases](../backends/x86/EARLY.md). These reuse primary opcodes with different lengths on later processors. To select the rules separately, query `pop-cs`, `early-segment`, `early-jcc`, `early-ret`, `early-mov-imm`, `early-lock` and `early-push` in `extensions_2`. Any of these bits in 32- or 64-bit mode returns `VA_PROFILE`. Generic structural decoding still recognizes invalid LOCK combinations and wide NOPs by default.
 

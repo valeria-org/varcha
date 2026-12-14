@@ -512,7 +512,7 @@ pub(super) fn reserved_nop_with(
     if !matches!(byte, 0x0d | 0x18..=0x1f) {
         return Err(Error::Operand);
     }
-    let subop = if p.extensions_hi & FORCE_RESERVED_NOP != 0 {
+    let subop = if p.extensions_1 & FORCE_RESERVED_NOP != 0 {
         hints::FORCED
     } else if allow_native && byte != 0x0d {
         // validate_edit checks the complete ModRM and prefix combination.

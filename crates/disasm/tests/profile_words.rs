@@ -4,27 +4,27 @@ use varcha::*;
 #[test]
 fn feature_words_are_independent() {
     let zero = Profile::new(Target::X86, 64);
-    assert_eq!(zero.extensions_hi, 0);
+    assert_eq!(zero.extensions_1, 0);
     assert_eq!(zero.extensions_2, 0);
     assert_eq!(check_extensions(zero), Ok(()));
     let mixed = zero
         .with_extensions_2(4)
-        .with_extensions_hi(3)
+        .with_extensions_1(3)
         .with_extensions(2)
         .with_options(1);
     assert_eq!(
-        (mixed.options, mixed.extensions, mixed.extensions_hi),
+        (mixed.options, mixed.extensions, mixed.extensions_1),
         (1, 2, 3)
     );
-    assert_eq!(mixed.with_extensions_hi(0).extensions, 2);
-    assert_eq!(mixed.with_extensions_hi(0).extensions_2, 4);
-    assert_eq!(mixed.with_extensions_2(0).extensions_hi, 3);
-    assert_eq!(mixed.with_extensions(0).extensions_hi, 3);
+    assert_eq!(mixed.with_extensions_1(0).extensions, 2);
+    assert_eq!(mixed.with_extensions_1(0).extensions_2, 4);
+    assert_eq!(mixed.with_extensions_2(0).extensions_1, 3);
+    assert_eq!(mixed.with_extensions(0).extensions_1, 3);
     #[cfg(not(feature = "x86"))]
     {
-        assert!(profile_extensions_hi(Target::X86).is_empty());
+        assert!(profile_extensions_1(Target::X86).is_empty());
         assert_eq!(
-            check_extensions(zero.with_extensions_hi(1)),
+            check_extensions(zero.with_extensions_1(1)),
             Err(Error::Profile)
         );
     }
@@ -33,7 +33,7 @@ fn feature_words_are_independent() {
 #[test]
 fn only_discovered_high_bits_are_valid() {
     for target in [Target::X86, Target::Arm] {
-        let hi = profile_extensions_hi(target);
+        let hi = profile_extensions_1(target);
         let mut mask = 0;
         for (index, &(name, bit)) in hi.iter().enumerate() {
             assert!(!name.is_empty() && bit.is_power_of_two());
@@ -65,17 +65,17 @@ fn only_discovered_high_bits_are_valid() {
                 extra & bit != 0
             );
             assert_eq!(
-                check_extensions(profile.with_extensions_hi(bit)).is_ok(),
+                check_extensions(profile.with_extensions_1(bit)).is_ok(),
                 mask & bit != 0
             );
         }
         let Ok((default, direct)) = backend(target) else {
             continue;
         };
-        assert_eq!(default.extensions_hi & !mask, 0);
+        assert_eq!(default.extensions_1 & !mask, 0);
         assert_eq!(default.extensions_2 & !extra, 0);
         for (_, p) in presets(target) {
-            assert_eq!(p.extensions_hi & !mask, 0);
+            assert_eq!(p.extensions_1 & !mask, 0);
             assert_eq!(p.extensions_2 & !extra, 0);
         }
         // Even an empty input or a disabled visitor cannot hide an unknown bit.
@@ -105,27 +105,27 @@ fn only_discovered_high_bits_are_valid() {
 #[cfg(feature = "x86")]
 #[test]
 fn x86_retains_both_words_and_names() {
-    let high = profile_extensions_hi(Target::X86);
+    let high = profile_extensions_1(Target::X86);
     assert!(high.contains(&("lkgs", x86::LKGS)));
     assert_eq!(
         high.iter().fold(0, |mask, entry| mask | entry.1),
-        x86::EXTENSION_HI_MASK
+        x86::EXTENSION_1_MASK
     );
     for &(name, p) in presets(Target::X86) {
         assert_eq!(named_profile(Target::X86, name), Ok(p));
         if name == "x86-knc" {
             assert_eq!(p, x86::KNIGHTS_CORNER);
-            assert_eq!(p.extensions_hi, x86::KNC);
+            assert_eq!(p.extensions_1, x86::KNC);
         } else {
-            assert_ne!(p.extensions_hi & x86::LKGS, 0);
-            assert_eq!(p.extensions_hi & x86::KNC, 0);
+            assert_ne!(p.extensions_1 & x86::LKGS, 0);
+            assert_eq!(p.extensions_1 & x86::KNC, 0);
         }
     }
     for low in [0, x86::RTM] {
         for high in [0, x86::LKGS] {
             let p = Profile::new(Target::X86, 64)
                 .with_extensions(low)
-                .with_extensions_hi(high);
+                .with_extensions_1(high);
             let (i, _) = step(p, &[0x0f, 0x01, 0xd5], 0, State::default(), true).unwrap();
             assert_eq!(i.profile, p);
             assert_eq!(i.available, low != 0);

@@ -350,7 +350,7 @@ fn legacy_selectors() {
         )
         .is_err()
     );
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP);
     for byte in [0x0d, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f] {
         assert_eq!(
             encoded(reserved_nop(p, byte, R::EDX.operand(), R::EBX).unwrap()),
@@ -368,7 +368,7 @@ fn legacy_selectors() {
 #[test]
 fn deliberate_exclusions() {
     for mode in [16, 32] {
-        let p = legacy(mode).with_extensions_hi(MOV_TR);
+        let p = legacy(mode).with_extensions_1(MOV_TR);
         for b in [[0x0f, 0x24, 0xca], [0x0f, 0x26, 0xcb]] {
             let (i, _) = decode_fields(p, &b, 0, true).unwrap();
             assert!(!i.available);

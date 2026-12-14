@@ -1,7 +1,7 @@
 # Historical x86 dialects
 
 These dialects change the interpretation or availability of legacy opcodes.
-Set the relevant bit in `Profile::extensions_hi`. All ten bits are clear in
+Set the relevant bit in `Profile::extensions_1`. All ten bits are clear in
 `DEFAULT` and the named modern CPU profiles. `HISTORICAL` is the union of
 these switches. Enabling all of them selects a mix of incompatible eras.
 Availability means the selected dialect accepts the instruction. It does
@@ -40,7 +40,7 @@ zero bits for operandless forms. With assembly enabled use
 use varcha_core::{Operand, Profile, Target};
 use varcha_x86::{HistoricalOp, JMPE, encode};
 
-let profile = Profile::new(Target::X86, 32).with_extensions_hi(JMPE);
+let profile = Profile::new(Target::X86, 32).with_extensions_1(JMPE);
 let jump = HistoricalOp::Jmpe.build(profile, 16, 0, &[Operand::Imm(0xf010)]).unwrap();
 let mut out = [0; 15];
 let n = encode(&jump, 0x1000, &mut out).unwrap();

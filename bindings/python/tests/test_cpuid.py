@@ -24,17 +24,17 @@ class Cpuid(unittest.TestCase):
         with self.assertRaises(OverflowError):
             version.matches(1 << 32)
         opts = v.profile_options(v.Target.X86)
-        avx10 = v.profile_extensions_hi(v.Target.X86)["avx10"]
+        avx10 = v.profile_extensions_1(v.Target.X86)["avx10"]
         for options, hi, active in ((opts["apx"], avx10, True), (opts["apx"], 0, False),
                                     (0, avx10, False)):
-            i = v.decode(replace(self.p, options=options, extensions_hi=hi), raw)
+            i = v.decode(replace(self.p, options=options, extensions_1=hi), raw)
             self.assertEqual(i.x86_cpuid(), groups)
             self.assertEqual(i.available, active)
 
     def test_vectors_and_scalars_in_all_modes(self):
-        avx10 = v.profile_extensions_hi(v.Target.X86)["avx10"]
+        avx10 = v.profile_extensions_1(v.Target.X86)["avx10"]
         for mode in (16, 32, 64):
-            p = replace(self.p, mode=mode, options=0, extensions_hi=avx10)
+            p = replace(self.p, mode=mode, options=0, extensions_1=avx10)
             inst = v.decode(p, bytes.fromhex("62d24e0b525001"))
             self.assertTrue(inst.available)
             (bf16, vl), (enabled, version) = inst.x86_cpuid()
@@ -42,7 +42,7 @@ class Cpuid(unittest.TestCase):
             self.assertEqual(vl, v.X86CpuidTest(7, 0, "ebx", 1 << 31, 1 << 31, False))
             self.assertTrue(enabled.matches(1 << 19) and version.matches(2))
             self.assertFalse(version.matches(256))
-            disabled = v.decode(replace(p, extensions_hi=0), inst.bytes)
+            disabled = v.decode(replace(p, extensions_1=0), inst.bytes)
             self.assertFalse(disabled.available)
             self.assertEqual(disabled.x86_cpuid(), inst.x86_cpuid())
             (popcnt,), = v.decode(p, bytes.fromhex("f30fb8c1")).x86_cpuid()

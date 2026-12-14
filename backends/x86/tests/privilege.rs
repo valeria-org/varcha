@@ -81,7 +81,7 @@ fn conditional_privilege() {
 
 #[test]
 fn disabled_monitor_does_not_infer_execution() {
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi & !MONITOR);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 & !MONITOR);
     let i = decode_fields(p, &[15, 1, 0xc8], 0, true).unwrap().0;
     assert!(!i.available);
     let state = PrivilegeState {

@@ -333,7 +333,7 @@ fn checked_profiles_and_all_operations() {
             }
             let no = DEFAULT
                 .with_extensions(ALL_EXTENSIONS & !(1 << b))
-                .with_extensions_hi(DEFAULT.extensions_hi & !ACE1);
+                .with_extensions_1(DEFAULT.extensions_1 & !ACE1);
             assert!(!decoded(no, &raw).available);
             assert!(matches!(op.build(no, i.operands()), Err(Error::Profile)));
         }

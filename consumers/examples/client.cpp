@@ -729,8 +729,8 @@ static bool check_detached() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==5 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
-                  offsetof(profile,extensions_hi)==24 && offsetof(profile,extensions_2)==32);
+    static_assert(VA_ABI_VERSION==6 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+                  offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());
     const auto loaded = runtime_abi();
@@ -790,7 +790,7 @@ int main(int argc, char **argv) {
     {
         profile candidate{};
         if (defaults(VA_ARM,candidate) || check_profile(candidate)) return 1;
-        candidate.extensions_hi=1;
+        candidate.extensions_1=1;
         if (check_profile(candidate)!=VA_PROFILE) return 1;
         candidate=p;
         candidate.mode=24;
@@ -1477,7 +1477,7 @@ int main(int argc, char **argv) {
         va_x86_processor legacy{};
         if (x86_processor("amd-ryzen-9-3900x",legacy,32) || legacy.profile.mode!=32 ||
             legacy.flags!=cpu.flags || legacy.profile.extensions==cpu.profile.extensions ||
-            !legacy.profile.extensions_hi || legacy.profile.extensions_hi!=cpu.profile.extensions_hi)
+            !legacy.profile.extensions_1 || legacy.profile.extensions_1!=cpu.profile.extensions_1)
             return 121;
         decoder enter32(legacy.profile,{0x0f,0x34});
         decoder enter64(cpu.profile,{0x0f,0x34});
@@ -2361,20 +2361,20 @@ int main(int argc, char **argv) {
             extension_bit(VA_X86,"hle",hle) || hle!=2 ||
             extension_bit(VA_X86,"padlock-ace2",ace2) || ace2!=(UINT64_C(1)<<16) ||
             extension_bit(VA_X86,"unknown",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
-            extension_hi_bit(VA_X86,"lkgs",lkgs) || lkgs!=1 ||
-            extension_hi_bit(VA_X86,"rtm",unknown)!=VA_PROFILE ||
-            extension_hi_bit(VA_ARM,"lkgs",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
+            extension_1_bit(VA_X86,"lkgs",lkgs) || lkgs!=1 ||
+            extension_1_bit(VA_X86,"rtm",unknown)!=VA_PROFILE ||
+            extension_1_bit(VA_ARM,"lkgs",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
             named_profile(VA_X86,"x86-64",p) || (p.extensions&(rtm|hle))!=(rtm|hle))
             return 90;
         const bytes begin{0xc7,0xf8,0xfa,0xff,0xff,0xff};
         const bytes test{0x0f,0x01,0xd6};
-        if (p.reserved || !(p.extensions&ace2) || !(p.extensions_hi&lkgs)) return 90;
+        if (p.reserved || !(p.extensions&ace2) || !(p.extensions_1&lkgs)) return 90;
         std::uint64_t ace_v2=0;
         if (extension_2_bit(VA_X86,"ace-2",ace_v2) || ace_v2!=1 || !(p.extensions_2 & ace_v2)) return 90;
         p.extensions_2=UINT64_C(1)<<63;
         if (x86::assembler(p).profile_status()!=VA_PROFILE) return 90;
         p.extensions_2=ace_v2;
-        p.extensions_hi=lkgs;
+        p.extensions_1=lkgs;
         p.reserved=0x8000;
         if (x86::assembler(p).profile_status()!=VA_PROFILE) return 90;
         p.reserved=0;
@@ -2386,21 +2386,21 @@ int main(int argc, char **argv) {
         if (x86::select(p,"xcryptctr",{},ctr) || ctr.x86_padlock_info(feature) ||
             feature.extension!=ace2 || ctr.encode(0,encoded) || encoded!=bytes{0xf3,0x0f,0xa7,0xd8})
             return 90;
-        if (ctr.view().profile.extensions_hi!=lkgs || ctr.view().profile.extensions_2!=ace_v2) return 90;
-        ctr.edit().profile.extensions_hi=0;
+        if (ctr.view().profile.extensions_1!=lkgs || ctr.view().profile.extensions_2!=ace_v2) return 90;
+        ctr.edit().profile.extensions_1=0;
         if (x86::assembler(p).append(item::emit(ctr))!=VA_PROFILE) return 90;
-        ctr.edit().profile.extensions_hi=lkgs;
+        ctr.edit().profile.extensions_1=lkgs;
         ctr.edit().profile.reserved=1;
         if (x86::assembler(p).append(item::emit(ctr))!=VA_PROFILE) return 90;
         const std::uint64_t profiles[]{0,hle,rtm,rtm|hle,ace2,rtm|ace2};
         for (auto features:profiles) {
             p.extensions=features;
-            p.extensions_hi=features&hle ? lkgs : 0;
+            p.extensions_1=features&hle ? lkgs : 0;
             decoder txn(p,begin,0x1000),probe(p,test);
             instruction item;
             va_x86_diagnostics d{};
             if (txn.next(item) || item.view().profile.extensions!=features ||
-                item.view().profile.extensions_hi!=p.extensions_hi ||
+                item.view().profile.extensions_1!=p.extensions_1 ||
                 item.view().flow!=VA_CONDITIONAL || item.view().operands[0].kind!=VA_TARGET ||
                 item.view().operands[0].value!=0x1000 || item.view().available!=(features&rtm?1:0) ||
                 item.x86_diagnostics(d) || d.fault!=(features&rtm?VA_FAULT_UNKNOWN:VA_FAULT_UD))
@@ -2520,13 +2520,13 @@ int main(int argc, char **argv) {
             made.encode(0,wire) || wire!=bytes{0xf2,0xf,0x1f,0xd8}) return 618;
         auto cyrix=p;
         cyrix.mode=32;
-        if (extension_hi_bit(VA_X86,"cyrix-fpu",cyrix.extensions_hi) ||
+        if (extension_1_bit(VA_X86,"cyrix-fpu",cyrix.extensions_1) ||
             x86::select(cyrix,"undoc_d9d7",{},made) ||
             x86::select(cyrix,"undoc",{},made)!=VA_UNSUPPORTED ||
             made.encode(0,wire) || wire!=bytes{0xd9,0xd7}) return 619;
         if (x86::reserved_nop(p,0x1e,a,b,made)!=VA_PROFILE ||
-            extension_hi_bit(VA_X86,"force-reserved-nop",bit)) return 250;
-        p.extensions_hi|=bit;
+            extension_1_bit(VA_X86,"force-reserved-nop",bit)) return 250;
+        p.extensions_1|=bit;
         if (x86::reserved_nop(p,0x1e,a,b,made) || made.encode(0,wire) ||
             wire!=bytes{0xf,0x1e,0xd8}) return 251;
     }

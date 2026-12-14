@@ -80,8 +80,8 @@ fn recognized(f: Form, p: Profile, mods: u64) -> bool {
 pub(super) fn enabled(p: Profile) -> Profile {
     p.with_options(p.options | ALL_FEATURES)
         .with_extensions(p.extensions | ALL_EXTENSIONS)
-        .with_extensions_hi(
-            p.extensions_hi
+        .with_extensions_1(
+            p.extensions_1
                 | SYSTEM_EXTENSIONS
                 | AVX10
                 | AVX10_2

@@ -10,13 +10,13 @@ import sys
 U8, U16, U32, U64 = C.c_uint8, C.c_uint16, C.c_uint32, C.c_uint64
 I32, I64, Size, Ptr = C.c_int32, C.c_int64, C.c_size_t, C.c_void_p
 P = C.POINTER
-ABI_VERSION = 5
+ABI_VERSION = 6
 LIBRARY = {"win32": "varcha.dll", "darwin": "libvarcha.dylib"}.get(sys.platform, "libvarcha.so")
 
 
 class Profile(C.Structure):
     _fields_ = [("target", U16), ("reserved", U16), ("mode", U32), ("options", U64),
-                ("extensions", U64), ("extensions_hi", U64), ("extensions_2", U64)]
+                ("extensions", U64), ("extensions_1", U64), ("extensions_2", U64)]
 
 
 class Name(C.Structure):
@@ -710,7 +710,7 @@ class LayoutOptions(C.Structure):
 REQUIRED_SYMBOLS = (
     "va_version",
     "va_instruction_size", "va_default", "va_check_profile", "va_preset_at",
-    "va_option_at", "va_extension_at", "va_extension_hi_at", "va_extension_2_at",
+    "va_option_at", "va_extension_at", "va_extension_1_at", "va_extension_2_at",
     "va_layout", "va_layout_ex", "va_diagnose", "va_seek", "va_step", "va_batch", "va_scan", "va_x86_scan_fields",
     "va_x86_decode", "va_x86_inst_header", "va_x86_inst_operands", "va_x86_inst_mnemonic",
     "va_x86_inst_expand", "va_x86_form_name", "va_arm_decode", "va_arm_inst_header",
@@ -861,8 +861,8 @@ def lib() -> C.CDLL:
     dll.va_option_at.restype = I32
     dll.va_extension_at.argtypes = [U16, Size, P(Name), P(U64)]
     dll.va_extension_at.restype = I32
-    dll.va_extension_hi_at.argtypes = [U16, Size, P(Name), P(U64)]
-    dll.va_extension_hi_at.restype = I32
+    dll.va_extension_1_at.argtypes = [U16, Size, P(Name), P(U64)]
+    dll.va_extension_1_at.restype = I32
     dll.va_extension_2_at.argtypes = [U16, Size, P(Name), P(U64)]
     dll.va_extension_2_at.restype = I32
     dll.va_x86_processor_at.argtypes = [Size, P(X86Processor)]

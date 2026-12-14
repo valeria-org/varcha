@@ -3,7 +3,7 @@
 use super::*;
 use forms::{Form, Slot};
 
-/// Supplementary system features in Profile::extensions_hi.
+/// Supplementary system features in Profile::extensions_1.
 pub const OSS: u64 = 1 << 1;
 /// Enables PCONFIG (0F 01 C5).
 pub const PCONFIG: u64 = 1 << 2;
@@ -440,7 +440,7 @@ impl Fixed01 {
         matches!(
             self,
             Vmrun | Vmload | Vmsave | Stgi | Clgi | Skinit | Invlpga | Swapgs | Rdtscp | Clzero
-        ) || self == Vmmcall && p.extensions_hi & SVM != 0 && p.extensions_hi & SEV_ES == 0
+        ) || self == Vmmcall && p.extensions_1 & SVM != 0 && p.extensions_1 & SEV_ES == 0
     }
 
     /// Build the instruction with the profile's default address size.
@@ -661,7 +661,7 @@ pub(super) fn available(f: Form, p: Profile, mods: u64) -> bool {
         Invlpgb | Tlbsync => INVLPGB,
         Rmpupdate | Rmpadjust | Pvalidate | Psmash => SEV_SNP,
     };
-    p.extensions_hi & mask != 0
+    p.extensions_1 & mask != 0
 }
 
 pub(super) fn flow(f: Form) -> Flow {

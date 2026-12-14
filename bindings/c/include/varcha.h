@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define VA_ABI_VERSION 5u
+#define VA_ABI_VERSION 6u
 /* Link and load the library supplied with these headers. Check
    va_version()==VA_ABI_VERSION first, then
    va_instruction_size()==sizeof(va_instruction) before exchanging structures.
@@ -25,9 +25,9 @@ enum va_operand_kind {VA_NONE, VA_REG, VA_IMM, VA_SIGNED, VA_TARGET, VA_MEM, VA_
 enum va_flow {VA_NEXT,VA_BRANCH,VA_CONDITIONAL,VA_CALL,VA_RETURN,VA_INDIRECT,VA_TRAP,VA_STOP};
 enum va_syntax {VA_DEFAULT, VA_INTEL, VA_GAS, VA_NASM, VA_MASM, VA_FAST};
 /* Set reserved to zero. Each mask has its own discovery function, respectively
-   va_option_at, va_extension_at, va_extension_hi_at and va_extension_2_at.
+   va_option_at, va_extension_at, va_extension_1_at and va_extension_2_at.
    Unknown bits in any extension word return VA_PROFILE. */
-typedef struct { uint16_t target, reserved; uint32_t mode; uint64_t options, extensions, extensions_hi, extensions_2; } va_profile;
+typedef struct { uint16_t target, reserved; uint32_t mode; uint64_t options, extensions, extensions_1, extensions_2; } va_profile;
 typedef struct { const uint8_t *data; size_t len; } va_name;
 typedef struct { uint64_t ip,a,b; size_t position; } va_cursor;
 typedef struct {
@@ -1831,7 +1831,7 @@ int32_t va_check_profile(va_profile profile);
 int32_t va_preset_at(uint16_t target,size_t index,va_name *name,va_profile *profile);
 int32_t va_option_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
 int32_t va_extension_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
-int32_t va_extension_hi_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
+int32_t va_extension_1_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
 int32_t va_extension_2_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
 /* Probe the next stream read without advancing cursor. Pass the suffix
    starting at cursor->position. VA_OK means a complete next instruction,
@@ -2111,7 +2111,7 @@ int32_t va_render(const va_instruction *instruction,const va_format_options *opt
    conditions byte selects a spelling of b, ae, e, ne, be, a, p, np, l, ge, le
    and g in that order: 0 is the name shown, 1 the second spelling (c, nb, z,
    nz, na, nbe, pe, po, nge, nl, ng, nle) and 2 the third (nae, nc). Reserved
-   fields are zero. A later ABI 5 library may append fields behind a larger
+   fields are zero. A later ABI 6 library may append fields behind a larger
    size and will accept this one. */
 #define VA_X86_FMT_UPPERCASE_PREFIXES (1ull<<0)
 #define VA_X86_FMT_UPPERCASE_MNEMONICS (1ull<<1)

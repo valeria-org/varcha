@@ -117,7 +117,7 @@ def main():
     ops = v.profile_options(v.Target.ARM)
     base = v.Profile.named(v.Target.ARM, "t32-mve")
     full = replace(base, options=base.options | ops["m-fp64"] | ops["fp16"],
-                   extensions_hi=v.profile_extensions_hi(v.Target.ARM)["mve-fp"])
+                   extensions_1=v.profile_extensions_1(v.Target.ARM)["mve-fp"])
     rows = []
     for fp, p in enumerate([base, full]):
         cases = oracle(args.llvm_mc, words, fp)

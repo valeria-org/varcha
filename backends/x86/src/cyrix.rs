@@ -178,7 +178,7 @@ impl CyrixOp {
         Self::ALL[self as usize].2
     }
 
-    /// Required bit in `Profile::extensions_hi`.
+    /// Required bit in `Profile::extensions_1`.
     pub const fn extension(self) -> u64 {
         match self {
             Rdshr | Wrshr => CYRIX_SHR,
@@ -199,8 +199,8 @@ impl CyrixOp {
     }
 
     fn selected(self, p: Profile) -> bool {
-        self.extension() & p.extensions_hi != 0
-            && !(self == Bb0Reset && p.extensions_hi & CYRIX_DMI != 0)
+        self.extension() & p.extensions_1 != 0
+            && !(self == Bb0Reset && p.extensions_1 & CYRIX_DMI != 0)
     }
 
     pub(super) fn size(self) -> u8 {

@@ -1,4 +1,4 @@
-bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,a64.options,a64.extensions,a64.extensions_hi,a64.extensions_2
+bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,a64.options,a64.extensions,a64.extensions_1,a64.extensions_2
 0,apx,rtm,lkgs,ace-2,-,wfxt,-,-
 1,bmi1,hle,oss,ace-op-fp16,-,sb,-,-
 2,lzcnt,tbm,pconfig,ace-op-fp32,-,xs,-,-

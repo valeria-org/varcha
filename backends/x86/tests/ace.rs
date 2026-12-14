@@ -5,7 +5,7 @@ use varcha_x86::{Register as R, *};
 fn profile(high: u64) -> Profile {
     Profile::new(Target::X86, 64)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(high)
+        .with_extensions_1(high)
 }
 
 #[cfg(feature = "encode")]
@@ -71,7 +71,7 @@ fn check<'a>(raw: &'a [u8], name: &str) -> Instruction<'a> {
         (profile(AMX_AVX512), read),
         (profile(0).with_extensions(AMX_TILE), control),
         (
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi & !(ACE1 | AMX_AVX512)),
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 & !(ACE1 | AMX_AVX512)),
             control,
         ),
     ] {

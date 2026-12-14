@@ -58,7 +58,7 @@ fn barrier<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         return out::text(o, Role::Keyword, name);
     }
     let suffix = condition(i).map_or("", |cond| COND[cond as usize]);
-    if !o.options().no_aliases && i.mnemonic == "dsb" && i.profile.extensions_hi & R_PROFILE != 0 {
+    if !o.options().no_aliases && i.mnemonic == "dsb" && i.profile.extensions_1 & R_PROFILE != 0 {
         if i.operands[0] == Imm(12) {
             return o.tag(Role::Mnemonic, format_args!("dfb{suffix}"));
         }

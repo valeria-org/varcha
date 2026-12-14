@@ -104,7 +104,7 @@ fn x86_profiles() -> Vec<(u32, &'static str, Profile)> {
     for mode in [16, 32, 64] {
         let mut base = x86::DEFAULT;
         base.mode = mode;
-        let hi = |p: Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+        let hi = |p: Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
         out.push((mode, "default", base));
         out.push((mode, "mpx", hi(base, x86::MPX)));
         out.push((mode, "reserved-nop", hi(base, x86::FORCE_RESERVED_NOP)));

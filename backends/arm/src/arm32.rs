@@ -258,7 +258,7 @@ pub(super) fn thumb(i: &mut Instruction<'_>, w: u32, s: State) -> Result<State> 
         a: advance_it(it) as u64,
         b: advance_vpt(vpt) as u64,
     };
-    if i.profile.extensions_hi & cde::MASK != 0 && cde::decode(i, w)? {
+    if i.profile.extensions_1 & cde::MASK != 0 && cde::decode(i, w)? {
         return Ok(next);
     }
     if i.profile.options & M_PROFILE != 0
@@ -275,7 +275,7 @@ pub(super) fn thumb(i: &mut Instruction<'_>, w: u32, s: State) -> Result<State> 
         return Ok(next);
     }
     if i.profile.options & M_PROFILE != 0
-        && (i.profile.options & MVE != 0 || i.profile.extensions_hi & mve::MAIN != 0)
+        && (i.profile.options & MVE != 0 || i.profile.extensions_1 & mve::MAIN != 0)
         && let Some(op) = loops::identify(w)
     {
         op.unpack(i, w)?;

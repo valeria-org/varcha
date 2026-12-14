@@ -100,7 +100,7 @@ fn knc_down_conversion_marks_the_source_and_keeps_eviction_on_memory() {
 
 #[test]
 fn explicitly_selected_dialects_and_effective_addresses() {
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP);
     let bytes = [0x0f, 0x0d, 0x18];
     assert_eq!(fast(p, &bytes), "nop [rax],ebx");
     assert_eq!(listing(p, &bytes, Fast, true).0, "reservednop [rax],ebx");
@@ -125,7 +125,7 @@ fn explicitly_selected_dialects_and_effective_addresses() {
         listing(DEFAULT, &[0x0f, 0, 0xd3], Intel, false).0,
         "lldt bx"
     );
-    let early = p.with_extensions_hi(p.extensions_hi | varcha_x86::CMPXCHG486A);
+    let early = p.with_extensions_1(p.extensions_1 | varcha_x86::CMPXCHG486A);
     assert_eq!(fast(early, &[0x0f, 0xa6, 0xce]), "cmpxchg486 dh,cl");
 }
 

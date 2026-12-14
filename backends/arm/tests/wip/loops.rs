@@ -10,7 +10,7 @@ use varcha_core::{
 };
 
 const P: Profile = THUMB.with_options(M_PROFILE | MVE);
-const BASE: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const BASE: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 const S: State = State { a: 0, b: 0 };
 
 #[test]

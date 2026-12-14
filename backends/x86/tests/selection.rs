@@ -30,17 +30,17 @@ fn discovery_reaches_each_name_and_preserves_form() {
         assert!(names.insert(name));
         assert_eq!(Mnemonic::named(&name.to_ascii_uppercase()), Ok(op));
         let p = if let Historical(kind) = op {
-            Profile::new(Target::X86, 32).with_extensions_hi(kind.extension())
+            Profile::new(Target::X86, 32).with_extensions_1(kind.extension())
         } else if let ReservedNop(_) = op {
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP)
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP)
         } else if let Cyrix(k) = op {
             Profile::new(Target::X86, 32)
                 .with_options(ALL_FEATURES)
-                .with_extensions_hi(k.extension())
+                .with_extensions_1(k.extension())
         } else if matches!(op, X87(Frstpm | Fnstdw | Fnstsg)) {
-            Profile::new(Target::X86, 32).with_extensions_hi(OLD_FPU)
+            Profile::new(Target::X86, 32).with_extensions_1(OLD_FPU)
         } else if matches!(op, Mpx(_)) {
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | MPX)
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | MPX)
         } else if matches!(
             op,
             D3Now(D3NowOp::Pfrcpv | D3NowOp::Pfrsqrtv) | PadLock(PadLockOp::Montmul)

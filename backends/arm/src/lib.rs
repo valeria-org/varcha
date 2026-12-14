@@ -112,7 +112,7 @@ pub use legacy_bits::*;
 #[cfg(not(feature = "wip-arm32"))]
 use legacy_bits::*;
 mod legacy_bits {
-    /// Select Armv8-R AArch32 DDI0568A.b in Profile::extensions_hi.
+    /// Select Armv8-R AArch32 DDI0568A.b in Profile::extensions_1.
     pub const R_PROFILE: u64 = 1 << 5;
     #[cfg(any(feature = "format", feature = "wip-arm32"))]
     pub const M_PROFILE: u64 = 2;
@@ -141,10 +141,10 @@ pub const A32: Profile = Profile::new(Target::Arm, 32);
 pub const THUMB: Profile = Profile::new(Target::Arm, 16);
 /// Armv8-R AArch32, Arm instruction set. Requires `wip-arm32`.
 #[cfg(feature = "wip-arm32")]
-pub const A32_R: Profile = A32.with_extensions_hi(R_PROFILE);
+pub const A32_R: Profile = A32.with_extensions_1(R_PROFILE);
 /// Armv8-R AArch32, Thumb instruction set. Requires `wip-arm32`.
 #[cfg(feature = "wip-arm32")]
-pub const THUMB_R: Profile = THUMB.with_extensions_hi(R_PROFILE);
+pub const THUMB_R: Profile = THUMB.with_extensions_1(R_PROFILE);
 /// Armv8-R single-precision-only FP with D0-D15 and no Advanced SIMD.
 #[cfg(feature = "wip-arm32")]
 pub const R_SP_ONLY: u64 = 1 << 6;
@@ -423,13 +423,13 @@ fn memory(base: u16, displacement: i64, width: u16) -> Memory {
         ..Memory::default()
     }
 }
-/// Arm options in `Profile::extensions_hi` shared with the runtime facade.
+/// Arm options in `Profile::extensions_1` shared with the runtime facade.
 /// A64 defines none.
 #[cfg(not(feature = "wip-arm32"))]
-pub const EXTENSIONS_HI: u64 = 0;
-/// Arm options in Profile::extensions_hi shared with the runtime facade.
+pub const EXTENSIONS_1: u64 = 0;
+/// Arm options in Profile::extensions_1 shared with the runtime facade.
 #[cfg(feature = "wip-arm32")]
-pub const EXTENSIONS_HI: u64 = mve::FLOAT
+pub const EXTENSIONS_1: u64 = mve::FLOAT
     | mve::MAIN
     | status::SECURITY
     | status::PACBTI
@@ -440,23 +440,23 @@ pub const EXTENSIONS_HI: u64 = mve::FLOAT
 
 #[cfg(feature = "wip-arm32")]
 fn invalid_legacy_profile(p: Profile) -> bool {
-    p.extensions_hi & !EXTENSIONS_HI != 0
-        || p.extensions_hi & R_PROFILE != 0
+    p.extensions_1 & !EXTENSIONS_1 != 0
+        || p.extensions_1 & R_PROFILE != 0
             && (!matches!(p.mode, 16 | 32)
                 || p.options & !(BIG_ENDIAN | CRYPTO | CRC32 | NO_FP | NO_ASIMD) != 0)
-        || p.extensions_hi & R_SP_ONLY != 0
-            && (p.extensions_hi & R_PROFILE == 0 || p.options & (CRYPTO | NO_FP) != 0)
+        || p.extensions_1 & R_SP_ONLY != 0
+            && (p.extensions_1 & R_PROFILE == 0 || p.options & (CRYPTO | NO_FP) != 0)
         || thumb16::baseline(p)
             && (p.mode != 16
                 || p.options & M_PROFILE == 0
                 || p.options & !(M_PROFILE | BIG_ENDIAN | NO_FP) != 0
-                || p.extensions_hi & !(thumb16::BASELINE | status::SECURITY) != 0)
-        || p.extensions_hi & (mve::MAIN | status::SECURITY | status::PACBTI | cde::MASK) != 0
+                || p.extensions_1 & !(thumb16::BASELINE | status::SECURITY) != 0)
+        || p.extensions_1 & (mve::MAIN | status::SECURITY | status::PACBTI | cde::MASK) != 0
             && (p.mode != 16 || p.options & M_PROFILE == 0)
-        || p.extensions_hi & status::PACBTI != 0
-            && p.extensions_hi & mve::MAIN == 0
+        || p.extensions_1 & status::PACBTI != 0
+            && p.extensions_1 & mve::MAIN == 0
             && p.options & MVE == 0
-        || p.extensions_hi & mve::FLOAT != 0
+        || p.extensions_1 & mve::FLOAT != 0
             && (p.mode != 16
                 || p.options & (M_PROFILE | MVE | FP16) != M_PROFILE | MVE | FP16
                 || p.options & (M_FP | M_FP64) == 0)
@@ -486,7 +486,7 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || p.extensions_2 != 0
         || match p.mode {
             64 => {
-                p.extensions_hi != 0
+                p.extensions_1 != 0
                     || p.options
                         & !(VECTOR_EXT
                             | MIXED_EXT

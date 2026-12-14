@@ -273,7 +273,7 @@ impl Form {
     }
     fn enabled(self, p: Profile) -> bool {
         p.options & (NO_FP | NO_ASIMD | M_PROFILE) == 0
-            && p.extensions_hi & R_SP_ONLY == 0
+            && p.extensions_1 & R_SP_ONLY == 0
             && p.options & self.feature == self.feature
     }
 }

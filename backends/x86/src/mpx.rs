@@ -3,7 +3,7 @@
 use super::*;
 use forms::{Form, Slot};
 
-/// Select Intel MPX interpretation in `Profile::extensions_hi`.
+/// Select Intel MPX interpretation in `Profile::extensions_1`.
 pub const MPX: u64 = 1 << 27;
 
 impl Register {
@@ -123,7 +123,7 @@ pub(super) fn kind(op: u16, g: u8) -> Option<MpxOp> {
 #[inline]
 pub(super) fn active(p: Profile, op: u16, mods: u64) -> bool {
     matches!(op, 0x11a | 0x11b)
-        && p.extensions_hi & (MPX | FORCE_RESERVED_NOP) == MPX
+        && p.extensions_1 & (MPX | FORCE_RESERVED_NOP) == MPX
         && mods & REX2 == 0
 }
 
@@ -167,7 +167,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8, k: MpxOp) -> Result<Form
 }
 
 pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
-    if p.extensions_hi & (MPX | FORCE_RESERVED_NOP) != MPX {
+    if p.extensions_1 & (MPX | FORCE_RESERVED_NOP) != MPX {
         return Err(Error::Profile);
     }
     if f.size != size(p.mode)

@@ -93,7 +93,7 @@ fn explicit_msr_forms() {
             USER_MSR
         };
         let p = Profile::new(Target::X86, 64)
-            .with_extensions_hi(feature)
+            .with_extensions_1(feature)
             .with_options(if apx { APX } else { 0 });
         let i = read(p, raw);
         assert!(i.available && read(DEFAULT, raw).available);
@@ -123,7 +123,7 @@ fn explicit_msr_forms() {
         );
         assert!(fields.displacement.is_none() && fields.immediate2.is_none());
         let disabled = read(
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi & !feature),
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 & !feature),
             raw,
         );
         assert!(!disabled.available);
@@ -243,7 +243,7 @@ fn edited_operands_and_form_boundaries() {
     assert!(exact(&i, &[reg(16), reg(1)]).is_err());
     let apx = Urdmsr.build_evex(DEFAULT, &[reg(0), reg(1)]).unwrap();
     assert_ne!(i.code, apx.code);
-    let knc = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | KNC);
+    let knc = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | KNC);
     assert!(Urdmsr.build(knc, &[reg(0), reg(1)]).is_ok());
     assert_eq!(
         Urdmsr.build_evex(knc, &[reg(0), reg(1)]),

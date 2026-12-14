@@ -8,7 +8,7 @@ use varcha_core::{
 const P: Profile = THUMB.with_options(M_PROFILE | MVE);
 const FULL: Profile = THUMB
     .with_options(M_PROFILE | MVE | M_FP | FP16)
-    .with_extensions_hi(mve::FLOAT);
+    .with_extensions_1(mve::FLOAT);
 fn raw(p: Profile, w: u32) -> [u8; 4] {
     if p.options & BIG_ENDIAN != 0 {
         w.to_be_bytes()
@@ -142,7 +142,7 @@ fn predicate_distinctions() {
     }
     for w in [0xee731f60, 0xff160d58, 0xfe310f08] {
         let b = raw(FULL, w);
-        for p in [P, FULL.with_extensions_hi(0), FULL] {
+        for p in [P, FULL.with_extensions_1(0), FULL] {
             let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
             assert_eq!(i.available, p == FULL);
             assert!(mve::info(&i).unwrap().floating_point);
@@ -152,7 +152,7 @@ fn predicate_distinctions() {
             }
         }
     }
-    assert!(check_profile(P.with_extensions_hi(mve::FLOAT)).is_err());
+    assert!(check_profile(P.with_extensions_1(mve::FLOAT)).is_err());
     for w in [0xfe030f4d, 0xf00de801] {
         let b = raw(P, w);
         let i = decode(P, &b, 0, State::default(), true).unwrap().0;
@@ -200,9 +200,9 @@ fn masks_and_operand_edits() {
 
 #[test]
 fn core_register_ownership() {
-    let main = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+    let main = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
     assert_eq!(
-        check_profile(THUMB.with_extensions_hi(mve::MAIN)),
+        check_profile(THUMB.with_extensions_1(mve::MAIN)),
         Err(Error::Profile)
     );
     let names = [

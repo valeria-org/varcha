@@ -11,7 +11,7 @@ pub const KNC: u64 = 1 << 28;
 pub const KNIGHTS_CORNER: Profile = Profile::new(Target::X86, 64)
     .with_options(CX8 | CX16)
     .with_extensions(FXSR | CLFSH | MSR)
-    .with_extensions_hi(KNC);
+    .with_extensions_1(KNC);
 
 const BASE: u16 = 0xd00;
 pub(super) const SSS: u64 = 7 << 40;
@@ -371,7 +371,7 @@ pub(super) fn memory_size(f: Form, mods: u64) -> u8 {
 }
 
 pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
-    if p.mode != 64 || p.extensions_hi & KNC == 0 {
+    if p.mode != 64 || p.extensions_1 & KNC == 0 {
         return Err(Error::Profile);
     }
     let allowed = if f.g & 8 == 0 { MASK | MODS } else { 0 };

@@ -4,7 +4,7 @@
 
 ## Feature names and reserved positions
 
-A saved feature setting needs its target, profile word and one-bit mask. Enumeration positions can change. The [SDK ledger](../consumers/examples/profile-bits.csv) fixes the public name at each position in `options`, `extensions`, `extensions_hi` and `extensions_2`. A dash reserves the position. The bit number starts at zero. The same number in another column has a separate meaning.
+A saved feature setting needs its target, profile word and one-bit mask. Enumeration positions can change. The [SDK ledger](../consumers/examples/profile-bits.csv) fixes the public name at each position in `options`, `extensions`, `extensions_1` and `extensions_2`. A dash reserves the position. The bit number starts at zero. The same number in another column has a separate meaning.
 
 | Target | Assigned | Reserved | Assigned but absent from every named ISA preset |
 |---|---:|---:|---:|

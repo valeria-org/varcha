@@ -10,7 +10,7 @@ use varcha_x86::*;
 fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(AVX10 | AVX10_2)
+        .with_extensions_1(AVX10 | AVX10_2)
 }
 
 #[cfg(feature = "encode")]
@@ -75,7 +75,7 @@ fn check<'a>(mode: u32, bytes: &'a [u8], name: &str) -> Instruction<'a> {
         }
     );
     for high in [0, AVX10, AVX10_2, AVX10 | AVX10_1_AUX] {
-        let missing = decode_fields(p.with_extensions_hi(high), bytes, 0, true)
+        let missing = decode_fields(p.with_extensions_1(high), bytes, 0, true)
             .unwrap()
             .0;
         assert_eq!((missing.code, missing.available), (i.code, false));
@@ -304,13 +304,13 @@ fn structural_ymm_sae_boundaries() {
         let full = decode_fields(p, &prefixed[1..], 0, false).unwrap().0;
         assert_eq!(full.bytes.len(), 15);
         assert!(!full.available);
-        let off = p.with_extensions_hi(0);
+        let off = p.with_extensions_1(0);
         let missing = decode_fields(off, &data, 0, true).unwrap().0;
         assert!(!missing.available);
         assert_eq!(missing.operands(), full.operands());
         if mode == 64 {
             assert_eq!(
-                decode_fields(p.with_extensions_hi(KNC), &data, 0, true),
+                decode_fields(p.with_extensions_1(KNC), &data, 0, true),
                 Err(Error::Unsupported)
             );
         }

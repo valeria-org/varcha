@@ -4,7 +4,7 @@ fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(ALL_FEATURES)
         .with_extensions(ALL_EXTENSIONS)
-        .with_extensions_hi(SYSTEM_EXTENSIONS)
+        .with_extensions_1(SYSTEM_EXTENSIONS)
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn mandatory_prefix_and_profile_are_checked_separately() {
     let (i, _) = decode_fields(DEFAULT, &lkgs, 0, true).unwrap();
     assert_eq!(descriptor_op(&i), Some(Lkgs));
     assert_eq!(loaded_segment(&i), Some(R::GS));
-    for q in [profile(32), profile(16), DEFAULT.with_extensions_hi(0)] {
+    for q in [profile(32), profile(16), DEFAULT.with_extensions_1(0)] {
         let (j, _) = decode_fields(q, &lkgs, 0, true).unwrap();
         assert!(!j.available);
         assert_eq!(diagnostics(&j, None).unwrap().invalid_mode, q.mode != 64);

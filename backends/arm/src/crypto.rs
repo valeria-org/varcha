@@ -303,7 +303,7 @@ pub fn operation(i: &Instruction<'_>) -> Option<Op> {
 // A64 and Armv8-R preserve disabled crypto and CRC words for inspection.
 // Other profiles keep their original unsupported-instruction policy.
 fn retain_disabled(p: Profile) -> bool {
-    p.mode == 64 || p.extensions_hi & R_PROFILE != 0
+    p.mode == 64 || p.extensions_1 & R_PROFILE != 0
 }
 
 /// The A64 form ID and availability of [decode], without operands.

@@ -379,7 +379,7 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
         return false;
     };
     (i.profile.extensions & kind.extensions() == kind.extensions()
-        || f.op == 0xc49 && i.profile.extensions_hi & ACE1 != 0)
+        || f.op == 0xc49 && i.profile.extensions_1 & ACE1 != 0)
         && (i.modifiers & EVEX == 0 || i.profile.options & APX != 0)
         && !overlap(f.op, i.operands())
 }

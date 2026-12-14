@@ -15,7 +15,7 @@ use varcha_core::{
 fn profile(big: bool) -> Profile {
     THUMB
         .with_options(M_PROFILE | DSP | if big { BIG_ENDIAN } else { 0 })
-        .with_extensions_hi(mve::MAIN)
+        .with_extensions_1(mve::MAIN)
 }
 fn bytes(w: u32, big: bool) -> [u8; 4] {
     if big {

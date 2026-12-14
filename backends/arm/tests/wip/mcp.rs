@@ -52,7 +52,7 @@ fn catalog_and_dialects() {
                 (d.operands, d.effects, mcp::info(&d)),
                 (i.operands, i.effects, Some(x))
             );
-            let baseline = P.with_extensions_hi(thumb16::BASELINE);
+            let baseline = P.with_extensions_1(thumb16::BASELINE);
             assert_eq!(
                 decode(baseline, &out, 0, State::default(), true),
                 Err(Error::Profile)
@@ -70,7 +70,7 @@ fn catalog_and_dialects() {
                 args[0] = Index(cp);
                 let mut raw = out;
                 raw[3] |= cp as u8;
-                let generic = v.with_extensions_hi(cde::MASK ^ cde::extension(cp as u8));
+                let generic = v.with_extensions_1(cde::MASK ^ cde::extension(cp as u8));
                 let (g, next) = decode(generic, &raw, 0, IT, true).unwrap();
                 assert!(g.available);
                 assert_eq!(g.operands, args);
@@ -82,7 +82,7 @@ fn catalog_and_dialects() {
                     op.assemble(generic, 0, IT, g.operands()).unwrap().0.effects,
                     g.effects
                 );
-                let custom = v.with_extensions_hi(cde::extension(cp as u8));
+                let custom = v.with_extensions_1(cde::extension(cp as u8));
                 assert_eq!(
                     op.assemble(custom, 0, IT, g.operands()),
                     Err(Error::Profile)
@@ -319,11 +319,11 @@ fn manual_cp_space() {
         let raw = word.rotate_left(16).to_le_bytes();
         let p = P
             .with_options(M_PROFILE | MVE)
-            .with_extensions_hi(cde::MASK & !cde::extension(cp));
+            .with_extensions_1(cde::MASK & !cde::extension(cp));
         // A selected CDE slot must not fall through, even on a CDE error.
         if cp < 8
             && let Ok((i, _)) = decode(
-                p.with_extensions_hi(cde::MASK),
+                p.with_extensions_1(cde::MASK),
                 &raw,
                 0,
                 State::default(),

@@ -202,7 +202,7 @@ def extras(args):
 def defaults(m):
     p = replace(v.Profile.default(v.Target.X86), mode=m)
     lo = v.profile_extensions(v.Target.X86)
-    hi = v.profile_extensions_hi(v.Target.X86)
+    hi = v.profile_extensions_1(v.Target.X86)
     flags = v.profile_options(v.Target.X86)
     return p, lo, hi, flags
 
@@ -210,22 +210,22 @@ def defaults(m):
 def profile(m, name, chip):
     p, lo, hi, flags = defaults(m)
     if chip == "PENTIUM":
-        return replace(p, extensions_hi=p.extensions_hi | hi["p5-rep"]), "+p5-rep"
+        return replace(p, extensions_1=p.extensions_1 | hi["p5-rep"]), "+p5-rep"
     if name == "UD0":
         return replace(p, extensions=p.extensions | lo["short-ud0"]), "+short-ud0"
     if name.startswith("BND"):
-        return replace(p, extensions_hi=p.extensions_hi | hi["mpx"]), "+mpx"
+        return replace(p, extensions_1=p.extensions_1 | hi["mpx"]), "+mpx"
     if name.startswith("NOP_") and name != "NOP_90" and not name.endswith("_0F1F"):
-        return replace(p, extensions_hi=p.extensions_hi | hi["force-reserved-nop"]), "+force-reserved-nop"
+        return replace(p, extensions_1=p.extensions_1 | hi["force-reserved-nop"]), "+force-reserved-nop"
     if name == "VMMCALL":
-        return replace(p, extensions_hi=p.extensions_hi & ~hi["sev-es"]), "-sev-es"
+        return replace(p, extensions_1=p.extensions_1 & ~hi["sev-es"]), "-sev-es"
     if chip == "any":
         for prefix, feature in [("BSF_", "bmi1"), ("BSR_", "lzcnt")]:
             if name.startswith(prefix):
                 return replace(p, options=p.options & ~flags[feature]), "-" + feature
         for f, feature in [("NOP_90", "no-pause"), ("WBINVD", "no-wbnoinvd")]:
             if name == f:
-                return replace(p, extensions_hi=p.extensions_hi | hi[feature]), "+" + feature
+                return replace(p, extensions_1=p.extensions_1 | hi[feature]), "+" + feature
     return p, "default"
 
 

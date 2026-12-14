@@ -7,7 +7,7 @@ use varcha_core::{
     Profile, State, Syntax,
 };
 
-const MAIN: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const MAIN: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 const VECTOR: Profile = THUMB.with_options(M_PROFILE | MVE);
 const CC: [&str; 15] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al",
@@ -137,7 +137,7 @@ fn all_it_masks() {
         let mut totals = [0; 2];
         let base = THUMB
             .with_options(p.options & BIG_ENDIAN | M_PROFILE)
-            .with_extensions_hi(thumb16::BASELINE);
+            .with_extensions_1(thumb16::BASELINE);
         for c in 0..16u8 {
             for m in 1..16u8 {
                 let field = (c << 4) | m;

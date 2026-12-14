@@ -9,7 +9,7 @@ use varcha_core::{
 const BASE: Profile = THUMB.with_options(M_PROFILE);
 const FULL: Profile = THUMB
     .with_options(M_PROFILE | DSP)
-    .with_extensions_hi(mve::MAIN | status::SECURITY | status::PACBTI);
+    .with_extensions_1(mve::MAIN | status::SECURITY | status::PACBTI);
 fn bytes(w: u32, big: bool) -> Vec<u8> {
     if w < 65536 {
         if big {

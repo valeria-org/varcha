@@ -1604,7 +1604,7 @@ fn select_any(
             return Err(Error::Operand);
         }
         let kind = if kind == CyrixOp::Smint
-            && p.extensions_hi & (CYRIX_SMM | CYRIX_SMINT_0F7E) == CYRIX_SMINT_0F7E
+            && p.extensions_1 & (CYRIX_SMM | CYRIX_SMINT_0F7E) == CYRIX_SMINT_0F7E
         {
             CyrixOp::Smint0f7e
         } else {
@@ -1634,7 +1634,7 @@ fn select_any(
     }
     if matches!(op, D3Now(_) | Femms) {
         return match (op, flags) {
-            (D3Now(D3NowOp::Pmulhrw), Modifiers::NONE) if p.extensions_hi & CYRIX_EMMI != 0 => {
+            (D3Now(D3NowOp::Pmulhrw), Modifiers::NONE) if p.extensions_1 & CYRIX_EMMI != 0 => {
                 CyrixOp::Pmulhrw.build(p, args)
             }
             (D3Now(kind), Modifiers::NONE) => kind.build(p, args),
@@ -1769,7 +1769,7 @@ fn select_any(
             HINT_F2
         };
         match forms::key(i.code) {
-            0x90 if prefix == HINT_F2 || p.extensions_hi & NO_PAUSE != 0 => {}
+            0x90 if prefix == HINT_F2 || p.extensions_1 & NO_PAUSE != 0 => {}
             forms::XCHG_ACC => {}
             _ => return Err(Error::Operand),
         }

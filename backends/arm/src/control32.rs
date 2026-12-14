@@ -156,7 +156,7 @@ impl Op {
             .filter(move |f| f.code(p).is_some())
     }
     pub fn code(self, p: Profile) -> Option<u32> {
-        if p.target != Target::Arm || self.fields == FullBarrier && p.extensions_hi & R_PROFILE == 0
+        if p.target != Target::Arm || self.fields == FullBarrier && p.extensions_1 & R_PROFILE == 0
         {
             return Option::None;
         }
@@ -223,7 +223,7 @@ impl Op {
     pub fn available(self, p: Profile) -> bool {
         self.code(p).is_some()
             && (self.fields != Mainline || mainline::enabled(p, self.thumb))
-            && !(p.extensions_hi & R_PROFILE != 0
+            && !(p.extensions_1 & R_PROFILE != 0
                 && matches!(
                     self.name,
                     "smc" | "dcps3" | "setpan" | "sb" | "esb" | "tsb" | "csdb" | "clrbhb"
@@ -232,7 +232,7 @@ impl Op {
     /// A valid NOP-compatible instruction with the selected extension absent.
     pub fn no_effect(self, p: Profile) -> bool {
         self.code(p).is_some()
-            && (p.options & M_PROFILE != 0 || p.extensions_hi & R_PROFILE != 0)
+            && (p.options & M_PROFILE != 0 || p.extensions_1 & R_PROFILE != 0)
             && (self.fields == Hint
                 || self.fields == Mainline && mainline::no_effect(p, self.thumb))
     }
@@ -270,7 +270,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     } else {
         identify(t, w)?
     };
-    let key = if i.profile.extensions_hi & R_PROFILE != 0
+    let key = if i.profile.extensions_1 & R_PROFILE != 0
         && matches!(
             key,
             0x0320f010
@@ -360,7 +360,7 @@ fn unpack(i: &mut Instruction<'_>, w: u32, key: u32, op: Op, t: bool) -> Result<
     Ok(())
 }
 fn mode_allowed(p: Profile, mode: u32) -> bool {
-    p.extensions_hi & R_PROFILE == 0 || matches!(mode, 16..=19 | 23 | 26 | 27 | 31)
+    p.extensions_1 & R_PROFILE == 0 || matches!(mode, 16..=19 | 23 | 26 | 27 | 31)
 }
 fn restore(i: &mut Instruction<'_>) {
     i.modifiers |= EXCEPTION_RETURN | INTERWORK;

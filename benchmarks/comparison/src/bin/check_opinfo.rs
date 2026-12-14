@@ -85,7 +85,7 @@ fn profiles(mode: u32, attrs: &str) -> Option<(Profile, u32)> {
     let p = Profile::new(Target::X86, mode)
         .with_options(features)
         .with_extensions(ext)
-        .with_extensions_hi(SYSTEM_EXTENSIONS | hi);
+        .with_extensions_1(SYSTEM_EXTENSIONS | hi);
     Some((p, iced))
 }
 

@@ -1221,10 +1221,10 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==5 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==6 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
-          offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_hi)==24 &&
+          offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&
           offsetof(va_profile,extensions_2)==32);
     CHECK(offsetof(va_x86_padlock_info,operation)==8 && offsetof(va_x86_d3now_info,selector)==8);
     /* The additional byte fits the original record's trailing padding. */
@@ -2471,12 +2471,12 @@ int main(int argc, char **argv) {
         while (va_x86_processor_at(models,&cpu)==VA_OK) {
             va_x86_processor legacy={0};
             CHECK(cpu.profile.target==VA_X86 && cpu.profile.mode==64 && cpu.name.len);
-            CHECK(cpu.profile.extensions && cpu.profile.extensions_hi);
+            CHECK(cpu.profile.extensions && cpu.profile.extensions_1);
             CHECK(va_x86_processor_at_mode(models,16,&legacy)==VA_OK);
             CHECK(legacy.profile.mode==16 && legacy.flags==cpu.flags &&
                   legacy.profile.options==cpu.profile.options &&
                   legacy.profile.extensions!=cpu.profile.extensions &&
-                  legacy.profile.extensions_hi==cpu.profile.extensions_hi);
+                  legacy.profile.extensions_1==cpu.profile.extensions_1);
             CHECK(va_x86_processor_at_mode(models,8,&legacy)==VA_PROFILE && legacy.profile.mode==16);
             if (cpu.archive.len) CHECK(cpu.flags==VA_ARCHITECTURAL);
             ++models;
@@ -3786,10 +3786,10 @@ int main(int argc, char **argv) {
         const uint8_t begin[]={0x66,0xc7,0xf8,0x10,0};
         const uint8_t test[]={0x0f,0x01,0xd6};
         uint64_t bit=0,rtm=0,hle=0,ace2=0,lkgs=0;
-        CHECK(va_extension_hi_at(VA_X86,0,NULL,&bit)==VA_ARGUMENT);
-        CHECK(va_extension_hi_at(VA_X86,0,&entry,NULL)==VA_ARGUMENT);
+        CHECK(va_extension_1_at(VA_X86,0,NULL,&bit)==VA_ARGUMENT);
+        CHECK(va_extension_1_at(VA_X86,0,&entry,NULL)==VA_ARGUMENT);
         for (size_t index=0;;++index) {
-            int32_t rc=va_extension_hi_at(VA_X86,index,&entry,&bit);
+            int32_t rc=va_extension_1_at(VA_X86,index,&entry,&bit);
             if (rc==VA_END) break;
             CHECK(rc==VA_OK && bit && !(bit&(bit-1)));
             if (entry.len==4 && !memcmp(entry.data,"lkgs",4)) lkgs=bit;
@@ -3808,7 +3808,7 @@ int main(int argc, char **argv) {
         CHECK(ace2==(UINT64_C(1)<<16) && p.reserved==0);
         CHECK((p.extensions&(rtm|hle|ace2))==(rtm|hle|ace2));
         va_cursor empty={0};
-        CHECK(lkgs==1 && (p.extensions_hi&lkgs));
+        CHECK(lkgs==1 && (p.extensions_1&lkgs));
         uint64_t ace_v2=0;
         for(size_t j=0;va_extension_2_at(VA_X86,j,&entry,&bit)==VA_OK;++j)
             if(entry.len==5 && !memcmp(entry.data,"ace-2",5)) ace_v2=bit;
@@ -3816,7 +3816,7 @@ int main(int argc, char **argv) {
         p.extensions_2=UINT64_C(1)<<63;
         CHECK(va_step(p,test,sizeof(test),1,&empty,&i,&n)==VA_PROFILE && empty.position==0);
         p.extensions_2=ace_v2;
-        p.extensions_hi=lkgs;
+        p.extensions_1=lkgs;
         p.reserved=1;
         CHECK(va_step(p,test,sizeof(test),1,&empty,&i,&n)==VA_PROFILE && empty.position==0);
         p.reserved=0;
@@ -3826,7 +3826,7 @@ int main(int argc, char **argv) {
         va_x86_padlock_info feature={0};
         p.extensions=ace2;
         CHECK(va_step(p,ctr,sizeof(ctr),1,&empty,&i,&n)==VA_OK && i.available);
-        CHECK(i.profile.extensions_hi==lkgs && i.profile.extensions_2==ace_v2);
+        CHECK(i.profile.extensions_1==lkgs && i.profile.extensions_2==ace_v2);
         CHECK(va_x86_padlock_query(&i,&feature)==VA_OK && feature.extension==ace2);
         i.profile.reserved=1;
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_PROFILE);
@@ -3835,10 +3835,10 @@ int main(int argc, char **argv) {
             va_cursor at={0};
             at.ip=UINT64_C(0x10000fff0);
             p.extensions=profiles[k];
-            p.extensions_hi=k%2 ? lkgs : 0;
+            p.extensions_1=k%2 ? lkgs : 0;
             CHECK(va_step(p,begin,sizeof(begin),1,&at,&i,&n)==VA_OK);
             CHECK(i.profile.reserved==0 && i.profile.extensions==p.extensions && !strcmp(i.mnemonic,"xbegin"));
-            CHECK(i.profile.extensions_hi==p.extensions_hi);
+            CHECK(i.profile.extensions_1==p.extensions_1);
             CHECK(i.flow==VA_CONDITIONAL && i.operands[0].kind==VA_TARGET &&
                   i.operands[0].value==UINT64_C(0x100010005));
             CHECK(i.available==!!(p.extensions&rtm));
@@ -3995,13 +3995,13 @@ int main(int argc, char **argv) {
             CHECK(va_x86_select(p,wide,args,2,0,&made)==VA_UNSUPPORTED);
             CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\xf3\x0f\x1f\xd8",4));
             legacy.mode=32;
-            legacy.extensions_hi=UINT64_C(1)<<44;
+            legacy.extensions_1=UINT64_C(1)<<44;
             CHECK(va_x86_select(legacy,cyrix,NULL,0,0,&made)==VA_OK);
             cyrix.len=5;
             CHECK(va_x86_select(legacy,cyrix,NULL,0,0,&made)==VA_UNSUPPORTED);
             CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==2 && !memcmp(out,"\xde\xda",2));
         }
-        p.extensions_hi |= UINT64_C(1)<<47;
+        p.extensions_1 |= UINT64_C(1)<<47;
         CHECK(va_x86_reserved_nop(p,0x1f,&dst,&src,&made)==VA_OK);
         CHECK(va_x86_reserved_nop(p,0x17,&dst,&src,&made)==VA_OPERAND);
         CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==3 && !memcmp(out,"\x0f\x1f\xd8",3));

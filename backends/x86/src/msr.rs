@@ -52,7 +52,7 @@ impl MsrOp {
         matches!(self, Self::Rdmsr | Self::Wrmsrns)
     }
 
-    /// Required bit in `Profile::extensions_hi`: [`MSR_IMM`] for the ring-zero forms and
+    /// Required bit in `Profile::extensions_1`: [`MSR_IMM`] for the ring-zero forms and
     /// [`USER_MSR`] otherwise.
     pub const fn extension(self) -> u64 {
         if self.requires_ring0() {

@@ -7,7 +7,7 @@ fn profile(mode: u32, hi: u64) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(ALL_FEATURES | STRICT_ENCODING)
         .with_extensions(ALL_EXTENSIONS)
-        .with_extensions_hi(hi)
+        .with_extensions_1(hi)
 }
 
 fn canonical(i: &Instruction<'_>) -> Vec<u8> {

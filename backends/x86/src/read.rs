@@ -315,7 +315,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             }
             let payload = if long {
                 if !matches!(a & 31, 1..=3 | 5 | 7)
-                    && !(profile.extensions_hi & KNC != 0 && a & 31 == 0)
+                    && !(profile.extensions_1 & KNC != 0 && a & 31 == 0)
                 {
                     return Err(Error::Unsupported);
                 }
@@ -331,7 +331,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
                 (true, 7) => MAP7,
                 _ => 0x300,
             };
-            if profile.extensions_hi & KNC != 0 {
+            if profile.extensions_1 & KNC != 0 {
                 if payload & 4 != 0 {
                     p.mods |= knc::BAD_FIELD;
                 }
@@ -360,7 +360,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             }
             let b = c.byte()?;
             let d = c.byte()?;
-            if profile.extensions_hi & KNC != 0 {
+            if profile.extensions_1 & KNC != 0 {
                 if b & 4 != 0 || !matches!(a & 15, 1..=3) {
                     return Err(Error::Unsupported);
                 }
@@ -443,7 +443,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
         }
         op = early::alias(profile.extensions_2, op);
     }
-    if profile.extensions_hi & cyrix::EXTENSIONS != 0
+    if profile.extensions_1 & cyrix::EXTENSIONS != 0
         && map == 0
         && p.mods & APX_BITS == 0
         && matches!(op, 0x0f | 0xd9 | 0xdb | 0xdd..=0xdf)
@@ -722,7 +722,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             return Err(Error::Unsupported);
         }
         p.vex_0f(op, || c.peek())?;
-    } else if (profile.extensions_hi & HISTORICAL != 0
+    } else if (profile.extensions_1 & HISTORICAL != 0
         || matches!(op, 0x104 | 0x10a | 0x13f)
         || op == 0x1ae && p.os && rep == 0)
         && map == 0x100
@@ -788,7 +788,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
         }
     } else if op == 0x109 {
         p.pp = match rep {
-            0xf3 if profile.extensions_hi & NO_WBNOINVD != 0 => {
+            0xf3 if profile.extensions_1 & NO_WBNOINVD != 0 => {
                 p.mods |= HINT_F3;
                 forms::NONE
             }
@@ -913,7 +913,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             _ => 0,
         };
     } else if rep != 0 && (matches!(op, 0xe0..=0xe3) || strings::opcode(op)) {
-        if profile.extensions_hi & P5_REP != 0 {
+        if profile.extensions_1 & P5_REP != 0 {
             // XED MODEP5 uses the first repeat prefix. On LOOPcc it
             // determines the condition even when the opcode disagrees.
             if let Some(first) = c.bytes[..c.fields.prefixes.len as usize]
@@ -951,7 +951,7 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
         op = match op {
             // PAUSE ignores REX and the REX2 payload, including B3 and
             // B4. Ordinary 90 still selects an extended XCHG when B is set.
-            0x90 if profile.extensions_hi & NO_PAUSE != 0 => {
+            0x90 if profile.extensions_1 & NO_PAUSE != 0 => {
                 p.mods |= HINT_F3;
                 op
             }
@@ -1234,7 +1234,7 @@ fn decode_inner<'a, 's>(
         // All 3DNow! selectors share one ModRM and memory recipe.
         0
     } else if hints::opcode(op) {
-        if profile.extensions_hi & FORCE_RESERVED_NOP != 0 {
+        if profile.extensions_1 & FORCE_RESERVED_NOP != 0 {
             subop = hints::FORCED;
         } else if op == 0x10d && (2..=7).contains(&p.pp) && profile.options & AMD_PREFETCH != 0 {
             subop = 1;

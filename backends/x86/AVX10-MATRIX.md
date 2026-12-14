@@ -1,6 +1,6 @@
 # AVX10 bit matrix and butterfly instructions
 
-The generic x86 profile enables both optional extensions. A custom profile needs the base `AVX10` flag plus the corresponding flag in `Profile::extensions_hi`. These features are individually enumerated. Setting a version number alone leaves them disabled. `avx10_version` reports the base AVX10 requirement as `Some(1)`.
+The generic x86 profile enables both optional extensions. A custom profile needs the base `AVX10` flag plus the corresponding flag in `Profile::extensions_1`. These features are individually enumerated. Setting a version number alone leaves them disabled. `avx10_version` reports the base AVX10 requirement as `Some(1)`.
 
 | Extension | Option bit | CPUID leaf 24H, subleaf 1 | Instructions |
 | --- | ---: | --- | --- |

@@ -56,7 +56,7 @@ fn vendor_interpretations_are_distinct() {
             );
         }
     }
-    let old = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | NO_PAUSE);
+    let old = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | NO_PAUSE);
     check(old, &[0xf3, 0x47, 0x90], "xchg", &[0xf3, 0x41, 0x90]);
     check(DEFAULT, &[0xf3, 0x47, 0x90], "pause", &[0xf3, 0x90]);
 }
@@ -100,7 +100,7 @@ fn reserved_hints_are_decodable_under_the_default_policy() {
 
 #[test]
 fn canonical_encodings_keep_the_architectural_operands() {
-    let mpx = mode(16).with_extensions_hi(DEFAULT.extensions_hi | MPX);
+    let mpx = mode(16).with_extensions_1(DEFAULT.extensions_1 | MPX);
     for (prefix, op, name) in [
         (0xf3, 0x1a, "bndcl"),
         (0xf2, 0x1a, "bndcu"),

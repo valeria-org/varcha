@@ -36,7 +36,7 @@ pub const HISTORICAL: u64 = XBTS
     | CL1INVMB;
 
 /// Operations of the opt-in historical dialects. Each needs its bit in
-/// `Profile::extensions_hi`, given by [`HistoricalOp::extension`].
+/// `Profile::extensions_1`, given by [`HistoricalOp::extension`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoricalOp {
     /// XBTS (0F A6): early 386 extract bit string. Needs [`XBTS`].
@@ -95,7 +95,7 @@ impl HistoricalOp {
         }
     }
 
-    /// Required bit of Profile::extensions_hi.
+    /// Required bit of Profile::extensions_1.
     pub const fn extension(self) -> u64 {
         match self {
             Xbts | Ibts => XBTS,
@@ -112,9 +112,9 @@ impl HistoricalOp {
     }
 
     pub(super) fn active(self, p: Profile) -> bool {
-        p.extensions_hi & self.extension() != 0
+        p.extensions_1 & self.extension() != 0
             && (p.mode != 64 || matches!(self, Rdudbg | Wrudbg | Pcommit))
-            && !(self == Cmpxchg486 && p.extensions_hi & XBTS != 0)
+            && !(self == Cmpxchg486 && p.extensions_1 & XBTS != 0)
     }
 
     // These fixed opcodes have no competing assignment in our ordinary map.
