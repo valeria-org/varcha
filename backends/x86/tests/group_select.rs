@@ -150,7 +150,10 @@ fn forced_prefix_never_silently_disappears() {
         Err(Error::Profile)
     );
     let add = select(DEFAULT, Add, &args, M::EVEX).unwrap();
-    assert_eq!(bytes(DEFAULT, Add, &args, M::EVEX), [0x62, 0xf4, 0x7c, 0x08, 0x83, 0xc0, 0x01]);
+    assert_eq!(
+        bytes(DEFAULT, Add, &args, M::EVEX),
+        [0x62, 0xf4, 0x7c, 0x08, 0x83, 0xc0, 0x01]
+    );
     assert_eq!(add.mnemonic, "add");
     // CCMP is EVEX already, so the request changes nothing.
     let ccmp = Ccmp(SourceCondition::ALL[0]);

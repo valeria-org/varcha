@@ -182,6 +182,12 @@ fn cases() -> Vec<(&'static str, Mnemonic, Vec<Operand<'static>>, &'static [u8])
             &[0x62, 0xf4, 0x7d, 0x08, 0x66, 0xc3],
         ),
         (
+            "rorx ecx, edx, 3",
+            Rorx,
+            vec![r(1, 32), r(2, 32), Imm(3)],
+            &[0x62, 0xf3, 0x7f, 0x08, 0xf0, 0xca, 0x03],
+        ),
+        (
             "shl eax, 1",
             Shl,
             vec![r(0, 32), Imm(1)],

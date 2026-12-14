@@ -235,118 +235,6 @@ fn variants(i: &Instruction<'_>) -> Vec<(u8, String, Vec<Operand<'static>>)> {
     out
 }
 
-fn width_flag(bits: u16) -> M {
-    match bits {
-        16 => M::BRANCH16,
-        32 => M::BRANCH32,
-        64 => M::BRANCH64,
-        _ => M::NONE,
-    }
-}
-
-/// The emission options of a representative that a caller states
-/// explicitly: APX controls, hints, stack and branch widths, address size
-/// and segment overrides. Compare the census reconstruction.
-fn choices(i: &Instruction<'_>, op: Mnemonic) -> M {
-    let mut flags = M::NONE;
-    let mods = i.modifiers;
-    for (bit, flag) in [(NF, M::NF), (ZU, M::ZU), (LOCK, M::LOCK)] {
-        if mods & bit != 0 {
-            flags = flags | flag;
-        }
-    }
-    if let Some((_, dfv)) = conditional_compare(i) {
-        flags = flags | M::default_flags(dfv).unwrap();
-    }
-    if let Some(hint) = hle(i) {
-        flags = flags
-            | match hint {
-                Hle::Xacquire => M::XACQUIRE,
-                Hle::Xrelease => M::XRELEASE,
-            };
-    }
-    if has_bnd_prefix(i) {
-        flags = flags | M::BND;
-    }
-    let embedded = matches!(op, Nop | Xchg) && matches!(i.code & 0x3ff, 0x90 | 0x290);
-    if (embedded || matches!(op, StringForm(..) | Ret | PadLock(_))) && mods & HINT_F3 != 0 {
-        flags = flags | M::REP;
-    }
-    if (embedded || matches!(op, StringForm(..))) && mods & HINT_F2 != 0 {
-        flags = flags | M::REPNE;
-    }
-    if matches!(op, Push | Pop | Pushf | Popf | Leave | Enter) {
-        flags = flags
-            | match width(i) {
-                16 => M::STACK16,
-                32 => M::STACK32,
-                64 => M::STACK64,
-                _ => M::NONE,
-            };
-    }
-    if matches!(op, Descriptor(_))
-        && matches!(i.operands[0], Mem(_))
-        && matches!((i.profile.mode, width(i)), (16, 32) | (32 | 64, 16))
-    {
-        flags = flags | M::OPERAND_OVERRIDE;
-    }
-    if matches!(i.operands[0], Target(_)) && op != Jmpabs {
-        if width(i) > 8 && matches!(op, Jmp | Jcc(_)) {
-            flags = flags | M::NEAR;
-        }
-        let bits = if op == Xbegin {
-            width(i)
-        } else {
-            u16::from(branch_bits(i.profile, (width(i) / 8) as u8, mods))
-        };
-        flags = flags | width_flag(bits);
-    }
-    if (matches!(op, CallFar | JmpFar | Historical(HistoricalOp::Jmpe))
-        && matches!(i.operands[0], Imm(_)))
-        || matches!(op, Retf | Ret)
-    {
-        flags = flags | width_flag(width(i));
-    }
-    let sized = matches!(op, Fixed(o) if o.address_sized())
-        || matches!(
-            op,
-            StringForm(..) | Xlatb | PadLock(_) | Loop | Loopne | Loope
-        )
-        || i.operands()
-            .iter()
-            .any(|o| matches!(o, Mem(x) if x.base == 0 && x.index == 0));
-    if sized && mods & ADDR_OVERRIDE != 0 {
-        flags = flags | M::ADDRESS_OVERRIDE;
-    }
-    let implicit = matches!(
-        op,
-        Xlatb
-            | Fixed(Fixed01::Monitor | Fixed01::Monitorx | Fixed01::Clzero)
-            | StateForm(StateOp::Umonitor)
-            | StringForm(
-                StringOp::Movs | StringOp::Cmps | StringOp::Lods | StringOp::Outs,
-                _
-            )
-    );
-    let memory = op != Lea && i.operands().iter().any(|o| matches!(o, Mem(_)));
-    flags
-        | match ((mods & SEGMENT_MASK) >> 8, op) {
-            (0x3e, Call | Jmp) if matches!(i.operands[0], Mem(_) | Reg(_)) => M::NOTRACK,
-            (0x3e, Jcc(_)) => M::HINT_TAKEN,
-            (0x2e, Jcc(_)) => M::HINT_NOT_TAKEN,
-            (seg, _) if seg != 0 && (memory || implicit) => match seg {
-                0x26 => M::ES,
-                0x2e => M::CS,
-                0x36 => M::SS,
-                0x3e => M::DS,
-                0x64 => M::FS,
-                0x65 => M::GS,
-                _ => M::NONE,
-            },
-            _ => M::NONE,
-        }
-}
-
 /// Every request by name for one representative, in search order.
 fn requests(c: &Catalog, i: &Instruction<'_>, shape: &'static str) -> Vec<Request> {
     let mut out = Vec::new();
@@ -422,7 +310,7 @@ fn requests(c: &Catalog, i: &Instruction<'_>, shape: &'static str) -> Vec<Reques
             Jmp if far_offset_bits(i).is_some() => JmpFar,
             other => other,
         };
-        let flags = choices(i, op);
+        let flags = M::of(i, op);
         for (tier, label, args) in &vars {
             for (extra, name) in [
                 (M::NONE, ""),
@@ -719,6 +607,7 @@ fn every_form_is_selected_or_explained_and_assembles() {
     let mut lines = LEDGER.lines();
     assert_eq!(lines.next(), Some(HEADER));
     let mut totals: BTreeMap<(u32, String), usize> = BTreeMap::new();
+    let mut rebuilt = [0usize; 2];
     let selectable: BTreeSet<(u32, u32)> = LEDGER
         .lines()
         .skip(1)
@@ -756,6 +645,14 @@ fn every_form_is_selected_or_explained_and_assembles() {
             }
         }
         assert_eq!(assemble(&c, p, code, &route), code, "{line}");
+        // Rebuild with the public request recovery, as a decoded record would.
+        if let Some(op) = Mnemonic::of(i) {
+            let built = select(i.profile, op, i.operands(), M::of(i, op))
+                .and_then(|b| decoded(&b))
+                .unwrap_or_else(|e| panic!("{e:?} rebuilding {line}"));
+            assert!(equivalent(&built, &decoded(i).unwrap()), "{line}");
+            rebuilt[usize::from(built.code == code)] += 1;
+        }
         let class = match route.route {
             "exact" => format!("exact {}", route.request),
             r => r.to_string(),
@@ -763,8 +660,11 @@ fn every_form_is_selected_or_explained_and_assembles() {
         *totals.entry((mode, class)).or_default() += 1;
     }
     eprintln!("{totals:#?}");
+    // Mnemonic::of and Modifiers::of rebuild every scalar form as an
+    // equivalent instruction, and these the identical form.
+    eprintln!("rebuilt [other form, same form] {rebuilt:?}");
     let forms: usize = totals.values().sum();
-    assert_eq!(forms, 17_402);
+    assert_eq!(forms, 17_410);
 }
 
 #[test]
