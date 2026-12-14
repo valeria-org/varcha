@@ -1,4 +1,4 @@
-"""Check the handwritten evidence ledgers. This never generates product data."""
+"""Check the evidence ledgers. This never generates product data."""
 import argparse
 import csv
 import json

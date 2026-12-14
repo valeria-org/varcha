@@ -1,4 +1,4 @@
-//! Handwritten operand descriptors in the dialect's numeric opcode order.
+//! Explicit operand descriptors in the dialect's numeric opcode order.
 use varcha_core::Flow;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

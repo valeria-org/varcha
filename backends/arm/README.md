@@ -710,7 +710,7 @@ cargo test -p varcha-arm --features asm,format,info,relocate --test sve_memory_i
 
 The following original selector counts exclude MOVPRFX, streaming instructions and the 90 transfer and 124 integer identities added in the separate sweeps. The reserved-word sample now uses 0x44040000 in place of 0x44440000, which is an SVE2.3 SDOT.
 
-[Selector tests](tests/sve_inventory.rs) vary bits 23–10 under 16 high bytes and nine low-field combinations. The accepted forms yielded 1,348 base SVE identities with 286 names, 608 SVE2 identities with 190 names, nine SVE plus BF16 identities with six names and two precision-specific FMMLA identities. The union has 1,967 supported arrangements and 468 distinct base mnemonics. Arrangements include element widths and addressing modes. The selector and mixed-operand sweeps compare words accepted by this backend. The independent FP and vector-address sweeps and hand-written fixtures check acceptance separately.
+[Selector tests](tests/sve_inventory.rs) vary bits 23–10 under 16 high bytes and nine low-field combinations. The accepted forms yielded 1,348 base SVE identities with 286 names, 608 SVE2 identities with 190 names, nine SVE plus BF16 identities with six names and two precision-specific FMMLA identities. The union has 1,967 supported arrangements and 468 distinct base mnemonics. Arrangements include element widths and addressing modes. The selector and mixed-operand sweeps compare words accepted by this backend. The independent FP and vector-address sweeps and explicit fixtures check acceptance separately.
 
 | LLVM MC 21.1.0 check | Disassemblies | Assemblies including alternate spellings |
 |---|---:|---:|

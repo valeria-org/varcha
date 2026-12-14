@@ -1,4 +1,4 @@
-//! Handwritten x86 instruction toolkit.
+//! x86 instruction toolkit built from explicit, non-generated rules.
 //!
 //! Decodes, formats, encodes, selects and analyzes 16-, 32- and 64-bit x86
 //! with no allocation. A [`Profile`] with target `X86` selects the mode and

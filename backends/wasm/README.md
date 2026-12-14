@@ -1,6 +1,6 @@
 # WebAssembly
 
-Varcha reads individual binary operators and framed expressions, type-checks [Core 1.0](https://www.w3.org/TR/2019/REC-wasm-core-1-20191205/) and [Core 2.0](https://github.com/WebAssembly/spec/tree/fffc6e12fa454e475455a7b58d3b5dc343980c10) instructions in modules and rewrites function bodies. The SIMD assignments are pinned to [WebAssembly Core wg-3.0, commit 9d360199](https://github.com/WebAssembly/spec/tree/9d36019973201a19f9c9ebb0f10828b2fe2374aa). They cover **236 fixed SIMD operators and 20 relaxed SIMD operators**. The Rust backend is handwritten, allocation-free and usable without the standard library.
+Varcha reads individual binary operators and framed expressions, type-checks [Core 1.0](https://www.w3.org/TR/2019/REC-wasm-core-1-20191205/) and [Core 2.0](https://github.com/WebAssembly/spec/tree/fffc6e12fa454e475455a7b58d3b5dc343980c10) instructions in modules and rewrites function bodies. The SIMD assignments are pinned to [WebAssembly Core wg-3.0, commit 9d360199](https://github.com/WebAssembly/spec/tree/9d36019973201a19f9c9ebb0f10828b2fe2374aa). They cover **236 fixed SIMD operators and 20 relaxed SIMD operators**. The Rust backend uses no generated code, is allocation-free and usable without the standard library.
 
 ## Profiles
 

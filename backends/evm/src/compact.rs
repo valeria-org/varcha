@@ -30,7 +30,7 @@ struct Operation {
 
 const _: () = assert!(size_of::<CompactInstruction<'_>>() <= 32);
 
-// A four-byte projection of the handwritten descriptor. Stack effects fit
+// A four-byte projection of the explicit descriptor. Stack effects fit
 // in the remaining byte, so they can be queried without a mnemonic lookup.
 // Names (including the Paris rename) and depth stay cold.
 #[derive(Clone, Copy)]

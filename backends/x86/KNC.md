@@ -2,7 +2,7 @@
 
 Select `KNIGHTS_CORNER` in Rust or the `x86-knc` preset in the facade and native bindings. The 64-bit dialect uses the `KNC` bit in `extensions_hi`. It interprets VEX and 62h using Knights Corner rules. For example, `C5 F8 90 D3` means `kmov k2, k3` here and `kmovw k2, k3` in `x86-64`. Changing dialects can change instruction identity, operand count and length. The preset does not model every CPUID feature of a particular board.
 
-The [Intel Xeon Phi Coprocessor ISA Reference, 327364-001](https://www.intel.com/content/dam/develop/external/us/en/documents/327364001en.pdf) describes the lane transforms in section 2.2, prefix fields in chapter 3 and instruction semantics in chapter 6. This implementation keeps the instruction selectors and rules in [handwritten Rust](src/knc/ops.rs). The reference decoder and its fixture files are optional test inputs.
+The [Intel Xeon Phi Coprocessor ISA Reference, 327364-001](https://www.intel.com/content/dam/develop/external/us/en/documents/327364001en.pdf) describes the lane transforms in section 2.2, prefix fields in chapter 3 and instruction semantics in chapter 6. This implementation keeps the instruction selectors and rules in [explicit Rust rules](src/knc/ops.rs). The reference decoder and its fixture files are optional test inputs.
 
 ## Typed assembly
 

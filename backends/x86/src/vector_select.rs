@@ -246,7 +246,7 @@ impl VectorIndexStorage {
         })
     }
 
-    /// Walk the handwritten recipes and sort the canonical IDs on first use.
+    /// Walk the explicit recipes and sort the canonical IDs on first use.
     pub fn get_or_build(&mut self) -> Result<VectorIndex<'_>> {
         if self.len == 0 {
             self.len = VectorIndex::build(&mut self.codes)?.codes.len();

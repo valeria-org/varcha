@@ -1,4 +1,4 @@
-"""Cross-check the handwritten Rust C boundary with the public header offline.
+"""Cross-check the Rust C boundary with the public header offline.
 
 Only fixed-layout records, integers, doubles, pointers and fixed arrays are
 accepted. The compiler layout and installed library checks are separate.

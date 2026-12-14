@@ -39,7 +39,7 @@ Rust `Snapshot` owns the profile, incoming checkpoint and an inline copy of the 
 
 [Native stream diagnostics](crates/disasm/src/diagnostic.rs) take the same remaining suffix, checkpoint and finality as a read. Report the first uncommitted position, IP, incoming state and error. The optional evidence window retains incomplete fragments. For other byte-dependent failures, try non-final prefixes in length order up to the architecture limit. Keep the shortest one reproducing the error or the bounded window if finality is required. Invalid profiles and address alignment failures require no evidence bytes. This operation does not infer a resynchronization boundary, reset a stopped iterator, classify user callback failures or explain failed seek requests.
 
-Form identity is scoped by target and profile. Preserve distinct encodings independently of aliases. Document the public code assignment and modifiers in each backend. Never derive a public ID from a table index that can change with insertion. Avoid exposing a new binding symbol per form. Decode, effects, printing and encoding share handwritten family rules. Do not generate instruction source or import legacy tables.
+Form identity is scoped by target and profile. Preserve distinct encodings independently of aliases. Document the public code assignment and modifiers in each backend. Never derive a public ID from a table index that can change with insertion. Avoid exposing a new binding symbol per form. Decode, effects, printing and encoding share explicit family rules. Do not generate instruction source or import legacy tables.
 
 ## Operands and effects
 

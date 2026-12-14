@@ -312,7 +312,7 @@ Rust compares 152 complete files across the four compilers, covering 128 size ch
 
 ### LuaJIT reference checks
 
-The default `jit` tests use small handwritten dumps for both byte orders, all three line widths, high numeric bits, malformed metadata, control flow, relocation and ULEB length changes. For the optional live checks, set `VARCHA_LUA_FIXTURES` as above and `VARCHA_LUAJIT_DIR` to a directory containing two built source trees.
+The default `jit` tests use small fixture dumps for both byte orders, all three line widths, high numeric bits, malformed metadata, control flow, relocation and ULEB length changes. For the optional live checks, set `VARCHA_LUA_FIXTURES` as above and `VARCHA_LUAJIT_DIR` to a directory containing two built source trees.
 
 - `classic/src/luajit` comes from [14d8a7a](https://github.com/LuaJIT/LuaJIT/tree/14d8a7a27dc8c626ab9e7c7e9e50b6df6def4f03), before the bit-operator extension.
 - `reference/src/luajit` comes from [2a8e017](https://github.com/LuaJIT/LuaJIT/tree/2a8e017ef1ece6a95b983ffca073d30609dce7c4), with all seven bit operators.

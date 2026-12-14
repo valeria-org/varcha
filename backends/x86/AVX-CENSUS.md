@@ -11,7 +11,7 @@
 | avx10-bfly | 6 / 6 | 30 | 0 | 6 | 12 |
 | **Total** | **911 / 925** | **5,920** | **14** | **1,196** | **2,121** |
 
-All 925 declarations have an example after adding the 14 hand-written literals below. 923 examples are positive. The two EVEX.b literals are reserved structural records, as described below. Each row represents one XED `PATTERN` in the five selected folders. Several declarations can share a mnemonic, ISA set or Varcha form. The 5,934 positive inputs are distinct pairs of mode and bytes. Other fixture suites overlap this one and their totals should be reported separately.
+All 925 declarations have an example after adding the 14 explicit literals below. 923 examples are positive. The two EVEX.b literals are reserved structural records, as described below. Each row represents one XED `PATTERN` in the five selected folders. Several declarations can share a mnemonic, ISA set or Varcha form. The 5,934 positive inputs are distinct pairs of mode and bytes. Other fixture suites overlap this one and their totals should be reported separately.
 
 ## Reproduce offline
 

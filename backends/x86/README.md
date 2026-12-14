@@ -1,6 +1,6 @@
 # x86 backend
 
-This is a working subset of 16-, 32- and 64-bit x86. The scalar, x87 and vector families share a checked encoding path. The decoder uses borrowed input, fixed-size records and no heap. All instruction rules are handwritten Rust. Typed constructors live in [construct.rs](src/construct.rs), [simd38.rs](src/simd38.rs), [simd3a.rs](src/simd3a.rs) and [x87.rs](src/x87.rs).
+This is a working subset of 16-, 32- and 64-bit x86. The scalar, x87 and vector families share a checked encoding path. The decoder uses borrowed input, fixed-size records and no heap. All instruction rules are explicit Rust source, with no generated tables. Typed constructors live in [construct.rs](src/construct.rs), [simd38.rs](src/simd38.rs), [simd3a.rs](src/simd3a.rs) and [x87.rs](src/x87.rs).
 
 ## Try it
 
@@ -58,7 +58,7 @@ uses the same decoder and commits each accepted boundary.
 
 The [common path](src/read/compact/index.rs) uses a read-only cache of
 widths, control flow and operand layouts computed by Rust from the
-[handwritten recipes](src/forms/plain.rs). It handles common 64-bit
+[explicit recipes](src/forms/plain.rs). It handles common 64-bit
 integer forms with a single optional operand-size prefix and REX, and
 selected packed SSE forms. [Legacy modes](src/read/compact/legacy.rs) use
 the same cache with different operand and address widths. They retain
