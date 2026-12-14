@@ -3,7 +3,7 @@
 use super::*;
 use forms::{Form, Slot};
 
-pub(super) fn contains(op: u16, g: u8) -> bool {
+pub(super) const fn contains(op: u16, g: u8) -> bool {
     g >= 8
         && match op {
             0x752 | 0x753 | 0x79a | 0x79b | 0x7aa | 0x7ab => g & 3 == 3,
@@ -17,13 +17,13 @@ pub(super) fn contains(op: u16, g: u8) -> bool {
             _ => false,
         }
 }
-pub(super) fn prefetch(op: u16) -> bool {
+pub(super) const fn prefetch(op: u16) -> bool {
     matches!(op, 0x7c6 | 0x7c7)
 }
-fn gather(op: u16) -> bool {
+const fn gather(op: u16) -> bool {
     matches!(op, 0x790..=0x793)
 }
-pub(super) fn vsib(op: u16) -> bool {
+pub(super) const fn vsib(op: u16) -> bool {
     gather(op) || matches!(op, 0x7a0..=0x7a3) || prefetch(op)
 }
 fn four(op: u16) -> bool {

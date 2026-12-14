@@ -92,7 +92,7 @@ impl KeyLockerOp {
     }
 }
 
-pub(super) fn opcode(op: u16) -> bool {
+pub(super) const fn opcode(op: u16) -> bool {
     matches!(op, 0x6d8 | 0x6dc..=0x6df | 0x6fa | 0x6fb)
 }
 pub(super) fn operation(op: u16, g: u8, sub: u8) -> Option<KeyLockerOp> {

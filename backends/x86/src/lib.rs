@@ -603,7 +603,7 @@ use check_profile as check;
 
 /// Effective address width in bits for a validated x86 profile and instruction.
 /// For example, 67h in long mode selects 32-bit addresses, including EIP-relative fixups.
-pub fn address_bits(p: Profile, mods: u64) -> u8 {
+pub const fn address_bits(p: Profile, mods: u64) -> u8 {
     if mods & ADDR_OVERRIDE == 0 {
         p.mode as u8
     } else if p.mode == 32 {

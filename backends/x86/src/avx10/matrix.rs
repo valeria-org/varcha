@@ -3,7 +3,7 @@ use super::*;
 
 /// Additional CPUID.24H.1:ECX features beyond the AVX10 base flag.
 /// These are independent of the reported AVX10 version.
-pub(crate) fn extension(op: u16, g: u8) -> u64 {
+pub(crate) const fn extension(op: u16, g: u8) -> u64 {
     match (op, g) {
         (0xf80, 0 | 4) | (0xf81, 0) => AVX10_BMM,
         (0xbdc, 13) => AVX10_BFLY,

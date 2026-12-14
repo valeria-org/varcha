@@ -79,7 +79,7 @@ pub fn evex_options(i: &Instruction<'_>) -> Option<EvexOptions> {
     Some(opts)
 }
 
-pub(super) fn rc(mods: u64) -> u8 {
+pub(super) const fn rc(mods: u64) -> u8 {
     ((mods & ROUNDING) >> 21) as u8
 }
 

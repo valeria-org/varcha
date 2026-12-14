@@ -213,7 +213,7 @@ pub(super) const TOP1: u16 = 0x748;
 pub(super) const INIT: u16 = 0x749;
 pub(super) const BSR: u16 = 0xf95;
 
-pub(super) fn lookup(op: u16, g: u8) -> Option<AceOp> {
+pub(super) const fn lookup(op: u16, g: u8) -> Option<AceOp> {
     if op < TOP1 {
         return None;
     }
@@ -379,7 +379,7 @@ pub fn ace_mxcsr(i: &Instruction<'_>) -> Option<AceMxcsr> {
     }
 }
 
-pub(super) fn row_index(op: u16) -> bool {
+pub(super) const fn row_index(op: u16) -> bool {
     matches!(op, 0x74a | 0x74b | 0x76d)
 }
 

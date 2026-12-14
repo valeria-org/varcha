@@ -58,10 +58,10 @@ pub(super) fn wide(f: Form) -> bool {
 pub(super) fn tail(op: u16) -> bool {
     packed_register(op) || matches!(op, 0x8cc..=0x8cf | 0x8ec..=0x8ef)
 }
-pub(super) fn packed_register(op: u16) -> bool {
-    (0x885..=0x8b6).contains(&op)
+pub(super) const fn packed_register(op: u16) -> bool {
+    op >= 0x885 && op <= 0x8b6
 }
-pub(super) fn swap(f: Form) -> bool {
+pub(super) const fn swap(f: Form) -> bool {
     matches!(f.op, 0x8a2 | 0x8a3) && f.g == 1
 }
 

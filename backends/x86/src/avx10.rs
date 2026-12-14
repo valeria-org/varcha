@@ -6,7 +6,7 @@ pub(super) mod int4;
 pub(super) mod interleave;
 pub(super) mod matrix;
 
-pub(super) fn auxiliary1(op: u16, g: u8) -> bool {
+pub(super) const fn auxiliary1(op: u16, g: u8) -> bool {
     matches!(
         (op, g),
         (0x750 | 0x751, 8 | 10 | 11)
@@ -18,7 +18,7 @@ pub(super) fn auxiliary1(op: u16, g: u8) -> bool {
     )
 }
 
-pub(super) fn version2(op: u16, g: u8) -> bool {
+pub(super) const fn version2(op: u16, g: u8) -> bool {
     auxiliary1(op, g)
         || bf16::contains(op, g)
         || satcvtds::contains(op) && g < 8
@@ -36,7 +36,7 @@ pub(super) fn version2(op: u16, g: u8) -> bool {
         )
 }
 
-pub(super) fn version3(op: u16, g: u8) -> bool {
+pub(super) const fn version3(op: u16, g: u8) -> bool {
     avx10_aux::contains(op, g)
         || int4::contains(op, g)
         || interleave::contains(op, g)

@@ -138,6 +138,17 @@ impl CompactDecoder {
         vex::recognize(p, bytes.first_chunk()?)
     }
 
+    /// A map 0F38 or 0F3A vector head in a complete long-mode window.
+    #[inline(always)]
+    fn maps(&self, bytes: &[u8]) -> Option<maps::Head> {
+        let p = &self.profile;
+        debug_assert_eq!(p.mode, 64);
+        if p.extensions_hi & KNC != 0 {
+            return None;
+        }
+        maps::recognize(p, bytes.first_chunk()?)
+    }
+
     // The same readers as `decode` and `extended`, each filling the record
     // directly. Only the general reader's result is packed afterwards.
     #[inline(never)]
@@ -147,6 +158,12 @@ impl CompactDecoder {
         // Returning the vector length separately slowed the inline heads.
         if p.mode == 64
             && let Some(h) = self.vector(bytes)
+            && let Some(w) = bytes.first_chunk()
+        {
+            return Ok(h.fill(w, ip));
+        }
+        if p.mode == 64
+            && let Some(h) = self.maps(bytes)
             && let Some(w) = bytes.first_chunk()
         {
             return Ok(h.fill(w, ip));
@@ -352,6 +369,9 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<Summary> {
         if let Some(h) = self.vector(bytes) {
+            return Ok(h.summary(ip, position));
+        }
+        if let Some(h) = self.maps(bytes) {
             return Ok(h.summary(ip, position));
         }
         self.extended_summary(bytes, ip, position, final_input)
@@ -633,6 +653,7 @@ impl Head {
 }
 
 mod index;
+mod maps;
 mod packed;
 mod vex;
 use index::Window;

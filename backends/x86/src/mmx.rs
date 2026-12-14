@@ -12,7 +12,7 @@ pub(super) fn map38(op: u16) -> bool {
     matches!(op, 0x600..=0x60b | 0x61c..=0x61e)
 }
 
-fn packed(b: u8) -> bool {
+const fn packed(b: u8) -> bool {
     matches!(
         b,
         0x60..=0x6b | 0x74..=0x76 | 0xd1..=0xd5 | 0xd8..=0xe5
@@ -22,12 +22,12 @@ fn packed(b: u8) -> bool {
 
 /// A packed-integer opcode without a mandatory prefix selects its MMX form.
 /// For CVT* 66 selects double precision. F2/F3 D6 bridge MMX and XMM.
-pub(super) fn group(b: u8, os: bool, w: bool, rep: u8) -> Option<u8> {
+pub(super) const fn group(b: u8, os: bool, w: bool, rep: u8) -> Option<u8> {
     match (b, os, rep) {
-        (0x2a | 0x2c | 0x2d, _, 0) => Some(u8::from(os)),
+        (0x2a | 0x2c | 0x2d, _, 0) => Some(os as u8),
         (0xd6, _, 0xf3) => Some(2),
         (0xd6, _, 0xf2) => Some(3),
-        (0x6e | 0x7e | 0xc4 | 0xc5 | 0xd7, false, 0) => Some(u8::from(w) << 2),
+        (0x6e | 0x7e | 0xc4 | 0xc5 | 0xd7, false, 0) => Some((w as u8) << 2),
         (0x6f..=0x73 | 0x77 | 0x7f | 0xe7 | 0xf7, false, 0) => Some(0),
         (_, false, 0) if packed(b) => Some(0),
         _ => None,

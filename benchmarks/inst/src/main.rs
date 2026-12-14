@@ -408,6 +408,11 @@ fn main() {
         ("inst+ops", inst_operands),
         ("full", full),
     ];
+    // `VARCHA_BENCH_JOBS` restricts the timed jobs to a comma-separated list.
+    let only_jobs = std::env::var("VARCHA_BENCH_JOBS").ok();
+    let selected: Vec<usize> = (0..jobs.len())
+        .filter(|j| only_jobs.as_ref().is_none_or(|o| o.split(',').any(|x| x == jobs[*j].0)))
+        .collect();
     println!("stream,engine,median_ns,min_ns,max_ns");
     for s in &streams {
         let n = s.widths.len();
@@ -415,8 +420,8 @@ fn main() {
         let mut samples = vec![Vec::new(); jobs.len()];
         for round in 0..rounds {
             // Rotate and alternate the order so drift affects every engine.
-            let mut order: Vec<usize> = (0..jobs.len()).collect();
-            order.rotate_left(round % jobs.len());
+            let mut order = selected.clone();
+            order.rotate_left(round % selected.len());
             if round % 2 == 1 {
                 order.reverse();
             }
@@ -432,7 +437,8 @@ fn main() {
                 samples[j].push(t.elapsed().as_nanos() as f64 / (reps * n) as f64);
             }
         }
-        for (j, (name, _)) in jobs.iter().enumerate() {
+        for &j in &selected {
+            let name = jobs[j].0;
             let v = &mut samples[j];
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
             println!("{},{},{:.2},{:.2},{:.2}", s.name, name, v[v.len() / 2], v[0], v[v.len() - 1]);

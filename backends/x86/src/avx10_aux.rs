@@ -152,7 +152,7 @@ impl Avx10Aux {
 
 /// Map 5 has a dedicated opcode range. 0F38 and 0F3A share slots with
 /// other prefix groups, including the VEX VPHMINPOSUW encoding.
-pub(super) fn contains(op: u16, g: u8) -> bool {
+pub(super) const fn contains(op: u16, g: u8) -> bool {
     matches!((op, g), (0xe36..=0xe3e, _) | (0x741, 10) | (0xb3d, 8))
 }
 

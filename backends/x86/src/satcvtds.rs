@@ -4,7 +4,7 @@
 use super::*;
 use forms::{Form, Slot};
 
-pub(super) fn contains(op: u16) -> bool {
+pub(super) const fn contains(op: u16) -> bool {
     matches!(op, 0xe6c | 0xe6d)
 }
 

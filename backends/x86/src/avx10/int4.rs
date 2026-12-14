@@ -33,7 +33,7 @@ impl Int4Convert {
         Self::fields(forms::key(i.code), ((i.code >> 10) & 15) as u8)
     }
 
-    fn fields(op: u16, g: u8) -> Option<Self> {
+    const fn fields(op: u16, g: u8) -> Option<Self> {
         use Int4Convert::*;
         Some(match (op, g) {
             (0xe75, 2) => Cvtph2uns,
@@ -91,7 +91,7 @@ impl Int4Convert {
     }
 }
 
-pub(crate) fn contains(op: u16, g: u8) -> bool {
+pub(crate) const fn contains(op: u16, g: u8) -> bool {
     Int4Convert::fields(op, g).is_some()
 }
 

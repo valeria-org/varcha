@@ -36,14 +36,14 @@ const fn shift(b: u8) -> bool {
     matches!(b,0xd1..=0xd3|0xe1|0xe2|0xf1..=0xf3)
 }
 #[inline]
-pub(super) fn is_vector(op: u16) -> bool {
+pub(super) const fn is_vector(op: u16) -> bool {
     match op {
         0x200..=0x2ff => opcode(op as u8),
         0x300..=0x3ff => op == 0x363 || opcode(op as u8) || map1::contains(op),
         _ => map38::contains(op) || map3a::contains(op) || map56::contains(op),
     }
 }
-pub(super) fn vex(op: u16) -> bool {
+pub(super) const fn vex(op: u16) -> bool {
     map56::contains(op) || op & 0x100 != 0 && is_vector(op)
 }
 pub(super) fn avx2(op: u16, size: u8) -> bool {
