@@ -33,9 +33,10 @@ pub fn render_owned<'s>(
     Ok(result)
 }
 
-/// A display adapter for the chosen dialect. Decoding never builds a string.
-pub struct Display<'a>(pub &'a Instruction<'a>, pub Syntax);
-impl fmt::Display for Display<'_> {
+/// A display adapter that prints an instruction in the chosen dialect.
+/// Decoding never builds a string.
+pub struct InstructionText<'a>(pub &'a Instruction<'a>, pub Syntax);
+impl fmt::Display for InstructionText<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         format(self.0, self.1, out)
     }
@@ -160,7 +161,7 @@ pub fn write_listing(
 ) -> std::io::Result<()> {
     for result in decoder {
         let i = result.map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        writeln!(out, "{:016x}  {}", i.ip, Display(&i, syntax))?;
+        writeln!(out, "{:016x}  {}", i.ip, InstructionText(&i, syntax))?;
     }
     Ok(())
 }

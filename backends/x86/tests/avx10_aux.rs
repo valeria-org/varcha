@@ -5,7 +5,7 @@ use varcha_x86::*;
 fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(AVX10_2_AUX)
+        .with_extensions_1(AVX10_2_AUX)
 }
 
 fn check<'a>(p: Profile, raw: &'a [u8]) -> Instruction<'a> {
@@ -15,7 +15,7 @@ fn check<'a>(p: Profile, raw: &'a [u8]) -> Instruction<'a> {
     assert_eq!(Avx10Aux::named(i.mnemonic), Some(kind));
     assert_eq!(i.mnemonic, kind.mnemonic());
     assert_eq!(avx10_version(&i), Some(3));
-    let unified = p.with_extensions_hi(AVX10 | AVX10_3);
+    let unified = p.with_extensions_1(AVX10 | AVX10_3);
     assert!(decode_fields(unified, raw, 0, true).unwrap().0.available);
     assert!(i.available);
     assert_eq!(i.bytes, raw);
@@ -108,8 +108,8 @@ fn independent_feature_and_rejection() {
     let i = check(profile(64), &raw);
     assert_eq!(i.mnemonic, "vcvtps2bf8");
     for p in [
-        DEFAULT.with_extensions_hi(AVX10 | AVX10_2),
-        profile(64).with_extensions_hi(0),
+        DEFAULT.with_extensions_1(AVX10 | AVX10_2),
+        profile(64).with_extensions_1(0),
     ] {
         let (disabled, _) = decode_fields(p, &raw, 0, true).unwrap();
         assert_eq!(Avx10Aux::of(&disabled), Some(Avx10Aux::Cvtps2bf8));

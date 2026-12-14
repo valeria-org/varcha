@@ -23,7 +23,7 @@ class ArmStatus(unittest.TestCase):
 
     def test_all_forms(self):
         be = v.profile_options(v.Target.ARM)["big-endian"]
-        full = replace(self.dsp, extensions_hi=2 | 4 | 8)
+        full = replace(self.dsp, extensions_1=2 | 4 | 8)
         for base, total in ((self.arm, 128), (self.thumb, 98), (full, 90)):
             forms = v.arm_status_forms(base)
             self.assertEqual(len(forms), total)
@@ -89,14 +89,14 @@ class ArmStatus(unittest.TestCase):
         forms = v.arm_status_forms(self.mainline)
         self.assertEqual(sum(f.requires_security for f in forms.values()), 34)
         self.assertEqual(sum(f.requires_pacbti for f in forms.values()), 32)
-        features = v.profile_extensions_hi(v.Target.ARM)
+        features = v.profile_extensions_1(v.Target.ARM)
         for word, name, need in [
                 ("eff38883", "msp_ns", features["m-security"]),
                 ("eff32083", "pac_key_p_0", features["m-pacbti"]),
                 ("81f3a188", "pac_key_p_1_ns", features["m-security"] | features["m-pacbti"])]:
             data = bytes.fromhex(word)
             for flags in (0, 4, 8, 12):
-                p = replace(self.mainline, extensions_hi=flags | features["v8.1m"])
+                p = replace(self.mainline, extensions_1=flags | features["v8.1m"])
                 i = v.decode(p, data)
                 self.assertEqual(i.arm_status_info().name, name)
                 self.assertEqual(i.available, flags & need == need)

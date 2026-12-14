@@ -75,7 +75,7 @@ impl PadLockOp {
     ];
 
     /// Required bit in `Profile::extensions`.
-    pub fn extension(self) -> u64 {
+    pub fn extensions(self) -> u64 {
         match self {
             Montmul => PADLOCK_PMM,
             Xsha1 | Xsha256 => PADLOCK_PHE,
@@ -184,7 +184,7 @@ pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
 }
 
 pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
-    entry(f.op, f.g).is_some_and(|(op, _)| i.profile.extensions & op.extension() != 0)
+    entry(f.op, f.g).is_some_and(|(op, _)| i.profile.extensions & op.extensions() != 0)
         && !bad_prefix(f.op, f.g, i.modifiers)
         && !bad_address(f.op, f.g, f.size)
 }

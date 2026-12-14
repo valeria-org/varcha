@@ -267,7 +267,7 @@ fn facts(i: &Instruction<'_>) -> Facts {
                 _ => simd::fp_controls(i),
             }
             .unwrap();
-            f.fpcr = Some(c.fpcr_read != simd::scalar::FpcrRead::None);
+            f.fpcr = Some(c.fpcr_read != simd::scalar::FpcrRead::Never);
             f.fpexc = Some(c.fpsr_may_set != Some(0));
             f.fpmr = Some(c.fpmr_read != 0);
         }

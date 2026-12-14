@@ -174,7 +174,7 @@ pub fn requires_apx(i: &Instruction<'_>) -> bool {
             alt.iter().any(|t| {
                 t.leaf == 7
                     && t.subleaf == 1
-                    && t.register == x86::cpuid::Register::Edx
+                    && t.register == x86::cpuid::CpuidRegister::Edx
                     && t.mask == 1 << 21
             })
         });
@@ -191,7 +191,7 @@ pub fn requires_avx10(i: &Instruction<'_>) -> bool {
             alt.iter().any(|t| {
                 t.leaf == 7
                     && t.subleaf == 1
-                    && t.register == x86::cpuid::Register::Edx
+                    && t.register == x86::cpuid::CpuidRegister::Edx
                     && t.mask == 1 << 19
             })
         })
@@ -208,7 +208,7 @@ pub fn requires_msr_imm(i: &Instruction<'_>) -> bool {
             alt.iter().any(|t| {
                 t.leaf == 7
                     && t.subleaf == 1
-                    && t.register == x86::cpuid::Register::Ecx
+                    && t.register == x86::cpuid::CpuidRegister::Ecx
                     && t.mask == 1 << 5
             })
         })

@@ -13,7 +13,7 @@ fn profiles() -> [Profile; 7] {
         bare.with_options(AVX),
         bare.with_options(AVX2),
         bare.with_options(AVX512F),
-        bare.with_extensions_hi(AVX10),
+        bare.with_extensions_1(AVX10),
     ]
 }
 
@@ -117,7 +117,7 @@ fn move_cuts_and_following_bytes() {
         data[..raw.len()].copy_from_slice(raw);
         for p in profiles()
             .into_iter()
-            .chain([DEFAULT.with_extensions_hi(KNC)])
+            .chain([DEFAULT.with_extensions_1(KNC)])
         {
             for n in 0..=data.len() {
                 for last in [true, false] {

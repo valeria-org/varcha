@@ -158,7 +158,7 @@ fn catalog_and_control_state() {
                     );
                     if let Ok((i, _)) = inside {
                         assert_eq!(condition(&i), Some(0));
-                        assert_eq!(i.effects.read & Z, Z);
+                        assert_eq!(i.effects.read & ZF, ZF);
                     }
                     if i.flow != Flow::Next {
                         assert_eq!(
@@ -171,7 +171,7 @@ fn catalog_and_control_state() {
                     let conditional = decode(p, &alt, 0, State::default(), true);
                     assert_eq!(conditional.is_ok(), op.allows_predicate(), "{i:?}");
                     if conditional.is_ok() {
-                        assert_eq!(sample(p, &alt).effects.read & Z, Z);
+                        assert_eq!(sample(p, &alt).effects.read & ZF, ZF);
                     }
                 }
             }

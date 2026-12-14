@@ -19,7 +19,7 @@ pub struct Form {
 impl From<backend::Form> for Form {
     fn from(f: backend::Form) -> Self {
         Self {
-            name: f.name().into(),
+            name: f.mnemonic().into(),
             code: f.code(),
             za_bits: f.za_bits(),
             orientation: match f.orientation() {

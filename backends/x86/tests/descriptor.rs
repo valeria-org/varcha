@@ -4,7 +4,7 @@ fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(ALL_FEATURES)
         .with_extensions(ALL_EXTENSIONS)
-        .with_extensions_hi(SYSTEM_EXTENSIONS)
+        .with_extensions_1(SYSTEM_EXTENSIONS)
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn size_attribute_and_transfer_width_are_independent() {
                     let raw = &bytes[usize::from(prefix == 0)..];
                     let (i, f) = decode_fields(p, raw, 0, true).unwrap();
                     let kind = descriptor_op(&i).unwrap();
-                    assert_eq!(i.mnemonic, kind.name());
+                    assert_eq!(i.mnemonic, kind.mnemonic());
                     assert!(i.available);
                     assert_eq!(f.modrm, Some(raw.len() as u8 - 1));
                     let ring0 = matches!(kind, Lldt | Ltr | Lgdt | Lidt | Lmsw | Invlpg);
@@ -95,7 +95,7 @@ fn mandatory_prefix_and_profile_are_checked_separately() {
     let (i, _) = decode_fields(DEFAULT, &lkgs, 0, true).unwrap();
     assert_eq!(descriptor_op(&i), Some(Lkgs));
     assert_eq!(loaded_segment(&i), Some(R::GS));
-    for q in [profile(32), profile(16), DEFAULT.with_extensions_hi(0)] {
+    for q in [profile(32), profile(16), DEFAULT.with_extensions_1(0)] {
         let (j, _) = decode_fields(q, &lkgs, 0, true).unwrap();
         assert!(!j.available);
         assert_eq!(diagnostics(&j, None).unwrap().invalid_mode, q.mode != 64);
@@ -160,7 +160,7 @@ fn llvm_descriptor_forms() {
     use varcha_core::Syntax;
     let mut inputs = Vec::new();
     for kind in DescriptorOp::ALL {
-        let name = kind.name();
+        let name = kind.mnemonic();
         for mem in [
             "[rax]",
             "[r11-128]",

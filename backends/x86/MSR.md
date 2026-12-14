@@ -29,7 +29,7 @@ let n = encode(&i, 0, &mut out).unwrap();
 assert_eq!(&out[..n], &[0xc4, 0xe7, 0x7b, 0xf8, 0xc0, 2, 0, 0, 0]);
 ```
 
-`Profile::extensions_hi` bit 52 selects `USER_MSR` (CPUID.7.1:EDX[15]) and bit 53 selects `MSR_IMM` (CPUID.7.1:ECX[5]). Both are in `SYSTEM_EXTENSIONS`. EVEX additionally requires `APX`. AVX and the optional APX NCI/NDD/NF extension are independent. Named hardware presets gain neither bit automatically. Missing features leave the structural decode available for inspection and prevent checked assembly.
+`Profile::extensions_1` bit 52 selects `USER_MSR` (CPUID.7.1:EDX[15]) and bit 53 selects `MSR_IMM` (CPUID.7.1:ECX[5]). Both are in `SYSTEM_EXTENSIONS`. EVEX additionally requires `APX`. AVX and the optional APX NCI/NDD/NF extension are independent. Named hardware presets gain neither bit automatically. Missing features leave the structural decode available for inspection and prevent checked assembly.
 
 The explicit RDMSR and WRMSRNS forms require CPL 0. For an available form, diagnostics report general protection at CPL 1–3. The user forms have no ring-zero requirement. An available encoding is no guarantee that a given address is accessible. OS controls, permission bitmaps, the contents of the address register, the implemented MSR set, virtualization and enabled APX state are outside the profile. See [Intel instruction set extensions, revision 059, chapter 2](https://cdrdv2-public.intel.com/865891/319433-059-architecture-instruction-set-extensions-programming-reference_2025-0930.pdf#page=106) and [Intel APX revision 7, exception tables 4.22 and 4.23](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=109).
 

@@ -3,11 +3,11 @@
 use super::*;
 use crate::vector as simd;
 
-const MMX_BIT: Test = bit(1, 0, Edx, 23);
-const SSE_BIT: Test = bit(1, 0, Edx, 25);
-const SSE2_BIT: Test = bit(1, 0, Edx, 26);
-const SSSE3_BIT: Test = bit(1, 0, Ecx, 9);
-const XOP_BIT: Test = bit(EXT, 0, Ecx, 11);
+const MMX_BIT: CpuidTest = bit(1, 0, Edx, 23);
+const SSE_BIT: CpuidTest = bit(1, 0, Edx, 25);
+const SSE2_BIT: CpuidTest = bit(1, 0, Edx, 26);
+const SSSE3_BIT: CpuidTest = bit(1, 0, Ecx, 9);
+const XOP_BIT: CpuidTest = bit(EXT, 0, Ecx, 11);
 
 // AMD 22466, Table 2. Also covers SFENCE and the four cache hints.
 pub(super) fn mmx_ext() -> Requirements {
@@ -68,7 +68,7 @@ fn mmx_bits(f: forms::Form) -> Requirements {
     Requirements::single(&[test])
 }
 
-fn sse_bits(f: forms::Form) -> Test {
+fn sse_bits(f: forms::Form) -> CpuidTest {
     // The low two group bits hold the mandatory prefix. REX.W does
     // not distinguish the feature, even on GP/vector conversions.
     match (f.op, f.g & 3) {

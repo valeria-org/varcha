@@ -30,17 +30,17 @@ fn discovery_reaches_each_name_and_preserves_form() {
         assert!(names.insert(name));
         assert_eq!(Mnemonic::named(&name.to_ascii_uppercase()), Ok(op));
         let p = if let Historical(kind) = op {
-            Profile::new(Target::X86, 32).with_extensions_hi(kind.extension())
+            Profile::new(Target::X86, 32).with_extensions_1(kind.extensions_1())
         } else if let ReservedNop(_) = op {
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP)
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP)
         } else if let Cyrix(k) = op {
             Profile::new(Target::X86, 32)
                 .with_options(ALL_FEATURES)
-                .with_extensions_hi(k.extension())
+                .with_extensions_1(k.extensions_1())
         } else if matches!(op, X87(Frstpm | Fnstdw | Fnstsg)) {
-            Profile::new(Target::X86, 32).with_extensions_hi(OLD_FPU)
+            Profile::new(Target::X86, 32).with_extensions_1(OLD_FPU)
         } else if matches!(op, Mpx(_)) {
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | MPX)
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | MPX)
         } else if matches!(
             op,
             D3Now(D3NowOp::Pfrcpv | D3NowOp::Pfrsqrtv) | PadLock(PadLockOp::Montmul)
@@ -107,7 +107,7 @@ fn discovery_reaches_each_name_and_preserves_form() {
             Cyrix(CyrixOp::Svldt | CyrixOp::Rsldt | CyrixOp::Svts | CyrixOp::Rsts) => {
                 &[Mem(R::EBX.memory(8, 80))]
             }
-            Cyrix(k) if k.extension() == CYRIX_EMMI => {
+            Cyrix(k) if k.extensions_1() == CYRIX_EMMI => {
                 &[R::mm(1).unwrap().operand(), Mem(R::EBX.memory(8, 64))]
             }
             Cyrix(_) => &[],
@@ -246,7 +246,7 @@ fn discovery_reaches_each_name_and_preserves_form() {
                 Alu82(_) => name.strip_suffix("_82").unwrap(),
                 TestR1 => "test",
                 SalR6 => "sal",
-                Cyrix(k) => k.name(),
+                Cyrix(k) => k.mnemonic(),
                 CallFar => "call",
                 JmpFar => "jmp",
                 Historical(HistoricalOp::Cmpxchg486) => "cmpxchg",

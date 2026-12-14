@@ -88,7 +88,7 @@ fn llvm_arm23_lscp() {
     let mut constrained = 0;
     for code in [0xd900_5800u32, 0xd940_5800, 0xd940_7800] {
         let f = ordered::Form::from_code(code).unwrap();
-        assert_eq!(f.extension(), ext::LSCP);
+        assert_eq!(f.extensions(), ext::LSCP);
         let p = A64.with_extensions(ext::LSCP);
         for regs in 0..32768 {
             let w = code | (regs & 1023) | (regs >> 10 << 16);
@@ -160,7 +160,7 @@ fn llvm_arm23_hints() {
 fn llvm_arm23_setgo() {
     let mut cases = Cases::default();
     let p = A64.with_options(MTE).with_extensions(ext::MOPS_GO);
-    for f in mops::forms().filter(|f| f.extension() == ext::MOPS_GO) {
+    for f in mops::forms().filter(|f| f.extensions() == ext::MOPS_GO) {
         for destination in 0..31 {
             for count in 0..31 {
                 let regs = mops::Registers {
@@ -195,7 +195,7 @@ fn llvm_arm23_tindex() {
         let p = A64.with_extensions(ext);
         let i = read(p, &bytes);
         let f = system::Form::of(&i).unwrap();
-        assert_eq!((f.code(), f.extension()), (code, ext));
+        assert_eq!((f.code(), f.extensions()), (code, ext));
         assert!(i.available);
         let j = f.assemble(p, 0, i.operands()).unwrap();
         let mut out = [0; 4];
@@ -235,7 +235,7 @@ fn llvm_arm23_half_simd() {
     ] {
         let p = A64.with_extensions(extension);
         let f = Form::from_code(code).unwrap();
-        assert_eq!(f.extension(), extension);
+        assert_eq!(f.extensions(), extension);
         assert!(f.uses_fpcr() && !f.uses_fpmr());
         let indexed = code >> 24 & 1 != 0;
         for lane in 0..if indexed { 4u8 } else { 1 } {

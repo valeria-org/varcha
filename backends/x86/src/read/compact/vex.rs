@@ -235,7 +235,7 @@ pub(super) struct Head {
 /// caller has excluded other modes and Knights Corner.
 #[inline(always)]
 pub(super) fn recognize(p: &Profile, w: &[u8; 16]) -> Option<Head> {
-    debug_assert!(p.mode == 64 && p.extensions_hi & KNC == 0);
+    debug_assert!(p.mode == 64 && p.extensions_1 & KNC == 0);
     let a = w[1];
     match w[0] {
         0xc5 => vex(p, w, 2, (!a >> 4) & 8, 0, 0, a),
@@ -257,7 +257,7 @@ fn tail(w: &[u8; 16], at: usize, mr: u8, descriptor: u16) -> usize {
 
 #[inline(always)]
 fn sse(p: &Profile, w: &[u8; 16]) -> Option<Head> {
-    if p.extensions_hi & HISTORICAL != 0 {
+    if p.extensions_1 & HISTORICAL != 0 {
         return None;
     }
     let rex = w[1];
@@ -661,8 +661,8 @@ mod tests {
             bare.with_options(AVX),
             bare.with_options(AVX2 | AVX512F),
             bare.with_options(AVX512F | AVX512VL | AVX512BW),
-            bare.with_extensions_hi(AVX10),
-            DEFAULT.with_extensions_hi(HISTORICAL),
+            bare.with_extensions_1(AVX10),
+            DEFAULT.with_extensions_1(HISTORICAL),
         ];
         let mut prefixes: Vec<Vec<u8>> = Vec::new();
         for selector in [0x66, 0xf2, 0xf3] {

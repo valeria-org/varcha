@@ -239,7 +239,7 @@ impl Form {
     }
 
     /// Minimum mask in Profile::options. MTE2 also satisfies MTE.
-    pub const fn option(self) -> u64 {
+    pub const fn options(self) -> u64 {
         if matches!(self.operation, SetTagged | SetTags) {
             MTE
         } else {
@@ -248,7 +248,7 @@ impl Form {
     }
 
     /// Minimum mask in Profile::extensions. MOPS_GO also satisfies MOPS.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions(self) -> u64 {
         if matches!(self.operation, SetTags) {
             ext::MOPS_GO
         } else {
@@ -257,12 +257,12 @@ impl Form {
     }
 
     fn enabled(self, p: Profile) -> bool {
-        p.extensions & (self.extension() | ext::MOPS_GO) != 0
-            && (self.option() == 0 || p.options & (MTE | MTE2) != 0)
+        p.extensions & (self.extensions() | ext::MOPS_GO) != 0
+            && (self.options() == 0 || p.options & (MTE | MTE2) != 0)
     }
 
     /// Lowercase mnemonic, for example `"cpyfpwtrn"` or `"setgoe"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         let row = self.operation as usize * 3 + self.stage as usize;
         if self.copy() {
             COPY_NAMES[row][self.flags as usize]
@@ -273,7 +273,7 @@ impl Form {
 
     /// Find a form by mnemonic, ignoring ASCII case. Returns None for an unknown name.
     pub fn named(name: &str) -> Option<Self> {
-        forms().find(|f| f.name().eq_ignore_ascii_case(name))
+        forms().find(|f| f.mnemonic().eq_ignore_ascii_case(name))
     }
 
     /// The form ID: the fixed encoding with every register field clear.
@@ -521,19 +521,26 @@ impl Form {
             set(
                 i,
                 self.code(),
-                self.name(),
+                self.mnemonic(),
                 &[dst, Mem(memory(src, 0, 0)), count],
                 6,
                 5,
             );
         } else if self.operation == SetTags {
-            set(i, self.code(), self.name(), &[dst, count], 2, 3);
+            set(i, self.code(), self.mnemonic(), &[dst, count], 2, 3);
         } else {
-            set(i, self.code(), self.name(), &[dst, count, Reg(src)], 6, 3);
+            set(
+                i,
+                self.code(),
+                self.mnemonic(),
+                &[dst, count, Reg(src)],
+                6,
+                3,
+            );
         }
         // C carries the implementation option. CPY can also carry a
         // backward direction in N. CPYF is always forward.
-        let state = if self.operation == Copy { C | N } else { C };
+        let state = if self.operation == Copy { CF | NF } else { CF };
         if self.stage == Prologue {
             i.effects.written = state;
             i.effects.cleared = NZCV & !state;
@@ -560,8 +567,8 @@ impl Form {
     /// Editable byte-free template at zero on a supporting profile.
     pub fn example(self) -> Instruction<'static> {
         let p = A64
-            .with_options(self.option())
-            .with_extensions(self.extension());
+            .with_options(self.options())
+            .with_extensions(self.extensions());
         let mut i = Instruction::new(p, 0, &[], 0, "");
         self.apply(
             &mut i,
@@ -755,7 +762,7 @@ pub(super) fn render<O: crate::print::out::Out>(
 ) -> core::fmt::Result {
     use varcha_core::printing::Role;
     f.registers(i).map_err(|_| core::fmt::Error)?;
-    crate::print::out::text(o, Role::Mnemonic, f.name())?;
+    crate::print::out::text(o, Role::Mnemonic, f.mnemonic())?;
     for (slot, &arg) in i.operands().iter().enumerate() {
         o.separator(slot == 0)?;
         o.operand(slot);

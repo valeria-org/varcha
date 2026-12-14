@@ -5,7 +5,7 @@ use e::arm::mte::{self, Op};
 #[repr(C)]
 pub struct Form {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     operation: u8,
     address: u8,
@@ -39,8 +39,8 @@ fn address(op: Op) -> u8 {
 impl From<Op> for Form {
     fn from(op: Op) -> Self {
         Self {
-            name: op.name().into(),
-            feature: op.feature(),
+            name: op.mnemonic().into(),
+            options: op.options(),
             code: op.code(),
             operation: operation(op),
             address: address(op),

@@ -112,7 +112,7 @@ fn instruction(i: old::Instruction<'_>) -> new::Instruction<'_> {
         profile: new::Profile::new(new::Target::X86, profile.mode)
             .with_options(profile.options)
             .with_extensions(profile.extensions)
-            .with_extensions_hi(profile.extensions_hi)
+            .with_extensions_1(profile.extensions_hi)
             .with_extensions_2(profile.extensions_2),
         ip,
         bytes,
@@ -248,7 +248,7 @@ impl Site<'_> {
         let q = new::Profile::new(new::Target::X86, self.mode)
             .with_options(options)
             .with_extensions(p.extensions)
-            .with_extensions_hi(p.extensions_hi)
+            .with_extensions_1(p.extensions_hi)
             .with_extensions_2(p.extensions_2);
         let data = &self.bytes[..n];
         let position = self.row.wrapping_mul(65537).wrapping_add(n);
@@ -867,7 +867,7 @@ fn main() {
         assert_eq!((old.name, old.options), (new.name, new.options));
         assert_eq!(
             (old.extensions, old.extensions_hi),
-            (new.extensions, new.extensions_hi)
+            (new.extensions, new.extensions_1)
         );
         profiles.push(old.options);
     }

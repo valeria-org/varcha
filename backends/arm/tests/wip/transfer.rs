@@ -70,7 +70,7 @@ fn banked_registers_and_pc() {
     check(A32, 0x08f4_8006, "ldmeq r4!, {r1, r2, pc}^", |i| {
         assert_eq!(
             (i.flow, i.effects.read, i.effects.written),
-            (Flow::Return, Z, NZCV)
+            (Flow::Return, ZF, NZCV)
         );
         assert_eq!((i.effects.reads, i.effects.writes), (1, 3));
         assert_eq!(
@@ -184,7 +184,7 @@ fn save_return_state_and_it() {
         let (i, end) = decode(THUMB, &raw, 0, State { a: 8, b: 0 }, true).unwrap();
         assert_eq!(end, State::default());
         assert_eq!(condition(&i), Some(0));
-        assert_eq!(i.effects.read, Z);
+        assert_eq!(i.effects.read, ZF);
         assert!(info(&i).is_some() || i.flow == Flow::Indirect);
         assert_eq!(
             decode(
@@ -252,7 +252,7 @@ fn pairs_and_unprivileged() {
     });
     check(A32, 0xe6b3_1062, "ldrt r1, [r3], r2, rrx", |i| {
         assert_eq!(i.modifiers, UNPRIVILEGED | WRITEBACK | POST_INDEX | INDEXED);
-        assert_eq!(i.effects.read, C);
+        assert_eq!(i.effects.read, CF);
     });
     check(A32, 0xe034_20b3, "ldrht r2, [r4], -r3", |i| {
         assert_ne!(i.modifiers & SUBTRACT_INDEX, 0)

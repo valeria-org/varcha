@@ -90,8 +90,8 @@ fn suffix_space_and_operand_dependencies() {
             }
             valid += 1;
             assert!(read(strict(p), &raw).available);
-            assert!(!read(p.with_extensions(!op.extension() & ALL_EXTENSIONS), &raw).available);
-            assert!(read(p.with_extensions(op.extension()), &raw).available);
+            assert!(!read(p.with_extensions(!op.extensions() & ALL_EXTENSIONS), &raw).available);
+            assert!(read(p.with_extensions(op.extensions()), &raw).available);
             #[cfg(feature = "encode")]
             {
                 assert_eq!(bytes(&op.build(p, i.operands()).unwrap()), raw);
@@ -202,12 +202,12 @@ fn partial_decode_aliases_and_implicit_address_modes() {
                         assert!(info.access.is_some());
                         assert!(
                             !read(
-                                p.with_extensions(ALL_EXTENSIONS & !info.op.extension()),
+                                p.with_extensions(ALL_EXTENSIONS & !info.op.extensions()),
                                 &raw
                             )
                             .available
                         );
-                        assert!(read(p.with_extensions(info.op.extension()), &raw).available);
+                        assert!(read(p.with_extensions(info.op.extensions()), &raw).available);
                         #[cfg(feature = "encode")]
                         {
                             let mut canonical = raw.clone();
@@ -354,7 +354,7 @@ fn llvm_vendor_register_and_memory_forms() {
             _ => "r12+r9*4",
         };
         for (op, _, name) in D3NowOp::ALL {
-            if op.extension() == CYRIX_D3NOW {
+            if op.extensions() == CYRIX_D3NOW {
                 continue;
             }
             cases.push((mode, format!("{name} mm2,mm4")));

@@ -23,8 +23,8 @@ class Unary(unittest.TestCase):
                 self.assertEqual(meta.vector_read, 2 | old)
                 data = i.encode()
                 self.assertEqual(i.format(), v.decode(example.profile, data).format())
-                if q.streaming_feature:
-                    stream = v.Profile(v.Target.ARM, 64, q.streaming_feature, q.streaming_extensions)
+                if q.streaming_options:
+                    stream = v.Profile(v.Target.ARM, 64, q.streaming_options, q.streaming_extensions)
                     self.assertTrue(v.decode(stream, data).available)
                     self.assertEqual(v.arm_sve_make(stream, code, d, pg, n).encode(), data)
                 with self.assertRaises(v.VarchaError):

@@ -340,7 +340,7 @@ impl Layout {
                 6 | 7 => "fmov",
                 key => CONVERT[key as usize],
             },
-            Mixed => mixed(w).name(),
+            Mixed => mixed(w).mnemonic(),
             Unary => UNARY[(w >> 15 & 63) as usize],
             Compare => {
                 if w & 16 == 0 {
@@ -419,8 +419,8 @@ impl Layout {
         let (reads, writes) = match self {
             HighMove => (2 | (w >> 16 & 1) as u8, 1),
             Fjcvtzs => {
-                i.effects.written = Z;
-                i.effects.cleared = N | C | V;
+                i.effects.written = ZF;
+                i.effects.cleared = NF | CF | VF;
                 (2, 1)
             }
             Fused => (14, 1),

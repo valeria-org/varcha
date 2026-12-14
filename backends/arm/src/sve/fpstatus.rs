@@ -51,7 +51,7 @@ const fn from_integer(dst: u16, src: u16, signed: bool) -> u8 {
 /// FPCR use, possible FPSR exceptions and FPMR fields for an operation with
 /// destination and source element widths in bits.
 pub(crate) fn classify(name: &str, dst: u16, src: u16) -> Option<(FpcrRead, u8, u64)> {
-    use FpcrRead::{Always, None as Never};
+    use FpcrRead::{Always, Never};
     let fp8 = src == 8 || dst == 8;
     let e = dst;
     let flags = match name {
@@ -158,8 +158,8 @@ pub fn fp_controls(i: &Instruction<'_>) -> Option<FpControls> {
     let (dst, src) = widths(&info.element_bits)?;
     let (fpcr_read, flags, fpmr_read) = classify(i.mnemonic, dst, src)?;
     Some(FpControls {
-        feature: info.feature,
-        extension: info.extensions,
+        options: info.options,
+        extensions: info.extensions,
         available: i.available,
         fpcr_read,
         fpmr_read,
@@ -185,8 +185,8 @@ pub(crate) fn sme_controls(i: &Instruction<'_>, info: &sme::Info) -> Option<FpCo
     // and use the default NaN.
     let flags = if info.za_written != 0 { 0 } else { flags };
     Some(FpControls {
-        feature: info.feature,
-        extension: info.extensions,
+        options: info.options,
+        extensions: info.extensions,
         available: i.available,
         fpcr_read,
         fpmr_read,

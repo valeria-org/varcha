@@ -127,7 +127,7 @@ fn address(p: Profile, a: u64) -> u64 {
 fn check(p: Profile, ip: u64) -> Result<()> {
     if p.target != Target::Mips
         || p.extensions != 0
-        || p.extensions_hi != 0
+        || p.extensions_1 != 0
         || p.extensions_2 != 0
         || !matches!(p.mode, 32 | 64)
         || p.options

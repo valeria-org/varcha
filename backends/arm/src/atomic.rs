@@ -121,7 +121,7 @@ pub struct Info {
     /// Constrained register choice, overlap or Should-Be-One violation.
     pub constrained: bool,
     /// Minimum profile option, or zero for a baseline transfer.
-    pub feature: u64,
+    pub options: u64,
 }
 
 const RMW: [Operation; 9] = [
@@ -174,7 +174,7 @@ fn rmw_order(a: bool, r: bool) -> Order {
 
 impl Form {
     /// Minimum extension required for this form, assuming its combination is legal.
-    pub fn feature(self) -> u64 {
+    pub fn options(self) -> u64 {
         match self.operation {
             LoadExclusive | StoreExclusive => 0,
             CompareSwap => LSE,
@@ -190,7 +190,7 @@ impl Form {
     }
 
     pub(super) fn enabled(self, p: Profile) -> bool {
-        let options = match self.feature() {
+        let options = match self.options() {
             0 => return true,
             LSE => LSE | LSE128,
             LRCPC | LRCPC2 if p.extensions & ext::LRCPC3 != 0 => return true,
@@ -345,7 +345,7 @@ impl Form {
     /// and disjoint operands. Rejects invalid operation/order/size triples.
     #[cfg(feature = "asm")]
     pub fn example(self) -> Result<Instruction<'static>> {
-        let mut i = Instruction::new(A64.with_options(self.feature()), 0, &[], 0, "");
+        let mut i = Instruction::new(A64.with_options(self.options()), 0, &[], 0, "");
         let mut word = self.code()? | (4 << 5); // base X4, Rt = 0
         if matches!(self.operation, CompareSwap | StoreExclusive) || RMW.contains(&self.operation) {
             word |= 2 << 16; // Rs = 2, also the first compare register for CASP
@@ -619,7 +619,7 @@ pub(super) fn properties(f: Form, i: &Instruction<'_>) -> Info {
         elements: if pair { 2 } else { 1 },
         conditional_write: matches!(f.operation, StoreExclusive | CompareSwap),
         constrained: constrained || i.modifiers & ATOMIC_SBO != 0,
-        feature: f.feature(),
+        options: f.options(),
     }
 }
 
@@ -637,7 +637,7 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
             elements: if f.size.pair() { 2 } else { 1 },
             conditional_write: f.operation == StoreExclusive,
             constrained: aarch32::constrained(i, f),
-            feature: 0,
+            options: 0,
         });
     }
     Some(properties(f, i))
@@ -777,7 +777,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, word: u32) -> Result<()> {
     let rs = word >> 16 & 31;
     let rt = word & 31;
     let rt2 = word >> 10 & 31;
-    let disp = if f.feature() == LRCPC2 {
+    let disp = if f.options() == LRCPC2 {
         sign(word >> 12, 9)
     } else {
         0
@@ -848,7 +848,7 @@ pub(crate) fn encode(i: &Instruction<'_>) -> Result<u32> {
     let Mem(m) = mem else {
         return Err(Error::Operand);
     };
-    let disp = if f.feature() == LRCPC2 {
+    let disp = if f.options() == LRCPC2 {
         offset(m.displacement, 0, 9)? << 12
     } else {
         0

@@ -24,7 +24,7 @@ fn inspect(word: u32, asm: &str) -> sme::Info {
     assert_eq!(check_move(&i), Ok(()));
     assert!(i.available);
     let meta = sme::info(&i).unwrap();
-    assert_eq!(meta.feature & SME2, SME2);
+    assert_eq!(meta.options & SME2, SME2);
     assert_eq!(meta.transition(0), Err(Error::Context));
     assert_eq!(
         meta.transition(SM | ZA_ENABLED).unwrap().state,
@@ -79,7 +79,7 @@ fn profile_boundaries() {
                         .with_extensions(revision | optional);
                     let (i, _) = decode(p, &bytes, 0, State::default(), true).unwrap();
                     let m = sme::info(&i).unwrap();
-                    assert_eq!((m.feature, m.extensions), (SME2 | extra, required));
+                    assert_eq!((m.options, m.extensions), (SME2 | extra, required));
                     let ok = options & SME2 != 0
                         && options & extra == extra
                         && revision >= (required & (SME2P1 | SME2P2 | SME2P3))

@@ -95,7 +95,7 @@ def observe(profile, data):
 
 def record(name, p, source, table, diagnostics, cpu=None):
     p.validate()
-    spec = (name, int(p.target), p.mode, p.options, p.extensions, p.extensions_hi, p.extensions_2)
+    spec = (name, int(p.target), p.mode, p.options, p.extensions, p.extensions_1, p.extensions_2)
     counts, ids, inputs = Counter(), set(), set()
     failures, shorter = {}, {}
     cpu_spec = (cpu.vendor, int(cpu.flags), cpu.archive or "-") if cpu else ()

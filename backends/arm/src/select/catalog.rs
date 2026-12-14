@@ -35,14 +35,14 @@ pub(super) fn candidates(
     }
     if matches!(&prefix, b"ad" | b"su" | b"ir" | b"gm" | b"ld" | b"st")
         && let Some(op) = mte::forms()
-            .find(|f| is(f.name()) && matches!(f.address(), None | Some(mte::Address::Offset)))
+            .find(|f| is(f.mnemonic()) && matches!(f.address(), None | Some(mte::Address::Offset)))
     {
         return offer(op.assemble(p, ip, args));
     }
     if matches!(
         &prefix,
         b"ae" | b"pm" | b"sh" | b"eo" | b"bc" | b"ra" | b"xa" | b"sm" | b"cr"
-    ) && let Some(op) = crypto::forms().find(|op| is(op.name()))
+    ) && let Some(op) = crypto::forms().find(|op| is(op.mnemonic()))
     {
         return offer(crypto::assemble(p, ip, op, args));
     }
@@ -68,7 +68,7 @@ pub(super) fn candidates(
     }
     let mut known = false;
     let mut tried = false;
-    for form in system::forms().filter(|f| is(f.name())) {
+    for form in system::forms().filter(|f| is(f.mnemonic())) {
         known = true;
         // An MSR field selector is independent of feature availability.
         // A disabled, unrelated field must not mask a malformed request.
@@ -81,7 +81,7 @@ pub(super) fn candidates(
         }
         // DSB nXS and ordinary DSB overlap in four numeric selectors.
         // With XS enabled, the caller must disambiguate by form.
-        if is("dsb") && form.extension() == ext::XS && p.extensions & ext::XS == 0 {
+        if is("dsb") && form.extensions() == ext::XS && p.extensions & ext::XS == 0 {
             continue;
         }
         tried = true;

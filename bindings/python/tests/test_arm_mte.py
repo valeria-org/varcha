@@ -34,7 +34,7 @@ class MemoryTagging(unittest.TestCase):
             with self.subTest(key=hex(code)):
                 form = v.arm_mte_from_code(code)
                 self.assertEqual(v.arm_mte_select(form.operation, form.address), form)
-                self.assertEqual((form.name, form.code, form.feature),
+                self.assertEqual((form.name, form.code, form.options),
                                  (form.operation.name.lower(), template.code, template.profile.options))
                 self.assertFalse(template.bytes)
                 self.assertEqual(template.advance, 4)

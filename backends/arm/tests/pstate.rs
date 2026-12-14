@@ -127,13 +127,17 @@ fn pstate_field_matrix() {
             if flags {
                 counts[if sbz { 1 } else { 2 }] += 1;
                 let form = integer::Form::of(&i).unwrap();
-                assert_eq!((form.code(), form.name()), (w & !0xf00, field));
+                assert_eq!((form.code(), form.mnemonic()), (w & !0xf00, field));
                 assert_eq!(integer::Form::from_code(w).is_none(), sbz);
                 assert_eq!(i.mnemonic, field);
                 assert!(i.operands().is_empty());
                 assert_eq!(
                     (i.effects.read, i.effects.written, i.effects.cleared),
-                    [(C, C, 0), (Z | C, NZCV, 0), (Z | C | V, Z | C, N | V)][b as usize]
+                    [
+                        (CF, CF, 0),
+                        (ZF | CF, NZCV, 0),
+                        (ZF | CF | VF, ZF | CF, NF | VF)
+                    ][b as usize]
                 );
             } else if (a, b) == (3, 3) {
                 counts[3] += 1;

@@ -52,7 +52,7 @@ class FpArithmetic(unittest.TestCase):
         required = self.features["fp16"]
         s = item.arm_fp_arithmetic()
         self.assertFalse(s.status.available)
-        self.assertEqual(s.status.feature, required)
+        self.assertEqual(s.status.options, required)
         self.assertEqual(s.status.fpsr_may_set, S.IOC | S.OFC | S.UFC | S.IXC)
         self.assertTrue(s.accumulator)
         self.assertEqual((s.indexed_lane, s.status.merge_operand, s.registers.vector_read), (7, 0, 7))

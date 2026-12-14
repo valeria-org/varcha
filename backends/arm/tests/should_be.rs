@@ -236,7 +236,7 @@ fn scalar_compare_register_and_zero() {
                             );
                             let status = simd::scalar::status(&i).unwrap();
                             assert_eq!(status.available, i.available);
-                            assert_eq!(status.feature, if ty == 3 { FP16 } else { 0 });
+                            assert_eq!(status.options, if ty == 3 { FP16 } else { 0 });
                             #[cfg(feature = "asm")]
                             {
                                 let rebuilt =

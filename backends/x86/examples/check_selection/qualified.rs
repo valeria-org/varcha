@@ -224,7 +224,7 @@ impl Qualified {
         }
         match op {
             Mnemonic::Cyrix(_) => self.cyrix += 1,
-            Mnemonic::ReservedNop(_) if p.extensions_hi & FORCE_RESERVED_NOP != 0 => {
+            Mnemonic::ReservedNop(_) if p.extensions_1 & FORCE_RESERVED_NOP != 0 => {
                 self.forced += 1
             }
             Mnemonic::ReservedNop(_) => self.native += 1,

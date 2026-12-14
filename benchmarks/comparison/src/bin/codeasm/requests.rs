@@ -95,7 +95,7 @@ impl Request {
             p.mode,
             p.options,
             p.extensions,
-            p.extensions_hi,
+            p.extensions_1,
             p.extensions_2,
             self.api,
             self.name,

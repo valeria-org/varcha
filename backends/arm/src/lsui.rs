@@ -278,7 +278,7 @@ impl Form {
         }
     }
     /// Lowercase mnemonic, for example `"ldtaddal"` or `"caspt"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         let index = self.order() as usize;
         match self.operation {
             CompareSwap if self.elements() == 2 => ["caspt", "caspat", "casplt", "caspalt"][index],
@@ -393,7 +393,7 @@ impl Form {
         let head = self.head(&i.profile, w)?;
         i.available = head.available();
         i.modifiers |= head.modifiers;
-        let name = self.name();
+        let name = self.mnemonic();
         match self.operation {
             Load | Store => {
                 let (reads, writes) = if self.operation == Load {

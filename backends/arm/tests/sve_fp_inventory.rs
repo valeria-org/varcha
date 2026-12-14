@@ -62,7 +62,7 @@ fn catalogue() {
             assert_eq!(i.mnemonic, d.mnemonic);
             let meta = sve::info(&i).unwrap();
             assert_eq!(meta.policy, d.policy);
-            assert_eq!(meta.feature, d.feature);
+            assert_eq!(meta.options, d.options);
             assert_eq!(meta.extensions, d.extensions);
             let values = i
                 .operands()
@@ -74,8 +74,8 @@ fn catalogue() {
                 })
                 .collect::<Vec<_>>();
             for (options, extensions) in [
-                (d.feature, d.extensions),
-                (d.streaming_feature, d.streaming_extensions),
+                (d.options, d.extensions),
+                (d.streaming_options, d.streaming_extensions),
             ] {
                 if options == 0 {
                     continue;

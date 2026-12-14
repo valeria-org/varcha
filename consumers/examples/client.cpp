@@ -746,8 +746,8 @@ static bool check_detached() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==5 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
-                  offsetof(profile,extensions_hi)==24 && offsetof(profile,extensions_2)==32);
+    static_assert(VA_ABI_VERSION==6 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+                  offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());
     const auto loaded = runtime_abi();
@@ -807,7 +807,7 @@ int main(int argc, char **argv) {
     {
         profile candidate{};
         if (defaults(VA_ARM,candidate) || check_profile(candidate)) return 1;
-        candidate.extensions_hi=1;
+        candidate.extensions_1=1;
         if (check_profile(candidate)!=VA_PROFILE) return 1;
         candidate=p;
         candidate.mode=24;
@@ -1215,7 +1215,7 @@ int main(int argc, char **argv) {
         if (arm_fp_assemble(p,"fmov",{d,k},item) || item.encode(0,code) ||
             code!=bytes{3,0x10,0xef,0x1e} || item.arm_fp_info(info) ||
             info.condition!=UINT8_MAX || info.condition_known) return 813;
-        if (item.arm_fp_status(fpstate,4) || fpstate.feature!=fp16 || !fpstate.available ||
+        if (item.arm_fp_status(fpstate,4) || fpstate.options!=fp16 || !fpstate.available ||
             arm_fp_assemble(p,"fdiv",{d,d,d},item) || item.arm_fp_status(fpstate) ||
             fpstate.merge_operand!=1 || fpstate.fpcr_read!=VA_ARM_FPCR_ALWAYS ||
             fpstate.fpsr_may_set!=(VA_ARM_FPSR_IOC|VA_ARM_FPSR_DZC|VA_ARM_FPSR_OFC|
@@ -1269,9 +1269,9 @@ int main(int argc, char **argv) {
             !info.available || !info.fpsr_known || info.fpsr_may_set || info.fpmr_read ||
             info.fpcr_read!=VA_ARM_FPCR_NONE) return 889;
         if (decoder(base,{0x20,0x98,0x62,0x4f}).next(item) || item.arm_fp_controls(info) ||
-            info.available || !info.extension || info.fpmr_read || !info.fpsr_known ||
+            info.available || !info.extensions || info.fpmr_read || !info.fpsr_known ||
             info.fpsr_may_set!=0x9d || info.fpcr_read!=VA_ARM_FPCR_ALWAYS) return 889;
-        base.extensions|=info.extension;
+        base.extensions|=info.extensions;
         if (decoder(base,{0x20,0xfc,0x82,0x0e}).next(item) || item.arm_fp_controls(info) ||
             !info.available || !info.fpsr_known || info.fpsr_may_set!=0x9d) return 889;
     }
@@ -1286,7 +1286,7 @@ int main(int argc, char **argv) {
             bf.status.available || bf.operation!=VA_ARM_BF16_MATRIX || bf.status.fpsr_may_set ||
             bf.inputs[2].vn!=240 || bf.inputs[2].vm!=15 ||
             item.arm_fp_complex(fc)!=VA_UNSUPPORTED) return 885;
-        base.options|=bf.status.feature;
+        base.options|=bf.status.options;
         operand dst{},n{},m{};
         if (arm_fp_register(VA_ARM_FP_V4S,0,dst) || arm_fp_register(VA_ARM_FP_V8H,1,n) ||
             arm_fp_register(VA_ARM_FP_V8H,2,m) ||
@@ -1371,14 +1371,14 @@ int main(int argc, char **argv) {
         std::size_t n=0;
         while (arm_mixed_at(n,f)==VA_OK) {
             std::uint64_t extensions{};
-            if (arm_mixed_extensions(f.code,extensions) || !(f.feature || extensions)) return 319;
+            if (arm_mixed_extensions(f.code,extensions) || !(f.options || extensions)) return 319;
             ++n;
         }
         if (n!=107 || arm_mixed_at(n,f)!=VA_END || defaults(VA_ARM,p) ||
             arm_mixed_select(VA_ARM_MIXED_FDOT,VA_ARM_FP_V8H,VA_ARM_FP_V16B,true,f) ||
             f.element_bytes!=2 || f.destination!=VA_ARM_MIXED_ACCUMULATE ||
             !f.uses_fpcr || !f.uses_fpmr) return 319;
-        p.options=f.feature;
+        p.options=f.options;
         if (arm_mixed_assemble(p,f.code,arm_mixed_indexed(0,1,15,7),item,0x1000) ||
             item.arm_mixed_form(selected) || selected.code!=f.code ||
             item.encode(0x2000,code) || code!=bytes{0x20,0x08,0x7f,0x4f} ||
@@ -1390,7 +1390,7 @@ int main(int argc, char **argv) {
             arm_fp_register(VA_ARM_FP_S,31,d) || arm_fp_register(VA_ARM_FP_H,2,src) ||
             arm_fp_identify(static_cast<std::uint16_t>(src.value),ref) ||
             ref.view!=VA_ARM_FP_H || ref.index!=2) return 321;
-        p.options=f.feature;
+        p.options=f.options;
         if (arm_mixed_make(p,f.code,{d,src},item) || item.encode(0,code) ||
             code!=bytes{0x5f,0,0xea,0x1e} || arm_mixed_assemble(p,f.code,arm_mixed_pair(31,2),item) ||
             item.arm_mixed_form(selected) || selected.destination!=VA_ARM_MIXED_MERGE_IF_ENABLED ||
@@ -1494,7 +1494,7 @@ int main(int argc, char **argv) {
         va_x86_processor legacy{};
         if (x86_processor("amd-ryzen-9-3900x",legacy,32) || legacy.profile.mode!=32 ||
             legacy.flags!=cpu.flags || legacy.profile.extensions==cpu.profile.extensions ||
-            !legacy.profile.extensions_hi || legacy.profile.extensions_hi!=cpu.profile.extensions_hi)
+            !legacy.profile.extensions_1 || legacy.profile.extensions_1!=cpu.profile.extensions_1)
             return 121;
         decoder enter32(legacy.profile,{0x0f,0x34});
         decoder enter64(cpu.profile,{0x0f,0x34});
@@ -1570,7 +1570,7 @@ int main(int argc, char **argv) {
         while (arm_mte_at(n,item)==VA_OK) {
             if (item.arm_mte_info(info) || item.encode(0,code) || code.size()!=4 ||
                 arm_mte_from_code(item.view().code,f) || f.code!=info.form.code ||
-                f.feature!=item.view().profile.options) return 330;
+                f.options!=item.view().profile.options) return 330;
             ++n;
         }
         if (n!=25 || arm_mte_at(n,item)!=VA_END || defaults(VA_ARM,p) ||
@@ -1578,7 +1578,7 @@ int main(int argc, char **argv) {
         operand x{}, mem{};
         x.kind=VA_REG;
         x.value=32;
-        p.options|=f.feature;
+        p.options|=f.options;
         if (arm_mte_memory(f.code,33,0,mem) || mem.width ||
             arm_mte_make(p,f.code,{x,mem},item) || item.encode(0,code) ||
             code!=bytes{0x20,0,0x20,0xd9} || item.arm_mte_info(info) ||
@@ -1622,13 +1622,13 @@ int main(int argc, char **argv) {
         bytes code;
         std::size_t n=0;
         while (arm_pauth_at(n,form)==VA_OK) {
-            if (arm_pauth_from_code(form.code,by_code) || by_code.feature!=form.feature ||
+            if (arm_pauth_from_code(form.code,by_code) || by_code.options!=form.options ||
                 arm_pauth_example(form.code,item) || item.arm_pauth_info(info) ||
                 item.encode(item.view().origin.ip,code) || code.size()!=4) return 300;
             ++n;
         }
         if (n!=51 || named_profile(VA_ARM,"a64",p) || arm_pauth_named("ldrab",form,true) ||
-            !form.is_load || !form.writeback || form.feature!=(UINT64_C(1)<<62)) return 301;
+            !form.is_load || !form.writeback || form.options!=(UINT64_C(1)<<62)) return 301;
         operand dst{},mem{};
         dst.kind=VA_REG;
         dst.value=63;
@@ -1636,7 +1636,7 @@ int main(int argc, char **argv) {
         mem.base=64;
         mem.width=64;
         mem.displacement=-4096;
-        p.options=form.feature;
+        p.options=form.options;
         if (arm_pauth_make(p,form.code,{dst,mem},item) || item.arm_pauth_info(info) ||
             info.read_bytes!=8 || info.gpr_read!=(UINT32_C(1)<<31) ||
             info.gpr_written!=info.gpr_read || item.encode(0,code) ||
@@ -1667,7 +1667,7 @@ int main(int argc, char **argv) {
         do {
             if (arm_branch64_at(br_index++,branch)) return 288;
         } while (branch.code!=0x54000010);
-        p.options|=branch.feature;
+        p.options|=branch.options;
         instruction consistent;
         operand branch_dest{};
         branch_dest.kind=VA_TARGET;
@@ -1888,11 +1888,11 @@ int main(int argc, char **argv) {
             option_bit(VA_ARM,"sme-f16f16",half)) return 865;
         decoder stream(p,raw);
         if (stream.next(item) || !item.view().available || item.arm_sme_info_ex(details) ||
-            details.info.feature!=p.options || details.extensions!=p.extensions) return 866;
+            details.info.options!=p.options || details.extensions!=p.extensions) return 866;
         p.options|=half;
         decoder both(p,raw);
         if (both.next(item) || item.arm_sme_info_ex(details) ||
-            details.info.feature!=p.options || details.extensions) return 867;
+            details.info.options!=p.options || details.extensions) return 867;
     }
     {
         std::uint64_t rev{},lut{};
@@ -2030,7 +2030,7 @@ int main(int argc, char **argv) {
             item.view().origin.ip!=4096) return 273;
         for (std::size_t k=0;k<185;++k) {
             if (arm_sme_outer_at(k,f)) return 274;
-            p.options=f.feature;
+            p.options=f.options;
             p.extensions=f.extensions;
             auto args=f.layout==VA_SME_OUTER_QUARTER ? pair :
                       f.layout==VA_SME_OUTER_SPARSE ? arm_sme_outer_sparse(0,30,31,31,3) :
@@ -2049,7 +2049,7 @@ int main(int argc, char **argv) {
         if (named_profile(VA_ARM,"a64-sve2",p) || arm_sve_fp_at(330,f)!=VA_END ||
             arm_sve_fp_from_code(0x650a3c00,f) || f.fields[1]!=VA_SVE_FP_PAIR ||
             f.element_bits[1]!=32 || !f.reads_fpmr) return 412;
-        p.options=f.feature;
+        p.options=f.options;
         if (arm_sve_fp_make(p,f.code,{3,30},item,4096) || item.arm_sve_fp_form(found) ||
             found.code!=f.code || item.arm_sve_info_ex(detail) ||
             detail.info.vector_read!=0xc0000008u) return 413;
@@ -2068,7 +2068,7 @@ int main(int argc, char **argv) {
         decoder stream(p,{0x5f,4,0xc3,0x45,0x3e,0xf1,0xf8,0xe4});
         instruction item;
         if (stream.next(item) || !item.view().available || item.arm_sve_info(info) ||
-            info.feature!=sve2 || info.element_bits[0]!=64 || info.vector_read!=12 ||
+            info.options!=sve2 || info.element_bits[0]!=64 || info.vector_read!=12 ||
             info.vector_written!=0x80000000u || info.address!=VA_SVE_NO_ADDRESS) return 192;
         if (stream.next(item) || item.arm_sve_info(info,128) || info.registers!=4 ||
             info.vector_read!=0xc0000003u || info.footprint!=64 || info.byte_offset!=-512) return 193;
@@ -2101,7 +2101,7 @@ int main(int argc, char **argv) {
         if (named_profile(VA_ARM,"a64-sme2",p) || arm_z(31,z31) || arm_z(1,z1)) return 862;
         decoder stream(p,expected);
         if (stream.next(item) || item.view().available || item.arm_sve_info_ex(info) ||
-            info.streaming_feature!=p.options ||
+            info.streaming_options!=p.options ||
             arm_sve_make(p,VA_SVE_FEXPA,16,{z31,z1},item)!=VA_PROFILE) return 863;
         bytes out;
         if (extension_bit(VA_ARM,"ssve-fexpa",p.extensions) ||
@@ -2286,7 +2286,7 @@ int main(int argc, char **argv) {
         decoder discard(p,{0xff,3,0xe3,0xf8});
         instruction item;
         if (discard.next(item) || !item.view().available || item.arm_atomic_info(info) ||
-            info.operation!=VA_ARM_ATOMIC_ADD || info.feature!=lse || info.elements!=1 ||
+            info.operation!=VA_ARM_ATOMIC_ADD || info.options!=lse || info.elements!=1 ||
             info.element_bits!=64 || info.conditional_write || info.order!=VA_ARM_ACQ_REL ||
             info.effective_order!=VA_ARM_RELEASE) return 82;
         {
@@ -2378,20 +2378,20 @@ int main(int argc, char **argv) {
             extension_bit(VA_X86,"hle",hle) || hle!=2 ||
             extension_bit(VA_X86,"padlock-ace2",ace2) || ace2!=(UINT64_C(1)<<16) ||
             extension_bit(VA_X86,"unknown",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
-            extension_hi_bit(VA_X86,"lkgs",lkgs) || lkgs!=1 ||
-            extension_hi_bit(VA_X86,"rtm",unknown)!=VA_PROFILE ||
-            extension_hi_bit(VA_ARM,"lkgs",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
+            extension_1_bit(VA_X86,"lkgs",lkgs) || lkgs!=1 ||
+            extension_1_bit(VA_X86,"rtm",unknown)!=VA_PROFILE ||
+            extension_1_bit(VA_ARM,"lkgs",unknown)!=VA_PROFILE || unknown!=0x5a5a ||
             named_profile(VA_X86,"x86-64",p) || (p.extensions&(rtm|hle))!=(rtm|hle))
             return 90;
         const bytes begin{0xc7,0xf8,0xfa,0xff,0xff,0xff};
         const bytes test{0x0f,0x01,0xd6};
-        if (p.reserved || !(p.extensions&ace2) || !(p.extensions_hi&lkgs)) return 90;
+        if (p.reserved || !(p.extensions&ace2) || !(p.extensions_1&lkgs)) return 90;
         std::uint64_t ace_v2=0;
         if (extension_2_bit(VA_X86,"ace-2",ace_v2) || ace_v2!=1 || !(p.extensions_2 & ace_v2)) return 90;
         p.extensions_2=UINT64_C(1)<<63;
         if (x86::assembler(p).profile_status()!=VA_PROFILE) return 90;
         p.extensions_2=ace_v2;
-        p.extensions_hi=lkgs;
+        p.extensions_1=lkgs;
         p.reserved=0x8000;
         if (x86::assembler(p).profile_status()!=VA_PROFILE) return 90;
         p.reserved=0;
@@ -2403,21 +2403,21 @@ int main(int argc, char **argv) {
         if (x86::select(p,"xcryptctr",{},ctr) || ctr.x86_padlock_info(feature) ||
             feature.extension!=ace2 || ctr.encode(0,encoded) || encoded!=bytes{0xf3,0x0f,0xa7,0xd8})
             return 90;
-        if (ctr.view().profile.extensions_hi!=lkgs || ctr.view().profile.extensions_2!=ace_v2) return 90;
-        ctr.edit().profile.extensions_hi=0;
+        if (ctr.view().profile.extensions_1!=lkgs || ctr.view().profile.extensions_2!=ace_v2) return 90;
+        ctr.edit().profile.extensions_1=0;
         if (x86::assembler(p).append(item::emit(ctr))!=VA_PROFILE) return 90;
-        ctr.edit().profile.extensions_hi=lkgs;
+        ctr.edit().profile.extensions_1=lkgs;
         ctr.edit().profile.reserved=1;
         if (x86::assembler(p).append(item::emit(ctr))!=VA_PROFILE) return 90;
         const std::uint64_t profiles[]{0,hle,rtm,rtm|hle,ace2,rtm|ace2};
         for (auto features:profiles) {
             p.extensions=features;
-            p.extensions_hi=features&hle ? lkgs : 0;
+            p.extensions_1=features&hle ? lkgs : 0;
             decoder txn(p,begin,0x1000),probe(p,test);
             instruction item;
             va_x86_diagnostics d{};
             if (txn.next(item) || item.view().profile.extensions!=features ||
-                item.view().profile.extensions_hi!=p.extensions_hi ||
+                item.view().profile.extensions_1!=p.extensions_1 ||
                 item.view().flow!=VA_CONDITIONAL || item.view().operands[0].kind!=VA_TARGET ||
                 item.view().operands[0].value!=0x1000 || item.view().available!=(features&rtm?1:0) ||
                 item.x86_diagnostics(d) || d.fault!=(features&rtm?VA_FAULT_UNKNOWN:VA_FAULT_UD))
@@ -2537,13 +2537,13 @@ int main(int argc, char **argv) {
             made.encode(0,wire) || wire!=bytes{0xf2,0xf,0x1f,0xd8}) return 618;
         auto cyrix=p;
         cyrix.mode=32;
-        if (extension_hi_bit(VA_X86,"cyrix-fpu",cyrix.extensions_hi) ||
+        if (extension_1_bit(VA_X86,"cyrix-fpu",cyrix.extensions_1) ||
             x86::select(cyrix,"undoc_d9d7",{},made) ||
             x86::select(cyrix,"undoc",{},made)!=VA_UNSUPPORTED ||
             made.encode(0,wire) || wire!=bytes{0xd9,0xd7}) return 619;
         if (x86::reserved_nop(p,0x1e,a,b,made)!=VA_PROFILE ||
-            extension_hi_bit(VA_X86,"force-reserved-nop",bit)) return 250;
-        p.extensions_hi|=bit;
+            extension_1_bit(VA_X86,"force-reserved-nop",bit)) return 250;
+        p.extensions_1|=bit;
         if (x86::reserved_nop(p,0x1e,a,b,made) || made.encode(0,wire) ||
             wire!=bytes{0xf,0x1e,0xd8}) return 251;
     }

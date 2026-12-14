@@ -20,7 +20,7 @@ impl Op {
 
     /// Minimum extension required to encode this operation. RPRFM is legal
     /// on the base profile, with no register or memory effects there.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions(self) -> u64 {
         match self {
             Self::LD64B | Self::ST64B => ext::LS64,
             Self::ST64BV => ext::LS64_V,
@@ -42,7 +42,7 @@ impl Op {
         matches!(self, Self::ST64BV | Self::ST64BV0)
     }
     pub(super) fn enabled(self, p: Profile) -> bool {
-        let any = match self.extension() {
+        let any = match self.extensions() {
             ext::LS64 => ext::LS64 | ext::LS64_V | ext::LS64_ACCDATA,
             ext::LS64_V => ext::LS64_V | ext::LS64_ACCDATA,
             ext::LS64_ACCDATA => ext::LS64_ACCDATA,

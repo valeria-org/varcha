@@ -130,7 +130,7 @@ pub(super) fn compare(root: &std::path::Path, mode: u32) {
                     "CYRIX_D3NOW" => CYRIX_D3NOW,
                     _ => D3NOW,
                 };
-                assert_eq!(d3now_op(&i).unwrap().extension(), required);
+                assert_eq!(d3now_op(&i).unwrap().extensions(), required);
                 assert!(attrs.contains("op1=r "));
                 let first = attrs.split_ascii_whitespace().next().unwrap();
                 (

@@ -210,7 +210,7 @@ pub(super) fn known(name: &str) -> bool {
         key,
         "ins" | "dup" | "smov" | "umov" | "movi" | "mvni" | "sxtl" | "uxtl" | "sxtl2" | "uxtl2"
     ) || data::known(key)
-        || simd::mixed::forms().any(|f| f.name() == key)
+        || simd::mixed::forms().any(|f| f.mnemonic() == key)
 }
 
 pub(super) fn select(
@@ -317,7 +317,7 @@ fn mixed(name: &str, args: &[Operand<'_>], dst: FpView) -> Option<u32> {
     }
     simd::mixed::forms()
         .find(|f| {
-            f.name() == name
+            f.mnemonic() == name
                 && f.views() == (dst, src)
                 && matches!(f.shape(), simd::mixed::Shape::Indexed { .. }) == (args.len() == 4)
         })

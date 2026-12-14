@@ -180,7 +180,7 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     // FEAT_FPRCVT conversions between SIMD&FP registers of different widths
     // share the scalar FP encoding class but not its streaming legality.
     // QEMU traps FJCVTZS in Streaming SVE mode and LLVM permits it.
-    if scalar::status(i).is_some_and(|s| s.feature & FPRCVT != 0) || i.code == FJCVTZS {
+    if scalar::status(i).is_some_and(|s| s.options & FPRCVT != 0) || i.code == FJCVTZS {
         return None;
     }
     if scalar::info(i).is_some() || a64::fp_transfer(i) && !a64::fp_structure(i.code) {

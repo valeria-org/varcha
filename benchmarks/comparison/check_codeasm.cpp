@@ -96,7 +96,7 @@ struct counts {
         p.mode=static_cast<std::uint32_t>(std::stoul(r[1]));
         p.options=std::stoull(r[2]);
         p.extensions=std::stoull(r[3]);
-        p.extensions_hi=std::stoull(r[4]);
+        p.extensions_1=std::stoull(r[4]);
         p.extensions_2=std::stoull(r[5]);
         const auto ip=std::stoull(r[15]);
         if (r[6]=="empty") {

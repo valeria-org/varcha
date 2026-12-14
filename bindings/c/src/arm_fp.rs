@@ -118,7 +118,7 @@ pub unsafe extern "C" fn va_arm_fp_query(
 
 #[repr(C)]
 pub struct Saturation {
-    feature: u64,
+    options: u64,
     registers: detail::ArmVector,
     fpsr_may_set: u32,
     source_bits: u8,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn va_arm_saturation_query(
         query(view, -1, out, |i, _| {
             let s = simd::saturation(i)?;
             Some(Saturation {
-                feature: s.feature,
+                options: s.options,
                 registers: s.registers.into(),
                 fpsr_may_set: s.fpsr_may_set,
                 source_bits: s.source_bits,
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn va_arm_saturation_query(
 
 #[repr(C)]
 pub struct Status {
-    feature: u64,
+    options: u64,
     available: u8,
     fpcr_read: u8,
     fpsr_may_set: u8,
@@ -171,7 +171,7 @@ pub struct Status {
 impl From<scalar::Status> for Status {
     fn from(s: scalar::Status) -> Self {
         Self {
-            feature: s.feature,
+            options: s.options,
             available: s.available.into(),
             fpcr_read: s.fpcr_read as u8,
             fpsr_may_set: s.fpsr_may_set,
@@ -347,8 +347,8 @@ pub unsafe extern "C" fn va_arm_fp_conversion_query(
 
 #[repr(C)]
 pub struct FpControls {
-    feature: u64,
-    extension: u64,
+    options: u64,
+    extensions: u64,
     fpmr_read: u64,
     available: u8,
     fpcr_read: u8,
@@ -378,8 +378,8 @@ pub unsafe extern "C" fn va_arm_fp_controls_query(
 impl From<simd::FpControls> for FpControls {
     fn from(c: simd::FpControls) -> Self {
         Self {
-            feature: c.feature,
-            extension: c.extension,
+            options: c.options,
+            extensions: c.extensions,
             fpmr_read: c.fpmr_read,
             available: c.available.into(),
             fpcr_read: c.fpcr_read as u8,

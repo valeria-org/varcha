@@ -85,9 +85,9 @@ fn prefixes_participate_in_assignment_checks() {
 #[test]
 fn dialects_control_overlapping_assignments() {
     let args = [Operand::Mem(R::RAX.memory(0, 32)), R::EAX.operand()];
-    let mpx = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | MPX);
+    let mpx = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | MPX);
     let strict = DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING);
-    let forced = mpx.with_extensions_hi(mpx.extensions_hi | FORCE_RESERVED_NOP);
+    let forced = mpx.with_extensions_1(mpx.extensions_1 | FORCE_RESERVED_NOP);
     for byte in [0x1a, 0x1b] {
         assert!(select(mpx, ReservedNop(byte), &args, M::NONE).is_err());
         assert_eq!(
@@ -114,10 +114,10 @@ fn dialects_control_overlapping_assignments() {
         )
         .is_err()
     );
-    let ibhf = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | IBHF);
+    let ibhf = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | IBHF);
     let qwords = [R::RAX.operand(), R::RDI.operand()];
     assert!(select(ibhf, ReservedNop(0x1e), &qwords, M::REP).is_err());
-    let plain = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi & !IBHF);
+    let plain = DEFAULT.with_extensions_1(DEFAULT.extensions_1 & !IBHF);
     expect(
         plain,
         0x1e,
@@ -148,10 +148,10 @@ fn unambiguous_across_catalogs_and_case_insensitive() {
         assert!(VectorMnemonic::named(name).is_err());
         assert!(KncForm::named(name).next().is_none());
         if let Mnemonic::Cyrix(k) = op {
-            assert_eq!(k.name(), "undoc");
+            assert_eq!(k.mnemonic(), "undoc");
             assert!(select(DEFAULT, op, &[], M::NONE).is_err());
             for mode in [16, 32] {
-                let p = Profile { mode, ..DEFAULT }.with_extensions_hi(CYRIX_FPU);
+                let p = Profile { mode, ..DEFAULT }.with_extensions_1(CYRIX_FPU);
                 let i = select(p, op, &[], M::NONE).unwrap();
                 let mut out = [0; 15];
                 let len = encode(&i, 0, &mut out).unwrap();

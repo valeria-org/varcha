@@ -31,13 +31,13 @@ fn catalog_and_profiles() {
         assert_eq!(Transfer::from_code(f.code() | 32), None);
         let i = f.example().unwrap();
         assert_eq!(Transfer::of(&i), Some(f));
-        assert_eq!(i.mnemonic, f.name());
+        assert_eq!(i.mnemonic, f.mnemonic());
         let index = (f.address() == Index).then_some(32);
         let m = f.memory(32, index, 0).unwrap();
         assert_eq!(f.build(STREAM, 0, 0, 8, m), Ok(i));
         assert_eq!(sme::assemble(STREAM, 0, f.op(), i.operands()), Ok(i));
         // A group size and a stride cannot be recovered from these operands.
-        assert!(select(STREAM, 0, f.name(), i.operands(), None).is_err());
+        assert!(select(STREAM, 0, f.mnemonic(), i.operands(), None).is_err());
         let raw = f.code().to_le_bytes();
         for p in [A64, A64.with_options(SME), A64.with_options(SVE2)] {
             let (inactive, _) = decode(p, &raw, 0, State::default(), true).unwrap();
@@ -46,7 +46,7 @@ fn catalog_and_profiles() {
             assert_eq!(f.build(p, 0, 0, 8, m), Err(Error::Profile));
         }
         let info = sme::info(&i).unwrap();
-        assert_eq!((info.feature, info.state_required), (SME2, SM));
+        assert_eq!((info.options, info.state_required), (SME2, SM));
         assert_eq!(info.transfer_bytes(384), None);
         for ext in [ext::SVE2P1, ext::SVE2P2, ext::SVE2P3] {
             let p = A64.with_options(SVE2).with_extensions(ext);
@@ -54,7 +54,7 @@ fn catalog_and_profiles() {
             if f.stride() == 1 {
                 let v = sme::info(&result.unwrap()).unwrap();
                 assert_eq!(
-                    (v.feature, v.extensions, v.state_required),
+                    (v.options, v.extensions, v.state_required),
                     (SVE2, ext::SVE2P1, 0)
                 );
                 assert_eq!(v.transfer_bytes(384), Some(48 * u32::from(f.count())));

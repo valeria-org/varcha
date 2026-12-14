@@ -142,7 +142,7 @@ unsafe fn select(
 #[repr(C)]
 pub struct Form {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     uses_condition: u8,
     compare_bits: u8,
@@ -166,8 +166,8 @@ pub unsafe extern "C" fn va_arm_branch64_at(index: usize, out: *mut Form) -> i32
 impl From<branch64::Form> for Form {
     fn from(form: branch64::Form) -> Self {
         Self {
-            name: form.name().into(),
-            feature: form.feature(),
+            name: form.mnemonic().into(),
+            options: form.options(),
             code: form.code(),
             uses_condition: form.uses_condition() as u8,
             compare_bits: form.compare_bits().unwrap_or_default(),

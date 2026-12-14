@@ -127,7 +127,7 @@ fn historic_mov_tr_is_structural_without_selecting_a_historic_cpu() {
     assert!(R::tr(8).is_err());
     for mode in [16, 32, 64] {
         let p = profile(mode);
-        let legacy = p.with_extensions_hi(MOV_TR);
+        let legacy = p.with_extensions_1(MOV_TR);
         for op in [0x24, 0x26] {
             for mr in 0..=255u8 {
                 let raw = [0xf, op, mr, 0x90];
@@ -177,7 +177,7 @@ fn historic_mov_tr_is_structural_without_selecting_a_historic_cpu() {
 #[test]
 #[cfg(feature = "encode")]
 fn special_registers_cannot_substitute_for_gprs() {
-    let p = DEFAULT.with_extensions_hi(MOV_TR);
+    let p = DEFAULT.with_extensions_1(MOV_TR);
     for reg in [
         R::cr(0, 64).unwrap(),
         R::dr(2, 64).unwrap(),

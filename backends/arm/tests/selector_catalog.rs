@@ -34,7 +34,7 @@ fn system_forms_and_dsb_overlap() {
     let mut count = 0;
     for form in system::forms() {
         let i = form.example().unwrap();
-        if form.extension() == ext::XS {
+        if form.extensions() == ext::XS {
             assert_eq!(
                 select(i.profile, 0, "dsb", i.operands(), None),
                 Err(Error::Context)
@@ -153,17 +153,17 @@ fn extensions_use_checked_forms() {
     }
     let mut names = BTreeSet::new();
     for op in crypto::forms() {
-        assert!(names.insert(op.name()));
+        assert!(names.insert(op.mnemonic()));
         let word = op.code(A64).unwrap().to_le_bytes();
         let (i, _) = decode(
-            A64.with_options(op.feature()),
+            A64.with_options(op.options()),
             &word,
             0,
             Default::default(),
             true,
         )
         .unwrap();
-        assert_eq!(i.mnemonic, op.name());
+        assert_eq!(i.mnemonic, op.mnemonic());
         assert_eq!(crypto::operation(&i), Some(op));
         same(i);
         assert_eq!(

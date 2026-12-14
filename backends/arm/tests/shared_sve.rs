@@ -47,7 +47,7 @@ fn profiles_masks_and_lengths() {
         let n = sme::info(&normal).unwrap();
         let s = sme::info(&streaming).unwrap();
         assert!(normal.available && streaming.available, "{w:08x}");
-        assert_eq!(n.feature, SVE2);
+        assert_eq!(n.options, SVE2);
         assert_eq!(n.extensions, ext::SVE2P1);
         assert_eq!(n.state_required, 0);
         assert_eq!(s.state_required, sme::SM);

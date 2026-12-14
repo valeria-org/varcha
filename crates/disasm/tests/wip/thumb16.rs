@@ -6,7 +6,7 @@ use varcha::*;
 
 const M: Profile = arm::THUMB
     .with_options(arm::M_PROFILE)
-    .with_extensions_hi(arm::mve::MAIN);
+    .with_extensions_1(arm::mve::MAIN);
 const S: State = State { a: 0, b: 0 };
 
 #[test]

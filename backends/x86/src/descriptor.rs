@@ -48,7 +48,7 @@ impl DescriptorOp {
         Invlpg,
     ];
     /// Canonical mnemonic.
-    pub fn name(self) -> &'static str {
+    pub fn mnemonic(self) -> &'static str {
         match self {
             Sldt => "sldt",
             Str => "str",
@@ -150,7 +150,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
         g,
         subop: 0,
         size,
-        name: kind(op, g).name(),
+        name: kind(op, g).mnemonic(),
         slots: [Slot::Rm(size), Slot::Empty, Slot::Empty],
     })
 }

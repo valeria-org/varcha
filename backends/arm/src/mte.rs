@@ -73,7 +73,7 @@ pub fn forms() -> impl Iterator<Item = Op> {
 
 impl Op {
     /// Lowercase mnemonic, for example `"stz2g"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Addg => "addg",
             Subg => "subg",
@@ -115,14 +115,14 @@ impl Op {
     }
 
     /// Required option bit: [`crate::MTE2`] for LDGM, STGM and STZGM, otherwise [`crate::MTE`].
-    pub const fn feature(self) -> u64 {
+    pub const fn options(self) -> u64 {
         match self {
             Ldgm | Stgm | Stzgm => MTE2,
             _ => MTE,
         }
     }
     fn enabled(self, p: Profile) -> bool {
-        p.options & (self.feature() | MTE2) != 0
+        p.options & (self.options() | MTE2) != 0
     }
 
     /// Resolve an exact form ID returned by [`Op::code`]. A word with operand bits set is
@@ -183,7 +183,7 @@ impl Op {
 
     /// An editable example with distinct registers, at address zero.
     pub fn example(self) -> Instruction<'static> {
-        let mut i = Instruction::new(A64.with_options(self.feature()), 0, &[], 0, "");
+        let mut i = Instruction::new(A64.with_options(self.options()), 0, &[], 0, "");
         let fields = match self {
             Addg | Subg => 0x0002_0420,
             Subp | Subps | Irg | Gmi => 0x0002_0020,
@@ -213,7 +213,7 @@ impl Op {
         if args.len() > 4 || args.contains(&Operand::None) {
             return Err(Error::Operand);
         }
-        let mut request = Instruction::new(p, ip, &[], self.code(), self.name());
+        let mut request = Instruction::new(p, ip, &[], self.code(), self.mnemonic());
         request.operands[..args.len()].copy_from_slice(args);
         if self == Irg && args.len() == 2 {
             request.operands[2] = Reg(XZR)
@@ -310,7 +310,7 @@ impl Op {
         let base = gp(w >> 5 & 31, true, true);
         let m = w >> 16 & 31;
         let code = self.code();
-        let name = self.name();
+        let name = self.mnemonic();
         (i.modifiers, i.available) = self.head(&i.profile, w);
         match self {
             Addg | Subg => {
@@ -614,7 +614,7 @@ fn checked(i: &Instruction<'_>) -> Result<Info> {
         block,
         data_write,
         reads_exclude: matches!(op, Addg | Subg | Irg),
-        privileged: op.feature() == MTE2,
+        privileged: op.options() == MTE2,
         constrained: i.modifiers & MTE_SBZ != 0,
     })
 }
