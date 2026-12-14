@@ -1,5 +1,7 @@
 # Compact A64 verification
 
+The [gate C5 benchmark](c5/README.md) is the current paired comparison with fARM64, LLVM and Capstone on ten streams, including SVE2 and SME2 code. Its [equality oracle](c5/README.md#equality-oracle) checks every A64 change for identical decoding and printing results. The sections below describe earlier snapshots.
+
 [The fixed-width A64 view](word/README.md) reduces each retained record from 48 to 40 bytes. The paired checks cover both decoding and subsequent use of retained records. Run `--retained FILE.csv` with `--compact-baseline` and `--streams` to measure the latter.
 
 [FP transfer measurements](fp-transfer/README.md) include a newly compiled A64-only backend and an Advanced SIMD C workload, 2,097,152 additional selector and profile checks, raw timing samples and static resource use. Enable the extra comparison with `--fp-transfers`. The current harness can print samples with `--raw` and load additional compiler streams with `--extra-stream NAME`.
