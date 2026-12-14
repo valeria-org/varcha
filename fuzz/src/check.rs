@@ -770,6 +770,7 @@ fn differential(
         iced: None,
         iced_nic: None,
         yaxpeax: None,
+        disasm: &ctx.llvm,
     };
     match ctx.family {
         Family::X86 => {

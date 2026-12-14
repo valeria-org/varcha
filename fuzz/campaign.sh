@@ -5,7 +5,7 @@
 # Pinned inputs default to the main checkout's target directory; override
 # with X86_INPUTS (directory of NAME.bin + NAME.widths) and A64_INPUTS
 # (comma-separated little-endian A64 word files).
-set -e
+set -e  # a run with unexplained findings exits 1; keep going
 M64=${1:-10}
 MOTHER=${2:-8}
 SEED=${3:-20261214}
@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 export TMP="$(pwd)/target/tmp" TEMP="$(pwd)/target/tmp"
 mkdir -p "$TMP"
 run() {
-    "$BIN" run --threads 2 --seed "$SEED" --out "$OUT" "$@" > /dev/null
+    "$BIN" run --threads 2 --seed "$SEED" --out "$OUT" "$@" > /dev/null || true
 }
 for gen in random structured corpus; do
     run --family x86 --mode 64 --gen $gen --time $((M64 * 60)) --corpus "$X86_INPUTS"

@@ -273,17 +273,23 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
             let mut cursor = start(base);
             let r = visit(Visitor::Full, p, &native, &buf[..k], &mut cursor, true, &mut recs);
             let mut ok = true;
+            let mut diverged = false;
             for (n, rec) in recs.iter().enumerate() {
                 match reference.recs.get(n) {
                     Some(want) if same(rec, want) => {}
                     Some(want) if want.at.position == rec.at.position && ends[n] > k => {
-                        // A shorter complete instruction once the input is declared final.
+                        // A shorter complete instruction once the input is
+                        // declared final (CONTRACT.md allows this). Later
+                        // records follow from it and are not compared.
                         s.count("stream.final-prefix-redecode");
+                        diverged = true;
+                        break;
                     }
                     _ => ok = false,
                 }
             }
             match r {
+                _ if diverged => {}
                 Ok(_) => {}
                 Err(Error::Truncated) => s.count("stream.final-truncated"),
                 Err(e) => {

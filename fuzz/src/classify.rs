@@ -2,6 +2,7 @@
 //! observed verdicts and Varcha's record; see fuzz/README.md for the
 //! justification of every category. Anything not matched is a failure.
 use crate::check::{Ctx, Family};
+use crate::llvm::Disasm;
 use crate::oracle::{self, Verdict};
 use crate::sink::hex;
 use varcha::{Error, Instruction, x86};
@@ -21,6 +22,8 @@ pub struct Facts<'a> {
     pub iced: Option<Verdict>,
     pub iced_nic: Option<Verdict>,
     pub yaxpeax: Option<Verdict>,
+    /// LLVM-C context, for checking edited variants of the input.
+    pub disasm: &'a Disasm,
 }
 
 pub fn signature(f: &Facts<'_>, oracle_name: &str) -> String {
@@ -128,6 +131,17 @@ pub fn requires_apx(i: &Instruction<'_>) -> bool {
             alt.iter().any(|t| t.leaf == 7 && t.subleaf == 1 && t.register == x86::cpuid::Register::Edx && t.mask == 1 << 21)
         });
         any && all
+    })
+}
+
+/// Varcha's CPUID requirement names AVX10 (CPUID.(EAX=7,ECX=1):EDX[19])
+/// in some alternative: an EVEX form newer than AVX-512 (for example the
+/// EVEX SM4 forms), which iced 1.22 and yaxpeax 2.2.1 do not decode.
+pub fn requires_avx10(i: &Instruction<'_>) -> bool {
+    x86::cpuid::requirements(i).is_some_and(|r| {
+        r.alternatives().any(|alt| {
+            alt.iter().any(|t| t.leaf == 7 && t.subleaf == 1 && t.register == x86::cpuid::Register::Edx && t.mask == 1 << 19)
+        })
     })
 }
 
@@ -309,6 +323,13 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
         }
     };
     match f.bytes.get(at) {
+        // REX2.R4/X4/B4 select registers 16-31, which legacy SSE/MMX and
+        // some operands cannot name.
+        Some(0xd5) => {
+            field("rex2.r4", at + 1, !0x40, 0);
+            field("rex2.x4", at + 1, !0x20, 0);
+            field("rex2.b4", at + 1, !0x10, 0);
+        }
         Some(0xc5) => {
             field("vex.vvvv", at + 1, 0xff, 0x78);
             field("vex.l", at + 1, !0x04, 0);
@@ -405,6 +426,111 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
     None
 }
 
+/// AVX10 bit-matrix multiply, bit reversal and ML-DSA butterfly
+/// (Varcha AVX10_BMM and AVX10_BFLY), newer than all three oracles.
+const AVX10_BMM_BFLY: &[&str] = &["vbitrev", "vbmacor16x16x16", "vbmacxor16x16x16", "vpmldsabflydq"];
+
+fn llvm_len(f: &Facts<'_>, bytes: &[u8]) -> Option<usize> {
+    f.disasm.decode(bytes, f.ip).map(|x| x.0)
+}
+
+/// A one-field variant of an instruction LLVM rejects, which LLVM accepts
+/// at the corresponding length and Varcha decodes to the same operands:
+/// W cleared (Varcha ignores W on this form), 66 removed (no effect on a
+/// form with fixed operand size), or SAL's ModRM.reg 6 replaced by SHL's 4
+/// (the same operation, SDM Vol. 2B SAL/SAR/SHL/SHR).
+fn llvm_accepts_variant(f: &Facts<'_>, i: &Instruction<'_>) -> Option<&'static str> {
+    let vlen = i.bytes.len();
+    let at = after_prefixes(f.bytes, f.mode);
+    let same = |v: &[u8], removed: usize, mnemonic: bool| {
+        matches!(
+            varcha::step(f.profile, v, f.ip, varcha::State::default(), true),
+            Ok((j, _)) if j.bytes.len() + removed == vlen
+                && j.operands == i.operands
+                && (!mnemonic || j.mnemonic == i.mnemonic)
+        )
+    };
+    // Single-byte edits at fixed positions; combined below.
+    let evex = matches!(f.bytes.get(at), Some(0x62 | 0xc4 | 0x8f));
+    let mut edits: Vec<(&'static str, usize, u8, u8)> = Vec::new(); // (name, index, and, or)
+    if evex && f.bytes.get(at + 2).is_some_and(|b| b & 0x80 != 0) {
+        edits.push(("w1-on-w-ignored-form", at + 2, 0x7f, 0));
+    }
+    if f.bytes.get(at) == Some(&0x62) {
+        if f.bytes.get(at + 2).is_some_and(|b| b & 0x04 == 0) {
+            edits.push(("x4-without-index", at + 2, 0xff, 0x04));
+        }
+        if f.bytes.get(at + 1).is_some_and(|b| b & 7 == 4) && f.bytes.get(at + 3).is_some_and(|b| b & 0x04 != 0) {
+            edits.push(("nf", at + 3, !0x04, 0));
+        }
+    }
+    let sal = i.mnemonic == "sal"
+        && f.bytes.get(i.opcode_offset + 1).is_some_and(|m| (m >> 3) & 7 == 6);
+    if sal {
+        edits.push(("sal-alias", i.opcode_offset + 1, !0x38, 0x20));
+    }
+    // F6/F7 /1 is the TEST alias of /0 (iced and XED decode it); LLVM
+    // has no /1 entry, also not for APX CTESTcc.
+    let test1 = (i.mnemonic == "test" || i.mnemonic.starts_with("ctest"))
+        && f.bytes.get(i.opcode_offset).is_some_and(|&o| o == 0xf6 || o == 0xf7)
+        && f.bytes.get(i.opcode_offset + 1).is_some_and(|m| (m >> 3) & 7 == 1);
+    if test1 {
+        edits.push(("test-alias", i.opcode_offset + 1, !0x38, 0));
+    }
+    let strip66 = f.bytes[..at].contains(&0x66);
+    let n = edits.len();
+    for mask in 1u32..(1 << (n + usize::from(strip66))) {
+        let mut v = f.bytes.to_vec();
+        let mut names = Vec::new();
+        for (k, &(name, index, and, or)) in edits.iter().enumerate() {
+            if mask & (1 << k) != 0 {
+                v[index] = (v[index] & and) | or;
+                names.push(name);
+            }
+        }
+        let mut removed = 0;
+        if strip66 && mask & (1 << n) != 0 {
+            let mut w: Vec<u8> = v[..at].iter().copied().filter(|&b| b != 0x66).collect();
+            removed = at - w.len();
+            w.extend_from_slice(&v[at..]);
+            v = w;
+            names.push("operand-size-prefix");
+        }
+        if removed < vlen && llvm_len(f, &v) == Some(vlen - removed) && same(&v, removed, !names.contains(&"sal-alias") && !names.contains(&"nf")) {
+            return Some(if names.len() > 1 { "several" } else { names[0] });
+        }
+    }
+    None
+}
+
+/// The shortest length the EVEX layout allows: prefixes, 62 and three
+/// payload bytes, opcode, ModRM, SIB and displacement (immediates not
+/// counted). None when the bytes end before ModRM.
+fn evex_min_len(bytes: &[u8], mode: u32) -> Option<usize> {
+    let (at, _) = evex_payload(bytes, mode)?;
+    let modrm_at = at + 5;
+    let modrm = *bytes.get(modrm_at)?;
+    let (md, rm) = (modrm >> 6, modrm & 7);
+    let mut len = modrm_at + 1;
+    if md == 3 {
+        return Some(len);
+    }
+    let mut disp = match md {
+        1 => 1,
+        2 => 4,
+        _ => 0,
+    };
+    if rm == 4 {
+        len += 1;
+        if md == 0 && bytes.get(modrm_at + 1).is_some_and(|sib| sib & 7 == 5) {
+            disp = 4;
+        }
+    } else if md == 0 && rm == 5 {
+        disp = 4;
+    }
+    Some(len + disp)
+}
+
 fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
     let o = match oracle_name {
         "iced" => f.iced?,
@@ -452,13 +578,18 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
             let vlen = i.bytes.len();
             let llvm_same = f.llvm == Verdict::Len(vlen);
             let avx10 = x86::avx10_version(i).unwrap_or(0);
-            let known_to_iced = oracle::iced_mnemonics().contains(i.mnemonic) && avx10 < 2;
+            let known_to_iced = oracle::iced_mnemonics().contains(i.mnemonic)
+                && avx10 < 2
+                && !(i.modifiers & x86::EVEX != 0 && requires_avx10(i));
             if i.mnemonic == "udb" {
                 return Some("udb");
             }
             // AVX10.3 postdates iced 1.22, LLVM 21 and yaxpeax 2.2.1.
             if avx10 >= 3 && f.llvm != Verdict::Len(vlen) && iced != Verdict::Len(vlen) {
                 return Some("newer-than-oracles.avx10.3");
+            }
+            if AVX10_BMM_BFLY.contains(&i.mnemonic) && f.llvm != Verdict::Len(vlen) && iced != Verdict::Len(vlen) {
+                return Some("newer-than-oracles.avx10-bmm-bfly");
             }
             // Intel ACE (AMX/AVX-512 compute extensions, Varcha ACE.md)
             // postdates all three oracles.
@@ -506,6 +637,18 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                     Some("oracle-lacks-apx")
                 }
                 "iced" | "yaxpeax" if !known_to_iced && llvm_same => Some("oracle-lacks-isa"),
+                "iced" | "yaxpeax" if (apx || !known_to_iced) && llvm_accepts_variant(f, i).is_some() => {
+                    Some(if apx { "oracle-lacks-apx" } else { "oracle-lacks-isa" })
+                }
+                "llvm" if let Some(v) = llvm_accepts_variant(f, i) => Some(match v {
+                    "w1-on-w-ignored-form" => "llvm-rejects-variant.w1-on-w-ignored-form",
+                    "operand-size-prefix" => "llvm-rejects-variant.operand-size-prefix",
+                    "x4-without-index" => "llvm-rejects-variant.x4-without-index",
+                    "nf" => "llvm-rejects-variant.nf",
+                    "sal-alias" => "llvm-rejects-variant.sal-alias",
+                    "test-alias" => "llvm-rejects-variant.test-alias",
+                    _ => "llvm-rejects-variant.several",
+                }),
                 "llvm" if apx && rex2_base_confirmed(f, vlen) => Some("llvm-lacks-rex2-form"),
                 "llvm" if apx && evex_base_confirmed(f, vlen) => Some("llvm-lacks-apx-evex-form"),
                 "llvm" if iced == Verdict::Len(vlen) => Some("llvm-rejects.iced-agrees"),
@@ -522,7 +665,7 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
             }
             // 66 + near Jcc/JMP/CALL in 64-bit mode: Intel keeps rel32 (so the
             // truncated buffer needs more bytes); LLVM reads AMD's rel16.
-            if oracle_name == "llvm" && f.mode == 64 && f.v == Verdict::Short && iced == Verdict::Short {
+            if oracle_name == "llvm" && f.mode == 64 && (f.v == Verdict::Short && iced == Verdict::Short || n + 2 > 15) {
                 let op = &f.bytes[at..];
                 let near = matches!(op.first(), Some(0xe8 | 0xe9))
                     || op.first() == Some(&0x0f) && matches!(op.get(1), Some(0x80..=0x8f));
@@ -537,19 +680,23 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                 {
                     return Some("llvm-accepts-rex2-reserved-opcode");
                 }
-                // PadLock (0F A6/A7, VIA/Zhaoxin), FEMMS (0F 0E, AMD 3DNow!) and
-                // SSE4a EXTRQ/INSERTQ (66/F2 0F 78/79, AMD) have no APX definition; Varcha
+                // PadLock (0F A6/A7, VIA/Zhaoxin) and FEMMS (0F 0E, AMD 3DNow!)
+                // have no APX definition; Varcha
                 // rejects REX2 there and accepts the REX form, as iced does.
                 if f.bytes.get(at) == Some(&0xd5)
                     && let (Some(&p), Some(&op)) = (f.bytes.get(at + 1), f.bytes.get(at + 2))
                     && p & 0x80 != 0
-                    && (matches!(op, 0xa6 | 0xa7 | 0x0e)
-                        || matches!(op, 0x78 | 0x79) && f.bytes[..at].iter().any(|&b| b == 0x66 || b == 0xf2))
+                    && matches!(op, 0xa6 | 0xa7 | 0x0e)
                 {
                     return Some("llvm-accepts-rex2-vendor-opcode");
                 }
                 if apx_sib_base101(f.bytes, f.mode) {
                     return Some("llvm-apx-sib-base101");
+                }
+                // LLVM consumed fewer bytes than the ModRM/SIB/displacement
+                // layout requires (observed with EVEX.U = 0 or B4 set).
+                if apx && evex_min_len(f.bytes, f.mode).is_some_and(|m| n < m) {
+                    return Some("llvm-apx-evex-short-modrm");
                 }
                 if let Some(field) = neutralized(f, n, apx) {
                     return Some(match field {
@@ -571,6 +718,7 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                         "evex.w" => "llvm-ignores-field.evex-w",
                         "evex.pp" => "llvm-ignores-field.evex-pp",
                         "evex.r4" => "llvm-ignores-field.evex-r4",
+                        "rex2.r4" | "rex2.x4" | "rex2.b4" => "llvm-ignores-field.rex2-extension",
                         _ => "llvm-ignores-field.several",
                     });
                 }
@@ -604,12 +752,23 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
             if oracle_name == "yaxpeax" && iced == Verdict::Reject && f.llvm != Verdict::Len(n) {
                 return Some("yaxpeax-only-accepts");
             }
+            if oracle_name == "yaxpeax" && let Some(field) = neutralized(f, n, apx) {
+                return Some(match field {
+                    "mandatory-prefix" => "yaxpeax-ignores-field.mandatory-prefix",
+                    "lock" => "yaxpeax-ignores-field.lock",
+                    "rex" => "yaxpeax-ignores-field.rex-before-escape",
+                    _ => "yaxpeax-ignores-field.other",
+                });
+            }
             None
         }
         (Some(i), Verdict::Len(n)) => {
             let vlen = i.bytes.len();
             if oracle_name == "llvm" && apx_sib_base101(f.bytes, f.mode) && n + 4 == vlen {
                 return Some("llvm-apx-sib-base101");
+            }
+            if oracle_name == "llvm" && apx && apx_base_verdict(f) == Some(Verdict::Len(vlen)) {
+                return Some("llvm-apx-length.iced-base-form-agrees");
             }
             // 64-bit near branches ignore 66 on Intel (SDM Vol. 2A, Jcc/JMP/CALL:
             // "operand size is forced to 64 bits"); LLVM decodes the AMD rel16 form.
@@ -776,6 +935,12 @@ pub fn asm_difference(
                     return Some("llvm-drops-size-prefix-on-short-branch");
                 }
             }
+            // LLVM relaxed a short branch to rel32 (redundant prefixes were
+            // dropped, so rel8 no longer reaches). Varcha spells F2 on a short
+            // JMP/Jcc `repne` and on the rel32 form `bnd`; the target is the same.
+            if has_branch && listing.replace("repne ", "bnd ") == r.replace("repne ", "bnd ") {
+                return Some("equivalent.branch-relaxation-f2-spelling");
+            }
             // LLVM MC's Intel parser in .code16 emits CALL rel32 with 66
             // (the 32-bit target then also escapes the 16-bit IP wrap).
             if ctx.mode == 16
@@ -890,6 +1055,26 @@ pub fn asm_rejection(
             }
             // A rel8-only branch (LOOPcc, JrCXZ) whose redundant prefixes
             // LLVM drops: the target no longer fits in rel8 from the new end.
+            // An imm32 printed unsigned (0x80000000-0xffffffff) on a 64-bit
+            // operation. LLVM's parser accepts only the sign-extended
+            // spelling, which its own listing uses (MSR.md notes the same).
+            if message.contains("invalid operand") || message.contains("without a size suffix") {
+                let own = match syntax {
+                    varcha::Syntax::Gas => ctx.llvm_att.as_ref().and_then(|d| d.decode(original, crate::asm::X86_ASM_IP)),
+                    _ => ctx.llvm.decode(original, crate::asm::X86_ASM_IP),
+                }
+                .map(|x| x.1)
+                .unwrap_or_default();
+                let wide = listing
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .filter_map(|w| w.strip_prefix("0x"))
+                    .filter(|h| h.len() == 8)
+                    .filter_map(|h| u64::from_str_radix(h, 16).ok())
+                    .any(|v| v >= 0x8000_0000 && own.contains(&format!("-{}", (1u64 << 32) - v)));
+                if wide {
+                    return Some("llvm-imm32-requires-signed-spelling");
+                }
+            }
             // Varcha names the 0F 18-1F hint space outside the assigned hints
             // `reservednop` (iced: Reservednop_*); assemblers have no mnemonic.
             if message.contains("invalid instruction mnemonic 'reservednop'") {

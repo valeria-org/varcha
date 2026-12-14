@@ -604,7 +604,9 @@ fn flush_asm(ctx: &Ctx, assembler: &mut llvm::Assembler, sink: &mut Sink, pendin
         for (k, it) in items.into_iter().enumerate() {
             match status.as_ref().map(|s| s[k]) {
                 Ok(llvm::WordStatus::SoftFail) => sink.count("diff.llvm.llvm-softfail-unpredictable"),
-                other => pending.push(Repro {
+                other => {
+                    sink.count("FAIL.diff.llvm");
+                    pending.push(Repro {
                     kind: "case",
                     family: c.family,
                     mode: c.mode,
@@ -619,7 +621,8 @@ fn flush_asm(ctx: &Ctx, assembler: &mut llvm::Assembler, sink: &mut Sink, pendin
                     generator: it.generator.to_string(),
                     case_seed: it.case_seed,
                     campaign_seed: c.seed,
-                }),
+                    })
+                }
             }
         }
     }
