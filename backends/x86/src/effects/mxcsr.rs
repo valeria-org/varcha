@@ -29,7 +29,8 @@ pub struct Mxcsr {
     /// DAZ applies to floating-point inputs.
     pub daz: bool,
     /// Exception flags the operation can set. `MXCSR_UE` implies that FTZ
-    /// applies. Zero with suppress-all-exceptions or embedded rounding.
+    /// applies, except for VCVTPS2PH, which ignores FTZ. Zero with
+    /// suppress-all-exceptions or embedded rounding.
     pub exceptions: u8,
     /// A transfer of the whole register: `Read` for STMXCSR and FXSAVE,
     /// `Write` for LDMXCSR and FXRSTOR, conditional for the XSAVE family,
@@ -82,7 +83,11 @@ fn class(stem: &str) -> Option<Class> {
 }
 
 const FLOATS: [&str; 6] = ["ps", "pd", "ss", "sd", "ph", "sh"];
-const INTEGERS: [&str; 10] = ["dq", "qq", "udq", "uqq", "si", "usi", "pi", "w", "uw", "i"];
+/// Integer element types. `ibs` and `iubs` are the AVX10.2 conversions that
+/// saturate to a byte in each element.
+const INTEGERS: [&str; 12] = [
+    "dq", "qq", "udq", "uqq", "si", "usi", "pi", "w", "uw", "i", "ibs", "iubs",
+];
 
 fn float(t: &str) -> bool {
     FLOATS.contains(&t.strip_suffix('x').unwrap_or(t))
@@ -99,7 +104,7 @@ fn wide(t: &str) -> u8 {
 /// reports them as an explicit unknown. See EFFECTS.md.
 pub(crate) fn unclassified(name: &str) -> bool {
     let s = name.strip_prefix('v').unwrap_or(name);
-    if saturating(s) || independent(s) {
+    if saturating(s) || byte_saturating(s) || independent(s) {
         return false;
     }
     let Some(rest) = s.strip_prefix("cvt") else {
@@ -108,14 +113,11 @@ pub(crate) fn unclassified(name: &str) -> bool {
             || s.starts_with("rcp28")
             || s.starts_with("rsqrt28");
     };
-    // AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions and the AVX10.2
-    // saturating integer conversions (destinations ending in `s`, IBS and
-    // IUBS).
-    [
-        "bf8", "hf8", "bf6", "hf6", "bf4", "uf8", "sns", "uns", "ibs",
-    ]
-    .iter()
-    .any(|t| rest.contains(t))
+    // AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, and their
+    // saturating forms (destinations ending in `s`).
+    ["bf8", "hf8", "bf6", "hf6", "bf4", "uf8", "sns", "uns"]
+        .iter()
+        .any(|t| rest.contains(t))
         || rest
             .split_once('2')
             .is_some_and(|(_, d)| d.len() > 2 && d.ends_with('s') && !float(d))
@@ -151,6 +153,27 @@ fn fp8_conversion(s: &str) -> bool {
             | "cvtbiasph2bf8s"
             | "cvtbiasph2hf8"
             | "cvtbiasph2hf8s"
+    )
+}
+
+/// AVX10.2 conversions of single- and half-precision elements to a byte
+/// integer with saturation: VCVT[T]{PS,PH}2I[U]BS. XED 65b44abb (MXCSR,
+/// class E2) and bddisasm 3.1.2 (IE and PE, class E2) report SIMD
+/// floating-point exceptions for them. LLVM 21 gives their base records no
+/// MXCSR use and no exception, but gives MXCSR to their embedded-rounding
+/// and SAE records, as it does for CVTPS2DQ and CVTTPS2DQ. They take the
+/// class of the other floating-point-to-integer conversions.
+fn byte_saturating(s: &str) -> bool {
+    matches!(
+        s,
+        "cvtps2ibs"
+            | "cvtps2iubs"
+            | "cvtph2ibs"
+            | "cvtph2iubs"
+            | "cvttps2ibs"
+            | "cvttps2iubs"
+            | "cvttph2ibs"
+            | "cvttph2iubs"
     )
 }
 
@@ -201,7 +224,14 @@ fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
             // A 32-bit integer always fits a double.
             let exact = wide(dst) == 3
                 && (matches!(src, "dq" | "udq" | "pi") || source_bits(i) == Some(32));
-            if exact { None } else { m(MXCSR_PE, true) }
+            // Half precision overflows above 65504, which every integer
+            // source except a signed word can exceed (bddisasm: OE and PE).
+            let overflow = wide(dst) == 1 && src != "w";
+            match (exact, overflow) {
+                (true, _) => None,
+                (false, true) => m(MXCSR_OE | MXCSR_PE, true),
+                (false, false) => m(MXCSR_PE, true),
+            }
         }
         _ => None,
     }
@@ -282,7 +312,7 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
     let mut m = if let Some(rest) = s.strip_prefix("cvt") {
         conversion(rest, i)?
     } else {
-        let (stem, _) = FLOATS
+        let (stem, t) = FLOATS
             .iter()
             .find_map(|t| s.strip_suffix(t).map(|stem| (stem, *t)))?;
         let c = class(stem)?;
@@ -296,7 +326,14 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
             Class::Round => {
                 let imm = immediate(i).unwrap_or(0);
                 let pe = if imm & 8 != 0 { 0 } else { MXCSR_PE };
-                (MXCSR_IE | pe, imm & 4 != 0)
+                // A half-precision RNDSCALE result can be 2^-15, below the
+                // smallest normal (bddisasm: IE, UE and PE).
+                let ue = if stem == "rndscale" && wide(t) == 1 {
+                    MXCSR_UE
+                } else {
+                    0
+                };
+                (MXCSR_IE | pe | ue, imm & 4 != 0)
             }
         };
         Mxcsr {
@@ -309,6 +346,13 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
     if name.ends_with("ps2ph") {
         // VCVTPS2PH takes RC from MXCSR only when imm8 bit 2 is set.
         m.rounding = immediate(i).is_some_and(|v| v & 4 != 0);
+    }
+    if s == "cvtph2ps" {
+        // The F16C conversion and its EVEX form raise only IE and ignore
+        // DAZ, measured on a Core Ultra 7 265 (bddisasm: IE). VCVTPH2PSX
+        // keeps the widening class.
+        m.exceptions = MXCSR_IE;
+        m.daz = false;
     }
     // EVEX embedded rounding implies SAE. Plain SAE keeps the rounding.
     match ((i.modifiers & ROUNDING) >> 21, i.modifiers & EVEX != 0) {
