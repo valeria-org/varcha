@@ -66,6 +66,9 @@ pub fn flags(i: &Instruction<'_>, cl: Option<u8>) -> FlagInfo {
         // POPF and IRET can leave IF unchanged according to CPL and IOPL.
         // CLI and STI can update VIF instead of IF under PVI or VME.
         0x9d | 0xcf | 0xfa | 0xfb => IF,
+        // A trap gate keeps IF, protected-mode delivery keeps AC and INTO
+        // traps only with OF set.
+        0xcc..=0xce | 0xf1 => changed,
         // SYSCALL in 64-bit mode clears just the tracked flags selected by
         // IA32_FMASK / SFMASK. A zero mask preserves every tracked flag.
         0x105 if i.profile.mode == 64 => changed,
@@ -287,7 +290,15 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
         (0x07 | 0x0f | 0x17 | 0x1f | 0x1a1 | 0x1a9, _) => e.reads = 0,
         (0..=0x3d, _) => alu(i, &mut e, (op >> 3) as u8, false),
         (0xe4 | 0xe5 | 0xec | 0xed, _) => e.reads = 2,
-        (0xce, _) => e.read = OF,
+        (0xcc..=0xce | 0xf1, _) => {
+            // INT3, INT n, INTO and INT1 push the flags image. Delivery
+            // through an interrupt gate clears IF, and in real-address
+            // mode also AC (SDM INT n). TF, NT, RF and VM, which these
+            // masks do not track, are cleared as well. INTO reads OF.
+            e.writes = 0;
+            e.read = STATUS | IF | DF | AC;
+            e.cleared = IF | if i.profile.mode == 16 { AC } else { 0 };
+        }
         (0x9c, _) => e.read = STATUS | IF | DF | if width(i) > 16 { AC } else { 0 },
         (0x9d | 0xcf, _) => e.written = STATUS | IF | DF | if width(i) > 16 { AC } else { 0 },
         (0x80..=0x83, _) => alu(i, &mut e, g, false),
@@ -482,6 +493,10 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
                         e.undefined = STATUS;
                     }
                 }
+            } else if i.modifiers & NDD == 0 {
+                // A masked count of zero is no operation (SDM SHLD/SHRD):
+                // the destination keeps its value and is not written.
+                e.writes = 0;
             }
         }
         (0xc0 | 0xc1 | 0xd0..=0xd3, _) => shift(i, cl, g, &mut e),

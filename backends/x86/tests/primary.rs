@@ -63,7 +63,12 @@ fn legacy_shapes_are_visible_even_when_unavailable() {
                 (f.read, f.written, f.undefined),
                 (AF, CF | AF, STATUS & !(CF | AF))
             ),
-            0xce => assert_eq!((j.flow, f.read), (Flow::Trap, OF)),
+            // INTO tests OF and pushes the flags image. Delivery through an
+            // interrupt gate clears IF.
+            0xce => assert_eq!(
+                (j.flow, f.read, f.cleared),
+                (Flow::Trap, STATUS | IF | DF | AC, IF)
+            ),
             _ => {}
         }
     }
