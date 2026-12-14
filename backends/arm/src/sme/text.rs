@@ -1,5 +1,5 @@
 use super::*;
-use crate::print::reg;
+use crate::print::{out, reg};
 use core::fmt::{self, Write};
 use fields::{Address as Addr, Pred};
 use varcha_core::printing::{Printer, Role};
@@ -7,18 +7,27 @@ use varcha_core::printing::{Printer, Role};
 fn suffix(size: u8) -> &'static str {
     (&[".b", ".h", ".s", ".d", ".q", ""])[size as usize]
 }
+fn predicate(o: &mut Printer<'_, '_>, bank: &str, n: u16, suffix: &str) -> fmt::Result {
+    o.group(Role::Register, |o| {
+        o.write_str(bank)?;
+        out::digits(o, n.into())?;
+        o.write_str(suffix)
+    })
+}
 fn tile(o: &mut Printer<'_, '_>, id: u16, size: u8, orient: &str) -> fmt::Result {
     let n = tile_index(id).ok_or(fmt::Error)?;
-    o.tag(
-        Role::Register,
-        format_args!("za{n}{orient}{}", suffix(size)),
-    )
+    o.group(Role::Register, |o| {
+        o.write_str("za")?;
+        out::digits(o, n.into())?;
+        o.write_str(orient)?;
+        o.write_str(suffix(size))
+    })
 }
 fn zero(o: &mut Printer<'_, '_>, a: Operand<'_>) -> fmt::Result {
     o.write_char('{')?;
     match a {
-        Reg(ZT0) => o.tag(Role::Register, format_args!("zt0"))?,
-        Imm(255) => o.tag(Role::Register, format_args!("za"))?,
+        Reg(ZT0) => out::text(o, Role::Register, "zt0")?,
+        Imm(255) => out::text(o, Role::Register, "za")?,
         Imm(mask @ 0..=254) => {
             let s = if mask == 0x55 || mask == 0xaa {
                 H
@@ -50,7 +59,11 @@ fn list(o: &mut Printer<'_, '_>, id: u16, size: u8, count: u8, stride: u8) -> fm
     let start = id as u8 - 96;
     let z = |o: &mut Printer<'_, '_>, k: u8| {
         let n = (start + k * stride) & 31;
-        o.tag(Role::Register, format_args!("z{n}{}", suffix(size)))
+        o.group(Role::Register, |o| {
+            o.write_char('z')?;
+            out::digits(o, n.into())?;
+            o.write_str(suffix(size))
+        })
     };
     if count == 1 {
         return z(o, 0);
@@ -78,12 +91,12 @@ fn address(o: &mut Printer<'_, '_>, m: Memory, addr: Addr) -> fmt::Result {
             reg(o, m.index, true)?;
             if s != 0 {
                 o.write_str(", lsl #")?;
-                o.unsigned(s.into())?;
+                out::unsigned(o, s.into())?;
             }
         }
     } else if m.displacement != 0 {
         o.write_str(", #")?;
-        o.signed(Role::Displacement, m.displacement, false)?;
+        out::signed(o, Role::Displacement, m.displacement, false)?;
         o.write_str(", mul vl")?;
     }
     o.write_char(']')
@@ -104,13 +117,14 @@ fn slice(
     reg(o, w, true)?;
     o.write_str(", ")?;
     o.operand(at + 1);
-    o.unsigned(k)?;
+    out::unsigned(o, k)?;
     if count > 1 {
         o.write_char(':')?;
-        o.unsigned(k.checked_add(u64::from(count) - 1).ok_or(fmt::Error)?)?;
+        out::unsigned(o, k.checked_add(u64::from(count) - 1).ok_or(fmt::Error)?)?;
     }
     if vgx != 0 {
-        write!(o, ", vgx{vgx}")?
+        o.write_str(", vgx")?;
+        o.write_str(out::decimal(vgx.into(), &mut [0; 20]))?
     }
     o.write_char(']')
 }
@@ -126,7 +140,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
     } else {
         f.name
     };
-    o.tag(Role::Mnemonic, format_args!("{name}"))?;
+    out::text(o, Role::Mnemonic, name)?;
     let mut n = 0;
     while n < 5 && !matches!(f.args[n], End) {
         if let Kind::State(start) = f.kind {
@@ -137,9 +151,9 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 o.separator(true)?;
                 o.operand(n);
                 let r = (&["svcrsm", "svcrza", "svcrsmza"])[mask as usize - 1];
-                o.tag(Role::Register, format_args!("{r}"))?;
+                out::text(o, Role::Register, r)?;
                 o.write_str(", #")?;
-                return o.unsigned(start.into());
+                return out::unsigned(o, start.into());
             }
             if mask != 3 {
                 o.separator(true)?;
@@ -162,27 +176,27 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
         } = f.kind
             && n == at as usize
         {
-            o.tag(Role::Register, format_args!("za{}", suffix(size)))?;
+            o.group(Role::Register, |o| {
+                o.write_str("za")?;
+                o.write_str(suffix(size))
+            })?;
             slice(o, i, n, count, vgx)?;
             n += 2;
             continue;
         }
         match (f.args[n], i.operands[n]) {
             (Fixed(ZA), Reg(ZA)) => {
-                o.tag(Role::Register, format_args!("za"))?;
+                out::text(o, Role::Register, "za")?;
                 slice(o, i, n + 1, 1, 0)?;
                 n += 2;
             }
-            (Fixed(ZT0), Reg(ZT0)) => o.tag(Role::Register, format_args!("zt0"))?,
+            (Fixed(ZT0), Reg(ZT0)) => out::text(o, Role::Register, "zt0")?,
             (X(..) | W(..), Reg(r)) => reg(o, r, true)?,
             (P(_, Pred::Pair(s) | Pred::WrappingPair(s)), Reg(r @ 128..=143)) => {
                 o.write_char('{')?;
-                o.tag(Role::Register, format_args!("p{}{}", r - 128, suffix(s)))?;
+                predicate(o, "p", r - 128, suffix(s))?;
                 o.write_str(", ")?;
-                o.tag(
-                    Role::Register,
-                    format_args!("p{}{}", (r - 127) & 15, suffix(s)),
-                )?;
+                predicate(o, "p", (r - 127) & 15, suffix(s))?;
                 o.write_char('}')?;
             }
             (P(_, p), Reg(r @ 128..=143)) => {
@@ -196,7 +210,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 } else {
                     ""
                 };
-                o.tag(Role::Register, format_args!("{name}{}{s}", r - 128))?;
+                predicate(o, name, r - 128, s)?;
                 match p {
                     Pred::Merge => o.write_str("/m")?,
                     Pred::Zero | Pred::CounterZero => o.write_str("/z")?,
@@ -238,15 +252,15 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             (Address(addr), Mem(m)) => address(o, m, addr)?,
             (Signed6, Signed(v)) => {
                 o.write_char('#')?;
-                o.signed(Role::Immediate, v, false)?
+                out::signed(o, Role::Immediate, v, false)?
             }
             (Shift(..), Imm(v)) => {
                 o.write_char('#')?;
-                o.unsigned(v)?
+                out::unsigned(o, v)?
             }
             (Length(_), Imm(v)) => {
                 o.write_str("vlx")?;
-                o.unsigned(v)?
+                out::unsigned(o, v)?
             }
             _ => return Err(fmt::Error),
         }
@@ -258,7 +272,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             if f.kind != Kind::MoveTableVector || v != 0 {
                 o.operand(n);
                 o.write_char('[')?;
-                o.unsigned(v)?;
+                out::unsigned(o, v)?;
                 if f.kind == Kind::MoveTableVector {
                     o.write_str(", mul vl")?;
                 }

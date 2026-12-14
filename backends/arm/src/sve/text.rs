@@ -1,5 +1,5 @@
 use super::*;
-use crate::print::reg;
+use crate::print::{out, reg};
 use core::fmt::{self, Write};
 use varcha_core::printing::{Printer, Role};
 
@@ -13,7 +13,12 @@ fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
         _ => return Err(fmt::Error),
     };
     let suffix = (&["b", "h", "s", "d", "q"])[usize::from(s)];
-    o.tag(Role::Register, format_args!("{bank}{n}.{suffix}"))
+    o.group(Role::Register, |o| {
+        o.write_char(bank)?;
+        out::digits(o, n.into())?;
+        o.write_char('.')?;
+        o.write_str(suffix)
+    })
 }
 
 fn list(o: &mut Printer<'_, '_>, id: u16, s: u8, n: u8) -> fmt::Result {
@@ -42,11 +47,11 @@ fn address(o: &mut Printer<'_, '_>, m: Memory, addr: transfer::Access) -> fmt::R
         reg(o, m.index, true)?;
         if m.scale > 1 {
             o.write_str(", lsl #")?;
-            o.unsigned(m.scale.trailing_zeros().into())?;
+            out::unsigned(o, m.scale.trailing_zeros().into())?;
         }
     } else if m.displacement != 0 {
         o.write_str(", #")?;
-        o.signed(Role::Displacement, m.displacement, false)?;
+        out::signed(o, Role::Displacement, m.displacement, false)?;
         if addr.vl_scaled() {
             o.write_str(", mul vl")?;
         }
@@ -69,14 +74,14 @@ fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> f
             }
             if scaled {
                 o.write_str(" #")?;
-                o.unsigned(m.scale.trailing_zeros().into())?;
+                out::unsigned(o, m.scale.trailing_zeros().into())?;
             }
         }
         VectorAddress::Immediate => {
             register(o, m.base, addr.elem)?;
             if m.displacement != 0 {
                 o.write_str(", #")?;
-                o.signed(Role::Displacement, m.displacement, false)?;
+                out::signed(o, Role::Displacement, m.displacement, false)?;
             }
         }
         VectorAddress::Scalar => {
@@ -93,14 +98,20 @@ fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> f
 fn pattern(o: &mut Printer<'_, '_>, n: u64) -> fmt::Result {
     match n {
         0 => o.write_str("pow2"),
-        1..=8 => write!(o, "vl{n}"),
-        9..=13 => write!(o, "vl{}", 1u16 << (n - 5)),
+        1..=8 => {
+            o.write_str("vl")?;
+            o.write_str(out::decimal(n, &mut [0; 20]))
+        }
+        9..=13 => {
+            o.write_str("vl")?;
+            o.write_str(out::decimal(1 << (n - 5), &mut [0; 20]))
+        }
         29 => o.write_str("mul4"),
         30 => o.write_str("mul3"),
         31 => o.write_str("all"),
         _ => {
             o.write_char('#')?;
-            o.unsigned(n)
+            out::unsigned(o, n)
         }
     }
 }
@@ -129,7 +140,7 @@ fn adr(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
     if shift != 0 {
         o.operand(3);
         o.write_str(" #")?;
-        o.unsigned(shift)?;
+        out::unsigned(o, shift)?;
     }
     o.write_char(']')
 }
@@ -181,7 +192,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             _ => (),
         }
     }
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     if perm::is_adr(i.code) {
         return adr(i, o);
     }
@@ -209,7 +220,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
         if let (Part(_), Imm(index)) = (*arg, value) {
             o.operand(n);
             o.write_char('[')?;
-            o.unsigned(index)?;
+            out::unsigned(o, index)?;
             o.write_char(']')?;
             continue;
         }
@@ -248,7 +259,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     if !matches!(f.args[2], PermImm(perm::Immediate::Portion(0))) {
                         o.operand(2);
                         o.write_char('[')?;
-                        o.unsigned(index)?;
+                        out::unsigned(o, index)?;
                         o.write_char(']')?;
                     }
                 }
@@ -261,7 +272,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 };
                 o.operand(n + 1);
                 o.write_char('[')?;
-                o.unsigned(lane)?;
+                out::unsigned(o, lane)?;
                 o.write_char(']')?;
             }
             (Float(_, kind), Imm(_)) => {
@@ -304,21 +315,21 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     "",
                 ])[k as usize];
                 if aliases && !name.is_empty() {
-                    o.tag(Role::Keyword, name)?;
+                    out::text(o, Role::Keyword, name)?;
                 } else {
                     o.write_char('#')?;
-                    o.unsigned(k)?;
+                    out::unsigned(o, k)?;
                 }
             }
             (Indirect(addr), Mem(m)) => vector_address(o, m, addr)?,
             (Pattern, Imm(k)) => pattern(o, k)?,
             (Multiplier, Imm(k)) => {
                 o.write_str("mul #")?;
-                o.unsigned(k)?;
+                out::unsigned(o, k)?;
             }
             (PermImm(perm::Immediate::Mask(_)), Imm(v)) => {
                 o.write_char('#')?;
-                o.hex(v)?;
+                out::hex(o, v)?;
             }
             (
                 UImm(..)
@@ -337,14 +348,17 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 };
                 let fold = shifted && aliases && k != 0;
                 o.write_char('#')?;
-                o.integer(if fold {
-                    k.checked_mul(256).ok_or(fmt::Error)?
-                } else {
-                    k
-                })?;
+                out::integer(
+                    o,
+                    if fold {
+                        k.checked_mul(256).ok_or(fmt::Error)?
+                    } else {
+                        k
+                    },
+                )?;
                 if shifted && !fold {
                     o.write_str(", lsl #")?;
-                    o.unsigned(8)?;
+                    out::unsigned(o, 8)?;
                 }
             }
             _ => return Err(fmt::Error),

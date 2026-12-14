@@ -2,8 +2,9 @@
 //! word is processed repeatedly in isolation, so branch history is warm:
 //! the result finds slow paths rather than measuring stream throughput.
 //!
-//! Usage: profile DIR STREAM [JOB] [TOP]
-//! JOB is compact, ops, expand or print (default compact).
+//! Usage: profile DIR STREAM [JOB] [TOP] [kind]
+//! JOB is compact, ops, expand or print (default compact). With `kind` the
+//! rows group by the record's internal layout kind instead of the mnemonic.
 use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Instant;
@@ -22,7 +23,8 @@ fn main() {
         .unwrap();
     let d = CompactDecoder::new(FULL).unwrap();
     let mut text = String::new();
-    let mut groups: BTreeMap<&'static str, (f64, usize)> = BTreeMap::new();
+    let by_kind = args.get(5).is_some_and(|a| a == "kind");
+    let mut groups: BTreeMap<String, (f64, usize)> = BTreeMap::new();
     let mut total = 0.0;
     const REPS: u32 = 200;
     for (k, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
@@ -30,7 +32,11 @@ fn main() {
         let Ok((v, _)) = d.read(word, ip, State::default(), true) else {
             continue;
         };
-        let mnemonic = v.mnemonic();
+        let key = if by_kind {
+            format!("kind {}", v.inst().to_bits()[3] & 0xff)
+        } else {
+            v.mnemonic().to_string()
+        };
         let mut best = f64::MAX;
         for _ in 0..3 {
             let t = Instant::now();
@@ -56,12 +62,15 @@ fn main() {
             best = best.min(t.elapsed().as_nanos() as f64 / f64::from(REPS));
         }
         total += best;
-        let g = groups.entry(mnemonic).or_default();
+        let g = groups.entry(key).or_default();
         g.0 += best;
         g.1 += 1;
     }
     let n: usize = groups.values().map(|g| g.1).sum();
-    println!("{name} {job}: {n} words, mean {:.2} ns warm", total / n as f64);
+    println!(
+        "{name} {job}: {n} words, mean {:.2} ns warm",
+        total / n as f64
+    );
     let mut rows: Vec<_> = groups.into_iter().collect();
     rows.sort_by(|a, b| b.1.0.partial_cmp(&a.1.0).unwrap());
     println!("mnemonic,words,mean_ns,share");
