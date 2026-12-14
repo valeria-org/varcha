@@ -28,7 +28,7 @@ The [native vector index](../../benchmarks/vector-index/README.md) shares immuta
 
 The [vector selection audit](VECTOR-SELECT.md) checked 93,527 XED inputs spanning all 3,614 public vector form IDs. Automatic selection needed an explicit width for 581 inputs and produced shorter encodings than the original canonical bytes on 3,359. XED supplied the starting forms and boundaries. Reassembly checks compare the operands and effects in Varcha.
 
-The [encoder comparison](ENCODER.md) covers 97,628 eligible iced examples from nine files. Of 94,935 direct checked builds, 94,865 matched the expected bytes. The other 70 differ in ignored EVEX rounding fields or a retained address-size override. Varcha refused 2,693 inputs. Explicit operand corrections permitted another 652 builds. The remaining 2,041 representations were still invalid after applying the reference output.
+The [encoder comparison](ENCODER.md) covers 97,628 eligible iced examples from nine files. Of 94,935 direct checked builds, 94,865 matched the expected bytes. The other 70 differ in ignored EVEX rounding fields or a retained address-size override. Varcha refused 2,693 inputs. Explicit operand corrections permitted another 652 builds. The remaining 2,041 representations were still invalid after applying the reference output. [Each refusal has one asserted structural reason](ENCODER.md#why-each-input-is-refused), such as a reserved MVEX selector, zeroing with a memory destination or a reserved control register.
 
 The [AMD64 scalar memory relocation comparison](BLOCKS.md#scalar-memory) tested 72,036 layouts. Both engines reached the same targets on 48,024 and rejected 24,012. All successful outputs matched except for 480 equivalent prefix reorderings. The [vector comparison](BLOCKS.md#vector-memory) tested another 124,758 layouts using 2,796 iced codes. Both encoders produced identical bytes for 83,172 and rejected 41,586. A separate [APX and REX2 check](BLOCKS.md#apx-and-rex2) covers 34,258 layouts. XED verified all 8,128 distinct outputs.
 
@@ -85,6 +85,10 @@ The [immediate double shift comparison](FLAGS.md#immediate-double-shifts) verifi
 [x87 condition codes](INSTRUCTION-INFO.md) expose status-word reads, writes, clears, undefined bits and the C1 source independently of RFLAGS. Of 1,459 XED witnesses, 1,447 agree directly on changes and undefined bits. Three FNOP cases follow the Intel manual and nine historical cases remain unclassified. The comparison with iced separately covers 182 rows, with 157 direct matches.
 
 The [GAS memory tests](FORMAT.md) reassembled 7,236 listings with GNU as, including legacy descriptor, bit-test and absolute address widths.
+
+## Per-form metadata and encoding
+
+[`op_info`](OPINFO.md) derives OpCodeInfo-style metadata for every form ID from Varcha's own recipes, encoder and decoder, and `forms` enumerates the IDs of a profile. The [unit round trip](OPINFO.md#every-form-encodes-and-decodes-back) builds a register and a memory representative of every form of ten dialect profiles, 4,595, 4,594 and 8,213 IDs in 16-, 32- and 64-bit mode, and requires an identical canonical decode. It found two encoder-only IDs, now rejected. Every XED-witnessed ID builds except two structural-only forms. The [iced comparison](OPINFO.md#comparison-with-iced) matched 12,317 of 13,176 mode, code and form pairs in every field, covering 4,915 of 4,936 iced codes. The other 856 pairs differ for 30 reviewed reasons, mostly CPUID columns audited against XED and form-ID granularity. Nothing is open.
 
 ## Measurements
 
