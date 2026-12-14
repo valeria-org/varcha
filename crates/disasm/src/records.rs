@@ -193,7 +193,7 @@ impl NativeRecord {
     }
     /// The general record under `profile`. `source` supplies the original
     /// bytes, or an empty slice for an edited record. x86 records leave the
-    /// effects empty; use [`x86_effects`] for them.
+    /// effects empty; use `x86_effects` for them.
     pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
         match self {
             #[cfg(feature = "x86")]

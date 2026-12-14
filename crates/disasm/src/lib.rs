@@ -1,9 +1,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! Feature-selected, zero-allocation instruction streams.
 //!
 //! This facade re-exports the shared types of `varcha-core`, the enabled
-//! backends as [`x86`] and [`arm`], and adds streams, runtime dispatch,
+//! backends as `x86` and `arm`, and adds streams, runtime dispatch,
 //! snapshots, layout and relocation. No target is enabled by default: select
 //! `x86`, `arm` or `targets`, and the `format`, `info`, `encode`, `asm` and
 //! `relocate` operations, or `all`. Nothing allocates unless `alloc` or `std`
@@ -11,8 +12,8 @@
 //!
 //! Decode with a [`Decoder`], [`visit`] or [`step`]; read compact views with
 //! [`CompactStream`] or [`visit_compact`]; read owned records with
-//! [`visit_records`]; and choose the target at run time with
-//! [`NativeDecoder`]. All streams share the cursor contract of
+//! [`visit_records`]; and, with a target enabled, choose the target at run
+//! time with `NativeDecoder`. All streams share the cursor contract of
 //! [`Checkpoint`]: a failure leaves the cursor on the first instruction that
 //! was not accepted.
 //!
