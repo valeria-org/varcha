@@ -7,7 +7,7 @@ The default `Widen` policy keeps the requested branch width until a transfer nee
 Choose `Relax`, `RelaxDirect` or `RelaxIndirect` for the corresponding policy with an initial shortening pass. The API accepts the same blocks, explicit references and external symbols. The change is local to this layout. The source instruction retains its original byte span.
 
 - Direct JMP, Jcc, Knights Corner JKcc and XBEGIN try a shorter displacement. The original form must be recoverable by promotion. Operand-size overrides on short branches preserve their IP arithmetic. A CALL retains its return-address width.
-- In long mode, eligible [scalar](#scalar-memory), [vector](#vector-memory) and [APX](#apx-and-rex2) memory operations try RIP-relative addressing first. If the displacement does not fit, the 32-bit address calculation is available for targets below 4 GiB. The original absolute target is retained unless a reference explicitly binds that operand to a label.
+- In long mode, eligible [scalar](#scalar-memory), [vector](#vector-memory) and [APX](#apx-and-rex2) memory operations try RIP-relative addressing first. If the displacement does not fit, the 32-bit address calculation is available for targets below 4 GiB. A target that starts a moved instruction follows it, as [data addresses in moved code](#data-addresses-in-moved-code) describe. Any other absolute target is retained unless a reference explicitly binds that operand to a label.
 - Layout recalculates addresses, labels, widths and alignment each pass. It widens a candidate only after preceding sizes have settled. The result is a valid layout with no global minimum-size guarantee. The mapping's `widened` field describes promotion from the initial candidate. Compare `source_len` and the final length for net size changes.
 - In 16-, 32- and 64-bit modes, `Direct` and `Indirect` support [LOOP, LOOPE, LOOPNE](https://www.felixcloutier.com/x86/loop:loopcc) and the JCXZ family. The original predicate runs once, with its counter width preserved. Fallthrough skips the transfer. The last jump uses the native displacement width for the mode. Only that transfer binds the user's label. The x86-64 indirect case binds the address literal instead. The direct rule excludes operand-size overrides that change IP arithmetic.
 
@@ -49,17 +49,34 @@ The label's address replaces the operand's value; there is no addend. [`x86::set
 
 A label after the IP wrap in a block that starts inside the 16- or 32-bit address space takes its address after the wrap, for branches and absolute fields alike, as a branch's own IP arithmetic does. A lifted block keeps linear addresses, and imported symbol addresses are used as given. The fixup is `FieldKind::Absolute` with `base` and `address_bits` zero. Its `target` is the address the decoded operand supplies at full width, and its offset and length cover the field, which for a far pointer is the offset alone. A reference to an absolute operand labels only that field. Other fields of the same instruction report no label. Layout sizes, binds and range-checks every reference before writing any byte.
 
-### Absolute addresses in moved code
+### Data addresses in moved code
 
-`relocate`, `relocate_owned` and layouts of decoded statements move instructions that keep their source span. For these the rule is:
+`relocate`, `relocate_owned` and layouts of decoded statements move instructions that keep their source span. Their data references follow the rule of iced's block encoder, which [re-points](https://github.com/valeria-org/iced/blob/eb021de2c9296bd3916fbc0645de1882d766aa33/src/rust/iced-x86/src/block_enc/instr/ip_relmem_instr.rs) an IP-relative operand at the moved instruction that starts at its target:
 
-* An absolute data address that names a moved instruction start follows that instruction to its new place, including after earlier instructions change size. One inside a moved instruction, including the low bytes a wrapped source instruction occupies, fails with `Context`. Any other address stays. If the new address does not fit the field, layout reports `Range`.
-* Only addresses in the code's own segment move. In 32- and 64-bit code CS, DS, ES and SS share base zero: the flat model, which long mode makes architectural. FS and GS have their own bases and never move. 16-bit code uses separate segments, so only an explicit CS override addresses the code there. An address computation by LEA follows the same rule.
+* A RIP- or EIP-relative target, or an absolute data address, that names a moved instruction start follows that instruction to its new place, including after earlier instructions change size. Any other address stays, including one inside a moved instruction and the low bytes a wrapped source instruction occupies. A kept or moved target that the field cannot reach reports `Range`: a RIP-relative displacement beyond ±2 GiB, an EIP-relative target at or above 4 GiB, or an absolute address beyond its field.
+* Branch targets keep their stricter rule: one inside a moved instruction fails with `Context`, since a jump there cannot be preserved.
+* Only absolute addresses in the code's own segment move. In 32- and 64-bit code CS, DS, ES and SS share base zero: the flat model, which long mode makes architectural. FS and GS have their own bases and never move. 16-bit code uses separate segments, so only an explicit CS override addresses the code there. An address computation by LEA follows the same rule. IP-relative memory exists only in long mode.
 * Address immediates and far pointers stay. An immediate need not be an address, and a far pointer's selector names a segment whose base layout does not know. Bind a label to move either.
-* RIP- and EIP-relative data keep their absolute targets, as described under [relaxation](#relaxation). The four C4 streams contain 9,407 RIP-relative operands that point into their own address ranges. Redirecting them would change every `relocate_digest` result.
-* An implicitly moved address reports no fixup record. Record counts are unchanged.
+* An implicitly moved address reports no new fixup. IP-relative fields are reported as before, and record counts are unchanged.
 
-The [moved-code test](../../crates/disasm/tests/x86_relocation_kinds.rs) checks each rule in all three modes, including a widened branch before the moved address, moffs and 67h forms, the six segment overrides, the IP wrap and the agreement of `relocate` with `relocate_owned`.
+Reporting `Context` for a data address inside a moved instruction was considered and rejected. The four C4 streams contain 429 RIP-relative targets inside instructions (236 in the backend stream, 34 in the C++ stream, 159 in the held-out stream), mostly LEA and MOVUPS operands whose targets coincide with the middle of other instructions. They would have made three of the four streams unrelocatable, and iced keeps them.
+
+The [moved-code test](../../crates/disasm/tests/x86_relocation_kinds.rs) checks each rule in all three modes, including a widened branch before the moved target, RIP and EIP forms, LEA and vector loads, moffs and 67h absolute forms, the six segment overrides, the IP wrap and the agreement of `relocate` with `relocate_owned`.
+
+[`relocate_compare`](../../benchmarks/c4/src/bin/relocate_compare.rs) moves each C4 stream to the three `relocate_digest` placements with Varcha and with iced's `BlockEncoder`, decodes both outputs and checks every original instruction with a near branch or IP-relative memory target. In all 12 relocations both engines point at the relocated copy of the same instruction or both keep the original address:
+
+| Stream | Instructions | Byte-identical | Branch targets follow / keep | IP-relative targets follow / keep |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 282 | 282 | 44 / 0 | 3 / 0 |
+| Rust backend | 103,117 | 98,827 | 21,709 / 1 | 3,315 / 236 |
+| C++ client | 79,790 | 77,927 | 12,134 / 0 | 380 / 34 |
+| Held-out Rust | 120,891 | 119,277 | 21,148 / 0 | 5,730 / 159 |
+
+The counts are the same at each placement, with no other difference class. The kept branch target lies outside the stream. Bytes differ where the layouts differ. Most differing instructions are branches and LEAs of equal length whose displacement reaches the same target from a shifted place. Varcha also encodes the zero displacement of long NOPs canonically without a disp32, so they take 6 or 5 bytes where iced keeps 10 or 9, and iced shortens some near JMPs that Varcha's default `Widen` policy keeps. 385, 944 and 131 instructions of the three larger streams differ in length.
+
+```powershell
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin relocate_compare -- target\inputs
+```
 
 ### LLVM comparison
 

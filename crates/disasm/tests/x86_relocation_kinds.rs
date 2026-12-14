@@ -5,8 +5,9 @@
 //! `Yes` kinds must lay out, decode to the bound address and report the
 //! expected fixup; `NotApplicable` kinds have no encoding in that mode and
 //! must be refused. BLOCKS.md lists the same table. Further tests check
-//! how relocation treats absolute addresses in moved code, and an ignored
-//! test compares every absolute kind with LLVM MC and LLD.
+//! how relocation treats IP-relative and absolute data addresses in moved
+//! code, and an ignored test compares every absolute kind with LLVM MC and
+//! LLD.
 #![cfg(all(feature = "x86", feature = "asm", feature = "alloc"))]
 use varcha::x86::{self, Assembler, Condition, Mnemonic, Modifiers as M, Register};
 use varcha::{
@@ -1088,14 +1089,15 @@ fn moved(p: Profile, bytes: &[u8], ip: u64, base: u64) -> Outcome<Vec<u8>> {
     Ok(bytes_owned)
 }
 
-/// In moved code, an absolute data address that names a moved instruction
-/// start follows that instruction, one inside a moved instruction fails
-/// with `Context` and any other stays. Only addresses in the code's own
-/// segment move: CS, DS, ES and SS in 32- and 64-bit code, an explicit CS
-/// override in 16-bit code. Immediates, far pointers and PC-relative data
-/// keep their values.
+/// In moved code, a data address that names a moved instruction start
+/// follows that instruction and any other stays, including one inside a
+/// moved instruction, as in iced's block encoder. This holds for RIP- and
+/// EIP-relative targets and for absolute addresses in the code's own
+/// segment: CS, DS, ES and SS in 32- and 64-bit code, an explicit CS
+/// override in 16-bit code. Immediates and far pointers keep their values.
+/// Legacy modes have no IP-relative memory.
 #[test]
-fn absolute_addresses_in_moved_code() {
+fn data_addresses_in_moved_code() {
     let p32 = profile(32);
     let at = |bytes: &[u8]| moved(p32, bytes, 0x40_1000, 0x50_0000);
     // moffs and ModRM addresses of the following NOP.
@@ -1131,14 +1133,9 @@ fn absolute_addresses_in_moved_code() {
     // An address outside the moved code stays.
     let outside = [0xa1, 0, 0x20, 0x40, 0, 0x90];
     assert_eq!(at(&outside).unwrap(), outside);
-    // An address inside a moved instruction cannot follow it.
-    assert_eq!(
-        at(&[0xa1, 0x02, 0x10, 0x40, 0, 0x90]).unwrap_err(),
-        varcha::Failure {
-            statement: 0,
-            reason: Error::Context
-        }
-    );
+    // An address inside a moved instruction stays.
+    let inside = [0xa1, 0x02, 0x10, 0x40, 0, 0x90];
+    assert_eq!(at(&inside).unwrap(), inside);
     // Immediates and far pointers are not known to be addresses.
     let push = [0x68, 0x05, 0x10, 0x40, 0, 0x90];
     assert_eq!(at(&push).unwrap(), push);
@@ -1185,10 +1182,58 @@ fn absolute_addresses_in_moved_code() {
     );
     let gs = [0x65, 0x8b, 0x04, 0x25, 0x08, 0x10, 0, 0, 0x90];
     assert_eq!(moved(p64, &gs, 0x1000, 0x2000).unwrap(), gs);
-    // RIP-relative data keeps its absolute target: MOV EAX, [0x1006].
+    // RIP-relative data follows the NOP: MOV EAX, [0x1006].
+    let rip = [0x8b, 0x05, 0, 0, 0, 0, 0x90];
+    assert_eq!(moved(p64, &rip, 0x1000, 0x2000).unwrap(), rip);
+    // Across a branch that widens, to the NOP before it: the displacement
+    // grows by the branch's three extra bytes.
+    let before = [0x90, 0xeb, 0x7f, 0x8b, 0x05, 0xf7, 0xff, 0xff, 0xff, 0x90];
+    let out = moved(p64, &before, 0x1000, 0x2000).unwrap();
+    assert_eq!(out[1], 0xe9);
+    assert_eq!(out[6..], [0x8b, 0x05, 0xf4, 0xff, 0xff, 0xff, 0x90]);
+    // Inside the MOV itself, or outside the moved code, the target stays.
     assert_eq!(
-        moved(p64, &[0x8b, 0x05, 0, 0, 0, 0, 0x90], 0x1000, 0x2000).unwrap(),
-        [0x8b, 0x05, 0, 0xf0, 0xff, 0xff, 0x90]
+        moved(
+            p64,
+            &[0x8b, 0x05, 0xfd, 0xff, 0xff, 0xff, 0x90],
+            0x1000,
+            0x2000
+        )
+        .unwrap(),
+        [0x8b, 0x05, 0xfd, 0xef, 0xff, 0xff, 0x90]
+    );
+    assert_eq!(
+        moved(p64, &[0x8b, 0x05, 0xfa, 0x3f, 0, 0, 0x90], 0x1000, 0x2000).unwrap(),
+        [0x8b, 0x05, 0xfa, 0x2f, 0, 0, 0x90]
+    );
+    // A kept target beyond the RIP-relative reach reports Range.
+    assert_eq!(
+        moved(
+            p64,
+            &[0x8b, 0x05, 0xfa, 0x3f, 0, 0, 0x90],
+            0x1000,
+            0x7000_0000_0000
+        )
+        .unwrap_err()
+        .reason,
+        Error::Range
+    );
+    // EIP-relative (67h) targets follow modulo 2^32 and must fit 32 bits.
+    let eip = [0x67, 0x8b, 0x05, 0, 0, 0, 0, 0x90];
+    assert_eq!(moved(p64, &eip, 0x1000, 0x8000_0000).unwrap(), eip);
+    assert_eq!(
+        moved(p64, &eip, 0x1000, 0x1_0000_0000).unwrap_err().reason,
+        Error::Range
+    );
+    // Other IP-relative operations move the same way: LEA and a vector load.
+    let lea = [0x48, 0x8d, 0x05, 0, 0, 0, 0, 0x90];
+    assert_eq!(moved(p64, &lea, 0x1000, 0x7fff_0000).unwrap(), lea);
+    let load = [0x0f, 0x10, 0x05, 0, 0, 0, 0, 0x90];
+    assert_eq!(moved(p64, &load, 0x1000, 0x7fff_0000).unwrap(), load);
+    // In legacy modes the same bytes name an absolute address.
+    assert_eq!(
+        moved(p32, &[0x8b, 0x05, 0x06, 0x10, 0, 0, 0x90], 0x1000, 0x2000).unwrap(),
+        [0x8b, 0x05, 0x06, 0x20, 0, 0, 0x90]
     );
 
     let p16 = profile(16);
@@ -1217,12 +1262,10 @@ fn absolute_addresses_in_moved_code() {
         moved(p16, &[0xeb, 0x01, 0x90, 0x90], 0x100, 0xfffe).unwrap(),
         [0xeb, 0x01, 0x90, 0x90]
     );
-    // A source that wraps owns its low bytes. An address there is interior.
+    // A source that wraps owns its low bytes. An address there is inside
+    // the instruction and stays, while a branch there fails.
     let wrapped = [0x2e, 0xa1, 0x01, 0x00, 0x90];
-    assert_eq!(
-        moved(p16, &wrapped, 0xfffe, 0x100).unwrap_err().reason,
-        Error::Context
-    );
+    assert_eq!(moved(p16, &wrapped, 0xfffe, 0x100).unwrap(), wrapped);
     assert_eq!(
         moved(p16, &[0x2e, 0xa1, 0x02, 0x00, 0x90], 0xfffe, 0x100).unwrap(),
         [0x2e, 0xa1, 0x04, 0x01, 0x90]
