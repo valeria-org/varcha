@@ -1,6 +1,6 @@
 # Varcha
 
-A handwritten, multi-architecture Rust instruction toolkit.
+A multi-architecture Rust instruction toolkit.
 
 > **Incomplete, work in progress.** Varcha has not been released. Several release gates are still open, among them decode speed against iced and yaxpeax, formatting and encoding speed, A64 decode speed and fuzzing against XED, and the Rust API is not frozen yet. [STATUS.md](STATUS.md) lists every gate with its status and evidence. No license has been chosen yet.
 
@@ -305,3 +305,7 @@ python tools/package_source.py
 The optional [libLISA comparison](backends/x86/FLAGS.md) reads a pinned archive with 7-Zip. The [Haruspex checker](coverage/x86-profiles.md) reads three ZIPs using the Python standard library. Both checks run offline.
 
 The source packager selects active files from Git’s non-ignored workspace file list. It extracts the ZIP into a temporary directory and uses an empty Cargo home. It checks every workspace target with all features, validates the coverage evidence paths, runs the scope tests, tour, Rust parity checks and examples above, and builds the release C library. No checkout of an external reference is required for the source archive check.
+
+AI Disclosure
+
+The project was made using Astra 6.3 and Claude Opus 5.5, however; it is being extensively fuzzed against other decoders to catch any mistakes.
