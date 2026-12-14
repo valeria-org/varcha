@@ -89,7 +89,9 @@ const fn entry(op: u16, g: u8) -> Option<Entry> {
     // UD2 belongs to the system family, which `forms::form` reaches before
     // the plain recipes. The hint space builds the wide NOP from the same
     // plain layout, and validates it with the profile check below.
-    if op == 0x10b {
+    // JCXZ, JECXZ and JRCXZ share opcode E3 and take their name from the
+    // address size, which the single recipe name cannot express.
+    if op == 0x10b || op == 0xe3 {
         return None;
     }
     let Some((name, layout)) = recipe(op, g, 0) else {
