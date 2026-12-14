@@ -15,7 +15,7 @@ The [Rust tests](../../crates/disasm/tests/x86_relax.rs) cover wrapped IP, addre
 
 ## Relocation kinds
 
-The layout binds a label to two operand kinds: a direct `Operand::Target` and IP-relative memory (`Memory.target`). The [relocation kinds test](../../crates/disasm/tests/x86_relocation_kinds.rs) exercises each kind through the typed block assembler in all three modes. It checks the decoded destination against the bound label, the fixup's field length, kind and IP width, and the refusal of every kind the engine cannot bind. The table is the test's ledger.
+The layout binds a label to a direct `Operand::Target`, to IP-relative memory (`Memory.target`) and to three absolute operand kinds: a memory address without base or index, an address immediate and the offset of a direct far pointer. The [relocation kinds test](../../crates/disasm/tests/x86_relocation_kinds.rs) exercises each kind through the typed block assembler in all three modes. It checks the decoded destination against the bound label, the fixup's field location, length, kind and IP width, and the refusal of every kind a mode lacks. The table is the test's ledger.
 
 | Kind | 16 | 32 | 64 | Check |
 |---|---|---|---|---|
@@ -27,17 +27,51 @@ The layout binds a label to two operand kinds: a direct `Operand::Target` and IP
 | Counted branch expansion | Yes | Yes | Yes | LOOP beyond rel8 under `Direct` |
 | XBEGIN fallback | Yes | Yes | Yes | rel16 and rel32 |
 | IP wrap across blocks | Yes | Yes | n/a | A branch at the top of the address space to a label at the bottom. The fixup computes modulo the IP width. |
-| IP wrap within a block | Missing | Missing | n/a | A label after the wrap in the same block keeps its linear map address and the encoder returns `Range`. |
+| IP wrap within a block | Yes | Yes | n/a | JMP, Jcc, CALL and LOOP to a label after the wrap, a backward JMP from after the wrap, and absolute fields past it. A block lifted above the address space keeps linear addresses, and a narrow branch reports `Range`. |
 | External symbol | Yes | Yes | Yes | `Options.symbols` supplies the label. An unbound label returns `Unbound`. |
 | RIP-relative data | n/a | n/a | Yes | Memory operand bound with `reference` |
 | EIP-relative data | n/a | n/a | Yes | `ADDRESS_OVERRIDE` (67h) and 32-bit address arithmetic |
 | Absolute branch | n/a | n/a | Yes | APX JMPABS, an 8-byte `Absolute` field |
 | Absolute pointer literal | n/a | n/a | Yes | `Indirect` policy inline pointer for a distant JMP |
-| Absolute data address | Missing | Missing | Missing | ModRM disp16 or disp32 and moffs operands without a base. `reference` returns `Operand`. |
-| Address immediate | Missing | Missing | Missing | An immediate holding a label address, as in `mov eax, offset label`. `reference` returns `Operand`. |
-| Far pointer | Missing | Missing | n/a | The offset of a direct far JMP or CALL. `reference` returns `Operand`. |
+| Absolute data address | Yes | Yes | Yes | ModRM disp16 or disp32 without base or index and accumulator moffs (A0–A3), loads and stores, with and without 67h. A 2-, 4- or 8-byte `Absolute` field. |
+| Address immediate | Yes | Yes | Yes | MOV r, imm and r/m, imm, PUSH imm and MOV r64, imm64, zero- and sign-extended. A 1-, 2-, 4- or 8-byte `Absolute` field. |
+| Far pointer | Yes | Yes | n/a | Direct JMP and CALL ptr16:16 and ptr16:32, with and without 66h. An `Absolute` field over the offset. The selector stays. |
 
-The missing kinds need layout support: a label value that is not IP-relative, written into a displacement or immediate field of the selected width, with a range check, and an `Absolute` fixup record. Far pointers also need the selector half. Within one block, the wrap case needs label addresses reduced to the IP width before encoding.
+### Binding an absolute address
+
+`Statement::Reference(instruction, operand, label)` names the operand that receives the label's address, as it does for branches and IP-relative memory. [`x86::address_operand`](src/write.rs) decides which operands qualify: a memory operand with neither base, index nor IP-relative target, an immediate that fills an immediate field of the checked form, and a direct far pointer. A trailing control byte of a 0F 3A, XOP, 3DNow! or Knights Corner form, the implicit count of a shift by one, registers and based memory return `Operand` from `Assembler::reference` and from layout. `Assembler::emit_reference` selects a form by name and binds one operand. The placeholder value selects the form, so pass `Modifiers::FULL_IMMEDIATE` where a short sign-extended immediate would be chosen.
+
+The label's address replaces the operand's value; there is no addend. [`x86::set_address`](src/write.rs) stores it and reports `Range` when the field cannot hold it.
+
+* A memory address must fit the address size: 16, 32 or 64 bits, with 67h selecting the other size. A 64-bit ModRM address must also sign-extend from 32 bits, so a label above 2 GiB needs `mov_moffs` with a 64-bit address. A 67h address in long mode zero-extends and reaches 4 GiB.
+* A zero-extended immediate field takes addresses below 2<sup>8n</sup>. A sign-extended field receives the operand-size value: `push imm8` in 32-bit code holds `0xffff_ff80` but not `0x80`, and `mov rax, imm32` holds `0xffff_ffff_8000_0000` but not `0x8000_0000`.
+* A far pointer offset takes 16 or 32 bits.
+
+A label after the IP wrap in a block that starts inside the 16- or 32-bit address space takes its address after the wrap, for branches and absolute fields alike, as a branch's own IP arithmetic does. A lifted block keeps linear addresses, and imported symbol addresses are used as given. The fixup is `FieldKind::Absolute` with `base` and `address_bits` zero. Its `target` is the address the decoded operand supplies at full width, and its offset and length cover the field, which for a far pointer is the offset alone. A reference to an absolute operand labels only that field. Other fields of the same instruction report no label. Layout sizes, binds and range-checks every reference before writing any byte.
+
+### Absolute addresses in moved code
+
+`relocate`, `relocate_owned` and layouts of decoded statements move instructions that keep their source span. For these the rule is:
+
+* An absolute data address that names a moved instruction start follows that instruction to its new place, including after earlier instructions change size. One inside a moved instruction, including the low bytes a wrapped source instruction occupies, fails with `Context`. Any other address stays. If the new address does not fit the field, layout reports `Range`.
+* Only addresses in the code's own segment move. In 32- and 64-bit code CS, DS, ES and SS share base zero: the flat model, which long mode makes architectural. FS and GS have their own bases and never move. 16-bit code uses separate segments, so only an explicit CS override addresses the code there. An address computation by LEA follows the same rule.
+* Address immediates and far pointers stay. An immediate need not be an address, and a far pointer's selector names a segment whose base layout does not know. Bind a label to move either.
+* RIP- and EIP-relative data keep their absolute targets, as described under [relaxation](#relaxation). The four C4 streams contain 9,407 RIP-relative operands that point into their own address ranges. Redirecting them would change every `relocate_digest` result.
+* An implicitly moved address reports no fixup record. Record counts are unchanged.
+
+The [moved-code test](../../crates/disasm/tests/x86_relocation_kinds.rs) checks each rule in all three modes, including a widened branch before the moved address, moffs and 67h forms, the six segment overrides, the IP wrap and the agreement of `relocate` with `relocate_owned`.
+
+### LLVM comparison
+
+The ignored test assembles each absolute kind with LLVM MC 21.1.0 and links it with LLD 21.1.0 into a flat binary at several bases, with the label 0, 128 or 4,096 bytes after or before the instruction. It covers 16 instructions in 16-bit code, 16 in 32-bit code and 15 in 64-bit code: ModRM and moffs loads and stores, MOV, PUSH and MOV r/m immediates, MOVABS and the four far pointer forms. Both engines produced identical bytes for 384, 312 and 396 programs. For 72 32-bit and 204 64-bit programs LLD reported a relocation out of range and Varcha reported `Range`. Eight branch programs per legacy mode that wrap the IP within a block match LLVM's bytes for the same program at an unwrapped base.
+
+LLVM MC rejects `addr32` in 16-bit code and encodes `addr16` disp-only operands in 32-bit code with a 32-bit displacement, which decodes as `[di]`. These forms are checked against the decoder only. In long mode LLVM applies `R_X86_64_32S` to a 67h disp32, which zero-extends, so the comparison stops at 2 GiB for that form.
+
+```powershell
+$env:LLVM_MC_BIN = "C:/LLVM21/bin"
+$env:VARCHA_LLD = "C:/LLVM21/bin/ld.lld.exe"
+cargo test --frozen -p varcha --all-features --test x86_relocation_kinds -- --include-ignored
+```
 
 ## Scalar memory
 

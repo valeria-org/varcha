@@ -115,6 +115,7 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
                                         )
                                     })
                                     .count()
+                                    + usize::from(absolute_reference(s).is_some())
                             }
                         }
                     }
@@ -129,18 +130,51 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
     Ok(total)
 }
 
+/// The operand of a reference that binds an absolute address other than a
+/// direct or PC-relative target: an x86 absolute memory address, address
+/// immediate or far pointer offset. Its fixup is reported in operand order.
+fn absolute_reference(s: &Statement<'_>) -> Option<usize> {
+    match s {
+        #[cfg(feature = "x86")]
+        Statement::Reference(i, operand, _)
+            if i.profile.target == Target::X86 && x86::address_operand(i, *operand).is_some() =>
+        {
+            Some(*operand)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(feature = "x86")]
 fn x86_record(
     p: Part,
     profile: Profile,
     b: &[u8],
     label: Option<Label>,
+    absolute: Option<usize>,
     visit: &mut impl FnMut(Record),
 ) -> Result<usize> {
     let (i, f) = x86::decode_fields(profile, b, p.ip, true)?;
     let len = i.bytes.len();
     visit(Record::Part(Part { len, ..p }));
-    for op in i.operands() {
+    for (k, op) in i.operands().iter().enumerate() {
+        if absolute == Some(k) {
+            // The label names this operand only. The field holds the
+            // address the decoder reads back at its full width.
+            let (_, target) = x86::address_operand(&i, k).ok_or(Error::Context)?;
+            let field = x86::address_span(&i, &f, k).ok_or(Error::Context)?;
+            visit(Record::Fixup(Fixup {
+                statement: p.statement,
+                kind: FieldKind::Absolute,
+                offset: p.offset + field.offset as usize,
+                len: field.len as usize,
+                base: 0,
+                address_bits: 0,
+                target,
+                label,
+            }));
+            continue;
+        }
         let (target, span) = match op {
             Operand::Target(t) => (*t, f.immediate),
             Operand::Mem(Memory {
@@ -149,6 +183,7 @@ fn x86_record(
             _ => continue,
         };
         let field = span.ok_or(Error::Context)?;
+        let label = if absolute.is_some() { None } else { label };
         let (kind, base, address_bits) = if x86::is_jmpabs(&i) {
             (FieldKind::Absolute, 0, 0)
         } else {
@@ -179,6 +214,7 @@ fn instruction(
     i: &Instruction<'_>,
     data: &[u8],
     label: Option<Label>,
+    _absolute: Option<usize>,
     visit: &mut impl FnMut(Record),
 ) -> Result<()> {
     #[cfg(feature = "arm")]
@@ -200,12 +236,12 @@ fn instruction(
                 ip: p.ip.checked_add(pos as u64).ok_or(Error::Overflow)?,
                 ..p
             };
-            let dest = match m.expansion {
-                Expansion::None => label,
-                Expansion::CountedDirect if part_index == 2 => label,
-                _ => None,
+            let (dest, absolute) = match m.expansion {
+                Expansion::None => (label, _absolute),
+                Expansion::CountedDirect if part_index == 2 => (label, None),
+                _ => (None, None),
             };
-            pos += x86_record(part, i.profile, &data[pos..code_len], dest, visit)?;
+            pos += x86_record(part, i.profile, &data[pos..code_len], dest, absolute, visit)?;
             part_index += 1;
         }
         if literal {
@@ -498,10 +534,11 @@ fn visit_inner(
                     }
                 }
                 Statement::Instruction(i) => {
-                    instruction(p, m, i, data, None, &mut visit).map_err(failure)?
+                    instruction(p, m, i, data, None, None, &mut visit).map_err(failure)?
                 }
                 Statement::Reference(i, _, l) => {
-                    instruction(p, m, i, data, Some(*l), &mut visit).map_err(failure)?
+                    let absolute = absolute_reference(s);
+                    instruction(p, m, i, data, Some(*l), absolute, &mut visit).map_err(failure)?
                 }
             }
             ip = ip
