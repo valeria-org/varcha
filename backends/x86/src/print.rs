@@ -432,9 +432,10 @@ fn width_implied<'a, V: View<'a>>(i: &V, m: &Memory, minimal: bool) -> bool {
         return false;
     }
     // A shift or rotate count in CL says nothing about the data width.
-    // CRC32 and PTWRITE accept several source widths for one register.
+    // CRC32, PTWRITE, MOVZX and MOVSX accept several source widths for one
+    // register.
     let name = i.mnemonic().as_bytes();
-    if matches!(name, b"crc32" | b"ptwrite") {
+    if matches!(name, b"crc32" | b"ptwrite" | b"movzx" | b"movsx") {
         return false;
     }
     let count = matches!(
