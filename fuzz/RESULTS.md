@@ -4,6 +4,32 @@ Recorded campaign of 14 December 2026, run with `fuzz/campaign.sh 10 8 20261214`
 
 CPU time is measured, not wall time multiplied by threads. It is the sum of worker-thread time (`GetThreadTimes`) and the llvm-mc child processes (`GetProcessTimes`). Time spent waiting for llvm-mc to start is not counted.
 
+## Second campaign, after the fixes
+
+Run on 14 December 2026 with a fuzzer built at commit `8c71db5`, which has the same product code as the formatter merge `486c6cc` and the fixes for all three product findings below, using `fuzz/campaign.sh 20 12 20261215`: a new seed, 20 minutes per x86-64 generator and 12 minutes for every other configuration. The runs shared the host with other workloads at below-normal priority, pinned to cores 0 and 2, so CPU time per wall second was lower than in the first campaign. Summaries are in [campaign/second/](campaign/second/).
+
+| Family | Mode | Generator | Inputs | CPU-hours | Unexplained at the time | Unexplained now |
+|---|---|---|---:|---:|---:|---:|
+| x86 | 64 | random | 2,789,312 | 0.108 | 0 | 0 |
+| x86 | 64 | structured | 4,118,592 | 0.101 | 0 | 0 |
+| x86 | 64 | corpus | 2,566,464 | 0.139 | 6 | 0 |
+| x86 | 32 | random | 2,664,000 | 0.097 | 0 | 0 |
+| x86 | 32 | structured | 1,192,704 | 0.034 | 0 | 0 |
+| x86 | 32 | corpus | 1,318,848 | 0.050 | 0 | 0 |
+| x86 | 16 | random | 394,496 | 0.016 | 0 | 0 |
+| x86 | 16 | structured | 118,208 | 0.009 | 0 | 0 |
+| x86 | 16 | corpus | 674,560 | 0.062 | 0 | 0 |
+| A64 | 64 | random | 11,863,680 | 0.142 | 0 | 0 |
+| A64 | 64 | structured | 19,869,376 | 0.213 | 0 | 0 |
+| A64 | 64 | corpus | 5,761,472 | 0.191 | 0 | 0 |
+| **Total** | | | **53,331,712** | **1.16** | **6** | **0** |
+
+No panic, API inconsistency or stream failure occurred. All 6 unexplained cases came from one x86-64 corpus input, `67 48 B9 F2 B8 FF FF FF FF FF FF`, in Intel and AT&T syntax. The listing `mov rcx, 0xffffffffffffb8f2` omits the 67h prefix, which has no effect without a memory operand, and LLVM MC reassembles the value as `48 C7 C1` with a sign-extended imm32. The re-read differs in text and in the address-size modifier, and no reviewed rule accepted that combination. It is not a product defect. The new category `equivalent.address-size-without-memory-dropped` accepts a dropped 67h only when neither instruction has a memory operand and both have identical effects, which keeps implicit address uses such as LOOP's count register out. LOOP with 67h keeps its `addr32` in the listing.
+
+With that rule, the harness rebuilt at `790e5f3` reran the affected configuration, x86-64 corpus with the same seed, for 20 minutes at normal priority on the same two cores: 10,203,904 inputs, 0.54 CPU-hours, 0 unexplained. The new category matched 61 Intel and 25 AT&T listings. Its summary is in [campaign/second/confirm/](campaign/second/confirm/). All 76 reproducers in `regressions/` replay as passing. Following the practice of the first campaign, the two reproducers of the classified difference were removed.
+
+Across both campaigns and their confirmation runs, the fuzzer has checked about 172 million inputs in 4.4 CPU-hours, with no unexplained difference left.
+
 ## Campaign
 
 Inputs counts the generated cases. Each case runs the full single-input checks, including the encode, construct and replay round trips and, for instructions LLVM also accepts, Intel and AT&T (x86) or default (A64) listing round trips. Oracle agreements and classified differences count per oracle (three for x86-64; iced and LLVM, with yaxpeax as a vote only, for x86-32/16; LLVM for A64). "Unexplained now" counts the differences that are still unexplained with the final harness. All of them belong to the three product findings below.
@@ -30,7 +56,10 @@ The listing round trip held, with identical bytes, identical re-read text or a r
 
 No panic and no API inconsistency occurred. The API checks cover decode, compact views, summaries, expansion, formatting in six syntaxes, render spans, encoding, construction, replay, snapshots, diagnostics, and effect and usage queries. No stream check failed. Every unexplained difference in the recorded campaign is either one of the three product findings below or one of the 67 differences classified after the campaign. Reproducers are in [regressions/](regressions/). Run `cargo run --release --frozen -- replay` in `fuzz/` to see which are still open.
 
-### Product findings (open)
+### Product findings (all fixed on 14 December 2026)
+
+All three are fixed on main. GETSEC with a 66h prefix and register-form VCVTTBF162IBS/IUBS with EVEX.b now decode as unavailable forms, which strict decoding rejects and the encoder refuses (OPINFO.md#decoder-audit). The GAS formatter adds the `x`/`y` suffix to the ambiguous narrowing conversions (FORMAT.md). Their reproducers replay as passing.
+
 
 1. **GETSEC with an operand-size prefix (x86, all modes).** `66 0F 37` decodes as an available `getsec`, and `66 REX.W 0F 37` as `getsecq`, in 16-, 32- and 64-bit mode. The SDM lists GETSEC as `NP 0F 37`, where a 66, F2 or F3 prefix causes #UD or selects another instruction. iced 1.22 rejects the encoding (its table lists 66/F2/F3 as invalid for 0F 37), yaxpeax has no GETSEC, and LLVM 21 accepts it. Varcha already returns `Unsupported` for `F2 0F 37` and `F3 0F 37`. Expected result: reject the encoding, or decode it as a structural record that is not available. Minimal reproducers: [x86-64](regressions/x86-64-diff_iced-getsec_len3_reject-660f37.repro), [x86-32](regressions/x86-32-diff_iced-getsec_len3_reject-660f37.repro) and the x86-16 file of the same name. All other `getsec` files are the same finding with extra prefixes. This finding produces all but one of the `diff.iced` and `diff.yaxpeax` failures in the table.
 2. **Ambiguous AT&T listing for VCVTPH2BF8 and VCVTPH2BF8S with a memory source (x86, all modes, GAS formatter).** `62 F2 7E 28 74 00` (256-bit source) and `62 F2 7E 08 74 00` (128-bit source) both print `vcvtph2bf8 (%rax), %xmm0`. The listing does not identify the source width, so it cannot be reassembled unambiguously. LLVM MC requires `vcvtph2bf8y` or `vcvtph2bf8x`, as it does for `vcvtpd2psx/y`, which Varcha already gets right. The confirmation runs found the same problem for VCVTPH2BF8S and in 16- and 32-bit mode. The other xmm-destination AVX10.2 FP8 conversions probably share it. Intel syntax is unambiguous (`xmmword`/`ymmword ptr`). Reproducers: `regressions/*-asm_att_rejected-vcvtph2bf8*.repro`, for example [x86-64](regressions/x86-64-asm_att_rejected-vcvtph2bf8-626a7e2874bc24ef6f9cf0.repro).
