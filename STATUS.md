@@ -55,6 +55,8 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 - Any macOS target.
 - The pinned Zydis 4.1.1 and Zycore-C 1.5.2 source archives (downloads) for same-host Zydis comparisons in C4 and C6.
 - Installing the `x86_64-unknown-none` Rust target (a download). Until then the x86-64 freestanding link cannot run. The installed `x86_64-unknown-linux-gnu` core library needs libc memory functions and unwinding, so it is no substitute.
+- The pinned reference trees for the installed-package XED inventory and the Haruspex check in A1 (downloads): the XED `65b44abb` ZIP with mbuild, the GNU gas i386 tests at `3e4ea664` and the Haruspex archives. XED v2025.06.08 sources and an LLVM checkout are on this host, but not the pinned trees, so A1's Python re-run cannot run here. The Rust XED comparisons run on the committed witness data.
+- NASM, for NASM listing reassembly in A4 and the fuzzer (a download). Only YASM is on this host.
 
 ## Validation baseline
 
