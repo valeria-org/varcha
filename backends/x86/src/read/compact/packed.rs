@@ -16,15 +16,28 @@ pub(super) struct Cached {
 
 impl Cached {
     fn new(p: &Prefix, offset: u8, prefix_len: u8) -> Self {
-        debug_assert!(offset <= 4 && p.dst < 32);
-        debug_assert!(p.r & !24 == 0 && p.b & !24 == 0 && p.x & !8 == 0);
+        Self::from_fields(p.dst, p.r, p.x, p.b, p.ext, offset, prefix_len)
+    }
+    /// As `new`, from the register extension fields themselves.
+    #[inline(always)]
+    pub(super) fn from_fields(
+        dst: u8,
+        r: u8,
+        x: u8,
+        b: u8,
+        ext: bool,
+        offset: u8,
+        prefix_len: u8,
+    ) -> Self {
+        debug_assert!(offset <= 4 && dst < 32);
+        debug_assert!(r & !24 == 0 && b & !24 == 0 && x & !8 == 0);
         debug_assert!(offset - prefix_len <= 1);
         Self {
-            source_offset: p.dst | (offset << 5),
-            extensions: p.r
-                | (p.b >> 3)
-                | (p.x << 2)
-                | (u8::from(p.ext) << 6)
+            source_offset: dst | (offset << 5),
+            extensions: r
+                | (b >> 3)
+                | (x << 2)
+                | (u8::from(ext) << 6)
                 | ((offset - prefix_len) << 7),
         }
     }

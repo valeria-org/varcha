@@ -25,7 +25,7 @@ pub(super) fn scalar(op: u16, pp: u8) -> bool {
     scalar_0f(op as u8, pp)
 }
 #[inline]
-pub(super) fn scalar_0f(byte: u8, pp: u8) -> bool {
+pub(super) const fn scalar_0f(byte: u8, pp: u8) -> bool {
     matches!(byte, 0x2e | 0x2f)
         || pp >= 2 && matches!(byte, 0x10|0x11|0x51..=0x53|0x58..=0x5a|0x5c..=0x5f)
 }

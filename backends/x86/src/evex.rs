@@ -111,13 +111,13 @@ pub(super) fn requires(b: u8, group: u8, size: u8) -> u64 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Exceptions {
+pub(super) enum Exceptions {
     None,
     IgnoreAt512,
     Sae,
     Round,
 }
-fn exceptions(b: u8, pp: u8, w: bool) -> Exceptions {
+pub(super) const fn exceptions(b: u8, pp: u8, w: bool) -> Exceptions {
     match (b, pp) {
         // VCVTDQ2PD converts i32 exactly. Only the W1 (i64) form
         // VCVTQQ2PD offers embedded rounding in the instruction table.

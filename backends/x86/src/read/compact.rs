@@ -127,11 +127,30 @@ impl CompactDecoder {
         Ok((inst, inst.len()))
     }
 
+    /// A map 0F vector head in a complete long-mode window.
+    #[inline(always)]
+    fn vector(&self, bytes: &[u8]) -> Option<vex::Head> {
+        let p = &self.profile;
+        debug_assert_eq!(p.mode, 64);
+        if p.extensions_hi & KNC != 0 {
+            return None;
+        }
+        vex::recognize(p, bytes.first_chunk()?)
+    }
+
     // The same readers as `decode` and `extended`, each filling the record
     // directly. Only the general reader's result is packed afterwards.
     #[inline(never)]
     fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
+        // The result returns through memory like every other one here.
+        // Returning the vector length separately slowed the inline heads.
+        if p.mode == 64
+            && let Some(h) = self.vector(bytes)
+            && let Some(w) = bytes.first_chunk()
+        {
+            return Ok(h.fill(w, ip));
+        }
         if bytes.len() < 16
             && let Some(h) = plain(p, bytes, final_input)?
         {
@@ -175,6 +194,20 @@ impl CompactDecoder {
         }
         if let Some(head) = index::plain_full(&self.profile, bytes, final_input)? {
             return Ok(head.bind(&self.profile, bytes, ip));
+        }
+        self.long_decode(bytes, ip, final_input)
+    }
+
+    // Complete long-mode windows outside the plain index.
+    #[inline(never)]
+    fn long_decode<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        final_input: bool,
+    ) -> Result<CompactInstruction<'a>> {
+        if let Some(h) = self.vector(bytes) {
+            return Ok(h.bind(&self.profile, bytes, ip));
         }
         self.extended(bytes, ip, final_input)
     }
@@ -305,6 +338,21 @@ impl CompactDecoder {
         }
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
+        }
+        self.long_summary(bytes, ip, position, final_input)
+    }
+
+    // Complete long-mode windows outside the plain index.
+    #[inline(never)]
+    fn long_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+    ) -> Result<Summary> {
+        if let Some(h) = self.vector(bytes) {
+            return Ok(h.summary(ip, position));
         }
         self.extended_summary(bytes, ip, position, final_input)
     }
@@ -586,14 +634,19 @@ impl Head {
 
 mod index;
 mod packed;
+mod vex;
 use index::Window;
 pub(super) use index::{legacy_plain, plain, plain_full, special};
 pub(super) use packed::direct;
 
 /// Mnemonic of a validated plain form.
 #[inline]
-fn plain_name(profile: &Profile, code: u32) -> &'static str {
+fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
     let op = forms::key(code);
+    if op == 0xe3 {
+        // JCXZ, JECXZ or JRCXZ by the address size.
+        return crate::inst::form_name(*profile, code, modifiers).expect("validated JCXZ");
+    }
     if matches!(op, 0x40 | 0x48) {
         let size = forms::from_size_tag(((code >> 14) & 15) as u8);
         return forms::form(op, forms::NONE, size, profile.mode as u8, 0, 0)
@@ -984,7 +1037,7 @@ impl<'a> CompactInstruction<'a> {
     }
 
     fn plain_name(&self) -> &'static str {
-        plain_name(self.profile, self.code)
+        plain_name(self.profile, self.code, self.modifiers)
     }
 
     /// Expanded operand slots in architectural order, padded with `Operand::None`.
