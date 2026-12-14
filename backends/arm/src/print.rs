@@ -6,6 +6,7 @@ use varcha_core::printing::{Printer, ReferenceKind, Role};
 #[rustfmt::skip]
 mod alias32;
 mod aliases;
+mod layout;
 pub(crate) mod out;
 mod specialized;
 pub(super) const COND: [&str; 16] = [
@@ -72,22 +73,24 @@ pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
         }
     })
 }
-fn logical<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
-    let [Reg(d), Reg(n), Imm(mask), ..] = i.operands else {
+// Logical immediates from the form ID, mnemonic and operands, which the
+// layout printer passes without a record.
+fn logical<O: Out>(code: u32, mnemonic: &str, ops: &[Operand<'_>; 5], o: &mut O) -> Fmt {
+    let [Reg(d), Reg(n), Imm(mask), ..] = *ops else {
         return Err(core::fmt::Error);
     };
-    let wide = i.code >> 31 != 0;
+    let wide = code >> 31 != 0;
     let zr = if wide { XZR } else { WZR };
     let width_mask = if wide { u64::MAX } else { u32::MAX as u64 };
     // An ORR from the zero register is printed as MOV unless MOVZ or MOVN
     // can express the value in one aligned halfword.
-    if !o.options().no_aliases && i.mnemonic == "ands" && d == zr {
+    if !o.options().no_aliases && mnemonic == "ands" && d == zr {
         out::text(o, Role::Mnemonic, "tst")?;
         o.write_char(' ')?;
         o.operand(1);
         reg(o, n, true)?;
     } else if !o.options().no_aliases
-        && i.mnemonic == "orr"
+        && mnemonic == "orr"
         && n == zr
         && integer::wide_halfword(mask).is_none()
         && integer::wide_halfword(!mask & width_mask).is_none()
@@ -97,7 +100,7 @@ fn logical<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         o.operand(0);
         reg(o, d, true)?;
     } else {
-        out::text(o, Role::Mnemonic, i.mnemonic)?;
+        out::text(o, Role::Mnemonic, mnemonic)?;
         o.write_char(' ')?;
         o.operand(0);
         reg(o, d, true)?;
@@ -111,15 +114,16 @@ fn logical<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     out::hex(o, mask)
 }
 
-fn bitfield<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
-    let [Reg(d), Reg(n), Imm(r), Imm(s), _] = i.operands else {
+// Bitfield aliases from the form ID and operands, as for logical.
+fn bitfield<O: Out>(code: u32, ops: &[Operand<'_>; 5], o: &mut O) -> Fmt {
+    let [Reg(d), Reg(n), Imm(r), Imm(s), _] = *ops else {
         return Err(core::fmt::Error);
     };
-    let width = if i.code >> 31 != 0 { 64 } else { 32 };
+    let width = if code >> 31 != 0 { 64 } else { 32 };
     if r >= width || s >= width {
         return Err(core::fmt::Error);
     }
-    let kind = (i.code >> 29 & 3) as usize;
+    let kind = (code >> 29 & 3) as usize;
     let left = s < r;
     let name = match (kind, r, s) {
         (0, _, _) if s + 1 == width => "asr",
@@ -272,7 +276,11 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     }
     inst.with_view(&profile, |v| {
         let mut text = out::Text::new(out);
-        let r = listing(v, &mut text);
+        let w = v.a64_word();
+        let r = match layout::common(v.kind(), w, v.ip(), v.modifiers(), &mut text) {
+            Some(r) => r,
+            None => listing(v, &mut text),
+        };
         text.finish(r)
     })
 }
@@ -407,8 +415,8 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             return reg(o, rn, true);
         }
         match i.code & 0x1f800000 {
-            0x12000000 => return logical(i, o),
-            0x13000000 if aliases => return bitfield(i, o),
+            0x12000000 => return logical(i.code, i.mnemonic, &i.operands, o),
+            0x13000000 if aliases => return bitfield(i.code, &i.operands, o),
             0x13800000 if aliases && matches!(i.code, 0x1380_0000 | 0x93c0_0000) && b == c => {
                 let (Reg(rd), Reg(rn), Imm(lsb)) = (a, b, d) else {
                     return Err(core::fmt::Error);

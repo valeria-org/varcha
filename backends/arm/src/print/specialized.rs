@@ -27,7 +27,7 @@ pub(super) fn format<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
         return Some(structure(i, o));
     }
     if i.code & 0x3b20_0c00 == 0x3820_0800 && i.code != load::Op::RPRFM.code() {
-        return Some(offset_register(i, o));
+        return Some(offset_register(i.code, i.mnemonic, &i.operands, o));
     }
     if matches!(i.mnemonic, "tbl" | "tbx" | "luti2" | "luti4") {
         return Some(table(i, o));
@@ -299,16 +299,23 @@ pub(super) fn prefetch<O: Out>(o: &mut O, hint: u64) -> Fmt {
     }
 }
 
-fn offset_register<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
-    let [d, Mem(m), ..] = i.operands else {
+// Register-offset transfers from the form ID, mnemonic and operands, which
+// the layout printer passes without a record.
+pub(super) fn offset_register<O: Out>(
+    code: u32,
+    mnemonic: &str,
+    ops: &[Operand<'_>; 5],
+    o: &mut O,
+) -> Fmt {
+    let [d, Mem(m), ..] = *ops else {
         return Err(core::fmt::Error);
     };
-    out::text(o, Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, mnemonic)?;
     o.separator(true)?;
     o.operand(0);
     match d {
         Reg(r) => reg(o, r, true)?,
-        Imm(hint) if i.mnemonic == "prfm" => prefetch(o, hint)?,
+        Imm(hint) if mnemonic == "prfm" => prefetch(o, hint)?,
         _ => return Err(core::fmt::Error),
     }
     o.separator(false)?;
@@ -317,14 +324,14 @@ fn offset_register<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     reg(o, m.base, true)?;
     o.write_str(", ")?;
     reg(o, m.index, true)?;
-    let extend = match i.code >> 13 & 7 {
+    let extend = match code >> 13 & 7 {
         2 => "uxtw",
         3 => "lsl",
         6 => "sxtw",
         7 => "sxtx",
         _ => return Err(core::fmt::Error),
     };
-    let shift = i.code & 1 << 12 != 0;
+    let shift = code & 1 << 12 != 0;
     if shift || extend != "lsl" {
         o.write_str(", ")?;
         out::text(o, Role::Keyword, extend)?;
