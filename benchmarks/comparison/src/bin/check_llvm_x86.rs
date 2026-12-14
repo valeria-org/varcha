@@ -408,14 +408,21 @@ fn main() {
     let mut examples = Vec::new();
     for line in lines {
         let f: Vec<_> = line.split('\t').collect();
-        if !matches!(f[c_status], "assembled" | "derived") {
+        // LLVM's own disassembler splits some assembled encodings in two.
+        // Those bytes are still checked against XED, when XED reads them.
+        let split = f[c_status] == "split" && !f[c_bytes].is_empty() && !f[c_xed].is_empty();
+        if !matches!(f[c_status], "assembled" | "derived") && !split {
             *not_built
                 .entry(format!("{} {}", f[c_group], f[c_status]))
                 .or_default() += 1;
             continue;
         }
         let mode: u32 = f[c_mode].parse().unwrap();
-        let key = format!("{mode} {}", f[c_group]);
+        let key = if split {
+            format!("{mode} {} (XED only)", f[c_group])
+        } else {
+            format!("{mode} {}", f[c_group])
+        };
         let g = groups.entry(key.clone()).or_default();
         g.rows += 1;
         let bytes = hex(f[c_bytes]);
@@ -491,6 +498,17 @@ fn main() {
                 }
             }
         }
+        if split {
+            match encode_check(&i, &bytes) {
+                Ok(true) => g.exact += 1,
+                Ok(false) => g.canonical += 1,
+                Err(e) => {
+                    g.encode_failed += 1;
+                    note(format!("encode {e}"), &mut encoder);
+                }
+            }
+            continue;
+        }
         let parsed = parse(f[c_intel], Flavor::Llvm);
         let mut x = parsed.clone().unwrap_or_default();
         resolve_reference(&mut x, &i);
@@ -517,7 +535,7 @@ fn main() {
         if !same_mnemonic(&x.mnemonic, i.mnemonic) && alias.as_deref() != Some(x.mnemonic.as_str())
         {
             if self_inconsistent && mode != 64 && xed_name == i.mnemonic {
-                mnemonic_id = Some("llvm-32bit-evex-w");
+                mnemonic_id = Some("llvm-evex-w-ignored");
             } else if mode != 64
                 && matches!(i.mnemonic, "vpextrd" | "vpinsrd" | "pextrd" | "pinsrd")
                 && xed_name == i.mnemonic

@@ -491,7 +491,7 @@ def main():
     rows = []
     summary = Counter()
     for mode in map(int, args.modes.split(",")):
-        triple = {64: "x86_64", 32: "i686", 16: "i386-unknown-code16"}[mode]
+        triple = {64: "x86_64", 32: "i686", 16: "i386-unknown-unknown-code16"}[mode]
         work, lines = [], []
         for name, r in records:
             preds = {defname(p) for p in r["Predicates"]}
