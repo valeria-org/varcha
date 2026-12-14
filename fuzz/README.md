@@ -41,6 +41,7 @@ $B run --family a64 --gen structured --seed 1 --iters 1000000 --threads 2
 $B case --family x86 --mode 16 --bytes 660f37        # one input, verbose
 $B case --family a64 --gen random --case-seed 0x1234 # regenerate a seeded case
 $B replay                                            # every fuzz/regressions/*.repro
+$B mishegos --records FILE.tsv.zst ...               # mishegos triage, see mishegos/README.md
 ```
 
 | Option | Meaning |
@@ -132,10 +133,10 @@ Varcha decodes some illegal forms as structural records with `available = false`
 | `llvm-accepts-rex2-reserved-opcode` | The byte after the REX2 payload is in APX's REX2-reserved set: map 0 rows 4, 7, A, E, 0F, prefixes, 62, C4, C5 and D5; map 1 rows 3 and 8 and 0F. | APX 355828 reserves these. Varcha's list is `reserved_rex2` in backends/x86/src/apx.rs. |
 | `llvm-accepts-rex2-vendor-opcode` | REX2 on PadLock 0F A6/A7 or FEMMS 0F 0E. | APX defines no REX2 form for VIA or AMD 3DNow! opcodes. Varcha rejects REX2 there. |
 | `llvm-apx-sib-base101` | APX B4 set, ModRM.mod = 00 and SIB.base = 101. LLVM reads r21/r29 as a base without a displacement, four bytes shorter or with Varcha still needing bytes. | SDM Vol. 2A Table 2-3 makes base 101 with mod 00 mean disp32 without a base, using the three-bit field (r13 behaves the same). Varcha applies this to r21 and r29. |
-| `llvm-ignores-field.FIELD` | After editing only the named fields, Varcha decodes the LLVM length. For non-APX encodings iced must also reject the original and accept the edit. Fields: mandatory 66/F2/F3, LOCK, REX before an escape, ModRM.reg of a /0 group form, REX2 R4/X4/B4, VEX vvvv/L/W/map, EVEX L'L/aaa/z/b/V'/vvvv/U/B4/W/pp/R4, `several` (2–6 combined) and `prefix-and-fields`. `yaxpeax-ignores-field.*` applies the same edits to yaxpeax. | LLVM's disassembler does not check these reserved or #UD fields. The edit shows the disagreement is only that check. |
+| `llvm-ignores-field.FIELD` | After editing only the named fields, Varcha decodes the LLVM length. For non-APX encodings iced must also reject the original (or need more input) and accept the edit. Fields: mandatory 66/F2/F3, LOCK, REX before an escape, ModRM.reg of a /0 group form, REX2 R4/X4/B4, VEX vvvv/L/W/map, EVEX L'L/aaa/z/b/V'/vvvv/U/B4/W/pp/R4, `several` (2–6 combined, or the mandatory prefixes removed together with LOCK) and `prefix-and-fields`. `yaxpeax-ignores-field.*` applies the same edits to yaxpeax. | LLVM's disassembler does not check these reserved or #UD fields. The edit shows the disagreement is only that check. The mishegos campaign found `F2 F0 0F 78` truncated after the ModRM byte, which LLVM reads as `lock repne vmread` while Varcha, iced and XED need the two immediates of INSERTQ. |
 | `llvm-apx-length.iced-base-form-agrees` | APX encoding. iced on the non-APX base form gives Varcha's verdict, either needing more input or giving the same length, and LLVM differs. | iced confirms the length. |
 | `llvm-apx-evex-short-modrm` | APX EVEX encoding. LLVM's length is shorter than the ModRM/SIB/displacement layout requires. | LLVM 21 drops the displacement in these encodings, seen with EVEX.U = 0 or B4 set. Example: `62 79 49 72 DF AF` has mod = 10 but is decoded as six bytes. |
-| `llvm-only-accepts`, `yaxpeax-only-accepts` | The oracle alone accepts. Varcha, iced (also with NIC for LLVM) and the third decoder reject, and the encoding is not APX. | Three decoders against one. An example is yaxpeax ignoring ModRM.reg on XABORT/XBEGIN. |
+| `llvm-only-accepts`, `yaxpeax-only-accepts` | The oracle alone accepts. Varcha, iced (also with NIC for LLVM) and the third decoder reject, and the encoding is not APX. For LLVM, iced may also need more input. | Three decoders against one. An example is yaxpeax ignoring ModRM.reg on XABORT/XBEGIN. The mishegos campaign found `66 36 3E 4A 8F 0A 78 10 0A 44 BD`, XOP BEXTR with 66 and REX before the escape, which LLVM reads with a 16-bit immediate, while iced and XED need the imm32 and Varcha rejects the prefixes. |
 | `llvm-only-accepts.xed-agrees` | LLVM alone accepts an APX encoding. XED rejects it, and so does yaxpeax in 64-bit mode. Needs the XED oracle. | iced and yaxpeax have no APX, so only XED can vote. Example: `F2 66 F3 D5 83 78 …`, where LLVM ignores the conflicting mandatory prefixes. |
 | `llvm-length.iced-agrees`, `yaxpeax-length.iced-agrees` | Both accept and iced or iced-NIC agrees with Varcha's length. | Two decoders against one. |
 
@@ -213,6 +214,53 @@ A failure has the key `diff.xed`, `xed.available`, `xed.identity`, `xed.operands
 | `rejected.sysreg-name-unknown-to-llvm21` | An A64 system register name that LLVM rejects. LLVM's own listing uses the generic `S2_`/`S3_` form. | The register postdates LLVM 21. |
 
 An unexplained listing difference gets the key `asm.SYNTAX.text-differs` or `asm.SYNTAX.rejected`. The decode, encode and API failures use the keys `diff.ORACLE`, `encode.*`, `construct.*`, `api.*`, `format.*`, `stream.*` and `panic`.
+
+### mishegos workers
+
+`varcha-fuzz mishegos` ([mishegos/README.md](mishegos/README.md)) classifies every [mishegos](https://github.com/trailofbits/mishegos) worker that disagrees with Varcha's default worker on an x86-64 input. Verdicts are compared as in check 5. A verdict is a length (`S_SUCCESS`) or a rejection (`S_FAILURE` or `S_PARTIAL`), and two rejections agree. Before classifying, the triage runs the fuzzer's single-input checks on the same input at IP 0. In the predicates, "the fuzzer's XED" (iced, LLVM) is that run's verdict, and "classified" means the fuzzer gave that oracle's difference a category from the tables above. The rules are tried in the order listed. Every rule was written after reviewing sampled instances from the [exploration runs](RESULTS.md#exploration-runs), and the samples of the recorded campaign were reviewed again. A disagreement that no rule matches is unexplained. The default worker must also give the fuzzer's own Varcha verdict.
+
+Workers that the fuzzer also runs (mishegos's iced, LLVM, XED and yaxpeax builds):
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `fuzzer.CATEGORY` | The worker's verdict equals the fuzzer's verdict of the same oracle, and the fuzzer classified the difference as CATEGORY. | The worker uses the same decoder: iced 1.22.0 and yaxpeax-x86 2.2.1 with default options, the same LLVM 21.1.8 library and XED v2026.11.29. The fuzzer's review applies unchanged. |
+| `xed-chip-all-mpx` | XED's verdict differs from the fuzzer's XED, and the opcode after the prefixes is 0F 1A or 0F 1B, in legacy encoding or with REX2. | The mishegos XED worker selects chip ALL, which includes MPX. The fuzzer removes MPX, and XED then reads these opcodes as hint NOPs as Varcha's presets do (check 6). With MPX, XED decodes BND instructions and rejects their invalid forms. |
+| `xed-chip-all-ud0-short` | XED's verdict differs from the fuzzer's XED, and XED accepts 0F FF (or FF in REX2 map 1) without a ModRM byte. | Chip ALL includes PPRO_UD0_SHORT, which the fuzzer removes. Varcha and the fuzzer's XED read UD0 with a ModRM byte. |
+
+`varcha-strict` (the `strict-encoding` option, opt-in):
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `strict.structural` | It rejects a structural record of the default worker. | STRICT_ENCODING rejects what the default decoding keeps for structural inspection (CONTRACT.md, Operands and effects). |
+| `strict.reserved-hint`, `strict.invalid-hint-operand` | It rejects an available default record whose `hint_status` is `Reserved` or `InvalidOperand`. | STRICT_ENCODING rejects reserved hints and invalid register forms of the hint space ([backends/x86/README.md](../backends/x86/README.md)). |
+
+The other workers (bfd, Capstone, DynamoRIO, fadec, Zydis, bddisasm and Ghidra):
+
+| Category | Predicate | Justification |
+|---|---|---|
+| `bfd-data-directive` | bfd's text is a `.byte` directive. The verdict is read as a rejection, and the category applies if Varcha rejects. | libopcodes prints bytes it cannot decode, including a truncated instruction, as data and returns a length. mishegos records that as success. |
+| `prefix-token` | The worker's length covers only legacy and REX prefixes, possibly followed by a lone D5. The verdict is read as a rejection, and the category applies if Varcha rejects. | As `llvm-prefix-token`. bfd prints a prefix (`lock`, `cs`, `rex.W`, `rex2`) as an instruction of its own before an undecodable or truncated one. |
+| `mpx-space` | The opcode after the prefixes is 0F 1A or 0F 1B, in legacy encoding or with REX2, and Varcha agrees with the fuzzer's XED. | Varcha's default reads the former MPX space as reserved NOPs, as XED without MPX and iced without its MPX option do ([backends/x86/README.md](../backends/x86/README.md), [MPX.md](../backends/x86/MPX.md)). Workers that decode MPX read BND instructions or reject their invalid forms. |
+| `reads-past-input` | The worker accepts with a length greater than the input. | This is not a verdict on the input. DynamoRIO's `decode` takes no length and reads the bytes left in mishegos's input slot. Ghidra's load image returns zeros after the buffer. |
+| `majority.xed-iced.DIR` | Varcha's verdict equals the fuzzer's XED and iced verdicts. DIR is `worker-rejects`, `worker-accepts`, `worker-length` or `worker-crashes`. | Three decoders against one. Sampled causes are listed below the table. |
+| `majority.xed-llvm.DIR` | Varcha's verdict equals the fuzzer's XED and LLVM verdicts, and the fuzzer classified iced's difference. | Three decoders against one where iced cannot vote. Samples are APX encodings and extensions newer than iced 1.22, such as MOVRS, USER_MSR and the AVX10.2 BF16 operations. |
+| `majority.iced-llvm.DIR` | Varcha's verdict equals the fuzzer's iced and LLVM verdicts, and the fuzzer classified XED's difference. | Three decoders against one where XED's difference is reviewed, for example PadLock selectors (`xed-padlock-exact-selector`) and REX2 D6 (`xed-rex2-udb`). |
+| `accepts-i64-opcode` | The worker accepts, the first byte after legacy prefixes and REX is one of the opcodes of `structural.i64-opcode` (D5 only when the worker's text names AAD), and neither the fuzzer's XED nor iced gives the worker's verdict. | SDM Vol. 2D, Table A-2 marks these opcodes invalid in 64-bit mode. Ghidra decodes far JMP (EA) and AAD (D5, the REX2 escape in APX) in 64-bit code. |
+| `sixteen-bit-address-in-64-bit-mode` | The worker accepts, and its listing names BX, BP, SI or DI inside a memory operand. | 64-bit mode has only 64- and 32-bit addressing (SDM Vol. 1, 3.3.7). Ghidra takes a second 67 prefix as a return to 16-bit addressing. |
+| `amd-rel16-branch` | Near Jcc, JMP or CALL with 66 among the prefixes. The worker's length is two bytes shorter than Varcha's, and the fuzzer's iced or iced-NIC gives Varcha's length. | As `llvm-amd-rel16-branch`. bfd reads AMD's rel16. |
+| `structural.SUB` | Varcha's record is structural, varcha-strict rejects and the worker rejects. SUB is the fuzzer's structural category for iced, XED or LLVM on the same input, or else follows the record's markers (`invalid-lock`, `reserved-encoding`, `unavailable`). | As the fuzzer's structural categories (CONTRACT.md). varcha-strict gives the worker's verdict. |
+| `majority-strict.xed-iced.worker-accepts` | Varcha's record is structural. varcha-strict, the fuzzer's XED and iced reject, and the worker accepts with another length. | Three decoders, among them Varcha's strict decoding, reject an encoding that the worker decodes. Samples are bfd reading LOCK Jcc with 66 as AMD rel16 and Ghidra dropping the immediate of VGETMANTSS and VRNDSCALESS with a reserved field. |
+| `same-as-ORACLE.CATEGORY` | The worker's verdict equals the fuzzer's verdict of ORACLE (tried as XED, iced, LLVM, yaxpeax), and the fuzzer classified that difference as CATEGORY. | The worker reaches the same verdict as a reviewed difference, and the category's evidence concerns Varcha's record and the input, not the oracle. For example, a worker without AVX10.3 rejects as iced does (`newer-than-oracles.avx10.3`), and Zydis accepts REX2 FEMMS as XED does (`xed-accepts-rex2-vendor-opcode`). |
+
+Sampled causes of the majority categories, from the reviewed samples:
+
+* bfd accepts VEX, EVEX and XOP after REX or a 66, F2 or F3 prefix, EVEX with reserved fields (printed `{bad}`) and REX2 before map-0 row 4 (INC and DEC), which APX reserves. It rejects the reserved x87 aliases (FSTP1, FXCH4, FCOMP3 and FCOMP5) and prints a REX prefix that a later legacy prefix cancels as an instruction of its own. Its lengths differ where it merges FWAIT with the following x87 instruction and where it reads AMD's rel16 for 66 with a near branch.
+* Capstone accepts VEX after REX, VEX and MMX operations after a conflicting 66, F2 or F3, and GETSEC with F2. It rejects the reserved x87 aliases and APX encodings, gives UD0 and UD1 without their ModRM bytes and reads AMD's rel16 for 66 with a near branch.
+* DynamoRIO accepts VEX after legacy prefixes, mask operations with reserved VEX.L or W bits and MMX operations with F2 or F3. It rejects RAO-INT operations such as AADD and AOR, FNENI and FNSETPM, PREFETCHWT1 and MOV from a debug register with ModRM.mod other than 11, which the SDM reads as 11. It reads XBEGIN with 66 as rel32.
+* fadec rejects the reserved x87 aliases (FSTP1, FXCH4, FFREEP, FSTPNCE), AVX512ER, SM3 and the XOP rotates and FMA4 forms that the samples show.
+* Zydis rejects CMPccXADD in these samples and accepts Knights Corner operations (JKZD, KCONCATL, VPREFETCHE2) in VEX space. Varcha decodes those only with its `x86-knc` preset.
+* bddisasm accepts XOP with a reserved W or L bit, FRINEAR (DF FC) and CLEVICT0 in VEX space, and rejects XSTORE with ModRM C0.
+* Ghidra accepts FE /2 to /7, legacy SSE and MMX operations with conflicting mandatory prefixes and VEX after legacy prefixes. It rejects a REX prefix followed by a legacy prefix, which the SDM ignores rather than faults (Vol. 2A, 2.2.1), and some reserved NOP and prefetch forms. Its lengths differ where it reads 16-bit addressing after two 67 prefixes and AMD's rel16 for 66 with a near branch.
 
 ## Limitations
 

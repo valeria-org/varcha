@@ -402,6 +402,13 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
     edits.push(("mandatory-prefix", strip(&[0xf2, 0xf3])));
     edits.push(("mandatory-prefix", strip(&[0xf2, 0xf3, 0x66])));
     edits.push(("lock", strip(&[0xf0])));
+    // LLVM also ignores a mandatory prefix together with LOCK, for
+    // example reading F2 F0 0F 78 as VMREAD where F2 0F 78 is INSERTQ.
+    edits.push(("mandatory-prefix-and-lock", strip(&[0xf2, 0xf3, 0xf0])));
+    edits.push((
+        "mandatory-prefix-and-lock",
+        strip(&[0xf2, 0xf3, 0x66, 0xf0]),
+    ));
     if f.mode == 64 {
         edits.push((
             "rex",
@@ -1068,7 +1075,10 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                 if apx && f.v == Verdict::Short && apx_base_verdict(f) == Some(Verdict::Short) {
                     return Some("llvm-apx-length.iced-base-form-agrees");
                 }
-                if iced == Verdict::Reject
+                // iced needing more input does not accept LLVM's reading
+                // either, for example XOP BEXTR with 66, where LLVM shrinks
+                // the imm32 to 16 bits.
+                if iced.accepted().is_none()
                     && nic != Verdict::Len(n)
                     && f.yaxpeax.is_none_or(|y| y != Verdict::Len(n))
                     && !apx

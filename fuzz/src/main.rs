@@ -6,6 +6,7 @@ mod cpu;
 mod gen_a64;
 mod gen_x86;
 mod llvm;
+mod mishegos;
 // Operand parser and reviewed XED conventions shared with the static
 // comparison (backends/x86/XED-INVENTORY.md, operand-level comparison).
 #[path = "../../benchmarks/comparison/src/bin/operands/mod.rs"]
@@ -38,6 +39,7 @@ varcha-fuzz run --family x86|a64 [--mode 16|32|64] [--gen random|structured|corp
                 [--regressions DIR]
 varcha-fuzz case --family x86|a64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
 varcha-fuzz replay [--regressions DIR]
+varcha-fuzz mishegos --records FILE[.zst] [--report DIR] [run options] (fuzz/mishegos/README.md)
 ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1064,6 +1066,16 @@ fn main() {
         eprint!("{USAGE}");
         std::process::exit(2);
     };
+    if cmd == "mishegos" {
+        match mishegos::main(&args[1..]) {
+            Ok(true) => return,
+            Ok(false) => std::process::exit(1),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     let config = match parse_args(&args[1..]) {
         Ok(c) => c,
         Err(e) => {
