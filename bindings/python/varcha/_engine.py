@@ -447,6 +447,128 @@ class Radix(IntEnum):
     HEX = 2
 
 
+class X86NumberBase(IntEnum):
+    HEX = 0
+    DECIMAL = 1
+    OCTAL = 2
+    BINARY = 3
+
+
+class X86Immediates(IntEnum):
+    NATURAL = 0
+    SIGNED = 1
+    UNSIGNED = 2
+
+
+class X86MemorySize(IntEnum):
+    ALWAYS = 0
+    DEFAULT = 1
+    MINIMAL = 2
+    NEVER = 3
+
+
+# Bit n of va_x86_format_options.flags, in the order of the C header.
+_X86_FLAGS = (
+    "uppercase_prefixes", "uppercase_mnemonics", "uppercase_registers", "uppercase_keywords",
+    "uppercase_decorators", "space_after_operand_separator", "space_after_memory_bracket",
+    "space_between_memory_add_operators", "space_between_memory_mul_operators",
+    "scale_before_index", "always_show_scale", "always_show_segment_register",
+    "show_zero_displacements", "leading_zeros", "uppercase_hex", "small_hex_numbers_in_decimal",
+    "add_leading_zero_to_hex_numbers", "branch_leading_zeros", "signed_memory_displacements",
+    "displacement_leading_zeros", "rip_relative_addresses", "show_branch_size", "use_pseudo_ops",
+    "show_symbol_address", "gas_naked_registers", "gas_show_mnemonic_size_suffix",
+    "gas_space_after_memory_operand_comma", "masm_add_ds_prefix32",
+    "masm_symbol_displ_in_brackets", "masm_displ_in_brackets",
+    "nasm_show_sign_extended_immediate_size", "prefer_st0", "show_useless_prefixes",
+    "no_aliases", "decimal_symbol_addends",
+)
+_X86_TEXT = (
+    "hex_prefix", "hex_suffix", "decimal_prefix", "decimal_suffix", "octal_prefix",
+    "octal_suffix", "binary_prefix", "binary_suffix", "digit_separator",
+)
+_X86_GROUPS = ("hex_group", "decimal_group", "octal_group", "binary_group")
+
+
+class X86FormatOptions:
+    """x86 listing options with every field of Rust's ``x86::FormatOptions``.
+
+    ``X86FormatOptions(Syntax.MASM)`` starts from the defaults of a syntax,
+    which reproduce ``Instruction.format``. Keyword arguments change fields,
+    as in ``X86FormatOptions(Syntax.INTEL, uppercase_mnemonics=True)``.
+    ``conditions`` holds one spelling index for each of b, ae, e, ne, be, a,
+    p, np, l, ge, le and g, where 0 is the default name.
+    """
+
+    __slots__ = ("syntax", *_X86_FLAGS, "first_operand_char_index", "tab_size", *_X86_TEXT,
+                 *_X86_GROUPS, "number_base", "immediates", "memory_size", "conditions")
+
+    def __init__(self, syntax: Syntax = Syntax.DEFAULT, **changes: object) -> None:
+        raw = abi.X86FormatOptions(size=C.sizeof(abi.X86FormatOptions))
+        status = abi.lib().va_x86_format_defaults(Syntax(syntax), raw)
+        if status:
+            raise VarchaError(Status(status))
+        self.syntax = Syntax(raw.syntax)
+        for n, name in enumerate(_X86_FLAGS):
+            setattr(self, name, bool(raw.flags >> n & 1))
+        self.first_operand_char_index = raw.first_operand_char_index
+        self.tab_size = raw.tab_size
+        for name in _X86_TEXT:
+            span = getattr(raw, name)
+            setattr(self, name, C.string_at(span.data, span.len).decode() if span.len else "")
+        for name in _X86_GROUPS:
+            setattr(self, name, getattr(raw, name))
+        self.number_base = X86NumberBase(raw.number_base)
+        self.immediates = X86Immediates(raw.immediates)
+        self.memory_size = X86MemorySize(raw.memory_size)
+        self.conditions = tuple(raw.conditions)
+        for name, value in changes.items():
+            if name not in self.__slots__:
+                raise TypeError(f"unknown x86 format option {name!r}")
+            setattr(self, name, value)
+
+    def __repr__(self) -> str:
+        fields = ", ".join(f"{n}={getattr(self, n)!r}" for n in self.__slots__)
+        return f"X86FormatOptions({fields})"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, X86FormatOptions) and all(
+            getattr(self, n) == getattr(other, n) for n in self.__slots__)
+
+    def _raw(self, buffers: abi.Buffers) -> abi.X86FormatOptions:
+        raw = abi.X86FormatOptions(size=C.sizeof(abi.X86FormatOptions))
+        raw.syntax = Syntax(self.syntax)
+        raw.flags = sum(1 << n for n, name in enumerate(_X86_FLAGS) if getattr(self, name))
+        raw.first_operand_char_index = _u32(self.first_operand_char_index)
+        raw.tab_size = _u32(self.tab_size)
+        for name in _X86_TEXT:
+            text = str(getattr(self, name)).encode()
+            setattr(raw, name, abi.Span(buffers.address(text), len(text)))
+        for name in _X86_GROUPS:
+            setattr(raw, name, _u8(getattr(self, name)))
+        raw.number_base = X86NumberBase(self.number_base)
+        raw.immediates = X86Immediates(self.immediates)
+        raw.memory_size = X86MemorySize(self.memory_size)
+        if len(self.conditions) != 12:
+            raise ValueError("conditions needs 12 spelling indices")
+        for k, value in enumerate(self.conditions):
+            raw.conditions[k] = _u8(value)
+        return raw
+
+
+def _u32(value: object) -> int:
+    value = int(value)  # type: ignore[call-overload]
+    if not 0 <= value <= 0xFFFF_FFFF:
+        raise ValueError("expected an unsigned 32-bit value")
+    return value
+
+
+def _u8(value: object) -> int:
+    value = int(value)  # type: ignore[call-overload]
+    if not 0 <= value <= 0xFF:
+        raise ValueError("expected an unsigned 8-bit value")
+    return value
+
+
 class TokenRole(IntEnum):
     SPACE = 0
     PUNCTUATION = 1
@@ -4195,6 +4317,14 @@ class Instruction:
         view = source._raw(buffers)
         return _output(abi.lib().va_format, view, Syntax(syntax)).decode("utf-8")
 
+    def format_with(self, options: X86FormatOptions) -> str:
+        """Format an x86 instruction with explicit listing options."""
+        source = self._format_source()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        raw = options._raw(buffers)
+        return _output(abi.lib().va_format_with, view, C.byref(raw)).decode("utf-8")
+
     def render(self, syntax: Syntax = Syntax.DEFAULT, *, radix: Radix = Radix.NATIVE,
                symbols: Mapping[int, str | Symbol] | None = None,
                uppercase_mnemonics: bool = False, uppercase_registers: bool = False,
@@ -4457,6 +4587,29 @@ class X86Inst:
         if status:
             raise VarchaError(Status(status))
         return C.string_at(name.data, name.len).decode()
+
+    def format(self, options: X86FormatOptions | Syntax = Syntax.DEFAULT,
+               data: Buffer | None = None) -> str:
+        """List the record without expanding it. Pass the original bytes when
+        available, as for ``expand``. The text equals that of the expanded
+        record under the default profile of the record's mode."""
+        if not isinstance(options, X86FormatOptions):
+            options = X86FormatOptions(options)
+        buffers = abi.Buffers()
+        source = b"" if data is None else _freeze(data)
+        address = buffers.address(source, 0) if source else None
+        raw = options._raw(buffers)
+        native = self._native()
+        fn = abi.lib().va_x86_inst_format_with
+        needed = abi.Size()
+        out = C.create_string_buffer(96)
+        status = fn(native, address, len(source), raw, out, len(out), needed)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(needed.value)
+            status = fn(native, address, len(source), raw, out, len(out), needed)
+        if status:
+            raise VarchaError(Status(status), needed=needed.value)
+        return out.raw[:needed.value].decode("utf-8")
 
     def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
         """The general instruction with effects. Pass the original bytes when available."""

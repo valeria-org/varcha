@@ -67,6 +67,20 @@ assert [(t.text, t.operand) for t in view.tokens if t.role == TokenRole.REGISTER
 
 `symbols` maps exact addresses to nonempty strings or `Symbol(name, addend)`. Labels are inserted literally at recognized targets. Integer constants retain their numeric spelling. Use `tokens=False` for text only. `aliases=False` suppresses selected A64 aliases.
 
+## x86 listing options
+
+`X86FormatOptions(syntax, **changes)` holds every field of the Rust [`x86::FormatOptions`](../../backends/x86/FORMAT.md#options) under the same names, starting from the defaults of a syntax. `Instruction.format_with(options)` lists an x86 instruction with them. `X86Inst.format(options_or_syntax, data)` lists a packed record without expanding it. Pass the original bytes as `data`, as for `expand`.
+
+```python
+from varcha import Decoder, Syntax, Target, X86FormatOptions, X86NumberBase
+
+code = bytes.fromhex("4883ec28")
+options = X86FormatOptions(Syntax.INTEL, uppercase_mnemonics=True,
+                           number_base=X86NumberBase.DECIMAL)
+record = Decoder(Target.X86, code).decode_x86()[0]
+assert record.format(options, code) == "SUB rsp, 40"
+```
+
 ## Native batches
 
 `Decoder.batch(limit=64)` returns a tuple of complete instructions. `Decoder.scan(limit=256)` returns smaller `Summary` records containing byte position, IP, length, logical advance, form ID, flow and availability. Both advance the same cursor. An empty tuple means the final input is exhausted or the requested limit was zero.

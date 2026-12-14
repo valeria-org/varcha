@@ -1,6 +1,7 @@
 """Varcha x86 and A64 decoding, formatting, encoding and multi-block assembly."""
 from ._engine import (
-    Formatted, Radix, Symbol, Token, TokenRole,
+    Formatted, Radix, Symbol, Token, TokenRole, X86FormatOptions, X86Immediates, X86MemorySize,
+    X86NumberBase,
     arm_simd_make, arm_crypto_make,
     ArmSaturation, arm_saturation_make,
     ArmFpControls, ArmFpmr,
@@ -188,6 +189,7 @@ __all__ = [
     "Align", "Assembler", "Assembly", "Bind", "Block", "Cursor", "Decoder", "Effects",
     "Flow", "Instruction", "InstructionSlot", "Item", "Kind", "Label", "Mapping", "Summary", "X86FieldSummary", "X86Inst", "ArmInst",
     "Memory", "NeedMore", "Operand", "Profile", "Reference", "Status", "Syntax",
+    "X86FormatOptions", "X86Immediates", "X86MemorySize", "X86NumberBase",
     "Target", "VarchaError", "abi_version", "assemble", "decode", "Diagnostic", "diagnose", "instruction_size", "step",
     "presets", "profile_options", "profile_extensions", "profile_extensions_hi",
     "profile_extensions_2",
