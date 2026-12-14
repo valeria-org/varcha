@@ -11,18 +11,22 @@ use out::Text;
 /// the general printer handles.
 #[inline]
 pub(super) fn common(kind: Kind, w: u32, ip: u64, modifiers: u64, o: &mut Text<'_>) -> Option<Fmt> {
-    let mut ops = [Operand::None; 5];
-    match kind {
-        Kind::Transfer => {
-            load::write_operands(w, ip, &mut ops);
-        }
+    if matches!(
+        kind,
         Kind::Integer
-        | Kind::FpScalar
-        | Kind::Simd
-        | Kind::Extended
-        | Kind::Scalable
-        | Kind::Matrix => return None,
-        k => k.write_operands(w, ip, &mut ops),
+            | Kind::FpScalar
+            | Kind::Simd
+            | Kind::Extended
+            | Kind::Scalable
+            | Kind::Matrix
+    ) {
+        return None;
+    }
+    let mut ops = [Operand::None; 5];
+    if kind == Kind::Transfer {
+        load::write_operands(w, ip, &mut ops);
+    } else {
+        kind.write_operands(w, ip, &mut ops);
     }
     let name = kind.name(w);
     Some(match kind {
