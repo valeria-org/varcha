@@ -192,6 +192,22 @@ fn inst_access(s: &Stream) -> u64 {
     sum
 }
 
+// As `iced+ops` with the scalar accessors: each operand's kind and
+// register, then the memory fields and the immediate.
+fn inst_kinds(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        for n in 0..v.operand_count() {
+            black_box((v.op_kind(n), v.op_register(n)));
+        }
+        black_box((v.memory_base(), v.memory_index(), v.memory_displacement(), v.immediate()));
+    }
+    sum
+}
+
 fn inst_operands(s: &Stream) -> u64 {
     let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
@@ -348,9 +364,10 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 13] = [
+    let jobs: [(&str, Job); 14] = [
         ("inst-widths", inst_widths),
         ("inst+access", inst_access),
+        ("inst+kinds", inst_kinds),
         ("inst-next", inst_next),
         ("summary-widths", summary_widths),
         ("compact-widths", compact_widths),
