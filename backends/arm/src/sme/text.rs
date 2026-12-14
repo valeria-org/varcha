@@ -102,8 +102,8 @@ fn address<O: Out>(o: &mut O, m: Memory, addr: Addr) -> fmt::Result {
     o.write_char(']')
 }
 
-fn slice<O: Out>(o: &mut O, i: &Instruction<'_>, at: usize, count: u8, vgx: u8) -> fmt::Result {
-    let (Reg(w), Imm(k)) = (i.operands[at], i.operands[at + 1]) else {
+fn slice<O: Out>(o: &mut O, ops: &[Operand<'_>; 5], at: usize, count: u8, vgx: u8) -> fmt::Result {
+    let (&Reg(w), &Imm(k)) = (&ops[at], &ops[at + 1]) else {
         return Err(fmt::Error);
     };
     o.write_char('[')?;
@@ -125,27 +125,31 @@ fn slice<O: Out>(o: &mut O, i: &Instruction<'_>, at: usize, count: u8, vgx: u8) 
 
 pub(crate) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let f = Op(i.code).form().ok_or(fmt::Error)?;
-    form_text(&f, i, o)
+    form_text(&f, &i.operands, o)
 }
 
 /// The text of an SME word that a reader selected, from one recipe and
 /// without the effects of the expansion. Equals [render] of the
 /// expansion.
-pub(crate) fn listing<O: Out>(
-    p: &Profile,
-    ip: u64,
-    bytes: &[u8],
-    w: u32,
-    o: &mut O,
-) -> fmt::Result {
-    let f = recipe(w).ok_or(fmt::Error)?;
-    let mut i = Instruction::new(*p, ip, bytes, w & !f.mask(), f.name);
-    i.modifiers = f.modifiers();
-    i.operands = f.args.map(|a| a.get(w));
-    form_text(&f, &i, o)
+pub(crate) fn listing<O: Out>(w: u32, o: &mut O) -> fmt::Result {
+    // Read the form where the recipe wrote it. Moving it out of the
+    // option copies it in pieces that do not forward from its stores.
+    let found = recipe(w);
+    let Some(f) = &found else {
+        return Err(fmt::Error);
+    };
+    // Each operand is written in place and read by reference: a copy of
+    // the array would read the fields back in wide pieces that do not
+    // forward from their stores.
+    let mut ops = [Operand::None; 5];
+    for (slot, a) in ops.iter_mut().zip(&f.args) {
+        a.write(w, slot);
+    }
+    form_text(f, &ops, o)
 }
 
-fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
+// The text of a form with its operands.
+fn form_text<O: Out>(f: &Form, ops: &[Operand<'_>; 5], o: &mut O) -> fmt::Result {
     let name = if o.options().no_aliases {
         match f.kind {
             Kind::State(_) => "msr",
@@ -159,7 +163,7 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let mut n = 0;
     while n < 5 && !matches!(f.args[n], End) {
         if let Kind::State(start) = f.kind {
-            let Imm(mask @ 1..=3) = i.operands[0] else {
+            let Imm(mask @ 1..=3) = ops[0] else {
                 return Err(fmt::Error);
             };
             if o.options().no_aliases {
@@ -180,7 +184,7 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
         o.separator(n == 0)?;
         o.operand(n);
         if f.kind == Kind::Zero {
-            return zero(o, i.operands[n]);
+            return zero(o, ops[n]);
         }
         if let Kind::Array {
             at,
@@ -195,26 +199,26 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
                 o.write_str("za")?;
                 o.write_str(suffix(size))
             })?;
-            slice(o, i, n, count, vgx)?;
+            slice(o, ops, n, count, vgx)?;
             n += 2;
             continue;
         }
-        match (f.args[n], i.operands[n]) {
-            (Fixed(ZA), Reg(ZA)) => {
+        match (f.args[n], &ops[n]) {
+            (Fixed(ZA), &Reg(ZA)) => {
                 out::text(o, Role::Register, "za")?;
-                slice(o, i, n + 1, 1, 0)?;
+                slice(o, ops, n + 1, 1, 0)?;
                 n += 2;
             }
-            (Fixed(ZT0), Reg(ZT0)) => out::text(o, Role::Register, "zt0")?,
-            (X(..) | W(..), Reg(r)) => reg(o, r, true)?,
-            (P(_, Pred::Pair(s) | Pred::WrappingPair(s)), Reg(r @ 128..=143)) => {
+            (Fixed(ZT0), &Reg(ZT0)) => out::text(o, Role::Register, "zt0")?,
+            (X(..) | W(..), &Reg(r)) => reg(o, r, true)?,
+            (P(_, Pred::Pair(s) | Pred::WrappingPair(s)), &Reg(r @ 128..=143)) => {
                 o.write_char('{')?;
                 predicate(o, "p", r - 128, suffix(s))?;
                 o.write_str(", ")?;
                 predicate(o, "p", (r - 127) & 15, suffix(s))?;
                 o.write_char('}')?;
             }
-            (P(_, p), Reg(r @ 128..=143)) => {
+            (P(_, p), &Reg(r @ 128..=143)) => {
                 let counter = matches!(
                     p,
                     Pred::Counter | Pred::CounterZero | Pred::CounterSized(..)
@@ -230,13 +234,13 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
                     Pred::Merge => o.write_str("/m")?,
                     Pred::Zero | Pred::CounterZero => o.write_str("/z")?,
                     Pred::Typed(_) if f.kind == Kind::SelectPredicate => {
-                        slice(o, i, n + 1, 1, 0)?;
+                        slice(o, ops, n + 1, 1, 0)?;
                         n += 2;
                     }
                     _ => {}
                 }
             }
-            (Tile(_, s), Reg(id)) => {
+            (Tile(_, s), &Reg(id)) => {
                 if let Kind::Slice {
                     vertical, count, ..
                 } = f.kind
@@ -246,7 +250,7 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
                         o.write_char('{')?
                     }
                     tile(o, id, s, if vertical { "v" } else { "h" })?;
-                    slice(o, i, n + 1, count, 0)?;
+                    slice(o, ops, n + 1, count, 0)?;
                     if memory {
                         o.write_char('}')?
                     }
@@ -262,18 +266,18 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
                     stride,
                     ..
                 },
-                Reg(id),
+                &Reg(id),
             ) => list(o, id, size, count, stride)?,
-            (Address(addr), Mem(m)) => address(o, m, addr)?,
-            (Signed6, Signed(v)) => {
+            (Address(addr), &Mem(m)) => address(o, m, addr)?,
+            (Signed6, &Signed(v)) => {
                 o.write_char('#')?;
                 out::signed(o, Role::Immediate, v, false)?
             }
-            (Shift(..), Imm(v)) => {
+            (Shift(..), &Imm(v)) => {
                 o.write_char('#')?;
                 out::unsigned(o, v)?
             }
-            (Length(_), Imm(v)) => {
+            (Length(_), &Imm(v)) => {
                 o.write_str("vlx")?;
                 out::unsigned(o, v)?
             }
@@ -281,7 +285,7 @@ fn form_text<O: Out>(f: &Form, i: &Instruction<'_>, o: &mut O) -> fmt::Result {
         }
         n += 1;
         if n < 5 && matches!(f.args[n], Number(..)) {
-            let Imm(v) = i.operands[n] else {
+            let Imm(v) = ops[n] else {
                 return Err(fmt::Error);
             };
             if f.kind != Kind::MoveTableVector || v != 0 {

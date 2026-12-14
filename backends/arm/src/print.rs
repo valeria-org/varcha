@@ -291,8 +291,8 @@ fn listing<O: Out>(v: &CompactInstruction<'_>, o: &mut O) -> Fmt {
     use a64::base::{Head, Kind};
     let w = v.a64_word();
     match v.kind() {
-        Kind::Scalable => sve::listing(v.profile(), v.ip(), v.bytes(), w, o),
-        Kind::Matrix => sme::listing(v.profile(), v.ip(), v.bytes(), w, o),
+        Kind::Scalable => sve::listing(w, o),
+        Kind::Matrix => sme::listing(w, o),
         Kind::Extended => body(&v.expand(), o),
         kind => {
             let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");

@@ -88,9 +88,13 @@ pub fn fp_constant(element: Element, value: f64) -> Result<Operand<'static>> {
     Ok(Imm(expand(raw, ty(element as u8))))
 }
 pub(crate) fn fp_immediate(i: &Instruction<'_>) -> Option<f64> {
-    let f = Op::instruction_form(i)?;
-    for (a, o) in f.args.iter().zip(i.operands) {
-        if let (Float(s, kind), Imm(v)) = (*a, o) {
+    value(&Op::instruction_form(i)?, &i.operands)
+}
+
+/// The value of the floating-point immediate among the operands of a form.
+pub(super) fn value(f: &Form, operands: &[Operand<'_>; 5]) -> Option<f64> {
+    for (a, o) in f.args.iter().zip(operands) {
+        if let (Float(s, kind), &Imm(v)) = (*a, o) {
             kind.encode(s, v).ok()?;
             if v == 0 {
                 return Some(0.0);

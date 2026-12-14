@@ -3,14 +3,15 @@
 //! the result finds slow paths rather than measuring stream throughput.
 //!
 //! Usage: profile DIR STREAM [JOB] [TOP] [kind]
-//! JOB is compact, ops, expand or print (default compact). With `kind` the
+//! JOB is compact, ops, expand, print or inst (default compact); inst
+//! decodes the owned record and prints it with `format_inst`. With `kind` the
 //! rows group by the record's internal layout kind instead of the mnemonic.
 //! A numeric last argument keeps only words of that layout kind.
 use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::time::Instant;
 use varcha_a64_c5::{BASE, FULL};
-use varcha_arm::{CompactDecoder, format};
+use varcha_arm::{CompactDecoder, format, format_inst};
 use varcha_core::{State, Syntax};
 
 fn main() {
@@ -57,6 +58,11 @@ fn main() {
                     "print" => {
                         text.clear();
                         format(&v.expand(), Syntax::Default, &mut text).unwrap();
+                        black_box(&text);
+                    }
+                    "inst" => {
+                        text.clear();
+                        format_inst(&v.inst(), FULL, &mut text).unwrap();
                         black_box(&text);
                     }
                     _ => {
