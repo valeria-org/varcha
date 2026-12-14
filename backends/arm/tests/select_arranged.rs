@@ -357,3 +357,107 @@ fn documented_example() -> varcha_core::Result<()> {
     assert_eq!(dot.code, 0x4480_0000); // sdot z0.s, z1.b, z2.b
     Ok(())
 }
+
+/// How a word rebuilds by name: through `select_with` with its addressing,
+/// the documented alternative request, or the scalable index with its
+/// arrangement. An error describes the failed attempts.
+fn by_name(
+    p: Profile,
+    index: &ScalableIndex<'_>,
+    w: u32,
+) -> std::result::Result<&'static str, String> {
+    let bytes = w.to_le_bytes();
+    let (i, _) = decode(p, &bytes, 0, State::default(), true).unwrap();
+    if !i.available {
+        return Ok("unavailable");
+    }
+    let expected = exact(&i).unwrap();
+    let named = |r: varcha_core::Result<Instruction<'static>>| match r {
+        Ok(j) if j == expected => Ok(()),
+        Ok(_) => Err("different".to_owned()),
+        Err(e) => Err(format!("{e:?}")),
+    };
+    let plain = named(select_with(
+        p,
+        0,
+        i.mnemonic,
+        i.operands(),
+        condition(&i),
+        addressing(&i, w),
+    ));
+    let alternative = alternative(&i).map(|args| named(select(p, 0, i.mnemonic, &args, None)));
+    let arranged =
+        Arrangement::of(&i).map(|a| named(index.select(p, 0, i.mnemonic, i.operands(), a)));
+    match (plain, alternative, arranged) {
+        (Ok(()), ..) => Ok("name"),
+        (_, Some(Ok(())), _) => Ok("alternative"),
+        (_, _, Some(Ok(()))) => Ok("arrangement"),
+        (e, a, r) => Err(format!("{e:?} {a:?} {r:?}")),
+    }
+}
+
+/// Every form ID of the exhaustive effects ledger has a word that rebuilds
+/// by name, on the broad profile with both Apple options. The representative,
+/// the smallest available word, suffices except for twelve forms whose zero
+/// fields make the request ambiguous. For those, a nonzero MOVI or MVNI byte,
+/// an SXTB extend or a shift by 5 gives a word of the same form that names
+/// it. The unallocated PSTATE form is never available, so it cannot be built.
+#[test]
+#[ignore = "walks the 7,648 ledger representatives; use --release"]
+fn ledger_forms_by_name() {
+    const APPLE: Profile = FULL.with_options(FULL.options | APPLE_M1_SYS | APPLE_AMX);
+    let mut storage = Box::new(ScalableIndexStorage::empty());
+    let index = storage.get_or_build().unwrap();
+    let mut outcomes = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for line in LEDGER.lines().skip(1) {
+        let f: Vec<&str> = line.split('|').collect();
+        let w = u32::from_str_radix(f[1], 16).unwrap();
+        let outcome = match by_name(APPLE, &index, w) {
+            Ok(how) => how.to_owned(),
+            Err(e) => {
+                // A word of the same form with an unambiguous field.
+                let other = match f[2] {
+                    "movi" | "mvni" => w | 1 << 5,
+                    "add" | "adds" | "sub" | "subs" if w >> 21 & 1 == 1 => w | 4 << 13,
+                    "add" | "adds" | "sub" | "subs" => w | 5 << 10,
+                    _ => w,
+                };
+                let bytes = other.to_le_bytes();
+                let (j, _) = decode(APPLE, &bytes, 0, State::default(), true).unwrap();
+                match by_name(APPLE, &index, other) {
+                    Ok("name" | "alternative")
+                        if other != w && j.code == u32::from_str_radix(f[0], 16).unwrap() =>
+                    {
+                        "another word".to_owned()
+                    }
+                    _ => e,
+                }
+            }
+        };
+        outcomes
+            .entry(outcome)
+            .or_default()
+            .push(format!("{} {}", f[0], f[2]));
+    }
+    for (outcome, forms) in &outcomes {
+        eprintln!(
+            "{outcome}: {} {:?}",
+            forms.len(),
+            &forms[..forms.len().min(12)]
+        );
+    }
+    let counts: Vec<_> = outcomes
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("alternative", 1),
+            ("another word", 12),
+            ("arrangement", 3822),
+            ("name", 3812),
+            ("unavailable", 1)
+        ]
+    );
+}

@@ -119,6 +119,8 @@ The [catalog test](tests/atomic_catalog.rs) covers 237 integer atomic and exclus
 
 The [system catalog](src/system/forms.rs) uses numeric register IDs for MRS and MSR. For immediate MSR use the field number followed by its value. SYSP uses an index operand for the packed CRn and CRm fields. SYS defaults its final register to XZR. ISB and CLREX default to 15. When FEAT_XS is enabled, DSB options 2, 6, 10 and 14 can also identify nXS encodings. These requests return `Context`. Arm's immediate spelling of the nXS barriers, `#16`, `#20`, `#24` and `#28` for OSHNXS, NSHNXS, ISHNXS and SYNXS, names them without ambiguity, as LLVM MC 21 also accepts, and the exact form remains available.
 
+With `APPLE_AMX`, the 24 Apple AMX operations select by their vendor names, such as `amxldx`, with one X register, or none for `amxset` and `amxclr`.
+
 `hint` accepts an immediate from 0 to 127. Assigned operand-free hints accept their names. CHKFEAT takes X16. Use the numeric selector for hints with keywords. Dedicated pointer authentication instructions, memory tagging, crypto and CRC32 accept canonical operands. LDRAA, LDRAB and the tagged stores select the offset form. Use the family constructor for writeback.
 
 Each memory operation stage can be selected independently. Layout still requires compatible prologue, main and epilogue stages in one block. The [catalog tests](tests/selector_catalog.rs) include every hint value, all 132 memory operation stages and the 41 fixed crypto and CRC forms. The SDK audit covers 1,631 unique selections and seven ambiguous barrier requests in these families.
@@ -189,6 +191,12 @@ VARCHA_A64_INVENTORY=target/a64-oracle/a64/inventory.txt cargo test --frozen -p 
 ```
 
 `VARCHA_A64_INVENTORY` names a saved inventory list, such as the equality oracle's, that reproduces the inventory's order digest. It replaces the AARCHMRS file and LLVM MC on hosts without them, as on rustbox on 15 December 2026, where the run reproduced the counts above.
+
+A second test walks all 7,648 form IDs of the exhaustive [effects ledger](EFFECTS.psv), not only the sampled ones, on the broad profile with both Apple options. 3,812 representatives rebuild by name with `select_with`, 3,822 with their arrangement and the nXS DSB through `#16`. The zero fields of twelve representatives make the request ambiguous: the shifted and extended W ADD, ADDS, SUB and SUBS with amount 0, and MOVI and MVNI with MSL and a zero byte. Another word of each form, with a shift of 5, an SXTB extend or a nonzero byte, rebuilds by name. The unallocated PSTATE form is never available, so no constructor builds it.
+
+```text
+cargo test --frozen -p varcha-arm --all-features --release --test select_arranged -- --ignored ledger_forms
+```
 
 ## Building a block
 
