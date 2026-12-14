@@ -168,6 +168,18 @@ static bool check_parity_additions() {
         arm_branch64_from_code(cond.view().code,branch) || !branch.uses_condition ||
         arm_branch64_example(cond.view().code,example) || example.view().code!=cond.view().code)
         return false;
+    va_arm_hint hint{};
+    decoder psb(a,{0x3f,0x22,0x03,0xd5});
+    instruction hinted;
+    if (arm_hint_at(17,hint) || !hint.assigned || psb.next(hinted) || hinted.arm_hint(hint) ||
+        hint.selector!=17) return false;
+    profile apple{};
+    va_arm_amx_op op{};
+    instruction amx;
+    if (named_profile(VA_ARM,"apple-m1-max",apple) || arm_amx_make(apple,VA_AMX_LDX,3,amx) ||
+        amx.arm_amx_operation(op) || op!=VA_AMX_LDX ||
+        arm_amx_make(apple,VA_AMX_CLR,std::nullopt,amx) || arm_amx_make(apple,VA_AMX_SET,3,amx)!=VA_OPERAND)
+        return false;
     return !arm_crypto_from_code(0x4e284800,crypto) && !arm_crypto_at(0,crypto) &&
            arm_integer_from_code(0x4e284800,integer)==VA_UNSUPPORTED;
 }

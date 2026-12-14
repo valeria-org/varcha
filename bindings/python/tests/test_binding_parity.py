@@ -69,6 +69,29 @@ class ArmParityTests(unittest.TestCase):
         self.assertIsNone(self.decode(0xD503201F).arm_integer_form())
         self.assertIsNone(v.decode(v.Profile.default(v.Target.X86), b"\x90").arm_condition())
 
+    def test_hints_and_amx(self):
+        self.assertEqual(v.arm_hint(17), v.ArmHint(17, "psb", "csync"))
+        self.assertEqual(v.arm_hint(9), v.ArmHint(9, None, None))
+        with self.assertRaises(v.VarchaError) as caught:
+            v.arm_hint(128)
+        self.assertEqual(caught.exception.status, v.Status.RANGE)
+        self.assertEqual(self.decode(0xD503223F).arm_hint(), v.ArmHint(17, "psb", "csync"))
+        self.assertEqual(self.decode(0xD503201F).arm_hint().name, "nop")
+        self.assertIsNone(self.decode(0x52800000).arm_hint())
+        apple = v.Profile.named(v.Target.ARM, "apple-m1-max")
+        ldx = v.arm_amx_make(apple, v.ArmAmxOp.LDX, 3)
+        self.assertEqual(ldx.encode(), bytes.fromhex("03102000"))
+        self.assertEqual(v.decode(apple, ldx.encode()).arm_amx_operation(), v.ArmAmxOp.LDX)
+        clr = v.arm_amx_make(apple, v.ArmAmxOp.CLR)
+        self.assertEqual(clr.arm_amx_operation(), v.ArmAmxOp.CLR)
+        with self.assertRaises(v.VarchaError) as caught:
+            v.arm_amx_make(self.p, v.ArmAmxOp.LDX, 3)
+        self.assertEqual(caught.exception.status, v.Status.PROFILE)
+        with self.assertRaises(v.VarchaError) as caught:
+            v.arm_amx_make(apple, v.ArmAmxOp.SET, 3)
+        self.assertEqual(caught.exception.status, v.Status.OPERAND)
+        self.assertIsNone(self.decode(0xD503201F).arm_amx_operation())
+
     def test_modifier_names(self):
         pre = self.decode(0xF8410C20)  # ldr x0, [x1, #16]!
         self.assertEqual(v.ArmDecoded(pre.modifiers) & (v.ArmDecoded.WRITEBACK | v.ArmDecoded.POST_INDEX),

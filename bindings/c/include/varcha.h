@@ -979,6 +979,12 @@ int32_t va_arm_movprfx_encode_pair(const va_instruction *prefix,const va_instruc
                                    uint8_t *out,size_t cap,size_t *needed);
 /* Seven-bit A64 architectural HINT. Unknown selectors keep their number. */
 int32_t va_arm_hint_make(va_profile profile,uint64_t ip,uint8_t selector,va_instruction *out);
+/* Describe a HINT selector 0..127 or the hint of a decoded instruction.
+   name and keyword are static, keyword as in PSB CSYNC. Unassigned selectors
+   have assigned=0 and empty names. VA_RANGE rejects a selector above 127. */
+typedef struct { va_name name,keyword; uint8_t selector,assigned,reserved[6]; } va_arm_hint;
+int32_t va_arm_hint_at(uint8_t selector,va_arm_hint *out);
+int32_t va_arm_hint_query(const va_instruction *view,va_arm_hint *out);
 /* System templates carry the required profile option or extension.
    MSR immediate uses [field, value]. SYSP uses [op1, (CRn<<4)|CRm, op2,
    Xt, Xt2] with the CR pair stored as VA_INDEX. */
@@ -1634,6 +1640,17 @@ typedef struct {
 } va_arm_amx_memory;
 int32_t va_arm_amx_effects(const va_instruction *view,va_arm_amx *detail);
 int32_t va_arm_amx_transfer(const va_instruction *view,uint64_t xt_value,va_arm_amx_memory *detail);
+/* Apple AMX operations. Values equal the five-bit selector except CLR,
+   which shares selector 17 with SET. The profile needs the Apple AMX option.
+   xt is an X register number (31 is XZR), or -1 for SET and CLR. */
+enum va_arm_amx_op {
+ VA_AMX_LDX=0,VA_AMX_LDY,VA_AMX_STX,VA_AMX_STY,VA_AMX_LDZ,VA_AMX_STZ,VA_AMX_LDZI,VA_AMX_STZI,
+ VA_AMX_EXTRX,VA_AMX_EXTRY,VA_AMX_FMA64,VA_AMX_FMS64,VA_AMX_FMA32,VA_AMX_FMS32,VA_AMX_MAC16,
+ VA_AMX_FMA16,VA_AMX_FMS16,VA_AMX_SET,VA_AMX_VECINT,VA_AMX_VECFP,VA_AMX_MATINT,VA_AMX_MATFP,
+ VA_AMX_GENLUT,VA_AMX_CLR
+};
+int32_t va_arm_amx_query(const va_instruction *view,uint32_t *op);
+int32_t va_arm_amx_make(va_profile profile,uint64_t ip,uint32_t op,int32_t xt,va_instruction *out);
 int32_t va_x86_conditional(const va_instruction *view,uint32_t rflags,va_x86_condition *detail);
 /* Refine APX CMOVcc and CFCMOVcc operand accesses for these incoming flags. */
 int32_t va_x86_conditional_move(const va_instruction *view,uint32_t rflags,va_effects *detail);

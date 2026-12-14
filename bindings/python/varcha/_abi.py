@@ -533,6 +533,11 @@ class X86Header(C.Structure):
     ]
 
 
+class ArmHint(C.Structure):
+    _fields_ = [("name", Name), ("keyword", Name), ("selector", U8), ("assigned", U8),
+                ("reserved", U8 * 6)]
+
+
 class ArmCryptoForm(C.Structure):
     _fields_ = [("name", Name), ("feature", U64), ("code", U32), ("reserved", U32)]
 
@@ -712,6 +717,7 @@ REQUIRED_SYMBOLS = (
     "va_arm_crypto_at", "va_arm_crypto_from_code", "va_arm_integer_from_code",
     "va_arm_branch64_from_code", "va_arm_branch64_example", "va_arm_condition",
     "va_map_offset", "va_stream_map_offset",
+    "va_arm_hint_at", "va_arm_hint_query", "va_arm_amx_query", "va_arm_amx_make",
 )
 
 
@@ -1016,6 +1022,13 @@ def lib() -> C.CDLL:
     dll.va_map_offset.argtypes = [P(Mapping), Size, Size, U64, U64, U64, P(U64)]
     dll.va_stream_map_offset.argtypes = [Profile, Ptr, Size, U64, U64, P(Mapping), Size, Size, U64,
                                          P(U64)]
+    dll.va_arm_hint_at.argtypes = [U8, P(ArmHint)]
+    dll.va_arm_hint_query.argtypes = [P(Instruction), P(ArmHint)]
+    dll.va_arm_amx_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_arm_amx_make.argtypes = [Profile, U64, U32, I32, P(Instruction)]
+    for fn in (dll.va_arm_hint_at, dll.va_arm_hint_query, dll.va_arm_amx_query,
+               dll.va_arm_amx_make):
+        fn.restype = I32
     for fn in (dll.va_x86_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
                dll.va_x86_set_relative_ip_width, dll.va_arm_crypto_at, dll.va_arm_crypto_from_code,
                dll.va_arm_integer_from_code, dll.va_arm_branch64_from_code,

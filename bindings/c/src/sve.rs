@@ -181,6 +181,59 @@ pub unsafe extern "C" fn va_arm_hint_make(
     })
 }
 
+/// An A64 HINT selector with its assigned spelling.
+#[repr(C)]
+pub struct Hint {
+    name: Name,
+    keyword: Name,
+    selector: u8,
+    assigned: u8,
+    reserved: [u8; 6],
+}
+
+impl From<e::arm::system::Hint> for Hint {
+    fn from(h: e::arm::system::Hint) -> Self {
+        let (name, keyword) = h.spelling().unwrap_or(("", ""));
+        Self {
+            name: name.into(),
+            keyword: keyword.into(),
+            selector: h.immediate(),
+            assigned: h.spelling().is_some().into(),
+            reserved: [0; 6],
+        }
+    }
+}
+
+/// Describe a seven-bit HINT selector. Unassigned selectors have empty names.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_hint_at(selector: u8, out: *mut Hint) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let hint = e::arm::system::Hint::from_immediate(selector).ok_or(e::Error::Range)?;
+        unsafe { out.write(hint.into()) };
+        Ok(0)
+    })
+}
+
+/// The HINT selector of a decoded or constructed A64 hint instruction.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_hint_query(view: *const Instruction, out: *mut Hint) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        let hint = e::arm::system::Hint::of(&i).ok_or(e::Error::Unsupported)?;
+        out.write(hint.into());
+        Ok(0)
+    })
+}
+
 enum Family {
     System,
     Branch(Option<u8>),

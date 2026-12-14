@@ -257,6 +257,15 @@ public:
         return va_arm_fp_controls_query(&value_, nzcv ? static_cast<std::int32_t>(*nzcv)
                                                       : VA_ARM_NZCV_UNKNOWN, &out);
     }
+    status arm_hint(va_arm_hint &out) const noexcept {
+        return va_arm_hint_query(&value_, &out);
+    }
+    status arm_amx_operation(va_arm_amx_op &out) const noexcept {
+        std::uint32_t op{};
+        auto rc = va_arm_amx_query(&value_, &op);
+        if (rc == VA_OK) out = static_cast<va_arm_amx_op>(op);
+        return rc;
+    }
     // Condition field 0..15 of a conditional A64 instruction.
     status arm_condition(std::uint32_t &out) const noexcept {
         return va_arm_condition(&value_, &out);
@@ -1000,6 +1009,17 @@ inline status arm_z(std::uint8_t index, operand &out) noexcept {
 }
 inline status arm_p(std::uint8_t index, operand &out) noexcept {
     return va_arm_sve_register(index,1,&out);
+}
+inline status arm_hint_at(std::uint8_t selector, va_arm_hint &out) noexcept {
+    return va_arm_hint_at(selector,&out);
+}
+// xt is an X register number, 31 for XZR. SET and CLR take no register.
+inline status arm_amx_make(profile p, va_arm_amx_op op, std::optional<std::uint8_t> xt,
+                           instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_arm_amx_make(p,ip,op,xt ? static_cast<std::int32_t>(*xt) : -1,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
 }
 inline status arm_hint_make(profile p, std::uint8_t selector, instruction &out,
                             std::uint64_t ip = 0) noexcept {

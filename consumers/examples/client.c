@@ -344,6 +344,31 @@ static int check_parity_additions(void) {
         CHECK(!va_step(a,pre,4,1,&at,&i,&n) &&
               (i.modifiers & (VA_ARM_MOD_WRITEBACK|VA_ARM_MOD_POST_INDEX))==VA_ARM_MOD_WRITEBACK);
     }
+    {
+        va_arm_hint hint;
+        uint32_t op=99;
+        const uint8_t psb[]={0x3f,0x22,0x03,0xd5};
+        CHECK(!va_arm_hint_at(17,&hint) && hint.assigned && hint.selector==17 && hint.name.len==3 &&
+              !memcmp(hint.name.data,"psb",3) && hint.keyword.len==5);
+        CHECK(!va_arm_hint_at(9,&hint) && !hint.assigned && !hint.name.len);
+        CHECK(va_arm_hint_at(128,&hint)==VA_RANGE);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,psb,4,1,&at,&i,&n) && !va_arm_hint_query(&i,&hint) && hint.selector==17);
+        CHECK(va_arm_amx_query(&i,&op)==VA_UNSUPPORTED && op==99);
+        va_profile apple=a;
+        va_name key;
+        size_t k=0;
+        for (;; ++k) {
+            CHECK(va_preset_at(VA_ARM,k,&key,&apple)==VA_OK);
+            if (key.len==12 && !memcmp(key.data,"apple-m1-max",12)) break;
+        }
+        CHECK(!va_arm_amx_make(apple,0,VA_AMX_LDX,3,&made) && !va_arm_amx_query(&made,&op) && op==VA_AMX_LDX);
+        CHECK(!va_encode(&made,0,out,sizeof(out),&n) && n==4 && !memcmp(out,"\x03\x10\x20\x00",4));
+        CHECK(!va_arm_amx_make(apple,0,VA_AMX_CLR,-1,&made) && !va_arm_amx_query(&made,&op) && op==VA_AMX_CLR);
+        CHECK(va_arm_amx_make(apple,0,VA_AMX_SET,3,&made)==VA_OPERAND);
+        CHECK(va_arm_amx_make(a,0,VA_AMX_LDX,3,&made)==VA_PROFILE);
+        CHECK(va_arm_amx_make(apple,0,24,-1,&made)==VA_OPERAND);
+    }
     return 0;
 }
 static int check_detached(void) {

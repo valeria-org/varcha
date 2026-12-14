@@ -1420,6 +1420,71 @@ def _arm64_conditional(build, profile: Profile, code: int | str, args: tuple[Ope
     return Instruction._copy(out, profile, Cursor(ip))
 
 
+@dataclass(frozen=True, slots=True)
+class ArmHint:
+    """A seven-bit A64 HINT selector. Unassigned selectors have no name."""
+    selector: int
+    name: str | None
+    keyword: str | None
+
+    @classmethod
+    def _copy(cls, out: abi.ArmHint) -> ArmHint:
+        if not out.assigned:
+            return cls(out.selector, None, None)
+        keyword = C.string_at(out.keyword.data, out.keyword.len).decode() if out.keyword.len else None
+        return cls(out.selector, C.string_at(out.name.data, out.name.len).decode(), keyword)
+
+
+def arm_hint(selector: int) -> ArmHint:
+    """Describe a HINT selector 0..127."""
+    out = abi.ArmHint()
+    rc = abi.lib().va_arm_hint_at(_uint(selector, 8), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmHint._copy(out)
+
+
+class ArmAmxOp(IntEnum):
+    """Apple AMX operations. Values equal the selector except CLR."""
+    LDX = 0
+    LDY = 1
+    STX = 2
+    STY = 3
+    LDZ = 4
+    STZ = 5
+    LDZI = 6
+    STZI = 7
+    EXTRX = 8
+    EXTRY = 9
+    FMA64 = 10
+    FMS64 = 11
+    FMA32 = 12
+    FMS32 = 13
+    MAC16 = 14
+    FMA16 = 15
+    FMS16 = 16
+    SET = 17
+    VECINT = 18
+    VECFP = 19
+    MATINT = 20
+    MATFP = 21
+    GENLUT = 22
+    CLR = 23
+
+
+def arm_amx_make(profile: Profile, op: ArmAmxOp, xt: int | None = None, *, ip: int = 0) -> Instruction:
+    """Construct an Apple AMX operation with X register number xt (31 is XZR).
+
+    SET and CLR take no register. The profile needs the Apple AMX option.
+    """
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    reg = -1 if xt is None else _uint(xt, 8)
+    rc = abi.lib().va_arm_amx_make(profile._raw(), _uint(ip), ArmAmxOp(op), reg, out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, Cursor(ip))
+
+
 def arm_hint_make(profile: Profile, selector: int, *, ip: int = 0) -> Instruction:
     """Create one of the 128 A64 architectural hint encodings."""
     out = abi.Instruction(size=C.sizeof(abi.Instruction))
@@ -3544,6 +3609,20 @@ class Instruction:
         if status:
             raise VarchaError(Status(status))
         return X86Inst._copy(out)
+
+    def arm_hint(self) -> ArmHint | None:
+        """The HINT selector and spelling of an A64 hint instruction, or None."""
+        out = abi.ArmHint()
+        if not self._arm_query("va_arm_hint_query", out):
+            return None
+        return ArmHint._copy(out)
+
+    def arm_amx_operation(self) -> ArmAmxOp | None:
+        """The Apple AMX operation of this instruction, or None."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_amx_query", out):
+            return None
+        return ArmAmxOp(out.value)
 
     def arm_condition(self) -> int | None:
         """Condition field 0..15 of a conditional A64 instruction, or None."""

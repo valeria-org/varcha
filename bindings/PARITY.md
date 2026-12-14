@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge. The C ABI has 263 functions and 104 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge. The C ABI has 267 functions and 105 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -19,9 +19,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
 | Layout and relocation | 11 | 8 | 1 | 1 | 1 |
 | x86 effects and queries | 16 | 12 | 1 | 2 | 1 |
-| A64 selection and catalogs | 30 | 24 | 3 | 2 | 1 |
+| A64 selection and catalogs | 30 | 26 | 3 | 0 | 1 |
 | A64 effects and metadata | 13 | 12 | 0 | 1 | 0 |
-| Total | 123 | 96 | 8 | 7 | 12 |
+| Total | 123 | 98 | 8 | 5 | 12 |
 
 ## Profiles and processors
 
@@ -169,14 +169,14 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `pauth` | `va_arm_pauth_*` (7) | yes | yes | |
 | `system::forms`, `operations`, `Register`, `apple` register names | `va_arm_system64_*`, `va_arm_system_op_*`, `va_arm_system_register*`, `va_arm_system_id` | yes | yes | |
 | `system::Hint::assemble` | `va_arm_hint_make` | yes | yes | |
-| `system::Hint::of`, `spelling` | – | – | – | No. PAuth hints are named through `va_arm_pauth_hint_at`. |
+| `system::Hint::from_immediate`, `of`, `spelling` | `va_arm_hint_at`, `va_arm_hint_query` | `arm_hint_at`, `instruction::arm_hint` | `arm_hint`, `Instruction.arm_hint`, `ArmHint` | Added in this audit. |
 | `FpView`, `fp_register`, `fp_immediate`, `simd::scalar::assemble` | `va_arm_fp_register`, `va_arm_fp_identify`, `va_arm_fp_constant`, `va_arm_fp_assemble` | yes | yes | |
 | `simd::mixed` | `va_arm_mixed_*` (7) | yes | yes | |
 | SVE unary, arithmetic, permutation, transfer, integer, FP and extra catalogs, `sve::assemble`, registers and kinds | `va_arm_sve_*` | yes | yes | |
 | `sve::float` and `Element` typed selectors | via `va_arm_sve_fp_at` and `va_arm_sve_make` codes | same | same | Partial in all three: reached through the catalogs. |
 | SVE `movprfx` | `va_arm_movprfx_*` (4) | yes | yes | |
 | SME tile, outer, array and transfer catalogs, `sme::assemble`, `tile` | `va_arm_sme_*` | yes | yes | |
-| `apple::assemble`, `AmxOp` | – | – | – | No. Apple AMX words can be built by form ID and `va_exact`. |
+| `apple::assemble`, `apple::operation`, `AmxOp` | `va_arm_amx_make`, `va_arm_amx_query` | `arm_amx_make`, `instruction::arm_amx_operation` | `arm_amx_make`, `Instruction.arm_amx_operation`, `ArmAmxOp` | Added in this audit. |
 | `page::Head`, `page::Pair` | – | – | – | Rust-only: layout internals behind page pairs. |
 | `arm::encode_group`, `check_move` | `va_arm_mops_encode_group` | yes | yes | `check_move` is internal to encoding. |
 | `arm::exact` | `va_exact` | yes | yes | |
@@ -207,6 +207,6 @@ A64 has no per-form metadata query comparable to `x86::op_info` in Rust. Each fa
 
 1. One-call relocation (`relocate*`, `CodeBlock::decode_in`). The composition through `va_batch` and `va_layout_pairs` gives the same result.
 2. x86 operation classifiers and small helpers (`system_op`, `msr_op`, `mpx_op`, `far_pointer`, `is_jmpabs` and others), `Register` introspection and `encode_fields`.
-3. A64 `system::Hint::of` and `spelling`, the Apple AMX builder and the SME `tile_index` and `accepts_length` helpers.
+3. The SME `tile_index` and `accepts_length` helpers.
 4. The Rust render resolver's reference kind and switch element.
 5. Typed assembler helpers in C++ and Python, which use mnemonics instead.
