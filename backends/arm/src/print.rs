@@ -268,7 +268,7 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
 
 /// The text of a view, from its layout without the expansion's effects
 /// where the layout allows.
-fn listing<O: Out>(v: &CompactInstruction<'_>, o: &mut O) -> Fmt {
+fn listing(v: &CompactInstruction<'_>, o: &mut out::Text<'_>) -> Fmt {
     use a64::base::{Head, Kind};
     let w = v.a64_word();
     match v.kind() {
@@ -285,6 +285,11 @@ fn listing<O: Out>(v: &CompactInstruction<'_>, o: &mut O) -> Fmt {
             Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
                 .fill(&mut i, w)
                 .map_err(|_| core::fmt::Error)?;
+            if matches!(kind, Kind::Simd | Kind::FpScalar)
+                && let Some(r) = layout::vector(&i, o)
+            {
+                return r;
+            }
             body(&i, o)
         }
     }

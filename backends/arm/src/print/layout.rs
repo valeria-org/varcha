@@ -311,3 +311,76 @@ fn transfer(name: &str, w: u32, modifiers: u64, ops: &[Operand<'_>; 5], o: &mut 
     }
     Ok(())
 }
+
+/// Scalar FP and Advanced SIMD forms that the general printer spells as
+/// their mnemonic and operands: registers, and immediates in decimal.
+/// `None` for the classes and mnemonics with their own spelling there:
+/// lengthening shifts by zero, elements by index, vector ORR, modified
+/// immediates, the 64-bit MOVI mask, table lookups, lane copies and FMOV,
+/// NOT, conditional selects and compares, compares with zero and trailing
+/// shifts.
+pub(super) fn vector(i: &Instruction<'_>, o: &mut Text<'_>) -> Option<Fmt> {
+    let code = i.code;
+    if code & 0x9f80_fc00 == 0x0f00_a400
+        || matches!(code >> 24, 0x0f | 0x2f | 0x4f | 0x6f | 0x5f | 0x7f) && code & 1024 == 0
+        || code & 0xffe0_f000 == 0xce40_8000
+        || code & 0xbfe0_fc00 == 0x0ea0_1c00
+        || code & 0x9ff8_0400 == 0x0f00_0400
+        || code & 0xbff8_fc00 == 0x2f00_e400
+        || i.modifiers & (PRED | MATRIX | EXCEPTION_RETURN | BANKED_SP) != 0
+    {
+        return None;
+    }
+    if matches!(
+        i.mnemonic,
+        "tbl"
+            | "tbx"
+            | "luti2"
+            | "luti4"
+            | "ins"
+            | "dup"
+            | "smov"
+            | "umov"
+            | "fmov"
+            | "not"
+            | "fcsel"
+            | "fccmp"
+            | "fccmpe"
+            | "fcmp"
+            | "fcmpe"
+            | "fcmeq"
+            | "fcmgt"
+            | "fcmge"
+            | "fcmlt"
+            | "fcmle"
+    ) {
+        return None;
+    }
+    let ops = i.operands();
+    if matches!(i.operands[3..], [Imm(_), Imm(_)])
+        || !ops
+            .iter()
+            .all(|op| matches!(op, Reg(_) | Imm(_) | Operand::Signed(_)))
+    {
+        return None;
+    }
+    Some((|| {
+        o.write_str(i.mnemonic)?;
+        for (n, op) in ops.iter().enumerate() {
+            o.separator(n == 0)?;
+            match *op {
+                Reg(r) => reg(o, r, true)?,
+                Imm(v) => {
+                    o.write_char('#')?;
+                    out::unsigned(o, v)?
+                }
+                Operand::Signed(v) => {
+                    o.write_char('#')?;
+                    out::signed(o, Role::Immediate, v, false)?
+                }
+                _ => return Err(core::fmt::Error),
+            }
+        }
+        Ok(())
+    })())
+}
