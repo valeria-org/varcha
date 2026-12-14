@@ -207,6 +207,12 @@ impl CompactDecoder {
     #[inline(never)]
     fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
+        if p.mode == 64
+            && let Some(w) = bytes.first_chunk()
+            && !vector_lead(w)
+        {
+            return self.other_inst(bytes, ip, final_input);
+        }
         // The result returns through memory like every other one here.
         // Returning the vector length separately slowed the inline heads.
         if p.mode == 64
@@ -229,8 +235,14 @@ impl CompactDecoder {
     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
         if let Some(w) = bytes.first_chunk() {
-            // Complete windows fill in place.
-            if let Some((h, rex, mr)) = index::plain66(p, w, final_input)? {
+            // Complete windows fill in place. A plain head with 66 has an
+            // opcode or REX byte after it, alignment padding 66, 2E or 0F.
+            if p.mode == 64 && (w[0] == 0x66 && matches!(w[1], 0x66 | 0x2e | 0x0f) || w[0] == 0x2e)
+            {
+                if let Some((h, rex, mr)) = index::alignment_full(p, w) {
+                    return Ok(h.fill::<true>(p, w, ip, rex, mr));
+                }
+            } else if let Some((h, rex, mr)) = index::plain66(p, w, final_input)? {
                 return Ok(h.fill::<true>(p, w, ip, rex, mr));
             }
             if p.mode == 64
@@ -496,16 +508,23 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<Summary> {
-        if let Some(h) = self.vector(bytes) {
-            return Ok(h.summary(ip, position));
-        }
-        if let Some(h) = self.maps(bytes) {
-            return Ok(h.summary(ip, position));
-        }
-        if let Some(w) = bytes.first_chunk()
-            && let Some((h, _, _)) = index::plain66(&self.profile, w, final_input)?
-        {
-            return Ok(h.summary(&self.profile, ip, position));
+        if let Some(w) = bytes.first_chunk() {
+            if vector_lead(w) {
+                if let Some(h) = self.vector(bytes) {
+                    return Ok(h.summary(ip, position));
+                }
+                if let Some(h) = self.maps(bytes) {
+                    return Ok(h.summary(ip, position));
+                }
+            }
+            // As in `other_inst`.
+            if w[0] == 0x66 && matches!(w[1], 0x66 | 0x2e | 0x0f) || w[0] == 0x2e {
+                if let Some((h, _, _)) = index::alignment_full(&self.profile, w) {
+                    return Ok(h.summary(&self.profile, ip, position));
+                }
+            } else if let Some((h, _, _)) = index::plain66(&self.profile, w, final_input)? {
+                return Ok(h.summary(&self.profile, ip, position));
+            }
         }
         if let Some(w) = bytes.first_chunk()
             && let Some((h, _, _)) = index::repeat(&self.profile, w)
@@ -548,6 +567,20 @@ impl CompactDecoder {
         }
         Ok(self.replay(bytes, ip, final_input)?.summary(position))
     }
+}
+
+/// Whether a complete long-mode window can start a vector head. A leading
+/// 66 selects one only before 0F or a REX byte and 0F; 66 0F 1F is
+/// alignment padding. Other leads are left to the vector readers.
+#[inline(always)]
+fn vector_lead(w: &[u8; 16]) -> bool {
+    if w[0] != 0x66 {
+        return true;
+    }
+    if w[1] == 0x0f {
+        return w[2] != 0x1f;
+    }
+    w[1] & 0xf0 == 0x40 && w[2] == 0x0f
 }
 
 /// The form, length, flow and availability of a summary in one word, or
@@ -1969,9 +2002,10 @@ fn register_ids_match_the_register_fields() {
     }
 }
 
-// Sign extensions in the plain cache, the repeat-selected bit counts and
-// the in-place alignment and LOCK heads, against the general reader for
-// complete windows and every cut, in each mode and feature profile.
+// Sign extensions and 0F 1F in the plain cache, the repeat-selected bit
+// counts and the in-place alignment and LOCK heads, against the general
+// reader for complete windows and every cut, in each mode and feature
+// profile.
 #[cfg(test)]
 #[test]
 fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
@@ -1990,7 +2024,7 @@ fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
         Profile::new(Target::X86, 32),
         Profile::new(Target::X86, 16).with_options(POPCNT | BMI1),
     ];
-    let prefixes: [&[u8]; 16] = [
+    let prefixes: [&[u8]; 21] = [
         &[],
         &[0x66],
         &[0x67],
@@ -2007,6 +2041,13 @@ fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
         &[0xf3, 0x48],
         &[0xf0, 0x49],
         &[0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2e],
+        &[0x41],
+        &[0x66, 0x2e],
+        &[0x66, 0x41],
+        &[0x66; 11],
+        &[
+            0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2e,
+        ],
     ];
     let opcodes: [&[u8]; 9] = [
         &[0x98],
