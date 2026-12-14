@@ -54,7 +54,24 @@ pub(super) struct Head {
     /// packed into integers, and the inline readers then merged their
     /// heads as packed words and spilled them; a larger head returns
     /// through memory, which the optimizer splits into separate values.
-    _abi: u8,
+    /// A word here measured 1 to 1.6 ns faster per summary than a byte,
+    /// which shares a word with the form ID.
+    _abi: u32,
+}
+
+/// A long-mode plain head with its REX and ModRM bytes for the record
+/// fill. The byte fields share a word with the form ID, the layout that
+/// measured fastest for the fill, while summaries keep `Head`.
+#[derive(Clone, Copy)]
+struct Plain {
+    modifiers: u64,
+    code: u32,
+    len: u8,
+    offset: u8,
+    flow: Flow,
+    layout: Layout,
+    rex: u8,
+    mr: u8,
 }
 
 impl CompactDecoder {
@@ -125,9 +142,27 @@ impl CompactDecoder {
         if let Some(w) = bytes.first_chunk() {
             let w = Window::full(w, final_input);
             if p.mode == 64 {
-                if let Some((h, rex, mr)) = index::plain_with(p, w, |h, rex, mr| (h, rex, mr))? {
+                if let Some(f) = index::plain_with(p, w, |h, rex, mr| Plain {
+                    modifiers: h.modifiers,
+                    code: h.code,
+                    len: h.len,
+                    offset: h.offset,
+                    flow: h.flow,
+                    layout: h.layout,
+                    rex,
+                    mr,
+                })? {
+                    let h = Head {
+                        code: f.code,
+                        len: f.len,
+                        offset: f.offset,
+                        flow: f.flow,
+                        layout: f.layout,
+                        modifiers: f.modifiers,
+                        _abi: 0,
+                    };
                     return Ok((
-                        h.fill::<true>(p, w.bytes(), ip, rex, mr),
+                        h.fill::<true>(p, w.bytes(), ip, f.rex, f.mr),
                         usize::from(h.len),
                     ));
                 }
@@ -192,6 +227,9 @@ impl CompactDecoder {
         let p = &self.profile;
         if let Some(w) = bytes.first_chunk() {
             // Complete windows fill in place.
+            if let Some((h, rex, mr)) = index::plain66(p, w, final_input)? {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr));
+            }
             if p.mode == 64
                 && let Some((h, rex, mr)) = index::repeat(p, w)
             {
@@ -454,6 +492,11 @@ impl CompactDecoder {
         }
         if let Some(h) = self.maps(bytes) {
             return Ok(h.summary(ip, position));
+        }
+        if let Some(w) = bytes.first_chunk()
+            && let Some((h, _, _)) = index::plain66(&self.profile, w, final_input)?
+        {
+            return Ok(h.summary(&self.profile, ip, position));
         }
         if let Some(w) = bytes.first_chunk()
             && let Some((h, _, _)) = index::repeat(&self.profile, w)
