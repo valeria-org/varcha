@@ -44,6 +44,8 @@ pub struct Ctx {
     pub llvm_att: Option<Disasm>,
     pub x86c: Option<x86::CompactDecoder>,
     pub a64c: Option<arm::CompactDecoder>,
+    /// Intel XED in the same machine mode (x86 only, when enabled).
+    pub xed: Option<crate::xed::Xed>,
     pub reassemble: bool,
 }
 
@@ -98,6 +100,11 @@ impl Ctx {
             },
             x86c: (family == Family::X86).then(|| x86::CompactDecoder::new(profile).unwrap()),
             a64c: (family == Family::A64).then(|| arm::CompactDecoder::new(profile).unwrap()),
+            xed: if family == Family::X86 && crate::xed::enabled() {
+                Some(crate::xed::Xed::new(mode)?)
+            } else {
+                None
+            },
             reassemble,
         })
     }
@@ -890,8 +897,19 @@ fn differential(
         iced: None,
         iced_nic: None,
         yaxpeax: None,
+        xed: None,
+        xed_engine: ctx.xed.as_ref(),
         disasm: &ctx.llvm,
     };
+    // XED's listing is formatted at the listing address, as in the static
+    // operand comparison and the listing round trip.
+    let xed = ctx.xed.as_ref().map(|x| {
+        x.decode(
+            bytes,
+            facts.varcha.is_some().then_some(crate::xedcheck::XED_IP),
+        )
+    });
+    facts.xed = xed.as_ref();
     match ctx.family {
         Family::X86 => {
             facts.iced = Some(oracle::iced(ctx.mode, bytes, ip, oracle::ICED_DEFAULT));
@@ -908,6 +926,14 @@ fn differential(
             compare(&facts, "llvm", llvm_v, s);
             if ctx.mode == 64 {
                 compare(&facts, "yaxpeax", facts.yaxpeax.unwrap(), s);
+            }
+            if let Some(x) = &xed {
+                compare(&facts, "xed", x.verdict, s);
+                if let (Some(i), Verdict::Len(n)) = (facts.varcha, x.verdict)
+                    && n == i.bytes.len()
+                {
+                    crate::xedcheck::compare(ctx, &facts, i, x, s);
+                }
             }
         }
         Family::A64 => {
@@ -940,13 +966,48 @@ fn agree(a: Verdict, b: Verdict) -> bool {
     }
 }
 
+/// Majority categories record that one decoder dissents from two others.
+/// XED's verdict on the same input is counted beside them as an
+/// independent vote (`xed-vote.ORACLE.CATEGORY.SIDE`). A vote against
+/// Varcha is also a `diff.xed` difference, which is classified on its own.
+fn xed_vote(f: &Facts<'_>, oracle_name: &str, o: Verdict, cat: &str, s: &mut Sink) {
+    const MAJORITY: &[&str] = &[
+        "llvm-rejects.iced-agrees",
+        "llvm-rejects.iced-dialect-option-agrees",
+        "yaxpeax-rejects.iced-agrees",
+        "yaxpeax-rejects.iced-dialect-option-agrees",
+        "iced-rejects.others-agree",
+        "llvm-only-accepts",
+        "yaxpeax-only-accepts",
+        "llvm-length.iced-agrees",
+        "yaxpeax-length.iced-agrees",
+    ];
+    let Some(x) = f.xed else {
+        return;
+    };
+    if oracle_name == "xed" || !MAJORITY.contains(&cat) {
+        return;
+    }
+    let side = if agree(f.v, x.verdict) {
+        "varcha"
+    } else if agree(o, x.verdict) {
+        oracle_name
+    } else {
+        "neither"
+    };
+    s.count(format!("xed-vote.{oracle_name}.{cat}.{side}"));
+}
+
 fn compare(f: &Facts<'_>, oracle_name: &'static str, o: Verdict, s: &mut Sink) {
     if agree(f.v, o) {
         s.count(format!("agree.{oracle_name}"));
         return;
     }
     match classify::difference(f, oracle_name) {
-        Some(cat) => s.count(format!("diff.{oracle_name}.{cat}")),
+        Some(cat) => {
+            s.count(format!("diff.{oracle_name}.{cat}"));
+            xed_vote(f, oracle_name, o, cat, s);
+        }
         None => s.fail(
             format!("diff.{oracle_name}"),
             classify::signature(f, oracle_name),

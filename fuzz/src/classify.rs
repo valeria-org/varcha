@@ -22,6 +22,10 @@ pub struct Facts<'a> {
     pub iced: Option<Verdict>,
     pub iced_nic: Option<Verdict>,
     pub yaxpeax: Option<Verdict>,
+    /// Intel XED's decode, when the oracle is enabled.
+    pub xed: Option<&'a crate::xed::Decoded>,
+    /// The XED decoder, for checking edited variants of the input.
+    pub xed_engine: Option<&'a crate::xed::Xed>,
     /// LLVM-C context, for checking edited variants of the input.
     pub disasm: &'a Disasm,
 }
@@ -30,6 +34,7 @@ pub fn signature(f: &Facts<'_>, oracle_name: &str) -> String {
     let o = match oracle_name {
         "iced" => f.iced,
         "yaxpeax" => f.yaxpeax,
+        "xed" => f.xed.map(|x| x.verdict),
         _ => Some(f.llvm),
     }
     .unwrap_or(Verdict::Reject);
@@ -86,6 +91,13 @@ pub fn evidence(f: &Facts<'_>) -> String {
         );
         let (v, t) = oracle::yaxpeax(f.mode, f.bytes);
         s += &format!("  yaxpeax {} {}\n", v.tag(), t);
+        if let Some(x) = f.xed {
+            s += &format!(
+                "  xed     {} {:?}\n",
+                x.tag(),
+                x.text.as_deref().unwrap_or("")
+            );
+        }
     }
     s
 }
@@ -108,7 +120,7 @@ pub fn is_legacy_prefix(b: u8) -> bool {
 }
 
 /// Offset of the first byte after legacy prefixes and (64-bit) REX bytes.
-fn after_prefixes(bytes: &[u8], mode: u32) -> usize {
+pub fn after_prefixes(bytes: &[u8], mode: u32) -> usize {
     bytes
         .iter()
         .position(|&b| !(is_legacy_prefix(b) || mode == 64 && (0x40..=0x4f).contains(&b)))
@@ -336,7 +348,7 @@ fn apx_sib_base101(bytes: &[u8], mode: u32) -> bool {
 
 /// Index of the ModRM byte for legacy (0F, 0F38, 0F3A), REX2, VEX, XOP and
 /// EVEX encodings, if the escape structure is complete.
-fn modrm_index(bytes: &[u8], mode: u32) -> Option<usize> {
+pub fn modrm_index(bytes: &[u8], mode: u32) -> Option<usize> {
     let at = after_prefixes(bytes, mode);
     let i = match *bytes.get(at)? {
         0x0f => match *bytes.get(at + 1)? {
@@ -628,7 +640,184 @@ fn evex_min_len(bytes: &[u8], mode: u32) -> Option<usize> {
     Some(len + disp)
 }
 
+/// A record Varcha keeps for structural inspection and replay only
+/// (CONTRACT.md, Operands and effects).
+pub fn structural(i: &Instruction<'_>) -> bool {
+    !i.available || i.modifiers & (x86::INVALID_LOCK | x86::INVALID_ENCODING) != 0
+}
+
+/// Why a structural record is not an instruction, most specific first.
+fn structural_category(f: &Facts<'_>, i: &Instruction<'_>) -> &'static str {
+    let vlen = i.bytes.len();
+    let at = after_prefixes(f.bytes, f.mode);
+    let op = f.bytes.get(i.opcode_offset).copied().unwrap_or(0);
+    if f.iced_nic == Some(Verdict::Len(vlen)) {
+        "structural.iced-nic-length"
+    } else if i.modifiers & x86::INVALID_LOCK != 0 {
+        "structural.invalid-lock"
+    } else if f.mode == 64 && i.opcode_offset == at && i64_opcode(op) {
+        "structural.i64-opcode"
+    } else if i.modifiers & x86::INVALID_ENCODING != 0 {
+        "structural.reserved-encoding"
+    } else {
+        "structural.unavailable"
+    }
+}
+
+/// VIA PadLock operations that XED's VIA_PADLOCK extension decodes
+/// (datafiles/via/via-padlock-isa.xed.txt).
+const VIA_PADLOCK: &[&str] = &[
+    "xstore",
+    "xcryptecb",
+    "xcryptcbc",
+    "xcryptctr",
+    "xcryptcfb",
+    "xcryptofb",
+    "xsha1",
+    "xsha256",
+    "montmul",
+];
+
+/// Zhaoxin PadLock and GMI selectors (backends/x86/VENDOR.md) that the
+/// pinned XED build has no pattern for.
+const ZHAOXIN_ONLY: &[&str] = &[
+    "sm2", "sm3", "sm4", "xsha384", "xsha512", "montmul2", "xmodexp", "xrng2",
+];
+
+/// XED's decode of an edited input, with its normalized identity.
+fn xed_variant(f: &Facts<'_>, bytes: &[u8]) -> Option<crate::xed::Decoded> {
+    Some(f.xed_engine?.decode(bytes, None))
+}
+
+/// The REX2 payload and the following opcode byte, if the instruction
+/// starts with REX2 after its legacy prefixes.
+fn rex2_opcode(f: &Facts<'_>) -> Option<(u8, u8)> {
+    let at = after_prefixes(f.bytes, f.mode);
+    if f.mode != 64 || f.bytes.get(at) != Some(&0xd5) {
+        return None;
+    }
+    Some((*f.bytes.get(at + 1)?, *f.bytes.get(at + 2)?))
+}
+
+/// Classify a disagreement between Varcha and XED on the first
+/// instruction's verdict (length, rejection or truncation).
+fn xed_difference(f: &Facts<'_>) -> Option<&'static str> {
+    let x = f.xed?;
+    let iced = f.iced.unwrap_or(Verdict::Reject);
+    let at = after_prefixes(f.bytes, f.mode);
+    match (f.varcha, x.verdict) {
+        (Some(i), Verdict::Reject | Verdict::Short) if structural(i) => {
+            Some(structural_category(f, i))
+        }
+        (Some(i), Verdict::Reject | Verdict::Short) => {
+            let vlen = i.bytes.len();
+            let iced_same = iced == Verdict::Len(vlen);
+            // XED's VIA PadLock patterns name the exact selector byte
+            // (ModRM.rm = 000) and F3 or no repeat prefix. Varcha follows the
+            // KX-6580 observations (VENDOR.md) and iced: the low three bits
+            // are ignored and F2 XSTORE is kept.
+            if VIA_PADLOCK.contains(&i.mnemonic) && iced_same {
+                let m = i.opcode_offset + 1;
+                let mut v = f.bytes.to_vec();
+                if let Some(b) = v.get_mut(m) {
+                    *b &= !7;
+                }
+                for b in &mut v[..at] {
+                    if *b == 0xf2 {
+                        *b = 0xf3;
+                    }
+                }
+                if xed_variant(f, &v).is_some_and(|d| d.verdict == Verdict::Len(vlen)) {
+                    return Some("xed-padlock-exact-selector");
+                }
+            }
+            if ZHAOXIN_ONLY.contains(&i.mnemonic) {
+                return Some("xed-lacks-zhaoxin-selector");
+            }
+            // Intel withdrew AMX-TRANSPOSE and AMX-TF32 (AMX.md). The XED
+            // kit no longer defines them; Varcha's record needs one of the
+            // two historical extensions.
+            if x86::is_amx(i) {
+                let mut p = i.profile;
+                p.extensions &= !(x86::AMX_TRANSPOSE | x86::AMX_TF32);
+                if matches!(
+                    varcha::step(p, f.bytes, f.ip, varcha::State::default(), true),
+                    Ok((j, _)) if !j.available
+                ) {
+                    return Some("xed-lacks-withdrawn-amx");
+                }
+            }
+            // XED's INVLPGB patterns require 32- or 64-bit addressing
+            // (datafiles/amd/xed-amd-invlpgb.txt). With 32-bit addressing
+            // (67 added in 16-bit code, removed in 32-bit code) XED
+            // accepts the same operation.
+            if i.mnemonic == "invlpgb" && x86::address_bits(i.profile, i.modifiers) == 16 {
+                let mut v: Vec<u8> = f.bytes[..at]
+                    .iter()
+                    .copied()
+                    .filter(|&b| b != 0x67)
+                    .collect();
+                if f.mode == 16 {
+                    v.push(0x67);
+                }
+                let len = vlen + v.len() - at;
+                v.extend_from_slice(&f.bytes[at..]);
+                if iced_same
+                    && xed_variant(f, &v)
+                        .is_some_and(|d| d.verdict == Verdict::Len(len) && d.iclass == "INVLPGB")
+                {
+                    return Some("xed-lacks-invlpgb-a16");
+                }
+            }
+            // A dialect decoding that iced gates behind an option.
+            let dialect = oracle::ICED_DIALECTS.iter().any(|(_, opt)| {
+                oracle::iced(f.mode, f.bytes, f.ip, *opt) == Verdict::Len(vlen)
+                    && oracle::iced_mnemonic(f.mode, f.bytes, f.ip, *opt).as_deref()
+                        == Some(i.mnemonic)
+            });
+            if dialect && !iced_same {
+                return Some("xed-rejects.iced-dialect-option-agrees");
+            }
+            None
+        }
+        (None, Verdict::Len(_)) => {
+            if let Some((p, op)) = rex2_opcode(f) {
+                // As for LLVM: APX defines no REX2 form of VIA PadLock or
+                // AMD FEMMS (CPUID-LEGACY.md). Varcha rejects REX2 there.
+                if p & 0x80 != 0 && matches!(op, 0xa6 | 0xa7 | 0x0e) {
+                    return Some("xed-accepts-rex2-vendor-opcode");
+                }
+                // UDB raises #UD with or without REX2; Varcha rejects the
+                // REX2 encoding, XED's UDB pattern admits it.
+                if p & 0x80 == 0 && op == 0xd6 && x.iclass == "UDB" {
+                    return Some("xed-rex2-udb");
+                }
+            }
+            // 66 or F2 before 0F 01 FD: XED's RDPRU pattern ignores both.
+            // Varcha selects fixed 0F 01 operations by the last repeat
+            // prefix or else 66 (F3 FD is RMPQUERY, 66 CC-CF are TDX) and
+            // has no 66 or F2 assignment at FD. iced rejects them too.
+            let rep = f.bytes[..at]
+                .iter()
+                .rev()
+                .find(|&&b| b == 0xf2 || b == 0xf3)
+                .copied();
+            if x.iclass == "RDPRU"
+                && (rep == Some(0xf2) || rep.is_none() && f.bytes[..at].contains(&0x66))
+                && iced == Verdict::Reject
+            {
+                return Some("xed-ignores-prefix-on-rdpru");
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
+    if oracle_name == "xed" {
+        return xed_difference(f);
+    }
     let o = match oracle_name {
         "iced" => f.iced?,
         "yaxpeax" => f.yaxpeax?,
@@ -654,22 +843,8 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
     match (f.varcha, o) {
         // Varcha keeps a structural record (CONTRACT.md, Operands and
         // effects); the oracle refuses the encoding.
-        (Some(i), Verdict::Reject | Verdict::Short)
-            if !i.available || i.modifiers & (x86::INVALID_LOCK | x86::INVALID_ENCODING) != 0 =>
-        {
-            let vlen = i.bytes.len();
-            let op = f.bytes.get(i.opcode_offset).copied().unwrap_or(0);
-            Some(if nic == Verdict::Len(vlen) {
-                "structural.iced-nic-length"
-            } else if i.modifiers & x86::INVALID_LOCK != 0 {
-                "structural.invalid-lock"
-            } else if f.mode == 64 && i.opcode_offset == at && i64_opcode(op) {
-                "structural.i64-opcode"
-            } else if i.modifiers & x86::INVALID_ENCODING != 0 {
-                "structural.reserved-encoding"
-            } else {
-                "structural.unavailable"
-            })
+        (Some(i), Verdict::Reject | Verdict::Short) if structural(i) => {
+            Some(structural_category(f, i))
         }
         (Some(i), Verdict::Reject | Verdict::Short) => {
             let vlen = i.bytes.len();
@@ -875,6 +1050,14 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                     && !apx
                 {
                     return Some("llvm-only-accepts");
+                }
+                // iced and yaxpeax cannot judge APX. XED decodes APX and
+                // rejects as Varcha does.
+                if apx
+                    && f.xed.is_some_and(|x| x.verdict.accepted().is_none())
+                    && f.yaxpeax.is_none_or(|y| y != Verdict::Len(n))
+                {
+                    return Some("llvm-only-accepts.xed-agrees");
                 }
             }
             if oracle_name == "yaxpeax" && iced == Verdict::Reject && f.llvm != Verdict::Len(n) {

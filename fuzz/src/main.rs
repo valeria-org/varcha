@@ -6,10 +6,16 @@ mod cpu;
 mod gen_a64;
 mod gen_x86;
 mod llvm;
+// Operand parser and reviewed XED conventions shared with the static
+// comparison (backends/x86/XED-INVENTORY.md, operand-level comparison).
+#[path = "../../benchmarks/comparison/src/bin/operands/mod.rs"]
+mod operands;
 mod oracle;
 mod rng;
 mod sink;
 mod stream;
+mod xed;
+mod xedcheck;
 
 use check::{Ctx, Family};
 use rng::Rng;
@@ -27,7 +33,8 @@ const USAGE: &str = "\
 varcha-fuzz run --family x86|a64 [--mode 16|32|64] [--gen random|structured|corpus|mix]
                 [--seed N] [--iters N | --time SECONDS] [--threads N] [--out DIR]
                 [--corpus DIR] [--a64-corpus FILE[,FILE...]] [--stream-every N]
-                [--asm-batch N] [--no-asm] [--llvm-dll PATH] [--regressions DIR]
+                [--asm-batch N] [--no-asm] [--llvm-dll PATH] [--xed-dll PATH | --no-xed]
+                [--regressions DIR]
 varcha-fuzz case --family x86|a64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
 varcha-fuzz replay [--regressions DIR]
 ";
@@ -76,6 +83,8 @@ struct Config {
     asm_batch: usize,
     reassemble: bool,
     dll: PathBuf,
+    /// XED library for the x86 oracle; None disables it.
+    xed_dll: Option<PathBuf>,
     bytes: Option<Vec<u8>>,
     ip: Option<u64>,
     case_seed: Option<u64>,
@@ -109,6 +118,7 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         asm_batch: 8000,
         reassemble: true,
         dll: PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"),
+        xed_dll: xed::default_dll(root),
         bytes: None,
         ip: None,
         case_seed: None,
@@ -143,6 +153,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--asm-batch" => c.asm_batch = val()?.parse().map_err(|e| format!("asm-batch: {e}"))?,
             "--no-asm" => c.reassemble = false,
             "--llvm-dll" => c.dll = PathBuf::from(val()?),
+            "--xed-dll" => c.xed_dll = Some(PathBuf::from(val()?)),
+            "--no-xed" => c.xed_dll = None,
             "--bytes" => c.bytes = Some(unhex(&val()?).ok_or("bad hex")?),
             "--ip" => c.ip = Some(parse_u64(&val()?)?),
             "--case-seed" => c.case_seed = Some(parse_u64(&val()?)?),
@@ -540,6 +552,10 @@ const REPROS_PER_KEY: usize = 40;
 fn run(c: Config) -> Result<bool, String> {
     install_panic_hook();
     llvm::set_dll(c.dll.clone());
+    xed::set_dll(c.xed_dll.clone());
+    if c.family == Family::X86 {
+        xed::check()?;
+    }
     let inputs = Arc::new(load_inputs(&c)?);
     let tmp = c.out.join("tmp");
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
@@ -832,6 +848,9 @@ fn write_summary(c: &Config, t: &Totals, wall: f64, profile: &str) -> Result<boo
     let _ = writeln!(s, "| failures (unexplained) | {} |", t.findings);
     let _ = writeln!(s, "| distinct reproducers | {} |", t.repros.len());
     let _ = writeln!(s, "| profile | `{profile}` |");
+    if c.family == Family::X86 {
+        let _ = writeln!(s, "| xed | {} |", xed::describe().replace('\\', "/"));
+    }
     let _ = writeln!(s);
     let _ = writeln!(s, "## Counts");
     let _ = writeln!(s);
@@ -873,6 +892,7 @@ fn write_summary(c: &Config, t: &Totals, wall: f64, profile: &str) -> Result<boo
 fn run_case(c: Config) -> Result<bool, String> {
     install_panic_hook();
     llvm::set_dll(c.dll.clone());
+    xed::set_dll(c.xed_dll.clone());
     let ctx = Ctx::new(c.family, c.mode, c.reassemble)?;
     let inputs = load_inputs(&c)?;
     let (gname, bytes, ip, seed) = if let Some(b) = c.bytes.clone() {
@@ -910,6 +930,12 @@ fn run_case(c: Config) -> Result<bool, String> {
         );
         let (v, t) = oracle::yaxpeax(c.mode, &bytes);
         println!("yaxpeax: {} {}", v.tag(), t);
+        if let Some(x) = &ctx.xed {
+            let d = x.decode(&bytes, Some(xedcheck::XED_IP));
+            println!("xed: {} {}", d.tag(), d.text.as_deref().unwrap_or(""));
+        } else {
+            println!("xed: {}", xed::describe());
+        }
     }
     for (k, v) in &sink.counts {
         println!("  {k} = {v}");
@@ -936,6 +962,7 @@ fn run_case(c: Config) -> Result<bool, String> {
 fn replay(c: Config) -> Result<bool, String> {
     install_panic_hook();
     llvm::set_dll(c.dll.clone());
+    xed::set_dll(c.xed_dll.clone());
     let mut files: Vec<PathBuf> = std::fs::read_dir(&c.regressions)
         .map_err(|e| format!("{}: {e}", c.regressions.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
