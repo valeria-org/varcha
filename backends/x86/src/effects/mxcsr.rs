@@ -99,20 +99,18 @@ fn wide(t: &str) -> u8 {
 /// reports them as an explicit unknown. See EFFECTS.md.
 pub(crate) fn unclassified(name: &str) -> bool {
     let s = name.strip_prefix('v').unwrap_or(name);
-    if saturating(s)
-        || matches!(s, "dpphps" | "cvtbf162ibs" | "cvtbf162iubs")
-        || matches!(s, "cvttbf162ibs" | "cvttbf162iubs")
-    {
+    if saturating(s) || independent(s) {
         return false;
     }
     let Some(rest) = s.strip_prefix("cvt") else {
-        return matches!(s, "dpphps" | "frczps" | "frczpd" | "frczss" | "frczsd")
+        return matches!(s, "frczps" | "frczpd" | "frczss" | "frczsd")
             || s.starts_with("exp2")
             || s.starts_with("rcp28")
             || s.starts_with("rsqrt28");
     };
-    // FP8, FP6 and FP4 conversions and the AVX10.2 saturating integer
-    // conversions (destinations ending in `s`, IBS and IUBS).
+    // AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions and the AVX10.2
+    // saturating integer conversions (destinations ending in `s`, IBS and
+    // IUBS).
     [
         "bf8", "hf8", "bf6", "hf6", "bf4", "uf8", "sns", "uns", "ibs",
     ]
@@ -123,10 +121,43 @@ pub(crate) fn unclassified(name: &str) -> bool {
             .is_some_and(|(_, d)| d.len() > 2 && d.ends_with('s') && !float(d))
 }
 
+/// Families without MXCSR use on which LLVM 21 (no `mayRaiseFPException`,
+/// no MXCSR use) and XED (no MXCSR attribute, exception class E4 or E4NF)
+/// agree: the AVX10.2 BF16-to-integer conversions VCVT[T]BF162I[U]BS,
+/// VDPPHPS and the AVX10.2 FP8 conversions.
+fn independent(s: &str) -> bool {
+    matches!(
+        s,
+        "dpphps" | "cvtbf162ibs" | "cvtbf162iubs" | "cvttbf162ibs" | "cvttbf162iubs"
+    ) || fp8_conversion(s)
+}
+
+/// AVX10.2 FP8 conversions: VCVTHF82PH, VCVTPH2{BF8,HF8}[S],
+/// VCVT2PH2{BF8,HF8}[S] and VCVTBIASPH2{BF8,HF8}[S]. XED 2025.06.08 still
+/// listed MXCSR for them. The pinned XED 65b44abb agrees with LLVM 21.
+fn fp8_conversion(s: &str) -> bool {
+    matches!(
+        s,
+        "cvthf82ph"
+            | "cvtph2bf8"
+            | "cvtph2bf8s"
+            | "cvtph2hf8"
+            | "cvtph2hf8s"
+            | "cvt2ph2bf8"
+            | "cvt2ph2bf8s"
+            | "cvt2ph2hf8"
+            | "cvt2ph2hf8s"
+            | "cvtbiasph2bf8"
+            | "cvtbiasph2bf8s"
+            | "cvtbiasph2hf8"
+            | "cvtbiasph2hf8s"
+    )
+}
+
 /// AVX10.2 truncating conversions that saturate instead of returning the
 /// integer indefinite: VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S and VCVTT{SS,SD}2[U]SIS.
-/// LLVM 21 and XED 2025.06.08 both report SIMD floating-point exceptions
-/// for them. They take the class of the non-saturating truncations.
+/// LLVM 21 and XED (2025.06.08 and 65b44abb) report SIMD floating-point
+/// exceptions for them. They take the class of the non-saturating truncations.
 fn saturating(s: &str) -> bool {
     s.strip_prefix("cvtt")
         .and_then(|r| r.split_once('2'))
@@ -245,6 +276,9 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         return None;
     }
     let s = name.strip_prefix('v').unwrap_or(name);
+    if independent(s) {
+        return None;
+    }
     let mut m = if let Some(rest) = s.strip_prefix("cvt") {
         conversion(rest, i)?
     } else {

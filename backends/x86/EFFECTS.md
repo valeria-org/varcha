@@ -26,16 +26,16 @@ Release gate A3 requires register, memory, stack, flag and x87/MXCSR effects for
 
 ## Totals
 
-The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,106 forms have no unknown category.
+The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,223 forms have no unknown category and 1,194 keep a documented one.
 
 | Category | None | Known | Unknown |
 |---|---:|---:|---:|
-| Registers | 674 | 16,389 | 353 |
-| Memory | 2,529 | 14,386 | 501 |
-| Stack | 17,096 | 185 | 135 |
-| Flags | 13,746 | 3,576 | 94 |
-| x87 | 16,281 | 1,109 | 26 |
-| MXCSR | 13,671 | 3,048 | 697 |
+| Registers | 675 | 16,389 | 353 |
+| Memory | 2,530 | 14,386 | 501 |
+| Stack | 17,097 | 185 | 135 |
+| Flags | 13,747 | 3,576 | 94 |
+| x87 | 16,282 | 1,109 | 26 |
+| MXCSR | 13,789 | 3,048 | 580 |
 
 ## Explicit unknowns
 
@@ -43,7 +43,7 @@ Counts are forms over all three modes. A form can have several unknown categorie
 
 | Gap | Forms | Categories | Reason |
 |---|---:|---|---|
-| `mxcsr-class` | 697 | MXCSR | AVX10.2 and AVX10.3 FP8, FP6 and FP4 conversions, VCVT[T]{PS,PH}2I[U]BS, the AVX10.3 saturating BF16 and FP16 conversions, the AVX-512ER approximations and XOP VFRCZ. The [independent references](#classification-with-independent-references) disagree on them, lack them, or (AVX-512ER) give no exception set. |
+| `mxcsr-class` | 580 | MXCSR | The AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, including the saturating BF16 and FP16 forms, VCVT[T]{PS,PH}2I[U]BS, the AVX-512ER approximations and XOP VFRCZ. The [independent references](#classification-with-independent-references) disagree on them, only one has them, or (AVX-512ER) neither gives the exception set. |
 | `historical` | 118 | registers, memory, x87, stack | LOADALL, STOREALL, ALTINST, JMPE, XBTS, IBTS, the Cyrix and undocumented operations, and the 8087, 287XL and 387SL x87 controls FNENI, FNDISI, FNSETPM, FNSTDW, FNSTSG and FRSTPM. See [HISTORICAL.md](HISTORICAL.md) and [CYRIX.md](CYRIX.md). |
 | `padlock` | 99 | memory | PadLock and Zhaoxin control words, key schedules and pointer tables. See [VENDOR.md](VENDOR.md). |
 | `vm-transfer` | 82 | registers, memory, flags, stack | VMX, SVM and TDX entry and exit, VMCS and VMCB pointers and VMFUNC leaves. Guest and host state replace the stack pointer and segment state. The flags are known for the VM entries VMLAUNCH, VMRESUME and VMRUN (below). The other transitions keep RFLAGS under this gap. |
@@ -95,25 +95,27 @@ The classes follow the Intel SDM's per-instruction "SIMD Floating-Point Exceptio
 | Narrowing | CVTPD2PS, CVTSD2SS, CVTPS2PH(X), CVTPD2PH, CVTSx2SH | IE, DE, OE, UE, PE | Yes |
 | Widening | CVTPS2PD, CVTSS2SD, CVTPH2PS(X), CVTPH2PD, CVTSH2Sx | IE, DE | No |
 
-Conversions of a 32-bit integer to double precision (CVTDQ2PD, CVTUDQ2PD, CVTPI2PD and the 32-bit sources of CVTSI2SD and CVTUSI2SD) are exact and report no MXCSR use. Legacy RCPPS and RSQRTPS, BF16 conversions and arithmetic, AVX-NE-CONVERT, the logical, move, shuffle and blend forms, FPCLASS and AMX tile arithmetic do not use MXCSR. ACE TOP1PS and TOP1PD use the existing `ace_mxcsr` rules.
+Conversions of a 32-bit integer to double precision (CVTDQ2PD, CVTUDQ2PD, CVTPI2PD and the 32-bit sources of CVTSI2SD and CVTUSI2SD) are exact and report no MXCSR use. Legacy RCPPS and RSQRTPS, BF16 conversions and arithmetic, AVX-NE-CONVERT, the logical, move, shuffle and blend forms, FPCLASS and AMX tile arithmetic do not use MXCSR. Neither do the AVX10.2 FP8 and BF16-to-integer conversions and VDPPHPS ([below](#classification-with-independent-references)). ACE TOP1PS and TOP1PD use the existing `ace_mxcsr` rules.
 
 ### Classification with independent references
 
-The `mxcsr-class` families have no SDM page in this repository. Two independent machine-readable references stand in for it: the LLVM 21.1.0 X86 instruction definitions (`mayRaiseFPException` and `Uses = [MXCSR]`), dumped with `llvm-tblgen -dump-json` from the `llvmorg-21.1.0` tag as in [the LLVM inventory](../../tools/llvm_x86_inventory.py), and the XED 2025.06.08 `MXCSR` attribute with the exception class of each record (AVX512-E2 and E3 report SIMD floating-point exceptions, E4 and E4NF do not). Calibrated on classified forms, both mark CVTTPS2DQ, GETEXP and CVTPS2PH as raising, RCP14 and RSQRT14 as reading MXCSR without exceptions, and VDPBF16PS and VCVTNEPS2BF16 as independent of MXCSR. A family is classified only where the two agree.
+The `mxcsr-class` families have no SDM page in this repository. Two independent machine-readable references stand in for it: the LLVM 21.1.0 X86 instruction definitions (`mayRaiseFPException` and `Uses = [MXCSR]`), dumped with `llvm-tblgen -dump-json` from the `llvmorg-21.1.0` tag as in [the LLVM inventory](../../tools/llvm_x86_inventory.py), and the `MXCSR` attribute of the pinned XED 65b44abb (v2026.11.29) records with their exception class (AVX512-E2 and E3 report SIMD floating-point exceptions, E4 and E4NF do not). Calibrated on classified forms, both mark CVTTPS2DQ, GETEXP and CVTPS2PH as raising, RCP14 and RSQRT14 as reading MXCSR without exceptions, and VDPBF16PS and VCVTNEPS2BF16 as independent of MXCSR. The calibration forms are unchanged since XED 2025.06.08, the release first used for this table. A family is classified only where LLVM and XED agree. A family that only one reference has stays a gap.
 
-| Families | Forms | LLVM 21 | XED 2025.06.08 | Result |
-|---|---:|---|---|---|
-| VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S, VCVTT{SS,SD}2[U]SIS | 88 | Raises, MXCSR | MXCSR, E2 or E3NF | The class of the non-saturating truncations: IE and PE, DAZ, no RC |
-| VCVT[T]BF162I[U]BS | 36 | No exception, no MXCSR | No MXCSR, E4 | No MXCSR use |
-| VDPPHPS | 9 | No exception, no MXCSR | No MXCSR, E4 | No MXCSR use |
-| VCVT[BIAS]PH2{BF8,HF8}[S], VCVT2PH2{BF8,HF8}[S] | | No exception, no MXCSR | MXCSR, E4NF | Gap: the references disagree on the controls |
-| VCVTHF82PH | | No exception, no MXCSR | MXCSR, E2 | Gap |
-| VCVT[T]{PS,PH}2I[U]BS | | No exception (MXCSR only with embedded rounding) | MXCSR, E2 | Gap |
-| XOP VFRCZ | | No exception, no MXCSR | MXCSR | Gap |
-| AVX-512ER VEXP2, VRCP28, VRSQRT28 | | Raises, MXCSR | MXCSR, E2 or E3 | Gap: neither gives the exception set |
-| AVX10.3 FP6, FP4, BF16-to-FP8 and saturating BF16 and FP16 conversions | | Absent | Absent | Gap |
+| Families | Forms | LLVM 21 | XED 2025.06.08 | XED 65b44abb (pinned) | Result |
+|---|---:|---|---|---|---|
+| VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S, VCVTT{SS,SD}2[U]SIS | 88 | Raises, MXCSR | MXCSR, E2 or E3NF | MXCSR, E2 or E3NF | The class of the non-saturating truncations: IE and PE, DAZ, no RC |
+| VCVT[T]BF162I[U]BS | 36 | No exception, no MXCSR | No MXCSR, E4 | No MXCSR, E4 | No MXCSR use |
+| VDPPHPS | 9 | No exception, no MXCSR | No MXCSR, E4 | No MXCSR, E4 | No MXCSR use |
+| VCVT[BIAS]PH2{BF8,HF8}[S], VCVT2PH2{BF8,HF8}[S] | 108 | No exception, no MXCSR | MXCSR, E4NF | No MXCSR, E4NF | No MXCSR use, since 65b44abb |
+| VCVTHF82PH | 9 | No exception, no MXCSR | MXCSR, E2 | No MXCSR, E4 | No MXCSR use, since 65b44abb |
+| VCVT[T]{PS,PH}2I[U]BS | 72 | No exception (MXCSR only with embedded rounding) | MXCSR, E2 | MXCSR, E2 | Gap: the references disagree |
+| XOP VFRCZ | 18 | No exception, no MXCSR | MXCSR | MXCSR | Gap: the references disagree |
+| AVX-512ER VEXP2, VRCP28, VRSQRT28 and the Knights Corner VEXP223PS | 31 | Raises, MXCSR | MXCSR, E2 or E3 | MXCSR, E2 or E3 | Gap: neither gives the exception set, and neither has VEXP223PS |
+| AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, including the saturating BF16 and FP16 forms | 459 | Absent | Absent | No MXCSR; E4NF or E4, E7NM for FP6, E2 for VCVT{BF8,HF8}2BF16 | Gap: only XED has them |
 
 The saturating truncations differ from CVTT only in returning the saturated value instead of the integer indefinite. Their exception set is taken from the non-saturating forms. `fp_state` and the effects digest check the result.
+
+The pinned XED drops the MXCSR attribute of the 13 AVX10.2 FP8 conversion classes and moves VCVTHF82PH from E2 to E4. No other MXCSR attribute changes except the new ACE TOP1PS and TOP1PD, which `ace_mxcsr` already reports. With LLVM 21 now in agreement, the 117 FP8 forms report no MXCSR use. The [`fp_state`](tests/fp_state.rs) test checks one XED witness of each of the 13 classes and of the families that stay in the gap. Against the parent commit, the effects digest changes 17,090 of 15,990,780 records, all in these 13 classes: 1,950 form representatives and 15,140 XED witness inputs. The packed queries still equal the record queries. The AVX10.3 and AVX10_V2_AUX conversions keep the gap: LLVM 21 lacks them, and XED's exception classes for them are not uniform.
 
 ## x87 state
 
@@ -167,7 +169,7 @@ iced cannot decode APX REX2 and map 4, AVX10.2, BF16 and FP8, the newer AMX form
 
 ## Comparison with XED
 
-The [XED client](examples/check_xed_effects.rs) joins each of the 129,862 observations of the [witness inventory](XED-INVENTORY.md) to the effective record of the XED 2025.06.08 datafiles with the same ICLASS and pattern, decodes the bytes with Varcha and compares RFLAGS, the x87 condition codes and stack movement, registers and memory. The datafiles are read as text. The pinned revision 65b44abb is not available on this host, so the rerun below uses the same local datafiles.
+The [XED client](examples/check_xed_effects.rs) joins each of the 129,862 observations of the [witness inventory](XED-INVENTORY.md) to the effective record of the pinned XED 65b44abb (v2026.11.29) datafiles with the same ICLASS and pattern, decodes the bytes with Varcha and compares RFLAGS, the x87 condition codes and stack movement, registers and memory. The datafiles are read as text.
 
 ```sh
 cargo run --frozen --release -p varcha-x86 --all-features --example check_xed_effects -- <xed>/datafiles target/xed-inventory
@@ -175,24 +177,27 @@ cargo run --frozen --release -p varcha-x86 --all-features --example check_xed_ef
 
 | Mode | Witnesses | Compared | RFLAGS | x87 | Registers | Memory | All four |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 16 | 29,373 | 28,726 | 28,314 | 293 of 311 | 23,176 | 21,247 | 17,784 |
-| 32 | 34,692 | 33,948 | 33,490 | 293 of 311 | 28,089 | 26,051 | 22,537 |
-| 64 | 65,797 | 64,465 | 62,301 | 530 of 570 | 53,487 | 44,810 | 35,904 |
-| **Total** | **129,862** | **127,139** | **124,105** | **1,116 of 1,192** | **104,752** | **92,108** | **76,225** |
+| 16 | 29,373 | 29,368 | 28,956 | 293 of 311 | 23,788 | 21,823 | 18,330 |
+| 32 | 34,692 | 34,687 | 34,229 | 293 of 311 | 28,734 | 26,663 | 23,116 |
+| 64 | 65,797 | 65,792 | 63,628 | 530 of 570 | 54,639 | 45,889 | 36,930 |
+| **Total** | **129,862** | **129,847** | **126,813** | **1,116 of 1,192** | **107,161** | **94,375** | **78,376** |
 
-2,704 witnesses in 89 ICLASS labels newer than the 2025.06.08 datafiles and four TILEMOVROW witnesses have no record. Nine are excluded because the inventory already records a different identity, and six VCVTTBF162I[U]BS register forms with EVEX.b no longer decode as available. The client assigns every difference to one of 119 classes with a verdict. The largest are representation choices: merge masking reads the old destination (15,132 register differences) and masked, gathered and scattered memory is conditional (34,004 memory differences), 64-bit code reports only FS and GS as segment inputs, and Varcha drops the inputs of zero idioms. The reviewed XED datafile errors are SBB's undefined AF, BLSI's cleared CF, the LWP register directions and ENQCMD's missing store. The open classes are listed under [remaining work](#remaining-work).
+Every witness joins a record with the same ICLASS and pattern. Nine are excluded because the inventory already records a different identity, and six VCVTTBF162I[U]BS register forms with EVEX.b no longer decode as available. The local XED 2025.06.08 datafiles, used before the pinned revision was on this host, have no record for 2,704 witnesses in 89 newer ICLASS labels and four TILEMOVROW witnesses. With them the client compares 127,139 witnesses, of which 124,105 agree on RFLAGS, 104,752 on registers, 92,108 on memory and 76,225 on all four.
+
+The client assigns every difference to one of 120 classes with a verdict, and the MXCSR and x87 state comparisons below add 28 more. The largest are representation choices: merge masking reads the old destination (15,369 register differences) and masked, gathered and scattered memory is conditional (34,445 memory differences), 64-bit code reports only FS and GS as segment inputs, and Varcha drops the inputs of zero idioms. The reviewed XED datafile errors are SBB's undefined AF, BLSI's cleared CF, the LWP register directions, ENQCMD's missing store and BSRINIT's missing BSR0 write. Masked AVX10.3 and AVX10_V2_AUX forms that 2025.06.08 could not join fall into the masking classes. VPMLDSABFLYDQ does not read its destination with pair selection 2 or 3, which every witness uses ([AVX10-MATRIX.md](AVX10-MATRIX.md)), and TOP1PD reads the odd register of its source pair. The client aligns XED's BSR0 operand with `Register::BSR0`, so the BSR0 reads and writes of the ACE forms agree. The open classes are listed under [remaining work](#remaining-work).
 
 The same client compares `mxcsr` with XED's MXCSR and MXCSR_RD attributes and MXCSR operands, and `x87_state` with the X87CONTROL, X87TAG and X87STATUS operands and the x87 state attributes.
 
 | MXCSR result | Witnesses | Verdict |
 |---|---:|---|
-| Both report a use | 24,376 | |
-| Neither reports a use | 99,334 | |
-| XED only, `mxcsr-class` gap | 2,828 | The unclassified FP8, IBS and IUBS, AVX-512ER and VFRCZ families |
+| Both report a use | 24,382 | |
+| Neither reports a use | 101,088 | |
+| XED only, `mxcsr-class` gap | 1,464 | VCVT[T]{PS,PH}2I[U]BS, AVX-512ER and VFRCZ |
+| XED none, `mxcsr-class` gap | 2,312 | The AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, which LLVM 21 lacks |
 | XED only, no use in Varcha | 529 | CVTSI2SD from a 32-bit source and CVTPI2PD are exact. Integer-source conversions with EVEX embedded rounding consult nothing. FPCLASS lists no SIMD floating-point exception, but LLVM and XED both list MXCSR. Uncertain |
 | Varcha only | 72 | FXSAVE, FXRSTOR and the XSAVE family transfer MXCSR (SDM Vol. 1 10.5 and 13.7–13.8). XED marks only the XMM state |
 
-Every LDMXCSR, STMXCSR, VLDMXCSR and VSTMXCSR image transfer agrees. The [classification with independent references](#classification-with-independent-references) moved 1,090 witnesses of the saturating truncations from the gap into agreement, and the BF16-to-integer conversions and VDPPHPS, which have no MXCSR use in XED, out of the gap.
+XED 65b44abb agrees on MXCSR for 125,470 of 129,847 witnesses. 3,776 of the others are documented `mxcsr-class` unknowns and 601 have a reviewed verdict. Every LDMXCSR, STMXCSR, VLDMXCSR and VSTMXCSR image transfer agrees. The [classification with independent references](#classification-with-independent-references) moved 1,090 witnesses of the saturating truncations from the gap into agreement, and the BF16-to-integer conversions and VDPPHPS, which have no MXCSR use in XED, out of the gap. With the pinned datafiles it also moves the 1,364 witnesses of the AVX10.2 FP8 conversions into agreement. XED 2025.06.08 agreed for 123,710 of 127,139 witnesses. It still lists MXCSR for the FP8 conversions, so they count as XED-only there.
 
 Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,039 differ only in two expected ways: Varcha reads the control word on every computational form (exception masks, and RC and PC where it rounds, SDM Vol. 1 8.1.5) and makes the exception-status write conditional (8.1.3). The other 1,051 differences favor the SDM: MMX forms mark every tag valid and reset TOP (9.5.1), the XSAVE family depends on the state mask, FNSTENV stores and then masks, FLDENV loads the tag word, WAIT reads the status and EMMS writes only tags. In the remaining classes XED's status write stands for C0–C3 or TOP, which `x87_condition` and `x87_stack` report.
 
@@ -200,8 +205,7 @@ Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,
 
 * VM exits and the TDX and SEV transitions (VMCALL, VMMCALL, VMGEXIT, TDCALL, SEAMCALL, SEAMRET, SEAMOPS) keep RFLAGS under the `vm-transfer` gap: the flags after the hypervisor resumes the guest are its choice.
 * GETSEC's EAX and EBX outputs and SEAMCALL's RAX status are under the `enclave` and `vm-transfer` gaps. BNDLDX and BNDSTX table entries stay unknown.
-* The `mxcsr-class` families need the AVX10.2, AVX10.3 and Xeon Phi instruction pages, which are not available offline, or an agreement between LLVM and XED.
-* The pinned XED revision 65b44abb is not available on this host. The comparison above uses the local 2025.06.08 datafiles.
+* The `mxcsr-class` families need the AVX10.2, AVX10.3 and Xeon Phi instruction pages, which are not available offline, or an agreement between LLVM and XED. LLVM 21 has none of the AVX10.3 and AVX10_V2_AUX conversions, and LLVM and XED still disagree on the IBS conversions and VFRCZ.
 
 ## Scope
 

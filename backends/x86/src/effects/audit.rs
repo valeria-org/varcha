@@ -121,8 +121,8 @@ pub enum Gap {
     Knc,
     /// CLZERO's cache-line size.
     CacheLine,
-    /// FP8, FP6 and FP4 conversions, AVX10.2 saturating conversions,
-    /// AVX-512ER approximations, VDPPHPS and XOP VFRCZ.
+    /// AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, the AVX10.2
+    /// IBS and IUBS conversions, AVX-512ER approximations and XOP VFRCZ.
     MxcsrClass,
     /// Not documented. The ledger test rejects it.
     Unclassified,

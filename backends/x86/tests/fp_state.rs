@@ -160,7 +160,7 @@ fn audit_reports_each_category() {
 
 #[test]
 fn classes_from_independent_references() {
-    use audit::{Coverage, Gap, Source, audit};
+    use audit::{Coverage, Source, audit};
     let truncating = Some(Mxcsr {
         rounding: false,
         daz: true,
@@ -182,9 +182,60 @@ fn classes_from_independent_references() {
     }
     let sat = a(&[0x62, 0xf5, 0x7c, 0x48, 0x6d, 0xd3]);
     assert_eq!(sat.mxcsr, Coverage::Known(Source::Mxcsr));
-    // VCVTPH2BF8 ymm2, zmm3: LLVM and XED disagree on MXCSR controls.
-    let fp8 = a(&[0x62, 0xf2, 0x7e, 0x48, 0x74, 0xd3]);
-    assert_eq!(fp8.mxcsr, Coverage::Unknown(Gap::MxcsrClass));
+}
+
+/// Witnesses of the XED 65b44abb inventory, with the name of their form.
+fn witness<'a>(name: &str, bytes: &'a [u8]) -> varcha_core::Instruction<'a> {
+    let i = decode64(bytes);
+    assert_eq!(form_name(i.profile, i.code, i.modifiers), Some(name));
+    i
+}
+
+#[test]
+fn fp8_conversions_with_the_pinned_xed() {
+    use audit::{Coverage, Gap, audit};
+    // LLVM 21 raises no exception and uses no MXCSR for the AVX10.2 FP8
+    // conversions. XED 65b44abb drops the MXCSR attribute that 2025.06.08
+    // listed and keeps exception class E4NF, or E4 for VCVTHF82PH.
+    let independent: [(&str, &[u8]); 13] = [
+        ("vcvthf82ph", &[0x62, 0xa5, 0x7f, 0x48, 0x1e, 0xf7]),
+        ("vcvtph2bf8", &[0x62, 0xa2, 0x7e, 0x48, 0x74, 0xf7]),
+        ("vcvtph2bf8s", &[0x62, 0xa5, 0x7e, 0x48, 0x74, 0xf7]),
+        ("vcvtph2hf8", &[0x62, 0xa5, 0x7e, 0x48, 0x18, 0xf7]),
+        ("vcvtph2hf8s", &[0x62, 0xa5, 0x7e, 0x48, 0x1b, 0xf7]),
+        ("vcvt2ph2bf8", &[0x62, 0x82, 0x47, 0x40, 0x74, 0xf0]),
+        ("vcvt2ph2bf8s", &[0x62, 0x85, 0x47, 0x40, 0x74, 0xf0]),
+        ("vcvt2ph2hf8", &[0x62, 0x85, 0x47, 0x40, 0x18, 0xf0]),
+        ("vcvt2ph2hf8s", &[0x62, 0x85, 0x47, 0x40, 0x1b, 0xf0]),
+        ("vcvtbiasph2bf8", &[0x62, 0x82, 0x44, 0x40, 0x74, 0xf0]),
+        ("vcvtbiasph2bf8s", &[0x62, 0x85, 0x44, 0x40, 0x74, 0xf0]),
+        ("vcvtbiasph2hf8", &[0x62, 0x85, 0x44, 0x40, 0x18, 0xf0]),
+        ("vcvtbiasph2hf8s", &[0x62, 0x85, 0x44, 0x40, 0x1b, 0xf0]),
+    ];
+    for (name, bytes) in independent {
+        let i = witness(name, bytes);
+        assert_eq!(mxcsr(&i), None, "{name}");
+        let a = audit(&i).unwrap();
+        assert_eq!(a.mxcsr, Coverage::None, "{name}");
+        assert!(a.complete(), "{name}");
+    }
+    // Only XED has the AVX10.3 and AVX10_V2_AUX conversions. XED and
+    // LLVM 21 disagree on IBS and VFRCZ, and neither gives the AVX-512ER
+    // exception set.
+    let gap: [(&str, &[u8]); 6] = [
+        ("vcvtbf162bf8", &[0x62, 0x02, 0xfe, 0x48, 0x74, 0xf5]),
+        ("vcvtps2bf8", &[0x62, 0xf5, 0x7e, 0x48, 0x39, 0xc1]),
+        ("vcvtbf82ps", &[0x62, 0xf5, 0xfc, 0x48, 0x36, 0xc1]),
+        ("vcvtph2ibs", &[0x62, 0xa5, 0x7c, 0x48, 0x69, 0xf7]),
+        ("vfrczps", &[0x8f, 0xe9, 0x78, 0x80, 0xc1]),
+        ("vrcp28ps", &[0x62, 0xf2, 0x7d, 0x4b, 0xca, 0xd3]),
+    ];
+    for (name, bytes) in gap {
+        let i = witness(name, bytes);
+        assert_eq!(mxcsr(&i), None, "{name}");
+        let a = audit(&i).unwrap();
+        assert_eq!(a.mxcsr, Coverage::Unknown(Gap::MxcsrClass), "{name}");
+    }
 }
 
 #[test]
