@@ -129,3 +129,44 @@ fn nasm_names_iret_and_64_bit_system_returns() {
     assert_eq!(at(64, &[0x48, 0x0f, 0x07], Intel), "sysretq");
     assert_eq!(at(64, &[0x48, 0x0f, 0x35], Gas), "sysexitq");
 }
+
+#[test]
+fn nasm_marks_encoding_spaces_and_places_rounding_as_nasm_reassembles() {
+    // NASM 3.01 would pick REX2 or VEX without the prefix. Its listings
+    // carry `{evex}` and `{vex}` wherever the Intel and GAS listings do.
+    let apx = [0x62, 0xac, 0x78, 0x08, 0x00, 0x0c, 0x38];
+    assert_eq!(
+        spelling(&apx, Intel),
+        "{evex} add byte ptr [r16 + r31], r17b"
+    );
+    assert_eq!(spelling(&apx, Nasm), "{evex} add byte [r16 + r31], r17b");
+    let vnni = [0xc4, 0xe2, 0x71, 0x50, 0xc2];
+    assert_eq!(spelling(&vnni, Intel), "{vex} vpdpbusd xmm0, xmm1, xmm2");
+    assert_eq!(spelling(&vnni, Nasm), "{vex} vpdpbusd xmm0, xmm1, xmm2");
+    assert_eq!(spelling(&vnni, Masm), "vpdpbusd xmm0, xmm1, xmm2");
+    // NASM reads the rounding of VCVTSI2SS, SD and SH after the GPR
+    // source, and that of VCVTUSI2SS and SD before it.
+    let cvt = [0x62, 0x61, 0xf7, 0x10, 0x2a, 0xc0];
+    assert_eq!(
+        spelling(&cvt, Nasm),
+        "vcvtsi2sd xmm24, xmm17, rax, {rn-sae}"
+    );
+    assert_eq!(
+        spelling(&cvt, Intel),
+        "vcvtsi2sd xmm24, xmm17, {rn-sae}, rax"
+    );
+    assert_eq!(
+        spelling(&cvt, Gas),
+        "vcvtsi2sd %rax, {rn-sae}, %xmm17, %xmm24"
+    );
+    let half = [0x62, 0x75, 0x4e, 0x30, 0x2a, 0xd3];
+    assert_eq!(
+        spelling(&half, Nasm),
+        "vcvtsi2sh xmm10, xmm22, ebx, {rd-sae}"
+    );
+    let unsigned = [0x62, 0x71, 0x4e, 0x30, 0x7b, 0xd3];
+    assert_eq!(
+        spelling(&unsigned, Nasm),
+        "vcvtusi2ss xmm10, xmm22, {rd-sae}, ebx"
+    );
+}

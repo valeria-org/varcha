@@ -1727,15 +1727,17 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
     if i.modifiers & NF != 0 {
         prefix(out, "{nf}");
     }
-    // LLVM defaults to EVEX for these overloaded packed operations.
-    // A VEX encoding has different CPUID requirements.
+    // LLVM and NASM 3.01 default to EVEX for these overloaded packed
+    // operations. A VEX encoding has different CPUID requirements.
     if matches!(
         (key, group),
         (0x750..=0x753, 1) | (0x772, 2) | (0x7b4..=0x7b5, 5)
-    ) && matches!(syntax, Syntax::Intel | Syntax::Gas)
+    ) && matches!(syntax, Syntax::Intel | Syntax::Gas | Syntax::Nasm)
     {
         prefix(out, "{vex}");
     }
+    // EVEX forms that an assembler would otherwise give REX2 or VEX.
+    // LLVM MC, GNU as and NASM 3.01 accept the prefix.
     if i.modifiers & (EVEX | NF | NDD | ZU) == EVEX
         && (!vector::is_vector(key)
             || size < 512
@@ -1745,7 +1747,7 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
         && !forms::stack_pair(key, group, i.modifiers)
         && !apx::move_cc(key, group)
         && !conditional::applies(key, group, i.modifiers)
-        && matches!(syntax, Syntax::Intel | Syntax::Gas)
+        && matches!(syntax, Syntax::Intel | Syntax::Gas | Syntax::Nasm)
     {
         prefix(out, "{evex}");
     }
@@ -1869,21 +1871,26 @@ fn operands<'s, O: Out<'s>>(
     };
     let map3a = map3a::contains(key);
     // A pseudo-op drops the immediate, so rounding follows the last operand.
+    // NASM 3.01 reads the rounding of VCVTSI2SS, VCVTSI2SD and VCVTSI2SH
+    // only after the GPR source, and that of VCVTUSI2SS and VCVTUSI2SD
+    // only before it. It accepts both places on VCVTUSI2SH.
     let before_last = !alias
         && (map3a
             || matches!(
                 i.mnemonic.as_bytes(),
-                b"vcvtsi2sh"
-                    | b"vcvtusi2sh"
-                    | b"vcvtsi2ss"
-                    | b"vcvtsi2sd"
+                b"vcvtusi2sh"
                     | b"vcvtusi2ss"
                     | b"vcvtusi2sd"
                     | b"vcmpps"
                     | b"vcmppd"
                     | b"vcmpss"
                     | b"vcmpsd"
-            ));
+            )
+            || !nasm
+                && matches!(
+                    i.mnemonic.as_bytes(),
+                    b"vcvtsi2sh" | b"vcvtsi2ss" | b"vcvtsi2sd"
+                ));
     if gas && !rc.is_empty() && !before_last {
         out.byte(b' ');
         out.token(Role::Decorator, rc);
