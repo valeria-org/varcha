@@ -53,7 +53,20 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 - License and publication policy.
 - A second machine for processor flag measurements.
 - Any macOS target.
+- Installing the `x86_64-unknown-none` Rust target (a download). Until then the x86-64 freestanding link cannot run. The installed `x86_64-unknown-linux-gnu` core library needs libc memory functions and unwinding, so it is no substitute.
 
 ## Validation baseline
 
-`tools/verify.py` runs formatting, documentation, clippy, all-feature, no-default and isolated-backend tests, feature isolation and freestanding links. See [the validation record](coverage/EVIDENCE.md#validation-record) for the last full results.
+`tools/verify.py` runs formatting, documentation, clippy, all-feature, no-default and isolated-backend tests, feature isolation and freestanding links. See [the validation record](coverage/EVIDENCE.md#validation-record) for earlier full results.
+
+Baseline on 14 December 2026 at commit `7b5f80e` (Windows x64, rustc 1.100.1, `python -I -B tools/verify.py --target aarch64-unknown-none --target x86_64-unknown-none`, 9 minutes):
+
+| Check | Result |
+|---|---|
+| Graph | 6 workspace packages, zero registry or Git packages, release graph limited to x86 and AArch64 |
+| fmt, rustdoc with warnings denied, clippy with warnings denied | Pass |
+| All features | 1,000 tests passed, 0 failed |
+| No default features | 575 passed, 0 failed |
+| Isolated backends | 44 passed, 0 failed, feature isolation checks pass |
+| AArch64 freestanding link | Pass, 1,378,256 bytes |
+| x86-64 freestanding link | Not run, target not installed |
