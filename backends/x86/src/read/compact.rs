@@ -68,10 +68,12 @@ impl CompactDecoder {
     /// policy match `decode`.
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        if self.profile.mode == 64
-            && let Some(head) = plain(&self.profile, bytes, final_input)?
+        let p = &self.profile;
+        if p.mode == 64
+            && let Some((h, rex, mr)) =
+                index::plain_with(p, bytes, final_input, |h, rex, mr| (h, rex, mr))?
         {
-            return Ok(head.inst(&self.profile, bytes, ip));
+            return Ok(h.inst_with(p, bytes, ip, rex, mr));
         }
         self.general_inst(bytes, ip, final_input)
     }
@@ -254,19 +256,31 @@ impl Head {
     /// One-pass packing for validated long-mode plain layouts. Reads the
     /// same fields as `plain_parts` without the general cursor. Each layout
     /// has straight-line operand code after a single dispatch.
-    #[inline(always)]
+    #[inline]
     fn inst(self, profile: &Profile, bytes: &[u8], ip: u64) -> Inst {
-        use Layout::*;
-        let layout = self.layout;
-        let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
         let offset = usize::from(self.offset);
-        let op = forms::key(self.code);
-        let prefixes = usize::from(plain_prefixes(op, offset as u8));
+        let prefixes = usize::from(plain_prefixes(forms::key(self.code), self.offset));
         let rex = if prefixes != 0 && bytes[prefixes - 1] & 0xf0 == 0x40 {
             bytes[prefixes - 1]
         } else {
             0
         };
+        let mr = if self.layout.modrm() {
+            bytes[offset + 1]
+        } else {
+            0
+        };
+        self.inst_with(profile, bytes, ip, rex, mr)
+    }
+
+    /// As `inst`, with the REX and ModRM bytes already read, or zero.
+    #[inline(always)]
+    fn inst_with(self, profile: &Profile, bytes: &[u8], ip: u64, rex: u8, mr: u8) -> Inst {
+        use Layout::*;
+        let layout = self.layout;
+        let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
+        let offset = usize::from(self.offset);
+        let op = forms::key(self.code);
         let q = Fields64 {
             ext: rex != 0,
             r: (rex & 4) << 1,
@@ -276,13 +290,7 @@ impl Head {
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
         let mut out = Packer::new();
-        let mut pos = offset + 1;
-        let mr = if layout.modrm() {
-            pos += 1;
-            bytes[offset + 1]
-        } else {
-            0
-        };
+        let mut pos = offset + 1 + usize::from(layout.modrm());
         // Immediates of the operand size are at most four bytes here.
         let wide = |out: &mut Packer, at: usize| {
             if size == 8 {

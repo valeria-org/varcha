@@ -197,7 +197,7 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     }
     let source = &bytes[1..];
     let strict = p.options & STRICT_ENCODING != 0;
-    let mut h = match recognize(p, source, last) {
+    let mut h = match recognize(p, source, last, |h, _, _| h) {
         Ok(Some(h)) => h,
         // A strict reader can reject the prefix before reading all
         // operands. Preserve the general reader's error precedence.
@@ -234,11 +234,33 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize(p, bytes, last)
+    recognize(p, bytes, last, |h, _, _| h)
+}
+
+/// Long-mode plain recognition with a caller-selected result. The caller
+/// checks the mode. `finish` receives the head, the REX byte or zero and
+/// the ModRM byte or zero, so one-pass readers need not read them again.
+#[inline(always)]
+pub(in crate::read) fn plain_with<T>(
+    p: &Profile,
+    bytes: &[u8],
+    last: bool,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    debug_assert_eq!(p.mode, 64);
+    if p.extensions_hi & KNC != 0 {
+        return Ok(None);
+    }
+    recognize(p, bytes, last, finish)
 }
 
 #[inline(always)]
-fn recognize(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+fn recognize<T>(
+    p: &Profile,
+    bytes: &[u8],
+    last: bool,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
     let first = next(bytes, 0, last)?;
     let os = first == 0x66;
     let mut at = usize::from(os);
@@ -308,12 +330,13 @@ fn recognize(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
         varcha_core::require(bytes, full, last)?;
     }
     debug_assert!(full <= 15);
-    Ok(Some(Head {
+    let head = Head {
         code: u32::from(e.key) | forms::size_bits(width.tag()),
         len: full as u8,
         offset: at as u8,
         flow: e.flow,
         layout,
         modifiers: 0,
-    }))
+    };
+    Ok(Some(finish(head, rex, if layout.modrm() { mr } else { 0 })))
 }

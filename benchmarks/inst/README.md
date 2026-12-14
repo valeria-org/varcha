@@ -23,15 +23,22 @@ The arguments are the input folder, rounds and the minimum instructions per samp
 
 ## 14 December 2026
 
-Windows x64, Intel Core i5-9600KF, rustc 1.100.1, one codegen unit, seven rounds. Other build jobs ran on the host, so treat these as indicative.
+Windows x64, Intel Core i5-9600KF, rustc 1.100.1, one codegen unit, seven rounds. The process ran at high priority, pinned to one core with `start /high /affinity 0x20`. Other build jobs ran on the remaining cores. Within each cell, the spread between minimum and maximum stayed within about 2%.
 
-| Stream | iced | yaxpeax | compact | inst | full |
+| Stream | iced | yaxpeax | compact | inst | inst, saved widths |
 |---|---:|---:|---:|---:|---:|
-| Mixed Rust | 9.63 | 10.08 | 11.64 | 26.20 | — |
-| Rust backend | 15.12 | 17.88 | 14.85 | 36.23 | 87.14 |
-| C++ client | 11.02 | 13.66 | 12.31 | 30.38 | 81.79 |
-| Held-out Rust | 15.88 | 18.36 | 13.81 | 34.30 | 86.11 |
+| Mixed Rust | 8.63 | 9.18 | 9.97 | 22.60 | 18.38 |
+| Rust backend | 14.96 | 17.74 | 14.19 | 32.79 | 27.43 |
+| C++ client | 10.93 | 13.06 | 11.87 | 27.35 | 22.33 |
+| Held-out Rust | 15.19 | 17.87 | 13.40 | 30.83 | 25.46 |
 
-The packed record is 2.5 to 3 times faster than the generic record but does not yet meet gate C1. Bisection on the Rust backend stream split the remaining cost above compact recognition into roughly 7 ns of record assembly, 8 ns of operand fill and 7 ns for the mnemonic lookup in the version that stored it. The record now computes its mnemonic on request.
+Before this change, the generic editable record took 82 to 87 ns on the three compiler streams. The packed record is 2.6 to 3.1 times faster, but it does not yet meet gate C1. Pinned bisection on the earlier version split the cost above compact recognition into the following parts:
+
+* operand fill, 4.5 to 8 ns
+* availability and flow, about 4 ns
+* the stored mnemonic, now removed, about 7 ns
+* a call to the out-of-line finishing code, now inlined
+
+Advancing by the record's length adds a loop-carried dependency worth 4 to 5 ns. The `inst, saved widths` column removes it.
 
 The equality checks covered 24,598,228 successful decodes and 10,919,884 matching errors. The inputs were the XED witnesses at three addresses and 2,000,000 random inputs, under eight profiles and both finality states.
