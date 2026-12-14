@@ -139,3 +139,64 @@ fn intentional_prefix_and_rounding_differences() {
         &[0x62, 0xf1, 0x7e, 0xcb, 0xe6, 0xd3],
     );
 }
+
+// XED's PAUSE pattern has no REX2 condition and reads every payload as
+// PAUSE, and APX does not reserve REX2 on opcode 90. Every payload reads
+// as one PAUSE form with REX2. NO_PAUSE keeps the REX reading: the
+// payload's B3 and B4 still select the XCHG register.
+#[test]
+fn pause_ignores_the_rex2_payload() {
+    let strict = DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING);
+    let old = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | NO_PAUSE);
+    let no_apx = DEFAULT.with_options(DEFAULT.options & !APX);
+    let apx_f = cpuid::Test {
+        leaf: 7,
+        subleaf: 1,
+        register: cpuid::Register::Edx,
+        mask: 1 << 21,
+        value: 1 << 21,
+        at_least: false,
+    };
+    let plain = check(DEFAULT, &[0xf3, 0x90], "pause", &[0xf3, 0x90]);
+    for payload in 0..0x80u8 {
+        let bytes = [0xf3, 0xd5, payload, 0x90];
+        for p in [DEFAULT, strict] {
+            let i = check(p, &bytes, "pause", &[0xf3, 0xd5, 0, 0x90]);
+            assert_eq!((i.code, i.modifiers), (0x10_6390, REX2));
+            assert_eq!(i.code, plain.code | 1 << 20);
+            assert_eq!((i.operands(), i.effects), ([].as_slice(), plain.effects));
+            assert!(
+                cpuid::requirements(&i)
+                    .unwrap()
+                    .alternatives()
+                    .eq([[apx_f].as_slice()])
+            );
+        }
+        let (i, _) = decode_fields(no_apx, &bytes, 0, true).unwrap();
+        assert_eq!(
+            (i.mnemonic, i.code, i.bytes),
+            ("pause", 0x10_6390, &bytes[..])
+        );
+        assert!(!i.available);
+        #[cfg(feature = "encode")]
+        assert_eq!(
+            from_code(no_apx, i.code, i.modifiers, &[]).map(|i| i.code),
+            Err(Error::Profile)
+        );
+        // Only W, B3 and B4 matter to the canonical bytes of 90.
+        let encoded = [0xf3, 0xd5, payload & 0x19, 0x90];
+        for p in [old, old.with_options(old.options | STRICT_ENCODING)] {
+            let ordinary = decode_fields(p, &bytes[1..], 0, true).unwrap().0;
+            let i = check(p, &bytes, ordinary.mnemonic, &encoded);
+            assert_eq!(
+                (i.code, i.modifiers, i.operands()),
+                (
+                    ordinary.code,
+                    ordinary.modifiers | HINT_F3,
+                    ordinary.operands()
+                )
+            );
+            assert_eq!(i.mnemonic, if payload & 0x11 == 0 { "nop" } else { "xchg" });
+        }
+    }
+}

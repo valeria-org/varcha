@@ -290,7 +290,7 @@ pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
     }
     if matches!(prefix, HINT_F2 | HINT_F3) {
         match f.op {
-            0x90 if prefix == HINT_F2 || mods & REX2 == 0 && p.extensions_hi & NO_PAUSE != 0 => {
+            0x90 if prefix == HINT_F2 || p.extensions_hi & NO_PAUSE != 0 => {
                 return Ok(());
             }
             forms::XCHG_ACC | 0xc0 | 0xc1 | 0xd0..=0xd3 | 0xe2 | 0xe3 => return Ok(()),

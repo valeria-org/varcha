@@ -10946,6 +10946,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 64|001061c0|default|xadd|scalar|reg|xadd|egpr
 64|0010621e|default|endbr64|exact|reg|endbr64|rex2
 64|0010631e|default|endbr32|exact|reg|endbr32|rex2
+64|00106390|default|pause|exact|reg|pause|rex2
 64|00106501|default|wrmsrlist|exact|reg|wrmsrlist|rex2
 64|00106901|default|tdcall|exact|reg|tdcall|rex2
 64|00106d01|default|enclu|exact|reg|enclu|rex2

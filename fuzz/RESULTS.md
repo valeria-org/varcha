@@ -27,7 +27,7 @@ Every XED difference other than the product finding below fell into a reviewed c
 
 ### Product finding: PAUSE with REX2 (x86-64)
 
-`F3 D5 00 90` returns `Unsupported`. XED v2026.11.29 decodes PAUSE for every REX2 payload: its pattern (`xed-isa.txt`) has the comment "Ignores REX completely". LLVM 21 decodes PAUSE when REX2.B3 and B4 are clear and XCHG otherwise. Varcha reads `F3 REX 90` as PAUSE, including REX.B, and the comment in backends/x86/src/read.rs says PAUSE ignores REX. With REX2 the reader returns `Unsupported`, and OPINFO.md and SCALAR-SELECT.md record this choice without an architectural reference. All 98 unexplained cases are this encoding with other redundant prefixes. Expected: decode PAUSE with an ignored REX2 payload, as for REX, or document the APX rule that makes the combination invalid and classify it here. The minimal reproducer is [x86-64-diff_xed-…-f3d50090](regressions/x86-64-diff_xed-Some_Unsupported__reject_len4-f3d50090.repro). The nine other `x86-64-diff_xed-Some_Unsupported_*` files are the same finding with redundant prefixes. They stay open.
+`F3 D5 00 90` returns `Unsupported`. XED v2026.11.29 decodes PAUSE for every REX2 payload: its pattern (`xed-isa.txt`) has the comment "Ignores REX completely". LLVM 21 decodes PAUSE when REX2.B3 and B4 are clear and XCHG otherwise. Varcha reads `F3 REX 90` as PAUSE, including REX.B, and the comment in backends/x86/src/read.rs says PAUSE ignores REX. With REX2 the reader returns `Unsupported`, and OPINFO.md and SCALAR-SELECT.md record this choice without an architectural reference. All 98 unexplained cases are this encoding with other redundant prefixes. Expected: decode PAUSE with an ignored REX2 payload, as for REX, or document the APX rule that makes the combination invalid and classify it here. The minimal reproducer is [x86-64-diff_xed-…-f3d50090](regressions/x86-64-diff_xed-Some_Unsupported__reject_len4-f3d50090.repro). The nine other `x86-64-diff_xed-Some_Unsupported_*` files are the same finding with redundant prefixes. The finding is [fixed](#pause-with-rex2-fixed), and the files were removed.
 
 ### XED votes on the other oracles' majority categories
 
@@ -111,7 +111,30 @@ The campaign harness then ran each x86 mode's structured generator, which produc
 | `d1d5f2c` | x86 | 16 | structured | 711,744 | 0.057 | 0 | 0 |
 | **Total** | | | | **11,150,976** | **0.35** | **54** | **53** |
 
-With the final harness, `replay` reports the 74 earlier reproducers in `regressions/` as passing and the 10 PAUSE reproducers as open. Across all recorded campaigns and confirmation runs, the fuzzer has now checked about 212 million inputs in 6.0 CPU-hours. The only unexplained difference left is the PAUSE finding.
+With the final harness, `replay` reports the 74 earlier reproducers in `regressions/` as passing and the 10 PAUSE reproducers as open. Across all recorded campaigns and confirmation runs, the fuzzer has now checked about 212 million inputs in 6.0 CPU-hours. The only unexplained difference left was the PAUSE finding, fixed below.
+
+### PAUSE with REX2 fixed
+
+Commit `17f9d03` fixes the product finding. The reader decodes `F3 REX2 90` as PAUSE for every payload, as XED does, with the REX2 form ID 0x106390, the PAUSE ID with the REX2 bit. The form requires APX_F, and checked encoding emits `F3 D5 00 90`. The APX REX2 restrictions cited in the backend reserve map 0 rows 4, 7, A and E, the prefixes, 0F, 62, C4, C5 and D5 and map 1 rows 3, 8 and 0F. None of them mentions F3 90 or PAUSE, so XED's pattern, which has no REX2 condition, is the reference ([the rule](../backends/x86/README.md#legacy-selections-and-branches)). Under `NO_PAUSE`, REX2.B3 and B4 select the XCHG register as REX.B does. LLVM 21 still reads `F3 REX2 90` with B3 or B4 set as XCHG, as it reads `F3 41 90`. It agrees on the length, which is all the fuzzer compares for LLVM. With the harness at that commit, `replay` reports all 84 reproducers as passing, the 10 PAUSE files included, and the PAUSE files were removed from `regressions/`.
+
+The confirmation runs repeated the campaign configuration for x86-64 random and structured inputs: XED enabled, two worker threads, `--asm-batch 30000 --stream-every 8`, 8 minutes per generator, pinned with `start "" /b /wait /affinity 0x05` to cores 0 and 2 at normal priority. Summaries are in [campaign/xed/confirm-pause/](campaign/xed/confirm-pause/).
+
+| Harness | Seed | Generator | Inputs | XED agreements | XED classified differences | Instruction level | Operands equal | CPU-hours | Unexplained |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `17f9d03` | 20261219 | random | 5,666,944 | 5,152,412 | 514,532 | 4,806,942 | 4,416,652 | 0.224 | 0 |
+| `17f9d03` | 20261219 | structured | 8,906,496 | 8,267,350 | 639,146 | 2,852,650 | 2,658,368 | 0.220 | 2 |
+| `54a5846` | 20261220 | random | 5,730,240 | 5,209,939 | 520,301 | 4,860,574 | 4,467,115 | 0.226 | 0 |
+| `54a5846` | 20261220 | structured | 9,563,584 | 8,873,974 | 689,610 | 3,059,779 | 2,851,099 | 0.231 | 3 |
+| `021abc3` | 20261221 | random | 5,683,968 | 5,168,131 | 515,837 | 4,819,254 | 4,428,554 | 0.227 | 0 |
+| `021abc3` | 20261221 | structured | 9,438,528 | 8,760,137 | 678,391 | 3,021,429 | 2,815,078 | 0.231 | 0 |
+| **Total** | | | **44,989,760** | **41,431,943** | **3,557,817** | **23,420,628** | **21,636,866** | **1.36** | **5** |
+
+The final harness left no unexplained difference. No run had a PAUSE difference, an XED failure, a panic, an API inconsistency, an encoding failure or a stream failure. Earlier structured runs had produced 23 to 97 PAUSE cases each. The unexplained cases were two harness gaps, both fixed in the classifier and covered by the final round:
+
+* **WRMSRNS with an immediate address (seed 20261219).** `36 C4 C7 7A F6 C2 00 00 00 00` is WRMSRNS in VEX map 7 (MSR_IMM). XED and LLVM read Varcha's length and operands. iced 1.22 and yaxpeax 2.2.1 reject it, but iced knows the mnemonic from `0F 01 C6`, so `oracle-lacks-isa` did not apply. Commit `54a5846` extends that category to forms whose CPUID requirement names MSR_IMM. [EFFECTS.md](../backends/x86/EFFECTS.md#comparison-with-iced) already lists MSR immediates among the forms iced cannot decode.
+* **UWRMSR with 66 and a cancelled REX (seed 20261220).** In `26 2E 66 F3 45 66 0F 38 F8 C2` the 66 after REX 45 cancels it, and XED and Varcha read `uwrmsr rax, rdx`. LLVM rejects 66 on USER_MSR, which `llvm-rejects-variant.operand-size-prefix` covers. Removing the 66 bytes made the REX adjacent to the opcode, so the variant read R8 and R10. Commit `021abc3` also removes a REX that a later prefix cancels. iced and yaxpeax then fall under `oracle-lacks-isa` again.
+
+The five reproducers replay as passing with the final harness. They were not added to `regressions/`. All 74 files there replay as passing. All 45,759,958 Intel and AT&T listing round trips held, 30,372,125 of them byte-identical, and the runs checked 5,622,245 stream sequences at 103,626,097 split points. Across all recorded campaigns and confirmation runs, the fuzzer has now checked about 257 million inputs in 7.4 CPU-hours. No unexplained difference remains.
 
 ## Second campaign, after the fixes
 

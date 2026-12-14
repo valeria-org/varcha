@@ -198,6 +198,23 @@ pub fn requires_avx10(i: &Instruction<'_>) -> bool {
     })
 }
 
+/// Varcha's CPUID requirement names MSR_IMM (CPUID.(EAX=7,ECX=1):ECX[5]):
+/// RDMSR or WRMSRNS with an immediate MSR address in map 7 (backends/x86/
+/// MSR.md). iced 1.22 and yaxpeax 2.2.1 know both mnemonics only in their
+/// older forms and do not decode these.
+pub fn requires_msr_imm(i: &Instruction<'_>) -> bool {
+    x86::cpuid::requirements(i).is_some_and(|r| {
+        r.alternatives().any(|alt| {
+            alt.iter().any(|t| {
+                t.leaf == 7
+                    && t.subleaf == 1
+                    && t.register == x86::cpuid::Register::Ecx
+                    && t.mask == 1 << 5
+            })
+        })
+    })
+}
+
 /// APX encodings (Intel APX spec 355828): REX2 (D5), EVEX map 4, or EVEX
 /// with B4 (P0 bit 3) set or X4/U (P1 bit 2) clear.
 pub fn apx_encoded(bytes: &[u8], mode: u32, varcha: Option<&Instruction<'_>>) -> bool {
@@ -592,7 +609,13 @@ fn llvm_accepts_variant(f: &Facts<'_>, i: &Instruction<'_>) -> Option<&'static s
         }
         let mut removed = 0;
         if strip66 && mask & (1 << n) != 0 {
-            let mut w: Vec<u8> = v[..at].iter().copied().filter(|&b| b != 0x66).collect();
+            // A REX followed by another prefix is ignored (SDM Vol. 2A,
+            // 2.2.1). Drop it too, so that it does not become active.
+            let dead = |k: usize| f.mode == 64 && (0x40..=0x4f).contains(&v[k]) && k + 1 < at;
+            let mut w: Vec<u8> = (0..at)
+                .filter(|&k| v[k] != 0x66 && !dead(k))
+                .map(|k| v[k])
+                .collect();
             removed = at - w.len();
             w.extend_from_slice(&v[at..]);
             v = w;
@@ -852,7 +875,8 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
             let avx10 = x86::avx10_version(i).unwrap_or(0);
             let known_to_iced = oracle::iced_mnemonics().contains(i.mnemonic)
                 && avx10 < 2
-                && !(i.modifiers & x86::EVEX != 0 && requires_avx10(i));
+                && !(i.modifiers & x86::EVEX != 0 && requires_avx10(i))
+                && !requires_msr_imm(i);
             if i.mnemonic == "udb" {
                 return Some("udb");
             }

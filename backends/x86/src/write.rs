@@ -609,12 +609,11 @@ impl Parts {
         let rex = ((w as u8) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((b & 8) >> 3);
         if mods & REX2 != 0 {
             out.byte(0xd5)?;
+            // The PAUSE key has bit 8 set, but its opcode is in map 0.
+            let map1 = f.op & 0x100 != 0 && f.op != forms::PAUSE;
             out.byte(
-                if f.op & 0x100 != 0 || mandatory || simd {
-                    0x80
-                } else {
-                    0
-                } | ((r & 16) << 2)
+                if map1 || mandatory || simd { 0x80 } else { 0 }
+                    | ((r & 16) << 2)
                     | ((x & 16) << 1)
                     | (b & 16)
                     | rex,
@@ -1021,11 +1020,12 @@ fn general(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         return Err(Error::Operand);
     }
     let mut b = Bytes::default();
-    // F3 90 selects PAUSE, but F3 91 through F3 97 still encode XCHG.
+    // F3 90 selects PAUSE with any REX or REX2 payload, but F3 91
+    // through F3 97 still encode XCHG.
     if f.op == forms::XCHG_ACC
         && i.modifiers & HINT_F3 != 0
         && parts.base & 7 == 0
-        && (i.profile.extensions_hi & NO_PAUSE == 0 || i.modifiers & REX2 != 0)
+        && i.profile.extensions_hi & NO_PAUSE == 0
     {
         return Err(Error::Operand);
     }

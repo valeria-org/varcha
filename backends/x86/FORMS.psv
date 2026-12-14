@@ -17415,3 +17415,4 @@ mode|form|dialect|mnemonic
 32|08007504|cmpxchg486a|cmpxchg
 32|0800b904|cmpxchg486a|cmpxchg
 32|08013904|cmpxchg486a|cmpxchg
+64|00106390|default|pause

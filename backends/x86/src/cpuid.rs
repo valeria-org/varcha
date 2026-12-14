@@ -238,6 +238,8 @@ fn rex2_base(i: &Instruction<'_>, f: forms::Form) -> bool {
         | 0x1ba..=0x1c1
         | 0x1c8
         | forms::XCHG_ACC
+        // XED's PAUSE ISA set has no CPUID test (cpuid.xed.txt).
+        | forms::PAUSE
         | apx::JMPABS => true,
         0x100 | 0x101 => {
             descriptor::contains(f.op, f.g, f.subop) || fixed01_op(i) == Some(Fixed01::Swapgs)

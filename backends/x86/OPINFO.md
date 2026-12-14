@@ -48,11 +48,11 @@ Queries ignore the CPU features of the profile and keep its dialect switches. MP
 |---|---:|---:|---:|---:|---:|
 | 16 | 4,498 | 4,598 | 4,213 | 3,914 | 0 |
 | 32 | 4,498 | 4,597 | 4,212 | 3,914 | 0 |
-| 64 | 7,861 | 8,221 | 7,472 | 7,019 | 0 |
+| 64 | 7,862 | 8,222 | 7,473 | 7,019 | 0 |
 
-Two encoder-only IDs were found and are now rejected by validation: PAUSE with REX2, which the reader treats as unsupported, and the long-mode LOCK form of MOV CR8, which the reader gives the REX.R form ID.
+The walk found two encoder-only IDs. Validation now rejects the long-mode LOCK form of MOV CR8, which the reader gives the REX.R form ID. The other, PAUSE with REX2, was rejected while the reader returned `Unsupported` for `F3 REX2 90`. The reader now decodes that input as PAUSE with ID 0x106390, as XED does (see [the PAUSE rule](README.md#legacy-selections-and-branches)), and the ID encodes and decodes back.
 
-Every form ID in the [XED witness inventory](XED-INVENTORY.md) has a representative except two that only exist structurally. In 16- and 32-bit code these are MONTMUL with 16-bit addressing, which Varcha keeps at 32-bit addressing as documented in [VENDOR.md](VENDOR.md), and RMPQUERY, which is a long-mode instruction. The comparison checked 4,485, 4,485 and 6,578 witnessed IDs in the three modes. Varcha additionally builds 112, 111 and 1,635 forms XED does not witness, mostly REX2, APX and dialect forms.
+Every form ID in the [XED witness inventory](XED-INVENTORY.md) has a representative except two that only exist structurally. In 16- and 32-bit code these are MONTMUL with 16-bit addressing, which Varcha keeps at 32-bit addressing as documented in [VENDOR.md](VENDOR.md), and RMPQUERY, which is a long-mode instruction. The comparison checked 4,485, 4,485 and 6,578 witnessed IDs in the three modes. Varcha additionally builds 115, 114 and 1,644 forms XED does not witness, mostly REX2, APX and dialect forms.
 
 ## Comparison with iced
 

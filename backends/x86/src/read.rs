@@ -949,13 +949,13 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             return Err(Error::Unsupported);
         }
         op = match op {
-            // PAUSE ignores REX, including REX.B. Ordinary 90 still
-            // selects an extended XCHG when B is set.
-            0x90 if p.mods & REX2 == 0 && profile.extensions_hi & NO_PAUSE != 0 => {
+            // PAUSE ignores REX and the REX2 payload, including B3 and
+            // B4. Ordinary 90 still selects an extended XCHG when B is set.
+            0x90 if profile.extensions_hi & NO_PAUSE != 0 => {
                 p.mods |= HINT_F3;
                 op
             }
-            0x90 if p.mods & REX2 == 0 => forms::PAUSE,
+            0x90 => forms::PAUSE,
             0x1bc if profile.options & BMI1 != 0 => forms::TRAILING,
             0x1bd if profile.options & LZCNT != 0 => forms::LEADING,
             0x1bc | 0x1bd => {
