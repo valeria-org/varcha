@@ -983,5 +983,5 @@ fn main() {
         3,
         "only the structural MONTMUL address sizes lack metadata"
     );
-    assert_eq!((pairs.len(), identical), (13176, 12317));
+    assert_eq!((pairs.len(), identical), (13176, 12369));
 }

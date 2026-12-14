@@ -480,9 +480,12 @@ fn promoted_examples() -> Vec<Instruction<'static>> {
                         m.index = R::gpr(index, width).unwrap().id();
                         m.scale = scale;
                         let mem = Operand::Mem(m);
+                        // A pair load names the even register of its pair.
+                        let pair = amx_destination_pair_op(op);
                         let args: &[_] = match op {
                             Ldtilecfg | Sttilecfg => &[mem],
                             Tilestored => &[mem, tile(7)],
+                            _ if pair => &[tile(6), mem],
                             _ => &[tile(7), mem],
                         };
                         let i = op.build_evex(DEFAULT, args).unwrap();
@@ -512,14 +515,96 @@ fn promoted_examples() -> Vec<Instruction<'static>> {
             }
         }
     }
-    assert_eq!(ids.len(), 7);
+    // Seven current forms and the eight historical AMX-TRANSPOSE pair loads.
+    assert_eq!(ids.len(), 15);
     cases
+}
+
+#[cfg(feature = "encode")]
+fn amx_destination_pair_op(op: AmxOp) -> bool {
+    use AmxOp::*;
+    matches!(
+        op,
+        T2rpntlvwz0
+            | T2rpntlvwz0t1
+            | T2rpntlvwz1
+            | T2rpntlvwz1t1
+            | T2rpntlvwz0rs
+            | T2rpntlvwz0rst1
+            | T2rpntlvwz1rs
+            | T2rpntlvwz1rst1
+    )
 }
 
 #[cfg(feature = "encode")]
 #[test]
 fn promoted_tile_address_matrix() {
-    assert_eq!(promoted_examples().len(), 3584);
+    assert_eq!(promoted_examples().len(), 7680);
+}
+
+// LLVM 21.1.0 assembles these promoted AMX-TRANSPOSE pair loads, which
+// XED's pinned kit does not list. They keep the VEX operand layout.
+#[test]
+fn promoted_transpose_pair_loads() {
+    for (raw, name) in [
+        (
+            &[0x62, 0xf2, 0x7c, 8, 0x6e, 0x54, 0x4b, 0x40][..],
+            "t2rpntlvwz0",
+        ),
+        (
+            &[0x62, 0xf2, 0x7c, 8, 0x6f, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz0t1",
+        ),
+        (
+            &[0x62, 0xf2, 0x7d, 8, 0x6e, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz1",
+        ),
+        (
+            &[0x62, 0xf2, 0x7d, 8, 0x6f, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz1t1",
+        ),
+        (
+            &[0x62, 0xf5, 0x7c, 8, 0xf8, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz0rs",
+        ),
+        (
+            &[0x62, 0xf5, 0x7c, 8, 0xf9, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz0rst1",
+        ),
+        (
+            &[0x62, 0xf5, 0x7d, 8, 0xf8, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz1rs",
+        ),
+        (
+            &[0x62, 0xf5, 0x7d, 8, 0xf9, 0x54, 0x4b, 0x40],
+            "t2rpntlvwz1rst1",
+        ),
+    ] {
+        let i = decoded(DEFAULT, raw);
+        assert_eq!(i.mnemonic, name);
+        assert_ne!(i.modifiers & EVEX, 0);
+        assert!(i.available);
+        assert_eq!(
+            amx_destination_pair(&i),
+            Some([R::tmm(2).unwrap(), R::tmm(3).unwrap()])
+        );
+        let mut m = R::RBX.memory(0x40, 0);
+        m.index = R::RCX.id();
+        m.scale = 2;
+        assert_eq!(i.operands(), &[tile(2), Operand::Mem(m)]);
+        // Without APX the promoted form stays structural.
+        let mut p = DEFAULT;
+        p.options &= !APX;
+        assert!(!decoded(p, raw).available);
+        // Reserved fields: W, LL, pp=F3 and a nonzero vvvv are invalid.
+        for (index, bit) in [(2, 0x80), (3, 0x40), (2, 2), (2, 0x08)] {
+            let mut bad = raw.to_vec();
+            bad[index] ^= bit;
+            assert!(decode_fields(DEFAULT, &bad, 0, true).is_err());
+        }
+        #[cfg(feature = "encode")]
+        assert_eq!(bytes(&i), raw);
+    }
 }
 #[cfg(all(feature = "encode", feature = "format"))]
 #[test]

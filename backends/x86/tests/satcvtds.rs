@@ -184,7 +184,9 @@ fn half_tuples_and_broadcast() {
 }
 
 // LLVM a8d64261bc4d45209be621bd01a4349aa99e50dd disassembler
-// avx10.2-satcvtds-{32,64}.txt has U=0 YMM conversions with SAE.
+// avx10.2-satcvtds-{32,64}.txt has U=0 YMM conversions with SAE. LLVM
+// 21.1.0's TableGen records add the W1 double-precision sources
+// (VCVTTPD2[U]DQSZ256rrb and VCVTTPD2[U]QQSZ256rrb, see LLVM-INVENTORY.md).
 // XED's pinned ISA descriptions require U=1. Preserve the source
 // interpretation for inspection without admitting a legal encoding.
 #[test]
@@ -197,15 +199,31 @@ fn structural_ymm_sae_registers() {
         let limit = if mode == 64 { 32 } else { 8 };
         for dst in 0..limit {
             for src in 0..limit {
-                let r = Register::ymm(dst).unwrap();
-                let s = Register::xmm(src).unwrap().operand();
                 let a = 0xf5 ^ ((dst & 8) << 4) ^ (dst & 16) ^ ((src & 8) << 2) ^ ((src & 16) << 2);
                 let mr = 0xc0 | ((dst & 7) << 3) | (src & 7);
-                for (op, name) in [(0x6c, "vcvttps2uqqs"), (0x6d, "vcvttps2qqs")] {
+                for (p1, op, name) in [
+                    (0x79, 0x6c, "vcvttps2uqqs"),
+                    (0x79, 0x6d, "vcvttps2qqs"),
+                    (0xf8, 0x6c, "vcvttpd2udqs"),
+                    (0xf8, 0x6d, "vcvttpd2dqs"),
+                    (0xf9, 0x6c, "vcvttpd2uqqs"),
+                    (0xf9, 0x6d, "vcvttpd2qqs"),
+                ] {
+                    let r = match p1 {
+                        0xf8 => Register::xmm(dst),
+                        _ => Register::ymm(dst),
+                    }
+                    .unwrap();
+                    let s = match p1 {
+                        0x79 => Register::xmm(src),
+                        _ => Register::ymm(src),
+                    }
+                    .unwrap()
+                    .operand();
                     for mask in 0..8 {
                         for zeroing in [false, true] {
                             let d = 0x18 | mask | (u8::from(zeroing) << 7);
-                            let data = [0x62, a, 0x79, d, op, mr, 0x90];
+                            let data = [0x62, a, p1, d, op, mr, 0x90];
                             let error = if mode == 64 {
                                 Error::Invalid
                             } else {
@@ -243,10 +261,13 @@ fn structural_ymm_sae_registers() {
                             #[cfg(feature = "encode")]
                             {
                                 assert_eq!(encode(&i, 0, &mut [0; 15]), Err(Error::Profile));
-                                let kind = if op == 0x6c {
-                                    SatCvtDs::Ps2Uqqs
-                                } else {
-                                    SatCvtDs::Ps2Qqs
+                                let kind = match (p1, op) {
+                                    (0x79, 0x6c) => SatCvtDs::Ps2Uqqs,
+                                    (0x79, _) => SatCvtDs::Ps2Qqs,
+                                    (0xf8, 0x6c) => SatCvtDs::Pd2Udqs,
+                                    (0xf8, _) => SatCvtDs::Pd2Dqs,
+                                    (_, 0x6c) => SatCvtDs::Pd2Uqqs,
+                                    _ => SatCvtDs::Pd2Qqs,
                                 };
                                 assert!(kind.build(p, 256, r, s, opts).is_err());
                             }
@@ -257,7 +278,7 @@ fn structural_ymm_sae_registers() {
             }
         }
     }
-    assert_eq!(count, 36_864);
+    assert_eq!(count, 110_592);
 }
 
 #[test]
@@ -293,10 +314,18 @@ fn structural_ymm_sae_boundaries() {
                 Err(Error::Unsupported)
             );
         }
-        // W, pp, LL, b, reserved V fields and neighboring opcodes are not
+        // W selects the double-precision source instead. The other pp,
+        // LL, b, reserved V fields and neighboring opcodes are not
         // alternative spellings of this layout.
+        let mut pd = data;
+        pd[2] ^= 0x80;
+        let i = decode_fields(p, &pd, 0, true).unwrap().0;
+        assert_eq!(
+            (i.mnemonic, width(&i), i.available),
+            ("vcvttpd2qqs", 256, false)
+        );
+        assert!(decode_fields(profile(mode), &pd, 0, true).is_err());
         for (index, bit) in [
-            (2, 0x80),
             (2, 1),
             (2, 2),
             (2, 8),

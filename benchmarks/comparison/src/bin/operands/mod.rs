@@ -7,6 +7,7 @@
 use varcha::{Instruction, Operand, x86::*};
 
 pub mod ledger;
+pub mod xed;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mem {
@@ -435,9 +436,14 @@ pub fn parse(text: &str, _flavor: Flavor) -> Result<Text, String> {
             t.ops.push(op);
         }
     }
-    // XED lists a direct far pointer as offset, selector.
+    // XED lists a direct far pointer as offset, selector. LLVM's lcall
+    // and ljmp list the selector first.
     if t.mnemonic.ends_with(" far")
         && let [Op::Num(offset), Op::Num(selector)] = t.ops[..]
+    {
+        t.ops = vec![Op::Far(selector, offset)];
+    } else if matches!(t.mnemonic.as_str(), "lcall" | "ljmp")
+        && let [Op::Num(selector), Op::Num(offset)] = t.ops[..]
     {
         t.ops = vec![Op::Far(selector, offset)];
     }

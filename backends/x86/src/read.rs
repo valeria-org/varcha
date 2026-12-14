@@ -363,13 +363,15 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             p.apply_evex(a, b, d, mode);
             if matches!(a & 7, 1..=3 | 5 | 6) {
                 if b & 4 == 0 {
-                    // LLVM's YMM VCVTTPS2[U]QQS {sae} controls use U=0.
+                    // LLVM's YMM {sae} saturating conversions use U=0:
+                    // VCVTTPS2[U]QQS (W0, 66) and, in LLVM 21's records,
+                    // VCVTTPD2[U]DQS (W1, NP) and VCVTTPD2[U]QQS (W1, 66).
                     // Preserve that spelling only for this register layout.
                     // In memory forms U can still be an APX index bit.
                     if profile.options & STRICT_ENCODING == 0
                         && a & 15 == 5
                         && (mode == 64 || a == 0xf5)
-                        && b == 0x79
+                        && matches!(b, 0x79 | 0xf8 | 0xf9)
                         && d & 0x78 == 0x18
                         && satcvtds::contains(map56::M5 | u16::from(c.peek()?))
                         && c.peek_at(1)? >= 0xc0
@@ -552,10 +554,11 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             p.vector_size = 64;
             return Ok((p, op));
         }
-        // APX promotes only the tile-memory forms from VEX map 2.
-        // P0.B4 and P1.X4 extend addresses. No masking, NF, ND, or
-        // compressed displacement is defined for these instructions.
-        if matches!(op, 0x749..=0x74b) {
+        // APX promotes only the tile-memory forms: map 2 49-4B, and the
+        // historical AMX-TRANSPOSE pair loads in map 2 6E/6F and map 5
+        // F8/F9. P0.B4 and P1.X4 extend addresses. No masking, NF, ND,
+        // or compressed displacement is defined for these instructions.
+        if matches!(op, 0x749..=0x74b | 0x76e | 0x76f | 0xef8 | 0xef9) {
             if mode != 64 || p.w || p2 != 8 || p.dst != 0 {
                 return Err(Error::Invalid);
             }
@@ -775,6 +778,14 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             0xf2 => 3,
             _ => forms::NONE,
         };
+    } else if op == 0x137 && p.os {
+        // GETSEC is NP 0F 37 in the Intel SDM. XED's pattern requires
+        // no_refining_prefix (REP=0, OSZ=0) and iced marks it NP. Keep
+        // the span and form structurally, unavailable for execution.
+        if profile.options & STRICT_ENCODING != 0 {
+            return Err(Error::Invalid);
+        }
+        p.invalid_encoding = true;
     } else if system::reg_move(op) {
         // ModRM.mod is ignored. Both REX2 register extensions matter
         // for CR and DR. Only the historical TR slot masks to three bits.
@@ -1265,7 +1276,7 @@ fn decode_inner<'a, 's>(
     // Only the structural U=0 register case has this combination.
     // Keep SAE in the record but validate the ordinary YMM form without
     // it. Builders and strict decoding still require ZMM for packed SAE.
-    let ymm_sae = p.invalid_encoding && g == 1 && satcvtds::contains(op);
+    let ymm_sae = p.invalid_encoding && matches!(g, 1 | 4 | 5) && satcvtds::contains(op);
     let size = if ymm_sae {
         32
     } else if msr::contains(op) {

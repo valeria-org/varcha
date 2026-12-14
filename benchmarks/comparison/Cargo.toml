@@ -20,6 +20,7 @@ codeasm-check = ["knc-check", "varcha/asm", "iced/op_code_info"]
 truncation-check = ["varcha/encode"]
 opinfo-check = ["codeasm-check"]
 operands-check = ["varcha/encode", "varcha/format"]
+llvm-check = ["operands-check", "varcha/asm"]
 yaxpeax = ["dep:yaxpeax-x86", "dep:yaxpeax-arch"]
 
 [[bin]]
@@ -36,6 +37,11 @@ required-features = ["codeasm-check"]
 name = "check_xed_operands"
 path = "src/bin/check_xed_operands.rs"
 required-features = ["operands-check"]
+
+[[bin]]
+name = "check_llvm_x86"
+path = "src/bin/check_llvm_x86.rs"
+required-features = ["llvm-check"]
 
 [[bin]]
 name = "check_opinfo"
