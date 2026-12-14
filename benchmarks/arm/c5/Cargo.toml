@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "varcha-a64-c5"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# External reference engines live only in this benchmark workspace. LLVM-C
+# is loaded at run time and fARM64 is a sibling checkout.
+[dependencies]
+varcha-arm = { path = "../../../backends/arm", features = ["format"] }
+varcha-core = { path = "../../../crates/core", features = ["format"] }
+fARM64 = { path = "../../../../fARM64", features = ["full"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "c5"
+path = "src/main.rs"
+
+[[bin]]
+name = "oracle"
+path = "src/bin/oracle.rs"
+
+[profile.release]
+codegen-units = 1
+debug = "line-tables-only"
