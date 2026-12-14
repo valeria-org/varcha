@@ -65,7 +65,10 @@ const WIDTH_SHIFT: u32 = 48;
 const BASE_SLOT: u32 = 3;
 const INDEX_SLOT: u32 = 4;
 
-/// A packed x86 instruction. See the [module documentation](self) for the layout.
+/// A packed x86 instruction in 48 bytes: the address, displacement or
+/// target, immediates, decoder modifiers, five 9-bit register slots with
+/// the memory scale and width, the form ID, and a word of operand kinds,
+/// length, opcode offset, flow, mode and status bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inst {
     ip: u64,
