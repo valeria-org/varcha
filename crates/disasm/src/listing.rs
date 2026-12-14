@@ -5,7 +5,9 @@ use core::fmt;
 #[cfg(feature = "alloc")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Formatted {
+    /// The rendered text.
     pub text: alloc::string::String,
+    /// The token spans of `text`, in order.
     pub parts: alloc::vec::Vec<printing::Part>,
 }
 
@@ -39,17 +41,28 @@ impl fmt::Display for Display<'_> {
     }
 }
 
+/// The lexical class of a [`Token`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
+    /// Starts with a letter or `_` and continues with letters, digits, `_`
+    /// or `.`.
     Word,
+    /// Starts with an ASCII digit and continues with letters, digits, `_`
+    /// or `.`.
     Number,
+    /// One character that is not whitespace, a letter, an ASCII digit or `_`.
     Punctuation,
+    /// A run of whitespace.
     Space,
 }
+/// One lexical token of a formatted listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token<'a> {
+    /// The lexical class.
     pub kind: TokenKind,
+    /// The token's text.
     pub text: &'a str,
+    /// Offset in bytes of the token in the listing.
     pub offset: usize,
 }
 /// Lexical tokens include whitespace. Concatenation reproduces the exact dialect
@@ -58,6 +71,12 @@ pub struct Tokens<'a> {
     text: &'a str,
     pos: usize,
 }
+/// Format `i` into `scratch` and split the text into lexical [`Token`]s.
+///
+/// # Errors
+///
+/// The errors of [`format_into`], including [`Error::Capacity`] when
+/// `scratch` is too short.
 pub fn tokens<'a>(
     i: &Instruction<'_>,
     syntax: Syntax,
@@ -126,6 +145,13 @@ pub fn with_symbols<'s>(
     Ok(())
 }
 
+/// Write one line per instruction of `decoder`: the address as 16 hex digits,
+/// two spaces and the listing in `syntax`.
+///
+/// # Errors
+///
+/// Returns the writer's error, or an [`std::io::ErrorKind::InvalidData`]
+/// error wrapping the [`Fault`] of the first instruction that fails to decode.
 #[cfg(feature = "std")]
 pub fn write_listing(
     decoder: &mut Decoder<'_>,

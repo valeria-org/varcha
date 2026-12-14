@@ -6,8 +6,10 @@ use super::*;
 /// carries its operands. Derived information such as effects and text is
 /// computed on request from the record.
 pub trait RecordReader {
+    /// The owned record type.
     type Record: Copy;
 
+    /// The profile every read uses.
     fn profile(&self) -> Profile;
 
     /// Decode one record at `at`. Returns the record, its encoded length in
@@ -102,14 +104,17 @@ impl RecordReader for arm::CompactDecoder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NativeRecord {
+    /// A packed x86 record.
     #[cfg(feature = "x86")]
     X86(x86::Inst),
+    /// An owned A64 record.
     #[cfg(feature = "arm")]
     Arm(arm::Inst),
 }
 
 #[cfg(any(feature = "x86", feature = "arm"))]
 impl NativeRecord {
+    /// Address of the instruction.
     pub fn ip(&self) -> u64 {
         match self {
             #[cfg(feature = "x86")]
@@ -118,6 +123,8 @@ impl NativeRecord {
             Self::Arm(i) => i.ip(),
         }
     }
+    /// Length of the encoding in bytes: always four on A64, and zero for a
+    /// constructed x86 record.
     pub fn len(&self) -> usize {
         match self {
             #[cfg(feature = "x86")]
@@ -126,9 +133,11 @@ impl NativeRecord {
             Self::Arm(i) => i.len(),
         }
     }
+    /// Whether [`len`](Self::len) is zero.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// Form ID.
     pub fn code(&self) -> u32 {
         match self {
             #[cfg(feature = "x86")]
@@ -137,6 +146,7 @@ impl NativeRecord {
             Self::Arm(i) => i.code(),
         }
     }
+    /// Target-specific modifier bits.
     pub fn modifiers(&self) -> u64 {
         match self {
             #[cfg(feature = "x86")]
@@ -145,6 +155,7 @@ impl NativeRecord {
             Self::Arm(i) => i.modifiers(),
         }
     }
+    /// Structural control flow.
     pub fn flow(&self) -> Flow {
         match self {
             #[cfg(feature = "x86")]
@@ -153,6 +164,7 @@ impl NativeRecord {
             Self::Arm(i) => i.flow(),
         }
     }
+    /// Whether the form is available on the decoding profile.
     pub fn is_available(&self) -> bool {
         match self {
             #[cfg(feature = "x86")]
@@ -161,6 +173,7 @@ impl NativeRecord {
             Self::Arm(i) => i.is_available(),
         }
     }
+    /// Mnemonic of the form.
     pub fn mnemonic(&self) -> &'static str {
         match self {
             #[cfg(feature = "x86")]
@@ -169,6 +182,7 @@ impl NativeRecord {
             Self::Arm(i) => i.mnemonic(),
         }
     }
+    /// Explicit operand slots, padded with [`Operand::None`].
     pub fn operands(&self) -> [Operand<'static>; 5] {
         match self {
             #[cfg(feature = "x86")]

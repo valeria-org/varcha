@@ -14,9 +14,13 @@ pub type Assembler<'buf, 'data> = crate::block_asm::Builder<'buf, 'data, { Targe
 /// Indices above 31 fail at the statement that uses the register.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Gpr {
+    /// The 32-bit register Wn. W(31) is WZR.
     W(u8),
+    /// The 64-bit register Xn. X(31) is XZR.
     X(u8),
+    /// The 64-bit stack pointer SP.
     Sp,
+    /// The 32-bit stack pointer WSP.
     Wsp,
 }
 impl Gpr {
@@ -40,7 +44,10 @@ impl Gpr {
 /// A register with no shift, or an unsigned immediate with optional LSL #12.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Addend {
+    /// A register operand, not shifted.
     Register(Gpr),
+    /// An unsigned immediate. The ADD/SUB constructor checks that it fits
+    /// the 12-bit field, optionally shifted left by 12.
     Immediate(u32),
 }
 impl From<Gpr> for Addend {
@@ -58,21 +65,37 @@ impl From<u32> for Addend {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Condition {
+    /// Equal (Z set).
     Eq = 0,
+    /// Not equal (Z clear).
     Ne = 1,
+    /// Unsigned higher or same (C set). Also spelled CS.
     Hs = 2,
+    /// Unsigned lower (C clear). Also spelled CC.
     Lo = 3,
+    /// Negative (N set).
     Mi = 4,
+    /// Positive or zero (N clear).
     Pl = 5,
+    /// Overflow (V set).
     Vs = 6,
+    /// No overflow (V clear).
     Vc = 7,
+    /// Unsigned higher (C set and Z clear).
     Hi = 8,
+    /// Unsigned lower or same (C clear or Z set).
     Ls = 9,
+    /// Signed greater or equal (N equals V).
     Ge = 10,
+    /// Signed less than (N differs from V).
     Lt = 11,
+    /// Signed greater than (Z clear and N equals V).
     Gt = 12,
+    /// Signed less or equal (Z set or N differs from V).
     Le = 13,
+    /// Always.
     Al = 14,
+    /// Always. Encoded as 15 but behaves as AL.
     Nv = 15,
 }
 
@@ -142,18 +165,27 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         self.append(Statement::Instruction(i))
     }
 
+    /// Append ADD `dst`, `lhs`, `rhs`. A failure names this statement and
+    /// carries [`Error::Operand`] for a register number above 31, or the error
+    /// of the ADD constructor, for example for an immediate that does not fit.
     pub fn add(&mut self, dst: Gpr, lhs: Gpr, rhs: impl Into<Addend>) -> Outcome<()> {
         self.arithmetic(AddSub::Add, dst, lhs, rhs.into())
     }
+    /// Append ADDS `dst`, `lhs`, `rhs`, which also sets NZCV. Errors as for
+    /// [`Self::add`].
     pub fn adds(&mut self, dst: Gpr, lhs: Gpr, rhs: impl Into<Addend>) -> Outcome<()> {
         self.arithmetic(AddSub::Adds, dst, lhs, rhs.into())
     }
+    /// Append SUB `dst`, `lhs`, `rhs`. Errors as for [`Self::add`].
     pub fn sub(&mut self, dst: Gpr, lhs: Gpr, rhs: impl Into<Addend>) -> Outcome<()> {
         self.arithmetic(AddSub::Sub, dst, lhs, rhs.into())
     }
+    /// Append SUBS `dst`, `lhs`, `rhs`, which also sets NZCV. Errors as for
+    /// [`Self::add`].
     pub fn subs(&mut self, dst: Gpr, lhs: Gpr, rhs: impl Into<Addend>) -> Outcome<()> {
         self.arithmetic(AddSub::Subs, dst, lhs, rhs.into())
     }
+    /// Append CMP `lhs`, `rhs`: SUBS into the zero register of `lhs`'s width.
     pub fn cmp(&mut self, lhs: Gpr, rhs: impl Into<Addend>) -> Outcome<()> {
         self.subs(if lhs.wide() { Gpr::X(31) } else { Gpr::W(31) }, lhs, rhs)
     }
@@ -185,15 +217,20 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
     fn branch_form(&self, code: u32) -> Outcome<arm::branch64::Form> {
         arm::branch64::Form::from_code(code).ok_or_else(|| self.error(Error::Unsupported))
     }
+    /// Append B to `label`. Layout computes the displacement.
     pub fn b(&mut self, label: Label) -> Outcome<()> {
         self.branch_to(self.branch_form(0x1400_0000)?, &[], None, label)
     }
+    /// Append BL to `label`, a call that writes the return address to X30.
     pub fn bl(&mut self, label: Label) -> Outcome<()> {
         self.branch_to(self.branch_form(0x9400_0000)?, &[], None, label)
     }
+    /// Append B.`cc` to `label`.
     pub fn b_cond(&mut self, cc: Condition, label: Label) -> Outcome<()> {
         self.branch_to(self.branch_form(0x5400_0000)?, &[], Some(cc), label)
     }
+    /// Append CBZ: branch to `label` when `r` is zero. The width of `r`
+    /// selects the 32- or 64-bit form.
     pub fn cbz(&mut self, r: Gpr, label: Label) -> Outcome<()> {
         self.branch_to(
             self.branch_form(0x3400_0000 | r.width_bit())?,
@@ -202,6 +239,8 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             label,
         )
     }
+    /// Append CBNZ: branch to `label` when `r` is not zero. The width of `r`
+    /// selects the 32- or 64-bit form.
     pub fn cbnz(&mut self, r: Gpr, label: Label) -> Outcome<()> {
         self.branch_to(
             self.branch_form(0x3500_0000 | r.width_bit())?,
@@ -216,9 +255,13 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .map_err(|e| self.error(e))?;
         self.push(Statement::Reference(i, 2, label))
     }
+    /// Append TBZ: branch to `label` when bit number `bit` of `r` is zero.
+    /// A bit number outside the register width fails with [`Error::Range`].
     pub fn tbz(&mut self, r: Gpr, bit: u8, label: Label) -> Outcome<()> {
         self.test_bit(TestBit::Tbz, r, bit, label)
     }
+    /// Append TBNZ: branch to `label` when bit number `bit` of `r` is one.
+    /// A bit number outside the register width fails with [`Error::Range`].
     pub fn tbnz(&mut self, r: Gpr, bit: u8, label: Label) -> Outcome<()> {
         self.test_bit(TestBit::Tbnz, r, bit, label)
     }
@@ -229,15 +272,20 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .map_err(|e| self.error(e))?;
         self.append(Statement::Instruction(i))
     }
+    /// Append BR: jump to the address in `r`.
     pub fn br(&mut self, r: Gpr) -> Outcome<()> {
         self.indirect(0xd61f_0000, r)
     }
+    /// Append BLR: call the address in `r`, writing the return address to X30.
     pub fn blr(&mut self, r: Gpr) -> Outcome<()> {
         self.indirect(0xd63f_0000, r)
     }
+    /// Append RET through X30.
     pub fn ret(&mut self) -> Outcome<()> {
         self.indirect(0xd65f_0000, Gpr::X(30))
     }
+    /// Append ADR: write the address of `label` to `r`. Layout computes the
+    /// PC-relative offset.
     pub fn adr(&mut self, r: Gpr, label: Label) -> Outcome<()> {
         let i = arm::integer::Form::from_code(0x1000_0000)
             .ok_or_else(|| self.error(Error::Unsupported))?
@@ -269,6 +317,7 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .ok_or_else(|| self.error(Error::Operand))?;
         self.push(Statement::Reference(i, slot, label))
     }
+    /// Append NOP, the HINT with immediate zero.
     pub fn nop(&mut self) -> Outcome<()> {
         let i = arm::system::Hint::from_immediate(0)
             .ok_or_else(|| self.error(Error::Unsupported))?

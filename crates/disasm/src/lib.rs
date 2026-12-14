@@ -1,6 +1,128 @@
 #![no_std]
 #![forbid(unsafe_code)]
 //! Feature-selected, zero-allocation instruction streams.
+//!
+//! This facade re-exports the shared types of `varcha-core`, the enabled
+//! backends as [`x86`] and [`arm`], and adds streams, runtime dispatch,
+//! snapshots, layout and relocation. No target is enabled by default: select
+//! `x86`, `arm` or `targets`, and the `format`, `info`, `encode`, `asm` and
+//! `relocate` operations, or `all`. Nothing allocates unless `alloc` or `std`
+//! is enabled.
+//!
+//! Decode with a [`Decoder`], [`visit`] or [`step`]; read compact views with
+//! [`CompactStream`] or [`visit_compact`]; read owned records with
+//! [`visit_records`]; and choose the target at run time with
+//! [`NativeDecoder`]. All streams share the cursor contract of
+//! [`Checkpoint`]: a failure leaves the cursor on the first instruction that
+//! was not accepted.
+//!
+//! # Examples
+//!
+//! Decode and format x86-64 code (features `x86` and `format`):
+//!
+//! ```
+//! # #[cfg(all(feature = "x86", feature = "format"))]
+//! # {
+//! use varcha::{Decoder, Syntax, format_into, x86};
+//!
+//! let code = [0x48, 0x89, 0xd8, 0xc3];
+//! let mut decoder = Decoder::with_ip(x86::DEFAULT, &code, 0x1000)?;
+//! let mov = decoder.try_decode()?.unwrap();
+//! let mut text = [0u8; 64];
+//! assert_eq!(format_into(&mov, Syntax::Intel, &mut text)?, "mov rax, rbx");
+//! let ret = decoder.try_decode()?.unwrap();
+//! assert_eq!((ret.ip, ret.mnemonic), (0x1003, "ret"));
+//! assert!(decoder.try_decode()?.is_none());
+//! # }
+//! # Ok::<(), varcha::Error>(())
+//! ```
+//!
+//! Edit a decoded instruction and encode it again (features `x86` and
+//! `encode`):
+//!
+//! ```
+//! # #[cfg(all(feature = "x86", feature = "encode"))]
+//! # {
+//! use varcha::{Decoder, Operand, encode, x86};
+//!
+//! let jmp = Decoder::with_ip(x86::DEFAULT, &[0xeb, 0x10], 0x1000)?
+//!     .try_decode()?
+//!     .unwrap();
+//! assert_eq!(jmp.operands(), &[Operand::Target(0x1012)]);
+//! let mut edited = jmp.edit();
+//! edited.operands[0] = Operand::Target(0x1000);
+//! let mut out = [0u8; 15];
+//! let len = encode(&edited, 0x1000, &mut out)?;
+//! assert_eq!(&out[..len], &[0xeb, 0xfe]);
+//! # }
+//! # Ok::<(), varcha::Error>(())
+//! ```
+//!
+//! Stream owned records from a decoder chosen at run time (feature `x86`):
+//!
+//! ```
+//! # #[cfg(feature = "x86")]
+//! # {
+//! use varcha::{Checkpoint, NativeDecoder, visit_records, x86};
+//!
+//! let decoder = NativeDecoder::new(x86::DEFAULT)?;
+//! let mut at = Checkpoint::default();
+//! let mut names = [""; 2];
+//! let count = visit_records(&decoder, &[0x90, 0xc3], &mut at, true, usize::MAX, |at, r| {
+//!     names[at.position] = r.mnemonic();
+//!     Ok(())
+//! })?;
+//! assert_eq!((count, names), (2, ["nop", "ret"]));
+//! assert_eq!(at.position, 2);
+//! # }
+//! # Ok::<(), varcha::Error>(())
+//! ```
+//!
+//! Move code to a new address (features `x86` and `relocate`). The short
+//! jump no longer reaches its target and is widened:
+//!
+//! ```
+//! # #[cfg(all(feature = "x86", feature = "relocate"))]
+//! # {
+//! use varcha::{CodeBlock, Mapping, Statement, relocate, x86};
+//!
+//! let code = CodeBlock {
+//!     profile: x86::DEFAULT,
+//!     bytes: &[0xeb, 0x10, 0xc3],
+//!     ip: 0x1000,
+//!     base: 0x2000,
+//! };
+//! let mut slots = [Statement::Data(&[]); 2];
+//! let mut map = [Mapping::default(); 2];
+//! let mut out = [0u8; 8];
+//! let moved = relocate(code, &mut slots, &mut map, &mut out).map_err(|f| f.reason)?;
+//! assert_eq!(&out[..moved.bytes], &[0xe9, 0x0d, 0xf0, 0xff, 0xff, 0xc3]);
+//! # }
+//! # Ok::<(), varcha::Error>(())
+//! ```
+//!
+//! Assemble a block with labels (features `x86` and `asm`):
+//!
+//! ```
+//! # #[cfg(all(feature = "x86", feature = "asm"))]
+//! # {
+//! use varcha::x86::{Assembler, Register};
+//! use varcha::{Mapping, Statement, assemble, x86};
+//!
+//! let mut slots = [Statement::Data(&[]); 4];
+//! let mut a = Assembler::with_storage(x86::DEFAULT, &mut slots)?;
+//! let done = a.label()?;
+//! a.jz(done)?;
+//! a.mov(Register::RCX, Register::RAX)?;
+//! a.bind(done)?;
+//! a.ret()?;
+//! let mut map = [Mapping::default(); 4];
+//! let mut out = [0u8; 16];
+//! let len = assemble(&[a.block(0x1000)], &mut map, &mut out)?;
+//! assert_eq!(&out[..len], &[0x74, 0x03, 0x48, 0x89, 0xc1, 0xc3]);
+//! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 #[cfg(feature = "alloc")]
 extern crate alloc;
 #[cfg(feature = "std")]
@@ -75,7 +197,15 @@ mod relocate;
 #[cfg(feature = "relocate")]
 pub use relocate::*;
 
+/// A backend's decode function: profile, input, instruction address, incoming
+/// state and finality, returning the instruction and the outgoing state.
+/// Every backend's `decode` has this shape.
 pub type Step = for<'a> fn(Profile, &'a [u8], u64, State, bool) -> Result<(Instruction<'a>, State)>;
+/// The default profile and decode function of `target`.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] when the target's feature is not enabled.
 pub fn backend(target: Target) -> Result<(Profile, Step)> {
     #[allow(unreachable_patterns)]
     match target {
@@ -100,6 +230,11 @@ pub fn backend(target: Target) -> Result<(Profile, Step)> {
         _ => Err(Error::Unsupported),
     }
 }
+/// The default profile of `target`, such as `x86::DEFAULT` or `arm::DEFAULT`.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] when the target's feature is not enabled.
 pub fn default_profile(target: Target) -> Result<Profile> {
     Ok(backend(target)?.0)
 }
@@ -146,6 +281,21 @@ fn reader(p: Profile) -> Result<Step> {
     Ok(backend(p.target)?.1)
 }
 
+/// Decode one instruction at the start of `bytes`, dispatching on the
+/// profile's target.
+///
+/// `ip` is the instruction's address and `state` the state returned by the
+/// previous step (the default at the start). `final_input` says whether more
+/// bytes can follow. The instruction borrows a nonempty prefix of `bytes`.
+///
+/// # Errors
+///
+/// Empty input reports [`Error::Truncated`] when final and
+/// [`Error::NeedMore`]`(1)` otherwise, after checking the profile. Otherwise
+/// the backend's decode errors are returned: [`Error::NeedMore`] or
+/// [`Error::Truncated`] for an incomplete instruction, [`Error::Invalid`] for
+/// an unrecognized encoding, [`Error::Profile`] for an invalid profile and
+/// [`Error::Unsupported`] for a target that is not enabled.
 pub fn step(
     p: Profile,
     bytes: &[u8],
@@ -174,6 +324,7 @@ impl<'a> core::ops::Deref for Decoded<'a> {
     }
 }
 impl<'a> Decoded<'a> {
+    /// The stream position, address and state before this instruction.
     pub fn origin(&self) -> Checkpoint {
         self.1
     }
@@ -185,9 +336,17 @@ impl<'a> Decoded<'a> {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot::capture(self.profile, self.1, self.bytes)
     }
+    /// The instruction as a separate, editable value without a replay method.
+    /// Encode an edited value with `encode`.
     pub const fn edit(self) -> Instruction<'a> {
         self.0
     }
+    /// Copy the original bytes to `out` and return their length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Context`] when `ip` differs from the original address
+    /// and [`Error::Capacity`] when `out` is too short.
     pub fn replay(&self, ip: u64, out: &mut [u8]) -> Result<usize> {
         if self.ip != ip {
             return Err(Error::Context);
@@ -224,18 +383,26 @@ impl Snapshot {
         }
     }
 
+    /// The profile the instruction was decoded with.
     pub const fn profile(&self) -> Profile {
         self.profile
     }
+    /// The stream position, address and state before the instruction.
     pub const fn origin(&self) -> Checkpoint {
         self.at
     }
+    /// The retained instruction bytes.
     pub fn bytes(&self) -> &[u8] {
         &self.input[..usize::from(self.len)]
     }
 
     /// Copy the original bytes at their original IP. For relocation, first
     /// obtain an editable instruction from [Self::view].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Context`] when `ip` differs from the original address
+    /// and [`Error::Capacity`] when `out` is too short.
     pub fn replay(&self, ip: u64, out: &mut [u8]) -> Result<usize> {
         if self.at.ip != ip {
             return Err(Error::Context);
@@ -243,6 +410,12 @@ impl Snapshot {
         emit(out, self.bytes())
     }
 
+    /// Decode the retained bytes again at their original checkpoint.
+    ///
+    /// # Errors
+    ///
+    /// Returns the decode error, or [`Error::Invalid`] when the bytes no
+    /// longer decode to exactly one instruction of the retained length.
     pub fn view(&self) -> Result<Decoded<'_>> {
         let (i, _) = step(self.profile, self.bytes(), self.at.ip, self.at.state, true)?;
         if i.bytes.len() != usize::from(self.len) {
@@ -254,13 +427,20 @@ impl Snapshot {
 /// Position, instruction address and incoming state. Default starts at byte and address zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Checkpoint {
+    /// Offset in bytes from the start of the stream input.
     pub position: usize,
+    /// Address of the instruction at `position`.
     pub ip: u64,
+    /// Decoder state before the instruction at `position`.
     pub state: State,
 }
+/// A stream failure and the checkpoint of the first instruction that was not
+/// accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fault {
+    /// Where the failed instruction starts.
     pub at: Checkpoint,
+    /// Why it failed.
     pub error: Error,
 }
 impl core::fmt::Display for Fault {
@@ -422,6 +602,11 @@ pub fn checkpoint_at(
     result.map(|()| at).map_err(|error| Fault { at, error })
 }
 
+/// A cursor over one input buffer that decodes complete instructions.
+///
+/// The backend is selected once, at construction. The buffer is treated as
+/// final input. [`Decoder::try_decode`] leaves the cursor unchanged on failure,
+/// while iteration yields one [`Fault`] and then stops.
 #[derive(Clone)]
 pub struct Decoder<'a> {
     input: &'a [u8],
@@ -432,6 +617,13 @@ pub struct Decoder<'a> {
     failed: bool,
 }
 impl<'a> Decoder<'a> {
+    /// A decoder over `input` whose first byte is at address `ip`.
+    ///
+    /// # Errors
+    ///
+    /// Validates the profile as [`check_profile`] does: [`Error::Profile`] for
+    /// an invalid mode or feature combination and [`Error::Unsupported`] for a
+    /// target that is not enabled.
     pub fn with_ip(profile: Profile, input: &'a [u8], ip: u64) -> Result<Self> {
         let next = reader(profile)?;
         Ok(Self {
@@ -447,18 +639,24 @@ impl<'a> Decoder<'a> {
             failed: false,
         })
     }
+    /// A decoder over `input` starting at address zero. Errors as for
+    /// [`Decoder::with_ip`].
     pub fn new(profile: Profile, input: &'a [u8]) -> Result<Self> {
         Self::with_ip(profile, input, 0)
     }
+    /// Offset in bytes of the next instruction in the input.
     pub const fn position(&self) -> usize {
         self.cursor.position
     }
+    /// Address of the next instruction.
     pub const fn ip(&self) -> u64 {
         self.cursor.ip
     }
+    /// Position, address and state of the next instruction.
     pub const fn checkpoint(&self) -> Checkpoint {
         self.cursor
     }
+    /// The input not yet decoded.
     pub fn remaining(&self) -> &'a [u8] {
         &self.input[self.position()..]
     }
@@ -482,6 +680,13 @@ impl<'a> Decoder<'a> {
         self.cursor = after;
         Ok(Some(item))
     }
+    /// Decode the next instruction, or return `None` at the end of the input.
+    /// On failure the cursor stays on the failed instruction.
+    ///
+    /// # Errors
+    ///
+    /// The decode errors of [`step`] with final input, and [`Error::Overflow`]
+    /// if the position overflows.
     #[inline(always)]
     pub fn try_decode(&mut self) -> Result<Option<Decoded<'a>>> {
         self.consume(|i, at| Decoded(*i, at))
@@ -490,9 +695,19 @@ impl<'a> Decoder<'a> {
     pub fn try_snapshot(&mut self) -> Result<Option<Snapshot>> {
         self.consume(|i, at| Snapshot::capture(i.profile, at, i.bytes))
     }
+    /// Decode the next instruction into `slot`. Returns `false`, leaving the
+    /// slot unchanged, at the end of the input. Errors as for
+    /// [`Decoder::try_decode`].
     pub fn decode_into(&mut self, slot: &mut Instruction<'a>) -> Result<bool> {
         Ok(self.consume(|i, _| *slot = *i)?.is_some())
     }
+    /// Decode instructions into `slots` until they are full or the input ends,
+    /// and return the number written. Only that prefix of `slots` is written.
+    ///
+    /// # Errors
+    ///
+    /// Returns the number of instructions written before the failure and a
+    /// [`Fault`] at the failed instruction, where the cursor stays.
     pub fn batch(
         &mut self,
         slots: &mut [Instruction<'a>],
@@ -518,6 +733,13 @@ impl<'a> Decoder<'a> {
         }
         Ok(count)
     }
+    /// Like [`Decoder::batch`], but fill `slots` with [`Summary`] entries
+    /// through the compact reader where one exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns the number of summaries written and a [`Fault`] at the failed
+    /// instruction, where the cursor stays.
     pub fn summaries(
         &mut self,
         slots: &mut [Summary],
@@ -564,6 +786,21 @@ impl<'a> Iterator for Decoder<'a> {
         }
     }
 }
+/// Encode `i` at address `ip` into `out`, dispatching on its profile's target,
+/// and return the number of bytes written.
+///
+/// The backend encodes from the edited fields, not from `i.bytes`, and
+/// resolves relative operands against `ip`.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] for an instruction that is not available on its
+/// profile and [`Error::Unsupported`] for a target that is not enabled.
+/// Otherwise the backend's errors are returned, including
+/// [`Error::Capacity`] with the exact length when `out` is too short,
+/// [`Error::Range`] for a displacement that does not fit,
+/// [`Error::Alignment`] for a misaligned target and [`Error::Operand`] for
+/// operands the form does not accept.
 #[cfg(feature = "encode")]
 #[allow(unused_variables, unreachable_patterns)]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
@@ -593,6 +830,14 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     }
 }
 
+/// Write `i` in the `syntax` dialect with default options. Equivalent to
+/// [`render`] through [`printing::Printer::plain`].
+///
+/// # Errors
+///
+/// Returns [`core::fmt::Error`] when the writer fails, the profile has
+/// unknown extension bits, the target is not enabled or the backend cannot
+/// format the instruction.
 #[cfg(feature = "format")]
 #[allow(unused_variables, unreachable_patterns)]
 pub fn format(
@@ -631,6 +876,13 @@ pub fn render(i: &Instruction<'_>, out: &mut printing::Printer<'_, '_>) -> core:
         _ => Err(core::fmt::Error),
     }
 }
+/// Format `i` into `out` and return the text.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] for unknown extension bits, [`Error::Capacity`]
+/// with the required length when `out` is too short, and
+/// [`Error::Unsupported`] when the instruction cannot be formatted.
 #[cfg(feature = "format")]
 pub fn format_into<'b>(i: &Instruction<'_>, syntax: Syntax, out: &'b mut [u8]) -> Result<&'b str> {
     check_extensions(i.profile)?;
@@ -638,6 +890,12 @@ pub fn format_into<'b>(i: &Instruction<'_>, syntax: Syntax, out: &'b mut [u8]) -
     format(i, syntax, &mut sink).map_err(|_| Error::Unsupported)?;
     sink.finish()
 }
+/// Format `i` into a new `String`.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] for unknown extension bits and
+/// [`Error::Unsupported`] when the instruction cannot be formatted.
 #[cfg(all(feature = "alloc", feature = "format"))]
 pub fn format_owned(i: &Instruction<'_>, syntax: Syntax) -> Result<alloc::string::String> {
     check_extensions(i.profile)?;

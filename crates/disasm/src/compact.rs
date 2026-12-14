@@ -5,10 +5,15 @@ use super::*;
 /// A read-only architecture-specific record. An expanded instruction
 /// retains its original source bytes and can be edited independently.
 pub trait CompactView<'a>: Copy {
+    /// The encoded bytes, borrowed from the input.
     fn bytes(&self) -> &'a [u8];
+    /// Mnemonic of the form.
     fn mnemonic(&self) -> &'static str;
+    /// The [`Summary`] of this view, found at `position` in the input.
     fn summary(&self, position: usize) -> Summary;
+    /// Explicit operand slots, padded with [`Operand::None`].
     fn operands(&self) -> [Operand<'a>; 5];
+    /// The complete, editable [`Instruction`].
     fn expand(&self) -> Instruction<'a>;
 }
 
@@ -16,12 +21,17 @@ pub trait CompactView<'a>: Copy {
 /// target. The reader and the input live for at least as long as each view.
 /// Backends may depend on incoming stream state and return a new state.
 pub trait CompactReader {
+    /// The view this reader returns, borrowing the reader and the input.
     type View<'a>: CompactView<'a>
     where
         Self: 'a;
 
+    /// The profile every read uses.
     fn profile(&self) -> Profile;
 
+    /// Read one instruction at the start of `bytes`, which is at checkpoint
+    /// `at`, and return its view and the outgoing state. `final_input` says
+    /// whether more bytes can follow, as for [`step`].
     fn read_at<'a>(
         &'a self,
         bytes: &'a [u8],
@@ -47,10 +57,12 @@ pub struct CompactStream<'a, D: CompactReader> {
 }
 
 impl<'a, D: CompactReader> CompactStream<'a, D> {
+    /// A stream over `bytes` starting at position and address zero.
     pub fn new(decoder: &'a D, bytes: &'a [u8]) -> Self {
         Self::with_ip(decoder, bytes, 0)
     }
 
+    /// A stream over `bytes` whose first byte is at address `ip`.
     pub fn with_ip(decoder: &'a D, bytes: &'a [u8], ip: u64) -> Self {
         Self::resume(
             decoder,
@@ -73,15 +85,19 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
         }
     }
 
+    /// Position, address and state of the next instruction.
     pub const fn checkpoint(&self) -> Checkpoint {
         self.at
     }
+    /// Position of the next instruction in the stream input.
     pub const fn position(&self) -> usize {
         self.at.position
     }
+    /// Address of the next instruction.
     pub const fn ip(&self) -> u64 {
         self.at.ip
     }
+    /// The input not yet read.
     pub const fn remaining(&self) -> &'a [u8] {
         self.rest
     }
@@ -158,6 +174,8 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
         Ok(Some(saved))
     }
 
+    /// Read the next [`Summary`] through the reader's scan path, or return
+    /// `None` at the end of the input. On failure the checkpoint is unchanged.
     #[inline]
     pub fn try_summary(&mut self) -> Result<Option<Summary>> {
         if self.rest.is_empty() {
