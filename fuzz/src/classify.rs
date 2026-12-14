@@ -609,7 +609,13 @@ fn llvm_accepts_variant(f: &Facts<'_>, i: &Instruction<'_>) -> Option<&'static s
         }
         let mut removed = 0;
         if strip66 && mask & (1 << n) != 0 {
-            let mut w: Vec<u8> = v[..at].iter().copied().filter(|&b| b != 0x66).collect();
+            // A REX followed by another prefix is ignored (SDM Vol. 2A,
+            // 2.2.1). Drop it too, so that it does not become active.
+            let dead = |k: usize| f.mode == 64 && (0x40..=0x4f).contains(&v[k]) && k + 1 < at;
+            let mut w: Vec<u8> = (0..at)
+                .filter(|&k| v[k] != 0x66 && !dead(k))
+                .map(|k| v[k])
+                .collect();
             removed = at - w.len();
             w.extend_from_slice(&v[at..]);
             v = w;
