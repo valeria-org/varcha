@@ -11,6 +11,7 @@ from . import _abi as abi
 
 if TYPE_CHECKING:
     from ._arm_mixed import ArmMixedForm
+    from ._x86_info import X86OpInfo
     from ._arm_mops import ArmMopsInfo
 
 Buffer = bytes | bytearray | memoryview
@@ -323,6 +324,27 @@ class X86CpuidTest:
     def matches(self, raw: int) -> bool:
         field = _uint(raw, 32) & self.mask
         return field >= self.value if self.at_least else field == self.value
+
+
+def _cpuid_groups(query) -> tuple[tuple[X86CpuidTest, ...], ...] | None:
+    """Group flattened native CPUID tests. None means no classification."""
+    out = (abi.X86CpuidTest * 5)()
+    needed = abi.Size()
+    status = query(out, len(out), needed)
+    if status == Status.UNSUPPORTED:
+        return None
+    if status == Status.CAPACITY:
+        out = (abi.X86CpuidTest * needed.value)()
+        status = query(out, len(out), needed)
+    if status:
+        raise VarchaError(Status(status))
+    groups: list[list[X86CpuidTest]] = []
+    for t in out[:needed.value]:
+        if t.group == len(groups):
+            groups.append([])
+        reg = ("eax", "ebx", "ecx", "edx")[t.register]
+        groups[t.group].append(X86CpuidTest(t.leaf, t.subleaf, reg, t.mask, t.value, bool(t.at_least)))
+    return tuple(tuple(group) for group in groups)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3047,23 +3069,16 @@ class Instruction:
         source = self._query_source()
         buffers = abi.Buffers()
         view = source._raw(buffers)
-        out = (abi.X86CpuidTest * 5)()
-        needed = abi.Size()
-        status = abi.lib().va_x86_cpuid_for(view, code, out, len(out), needed)
-        if status == Status.UNSUPPORTED:
-            return None
-        if status == Status.CAPACITY:
-            out = (abi.X86CpuidTest * needed.value)()
-            status = abi.lib().va_x86_cpuid_for(view, code, out, len(out), needed)
-        if status:
-            raise VarchaError(Status(status))
-        groups: list[list[X86CpuidTest]] = []
-        for t in out[:needed.value]:
-            if t.group == len(groups):
-                groups.append([])
-            reg = ("eax", "ebx", "ecx", "edx")[t.register]
-            groups[t.group].append(X86CpuidTest(t.leaf, t.subleaf, reg, t.mask, t.value, bool(t.at_least)))
-        return tuple(tuple(group) for group in groups)
+        return _cpuid_groups(lambda out, n, needed: abi.lib().va_x86_cpuid_for(view, code, out, n, needed))
+
+    def x86_op_info(self) -> X86OpInfo | None:
+        """Per-form metadata of this instruction's form, or None if the profile lacks it.
+
+        The query honours the 67h modifier, a short branch's target width
+        and whether an operand is memory. It is slow compared with decoding.
+        """
+        from ._x86_info import _op_info_for
+        return _op_info_for(self._query_source())
 
     def x86_diagnostics(self, cpl: int | None = None, *, monitor_user: bool | None = None,
                         vmx: X86VmxState = X86VmxState.UNKNOWN, in_smm: bool | None = None,

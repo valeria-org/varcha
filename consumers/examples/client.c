@@ -92,6 +92,109 @@ static int check_packed_records(void) {
     return 0;
 }
 
+/* Per-form metadata: VPDPBUSD zmm0, zmm0, zmm1 and two shape variants. */
+static uint32_t forms[16384];
+static int check_op_info(void) {
+    va_profile x, arm;
+    CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
+    const uint8_t evex[]={0x62,0xf2,0x7d,0x48,0x50,0xc1};
+    va_cursor at={0};
+    va_instruction i={0};
+    i.size=sizeof(i);
+    size_t n=0;
+    CHECK(!va_step(x,evex,sizeof(evex),1,&at,&i,&n));
+    va_x86_op_info info, again;
+    memset(&info,0xcc,sizeof(info));
+    CHECK(va_x86_op_info_for(&i,&info)==VA_ARGUMENT && info.code==0xcccccccc);
+    info.size=sizeof(info);
+    CHECK(!va_x86_op_info_for(&i,&info));
+    CHECK(info.size==sizeof(info) && info.code==i.code && info.mode==64 && !info.query &&
+          info.modes==(VA_X86_MODE16|VA_X86_MODE32|VA_X86_MODE64) && info.shape==VA_X86_SHAPE_REGISTER);
+    CHECK(info.encoding==VA_X86_ENCODING_EVEX && info.map==VA_X86_MAP_0F38 &&
+          info.prefix==VA_X86_PREFIX_66 && info.opcode==0x50 && info.w==VA_X86_W0 && info.l==VA_X86_L512);
+    CHECK(info.group==255 && info.rm_group==255 && !info.has_modrm && !info.operand_size && !info.address_size);
+    CHECK(info.memory_bits==512 && info.broadcast_bits==32 && info.operand_count==3);
+    CHECK(info.flags==(VA_X86_OP_BROADCAST|VA_X86_OP_MASK|VA_X86_OP_ZEROING));
+    CHECK(info.mnemonic.len==8 && !memcmp(info.mnemonic.data,"vpdpbusd",8));
+    CHECK(info.operands[0].kind==VA_X86_KIND_REGISTER && info.operands[0].register_class==VA_X86_CLASS_ZMM &&
+          info.operands[0].field==VA_X86_FIELD_REG && info.operands[1].field==VA_X86_FIELD_VVVV);
+    CHECK(info.operands[2].kind==VA_X86_KIND_REGISTER_OR_MEMORY && info.operands[2].field==VA_X86_FIELD_RM);
+    CHECK(info.operands[3].kind==VA_X86_KIND_NONE && !info.operands[4].reg);
+    again.size=sizeof(again);
+    CHECK(!va_x86_op_info_from_code(x,i.code,&again) && !memcmp(&info,&again,sizeof(info)));
+    CHECK(va_x86_op_info_from_code(x,UINT32_MAX,&again)==VA_UNSUPPORTED && again.code==i.code);
+    CHECK(va_x86_op_info_from_code(arm,i.code,&again)==VA_UNSUPPORTED);
+    {
+        uint8_t text[64];
+        memset(text,0xcc,sizeof(text));
+        CHECK(va_x86_op_code_string(&info,NULL,0,&n)==VA_CAPACITY && n==25);
+        CHECK(va_x86_op_code_string(&info,text,24,&n)==VA_CAPACITY && n==25 && text[0]==0xcc);
+        CHECK(!va_x86_op_code_string(&info,text,sizeof(text),&n) && n==25 &&
+              !memcmp(text,"EVEX.512.66.0F38.W0 50 /r",25) && text[25]==0xcc);
+        CHECK(!va_x86_instruction_string(&info,text,sizeof(text),&n) && n==46 &&
+              !memcmp(text,"VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst",46));
+        CHECK(va_x86_op_code_string(&info,text,sizeof(text),NULL)==VA_ARGUMENT);
+        again=info;
+        again.shape=2;
+        CHECK(va_x86_op_code_string(&again,text,sizeof(text),&n)==VA_OPERAND);
+        again.size=0;
+        CHECK(va_x86_op_code_string(&again,text,sizeof(text),&n)==VA_INVALID);
+    }
+    {
+        va_x86_cpuid_test tests[4];
+        CHECK(va_x86_op_cpuid(&info,NULL,0,&n)==VA_CAPACITY && n==3);
+        CHECK(!va_x86_op_cpuid(&info,tests,4,&n) && n==3 && !tests[0].group && tests[0].leaf==7 &&
+              tests[0].reg==VA_X86_CPUID_ECX && tests[0].mask==(1u<<11) && tests[2].group==1);
+    }
+    {
+        /* VBROADCASTSS: AVX2 for the register source, AVX for memory. */
+        const uint8_t reg[]={0xc4,0xe2,0x7d,0x18,0xc1}, mem[]={0xc4,0xe2,0x7d,0x18,0x00};
+        va_x86_cpuid_test test;
+        va_instruction rep={0};
+        uint8_t wire[16];
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,reg,sizeof(reg),1,&at,&i,&n) && !va_x86_op_info_for(&i,&info));
+        CHECK(info.shape==VA_X86_SHAPE_REGISTER && !va_x86_op_cpuid(&info,&test,1,&n) && test.mask==(1u<<5));
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,mem,sizeof(mem),1,&at,&i,&n) && !va_x86_op_info_for(&i,&info));
+        CHECK(info.shape==VA_X86_SHAPE_MEMORY && !va_x86_op_cpuid(&info,&test,1,&n) && test.mask==(1u<<28));
+        rep.size=sizeof(rep);
+        CHECK(va_x86_representative(x,i.code,2,&rep)==VA_ARGUMENT);
+        CHECK(!va_x86_representative(x,i.code,VA_X86_SHAPE_MEMORY,&rep) && rep.code==i.code && !rep.len);
+        CHECK(rep.operands[1].kind==VA_MEM && !va_encode(&rep,0,wire,sizeof(wire),&n) && n==5);
+    }
+    {
+        /* 67h selects JECXZ. The record keeps the query modifier. */
+        const uint8_t jecxz[]={0x67,0xe3,0x00};
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,jecxz,sizeof(jecxz),1,&at,&i,&n) && !va_x86_op_info_for(&i,&info));
+        CHECK(info.address_size==32 && info.query==32 && info.operand_count==1 &&
+              info.operands[0].kind==VA_X86_KIND_RELATIVE && info.operands[0].width==8);
+        uint8_t text[32];
+        CHECK(!va_x86_op_code_string(&info,text,sizeof(text),&n) && n>4 && !memcmp(text,"a32 ",4));
+        CHECK(!va_x86_op_info_from_code(x,i.code,&info) && info.address_size==64);
+    }
+    {
+        va_name name;
+        CHECK(!va_x86_form_name(x,i.code,i.modifiers,&name) && name.len==5 && !memcmp(name.data,"jecxz",5));
+        CHECK(va_x86_form_name(x,UINT32_MAX,0,&name)==VA_UNSUPPORTED);
+    }
+    CHECK(va_x86_forms(arm,NULL,0,&n)==VA_UNSUPPORTED);
+    CHECK(va_x86_forms(x,NULL,1,&n)==VA_ARGUMENT);
+    CHECK(!va_x86_forms(x,forms,sizeof(forms)/sizeof(*forms),&n) && n>7000);
+    {
+        size_t count=n, k;
+        int seen=0;
+        for (k=0;k<count;++k) seen|=forms[k]==info.code;
+        CHECK(seen);
+        uint32_t first=forms[0];
+        forms[0]^=1;
+        CHECK(va_x86_forms(x,forms,count-1,&n)==VA_CAPACITY && n==count && forms[0]==(first^1));
+        forms[0]=first;
+        CHECK(!va_x86_op_info_from_code(x,forms[count/2],&info) && info.code==forms[count/2]);
+    }
+    return 0;
+}
 static int check_detached(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -195,6 +298,7 @@ int main(int argc, char **argv) {
     CHECK(!check_detached());
     CHECK(!check_field_scan());
     CHECK(!check_packed_records());
+    CHECK(!check_op_info());
     {
         const uint8_t code[]={0x90,0xb8,0xaa,0xbb,0xcc,0xdd};
         size_t at=0,needed=0;

@@ -83,6 +83,11 @@ from ._layout import (
     A64Veneer, a64_veneer_info,
     Align, ArmAssembler, Assembler, Assembly, Bind, Block, Item, Label, Mapping, Reference, assemble,
 )
+from ._x86_info import (
+    X86Encoding, X86OpcodeMap, X86MandatoryPrefix, X86WBit, X86VectorLength, X86RegisterClass,
+    X86Field, X86OperandKind, X86OperandShape, X86OpFlags, X86OpOperand, X86OpInfo,
+    x86_op_info, x86_forms, x86_representative, x86_form_name,
+)
 from ._x86 import (
     X86Assembler, X86Modifiers, x86_cr, x86_dr, x86_tr, x86_bnd, x86_gpr, x86_high8, x86_mm, x86_st, x86_mnemonics,
     x86_segment, x86_select, x86_tmm,
@@ -176,4 +181,7 @@ __all__ = [
     "presets", "profile_options", "profile_extensions", "profile_extensions_hi",
     "profile_extensions_2",
     "X86Conditional",
+    "X86Encoding", "X86OpcodeMap", "X86MandatoryPrefix", "X86WBit", "X86VectorLength",
+    "X86RegisterClass", "X86Field", "X86OperandKind", "X86OperandShape", "X86OpFlags",
+    "X86OpOperand", "X86OpInfo", "x86_op_info", "x86_forms", "x86_representative", "x86_form_name",
 ]

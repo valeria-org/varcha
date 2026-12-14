@@ -208,6 +208,23 @@ assert asm.assemble().data.hex() == "62f164aa58d4c3"
 
 `Instruction.x86_cpuid()` returns the possible feature combinations for a classified instruction, including an unavailable one. Each inner tuple contains tests that must all pass. For example, an EVEX.256 VADDPS can satisfy the AVX512F and AVX512VL tests together, or the AVX10 enable and minimum-version tests together. Use `test.matches(raw)` with the requested register from a saved CPUID snapshot. For prefetch operations, pass `vendor="AMD"` or `vendor="Intel"` to `x86_cpuid` to distinguish their enumeration rules. A result of `None` from the instruction query means the form lacks a classification. See [scalar](../../backends/x86/CPUID-SCALAR.md), [legacy and vendor-specific](../../backends/x86/CPUID-LEGACY.md), [APX](../../backends/x86/APX-CENSUS.md#cpuid-requirements) and [vector](../../backends/x86/CPUID-VECTOR.md) coverage.
 
+## x86 per-form metadata
+
+`x86_op_info(profile, code)` and `Instruction.x86_op_info()` return a frozen `X86OpInfo` in the style of iced's `OpCodeInfo`. The instruction query also reflects a 67h prefix, a short branch's target width and a memory operand. `op_code_string()`, `instruction_string()` and `cpuid()` derive the notation and CPUID groups on request. `x86_forms(profile)` lists every form ID of a profile. The first call per profile takes about a second and later calls return the cached tuple. See [the metadata guide](../../backends/x86/OPINFO.md) for the derivation.
+
+```python
+import varcha as v
+
+p = v.Profile.default(v.Target.X86)
+info = v.decode(p, bytes.fromhex("62f27d4850c1")).x86_op_info()
+assert info.op_code_string() == "EVEX.512.66.0F38.W0 50 /r"
+assert info.encoding is v.X86Encoding.EVEX and info.l is v.X86VectorLength.L512
+assert info.flags & v.X86OpFlags.BROADCAST and info.broadcast_bits == 32
+assert info.operands[2].kind is v.X86OperandKind.REGISTER_OR_MEMORY
+assert info.code in v.x86_forms(p)
+sample = v.x86_representative(p, info.code, v.X86OperandShape.MEMORY)
+```
+
 ## AVX10 and ACE forms
 
 Use `x86_vector_forms` to select by mnemonic and encoded width. Some forms also differ in direction, prefix or W. `x86_vector_info` returns the original selection, its decorator options and any scale groups, source pair, butterfly control or MXCSR masks.

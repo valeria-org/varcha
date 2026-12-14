@@ -31,7 +31,7 @@ class ArchitectureScope(unittest.TestCase):
         package = Path(v.__file__).resolve().parent
         self.assertEqual({p.name for p in package.glob("*.py")}, {
             "__init__.py", "_abi.py", "_engine.py", "_layout.py", "_x86.py",
-            "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py",
+            "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py", "_x86_info.py",
         })
         self.assertTrue((package / "py.typed").is_file())
         self.assertEqual(len(set(v.__all__)), len(v.__all__))

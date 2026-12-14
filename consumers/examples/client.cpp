@@ -73,6 +73,39 @@ static bool check_packed_records() {
     return x86::operands(rows[0],ops)==1 && ops[0].kind==VA_IMM && ops[0].value==8;
 }
 
+static bool check_op_info() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    instruction i;
+    decoder stream(x,{0x62,0xf2,0x7d,0x48,0x50,0xc1});
+    if (stream.next(i)) return false;
+    x86::op_info_record info{}, again{};
+    if (i.x86_op_info(info) || info.size!=sizeof(info) || info.code!=i.view().code ||
+        info.encoding!=VA_X86_ENCODING_EVEX || info.map!=VA_X86_MAP_0F38 ||
+        info.prefix!=VA_X86_PREFIX_66 || info.opcode!=0x50 || info.l!=VA_X86_L512 ||
+        info.operand_count!=3 || info.operands[2].register_class!=VA_X86_CLASS_ZMM ||
+        x86::mnemonic(info)!="vpdpbusd" || !(info.flags & VA_X86_OP_ZEROING)) return false;
+    if (x86::op_info(x,info.code,again) || std::memcmp(&info,&again,sizeof(info)) ||
+        x86::op_info(x,UINT32_MAX,again)!=VA_UNSUPPORTED || again.code!=info.code ||
+        x86::op_info_for(i,again) || again.code!=info.code) return false;
+    std::string text, notation;
+    if (x86::op_code_string(info,text) || text!="EVEX.512.66.0F38.W0 50 /r" ||
+        x86::instruction_string(info,notation) ||
+        notation!="VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst") return false;
+    std::vector<va_x86_cpuid_test> tests;
+    if (x86::op_cpuid(info,tests) || tests.size()!=3 || tests[0].leaf!=7) return false;
+    instruction rep;
+    bytes wire;
+    if (x86::representative(x,info.code,VA_X86_SHAPE_MEMORY,rep) || rep.view().code!=info.code ||
+        rep.view().operands[2].kind!=VA_MEM || rep.encode(0,wire) || wire.size()!=6) return false;
+    std::string_view name;
+    if (x86::form_name(x,info.code,i.view().modifiers,name) || name!="vpdpbusd") return false;
+    std::vector<std::uint32_t> codes{1,2,3};
+    if (x86::forms(a,codes)!=VA_UNSUPPORTED || codes.size()!=3) return false;
+    if (x86::forms(x,codes) || codes.size()<7000) return false;
+    return std::find(codes.begin(),codes.end(),info.code)!=codes.end();
+}
+
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -317,6 +350,7 @@ int main(int argc, char **argv) {
         if (!check_streaming()) return 485;
         if (!check_field_scan()) return 486;
         if (!check_packed_records()) return 488;
+        if (!check_op_info()) return 489;
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};

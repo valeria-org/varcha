@@ -411,6 +411,16 @@ public:
             return va_x86_cpuid_for(view, vendor, dst, capacity, needed);
         });
     }
+    // Per-form metadata of this instruction's form, including its 67h
+    // modifier, short-branch width and operand shape. Slow compared with
+    // decoding. Failure leaves out unchanged.
+    status x86_op_info(va_x86_op_info &out) const noexcept {
+        va_x86_op_info staged{};
+        staged.size = sizeof(staged);
+        auto rc = va_x86_op_info_for(&value_, &staged);
+        if (rc == VA_OK) out = staged;
+        return rc;
+    }
     status x86_diagnostics(va_x86_diagnostics &out, std::int32_t cpl = -1) const noexcept {
         return va_x86_diagnose(&value_, cpl, &out);
     }
@@ -1649,6 +1659,82 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+}
+// Mnemonic of a form ID with its modifiers. Static text.
+inline status form_name(profile p, std::uint32_t code, std::uint64_t modifiers,
+                        std::string_view &out) noexcept {
+    va_name name{};
+    auto rc = va_x86_form_name(p, code, modifiers, &name);
+    if (rc == VA_OK) out = std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    return rc;
+}
+// Per-form metadata. Every query derives the record from the form's recipe
+// and is slow compared with decoding. Cache the form list and records.
+using op_info_record = va_x86_op_info;
+inline status forms(profile p, std::vector<std::uint32_t> &out) {
+    // Sized above every current profile, so one walk normally suffices.
+    std::vector<std::uint32_t> staged(16384);
+    std::size_t n{};
+    auto rc = va_x86_forms(p, staged.data(), staged.size(), &n);
+    if (rc == VA_CAPACITY) {
+        staged.resize(n);
+        rc = va_x86_forms(p, staged.data(), staged.size(), &n);
+    }
+    if (rc == VA_OK) {
+        staged.resize(n);
+        out.swap(staged);
+    }
+    return rc;
+}
+inline status op_info(profile p, std::uint32_t code, op_info_record &out) noexcept {
+    op_info_record staged{};
+    staged.size = sizeof(staged);
+    auto rc = va_x86_op_info_from_code(p, code, &staged);
+    if (rc == VA_OK) out = staged;
+    return rc;
+}
+inline status op_info_for(const instruction &view, op_info_record &out) noexcept {
+    return view.x86_op_info(out);
+}
+inline std::string_view mnemonic(const op_info_record &info) noexcept {
+    return std::string_view(reinterpret_cast<const char *>(info.mnemonic.data), info.mnemonic.len);
+}
+namespace detail {
+inline status notation(decltype(&va_x86_op_code_string) query, const op_info_record &info,
+                       std::string &out) {
+    std::size_t n{};
+    auto rc = query(&info, nullptr, 0, &n);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::string staged(n, '\0');
+    rc = query(&info, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
+    if (rc == VA_OK) out.swap(staged);
+    return rc;
+}
+} // namespace detail
+// "EVEX.512.66.0F38.W0 50 /r"
+inline status op_code_string(const op_info_record &info, std::string &out) {
+    return detail::notation(va_x86_op_code_string, info, out);
+}
+// "VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst"
+inline status instruction_string(const op_info_record &info, std::string &out) {
+    return detail::notation(va_x86_instruction_string, info, out);
+}
+inline status op_cpuid(const op_info_record &info, std::vector<va_x86_cpuid_test> &out) {
+    std::size_t n{};
+    auto rc = va_x86_op_cpuid(&info, nullptr, 0, &n);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::vector<va_x86_cpuid_test> staged(n);
+    if (n) rc = va_x86_op_cpuid(&info, staged.data(), n, &n);
+    if (rc == VA_OK) out.swap(staged);
+    return rc;
+}
+// A checked representative whose profile enables every CPU feature.
+inline status representative(profile p, std::uint32_t code, va_x86_operand_shape shape,
+                             instruction &out) noexcept {
+    instruction staged;
+    auto rc = va_x86_representative(p, code, shape, &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
 }
 // The name borrows static storage from the loaded library. Catalog order is build-local.
 inline status mnemonic_at(std::size_t index, std::string_view &out) noexcept {

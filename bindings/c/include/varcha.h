@@ -1602,6 +1602,127 @@ int32_t va_x86_inst_mnemonic(const va_x86_inst *inst,va_name *out);
    at the record's IP. Set out->size first. */
 int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint8_t *bytes,size_t len,
  const va_cursor *origin,va_instruction *out);
+/* Mnemonic of a form ID with its modifiers, as va_x86_inst_mnemonic reports
+   it. VA_UNSUPPORTED means the profile has no such form. Static text. */
+int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_name *out);
+
+/* Per-form metadata in the style of iced's OpCodeInfo, derived from
+   Varcha's own recipes. Queries ignore the profile's CPU features and keep
+   its dialect switches. Each query builds, encodes and decodes a few dozen
+   representatives, so it is not meant for the decoding path.
+   Enumerations below can gain values in later libraries. 255 marks a value
+   this header does not name. */
+enum va_x86_encoding {
+ VA_X86_ENCODING_LEGACY, VA_X86_ENCODING_REX2, VA_X86_ENCODING_VEX, VA_X86_ENCODING_EVEX,
+ VA_X86_ENCODING_XOP, VA_X86_ENCODING_3DNOW, VA_X86_ENCODING_MVEX
+};
+/* MAP_4 holds the APX promoted forms. MAP_0F0F is 3DNow!, whose opcode
+   field is the trailing selector byte. */
+enum va_x86_opcode_map {
+ VA_X86_MAP_PRIMARY, VA_X86_MAP_0F, VA_X86_MAP_0F38, VA_X86_MAP_0F3A, VA_X86_MAP_4,
+ VA_X86_MAP_5, VA_X86_MAP_6, VA_X86_MAP_7, VA_X86_MAP_XOP8, VA_X86_MAP_XOP9,
+ VA_X86_MAP_XOPA, VA_X86_MAP_0F0F
+};
+/* NONE: no prefix selects the operation, or only an operand size does.
+   NP: no prefix, and 66, F2 or F3 select another form or are invalid. */
+enum va_x86_mandatory_prefix {
+ VA_X86_PREFIX_NONE, VA_X86_PREFIX_NP, VA_X86_PREFIX_66, VA_X86_PREFIX_F3, VA_X86_PREFIX_F2
+};
+/* W of REX, REX2, VEX, EVEX, XOP or MVEX, and the vector length. NONE means
+   the encoding has no such field. WIG and LIG mean the field is ignored. */
+enum va_x86_w_bit { VA_X86_W_NONE, VA_X86_W0, VA_X86_W1, VA_X86_WIG };
+enum va_x86_vector_length { VA_X86_L_NONE, VA_X86_L128, VA_X86_L256, VA_X86_L512, VA_X86_LIG };
+enum va_x86_register_class {
+ VA_X86_CLASS_NONE, VA_X86_CLASS_GPR8, VA_X86_CLASS_GPR16, VA_X86_CLASS_GPR32,
+ VA_X86_CLASS_GPR64, VA_X86_CLASS_SEGMENT, VA_X86_CLASS_CONTROL, VA_X86_CLASS_DEBUG,
+ VA_X86_CLASS_TEST, VA_X86_CLASS_ST, VA_X86_CLASS_MMX, VA_X86_CLASS_XMM, VA_X86_CLASS_YMM,
+ VA_X86_CLASS_ZMM, VA_X86_CLASS_OPMASK, VA_X86_CLASS_BOUND, VA_X86_CLASS_TILE,
+ VA_X86_CLASS_BLOCK_SCALE
+};
+/* VVVV includes the APX new data destination. IS4 is bits 7:4 of the
+   trailing immediate. RM also marks the ModRM memory kinds. */
+enum va_x86_field {
+ VA_X86_FIELD_NONE, VA_X86_FIELD_REG, VA_X86_FIELD_RM, VA_X86_FIELD_VVVV,
+ VA_X86_FIELD_OPCODE, VA_X86_FIELD_IS4
+};
+/* REGISTER uses register_class and field. REGISTER_OR_MEMORY is ModRM.rm.
+   VECTOR_MEMORY is VSIB memory whose index has register_class. INDEXED_MEMORY
+   needs a base and an index, as in BNDLDX. OFFSET is a moffs displacement.
+   FIXED names the register ID in reg, with its class where it has one.
+   IMPLICIT_MEMORY is string or XLAT memory. IMMEDIATE, SIGN_EXTENDED,
+   RELATIVE and FAR_POINTER carry their width in bits. ONE is the shift
+   count of D0-D3. ABSOLUTE is a 64-bit absolute branch target. */
+enum va_x86_operand_kind {
+ VA_X86_KIND_NONE, VA_X86_KIND_REGISTER, VA_X86_KIND_REGISTER_OR_MEMORY,
+ VA_X86_KIND_MEMORY, VA_X86_KIND_VECTOR_MEMORY, VA_X86_KIND_INDEXED_MEMORY,
+ VA_X86_KIND_OFFSET, VA_X86_KIND_FIXED, VA_X86_KIND_IMPLICIT_MEMORY,
+ VA_X86_KIND_IMMEDIATE, VA_X86_KIND_SIGN_EXTENDED, VA_X86_KIND_ONE,
+ VA_X86_KIND_RELATIVE, VA_X86_KIND_FAR_POINTER, VA_X86_KIND_ABSOLUTE
+};
+/* Prefix, decorator and privilege properties. MASK_REQUIRED means a mask
+   other than k0 is mandatory. PRIVILEGED means CPL 0. NDD, NF and ZU are
+   the APX new data destination, no-flags and zero-upper variants. */
+enum va_x86_op_flag {
+ VA_X86_OP_LOCK=1, VA_X86_OP_XACQUIRE=2, VA_X86_OP_XRELEASE=4, VA_X86_OP_REP=8,
+ VA_X86_OP_REPNE=16, VA_X86_OP_BND=32, VA_X86_OP_BROADCAST=64, VA_X86_OP_ROUNDING=128,
+ VA_X86_OP_SAE=256, VA_X86_OP_MASK=512, VA_X86_OP_MASK_REQUIRED=1024,
+ VA_X86_OP_ZEROING=2048, VA_X86_OP_PRIVILEGED=4096, VA_X86_OP_NDD=8192,
+ VA_X86_OP_NF=16384, VA_X86_OP_ZU=32768
+};
+enum va_x86_op_modes { VA_X86_MODE16=1, VA_X86_MODE32=2, VA_X86_MODE64=4 };
+/* Representative operand shapes. A form without one shape uses the other. */
+enum va_x86_operand_shape { VA_X86_SHAPE_REGISTER, VA_X86_SHAPE_MEMORY };
+typedef struct {
+ uint16_t reg;
+ uint8_t kind,register_class,field,width,reserved[2];
+} va_x86_op_kind;
+/* Set size=sizeof(va_x86_op_info) before a query. profile, code, query and
+   shape record the question, so the string, CPUID and representative
+   queries below can derive the same record again. query holds the 67h and
+   branch width modifiers of va_x86_op_info_for, zero for va_x86_op_info_from_code.
+   mode is 16, 32 or 64. modes combines va_x86_op_modes. group and rm_group
+   are ModRM.reg and ModRM.rm opcode extensions, 255 when absent. modrm is
+   a completely fixed ModRM byte when has_modrm is set. operand_size and
+   address_size are 16, 32 or 64 when they select the form, zero otherwise.
+   memory_bits is zero without a memory operand. broadcast_bits is zero when
+   broadcast is unavailable. Unused operand slots are zero. The mnemonic is
+   static text. */
+typedef struct {
+ uint32_t size,code;
+ va_profile profile;
+ uint64_t query;
+ va_name mnemonic;
+ uint32_t flags;
+ uint16_t memory_bits,broadcast_bits;
+ uint8_t mode,modes,encoding,map,prefix,opcode,group,rm_group;
+ uint8_t modrm,has_modrm,operand_size,address_size,w,l,operand_count,shape;
+ va_x86_op_kind operands[5];
+} va_x86_op_info;
+/* Every form ID that the profile recognizes and the checked constructor
+   builds, once each in ascending opcode key order. The walk takes about a second per profile,
+   so cache the result. A capacity of 16384 exceeds every current profile.
+   count receives the number of forms. On VA_CAPACITY only count changes.
+   A valid non-x86 profile returns VA_UNSUPPORTED. */
+int32_t va_x86_forms(va_profile profile,uint32_t *codes,size_t capacity,size_t *count);
+/* Describe a form ID at the profile's native address size with the register
+   representative. VA_UNSUPPORTED means the profile does not recognize it. */
+int32_t va_x86_op_info_from_code(va_profile profile,uint32_t code,va_x86_op_info *out);
+/* Describe the form of a decoded or checked constructed instruction,
+   including the address size of its 67h modifier, the target width of a
+   short branch and its operand shape. Errors leave out unchanged. */
+int32_t va_x86_op_info_for(const va_instruction *view,va_x86_op_info *out);
+/* Opcode notation such as "EVEX.512.66.0F38.W0 50 /r" and instruction
+   notation such as "VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst", as
+   UTF-8 without NUL. Use the (out,cap,needed) protocol of va_format. */
+int32_t va_x86_op_code_string(const va_x86_op_info *info,uint8_t *out,size_t cap,size_t *needed);
+int32_t va_x86_instruction_string(const va_x86_op_info *info,uint8_t *out,size_t cap,size_t *needed);
+/* CPUID requirements of the form, with the rules and output of va_x86_cpuid. */
+int32_t va_x86_op_cpuid(const va_x86_op_info *info,va_x86_cpuid_test *dst,size_t capacity,size_t *needed);
+/* A representative instruction of a form with the requested va_x86_operand_shape.
+   Registers use low numbers, memory uses BX, EBX or RBX. The result's profile
+   enables every CPU feature. VA_OPERAND means no representative of that
+   shape exists. Set out->size first. */
+int32_t va_x86_representative(va_profile profile,uint32_t code,uint32_t shape,va_instruction *out);
 /* Format the pristine view at its original context. Constructed instructions
    without source bytes use their effective operands. Output is UTF-8 without NUL. */
 int32_t va_format(const va_instruction *instruction,uint32_t syntax,uint8_t *out,size_t cap,size_t *needed);
