@@ -656,6 +656,44 @@ pub(crate) fn matches(w: u32) -> bool {
 /// that [matches], without operands. The register conditions are those of
 /// the decoded operands in [properties].
 pub(crate) fn brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
+    // The single-register LSE class, the most common: its form ID follows
+    // from the word without decoding and re-encoding the form. The
+    // self-consistency sweep compares it with the general decoder's.
+    if word & 0x3f20_0c00 == 0x3820_0000 {
+        let selector = word >> 12 & 15;
+        if selector <= 8 {
+            // Every RMW operation, order and size: LSE.
+            let available = p.options & (LSE | LSE128) != 0;
+            return Ok(a64::base::Head::extended(word & 0xffe0_fc00, 0, available));
+        }
+        if selector == 12 && word & 0x00c0_0000 == 0x0080_0000 {
+            // LDAPR with Rs fixed to ones: LRCPC.
+            let code = 0x38bf_c000 | word & 0xc000_0000;
+            let sbo = word & code != code;
+            let enabled = p.extensions & ext::LRCPC3 != 0 || p.options & (LRCPC | LRCPC2) != 0;
+            return Ok(a64::base::Head::extended(
+                code,
+                if sbo { ATOMIC_SBO } else { 0 },
+                enabled && !sbo,
+            ));
+        }
+        return Err(Error::Unsupported);
+    }
+    // The exclusive, ordered and compare-and-swap class.
+    if word & 0x3f00_0000 == 0x0800_0000 {
+        return exclusive_brief(p, word);
+    }
+    // The RCPC unscaled class: STLUR, LDAPUR and the sign-extending LDAPUR
+    // forms, all LRCPC2.
+    if word & 0x3f20_0c00 == 0x1900_0000 {
+        let opc = word >> 22 & 3;
+        let size = word >> 30;
+        if opc == 2 && size == 3 || opc == 3 && size >= 2 {
+            return Err(Error::Unsupported);
+        }
+        let enabled = p.extensions & ext::LRCPC3 != 0 || p.options & LRCPC2 != 0;
+        return Ok(a64::base::Head::extended(word & 0xffc0_0000, 0, enabled));
+    }
     let f = Form::parse(word).ok_or(Error::Unsupported)?;
     let code = f.code()?;
     let pair = f.size.pair();
@@ -679,6 +717,52 @@ pub(crate) fn brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
         code,
         if sbo { ATOMIC_SBO } else { 0 },
         f.enabled(*p) && !constrained && !sbo,
+    ))
+}
+
+// [brief] for the class with bits 29:24 of 001000, as [Form::parse] and
+// [Form::code] read it: compare and swap when bit 21 is set with bit 23 or
+// without bit 31, the ordered loads and stores when bit 23 is set, and the
+// exclusives otherwise.
+fn exclusive_brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
+    let pair = word & (1 << 21) != 0;
+    let acquire = word & (1 << 23) != 0;
+    let load = word & (1 << 22) != 0;
+    let rs = word >> 16 & 31;
+    let rt = word & 31;
+    let rt2 = word >> 10 & 31;
+    let (code, enabled, constrained) = if pair && (acquire || word >> 31 == 0) {
+        if rt2 != 31 {
+            return Err(Error::Unsupported);
+        }
+        // CASP: the pair size comes from bit 30 alone.
+        if !acquire && (rs | rt) & 1 != 0 {
+            return Err(Error::Invalid);
+        }
+        (word & 0xffe0_fc00, p.options & (LSE | LSE128) != 0, false)
+    } else if acquire {
+        // LDAR, LDLAR, STLR and STLLR: the limited forms need LOR.
+        let limited = word & (1 << 15) == 0;
+        let code = 0x089f_7c00 | word & 0xc040_8000;
+        (code, !limited || p.options & LOR != 0, false)
+    } else {
+        let code = 0x0800_0000
+            | word & 0xc020_8000
+            | if load { 0x005f_0000 } else { 0 }
+            | if pair { 0 } else { 0x7c00 };
+        let constrained = if load {
+            pair && rt == rt2
+        } else {
+            let n = word >> 5 & 31;
+            rs == rt || pair && rs == rt2 || n != 31 && rs == n
+        };
+        (code, true, constrained)
+    };
+    let sbo = word & code != code;
+    Ok(a64::base::Head::extended(
+        code,
+        if sbo { ATOMIC_SBO } else { 0 },
+        enabled && !constrained && !sbo,
     ))
 }
 
