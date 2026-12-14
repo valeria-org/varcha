@@ -1654,7 +1654,8 @@ fn decode_inner<'a, 's>(
             || apx::movbe_register(op, i)
             || system::invalid_operand(op, i.operands())
             || map38::overlap(op, i.operands())
-            || amx::overlap(op, i.operands()))
+            || amx::overlap(op, i.operands())
+            || !generation::allows(f, i))
     {
         return Err(Error::Invalid);
     }

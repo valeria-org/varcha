@@ -128,6 +128,9 @@ pub(super) const fn lockable(name: &str) -> bool {
 }
 
 pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
+    if !generation::allows(f, i) {
+        return false;
+    }
     let p = i.profile;
     // The primary map shares mode, operand and APX checks with the
     // other maps. No extended family owns a primary opcode key.

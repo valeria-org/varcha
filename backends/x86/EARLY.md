@@ -38,6 +38,12 @@ In `x86-16-early`, `F1 F0 90` is one three-byte instruction. Its prefix span cov
 
 Generic 16-, 32- and 64-bit profiles retain a structural reading of the [unassigned ModRM groups](https://cdrdv2-public.intel.com/929356/334569-093-sdm-vol-2d.pdf#page=176) FF /7 and C6/C7 /1–7 using the corresponding PUSH and immediate MOV fields. C6 F8 and C7 F8 remain XABORT and XBEGIN. These structural readings exclude APX. The available bit is clear and `INVALID_ENCODING` is set. The nominal shape describes the address and immediate bytes to consume. It makes no claim that modern CPUs perform these operations. Strict decoding rejects them. The 1,434 regression inputs compare spans and operands with assigned selectors, all shorter input cuts, strict errors and refusal to encode. Earlier PUSH uses the stack effects for a word operand. The irregular byte operations in FE /2–7 and other undocumented groups remain outside this rule.
 
+## Processor generations
+
+The seven rules describe the 8086 and 8088. The `intel-8086` and `intel-8088` [generation models](GENERATIONS.md) select all of them with the 8086 ceiling. `check_profile` rejects any of these bits together with a ceiling of the 80186 or later, since those processors assign 60–6F, C0, C1, C8 and C9 and trap on 0F. Without a ceiling the rules stay independent switches, as in `x86-16-early`.
+
+Under the 8086 ceiling an alias takes the generation of its canonical operation. `C1` is RET and remains available. Without `EARLY_RET` the same byte starts the 80186 shift by an immediate count, which the ceiling marks unavailable. POP CS is an 8086 form, matching iced's `INTEL8086_ONLY` code. Without `EARLY_JCC`, 64h–67h remain prefixes, and any ceiling below the 80386 marks them unavailable, together with FS, GS and 32-bit operands.
+
 ## Fields, edits and relocation
 
 Duplicate opcodes share the ordinary form ID, immediate and address spans, mnemonic, flag dependencies and control-flow classification of their canonical operation. A decoded instruction retains its source bytes. Use same-IP replay through the facade for byte preservation. Checked encoding emits canonical 70–7F, C2/C3/CA/CB and low segment fields. An immediate MOV built from a C6/C7 form uses /0. A fresh register MOV can also select a register-immediate opcode.
@@ -50,7 +56,7 @@ The encoder checks for collisions before writing caller storage. Enabling `POP_C
 
 The effects record covers explicit operands. POP CS writes CS without changing flags. Its implicit stack read and SP update are outside those operand masks. Neither POP CS nor MOV CS supplies an IP or a flat target. `Flow::Next` describes linear decoding. Changing CS can affect future fetches while already prefetched bytes remain in the queue. No physical fetch address is predicted.
 
-These are selected encoding rules. Other opcode families, the instruction-length limit, address and prefix policies, diagnostics and hardware features follow the selected Varcha profile. The rules do not model an entire early processor, cycle timing, queue state, interrupt inhibition or undefined shift results. Individual switches can be combined with later features for analysis.
+These are selected encoding rules. Other opcode families, the instruction-length limit, address and prefix policies, diagnostics and hardware features follow the selected Varcha profile. The [8086 generation model](GENERATIONS.md) adds the legality of later forms. Neither models cycle timing, queue state, interrupt inhibition or undefined shift results. Without a generation ceiling, individual switches can be combined with later features for analysis.
 
 ## Offline verification
 

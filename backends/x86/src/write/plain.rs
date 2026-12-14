@@ -383,7 +383,7 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     // Dialects which reassign primary bytes or shadow the result are
     // decided by the general encoder.
     if check(*p).is_err()
-        || p.extensions_2 & EARLY_16 != 0
+        || p.extensions_2 & (EARLY_16 | GENERATIONS) != 0
         || p.extensions_hi & (KNC | cyrix::EXTENSIONS) != 0
     {
         return None;
