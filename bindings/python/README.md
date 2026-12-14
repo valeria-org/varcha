@@ -208,6 +208,23 @@ assert asm.assemble().data.hex() == "62f164aa58d4c3"
 
 `Instruction.x86_cpuid()` returns the possible feature combinations for a classified instruction, including an unavailable one. Each inner tuple contains tests that must all pass. For example, an EVEX.256 VADDPS can satisfy the AVX512F and AVX512VL tests together, or the AVX10 enable and minimum-version tests together. Use `test.matches(raw)` with the requested register from a saved CPUID snapshot. For prefetch operations, pass `vendor="AMD"` or `vendor="Intel"` to `x86_cpuid` to distinguish their enumeration rules. A result of `None` from the instruction query means the form lacks a classification. See [scalar](../../backends/x86/CPUID-SCALAR.md), [legacy and vendor-specific](../../backends/x86/CPUID-LEGACY.md), [APX](../../backends/x86/APX-CENSUS.md#cpuid-requirements) and [vector](../../backends/x86/CPUID-VECTOR.md) coverage.
 
+## x86 per-form metadata
+
+`x86_op_info(profile, code)` and `Instruction.x86_op_info()` return a frozen `X86OpInfo` in the style of iced's `OpCodeInfo`. The instruction query also reflects a 67h prefix, a short branch's target width and a memory operand. `op_code_string()`, `instruction_string()` and `cpuid()` derive the notation and CPUID groups on request. `x86_forms(profile)` lists every form ID of a profile. The first call per profile takes about a second and later calls return the cached tuple. See [the metadata guide](../../backends/x86/OPINFO.md) for the derivation.
+
+```python
+import varcha as v
+
+p = v.Profile.default(v.Target.X86)
+info = v.decode(p, bytes.fromhex("62f27d4850c1")).x86_op_info()
+assert info.op_code_string() == "EVEX.512.66.0F38.W0 50 /r"
+assert info.encoding is v.X86Encoding.EVEX and info.l is v.X86VectorLength.L512
+assert info.flags & v.X86OpFlags.BROADCAST and info.broadcast_bits == 32
+assert info.operands[2].kind is v.X86OperandKind.REGISTER_OR_MEMORY
+assert info.code in v.x86_forms(p)
+sample = v.x86_representative(p, info.code, v.X86OperandShape.MEMORY)
+```
+
 ## AVX10 and ACE forms
 
 Use `x86_vector_forms` to select by mnemonic and encoded width. Some forms also differ in direction, prefix or W. `x86_vector_info` returns the original selection, its decorator options and any scale groups, source pair, butterfly control or MXCSR masks.
@@ -421,6 +438,24 @@ Pass `profile=` to select a specific A64 configuration. The selector accepts the
 Pass `Memory` or `Operand.mem(memory)` for loads, stores and prefetches. Use base 32 through 62 for X0 through X30 or 64 for SP. Width is the size of one element in bits. The displacement is in bytes. Set `scale=1` for an unshifted index, including W0 at `index=0`. Use `Operand.target(address)` for a literal load or literal prefetch.
 
 `branch(name, label, *operands)` supplies the final target from a label. For instance, `a.branch("ldr", label, arm_x(0))` binds an LDR literal to data placed at `label`. A failed selection leaves the block unchanged. Native selection errors identify the next statement through `VarchaError.statement`. Layout resolves label addresses, imports and range checks when you call `assemble`. For multiple blocks pass snapshots from `a.block(base)` to `varcha.assemble`. The existing [veneer policies](#a64-branch-veneers) also apply to these blocks.
+
+## A64 explicit addressing and effects coverage
+
+`arm_select` never adds writeback. Pass `addressing=ArmAddressing.pre_index()`, `ArmAddressing.post_index()` or `ArmAddressing.index(ArmExtend.SXTW, shifted=True)` to choose a base-updating or extended-index transfer. `ArmAssembler.instruction` takes the same keyword. A request that matches two forms raises `VarchaError` with `Status.CONTEXT`.
+
+`Instruction.arm_audit()` returns an `ArmEffectAudit` with one `ArmCoverage` per category, naming the `ArmEffectSource` query that reports it or the `ArmEffectGap` that leaves it unknown. See the [effects ledger](../../backends/arm/EFFECTS.md). `arm_sve_fp_controls()` and `arm_sme_fp_controls()` return `ArmFpControls` for scalable floating-point forms, and `arm_streaming()` classifies fixed-width SIMD&FP forms for Streaming SVE mode.
+
+```python
+from varcha import ArmAddressing, ArmEffectSource, ArmStreaming, Memory, Profile, Target, arm_select, arm_x, decode
+
+p = Profile.default(Target.ARM)
+pre = arm_select("ldr", arm_x(0), Memory(base=33, displacement=16, width=64), profile=p,
+                 addressing=ArmAddressing.pre_index())
+assert pre.format() == "ldr x0, [x1, #16]!"
+fadd = decode(p, bytes.fromhex("00d4204e"))
+assert fadd.arm_audit().fp_status.source is ArmEffectSource.FP_CONTROLS
+assert fadd.arm_streaming() is ArmStreaming.REQUIRES_FA64
+```
 
 ## A64 branch veneers
 

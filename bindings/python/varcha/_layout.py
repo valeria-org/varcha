@@ -10,7 +10,7 @@ from typing import Iterable, Mapping as SymbolTable
 from . import _abi as abi
 from ._engine import (
     Buffer, Instruction, Kind, Memory, Operand, Profile, Status, Target, VarchaError,
-    _freeze, _signed, _uint, arm_select,
+    _freeze, _signed, _uint, arm_select, ArmAddressing,
 )
 
 
@@ -218,6 +218,45 @@ class Assembly:
                 return record.ip
         raise KeyError(label)
 
+    def _raw_map(self) -> abi.Mapping:
+        rows = (abi.Mapping * len(self.mappings))()
+        for k, m in enumerate(self.mappings):
+            rows[k] = abi.Mapping(m.ip, m.source_ip or 0, m.block, m.index, m.offset, m.length,
+                                  m.source_len if m.source_ip is not None else 0, 0, 0,
+                                  int(m.widened), m.group_len, m.group_index)
+        return rows
+
+    def map_offset(self, block: int, old_base: int, new_base: int, offset: int) -> int:
+        """Translate a boundary of a linear source block to an offset from new_base.
+
+        The exclusive end is valid. Interior offsets raise Status.CONTEXT.
+        """
+        rows = self._raw_map()
+        out = abi.U64()
+        rc = abi.lib().va_map_offset(rows, len(rows), _uint(block, 64), _uint(old_base),
+                                     _uint(new_base), _uint(offset), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
+    def map_stream_offset(self, block: int, profile: Profile, source: Buffer, ip: int, base: int,
+                          offset: int) -> int:
+        """Translate a boundary of one relocated source stream decoded at ip.
+
+        The block must hold exactly the stream's instructions at base. Source
+        IPs follow the profile, including 16- and 32-bit x86 wrap.
+        """
+        data = _freeze(source)
+        buffers = abi.Buffers()
+        rows = self._raw_map()
+        out = abi.U64()
+        rc = abi.lib().va_stream_map_offset(profile._raw(), buffers.address(data), len(data),
+                                            _uint(ip), _uint(base), rows, len(rows),
+                                            _uint(block, 64), _uint(offset), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
     def block_bytes(self, block: int) -> bytes:
         spans = [m for m in self.mappings if m.block == block]
         if not spans:
@@ -396,16 +435,20 @@ class ArmAssembler(Assembler):
         arm_select("nop", profile=self.profile)
 
     def _select(self, name: str, args: tuple[Operand | Memory | int, ...], condition: int | None,
-                ip: int) -> Instruction:
+                ip: int, addressing: ArmAddressing | None = None) -> Instruction:
         try:
-            return arm_select(name, *args, profile=self.profile, condition=condition, ip=ip)
+            return arm_select(name, *args, profile=self.profile, condition=condition, ip=ip,
+                              addressing=addressing)
         except VarchaError as exc:
             raise VarchaError(exc.status, statement=len(self._items)) from exc
 
     def instruction(self, name: str, *args: Operand | Memory | int, condition: int | None = None,
-                    ip: int = 0) -> None:
-        """Append a selected instruction. Absolute targets are checked at ip."""
-        self.emit(self._select(name, args, condition, ip))
+                    ip: int = 0, addressing: ArmAddressing | None = None) -> None:
+        """Append a selected instruction. Absolute targets are checked at ip.
+
+        Pass addressing for a pre-indexed, post-indexed or extended-index transfer.
+        """
+        self.emit(self._select(name, args, condition, ip, addressing))
 
     def branch(self, name: str, label: Label, *args: Operand | int,
                condition: int | None = None) -> None:

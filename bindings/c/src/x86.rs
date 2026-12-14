@@ -2,6 +2,8 @@ use super::*;
 use e::x86::{CpuProfile, FlagInputs, Guard, decode_fields, flags_for, flags_with};
 mod builders;
 mod knc;
+mod opinfo;
+mod relative;
 mod vector;
 
 #[repr(C)]
@@ -298,14 +300,27 @@ pub unsafe extern "C" fn va_x86_cpuid_for(
             _ => cpuid::requirements(&i),
         }
         .ok_or(e::Error::Unsupported)?;
-        let count = req.alternatives().map(<[_]>::len).sum();
-        needed.write(count);
-        if count > capacity {
-            return Err(e::Error::Capacity(count));
-        }
-        let mut at = 0;
-        for (group, tests) in req.alternatives().enumerate() {
-            for test in tests {
+        write_cpuid(&req, dst, capacity, needed)
+    })
+}
+
+/// Flatten CPUID alternatives into numbered groups. Only `needed` changes
+/// when the tests exceed the capacity.
+unsafe fn write_cpuid(
+    req: &e::x86::cpuid::Requirements,
+    dst: *mut CpuidTest,
+    capacity: usize,
+    needed: *mut usize,
+) -> e::Result<i32> {
+    let count = req.alternatives().map(<[_]>::len).sum();
+    unsafe { needed.write(count) };
+    if count > capacity {
+        return Err(e::Error::Capacity(count));
+    }
+    let mut at = 0;
+    for (group, tests) in req.alternatives().enumerate() {
+        for test in tests {
+            unsafe {
                 dst.add(at).write(CpuidTest {
                     leaf: test.leaf,
                     subleaf: test.subleaf,
@@ -315,12 +330,12 @@ pub unsafe extern "C" fn va_x86_cpuid_for(
                     at_least: test.at_least as u8,
                     group: group as u8,
                     reserved: 0,
-                });
-                at += 1;
-            }
+                })
+            };
+            at += 1;
         }
-        Ok(0)
-    })
+    }
+    Ok(0)
 }
 
 #[repr(C)]

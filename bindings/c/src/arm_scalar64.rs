@@ -84,3 +84,24 @@ pub unsafe extern "C" fn va_arm_condition_holds(condition: u32, nzcv: u32, out: 
         Ok(0)
     })
 }
+
+/// Condition field 0..15 of a conditional A64 instruction such as B.cond,
+/// CSEL, CCMP or FCSEL. Unsupported for unconditional forms.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_condition(view: *const Instruction, out: *mut u32) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let v = &*view;
+        if v.profile.target != e::Target::Arm as u16 || v.profile.mode != 64 {
+            return Err(e::Error::Unsupported);
+        }
+        let cc = e::arm::condition(&v.original()?).ok_or(e::Error::Unsupported)?;
+        out.write(cc.into());
+        Ok(0)
+    })
+}

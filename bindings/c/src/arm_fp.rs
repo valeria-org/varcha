@@ -370,16 +370,64 @@ pub unsafe extern "C" fn va_arm_fp_controls_query(
                 Some(n) => simd::fp_controls_with_nzcv(i, n),
                 None => simd::fp_controls(i),
             }?;
-            Some(FpControls {
-                feature: c.feature,
-                extension: c.extension,
-                fpmr_read: c.fpmr_read,
-                available: c.available.into(),
-                fpcr_read: c.fpcr_read as u8,
-                fpsr_known: c.fpsr_may_set.is_some().into(),
-                fpsr_may_set: c.fpsr_may_set.unwrap_or(0),
-                merge_operand: c.merge_operand.unwrap_or(u8::MAX),
-                reserved: [0; 3],
+            Some(c.into())
+        })
+    }
+}
+
+impl From<simd::FpControls> for FpControls {
+    fn from(c: simd::FpControls) -> Self {
+        Self {
+            feature: c.feature,
+            extension: c.extension,
+            fpmr_read: c.fpmr_read,
+            available: c.available.into(),
+            fpcr_read: c.fpcr_read as u8,
+            fpsr_known: c.fpsr_may_set.is_some().into(),
+            fpsr_may_set: c.fpsr_may_set.unwrap_or(0),
+            merge_operand: c.merge_operand.unwrap_or(u8::MAX),
+            reserved: [0; 3],
+        }
+    }
+}
+
+/// FPCR, FPMR and FPSR use of an SVE floating-point form, with the
+/// per-element rules of the scalar and Advanced SIMD operations.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_sve_fp_controls_query(
+    view: *const Instruction,
+    out: *mut FpControls,
+) -> i32 {
+    unsafe {
+        query(view, -1, out, |i, _| {
+            Some(e::arm::sve::fp_controls(i)?.into())
+        })
+    }
+}
+
+/// The same for SME floating-point forms. A ZA destination uses the
+/// accumulator element width.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_sme_fp_controls_query(
+    view: *const Instruction,
+    out: *mut FpControls,
+) -> i32 {
+    unsafe {
+        query(view, -1, out, |i, _| {
+            Some(e::arm::sme::fp_controls(i)?.into())
+        })
+    }
+}
+
+/// Streaming SVE mode legality of a fixed-width SIMD&FP form: 1 legal,
+/// 2 requires FEAT_SME_FA64. Unsupported for other and unresolved forms.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_streaming_query(view: *const Instruction, out: *mut u32) -> i32 {
+    unsafe {
+        query(view, -1, out, |i, _| {
+            Some(match simd::streaming(i)? {
+                simd::Streaming::Legal => 1,
+                simd::Streaming::RequiresFa64 => 2,
             })
         })
     }

@@ -181,6 +181,59 @@ pub unsafe extern "C" fn va_arm_hint_make(
     })
 }
 
+/// An A64 HINT selector with its assigned spelling.
+#[repr(C)]
+pub struct Hint {
+    name: Name,
+    keyword: Name,
+    selector: u8,
+    assigned: u8,
+    reserved: [u8; 6],
+}
+
+impl From<e::arm::system::Hint> for Hint {
+    fn from(h: e::arm::system::Hint) -> Self {
+        let (name, keyword) = h.spelling().unwrap_or(("", ""));
+        Self {
+            name: name.into(),
+            keyword: keyword.into(),
+            selector: h.immediate(),
+            assigned: h.spelling().is_some().into(),
+            reserved: [0; 6],
+        }
+    }
+}
+
+/// Describe a seven-bit HINT selector. Unassigned selectors have empty names.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_hint_at(selector: u8, out: *mut Hint) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let hint = e::arm::system::Hint::from_immediate(selector).ok_or(e::Error::Range)?;
+        unsafe { out.write(hint.into()) };
+        Ok(0)
+    })
+}
+
+/// The HINT selector of a decoded or constructed A64 hint instruction.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_hint_query(view: *const Instruction, out: *mut Hint) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        let hint = e::arm::system::Hint::of(&i).ok_or(e::Error::Unsupported)?;
+        out.write(hint.into());
+        Ok(0)
+    })
+}
+
 enum Family {
     System,
     Branch(Option<u8>),
@@ -378,6 +431,18 @@ pub struct IntegerForm {
     reserved: [u8; 3],
 }
 
+impl From<e::arm::integer::Form> for IntegerForm {
+    fn from(f: e::arm::integer::Form) -> Self {
+        Self {
+            name: f.name().into(),
+            feature: f.feature(),
+            code: f.code(),
+            conditional: f.conditional() as u8,
+            reserved: [0; 3],
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_integer_at(index: usize, out: *mut IntegerForm) -> i32 {
     if out.is_null() {
@@ -387,15 +452,68 @@ pub unsafe extern "C" fn va_arm_integer_at(index: usize, out: *mut IntegerForm) 
         let Some(f) = e::arm::integer::forms().nth(index) else {
             return Ok(16);
         };
-        unsafe {
-            out.write(IntegerForm {
-                name: f.name().into(),
-                feature: f.feature(),
-                code: f.code(),
-                conditional: f.conditional() as u8,
-                reserved: [0; 3],
-            })
+        unsafe { out.write(f.into()) };
+        Ok(0)
+    })
+}
+
+/// Catalog entry of an integer form ID, as `integer::Form::of` reports it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_integer_from_code(code: u32, out: *mut IntegerForm) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let f = e::arm::integer::Form::from_code(code).ok_or(e::Error::Unsupported)?;
+        unsafe { out.write(f.into()) };
+        Ok(0)
+    })
+}
+
+/// A64 crypto and CRC32 operation descriptor.
+#[repr(C)]
+pub struct CryptoForm {
+    name: Name,
+    feature: u64,
+    code: u32,
+    reserved: u32,
+}
+
+impl From<e::arm::crypto::Op> for CryptoForm {
+    fn from(op: e::arm::crypto::Op) -> Self {
+        Self {
+            name: op.name().into(),
+            feature: op.feature(),
+            code: op.code(e::arm::A64).unwrap_or_default(),
+            reserved: 0,
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_crypto_at(index: usize, out: *mut CryptoForm) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let Some(op) = e::arm::crypto::forms().nth(index) else {
+            return Ok(16);
         };
+        unsafe { out.write(op.into()) };
+        Ok(0)
+    })
+}
+
+/// The crypto or CRC32 operation of an A64 form ID, as
+/// `crypto::operation` reports it for a decoded instruction.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_crypto_from_code(code: u32, out: *mut CryptoForm) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let op = e::arm::crypto::Op::from_code(code).ok_or(e::Error::Unsupported)?;
+        unsafe { out.write(op.into()) };
         Ok(0)
     })
 }

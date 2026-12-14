@@ -408,6 +408,82 @@ pub unsafe extern "C" fn va_arm_amx_effects(view: *const Instruction, out: *mut 
     })
 }
 
+/// The Apple AMX operation of a decoded or constructed instruction, as its
+/// discriminant (the five-bit selector, 23 for CLR).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_amx_query(view: *const Instruction, out: *mut u32) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let op = e::arm::apple::operation(&(*view).original()?).ok_or(e::Error::Unsupported)?;
+        out.write(op as u32);
+        Ok(0)
+    })
+}
+
+/// Construct an Apple AMX operation. `xt` is an X register number, 31 for
+/// XZR, or -1 for SET and CLR, which take no register.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_amx_make(
+    profile: Profile,
+    ip: u64,
+    op: u32,
+    xt: i32,
+    out: *mut Instruction,
+) -> i32 {
+    use e::arm::apple::AmxOp::*;
+    if out.is_null() || unsafe { (*out).size } as usize != size_of::<Instruction>() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let op = match op {
+            0 => Ldx,
+            1 => Ldy,
+            2 => Stx,
+            3 => Sty,
+            4 => Ldz,
+            5 => Stz,
+            6 => Ldzi,
+            7 => Stzi,
+            8 => Extrx,
+            9 => Extry,
+            10 => Fma64,
+            11 => Fms64,
+            12 => Fma32,
+            13 => Fms32,
+            14 => Mac16,
+            15 => Fma16,
+            16 => Fms16,
+            17 => Set,
+            18 => VecInt,
+            19 => VecFp,
+            20 => MatInt,
+            21 => MatFp,
+            22 => GenLut,
+            23 => Clr,
+            _ => return Err(e::Error::Operand),
+        };
+        let xt = match xt {
+            -1 => None,
+            0..=31 => Some(xt as u8),
+            _ => return Err(e::Error::Operand),
+        };
+        let i = e::arm::apple::assemble(profile.try_into()?, ip, op, xt)?;
+        out.write(Instruction::export(
+            i,
+            Cursor {
+                ip,
+                ..Cursor::default()
+            },
+        )?);
+        Ok(0)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_amx_transfer(
     view: *const Instruction,

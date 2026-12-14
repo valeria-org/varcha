@@ -73,6 +73,117 @@ static bool check_packed_records() {
     return x86::operands(rows[0],ops)==1 && ops[0].kind==VA_IMM && ops[0].value==8;
 }
 
+static bool check_op_info() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    instruction i;
+    decoder stream(x,{0x62,0xf2,0x7d,0x48,0x50,0xc1});
+    if (stream.next(i)) return false;
+    x86::op_info_record info{}, again{};
+    if (i.x86_op_info(info) || info.size!=sizeof(info) || info.code!=i.view().code ||
+        info.encoding!=VA_X86_ENCODING_EVEX || info.map!=VA_X86_MAP_0F38 ||
+        info.prefix!=VA_X86_PREFIX_66 || info.opcode!=0x50 || info.l!=VA_X86_L512 ||
+        info.operand_count!=3 || info.operands[2].register_class!=VA_X86_CLASS_ZMM ||
+        x86::mnemonic(info)!="vpdpbusd" || !(info.flags & VA_X86_OP_ZEROING)) return false;
+    if (x86::op_info(x,info.code,again) || std::memcmp(&info,&again,sizeof(info)) ||
+        x86::op_info(x,UINT32_MAX,again)!=VA_UNSUPPORTED || again.code!=info.code ||
+        x86::op_info_for(i,again) || again.code!=info.code) return false;
+    std::string text, notation;
+    if (x86::op_code_string(info,text) || text!="EVEX.512.66.0F38.W0 50 /r" ||
+        x86::instruction_string(info,notation) ||
+        notation!="VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst") return false;
+    std::vector<va_x86_cpuid_test> tests;
+    if (x86::op_cpuid(info,tests) || tests.size()!=3 || tests[0].leaf!=7) return false;
+    instruction rep;
+    bytes wire;
+    if (x86::representative(x,info.code,VA_X86_SHAPE_MEMORY,rep) || rep.view().code!=info.code ||
+        rep.view().operands[2].kind!=VA_MEM || rep.encode(0,wire) || wire.size()!=6) return false;
+    std::string_view name;
+    if (x86::form_name(x,info.code,i.view().modifiers,name) || name!="vpdpbusd") return false;
+    std::vector<std::uint32_t> codes{1,2,3};
+    if (x86::forms(a,codes)!=VA_UNSUPPORTED || codes.size()!=3) return false;
+    if (x86::forms(x,codes) || codes.size()<7000) return false;
+    return std::find(codes.begin(),codes.end(),info.code)!=codes.end();
+}
+
+static bool check_arm_effects() {
+    profile a{};
+    if (defaults(VA_ARM,a)) return false;
+    instruction i, made;
+    bytes wire;
+    decoder post(a,{0x20,0x04,0x41,0xf8}); // ldr x0, [x1], #16
+    if (post.next(i)) return false;
+    const auto &ops = i.view().operands;
+    if (arm::select_with(a,"ldr",{ops[0],ops[1]},arm::post_index(),made) ||
+        made.encode(0,wire) || wire!=bytes{0x20,0x04,0x41,0xf8}) return false;
+    if (arm::select_with(a,"ldur",{ops[0],ops[1]},arm::pre_index(),made)!=VA_OPERAND ||
+        arm::select_with(a,"ldr",{ops[0],ops[1]},arm::index(VA_ARM_EXTEND_SXTW,false),made)!=VA_OPERAND)
+        return false;
+    arm::assembler code(a);
+    result image;
+    if (code.emit_with("ldr",arm::pre_index(),{ops[0],ops[1]}) || code.assemble(0,image) ||
+        image.output!=bytes{0x20,0x0c,0x41,0xf8}) return false;
+    va_arm_effect_audit audit{};
+    va_arm_streaming legality{};
+    va_arm_fp_controls controls{};
+    decoder fadd(a,{0x00,0xd4,0x20,0x4e});
+    if (fadd.next(i) || i.arm_audit(audit) || !audit.complete ||
+        audit.detail[VA_ARM_EFFECT_FP_STATUS]!=VA_ARM_SOURCE_FP_CONTROLS ||
+        i.arm_streaming(legality) || legality!=VA_ARM_STREAMING_REQUIRES_FA64 ||
+        i.arm_sve_fp_controls(controls)!=VA_UNSUPPORTED) return false;
+    decoder sme(a,{0,0,0x80,0x80}); // fmopa za0.s, p0/m, p0/m, z0.s, z0.s
+    if (sme.next(i) || i.arm_sme_fp_controls(controls) || controls.fpcr_read!=VA_ARM_FPCR_ALWAYS)
+        return false;
+    decoder hole(a,{0x9f,0x44,0x01,0xd5});
+    if (hole.next(i) || i.view().code!=VA_ARM_UNALLOCATED_PSTATE || i.view().available ||
+        i.arm_audit(audit) || audit.coverage[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_COVERAGE_UNKNOWN ||
+        audit.detail[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_GAP_EXCEPTION) return false;
+    std::string text;
+    return i.format(text)==VA_OK && text=="msr s0_1_c4_c4_4, xzr" && i.encode(0,wire)==VA_PROFILE;
+}
+
+static bool check_parity_additions() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    instruction near, short_form, wide;
+    decoder stream(x,{0xe9,0,0,0,0},0x1000);
+    if (stream.next(near) || x86::shorten(near,short_form) || x86::promote(short_form,wide) ||
+        wide.view().code!=near.view().code || x86::promote(near,wide)!=VA_UNSUPPORTED) return false;
+    x86_inst packed{};
+    x86_header h{};
+    if (x86::pack(near,packed) || x86::header(packed,h) || h.code!=near.view().code) return false;
+    x86::assembler code(x);
+    result image;
+    std::uint64_t offset{};
+    if (code.append(item::emit(short_form)) || code.assemble(0x1000,image) ||
+        image.output!=bytes{0xeb,0x03} || map_offset(image,0,0x1000,0x1000,5,offset) || offset!=2 ||
+        stream_map_offset(image,x,{0xe9,0,0,0,0},0x1000,0x1000,0,0,offset) || offset) return false;
+    va_arm_crypto_form crypto{};
+    va_arm_integer_form integer{};
+    va_arm_branch64_form branch{};
+    instruction cond, example;
+    std::uint32_t cc{};
+    decoder arm_stream(a,{0x41,0x00,0x00,0x54});
+    if (arm_stream.next(cond) || cond.arm_condition(cc) || cc!=1 ||
+        arm_branch64_from_code(cond.view().code,branch) || !branch.uses_condition ||
+        arm_branch64_example(cond.view().code,example) || example.view().code!=cond.view().code)
+        return false;
+    va_arm_hint hint{};
+    decoder psb(a,{0x3f,0x22,0x03,0xd5});
+    instruction hinted;
+    if (arm_hint_at(17,hint) || !hint.assigned || psb.next(hinted) || hinted.arm_hint(hint) ||
+        hint.selector!=17) return false;
+    profile apple{};
+    va_arm_amx_op op{};
+    instruction amx;
+    if (named_profile(VA_ARM,"apple-m1-max",apple) || arm_amx_make(apple,VA_AMX_LDX,3,amx) ||
+        amx.arm_amx_operation(op) || op!=VA_AMX_LDX ||
+        arm_amx_make(apple,VA_AMX_CLR,std::nullopt,amx) || arm_amx_make(apple,VA_AMX_SET,3,amx)!=VA_OPERAND)
+        return false;
+    return !arm_crypto_from_code(0x4e284800,crypto) && !arm_crypto_at(0,crypto) &&
+           arm_integer_from_code(0x4e284800,integer)==VA_UNSUPPORTED;
+}
+
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -317,6 +428,9 @@ int main(int argc, char **argv) {
         if (!check_streaming()) return 485;
         if (!check_field_scan()) return 486;
         if (!check_packed_records()) return 488;
+        if (!check_op_info()) return 489;
+        if (!check_arm_effects()) return 490;
+        if (!check_parity_additions()) return 491;
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};

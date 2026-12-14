@@ -39,7 +39,7 @@ def write_wheel(out: Path, library: Path, library_name: str, platform: str) -> P
     files = {
         f"varcha/{name}": (here / "varcha" / name).read_bytes()
         for name in ("__init__.py", "_abi.py", "_engine.py", "_layout.py", "_x86.py",
-                     "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py", "py.typed")
+                     "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py", "_x86_info.py", "py.typed")
     }
     missing = sorted(f"varcha/{p.name}" for p in (here / "varcha").glob("*.py")
                      if f"varcha/{p.name}" not in files)

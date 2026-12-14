@@ -257,6 +257,35 @@ public:
         return va_arm_fp_controls_query(&value_, nzcv ? static_cast<std::int32_t>(*nzcv)
                                                       : VA_ARM_NZCV_UNKNOWN, &out);
     }
+    status arm_hint(va_arm_hint &out) const noexcept {
+        return va_arm_hint_query(&value_, &out);
+    }
+    status arm_amx_operation(va_arm_amx_op &out) const noexcept {
+        std::uint32_t op{};
+        auto rc = va_arm_amx_query(&value_, &op);
+        if (rc == VA_OK) out = static_cast<va_arm_amx_op>(op);
+        return rc;
+    }
+    // Condition field 0..15 of a conditional A64 instruction.
+    status arm_condition(std::uint32_t &out) const noexcept {
+        return va_arm_condition(&value_, &out);
+    }
+    status arm_sve_fp_controls(va_arm_fp_controls &out) const noexcept {
+        return va_arm_sve_fp_controls_query(&value_, &out);
+    }
+    status arm_sme_fp_controls(va_arm_fp_controls &out) const noexcept {
+        return va_arm_sme_fp_controls_query(&value_, &out);
+    }
+    status arm_streaming(va_arm_streaming &out) const noexcept {
+        std::uint32_t legality{};
+        auto rc = va_arm_streaming_query(&value_, &legality);
+        if (rc == VA_OK) out = static_cast<va_arm_streaming>(legality);
+        return rc;
+    }
+    // Which query reports each effect category of the form, or why it is unknown.
+    status arm_audit(va_arm_effect_audit &out) const noexcept {
+        return va_arm_audit(&value_, &out);
+    }
     status arm_fp_status(va_arm_fp_status &out,
                          std::optional<std::uint32_t> nzcv = std::nullopt) const noexcept {
         if (nzcv && *nzcv > 15) return VA_RANGE;
@@ -410,6 +439,16 @@ public:
                                           std::size_t capacity, std::size_t *needed) {
             return va_x86_cpuid_for(view, vendor, dst, capacity, needed);
         });
+    }
+    // Per-form metadata of this instruction's form, including its 67h
+    // modifier, short-branch width and operand shape. Slow compared with
+    // decoding. Failure leaves out unchanged.
+    status x86_op_info(va_x86_op_info &out) const noexcept {
+        va_x86_op_info staged{};
+        staged.size = sizeof(staged);
+        auto rc = va_x86_op_info_for(&value_, &staged);
+        if (rc == VA_OK) out = staged;
+        return rc;
     }
     status x86_diagnostics(va_x86_diagnostics &out, std::int32_t cpl = -1) const noexcept {
         return va_x86_diagnose(&value_, cpl, &out);
@@ -700,6 +739,19 @@ inline status a64_veneer_info(const instruction &branch, std::uint64_t ip,
                               std::uint32_t expansion, va_a64_veneer &out) noexcept {
     return va_a64_veneer_info(&branch.view(), ip, expansion, &out);
 }
+// Translate a boundary of a linear source block through a layout's mappings.
+inline status map_offset(const result &layout, std::size_t block, std::uint64_t old_base,
+                         std::uint64_t new_base, std::uint64_t offset, std::uint64_t &out) noexcept {
+    return va_map_offset(layout.map.data(), layout.map.size(), block, old_base, new_base,
+                         offset, &out);
+}
+// The same for one relocated source stream decoded at ip, including IP wrap.
+inline status stream_map_offset(const result &layout, profile p, const bytes &source,
+                                std::uint64_t ip, std::uint64_t base, std::size_t block,
+                                std::uint64_t offset, std::uint64_t &out) noexcept {
+    return va_stream_map_offset(p, source.data(), source.size(), ip, base, layout.map.data(),
+                                layout.map.size(), block, offset, &out);
+}
 struct page_pair {
     static constexpr va_page_pair label(std::size_t statement, std::uint32_t id,
                                         std::int64_t addend=0) noexcept {
@@ -889,11 +941,38 @@ inline status select(profile p, std::string_view mnemonic, std::initializer_list
     return detail::select_args(p, mnemonic, args.begin(), args.size(), out, condition, ip);
 }
 
+// Explicit transfer addressing for select_with. plain() behaves like select.
+inline constexpr va_arm_addressing plain() noexcept { return {VA_ARM_ADDRESS_PLAIN, 0, 0, 0}; }
+inline constexpr va_arm_addressing pre_index() noexcept { return {VA_ARM_ADDRESS_PRE_INDEX, 0, 0, 0}; }
+inline constexpr va_arm_addressing post_index() noexcept { return {VA_ARM_ADDRESS_POST_INDEX, 0, 0, 0}; }
+inline constexpr va_arm_addressing index(va_arm_index_extend extend, bool shifted) noexcept {
+    return {VA_ARM_ADDRESS_INDEX, static_cast<std::uint8_t>(extend), shifted, 0};
+}
+inline status select_with(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
+                          va_arm_addressing addressing, instruction &out,
+                          std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
+    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
+    instruction staged;
+    auto rc = va_arm_select_with(p, ip, name, condition, args.begin(), args.size(), addressing,
+                                 &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+
 class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
         instruction test;
         valid_ = select(p, "nop", {}, test);
+    }
+    // A transfer with explicit pre-index, post-index or extended index addressing.
+    status emit_with(std::string_view mnemonic, va_arm_addressing addressing,
+                     std::initializer_list<operand> args, std::uint64_t ip = 0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select_with(profile_, mnemonic, args, addressing, i, -1, ip);
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
     }
     status emit(std::string_view mnemonic, std::initializer_list<operand> args = {},
                 std::int32_t condition = -1, std::uint64_t ip = 0) {
@@ -930,6 +1009,17 @@ inline status arm_z(std::uint8_t index, operand &out) noexcept {
 }
 inline status arm_p(std::uint8_t index, operand &out) noexcept {
     return va_arm_sve_register(index,1,&out);
+}
+inline status arm_hint_at(std::uint8_t selector, va_arm_hint &out) noexcept {
+    return va_arm_hint_at(selector,&out);
+}
+// xt is an X register number, 31 for XZR. SET and CLR take no register.
+inline status arm_amx_make(profile p, va_arm_amx_op op, std::optional<std::uint8_t> xt,
+                           instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_arm_amx_make(p,ip,op,xt ? static_cast<std::int32_t>(*xt) : -1,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
 }
 inline status arm_hint_make(profile p, std::uint8_t selector, instruction &out,
                             std::uint64_t ip = 0) noexcept {
@@ -1219,6 +1309,15 @@ inline status arm_system64_make(profile p, std::uint32_t code,
 inline status arm_branch64_at(std::size_t index, va_arm_branch64_form &out) noexcept {
     return va_arm_branch64_at(index,&out);
 }
+inline status arm_branch64_from_code(std::uint32_t code, va_arm_branch64_form &out) noexcept {
+    return va_arm_branch64_from_code(code,&out);
+}
+inline status arm_branch64_example(std::uint32_t code, instruction &out) noexcept {
+    instruction staged;
+    auto rc = va_arm_branch64_example(code,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
 inline status arm_branch64_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
                                std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
@@ -1274,6 +1373,15 @@ inline status arm_condition_holds(std::uint32_t condition, std::uint32_t nzcv,
 
 inline status arm_integer_at(std::size_t index, va_arm_integer_form &out) noexcept {
     return va_arm_integer_at(index,&out);
+}
+inline status arm_integer_from_code(std::uint32_t code, va_arm_integer_form &out) noexcept {
+    return va_arm_integer_from_code(code,&out);
+}
+inline status arm_crypto_at(std::size_t index, va_arm_crypto_form &out) noexcept {
+    return va_arm_crypto_at(index,&out);
+}
+inline status arm_crypto_from_code(std::uint32_t code, va_arm_crypto_form &out) noexcept {
+    return va_arm_crypto_from_code(code,&out);
 }
 inline status arm_integer_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
@@ -1649,6 +1757,110 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+}
+// Pack the current fields of a general record. Effects are not kept.
+inline status pack(const instruction &view, x86_inst &out) noexcept {
+    return va_x86_inst_pack(&view.view(), &out);
+}
+namespace detail {
+template<class Change>
+inline status adjust(const instruction &view, instruction &out, Change change) noexcept {
+    // The copy shares the source buffer, which the result keeps as provenance.
+    instruction staged = view;
+    auto rc = change(&view.view(), &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+} // namespace detail
+// Short or near relative branch forms and the RIP or EIP width of a
+// PC-relative operand. VA_UNSUPPORTED means no such form.
+inline status shorten(const instruction &view, instruction &out) noexcept {
+    return detail::adjust(view, out, va_x86_shorten);
+}
+inline status promote(const instruction &view, instruction &out) noexcept {
+    return detail::adjust(view, out, va_x86_promote);
+}
+inline status set_relative_ip_width(const instruction &view, std::uint8_t bits,
+                                    instruction &out) noexcept {
+    return detail::adjust(view, out, [bits](const va_instruction *in, va_instruction *result) {
+        return va_x86_set_relative_ip_width(in, bits, result);
+    });
+}
+// Mnemonic of a form ID with its modifiers. Static text.
+inline status form_name(profile p, std::uint32_t code, std::uint64_t modifiers,
+                        std::string_view &out) noexcept {
+    va_name name{};
+    auto rc = va_x86_form_name(p, code, modifiers, &name);
+    if (rc == VA_OK) out = std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    return rc;
+}
+// Per-form metadata. Every query derives the record from the form's recipe
+// and is slow compared with decoding. Cache the form list and records.
+using op_info_record = va_x86_op_info;
+inline status forms(profile p, std::vector<std::uint32_t> &out) {
+    // Sized above every current profile, so one walk normally suffices.
+    std::vector<std::uint32_t> staged(16384);
+    std::size_t n{};
+    auto rc = va_x86_forms(p, staged.data(), staged.size(), &n);
+    if (rc == VA_CAPACITY) {
+        staged.resize(n);
+        rc = va_x86_forms(p, staged.data(), staged.size(), &n);
+    }
+    if (rc == VA_OK) {
+        staged.resize(n);
+        out.swap(staged);
+    }
+    return rc;
+}
+inline status op_info(profile p, std::uint32_t code, op_info_record &out) noexcept {
+    op_info_record staged{};
+    staged.size = sizeof(staged);
+    auto rc = va_x86_op_info_from_code(p, code, &staged);
+    if (rc == VA_OK) out = staged;
+    return rc;
+}
+inline status op_info_for(const instruction &view, op_info_record &out) noexcept {
+    return view.x86_op_info(out);
+}
+inline std::string_view mnemonic(const op_info_record &info) noexcept {
+    return std::string_view(reinterpret_cast<const char *>(info.mnemonic.data), info.mnemonic.len);
+}
+namespace detail {
+inline status notation(decltype(&va_x86_op_code_string) query, const op_info_record &info,
+                       std::string &out) {
+    std::size_t n{};
+    auto rc = query(&info, nullptr, 0, &n);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::string staged(n, '\0');
+    rc = query(&info, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
+    if (rc == VA_OK) out.swap(staged);
+    return rc;
+}
+} // namespace detail
+// "EVEX.512.66.0F38.W0 50 /r"
+inline status op_code_string(const op_info_record &info, std::string &out) {
+    return detail::notation(va_x86_op_code_string, info, out);
+}
+// "VPDPBUSD zmm1 {k1}{z}, zmm2, zmm3/m512/m32bcst"
+inline status instruction_string(const op_info_record &info, std::string &out) {
+    return detail::notation(va_x86_instruction_string, info, out);
+}
+inline status op_cpuid(const op_info_record &info, std::vector<va_x86_cpuid_test> &out) {
+    std::size_t n{};
+    auto rc = va_x86_op_cpuid(&info, nullptr, 0, &n);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::vector<va_x86_cpuid_test> staged(n);
+    if (n) rc = va_x86_op_cpuid(&info, staged.data(), n, &n);
+    if (rc == VA_OK) out.swap(staged);
+    return rc;
+}
+// A checked representative whose profile enables every CPU feature.
+inline status representative(profile p, std::uint32_t code, va_x86_operand_shape shape,
+                             instruction &out) noexcept {
+    instruction staged;
+    auto rc = va_x86_representative(p, code, shape, &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
 }
 // The name borrows static storage from the loaded library. Catalog order is build-local.
 inline status mnemonic_at(std::size_t index, std::string_view &out) noexcept {

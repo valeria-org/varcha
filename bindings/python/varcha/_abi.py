@@ -533,6 +533,39 @@ class X86Header(C.Structure):
     ]
 
 
+class ArmHint(C.Structure):
+    _fields_ = [("name", Name), ("keyword", Name), ("selector", U8), ("assigned", U8),
+                ("reserved", U8 * 6)]
+
+
+class ArmCryptoForm(C.Structure):
+    _fields_ = [("name", Name), ("feature", U64), ("code", U32), ("reserved", U32)]
+
+
+class ArmAddressing(C.Structure):
+    _fields_ = [("kind", U8), ("extend", U8), ("shifted", U8), ("reserved", U8)]
+
+
+class ArmEffectAudit(C.Structure):
+    _fields_ = [("coverage", U8 * 6), ("detail", U8 * 6), ("complete", U8), ("reserved", U8 * 3)]
+
+
+class X86OpKind(C.Structure):
+    _fields_ = [("reg", U16), ("kind", U8), ("register_class", U8), ("field", U8),
+                ("width", U8), ("reserved", U8 * 2)]
+
+
+class X86OpInfo(C.Structure):
+    _fields_ = [
+        ("size", U32), ("code", U32), ("profile", Profile), ("query", U64), ("mnemonic", Name),
+        ("flags", U32), ("memory_bits", U16), ("broadcast_bits", U16),
+        ("mode", U8), ("modes", U8), ("encoding", U8), ("map", U8), ("prefix", U8),
+        ("opcode", U8), ("group", U8), ("rm_group", U8), ("modrm", U8), ("has_modrm", U8),
+        ("operand_size", U8), ("address_size", U8), ("w", U8), ("l", U8),
+        ("operand_count", U8), ("shape", U8), ("operands", X86OpKind * 5),
+    ]
+
+
 class Instruction(C.Structure):
     _fields_ = [
         ("size", U32), ("code", U32), ("profile", Profile), ("origin", Cursor),
@@ -602,7 +635,9 @@ REQUIRED_SYMBOLS = (
     "va_option_at", "va_extension_at", "va_extension_hi_at", "va_extension_2_at",
     "va_layout", "va_layout_ex", "va_diagnose", "va_seek", "va_step", "va_batch", "va_scan", "va_x86_scan_fields",
     "va_x86_decode", "va_x86_inst_header", "va_x86_inst_operands", "va_x86_inst_mnemonic",
-    "va_x86_inst_expand",
+    "va_x86_inst_expand", "va_x86_form_name",
+    "va_x86_forms", "va_x86_op_info_from_code", "va_x86_op_info_for", "va_x86_op_code_string",
+    "va_x86_instruction_string", "va_x86_op_cpuid", "va_x86_representative",
     "va_format", "va_encode", "va_x86_details", "va_x86_conditional", "va_x86_observe",
     "va_x87_stack", "va_x87_condition", "va_x86_select", "va_x86_gpr", "va_x86_high8", "va_x86_segment", "va_x86_mnemonic_at",
     "va_x86_processor_at", "va_x86_processor_at_mode", "va_x86_cpuid", "va_x86_cpuid_for", "va_x86_diagnose", "va_x86_string_query", "va_x86_usage",
@@ -676,6 +711,13 @@ REQUIRED_SYMBOLS = (
     "va_arm_movprfx_make", "va_arm_movprfx_encode_pair", "va_arm_movprfx_prepend",
     "va_arm_movprfx_query", "va_arm_saturation_make", "va_arm_saturation_query",
     "va_arm_scalar64_query",
+    "va_arm_select_with", "va_arm_audit", "va_arm_sve_fp_controls_query",
+    "va_arm_sme_fp_controls_query", "va_arm_streaming_query",
+    "va_x86_inst_pack", "va_x86_shorten", "va_x86_promote", "va_x86_set_relative_ip_width",
+    "va_arm_crypto_at", "va_arm_crypto_from_code", "va_arm_integer_from_code",
+    "va_arm_branch64_from_code", "va_arm_branch64_example", "va_arm_condition",
+    "va_map_offset", "va_stream_map_offset",
+    "va_arm_hint_at", "va_arm_hint_query", "va_arm_amx_query", "va_arm_amx_make",
 )
 
 
@@ -957,6 +999,42 @@ def lib() -> C.CDLL:
     dll.va_arm_hint_make.restype = I32
     dll.va_arm_select.argtypes = [Profile, U64, Name, I32, P(Operand), Size, P(Instruction)]
     dll.va_arm_select.restype = I32
+    dll.va_arm_select_with.argtypes = [Profile, U64, Name, I32, P(Operand), Size, ArmAddressing,
+                                       P(Instruction)]
+    dll.va_arm_select_with.restype = I32
+    dll.va_arm_audit.argtypes = [P(Instruction), P(ArmEffectAudit)]
+    dll.va_arm_audit.restype = I32
+    for fn in (dll.va_arm_sve_fp_controls_query, dll.va_arm_sme_fp_controls_query):
+        fn.argtypes = [P(Instruction), P(ArmFpControls)]
+        fn.restype = I32
+    dll.va_arm_streaming_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_arm_streaming_query.restype = I32
+    dll.va_x86_inst_pack.argtypes = [P(Instruction), P(X86Inst)]
+    for fn in (dll.va_x86_shorten, dll.va_x86_promote):
+        fn.argtypes = [P(Instruction), P(Instruction)]
+    dll.va_x86_set_relative_ip_width.argtypes = [P(Instruction), U8, P(Instruction)]
+    dll.va_arm_crypto_at.argtypes = [Size, P(ArmCryptoForm)]
+    dll.va_arm_crypto_from_code.argtypes = [U32, P(ArmCryptoForm)]
+    dll.va_arm_integer_from_code.argtypes = [U32, P(ArmIntegerForm)]
+    dll.va_arm_branch64_from_code.argtypes = [U32, P(ArmBranch64Form)]
+    dll.va_arm_branch64_example.argtypes = [U32, P(Instruction)]
+    dll.va_arm_condition.argtypes = [P(Instruction), P(U32)]
+    dll.va_map_offset.argtypes = [P(Mapping), Size, Size, U64, U64, U64, P(U64)]
+    dll.va_stream_map_offset.argtypes = [Profile, Ptr, Size, U64, U64, P(Mapping), Size, Size, U64,
+                                         P(U64)]
+    dll.va_arm_hint_at.argtypes = [U8, P(ArmHint)]
+    dll.va_arm_hint_query.argtypes = [P(Instruction), P(ArmHint)]
+    dll.va_arm_amx_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_arm_amx_make.argtypes = [Profile, U64, U32, I32, P(Instruction)]
+    for fn in (dll.va_arm_hint_at, dll.va_arm_hint_query, dll.va_arm_amx_query,
+               dll.va_arm_amx_make):
+        fn.restype = I32
+    for fn in (dll.va_x86_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
+               dll.va_x86_set_relative_ip_width, dll.va_arm_crypto_at, dll.va_arm_crypto_from_code,
+               dll.va_arm_integer_from_code, dll.va_arm_branch64_from_code,
+               dll.va_arm_branch64_example, dll.va_arm_condition, dll.va_map_offset,
+               dll.va_stream_map_offset):
+        fn.restype = I32
     dll.va_arm_integer_at.argtypes = [Size, P(ArmIntegerForm)]
     dll.va_arm_integer_at.restype = I32
     dll.va_arm_integer_make.argtypes = [Profile, U64, U32, I32, P(Operand), Size, P(Instruction)]
@@ -1171,6 +1249,18 @@ def lib() -> C.CDLL:
     dll.va_x86_inst_mnemonic.restype = I32
     dll.va_x86_inst_expand.argtypes = [Profile, P(X86Inst), Ptr, Size, P(Cursor), P(Instruction)]
     dll.va_x86_inst_expand.restype = I32
+    dll.va_x86_form_name.argtypes = [Profile, U32, U64, P(Name)]
+    dll.va_x86_forms.argtypes = [Profile, P(U32), Size, P(Size)]
+    dll.va_x86_op_info_from_code.argtypes = [Profile, U32, P(X86OpInfo)]
+    dll.va_x86_op_info_for.argtypes = [P(Instruction), P(X86OpInfo)]
+    for fn in (dll.va_x86_op_code_string, dll.va_x86_instruction_string):
+        fn.argtypes = [P(X86OpInfo), Ptr, Size, P(Size)]
+    dll.va_x86_op_cpuid.argtypes = [P(X86OpInfo), P(X86CpuidTest), Size, P(Size)]
+    dll.va_x86_representative.argtypes = [Profile, U32, U32, P(Instruction)]
+    for fn in (dll.va_x86_form_name, dll.va_x86_forms, dll.va_x86_op_info_from_code,
+               dll.va_x86_op_info_for, dll.va_x86_op_code_string, dll.va_x86_instruction_string,
+               dll.va_x86_op_cpuid, dll.va_x86_representative):
+        fn.restype = I32
     dll.va_format.argtypes = [P(Instruction), U32, Ptr, Size, P(Size)]
     dll.va_encode.argtypes = [P(Instruction), U64, Ptr, Size, P(Size)]
     dll.va_exact.argtypes = [P(Instruction), P(Instruction)]

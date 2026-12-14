@@ -11,6 +11,7 @@ from . import _abi as abi
 
 if TYPE_CHECKING:
     from ._arm_mixed import ArmMixedForm
+    from ._x86_info import X86OpInfo
     from ._arm_mops import ArmMopsInfo
 
 Buffer = bytes | bytearray | memoryview
@@ -323,6 +324,27 @@ class X86CpuidTest:
     def matches(self, raw: int) -> bool:
         field = _uint(raw, 32) & self.mask
         return field >= self.value if self.at_least else field == self.value
+
+
+def _cpuid_groups(query) -> tuple[tuple[X86CpuidTest, ...], ...] | None:
+    """Group flattened native CPUID tests. None means no classification."""
+    out = (abi.X86CpuidTest * 5)()
+    needed = abi.Size()
+    status = query(out, len(out), needed)
+    if status == Status.UNSUPPORTED:
+        return None
+    if status == Status.CAPACITY:
+        out = (abi.X86CpuidTest * needed.value)()
+        status = query(out, len(out), needed)
+    if status:
+        raise VarchaError(Status(status))
+    groups: list[list[X86CpuidTest]] = []
+    for t in out[:needed.value]:
+        if t.group == len(groups):
+            groups.append([])
+        reg = ("eax", "ebx", "ecx", "edx")[t.register]
+        groups[t.group].append(X86CpuidTest(t.leaf, t.subleaf, reg, t.mask, t.value, bool(t.at_least)))
+    return tuple(tuple(group) for group in groups)
 
 
 @dataclass(frozen=True, slots=True)
@@ -791,6 +813,102 @@ class ArmFpControls:
     merge_operand: int | None
 
 
+class ArmStreaming(IntEnum):
+    """Legality of a fixed-width SIMD&FP form in Streaming SVE mode."""
+    LEGAL = 1
+    REQUIRES_FA64 = 2
+
+
+class ArmEffectCategory(IntEnum):
+    REGISTERS = 0
+    MEMORY = 1
+    FLAGS = 2
+    FP_STATUS = 3
+    PREDICATES = 4
+    MATRIX = 5
+
+
+class ArmCoverageKind(IntEnum):
+    NONE = 0
+    KNOWN = 1
+    UNKNOWN = 2
+
+
+class ArmEffectSource(IntEnum):
+    """The query that reports a category. OPERANDS means the instruction's
+    operand roles, NZCV effects and fixed system register operands."""
+    OPERANDS = 1
+    SCALAR64 = 2
+    SIMD = 3
+    FP_CONTROLS = 4
+    SATURATION = 5
+    STREAMING = 6
+    LOAD = 7
+    FPATOMIC = 8
+    MOPS = 9
+    MTE = 10
+    PAUTH = 11
+    SVE = 12
+    SME = 13
+    SVE_FP_CONTROLS = 14
+    SME_FP_CONTROLS = 15
+    APPLE = 16
+
+
+class ArmEffectGap(IntEnum):
+    """Why a category stays unknown. See backends/arm/EFFECTS.md."""
+    EXCEPTION = 1
+    SYSTEM_OPERATION = 2
+    HINT = 3
+    SVE_FP_STATUS = 4
+    SME_FP_STATUS = 5
+    STREAMING_LEGALITY = 6
+    VENDOR = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ArmCoverage:
+    kind: ArmCoverageKind
+    source: ArmEffectSource | None = None
+    gap: ArmEffectGap | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ArmEffectAudit:
+    """Coverage of each effect category for one A64 form."""
+    registers: ArmCoverage
+    memory: ArmCoverage
+    flags: ArmCoverage
+    fp_status: ArmCoverage
+    predicates: ArmCoverage
+    matrix: ArmCoverage
+
+    def get(self, category: ArmEffectCategory) -> ArmCoverage:
+        return getattr(self, ArmEffectCategory(category).name.lower())
+
+    @property
+    def complete(self) -> bool:
+        return all(self.get(c).kind != ArmCoverageKind.UNKNOWN for c in ArmEffectCategory)
+
+    @classmethod
+    def _copy(cls, raw: abi.ArmEffectAudit) -> ArmEffectAudit:
+        def entry(k: int) -> ArmCoverage:
+            kind = ArmCoverageKind(raw.coverage[k])
+            detail = raw.detail[k]
+            if kind == ArmCoverageKind.KNOWN:
+                return ArmCoverage(kind, source=ArmEffectSource(detail))
+            if kind == ArmCoverageKind.UNKNOWN:
+                return ArmCoverage(kind, gap=ArmEffectGap(detail))
+            return ArmCoverage(kind)
+        return cls(*(entry(c) for c in ArmEffectCategory))
+
+
+# Form ID of an MSR (immediate) word with an unallocated PSTATE selector.
+# It decodes as an unavailable trap. Encoding raises Status.PROFILE, or
+# Status.INVALID once the record is marked available.
+ARM_UNALLOCATED_PSTATE = 0xD5004000
+
+
 @dataclass(frozen=True, slots=True)
 class ArmFpLaneInputs:
     """Input masks for one output. Bit j identifies lane j of the named operand."""
@@ -911,6 +1029,67 @@ class ArmBranch64Form:
         return _arm64_conditional(abi.lib().va_arm_branch64_make, profile, self.code, args,
                                   condition, ip)
 
+    def example(self) -> Instruction:
+        """An editable example at IP zero whose profile enables this form's feature."""
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        rc = abi.lib().va_arm_branch64_example(_uint(self.code, 32), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return Instruction._copy(out, Profile._from_abi(out.profile), Cursor(out.origin.ip))
+
+
+class X86Decoded(IntFlag):
+    """Decoded x86 modifier bits in Instruction.modifiers and X86Inst.modifiers.
+
+    They differ from the X86Modifiers selection flags. SEGMENT holds the
+    segment or hint prefix byte. SCC and DFV hold the CCMP and CTEST source
+    condition plus one and the default flags.
+    """
+    NONE = 0
+    NF = 1
+    NDD = 2
+    REX2 = 4
+    EVEX = 8
+    LOCK = 16
+    ADDRESS_OVERRIDE = 32
+    REL_IP_OVERRIDE = 64
+    SEGMENT = 0xFF00
+    MASK = 7 << 16
+    ZEROING = 1 << 19
+    BROADCAST = 1 << 20
+    ROUNDING = 7 << 21
+    PPX = 1 << 24
+    ZU = 1 << 25
+    SCC = 15 << 28
+    DFV = 15 << 32
+    HINT_F2 = 1 << 36
+    HINT_F3 = 1 << 37
+    HINT_66 = 1 << 38
+    INVALID_ENCODING = 1 << 62
+    INVALID_LOCK = 1 << 63
+
+
+class ArmDecoded(IntFlag):
+    """Decoded A64 modifier bits in Instruction.modifiers.
+
+    The Should-Be-Zero, Should-Be-One and unprivileged bits have their own
+    ARM_* constants.
+    """
+    NONE = 0
+    WRITEBACK = 1 << 8
+    POST_INDEX = 1 << 9
+    PAGE = 1 << 11
+    SCALABLE = 1 << 14
+    LINK = 1 << 15
+    INDEXED = 1 << 28
+    COPY_UNUSED = 31 << 32
+    MATRIX = 1 << 42
+
+
+def _branch64_form(out: abi.ArmBranch64Form) -> ArmBranch64Form:
+    name = C.string_at(out.name.data, out.name.len).decode()
+    return ArmBranch64Form(name, out.code, out.feature, bool(out.uses_condition), out.compare_bits or None)
+
 
 def arm_branch64_forms() -> dict[int, ArmBranch64Form]:
     """Base, HBC and CMPBR branches keyed by stable form ID."""
@@ -923,10 +1102,73 @@ def arm_branch64_forms() -> dict[int, ArmBranch64Form]:
             return entries
         if rc:
             raise VarchaError(Status(rc))
-        name = C.string_at(out.name.data, out.name.len).decode()
-        entries[out.code] = ArmBranch64Form(name, out.code, out.feature, bool(out.uses_condition),
-                                             out.compare_bits or None)
+        entries[out.code] = _branch64_form(out)
         at += 1
+
+
+def arm_branch64_from_code(code: int) -> ArmBranch64Form | None:
+    """The branch catalog entry of a decoded A64 form ID, or None."""
+    out = abi.ArmBranch64Form()
+    rc = abi.lib().va_arm_branch64_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    return _branch64_form(out)
+
+
+def arm_integer_from_code(code: int) -> ArmIntegerForm | None:
+    """The integer catalog entry of a decoded A64 form ID, or None."""
+    out = abi.ArmIntegerForm()
+    rc = abi.lib().va_arm_integer_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    name = C.string_at(out.name.data, out.name.len).decode()
+    return ArmIntegerForm(name, out.code, out.feature, bool(out.conditional))
+
+
+@dataclass(frozen=True, slots=True)
+class ArmCryptoForm:
+    """A64 crypto or CRC32 operation. feature is the required option bit."""
+    name: str
+    code: int
+    feature: int
+
+    @classmethod
+    def _copy(cls, out: abi.ArmCryptoForm) -> ArmCryptoForm:
+        return cls(C.string_at(out.name.data, out.name.len).decode(), out.code, out.feature)
+
+    def make(self, profile: Profile, *args: Operand, ip: int = 0) -> Instruction:
+        """Assemble with operands in printed order, as arm_crypto_make does."""
+        return arm_crypto_make(profile, self.code, *args, ip=ip)
+
+
+def arm_crypto_forms() -> dict[int, ArmCryptoForm]:
+    """Every A64 crypto and CRC32 operation keyed by form ID."""
+    entries = {}
+    out = abi.ArmCryptoForm()
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_crypto_at(at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        entries[out.code] = ArmCryptoForm._copy(out)
+        at += 1
+
+
+def arm_crypto_from_code(code: int) -> ArmCryptoForm | None:
+    """The crypto or CRC32 operation of a decoded A64 form ID, or None."""
+    out = abi.ArmCryptoForm()
+    rc = abi.lib().va_arm_crypto_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmCryptoForm._copy(out)
 
 
 def arm_compare_branch(profile: Profile, name: str, lhs: int, rhs: Operand, target: int,
@@ -1082,14 +1324,65 @@ def arm_wsp() -> Operand:
     return Operand.reg(65)
 
 
+class ArmAddressingKind(IntEnum):
+    PLAIN = 0
+    PRE_INDEX = 1
+    POST_INDEX = 2
+    INDEX = 3
+
+
+class ArmExtend(IntEnum):
+    """Register index extension, numbered as the A64 option field."""
+    UXTW = 2
+    LSL = 3
+    SXTW = 6
+    SXTX = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ArmAddressing:
+    """Explicit transfer addressing for arm_select.
+
+    PRE_INDEX and POST_INDEX choose the base-updating form. INDEX chooses a
+    register offset with an explicit extend, shifted by the element size if
+    shifted is set. The addressing never comes from the operands.
+    """
+    kind: ArmAddressingKind = ArmAddressingKind.PLAIN
+    extend: ArmExtend | None = None
+    shifted: bool = False
+
+    @classmethod
+    def pre_index(cls) -> ArmAddressing:
+        return cls(ArmAddressingKind.PRE_INDEX)
+
+    @classmethod
+    def post_index(cls) -> ArmAddressing:
+        return cls(ArmAddressingKind.POST_INDEX)
+
+    @classmethod
+    def index(cls, extend: ArmExtend, shifted: bool = False) -> ArmAddressing:
+        return cls(ArmAddressingKind.INDEX, ArmExtend(extend), bool(shifted))
+
+    def _raw(self) -> abi.ArmAddressing:
+        kind = ArmAddressingKind(self.kind)
+        if (kind == ArmAddressingKind.INDEX) != (self.extend is not None) or \
+                (self.shifted and kind != ArmAddressingKind.INDEX):
+            raise VarchaError(Status.OPERAND)
+        extend = 0 if self.extend is None else ArmExtend(self.extend)
+        return abi.ArmAddressing(kind, extend, int(bool(self.shifted)), 0)
+
+
 def arm_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | None = None,
-               condition: int | None = None, ip: int = 0) -> Instruction:
+               condition: int | None = None, ip: int = 0,
+               addressing: ArmAddressing | None = None) -> Instruction:
     """Select a checked A64 instruction by name. Integers are unsigned immediates.
 
     Memory uses raw register numbers, width in bits per element and byte
     displacements. Set scale=1 for an unshifted index (including W0).
     Use Operand.target for absolute addresses. Supply the condition separately
-    for conditional selects, compares, B.cond and BC.cond.
+    for conditional selects, compares, B.cond and BC.cond. Pass addressing
+    for writeback or an explicitly extended index. A request matching two
+    forms raises VarchaError with Status.CONTEXT.
     """
     if not isinstance(mnemonic, str):
         raise TypeError("expected a mnemonic string")
@@ -1101,7 +1394,13 @@ def arm_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | 
     operands = tuple(a if isinstance(a, Operand) else
                      Operand.mem(a) if isinstance(a, Memory) else Operand.imm(_uint(a))
                      for a in args)
-    return _arm64_conditional(dll.va_arm_select, profile, mnemonic, operands, condition, ip)
+    build = dll.va_arm_select
+    if addressing is not None:
+        raw = addressing._raw()
+
+        def build(p, at, name, cond, ops, count, out):
+            return dll.va_arm_select_with(p, at, name, cond, ops, count, raw, out)
+    return _arm64_conditional(build, profile, mnemonic, operands, condition, ip)
 
 
 def _arm64_conditional(build, profile: Profile, code: int | str, args: tuple[Operand, ...],
@@ -1116,6 +1415,71 @@ def _arm64_conditional(build, profile: Profile, code: int | str, args: tuple[Ope
     else:
         key = _uint(code, 32)
     rc = build(profile._raw(), _uint(ip), key, cond, operands, len(args), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, Cursor(ip))
+
+
+@dataclass(frozen=True, slots=True)
+class ArmHint:
+    """A seven-bit A64 HINT selector. Unassigned selectors have no name."""
+    selector: int
+    name: str | None
+    keyword: str | None
+
+    @classmethod
+    def _copy(cls, out: abi.ArmHint) -> ArmHint:
+        if not out.assigned:
+            return cls(out.selector, None, None)
+        keyword = C.string_at(out.keyword.data, out.keyword.len).decode() if out.keyword.len else None
+        return cls(out.selector, C.string_at(out.name.data, out.name.len).decode(), keyword)
+
+
+def arm_hint(selector: int) -> ArmHint:
+    """Describe a HINT selector 0..127."""
+    out = abi.ArmHint()
+    rc = abi.lib().va_arm_hint_at(_uint(selector, 8), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmHint._copy(out)
+
+
+class ArmAmxOp(IntEnum):
+    """Apple AMX operations. Values equal the selector except CLR."""
+    LDX = 0
+    LDY = 1
+    STX = 2
+    STY = 3
+    LDZ = 4
+    STZ = 5
+    LDZI = 6
+    STZI = 7
+    EXTRX = 8
+    EXTRY = 9
+    FMA64 = 10
+    FMS64 = 11
+    FMA32 = 12
+    FMS32 = 13
+    MAC16 = 14
+    FMA16 = 15
+    FMS16 = 16
+    SET = 17
+    VECINT = 18
+    VECFP = 19
+    MATINT = 20
+    MATFP = 21
+    GENLUT = 22
+    CLR = 23
+
+
+def arm_amx_make(profile: Profile, op: ArmAmxOp, xt: int | None = None, *, ip: int = 0) -> Instruction:
+    """Construct an Apple AMX operation with X register number xt (31 is XZR).
+
+    SET and CLR take no register. The profile needs the Apple AMX option.
+    """
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    reg = -1 if xt is None else _uint(xt, 8)
+    rc = abi.lib().va_arm_amx_make(profile._raw(), _uint(ip), ArmAmxOp(op), reg, out)
     if rc:
         raise VarchaError(Status(rc))
     return Instruction._copy(out, profile, Cursor(ip))
@@ -3047,23 +3411,16 @@ class Instruction:
         source = self._query_source()
         buffers = abi.Buffers()
         view = source._raw(buffers)
-        out = (abi.X86CpuidTest * 5)()
-        needed = abi.Size()
-        status = abi.lib().va_x86_cpuid_for(view, code, out, len(out), needed)
-        if status == Status.UNSUPPORTED:
-            return None
-        if status == Status.CAPACITY:
-            out = (abi.X86CpuidTest * needed.value)()
-            status = abi.lib().va_x86_cpuid_for(view, code, out, len(out), needed)
-        if status:
-            raise VarchaError(Status(status))
-        groups: list[list[X86CpuidTest]] = []
-        for t in out[:needed.value]:
-            if t.group == len(groups):
-                groups.append([])
-            reg = ("eax", "ebx", "ecx", "edx")[t.register]
-            groups[t.group].append(X86CpuidTest(t.leaf, t.subleaf, reg, t.mask, t.value, bool(t.at_least)))
-        return tuple(tuple(group) for group in groups)
+        return _cpuid_groups(lambda out, n, needed: abi.lib().va_x86_cpuid_for(view, code, out, n, needed))
+
+    def x86_op_info(self) -> X86OpInfo | None:
+        """Per-form metadata of this instruction's form, or None if the profile lacks it.
+
+        The query honours the 67h modifier, a short branch's target width
+        and whether an operand is memory. It is slow compared with decoding.
+        """
+        from ._x86_info import _op_info_for
+        return _op_info_for(self._query_source())
 
     def x86_diagnostics(self, cpl: int | None = None, *, monitor_user: bool | None = None,
                         vmx: X86VmxState = X86VmxState.UNKNOWN, in_smm: bool | None = None,
@@ -3220,6 +3577,75 @@ class Instruction:
             raise VarchaError(Status(status))
         return X86Conditional(out.condition, out.default_flags, bool(out.taken), Effects._copy(out.effects))
 
+    def _x86_adjust(self, call) -> Instruction | None:
+        buffers = abi.Buffers()
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        status = call(self._raw(buffers), out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        # Keep the source span as layout provenance, like any other edit.
+        return self.edit(code=out.code, modifiers=out.modifiers)
+
+    def x86_shorten(self) -> Instruction | None:
+        """The short form of a checked direct JMP, Jcc, JKcc or XBEGIN, or None."""
+        return self._x86_adjust(abi.lib().va_x86_shorten)
+
+    def x86_promote(self) -> Instruction | None:
+        """The near form of a relative Jcc, JMP or XBEGIN, or None."""
+        return self._x86_adjust(abi.lib().va_x86_promote)
+
+    def x86_set_relative_ip_width(self, bits: int) -> Instruction | None:
+        """Switch a PC-relative memory operand between RIP (64) and EIP (32), or None."""
+        width = _uint(bits, 8)
+        return self._x86_adjust(lambda view, out: abi.lib().va_x86_set_relative_ip_width(view, width, out))
+
+    def x86_pack(self) -> X86Inst:
+        """Pack the current fields into a 48-byte record. Effects are not kept."""
+        buffers = abi.Buffers()
+        out = abi.X86Inst()
+        status = abi.lib().va_x86_inst_pack(self._raw(buffers), out)
+        if status:
+            raise VarchaError(Status(status))
+        return X86Inst._copy(out)
+
+    def arm_hint(self) -> ArmHint | None:
+        """The HINT selector and spelling of an A64 hint instruction, or None."""
+        out = abi.ArmHint()
+        if not self._arm_query("va_arm_hint_query", out):
+            return None
+        return ArmHint._copy(out)
+
+    def arm_amx_operation(self) -> ArmAmxOp | None:
+        """The Apple AMX operation of this instruction, or None."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_amx_query", out):
+            return None
+        return ArmAmxOp(out.value)
+
+    def arm_condition(self) -> int | None:
+        """Condition field 0..15 of a conditional A64 instruction, or None."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_condition", out):
+            return None
+        return out.value
+
+    def arm_integer_form(self) -> ArmIntegerForm | None:
+        """The integer catalog entry of this A64 instruction's form, or None."""
+        return arm_integer_from_code(self.code) if self._is_a64() else None
+
+    def arm_branch64_form(self) -> ArmBranch64Form | None:
+        """The branch catalog entry of this A64 instruction's form, or None."""
+        return arm_branch64_from_code(self.code) if self._is_a64() else None
+
+    def arm_crypto_form(self) -> ArmCryptoForm | None:
+        """The crypto or CRC32 operation of this A64 instruction, or None."""
+        return arm_crypto_from_code(self.code) if self._is_a64() else None
+
+    def _is_a64(self) -> bool:
+        return self.profile.target == Target.ARM and self.profile.mode == 64
+
     def x86_conditional_move(self, rflags: int) -> Effects | None:
         """Refine APX CMOVcc or CFCMOVcc accesses under known input flags."""
         source = self._query_source()
@@ -3340,6 +3766,47 @@ class Instruction:
                              ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
                              ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
                              None if out.merge_operand == 255 else out.merge_operand)
+
+    def _arm_query(self, name: str, out: C.Structure | C._SimpleCData) -> bool:
+        source = self._query_source()
+        buffers = abi.Buffers()
+        rc = getattr(abi.lib(), name)(source._raw(buffers), out)
+        if rc == Status.UNSUPPORTED:
+            return False
+        if rc:
+            raise VarchaError(Status(rc))
+        return True
+
+    def _arm_controls(self, name: str) -> ArmFpControls | None:
+        out = abi.ArmFpControls()
+        if not self._arm_query(name, out):
+            return None
+        return ArmFpControls(out.feature, out.extension, bool(out.available),
+                             ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
+                             ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
+                             None if out.merge_operand == 255 else out.merge_operand)
+
+    def arm_sve_fp_controls(self) -> ArmFpControls | None:
+        """FPCR, FPMR and FPSR use of an SVE floating-point form, or None."""
+        return self._arm_controls("va_arm_sve_fp_controls_query")
+
+    def arm_sme_fp_controls(self) -> ArmFpControls | None:
+        """FPCR, FPMR and FPSR use of an SME floating-point form, or None."""
+        return self._arm_controls("va_arm_sme_fp_controls_query")
+
+    def arm_streaming(self) -> ArmStreaming | None:
+        """Streaming SVE mode legality of a fixed-width SIMD&FP form, or None if unresolved."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_streaming_query", out):
+            return None
+        return ArmStreaming(out.value)
+
+    def arm_audit(self) -> ArmEffectAudit | None:
+        """Which query reports each effect category of the A64 form, or None for x86."""
+        out = abi.ArmEffectAudit()
+        if not self._arm_query("va_arm_audit", out):
+            return None
+        return ArmEffectAudit._copy(out)
 
     def arm_fp_status(self, nzcv: int | None = None) -> ArmFpStatus | None:
         """Resolve A64 scalar FPCR use, potential FPSR updates and conditional upper merges."""

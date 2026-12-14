@@ -189,3 +189,24 @@ pub unsafe extern "C" fn va_x86_inst_expand(
         Ok(0)
     })
 }
+
+/// Pack the edited fields of a general x86 record. Effects are not kept.
+/// `VA_OPERAND` means the record has no exact packed form.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_pack(view: *const Instruction, out: *mut X86Inst) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let mut i = (*view).import()?;
+        if i.profile.target != e::Target::X86 {
+            return Err(e::Error::Unsupported);
+        }
+        i.mnemonic = e::x86::form_name(i.profile, i.code, i.modifiers).ok_or(e::Error::Operand)?;
+        out.write(X86Inst::new(e::x86::Inst::from_instruction(&i)?));
+        Ok(0)
+    })
+}
