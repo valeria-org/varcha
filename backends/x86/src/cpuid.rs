@@ -349,6 +349,9 @@ fn classify(i: &Instruction<'_>, vendor: Option<Vendor>) -> Option<Requirements>
             &[APX_F, AVX10_ENABLED, AVX10_V1],
         ));
     }
+    if op == 0xc49 {
+        return Some(vector::promoted_tile_config());
+    }
     Some(match (apx::needs_nci(f, i.modifiers), supplementary(f)) {
         (true, Some(t)) => Requirements::single(&[APX_F, NCI, t]),
         (true, None) => Requirements::single(&[APX_F, NCI]),

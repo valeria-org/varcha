@@ -202,7 +202,11 @@ fn length(p: Profile, l: &Layout, code: u32) -> Option<VectorLength> {
         Header::Evex(at) => {
             let p2 = l.bytes[at + 2];
             let ll = (p2 >> 5) & 3;
-            if p2 & 0x10 != 0 && l.bytes.get(l.opcode + 1).is_some_and(|m| *m >= 0xc0) {
+            // In APX map 4 the bit is ND, not EVEX.b.
+            if p2 & 0x10 != 0
+                && l.map != OpcodeMap::Map4
+                && l.bytes.get(l.opcode + 1).is_some_and(|m| *m >= 0xc0)
+            {
                 // L'L holds a rounding control.
                 return Some(VectorLength::Ignored);
             }

@@ -92,6 +92,9 @@ and [XED patterns](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f
 also define seven EVEX encodings. These cover LDTILECFG, STTILECFG,
 TILELOADD, TILELOADDT1, TILELOADDRS, TILELOADDRST1 and TILESTORED.
 They retain the VEX operation's tile feature requirements and add APX_F.
+LDTILECFG and STTILECFG therefore accept AMX-TILE or ACE, as XED's
+[ace-1 CPUID records](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/ace-1/cpuid.xed.txt#L25)
+also state for the promoted forms.
 They require no AVX-512 feature. Disp8 uses byte units, including for
 the configuration record. The original form ID remains distinct from
 the promoted one.

@@ -157,6 +157,9 @@ fn independently_enumerated_subsets_and_tiles() {
         ("c4a25a5cd3", &[2, 1]),
         ("62931c408edd7b", &[2]),
         ("62f67c088131", &[2]),
+        // Promoted LDTILECFG and STTILECFG: AMX-TILE or ACE, each with APX_F.
+        ("62f27c084903", &[2, 3]),
+        ("62f27d084903", &[2, 3]),
     ] {
         let req = check(DEFAULT, &bytes(hex), true);
         assert_eq!(
