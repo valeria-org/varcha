@@ -354,7 +354,9 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let aliases = !o.options().no_aliases;
     let a64 = !cfg!(feature = "wip-arm32") || i.profile.mode == 64;
     let group = Group::of(i.code);
-    let [a, b, c, d, e] = i.operands;
+    // By reference: a copy would read the operands back in wide pieces
+    // that do not forward from the decoder's stores.
+    let [a, b, c, d, e] = &i.operands;
     #[cfg(feature = "wip-arm32")]
     {
         if matches!(
@@ -427,7 +429,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             return copy_lane(i, o);
         }
         if aliases && i.code & 0xbfe0_fc00 == 0x0ea0_1c00 && b == c {
-            let (Reg(rd), Reg(rn)) = (a, b) else {
+            let (&Reg(rd), &Reg(rn)) = (a, b) else {
                 return Err(core::fmt::Error);
             };
             out::text(o, Role::Mnemonic, "mov")?;
@@ -442,7 +444,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             0x12000000 => return logical(i.code, i.mnemonic, &i.operands, o),
             0x13000000 if aliases => return bitfield(i.code, &i.operands, o),
             0x13800000 if aliases && matches!(i.code, 0x1380_0000 | 0x93c0_0000) && b == c => {
-                let (Reg(rd), Reg(rn), Imm(lsb)) = (a, b, d) else {
+                let (&Reg(rd), &Reg(rn), &Imm(lsb)) = (a, b, d) else {
                     return Err(core::fmt::Error);
                 };
                 out::text(o, Role::Mnemonic, "ror")?;
@@ -462,7 +464,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     }
     #[cfg(feature = "wip-arm32")]
     if i.profile.mode == 16 && i.code == 0xbf01 {
-        let (Imm(cond), Imm(mask)) = (a, b) else {
+        let (&Imm(cond), &Imm(mask)) = (a, b) else {
             return Err(core::fmt::Error);
         };
         o.group(Role::Mnemonic, |o| {
@@ -500,7 +502,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     if i.profile.mode == 16
         && i.code == 0xfb00_f000
         && i.modifiers & IN_IT != 0
-        && let (Reg(rd @ 0..=7), Reg(rn @ 0..=7), Reg(rm @ 0..=7)) = (a, b, c)
+        && let (&Reg(rd @ 0..=7), &Reg(rn @ 0..=7), &Reg(rm @ 0..=7)) = (a, b, c)
         && (rd == rm || rd == rn)
     {
         suffix = "w";
@@ -553,10 +555,10 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             || i.profile.mode == 16 && i.code & 0xfe00_0000 == 0xea00_0000);
     let shift_alias = aliases && shifted && matches!(name, "mov" | "movs") && matches!(c, Imm(_));
     if shift_alias {
-        let Imm(kind) = c else {
+        let &Imm(kind) = c else {
             return Err(core::fmt::Error);
         };
-        let op = if kind == 3 && d == Imm(0) {
+        let op = if kind == 3 && *d == Imm(0) {
             4
         } else {
             kind as usize
@@ -605,7 +607,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         o.separator(true)?;
         return out::text(o, Role::Keyword, "csync");
     }
-    if aliases && a64 && i.code == 0xd65f0000 && a == Reg(62) {
+    if aliases && a64 && i.code == 0xd65f0000 && *a == Reg(62) {
         return Ok(());
     }
     if explicit_stack {
@@ -626,7 +628,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
                 }
                 o.write_str(", ")?;
                 o.operand(3);
-                match d {
+                match *d {
                     Imm(v) => {
                         o.write_char('#')?;
                         out::unsigned(o, v)
@@ -640,8 +642,8 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             break;
         }
         if !a64 && n == 3 && matches!(name, "ssat" | "usat") {
-            if (d, e) != (Imm(0), Imm(0)) {
-                shift32(d, e, n, o)?;
+            if (*d, *e) != (Imm(0), Imm(0)) {
+                shift32(*d, *e, n, o)?;
             }
             break;
         }
@@ -671,7 +673,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             break;
         }
         if a64 && n == 2 && i.code & 0x9ff8_0400 == 0x0f00_0400 {
-            let Imm(shift) = c else {
+            let &Imm(shift) = c else {
                 return Err(core::fmt::Error);
             };
             if shift != 0 {
@@ -688,7 +690,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             break;
         }
         if a64 && n == 3 && i.code & 0x1fe0_0000 == 0x0b20_0000 {
-            let (Imm(option), Imm(shift)) = (d, e) else {
+            let (&Imm(option), &Imm(shift)) = (d, e) else {
                 return Err(core::fmt::Error);
             };
             let stack_lsl = aliases
@@ -713,7 +715,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             break;
         }
         if a64 && n == 3 && matches!(d, Imm(_)) && matches!(e, Imm(_)) {
-            let (Imm(kind), Imm(shift)) = (d, e) else {
+            let (&Imm(kind), &Imm(shift)) = (d, e) else {
                 return Err(core::fmt::Error);
             };
             if kind != 0 || shift != 0 {
