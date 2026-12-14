@@ -273,30 +273,30 @@ fn gas_and_nasm() {
 #[test]
 fn explicit_cpu_evidence_never_overrides_defined_flags() {
     let cl = read(&[0xd3, 0xe5]);
-    let intel = flags_for(&cl, CpuProfile::Intel13900P, None);
-    let amd = flags_for(&cl, CpuProfile::Ryzen7700X, Some(1));
+    let intel = flags_for(&cl, CpuModel::Intel13900P, None);
+    let amd = flags_for(&cl, CpuModel::Ryzen7700X, Some(1));
     let observation = intel.observation.unwrap();
     assert_eq!(observation.guard, Guard::NonzeroCl { mask: 31 });
     assert_eq!(observation.cleared, AF);
     assert_eq!(amd.observation.unwrap().set, AF);
     assert_eq!(amd.architectural.effects.undefined, AF);
     assert!(
-        flags_for(&cl, CpuProfile::Ryzen7700X, Some(32))
+        flags_for(&cl, CpuModel::Ryzen7700X, Some(32))
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&read(&[0x66, 0xd3, 0x20]), CpuProfile::Ryzen7700X, Some(1))
+        flags_for(&read(&[0x66, 0xd3, 0x20]), CpuModel::Ryzen7700X, Some(1))
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&read(VECTORS[4].0), CpuProfile::Intel13900P, None)
+        flags_for(&read(VECTORS[4].0), CpuModel::Intel13900P, None)
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&cl, CpuProfile::Architectural, Some(1))
+        flags_for(&cl, CpuModel::Architectural, Some(1))
             .observation
             .is_none()
     );

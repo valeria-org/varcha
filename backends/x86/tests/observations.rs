@@ -1,7 +1,7 @@
 use varcha_core::{Instruction, Profile, State, Target};
-use varcha_x86::{CpuProfile::*, *};
+use varcha_x86::{CpuModel::*, *};
 
-const PROFILES: [CpuProfile; 5] = [
+const PROFILES: [CpuModel; 5] = [
     Intel13900P,
     Intel13900E,
     XeonSilver4110,

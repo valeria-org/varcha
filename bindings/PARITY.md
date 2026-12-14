@@ -149,7 +149,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | Rust | C | C++17 | Python | Notes |
 |---|---|---|---|---|
 | `analyze`, `Effects` | `va_instruction.effects` | `view().effects` | `Instruction.effects` | |
-| `flags`, `flags_for`, `CpuProfile`, `FlagInfo` | `va_x86_details` | `instruction::x86_details` | `Instruction.x86_details`, `X86CPU` | |
+| `flags`, `flags_for`, `CpuModel`, `FlagInfo` | `va_x86_details` | `instruction::x86_details` | `Instruction.x86_details`, `X86CPU` | |
 | `flags_with`, `FlagInputs`, observations | `va_x86_observe`, `_observe_result`, `_observe_operand` | `x86_observe`, `x86_observe_result`, `x86_observe_operand` | `Instruction.x86_observe` | |
 | `double_shift_overflow`, `_cl` | `va_x86_double_shift_overflow`, `_cl` | yes | `x86_double_shift_overflow` | |
 | `condition`, `conditional_effects`, `conditional_compare`, `Condition::inverse`, `condition_reads`, `width` | `va_x86_conditional`, `va_x86_traits.condition`, `condition_reads`, `operand_bits` | `x86_conditional`, `instruction::x86_traits`, `x86::inverse` | `x86_conditional`, `X86Traits.condition`, `inverse_condition`, `condition_reads`, `operand_bits` | The inverse of condition code `c` is `c ^ 1`. |

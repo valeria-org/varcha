@@ -28,7 +28,7 @@ pub struct Processor {
     /// Feature bits for `Profile::extensions_1`, independent of the flag model.
     pub extensions_1: u64,
     /// The flag model used for observation queries such as [`flags_for`].
-    pub flags: CpuProfile,
+    pub flags: CpuModel,
     /// Optional external reference for offline comparison only.
     pub archive: Option<&'static str>,
 }
@@ -111,7 +111,7 @@ const fn intel(
     options: u64,
     extensions: u64,
     extensions_1: u64,
-    flags: CpuProfile,
+    flags: CpuModel,
     archive: Option<&'static str>,
 ) -> Processor {
     Processor {
@@ -133,7 +133,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         BROADWELL_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-6850k.zip"),
     ),
     intel(
@@ -141,7 +141,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         COFFEE_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-9750h.zip"),
     ),
     intel(
@@ -149,7 +149,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL | WIDE,
         SKYLAKE_X_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-9980xe.zip"),
     ),
     intel(
@@ -157,7 +157,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL | WIDE,
         SKYLAKE_X_LOW,
         COMMON_HIGH | PKU,
-        CpuProfile::XeonSilver4110,
+        CpuModel::XeonSilver4110,
         None,
     ),
     intel(
@@ -165,7 +165,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         COFFEE_LOW,
         COMMON_HIGH,
-        CpuProfile::Intel9600KFHypervisor,
+        CpuModel::Intel9600KFHypervisor,
         None,
     ),
     intel(
@@ -173,7 +173,7 @@ pub const PROCESSORS: &[Processor] = &[
         RAPTOR,
         RAPTOR_LOW,
         RAPTOR_HIGH,
-        CpuProfile::Intel13900P,
+        CpuModel::Intel13900P,
         None,
     ),
     intel(
@@ -181,7 +181,7 @@ pub const PROCESSORS: &[Processor] = &[
         RAPTOR,
         RAPTOR_LOW,
         RAPTOR_HIGH,
-        CpuProfile::Intel13900E,
+        CpuModel::Intel13900E,
         None,
     ),
     Processor {
@@ -190,7 +190,7 @@ pub const PROCESSORS: &[Processor] = &[
         options: ZEN2,
         extensions: ZEN_LOW,
         extensions_1: ZEN_HIGH,
-        flags: CpuProfile::Ryzen3900X,
+        flags: CpuModel::Ryzen3900X,
         archive: None,
     },
     Processor {
@@ -199,7 +199,7 @@ pub const PROCESSORS: &[Processor] = &[
         options: ZEN4,
         extensions: ZEN_LOW,
         extensions_1: ZEN_HIGH | PKU,
-        flags: CpuProfile::Ryzen7700X,
+        flags: CpuModel::Ryzen7700X,
         archive: None,
     },
 ];
