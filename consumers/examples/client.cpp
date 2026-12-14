@@ -233,6 +233,133 @@ static bool check_parity_additions() {
            arm_integer_from_code(0x4e284800,integer)==VA_UNSUPPORTED;
 }
 
+// The C++17 wrappers of the closing parity exports. Returns the failing line.
+static int check_closing_parity() {
+    profile x{}, x32{}, knc{}, a{}, sve{};
+    if (defaults(VA_X86,x) || named_profile(VA_X86,"x86-32",x32) ||
+        named_profile(VA_X86,"x86-knc",knc) || defaults(VA_ARM,a) ||
+        named_profile(VA_ARM,"a64-sve",sve)) return __LINE__;
+    bytes wire;
+    // Knights Corner by name, also through the assembler.
+    operand z2{}, z6{}, z3{}, eax{}, ebx{};
+    if (x86::zmm(2,z2) || x86::zmm(6,z6) || x86::zmm(3,z3) || x86::gpr(0,32,eax) ||
+        x86::gpr(3,32,ebx)) return __LINE__;
+    instruction made;
+    if (x86::select_knc(knc,"vaddps",{z2,z6,z3},made,{3,VA_MVEX_CDAB,0,0}) || made.encode(0,wire) ||
+        wire!=bytes{0x62,0xf1,0x48,0x1b,0x58,0xd3}) return __LINE__;
+    {
+        x86::assembler code(knc);
+        result image;
+        if (code.emit_knc("vaddps",{z2,z6,z3},{3,VA_MVEX_CDAB,0,0}) || code.emit("ret") ||
+            code.emit_knc("undoc",{z2,z6})!=VA_UNSUPPORTED || code.size()!=2 ||
+            code.assemble(0,image) || image.output!=bytes{0x62,0xf1,0x48,0x1b,0x58,0xd3,0xc3})
+            return __LINE__;
+    }
+    // Rebuild a decoded record by name.
+    std::string_view name;
+    std::uint32_t flags{};
+    instruction locked, rebuilt;
+    decoder lock(x,{0xf0,0x48,0x0f,0xb1,0x0b});
+    if (lock.next(locked) || x86::select_query(locked,name,flags) || name!="cmpxchg" ||
+        flags!=VA_X86_LOCK) return __LINE__;
+    const auto &ops = locked.view().operands;
+    if (x86::select(x,name,{ops[0],ops[1]},rebuilt,flags) || rebuilt.view().code!=locked.view().code)
+        return __LINE__;
+    if (x86::select_query(made,name,flags)!=VA_UNSUPPORTED) return __LINE__;
+    // Effects coverage, MXCSR and x87 state.
+    instruction addps, fld, je, far, load;
+    decoder simd(x,{0x0f,0x58,0xc1}), x87(x,{0xd9,0xc0}), branch(x,{0x74,0x00}),
+        call(x32,{0x9a,0x78,0x56,0x34,0x12,0xcd,0xab}), rip(x,{0x48,0x8b,0x05,0x10,0,0,0});
+    if (simd.next(addps) || x87.next(fld) || branch.next(je) || call.next(far) || rip.next(load))
+        return __LINE__;
+    va_x86_effect_audit audit{};
+    va_x86_mxcsr m{};
+    va_x87_state st{};
+    if (addps.x86_audit(audit) || !audit.complete || audit.mxcsr.detail!=VA_X86_SOURCE_MXCSR ||
+        addps.x86_mxcsr(m) || !m.rounding || !(m.exceptions & VA_X86_MXCSR_PE) ||
+        addps.x87_state(st)!=VA_UNSUPPORTED || fld.x87_state(st) || st.control!=VA_X86_READ ||
+        fld.x86_mxcsr(m)!=VA_UNSUPPORTED) return __LINE__;
+    // Classifiers, traits and registers.
+    va_x86_traits t{};
+    std::uint8_t bits{};
+    if (far.x86_traits(t) || !t.far_pointer || t.far_selector!=0xabcd || t.far_offset!=0x12345678 ||
+        je.x86_traits(t) || t.condition!=4 || x86::inverse(t.condition)!=5 || t.condition_reads!=0x40 ||
+        je.x86_relative_target_bits(1,bits) || bits!=64) return __LINE__;
+    instruction wrmsr;
+    decoder msr(x,{0x0f,0x30});
+    if (msr.next(wrmsr) || wrmsr.x86_operation(VA_X86_FAMILY_SYSTEM,name) || name!="wrmsr" ||
+        wrmsr.x86_operation(VA_X86_FAMILY_STATE,name)!=VA_UNSUPPORTED) return __LINE__;
+    va_x86_register r{};
+    if (x86::register_info(static_cast<std::uint16_t>(ebx.value),r) || r.bits!=32 ||
+        r.register_class!=VA_X86_CLASS_GPR32 || r.index!=3) return __LINE__;
+    // Field-reporting encoding and spans with explicit listing options.
+    x86_field_summary fields{};
+    if (load.x86_encode_fields(0x1000,wire,fields) || wire.size()!=7 || fields.modrm!=2 ||
+        fields.displacement!=3 || fields.displacement_len!=4 || fields.ip!=0x1000) return __LINE__;
+    auto listing = x86::format_options(VA_INTEL);
+    listing.flags |= VA_X86_FMT_UPPERCASE_MNEMONICS;
+    formatted shown;
+    std::string text;
+    format_options names;
+    names.names.emplace(0x17, address_name{"data"});
+    if (load.render_with(shown,listing,names) || shown.text.rfind("MOV ",0)!=0 ||
+        shown.text.find("data")==std::string::npos || shown.spelling(shown.tokens.at(0))!="MOV" ||
+        load.format_with(text,listing) || text.rfind("MOV ",0)!=0) return __LINE__;
+    // Replay keeps the original span at its original address.
+    if (load.replay(0,wire) || wire!=bytes{0x48,0x8b,0x05,0x10,0,0,0} ||
+        load.replay(1,wire)!=VA_CONTEXT || made.replay(0,wire)!=VA_CONTEXT) return __LINE__;
+    // A64 selection by element arrangement.
+    operand z0{}, z1{}, zz2{}, p1{};
+    if (arm_z(0,z0) || arm_z(1,z1) || arm_z(2,zz2) || arm_p(1,p1)) return __LINE__;
+    instruction sum;
+    if (arm::select_arranged(sve,"add",{z0,z1,zz2},arm::uniform(32),sum) || sum.encode(0,wire) ||
+        wire!=bytes{0x20,0x00,0xa2,0x04}) return __LINE__;
+    arm::arrangement found{};
+    instruction again;
+    if (sum.arm_arrangement(found) || found.element_bits[1]!=32 ||
+        arm::select_arranged(sve,"add",{z0,z1,zz2},found,again) || again.view().code!=sum.view().code)
+        return __LINE__;
+    auto shifted = arm::with_shift(arm::with_predicate(arm::elements(32),VA_SVE_MERGE),8);
+    if (arm::select_arranged(sve,"cpy",{z0,p1,arm::signed_immediate(5)},arm::elements(32),again)!=VA_CONTEXT ||
+        arm::select_arranged(sve,"cpy",{z0,p1,arm::signed_immediate(5)},shifted,again) ||
+        again.encode(0,wire) || wire!=bytes{0xa0,0x60,0x91,0x05}) return __LINE__;
+    std::vector<std::uint32_t> codes, adds;
+    if (arm::scalable_forms(codes) || codes.size()<3000 || arm::scalable_forms("ADD",adds) ||
+        adds.size()<5 || !std::is_sorted(adds.begin(),adds.end())) return __LINE__;
+    {
+        arm::assembler code(sve);
+        result image;
+        constexpr std::uint32_t datum = 3;
+        if (code.emit_arranged("add",arm::uniform(32),{z0,z1,zz2}) ||
+            code.literal("ldr",arm::x(1),datum) || code.literal("prfm",arm::immediate(0),datum) ||
+            code.emit("ret") || code.bind(datum) || code.append(item::data({1,2,3,4,5,6,7,8})) ||
+            code.assemble(0x1000,image) || image.output.size()!=24) return __LINE__;
+        // LDR X1, #12 and PRFM PLDL1KEEP, #8 reach the datum at 0x1010.
+        if (!std::equal(image.output.begin()+4,image.output.begin()+12,
+                        bytes{0x61,0x00,0x00,0x58,0x40,0x00,0x00,0xd8}.begin())) return __LINE__;
+    }
+    // SME helpers.
+    operand tile{};
+    std::uint8_t index{};
+    bool accepted{};
+    instruction fmopa;
+    decoder sme(a,{0,0,0x80,0x80});
+    if (va_arm_sme_tile(5,&tile) || arm_sme_tile_index(static_cast<std::uint16_t>(tile.value),index) ||
+        index!=5 || sme.next(fmopa) || fmopa.arm_sme_accepts_length(256,accepted) || !accepted ||
+        fmopa.arm_sme_accepts_length(384,accepted) || accepted) return __LINE__;
+    // One-call relocation.
+    result moved, laid;
+    if (relocate({{x,{0x90,0xeb,0x00,0xc3},0x1000,0x2000}},moved) || moved.output!=bytes{0x90,0xeb,0x00,0xc3} ||
+        moved.map.size()!=3 || moved.map[1].ip!=0x2001 || moved.map[1].source_ip!=0x1001 ||
+        moved.records.empty()) return __LINE__;
+    decoder source(x,{0x90,0xeb,0x00,0xc3},0x1000);
+    block items{0x2000,{}};
+    for (const auto &i : source) items.items.push_back(item::emit(i));
+    if (source.last_status()!=VA_END || assemble({items},laid) || laid.output!=moved.output ||
+        laid.records.size()!=moved.records.size()) return __LINE__;
+    if (relocate({{x,{0x90,0xff},0,0}},moved)!=VA_TRUNCATED || moved.details.statement!=1) return __LINE__;
+    return 0;
+}
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -481,6 +608,10 @@ int main(int argc, char **argv) {
         if (!check_op_info()) return 489;
         if (!check_arm_effects()) return 490;
         if (!check_parity_additions()) return 491;
+        if (int line = check_closing_parity()) {
+            std::cerr << "closing parity check failed at line " << line << '\n';
+            return 492;
+        }
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};
