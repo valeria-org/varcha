@@ -15,8 +15,14 @@ pub(crate) const fn extension(op: u16, g: u8) -> u64 {
 /// The unary byte-wise bit reversal also admits XMM and writemasks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Bmm {
+    /// VBMACOR16X16X16 (EVEX NP map 6 80 W0): 16×16 bit-matrix multiply-accumulate
+    /// that combines with OR. YMM or ZMM only. Needs `AVX10_BMM`.
     MacOr,
+    /// VBMACXOR16X16X16 (EVEX NP map 6 80 W1): 16×16 bit-matrix multiply-accumulate
+    /// that combines with XOR. YMM or ZMM only. Needs `AVX10_BMM`.
     MacXor,
+    /// VBITREV (EVEX NP map 6 81 W0): reverse the bits of each byte. Accepts XMM,
+    /// YMM and ZMM and a writemask. Needs `AVX10_BMM`.
     BitReverse,
 }
 

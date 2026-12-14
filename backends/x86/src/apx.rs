@@ -557,10 +557,19 @@ pub fn conditional_move_effects(i: &Instruction<'_>, rflags: u32) -> Option<Effe
     Some(e)
 }
 
+/// JMPABS (REX2 A1 with a 64-bit immediate): jump to the absolute address
+/// `target`, which relocation keeps unless rebound. Requires 64-bit mode and
+/// [`APX`]; another profile returns an error.
 #[cfg(feature = "encode")]
 pub fn jmpabs(p: Profile, target: u64) -> Result<Instruction<'static>> {
     construct::make(p, JMPABS, forms::NONE, 8, REX2, &[Operand::Target(target)])
 }
+/// CFCMOVcc (EVEX map 4 40+cc): two-operand conditional move that suppresses
+/// memory faults when `cc` is false. A memory `src` selects the load form; a
+/// register `src` selects the store form, whose `dst` can be memory. The
+/// operation size is that of `dst`: 16, 32 or 64 bits. On a false condition no
+/// memory is accessed and a register destination receives zero. Requires
+/// [`APX`] in 64-bit mode.
 #[cfg(feature = "encode")]
 pub fn cfcmov(
     p: Profile,
@@ -578,6 +587,11 @@ pub fn cfcmov(
         &[dst, src],
     )
 }
+/// Three-operand CMOVcc or CFCMOVcc (EVEX map 4 40+cc with ND): `dst`
+/// receives `when_true` if `cc` holds and `when_false` otherwise.
+/// `suppress_faults` selects CFCMOVcc, which skips a memory `when_true` on a
+/// false condition; CMOVcc still reads it. The size is that of `dst`. Requires
+/// [`APX`] in 64-bit mode.
 #[cfg(feature = "encode")]
 pub fn cmov_ndd(
     p: Profile,
@@ -596,6 +610,9 @@ pub fn cmov_ndd(
         &[dst.into(), when_false.into(), when_true],
     )
 }
+/// SETZUcc (EVEX map 4 F2 40+cc with ZU): set the byte `dst` to 1 if `cc`
+/// holds, else 0. A register destination also has bits 63–8 zeroed. Requires
+/// [`APX`] in 64-bit mode.
 #[cfg(feature = "encode")]
 pub fn setzu(p: Profile, cc: Condition, dst: Operand<'_>) -> Result<Instruction<'static>> {
     construct::make(p, 0x440 + cc as u16, 4, 1, EVEX | ZU, &[dst])

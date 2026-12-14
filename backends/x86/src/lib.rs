@@ -76,6 +76,7 @@
 //! ```
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use varcha_core::{
     Effects, Error, Flow, Instruction, Memory, Operand, Profile, Result, State, Target,
