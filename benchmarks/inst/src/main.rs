@@ -92,6 +92,9 @@ fn check(s: &Stream) {
         let ip = ip(s) + at as u64;
         let inst = d.decode_inst(&s.bytes[at..], ip, true).unwrap_or_else(|e| panic!("{} #{k}: {e:?}", s.name));
         assert_eq!(inst.len(), w, "varcha {} #{k}", s.name);
+        let (mut next, mut next_ip) = (at, ip);
+        assert_eq!(d.decode_inst_next(&s.bytes, &mut next, &mut next_ip, true), Ok(inst));
+        assert_eq!((next, next_ip), (at + w, p.next_ip(ip, w as u64)), "cursor {} #{k}", s.name);
         let summary = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
         assert_eq!((summary.len, summary.code), (w, inst.code()), "summary {} #{k}", s.name);
         let (full, _) = x86::decode(p, &s.bytes[at..], ip, State::default(), true).unwrap();
@@ -158,6 +161,18 @@ fn inst(s: &Stream) -> u64 {
         black_box(&v);
         at += len;
         ip += len as u64;
+    }
+    sum
+}
+
+// The cursor form: the decoder advances the position and IP itself.
+fn inst_next(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        black_box(&v);
     }
     sum
 }
@@ -318,8 +333,9 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 11] = [
+    let jobs: [(&str, Job); 12] = [
         ("inst-widths", inst_widths),
+        ("inst-next", inst_next),
         ("summary-widths", summary_widths),
         ("compact-widths", compact_widths),
         ("summary", summary),

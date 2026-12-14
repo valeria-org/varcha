@@ -68,6 +68,44 @@ impl CompactDecoder {
     /// policy match `decode`.
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        Ok(self.decode_inst_len(bytes, ip, final_input)?.0)
+    }
+
+    /// Decode the instruction at `*position` in `bytes` into a packed
+    /// record, as `decode_inst`, and on success advance `position` past it
+    /// and `ip` by its length in the mode's address width. The next start
+    /// comes directly from the reader rather than from the record's
+    /// length field, so a decoding loop does not wait on packing it.
+    ///
+    /// ```
+    /// use varcha_x86::{CompactDecoder, DEFAULT};
+    /// let decoder = CompactDecoder::new(DEFAULT).unwrap();
+    /// let code = [0x48, 0x8b, 0x44, 0x24, 0x20, 0xc3];
+    /// let (mut position, mut ip) = (0, 0x1000);
+    /// let mov = decoder.decode_inst_next(&code, &mut position, &mut ip, true).unwrap();
+    /// assert_eq!((mov.mnemonic(), position, ip), ("mov", 5, 0x1005));
+    /// let ret = decoder.decode_inst_next(&code, &mut position, &mut ip, true).unwrap();
+    /// assert_eq!((ret.mnemonic(), position), ("ret", 6));
+    /// ```
+    #[inline(always)]
+    pub fn decode_inst_next(
+        &self,
+        bytes: &[u8],
+        position: &mut usize,
+        ip: &mut u64,
+        final_input: bool,
+    ) -> Result<Inst> {
+        let source = bytes.get(*position..).ok_or(Error::Range)?;
+        let (inst, len) = self.decode_inst_len(source, *ip, final_input)?;
+        *position += len;
+        *ip = self.profile.next_ip(*ip, len as u64);
+        Ok(inst)
+    }
+
+    // The record and its length. One-pass readers supply the length they
+    // measured, before it is packed into the record.
+    #[inline(always)]
+    fn decode_inst_len(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<(Inst, usize)> {
         let p = &self.profile;
         // A complete window holds any instruction, so the plain readers
         // need no length checks. Shorter inputs take the general path.
@@ -75,14 +113,18 @@ impl CompactDecoder {
             let w = Window::full(w, final_input);
             if p.mode == 64 {
                 if let Some((h, rex, mr)) = index::plain_with(p, w, |h, rex, mr| (h, rex, mr))? {
-                    return Ok(h.fill::<true>(p, w.bytes(), ip, rex, mr));
+                    return Ok((
+                        h.fill::<true>(p, w.bytes(), ip, rex, mr),
+                        usize::from(h.len),
+                    ));
                 }
             } else if let Some(h) = index::legacy::recognize(p, w)? {
                 let mr = w.at(usize::from(h.offset) + 1);
-                return Ok(h.fill::<false>(p, w.bytes(), ip, 0, mr));
+                return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
         }
-        self.extended_inst(bytes, ip, final_input)
+        let inst = self.extended_inst(bytes, ip, final_input)?;
+        Ok((inst, inst.len()))
     }
 
     // The same readers as `decode` and `extended`, each filling the record
@@ -167,7 +209,7 @@ impl CompactDecoder {
             |w| index::legacy::recognize(p, w),
         )?;
         match head {
-            Some(head) => Ok(head.bind(&self.profile, bytes, ip)),
+            Some(h) => Ok(h.bind(&self.profile, bytes, ip)),
             None => self.extended(bytes, ip, final_input),
         }
     }
@@ -247,51 +289,43 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<Summary> {
-        if self.profile.mode != 64 {
-            return self.legacy_summary(bytes, ip, position, final_input);
+        if let Some(h) = self.window_head(bytes, final_input)? {
+            return Ok(h.summary(&self.profile, ip, position));
         }
-        if bytes.len() < 16 {
-            return self.short_summary(bytes, ip, position, final_input);
+        self.other_summary(bytes, ip, position, final_input)
+    }
+
+    /// The plain head of a complete window in any mode. Both readers are
+    /// inline, so the head stays in registers.
+    #[inline(always)]
+    fn window_head(&self, bytes: &[u8], final_input: bool) -> Result<Option<Head>> {
+        let p = &self.profile;
+        let Some(w) = bytes.first_chunk() else {
+            return Ok(None);
+        };
+        let w = Window::full(w, final_input);
+        if p.mode == 64 {
+            index::plain_with(p, w, |h, _, _| h)
+        } else {
+            index::legacy::recognize(p, w)
         }
-        if let Some(h) = index::plain_full(&self.profile, bytes, final_input)? {
+    }
+
+    // Short inputs and every form outside the plain window readers.
+    #[inline(never)]
+    fn other_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+    ) -> Result<Summary> {
+        if bytes.len() < 16
+            && let Some(h) = plain(&self.profile, bytes, final_input)?
+        {
             return Ok(h.summary(&self.profile, ip, position));
         }
         self.extended_summary(bytes, ip, position, final_input)
-    }
-
-    #[inline(never)]
-    fn legacy_summary(
-        &self,
-        bytes: &[u8],
-        ip: u64,
-        position: usize,
-        final_input: bool,
-    ) -> Result<Summary> {
-        let p = &self.profile;
-        let head = index::legacy::with(
-            bytes,
-            final_input,
-            |w| index::legacy::recognize(p, w),
-            |w| index::legacy::recognize(p, w),
-        )?;
-        match head {
-            Some(h) => Ok(h.summary(&self.profile, ip, position)),
-            None => self.extended_summary(bytes, ip, position, final_input),
-        }
-    }
-
-    #[inline(never)]
-    fn short_summary(
-        &self,
-        bytes: &[u8],
-        ip: u64,
-        position: usize,
-        final_input: bool,
-    ) -> Result<Summary> {
-        match plain(&self.profile, bytes, final_input)? {
-            Some(h) => Ok(h.summary(&self.profile, ip, position)),
-            None => self.extended_summary(bytes, ip, position, final_input),
-        }
     }
 
     #[inline(never)]
