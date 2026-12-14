@@ -447,6 +447,17 @@ fn recipe(w: u32) -> Option<Form> {
     }
     Some(f)
 }
+/// The variable-field mask of the recipe for a word, for the selection
+/// catalog walk. A form ID is a word whose mask bits are all clear.
+#[cfg(feature = "asm")]
+pub(crate) fn form_mask(w: u32) -> Option<u32> {
+    recipe(w).map(|f| f.mask())
+}
+/// The canonical name of a form ID.
+#[cfg(feature = "asm")]
+pub(crate) fn form_name(code: u32) -> Option<&'static str> {
+    Op::from_code(code).form().map(|f| f.name)
+}
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let f = recipe(w).ok_or(Error::Unsupported)?;
     let args = f.args.map(|a| a.get(w));

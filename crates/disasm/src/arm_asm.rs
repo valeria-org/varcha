@@ -245,6 +245,30 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .map_err(|e| self.error(e))?;
         self.push(Statement::Reference(i, 1, label))
     }
+    /// Load a PC-relative literal at a label: LDR to a W, X or SIMD&FP
+    /// register, LDRSW to an X register, or PRFM with a hint number in
+    /// `Operand::Imm`. The datum must be word aligned within 1 MiB of
+    /// the load. Layout reports `Range` or `Alignment` otherwise. It does
+    /// not expand a literal load.
+    pub fn literal(&mut self, name: &str, rt: Operand<'_>, label: Label) -> Outcome<()> {
+        let i = arm::select(self.profile, 0, name, &[rt, Operand::Target(0)], None)
+            .map_err(|e| self.error(e))?;
+        let slot = i
+            .operands()
+            .iter()
+            .position(|o| {
+                matches!(
+                    o,
+                    Operand::Target(_)
+                        | Operand::Mem(crate::Memory {
+                            target: Some(_),
+                            ..
+                        })
+                )
+            })
+            .ok_or_else(|| self.error(Error::Operand))?;
+        self.push(Statement::Reference(i, slot, label))
+    }
     pub fn nop(&mut self) -> Outcome<()> {
         let i = arm::system::Hint::from_immediate(0)
             .ok_or_else(|| self.error(Error::Unsupported))?
