@@ -78,6 +78,16 @@ The counts are the same at each placement, with no other difference class. The k
 cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin relocate_compare -- target\inputs
 ```
 
+### Encoding each instruction once
+
+Layout sizes a statement by encoding it. Each map entry holds the [`Scratch`](../../crates/layout/src/lib.rs) storage of its statement, which keeps the last encoding of up to 16 bytes, and the final emission copies those bytes instead of encoding the instruction again. A layout whose sizes settle therefore encodes each instruction once where it can:
+
+* An instruction without a relative branch target or IP-relative operand encodes to the same bytes at any address (`Engine::position_independent`). Layout encodes it while it builds the map, and keeps that encoding unless the instruction is widened or expanded.
+* An instruction with one such target encodes to the same bytes wherever it and its target move by the same amount (`Engine::translation_invariant`). Layout notes the statement that the target follows and the distance to it. A later pass encodes the instruction again only when that distance has changed, for example across an instruction whose length changed, or when the target stays outside the moved code while the instruction moves.
+* References to labels, groups, other targets and encodings longer than 16 bytes, such as long expansions, are encoded in every pass, and emission copies the last pass's bytes when they fit or encodes once more.
+
+The results do not change: the bytes are those that encoding at the final place gives, and a [layout test](../../crates/layout/src/lib.rs) compares layout with these rules against layout that encodes every instruction in every pass, and every emitted instruction against its prepared statement encoded at its final place. On the four C4 streams `relocate` now encodes 1.00, 1.014, 1.007 and 1.00 times per instruction (mixed, backend, C++, held-out), against 2.00, 2.245, 2.157 and 2.00 before: the backend and C++ streams take a second sizing pass, in which 1,415 and 540 instructions with a moved distance are encoded again. See the [fifth C4 round](../../benchmarks/c4/README.md#fifth-round-14-december-2026) for the cost.
+
 ### LLVM comparison
 
 The ignored test assembles each absolute kind with LLVM MC 21.1.0 and links it with LLD 21.1.0 into a flat binary at several bases, with the label 0, 128 or 4,096 bytes after or before the instruction. It covers 16 instructions in 16-bit code, 16 in 32-bit code and 15 in 64-bit code: ModRM and moffs loads and stores, MOV, PUSH and MOV r/m immediates, MOVABS and the four far pointer forms. Both engines produced identical bytes for 384, 312 and 396 programs. For 72 32-bit and 204 64-bit programs LLD reported a relocation out of range and Varcha reported `Range`. Eight branch programs per legacy mode that wrap the IP within a block match LLVM's bytes for the same program at an unwrapped base.

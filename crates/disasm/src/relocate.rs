@@ -223,6 +223,12 @@ pub struct Relocated {
 /// The slots are scratch storage: afterwards they hold the decoded
 /// statements, whose x86 effects are not computed. Use
 /// [CodeBlock::decode_in] for complete records.
+///
+/// Each map entry also holds the [Scratch] storage of its instruction. An
+/// x86 instruction without relative targets is encoded once, while its map
+/// entry is built. One with a relative branch or IP-relative operand is
+/// encoded in the first sizing pass and again only when a later pass
+/// changes the distance to its target. The output copies those encodings.
 pub fn relocate<'a>(
     input: CodeBlock<'a>,
     slots: &mut [Statement<'a>],

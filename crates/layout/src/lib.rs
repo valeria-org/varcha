@@ -1,7 +1,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-//! Caller-owned block layout. Maps double as scratch storage.
+//! Caller-owned block layout. Maps double as scratch storage: each
+//! [Mapping] carries the [Scratch] storage of its statement, in which layout
+//! keeps the encoding it found while sizing, so that the final emission
+//! copies it instead of encoding the instruction again.
 use varcha_core::*;
 
 /// A symbolic address, identified by number. Its address is the place of
@@ -210,6 +213,79 @@ pub struct Mapping {
     /// Position within the statement's group. Zero for the leader and for
     /// standalone statements.
     pub group_index: u8,
+    /// Layout's working storage for the statement. See [Scratch].
+    pub scratch: Scratch,
+}
+/// The per-statement working storage that layout keeps in each [Mapping].
+///
+/// While sizing, layout encodes each instruction into its entry's storage
+/// instead of only measuring it, and notes facts about the statement that
+/// later passes would otherwise read the statement again for. The final
+/// emission copies the stored bytes, so that a layout whose sizes settle
+/// in one pass encodes each instruction once. Layout resets the storage
+/// with the rest of the entry. It holds nothing for callers: it compares
+/// equal to every other value, so it never affects the equality of two
+/// mappings, and it formats as `Scratch`.
+#[derive(Clone, Copy, Default)]
+pub struct Scratch {
+    /// The latest encoding of the statement, when [Scratch::STORED] is set.
+    bytes: [u8; Scratch::CAPACITY],
+    /// The length of `bytes`.
+    len: u8,
+    flags: u8,
+    /// With [Scratch::TARGET], the entry of the statement that the moving
+    /// target of a [Scratch::RELATIVE] instruction followed when `bytes`
+    /// were encoded, and the distance from the instruction's address to
+    /// that statement's address then.
+    target: u32,
+    distance: i32,
+}
+impl Scratch {
+    /// Bytes stored per statement. A longer encoding, such as a long
+    /// expansion, is encoded again when it is emitted.
+    const CAPACITY: usize = 16;
+    /// The statement is an Instruction or Reference.
+    const INSTRUCTION: u8 = 1;
+    /// An Instruction without control or PC-relative targets whose
+    /// encoding and its success depend on neither its address nor other
+    /// statements, as [Engine::position_independent] reports, and that
+    /// relocation does not redirect. Layout encodes it while it builds the
+    /// map, and keeps that encoding as long as the statement is neither
+    /// widened nor expanded.
+    const FIXED: u8 = 2;
+    /// `bytes` holds the latest encoding.
+    const STORED: u8 = 4;
+    /// A moved Instruction in a 64-bit address space with one moving
+    /// target, which follows a moved statement or stays, and whose
+    /// encoding depends on its address only through the distance to that
+    /// target, as [Engine::translation_invariant] reports. While the
+    /// distance stays, so does its encoding.
+    const RELATIVE: u8 = 8;
+    /// `target` and `distance` describe the stored encoding.
+    const TARGET: u8 = 16;
+
+    /// Store the `len` bytes of an encoding.
+    fn store(&mut self, bytes: [u8; Scratch::CAPACITY], len: usize) {
+        self.bytes = bytes;
+        self.len = len as u8;
+        self.flags |= Scratch::STORED;
+    }
+
+    /// Whether every flag of `flags` is set.
+    fn has(&self, flags: u8) -> bool {
+        self.flags & flags == flags
+    }
+}
+impl PartialEq for Scratch {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for Scratch {}
+impl core::fmt::Debug for Scratch {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Scratch")
+    }
 }
 /// A layout error and the statement it concerns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,9 +316,12 @@ fn problem(statement: usize, reason: Error) -> Failure {
 /// expand nothing, form no groups and accept every move.
 pub trait Engine {
     /// Encode `i` at output address `ip` into `output` and return the number
-    /// of bytes written. With an empty `output`, report `Capacity` with the
-    /// exact, nonzero length instead, which layout uses to size the
-    /// statement. `Range`, or `Alignment` where [Engine::widens_alignment]
+    /// of bytes written. With an `output` shorter than the encoding, empty
+    /// included, report `Capacity` with the exact, nonzero length instead
+    /// and leave any other result as it would be with room. Layout sizes a
+    /// statement by encoding it into its [Scratch] storage, which holds
+    /// short encodings, and learns the length of a longer one from
+    /// `Capacity`. `Range`, or `Alignment` where [Engine::widens_alignment]
     /// allows, lets layout widen or expand the statement. `map` is the
     /// placement of the current pass.
     fn encode(
@@ -288,8 +367,8 @@ pub trait Engine {
         None
     }
     /// Encode `i` as the sequence `kind` at output address `ip` into `out`
-    /// and return the number of bytes written. As for [Engine::encode], an
-    /// empty `out` reports `Capacity` with the exact length. The default
+    /// and return the number of bytes written. As for [Engine::encode], a
+    /// short `out` reports `Capacity` with the exact length. The default
     /// reports `Unsupported`.
     fn expand(
         &self,
@@ -350,9 +429,20 @@ pub trait Engine {
     }
     /// True when neither the encoding of `i` nor its success can depend on
     /// its address or on other statements. After a pass in which every
-    /// statement encoded, layout keeps the size of such an instruction
-    /// without encoding it again until the final emission.
+    /// statement encoded, layout keeps the size and stored encoding of such
+    /// an instruction without encoding it again. Layout asks once per
+    /// statement and layout call.
     fn position_independent(&self, _i: &Instruction<'_>) -> bool {
+        false
+    }
+    /// True when `i`, a source instruction with one direct or PC-relative
+    /// target, encodes to the same bytes with the same success after its
+    /// address and that target move by the same amount, and depends on no
+    /// other statement. Layout then keeps the stored encoding of a moved
+    /// `i` whose target follows a moved statement for as long as the
+    /// distance between the two stays. Layout asks once per statement and
+    /// layout call.
+    fn translation_invariant(&self, _i: &Instruction<'_>) -> bool {
         false
     }
     /// Return zero for standalone instructions, or the number of fixed-width
@@ -554,24 +644,41 @@ fn label_address(map: &[Mapping], symbols: &[Symbol], label: Label, mask: u64) -
 }
 
 /// The new address of a control target that relocation redirects.
-fn moved(map: &[Mapping], target: u64, sorted: Option<usize>, mask: u64) -> Result<u64> {
-    let new = resolve_in(map, target, sorted)?;
+/// Also returns the entry that the target follows, unless the target
+/// stays or wraps.
+fn moved(
+    map: &[Mapping],
+    target: u64,
+    sorted: Option<usize>,
+    mask: u64,
+) -> Result<(u64, Option<usize>)> {
+    let (new, k) = search::<_, true>(map, target, sorted, (target, None), |k, point| {
+        (point.ip, Some(k))
+    })?;
     if new <= mask {
-        return Ok(new);
+        return Ok((new, k));
     }
-    beyond::<true>(map, target, sorted, mask)
+    Ok((beyond::<true>(map, target, sorted, mask)?, None))
 }
 
 /// The new address of a data address that relocation redirects: the moved
 /// place of the instruction starting there, or the address itself. Out of
 /// line, so that the branch path of [prepare_in] stays small.
+/// As [moved], the entry included.
 #[inline(never)]
-fn moved_data(map: &[Mapping], target: u64, sorted: Option<usize>, mask: u64) -> Result<u64> {
-    let new = search::<_, false>(map, target, sorted, target, |_, point| point.ip)?;
+fn moved_data(
+    map: &[Mapping],
+    target: u64,
+    sorted: Option<usize>,
+    mask: u64,
+) -> Result<(u64, Option<usize>)> {
+    let (new, k) = search::<_, false>(map, target, sorted, (target, None), |k, point| {
+        (point.ip, Some(k))
+    })?;
     if new <= mask {
-        return Ok(new);
+        return Ok((new, k));
     }
-    beyond::<false>(map, target, sorted, mask)
+    Ok((beyond::<false>(map, target, sorted, mask)?, None))
 }
 
 /// As [moved] for a narrow layout whose new address lies past the end of
@@ -606,6 +713,18 @@ fn absolute_memory(op: &Operand<'_>) -> bool {
             target: None,
             ..
         })
+    )
+}
+/// A direct target or a PC-relative memory target, which relocation and
+/// labels can move.
+fn moves(op: &Operand<'_>) -> bool {
+    matches!(
+        op,
+        Operand::Target(_)
+            | Operand::Mem(Memory {
+                target: Some(_),
+                ..
+            })
     )
 }
 fn promote(engine: &impl Engine, i: &mut Instruction<'_>, policy: BranchPolicy) -> bool {
@@ -650,23 +769,27 @@ fn prepare_in<'a>(
     redirects: bool,
 ) -> Result<Instruction<'a>> {
     let mut i = s.instruction().ok_or(Error::Invalid)?;
-    prepare_edit(engine, &s, &mut i, m, map, options, sorted, redirects)?;
+    prepare_edit(
+        engine, &s, &mut i, &m, map, options, sorted, redirects, &mut None,
+    )?;
     Ok(i)
 }
 
 /// [prepare_in] on `i`, a copy of the instruction of `s`, in place. The
 /// passes edit one scratch copy, so the 300-byte record is not moved again
-/// through results and wrappers.
+/// through results and wrappers. `found` receives the entry that a moved
+/// target follows, for a statement with one moving target.
 #[allow(clippy::too_many_arguments)]
 fn prepare_edit<'a>(
     engine: &impl Engine,
     s: &Statement<'a>,
     i: &mut Instruction<'a>,
-    m: Mapping,
+    m: &Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
     redirects: bool,
+    found: &mut Option<usize>,
 ) -> Result<()> {
     if m.source.is_some() && m.group_len == 0 {
         engine.moving(i)?;
@@ -697,11 +820,13 @@ fn prepare_edit<'a>(
         let data = engine.follows_data(i);
         for operand in &mut i.operands {
             match operand {
-                Operand::Target(target) if control => *target = moved(map, *target, sorted, mask)?,
+                Operand::Target(target) if control => {
+                    (*target, *found) = moved(map, *target, sorted, mask)?
+                }
                 Operand::Mem(Memory {
                     target: Some(target),
                     ..
-                }) if data => *target = moved_data(map, *target, sorted, mask)?,
+                }) if data => (*target, *found) = moved_data(map, *target, sorted, mask)?,
                 _ => (),
             }
         }
@@ -727,7 +852,7 @@ fn follow_addresses(
             continue;
         }
         if let Some(address) = engine.moved_address(i, k) {
-            let new = moved_data(map, address, sorted, mask)?;
+            let (new, _) = moved_data(map, address, sorted, mask)?;
             if new != address {
                 engine.bind_address(i, k, new)?
             }
@@ -744,14 +869,15 @@ fn edited<'r, 'a>(
     s: &Statement<'a>,
     stored: &Instruction<'a>,
     scratch: &'r mut Option<Instruction<'a>>,
-    m: Mapping,
+    m: &Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
     redirects: bool,
+    found: &mut Option<usize>,
 ) -> Result<&'r Instruction<'a>> {
     let i = scratch.insert(*stored);
-    prepare_edit(engine, s, i, m, map, options, sorted, redirects)?;
+    prepare_edit(engine, s, i, m, map, options, sorted, redirects, found)?;
     Ok(i)
 }
 
@@ -766,57 +892,53 @@ fn prepared_with<'r, 'a>(
     engine: &impl Engine,
     s: &'r Statement<'a>,
     scratch: &'r mut Option<Instruction<'a>>,
-    m: Mapping,
+    m: &Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
     redirects: bool,
+    found: &mut Option<usize>,
 ) -> Result<&'r Instruction<'a>> {
     if redirects
         && m.source.is_some()
         && let Statement::Instruction(i) = s
         && follows_address(engine, i)
     {
-        return edited(engine, s, i, scratch, m, map, options, sorted, true);
+        return edited(engine, s, i, scratch, m, map, options, sorted, true, found);
     }
-    prepared(engine, s, scratch, m, map, options, sorted)
+    prepared(engine, s, scratch, m, map, options, sorted, found)
 }
 
 /// As [prepare_in] for a statement whose absolute data addresses do not move.
+#[allow(clippy::too_many_arguments)]
 fn prepared<'r, 'a>(
     engine: &impl Engine,
     s: &'r Statement<'a>,
     scratch: &'r mut Option<Instruction<'a>>,
-    m: Mapping,
+    m: &Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
+    found: &mut Option<usize>,
 ) -> Result<&'r Instruction<'a>> {
     let stored = match s {
         Statement::Instruction(i) => i,
         Statement::Reference(i, ..) => {
-            return edited(engine, s, i, scratch, m, map, options, sorted, false);
+            return edited(engine, s, i, scratch, m, map, options, sorted, false, found);
         }
         _ => return Err(Error::Invalid),
     };
     if options.branches.relax() && m.group_len == 0
         || m.widened
         || m.source.is_some()
-            && stored.operands.iter().any(|op| {
-                matches!(
-                    op,
-                    Operand::Target(_)
-                        | Operand::Mem(Memory {
-                            target: Some(_),
-                            ..
-                        })
-                )
-            })
+            && stored.operands.iter().any(moves)
             // Without a moving operand of the kind found, prepare_in only
             // copies the instruction.
             && (engine.control_target(stored) || engine.follows_data(stored))
     {
-        return edited(engine, s, stored, scratch, m, map, options, sorted, false);
+        return edited(
+            engine, s, stored, scratch, m, map, options, sorted, false, found,
+        );
     }
     if m.source.is_some() && m.group_len == 0 {
         engine.moving(stored)?;
@@ -889,7 +1011,7 @@ pub fn layout(
 fn emit_statement(
     engine: &impl Engine,
     i: &Instruction<'_>,
-    point: Mapping,
+    point: &Mapping,
     map: &[Mapping],
     out: &mut [u8],
 ) -> Result<usize> {
@@ -1053,8 +1175,12 @@ pub fn layout_with(
     // Whether a moved statement has an absolute data address the engine
     // redirects. Otherwise passes look for control targets only.
     let mut redirects = false;
+    let relax = options.branches.relax();
     for (n, s) in items(blocks) {
         let mut m = Mapping::default();
+        // Whether the engine redirects an absolute data address of this
+        // moved statement.
+        let mut follows = false;
         match s {
             &Statement::Bind(label) => {
                 if map[..n].iter().any(|e| e.label == Some(label))
@@ -1070,7 +1196,14 @@ pub fn layout_with(
             Statement::Align { .. } => aligned = true,
             Statement::Data(bytes) => m.len = bytes.len(),
             Statement::Instruction(i) | Statement::Reference(i, ..) => {
-                narrow |= address_mask(s) != Some(u64::MAX);
+                let wide = address_mask(s) == Some(u64::MAX);
+                narrow |= !wide;
+                // One scan finds absolute data addresses and moving targets.
+                let (mut absolute, mut targets) = (false, 0);
+                for op in &i.operands {
+                    absolute |= absolute_memory(op);
+                    targets += usize::from(moves(op));
+                }
                 // Only a relaxing layout estimates from a shortened copy.
                 let mut initial = None;
                 let mut shortened = false;
@@ -1113,13 +1246,44 @@ pub fn layout_with(
                     sorted &= after && original != 0;
                     source_end = source_end.max(i.ip + original as u64);
                     m.source = Some((i.ip, original));
-                    // Branch-free: most decoded statements have no such operand.
-                    if i.operands
-                        .iter()
-                        .fold(false, |a, op| a | absolute_memory(op))
-                    {
-                        redirects |=
+                    if absolute {
+                        // A redirected absolute address can follow another
+                        // statement, and must then fit its field at that
+                        // statement's final place.
+                        follows =
                             matches!(s, Statement::Instruction(_)) && follows_address(engine, i);
+                        redirects |= follows;
+                    }
+                }
+                m.scratch.flags = Scratch::INSTRUCTION;
+                let plain = !follows && matches!(s, Statement::Instruction(_));
+                if plain
+                    && targets == 1
+                    && wide
+                    && m.source.is_some()
+                    && i.operands.iter().any(|op| match op {
+                        Operand::Target(_) => engine.control_target(i),
+                        Operand::Mem(Memory {
+                            target: Some(_), ..
+                        }) => engine.follows_data(i),
+                        _ => false,
+                    })
+                    && engine.translation_invariant(i)
+                {
+                    m.scratch.flags |= Scratch::RELATIVE;
+                }
+                if plain && targets == 0 && engine.position_independent(i) {
+                    m.scratch.flags |= Scratch::FIXED;
+                    // The result of the first sizing pass, while the
+                    // statement is in cache: prepared() would only check
+                    // the move, and the place does not matter. A failure is
+                    // left to that pass, which reports it in order.
+                    let mut bytes = [0u8; Scratch::CAPACITY];
+                    if !relax
+                        && (m.source.is_none() || engine.moving(i).is_ok())
+                        && let Ok(len @ 1..) = engine.encode(i, i.ip, &mut bytes, &map[..n])
+                    {
+                        m.scratch.store(bytes, len);
                     }
                 }
             }
@@ -1149,17 +1313,12 @@ pub fn layout_with(
         }
     }
     let explicit_groups = mark_groups(engine, blocks, map)?;
-    // Set after a pass in which every statement encoded. The size of a
-    // position-independent instruction then stays as that pass found it.
+    // Set after a pass in which every statement encoded. The size and
+    // stored encoding of a fixed instruction then stay as that pass found
+    // them, as long as layout has not widened or expanded it.
     let mut settled = false;
-    // A redirected absolute address can follow another statement, and
-    // must then fit its field at that statement's final place.
-    let reusable = |s: &Statement<'_>, m: Mapping| {
-        matches!(s, Statement::Instruction(i) if engine.position_independent(i)
-            && !(redirects && m.source.is_some() && follows_address(engine, i)))
-            && m.expansion == Expansion::None
-            && !m.widened
-            && !options.branches.relax()
+    let reusable = |m: &Mapping| {
+        m.scratch.has(Scratch::FIXED) && m.expansion == Expansion::None && !m.widened && !relax
     };
     // A branch can widen once, then expand. Recompute sizes and alignment
     // before promotion so an unsettled preceding statement cannot force it.
@@ -1204,23 +1363,61 @@ pub fn layout_with(
                 }
                 continue;
             }
-            if stored(s).is_none() || settled && reusable(s, map[n]) {
+            // The map alone tells which statements to skip, so that a pass
+            // reads only the statements it encodes.
+            let m = &mut map[n];
+            if !m.scratch.has(Scratch::INSTRUCTION) {
                 continue;
             }
+            if reusable(m) {
+                if m.scratch.has(Scratch::STORED) {
+                    // Encoded while building the map.
+                    let len = usize::from(m.scratch.len);
+                    changed |= len != m.len;
+                    m.len = len;
+                    continue;
+                }
+                if settled {
+                    continue;
+                }
+            }
+            // The search for a moved target starts at the entry it followed.
+            let mut hint = n;
+            if m.scratch.has(Scratch::RELATIVE | Scratch::TARGET)
+                && m.expansion == Expansion::None
+                && !m.widened
+                && !relax
+            {
+                hint = m.scratch.target as usize;
+                // Still as far from its target as when it was stored.
+                if m.scratch.has(Scratch::STORED)
+                    && map[hint].ip.wrapping_sub(map[n].ip) as i64
+                        == i64::from(map[n].scratch.distance)
+                {
+                    continue;
+                }
+            }
+            let mut found = None;
             let i = prepared_with(
                 engine,
                 s,
                 &mut scratch,
-                map[n],
+                &map[n],
                 map,
                 options,
-                sorted.then_some(n),
+                sorted.then_some(hint),
                 redirects,
+                &mut found,
             )
             .map_err(|e| problem(n, e))?;
-            let len = match emit_statement(engine, i, map[n], map, &mut []) {
-                Err(Error::Capacity(len)) if len > 0 => len,
+            // Encode into the entry's storage, which emission copies. A
+            // longer encoding reports its length.
+            let mut bytes = [0u8; Scratch::CAPACITY];
+            let (len, stored) = match emit_statement(engine, i, &map[n], map, &mut bytes) {
+                Ok(len) if len > 0 => (len, true),
+                Err(Error::Capacity(len)) if len > 0 => (len, false),
                 Err(reason @ (Error::Range | Error::Alignment)) => {
+                    map[n].scratch.flags &= !(Scratch::STORED | Scratch::TARGET);
                     pending.get_or_insert(problem(n, reason));
                     if (reason == Error::Range || engine.widens_alignment(i))
                         && options.branches != BranchPolicy::Exact
@@ -1248,8 +1445,24 @@ pub fn layout_with(
                 Err(e) => return Err(problem(n, e)),
                 Ok(_) => return Err(problem(n, Error::Invalid)),
             };
-            if len != map[n].len {
-                map[n].len = len;
+            // The entry that the target followed, and the distance to it.
+            let follow = found.filter(|_| stored).and_then(|k| {
+                let distance = map[k].ip.wrapping_sub(map[n].ip) as i64;
+                Some((u32::try_from(k).ok()?, i32::try_from(distance).ok()?))
+            });
+            let m = &mut map[n];
+            m.scratch.flags &= !(Scratch::STORED | Scratch::TARGET);
+            if stored {
+                m.scratch.store(bytes, len);
+                if let Some((k, distance)) = follow
+                    && m.scratch.has(Scratch::RELATIVE)
+                {
+                    (m.scratch.target, m.scratch.distance) = (k, distance);
+                    m.scratch.flags |= Scratch::TARGET;
+                }
+            }
+            if len != m.len {
+                m.len = len;
                 changed = true
             }
         }
@@ -1312,12 +1525,28 @@ pub fn layout_with(
         if size > out.len() {
             return Err(problem(count, Error::Capacity(size)));
         }
+        // Every instruction that this pass encoded holds the encoding of
+        // its final place, and every fixed one that it skipped holds that
+        // of an earlier pass, which does not depend on the place.
         let mut scratch = None;
         for (n, s) in items(blocks) {
-            let m = map[n];
+            let m = &map[n];
             if m.group_len != 0 {
                 if m.group_index == 0 {
                     emit_group(engine, blocks, n, map, options, sorted, out)?;
+                }
+                continue;
+            }
+            if m.scratch.has(Scratch::STORED) {
+                let (at, len) = (m.offset, m.len);
+                // A whole slot is one fixed-size copy. Its tail lies in the
+                // place of later statements, which are written after it.
+                match out
+                    .get_mut(at..at + Scratch::CAPACITY)
+                    .filter(|_| at + Scratch::CAPACITY <= size)
+                {
+                    Some(dst) => dst.copy_from_slice(&m.scratch.bytes),
+                    None => out[at..at + len].copy_from_slice(&m.scratch.bytes[..len]),
                 }
                 continue;
             }
@@ -1336,6 +1565,7 @@ pub fn layout_with(
                         options,
                         sorted.then_some(n),
                         redirects,
+                        &mut None,
                     )
                     .map_err(|e| problem(n, e))?;
                     let written =
@@ -1420,6 +1650,203 @@ impl<'buf, 'a> Assembler<'buf, 'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test engine with an x86-like shape. Code 1 is a plain instruction
+    /// of `Imm` bytes, code 2 a short branch that widens to code 3, code 4
+    /// a PC-relative load of 3 bytes that takes 18, more than layout
+    /// stores, when its target lies further, and code 5 a 20-byte plain
+    /// instruction. Without `hooks` it reports neither
+    /// position independence nor translation invariance, so layout encodes
+    /// every instruction in every pass, as before it kept encodings.
+    struct Mock {
+        hooks: bool,
+    }
+    impl Engine for Mock {
+        fn encode(
+            &self,
+            i: &Instruction<'_>,
+            ip: u64,
+            output: &mut [u8],
+            _map: &[Mapping],
+        ) -> Result<usize> {
+            let mut b = [0u8; 24];
+            b[0] = i.code as u8;
+            let target = |k: usize| match i.operands[k] {
+                Operand::Target(t) => t,
+                Operand::Mem(Memory {
+                    target: Some(t), ..
+                }) => t,
+                _ => 0,
+            };
+            let n = match i.code {
+                1 => match i.operands[0] {
+                    Operand::Imm(len @ 1..=12) => {
+                        b[1..len as usize].fill(len as u8);
+                        len as usize
+                    }
+                    _ => return Err(Error::Operand),
+                },
+                2 => {
+                    let d = target(0).wrapping_sub(ip.wrapping_add(2)) as i64;
+                    b[1] = i8::try_from(d).map_err(|_| Error::Range)? as u8;
+                    2
+                }
+                4 => {
+                    let d = target(0).wrapping_sub(ip.wrapping_add(3)) as i64;
+                    if let Ok(d) = i8::try_from(d) {
+                        b[1] = d as u8;
+                        3
+                    } else {
+                        b[1..9].copy_from_slice(&target(0).to_le_bytes());
+                        18
+                    }
+                }
+                3 => {
+                    let d = target(0).wrapping_sub(ip.wrapping_add(5)) as i64;
+                    let d = i32::try_from(d).map_err(|_| Error::Range)?;
+                    b[1..5].copy_from_slice(&d.to_le_bytes());
+                    5
+                }
+                5 => {
+                    b[1..20].fill(5);
+                    20
+                }
+                _ => return Err(Error::Invalid),
+            };
+            varcha_core::emit(output, &b[..n])
+        }
+        fn promote(&self, i: &mut Instruction<'_>) -> bool {
+            i.code == 2 && {
+                i.code = 3;
+                true
+            }
+        }
+        fn control_target(&self, _: &Instruction<'_>) -> bool {
+            true
+        }
+        fn follows_data(&self, _: &Instruction<'_>) -> bool {
+            true
+        }
+        fn position_independent(&self, i: &Instruction<'_>) -> bool {
+            self.hooks && matches!(i.code, 1 | 5)
+        }
+        fn translation_invariant(&self, _: &Instruction<'_>) -> bool {
+            self.hooks
+        }
+    }
+
+    /// Layout with stored encodings, fixed and relative instructions gives
+    /// the same result, map and output as layout that encodes every
+    /// instruction in every pass, and every emitted instruction is the
+    /// encoding of its prepared statement at its final place. The sources
+    /// have other lengths than their encodings, so sizes change between
+    /// passes, and branches must widen when blocks move far.
+    #[test]
+    fn stored_encodings_match_encoding_every_pass() {
+        let mut seed = 0x853c_49e6_748f_ea9bu64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let profile = Profile::new(Target::X86, 64);
+        let source = [0x90u8; 4096];
+        let mut outcomes = [0usize; 2];
+        for round in 0..400 {
+            let count = 1 + (next() % 60) as usize;
+            let ip = 0x10_0000 + next() % 0x1000;
+            // The source spans, each of one to eight bytes.
+            let mut spans = [(0u64, 0usize); 60];
+            let mut at = ip;
+            for span in &mut spans[..count] {
+                let len = 1 + (next() % 8) as usize;
+                *span = (at, len);
+                at += len as u64;
+            }
+            let mut slots = [Statement::Data(&[]); 64];
+            let mut used = 0;
+            for (k, &(at, len)) in spans[..count].iter().enumerate() {
+                let kind = 1 + next() % 5;
+                let target = if next() % 4 == 0 {
+                    // Outside the block, near or far.
+                    ip.wrapping_add(next() % 0x300).wrapping_sub(0x100)
+                } else {
+                    spans[(next() % count as u64) as usize].0
+                };
+                let mut i = Instruction::new(profile, at, &source[..len], kind as u32, "op");
+                i.operands[0] = match kind {
+                    1 => Operand::Imm(1 + next() % 12),
+                    2 | 3 => Operand::Target(target),
+                    4 => Operand::Mem(Memory {
+                        target: Some(target),
+                        ..Memory::default()
+                    }),
+                    _ => Operand::None,
+                };
+                slots[used] = Statement::Instruction(i);
+                used += 1;
+                if round % 5 == 0 && k == count / 2 {
+                    slots[used] = Statement::Data(&source[..3]);
+                    used += 1;
+                }
+            }
+            let base = match round % 3 {
+                0 => ip,
+                1 => ip + 0x40 + next() % 0x100,
+                _ => ip + 0x1_0000_0000,
+            };
+            let blocks = [Block {
+                base,
+                statements: &slots[..used],
+            }];
+            let branches = if round % 4 == 3 {
+                BranchPolicy::Exact
+            } else {
+                BranchPolicy::Widen
+            };
+            let options = Options {
+                branches,
+                symbols: &[],
+            };
+            let mut maps = [[Mapping::default(); 64]; 2];
+            let mut outs = [[0xccu8; 2048]; 2];
+            let [ra, rb] = [true, false].map(|hooks| {
+                let k = usize::from(!hooks);
+                layout_with(
+                    &Mock { hooks },
+                    &blocks,
+                    &mut maps[k],
+                    &mut outs[k],
+                    options,
+                )
+            });
+            assert_eq!(ra, rb, "round {round}");
+            assert_eq!(outs[0], outs[1], "round {round}");
+            if let Ok(size) = ra {
+                outcomes[0] += 1;
+                assert_eq!(maps[0][..used], maps[1][..used], "round {round}");
+                let map = &maps[0][..used];
+                for (n, s) in blocks[0].statements.iter().enumerate() {
+                    let Statement::Instruction(_) = s else {
+                        continue;
+                    };
+                    let m = map[n];
+                    let i = prepare(&Mock { hooks: false }, *s, m, map, options).unwrap();
+                    let mut bytes = [0u8; 24];
+                    let len = Mock { hooks: false }
+                        .encode(&i, m.ip, &mut bytes, map)
+                        .unwrap();
+                    assert_eq!(&bytes[..len], &outs[0][m.offset..m.offset + m.len]);
+                }
+                assert!(size <= 2048);
+            } else {
+                outcomes[1] += 1;
+            }
+        }
+        // Both successful and failing layouts occur.
+        assert!(outcomes[0] > 100 && outcomes[1] > 20, "{outcomes:?}");
+    }
 
     /// The hinted search finds the last sourced entry at or below the
     /// target from every hint, with and without entries lacking a source.

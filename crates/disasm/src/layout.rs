@@ -1,6 +1,6 @@
 use super::*;
 pub use varcha_layout::{
-    Assembler, Block, BranchPolicy, Expansion, Failure, Label, Mapping, Options, Outcome,
+    Assembler, Block, BranchPolicy, Expansion, Failure, Label, Mapping, Options, Outcome, Scratch,
     Statement, Symbol,
 };
 #[cfg(feature = "arm")]
@@ -238,6 +238,11 @@ impl varcha_layout::Engine for Driver<'_> {
                         })
                 )
             })
+    }
+    fn translation_invariant(&self, i: &Instruction<'_>) -> bool {
+        // A relative branch or IP-relative field holds the target minus the
+        // next IP, and nothing else in an x86 encoding uses the address.
+        i.profile.target == Target::X86
     }
     fn follows_data(&self, i: &Instruction<'_>) -> bool {
         // RIP- and EIP-relative targets follow a moved instruction start,
