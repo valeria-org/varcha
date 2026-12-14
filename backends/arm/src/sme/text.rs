@@ -1,29 +1,29 @@
 use super::*;
-use crate::print::{out, reg};
+use crate::print::{out, out::Out, out::Piece, reg};
 use core::fmt::{self, Write};
 use fields::{Address as Addr, Pred};
-use varcha_core::printing::{Printer, Role};
+use varcha_core::printing::Role;
 
 fn suffix(size: u8) -> &'static str {
     (&[".b", ".h", ".s", ".d", ".q", ""])[size as usize]
 }
-fn predicate(o: &mut Printer<'_, '_>, bank: &str, n: u16, suffix: &str) -> fmt::Result {
+fn predicate<O: Out>(o: &mut O, bank: &str, n: u16, suffix: &str) -> fmt::Result {
     o.group(Role::Register, |o| {
         o.write_str(bank)?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_str(suffix)
     })
 }
-fn tile(o: &mut Printer<'_, '_>, id: u16, size: u8, orient: &str) -> fmt::Result {
+fn tile<O: Out>(o: &mut O, id: u16, size: u8, orient: &str) -> fmt::Result {
     let n = tile_index(id).ok_or(fmt::Error)?;
     o.group(Role::Register, |o| {
         o.write_str("za")?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_str(orient)?;
         o.write_str(suffix(size))
     })
 }
-fn zero(o: &mut Printer<'_, '_>, a: Operand<'_>) -> fmt::Result {
+fn zero<O: Out>(o: &mut O, a: Operand<'_>) -> fmt::Result {
     o.write_char('{')?;
     match a {
         Reg(ZT0) => out::text(o, Role::Register, "zt0")?,
@@ -52,16 +52,16 @@ fn zero(o: &mut Printer<'_, '_>, a: Operand<'_>) -> fmt::Result {
     o.write_char('}')
 }
 
-fn list(o: &mut Printer<'_, '_>, id: u16, size: u8, count: u8, stride: u8) -> fmt::Result {
+fn list<O: Out>(o: &mut O, id: u16, size: u8, count: u8, stride: u8) -> fmt::Result {
     if !(96..128).contains(&id) {
         return Err(fmt::Error);
     }
     let start = id as u8 - 96;
-    let z = |o: &mut Printer<'_, '_>, k: u8| {
+    let z = |o: &mut O, k: u8| {
         let n = (start + k * stride) & 31;
         o.group(Role::Register, |o| {
             o.write_char('z')?;
-            out::digits(o, n.into())?;
+            o.digits(n.into())?;
             o.write_str(suffix(size))
         })
     };
@@ -82,7 +82,7 @@ fn list(o: &mut Printer<'_, '_>, id: u16, size: u8, count: u8, stride: u8) -> fm
     o.write_char('}')
 }
 
-fn address(o: &mut Printer<'_, '_>, m: Memory, addr: Addr) -> fmt::Result {
+fn address<O: Out>(o: &mut O, m: Memory, addr: Addr) -> fmt::Result {
     o.write_char('[')?;
     reg(o, m.base, true)?;
     if let Addr::Index(s, count) = addr {
@@ -102,13 +102,7 @@ fn address(o: &mut Printer<'_, '_>, m: Memory, addr: Addr) -> fmt::Result {
     o.write_char(']')
 }
 
-fn slice(
-    o: &mut Printer<'_, '_>,
-    i: &Instruction<'_>,
-    at: usize,
-    count: u8,
-    vgx: u8,
-) -> fmt::Result {
+fn slice<O: Out>(o: &mut O, i: &Instruction<'_>, at: usize, count: u8, vgx: u8) -> fmt::Result {
     let (Reg(w), Imm(k)) = (i.operands[at], i.operands[at + 1]) else {
         return Err(fmt::Error);
     };
@@ -124,14 +118,14 @@ fn slice(
     }
     if vgx != 0 {
         o.write_str(", vgx")?;
-        o.write_str(out::decimal(vgx.into(), &mut [0; 20]))?
+        o.digits(vgx.into())?
     }
     o.write_char(']')
 }
 
-pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
+pub(crate) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let f = Op(i.code).form().ok_or(fmt::Error)?;
-    let name = if o.options.no_aliases {
+    let name = if o.options().no_aliases {
         match f.kind {
             Kind::State(_) => "msr",
             _ if f.name == "mov" => "mova",
@@ -147,7 +141,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             let Imm(mask @ 1..=3) = i.operands[0] else {
                 return Err(fmt::Error);
             };
-            if o.options.no_aliases {
+            if o.options().no_aliases {
                 o.separator(true)?;
                 o.operand(n);
                 let r = (&["svcrsm", "svcrza", "svcrsmza"])[mask as usize - 1];

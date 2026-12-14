@@ -1,9 +1,9 @@
 use super::*;
-use crate::print::{out, reg};
+use crate::print::{out, out::Out, out::Piece, reg};
 use core::fmt::{self, Write};
-use varcha_core::printing::{Printer, Role};
+use varcha_core::printing::Role;
 
-fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
+fn register<O: Out>(o: &mut O, id: u16, s: u8) -> fmt::Result {
     if s == WHOLE {
         return reg(o, id, true);
     }
@@ -15,13 +15,13 @@ fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
     let suffix = (&["b", "h", "s", "d", "q"])[usize::from(s)];
     o.group(Role::Register, |o| {
         o.write_char(bank)?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_char('.')?;
         o.write_str(suffix)
     })
 }
 
-fn list(o: &mut Printer<'_, '_>, id: u16, s: u8, n: u8) -> fmt::Result {
+fn list<O: Out>(o: &mut O, id: u16, s: u8, n: u8) -> fmt::Result {
     if !(96..128).contains(&id) {
         return Err(fmt::Error);
     }
@@ -39,7 +39,7 @@ fn list(o: &mut Printer<'_, '_>, id: u16, s: u8, n: u8) -> fmt::Result {
     o.write_char('}')
 }
 
-fn address(o: &mut Printer<'_, '_>, m: Memory, addr: transfer::Access) -> fmt::Result {
+fn address<O: Out>(o: &mut O, m: Memory, addr: transfer::Access) -> fmt::Result {
     o.write_char('[')?;
     reg(o, m.base, true)?;
     if addr.indexed() && m.index != XZR {
@@ -59,7 +59,7 @@ fn address(o: &mut Printer<'_, '_>, m: Memory, addr: transfer::Access) -> fmt::R
     o.write_char(']')
 }
 
-fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> fmt::Result {
+fn vector_address<O: Out>(o: &mut O, m: Memory, addr: gather::Access) -> fmt::Result {
     o.write_char('[')?;
     match addr.address {
         VectorAddress::Offset { extend, scaled } => {
@@ -95,16 +95,16 @@ fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> f
     o.write_char(']')
 }
 
-fn pattern(o: &mut Printer<'_, '_>, n: u64) -> fmt::Result {
+fn pattern<O: Out>(o: &mut O, n: u64) -> fmt::Result {
     match n {
         0 => o.write_str("pow2"),
         1..=8 => {
             o.write_str("vl")?;
-            o.write_str(out::decimal(n, &mut [0; 20]))
+            o.digits(n)
         }
         9..=13 => {
             o.write_str("vl")?;
-            o.write_str(out::decimal(1 << (n - 5), &mut [0; 20]))
+            o.digits(1 << (n - 5))
         }
         29 => o.write_str("mul4"),
         30 => o.write_str("mul3"),
@@ -116,7 +116,7 @@ fn pattern(o: &mut Printer<'_, '_>, n: u64) -> fmt::Result {
     }
 }
 
-fn adr(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
+fn adr<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let size = if i.code >> 22 & 3 == 2 { 2 } else { 3 };
     let [Reg(d), Reg(n), Reg(m), Imm(shift @ 0..=3), Operand::None] = i.operands else {
         return Err(fmt::Error);
@@ -153,10 +153,10 @@ fn move_mask(size: u8, value: u64) -> bool {
     !(i8::try_from(signed).is_ok() || signed & 255 == 0 && i8::try_from(signed >> 8).is_ok())
 }
 
-pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
+pub(crate) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let f = Op(i.code).form().ok_or(fmt::Error)?;
     let [a, b, c, d, _] = i.operands;
-    let aliases = !o.options.no_aliases;
+    let aliases = !o.options().no_aliases;
     let mut name = f.name;
     let mut skip = 0;
     let mut merge = false;

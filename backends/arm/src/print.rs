@@ -1,5 +1,6 @@
 use super::*;
 use core::fmt::{Result as Fmt, Write};
+use out::{Out, Piece};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
@@ -10,14 +11,14 @@ mod specialized;
 pub(super) const COND: [&str; 16] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
 ];
-pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
+pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
     #[cfg(feature = "wip-arm32")]
-    let aliases = !o.options.no_aliases;
+    let aliases = !o.options().no_aliases;
     o.group(Role::Register, |o| {
         if a64 {
-            let numbered = |o: &mut dyn Write, bank: &str, k: u16| {
+            let numbered = |o: &mut O::Group, bank: &str, k: u16| {
                 o.write_str(bank)?;
-                out::digits(o, k.into())
+                o.digits(k.into())
             };
             match n {
                 0..=30 => numbered(o, "w", n),
@@ -42,12 +43,12 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
                         FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
                     ) {
                         o.write_char(letter)?;
-                        out::digits(o, k.into())
+                        o.digits(k.into())
                     } else {
                         o.write_char('v')?;
-                        out::digits(o, k.into())?;
+                        o.digits(k.into())?;
                         o.write_char('.')?;
-                        out::digits(o, view.lanes().into())?;
+                        o.digits(view.lanes().into())?;
                         o.write_char(letter)
                     }
                 }
@@ -71,7 +72,7 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
         }
     })
 }
-fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn logical<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(n), Imm(mask), ..] = i.operands else {
         return Err(core::fmt::Error);
     };
@@ -80,12 +81,12 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let width_mask = if wide { u64::MAX } else { u32::MAX as u64 };
     // An ORR from the zero register is printed as MOV unless MOVZ or MOVN
     // can express the value in one aligned halfword.
-    if !o.options.no_aliases && i.mnemonic == "ands" && d == zr {
+    if !o.options().no_aliases && i.mnemonic == "ands" && d == zr {
         out::text(o, Role::Mnemonic, "tst")?;
         o.write_char(' ')?;
         o.operand(1);
         reg(o, n, true)?;
-    } else if !o.options.no_aliases
+    } else if !o.options().no_aliases
         && i.mnemonic == "orr"
         && n == zr
         && integer::wide_halfword(mask).is_none()
@@ -110,7 +111,7 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     out::hex(o, mask)
 }
 
-fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn bitfield<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(n), Imm(r), Imm(s), _] = i.operands else {
         return Err(core::fmt::Error);
     };
@@ -161,7 +162,7 @@ fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     Ok(())
 }
 
-fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
+fn lane<O: Out>(o: &mut O, id: u16, k: u64, index_slot: usize) -> Fmt {
     let (view, n) = fp_register(id).ok_or(core::fmt::Error)?;
     let size = match view.element_bits() {
         8 => 'b',
@@ -172,7 +173,7 @@ fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
     };
     o.group(Role::Register, |o| {
         o.write_char('v')?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_char('.')?;
         o.write_char(size)
     })?;
@@ -182,12 +183,12 @@ fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
     o.write_char(']')
 }
 
-fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn copy_lane<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(n), Imm(k), other, _] = i.operands else {
         return Err(core::fmt::Error);
     };
     let insertion = i.mnemonic == "ins" || i.mnemonic == "fmov" && fp_register(d).is_some();
-    let name = if o.options.no_aliases {
+    let name = if o.options().no_aliases {
         i.mnemonic
     } else {
         match i.mnemonic {
@@ -216,7 +217,7 @@ fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
 }
 
-fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'_, '_>) -> Fmt {
+fn shift32<O: Out>(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut O) -> Fmt {
     if kind == Operand::None {
         return Ok(());
     }
@@ -248,7 +249,17 @@ fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'
 /// one assembly syntax, so `syntax` does not change the text. Errors as
 /// [`render`].
 pub fn format(i: &Instruction<'_>, syntax: varcha_core::Syntax, o: &mut dyn Write) -> Fmt {
-    render(i, &mut Printer::plain(o, syntax))
+    #[cfg(feature = "wip-arm32")]
+    if i.profile.mode != 64 {
+        return render(i, &mut Printer::plain(o, syntax));
+    }
+    let _ = syntax;
+    if i.profile.target != Target::Arm || i.profile.mode != 64 {
+        return Err(core::fmt::Error);
+    }
+    let mut text = out::Text::new(o);
+    let r = body(i, &mut text);
+    text.finish(r)
 }
 /// Render through a printer with the shared options. Spans, operand slots
 /// and symbol resolution follow the printing contract. Radix, case and
@@ -260,6 +271,11 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         return Err(core::fmt::Error);
     }
     o.begin(i.profile.target);
+    body(i, o)
+}
+
+// The text of an Arm instruction, after the target check.
+fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     #[cfg(feature = "wip-arm32")]
     {
         if let Some(op) = mstate::Op::of(i) {
@@ -275,7 +291,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             return mve::render(i, op, o);
         }
     }
-    let aliases = !o.options.no_aliases;
+    let aliases = !o.options().no_aliases;
     let a64 = !cfg!(feature = "wip-arm32") || i.profile.mode == 64;
     let [a, b, c, d, e] = i.operands;
     #[cfg(feature = "wip-arm32")]
@@ -692,7 +708,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     5 => Some("pststrm"),
                     _ => None,
                 };
-                if let Some(word) = keyword.filter(|_| !o.options.no_aliases) {
+                if let Some(word) = keyword.filter(|_| !o.options().no_aliases) {
                     out::text(o, Role::Keyword, word)?;
                 } else {
                     o.write_char('#')?;

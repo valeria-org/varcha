@@ -27,7 +27,7 @@ pub(super) fn omit_zero(i: &Instruction<'_>) -> Option<(&'static str, usize)> {
     })
 }
 
-pub(super) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt> {
+pub(super) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
     let [a, b, c, d, _] = i.operands;
     if i.mnemonic == "hint" {
         let (name, suffix) = system::Hint::of(i)?.spelling()?;
@@ -114,7 +114,7 @@ pub(super) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt
     None
 }
 
-fn hint(o: &mut Printer<'_, '_>, name: &str, suffix: &str) -> Fmt {
+fn hint<O: Out>(o: &mut O, name: &str, suffix: &str) -> Fmt {
     out::text(o, Role::Mnemonic, name)?;
     if !suffix.is_empty() {
         o.separator(true)?;
@@ -132,7 +132,7 @@ fn hint(o: &mut Printer<'_, '_>, name: &str, suffix: &str) -> Fmt {
     Ok(())
 }
 
-fn move_constant(o: &mut Printer<'_, '_>, rd: u16, constant: i64) -> Fmt {
+fn move_constant<O: Out>(o: &mut O, rd: u16, constant: i64) -> Fmt {
     out::text(o, Role::Mnemonic, "mov")?;
     o.separator(true)?;
     o.operand(0);
@@ -143,7 +143,7 @@ fn move_constant(o: &mut Printer<'_, '_>, rd: u16, constant: i64) -> Fmt {
     out::integer(o, constant)
 }
 
-fn conditional(o: &mut Printer<'_, '_>, name: &str, rd: u16, src: Option<u16>, cc: u8) -> Fmt {
+fn conditional<O: Out>(o: &mut O, name: &str, rd: u16, src: Option<u16>, cc: u8) -> Fmt {
     out::text(o, Role::Mnemonic, name)?;
     o.separator(true)?;
     o.operand(0);
@@ -158,7 +158,7 @@ fn conditional(o: &mut Printer<'_, '_>, name: &str, rd: u16, src: Option<u16>, c
     out::text(o, Role::Decorator, COND[cc as usize])
 }
 
-fn two_registers(o: &mut Printer<'_, '_>, name: &str, first: usize, args: [u16; 2]) -> Fmt {
+fn two_registers<O: Out>(o: &mut O, name: &str, first: usize, args: [u16; 2]) -> Fmt {
     out::text(o, Role::Mnemonic, name)?;
     for (n, r) in args.into_iter().enumerate() {
         o.separator(n == 0)?;
@@ -168,7 +168,7 @@ fn two_registers(o: &mut Printer<'_, '_>, name: &str, first: usize, args: [u16; 
     Ok(())
 }
 
-fn product(o: &mut Printer<'_, '_>, name: &str, args: [u16; 3]) -> Fmt {
+fn product<O: Out>(o: &mut O, name: &str, args: [u16; 3]) -> Fmt {
     out::text(o, Role::Mnemonic, name)?;
     for (n, r) in args.into_iter().enumerate() {
         o.separator(n == 0)?;
