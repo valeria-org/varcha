@@ -16,6 +16,7 @@ Usage: python3 -I campaign.py --mode sliding --inputs 20000000 --out DIR
 import argparse
 import ctypes
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -37,6 +38,10 @@ def main():
     p.add_argument("--cpus", default="8-19")
     a = p.parse_args()
 
+    # mishegos workers stop through PR_SET_PDEATHSIG(SIGHUP) when mishegos
+    # exits. Under nohup SIGHUP is ignored and the workers would wait for
+    # ever, so restore the default for every child.
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
         sys.exit("prctl(PR_SET_CHILD_SUBREAPER) failed")
