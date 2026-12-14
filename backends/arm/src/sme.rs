@@ -451,7 +451,8 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let f = recipe(w).ok_or(Error::Unsupported)?;
     let args = f.args.map(|a| a.get(w));
     if matches!(f.kind, Kind::State(_)) && args[0] == Imm(0) {
-        return Err(Error::Unsupported);
+        // MSR SVCR with neither SM nor ZA selected names no PSTATE field.
+        return system::unallocated_pstate(i, w);
     }
     i.available = f.enabled(i.profile);
     i.modifiers = f.modifiers();

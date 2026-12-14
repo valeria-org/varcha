@@ -410,3 +410,81 @@ fn apple_register_tokens() {
             && &output[t.offset..t.offset + t.len] == reg));
     }
 }
+
+// Per-profile confirmation of the Apple vendor groups. The decoded identity
+// never depends on the profile. Only APPLE_AMX enables the 706 AMX words and
+// only APPLE_M1_SYS selects the 55 register aliases, in every combination
+// with the compiler profile and the broad non-Apple feature set.
+#[test]
+fn apple_groups_follow_each_profile() {
+    const BROAD: varcha_core::Profile = A64
+        .with_options(0xffff_1fff_fcff_ffc8)
+        .with_extensions(0x7fff_c03f_ffff_ffff);
+    let both = APPLE_M1_MAX.options;
+    let profiles = [
+        A64,
+        APPLE_M1_LLVM,
+        APPLE_M1_MAX,
+        APPLE_M1_LLVM.with_options(APPLE_M1_LLVM.options | both),
+        A64.with_options(APPLE_AMX),
+        A64.with_options(APPLE_M1_SYS),
+        BROAD,
+        BROAD.with_options(BROAD.options | both),
+        A64.with_options(NO_FP | APPLE_AMX),
+    ];
+    let identity = |i: &Instruction<'_>| (i.code, i.mnemonic, format!("{:?}", i.operands));
+    let reference: Vec<_> = (0x0020_1000u32..0x0020_1400)
+        .map(|w| {
+            let bytes = w.to_le_bytes();
+            let read = decode(APPLE_M1_MAX, &bytes, 0, State::default(), true);
+            read.ok().map(|(i, _)| identity(&i))
+        })
+        .collect();
+    assert_eq!(reference.iter().flatten().count(), 706);
+    for (n, p) in profiles.into_iter().enumerate() {
+        let amx = p.options & APPLE_AMX != 0;
+        let names = p.options & APPLE_M1_SYS != 0;
+        for (w, expected) in (0x0020_1000u32..).zip(&reference) {
+            let bytes = w.to_le_bytes();
+            match (decode(p, &bytes, 0, State::default(), true), expected) {
+                (Ok((i, _)), Some(expected)) => {
+                    assert_eq!(identity(&i), *expected);
+                    assert_eq!(i.available, amx, "{w:08x} {p:?}");
+                    assert!(apple::operation(&i).is_some());
+                    let forced = Instruction {
+                        available: true,
+                        ..i
+                    };
+                    let result = encode(&forced, 0, &mut [0; 4]);
+                    assert_eq!(result.is_ok(), amx, "{w:08x} {p:?}");
+                }
+                (Err(e), None) => assert_eq!(e, Error::Unsupported),
+                (other, _) => panic!("{w:08x} {p:?} {other:?}"),
+            }
+        }
+        let mut aliases = 0;
+        for (list, both_directions) in [
+            (apple::M1_REGISTERS, true),
+            (apple::M1_MRS_REGISTERS, false),
+        ] {
+            for &(reg, name) in list {
+                for read in [true, false] {
+                    let named = names && (read || both_directions);
+                    let shown = reg.name_for(p, read);
+                    assert_eq!(shown == Some(name), named, "{name} {read} {p:?}");
+                    if !named {
+                        assert!(shown.is_none() || reg.name(read).is_some(), "{name}");
+                    }
+                    // The symbolic search scans every selector. Limit it to
+                    // the four named presets and their combination.
+                    if n < 4 {
+                        let lookup = system::Register::from_name(p, read, name);
+                        assert_eq!(lookup == Ok(reg), named, "{name} {read} {p:?}");
+                    }
+                }
+                aliases += 1;
+            }
+        }
+        assert_eq!(aliases, 55);
+    }
+}

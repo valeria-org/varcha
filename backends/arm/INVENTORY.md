@@ -43,11 +43,35 @@ A digest of each ordered list of names and results detects regressions even when
 
 | State | Distinct inputs | Preferred | Explicit only | Unavailable | Invalid | Context | Unsupported |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| A64 | 46,379 | 46,180 | 13 | 176 | 0 | 0 | 10 |
+| A64 | 46,379 | 46,180 | 13 | 186 | 0 | 0 | 0 |
 
-Of 46,379 inputs, 46,193 pass the mnemonic test with exact replay and identical checked encoding. Another 176 replay as unavailable. The remaining ten return an error. None of the enabled results differ in both printed spellings or fail either byte check. A disassembler can print a reserved or constrained encoding, so agreement with LLVM alone cannot establish legality.
+Of 46,379 inputs, 46,193 pass the mnemonic test with exact replay and identical checked encoding. The other 186 decode, print and replay with availability clear. Each has a [reviewed justification](#reviewed-unavailable-inputs). No input returns an error. None of the enabled results differ in both printed spellings or fail either byte check. A disassembler can print a reserved or constrained encoding, so agreement with LLVM alone cannot establish legality.
 
-The ten unsupported inputs occupy [MSR immediate](https://arm.jonpalmisc.com/latest_aarch64/msr_imm) space with unallocated op1 and op2 combinations. A generic system-register spelling in LLVM does not assign a PSTATE operation to these words. The [complete selector check](A64-PROFILES.md#pstate-selectors) lists all ten by op1, op2 and CRm. The inventory pins the exact words and requires `MSR_SI_pstate` as their source. A [separate probe](A64-PROFILES.md#should-be-fields) covers noncanonical SB, high multiply and scalar compare encodings outside the canonical bit diagrams sampled here.
+Ten of the 186 occupy [MSR immediate](https://arm.jonpalmisc.com/latest_aarch64/msr_imm) space with unallocated op1 and op2 combinations. They previously returned `Unsupported`. The [complete selector check](A64-PROFILES.md#pstate-selectors) lists all ten by op1, op2 and CRm. A [separate probe](A64-PROFILES.md#should-be-fields) covers noncanonical SB, high multiply and scalar compare encodings outside the canonical bit diagrams sampled here.
+
+### Reviewed unavailable inputs
+
+The [unavailable ledger](UNAVAILABLE.psv) lists all 186 words with their Arm record, class, Arm constraint and LLVM listing. The [ledger test](tests/unavailable.rs) recomputes each class from the record name and raw register fields without reading Varcha's operands. It then requires the decoded instruction to agree, keep its bytes, print the LLVM text exactly and refuse checked encoding and `exact` even after a caller sets `available`. For each constrained word it finds a legal neighbor with the same form ID by changing only register fields. That neighbor decodes as available and re-encodes exactly, so the register constraint alone clears availability. No input depends on a feature outside the broad profile.
+
+| Class | Words | Arm rule | Justification |
+|---|---:|---|---|
+| Writeback overlap | 68 | `Unpredictable_WBOVERLAPLD` or `Unpredictable_WBOVERLAPST` | Pre- or post-indexed transfer whose base equals a transfer register other than 31. Covers LDRSB, LDRSH, LDRSW, STR, STRB, STRH, LDAPR and STLR writeback, LDIAPP and STILP. |
+| Exclusive status overlap | 60 | `Unpredictable_DATAOVERLAP` or `Unpredictable_BASEOVERLAP` | The STXR, STLXR, STTXR, STLTXR, STXP or STLXP status register equals a data register or a non-SP base. |
+| 128-bit atomic pair overlap | 36 | `Unpredictable_LSE128OVERLAP` | LDCLRP, LDSETP, SWPP and the RCW pair forms with Rt equal to Rt2. |
+| Repeated pair destination | 12 | `Unpredictable_LDPOVERLAP` | LDIAPP, LDAP and LDAPP load the same register twice. Takes precedence over a writeback overlap. |
+| Unallocated PSTATE selector | 10 | UNDEFINED | MSR (immediate) with an op1, op2 and CRm combination absent from Arm's `<pstatefield>` grammar. The operation pseudocode ends in UNDEFINED. Varcha keeps the word as `system::UNALLOCATED_PSTATE` with `Flow::Trap` and LLVM's generic `msr s0_<op1>_c4_c<CRm>_<op2>, xzr` spelling. |
+
+The 176 constrained words are CONSTRAINED UNPREDICTABLE. Varcha reports their nominal operation and `load::effects` marks them constrained. The pinned AARCHMRS release omits the operation pseudocode. The constraint names come from the Arm Architecture Reference Manual. The machine check covers the register condition that triggers each constraint.
+
+### Offline reproduction
+
+LLVM MC 21.1.0 alone corroborates 45,886 of the 46,379 inputs. The other 493 need LLVM 23.1.5, which reassembled each listing exactly in the pinned run. [The recorded spellings](tests/a64_inventory/llvm23.psv) let [the reproduction script](tests/a64_inventory/inventory.py) rebuild the same ordered inventory with only the pinned AARCHMRS file and LLVM MC 21.1.0. The script pins the order with a digest. Pass `--llvm23-bin` to repeat the live LLVM 23 check instead. The ledger test and the constructor audit use this path when `VARCHA_LLVM_ARM23` is unset.
+
+```sh
+export VARCHA_AARCHMRS=/path/to/Instructions.json
+cargo test --frozen -p varcha-arm --all-features --test unavailable -- --include-ignored
+cargo test --frozen -p varcha-arm --all-features --test typed_inventory -- --ignored typed_assembly
+```
 
 ### Constrained operands in the two inventories
 

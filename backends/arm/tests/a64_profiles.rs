@@ -194,7 +194,17 @@ fn check<const N: usize>(
             );
             match category {
                 "pstate" => {
-                    assert_eq!(decoded, Err(Error::Unsupported), "{row} {flags}");
+                    // Unallocated MSR (immediate) selectors stay structural
+                    // and unavailable. No profile authorizes emission.
+                    let i = decoded.unwrap().0;
+                    assert_eq!(i.code, system::UNALLOCATED_PSTATE, "{row} {flags}");
+                    assert!(!i.available && !want, "{row} {flags}");
+                    let mut out = [0xcc; 4];
+                    for available in [false, true] {
+                        let request = Instruction { available, ..i };
+                        assert_eq!(encode(&request, 0, &mut out), Err(Error::Invalid));
+                        assert_eq!(out, [0xcc; 4]);
+                    }
                     continue;
                 }
                 "pauth" | "fp-pair" => {

@@ -19,7 +19,7 @@ Status key: **Pass** means the gate holds on the current tree with linked eviden
 
 | Gate | Requirement | Status | Evidence | Gap |
 |---|---|---|---|---|
-| B1 | Every pinned AARCHMRS A64 record decodes, formats, encodes and round-trips; Apple extensions | Partial | [inventory](backends/arm/INVENTORY.md), [typed audit](backends/arm/TYPED.md), [profiles](backends/arm/A64-PROFILES.md) | 46,193 of 46,379 inputs re-encode. 10 inputs are unsupported and 176 unavailable cases need justification. |
+| B1 | Every pinned AARCHMRS A64 record decodes, formats, encodes and round-trips; Apple extensions | Pass | [inventory](backends/arm/INVENTORY.md#reviewed-unavailable-inputs), [unavailable ledger](backends/arm/UNAVAILABLE.psv), [typed audit](backends/arm/TYPED.md), [profiles](backends/arm/A64-PROFILES.md), [gate evidence](backends/arm/EVIDENCE.md#release-gate-b1-14-december-2026) | All 4,349 records have a re-encoding witness. All 46,379 inputs decode: 46,193 re-encode and 186 are justified as constrained (176) or UNDEFINED (10). Apple groups confirmed on nine profiles. The SDK checker's pinned digest in `tools/check_aarchmrs.py` and the LLVM 23 runs need a repeat. |
 | B2 | Integer, SIMD, FP status, system, SVE and SME effects, or explicit unknown | Partial | [scalar effects](backends/arm/SCALAR64.md), [FP controls](backends/arm/FP-CONTROLS.md) | SIMD, system, SVE, SME and FP status effects are listed as open. |
 | B3 | Name selection for every form; layout with ADRP pairs, literals, veneers, branch expansion and MOPS groups | Partial | [selection](backends/arm/TYPED.md#selecting-a-mnemonic), [page pairs](backends/arm/PAGE_PAIRS.md), [veneers](backends/arm/VENEERS.md) | 20,823 inputs rebuild by name and 25,277 need an explicit form. |
 

@@ -22,6 +22,20 @@ const TCHANGEF_REG: u32 = 0xd580_0000;
 const TCHANGEB_REG: u32 = 0xd584_0000;
 const TCHANGEF_IMM: u32 = 0xd590_0000;
 const TCHANGEB_IMM: u32 = 0xd594_0000;
+/// Form ID of an [MSR (immediate)](https://www.scs.stanford.edu/~zyedidia/arm64/msr_imm.html)
+/// word whose op1, op2 and CRm select no PSTATE field. The ID is the fixed
+/// `MSR_SI_pstate` bits with Rt clear, so it never equals a decodable word.
+///
+/// Arm's `<pstatefield>` grammar has no spelling for these selectors and the
+/// operation pseudocode ends in UNDEFINED. The decoder keeps the word for
+/// inspection and replay with `available = false` and [Flow::Trap]. The
+/// operands are op1, CRm, op2 and the fixed XZR source, printed with the
+/// generic `s0_<op1>_c4_c<CRm>_<op2>` spelling also used by LLVM. No profile
+/// enables the form. Checked encoding and assembly return [Error::Invalid].
+pub const UNALLOCATED_PSTATE: u32 = 0xd500_4000;
+/// Fixed bits of every MSR (immediate) word: op0 = 0, L = 0, CRn = 4, Rt = 31.
+const PSTATE_MASK: u32 = 0xfff8_f01f;
+const PSTATE_BITS: u32 = 0xd500_401f;
 const TINDEX: [u32; 6] = [
     TENTER,
     TEXIT,
@@ -246,6 +260,9 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
             w & !0xf00
         }
         _ if matches!(w & !0x100, ALLINT | PM) => w & !0x100,
+        // Every named PSTATE field, flag operation and SVCR form has been
+        // tried by now. The remaining MSR (immediate) selectors are holes.
+        _ if w & PSTATE_MASK == PSTATE_BITS => return Some(unallocated(i, w)),
         _ => return Option::None,
     };
     let form = Form(key);
@@ -346,6 +363,24 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     Some(Ok(()))
 }
 
+/// Keep an MSR (immediate) word with an unallocated op1:op2:CRm selector.
+/// The caller has checked the fixed `MSR_SI_pstate` bits.
+pub(crate) fn unallocated(i: &mut Instruction<'_>, w: u32) -> Result<()> {
+    debug_assert_eq!(w & PSTATE_MASK, PSTATE_BITS);
+    let field = |shift: u32, bits: u32| Imm(u64::from(w >> shift & ((1 << bits) - 1)));
+    set(
+        i,
+        UNALLOCATED_PSTATE,
+        "msr",
+        &[field(16, 3), field(8, 4), field(5, 3), Reg(XZR)],
+        0,
+        0,
+    );
+    i.available = false;
+    i.flow = Flow::Trap;
+    Ok(())
+}
+
 #[cfg(feature = "encode")]
 pub(super) fn bits(i: &Instruction<'_>) -> Result<u32> {
     let [a, b, c, d, ..] = i.operands;
@@ -379,6 +414,7 @@ pub(super) fn bits(i: &Instruction<'_>) -> Result<u32> {
         }
         ALLINT | PM => Ok(small(b, 1)? << 8),
         UAO | PAN | SSBS | DIT | TCO | DAIFSET | DAIFCLR | SPSEL => Ok(small(b, 15)? << 8),
+        UNALLOCATED_PSTATE => Err(Error::Invalid),
         _ => Err(Error::Unsupported),
     }
 }

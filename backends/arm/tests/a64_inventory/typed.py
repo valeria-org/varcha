@@ -1,8 +1,5 @@
 """Inputs for the Rust constructor audit. Requires no Varcha library binary."""
-import hashlib
-import json
 from pathlib import Path
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -13,18 +10,10 @@ import check_aarchmrs as arm
 
 
 def verified(source, llc):
-    assert "LLVM version 21.1.0" in subprocess.check_output(["llvm-mc", "--version"], text=True)
-    raw = Path(source).read_bytes()
-    assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == arm.DIGEST
-    tree, = [t for t in json.loads(raw)["instructions"] if t["name"] == "A64"]
-    rows = list(arm.inventory(tree))
-    assert len(rows) == 4349
-    samples = [list(arm.probes("A64", n)) for _, n in rows]
-    verified = arm.oracle("A64", dict.fromkeys(w for group in samples for w in group))
-    arm.oracle23(Path(llc).parent, "A64", rows, samples, verified)
-    words = arm.corroborated("A64", rows, samples, verified)
-    assert len(words) == 46379
-    return words, rows
+    """Use a live LLVM 23.1.5 llc, or "-" for the recorded spellings."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import inventory
+    return inventory.load(source, None if llc == "-" else Path(llc).parent)
 
 
 def check(source, llc):

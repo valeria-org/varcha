@@ -34,7 +34,7 @@ The reader compares the original words under each configuration. It records both
 | Enabled, identical checked encoding | 695,557 |
 | Known, feature disabled | 699,259 |
 | Known, constrained and inactive | 23,232 |
-| Unassigned MSR immediate, `Unsupported` | 640 |
+| Unallocated MSR immediate, structural and unavailable | 640 |
 
 The full and compact readers must agree, including error classes. For an inactive result the encoder must refuse emission without changing output, including after a caller changes `available`. A feature-only failure requires `Error::Profile`. These checks do not establish complete operand text, aliases, effects or execution behavior.
 
@@ -49,7 +49,7 @@ The [field sweep](tests/transfer_overlap.rs) checks every word within these two 
 
 Use `load::effects` to distinguish constrained operands from a disabled feature. Both may apply to one instruction. For integer transfers the Rust queries derive overlap from the current register operands, including after an edit. `load::resolve_address` rejects an overlap even if the caller changes `available`. The [independent comparison](INVENTORY.md#constrained-operands-in-the-two-inventories) pairs all 363 constrained words with legal register choices and identifies the 176 that also occur in the broad inventory. The reported byte counts and register accesses are nominal. [Replay](../../crates/disasm/tests/arm_constrained.rs) preserves the bytes at the original address. The checked encoder still refuses the instruction if the caller changes `available`.
 
-Allocation-tag stores have different rules. In particular, [STGP](https://www.scs.stanford.edu/~zyedidia/arm64/stgp.html) reads the input before updating its base. The [tagging tests](tests/mte.rs) cover that distinction. The ten unassigned immediate MSR selectors have no identified PSTATE operation. Their generic spelling is recorded separately.
+Allocation-tag stores have different rules. In particular, [STGP](https://www.scs.stanford.edu/~zyedidia/arm64/stgp.html) reads the input before updating its base. The [tagging tests](tests/mte.rs) cover that distinction. The ten unallocated immediate MSR selectors have no PSTATE operation. They decode as `system::UNALLOCATED_PSTATE` with the generic spelling and availability clear on every profile.
 
 ## PSTATE selectors
 
@@ -61,13 +61,13 @@ The [selector tests](tests/pstate.rs) exhaust the three op1 bits, three op2 bits
 | SMSTART and SMSTOP | 6 | Retain the SM, ZA or SMZA selection. |
 | CFINV, XAFLAG and AXFLAG with CRm zero | 3 | Enabled on FLAGM for CFINV and FLAGM2 for all three. |
 | The same flag operations with nonzero CRm | 45 | Keep the form and original span. Report `SYSTEM_SBZ` and `available = false`. |
-| Unassigned, including the ten generic MSR witnesses | 838 | Return `Unsupported` even when LLVM prints a numeric `S0_` selector. |
+| Unallocated, including the ten generic MSR witnesses | 838 | Decode as `system::UNALLOCATED_PSTATE` with `available = false` and `Flow::Trap`. Print LLVM's generic `msr s0_<op1>_c4_c<CRm>_<op2>, xzr`. Checked encoding returns `Error::Invalid` even after a caller sets `available`. |
 
 The Arm diagrams for [CFINV](https://www.scs.stanford.edu/~zyedidia/arm64/cfinv.html), [XAFLAG](https://www.scs.stanford.edu/~zyedidia/arm64/xaflag.html) and [AXFLAG](https://www.scs.stanford.edu/~zyedidia/arm64/axflag.html) mark all four CRm bits Should-Be-Zero. The [fixture check](tests/a64_inventory/pstate.py) reads the masks from the pinned AARCHMRS records and compares LLVM 23.1.5 disassembly with LLVM MC 21.1.0 on every word. MC warns for precisely those 45 nonzero fields and emits a zero CRm in each case. MC prints the original encoding for the other 979 words. [Exact replay](../../crates/disasm/tests/arm_constrained.rs) keeps the nonzero field. Checked encoding refuses it, even after changing `available`. A fresh typed assembly uses the canonical zero field.
 
 Full and compact decoding, scan summaries, feature availability, checked encoding and typed assembly are checked across fourteen profiles. The reported NZCV effects describe the named operation. The test makes no claim about execution of a noncanonical encoding, access permissions or implementation-defined behavior of TCO on MTE-only processors.
 
-The [inventory check](../../tools/check_aarchmrs.py) requires exactly the following unsupported words from `MSR_SI_pstate`. LLVM supplies the mnemonic `msr` for each. The selector consists of op1 and op2, with CRm carrying the immediate.
+Arm's `<pstatefield>` grammar in the pinned AARCHMRS release lists 13 choices and has no spelling for the remaining selectors. The MSR (immediate) pseudocode ends in UNDEFINED for them. Varcha keeps all 838 structurally under one form ID so a disassembly can show them and replay preserves the bytes. Fresh assembly has no constructor for them. LLVM MC 21.1.0 prints the same generic spelling for exactly these 838 words and re-encodes each unchanged. The [offline check](tests/pstate.rs) compares every one with Varcha's text. The inventory contains the following ten, all from `MSR_SI_pstate`. Each is listed in the [unavailable ledger](UNAVAILABLE.psv). The selector consists of op1 and op2, with CRm carrying the immediate.
 
 | op1 | op2 | CRm | Raw words |
 |---:|---:|---|---|
