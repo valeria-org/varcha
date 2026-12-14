@@ -360,6 +360,8 @@ impl Head {
 
     /// As `inst`, with the REX and ModRM bytes already read, or zero. `w`
     /// holds the instruction from its first byte. `LONG` selects long mode.
+    /// Each layout computes the packed words as plain values, so that no
+    /// operand accumulator is kept in memory across the dispatch.
     #[inline(always)]
     fn fill<const LONG: bool>(
         self,
@@ -369,10 +371,11 @@ impl Head {
         rex: u8,
         mr: u8,
     ) -> Inst {
+        use crate::inst::words::{IMM, PCREL, REG, SIGNED, TARGET};
         use Layout::*;
         debug_assert_eq!(LONG, profile.mode == 64);
         let layout = self.layout;
-        let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
+        let size = SIZES[((self.code >> 14) & 15) as usize];
         let offset = usize::from(self.offset);
         let q = Fields64 {
             ext: rex != 0,
@@ -383,39 +386,35 @@ impl Head {
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
-        let mut out = Packer::new();
-        let mut pos = offset + 1 + usize::from(layout.modrm());
-        let rm = |out: &mut Packer, pos: &mut usize, size: u8| {
-            q.rm::<LONG>(out, w, pos, mr, size, next_ip, addr16)
-        };
-        // Immediates of the operand size are at most four bytes here.
-        let wide = |out: &mut Packer, at: usize| {
-            if size == 8 {
-                out.imm(little(w, at, 4, true), true)
-            } else {
-                out.imm(little(w, at, size, false), false)
-            }
-        };
-        match layout {
-            Empty => {}
-            Embedded => out.reg(reg_id((w[offset & 15] & 7) + q.b, size, q.ext)),
-            EmbeddedImm => {
-                out.reg(reg_id((w[offset & 15] & 7) + q.b, size, q.ext));
-                out.imm(little(w, pos, size, false), false);
-            }
+        // The first byte after the opcode, and after ModRM.
+        let at = offset + 1;
+        let after = at + 1;
+        let (regs, kinds, disp, imm, pcrel) = match layout {
+            Empty => (0, 0, 0, 0, false),
+            Embedded => (q.embedded(w, offset, size), REG, 0, 0, false),
+            EmbeddedImm => (
+                q.embedded(w, offset, size),
+                REG | IMM << 3,
+                0,
+                little(w, at, size, false),
+                false,
+            ),
             AccImm => {
-                out.reg(reg_id(0, size, false));
-                wide(&mut out, pos);
+                let (v, k) = wide(w, at, size);
+                (u64::from(reg_id(0, size, false)), REG | k << 3, 0, v, false)
             }
-            Immediate => wide(&mut out, pos),
-            SignedByte => out.imm(little(w, pos, 1, true), true),
-            UnsignedWord => out.imm(little(w, pos, 2, false), false),
+            Immediate => {
+                let (v, k) = wide(w, at, size);
+                (0, k, 0, v, false)
+            }
+            SignedByte => (0, SIGNED, 0, little(w, at, 1, true), false),
+            UnsignedWord => (0, IMM, 0, little(w, at, 2, false), false),
             Relative => {
-                let rel = little(w, pos, size, true) as i64;
+                let rel = little(w, at, size, true) as i64;
                 let target = next_ip.wrapping_add_signed(rel);
                 // Long-mode plain branches have no size override, so
                 // their targets wrap at 64 bits.
-                out.target(if LONG {
+                let target = if LONG {
                     target
                 } else {
                     let op = forms::key(self.code);
@@ -424,12 +423,23 @@ impl Head {
                         target,
                         rtm::target_bits(*profile, op, g, size, self.modifiers),
                     )
-                });
+                };
+                (0, TARGET, target, 0, false)
             }
-            Rm => rm(&mut out, &mut pos, size),
+            Rm => {
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                (o.reg | o.mem, o.kind, o.disp, 0, o.pcrel)
+            }
             RmReg => {
-                rm(&mut out, &mut pos, size);
-                out.reg(q.reg(mr, size));
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let reg = u64::from(q.reg(mr, size));
+                (
+                    o.reg | o.mem | reg << o.next,
+                    o.kind | REG << 3,
+                    o.disp,
+                    0,
+                    o.pcrel,
+                )
             }
             RegRm | RegRmByte | RegRmWord | RegRmDword => {
                 let rm_size = match layout {
@@ -438,41 +448,81 @@ impl Head {
                     RegRmDword => size.min(4),
                     _ => size,
                 };
-                out.reg(q.reg(mr, size));
-                rm(&mut out, &mut pos, rm_size);
+                let o = q.operand::<LONG>(w, after, mr, rm_size, next_ip, addr16);
+                let reg = u64::from(q.reg(mr, size));
+                (
+                    reg | o.reg << 9 | o.mem,
+                    REG | o.kind << 3,
+                    o.disp,
+                    0,
+                    o.pcrel,
+                )
             }
             RegRmImm => {
-                out.reg(q.reg(mr, size));
-                rm(&mut out, &mut pos, size);
-                wide(&mut out, pos);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let reg = u64::from(q.reg(mr, size));
+                let (v, k) = wide(w, o.end, size);
+                (
+                    reg | o.reg << 9 | o.mem,
+                    REG | o.kind << 3 | k << 6,
+                    o.disp,
+                    v,
+                    o.pcrel,
+                )
             }
             RegRmSigned => {
-                out.reg(q.reg(mr, size));
-                rm(&mut out, &mut pos, size);
-                out.imm(little(w, pos, 1, true), true);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let reg = u64::from(q.reg(mr, size));
+                (
+                    reg | o.reg << 9 | o.mem,
+                    REG | o.kind << 3 | SIGNED << 6,
+                    o.disp,
+                    little(w, o.end, 1, true),
+                    o.pcrel,
+                )
             }
             RmImm => {
-                rm(&mut out, &mut pos, size);
-                wide(&mut out, pos);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let (v, k) = wide(w, o.end, size);
+                (o.reg | o.mem, o.kind | k << 3, o.disp, v, o.pcrel)
             }
             RmSigned => {
-                rm(&mut out, &mut pos, size);
-                out.imm(little(w, pos, 1, true), true);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                (
+                    o.reg | o.mem,
+                    o.kind | SIGNED << 3,
+                    o.disp,
+                    little(w, o.end, 1, true),
+                    o.pcrel,
+                )
             }
             RmByte => {
-                rm(&mut out, &mut pos, size);
-                out.imm(little(w, pos, 1, false), false);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                (
+                    o.reg | o.mem,
+                    o.kind | IMM << 3,
+                    o.disp,
+                    little(w, o.end, 1, false),
+                    o.pcrel,
+                )
             }
             RmOne => {
-                rm(&mut out, &mut pos, size);
-                out.imm(1, false);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                (o.reg | o.mem, o.kind | IMM << 3, o.disp, 1, o.pcrel)
             }
             RmCl => {
-                rm(&mut out, &mut pos, size);
-                out.reg(Register::CL.0);
+                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                (
+                    o.reg | o.mem | u64::from(Register::CL.0) << o.next,
+                    o.kind | REG << 3,
+                    o.disp,
+                    0,
+                    o.pcrel,
+                )
             }
-        }
-        out.finish(
+        };
+        let meta = kinds | if pcrel { PCREL } else { 0 };
+        Packer::words(regs, meta, disp, imm).finish(
             ip,
             self.code,
             self.modifiers,
@@ -537,60 +587,141 @@ struct Fields64 {
     b: u8,
 }
 
+/// The r/m operand of a plain layout as packed words: a register in the
+/// first free slot, or a memory operand's base, index, scale and width.
+#[derive(Clone, Copy)]
+struct Operand64 {
+    kind: u32,
+    /// The register in slot 0, or zero.
+    reg: u64,
+    mem: u64,
+    disp: u64,
+    pcrel: bool,
+    /// Shift of the slot after this operand's registers, 9 or 0.
+    next: u32,
+    /// Position after the address.
+    end: usize,
+}
+
+/// A memory operand as packed words, with its end position.
+#[derive(Clone, Copy)]
+struct Address {
+    mem: u64,
+    disp: u64,
+    pcrel: bool,
+    end: usize,
+}
+
+impl Address {
+    #[inline(always)]
+    fn new(
+        base: u16,
+        index: u16,
+        scale: u8,
+        width: u16,
+        disp: u64,
+        pcrel: bool,
+        end: usize,
+    ) -> Self {
+        use crate::inst::words::{BASE, INDEX, SCALE, WIDTH};
+        Self {
+            mem: u64::from(base) << BASE
+                | u64::from(index) << INDEX
+                | u64::from(scale) << SCALE
+                | u64::from(width) << WIDTH,
+            disp,
+            pcrel,
+            end,
+        }
+    }
+}
+
+/// An immediate of the operand size and its kind. Eight-byte operations
+/// take a sign-extended imm32.
+#[inline(always)]
+fn wide(w: &[u8; 16], at: usize, size: u8) -> (u64, u32) {
+    use crate::inst::words::{IMM, SIGNED};
+    if size == 8 {
+        (little(w, at, 4, true), SIGNED)
+    } else {
+        (little(w, at, size, false), IMM)
+    }
+}
+
 impl Fields64 {
     #[inline(always)]
     fn reg(self, mr: u8, size: u8) -> u16 {
         reg_id(((mr >> 3) & 7) + self.r, size, self.ext)
     }
 
+    /// The register in the low opcode bits.
+    #[inline(always)]
+    fn embedded(self, w: &[u8; 16], offset: usize, size: u8) -> u64 {
+        u64::from(reg_id((w[offset & 15] & 7) + self.b, size, self.ext))
+    }
+
     /// ModRM.rm as a register or an address of the mode's width, or a
-    /// 16-bit address. `pos` follows ModRM on entry and the address on
-    /// return.
+    /// 16-bit address. `pos` follows ModRM.
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
-    fn rm<const LONG: bool>(
+    fn operand<const LONG: bool>(
         self,
-        out: &mut Packer,
         w: &[u8; 16],
-        pos: &mut usize,
+        pos: usize,
         mr: u8,
         size: u8,
         next_ip: u64,
         addr16: bool,
-    ) {
+    ) -> Operand64 {
+        use crate::inst::words::{MEM, REG};
         if mr >= 0xc0 {
-            out.reg(reg_id((mr & 7) + self.b, size, self.ext));
-            return;
+            return Operand64 {
+                kind: REG,
+                reg: u64::from(reg_id((mr & 7) + self.b, size, self.ext)),
+                mem: 0,
+                disp: 0,
+                pcrel: false,
+                next: 9,
+                end: pos,
+            };
         }
         let width = u16::from(size) * 8;
-        if !LONG && addr16 {
-            return address16(out, w, pos, mr, width);
+        let a = if !LONG && addr16 {
+            address16(w, pos, mr, width)
+        } else {
+            self.address::<LONG>(w, pos, mr, width, 1, next_ip)
+        };
+        Operand64 {
+            kind: MEM,
+            reg: 0,
+            mem: a.mem,
+            disp: a.disp,
+            pcrel: a.pcrel,
+            next: 0,
+            end: a.end,
         }
-        self.address::<LONG>(out, w, pos, mr, width, 1, next_ip);
     }
 
     /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
     /// compressed disp8.
-    #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     fn address<const LONG: bool>(
         self,
-        out: &mut Packer,
         w: &[u8; 16],
-        pos: &mut usize,
+        mut pos: usize,
         mr: u8,
         width: u16,
         tuple: u8,
         next_ip: u64,
-    ) {
+    ) -> Address {
         // Register IDs of the address width: 64-bit in long mode, else 32-bit.
         let gpr = if LONG { 97 } else { 65 };
         let kind = mr >> 6;
         let rm = mr & 7;
         let (mut index, mut scale, mut field) = (0, 0, rm);
         if rm == 4 {
-            let sib = w[*pos & 15];
-            *pos += 1;
+            let sib = w[pos & 15];
+            pos += 1;
             field = sib & 7;
             let i = ((sib >> 3) & 7) + self.x;
             scale = sib >> 6;
@@ -606,16 +737,16 @@ impl Fields64 {
         };
         let disp = match kind {
             1 => {
-                *pos += 1;
-                w[(*pos - 1) & 15] as i8 as i64 * i64::from(tuple)
+                pos += 1;
+                w[(pos - 1) & 15] as i8 as i64 * i64::from(tuple)
             }
             2 => {
-                *pos += 4;
-                little(w, *pos - 4, 4, true) as i64
+                pos += 4;
+                little(w, pos - 4, 4, true) as i64
             }
             _ if no_base => {
-                *pos += 4;
-                little(w, *pos - 4, 4, true) as i64
+                pos += 4;
+                little(w, pos - 4, 4, true) as i64
             }
             _ => 0,
         };
@@ -628,14 +759,14 @@ impl Fields64 {
         } else {
             disp as u64
         };
-        out.mem(base, index, scale, value, width, pcrel);
+        Address::new(base, index, scale, width, value, pcrel, pos)
     }
 }
 
 /// A 16-bit ModRM address: a fixed base and index pair and an optional
 /// displacement, unsigned only without either register.
 #[inline(always)]
-fn address16(out: &mut Packer, w: &[u8; 16], pos: &mut usize, mr: u8, width: u16) {
+fn address16(w: &[u8; 16], mut pos: usize, mr: u8, width: u16) -> Address {
     const BX: u16 = Register::BX.0;
     const BP: u16 = Register::BP.0;
     const SI: u16 = Register::SI.0;
@@ -659,32 +790,46 @@ fn address16(out: &mut Packer, w: &[u8; 16], pos: &mut usize, mr: u8, width: u16
         PAIRS[usize::from(rm)]
     };
     let disp = if absolute {
-        *pos += 2;
-        little(w, *pos - 2, 2, false)
+        pos += 2;
+        little(w, pos - 2, 2, false)
     } else {
         match kind {
             1 => {
-                *pos += 1;
-                little(w, *pos - 1, 1, true)
+                pos += 1;
+                little(w, pos - 1, 1, true)
             }
             2 => {
-                *pos += 2;
-                little(w, *pos - 2, 2, true)
+                pos += 2;
+                little(w, pos - 2, 2, true)
             }
             _ => 0,
         }
     };
-    out.mem(base, index, 0, disp, width, false);
+    Address::new(base, index, 0, width, disp, false, pos)
 }
 
-/// Register ID for a ModRM or opcode field, matching `Register::field`.
+/// Operand size in bytes of each form size tag.
+const SIZES: &[u8; 16] = &{
+    let mut table = [0; 16];
+    let mut tag = 0;
+    while tag < 16 {
+        table[tag] = forms::from_size_tag(tag as u8);
+        tag += 1;
+    }
+    table
+};
+
+/// Register ID for a ModRM or opcode field, matching `Register::field`
+/// for general registers and XMM registers below 16. Computed without
+/// branches: REX presence is data-dependent.
 #[inline(always)]
 fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
-    match size {
-        1 if !ext && index & 0xfc == 4 => 125 + u16::from(index),
-        1..=8 => 1 + size.trailing_zeros() as u16 * 32 + u16::from(index),
-        _ => Register::field(index, size, ext).0,
-    }
+    debug_assert!(matches!(size, 1 | 2 | 4 | 8) || size == 16 && index < 16);
+    let high = (size == 1) & !ext & (index & 0xfc == 4);
+    1 + 32 * size.trailing_zeros() as u16
+        + 4 * u16::from(size == 16)
+        + u16::from(index)
+        + 124 * u16::from(high)
 }
 
 /// Little-endian field of 1, 2, 4 or 8 bytes at `at`, sign-extended on

@@ -191,6 +191,33 @@ fn inst_widths(s: &Stream) -> u64 {
     sum
 }
 
+// As `summary` and `compact`, advancing by the saved widths.
+fn summary_widths(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    for w in &s.widths {
+        let v = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code) ^ u64::from(v.available));
+        black_box(&v);
+        at += usize::from(*w);
+        ip += u64::from(*w);
+    }
+    sum
+}
+
+fn compact_widths(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    for w in &s.widths {
+        let v = d.decode(&s.bytes[at..], ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        black_box(&v);
+        at += usize::from(*w);
+        ip += u64::from(*w);
+    }
+    sum
+}
+
 fn full(s: &Stream) -> u64 {
     let p = profile(s.bits);
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
@@ -291,8 +318,10 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 9] = [
+    let jobs: [(&str, Job); 11] = [
         ("inst-widths", inst_widths),
+        ("summary-widths", summary_widths),
+        ("compact-widths", compact_widths),
         ("summary", summary),
         ("iced", iced),
         ("iced+ops", iced_operands),

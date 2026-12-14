@@ -33,6 +33,22 @@ const MEM: u32 = 5;
 const INDEX: u32 = 6;
 const MEM2: u32 = 7;
 
+/// Operand kinds and field positions for readers that assemble the packed
+/// words directly. Operand `n` has its kind at bit `3 * n` of `meta`.
+pub(crate) mod words {
+    pub(crate) const REG: u32 = super::REG;
+    pub(crate) const IMM: u32 = super::IMM;
+    pub(crate) const SIGNED: u32 = super::SIGNED;
+    pub(crate) const TARGET: u32 = super::TARGET;
+    pub(crate) const MEM: u32 = super::MEM;
+    pub(crate) const PCREL: u32 = super::PCREL;
+    /// Shifts of the base, index, log2 scale and memory width in `regs`.
+    pub(crate) const BASE: u32 = super::SLOT_BITS * super::BASE_SLOT;
+    pub(crate) const INDEX: u32 = super::SLOT_BITS * super::INDEX_SLOT;
+    pub(crate) const SCALE: u32 = super::SCALE_SHIFT;
+    pub(crate) const WIDTH: u32 = super::WIDTH_SHIFT;
+}
+
 const KIND_MASK: u32 = 7;
 const LEN_SHIFT: u32 = 15;
 const OFFSET_SHIFT: u32 = 19;
@@ -478,6 +494,21 @@ impl Packer {
         }
     }
 
+    /// A packer holding complete register, kind, displacement and
+    /// immediate words.
+    #[inline(always)]
+    pub(crate) const fn words(regs: u64, meta: u32, disp: u64, imm: u64) -> Self {
+        Self {
+            regs,
+            meta,
+            disp,
+            imm,
+            n: 0,
+            nreg: 0,
+            nimm: 0,
+        }
+    }
+
     #[inline(always)]
     fn kind(&mut self, k: u32) {
         self.meta |= k << (3 * self.n);
@@ -503,28 +534,12 @@ impl Packer {
         self.kind(if signed { SIGNED } else { IMM });
     }
 
+    /// A memory operand from its packed base, index, scale and width
+    /// bits. `disp` is the displacement, or the absolute target when
+    /// `pcrel` is set.
     #[inline(always)]
-    pub(crate) fn target(&mut self, t: u64) {
-        self.disp = t;
-        self.kind(TARGET);
-    }
-
-    /// `scale_log2` is 0 through 3. `disp` is the displacement, or the
-    /// absolute target when `pcrel` is set.
-    #[inline(always)]
-    pub(crate) fn mem(
-        &mut self,
-        base: u16,
-        index: u16,
-        scale_log2: u8,
-        disp: u64,
-        width: u16,
-        pcrel: bool,
-    ) {
-        self.regs |= u64::from(base) << (SLOT_BITS * BASE_SLOT)
-            | u64::from(index) << (SLOT_BITS * INDEX_SLOT)
-            | u64::from(scale_log2) << SCALE_SHIFT
-            | u64::from(width) << WIDTH_SHIFT;
+    pub(crate) fn mem_words(&mut self, mem: u64, disp: u64, pcrel: bool) {
+        self.regs |= mem;
         self.disp = disp;
         if pcrel {
             self.meta |= PCREL;
