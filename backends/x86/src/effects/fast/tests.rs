@@ -2,6 +2,8 @@
 //! fast form has a recipe whose name the general usage rules ignore.
 //! `paths_agree` compares both paths on every fast form representative of
 //! the dialect profiles with operand, prefix, count and stack variants.
+// The representative comparison needs `encode`.
+#![cfg_attr(not(feature = "encode"), allow(dead_code, unused_imports))]
 extern crate std;
 use super::*;
 use crate::usage::{Usage, UsageSummary, visit_uses};
