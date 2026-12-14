@@ -97,10 +97,7 @@ impl Uses<'_> {
         let sp = R::gpr(4, self.stack_bits)?;
         // An explicit write to (E)SP can replace the adjusted pointer
         // itself. Do not promise a fixed arithmetic increment for it.
-        if i.operands().iter().enumerate().any(|(n, o)| {
-            self.summary.effects.writes & (1 << n) != 0
-                && matches!(o, Operand::Reg(5 | 37 | 69 | 101))
-        }) {
+        if writes_stack_pointer(i, self.summary.effects.writes) {
             if let Some(delta) = self.explicit_delta(sp) {
                 self.summary.stack_delta = Some(delta);
             } else {

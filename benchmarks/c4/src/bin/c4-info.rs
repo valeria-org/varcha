@@ -1,6 +1,6 @@
 //! Gate C4, instruction information only, with a breakdown of the Varcha
 //! cost. Same streams, timing and medians as the main `varcha-c4` binary.
-//! Usage: c4-info INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS]
+//! Usage: c4-info INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS] [--parts] [--stream NAME]
 use iced::InstructionInfoFactory;
 use std::hint::black_box;
 use std::time::Instant;
@@ -9,12 +9,12 @@ use varcha::{Instruction, State, x86};
 const IP: u64 = 0x1_4000_1000;
 
 struct Stream<'a> {
-    name: &'static str,
+    name: &'a str,
     v: Vec<Instruction<'a>>,
     i: Vec<iced::Instruction>,
 }
 
-fn load<'a>(name: &'static str, bytes: &'a [u8]) -> Stream<'a> {
+fn load<'a>(name: &'a str, bytes: &'a [u8]) -> Stream<'a> {
     let mut v = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
@@ -70,6 +70,14 @@ fn v_usage(s: &Stream<'_>) -> u64 {
     }
     sum
 }
+/// Reads the fields every query needs, as a floor for record traffic.
+fn v_touch(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.v {
+        sum = sum.wrapping_add(u64::from(i.code) ^ i.modifiers ^ i.operands().len() as u64);
+    }
+    sum
+}
 fn i_info(s: &Stream<'_>) -> u64 {
     let mut f = InstructionInfoFactory::new();
     let mut sum = 0u64;
@@ -95,7 +103,14 @@ fn main() {
     let rounds: usize = args.get(2).map_or(5, |s| s.parse().unwrap());
     let target: usize = args.get(3).map_or(200_000, |s| s.parse().unwrap());
     let parts = args.iter().any(|a| a == "--parts");
-    let names = ["mixed", "backend", "cpp", "holdout"];
+    let only = args
+        .iter()
+        .position(|a| a == "--stream")
+        .map(|k| args[k + 1].clone());
+    let names: Vec<&str> = ["mixed", "backend", "cpp", "holdout"]
+        .into_iter()
+        .filter(|n| only.as_deref().is_none_or(|o| o == *n))
+        .collect();
     let data: Vec<_> = names
         .iter()
         .map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap())
@@ -105,6 +120,7 @@ fn main() {
     if parts {
         jobs.push(("analyze", v_analyze, none));
         jobs.push(("usage", v_usage, none));
+        jobs.push(("touch", v_touch, none));
     }
     println!("stream,operation,varcha_ns,iced_ns,ratio");
     for s in &streams {

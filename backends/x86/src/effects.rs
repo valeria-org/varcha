@@ -113,10 +113,60 @@ fn alu(i: &Instruction<'_>, e: &mut Effects, group: u8, test: bool) {
     }
 }
 
+// MUL, IMUL and IMULZU. One operand implies the accumulator.
+fn product(e: &mut Effects, n: usize) {
+    if n == 1 {
+        e.writes = 0
+    }
+    if n == 3 {
+        e.reads = 6
+    }
+    e.written = CF | OF;
+    e.undefined = STATUS & !(CF | OF)
+}
+
+// Group 2 has rotates in /0–3, shifts in /4–7, and SAR at /7.
+fn shift(i: &Instruction<'_>, cl: Option<u8>, g: u8, e: &mut Effects) {
+    let count = shift_count(i, cl);
+    if count != Some(0) {
+        if matches!(g, 2 | 3) {
+            e.read = CF
+        }
+        if g >= 4 {
+            e.written = PF | ZF | SF;
+            e.undefined = AF
+        }
+        if matches!(g, 4..=6) && count.map_or_else(|| width(i) < 32, |c| u16::from(c) >= width(i)) {
+            e.undefined |= CF
+        }
+        if matches!(count, Some(1) | None) {
+            if g == 7 {
+                e.cleared |= OF
+            } else {
+                e.written |= OF
+            }
+        }
+        if count != Some(1) {
+            e.undefined |= OF
+        }
+        if e.undefined & CF == 0 || count.is_none() {
+            e.written |= CF
+        }
+    }
+}
+
 /// Recompute explicit accesses and flag summaries after editing operands.
 /// The normalized opcode and group select the operation. Operand-dependent
 /// facts (including zero idioms and shift counts) use the current operands.
 pub fn analyze(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
+    match fast::analyze(i, cl) {
+        Some(e) => e,
+        None => general(i, cl),
+    }
+}
+
+/// The complete rules. [fast::analyze] repeats them for common forms.
+pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
     let op = forms::key(i.code);
     if strings::opcode(op) {
         return strings::effects(op);
@@ -382,17 +432,7 @@ pub fn analyze(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
         }
         (0x40 | 0x48, _) | (0xfe | 0xff, 0 | 1) => e.written = STATUS & !CF, // INC, DEC
         (0xf6 | 0xf7, 2) | (0x1c8, _) => {}                                  // NOT, BSWAP
-        (0x69 | 0x6b | 0x1af | 0x4af, _) | (0xf6 | 0xf7, 4 | 5) => {
-            // MUL, IMUL, IMULZU
-            if n == 1 {
-                e.writes = 0
-            }
-            if n == 3 {
-                e.reads = 6
-            }
-            e.written = CF | OF;
-            e.undefined = STATUS & !(CF | OF)
-        }
+        (0x69 | 0x6b | 0x1af | 0x4af, _) | (0xf6 | 0xf7, 4 | 5) => product(&mut e, n),
         (0xf6 | 0xf7, 6 | 7) => {
             // DIV, IDIV
             e.writes = 0;
@@ -432,37 +472,7 @@ pub fn analyze(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
                 }
             }
         }
-        (0xc0 | 0xc1 | 0xd0..=0xd3, _) => {
-            // Group 2 has rotates in /0–3, shifts in /4–7, and SAR at /7.
-            let count = shift_count(i, cl);
-            if count != Some(0) {
-                if matches!(g, 2 | 3) {
-                    e.read = CF
-                }
-                if g >= 4 {
-                    e.written = PF | ZF | SF;
-                    e.undefined = AF
-                }
-                if matches!(g, 4..=6)
-                    && count.map_or_else(|| width(i) < 32, |c| u16::from(c) >= width(i))
-                {
-                    e.undefined |= CF
-                }
-                if matches!(count, Some(1) | None) {
-                    if g == 7 {
-                        e.cleared |= OF
-                    } else {
-                        e.written |= OF
-                    }
-                }
-                if count != Some(1) {
-                    e.undefined |= OF
-                }
-                if e.undefined & CF == 0 || count.is_none() {
-                    e.written |= CF
-                }
-            }
-        }
+        (0xc0 | 0xc1 | 0xd0..=0xd3, _) => shift(i, cl, g, &mut e),
         (0xd4 | 0xd5, _) => {
             // AAM, AAD
             e.writes = 0;
@@ -566,5 +576,6 @@ pub fn condition(i: &Instruction<'_>) -> Option<Condition> {
         _ => None,
     }
 }
+pub(super) mod fast;
 mod observations;
 pub use observations::*;
