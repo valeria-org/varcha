@@ -85,6 +85,8 @@ const BASE: [u32; 20] = [
     MRRS,
     SYSP,
 ];
+/// Enumerate the base forms, the MSR (immediate) PSTATE fields and the FEAT_TEV
+/// forms. Catalog positions are local to the build; use [`Form::code`] for identity.
 pub fn forms() -> impl Iterator<Item = Form> {
     BASE.into_iter()
         .map(Form)
@@ -93,21 +95,26 @@ pub fn forms() -> impl Iterator<Item = Form> {
 }
 
 impl Form {
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         if !matches!(code >> 24, 0xd4..=0xd6) {
             return Option::None;
         }
         forms().find(|f| f.0 == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and forms.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return Option::None;
         }
         Self::from_code(i.code)
     }
+    /// The form ID: the fixed encoding bits with operand fields clear.
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// Lowercase mnemonic, for example `"mrs"` or `"tchangef"`.
     pub const fn name(self) -> &'static str {
         match self.0 {
             MRS => "mrs",
@@ -156,6 +163,7 @@ impl Form {
             .position(|&(k, _)| k == self.0)
             .map(|p| p as u8)
     }
+    /// The PSTATE field name of an MSR (immediate) form, for example `"daifset"`.
     pub fn field_name(self) -> Option<&'static str> {
         self.field().map(|id| FIELDS[usize::from(id)].1)
     }
@@ -194,6 +202,11 @@ impl Form {
             _ => Option::None,
         }
     }
+    /// Assemble explicit operands at `ip`, checked by encoding and decoding again.
+    /// Errors include the [`check_profile`](crate::check_profile) errors, `Error::Alignment` for
+    /// an IP that is not a multiple of 4, `Error::Profile` outside A64 or when the form's
+    /// extension is disabled, and `Error::Operand` for more than five operands, a `None`
+    /// slot or operands that do not round-trip, besides the encoder's field errors.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,

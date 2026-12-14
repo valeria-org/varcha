@@ -145,9 +145,11 @@ impl Arrangement {
     pub const fn element_bits(self) -> [u16; 5] {
         self.element_bits
     }
+    /// Governing predicate qualifier from [`Self::with_predicate`].
     pub const fn predicate(self) -> Option<sve::Policy> {
         self.predicate
     }
+    /// Immediate left shift from [`Self::with_shift`].
     pub const fn shift(self) -> Option<u8> {
         self.shift
     }
@@ -167,6 +169,7 @@ impl Arrangement {
     pub const fn za_bits(self) -> Option<u16> {
         self.za_bits
     }
+    /// ZA tile slice orientation from [`Self::with_orientation`].
     pub const fn orientation(self) -> Option<sme::Orientation> {
         self.orientation
     }
@@ -368,17 +371,21 @@ pub struct ScalableIndexStorage {
 impl ScalableIndexStorage {
     /// Room for every scalable form ID with spare capacity.
     pub const CAPACITY: usize = 4608;
+    /// Storage with no index built yet.
     pub const fn empty() -> Self {
         Self {
             codes: [0; Self::CAPACITY],
             len: 0,
         }
     }
+    /// The index, or None before [`Self::get_or_build`] has run.
     pub fn get(&self) -> Option<ScalableIndex<'_>> {
         (self.len != 0).then(|| ScalableIndex {
             codes: &self.codes[..self.len],
         })
     }
+    /// The index, building it into this storage on first use. Later calls reuse it. Building
+    /// returns `Error::Scratch` if the storage were too small.
     pub fn get_or_build(&mut self) -> Result<ScalableIndex<'_>> {
         if self.len == 0 {
             self.len = ScalableIndex::build(&mut self.codes)?.codes.len();

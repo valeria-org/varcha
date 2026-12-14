@@ -20,25 +20,39 @@ pub struct Form {
 /// potential data traffic, independent of successful completion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// The form.
     pub form: Form,
+    /// Ordering encoded in the instruction.
     pub order: Order,
+    /// Ordering after a discarded result: an atomic update or CAST whose result register
+    /// is the zero register loses acquire ordering.
     pub effective_order: Order,
+    /// Memory width of each element in bits: 32, 64, or 128 for Q register pairs.
     pub element_bits: u8,
+    /// Number of elements: 2 for pairs and CASPT, otherwise 1.
     pub elements: u8,
+    /// Bytes potentially read from memory. Zero for stores and exclusive stores.
     pub read_bytes: u8,
+    /// Bytes potentially written to memory. Zero for loads and exclusive loads.
     pub written_bytes: u8,
     /// The new value depends on the comparison or exclusive monitor.
     /// A failed compare can still store the old value.
     pub conditional_write: bool,
+    /// Pre-index or post-index pair transfer that writes the base back.
     pub writeback: bool,
+    /// LDTNP or STTNP.
     pub non_temporal: bool,
     /// Tag checking requested by the access descriptor.
     pub tagchecked: bool,
     /// Constrained overlap or an exclusive Should-Be-One violation.
     pub constrained: bool,
+    /// General registers read, in the mask layout described above.
     pub gpr_read: u32,
+    /// General registers written, in the mask layout described above.
     pub gpr_written: u32,
+    /// Q registers read, one bit per register.
     pub vector_read: u32,
+    /// Q registers written, one bit per register.
     pub vector_written: u32,
 }
 
@@ -179,24 +193,31 @@ impl Form {
         }
     }
 
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         select(code)?.ok().filter(|form| form.code == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// The form ID: the encoding with register and displacement fields cleared.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// The operation. Pair transfers report [`Operation::Load`] or [`Operation::Store`].
     pub const fn operation(self) -> Operation {
         self.operation
     }
+    /// Whether a pair transfer uses Q registers instead of X registers.
     pub const fn vector(self) -> bool {
         self.code & Q != 0
     }
+    /// The addressing mode of LDTP, LDTNP, STTP and STTNP, or None for other forms.
     pub const fn pair_address(self) -> Option<PairAddress> {
         if matches!(self.operation, Load | Store) {
             Some(PAIR_MODES[(self.code >> 23 & 3) as usize])
@@ -204,6 +225,7 @@ impl Form {
             None
         }
     }
+    /// The size of a compare/swap, exclusive or atomic update, or None for pair transfers.
     pub const fn atomic_size(self) -> Option<Size> {
         match self.operation {
             Load | Store => None,
@@ -212,6 +234,7 @@ impl Form {
             _ => Some(Size::Word),
         }
     }
+    /// The ordering encoded in the form. Pair transfers are relaxed.
     pub const fn order(self) -> Order {
         let w = self.code;
         match self.operation {
@@ -223,12 +246,14 @@ impl Form {
             _ => ORDERS[((w >> 23 & 1) | (w >> 21 & 2)) as usize],
         }
     }
+    /// Whether the form writes the base back (pre-index or post-index pairs).
     pub const fn writeback(self) -> bool {
         matches!(
             self.pair_address(),
             Some(PairAddress::PreIndex | PairAddress::PostIndex)
         )
     }
+    /// Memory width of each element in bits: 128 for Q pairs, otherwise 64 or 32.
     pub const fn element_bits(self) -> u8 {
         if self.vector() {
             128
@@ -238,6 +263,7 @@ impl Form {
             32
         }
     }
+    /// Number of elements: 2 for pairs and CASPT, otherwise 1.
     pub const fn elements(self) -> u8 {
         if self.pair_address().is_some() || matches!(self.atomic_size(), Some(Size::PairDouble)) {
             2
@@ -245,6 +271,7 @@ impl Form {
             1
         }
     }
+    /// Lowercase mnemonic, for example `"ldtaddal"` or `"caspt"`.
     pub const fn name(self) -> &'static str {
         let index = self.order() as usize;
         match self.operation {

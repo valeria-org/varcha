@@ -25,19 +25,34 @@ pub use resolve::{ResolvedAddress, resolve_address};
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Single {
+    /// Store the low byte of a W register (STRB, STURB, STTRB).
     Strb = 0,
+    /// Load a byte, zero-extended into a W register (LDRB, LDURB, LDTRB).
     Ldrb = 1,
+    /// Load a byte, sign-extended into an X register.
     Ldrsb64 = 2,
+    /// Load a byte, sign-extended into a W register.
     Ldrsb32 = 3,
+    /// Store the low halfword of a W register (STRH, STURH, STTRH).
     Strh = 4,
+    /// Load a halfword, zero-extended into a W register.
     Ldrh = 5,
+    /// Load a halfword, sign-extended into an X register.
     Ldrsh64 = 6,
+    /// Load a halfword, sign-extended into a W register.
     Ldrsh32 = 7,
+    /// Store a W register (32 bits).
     Str32 = 8,
+    /// Load a W register (32 bits).
     Ldr32 = 9,
+    /// Load a word, sign-extended into an X register (LDRSW, LDURSW, LDTRSW).
     Ldrsw = 10,
+    /// Store an X register (64 bits).
     Str64 = 12,
+    /// Load an X register (64 bits).
     Ldr64 = 13,
+    /// Prefetch memory (PRFM, PRFUM). Only the unsigned, unscaled and register addressing
+    /// modes exist.
     Prfm = 14,
 }
 
@@ -45,52 +60,80 @@ pub enum Single {
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Extend {
+    /// Zero-extend a W index.
     Uxtw = 2,
+    /// Use an X index unchanged, spelled LSL.
     Lsl = 3,
+    /// Sign-extend a W index.
     Sxtw = 6,
+    /// Use an X index unchanged, spelled SXTX.
     Sxtx = 7,
 }
 
 /// Immediate displacements in [Memory] are always expressed in bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Address {
+    /// Unsigned immediate offset scaled by the element size (LDR, STR, PRFM).
     Unsigned,
+    /// Signed unscaled nine-bit offset (LDUR, STUR, PRFUM).
     Unscaled,
+    /// Signed nine-bit offset with pre-index writeback.
     PreIndex,
+    /// Signed nine-bit offset with post-index writeback.
     PostIndex,
+    /// Unprivileged access with a signed nine-bit offset (LDTR, STTR).
     Unprivileged,
     /// Set `shifted` for the element-size shift (three for PRFM).
     Register {
+        /// Extension applied to the index register.
         extend: Extend,
+        /// Whether the index is shifted left by the element size.
         shifted: bool,
     },
 }
 
+/// Data operation for a pair transfer. The number is the register width in bits.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pair {
+    /// STP of two W registers.
     Stp32 = 0,
+    /// LDP of two W registers.
     Ldp32 = 1,
+    /// LDPSW: load two words, sign-extended into X registers. Has no non-temporal form.
     Ldpsw = 3,
+    /// STP of two X registers.
     Stp64 = 4,
+    /// LDP of two X registers.
     Ldp64 = 5,
 }
 
+/// Addressing mode of a pair transfer. The signed seven-bit offset is scaled by the
+/// element size.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PairAddress {
+    /// Non-temporal pair (LDNP, STNP) with a signed offset and no writeback.
     NonTemporal,
+    /// Post-index writeback.
     PostIndex,
+    /// Signed offset without writeback.
     Offset,
+    /// Pre-index writeback.
     PreIndex,
 }
 
+/// Data operation for a PC-relative literal load.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Literal {
+    /// LDR of a W register from a literal.
     Ldr32,
+    /// LDR of an X register from a literal.
     Ldr64,
+    /// LDRSW from a literal.
     Ldrsw,
+    /// PRFM of a literal address.
     Prfm,
 }
 
@@ -192,6 +235,8 @@ impl Op {
         Ok(i)
     }
 
+    /// The form of a single-register transfer. Returns `Error::Operand` for PRFM with
+    /// pre-index, post-index or unprivileged addressing.
     pub fn single(kind: Single, address: Address) -> Result<Self> {
         use Address::*;
         let fixed = match address {
@@ -209,6 +254,7 @@ impl Op {
         Ok(Self(fixed | (k >> 2) << 30 | (k & 3) << 22))
     }
 
+    /// The form of a pair transfer. Returns `Error::Operand` for a non-temporal LDPSW.
     pub fn pair(kind: Pair, address: PairAddress) -> Result<Self> {
         if kind == Pair::Ldpsw && address == PairAddress::NonTemporal {
             return Err(Error::Operand);
@@ -219,10 +265,12 @@ impl Op {
         ))
     }
 
+    /// The form of a literal load or prefetch.
     pub const fn literal(kind: Literal) -> Self {
         Self(0x1800_0000 | (kind as u32) << 30)
     }
 
+    /// The form ID: the fixed encoding bits with register and offset fields cleared.
     pub const fn code(self) -> u32 {
         self.0
     }
@@ -589,10 +637,15 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Result<u32> {
 /// cover both elements of a pair.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
+    /// General registers read: bit n for Xn or Wn and bit 31 for SP.
     pub gpr_read: u32,
+    /// General registers written, in the same layout as `gpr_read`.
     pub gpr_written: u32,
+    /// Bytes potentially read from memory.
     pub read_bytes: u8,
+    /// Bytes potentially written to memory.
     pub written_bytes: u8,
+    /// Whether the instruction is a prefetch hint.
     pub prefetch: bool,
     /// Current operands have a transfer constraint such as writeback
     /// overlap or duplicate load destinations, independent of availability.

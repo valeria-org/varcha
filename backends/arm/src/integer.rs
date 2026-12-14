@@ -25,6 +25,8 @@ enum Shape {
     ToArm,
     FromArm,
 }
+/// A scalar integer, conditional comparison or NZCV form implemented by this module.
+/// Use [`Form::code`] for its form ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Form {
     name: &'static str,
@@ -38,9 +40,13 @@ pub struct Form {
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AddSub {
+    /// ADD: add without setting flags.
     Add,
+    /// ADDS: add and set NZCV.
     Adds,
+    /// SUB: subtract without setting flags.
     Sub,
+    /// SUBS: subtract and set NZCV.
     Subs,
 }
 
@@ -107,18 +113,25 @@ pub fn forms() -> impl Iterator<Item = Form> {
 }
 
 impl Form {
+    /// Lowercase mnemonic of the form, for example `"csinc"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Required bit in `Profile::options`, or zero for a baseline form. [`crate::FLAGM2`]
+    /// also satisfies [`crate::FLAGM`].
     pub const fn feature(self) -> u64 {
         self.feature
     }
+    /// The form ID: the word with operand and condition fields cleared.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Whether the form takes a condition: the conditional select and conditional compare
+    /// forms.
     pub const fn conditional(self) -> bool {
         matches!(self.shape, Select | Compare)
     }
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         if let Some(form) = describe(code) {
             return (form.code == code).then_some(form);
@@ -139,6 +152,8 @@ impl Form {
             feature: 0,
         })
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;

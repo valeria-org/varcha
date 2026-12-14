@@ -23,17 +23,31 @@ pub struct Form {
 /// request made by the instruction, independent of the runtime MTE state.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// The form.
     pub form: Form,
+    /// Ordering of the access: RCpc acquire for loads, acquire for LDAP and release
+    /// for stores.
     pub order: Order,
+    /// Same as `order`: the access keeps its ordering even with a discarded destination.
     pub effective_order: Order,
+    /// Memory width of each element in bits.
     pub element_bits: u8,
+    /// Number of elements: 2 for pairs, otherwise 1.
     pub elements: u8,
+    /// Whether the base register is written back.
     pub writeback: bool,
+    /// A load pair with equal destinations, or writeback to a base that is also a
+    /// transfer register.
     pub constrained: bool,
+    /// Whether the instruction requests tag checking: writeback forms and non-SP bases.
     pub tagchecked: bool,
+    /// General registers read: bit n for Xn or Wn and bit 31 for SP.
     pub gpr_read: u32,
+    /// General registers written, in the same layout as `gpr_read`.
     pub gpr_written: u32,
+    /// SIMD&FP registers read, one bit per register.
     pub vector_read: u32,
+    /// SIMD&FP registers written, one bit per register.
     pub vector_written: u32,
 }
 
@@ -93,24 +107,32 @@ pub(super) fn parse(w: u32) -> Option<Form> {
 }
 
 impl Form {
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         parse(code).filter(|f| f.code == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// The form ID: the fixed encoding with register, displacement and lane fields clear.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Whether the form loads from memory.
     pub const fn load(self) -> bool {
         self.code & 1 << 22 != 0
     }
+    /// Whether the form transfers a register pair (LDIAPP, STILP, LDAP, LDAPP, STLP).
     pub const fn pair(self) -> bool {
         matches!(self.kind, Kind::Pair)
     }
+    /// Whether the form writes the base back: the writeback LDAPR and STLR forms and the
+    /// LDIAPP and STILP writeback encodings.
     pub const fn writeback(self) -> bool {
         matches!(self.kind, Kind::Single) || self.pair() && self.code & 0x1000 == 0
     }
@@ -121,6 +143,7 @@ impl Form {
             _ => ext::LRCPC3,
         }
     }
+    /// Lowercase mnemonic, for example `"ldiapp"` or `"stl1"`.
     pub const fn name(self) -> &'static str {
         match self.code {
             0xd900_5800 => return "stlp",

@@ -1,19 +1,32 @@
 //! A64 extension bits in `Profile::extensions`. Keep these separate from
 //! the feature flags in `Profile::options`.
+/// FEAT_WFxT: WFET and WFIT, wait with timeout.
 pub const WFXT: u64 = 1;
+/// FEAT_SB: the SB speculation barrier.
 pub const SB: u64 = 1 << 1;
+/// FEAT_XS: DSB with the nXS qualifier.
 pub const XS: u64 = 1 << 2;
+/// FEAT_SYSREG128: MRRS and MSRR 128-bit system register transfers.
 pub const SYSREG128: u64 = 1 << 3;
+/// FEAT_SYSINSTR128: SYSP 128-bit system instructions.
 pub const SYSINSTR128: u64 = 1 << 4;
+/// FEAT_UAO: MSR (immediate) to PSTATE.UAO.
 pub const UAO: u64 = 1 << 5;
+/// FEAT_PAN: MSR (immediate) to PSTATE.PAN.
 pub const PAN: u64 = 1 << 6;
+/// FEAT_SSBS: MSR (immediate) to PSTATE.SSBS.
 pub const SSBS: u64 = 1 << 7;
+/// FEAT_DIT: MSR (immediate) to PSTATE.DIT.
 pub const DIT: u64 = 1 << 8;
+/// FEAT_NMI: MSR (immediate) to PSTATE.ALLINT.
 pub const NMI: u64 = 1 << 9;
+/// FEAT_EBEP: MSR (immediate) to PSTATE.PM.
 pub const EBEP: u64 = 1 << 10;
 /// Enables range prefetch effects. Without FEAT_RPRFM the encoding is a no-op.
 pub const RPRFM: u64 = 1 << 11;
+/// FEAT_THE: Read-Check-Write transfers.
 pub const THE: u64 = 1 << 12;
+/// FEAT_D128: the paired Read-Check-Write transfers, together with [`THE`].
 pub const D128: u64 = 1 << 13;
 /// Bulk memory copy and set.
 pub const MOPS: u64 = 1 << 14;
@@ -100,6 +113,8 @@ pub const SVE_F16F32MM: u64 = 1 << 60;
 pub const SVE_PERM256: u64 = 1 << 61;
 /// FEAT_SSVE_FEXPA. Select SME2 as well for streaming FEXPA.
 pub const SSVE_FEXPA: u64 = 1 << 62;
+/// Every bit defined in this module. `check_profile` rejects other bits of
+/// `Profile::extensions` with `Error::Profile`.
 pub const MASK: u64 = WFXT
     | SB
     | XS

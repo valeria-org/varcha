@@ -14,12 +14,18 @@ const STACK: u32 = 1 << 31;
 pub struct Info {
     /// Minimum extension. PAUTH_LR also enables PAUTH.
     pub feature: u64,
+    /// X registers read, in the mask layout described above.
     pub gpr_read: u32,
+    /// X registers written, in the mask layout described above.
     pub gpr_written: u32,
+    /// Additional X registers read when PSTATE.PACM selects the PACM alternative.
     pub gpr_read_if_pacm: u32,
+    /// Bytes read from memory by LDRAA and LDRAB, otherwise zero.
     pub read_bytes: u8,
     /// PC contributes to the modifier, including an explicit label displacement.
     pub pc_read: bool,
+    /// Whether the PC contributes to the modifier when PSTATE.PACM selects the PACM
+    /// alternative.
     pub pc_read_if_pacm: bool,
     /// The PACM hint can set or clear PSTATE.PACM depending on runtime state.
     pub pacm_written: bool,
