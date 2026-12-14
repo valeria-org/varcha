@@ -103,6 +103,8 @@ The six fixed streams reproduced their manifest digests. The four inventory stre
 
 fARM64's own decoding and printing (`farm+print`) is faster than Varcha's `print` on every stream: 1.51–2.54 times here, and 1.56–2.18 times in the Windows printing table below. The gate asks for formatting at or below LLVM, Capstone and fARM64; its reading so far compared printing with LLVM only. The two jobs differ: `print` also expands the 304-byte `Instruction` with effects, and the texts follow different conventions.
 
+**Decision, 14 December 2026.** The user ruled that fARM64's formatter counts as a reference. C5 therefore stays Partial until Varcha's printing is at or below fARM64's decoding and printing on every stream, on both hosts.
+
 ## Results, 14 December 2026, third round
 
 Intel Core i5-9600KF, Windows x64, rustc 1.100.1, release profile with one codegen unit. Each run ran at high priority, pinned to core 1 (`start /high /affinity 0x02`). Other owners' builds kept the other cores busy, and a 2^32 sweep ran at below-normal priority on cores 0, 4 and 5. Six runs alternated the builds as base, new, new, base, base, new. Each run had seven rotating rounds and at least 300,000 words per sample. Cells are medians of the 21 samples of each build, in ns per word. [Raw samples](results/round-3/) · [second round](results/round-2/) · [first round](results/) · [summary script](summarize.py)
