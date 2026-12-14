@@ -15,7 +15,7 @@ No mishegos file is copied here. The worker includes `worker.h` and `mish_common
 
 ```sh
 cd fuzz/mishegos
-make MISHEGOS=/path/to/mishegos       # default /home/claude/projects/mishegos
+make MISHEGOS=/path/to/mishegos       # a mishegos checkout with its workers built
 cd .. && CARGO_TARGET_DIR=../target cargo build --release --frozen
 ```
 
@@ -24,7 +24,7 @@ cd .. && CARGO_TARGET_DIR=../target cargo build --release --frozen
 ## Run
 
 ```sh
-python3 -I fuzz/mishegos/campaign.py --mode sliding --inputs 100000000 --out target/mishegos/campaign
+python3 -I fuzz/mishegos/campaign.py --mishegos /path/to/mishegos --mode sliding --inputs 100000000 --out target/mishegos/campaign
 target/release/varcha-fuzz mishegos --records target/mishegos/campaign/records-sliding.tsv.zst \
     --dups target/mishegos/campaign/dups-sliding.tsv --stats target/mishegos/campaign/stats-sliding.tsv \
     --label sliding --threads 12 --report target/mishegos/campaign/report-sliding \

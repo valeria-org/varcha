@@ -33,7 +33,9 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--label", default=None)
     p.add_argument("--spec", default=os.path.join(ROOT, "target", "mishegos", "workers.spec"))
-    p.add_argument("--mishegos", default="/home/claude/projects/mishegos")
+    p.add_argument("--mishegos", default=os.environ.get("MISHEGOS"),
+                   required="MISHEGOS" not in os.environ,
+                   help="mishegos checkout (default: the MISHEGOS environment variable)")
     p.add_argument("--filter", default=os.path.join(ROOT, "target", "release", "mishegos-filter"))
     p.add_argument("--cpus", default="8-19")
     a = p.parse_args()

@@ -1,6 +1,6 @@
 # Builds the Varcha mishegos workers. See README.md.
 # MISHEGOS is a mishegos checkout. Only its worker headers are used.
-MISHEGOS ?= /home/claude/projects/mishegos
+MISHEGOS ?= $(error set MISHEGOS to a mishegos checkout, e.g. make MISHEGOS=/path/to/mishegos)
 VARCHA := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 OUT ?= $(VARCHA)/target/mishegos
 CARGO_TARGET ?= $(OUT)/cargo
