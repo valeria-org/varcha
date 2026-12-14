@@ -27,6 +27,11 @@ fn options() -> Vec<(&'static str, Edit)> {
     vec![
         ("default", |_| {}),
         ("uppercase_all", |f| *f = f.uppercase_all()),
+        ("uppercase mnemonics registers keywords", |f| {
+            f.uppercase_mnemonics = true;
+            f.uppercase_registers = true;
+            f.uppercase_keywords = true;
+        }),
         ("uppercase_hex", |f| f.uppercase_hex = true),
         ("number_base=decimal", |f| f.number_base = NumberBase::Decimal),
         ("number_base=octal", |f| f.number_base = NumberBase::Octal),

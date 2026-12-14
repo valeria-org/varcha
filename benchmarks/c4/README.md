@@ -7,7 +7,7 @@ cargo build --offline --release --manifest-path benchmarks/c4/Cargo.toml
 cmd /c start "" /b /wait /high /affinity 0x20 target\c4-bench\release\varcha-c4.exe target\inputs 5 200000
 ```
 
-Prepare `target\inputs` as described in [the packed-record benchmark](../inst/README.md). The arguments are the input folder, rounds and the minimum instructions per sample. The output gives the median ns per instruction for each engine and their ratio.
+Prepare `target\inputs` as described in [the packed-record benchmark](../inst/README.md). The arguments are the input folder, rounds, the minimum instructions per sample and an optional operation prefix such as `format`. The output gives the median ns per instruction for each engine and their ratio.
 
 | Operation | Varcha | iced |
 |---|---|---|
@@ -17,3 +17,63 @@ Prepare `target\inputs` as described in [the packed-record benchmark](../inst/RE
 | `relocate` | `relocate` of the whole stream to IP + 16 MiB, caller storage preallocated | `BlockEncoder::encode` of the whole stream to the same address |
 
 The two engines report different information. Varcha's usage also covers implicit stack and segment uses, and its effects keep conditional and undefined flags apart. Treat these figures as costs of the respective public APIs.
+
+## Formatting
+
+Medians in ns per instruction, five rounds of at least 200,000 instructions, i5-9600KF, rustc 1.100.1. The development runs used core 4 (`/affinity 0x10`) because other benchmarks occupied core 5 at high priority. The final build pinned to core 5 gave the same figures within 3%.
+
+| Stream | Syntax | Before | After | iced | After / iced |
+|---|---|---:|---:|---:|---:|
+| mixed | Intel | 172.4 | 51.5 | 63.5 | 0.81 |
+| mixed | MASM | 172.5 | 51.9 | 65.8 | 0.79 |
+| mixed | NASM | 168.4 | 52.5 | 64.6 | 0.81 |
+| mixed | GAS | 197.3 | 62.8 | 68.9 | 0.91 |
+| mixed | Fast | 162.0 | 48.6 | 19.4 | 2.51 |
+| backend | Intel | 185.8 | 73.1 | 80.5 | 0.91 |
+| backend | MASM | 186.7 | 70.9 | 81.5 | 0.87 |
+| backend | NASM | 187.9 | 71.9 | 78.9 | 0.91 |
+| backend | GAS | 204.5 | 79.7 | 80.5 | 0.99 |
+| backend | Fast | 168.4 | 71.5 | 25.3 | 2.83 |
+| cpp | Intel | 184.3 | 67.8 | 72.0 | 0.94 |
+| cpp | MASM | 186.7 | 68.3 | 77.9 | 0.88 |
+| cpp | NASM | 187.6 | 68.6 | 71.7 | 0.96 |
+| cpp | GAS | 198.8 | 75.9 | 77.0 | 0.99 |
+| cpp | Fast | 168.1 | 68.0 | 23.9 | 2.84 |
+| holdout | Intel | 186.3 | 72.0 | 79.1 | 0.91 |
+| holdout | MASM | 189.6 | 73.5 | 80.8 | 0.91 |
+| holdout | NASM | 190.3 | 73.1 | 77.2 | 0.95 |
+| holdout | GAS | 207.3 | 80.3 | 81.5 | 0.99 |
+| holdout | Fast | 172.4 | 69.5 | 25.8 | 2.69 |
+
+"Before" is commit `b7ce4e1` and "After" commit `93ecd94`, measured back to back. Intel, MASM and NASM are below iced on every stream. GAS is below iced on the mixed stream and within 1% on the others, which is inside the run-to-run spread of about 3%. Fast remains 2.5 to 2.8 times slower than iced's specialized fast formatter.
+
+Each kept step on the mixed stream, measured in the same session:
+
+| Step | Intel | MASM | NASM | GAS | Fast |
+|---|---:|---:|---:|---:|---:|
+| Baseline: `core::fmt` through a `Printer` and `dyn Write` per token | 172.4 | 172.5 | 168.4 | 197.3 | 162.0 |
+| One generic body writing into a 128-byte buffer, register names from a compile-time table, handwritten number writer | 160.8 | 162.2 | 158.7 | 172.5 | 151.2 |
+| Default options as statics, a plain path for unprefixed instructions without form-specific rules, and a key bitmap gating the size-keyword rules | 60.4 | 61.9 | 61.7 | 77.0 | 59.7 |
+| Short writes as two fixed-size copies, hex digits written in place, byte-string patterns for mnemonic lists | 52.5 | 53.2 | 53.2 | 65.9 | 52.2 |
+| Lean memory operand path for unprefixed instructions | 49.1 | 48.9 | 48.4 | 60.7 | 46.1 |
+| GAS width-suffix list selected by first letter (final) | 51.5 | 51.9 | 52.5 | 62.8 | 48.6 |
+
+Two experiments were dropped because they were slower: forcing inlining of the operand helpers (Fast 46 to 55 ns), and replacing the mnemonic lists with compile-time sorted or hashed sets (GAS 62 to 71 and 85 ns). Slice comparisons of constant length compile to integer compares, while a set needs a runtime-length comparison or packing.
+
+### Where the time goes
+
+* A `format` call that writes one byte costs 14.5 ns on the mixed stream. The harness itself, a direct `write_str` of the mnemonic into the `String`, costs 6.3 ns. The rest is the buffer, UTF-8 validation and the function frames.
+* On the three large streams the 304-byte `Instruction` records do not fit in the cache. A loop that only reads the code, mnemonic, modifiers and operand count of each record takes 20 ns per instruction there and 0.2 ns on the mixed stream. iced's 40-byte records stay in the L3 cache. Formatting the packed 48-byte `x86::Inst` would remove most of this cost but needs a formatting entry point on that record.
+* With a single repeated instruction (no branch misprediction), Fast takes 34 ns for `mov rax, rbx`, 46 ns for `add rax, 0x10` and 50 ns for `mov rax, [rax]`, against 14, 16 and 21 ns for iced. The remaining gap is instruction count in Varcha's general rule checks, not misprediction.
+
+### Output equality
+
+[`format_equal`](src/bin/format_equal.rs) decodes every instruction of the four streams in 64-bit mode and all 73,294 XED witness inputs in 16-, 32- and 64-bit mode, 523,962 decodes in all. For each it writes the `format` text and four `render` variants (token spans, decimal radix with upper case, hexadecimal radix without aliases, and a resolver naming every offered address) in all six syntaxes. Every kept step reproduced the baseline files byte for byte.
+
+```powershell
+target\c4-bench\release\format_equal.exe target\inputs target\xed-inventory\inputs.tsv target\fmt-base
+target\c4-bench\release\format_equal.exe target\inputs target\xed-inventory\inputs.tsv target\fmt-new target\fmt-base
+```
+
+[`format_reassemble`](src/bin/format_reassemble.rs) assembles option listings with LLVM MC and ML64. See [the x86 formatting guide](../../backends/x86/FORMAT.md#options). [`fmt_probe`](src/bin/fmt_probe.rs) prints every style for hexadecimal inputs.
+

@@ -27,11 +27,12 @@ pub enum MemorySize {
     /// operation, such as LEA, descriptor tables and AMX tiles.
     #[default]
     Always,
-    /// Only where no register operand of the same width implies it, so
-    /// the listing still selects the same form when assembled.
+    /// Only where no other register operand of the same width implies it,
+    /// so the listing still selects the same form when assembled. Shift
+    /// counts and CRC32 or PTWRITE sources never imply a width.
     Default,
-    /// Only where no register operand is present at all. Readable, but a
-    /// width-changing form can become ambiguous to an assembler.
+    /// As `Default`, and also omitted beside any vector register of at
+    /// least 128 bits, whose mnemonic usually names the element. For reading.
     Minimal,
     /// Never. For reading only.
     Never,
