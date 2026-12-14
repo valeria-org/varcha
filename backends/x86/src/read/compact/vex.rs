@@ -162,6 +162,30 @@ const DESCRIPTORS: &[u16; 1 << 14] = &{
     table
 };
 
+/// Whether the map 0F vector forms of each opcode byte have an imm8. The
+/// bit is the same in every descriptor of a byte, so a head's length need
+/// not wait on its descriptor, which depends on more of the prefix.
+const IMMEDIATES: &[u8; 256] = &{
+    let mut table = [0; 256];
+    let mut seen = [false; 256];
+    let mut i = 0;
+    while i < 1 << 14 {
+        let d = DESCRIPTORS[i];
+        if d != 0 {
+            let byte = i >> 6;
+            let imm = (d & IMMEDIATE != 0) as u8;
+            if seen[byte] {
+                assert!(table[byte] == imm);
+            } else {
+                seen[byte] = true;
+                table[byte] = imm;
+            }
+        }
+        i += 1;
+    }
+    table
+};
+
 // EVEX map 0F length and group rules by opcode byte, pp and W, as
 // `evex::length` and `evex::group`: the decorator exception class in bits
 // 0 and 1, scalar width in bit 2, a COMX form requiring LL=0 in bit 3 and
@@ -246,13 +270,17 @@ pub(super) fn recognize(p: &Profile, w: &[u8; 16]) -> Option<Head> {
     }
 }
 
-/// Length after the opcode at `at`: ModRM, SIB, displacement and an
-/// optional imm8.
+/// Length after the opcode `byte` at `at`: ModRM, SIB, displacement and
+/// an optional imm8, as `descriptor` gives it.
 #[inline(always)]
-fn tail(w: &[u8; 16], at: usize, mr: u8, descriptor: u16) -> usize {
+fn tail(w: &[u8; 16], at: usize, mr: u8, byte: u8, descriptor: u16) -> usize {
+    debug_assert_eq!(
+        IMMEDIATES[usize::from(byte)],
+        (descriptor & IMMEDIATE != 0) as u8
+    );
     usize::from(index::ADDRESS[usize::from(mr)])
         + 4 * usize::from(mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5)
-        + usize::from(descriptor & IMMEDIATE != 0)
+        + usize::from(IMMEDIATES[usize::from(byte)])
 }
 
 #[inline(always)]
@@ -284,7 +312,7 @@ fn sse(p: &Profile, w: &[u8; 16]) -> Option<Head> {
         code: forms::form_id(0x200 | u16::from(byte), pp, 16, 0, 0),
         modifiers: 0,
         descriptor,
-        len: (at + 1 + tail(w, at, mr, descriptor)) as u8,
+        len: (at + 1 + tail(w, at, mr, byte, descriptor)) as u8,
         offset: at as u8,
         prefixes: n as u8,
         available: true,
@@ -326,7 +354,7 @@ fn vex(p: &Profile, w: &[u8; 16], at: usize, r: u8, x: u8, b: u8, payload: u8) -
         + if no_modrm {
             0
         } else {
-            tail(w, at, mr, descriptor)
+            tail(w, at, mr, byte, descriptor)
         };
     let code = vector_id(op, g, usize::from(size == 32), 0);
     debug_assert_eq!(code, forms::form_id(op, g, size, 0, 0));
@@ -389,7 +417,7 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
         code,
         modifiers,
         descriptor,
-        len: (5 + tail(w, 4, mr, descriptor)) as u8,
+        len: (5 + tail(w, 4, mr, byte, descriptor)) as u8,
         offset: 4,
         prefixes: 4,
         available,
