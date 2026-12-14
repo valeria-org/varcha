@@ -87,13 +87,22 @@ pub(super) fn comparison() -> Effects {
 /// encodings selectable even when the operand lists are identical.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MovZxc {
+    /// VMOVD (EVEX F3 0F 7E W0): copy a dword from XMM or memory into an XMM
+    /// register, zeroing the rest.
     LoadDword,
+    /// VMOVD (EVEX 66 0F D6 W0): copy the low dword of an XMM register to XMM or
+    /// memory, zeroing the rest of a register destination.
     StoreDword,
+    /// VMOVW (EVEX F3 map 5 6E W0): copy a word from XMM or memory into an XMM
+    /// register, zeroing the rest.
     LoadWord,
+    /// VMOVW (EVEX F3 map 5 7E W0): copy the low word of an XMM register to XMM or
+    /// memory, zeroing the rest of a register destination.
     StoreWord,
 }
 
 impl MovZxc {
+    /// Identify the copy, or `None` for any other instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::X86 || i.modifiers & EVEX == 0 {
             return None;
@@ -107,6 +116,9 @@ impl MovZxc {
         })
     }
 
+    /// Build the copy in Intel operand order. Loads take an XMM destination and an
+    /// XMM or memory source; stores take an XMM or memory destination and an XMM
+    /// source. Returns an error when the operands do not fit the direction.
     #[cfg(feature = "encode")]
     pub fn build(
         self,
@@ -127,16 +139,29 @@ impl MovZxc {
 /// Ordered and unordered scalar comparisons with enhanced EFLAGS.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Comx {
+    /// VCOMXSH (EVEX F3 map 5 2F W0): ordered comparison of the low FP16 values.
     Sh,
+    /// VCOMXSS (EVEX F3 0F 2F W0): ordered comparison of the low single precision
+    /// values.
     Ss,
+    /// VCOMXSD (EVEX F2 0F 2F W1): ordered comparison of the low double precision
+    /// values.
     Sd,
+    /// VUCOMXSH (EVEX F3 map 5 2E W0): unordered comparison of the low FP16 values.
     UnorderedSh,
+    /// VUCOMXSS (EVEX F3 0F 2E W0): unordered comparison of the low single
+    /// precision values.
     UnorderedSs,
+    /// VUCOMXSD (EVEX F2 0F 2E W1): unordered comparison of the low double
+    /// precision values.
     UnorderedSd,
 }
 
 #[cfg(feature = "encode")]
 impl Comx {
+    /// Build the comparison of the XMM register `left` with an XMM register or
+    /// scalar memory operand `right`. `sae` requests suppress-all-exceptions.
+    /// The comparison writes OF, SF, ZF, PF and CF and clears AF.
     pub fn build(
         self,
         p: Profile,

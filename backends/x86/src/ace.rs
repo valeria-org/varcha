@@ -13,42 +13,111 @@ pub const AMX_AVX512: u64 = 1 << 63;
 /// TOP1PD names the even base of its source pair as operand one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AceOp {
+    /// BSRINIT (VEX F2 0F38 49 W1, ModRM C0): initialize the block scale register
+    /// BSR0.
     Bsrinit,
+    /// BSRMOVF (EVEX NP map 6 95 W1): write both 512-bit halves of BSR0 from a ZMM
+    /// register and a ZMM register or 64-byte memory operand.
     Bsrmovf,
+    /// BSRMOVH (EVEX F2 map 6 95): W1 loads the upper 512-bit half of BSR0 from ZMM
+    /// or memory; W0 stores it to ZMM or memory.
     Bsrmovh,
+    /// BSRMOVL (EVEX F3 map 6 95): W1 loads the lower 512-bit half of BSR0 from ZMM
+    /// or memory; W0 stores it to ZMM or memory.
     Bsrmovl,
+    /// TILEMOVROW (EVEX 66 0F38 4A with a register row index, or 66 0F3A 07 with an
+    /// immediate one): W0 reads a tile row into ZMM, W1 writes ZMM or memory into a
+    /// tile row.
     Tilemovrow,
+    /// TILEMOVCOL (EVEX 66 0F38 4B W1 with a register column index, or 66 0F3A 2F
+    /// W1 with an immediate one): write ZMM or memory into a tile column.
     Tilemovcol,
+    /// TCVTROWD2PS (EVEX F3 0F38 4A, or F3 0F3A 07 with an immediate row): convert
+    /// a tile row of dwords to single precision in ZMM.
     Tcvtrowd2ps,
+    /// TCVTROWPS2BF16H (EVEX F2 0F38 6D, or F2 0F3A 07): convert a tile row of
+    /// single precision values to BF16 in the high word of each ZMM dword.
     Tcvtrowps2bf16h,
+    /// TCVTROWPS2BF16L (EVEX F3 0F38 6D, or F3 0F3A 77): convert a tile row of
+    /// single precision values to BF16 in the low word of each ZMM dword.
     Tcvtrowps2bf16l,
+    /// TCVTROWPS2PHH (EVEX NP 0F38 6D, or NP 0F3A 07): convert a tile row of single
+    /// precision values to FP16 in the high word of each ZMM dword.
     Tcvtrowps2phh,
+    /// TCVTROWPS2PHL (EVEX 66 0F38 6D, or F2 0F3A 77): convert a tile row of single
+    /// precision values to FP16 in the low word of each ZMM dword.
     Tcvtrowps2phl,
+    /// TOP2BF16PS (EVEX F3 0F38 5C W0): rank-2 BF16 outer product accumulated into
+    /// a single precision tile.
     Top2bf16ps,
+    /// TOP4BSSD (EVEX F2 0F38 5E W0): rank-4 outer product of signed bytes by signed
+    /// bytes, accumulated into a dword tile.
     Top4bssd,
+    /// TOP4BSUD (EVEX F3 0F38 5E W0): rank-4 outer product of signed bytes by
+    /// unsigned bytes, accumulated into a dword tile.
     Top4bsud,
+    /// TOP4BUSD (EVEX 66 0F38 5E W0): rank-4 outer product of unsigned bytes by
+    /// signed bytes, accumulated into a dword tile.
     Top4busd,
+    /// TOP4BUUD (EVEX NP 0F38 5E W0): rank-4 outer product of unsigned bytes by
+    /// unsigned bytes, accumulated into a dword tile.
     Top4buud,
+    /// TOP4MXBF8PS (EVEX NP 0F3A 8D W0): scaled rank-4 outer product of BF8 by BF8,
+    /// accumulated into a single precision tile. The imm8 selects the BSR0 scale
+    /// groups; see [`ace_scale`].
     Top4mxbf8ps,
+    /// TOP4MXBHF8PS (EVEX F2 0F3A 8D W0): scaled rank-4 outer product of BF8 by HF8,
+    /// accumulated into a single precision tile.
     Top4mxbhf8ps,
+    /// TOP4MXHBF8PS (EVEX F3 0F3A 8D W0): scaled rank-4 outer product of HF8 by BF8,
+    /// accumulated into a single precision tile.
     Top4mxhbf8ps,
+    /// TOP4MXHF8PS (EVEX 66 0F3A 8D W0): scaled rank-4 outer product of HF8 by HF8,
+    /// accumulated into a single precision tile.
     Top4mxhf8ps,
+    /// TOP4MXBSSPS (EVEX F2 0F3A 8F W0): scaled rank-4 outer product of signed bytes
+    /// by signed bytes, accumulated into a single precision tile. An ACE v1
+    /// operation.
     Top4mxbssps,
+    /// TOP4MXBSUPS (EVEX F3 0F3A 8F W0): scaled rank-4 outer product of signed bytes
+    /// by unsigned bytes into a single precision tile. Needs `ACE_2`.
     Top4mxbsups,
+    /// TOP4MXBUSPS (EVEX 66 0F3A 8F W0): scaled rank-4 outer product of unsigned
+    /// bytes by signed bytes into a single precision tile. Needs `ACE_2`.
     Top4mxbusps,
+    /// TOP4MXBUUPS (EVEX NP 0F3A 8F W0): scaled rank-4 outer product of unsigned
+    /// bytes by unsigned bytes into a single precision tile. Needs `ACE_2`.
     Top4mxbuups,
+    /// TOP8FMXBF4PS (EVEX F3 0F3A 8C W0): scaled rank-8 outer product of FP4 by FP4
+    /// into a single precision tile. Imm8 bit 6 selects E5M3 scales. Needs `ACE_2`.
     Top8fmxbf4ps,
+    /// TOP8FMXNSSPS (EVEX F2 0F3A 8E W0): scaled rank-8 outer product of signed
+    /// nibbles by signed nibbles into a single precision tile. Needs `ACE_2`.
     Top8fmxnssps,
+    /// TOP8FMXNSUPS (EVEX F3 0F3A 8E W0): scaled rank-8 outer product of signed
+    /// nibbles by unsigned nibbles into a single precision tile. Needs `ACE_2`.
     Top8fmxnsups,
+    /// TOP8FMXNUSPS (EVEX 66 0F3A 8E W0): scaled rank-8 outer product of unsigned
+    /// nibbles by signed nibbles into a single precision tile. Needs `ACE_2`.
     Top8fmxnusps,
+    /// TOP8FMXNUUPS (EVEX NP 0F3A 8E W0): scaled rank-8 outer product of unsigned
+    /// nibbles by unsigned nibbles into a single precision tile. Needs `ACE_2`.
     Top8fmxnuups,
+    /// TOP2PHPS (EVEX F2 0F38 5C W0): rank-2 FP16 outer product accumulated into a
+    /// single precision tile. Needs `ACE_OP_FP16`.
     Top2phps,
+    /// TOP1PS (EVEX NP 0F38 48 W0): rank-1 single precision outer product
+    /// accumulated into a tile. Accepts embedded rounding. Needs `ACE_OP_FP32`.
     Top1ps,
+    /// TOP1PD (EVEX F2 0F38 48 W1): rank-1 double precision outer product
+    /// accumulated into a tile, with the A matrix in an even/odd ZMM pair (see
+    /// [`ace_source_pair`]). Accepts embedded rounding. Needs `ACE_OP_FP64`.
     Top1pd,
 }
 use AceOp::*;
 
 impl AceOp {
+    /// The lowercase mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Bsrinit => "bsrinit",
@@ -266,13 +335,25 @@ pub fn ace_op(i: &Instruction<'_>) -> Option<AceOp> {
 /// Half-register updates preserve the other half.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BsrAccess {
+    /// BSRINIT initializes BSR0.
     Initialize,
+    /// BSRMOVF writes both halves of BSR0.
     WriteFull,
+    /// BSRMOVH loads the upper half of BSR0 and preserves the lower half.
     WriteHigh,
+    /// BSRMOVL loads the lower half of BSR0 and preserves the upper half.
     WriteLow,
+    /// BSRMOVH stores the upper half of BSR0.
     ReadHigh,
+    /// BSRMOVL stores the lower half of BSR0.
     ReadLow,
-    ReadGroups { a: u8, b: u8 },
+    /// A TOP4MX or TOP8FMX outer product reads one scale group from each half.
+    ReadGroups {
+        /// Scale group 0–3 in the upper half, from imm8 bits 1–0.
+        a: u8,
+        /// Scale group 0–3 in the lower half, from imm8 bits 4–3.
+        b: u8,
+    },
 }
 
 /// Explicit and implicit BSR0 accesses. ACE consumes `imm8[1:0]` for the
@@ -293,9 +374,14 @@ pub fn bsr_access(i: &Instruction<'_>) -> Option<BsrAccess> {
     })
 }
 
+/// Format of the BSR0 scales an MX outer product applies, selected by imm8
+/// bit 6.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AceScaleFormat {
+    /// 8-bit power-of-two exponent scales. TOP4MX operations always use it.
     E8M0,
+    /// Scales with a 5-bit exponent and 3-bit mantissa. Only the TOP8FMX
+    /// operations can select it.
     E5M3,
 }
 
@@ -303,9 +389,16 @@ pub enum AceScaleFormat {
 /// bits set in the raw byte. Use AceOp::scale_operand for a new selector.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AceScale {
+    /// Scale group 0–3 read from the upper half of BSR0 for the A source, from
+    /// imm8 bits 1–0.
     pub a: u8,
+    /// Scale group 0–3 read from the lower half of BSR0 for the B source, from
+    /// imm8 bits 4–3.
     pub b: u8,
+    /// Scale format from imm8 bit 6; always E8M0 for TOP4MX operations.
     pub format: AceScaleFormat,
+    /// Set imm8 bits outside the operation's defined fields. Zero in a canonical
+    /// immediate.
     pub reserved: u8,
 }
 
@@ -355,10 +448,18 @@ pub fn ace_source_pair(i: &Instruction<'_>) -> Option<[Register; 2]> {
 /// independent of EFLAGS. See ACE v2 §9.4 and Table 9.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AceMxcsr {
+    /// MXCSR bits the instruction may read.
     pub read: u16,
+    /// MXCSR status flags the instruction may set.
     pub written: u16,
 }
 
+/// MXCSR use of TOP1PS and TOP1PD; `None` for any other instruction.
+///
+/// Without embedded rounding the operation reads FTZ, RC, DAZ and the exception
+/// masks other than ZM, and may set IE, DE, OE, UE and PE. With embedded
+/// rounding, which implies SAE, it reads only FTZ and DAZ and sets no flags.
+/// See `ACE.md`.
 pub fn ace_mxcsr(i: &Instruction<'_>) -> Option<AceMxcsr> {
     if !matches!(ace_op(i)?, Top1ps | Top1pd) {
         return None;

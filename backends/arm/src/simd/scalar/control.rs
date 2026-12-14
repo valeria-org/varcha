@@ -27,9 +27,12 @@ use fpsr::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum FpcrRead {
+    /// The operation does not read FPCR, as for FMOV, FCSEL or a failed
+    /// FCCMP condition.
     None = 0,
     /// Only the passing path of an unresolved conditional compare uses FPCR.
     Conditional = 1,
+    /// The operation reads FPCR.
     Always = 2,
 }
 
@@ -41,6 +44,7 @@ pub struct Status {
     pub feature: u64,
     /// Whether this form is available in the selected decode profile.
     pub available: bool,
+    /// Use of FPCR by the operation.
     pub fpcr_read: FpcrRead,
     /// Conservative union of [fpsr] bits that the instruction could set.
     /// Existing ones are preserved. No status update is guaranteed.

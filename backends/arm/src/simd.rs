@@ -18,9 +18,15 @@ pub use qc::{FPSR_QC, Saturation, saturation};
 /// to the zero registers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
+    /// V registers read, bit n for Vn.
     pub vector_read: u32,
+    /// V registers written, bit n for Vn.
     pub vector_written: u32,
+    /// General-purpose registers read, bit n for Xn or Wn and bit 31 for
+    /// SP, including memory base and index registers.
     pub gpr_read: u32,
+    /// General-purpose registers written, bit n for Xn or Wn and bit 31 for
+    /// SP, including a base register updated by writeback.
     pub gpr_written: u32,
 }
 fn list_position(i: &Instruction<'_>) -> Option<(usize, usize)> {
@@ -234,9 +240,14 @@ impl Op {
     pub const fn from_code(code: u32) -> Self {
         Self { code, bits: 0 }
     }
+    /// Form ID of the selected operation.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// The operation of a decoded instruction that [`effects`] covers,
+    /// keeping the condition of FCSEL or FCCMP and the ignored DUP or INS
+    /// bits ([`COPY_UNUSED`]) so that assembly reproduces the same word.
+    /// Returns `None` outside 64-bit mode and for other instructions.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.mode != 64 {
             return None;
@@ -248,17 +259,39 @@ impl Op {
         })
     }
 }
+/// `SDOT Vd.4S, Vn.16B, Vm.16B`: signed 8-bit dot product into 32-bit lanes.
+/// Needs [`DOTPROD`].
 pub const SDOT4S: Op = Op::from_code(0x4e80_9400);
+/// `UDOT Vd.4S, Vn.16B, Vm.16B`: unsigned 8-bit dot product into 32-bit
+/// lanes. Needs [`DOTPROD`].
 pub const UDOT4S: Op = Op::from_code(0x6e80_9400);
+/// `BFDOT Vd.4S, Vn.8H, Vm.8H`: BF16 pair dot product into single precision.
+/// Needs [`BF16`].
 pub const BFDOT4S: Op = Op::from_code(0x6e40_fc00);
+/// `BFMMLA Vd.4S, Vn.8H, Vm.8H`: BF16 matrix multiply-accumulate into single
+/// precision. Needs [`BF16`].
 pub const BFMMLA: Op = Op::from_code(0x6e40_ec00);
+/// `SMMLA Vd.4S, Vn.16B, Vm.16B`: signed 8-bit matrix multiply-accumulate
+/// into 32-bit lanes. Needs [`I8MM`].
 pub const SMMLA: Op = Op::from_code(0x4e80_a400);
+/// `FMLA Vd.4S, Vn.4S, Vm.S[lane]`: single-precision fused multiply-add by
+/// element. Operands are the three registers and the lane number.
 pub const FMLA_ELEMENT4S: Op = Op::from_code(0x4f80_1000);
+/// `FCMLA Vd.4S, Vn.4S, Vm.S[lane], #rotation`: complex multiply-add by
+/// element. Operands are the three registers, the lane number and the
+/// rotation in degrees. Needs [`FCMA`].
 pub const FCMLA_ELEMENT4S: Op = Op::from_code(0x6f80_1000);
+/// `SQDMLAL Sd, Hn, Hm`: scalar signed saturating doubling multiply-add long.
 pub const SQDMLAL_H: Op = Op::from_code(0x5e60_9000);
+/// `TBL Vd.16B, {Vn.16B, ...}, Vm.16B`: table lookup from one to four
+/// consecutive registers, given as the first register and a count.
 pub const TBL16B: Op = Op::from_code(0x4e00_0000);
+/// `TBX Vd.16B, {Vn.16B, ...}, Vm.16B`: table lookup that keeps destination
+/// bytes whose index is out of range. The list is given as for [`TBL16B`].
 pub const TBX16B: Op = Op::from_code(0x4e00_1000);
+/// `LD1 {Vt.16B}, [Xn|SP]`: load one full register without writeback.
 pub const LD1_16B: Op = Op::from_code(0x4c40_7000);
+/// `ST1 {Vt.16B}, [Xn|SP]`: store one full register without writeback.
 pub const ST1_16B: Op = Op::from_code(0x4c00_7000);
 
 /// Build a checked A64 scalar FP, Advanced SIMD or FP register transfer.

@@ -30,10 +30,13 @@ pub struct CompactInstruction<'a> {
 const UNAVAILABLE: u16 = 1 << 15;
 
 impl CompactDecoder {
+    /// A reader for `profile`. Returns [`Error::Profile`] when
+    /// [`check_profile`] rejects it.
     pub fn new(profile: Profile) -> Result<Self> {
         check_profile(profile)?;
         Ok(Self { profile })
     }
+    /// The profile this reader decodes with.
     pub const fn profile(&self) -> Profile {
         self.profile
     }
@@ -175,30 +178,39 @@ impl CompactDecoder {
 }
 
 impl<'a> CompactInstruction<'a> {
+    /// The decoder's profile.
     pub const fn profile(&self) -> &'a Profile {
         self.profile
     }
+    /// Address of the instruction.
     pub const fn ip(&self) -> u64 {
         self.ip
     }
+    /// The encoded bytes, borrowed from the input. A64 uses four.
     pub const fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
+    /// Encoded length in bytes, four for A64.
     pub const fn len(&self) -> usize {
         self.bytes().len()
     }
+    /// Always false. A decoded instruction has at least one byte.
     pub const fn is_empty(&self) -> bool {
         self.bytes().is_empty()
     }
+    /// Form ID.
     pub const fn code(&self) -> u32 {
         self.code
     }
+    /// Decoder modifiers.
     pub const fn modifiers(&self) -> u64 {
         self.modifiers
     }
+    /// Structural control flow.
     pub const fn flow(&self) -> Flow {
         self.flow
     }
+    /// Whether the decoding profile supports this form.
     pub const fn is_available(&self) -> bool {
         self.context & UNAVAILABLE == 0
     }
@@ -210,6 +222,9 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
+    /// The summary of this view, equal to what [`CompactDecoder::scan`]
+    /// returns for the same input. `position` is the instruction's offset
+    /// in the caller's input.
     pub fn summary(&self, position: usize) -> Summary {
         Summary {
             position,
@@ -258,6 +273,8 @@ impl<'a> CompactInstruction<'a> {
         let bytes = self.bytes.try_into().expect("validated A64 word");
         u32::from_le_bytes(bytes)
     }
+    /// Mnemonic in lower case. Extension forms decode the word again to
+    /// find it.
     pub fn mnemonic(&self) -> &'static str {
         if self.kind == Kind::Extended {
             self.extended_name()

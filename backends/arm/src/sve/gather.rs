@@ -8,7 +8,14 @@ use super::*;
 pub enum VectorAddress {
     /// Scalar base plus vector offsets. A scaled index is multiplied
     /// by the in-memory element size in bytes.
-    Offset { extend: Extend, scaled: bool },
+    Offset {
+        /// Extension of each offset. [`Extend::None`] selects 64-bit offsets
+        /// in D lanes.
+        extend: Extend,
+        /// Multiply each offset by the in-memory element size in bytes. Not
+        /// available for byte elements.
+        scaled: bool,
+    },
     /// Vector base and unsigned byte displacement.
     Immediate,
     /// Vector base and 64-bit scalar byte offset. Selects SVE2 LDNT1/STNT1.

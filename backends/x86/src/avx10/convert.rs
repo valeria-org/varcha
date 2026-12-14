@@ -7,49 +7,116 @@ use forms::{Form, Slot};
 /// destinations use at least an XMM register even for eight output bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AvxConvert {
+    /// VCVT2PH2BF8 (EVEX F2 0F38 74 W0): convert two FP16 sources to BF8 and pack
+    /// them into one destination.
     Cvt2ph2bf8,
+    /// VCVT2PH2BF8S (EVEX F2 map 5 74 W0): VCVT2PH2BF8 with saturation.
     Cvt2ph2bf8s,
+    /// VCVT2PH2HF8 (EVEX F2 map 5 18 W0): convert two FP16 sources to HF8 and pack
+    /// them into one destination.
     Cvt2ph2hf8,
+    /// VCVT2PH2HF8S (EVEX F2 map 5 1B W0): VCVT2PH2HF8 with saturation.
     Cvt2ph2hf8s,
+    /// VCVTBIASPH2BF8 (EVEX NP 0F38 74 W0): convert FP16 to BF8 with a per-element
+    /// rounding bias, in a half-width destination.
     Cvtbiasph2bf8,
+    /// VCVTBIASPH2BF8S (EVEX NP map 5 74 W0): VCVTBIASPH2BF8 with saturation.
     Cvtbiasph2bf8s,
+    /// VCVTBIASPH2HF8 (EVEX NP map 5 18 W0): convert FP16 to HF8 with a per-element
+    /// rounding bias, in a half-width destination.
     Cvtbiasph2hf8,
+    /// VCVTBIASPH2HF8S (EVEX NP map 5 1B W0): VCVTBIASPH2HF8 with saturation.
     Cvtbiasph2hf8s,
+    /// VCVTPH2BF8 (EVEX F3 0F38 74 W0): convert FP16 to BF8 in a half-width
+    /// destination.
     Cvtph2bf8,
+    /// VCVTPH2BF8S (EVEX F3 map 5 74 W0): VCVTPH2BF8 with saturation.
     Cvtph2bf8s,
+    /// VCVTPH2HF8 (EVEX F3 map 5 18 W0): convert FP16 to HF8 in a half-width
+    /// destination.
     Cvtph2hf8,
+    /// VCVTPH2HF8S (EVEX F3 map 5 1B W0): VCVTPH2HF8 with saturation.
     Cvtph2hf8s,
+    /// VCVTHF82PH (EVEX F2 map 5 1E W0): widen HF8 from a half-width source to FP16.
     Cvthf82ph,
+    /// VCVT2PS2PHX (EVEX 66 0F38 67 W0): convert two single precision sources to
+    /// FP16 and pack them into one destination.
     Cvt2ps2phx,
+    /// VCVTBF162IBS (EVEX F2 map 5 69 W0): convert BF16 to signed 8-bit integers
+    /// with saturation, one result per element.
     Cvtbf162ibs,
+    /// VCVTBF162IUBS (EVEX F2 map 5 6B W0): convert BF16 to unsigned 8-bit integers
+    /// with saturation, one result per element.
     Cvtbf162iubs,
+    /// VCVTTBF162IBS (EVEX F2 map 5 68 W0): VCVTBF162IBS with truncation.
     Cvttbf162ibs,
+    /// VCVTTBF162IUBS (EVEX F2 map 5 6A W0): VCVTBF162IUBS with truncation.
     Cvttbf162iubs,
+    /// VCVTPH2IBS (EVEX NP map 5 69 W0): convert FP16 to signed 8-bit integers with
+    /// saturation, one result per element.
     Cvtph2ibs,
+    /// VCVTPH2IUBS (EVEX NP map 5 6B W0): convert FP16 to unsigned 8-bit integers
+    /// with saturation, one result per element.
     Cvtph2iubs,
+    /// VCVTTPH2IBS (EVEX NP map 5 68 W0): VCVTPH2IBS with truncation.
     Cvttph2ibs,
+    /// VCVTTPH2IUBS (EVEX NP map 5 6A W0): VCVTPH2IUBS with truncation.
     Cvttph2iubs,
+    /// VCVTPS2IBS (EVEX 66 map 5 69 W0): convert single precision to signed 8-bit
+    /// integers with saturation, one result per element.
     Cvtps2ibs,
+    /// VCVTPS2IUBS (EVEX 66 map 5 6B W0): convert single precision to unsigned
+    /// 8-bit integers with saturation, one result per element.
     Cvtps2iubs,
+    /// VCVTTPS2IBS (EVEX 66 map 5 68 W0): VCVTPS2IBS with truncation.
     Cvttps2ibs,
+    /// VCVTTPS2IUBS (EVEX 66 map 5 6A W0): VCVTPS2IUBS with truncation.
     Cvttps2iubs,
+    /// VCVT2BF162BF8 (EVEX F2 0F38 74 W1): convert two BF16 sources to BF8 and pack
+    /// them into one destination. AVX10.3; see `AVX10-3.md`.
     Cvt2bf162bf8,
+    /// VCVT2BF162BF8S (EVEX F2 map 5 74 W1): VCVT2BF162BF8 with saturation.
     Cvt2bf162bf8s,
+    /// VCVT2BF162HF8 (EVEX F2 map 5 18 W1): convert two BF16 sources to HF8 and pack
+    /// them into one destination.
     Cvt2bf162hf8,
+    /// VCVT2BF162HF8S (EVEX F2 map 5 1B W1): VCVT2BF162HF8 with saturation.
     Cvt2bf162hf8s,
+    /// VCVT2BF162UF8 (EVEX F2 map 5 16 W1): convert two BF16 sources to UF8 and pack
+    /// them into one destination.
     Cvt2bf162uf8,
+    /// VCVT2BF162UF8S (EVEX F2 map 5 17 W1): VCVT2BF162UF8 with saturation.
     Cvt2bf162uf8s,
+    /// VCVTBIASBF162BF8 (EVEX NP 0F38 74 W1): convert BF16 to BF8 with a per-element
+    /// rounding bias, in a half-width destination.
     Cvtbiasbf162bf8,
+    /// VCVTBIASBF162BF8S (EVEX NP map 5 74 W1): VCVTBIASBF162BF8 with saturation.
     Cvtbiasbf162bf8s,
+    /// VCVTBIASBF162HF8 (EVEX NP map 5 18 W1): convert BF16 to HF8 with a per-element
+    /// rounding bias, in a half-width destination.
     Cvtbiasbf162hf8,
+    /// VCVTBIASBF162HF8S (EVEX NP map 5 1B W1): VCVTBIASBF162HF8 with saturation.
     Cvtbiasbf162hf8s,
+    /// VCVTBF162BF8 (EVEX F3 0F38 74 W1): convert BF16 to BF8 in a half-width
+    /// destination.
     Cvtbf162bf8,
+    /// VCVTBF162BF8S (EVEX F3 map 5 74 W1): VCVTBF162BF8 with saturation.
     Cvtbf162bf8s,
+    /// VCVTBF162HF8 (EVEX F3 map 5 18 W1): convert BF16 to HF8 in a half-width
+    /// destination.
     Cvtbf162hf8,
+    /// VCVTBF162HF8S (EVEX F3 map 5 1B W1): VCVTBF162HF8 with saturation.
     Cvtbf162hf8s,
+    /// VCVTBF162UF8 (EVEX F3 map 5 16 W1): convert BF16 to UF8 in a half-width
+    /// destination.
     Cvtbf162uf8,
+    /// VCVTBF162UF8S (EVEX F3 map 5 17 W1): VCVTBF162UF8 with saturation.
     Cvtbf162uf8s,
+    /// VCVTBF82BF16 (EVEX F2 map 5 1F W1): widen BF8 from a half-width source to
+    /// BF16.
     Cvtbf82bf16,
+    /// VCVTHF82BF16 (EVEX F2 map 5 1F W0): widen HF8 from a half-width source to
+    /// BF16.
     Cvthf82bf16,
 }
 
@@ -178,6 +245,12 @@ impl AvxConvert {
         }
     }
 
+    /// Build in Intel operand order. `bits` is the encoded vector length: 128, 256
+    /// or 512. `options` supplies the writemask, zeroing and broadcast.
+    ///
+    /// Returns [`Error::Operand`] for any other length or an invalid decorator
+    /// combination, and an error from construction when the operands do not form
+    /// the instruction.
     #[cfg(feature = "encode")]
     pub fn build(
         self,

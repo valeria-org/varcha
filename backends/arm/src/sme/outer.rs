@@ -4,6 +4,7 @@
 use super::{Form as Recipe, *};
 use fields::{Bank, group, vec};
 
+/// Operand layout of an outer product. See `MOP4.md`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -19,23 +20,46 @@ pub enum Layout {
 /// meaning as [Info::feature] and [Info::extensions].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Form {
+    /// The form ID, with every register, predicate, tile and index field
+    /// clear.
     pub op: Op,
+    /// Canonical lowercase mnemonic, for example `"fmop4a"`.
     pub mnemonic: &'static str,
+    /// Operand layout.
     pub layout: Layout,
+    /// Element width of the ZA tile in bits.
     pub tile_bits: u16,
+    /// Element width of the input vectors in bits.
     pub source_bits: u16,
+    /// Number of Z registers in the first input, 1 or 2.
     pub left_count: u8,
+    /// Number of Z registers in the second input, 1 or 2.
     pub right_count: u8,
+    /// Minimum `Profile::options` bits.
     pub feature: u64,
+    /// Minimum `Profile::extensions` bits.
     pub extensions: u64,
 }
 
 /// Additional register indices and immediate required for assembly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
-    Predicated { pn: u8, pm: u8 },
+    /// The two merging predicates of [`Layout::Predicated`].
+    Predicated {
+        /// Predicate number for the first input, P0–P7.
+        pn: u8,
+        /// Predicate number for the second input, P0–P7.
+        pm: u8,
+    },
+    /// No additional operands, for [`Layout::Quarter`].
     Quarter,
-    Sparse { zk: u8, index: u8 },
+    /// The sparsity control of [`Layout::Sparse`].
+    Sparse {
+        /// Control Z register number: Z20–Z23 or Z28–Z31.
+        zk: u8,
+        /// Immediate index applied to the control register, 0–3.
+        index: u8,
+    },
 }
 
 impl Form {
@@ -80,6 +104,8 @@ impl Form {
         })
     }
 
+    /// The form of a decoded or assembled instruction, including an
+    /// unavailable one, or None when it is not an outer product.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }

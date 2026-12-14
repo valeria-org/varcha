@@ -6,26 +6,61 @@ use forms::{Form, Slot};
 /// The optional vector conversion and byte operations in ACE v1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Avx10Aux {
+    /// VCVTBF42HF8 (EVEX NP map 5 37 W0): widen BF4 from a half-length source to
+    /// HF8.
     Cvtbf42hf8,
+    /// VCVTBF62HF8 (EVEX 66 map 5 37 W1): convert BF6 to HF8. Registers only.
     Cvtbf62hf8,
+    /// VCVTBF82BF4S (EVEX F3 map 5 3D W1): narrow BF8 to BF4 with saturation into a
+    /// half-length destination. No writemask.
     Cvtbf82bf4s,
+    /// VCVTBF82BF6S (EVEX F3 map 5 3E W1): convert BF8 to BF6 with saturation.
+    /// Registers only, no writemask.
     Cvtbf82bf6s,
+    /// VCVTBF82PS (EVEX NP map 5 36 W1): widen BF8 from a quarter-length source to
+    /// single precision.
     Cvtbf82ps,
+    /// VCVTBIASPS2BF8 (EVEX NP map 5 39 W0): convert single precision to BF8 with a
+    /// per-element rounding bias.
     Cvtbiasps2bf8,
+    /// VCVTBIASPS2BF8S (EVEX NP map 5 3B W0): VCVTBIASPS2BF8 with saturation.
     Cvtbiasps2bf8s,
+    /// VCVTBIASPS2HF8 (EVEX NP map 5 38 W0): convert single precision to HF8 with a
+    /// per-element rounding bias.
     Cvtbiasps2hf8,
+    /// VCVTBIASPS2HF8S (EVEX NP map 5 3A W0): VCVTBIASPS2HF8 with saturation.
     Cvtbiasps2hf8s,
+    /// VCVTHF62HF8 (EVEX 66 map 5 37 W0): convert HF6 to HF8. Registers only.
     Cvthf62hf8,
+    /// VCVTHF82BF4S (EVEX F3 map 5 3D W0): narrow HF8 to BF4 with saturation into a
+    /// half-length destination. No writemask.
     Cvthf82bf4s,
+    /// VCVTHF82HF6S (EVEX F3 map 5 3C W0): convert HF8 to HF6 with saturation.
+    /// Registers only, no writemask.
     Cvthf82hf6s,
+    /// VCVTHF82PS (EVEX NP map 5 36 W0): widen HF8 from a quarter-length source to
+    /// single precision.
     Cvthf82ps,
+    /// VCVTPS2BF8 (EVEX F3 map 5 39 W0): convert single precision to BF8 in an XMM
+    /// destination.
     Cvtps2bf8,
+    /// VCVTPS2BF8S (EVEX F3 map 5 3B W0): VCVTPS2BF8 with saturation.
     Cvtps2bf8s,
+    /// VCVTPS2HF8 (EVEX F3 map 5 38 W0): convert single precision to HF8 in an XMM
+    /// destination.
     Cvtps2hf8,
+    /// VCVTPS2HF8S (EVEX F3 map 5 3A W0): VCVTPS2HF8 with saturation.
     Cvtps2hf8s,
+    /// VCVTROPS2HF8 (EVEX 66 map 5 38 W0): convert single precision to HF8,
+    /// rounding to odd.
     Cvtrops2hf8,
+    /// VCVTROPS2HF8S (EVEX 66 map 5 3A W0): VCVTROPS2HF8 with saturation.
     Cvtrops2hf8s,
+    /// VPMOVSSDB (EVEX F3 0F38 41 W0): narrow dwords to bytes in an XMM register or
+    /// quarter-length memory destination. A masked store cannot zero.
     Pmovssdb,
+    /// VUNPACKB (EVEX NP 0F3A 3D W0): rearrange bytes of a full-width source under
+    /// the control of an immediate byte. Every immediate value is accepted.
     Unpackb,
 }
 

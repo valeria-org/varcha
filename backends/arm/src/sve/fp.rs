@@ -307,17 +307,26 @@ pub struct Form(Op);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Field {
+    /// No operand in this position.
     End,
+    /// A Z register number, 0–31. An indexed source takes its lane as a
+    /// separate [`Field::Lane`] value.
     Z,
     /// First Z register of an even-aligned pair.
     Pair,
+    /// A P register number, 0–15. A governing predicate accepts only P0–P7.
     Predicate,
+    /// A V register number, 0–31, for a scalar floating-point view such as
+    /// the destination of a reduction.
     Scalar,
     /// The low 128-bit SIMD view of the destination.
     Vector128,
     /// Index into a 128-bit segment. A lane can itself be a pair or group.
     Lane,
+    /// A rotation in degrees: 0, 90, 180 or 270, or 90 and 270 only for
+    /// FCADD.
     Degrees,
+    /// An unsigned immediate, such as the FTMAD coefficient index 0–7.
     Unsigned,
     /// Exact IEEE-754 element bits, including the fixed positive zero.
     FloatBits,
@@ -327,20 +336,34 @@ pub enum Field {
 /// See [super::info] for the register masks of an instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Description {
+    /// Canonical lowercase mnemonic, for example `"fmla"`.
     pub mnemonic: &'static str,
+    /// Kind of each value in assembly order, [`Field::End`] after the last.
     pub fields: [Field; 5],
+    /// Element width in bits of each operand. Zero for operands without an
+    /// element view: governing predicates, lanes, rotations and unsigned
+    /// immediates.
     pub element_bits: [u16; 5],
+    /// Inactive-lane policy of the governing predicate, [`Policy::None`]
+    /// without one.
     pub policy: Policy,
     /// Operand masks, indexed from the first value in assembly order.
     pub reads: u8,
+    /// Operands written, indexed as [`Self::reads`].
     pub writes: u8,
     /// Zero if unindexed.
     pub lanes: u8,
     /// Uses the floating-point mode register for FP8 format or scaling.
     pub reads_fpmr: bool,
+    /// Minimum `Profile::options` bits on the primary path, as in
+    /// [`super::Info::feature`].
     pub feature: u64,
+    /// Additional minimum `Profile::extensions` bits on the primary path.
     pub extensions: u64,
+    /// Alternative SME gate in `Profile::options`, zero if absent. See
+    /// [`super::Info::streaming_feature`].
     pub streaming_feature: u64,
+    /// Minimum `Profile::extensions` bits on the SME path.
     pub streaming_extensions: u64,
 }
 
@@ -382,6 +405,9 @@ pub fn forms() -> impl Iterator<Item = Form> {
         .filter_map(Form::from_code)
 }
 impl Form {
+    /// Resolve an exact form ID returned by [`Form::code`]. Returns None for
+    /// other words, for words with operand fields set and for the unary
+    /// forms that [`super::unary`] owns.
     pub fn from_code(code: u32) -> Option<Self> {
         if !matches!(code >> 24, 0x64 | 0x65)
             || code & 0xff20_e000 == 0x6500_a000
@@ -393,15 +419,21 @@ impl Form {
         op.form()?;
         Some(Self(op))
     }
+    /// The form of a decoded or assembled instruction, including an
+    /// unavailable one, or None when it is not in this catalog.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }
+    /// The general SVE identity, for [`Op::example`] and the SVE assembler.
     pub const fn op(self) -> Op {
         self.0
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0.code()
     }
+    /// Metadata of this form: mnemonic, operand kinds and widths, policy,
+    /// read and write masks and profile gates. See `SVE-FP.md`.
     pub fn describe(self) -> Description {
         let f = self.0.form().expect("checked SVE FP identity");
         let mut policy = Policy::None;

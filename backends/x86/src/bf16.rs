@@ -82,23 +82,53 @@ pub(super) const fn form(op: u16, g: u8, size: u8) -> Option<Form> {
 #[cfg(feature = "encode")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Bf16 {
+    /// VADDBF16 (EVEX 66 map 5 58 W0): add packed BF16 values.
     Add,
+    /// VSUBBF16 (EVEX 66 map 5 5C W0): subtract packed BF16 values.
     Sub,
+    /// VMULBF16 (EVEX 66 map 5 59 W0): multiply packed BF16 values.
     Mul,
+    /// VDIVBF16 (EVEX 66 map 5 5E W0): divide packed BF16 values.
     Div,
+    /// VMAXBF16 (EVEX 66 map 5 5F W0): packed BF16 maximum.
     Max,
+    /// VMINBF16 (EVEX 66 map 5 5D W0): packed BF16 minimum.
     Min,
+    /// VSQRTBF16 (EVEX 66 map 5 51 W0): packed BF16 square root.
     Sqrt,
+    /// VRCPBF16 (EVEX NP map 6 4C W0): approximate reciprocals of packed BF16
+    /// values.
     Rcp,
+    /// VRSQRTBF16 (EVEX NP map 6 4E W0): approximate reciprocal square roots of
+    /// packed BF16 values.
     Rsqrt,
+    /// VSCALEFBF16 (EVEX NP map 6 2C W0): scale packed BF16 values by powers of two
+    /// from the second source.
     Scalef,
+    /// VGETEXPBF16 (EVEX NP map 6 42 W0): extract the exponents of packed BF16
+    /// values as BF16.
     Getexp,
+    /// VGETMANTBF16 (EVEX F2 0F3A 26 W0): extract normalized mantissas of packed
+    /// BF16 values, controlled by the immediate.
     Getmant,
+    /// VREDUCEBF16 (EVEX F2 0F3A 56 W0): reduction transformation of packed BF16
+    /// values, controlled by the immediate.
     Reduce,
+    /// VRNDSCALEBF16 (EVEX F2 0F3A 08 W0): round packed BF16 values to the number of
+    /// fraction bits given by the immediate.
     Rndscale,
+    /// VFMADD, VFMSUB, VFNMADD and VFNMSUB with suffix 132, 213 or 231 and BF16
+    /// (EVEX NP map 6 98–BE W0): fused multiply-add with the given operation and
+    /// operand order. `FmaOp::AddSub` and `FmaOp::SubAdd` have no BF16 form.
     Fma(FmaOp, FmaOrder),
+    /// VCMPBF16 (EVEX F2 0F3A C2 W0): compare packed BF16 values with the predicate
+    /// in the immediate, writing a mask register.
     Compare,
+    /// VFPCLASSBF16 (EVEX F2 0F3A 66 W0): test packed BF16 values for the classes
+    /// selected by the immediate, writing a mask register.
     Class,
+    /// VCOMISBF16 (EVEX 66 map 5 2F W0): compare the low BF16 values and set ZF, PF
+    /// and CF. Width 128 only.
     Comis,
 }
 

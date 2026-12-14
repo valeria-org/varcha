@@ -6,9 +6,17 @@ use forms::{Form, Slot};
 /// elements. A memory source still uses a full-length tuple in every form.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AvxInterleave {
+    /// VPINTERLEAVELB (EVEX 66 map 6 60 W0): interleave the bytes of the low halves
+    /// of both sources.
     LowBytes,
+    /// VPINTERLEAVELW (EVEX 66 map 6 61 W0): interleave the words of the low halves
+    /// of both sources.
     LowWords,
+    /// VPINTERLEAVEHB (EVEX 66 map 6 68 W0): interleave the bytes of the high halves
+    /// of both sources.
     HighBytes,
+    /// VPINTERLEAVEHW (EVEX 66 map 6 69 W0): interleave the words of the high halves
+    /// of both sources.
     HighWords,
 }
 

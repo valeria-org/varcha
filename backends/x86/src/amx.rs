@@ -28,49 +28,122 @@ pub fn is_amx(i: &Instruction<'_>) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
 pub enum AmxOp {
+    /// LDTILECFG (VEX NP 0F38 49 /0): load the tile configuration from a 64-byte
+    /// record.
     Ldtilecfg = 0x049,
+    /// STTILECFG (VEX 66 0F38 49 /0): store the tile configuration to a 64-byte
+    /// record.
     Sttilecfg = 0x149,
+    /// TILERELEASE (VEX NP 0F38 49 C0): return the tile state to its initial
+    /// configuration.
     Tilerelease = 0x449,
+    /// TILEZERO (VEX F2 0F38 49): zero a tile.
     Tilezero = 0x349,
+    /// TILELOADD (VEX F2 0F38 4B): load a tile from memory with the stride in the
+    /// SIB index.
     Tileloadd = 0x34b,
+    /// TILELOADDT1 (VEX 66 0F38 4B): TILELOADD with a T1 (non-temporal) hint.
     Tileloaddt1 = 0x14b,
+    /// TILESTORED (VEX F3 0F38 4B): store a tile to memory with the stride in the
+    /// SIB index.
     Tilestored = 0x24b,
+    /// TDPBSSD (VEX F2 0F38 5E): dot products of signed bytes by signed bytes,
+    /// accumulated into dwords. Needs `AMX_INT8`.
     Tdpbssd = 0x35e,
+    /// TDPBSUD (VEX F3 0F38 5E): dot products of signed bytes by unsigned bytes,
+    /// accumulated into dwords. Needs `AMX_INT8`.
     Tdpbsud = 0x25e,
+    /// TDPBUSD (VEX 66 0F38 5E): dot products of unsigned bytes by signed bytes,
+    /// accumulated into dwords. Needs `AMX_INT8`.
     Tdpbusd = 0x15e,
+    /// TDPBUUD (VEX NP 0F38 5E): dot products of unsigned bytes by unsigned bytes,
+    /// accumulated into dwords. Needs `AMX_INT8`.
     Tdpbuud = 0x05e,
+    /// TDPBF16PS (VEX F3 0F38 5C): dot products of BF16 pairs, accumulated into
+    /// single precision. Needs `AMX_BF16`.
     Tdpbf16ps = 0x25c,
+    /// TDPFP16PS (VEX F2 0F38 5C): dot products of FP16 pairs, accumulated into
+    /// single precision. Needs `AMX_FP16`.
     Tdpfp16ps = 0x35c,
+    /// TCMMIMFP16PS (VEX 66 0F38 6C): complex FP16 matrix multiply, accumulating the
+    /// imaginary part into single precision. Needs `AMX_COMPLEX`.
     Tcmmimfp16ps = 0x16c,
+    /// TCMMRLFP16PS (VEX NP 0F38 6C): complex FP16 matrix multiply, accumulating the
+    /// real part into single precision. Needs `AMX_COMPLEX`.
     Tcmmrlfp16ps = 0x06c,
+    /// TILELOADDRS (VEX F2 0F38 4A): TILELOADD with a read-shared hint. Needs
+    /// `AMX_MOVRS`.
     Tileloaddrs = 0x34a,
+    /// TILELOADDRST1 (VEX 66 0F38 4A): TILELOADD with read-shared and T1 hints.
+    /// Needs `AMX_MOVRS`.
     Tileloaddrst1 = 0x14a,
+    /// TDPBF8PS (VEX NP map 5 FD): dot products of BF8 by BF8, accumulated into
+    /// single precision. Needs `AMX_FP8`.
     Tdpbf8ps = 0x0fd,
+    /// TDPBHF8PS (VEX F2 map 5 FD): dot products of BF8 by HF8, accumulated into
+    /// single precision. Needs `AMX_FP8`.
     Tdpbhf8ps = 0x3fd,
+    /// TDPHBF8PS (VEX F3 map 5 FD): dot products of HF8 by BF8, accumulated into
+    /// single precision. Needs `AMX_FP8`.
     Tdphbf8ps = 0x2fd,
+    /// TDPHF8PS (VEX 66 map 5 FD): dot products of HF8 by HF8, accumulated into
+    /// single precision. Needs `AMX_FP8`.
     Tdphf8ps = 0x1fd,
     // Historical AMX-TF32 and AMX-TRANSPOSE.
+    /// TMMULTF32PS (VEX 66 0F38 48): TF32 matrix multiply accumulated into single
+    /// precision. Historical; needs `AMX_TF32`.
     Tmmultf32ps = 0x148,
+    /// TTMMULTF32PS (VEX NP 0F38 48): TMMULTF32PS with a transposed source.
+    /// Historical; needs `AMX_TF32` and `AMX_TRANSPOSE`.
     Ttmmultf32ps = 0x048,
+    /// TTRANSPOSED (VEX F3 0F38 5F): transpose a tile of dwords. Historical; needs
+    /// `AMX_TRANSPOSE`.
     Ttransposed = 0x25f,
+    /// TCONJTFP16 (VEX 66 0F38 6B): conjugate transpose of a tile of complex FP16
+    /// values. Historical; needs `AMX_TRANSPOSE` and `AMX_COMPLEX`.
     Tconjtfp16 = 0x16b,
+    /// TCONJTCMMIMFP16PS (VEX NP 0F38 6B): TCMMIMFP16PS with a conjugate-transposed
+    /// source. Historical; needs `AMX_TRANSPOSE` and `AMX_COMPLEX`.
     Tconjtcmmimfp16ps = 0x06b,
+    /// TTCMMIMFP16PS (VEX F2 0F38 6B): TCMMIMFP16PS with a transposed source.
+    /// Historical; needs `AMX_TRANSPOSE` and `AMX_COMPLEX`.
     Ttcmmimfp16ps = 0x36b,
+    /// TTCMMRLFP16PS (VEX F3 0F38 6B): TCMMRLFP16PS with a transposed source.
+    /// Historical; needs `AMX_TRANSPOSE` and `AMX_COMPLEX`.
     Ttcmmrlfp16ps = 0x26b,
+    /// TTDPBF16PS (VEX F3 0F38 6C): TDPBF16PS with a transposed source. Historical;
+    /// needs `AMX_TRANSPOSE` and `AMX_BF16`.
     Ttdpbf16ps = 0x26c,
+    /// TTDPFP16PS (VEX F2 0F38 6C): TDPFP16PS with a transposed source. Historical;
+    /// needs `AMX_TRANSPOSE` and `AMX_FP16`.
     Ttdpfp16ps = 0x36c,
+    /// T2RPNTLVWZ0 (VEX NP 0F38 6E): load an even/odd tile pair from memory; see
+    /// [`amx_destination_pair`]. Historical; needs `AMX_TRANSPOSE`.
     T2rpntlvwz0 = 0x06e,
+    /// T2RPNTLVWZ0T1 (VEX NP 0F38 6F): T2RPNTLVWZ0 with a T1 hint. Historical.
     T2rpntlvwz0t1 = 0x06f,
+    /// T2RPNTLVWZ1 (VEX 66 0F38 6E): load an even/odd tile pair from memory, the Z1
+    /// counterpart of T2RPNTLVWZ0. Historical; needs `AMX_TRANSPOSE`.
     T2rpntlvwz1 = 0x16e,
+    /// T2RPNTLVWZ1T1 (VEX 66 0F38 6F): T2RPNTLVWZ1 with a T1 hint. Historical.
     T2rpntlvwz1t1 = 0x16f,
+    /// T2RPNTLVWZ0RS (VEX NP map 5 F8): T2RPNTLVWZ0 with a read-shared hint.
+    /// Historical; needs `AMX_TRANSPOSE` and `AMX_MOVRS`.
     T2rpntlvwz0rs = 0x0f8,
+    /// T2RPNTLVWZ0RST1 (VEX NP map 5 F9): T2RPNTLVWZ0 with read-shared and T1 hints.
+    /// Historical.
     T2rpntlvwz0rst1 = 0x0f9,
+    /// T2RPNTLVWZ1RS (VEX 66 map 5 F8): T2RPNTLVWZ1 with a read-shared hint.
+    /// Historical; needs `AMX_TRANSPOSE` and `AMX_MOVRS`.
     T2rpntlvwz1rs = 0x1f8,
+    /// T2RPNTLVWZ1RST1 (VEX 66 map 5 F9): T2RPNTLVWZ1 with read-shared and T1 hints.
+    /// Historical.
     T2rpntlvwz1rst1 = 0x1f9,
 }
 use AmxOp::*;
 
 impl AmxOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 38] = [
         Ldtilecfg,
         Sttilecfg,
@@ -154,6 +227,7 @@ impl AmxOp {
         }
     }
 
+    /// The lowercase mnemonic.
     pub const fn name(self) -> &'static str {
         self.spec().0
     }

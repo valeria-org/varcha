@@ -148,21 +148,27 @@ impl Arithmetic {
         Self::from_code(Op::of(i)?.code())
     }
 
+    /// The SME identity of this form.
     pub const fn op(self) -> Op {
         self.op
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.op.code()
     }
+    /// Canonical lowercase mnemonic, for example `"fmla"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Arrangement of the vector sources.
     pub const fn shape(self) -> Shape {
         self.shape
     }
+    /// Element width of the ZA accumulator in bits.
     pub fn za_bits(self) -> u16 {
         bits(self.za)
     }
+    /// Element width of the source vectors in bits.
     pub fn source_bits(self) -> u16 {
         bits(self.src)
     }
@@ -175,6 +181,7 @@ impl Arithmetic {
     pub const fn slices(self) -> u8 {
         self.slices
     }
+    /// Number of Z registers in the first source group, 1, 2 or 4.
     pub const fn left_count(self) -> u8 {
         self.left
     }

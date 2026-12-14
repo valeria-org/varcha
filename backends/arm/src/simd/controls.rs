@@ -9,13 +9,25 @@ use scalar::{
 /// Field masks in the A64 floating-point mode register.
 /// Some forms use only the low bits of a scaling field.
 pub mod fpmr {
+    /// F8S1, bits 2:0: FP8 format of the first source, also used by
+    /// F1CVTL and BF1CVTL.
     pub const F8S1: u64 = 7;
+    /// F8S2, bits 5:3: FP8 format of the second source, also used by
+    /// F2CVTL and BF2CVTL.
     pub const F8S2: u64 = 7 << 3;
+    /// F8D, bits 8:6: FP8 format of the destination of a narrowing
+    /// conversion.
     pub const F8D: u64 = 7 << 6;
+    /// OSM, bit 14: saturate overflowing results of FP8 multiplications.
     pub const OSM: u64 = 1 << 14;
+    /// OSC, bit 15: saturate overflowing results of conversions to FP8.
     pub const OSC: u64 = 1 << 15;
+    /// LSCALE, bits 22:16: left-shift scaling of F1CVTL, BF1CVTL and FP8
+    /// products.
     pub const LSCALE: u64 = 127 << 16;
+    /// NSCALE, bits 31:24: signed scaling of conversions to FP8.
     pub const NSCALE: u64 = 255 << 24;
+    /// LSCALE2, bits 37:32: left-shift scaling of F2CVTL and BF2CVTL.
     pub const LSCALE2: u64 = 63 << 32;
 }
 
@@ -27,7 +39,10 @@ pub struct FpControls {
     pub feature: u64,
     /// Required extra bits in `Profile.extensions`.
     pub extension: u64,
+    /// Whether the decoding profile provides the form, including the bits
+    /// above.
     pub available: bool,
+    /// Use of FPCR by the operation.
     pub fpcr_read: FpcrRead,
     /// Mask of consulted [fpmr] fields or subfields. A field may be
     /// consulted even when changing it cannot affect a particular result.

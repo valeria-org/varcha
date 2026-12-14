@@ -257,13 +257,26 @@ pub(super) fn lookup(w: u32, s: u8) -> Option<Form> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Shape {
+    /// The only arrangement of its mnemonic and width, a single-register TBL,
+    /// or ADR with packed S or D offsets and no extension.
     Plain,
+    /// ADR with sign-extended 32-bit offsets in D lanes,
+    /// `[Zn.D, Zm.D, SXTW{ #amount}]`.
     Sxtw,
+    /// ADR with zero-extended 32-bit offsets in D lanes,
+    /// `[Zn.D, Zm.D, UXTW{ #amount}]`.
     Uxtw,
+    /// EXT or SPLICE that overwrites its first source: `Zdn, Zdn, Zm` or
+    /// `Zdn, Pg, Zdn, Zm`.
     Destructive,
+    /// SVE2 EXT or SPLICE with a separate destination and a two-register
+    /// source list `{Zn1, Zn2}`.
     Constructive,
+    /// SVE2 TBL with a two-register table `{Zn1, Zn2}`.
     TablePair,
+    /// PMOV from a portion of a vector into a predicate.
     ToPredicate,
+    /// PMOV from a predicate into a portion of a vector.
     ToVector,
 }
 
@@ -317,16 +330,22 @@ pub fn forms() -> impl Iterator<Item = Perm> {
 }
 
 impl Perm {
+    /// Resolve an exact form ID returned by [`Perm::code`]. Returns None for
+    /// other words and for words with operand fields set.
     pub fn from_code(code: u32) -> Option<Self> {
         let f = lookup(code, (code >> 22 & 3) as u8)?;
         (code & f.mask() == 0).then_some(Self(Op(code)))
     }
+    /// The form of a decoded or assembled instruction, including an
+    /// unavailable one, or None when it is not in this group.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }
+    /// The general SVE identity of this form.
     pub const fn op(self) -> Op {
         self.0
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0.code()
     }
@@ -334,6 +353,8 @@ impl Perm {
         // Only validated identities can be constructed outside this module.
         self.op().form().expect("permutation selector")
     }
+    /// Element width in bits of the arrangement: that of the first operand,
+    /// or of the source predicate for PMOV into a vector.
     pub fn element_bits(self) -> u16 {
         match self.form().args {
             [VecReg(WHOLE, _), PredReg(s, _), ..] | [PredReg(s, _), ..] | [VecReg(s, _), ..] => {
@@ -342,6 +363,8 @@ impl Perm {
             _ => unreachable!(),
         }
     }
+    /// The arrangement that separates forms with the same mnemonic and
+    /// element width.
     pub fn shape(self) -> Shape {
         let f = self.form();
         match f.name {
@@ -383,6 +406,9 @@ impl Perm {
     pub fn example(self) -> Result<Instruction<'static>> {
         self.op().example()
     }
+    /// Construct from explicit operands, as [`super::assemble`] does. Supply
+    /// tied registers, list lengths and immediates in the order that
+    /// [`Perm::example`] shows.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,

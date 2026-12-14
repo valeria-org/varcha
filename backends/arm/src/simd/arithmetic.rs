@@ -26,10 +26,14 @@ pub struct FpArithmetic {
     /// Unconditional operands. See `status.merge_operand` for the separate
     /// possibility of upper-lane reads under FPCR control.
     pub registers: Effects,
+    /// How result lanes relate to source lanes.
     pub layout: FpLayout,
+    /// Element width of the sources and the result, 16, 32 or 64 bits.
     pub element_bits: u8,
     /// Lane count of the first source, also used by a non-indexed second source.
     pub source_lanes: u8,
+    /// Number of result lanes: one for a scalar form or an across-vector
+    /// reduction.
     pub result_lanes: u8,
     /// Selected lane of the second source for by-element arithmetic.
     pub indexed_lane: Option<u8>,

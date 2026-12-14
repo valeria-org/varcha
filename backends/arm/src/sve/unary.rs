@@ -125,6 +125,8 @@ pub fn forms() -> impl Iterator<Item = Unary> {
 }
 
 impl Unary {
+    /// Resolve an exact form ID returned by [`Unary::code`]. Returns None for
+    /// other words and for words with operand fields set.
     pub fn from_code(code: u32) -> Option<Self> {
         let op = Op(code);
         let family = code & 0xff20_e000;
@@ -140,12 +142,16 @@ impl Unary {
         let f = op.form()?;
         matches!(f.args, [VecReg(_, 0), Pg(_, 10, 3), VecReg(_, 5), End, End]).then_some(Self(op))
     }
+    /// The form of a decoded or assembled instruction, including an
+    /// unavailable one, or None when it is not in this catalog.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(Op::of(i)?.code())
     }
+    /// The general SVE identity of this form.
     pub const fn op(self) -> Op {
         self.0
     }
+    /// The form ID: the instruction word with every operand field clear.
     pub const fn code(self) -> u32 {
         self.0.code()
     }
@@ -168,6 +174,9 @@ impl Unary {
     pub fn example(self) -> Result<Instruction<'static>> {
         self.op().example()
     }
+    /// Assemble from register numbers: destination `zd`, governing predicate
+    /// `pg` (P0–P7) and source `zn`. Fails when a number does not fit its
+    /// field or the profile lacks the form.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,

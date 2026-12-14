@@ -8,19 +8,41 @@ use forms::{Form, Slot};
 /// biased conversions write XMM. A pair of ZMM inputs writes YMM.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Int4Convert {
+    /// VCVTPH2UNS (EVEX F3 map 5 75 W0): convert FP16 to unsigned 4-bit integers.
     Cvtph2uns,
+    /// VCVTPH2BF4S (EVEX F3 map 5 76 W0): convert FP16 to BF4 with saturation.
     Cvtph2bf4s,
+    /// VCVTPH2SNS (EVEX F3 map 5 77 W0): convert FP16 to signed 4-bit integers.
     Cvtph2sns,
+    /// VCVTBF162UNS (EVEX F3 map 5 75 W1): convert BF16 to unsigned 4-bit integers.
     Cvtbf162uns,
+    /// VCVTBF162BF4S (EVEX F3 map 5 76 W1): convert BF16 to BF4 with saturation.
     Cvtbf162bf4s,
+    /// VCVTBF162SNS (EVEX F3 map 5 77 W1): convert BF16 to signed 4-bit integers.
     Cvtbf162sns,
+    /// VCVT2PH2UNS (EVEX F2 map 5 75 W0): convert two FP16 sources to unsigned
+    /// 4-bit integers packed into one destination.
     Cvt2ph2uns,
+    /// VCVT2PH2BF4S (EVEX F2 map 5 76 W0): convert two FP16 sources to BF4 with
+    /// saturation, packed into one destination.
     Cvt2ph2bf4s,
+    /// VCVT2PH2SNS (EVEX F2 map 5 77 W0): convert two FP16 sources to signed 4-bit
+    /// integers packed into one destination.
     Cvt2ph2sns,
+    /// VCVT2BF162UNS (EVEX F2 map 5 75 W1): convert two BF16 sources to unsigned
+    /// 4-bit integers packed into one destination.
     Cvt2bf162uns,
+    /// VCVT2BF162BF4S (EVEX F2 map 5 76 W1): convert two BF16 sources to BF4 with
+    /// saturation, packed into one destination.
     Cvt2bf162bf4s,
+    /// VCVT2BF162SNS (EVEX F2 map 5 77 W1): convert two BF16 sources to signed 4-bit
+    /// integers packed into one destination.
     Cvt2bf162sns,
+    /// VCVTBIASPH2BF4S (EVEX NP map 5 76 W0): convert FP16 to BF4 with saturation
+    /// and a per-element rounding bias from the full-width bias vector.
     Cvtbiasph2bf4s,
+    /// VCVTBIASBF162BF4S (EVEX NP map 5 76 W1): convert BF16 to BF4 with saturation
+    /// and a per-element rounding bias from the full-width bias vector.
     Cvtbiasbf162bf4s,
 }
 

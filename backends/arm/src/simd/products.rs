@@ -32,10 +32,14 @@ pub enum Bf16Op {
     Top = 3,
 }
 
+/// Nominal dependencies of a fixed-width BF16 product, from [`fp_bf16`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FpBf16 {
+    /// Feature, availability, FPCR use and possible cumulative exceptions.
     pub status: Status,
+    /// Backing registers read and written.
     pub registers: Effects,
+    /// The kind of product.
     pub operation: Bf16Op,
     /// Number of 32-bit results.
     pub result_lanes: u8,
@@ -46,9 +50,13 @@ pub struct FpBf16 {
     pub inputs: [FpLaneInputs; 4],
 }
 
+/// Nominal dependencies of a fixed-width FCADD or FCMLA, from
+/// [`fp_complex`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FpComplex {
+    /// Feature, availability, FPCR use and possible cumulative exceptions.
     pub status: Status,
+    /// Backing registers read and written.
     pub registers: Effects,
     /// Rotation in degrees.
     pub rotation: u16,
