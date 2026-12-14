@@ -46,6 +46,7 @@ fn compressed(disp: i64, tuple: u8) -> Option<i64> {
     let divisor = i64::from(tuple);
     (disp % divisor == 0 && fits(disp / divisor, 1)).then(|| disp / divisor)
 }
+#[inline]
 fn delta(target: u64, next: u64, bits: u8, n: u8) -> Result<i64> {
     if target != wrap(target, bits) {
         return Err(Error::Range);
@@ -121,7 +122,7 @@ static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
 };
 
 impl Parts {
-    #[inline]
+    #[inline(always)]
     fn register(&mut self, arg: Operand<'_>, n: u8) -> Result<u8> {
         let Operand::Reg(id) = arg else {
             return Err(Error::Operand);
@@ -234,6 +235,76 @@ impl Parts {
             self.modrm = kind | if m.base == 0 { 5 } else { base }
         }
         Ok(())
+    }
+    /// `memory(m, bits, mode, 1, 0, false).ok()`, inline for the direct path.
+    #[inline(always)]
+    fn memory_plain(&mut self, m: Memory, bits: u8, mode: u32) -> Option<()> {
+        if bits == 16 {
+            return self.memory(m, bits, mode, 1, 0, false).ok();
+        }
+        self.disp = m.displacement;
+        if let Some(target) = m.target {
+            if mode != 64 || m.base != 0 || m.index != 0 || m.scale > 1 {
+                return None;
+            }
+            self.pc = Some(target);
+            self.modrm = 5;
+            self.disp_len = 4;
+            return Some(());
+        }
+        if m.base != 0 {
+            self.base = self.register(Operand::Reg(m.base), bits / 8).ok()?
+        }
+        if m.index != 0 {
+            self.index = self.register(Operand::Reg(m.index), bits / 8).ok()?
+        }
+        if self.index == 4 {
+            return None;
+        }
+        let scale = match m.scale {
+            0 | 1 => 0,
+            2 => 1,
+            4 => 2,
+            8 => 3,
+            _ => return None,
+        };
+        let base = self.base & 7;
+        let disp = self.disp;
+        if m.base == 0 {
+            let max = if bits == 32 {
+                u32::MAX as i64
+            } else {
+                i32::MAX as i64
+            };
+            if !(i32::MIN as i64..=max).contains(&disp) {
+                return None;
+            }
+            self.disp_len = 4;
+        } else {
+            // displacement(base == 5, 4, 1)
+            self.disp_len = if disp == 0 && base != 5 {
+                0
+            } else if fits(disp, 1) {
+                1
+            } else if fits(disp, 4) {
+                4
+            } else {
+                return None;
+            };
+        }
+        let kind = if m.base == 0 {
+            0
+        } else {
+            mod_bits(self.disp_len)
+        };
+        if m.index != 0 || scale != 0 || base == 4 || (m.base == 0 && mode == 64) {
+            self.modrm = kind | 4;
+            let index = if m.index == 0 { 4 } else { self.index & 7 };
+            self.sib = Some((scale << 6) | (index << 3) | if m.base == 0 { 5 } else { base });
+        } else {
+            self.modrm = kind | if m.base == 0 { 5 } else { base }
+        }
+        Some(())
     }
     fn prefix(&self, f: Form, p: Profile, mods: u64, out: &mut Bytes) -> Result<()> {
         let mode = p.mode;
@@ -577,12 +648,19 @@ fn mod_bits(n: u8) -> u8 {
 
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if let Some(b) = plain::encode(i, ip) {
-        return varcha_core::emit(out, b.slice());
+        // As varcha_core::emit, inline.
+        let n = b.len;
+        out.get_mut(..n)
+            .ok_or(Error::Capacity(n))?
+            .copy_from_slice(&b.buf[..n]);
+        return Ok(n);
     }
     general(i, ip, out)
 }
 
 /// The checked encoder for every form. It owns validation and error precedence.
+/// Kept out of line so that the direct path keeps a small frame.
+#[inline(never)]
 fn general(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let f = forms::checked_form(i)?;
     let bits = address_bits(i.profile, i.modifiers);
@@ -951,6 +1029,79 @@ mod tests {
         }
         for disp in -2000..2000 {
             check(disp);
+        }
+    }
+
+    /// The inline memory rule matches the general one, field by field.
+    #[test]
+    fn memory_plain_matches_memory() {
+        let mut seed = 0x853c_49e6_748f_ea9bu64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let registers = [
+            0, 1, 33, 36, 37, 38, 39, 40, 65, 68, 69, 70, 72, 97, 100, 101, 102, 104, 105, 109,
+            110, 133, 300,
+        ];
+        let displacements = [
+            0,
+            1,
+            -1,
+            0x7f,
+            -0x80,
+            0x80,
+            -0x81,
+            0x7fff_ffff,
+            -0x8000_0000,
+            0x8000_0000,
+            0xffff_ffff,
+            0x1_0000_0000,
+        ];
+        for _ in 0..200_000 {
+            let pick = |v: u64, n: usize| (v % n as u64) as usize;
+            let m = Memory {
+                base: registers[pick(next(), registers.len())],
+                index: registers[pick(next(), registers.len())],
+                scale: [0, 1, 2, 3, 4, 8, 16][pick(next(), 7)],
+                displacement: displacements[pick(next(), displacements.len())],
+                width: 32,
+                target: if next() % 5 == 0 { Some(next()) } else { None },
+            };
+            let bits = [16, 32, 64][pick(next(), 3)];
+            let mode = [16, 32, 64][pick(next(), 3)];
+            let (mut a, mut b) = (Parts::default(), Parts::default());
+            let x = a.memory(m, bits, mode, 1, 0, false).ok();
+            let y = b.memory_plain(m, bits, mode);
+            assert_eq!(x, y, "{m:?} {bits} {mode}");
+            if x.is_some() {
+                assert_eq!(
+                    (
+                        a.reg,
+                        a.base,
+                        a.index,
+                        a.dst,
+                        a.low_byte,
+                        a.high_byte,
+                        a.modrm
+                    ),
+                    (
+                        b.reg,
+                        b.base,
+                        b.index,
+                        b.dst,
+                        b.low_byte,
+                        b.high_byte,
+                        b.modrm
+                    )
+                );
+                assert_eq!(
+                    (a.sib, a.disp, a.disp_len, a.pc),
+                    (b.sib, b.disp, b.disp_len, b.pc)
+                );
+            }
         }
     }
 

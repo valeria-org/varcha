@@ -267,6 +267,42 @@ fn lookup(op: u16, g: u8) -> Option<&'static Entry> {
 /// Modifiers this path encodes. Everything else uses the general encoder.
 const MODIFIERS: u64 = LOCK | ADDR_OVERRIDE | SEGMENT_MASK;
 
+/// String equality with overlapping word loads instead of a memcmp call.
+/// Decoded mnemonics are separate copies of the recipe names.
+#[inline(always)]
+fn same_name(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    if n > 16 {
+        a == b
+    } else if n >= 8 {
+        let word = |s: &[u8], k: usize| {
+            let mut w = [0; 8];
+            w.copy_from_slice(&s[k..k + 8]);
+            u64::from_le_bytes(w)
+        };
+        word(a, 0) == word(b, 0) && word(a, n - 8) == word(b, n - 8)
+    } else if n >= 4 {
+        let word = |s: &[u8], k: usize| {
+            let mut w = [0; 4];
+            w.copy_from_slice(&s[k..k + 4]);
+            u32::from_le_bytes(w)
+        };
+        word(a, 0) == word(b, 0) && word(a, n - 4) == word(b, n - 4)
+    } else {
+        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+    }
+}
+
+/// The general register numbered zero with `size` bytes.
+#[inline(always)]
+const fn accumulator(size: u8) -> u16 {
+    1 + 32 * size.trailing_zeros() as u16
+}
+
 /// The `Slot::Unsigned` rule of the general encoder.
 #[inline(always)]
 fn unsigned(a: Operand<'_>, n: u8) -> Option<(u64, u8)> {
@@ -311,9 +347,7 @@ fn rm(parts: &mut Parts, a: Operand<'_>, n: u8, bits: u8, mode: u32) -> Option<(
             parts.base = parts.register(a, n).ok()?;
             parts.modrm = 0xc0 | (parts.base & 7);
         }
-        Operand::Mem(m) if m.width == u16::from(n) * 8 => {
-            parts.memory(m, bits, mode, 1, 0, false).ok()?
-        }
+        Operand::Mem(m) if m.width == u16::from(n) * 8 => parts.memory_plain(m, bits, mode)?,
         _ => return None,
     }
     Some(())
@@ -343,11 +377,7 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     let g = ((code >> 10) & 15) as u8;
     let size = ((code >> 14) & 15) as u8;
     let e = lookup(op, g)?;
-    let name = i.mnemonic;
-    if !name.is_empty()
-        && !(core::ptr::eq(name.as_ptr(), e.name.as_ptr()) && name.len() == e.name.len())
-        && name != e.name
-    {
+    if !i.mnemonic.is_empty() && !same_name(i.mnemonic, e.name) {
         return None;
     }
     if e.flags & VECTOR != 0 {
@@ -371,16 +401,13 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
         return None;
     }
     let (os, w) = if p.options & AMD_BRANCHES == 0 {
+        // The first selector producing the size wins, as in Parts::prefix.
         let sizes = e.sizes[(mode / 32) as usize];
-        if sizes[0] == size {
-            (false, false)
-        } else if sizes[1] == size {
-            (true, false)
-        } else if sizes[2] == size {
-            (false, true)
-        } else {
+        let [none, os, w] = sizes.map(|s| s == size);
+        if !(none | os | w) {
             return None;
         }
+        (!none & os, !none & !os & w)
     } else {
         let width = |os, w| forms::profile_size(*p, op, g, os, w);
         if width(false, false) == size {
@@ -412,7 +439,8 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
             2
         }
         Layout::AccImm => {
-            if ops[0] != Register::field(0, size, false).operand() {
+            // AL, AX, EAX or RAX, as Register::field(0, size, false).
+            if !matches!(ops[0], Operand::Reg(id) if id == accumulator(size)) {
                 return None;
             }
             imm = immediate(ops[1], size)?;
@@ -480,17 +508,17 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
         Layout::RmOne | Layout::RmCl => {
             rm(&mut parts, ops[0], size, bits, mode)?;
             let fixed = if e.layout == Layout::RmOne {
-                Operand::Imm(1)
+                matches!(ops[1], Operand::Imm(1))
             } else {
-                Register::CL.operand()
+                matches!(ops[1], Operand::Reg(id) if id == Register::CL.id())
             };
-            if ops[1] != fixed {
+            if !fixed {
                 return None;
             }
             2
         }
     };
-    if ops[count..].iter().any(|a| *a != Operand::None) {
+    if ops[count..].iter().any(|a| !matches!(a, Operand::None)) {
         return None;
     }
     let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
@@ -531,8 +559,9 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     if let Some(target) = parts.pc {
         parts.disp = delta(target, next, bits, 4).ok()?
     }
+    // As relative_target_bits: no plain form is XBEGIN.
     if let Some(target) = branch {
-        imm.0 = delta(target, next, relative_target_bits(i, imm.1), imm.1).ok()? as u64
+        imm.0 = delta(target, next, branch_bits(*p, imm.1, mods), imm.1).ok()? as u64
     }
     buf[at..at + 8].copy_from_slice(&(parts.disp as u64).to_le_bytes());
     at += usize::from(parts.disp_len);
@@ -567,7 +596,7 @@ fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> O
                 parts.modrm = 0xc0 | (parts.base & 7);
             }
             Operand::Mem(m) if m.width == u16::from(e.memory) * 8 => {
-                parts.memory(m, bits, mode, 1, 0, false).ok()?
+                parts.memory_plain(m, bits, mode)?
             }
             _ => return None,
         }
@@ -591,7 +620,7 @@ fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> O
             }
         }
     };
-    if ops[count..].iter().any(|a| *a != Operand::None) {
+    if ops[count..].iter().any(|a| !matches!(a, Operand::None)) {
         return None;
     }
     let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
@@ -729,6 +758,54 @@ mod tests {
             }
         }
         assert!(checked > 100);
+    }
+
+    #[test]
+    fn same_name_matches_equality() {
+        let names = [
+            "",
+            "a",
+            "ab",
+            "abc",
+            "abd",
+            "add",
+            "adc",
+            "mov",
+            "movs",
+            "movsx",
+            "movsxd",
+            "movzx",
+            "cmovne",
+            "cmovnbe",
+            "punpcklbw",
+            "punpcklwd",
+            "punpckhqdq",
+            "punpcklqdq",
+            "cvttps2dq",
+            "cvttpd2dq",
+            "abcdefghijklmnop",
+            "abcdefghijklmnoq",
+            "abcdefghijklmnopq",
+            "abcdefghijklmnopr",
+            "xabcdefghijklmnop",
+        ];
+        for a in names {
+            for b in names {
+                assert_eq!(same_name(a, b), a == b, "{a} {b}");
+            }
+        }
+        for e in ENTRIES.iter() {
+            for f in ENTRIES.iter() {
+                assert_eq!(same_name(e.name, f.name), e.name == f.name);
+            }
+        }
+    }
+
+    #[test]
+    fn accumulator_matches_field() {
+        for size in [1, 2, 4, 8] {
+            assert_eq!(accumulator(size), Register::field(0, size, false).id());
+        }
     }
 
     /// xorshift64.
