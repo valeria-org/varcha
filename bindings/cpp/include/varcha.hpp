@@ -2034,6 +2034,21 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
 }
+// Uses of a packed record, as instruction::x86_usage on its expansion.
+// Zero stack bits select the code width.
+inline status usage(const profile &p, const x86_inst &inst, va_x86_usage_info &info,
+                    std::vector<va_x86_use> &out, std::uint32_t stack_bits = 0) {
+    std::size_t n{};
+    va_x86_usage_info summary{};
+    auto rc = va_x86_inst_usage(p, &inst, stack_bits, &summary, nullptr, 0, &n);
+    if (rc != VA_OK && rc != VA_CAPACITY) return rc;
+    std::vector<va_x86_use> staged(n);
+    rc = va_x86_inst_usage(p, &inst, stack_bits, &summary, staged.data(), staged.size(), &n);
+    if (rc != VA_OK) return rc;
+    out.swap(staged);
+    info = summary;
+    return rc;
+}
 // Listing options with the defaults of a syntax. Change fields before use.
 // String options are borrowed: keep their storage alive while formatting.
 inline va_x86_format_options format_options(va_syntax syntax = VA_DEFAULT) noexcept {

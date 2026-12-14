@@ -725,6 +725,42 @@ static int check_relocate(void) {
     CHECK(!va_relocate(NULL,0,NULL,0,NULL,0,&result,NULL,NULL,0) && !result.size && !result.mappings);
     return 0;
 }
+/* Uses of packed records equal the uses of their expansions. */
+static int check_packed_usage(void) {
+    va_profile x, x32;
+    CHECK(!va_default(VA_X86,&x) && preset_named(VA_X86,"x86-32",&x32));
+    const uint8_t code[]={0x50,0x48,0x01,0xd8,0xff,0x24,0x8e,0x0f,0x28,0xc1,0xc3};
+    va_x86_inst rows[8];
+    va_cursor at={0};
+    size_t written=0, needed=0;
+    CHECK(!va_x86_decode(x,code,sizeof(code),1,&at,rows,sizeof(rows[0]),8,&written,&needed) &&
+          written==5);
+    for (size_t k=0, offset=0; k<written; ++k) {
+        va_x86_header h;
+        va_instruction full;
+        va_x86_usage_info a, b;
+        va_x86_use ua[16], ub[16];
+        size_t na=0, nb=0;
+        full.size=sizeof(full);
+        CHECK(!va_x86_inst_header(&rows[k],&h));
+        CHECK(!va_x86_inst_expand(x,&rows[k],code+offset,h.len,NULL,&full));
+        CHECK(!va_x86_inst_usage(x,&rows[k],0,&a,ua,16,&na));
+        CHECK(!va_x86_usage(&full,&b,ub,16,&nb) && na==nb);
+        CHECK(a.effects.read==b.effects.read && a.effects.written==b.effects.written &&
+              a.effects.reads==b.effects.reads && a.effects.writes==b.effects.writes &&
+              a.effects.push==b.effects.push && a.effects.pop==b.effects.pop &&
+              a.unknown==b.unknown && a.has_stack_delta==b.has_stack_delta &&
+              a.stack_delta==b.stack_delta);
+        for (size_t u=0; u<na; ++u)
+            CHECK(ua[u].access==ub[u].access && ua[u].role==ub[u].role && ua[u].slot==ub[u].slot &&
+                  ua[u].location.kind==ub[u].location.kind && ua[u].location.value==ub[u].location.value);
+        CHECK(va_x86_inst_usage(x,&rows[k],0,&a,NULL,0,&nb)==(na ? VA_CAPACITY : VA_OK) && nb==na);
+        offset+=h.len;
+    }
+    va_x86_usage_info info;
+    CHECK(va_x86_inst_usage(x32,&rows[0],0,&info,NULL,0,&needed)==VA_PROFILE);
+    return 0;
+}
 static int check_detached(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -834,6 +870,7 @@ int main(int argc, char **argv) {
     CHECK(!check_x86_queries());
     CHECK(!check_arranged());
     CHECK(!check_relocate());
+    CHECK(!check_packed_usage());
     CHECK(!check_arm_effects());
     CHECK(!check_parity_additions());
     {

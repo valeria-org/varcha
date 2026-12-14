@@ -1850,8 +1850,8 @@ int32_t va_x86_scan_fields(va_profile profile,const uint8_t *bytes,size_t len,ui
    layout. Copy and store records freely, since they borrow nothing. Decode
    with va_x86_decode, which follows the cursor, stride and partial-result
    rules of va_scan. Read header fields with va_x86_inst_header and operands
-   with va_x86_inst_operands. Effects, formatting and encoding use the
-   general record from va_x86_inst_expand. */
+   with va_x86_inst_operands. va_x86_inst_usage reports uses directly.
+   Formatting and encoding use the general record from va_x86_inst_expand. */
 typedef struct { uint64_t opaque[6]; } va_x86_inst;
 typedef struct {
  uint32_t size,code;
@@ -1871,6 +1871,12 @@ int32_t va_x86_inst_mnemonic(const va_x86_inst *inst,va_name *out);
    at the record's IP. Set out->size first. */
 int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint8_t *bytes,size_t len,
  const va_cursor *origin,va_instruction *out);
+/* Uses of a packed record under the output rules of va_x86_usage. Equal to
+   va_x86_usage_with_stack on the expansion, without expanding the common
+   integer and SSE move forms. The profile supplies the options and must
+   have the record's mode. stack_bits zero selects the code width. */
+int32_t va_x86_inst_usage(va_profile profile,const va_x86_inst *inst,uint32_t stack_bits,
+ va_x86_usage_info *info,va_x86_use *out,size_t capacity,size_t *needed);
 /* Owned A64 record. The four words come from the library. Decode with
    va_arm_decode, which follows the cursor, stride and partial-result rules of
    va_scan, then read it with the va_arm_inst_* accessors. Records that the

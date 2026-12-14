@@ -790,7 +790,7 @@ REQUIRED_SYMBOLS = (
     "va_x86_relative_target_bits", "va_x86_register_query", "va_x86_encode_fields",
     "va_x86_audit", "va_x86_mxcsr_query", "va_x87_state_query", "va_render_with",
     "va_arm_select_arranged", "va_arm_arrangement_query", "va_arm_scalable_forms",
-    "va_arm_sme_accepts_length", "va_arm_sme_tile_index", "va_relocate",
+    "va_arm_sme_accepts_length", "va_arm_sme_tile_index", "va_relocate", "va_x86_inst_usage",
 )
 
 
@@ -1399,6 +1399,9 @@ def lib() -> C.CDLL:
     dll.va_arm_sme_accepts_length.restype = I32
     dll.va_arm_sme_tile_index.argtypes = [U16, P(U8)]
     dll.va_arm_sme_tile_index.restype = I32
+    dll.va_x86_inst_usage.argtypes = [Profile, P(X86Inst), U32, P(X86UsageInfo), P(X86Use), Size,
+                                      P(Size)]
+    dll.va_x86_inst_usage.restype = I32
     for fn in (dll.va_default, dll.va_step, dll.va_format, dll.va_encode, dll.va_layout):
         fn.restype = I32
     return dll

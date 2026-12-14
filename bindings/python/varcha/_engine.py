@@ -5058,6 +5058,28 @@ class X86Inst:
         c = out.origin
         return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
 
+    def usage(self, profile: Target | Profile, *, stack_bits: int | None = None) -> X86Usage:
+        """Uses of the record, as Instruction.x86_usage on its expansion, without
+        expanding the common integer and SSE move forms."""
+        p = _profile(profile)
+        if stack_bits is not None and stack_bits not in (16, 32, 64):
+            raise ValueError("stack_bits must be 16, 32 or 64")
+        native = self._native()
+        bits = 0 if stack_bits is None else stack_bits
+        summary, n = abi.X86UsageInfo(), abi.Size()
+        query = abi.lib().va_x86_inst_usage
+        status = query(p._raw(), native, bits, summary, None, 0, n)
+        if status not in (Status.OK, Status.CAPACITY):
+            raise VarchaError(Status(status))
+        entries = (abi.X86Use * n.value)()
+        if n.value:
+            status = query(p._raw(), native, bits, summary, entries, len(entries), n)
+            if status:
+                raise VarchaError(Status(status))
+        return X86Usage(Effects._copy(summary.effects), tuple(X86Use._copy(e) for e in entries),
+                        summary.stack_delta if summary.has_stack_delta else None,
+                        X86Unknown(summary.unknown))
+
 
 class Decoder(Iterator[Instruction]):
     """Single-consumer stream with immutable snapshots and checked restart boundaries."""

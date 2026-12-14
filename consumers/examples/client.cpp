@@ -358,6 +358,20 @@ static int check_closing_parity() {
     if (source.last_status()!=VA_END || assemble({items},laid) || laid.output!=moved.output ||
         laid.records.size()!=moved.records.size()) return __LINE__;
     if (relocate({{x,{0x90,0xff},0,0}},moved)!=VA_TRUNCATED || moved.details.statement!=1) return __LINE__;
+    // Uses of a packed record equal those of its expansion.
+    decoder records(x,{0x50,0xff,0x24,0x8e});
+    std::vector<x86_inst> packed;
+    if (records.decode_x86(packed) || packed.size()!=2) return __LINE__;
+    for (const auto &row : packed) {
+        va_instruction full{};
+        va_x86_usage_info a{}, b{};
+        std::vector<va_x86_use> ua, ub;
+        instruction expanded;
+        if (x86::usage(x,row,a,ua) || x86::expand(x,row,full)) return __LINE__;
+        expanded.edit() = full;
+        if (expanded.x86_usage(b,ub) || ua.size()!=ub.size() || a.unknown!=b.unknown ||
+            a.effects.read!=b.effects.read || a.stack_delta!=b.stack_delta) return __LINE__;
+    }
     return 0;
 }
 static bool check_streaming() {

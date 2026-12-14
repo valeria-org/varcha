@@ -195,6 +195,22 @@ class ArrangedSelectionTests(unittest.TestCase):
         self.assertIsNone(v.decode(self.sve, b"\x1f\x20\x03\xd5").arm_sme_accepts_length(256))
 
 
+class PackedUsageTests(unittest.TestCase):
+    def test_packed_usage_equals_the_expansion(self):
+        x = v.Profile.default(v.Target.X86)
+        code = bytes.fromhex("50480 1d8ff248e0f28c1c3".replace(" ", ""))
+        records = v.Decoder(x, code).decode_x86()
+        self.assertEqual(len(records), 5)
+        offset = 0
+        for row in records:
+            full = row.expand(x, code[offset:offset + row.len])
+            self.assertEqual(row.usage(x), full.x86_usage())
+            offset += row.len
+        with self.assertRaises(v.VarchaError) as caught:
+            records[0].usage(v.Profile.named(v.Target.X86, "x86-32"))
+        self.assertEqual(caught.exception.status, v.Status.PROFILE)
+
+
 class RelocateTests(unittest.TestCase):
     def test_matches_decode_and_assemble(self):
         x = v.Profile.default(v.Target.X86)

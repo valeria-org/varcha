@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 292 functions and 116 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 293 functions and 116 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -12,7 +12,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 |---|---:|---:|---:|---:|---:|
 | Profiles and processors | 8 | 7 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 7 | 0 | 0 | 2 |
-| Records and scans | 9 | 7 | 0 | 0 | 2 |
+| Records and scans | 10 | 8 | 0 | 0 | 2 |
 | Formatting | 6 | 3 | 0 | 0 | 3 |
 | Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
 | x86 selection and construction | 12 | 11 | 0 | 0 | 1 |
@@ -21,9 +21,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 130 | 118 | 0 | 0 | 12 |
+| Total | 131 | 119 | 0 | 0 | 12 |
 
-The closing round added five rows for Rust APIs that appeared after the first audit: `Mnemonic::of` and `Modifiers::of`, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
+The closing round added six rows for Rust APIs that appeared after the first audit: `Mnemonic::of` and `Modifiers::of`, uses of packed x86 records, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
 
 ## Profiles and processors
 
@@ -59,6 +59,7 @@ The closing round added five rows for Rust APIs that appeared after the first au
 | `x86::Inst` decode and header, operands, mnemonic | `va_x86_decode`, `va_x86_inst_header`, `va_x86_inst_operands`, `va_x86_inst_mnemonic` | `decoder::decode_x86`, `x86::header`, `x86::operands`, `x86::mnemonic` | `Decoder.decode_x86`, `X86Inst` | |
 | `Inst::to_instruction`, `x86_effects` | `va_x86_inst_expand` | `x86::expand` | `X86Inst.expand` | The CL count of `x86_effects` stays unknown. Use `va_x86_details` for a known count. |
 | `Inst::from_instruction` | `va_x86_inst_pack` | `x86::pack` | `Instruction.x86_pack` | Added in this audit. Edit through the general record. |
+| `usage_inst`, `usage_inst_with_stack` | `va_x86_inst_usage` | `x86::usage` | `X86Inst.usage` | Added in the closing round. Uses of a packed record without expanding the common integer and SSE move forms. `analyze_inst` is the effects path of `va_x86_inst_expand`. |
 | `arm::Inst` decode, header, operands, mnemonic and expansion | `va_arm_decode`, `va_arm_inst_header`, `va_arm_inst_operands`, `va_arm_inst_mnemonic`, `va_arm_inst_expand` | `decoder::decode_arm`, `arm::header`, `arm::operands`, `arm::mnemonic`, `arm::expand` | `Decoder.decode_arm`, `ArmInst` | The C record holds `Inst::to_bits`. Words the library did not produce return `VA_INVALID`. `Inst::set_operand` stays Rust-only. Edit through the general record and `va_encode`. |
 | `x86::form_name` | `va_x86_form_name` | `x86::form_name` | `x86_form_name` | Added in this audit. |
 | `x86::decode_fields`, `Fields`, `Span` | `va_x86_scan_fields`, `va_x86_details` | `decoder::scan_x86_fields`, `instruction::x86_details` | `Decoder.scan_x86_fields`, `Instruction.x86_details` | |
