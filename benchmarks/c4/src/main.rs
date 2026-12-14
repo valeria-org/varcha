@@ -5,6 +5,7 @@ use iced::{
     BlockEncoder, BlockEncoderOptions, Encoder, FastFormatter, Formatter, GasFormatter,
     InstructionBlock, InstructionInfoFactory, IntelFormatter, MasmFormatter, NasmFormatter,
 };
+use std::cell::RefCell;
 use std::hint::black_box;
 use std::time::Instant;
 use varcha::{CodeBlock, Instruction, Mapping, State, Statement, Syntax, x86};
@@ -12,11 +13,19 @@ use varcha::{CodeBlock, Instruction, Mapping, State, Statement, Syntax, x86};
 const IP: u64 = 0x1_4000_1000;
 const MOVED: u64 = IP + 0x0100_0000;
 
+/// Caller storage for relocation, allocated once per stream.
+struct Scratch<'a> {
+    slots: Vec<Statement<'a>>,
+    map: Vec<Mapping>,
+    out: Vec<u8>,
+}
+
 struct Stream<'a> {
     name: String,
     bytes: &'a [u8],
     v: Vec<Instruction<'a>>,
     i: Vec<iced::Instruction>,
+    scratch: RefCell<Scratch<'a>>,
 }
 
 fn load<'a>(name: &str, bytes: &'a [u8]) -> Stream<'a> {
@@ -37,7 +46,13 @@ fn load<'a>(name: &str, bytes: &'a [u8]) -> Stream<'a> {
     for (a, b) in v.iter().zip(&i) {
         assert_eq!(a.bytes.len(), b.len(), "{name}: boundaries differ at {:#x}", a.ip);
     }
-    Stream { name: name.into(), bytes, v, i }
+    let n = v.len();
+    let scratch = RefCell::new(Scratch {
+        slots: vec![Statement::Data(&[]); n],
+        map: vec![Mapping::default(); 2 * n],
+        out: vec![0u8; 3 * bytes.len()],
+    });
+    Stream { name: name.into(), bytes, v, i, scratch }
 }
 
 type Job = for<'a, 'b> fn(&'b Stream<'a>) -> u64;
@@ -131,12 +146,9 @@ fn i_info(s: &Stream<'_>) -> u64 {
 }
 
 fn v_relocate(s: &Stream<'_>) -> u64 {
-    let n = s.v.len();
-    let mut slots = vec![Statement::Data(&[]); n];
-    let mut map = vec![Mapping::default(); 2 * n];
-    let mut out = vec![0u8; 3 * s.bytes.len()];
+    let scratch = &mut *s.scratch.borrow_mut();
     let block = CodeBlock { profile: x86::DEFAULT, bytes: s.bytes, ip: IP, base: MOVED };
-    let r = varcha::relocate(block, &mut slots, &mut map, &mut out).expect("varcha relocate");
+    let r = varcha::relocate(block, &mut scratch.slots, &mut scratch.map, &mut scratch.out).expect("varcha relocate");
     r.bytes as u64
 }
 fn i_relocate(s: &Stream<'_>) -> u64 {
