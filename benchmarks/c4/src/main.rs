@@ -1,6 +1,6 @@
 //! Gate C4: formatting, encoding, instruction information and block
 //! relocation against iced on the same pre-decoded compiler streams.
-//! Usage: varcha-c4 INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS]
+//! Usage: varcha-c4 INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS] [OPERATION_PREFIX]
 use iced::{
     BlockEncoder, BlockEncoderOptions, Encoder, FastFormatter, Formatter, GasFormatter,
     InstructionBlock, InstructionInfoFactory, IntelFormatter, MasmFormatter, NasmFormatter,
@@ -150,6 +150,7 @@ fn main() {
     let dir = std::path::Path::new(&args[1]);
     let rounds: usize = args.get(2).map_or(5, |s| s.parse().unwrap());
     let target: usize = args.get(3).map_or(200_000, |s| s.parse().unwrap());
+    let only = args.get(4).map_or("", String::as_str);
     let names = ["mixed", "backend", "cpp", "holdout"];
     let data: Vec<_> = names.iter().map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap()).collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
@@ -168,7 +169,7 @@ fn main() {
     for s in &streams {
         let n = s.v.len();
         let reps = target.div_ceil(n).max(1);
-        for (name, v, i) in pairs.iter().take(8) {
+        for (name, v, i) in pairs.iter().take(8).filter(|p| p.0.starts_with(only)) {
             let mut samples = [Vec::new(), Vec::new()];
             for r in 0..rounds {
                 for k in 0..2 {

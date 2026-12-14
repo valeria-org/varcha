@@ -1,0 +1,26 @@
+# External differential fuzzer. A separate workspace outside the product graph:
+# no product crate depends on this package or on any oracle crate below.
+[workspace]
+
+[package]
+name = "varcha-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+varcha = { path = "../crates/disasm", features = ["targets", "format", "info", "encode", "std"] }
+iced-x86 = { version = "=1.22.0", default-features = false, features = ["std", "decoder", "intel"] }
+yaxpeax-x86 = { version = "=2.2.1", default-features = false, features = ["std", "fmt"] }
+yaxpeax-arch = { version = "=0.3.3", default-features = false }
+
+# Optimised code with debug assertions and overflow checks so arithmetic
+# faults in the product crates surface as panics. Unwinding is required by
+# catch_unwind. Line tables keep reproducer backtraces readable.
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+panic = "unwind"
+incremental = false

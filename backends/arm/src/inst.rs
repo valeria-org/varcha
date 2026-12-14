@@ -17,7 +17,9 @@ use a64::base::Kind;
 /// so that no supported word is rejected.
 const FULL: Profile = A64.with_extensions(ext::MASK);
 
-/// An owned A64 instruction. See the [module documentation](self).
+/// An owned A64 instruction of 32 bytes. It stores the instruction word,
+/// address, form ID, modifiers, flow and availability, and rebuilds operands,
+/// the mnemonic and effects from the word on request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inst {
     ip: u64,

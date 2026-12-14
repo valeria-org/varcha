@@ -388,10 +388,128 @@ pub(in super::super) fn direct<'a>(
     parts(&view, cache, f, &mut i.operands).ok()
 }
 
+/// One-pass packed record for a recognized vector form. A miss leaves the
+/// decision to the general reader, as in `read`.
+#[inline(never)]
+pub(super) fn inst(profile: &Profile, bytes: &[u8], ip: u64) -> Option<Inst> {
+    let mut selected = None;
+    let view = recognize(profile, bytes, ip, Some(&mut selected))?;
+    let Plan::Packed(cache) = view.plan else {
+        return None;
+    };
+    let f = match selected {
+        Some(f) => f,
+        None => validated_form(&view).ok()?,
+    };
+    debug_assert!({
+        let key = |f: forms::Form| (f.op, f.g, f.subop, f.size, f.name, f.slots);
+        validated_form(&view).ok().map(key) == selected_form(&view).ok().map(key)
+    });
+    debug_assert_eq!(
+        crate::inst::form_name(*profile, view.code, view.modifiers),
+        Some(f.name)
+    );
+    let mut buffer = [0; 16];
+    let w = match bytes.first_chunk() {
+        Some(w) => w,
+        None => Window::short(&mut buffer, bytes, true).bytes(),
+    };
+    Some(fill(&view, cache, f, w))
+}
+
+/// The packed record of a view from `read`.
+#[inline(never)]
+pub(super) fn view_inst(view: &CompactInstruction<'_>, cache: Cached) -> Inst {
+    let mut buffer = [0; 16];
+    let w = Window::short(&mut buffer, view.bytes, true).bytes();
+    fill(
+        view,
+        cache,
+        validated_form(view).expect("validated vector form"),
+        w,
+    )
+}
+
+// As `parts`, packing each operand as it is read. `w` holds the
+// instruction from its first byte.
+#[inline(always)]
+fn fill(view: &CompactInstruction<'_>, cache: Cached, f: forms::Form, w: &[u8; 16]) -> Inst {
+    let p = cache.prefix();
+    let offset = usize::from(cache.offset());
+    let len = view.len();
+    let next_ip = view.ip.wrapping_add(len as u64);
+    let mut out = Packer::new();
+    // VZEROUPPER and VZEROALL have no ModRM or operands.
+    if f.slots[0] != Slot::Empty {
+        let mr = w[(offset + 1) & 15];
+        let mut pos = offset + 2;
+        let q = Fields64 {
+            ext: p.ext,
+            r: p.r,
+            x: p.x,
+            b: p.b,
+        };
+        for slot in f.slots {
+            match slot {
+                Slot::Empty => break,
+                Slot::Reg(n) => out.reg(Register::field(((mr >> 3) & 7) + p.r, n, p.ext).0),
+                Slot::VSource => {
+                    out.reg(Register::field(p.dst, map38::source_size(f), true).0);
+                }
+                Slot::Rm(n) if mr >= 0xc0 => {
+                    out.reg(Register::field((mr & 7) + p.b, n, p.ext).0);
+                }
+                Slot::Rm(n) => {
+                    let size = f.memory_size(n, view.modifiers);
+                    let width = f.memory_bits(size);
+                    let tuple = f.disp8_scale(size);
+                    let a = q.address::<true>(w, pos, mr, width, tuple, next_ip);
+                    out.mem_words(a.mem, a.disp, a.pcrel);
+                    pos = a.end;
+                }
+                Slot::Unsigned(n) => {
+                    out.imm(little(w, pos, n, false), false);
+                    pos += usize::from(n);
+                }
+                _ => unreachable!("non-packed slot"),
+            }
+        }
+        debug_assert_eq!(pos, len);
+    }
+    out.finish(
+        view.ip,
+        view.code,
+        view.modifiers,
+        len,
+        offset,
+        Flow::Next,
+        view.available,
+        64,
+    )
+}
+
 // This form was already validated by read(). Its key retains the mandatory
 // selector group, including scalar moves, and the effective vector size.
 pub(super) fn form(view: &CompactInstruction<'_>) -> forms::Form {
     selected_form(view).expect("validated vector form")
+}
+
+/// `selected_form` for a view from `read`. Its map 0F recognizer has
+/// already applied the scalar width rule of `vector::form_0f`, so the
+/// shared recipe gives the same form directly.
+#[inline]
+fn validated_form(view: &CompactInstruction<'_>) -> Result<forms::Form> {
+    let code = view.code;
+    let group = ((code >> 10) & 15) as u8;
+    let size = forms::from_size_tag(((code >> 14) & 15) as u8);
+    let key = forms::key(code);
+    if key >= map38::VEX {
+        map38::broadcast_form(key, group, size)
+    } else if simd0f::contains(key, group, size) {
+        simd0f::form(key, group, size, ((code >> 27) & 7) as u8)
+    } else {
+        vector::recipe_0f(key, group, size, key >= 0x300)
+    }
 }
 
 fn selected_form(view: &CompactInstruction<'_>) -> Result<forms::Form> {

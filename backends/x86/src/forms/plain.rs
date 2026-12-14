@@ -38,6 +38,13 @@ impl Layout {
         self as u8 >= Self::Rm as u8
     }
 
+    /// Whether the first operand is the ModRM r/m field, as in `slots`.
+    #[inline(always)]
+    pub(crate) const fn rm_first(self) -> bool {
+        use Layout::*;
+        matches!(self, Rm | RmReg | RmImm | RmSigned | RmByte | RmOne | RmCl)
+    }
+
     /// All immediates follow the address, if any. The only 8-byte one
     /// here is MOV to a register with the opcode-embedded register field.
     #[inline(always)]
@@ -169,4 +176,45 @@ pub(crate) const fn recipe(op: u16, g: u8, mods: u64) -> Option<(&'static str, L
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rm_first_matches_the_slots() {
+        use Layout::*;
+        for layout in [
+            Empty,
+            Embedded,
+            EmbeddedImm,
+            AccImm,
+            Immediate,
+            SignedByte,
+            UnsignedWord,
+            Relative,
+            Rm,
+            RmReg,
+            RegRm,
+            RegRmByte,
+            RegRmWord,
+            RegRmDword,
+            RegRmImm,
+            RegRmSigned,
+            RmImm,
+            RmSigned,
+            RmByte,
+            RmOne,
+            RmCl,
+        ] {
+            for size in [1, 2, 4, 8] {
+                assert_eq!(
+                    layout.rm_first(),
+                    matches!(layout.slots(size)[0], Slot::Rm(_)),
+                    "{layout:?}"
+                );
+            }
+        }
+    }
 }

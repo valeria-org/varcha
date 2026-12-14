@@ -21,6 +21,7 @@ truncation-check = ["varcha/encode"]
 opinfo-check = ["codeasm-check"]
 operands-check = ["varcha/encode", "varcha/format"]
 llvm-check = ["operands-check", "varcha/asm"]
+effects-check = ["varcha/encode", "iced/instr_info", "iced/encoder"]
 yaxpeax = ["dep:yaxpeax-x86", "dep:yaxpeax-arch"]
 
 [[bin]]
@@ -47,6 +48,11 @@ required-features = ["llvm-check"]
 name = "check_opinfo"
 path = "src/bin/check_opinfo.rs"
 required-features = ["opinfo-check"]
+
+[[bin]]
+name = "check_effects"
+path = "src/bin/check_effects.rs"
+required-features = ["effects-check"]
 
 [[bin]]
 name = "check_prefixes"

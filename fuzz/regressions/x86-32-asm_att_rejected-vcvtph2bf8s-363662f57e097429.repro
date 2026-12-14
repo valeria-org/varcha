@@ -1,0 +1,19 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = asm
+family = x86
+mode = 32
+ip = 0x1000
+bytes = 363662f57e097429
+syntax = att
+key = asm.att.rejected
+signature = vcvtph2bf8s
+generator = structured
+case_seed = 0xa68bbed50ceb2993
+campaign_seed = 0x135295f
+status = open
+evidence:
+  bytes 363662f57e097429 mode 32 syntax att
+    listing  "vcvtph2bf8s %ss:(%ecx), %xmm5{%k1}"
+    llvm-mc  invalid operand for instruction
+    re-read  None (-)
+    seed 0xa68bbed50ceb2993 gen structured

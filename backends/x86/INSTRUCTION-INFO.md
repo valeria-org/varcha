@@ -95,3 +95,7 @@ The checker pins the normalized file digest. It checks all 169 ESC and WAIT patt
 The checker asserts the fixture classifications before adjusting individual masks. A new discrepancy fails the comparison. The unknown-count checks cover 19,456 CL-specific summaries. [RCL and RCR](https://www.felixcloutier.com/x86/rcl:rcr:rol:ror) reduce an 8- or 16-bit carry rotation modulo 9 or 17. An effective zero preserves the flags. For a nonzero rotation only a masked count of one defines OF, even if a larger count also rotates the data by one position. The [double-shift](https://www.felixcloutier.com/x86/shld) checks include the undefined status flags possible above the operand width.
 
 The pinned input has no APX rows. [Separate regression tests](tests/info.rs) compare 12 LLVM MC 21.1 APX encodings to their equivalent non-APX forms, including all CL values. They check NDD and NF, operand edits, masked merges, partial-register distinctions and floating-point controls separately. These comparisons do not contribute to the iced totals.
+
+## Per-form coverage
+
+The comparison above covers the instructions of the iced fixtures. [EFFECTS.md](EFFECTS.md) covers every form ID: its ledger states which query reports the registers, memory, stack, flags, x87 state and MXCSR of each of the 17,402 forms in the three modes, or the documented reason they stay unknown. It also compares every form representative with iced's `InstructionInfoFactory` and every XED witness with the XED datafile declarations, including the new `mxcsr` and `x87_state` queries.

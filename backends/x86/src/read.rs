@@ -1053,6 +1053,40 @@ pub fn decode_fields(
     final_input: bool,
 ) -> Result<(Instruction<'_>, Fields)> {
     check(profile)?;
+    if profile.mode != 64 {
+        return legacy_fields(profile, bytes, ip, final_input);
+    }
+    if bytes.len() < 16 {
+        return other_fields(profile, bytes, ip, final_input);
+    }
+    if let Some(head) = compact::plain_full(&profile, bytes, final_input)? {
+        return compact::expand_plain(&profile, bytes, ip, head);
+    }
+    extended_fields(profile, bytes, ip, final_input)
+}
+
+// 16- and 32-bit modes, with only the legacy readers in this frame.
+#[inline(never)]
+fn legacy_fields(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<(Instruction<'_>, Fields)> {
+    if let Some(head) = compact::legacy_plain(&profile, bytes, final_input)? {
+        return compact::expand_plain(&profile, bytes, ip, head);
+    }
+    extended_fields(profile, bytes, ip, final_input)
+}
+
+// Short long-mode inputs, separate from the complete window.
+#[inline(never)]
+fn other_fields(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<(Instruction<'_>, Fields)> {
     if let Some(head) = compact::plain(&profile, bytes, final_input)? {
         return compact::expand_plain(&profile, bytes, ip, head);
     }
@@ -1645,6 +1679,42 @@ pub fn decode(
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
     check(profile)?;
+    if profile.mode != 64 {
+        return legacy(profile, bytes, ip, state, final_input);
+    }
+    if bytes.len() < 16 {
+        return other(profile, bytes, ip, state, final_input);
+    }
+    if let Some(head) = compact::plain_full(&profile, bytes, final_input)? {
+        return compact::expand_state(&profile, bytes, ip, head, state);
+    }
+    extended(profile, bytes, ip, state, final_input)
+}
+
+// 16- and 32-bit modes, with only the legacy readers in this frame.
+#[inline(never)]
+fn legacy(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(Instruction<'_>, State)> {
+    if let Some(head) = compact::legacy_plain(&profile, bytes, final_input)? {
+        return compact::expand_state(&profile, bytes, ip, head, state);
+    }
+    extended(profile, bytes, ip, state, final_input)
+}
+
+// Short long-mode inputs, separate from the complete window.
+#[inline(never)]
+fn other(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(Instruction<'_>, State)> {
     if let Some(head) = compact::plain(&profile, bytes, final_input)? {
         return compact::expand_state(&profile, bytes, ip, head, state);
     }

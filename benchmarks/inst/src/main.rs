@@ -3,52 +3,129 @@
 //! instruction boundaries before any timing runs.
 use std::hint::black_box;
 use std::time::Instant;
-use varcha::{x86, State};
+use varcha::{Profile, State, x86};
 use yaxpeax_arch::{Decoder as _, LengthedInstruction, U8Reader};
 
 struct Stream {
     name: String,
+    bits: u32,
     bytes: Vec<u8>,
     widths: Vec<u8>,
 }
 
 const IP: u64 = 0x1_4000_1000;
 
+// Streams by file stem. The suffix of a legacy stream gives its mode.
+const NAMES: [&str; 15] = [
+    "mixed",
+    "backend",
+    "cpp",
+    "holdout",
+    "sse",
+    "avx",
+    "evex",
+    "address16",
+    "arithmetic16",
+    "branch16",
+    "compiler16",
+    "address32",
+    "arithmetic32",
+    "branch32",
+    "compiler32",
+];
+
+fn bits(name: &str) -> u32 {
+    if name.ends_with("16") {
+        16
+    } else if name.ends_with("32") {
+        32
+    } else {
+        64
+    }
+}
+
+fn profile(bits: u32) -> Profile {
+    Profile { mode: bits, ..x86::DEFAULT }
+}
+
+fn ip(s: &Stream) -> u64 {
+    match s.bits {
+        16 => 0x1000,
+        32 => 0x40_1000,
+        _ => IP,
+    }
+}
+
+// Saved compiler sections for 16- and 32-bit code have no width file.
+// Take iced's boundaries. `check` then requires every engine to agree.
+fn iced_widths(bits: u32, bytes: &[u8]) -> Vec<u8> {
+    let mut d = iced::Decoder::with_ip(bits, bytes, 0, iced::DecoderOptions::NONE);
+    let mut out = Vec::new();
+    let mut i = iced::Instruction::default();
+    while d.can_decode() {
+        d.decode_out(&mut i);
+        assert!(!i.is_invalid(), "iced rejects the saved stream");
+        out.push(i.len() as u8);
+    }
+    out
+}
+
+fn yax_len(bits: u32, bytes: &[u8]) -> Option<usize> {
+    let mut r = U8Reader::new(bytes);
+    Some(match bits {
+        16 => yaxpeax_x86::real_mode::InstDecoder::default().decode(&mut r).ok()?.len().to_const() as usize,
+        32 => yaxpeax_x86::protected_mode::InstDecoder::default().decode(&mut r).ok()?.len().to_const() as usize,
+        _ => yaxpeax_x86::long_mode::InstDecoder::default().decode(&mut r).ok()?.len().to_const() as usize,
+    })
+}
+
 fn check(s: &Stream) {
     let n = s.widths.len();
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let mut iced_d = iced::Decoder::with_ip(64, &s.bytes, IP, iced::DecoderOptions::NONE);
-    let yax = yaxpeax_x86::long_mode::InstDecoder::default();
+    let p = profile(s.bits);
+    let d = x86::CompactDecoder::new(p).unwrap();
+    let mut iced_d = iced::Decoder::with_ip(s.bits, &s.bytes, ip(s), iced::DecoderOptions::NONE);
     let mut at = 0usize;
+    let mut yax_disagree = 0usize;
     let mut instr = iced::Instruction::default();
     for (k, w) in s.widths.iter().enumerate() {
         let w = usize::from(*w);
-        let ip = IP + at as u64;
+        let ip = ip(s) + at as u64;
         let inst = d.decode_inst(&s.bytes[at..], ip, true).unwrap_or_else(|e| panic!("{} #{k}: {e:?}", s.name));
         assert_eq!(inst.len(), w, "varcha {} #{k}", s.name);
-        let (full, _) = x86::decode(x86::DEFAULT, &s.bytes[at..], ip, State::default(), true).unwrap();
+        let (mut next, mut next_ip) = (at, ip);
+        assert_eq!(d.decode_inst_next(&s.bytes, &mut next, &mut next_ip, true), Ok(inst));
+        assert_eq!((next, next_ip), (at + w, p.next_ip(ip, w as u64)), "cursor {} #{k}", s.name);
+        let summary = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
+        assert_eq!((summary.len, summary.code), (w, inst.code()), "summary {} #{k}", s.name);
+        let (full, _) = x86::decode(p, &s.bytes[at..], ip, State::default(), true).unwrap();
         let mut plain = full;
         plain.effects = Default::default();
         // Experiments may stub fields. Boundaries are always checked.
         if std::env::var_os("VARCHA_BENCH_EXPERIMENT").is_none() {
-            assert_eq!(inst.to_instruction(x86::DEFAULT, &s.bytes[at..]), plain);
+            assert_eq!(inst.to_instruction(p, &s.bytes[at..]), plain, "{} #{k}", s.name);
         }
         iced_d.decode_out(&mut instr);
         assert_eq!(instr.len(), w, "iced {} #{k}", s.name);
-        let mut r = U8Reader::new(&s.bytes[at..]);
-        let y = yax.decode(&mut r).unwrap();
-        assert_eq!(y.len().to_const() as usize, w, "yaxpeax {} #{k}", s.name);
+        // yaxpeax lacks some forms in the legacy fixture rows. Count them;
+        // its timing then covers a different stream and is not reported.
+        if yax_len(s.bits, &s.bytes[at..]) != Some(w) {
+            yax_disagree += 1;
+        }
         at += w;
     }
     assert_eq!(at, s.bytes.len());
-    println!("{}: {n} instructions, boundaries agree", s.name);
+    if yax_disagree == 0 {
+        println!("{}: {n} instructions, boundaries agree", s.name);
+    } else {
+        println!("{}: {n} instructions, iced and Varcha agree, yaxpeax differs on {yax_disagree}", s.name);
+    }
 }
 
 type Job = fn(&Stream) -> u64;
 
 fn compact(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
         let v = d.decode(&s.bytes[at..], ip, true).unwrap();
         let len = v.len();
@@ -60,9 +137,23 @@ fn compact(s: &Stream) -> u64 {
     sum
 }
 
+fn summary(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
+        let len = v.len;
+        sum = sum.wrapping_add((at + len) as u64 ^ u64::from(v.code) ^ u64::from(v.available));
+        black_box(&v);
+        at += len;
+        ip += len as u64;
+    }
+    sum
+}
+
 fn inst(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
         let v = d.decode_inst(&s.bytes[at..], ip, true).unwrap();
         let len = v.len();
@@ -74,9 +165,36 @@ fn inst(s: &Stream) -> u64 {
     sum
 }
 
+// The cursor form: the decoder advances the position and IP itself.
+fn inst_next(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        black_box(&v);
+    }
+    sum
+}
+
+// As `iced+ops`: each operand, then the memory operand once.
+fn inst_access(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        for n in 0..v.operand_count() {
+            black_box(v.operand(n));
+        }
+        black_box(v.memory());
+    }
+    sum
+}
+
 fn inst_operands(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
         let v = d.decode_inst(&s.bytes[at..], ip, true).unwrap();
         let len = v.len();
@@ -91,8 +209,8 @@ fn inst_operands(s: &Stream) -> u64 {
 // Advances by the saved widths, which removes the loop-carried
 // dependency on the record's length field.
 fn inst_widths(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     for w in &s.widths {
         let v = d.decode_inst(&s.bytes[at..], ip, true).unwrap();
         sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
@@ -103,38 +221,38 @@ fn inst_widths(s: &Stream) -> u64 {
     sum
 }
 
-fn compact_name(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
-    while at < s.bytes.len() {
-        let v = d.decode(&s.bytes[at..], ip, true).unwrap();
-        let len = v.len();
-        sum = sum.wrapping_add((at + len) as u64 ^ u64::from(v.code()));
-        black_box(v.mnemonic());
-        at += len;
-        ip += len as u64;
+// As `summary` and `compact`, advancing by the saved widths.
+fn summary_widths(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    for w in &s.widths {
+        let v = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code) ^ u64::from(v.available));
+        black_box(&v);
+        at += usize::from(*w);
+        ip += u64::from(*w);
     }
     sum
 }
 
-fn compact_flow(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
-    while at < s.bytes.len() {
+fn compact_widths(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    for w in &s.widths {
         let v = d.decode(&s.bytes[at..], ip, true).unwrap();
-        let len = v.len();
-        sum = sum.wrapping_add((at + len) as u64 ^ u64::from(v.code()));
-        black_box((v.flow(), v.opcode_offset(), v.is_available(), v.modifiers()));
-        at += len;
-        ip += len as u64;
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+        black_box(&v);
+        at += usize::from(*w);
+        ip += u64::from(*w);
     }
     sum
 }
 
 fn full(s: &Stream) -> u64 {
-    let (mut at, mut ip, mut sum) = (0usize, IP, 0u64);
+    let p = profile(s.bits);
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
-        let (v, _) = x86::decode(x86::DEFAULT, &s.bytes[at..], ip, State::default(), true).unwrap();
+        let (v, _) = x86::decode(p, &s.bytes[at..], ip, State::default(), true).unwrap();
         let len = v.bytes.len();
         sum = sum.wrapping_add((at + len) as u64 ^ u64::from(v.code));
         black_box(&v);
@@ -145,7 +263,7 @@ fn full(s: &Stream) -> u64 {
 }
 
 fn iced(s: &Stream) -> u64 {
-    let mut d = iced::Decoder::with_ip(64, &s.bytes, IP, iced::DecoderOptions::NONE);
+    let mut d = iced::Decoder::with_ip(s.bits, &s.bytes, ip(s), iced::DecoderOptions::NONE);
     let mut i = iced::Instruction::default();
     let mut sum = 0u64;
     while d.can_decode() {
@@ -157,7 +275,7 @@ fn iced(s: &Stream) -> u64 {
 }
 
 fn iced_operands(s: &Stream) -> u64 {
-    let mut d = iced::Decoder::with_ip(64, &s.bytes, IP, iced::DecoderOptions::NONE);
+    let mut d = iced::Decoder::with_ip(s.bits, &s.bytes, ip(s), iced::DecoderOptions::NONE);
     let mut i = iced::Instruction::default();
     let mut sum = 0u64;
     while d.can_decode() {
@@ -171,38 +289,72 @@ fn iced_operands(s: &Stream) -> u64 {
     sum
 }
 
+macro_rules! yaxpeax_mode {
+    ($name:ident, $mode:ident) => {
+        fn $name(s: &Stream) -> u64 {
+            let d = yaxpeax_x86::$mode::InstDecoder::default();
+            let mut r = U8Reader::new(&s.bytes);
+            let mut i = yaxpeax_x86::$mode::Instruction::default();
+            let (mut at, mut sum) = (0u64, 0u64);
+            while (at as usize) < s.bytes.len() {
+                // Skip forms yaxpeax rejects by one byte, as `check` reports.
+                if d.decode_into(&mut i, &mut r).is_err() {
+                    at += 1;
+                    r = U8Reader::new(&s.bytes[at as usize..]);
+                    continue;
+                }
+                at += i.len().to_const() as u64;
+                sum = sum.wrapping_add(at ^ i.opcode() as u64);
+                black_box(&i);
+            }
+            sum
+        }
+    };
+}
+yaxpeax_mode!(yaxpeax64, long_mode);
+yaxpeax_mode!(yaxpeax32, protected_mode);
+yaxpeax_mode!(yaxpeax16, real_mode);
+
 fn yaxpeax(s: &Stream) -> u64 {
-    let d = yaxpeax_x86::long_mode::InstDecoder::default();
-    let mut r = U8Reader::new(&s.bytes);
-    let mut i = yaxpeax_x86::long_mode::Instruction::default();
-    let (mut at, mut sum) = (0u64, 0u64);
-    while (at as usize) < s.bytes.len() {
-        d.decode_into(&mut i, &mut r).unwrap();
-        at += i.len().to_const() as u64;
-        sum = sum.wrapping_add(at ^ i.opcode() as u64);
-        black_box(&i);
+    match s.bits {
+        16 => yaxpeax16(s),
+        32 => yaxpeax32(s),
+        _ => yaxpeax64(s),
     }
-    sum
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let dir = std::path::Path::new(&args[1]);
     let rounds: usize = args.get(2).map_or(7, |s| s.parse().unwrap());
     let target: usize = args.get(3).map_or(400_000, |s| s.parse().unwrap());
+    // The first argument is the AMD64 input folder. Further folders after
+    // the timing arguments may hold the vector and 16/32-bit streams.
+    let dirs: Vec<&std::path::Path> = std::iter::once(&args[1])
+        .chain(args.iter().skip(4))
+        .map(std::path::Path::new)
+        .collect();
+    let only = std::env::var("VARCHA_BENCH_STREAMS").ok();
     let mut streams = Vec::new();
-    for name in ["mixed", "backend", "cpp", "holdout"] {
-        let Ok(bytes) = std::fs::read(dir.join(format!("{name}.bin"))) else { continue };
-        let widths = std::fs::read(dir.join(format!("{name}.widths"))).unwrap();
-        streams.push(Stream { name: name.into(), bytes, widths });
+    for name in NAMES {
+        if only.as_ref().is_some_and(|o| !o.split(',').any(|x| x == name)) {
+            continue;
+        }
+        let Some(dir) = dirs.iter().find(|d| d.join(format!("{name}.bin")).exists()) else { continue };
+        let bytes = std::fs::read(dir.join(format!("{name}.bin"))).unwrap();
+        let bits = bits(name);
+        let widths = std::fs::read(dir.join(format!("{name}.widths"))).unwrap_or_else(|_| iced_widths(bits, &bytes));
+        streams.push(Stream { name: name.into(), bits, bytes, widths });
     }
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 10] = [
+    let jobs: [(&str, Job); 13] = [
         ("inst-widths", inst_widths),
-        ("compact+name", compact_name),
-        ("compact+flow", compact_flow),
+        ("inst+access", inst_access),
+        ("inst-next", inst_next),
+        ("summary-widths", summary_widths),
+        ("compact-widths", compact_widths),
+        ("summary", summary),
         ("iced", iced),
         ("iced+ops", iced_operands),
         ("yaxpeax", yaxpeax),
