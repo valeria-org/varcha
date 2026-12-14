@@ -33,6 +33,11 @@
 //! separately and does not count as a difference. Each class has a reviewed
 //! verdict. `--details` prints one TSV line per difference and `--explain`
 //! prints both sides of the witnesses with the given input bytes.
+//!
+//! Two added sections, outside the original totals, compare the state
+//! queries: `mxcsr` (and `audit` for explicit unknowns) against XED's
+//! MXCSR/MXCSR_RD attributes and XED_REG_MXCSR operands, and `x87_state`
+//! against X87CONTROL, X87TAG, X87STATUS and the X87_MMX_STATE_* attributes.
 #[path = "check_xed_effects/xed.rs"]
 mod xed;
 
@@ -42,10 +47,11 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 use varcha_core::{Instruction, Operand, Profile, State};
 use varcha_x86::{
-    AC, AF, Access, BMI1, CF, DEFAULT, DF, FORCE_RESERVED_NOP, IF, LZCNT, MASK, MPX, NO_PAUSE,
-    NO_WBNOINVD, OF, P5_REP, PF, Register, Repeat, SEGMENT_MASK, SEV_ES, SF, SHORT_UD0,
+    AC, AF, Access, BMI1, CF, DEFAULT, DF, FORCE_RESERVED_NOP, IF, LZCNT, MASK, MPX, Mxcsr,
+    NO_PAUSE, NO_WBNOINVD, OF, P5_REP, PF, Register, Repeat, SEGMENT_MASK, SEV_ES, SF, SHORT_UD0,
     UNKNOWN_MEMORY, UNKNOWN_REGISTERS, Usage, UseRole, X87StackEffect, ZEROING, ZF, analyze,
-    decode, flags, string_info, usage, width, x87_condition, x87_stack,
+    audit::{Coverage, audit},
+    decode, flags, mxcsr, string_info, usage, width, x87_condition, x87_stack, x87_state,
 };
 use xed::{Op, Record, Vis};
 
@@ -557,6 +563,10 @@ enum Aspect {
     Registers,
     Memory,
     State,
+    /// `mxcsr` against XED MXCSR attributes and operands.
+    Mxcsr,
+    /// `x87_state` against XED X87CONTROL, X87TAG and X87STATUS.
+    X87State,
 }
 
 const ASPECTS: [Aspect; 5] = [
@@ -576,6 +586,8 @@ impl Aspect {
             Self::Registers => "R",
             Self::Memory => "M",
             Self::State => "S",
+            Self::Mxcsr => "MX",
+            Self::X87State => "XS",
         }
     }
 
@@ -586,6 +598,8 @@ impl Aspect {
             Self::Registers => "registers",
             Self::Memory => "memory",
             Self::State => "XED-only state",
+            Self::Mxcsr => "MXCSR query",
+            Self::X87State => "x87 state query",
         }
     }
 }
@@ -708,6 +722,26 @@ struct Compare<'a> {
     /// Aspect, class key and variant detail of each difference.
     diffs: Vec<(Aspect, String, String)>,
     x87_applicable: bool,
+    mx: MxOutcome,
+    xs: XsOutcome,
+}
+
+/// Per-witness outcome of the `mxcsr` comparison.
+#[derive(Clone, Copy, Default)]
+struct MxOutcome {
+    xed: bool,
+    varcha: bool,
+    /// `audit` reports the MXCSR category as an explicit unknown.
+    unknown: bool,
+    /// Whole-register transfer compared, and whether it agrees.
+    image: Option<bool>,
+}
+
+/// Per-witness outcome of the `x87_state` comparison.
+#[derive(Clone, Copy, Default)]
+struct XsOutcome {
+    applicable: bool,
+    unknown: bool,
 }
 
 impl<'a> Compare<'a> {
@@ -735,6 +769,8 @@ impl<'a> Compare<'a> {
             data_segment,
             diffs: Vec::new(),
             x87_applicable: false,
+            mx: MxOutcome::default(),
+            xs: XsOutcome::default(),
         })
     }
 
@@ -763,6 +799,8 @@ impl<'a> Compare<'a> {
         self.flags();
         self.x87();
         self.registers_and_memory();
+        self.mxcsr_query();
+        self.x87_state_query();
         let attributes: Vec<String> = self.rec.attributes.clone();
         for a in &attributes {
             let (name, dir) = match a.as_str() {
@@ -962,6 +1000,189 @@ impl<'a> Compare<'a> {
                 Aspect::X87,
                 format!("TOP: XED {xed_stack} / Varcha {varcha}"),
                 String::new(),
+            );
+        }
+    }
+
+    /// MXCSR use and whole-register transfer against `mxcsr` and `audit`.
+    fn mxcsr_query(&mut self) {
+        let rec = self.rec;
+        let mut xed_image: Option<Dir> = None;
+        for op in &rec.operands {
+            if op.name.starts_with("REG") && !op.nt && op.value == "XED_REG_MXCSR" {
+                xed_image = Some(xed_image.unwrap_or_default().merge(Dir::xed(&op.action)));
+            }
+        }
+        let attr = |n: &str| rec.attributes.iter().any(|a| a == n);
+        let mut basis = Vec::new();
+        if attr("MXCSR") {
+            basis.push("attribute MXCSR");
+        }
+        if attr("MXCSR_RD") {
+            basis.push("attribute MXCSR_RD");
+        }
+        if xed_image.is_some() {
+            basis.push("operand");
+        }
+        let state = rec
+            .attributes
+            .iter()
+            .find(|a| a.starts_with("XMM_STATE"))
+            .map_or(String::new(), |a| format!("XED {a}"));
+        let v = mxcsr(self.i);
+        let unknown = audit(self.i).is_ok_and(|a| matches!(a.mxcsr, Coverage::Unknown(_)));
+        let xed = !basis.is_empty();
+        self.mx = MxOutcome {
+            xed,
+            varcha: v.is_some(),
+            unknown,
+            image: None,
+        };
+        match (xed, v) {
+            (true, None) => {
+                let key = if unknown {
+                    "uses: XED MXCSR / Varcha explicit unknown (audit)"
+                } else {
+                    "uses: XED MXCSR / Varcha none"
+                };
+                self.diff(Aspect::Mxcsr, key.into(), basis.join(" + "));
+            }
+            (false, Some(m)) => {
+                let variant = format!("{} {state}", mxcsr_text(m));
+                self.diff(
+                    Aspect::Mxcsr,
+                    "uses: XED none / Varcha MXCSR".into(),
+                    variant.trim().into(),
+                );
+            }
+            (false, None) if unknown => {
+                self.diff(
+                    Aspect::Mxcsr,
+                    "uses: XED none / Varcha explicit unknown (audit)".into(),
+                    state.clone(),
+                );
+            }
+            (true, Some(m)) if m == Mxcsr::default() => {
+                self.diff(
+                    Aspect::Mxcsr,
+                    "uses: both, Varcha reports no field".into(),
+                    basis.join(" + "),
+                );
+            }
+            _ => {}
+        }
+        let varcha_image = v.and_then(|m| m.image).map(Dir::varcha);
+        if xed_image.is_some() || varcha_image.is_some() {
+            let agree = xed_image == varcha_image;
+            self.mx.image = Some(agree);
+            if !agree {
+                let x = xed_image.unwrap_or_default().text();
+                let y = varcha_image.unwrap_or_default().text();
+                self.diff(Aspect::Mxcsr, format!("image: XED {x} / Varcha {y}"), state);
+            }
+        }
+    }
+
+    /// x87 control, tag and status words against `x87_state` and `audit`.
+    fn x87_state_query(&mut self) {
+        let rec = self.rec;
+        // Control, tags and status.
+        let mut fields: [Option<Dir>; 3] = [None; 3];
+        for op in &rec.operands {
+            if !op.name.starts_with("REG") || op.nt {
+                continue;
+            }
+            let k = match op.value.as_str() {
+                "XED_REG_X87CONTROL" => 0,
+                "XED_REG_X87TAG" => 1,
+                "XED_REG_X87STATUS" => 2,
+                _ => continue,
+            };
+            fields[k] = Some(fields[k].unwrap_or_default().merge(Dir::xed(&op.action)));
+        }
+        let attr = |n: &str| rec.attributes.iter().any(|a| a == n);
+        // The save-image attributes stand for all three words where XED
+        // names no operand.
+        let mut image: Option<Dir> = None;
+        for (a, d) in [
+            ("X87_MMX_STATE_R", Dir::READ),
+            ("X87_MMX_STATE_W", Dir::WRITE),
+            ("X87_MMX_STATE_CW", Dir { r: 0, w: 1 }),
+        ] {
+            if attr(a) {
+                image = Some(image.unwrap_or_default().merge(d));
+            }
+        }
+        let mut via_attribute = false;
+        if let Some(d) = image {
+            for f in fields.iter_mut().filter(|f| f.is_none()) {
+                *f = Some(d);
+                via_attribute = true;
+            }
+        }
+        let control_attribute = attr("X87_CONTROL");
+        let x = x87_state(self.i);
+        let unknown = audit(self.i).is_ok_and(|a| matches!(a.x87, Coverage::Unknown(_)));
+        let xed_any = fields.iter().any(Option::is_some) || control_attribute;
+        self.xs = XsOutcome {
+            applicable: xed_any || x.is_some(),
+            unknown,
+        };
+        const NAMES: [&str; 3] = ["control", "tags", "status"];
+        let Some(v) = x else {
+            if xed_any {
+                let declared: Vec<String> = fields
+                    .iter()
+                    .zip(NAMES)
+                    .filter_map(|(f, n)| f.map(|d| format!("{n} {}", d.text())))
+                    .chain(control_attribute.then(|| "X87_CONTROL".to_string()))
+                    .collect();
+                let key = if unknown {
+                    "XED declares / Varcha explicit unknown (audit)"
+                } else {
+                    "XED declares / Varcha x87_state None"
+                };
+                self.diff(Aspect::X87State, key.into(), declared.join(" + "));
+            }
+            return;
+        };
+        let context = if v.top_reset {
+            "MMX form"
+        } else if via_attribute {
+            "XED from X87_MMX_STATE attribute"
+        } else if control_attribute {
+            "X87_CONTROL form"
+        } else {
+            ""
+        };
+        let ours = [v.control, v.tags, v.status].map(|a| a.map(Dir::varcha));
+        for (k, name) in NAMES.iter().enumerate() {
+            let xd = fields[k].unwrap_or_default();
+            let vd = ours[k].unwrap_or_default();
+            if xd == vd {
+                continue;
+            }
+            // Requested classification: computational forms read the
+            // masks, RC and PC, and can raise an exception.
+            let computational =
+                v.control == Some(Access::Read) && v.status == Some(Access::ConditionalWrite);
+            let expected = match k {
+                0 => xd == Dir::default() && vd == Dir::READ && computational,
+                2 => computational && xd == Dir::WRITE && vd == Dir { r: 0, w: 1 },
+                _ => false,
+            };
+            let prefix = if expected { "expected: " } else { "" };
+            self.diff(
+                Aspect::X87State,
+                format!("{prefix}{name}: XED {} / Varcha {}", xd.text(), vd.text()),
+                context.into(),
+            );
+        }
+        if v.top_reset {
+            self.diff(
+                Aspect::X87State,
+                "TOP reset: XED - / Varcha yes".into(),
+                context.into(),
             );
         }
     }
@@ -1438,6 +1659,35 @@ impl Compare<'_> {
         for (a, key, variant) in &self.diffs {
             eprintln!("  DIFF {}: {key} {variant}", a.name());
         }
+    }
+}
+
+/// Short description of a `Mxcsr` result.
+fn mxcsr_text(m: Mxcsr) -> String {
+    if let Some(a) = m.image {
+        return format!("image {}", Dir::varcha(a).text());
+    }
+    let names = ["IE", "DE", "ZE", "OE", "UE", "PE"];
+    let flags: Vec<&str> = names
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| m.exceptions & (1 << n) != 0)
+        .map(|(_, f)| *f)
+        .collect();
+    let mut parts = Vec::new();
+    if m.rounding {
+        parts.push("RC".to_string());
+    }
+    if m.daz {
+        parts.push("DAZ".to_string());
+    }
+    if !flags.is_empty() {
+        parts.push(format!("{{{}}}", flags.join(",")));
+    }
+    if parts.is_empty() {
+        "no field".into()
+    } else {
+        parts.join(" ")
     }
 }
 
@@ -2105,7 +2355,336 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         "Not comparable: tag word (FFREE, FFREEP, FNINIT, FNSAVE). XED declares no tag use for \
       pushes, pops, FRSTOR, FLDENV or MMX/EMMS.",
     ),
+    (
+        Aspect::Mxcsr,
+        "uses: XED MXCSR / Varcha explicit unknown (audit)",
+        "Known gap, not a mismatch: FP8/FP6/FP4 and AVX10.2 saturating conversions, VFRCZ*, \
+      VEXP2*, VRCP28*/VRSQRT28* are unclassified (FLAGS.md) and audit() says so.",
+    ),
+    (
+        Aspect::Mxcsr,
+        "uses: XED none / Varcha explicit unknown (audit)",
+        "VCVT[T]BF162I[U]BS and VDPPHPS: XED v2025.06.08 declares no MXCSR use; Varcha leaves them \
+      unclassified. Uncertain.",
+    ),
+    (
+        Aspect::Mxcsr,
+        "uses: both, Varcha reports no field",
+        "Consistent: integer-source conversions with EVEX embedded rounding take RC from the \
+      instruction and suppress exceptions (SAE), so this instance consults no MXCSR field; XED's \
+      attribute is per form.",
+    ),
+    (
+        Aspect::Mxcsr,
+        "uses: XED MXCSR / Varcha none",
+        "Varcha right: (V)CVTSI2SD from a 32-bit integer and CVTPI2PD are exact (SDM CVTPI2PD: no \
+      SIMD floating-point exceptions) and need no RC. VFPCLASS*: the SDM lists no SIMD \
+      floating-point exceptions; DAZ treatment not confirmed, so likely Varcha.",
+    ),
+    (
+        Aspect::Mxcsr,
+        "uses: XED none / Varcha MXCSR",
+        "Varcha right: FXSAVE/FXRSTOR transfer MXCSR, the XSAVE family does when RFBM[1] or \
+      RFBM[2] is set (SDM FXSAVE, Vol. 1 13.7-13.8). XED has only the XMM_STATE_* attributes.",
+    ),
+    (
+        Aspect::Mxcsr,
+        "image: XED - / Varcha r?",
+        "Varcha right: XSAVE* save MXCSR only for an SSE or AVX component in RFBM (SDM Vol. 1 13.7).",
+    ),
+    (
+        Aspect::Mxcsr,
+        "image: XED - / Varcha w?",
+        "Varcha right: XRSTOR/XRSTORS load MXCSR only for an SSE or AVX component in RFBM \
+      (SDM Vol. 1 13.8).",
+    ),
+    (
+        Aspect::Mxcsr,
+        "image: XED - / Varcha r",
+        "Varcha right: FXSAVE stores MXCSR (SDM FXSAVE).",
+    ),
+    (
+        Aspect::Mxcsr,
+        "image: XED - / Varcha w",
+        "Varcha right: FXRSTOR loads MXCSR (SDM FXRSTOR).",
+    ),
+    (
+        Aspect::X87State,
+        "expected: control: XED - / Varcha r",
+        "Expected: computational x87 forms use the FCW exception masks and RC/PC (SDM Vol. 1 \
+      8.1.5); XED declares X87CONTROL only on control-word transfers.",
+    ),
+    (
+        Aspect::X87State,
+        "expected: status: XED w / Varcha w?",
+        "Expected: exception flags change only when an exception is detected (SDM Vol. 1 8.1.3); \
+      XED's w also covers C0-C3 and TOP, which Varcha reports through x87_condition and \
+      x87_stack.",
+    ),
+    (
+        Aspect::X87State,
+        "tags: XED - / Varcha w",
+        "Varcha right: MMX forms set every tag valid (SDM Vol. 1 9.5.1) and FLDENV loads the tag \
+      word (SDM FLDENV).",
+    ),
+    (
+        Aspect::X87State,
+        "TOP reset: XED - / Varcha yes",
+        "Varcha right: an MMX instruction sets TOP to 0 (SDM Vol. 1 9.5.1).",
+    ),
+    (
+        Aspect::X87State,
+        "control: XED r / Varcha r?",
+        "Varcha more precise: XSAVE* store the x87 component only when RFBM[0] is set (SDM Vol. 1 \
+      13.7); XED's X87_MMX_STATE_R attribute is unconditional.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED r / Varcha r?",
+        "Varcha more precise: XSAVE* x87 component depends on RFBM[0] (SDM Vol. 1 13.7).",
+    ),
+    (
+        Aspect::X87State,
+        "tags: XED r / Varcha r?",
+        "Varcha more precise: XSAVE* x87 component depends on RFBM[0] (SDM Vol. 1 13.7).",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED w / Varcha -",
+        "Representation: for FLDCW, FNSTCW and FXAM XED's X87STATUS write is C0-C3, reported by \
+      x87_condition (no exception flags change). EMMS/FEMMS: XED's X87_MMX_STATE_W attribute \
+      over-approximates; EMMS only empties the tags (SDM EMMS). Varcha right.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED rw / Varcha w?",
+        "Representation: XED's status read on FUCOMP/FCOMPP/FUCOMPP stands for TOP (pops), \
+      inconsistently with FSTP/FCOMP; Varcha reports TOP via x87_stack. Consistent.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED rw / Varcha r",
+        "Consistent: FNSTSW reads FSW; XED's write is C0-C3 becoming undefined, which \
+      x87_condition reports.",
+    ),
+    (
+        Aspect::X87State,
+        "control: XED w / Varcha w?",
+        "Varcha more precise: XRSTORS loads the x87 component only when RFBM[0] is set (SDM \
+      XRSTORS); XED marks XRSTORS X87_MMX_STATE_W but XRSTOR _CW.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED w / Varcha w?",
+        "Varcha more precise: XRSTORS x87 component depends on RFBM[0] (SDM XRSTORS).",
+    ),
+    (
+        Aspect::X87State,
+        "tags: XED w / Varcha w?",
+        "Varcha more precise: XRSTORS x87 component depends on RFBM[0] (SDM XRSTORS).",
+    ),
+    (
+        Aspect::X87State,
+        "control: XED - / Varcha rw",
+        "Varcha right: FNSTENV stores FCW and then masks all exceptions (SDM FNSTENV).",
+    ),
+    (
+        Aspect::X87State,
+        "control: XED - / Varcha w",
+        "Varcha right: FLDENV loads FCW (SDM FLDENV); XED has only the X87_CONTROL attribute.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED w / Varcha r",
+        "Varcha right: FNSTENV stores FSW; XED's write is C0-C3 becoming undefined.",
+    ),
+    (
+        Aspect::X87State,
+        "tags: XED - / Varcha r",
+        "Varcha right: FNSTENV stores the tag word (SDM FNSTENV).",
+    ),
+    (
+        Aspect::X87State,
+        "control: XED w / Varcha -",
+        "Varcha right: EMMS/FEMMS do not touch FCW; XED's X87_MMX_STATE_W attribute \
+      over-approximates.",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED - / Varcha r",
+        "Varcha right: WAIT/FWAIT checks for pending unmasked exceptions in FSW (SDM WAIT).",
+    ),
+    (
+        Aspect::X87State,
+        "status: XED rw / Varcha -",
+        "Representation: FDECSTP/FINCSTP change TOP in FSW (Varcha: x87_stack) and raise no \
+      exception.",
+    ),
 ];
+
+/// Print the difference classes of one aspect, most witnesses first.
+fn print_classes(
+    aspect: Aspect,
+    classes: &BTreeMap<(Aspect, String), ClassStat>,
+    out: &mut String,
+) {
+    let mut list: Vec<(&String, &ClassStat)> = classes
+        .iter()
+        .filter(|((a, _), _)| *a == aspect)
+        .map(|((_, k), s)| (k, s))
+        .collect();
+    list.sort_by(|a, b| b.1.witnesses.cmp(&a.1.witnesses).then(a.0.cmp(b.0)));
+    let total: usize = list.iter().map(|(_, s)| s.witnesses).sum();
+    let _ = writeln!(
+        out,
+        "\n== {} difference classes: {} classes, {total} witness hits ==",
+        aspect.name(),
+        list.len()
+    );
+    for (n, (key, s)) in list.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "[{}{}] {key} -- {} witnesses, {} iclasses",
+            aspect.tag(),
+            n + 1,
+            s.witnesses,
+            s.by_iclass.len()
+        );
+        let v = verdict(aspect, key);
+        if !v.is_empty() {
+            let _ = writeln!(out, "    verdict: {v}");
+        }
+        wrap(&counted(&s.by_iclass), "    ", out);
+        if s.variants.len() > 1 || s.variants.keys().any(|v| !v.is_empty()) {
+            let mut v: Vec<String> = Vec::new();
+            for (k, n) in &s.variants {
+                let k = if k.is_empty() { "(none)" } else { k };
+                v.push(format!("{k}:{n}"));
+            }
+            let _ = writeln!(out, "    variants: {}", v.join(" | "));
+        }
+        let examples: Vec<String> = s
+            .examples
+            .iter()
+            .map(|(e, v)| {
+                if v.is_empty() {
+                    e.clone()
+                } else {
+                    format!("{e} ({v})")
+                }
+            })
+            .collect();
+        let _ = writeln!(out, "    e.g. {}", examples.join(" | "));
+    }
+}
+
+/// Totals of the two state-query comparisons, per mode.
+#[derive(Clone, Copy, Default)]
+struct QueryTotals {
+    compared: usize,
+    mx_xed: usize,
+    mx_varcha: usize,
+    mx_both: usize,
+    mx_neither: usize,
+    mx_unknown: usize,
+    mx_xed_only: usize,
+    mx_varcha_only: usize,
+    image: usize,
+    image_agree: usize,
+    xs_applicable: usize,
+    xs_same: usize,
+    xs_expected: usize,
+    xs_other: usize,
+    xs_unknown: usize,
+}
+
+impl std::ops::AddAssign for QueryTotals {
+    fn add_assign(&mut self, o: Self) {
+        self.compared += o.compared;
+        self.mx_xed += o.mx_xed;
+        self.mx_varcha += o.mx_varcha;
+        self.mx_both += o.mx_both;
+        self.mx_neither += o.mx_neither;
+        self.mx_unknown += o.mx_unknown;
+        self.mx_xed_only += o.mx_xed_only;
+        self.mx_varcha_only += o.mx_varcha_only;
+        self.image += o.image;
+        self.image_agree += o.image_agree;
+        self.xs_applicable += o.xs_applicable;
+        self.xs_same += o.xs_same;
+        self.xs_expected += o.xs_expected;
+        self.xs_other += o.xs_other;
+        self.xs_unknown += o.xs_unknown;
+    }
+}
+
+/// Added sections for `mxcsr` and `x87_state`. The original totals above
+/// do not include them.
+fn query_report(
+    totals: &BTreeMap<u32, QueryTotals>,
+    classes: &BTreeMap<(Aspect, String), ClassStat>,
+    out: &mut String,
+) {
+    let _ = writeln!(
+        out,
+        "\n== MXCSR query (mxcsr) against XED MXCSR/MXCSR_RD attributes and XED_REG_MXCSR =="
+    );
+    let _ = writeln!(
+        out,
+        "| mode | compared | XED uses | Varcha uses | both | neither | XED only, Varcha unknown \
+         (audit) | XED only, Varcha none | Varcha only | image compared | image agree |"
+    );
+    let _ = writeln!(out, "|{}", "---|".repeat(11));
+    let mut sum = QueryTotals::default();
+    let rows: Vec<(String, QueryTotals)> = MODES
+        .iter()
+        .map(|m| (m.to_string(), totals.get(m).copied().unwrap_or_default()))
+        .collect();
+    for (_, t) in &rows {
+        sum += *t;
+    }
+    for (mode, t) in rows.iter().chain([("all".to_string(), sum)].iter()) {
+        let _ = writeln!(
+            out,
+            "| {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            t.compared,
+            t.mx_xed,
+            t.mx_varcha,
+            t.mx_both,
+            t.mx_neither,
+            t.mx_unknown,
+            t.mx_xed_only,
+            t.mx_varcha_only,
+            t.image,
+            t.image_agree
+        );
+    }
+    print_classes(Aspect::Mxcsr, classes, out);
+    let _ = writeln!(
+        out,
+        "\n== x87 state query (x87_state) against XED X87CONTROL, X87TAG, X87STATUS and \
+         X87_MMX_STATE_* =="
+    );
+    let _ = writeln!(
+        out,
+        "Classes prefixed 'expected:' are the requested modelling differences: a control-word \
+         read by every computational form, and a conditional status write where XED declares w."
+    );
+    let _ = writeln!(
+        out,
+        "| mode | applicable | identical | expected differences only | other differences | \
+         Varcha unknown (audit) |"
+    );
+    let _ = writeln!(out, "|{}", "---|".repeat(6));
+    for (mode, t) in rows.iter().chain([("all".to_string(), sum)].iter()) {
+        let _ = writeln!(
+            out,
+            "| {mode} | {} | {} | {} | {} | {} |",
+            t.xs_applicable, t.xs_same, t.xs_expected, t.xs_other, t.xs_unknown
+        );
+    }
+    print_classes(Aspect::X87State, classes, out);
+}
 
 /// Shared verdict for XED state Varcha cannot name.
 const STATE_VERDICT: &str = "Not comparable: Varcha has no register ID for this state. \
@@ -2264,6 +2843,7 @@ fn main() {
         .collect();
 
     let mut totals: BTreeMap<u32, Totals> = BTreeMap::new();
+    let mut query_totals: BTreeMap<u32, QueryTotals> = BTreeMap::new();
     let mut joins: HashMap<(u32, u32), Join> = HashMap::new();
     let mut unmatched: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     let mut excluded: BTreeMap<String, usize> = BTreeMap::new();
@@ -2369,6 +2949,34 @@ fn main() {
                 || has(Aspect::Registers)
                 || has(Aspect::Memory)),
         );
+        let q = query_totals.entry(w.mode).or_default();
+        q.compared += 1;
+        let mx = c.mx;
+        q.mx_xed += usize::from(mx.xed);
+        q.mx_varcha += usize::from(mx.varcha);
+        q.mx_both += usize::from(mx.xed && mx.varcha);
+        q.mx_neither += usize::from(!mx.xed && !mx.varcha);
+        q.mx_unknown += usize::from(mx.xed && !mx.varcha && mx.unknown);
+        q.mx_xed_only += usize::from(mx.xed && !mx.varcha && !mx.unknown);
+        q.mx_varcha_only += usize::from(!mx.xed && mx.varcha);
+        q.image += usize::from(mx.image.is_some());
+        q.image_agree += usize::from(mx.image == Some(true));
+        if c.xs.applicable {
+            let keys: Vec<&String> = diffs
+                .iter()
+                .filter(|(a, _, _)| *a == Aspect::X87State)
+                .map(|(_, k, _)| k)
+                .collect();
+            q.xs_applicable += 1;
+            q.xs_unknown += usize::from(c.xs.unknown);
+            if keys.is_empty() {
+                q.xs_same += 1;
+            } else if keys.iter().all(|k| k.starts_with("expected: ")) {
+                q.xs_expected += 1;
+            } else {
+                q.xs_other += 1;
+            }
+        }
         for (aspect, key, variant) in diffs {
             if details {
                 let _ = writeln!(
@@ -2498,55 +3106,9 @@ fn main() {
         }
     }
     for aspect in ASPECTS {
-        let mut list: Vec<(&String, &ClassStat)> = classes
-            .iter()
-            .filter(|((a, _), _)| *a == aspect)
-            .map(|((_, k), s)| (k, s))
-            .collect();
-        list.sort_by(|a, b| b.1.witnesses.cmp(&a.1.witnesses).then(a.0.cmp(b.0)));
-        let total: usize = list.iter().map(|(_, s)| s.witnesses).sum();
-        let _ = writeln!(
-            out,
-            "\n== {} difference classes: {} classes, {total} witness hits ==",
-            aspect.name(),
-            list.len()
-        );
-        for (n, (key, s)) in list.iter().enumerate() {
-            let _ = writeln!(
-                out,
-                "[{}{}] {key} -- {} witnesses, {} iclasses",
-                aspect.tag(),
-                n + 1,
-                s.witnesses,
-                s.by_iclass.len()
-            );
-            let v = verdict(aspect, key);
-            if !v.is_empty() {
-                let _ = writeln!(out, "    verdict: {v}");
-            }
-            wrap(&counted(&s.by_iclass), "    ", &mut out);
-            if s.variants.len() > 1 || s.variants.keys().any(|v| !v.is_empty()) {
-                let mut v: Vec<String> = Vec::new();
-                for (k, n) in &s.variants {
-                    let k = if k.is_empty() { "(none)" } else { k };
-                    v.push(format!("{k}:{n}"));
-                }
-                let _ = writeln!(out, "    variants: {}", v.join(" | "));
-            }
-            let examples: Vec<String> = s
-                .examples
-                .iter()
-                .map(|(e, v)| {
-                    if v.is_empty() {
-                        e.clone()
-                    } else {
-                        format!("{e} ({v})")
-                    }
-                })
-                .collect();
-            let _ = writeln!(out, "    e.g. {}", examples.join(" | "));
-        }
+        print_classes(aspect, &classes, &mut out);
     }
+    query_report(&query_totals, &classes, &mut out);
     state_lists(&db.records, &mut out);
     print!("{out}");
     if details {

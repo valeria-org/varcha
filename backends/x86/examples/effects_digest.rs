@@ -5,7 +5,8 @@
 //! named processor, plus the register and memory representative of every
 //! form ID of the dialect profiles (with `encode`). For each record it hashes
 //! the complete Debug output of `analyze`, `flags`, `flags_for`, `usage` and
-//! its stack and repeat variants, the x87, string and masked-memory queries.
+//! its stack and repeat variants, the x87, MXCSR, string and masked-memory
+//! queries and `audit`.
 //! `compare A B` reports every record whose results differ. `show` prints
 //! the full results of one record so two builds can be diffed directly.
 //!
@@ -84,6 +85,9 @@ fn results(i: &Instruction<'_>, cpu: CpuProfile, w: &mut dyn fmt::Write) -> fmt:
     writeln!(w, "x87_stack {:?}", x87_stack(i))?;
     writeln!(w, "string_info {:?}", string_info(i))?;
     writeln!(w, "masked {:?}", masked_memory_use(i, 0x5a5a))?;
+    writeln!(w, "mxcsr {:?}", mxcsr(i))?;
+    writeln!(w, "x87_state {:?}", x87_state(i))?;
+    writeln!(w, "audit {:?}", audit::audit(i))?;
     let mode = i.profile.mode;
     let mut events = String::new();
     let mut run = |label: &str, f: Query<'_>| {

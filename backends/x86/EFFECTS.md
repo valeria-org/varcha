@@ -150,6 +150,20 @@ cargo run --frozen --release -p varcha-x86 --all-features --example check_xed_ef
 
 2,704 witnesses in 89 ICLASS labels newer than the 2025.06.08 datafiles and four TILEMOVROW witnesses have no record. Nine are excluded because the inventory already records a different identity. The client assigns every difference to one of 118 classes with a verdict. The largest are representation choices: merge masking reads the old destination (15,132 register differences) and masked, gathered and scattered memory is conditional (34,004 memory differences), 64-bit code reports only FS and GS as segment inputs, and Varcha drops the inputs of zero idioms. The reviewed XED datafile errors are SBB's undefined AF, BLSI's cleared CF, the LWP register directions and ENQCMD's missing store. The open classes are listed under [remaining work](#remaining-work).
 
+The same client compares `mxcsr` with XED's MXCSR and MXCSR_RD attributes and MXCSR operands, and `x87_state` with the X87CONTROL, X87TAG and X87STATUS operands and the x87 state attributes.
+
+| MXCSR result | Witnesses | Verdict |
+|---|---:|---|
+| Both report a use | 23,603 | |
+| Neither reports a use | 99,340 | |
+| XED only, `mxcsr-class` gap | 3,918 | The unclassified FP8, saturating, AVX-512ER and VFRCZ families |
+| XED only, no use in Varcha | 212 | CVTSI2SD from a 32-bit source and CVTPI2PD are exact. FPCLASS lists no SIMD floating-point exception. Whether DAZ applies to FPCLASS is not confirmed |
+| Varcha only | 72 | FXSAVE, FXRSTOR and the XSAVE family transfer MXCSR (SDM Vol. 1 10.5 and 13.7–13.8). XED marks only the XMM state |
+
+Every LDMXCSR, STMXCSR, VLDMXCSR and VSTMXCSR image transfer agrees. Another 585 witnesses of BF16-to-integer saturating conversions and VDPPHPS have no MXCSR use in XED and stay under the `mxcsr-class` gap.
+
+Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,039 differ only in two expected ways: Varcha reads the control word on every computational form (exception masks, and RC and PC where it rounds, SDM Vol. 1 8.1.5) and makes the exception-status write conditional (8.1.3). The other 1,051 differences favor the SDM: MMX forms mark every tag valid and reset TOP (9.5.1), the XSAVE family depends on the state mask, FNSTENV stores and then masks, FLDENV loads the tag word, WAIT reads the status and EMMS writes only tags. In the remaining classes XED's status write stands for C0–C3 or TOP, which `x87_condition` and `x87_stack` report.
+
 ## Remaining work
 
 * XED and the SDM describe flag changes on interrupt delivery (IF, TF and AC) and the RFLAGS image loaded by VM entry. Both are reported as gaps instead of nominal flags.

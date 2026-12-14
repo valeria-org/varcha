@@ -91,6 +91,9 @@ fn embedded_rounding_suppresses_exceptions() {
     assert_eq!((rz.rounding, rz.exceptions), (false, 0));
     let plain = m(&[0x62, 0xf1, 0x7c, 0x48, 0x58, 0xc1]).unwrap();
     assert_eq!((plain.rounding, plain.exceptions), (true, ARITH));
+    // VCVTSI2SS from RAX with {rz-sae} consults nothing in MXCSR.
+    assert_eq!(m(&[0x62, 0xf1, 0xfe, 0x78, 0x2a, 0xc0]), None);
+    assert!(m(&[0x62, 0xf1, 0xfe, 0x08, 0x2a, 0xc0]).is_some());
 }
 
 #[test]

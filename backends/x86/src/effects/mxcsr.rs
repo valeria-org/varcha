@@ -259,5 +259,6 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         (5, true) => m.exceptions = 0,
         _ => {}
     }
-    Some(m)
+    // An integer source with embedded rounding consults nothing.
+    (m != Mxcsr::default()).then_some(m)
 }
