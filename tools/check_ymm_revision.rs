@@ -55,8 +55,10 @@ struct Counts {
 impl Counts {
     fn check(&mut self, p: Profile, bytes: &[u8; 15]) {
         let [_, a, b, d, op, mr, ..] = *bytes;
+        // W0/66 single-precision and, from LLVM 21's records, W1/NP and
+        // W1/66 double-precision sources.
         let added = (a == 0xf5 || p.mode == 64 && a == 0xa5)
-            && b == 0x79
+            && matches!(b, 0x79 | 0xf8 | 0xf9)
             && d & 0x78 == 0x18
             && matches!(op, 0x6c | 0x6d)
             && mr >= 0xc0;
@@ -133,10 +135,10 @@ fn main() {
     assert_eq!((counts.strict_ok, counts.strict_err), (823_332, 2_715_540));
     assert_eq!(
         (counts.ordinary_ok, counts.ordinary_err, counts.added),
-        (824_676, 2_713_060, 1_136)
+        (824_676, 2_712_804, 1_392)
     );
     if cfg!(compare_prior) {
-        println!("7,077,744 prior/current comparisons including 1,136 intentional default changes");
+        println!("7,077,744 prior/current comparisons including 1,392 intentional default changes");
     } else {
         println!("7,077,744 current cases only. Supply --archive for the differential comparison.");
     }

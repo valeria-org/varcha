@@ -24,3 +24,7 @@ path = "src/bin/check.rs"
 [profile.release]
 codegen-units = 1
 debug = "line-tables-only"
+
+[[bin]]
+name = "profile"
+path = "src/bin/profile.rs"

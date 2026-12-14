@@ -115,11 +115,19 @@ fn escapes(bytes: &[u8]) -> Option<OpcodeMap> {
     })
 }
 
-// Decode a variant. Only a complete, recognized decode counts.
+// Decode a variant. Only a complete, recognized decode counts. A Knights
+// Corner field the reader marks as reserved, such as VEX.L=1 on the mask
+// and scalar VEX forms, keeps the form ID but does not select it.
 fn probe(p: Profile, bytes: &[u8]) -> Option<u32> {
     let (i, _) = decode(p, bytes, 0, State::default(), true).ok()?;
-    (i.bytes.len() == bytes.len() && i.modifiers & (INVALID_ENCODING | INVALID_LOCK) == 0)
-        .then_some(i.code)
+    let reserved = INVALID_ENCODING
+        | INVALID_LOCK
+        | if knc::contains(forms::key(i.code)) {
+            knc::BAD_FIELD
+        } else {
+            0
+        };
+    (i.bytes.len() == bytes.len() && i.modifiers & reserved == 0).then_some(i.code)
 }
 
 fn same_form(a: u32, b: u32) -> bool {

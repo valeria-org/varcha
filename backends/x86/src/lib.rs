@@ -59,7 +59,7 @@ pub use fixed01::{
 };
 mod forms;
 mod inst;
-pub use inst::{Inst, form_name};
+pub use inst::{Inst, OpKind, form_name};
 #[cfg(feature = "encode")]
 mod fp16;
 mod hints;

@@ -96,13 +96,19 @@ They require no AVX-512 feature. Disp8 uses byte units, including for
 the configuration record. The original form ID remains distinct from
 the promoted one.
 
+LLVM 21.1.0 also promotes the eight historical AMX-TRANSPOSE pair loads
+(`T2RPNTLVWZ0_EVEX` through `T2RPNTLVWZ1RST1_EVEX`) in EVEX map 2 6E/6F
+and map 5 F8/F9, with the same W0, L0, vvvv and P2 restrictions. XED's
+kit predates them. Varcha decodes, encodes and selects them like the
+other promoted tile loads. See the [LLVM inventory](LLVM-INVENTORY.md).
+
 `AmxOp::build` and the mnemonic selector choose EVEX when a base or
 index uses registers 16 through 31. `AmxOp::build_evex` forces that
 form even with low registers. A VEX edit that requires a high register
 fails checked encoding. Rebuild the instruction to select a wider prefix.
-The [address matrix](tests/amx.rs) checks 3,584 expressions across all
-seven operations, both address sizes, all four SIB scales and signed
-displacement boundaries. LLVM MC 21.1 assembled every printed expression
+The [address matrix](tests/amx.rs) checks 7,680 expressions across all
+fifteen promoted operations, both address sizes, all four SIB scales and
+signed displacement boundaries. LLVM MC 21.1 assembled every printed expression
 in both Intel and AT&T syntax.
 
 ## Reproducible checks

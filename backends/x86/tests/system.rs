@@ -368,3 +368,53 @@ fn llvm_registers_and_descriptors() {
         }
     }
 }
+
+// GETSEC is NP 0F 37 (Intel SDM vol. 2D). XED's pattern requires
+// no_refining_prefix, so 66 0F 37 has no XED decode, and iced marks the
+// opcode NP. The default decoder keeps the structural record unavailable.
+#[test]
+fn getsec_rejects_operand_size_prefix() {
+    for mode in [16, 32, 64] {
+        let p = profile(mode);
+        let strict = p.with_options(p.options | STRICT_ENCODING);
+        let (plain, _) = decode_fields(p, &[0x0f, 0x37], 0, true).unwrap();
+        assert!(plain.available);
+        let (i, _) = decode_fields(p, &[0x66, 0x0f, 0x37], 0, true).unwrap();
+        assert_eq!(
+            (i.code, i.mnemonic, i.bytes.len()),
+            (plain.code, "getsec", 3)
+        );
+        assert!(!i.available);
+        assert_ne!(i.modifiers & INVALID_ENCODING, 0);
+        let d = diagnostics(&i, None).unwrap();
+        assert_eq!(d.fault, Some(Exception::InvalidOpcode));
+        assert_eq!(
+            decode_fields(strict, &[0x66, 0x0f, 0x37], 0, true).map(|x| x.0.code),
+            Err(varcha_core::Error::Invalid)
+        );
+        #[cfg(feature = "encode")]
+        {
+            assert_eq!(encode(&i, 0, &mut [0; 15]), Err(Error::Profile));
+            let mut out = [0; 15];
+            assert_eq!(encode(&plain, 0, &mut out), Ok(2));
+            assert_eq!(out[..2], [0x0f, 0x37]);
+        }
+        // Reproducers from fuzz/regressions/x86-*-diff_iced-getsec*: further
+        // segment and 67 prefixes and, in long mode, REX and REX.W (GETSECQ).
+        let mut cases = vec![
+            &[0x66, 0x65, 0x0f, 0x37][..],
+            &[0x26, 0x66, 0x26, 0x0f, 0x37],
+        ];
+        if mode == 64 {
+            cases.extend([&[0x66, 0x41, 0x0f, 0x37][..], &[0x66, 0x4a, 0x0f, 0x37]]);
+        }
+        for raw in cases {
+            let (i, _) = decode_fields(p, raw, 0, true).unwrap();
+            assert!(
+                i.mnemonic.starts_with("getsec") && !i.available,
+                "{raw:02x?}"
+            );
+            assert!(decode_fields(strict, raw, 0, true).is_err(), "{raw:02x?}");
+        }
+    }
+}
