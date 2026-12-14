@@ -2,6 +2,21 @@
 use super::*;
 use fields::{Address as Addr, Pred::*, group, vec};
 
+/// The encodings in which [extra] can find a form outside the SME groups:
+/// SMSTART and SMSTOP, RDSVL, ADDSVL and ADDSPL, REVD, SCLAMP and UCLAMP,
+/// PSEL and the predicate-as-counter group.
+#[inline]
+pub(super) fn candidate(w: u32) -> bool {
+    match w >> 24 {
+        0x04 => w & !0x7ff == 0x04bf_5800 || w & !0x5f_07ff == 0x0420_5800,
+        0x05 => w & !0x1fff == 0x052e_8000,
+        0x25 => w & 0xff20_0000 == 0x2520_0000,
+        0x44 => w & !0xdf_07ff == 0x4400_c000,
+        0xd5 => matches!(w & !0x600, 0xd503_417f | 0xd503_407f),
+        _ => false,
+    }
+}
+
 pub(super) fn extra(w: u32) -> Option<Form> {
     let v = w & !0x600;
     if matches!(v, 0xd503_417f | 0xd503_407f) {
@@ -145,9 +160,9 @@ fn predicate(w: u32) -> Option<Form> {
     };
     let low = if w & 0x1000 == 0 { w >> 3 } else { w };
     let op = ((w >> 9 & 6) | (low & 1)) as usize;
-    let name = [
+    let name = (&[
         "whilege", "whilegt", "whilelt", "whilele", "whilehs", "whilehi", "whilelo", "whilels",
-    ][op];
+    ])[op];
     Some(form(name, SME2, args, 6, 1))
 }
 

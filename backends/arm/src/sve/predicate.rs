@@ -14,7 +14,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
     if w >> 24 == 0x24 {
         let (name, rhs) = if w & 0x0020_0000 != 0 {
             (
-                ["cmphs", "cmphi", "cmplo", "cmpls"][2 * (op & 1) + alt],
+                (&["cmphs", "cmphi", "cmplo", "cmpls"])[2 * (op & 1) + alt],
                 UImm(14, 7),
             )
         } else {
@@ -22,10 +22,10 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             if wide && s == 3 {
                 return None;
             }
-            let name = [
+            let name = (&[
                 "cmphs", "cmphi", "cmpeq", "cmpne", "cmpge", "cmpgt", "cmplt", "cmple", "cmpge",
                 "cmpgt", "cmpeq", "cmpne", "cmphs", "cmphi", "cmplo", "cmpls",
-            ][2 * op + alt];
+            ])[2 * op + alt];
             (name, VecReg(if wide { 3 } else { s }, 16))
         };
         return Some(shared(name, [pd, pg, zn, rhs], 14).flags(true));
@@ -33,12 +33,12 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
     if w & 0x0020_0000 != 0 {
         if k < 8 || k == 12 {
             let name = if k == 12 {
-                ["whilewr", "whilerw"][alt]
+                (&["whilewr", "whilerw"])[alt]
             } else {
-                [
+                (&[
                     "whilege", "whilegt", "whilelt", "whilele", "whilehs", "whilehi", "whilelo",
                     "whilels",
-                ][usize::from(k & 3) * 2 + alt]
+                ])[usize::from(k & 3) * 2 + alt]
             };
             let x = k & 4 != 0;
             let f = shared(name, [pd, Gpr(x, false, 5), Gpr(x, false, 16), End], 6).flags(true);
@@ -48,7 +48,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             let x = s == 3;
             return Some(
                 form(
-                    ["ctermeq", "ctermne"][alt],
+                    (&["ctermeq", "ctermne"])[alt],
                     [Gpr(x, false, 5), Gpr(x, false, 16), End, End],
                     3,
                 )
@@ -58,7 +58,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
         }
         if w & 0x200 == 0 {
             if (32..48).contains(&k) && m <= 2 {
-                let name = ["cntp", "firstp", "lastp"][usize::from(m)];
+                let name = (&["cntp", "firstp", "lastp"])[usize::from(m)];
                 let f = form(name, [Gpr(true, false, 0), filter, pn, End], 6);
                 return Some(if m == 0 {
                     f.streaming(SME, 0)
@@ -70,7 +70,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             }
             if (8..=13).contains(&m) && matches!(k, 32 | 34 | 35) {
                 let name =
-                    ["sqincp", "uqincp", "sqdecp", "uqdecp", "incp", "decp"][usize::from(m - 8)];
+                    (&["sqincp", "uqincp", "sqdecp", "uqdecp", "incp", "decp"])[usize::from(m - 8)];
                 let x = Gpr(true, false, 0);
                 let d = Gpr(false, false, 0);
                 let f = match k {
@@ -98,9 +98,10 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             let zd = VecReg(s, 0);
             let name = match m {
                 0..=7 if m != 2 && (s != 0 || k < 56) => {
-                    ["add", "sub", "", "subr", "sqadd", "uqadd", "sqsub", "uqsub"][usize::from(m)]
+                    (&["add", "sub", "", "subr", "sqadd", "uqadd", "sqsub", "uqsub"])
+                        [usize::from(m)]
                 }
-                8..=11 if k < 56 => ["smax", "umax", "smin", "umin"][usize::from(m - 8)],
+                8..=11 if k < 56 => (&["smax", "umax", "smin", "umin"])[usize::from(m - 8)],
                 16 if k < 56 => "mul",
                 24 if s != 0 || k < 56 => {
                     return Some(shared("dup", [zd, SImm(5, 8), End, End], 0));
@@ -131,14 +132,15 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             if s >= 2 || w & 0x200 != 0 {
                 return None;
             }
-            ["brkpa", "brkpb", "brkpas", "brkpbs"][2 * usize::from(s) + alt]
+            (&["brkpa", "brkpb", "brkpas", "brkpbs"])[2 * usize::from(s) + alt]
         } else if w & 0x200 == 0 {
-            ["and", "bic", "ands", "bics", "orr", "orn", "orrs", "orns"][2 * usize::from(s) + alt]
+            (&["and", "bic", "ands", "bics", "orr", "orn", "orrs", "orns"])
+                [2 * usize::from(s) + alt]
         } else {
             if s == 1 && alt == 1 {
                 return None;
             }
-            ["eor", "sel", "eors", "", "nor", "nand", "nors", "nands"][2 * usize::from(s) + alt]
+            (&["eor", "sel", "eors", "", "nor", "nand", "nors", "nands"])[2 * usize::from(s) + alt]
         };
         let governor = if name == "sel" {
             Pg(Policy::Select, 10, 4)
@@ -154,13 +156,13 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             } else {
                 p4
             };
-            let name = ["brka", "brkas", "brkb", "brkbs"][usize::from(s)];
+            let name = (&["brka", "brkas", "brkb", "brkbs"])[usize::from(s)];
             return Some(shared(name, [pd_b, gov, pn_b, End], 6 | alt as u8).flags(s & 1 != 0));
         }
         if m == 24 && s < 2 && alt == 0 {
             return Some(
                 shared(
-                    ["brkn", "brkns"][usize::from(s)],
+                    (&["brkn", "brkns"])[usize::from(s)],
                     [pd_b, p4, pn_b, pd_b],
                     14,
                 )

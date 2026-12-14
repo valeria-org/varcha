@@ -11,6 +11,7 @@ pub(super) enum Segment {
     Split,
 }
 impl Segment {
+    #[inline]
     pub(super) fn mask(self) -> u32 {
         match self {
             Self::Key => 3 << 19,
@@ -106,7 +107,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             if w & (count - 1) != 0 {
                 return None;
             }
-            let name = ["aese", "aesd", "aesemc", "aesdimc"][usize::from((m & 1) * 2 + (k & 1))];
+            let name = (&["aese", "aesd", "aesemc", "aesdimc"])[usize::from((m & 1) * 2 + (k & 1))];
             let dst = Block(0, count as u8);
             aes(
                 form(name, [dst, dst, VecReg(QUAD, 5), Part(Key)], 6),

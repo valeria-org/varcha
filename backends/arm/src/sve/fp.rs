@@ -91,7 +91,7 @@ fn upper(s: u8, m: u8) -> Option<Recipe> {
         let name = if m == 16 {
             "faddqv"
         } else {
-            ["fmaxnmqv", "fminnmqv", "fmaxqv", "fminqv"][(m - 20) as usize]
+            (&["fmaxnmqv", "fminnmqv", "fmaxqv", "fminqv"])[(m - 20) as usize]
         };
         return Some(
             form(
@@ -132,14 +132,14 @@ fn arithmetic(w: u32, s: u8, k: u8, m: u8) -> Option<Recipe> {
         let n = (k - 12) as usize;
         let f = match (m, s) {
             (8 | 9, B) => {
-                let name = [
+                let name = (&[
                     ["f1cvt", "f2cvt", "bf1cvt", "bf2cvt"],
                     ["f1cvtlt", "f2cvtlt", "bf1cvtlt", "bf2cvtlt"],
-                ][(m - 8) as usize][n];
+                ])[(m - 8) as usize][n];
                 form(name, [VecReg(H, 0), VecReg(B, 5), End, End], 2)
             }
             (10, B) if w & 32 == 0 => {
-                let name = ["fcvtn", "fcvtnb", "bfcvtn", "fcvtnt"][n];
+                let name = (&["fcvtn", "fcvtnb", "bfcvtn", "fcvtnt"])[n];
                 // FCVTNT inserts the upper bytes. FCVTNB clears them.
                 form(
                     name,
@@ -150,13 +150,13 @@ fn arithmetic(w: u32, s: u8, k: u8, m: u8) -> Option<Recipe> {
             (12 | 13, H..=D) => {
                 let f = if m == 12 {
                     form(
-                        ["scvtf", "ucvtf", "scvtflt", "ucvtflt"][n],
+                        (&["scvtf", "ucvtf", "scvtflt", "ucvtflt"])[n],
                         [VecReg(s, 0), VecReg(s - 1, 5), End, End],
                         2,
                     )
                 } else if n < 2 && w & 32 == 0 {
                     form(
-                        ["fcvtzsn", "fcvtzun"][n],
+                        (&["fcvtzsn", "fcvtzun"])[n],
                         [VecReg(s - 1, 0), Pair(s), End, End],
                         2,
                     )
@@ -178,7 +178,7 @@ fn arithmetic(w: u32, s: u8, k: u8, m: u8) -> Option<Recipe> {
     if s == B && k <= 2 {
         return Some(both(
             form(
-                ["bfadd", "bfsub", "bfmul"][k as usize],
+                (&["bfadd", "bfsub", "bfmul"])[k as usize],
                 [zd, zn, VecReg(H, 16), End],
                 6,
             ),
@@ -203,8 +203,8 @@ fn arithmetic(w: u32, s: u8, k: u8, m: u8) -> Option<Recipe> {
         return None;
     }
     let name = match m {
-        0..=2 => ["bfadd", "bfsub", "bfmul"][m as usize],
-        4..=7 => ["bfmaxnm", "bfminnm", "bfmax", "bfmin"][(m - 4) as usize],
+        0..=2 => (&["bfadd", "bfsub", "bfmul"])[m as usize],
+        4..=7 => (&["bfmaxnm", "bfminnm", "bfmax", "bfmin"])[(m - 4) as usize],
         9 => "bfscale",
         _ => return None,
     };
@@ -226,7 +226,7 @@ fn products(s: u8, k: u8) -> Option<Recipe> {
             if name == "bfmul" { 6 } else { 7 },
         )
     };
-    let fused = ["fmlallbb", "fmlallbt", "fmlalltb", "fmlalltt"];
+    let fused = &["fmlallbb", "fmlallbt", "fmlalltb", "fmlalltt"];
     Some(match (s, k) {
         (B | H, 2 | 3 | 10) => {
             let name = if k == 10 {

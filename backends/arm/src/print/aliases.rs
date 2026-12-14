@@ -115,11 +115,12 @@ pub(super) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt
 }
 
 fn hint(o: &mut Printer<'_, '_>, name: &str, suffix: &str) -> Fmt {
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     if !suffix.is_empty() {
         o.separator(true)?;
         o.operand(0);
-        o.tag(
+        out::text(
+            o,
             if suffix == "x16" {
                 Role::Register
             } else {
@@ -132,18 +133,18 @@ fn hint(o: &mut Printer<'_, '_>, name: &str, suffix: &str) -> Fmt {
 }
 
 fn move_constant(o: &mut Printer<'_, '_>, rd: u16, constant: i64) -> Fmt {
-    o.tag(Role::Mnemonic, "mov")?;
+    out::text(o, Role::Mnemonic, "mov")?;
     o.separator(true)?;
     o.operand(0);
     reg(o, rd, true)?;
     o.separator(false)?;
     o.operand(1);
     o.write_char('#')?;
-    o.integer(constant)
+    out::integer(o, constant)
 }
 
 fn conditional(o: &mut Printer<'_, '_>, name: &str, rd: u16, src: Option<u16>, cc: u8) -> Fmt {
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     o.separator(true)?;
     o.operand(0);
     reg(o, rd, true)?;
@@ -154,11 +155,11 @@ fn conditional(o: &mut Printer<'_, '_>, name: &str, rd: u16, src: Option<u16>, c
     }
     o.separator(false)?;
     o.clear_operand();
-    o.tag(Role::Decorator, COND[cc as usize])
+    out::text(o, Role::Decorator, COND[cc as usize])
 }
 
 fn two_registers(o: &mut Printer<'_, '_>, name: &str, first: usize, args: [u16; 2]) -> Fmt {
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     for (n, r) in args.into_iter().enumerate() {
         o.separator(n == 0)?;
         o.operand(first + n);
@@ -168,7 +169,7 @@ fn two_registers(o: &mut Printer<'_, '_>, name: &str, first: usize, args: [u16; 
 }
 
 fn product(o: &mut Printer<'_, '_>, name: &str, args: [u16; 3]) -> Fmt {
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     for (n, r) in args.into_iter().enumerate() {
         o.separator(n == 0)?;
         o.operand(n);
