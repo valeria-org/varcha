@@ -152,3 +152,30 @@ ELF images keep read-only data in `.rodata` and, for constant tables holding add
 | Both families, everything | 933,584 | 464,504 | 1,398,088 |
 
 The x86 rows grew since the Windows table, which was measured at `8c71db5`. Built here at that commit, the x86 decode probe adds 261,504 bytes of code and 147,216 of `.rodata` to the baseline, close to the Windows 266,560 and 164,088. At `a43b44a` it adds 278,784 and 264,312: the decode rounds since then added about 117 KB of tables. The freestanding links of [`tools/verify.py`](../../tools/verify.py), which now builds without incremental compilation, took 1,841,552 bytes for `aarch64-unknown-none` and 1,711,536 for `x86_64-unknown-none` at `4419038`.
+
+### After the C5 printing round
+
+At `5ef5964`, the merge of the [C5 printing round](../arm/c5/README.md#printing-round-14-december-2026), the harness also measures the new `arm::format_inst`, and the A64 format probe calls it after `format_into`. Same host, compiler and commands as above. Entry points not listed kept their peak.
+
+| Entry point | Peak bytes at `a43b44a` | Peak bytes at `5ef5964` | Reached by |
+|---|---:|---:|---|
+| `arm::format_inst` | | 3576 | fcpy (0550c000) |
+| `format_into (A64)` | 3480 | 3288 | fcpy (0550c000) |
+| `x86::CompactDecoder::decode` | 1712 | 1824 | 64-bit vprefetchnta (c5f81803) |
+| `x86::CompactDecoder::decode_inst` | 2656 | 2736 | 16-bit fiadd (de07) |
+| `x86::op_info_for` | 7808 | 7792 | 64-bit vprefetchnta (c5f81803) |
+| `relocate_owned`, each of the four streams | 5048 | 5160 | |
+
+Every decode, format, encode and effects call still peaks under 3.5 KiB, `arm::format_inst` deepest at 3,576 bytes; whole-stream relocation peaks at 5.0 KiB.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 283,632 | 274,960 | 558,592 |
+| x86 decode, format | 436,944 | 288,584 | 725,528 |
+| x86 decode, format, encode, info, relocate | 562,784 | 350,864 | 913,648 |
+| A64 decode | 174,784 | 47,536 | 222,320 |
+| A64 decode, format | 357,856 | 116,624 | 474,480 |
+| A64 decode, format, encode, info, relocate | 485,312 | 121,592 | 606,904 |
+| Both families, everything | 1,021,328 | 469,016 | 1,490,344 |
+
+The A64 format rows grew by 84,256 bytes of code and 8,216 of read-only data. The printing round instantiates the general printer for its plain-line output as well as for `Printer`, prints the common layouts straight from the word, adds `format_inst` and adds a 672-entry register-name table; its [static costs](../arm/c5/README.md#static-costs) break the growth down. The x86 rows moved by less than 5 KB with the decode and format rounds merged since `a43b44a`. A64 decoding is unchanged.

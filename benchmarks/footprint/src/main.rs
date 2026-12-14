@@ -237,6 +237,11 @@ fn a64_one(peaks: &mut Peaks, base: usize, p: Profile, word: u32) {
                 .map(str::len),
         );
     });
+    peaks.add(base, "arm::format_inst", &what, &mut || {
+        let mut sink = Buffer::new(&mut text);
+        black_box(arm::format_inst(black_box(&record), p, &mut sink).ok());
+        black_box(sink.finish().ok().map(str::len));
+    });
     let mut out = [0u8; 16];
     peaks.add(base, "arm::encode", &what, &mut || {
         black_box(arm::encode(black_box(&i), 0x1000, &mut out).ok());
