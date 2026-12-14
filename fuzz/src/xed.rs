@@ -1,7 +1,8 @@
-//! Intel XED decoder oracle. `xed.dll` from a local XED kit is loaded at
-//! run time with LoadLibraryW and GetProcAddress, as llvm.rs loads LLVM-C:
-//! no import library, bindings crate or build step, and no product crate
-//! sees XED. All unsafe code of this oracle is in this module.
+//! Intel XED decoder oracle. The shared library of a local XED kit
+//! (`xed.dll` on Windows, `libxed.so` on Linux) is loaded at run time with
+//! LoadLibraryW and GetProcAddress or dlopen and dlsym, as llvm.rs loads
+//! LLVM-C: no import library, bindings crate or build step, and no product
+//! crate sees XED. All unsafe code of this oracle is in this module.
 //!
 //! The configuration follows backends/x86/XED-INVENTORY.md: machine modes
 //! LEGACY_16, LEGACY_32 and LONG_64 with stack address widths of 16, 32
@@ -11,15 +12,15 @@
 //! (see fuzz/README.md, XED oracle).
 //!
 //! XED's header defines `xed_decoded_inst_t` and reads the decoded length
-//! and the instruction template through inline functions that the DLL does
-//! not export. The offsets below follow the kit's generated headers
+//! and the instruction template through inline functions that the library
+//! does not export. The offsets below follow the kit's generated headers
 //! (xed-operand-storage.h, xed-decoded-inst.h and xed-inst.h of kit
 //! v2026.11.29). They are checked against known decodes when the library
 //! is loaded, so a build with another layout fails instead of returning
 //! wrong data.
 use crate::oracle::Verdict;
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// `sizeof(xed_decoded_inst_t)`: 184 bytes of operand storage, five
@@ -83,10 +84,71 @@ type TableBase = unsafe extern "C" fn() -> *const u8;
 type Version = unsafe extern "C" fn() -> *const c_char;
 type IformTo = unsafe extern "C" fn(i32) -> i32;
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn LoadLibraryW(name: *const u16) -> *mut c_void;
-    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+/// Run-time library loading. The library is never unloaded.
+#[cfg(windows)]
+mod dl {
+    use std::ffi::{CStr, c_char, c_void};
+    use std::path::Path;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+
+    pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+        if module.is_null() {
+            return Err(format!("LoadLibraryW failed for {}", path.display()));
+        }
+        Ok(module)
+    }
+
+    pub unsafe fn symbol(module: *mut c_void, name: &CStr) -> *mut c_void {
+        unsafe { GetProcAddress(module, name.as_ptr()) }
+    }
+}
+
+/// Run-time library loading. The library is never unloaded.
+#[cfg(unix)]
+mod dl {
+    use std::ffi::{CStr, CString, c_char, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    const RTLD_NOW: i32 = 2;
+
+    unsafe extern "C" {
+        fn dlopen(file: *const c_char, mode: i32) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+    }
+
+    pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
+        let name = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| format!("NUL in library path {}", path.display()))?;
+        let module = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+        if module.is_null() {
+            let e = unsafe { dlerror() };
+            let why = if e.is_null() {
+                String::new()
+            } else {
+                unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned()
+            };
+            return Err(format!("dlopen failed for {}: {why}", path.display()));
+        }
+        Ok(module)
+    }
+
+    pub unsafe fn symbol(module: *mut c_void, name: &CStr) -> *mut c_void {
+        unsafe { dlsym(module, name.as_ptr()) }
+    }
 }
 
 struct Api {
@@ -109,7 +171,7 @@ struct Api {
     /// LEGACY_16, LEGACY_32, LONG_64.
     modes: [i32; 3],
 }
-// Function pointers into, and a table base inside, a DLL that stays loaded.
+// Function pointers into, and a table base inside, a library that stays loaded.
 unsafe impl Send for Api {}
 unsafe impl Sync for Api {}
 
@@ -122,16 +184,25 @@ pub fn set_dll(path: Option<PathBuf>) {
     let _ = DLL.set(path);
 }
 
-/// The kit built from source on this host (backends/x86/XED-INVENTORY.md),
-/// relative to the repository checkout or at its fixed location.
-pub fn default_dll(root: &Path) -> Option<PathBuf> {
+/// The kit built from source on this host (backends/x86/XED-INVENTORY.md
+/// on Windows, fuzz/README.md on Linux), under the `target/` directory of
+/// one of `checkouts` or, on Windows, at its fixed location.
+pub fn default_dll(checkouts: &[PathBuf]) -> Option<PathBuf> {
+    #[cfg(windows)]
     const KIT: &str = "target/wip-x86scope27/xed/obj/wkit/bin/xed.dll";
-    [
-        root.join("..").join(KIT),
-        PathBuf::from("D:/binsnake/disassemblers/varcha").join(KIT),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
+    #[cfg(unix)]
+    const KIT: &str = "target/xed-linux/kit/lib/libxed.so";
+    let fixed: &[&str] = if cfg!(windows) {
+        &["D:/binsnake/disassemblers/varcha"]
+    } else {
+        &[]
+    };
+    checkouts
+        .iter()
+        .cloned()
+        .chain(fixed.iter().map(PathBuf::from))
+        .map(|c| c.join(KIT))
+        .find(|p| p.is_file())
 }
 
 pub fn enabled() -> bool {
@@ -166,19 +237,10 @@ unsafe fn c_text(p: *const c_char) -> &'static str {
 
 unsafe fn load() -> Result<&'static Api, String> {
     let path = DLL.get().cloned().flatten().ok_or("XED oracle disabled")?;
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-    if module.is_null() {
-        return Err(format!("LoadLibraryW failed for {}", path.display()));
-    }
+    let module = unsafe { dl::open(&path) }?;
     let sym = |name: &str| -> Result<*mut c_void, String> {
         let c = CString::new(name).unwrap();
-        let p = unsafe { GetProcAddress(module, c.as_ptr()) };
+        let p = unsafe { dl::symbol(module, &c) };
         if p.is_null() {
             Err(format!("{name} missing from {}", path.display()))
         } else {

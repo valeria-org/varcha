@@ -33,7 +33,8 @@ const USAGE: &str = "\
 varcha-fuzz run --family x86|a64 [--mode 16|32|64] [--gen random|structured|corpus|mix]
                 [--seed N] [--iters N | --time SECONDS] [--threads N] [--out DIR]
                 [--corpus DIR] [--a64-corpus FILE[,FILE...]] [--stream-every N]
-                [--asm-batch N] [--no-asm] [--llvm-dll PATH] [--xed-dll PATH | --no-xed]
+                [--asm-batch N] [--no-asm] [--llvm-dll|--llvm-lib PATH]
+                [--xed-dll|--xed-lib PATH | --no-xed]
                 [--regressions DIR]
 varcha-fuzz case --family x86|a64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
 varcha-fuzz replay [--regressions DIR]
@@ -100,6 +101,26 @@ fn parse_u64(s: &str) -> Result<u64, String> {
     r.map_err(|e| format!("{s}: {e}"))
 }
 
+/// The checkout that contains this package and, when it is a git worktree,
+/// the main checkout, whose `target/` holds the shared XED kit.
+fn checkouts(root: &Path) -> Vec<PathBuf> {
+    let checkout = root.join("..");
+    let mut all = vec![checkout.clone()];
+    // A worktree's `.git` is a file: `gitdir: MAIN/.git/worktrees/NAME`.
+    if let Ok(text) = std::fs::read_to_string(checkout.join(".git"))
+        && let Some(dir) = text.trim().strip_prefix("gitdir:")
+        && let Some(main) = checkout
+            .join(dir.trim())
+            .parent()
+            .filter(|p| p.ends_with("worktrees"))
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+    {
+        all.push(main.to_path_buf());
+    }
+    all
+}
+
 fn parse_args(args: &[String]) -> Result<Config, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut c = Config {
@@ -117,8 +138,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         stream_every: 16,
         asm_batch: 8000,
         reassemble: true,
-        dll: PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"),
-        xed_dll: xed::default_dll(root),
+        dll: PathBuf::from(llvm::DEFAULT_DLL),
+        xed_dll: xed::default_dll(&checkouts(root)),
         bytes: None,
         ip: None,
         case_seed: None,
@@ -152,8 +173,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             "--stream-every" => c.stream_every = parse_u64(&val()?)?,
             "--asm-batch" => c.asm_batch = val()?.parse().map_err(|e| format!("asm-batch: {e}"))?,
             "--no-asm" => c.reassemble = false,
-            "--llvm-dll" => c.dll = PathBuf::from(val()?),
-            "--xed-dll" => c.xed_dll = Some(PathBuf::from(val()?)),
+            "--llvm-dll" | "--llvm-lib" => c.dll = PathBuf::from(val()?),
+            "--xed-dll" | "--xed-lib" => c.xed_dll = Some(PathBuf::from(val()?)),
             "--no-xed" => c.xed_dll = None,
             "--bytes" => c.bytes = Some(unhex(&val()?).ok_or("bad hex")?),
             "--ip" => c.ip = Some(parse_u64(&val()?)?),
@@ -192,10 +213,13 @@ fn load_inputs(c: &Config) -> Result<Inputs, String> {
     }
     match c.family {
         Family::X86 => {
-            let dir = c
-                .corpus
-                .clone()
-                .unwrap_or_else(|| root.join("../target/inputs"));
+            let dir = c.corpus.clone().unwrap_or_else(|| {
+                checkouts(root)
+                    .into_iter()
+                    .map(|checkout| checkout.join("target/inputs"))
+                    .find(|p| p.is_dir())
+                    .unwrap_or_else(|| root.join("../target/inputs"))
+            });
             match gen_x86::Corpus::load_x86(&dir) {
                 Ok(x) => inputs.x86 = Some(x),
                 Err(e) if c.generator == Gen::Mix => {
@@ -610,7 +634,7 @@ fn run(c: Config) -> Result<bool, String> {
                         break;
                     }
                     if let Some(d) = deadline
-                        && local_iter % 64 == 0
+                        && local_iter.is_multiple_of(64)
                         && Instant::now() >= d
                     {
                         break;
@@ -637,7 +661,7 @@ fn run(c: Config) -> Result<bool, String> {
                         }
                     }
                     // Turn new findings into reproducers.
-                    let new: Vec<Finding> = sink.findings.drain(..).collect();
+                    let new: Vec<Finding> = std::mem::take(&mut sink.findings);
                     for (f, (g, sd, ip, b)) in new.into_iter().zip(gen_of.drain(..)) {
                         pending_repro.push(Repro {
                             kind: if g == "stream" { "stream" } else { "case" },
@@ -647,10 +671,8 @@ fn run(c: Config) -> Result<bool, String> {
                             bytes: b,
                             syntax: None,
                             finding: f,
-                            generator: format!(
-                                "{}",
-                                if g == "stream" { c.generator.name() } else { g }
-                            ),
+                            generator: (if g == "stream" { c.generator.name() } else { g })
+                                .to_string(),
                             case_seed: sd,
                             campaign_seed: c.seed,
                         });
@@ -658,7 +680,7 @@ fn run(c: Config) -> Result<bool, String> {
                     if sink.asm.len() >= c.asm_batch || sink.softfail.len() >= 256 {
                         flush_asm(&ctx, &mut assembler, &mut sink, &mut pending_repro, c);
                     }
-                    if !pending_repro.is_empty() || local_iter % 4096 == 0 {
+                    if !pending_repro.is_empty() || local_iter.is_multiple_of(4096) {
                         publish(&ctx, c, totals, &mut sink, &mut pending_repro, &mut dump);
                     }
                 }
