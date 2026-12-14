@@ -10,3 +10,12 @@ publish = false
 [workspace.dependencies]
 varcha-core = { path = "crates/core" }
 varcha-layout = { path = "crates/layout" }
+
+# Full debug info made test PDBs exceed the MSVC limit (LNK1140) and filled
+# the disk. Line tables keep backtraces readable at a fraction of the size.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"
+
