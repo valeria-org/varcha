@@ -1,0 +1,47 @@
+# Shared evidence and validation record
+
+Moved from the root STATUS.md on 14 December 2026. The [release ledger](../STATUS.md) records gate status. This page keeps the detailed evidence as written by the earlier run.
+
+## Coverage, streams and retention
+
+The [coverage ledgers](README.md) track 430 profile and family rows. These include scoped fixture sets, opcode inventories and documented gaps. Their denominators overlap. The [Arm A-profile inventory](../backends/arm/INVENTORY.md) identifies 4,349 A64 instruction records plus 292 aliases. Full native coverage remains open. The facade and bindings expose 17 named presets. A preset describes a configuration and does not certify complete coverage.
+
+[Runtime decoder selection](../benchmarks/native/README.md) accepts both supported families through one borrowed Rust view. With both enabled the decoder, view and optional view slot each occupy 48 bytes on x64. A batch of 64 slots takes 3,072 bytes. An inlining change reduced the initial batch medians by 27.7–41.4% in seven streams. On those inputs, callback visits cost within 2.4% of typed x86 visits and 3.8–5.4% more than typed A64 visits.
+
+The [checked seek comparison](../benchmarks/seek/README.md) measured 65.18 → 6.63 ns per AMD64 instruction and 35.83 → 11.13 ns per A64 instruction on two repeated streams. The Rust decoder stayed at 112 bytes. Linking both compact and expanded readers into the measurement program added 17,920 bytes to the executable.
+
+The [detached Rust snapshot](../benchmarks/snapshots/README.md) retains the encoded span, checkpoint and profile without an allocator. Saving an expanded record took 10.96 ns on an AMD64 loop and 10.53 ns on A64. Reopening the span by decoding it again cost 0.8–2.9% more in the same comparison. The shared parity tests compare compact and expanded snapshots across every named preset.
+
+The optional comparison programs use separate reference checkouts and pinned crates. No production crate links to those implementations or loads their tables. The Windows and [Linux](../cmake/LINUX.md) SDKs and wheels contain the same Rust engine. The GNU/Linux wheels use `linux_x86_64` and `linux_aarch64` tags and require a compatible glibc. Package validation checks the CPU in the shared library and every ELF object in the static archive. Both Linux SDKs include the same C and C++17 consumer tests.
+
+## Validation record
+
+Release checks use `tools/verify.py`. It compiles the isolated operation features on both supported families, verifies the Cargo graph for each target and the SDK, rejects work-in-progress features, checks public header names and [Rust and C declarations](../tools/check_rust_abi.py), builds documentation for all Rust libraries with warnings denied, checks hosted and freestanding builds, and links a client without an allocator.
+
+The release check through structural JMPABS decoding, the SME transfer catalog and stream diagnostics passed 991 tests with all features, 572 without defaults, 44 with isolated backends and 179 optional checks including four preset stream tests. The freestanding applications linked at 1,316,656 bytes for x86-64 and 1,378,496 bytes for AArch64. The [source archive check](../tools/package_source.py) used an empty Cargo home to build the supported targets, six Rust documentation examples and the C library.
+
+The ABI 5 packages passed shared C and static C++17 consumer tests on Windows x64 and in offline Debian 12 x86-64 and AArch64 guests. The AArch64 guest used QEMU software emulation. The installed wheels passed 377 tests on CPython 3.11 on all three platforms and CPython 3.12 on Windows. Each of the four Python runs included a separate comparison over 34,854 instructions across 28 configurations. Each run checked 31,502 x86 field records and diagnostics for 1,830 x86 and 2,118 A64 failures. The [ABI check](../tools/check_native_abi.py) covered 224 functions, 95 records and 741 fields. The [Linux validation tests](../tools/check_linux_packages.py) rejected 20 incorrect configurations or package mutations per platform. See [SDK build instructions](../README.md#reproduce-the-checks).
+
+The [preset identity comparison](PRESETS.md) uses independently chosen words and reports 780,923 input and preset combinations. It compares scan and expanded results, including errors, and pins the public form code, modifiers, mnemonic, instruction boundaries and availability. Its digests track changes between builds. They do not establish silicon behavior.
+
+[Feature names and reserved positions](PRESETS.md#feature-names-and-reserved-positions) are checked separately from preset identities. Rust, C, C++17 and Python share a ledger of 314 named feature bits and 198 reserved positions. The [XABORT flow change](PRESETS.md#xabort-flow-correction) affected 73 rows. Restoring just that field in a comparison reproduced every prior x86 identity hash.
+
+The [processor profile check](PRESETS.md#named-processor-profiles) covers 1,165,356 inputs across nine CPUs and three modes. Both Ryzen profiles accept shorter encodings than XED for the same 88 branches with an operand-size prefix. All 36 truncated inputs use the short UD0 dialect. Rust checks these profiles at another 8,554,185 split positions.
+
+The [Rust stream check](PRESETS.md#streaming-at-every-split) tests all 4,437,058 splits of the independent profile inputs, both final and non-final. The full visitor, compact visitor and summary scanner agreed on progress and errors for each split, including 3,408,859 requests for more input. Separate builds use decoding alone and enable all operation features.
+
+[Stream diagnostics](../README.md#inspecting-a-failed-read) report the failing checkpoint and optional evidence through Rust, C, C++17 and Python. [A64 layout tests](../crates/disasm/tests/mops_layout.rs) reject direct control transfers into a MOPS main stage or epilogue after placement, including when a branch expands. Data references remain valid. Indirect branch destinations are outside the static check.
+
+The [detached assembly API](../bindings/README.md) lets native and Python callers rebuild validated instructions without retaining source mappings. The C boundary shares the checked A64 constructor for byte-free field queries and formatting. Python x86 semantic queries can inspect detached targets outside the displacement range at IP zero. Callers can supply `ip=` for the physical layout in `x86_details`.
+
+A [shared regression matrix](../consumers/examples/parity.psv) covers 507 cases across all 17 named presets. The Rust, C, C++17 and Python clients compare the complete input, canonical encoding, form ID, advance, flow, availability, modifiers, explicit operands, effects, default text and semantic span boundaries. A separate [stream comparison](../tools/check_batches.py) checks partial input, batch decoding, summaries and renderings. These checks measure API consistency.
+
+**ABI 5 requires matching native clients and wheels.** Rebuild and reinstall when upgrading from ABI 1–4. Removing the WIP exports changes the interface. The 40-byte profile still carries `options`, `extensions`, `extensions_hi` and `extensions_2`.
+
+## Release work recorded by the earlier run
+
+1. **Inventory and correctness.** Pin an independent form inventory for each promised profile and fill in valid, invalid, unavailable and incomplete cases. Preserve reviewed ID mappings across releases. Broaden differential checks, including independent assembly and invalid inputs. Resolve known differences explicitly.
+2. **Effects and printing.** Complete implicit register, memory, conditional and stack effects. Treat missing effects as unknown unless the family documents them. Both active backends expose semantic spans and inline address resolution. Finish classifying residual syntax, dialect-specific spellings and alias controls. Extend processor rules as evidence becomes available.
+3. **Construction and movement.** The [layout API](../README.md#moving-code) now reports emitted parts and address fields, resolves explicit external symbols, preserves A64 MOPS groups and supports opt-in range expansion on x86 and A64. Widening is the default. Source and output checks include wrapped intervals on narrow address spaces. The [iced relocation comparison](../backends/x86/BLOCKS.md) matched 116 layouts byte for byte and verified 47 pointer targets across seven layouts with different pointer placement. Four more fixtures require an explicit change to IP width. Ten API examples are accounted for separately. A64 page associations bind a label and signed addend to an adjacent pair. Further work includes extending mnemonic selection beyond the current x86 scalar and vector catalogs, additional immediate alternatives, additional native branch expansions and relocation kinds.
+4. **Delivery.** Stabilize the Rust API, header layouts and binding ownership contracts. Extend bindings for additional target-specific constructors, fixups and metadata. Test additional OS/architecture pairs, set licensing and publication policy and validate clean install artifacts. Current SDK and wheel builds target Windows x64, GNU/Linux x86-64 and GNU/Linux AArch64.
+5. **Performance.** Follow the [architecture and performance milestones](../PERFORMANCE.md) throughout implementation, before stabilizing APIs. Compact per-target records, shared specialized scanning, deferred analysis and independent before-and-after performance and coverage checks are release work for both supported families. See [measurements](../benchmarks/README.md).

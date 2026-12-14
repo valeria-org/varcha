@@ -50,7 +50,7 @@ def active_source(name):
     if parts[0] == "coverage":
         return parts[1] in {"arm.psv", "x86.psv", "x86-9600kf.csv",
                             "x86-9600kf.md", "x86-profiles.md", "x86-processors.csv",
-                            "native-presets.csv", "PRESETS.md", "README.md"}
+                            "native-presets.csv", "PRESETS.md", "README.md", "EVIDENCE.md"}
     if name.startswith("benchmarks/evm/") or name.startswith("tools/cil_reference/"):
         return False
     if name.startswith("tools/check_") and Path(name).stem[6:] in LEGACY_TOOLS:
