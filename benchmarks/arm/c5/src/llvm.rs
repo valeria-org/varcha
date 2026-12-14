@@ -1,5 +1,6 @@
-//! The LLVM-C disassembler, loaded at run time with LoadLibraryW and
-//! GetProcAddress. No import library or bindings crate is involved.
+//! The LLVM-C disassembler, loaded at run time by [`crate::dl`]. No import
+//! library or bindings crate is involved.
+use crate::dl::Library;
 use std::ffi::{CString, c_char, c_void};
 use std::path::Path;
 
@@ -17,12 +18,6 @@ type DisasmInstruction =
 type Dispose = unsafe extern "C" fn(*mut c_void);
 type Init = unsafe extern "C" fn();
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn LoadLibraryW(name: *const u16) -> *mut c_void;
-    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
-}
-
 /// One AArch64 context with every feature (`+all`).
 pub struct Disasm {
     dc: *mut c_void,
@@ -32,27 +27,8 @@ pub struct Disasm {
 
 impl Disasm {
     pub fn new(dll: &Path) -> Result<Self, String> {
-        let wide: Vec<u16> = dll
-            .as_os_str()
-            .to_string_lossy()
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        // SAFETY: a null-terminated wide path.
-        let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-        if module.is_null() {
-            return Err(format!("LoadLibraryW failed for {}", dll.display()));
-        }
-        let sym = |name: &str| -> Result<*mut c_void, String> {
-            let c = CString::new(name).unwrap();
-            // SAFETY: a loaded module and a null-terminated name.
-            let p = unsafe { GetProcAddress(module, c.as_ptr()) };
-            if p.is_null() {
-                Err(format!("{name} missing from {}", dll.display()))
-            } else {
-                Ok(p)
-            }
-        };
+        let library = Library::open(dll)?;
+        let sym = |name: &str| library.symbol(name);
         for part in [
             "TargetInfo",
             "Target",

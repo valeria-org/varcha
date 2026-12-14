@@ -44,7 +44,7 @@ unsafe extern "system" {
 static STOP: AtomicBool = AtomicBool::new(false);
 static HANDLE: AtomicUsize = AtomicUsize::new(0);
 
-fn main() {
+pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::Path::new(&args[1]);
     let name = args[2].clone();

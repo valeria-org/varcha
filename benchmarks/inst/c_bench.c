@@ -1,11 +1,15 @@
 /* Packed x86 records through the C ABI. Usage: c_bench STREAM.bin ROUNDS MIN_INSTRUCTIONS
    Prints median ns per instruction for batch decoding alone and for decoding
    plus reading the header and all operands of every record. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 199309L /* clock_gettime */
+#endif
 #include <varcha.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
 #include <windows.h>
 
 static double now_ns(void) {
@@ -14,6 +18,13 @@ static double now_ns(void) {
     QueryPerformanceCounter(&c);
     return (double)c.QuadPart * 1e9 / (double)f.QuadPart;
 }
+#else
+static double now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1e9 + (double)t.tv_nsec;
+}
+#endif
 
 static int cmp(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;

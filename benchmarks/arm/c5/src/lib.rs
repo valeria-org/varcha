@@ -5,6 +5,7 @@ use varcha_arm::{A64, CompactDecoder};
 use varcha_core::{Profile, State};
 
 pub mod capstone;
+pub mod dl;
 pub mod llvm;
 
 /// Every non-Apple A64 option and extension, the profile of the typed

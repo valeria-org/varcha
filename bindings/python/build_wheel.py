@@ -47,6 +47,7 @@ def write_wheel(out: Path, library: Path, library_name: str, platform: str) -> P
         raise SystemExit(f"Python modules missing from wheel manifest: {', '.join(missing)}")
     files[f"varcha/{library_name}"] = library.read_bytes()
     for relative in ("coverage/x86-9600kf.md", "coverage/x86-9600kf.csv",
+                     "coverage/x86-ultra7-265.md", "coverage/x86-ultra7-265.csv",
                      "backends/x86/FLAGS.md",
                      "tools/check_flags.rs", "backends/x86/tests/observations.rs"):
         files[f"varcha/{relative}"] = (workspace / relative).read_bytes()

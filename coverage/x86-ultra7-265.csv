@@ -1,0 +1,17 @@
+core,form,trials,mismatches,fnv64
+P,mul dl,1048576,0,e4875e16cbd5f325
+P,imul cx/dx,7744,0,fab76b326f3a1225
+P,imul ecx/edx,7744,0,b170e54d56201225
+P,imul rcx/rdx,7744,0,64438d7fd2a49225
+P,shl dx/cl,90112,0,6432ec681563a325
+P,shl edx/cl,90112,0,6432ec681563a325
+P,shl rdx/cl,90112,0,816e0f2adae3a325
+P,shl word ptr [r8]/cl,90112,0,6432ec681563a325
+E,mul dl,1048576,0,cabc82f189295b25
+E,imul cx/dx,7744,0,a49f7920c19f1225
+E,imul ecx/edx,7744,0,3fa519e282a55225
+E,imul rcx/rdx,7744,0,6156fadc62a89225
+E,shl dx/cl,90112,0,6432ec681563a325
+E,shl edx/cl,90112,0,6432ec681563a325
+E,shl rdx/cl,90112,0,816e0f2adae3a325
+E,shl word ptr [r8]/cl,90112,0,6432ec681563a325

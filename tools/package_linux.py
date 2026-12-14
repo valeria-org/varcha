@@ -18,7 +18,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8-sig"))["workspace"]["package"]["version"]
-EVIDENCE = ("coverage/x86-9600kf.md", "coverage/x86-9600kf.csv", "backends/x86/FLAGS.md",
+EVIDENCE = ("coverage/x86-9600kf.md", "coverage/x86-9600kf.csv", "coverage/x86-ultra7-265.md",
+            "coverage/x86-ultra7-265.csv", "backends/x86/FLAGS.md",
             "tools/check_flags.rs", "backends/x86/tests/observations.rs")
 SDK_FILES = (*EVIDENCE, "README.md", "lib/libvarcha.so", "lib/libvarcha.a",
              "lib/cmake/Varcha/VarchaConfig.cmake", "include/varcha.h", "include/varcha.hpp",

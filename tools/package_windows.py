@@ -82,7 +82,7 @@ def main():
         prefix = base / "consumer" / prefix.name
         if {path.name for path in (prefix / "include").iterdir()} != {"varcha.h", "varcha.hpp"}:
             raise ValueError("Unexpected SDK headers")
-        evidence = ("coverage/x86-9600kf.md", "backends/x86/FLAGS.md")
+        evidence = ("coverage/x86-9600kf.md", "coverage/x86-ultra7-265.md", "backends/x86/FLAGS.md")
         for path in evidence:
             if (prefix / path).read_bytes() != (ROOT / path).read_bytes():
                 raise ValueError(f"Stale SDK flag evidence in {path}")

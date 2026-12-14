@@ -119,6 +119,126 @@ fn replay_local_arithmetic_measurements() {
     }
 }
 
+#[test]
+fn hybrid_core_measurements_match_the_liblisa_core_types() {
+    // coverage/x86-ultra7-265.md: the same experiment on the P-cores and the
+    // E-cores of one hybrid processor. The libLISA i9-13900 models of the
+    // matching core type must reproduce every form they cover, and the
+    // P-cores repeat the i5-9600KF checksums.
+    let values = [
+        0u64,
+        1,
+        2,
+        3,
+        0x7f,
+        0x80,
+        0xff,
+        0x100,
+        0x7fff,
+        0x8000,
+        0xffff,
+        0x10000,
+        0x7fff_ffff,
+        0x8000_0000,
+        0xffff_ffff,
+        0x1_0000_0000,
+        i64::MAX as u64,
+        1 << 63,
+        u64::MAX,
+        u64::MAX - 1,
+        0xaaaa_aaaa_aaaa_aaaa,
+        0x5555_5555_5555_5555,
+    ];
+    let fixtures: [&[u8]; 8] = [
+        &[0xf6, 0xe2],
+        &[0x66, 0x0f, 0xaf, 0xca],
+        &[0x0f, 0xaf, 0xca],
+        &[0x48, 0x0f, 0xaf, 0xca],
+        &[0x66, 0xd3, 0xe2],
+        &[0xd3, 0xe2],
+        &[0x48, 0xd3, 0xe2],
+        &[0x66, 0x41, 0xd3, 0x20],
+    ];
+    let csv = include_str!("../../../coverage/x86-ultra7-265.csv");
+    let single = include_str!("../../../coverage/x86-9600kf.csv");
+    assert_eq!(csv.lines().count(), 17);
+    let mut modeled = 0;
+    for (row, line) in csv.lines().skip(1).enumerate() {
+        let (core, rest) = line.split_once(',').unwrap();
+        let n = row % 8;
+        let cpu = if core == "P" {
+            Intel13900P
+        } else {
+            Intel13900E
+        };
+        assert_eq!(core, if row < 8 { "P" } else { "E" });
+        if core == "P" {
+            assert_eq!(rest, single.lines().nth(n + 1).unwrap());
+        }
+        let i = read(fixtures[n]);
+        if flags_for(&i, cpu, Some(1)).observation.is_none() {
+            // The libLISA rows cover no 16-bit forms and no memory shifts.
+            assert!(matches!(n, 1 | 4 | 7), "{line}");
+            continue;
+        }
+        modeled += 1;
+        let mut count = 0u64;
+        let mut hash = 0xcbf29ce484222325u64;
+        let mut sample = |prior, cl, product| {
+            let f = flags_with(
+                &i,
+                cpu,
+                FlagInputs {
+                    prior: Some(prior),
+                    cl,
+                    product,
+                },
+            );
+            let set = if let Some(o) = f.observation {
+                assert_eq!(o.from_prior | o.from_product, 0);
+                assert_eq!(o.set | o.cleared, if n < 4 { UNDEFINED } else { AF });
+                o.set
+            } else {
+                assert!(n >= 4 && cl.unwrap() & if n == 6 { 63 } else { 31 } == 0);
+                prior & AF
+            };
+            hash = (hash ^ u64::from(set)).wrapping_mul(0x100000001b3);
+            count += 1;
+        };
+        for prior in (0..256).filter(|v| v & !UNDEFINED == 0) {
+            match n {
+                0 => {
+                    for a in 0..256 {
+                        for b in 0..256 {
+                            sample(prior, None, Some(a * b));
+                        }
+                    }
+                }
+                1..=3 => {
+                    for a in values {
+                        for b in values {
+                            sample(prior, None, Some(a.wrapping_mul(b)));
+                        }
+                    }
+                }
+                _ => {
+                    for _ in values {
+                        for cl in 0..=255 {
+                            sample(prior, Some(cl), None);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            rest.split_once(',').unwrap().1,
+            format!("{count},0,{hash:016x}"),
+            "{line}"
+        );
+    }
+    assert_eq!(modeled, 10);
+}
+
 fn read(bytes: &[u8]) -> Instruction<'_> {
     decode(DEFAULT, bytes, 0, State::default(), true).unwrap().0
 }

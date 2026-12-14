@@ -292,7 +292,7 @@ fn main() {
         Some(value)
     };
     let dll =
-        flag("--llvm").map_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"), PathBuf::from);
+        flag("--llvm").map_or_else(|| varcha_a64_c5::dl::default_llvm().into(), PathBuf::from);
     let samples_path = flag("--samples");
     let capstone_dll = flag("--capstone").map(PathBuf::from);
     let dir = Path::new(&args[0]);

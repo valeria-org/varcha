@@ -49,7 +49,8 @@ def active_source(name):
                 return False
     if parts[0] == "coverage":
         return parts[1] in {"arm.psv", "x86.psv", "x86-9600kf.csv",
-                            "x86-9600kf.md", "x86-profiles.md", "x86-processors.csv",
+                            "x86-9600kf.md", "x86-ultra7-265.csv", "x86-ultra7-265.md",
+                            "x86-profiles.md", "x86-processors.csv",
                             "native-presets.csv", "PRESETS.md", "README.md", "EVIDENCE.md"}
     if name.startswith("benchmarks/evm/") or name.startswith("tools/cil_reference/"):
         return False

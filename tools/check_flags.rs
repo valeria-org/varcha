@@ -1,6 +1,11 @@
 //! Standalone x86-64 arithmetic experiment. No engine linkage or dynamic code.
 //! Run with rustc --edition 2024 -O tools/check_flags.rs -o target/check_flags.exe
-use std::arch::{asm, x86_64::__cpuid};
+//! `--zf-destination` tests the alternative product hypothesis in which ZF
+//! reports a zero destination (see coverage/x86-ultra7-265.md).
+use std::arch::{
+    asm,
+    x86_64::{__cpuid, __cpuid_count},
+};
 
 const PF: u8 = 4;
 const AF: u8 = 16;
@@ -34,15 +39,17 @@ const SAMPLES: [u64; 22] = [
 
 struct Record {
     name: &'static str,
+    zf_destination: bool,
     trials: u64,
     mismatches: u64,
     hash: u64,
 }
 
 impl Record {
-    fn new(name: &'static str) -> Self {
+    fn new(name: &'static str, zf_destination: bool) -> Self {
         Self {
             name,
+            zf_destination,
             trials: 0,
             mismatches: 0,
             hash: 0xcbf29ce484222325,
@@ -64,6 +71,10 @@ impl Record {
         if (result as u8).count_ones().is_multiple_of(2) {
             predicted |= PF;
         }
+        // The alternative: ZF set exactly when the destination is zero.
+        if self.zf_destination && result & (u64::MAX >> (64 - width)) == 0 {
+            predicted |= ZF;
+        }
         self.observe((ax >> 8) as u8 & UNDEFINED, predicted);
     }
     fn shift(&mut self, ax: u16, prior: u8, count: u8, mask: u8) {
@@ -79,14 +90,20 @@ fn main() {
     assert!(__cpuid(0x8000_0000).eax >= 0x8000_0001 && __cpuid(0x8000_0001).ecx & 1 != 0);
     let id = __cpuid(1);
     eprintln!("CPUID.1 EAX={:08x}, hypervisor={}", id.eax, id.ecx >> 31);
-    let mut mul8 = Record::new("mul dl");
-    let mut imul16 = Record::new("imul cx/dx");
-    let mut imul32 = Record::new("imul ecx/edx");
-    let mut imul64 = Record::new("imul rcx/rdx");
-    let mut shl16 = Record::new("shl dx/cl");
-    let mut shl32 = Record::new("shl edx/cl");
-    let mut shl64 = Record::new("shl rdx/cl");
-    let mut memory = Record::new("shl word ptr [r8]/cl");
+    // Leaf 1A names the core type of a hybrid processor: 0x40 for a Core
+    // and 0x20 for an Atom core. Pin the process to one core to read it.
+    if __cpuid(0).eax >= 0x1a && __cpuid_count(7, 0).edx & (1 << 15) != 0 {
+        eprintln!("CPUID.1A EAX={:08x}", __cpuid_count(0x1a, 0).eax);
+    }
+    let z = std::env::args().any(|a| a == "--zf-destination");
+    let mut mul8 = Record::new("mul dl", z);
+    let mut imul16 = Record::new("imul cx/dx", z);
+    let mut imul32 = Record::new("imul ecx/edx", z);
+    let mut imul64 = Record::new("imul rcx/rdx", z);
+    let mut shl16 = Record::new("shl dx/cl", z);
+    let mut shl32 = Record::new("shl edx/cl", z);
+    let mut shl64 = Record::new("shl rdx/cl", z);
+    let mut memory = Record::new("shl word ptr [r8]/cl", z);
 
     for prior in (0u8..=255).filter(|v| v & !UNDEFINED == 0) {
         let start = u16::from(prior) << 8;
