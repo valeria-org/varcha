@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options added afterwards. The C ABI has 275 functions and 108 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 292 functions and 116 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -11,17 +11,19 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Area | Rows | All three | Partial | Missing | Rust-only |
 |---|---:|---:|---:|---:|---:|
 | Profiles and processors | 8 | 7 | 0 | 0 | 1 |
-| Decoding and streams | 9 | 6 | 1 | 0 | 2 |
-| Records and scans | 8 | 6 | 0 | 0 | 2 |
-| Formatting | 6 | 2 | 1 | 0 | 3 |
-| Encoding and exact construction | 6 | 5 | 0 | 1 | 0 |
-| x86 selection and construction | 11 | 9 | 1 | 0 | 1 |
+| Decoding and streams | 9 | 7 | 0 | 0 | 2 |
+| Records and scans | 9 | 7 | 0 | 0 | 2 |
+| Formatting | 6 | 3 | 0 | 0 | 3 |
+| Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
+| x86 selection and construction | 12 | 11 | 0 | 0 | 1 |
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
-| Layout and relocation | 11 | 8 | 1 | 1 | 1 |
-| x86 effects and queries | 16 | 12 | 1 | 2 | 1 |
-| A64 selection and catalogs | 30 | 26 | 3 | 0 | 1 |
-| A64 effects and metadata | 13 | 12 | 0 | 1 | 0 |
-| Total | 124 | 99 | 8 | 5 | 12 |
+| Layout and relocation | 11 | 10 | 0 | 0 | 1 |
+| x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
+| A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
+| A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
+| Total | 130 | 118 | 0 | 0 | 12 |
+
+The closing round added five rows for Rust APIs that appeared after the first audit: `Mnemonic::of` and `Modifiers::of`, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
 
 ## Profiles and processors
 
@@ -46,7 +48,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `visit_summaries`, `Summary`, `x86::decode_summary` | `va_scan` | `decoder::scan` | `Decoder.scan` | |
 | `checkpoint_at`, `Decoder::seek`, `Fault` | `va_seek` | `decoder::seek` | `Decoder.seek` | |
 | `diagnose`, `Diagnostic` | `va_diagnose` | `decoder::diagnose` | `diagnose`, `Decoder.diagnose` | |
-| `Snapshot`, `Decoded::replay` | the record borrows its bytes | Partial: owned buffer, no `replay` | `Instruction.replay` | |
+| `Snapshot`, `Decoded::replay` | the record borrows its bytes | `instruction::replay` over an owned buffer | `Instruction.replay` | Added in the closing round. Replay returns `VA_CONTEXT` without source bytes or at another IP. |
 | `visit` | – | – | – | Rust-only: a closure over borrowed views. `va_batch` returns the same records. |
 | `NativeDecoder`, `NativeView`, `backend`, `Step` | – | – | – | Rust-only: runtime-dispatched borrowed views and a higher-ranked function pointer. The batch calls cover them. |
 
@@ -69,8 +71,8 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Rust | C | C++17 | Python | Notes |
 |---|---|---|---|---|
 | `format`, `format_into`, `format_owned`, `Syntax` | `va_format` | `instruction::format` | `Instruction.format` | |
-| `render`, `render_owned`, `printing::Options`, `Formatted`, tokens and symbols | `va_render` | `instruction::render` | `Instruction.render` | Partial: the bindings take a sorted address table. The Rust resolver also receives the reference kind and switch element. |
-| `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `render_with`, spans with explicit x86 options, is not bound. |
+| `render`, `render_owned`, `printing::Options`, `Formatted`, tokens and symbols | `va_render` | `instruction::render` | `Instruction.render` | The bindings take a sorted address table. A resolver that picks a name by reference kind is the `Resolver` callback, Rust-only below. On x86 and A64 the kind is a target or memory address, never a switch element, and each token reports its role and operand slot. |
+| `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter`, `render_with` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with`, `va_render_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format`, `instruction::render_with` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format`, `Instruction.render(x86=)` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `render_with`, spans with explicit x86 options, was added in the closing round. |
 | `listing::tokens`, `Tokens`, `TokenKind` | – | – | – | Rust-only: lexical tokens are superseded by the semantic `va_token` spans. |
 | `printing::Printer`, `Resolver`, `listing::Display` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |
 | `listing::write_listing`, `with_symbols` | – | – | – | Rust-only: `std::io::Write` and closures. `va_render` covers the output. |
@@ -84,22 +86,23 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `x86::from_code` | `va_exact` on a record with `code` and operands | `instruction(profile, code)` and `exact` | `Instruction.build(...).exact()` | |
 | Edit and decode again | `va_encode` and `va_step` | `instruction::normalized` | `Instruction.normalized` | |
 | `x86::shorten`, `x86::promote`, `x86::set_relative_ip_width` | `va_x86_shorten`, `va_x86_promote`, `va_x86_set_relative_ip_width` | `x86::shorten`, `x86::promote`, `x86::set_relative_ip_width` | `Instruction.x86_shorten`, `x86_promote`, `x86_set_relative_ip_width` | Added in this audit. |
-| `x86::encode_fields` | – | – | – | No: combine `va_encode` with `va_x86_scan_fields` on the output. |
+| `x86::encode_fields` | `va_x86_encode_fields` | `instruction::x86_encode_fields` | `Instruction.x86_encode_fields` | Added in the closing round. The fields arrive in a `va_x86_field_summary` at position zero. |
 
 ## x86 selection and construction
 
 | Rust | C | C++17 | Python | Notes |
 |---|---|---|---|---|
-| `x86::select`, `Mnemonic`, `Modifiers` | `va_x86_select`, `va_x86_select_flags` | `x86::select` | `x86_select`, `X86Modifiers` | |
+| `x86::select`, `Mnemonic`, `Modifiers` | `va_x86_select`, `va_x86_select_flags` | `x86::select` | `x86_select`, `X86Modifiers` | `VA_X86_EVEX` follows the extended `Modifiers::EVEX`: it promotes any operation with an APX EVEX form. |
+| `Mnemonic::of`, `Modifiers::of` | `va_x86_select_query` | `x86::select_query` | `x86_select_query` | Added in the closing round. Returns the selector name and flags that rebuild a decoded scalar record. |
 | `construct.rs` builders: `alu`, `add`, `ccmp`, `ctest`, `mov`, `lea`, `nop`, `ret`, `jump`, `call`, `jcc`, `cmov`, `setcc`, the push and pop pairs, `jmpabs`, `cfcmov`, `cmov_ndd`, `setzu`, `xbegin`, `string`, `x87`, `segment_stack`, `far_call`, `far_jmp`, `far_indirect` | `va_x86_select` by mnemonic | `x86::select` | `x86_select` | One checked selector replaces the per-form builders. |
 | `push_flags`, `pop_flags`, `retf`, `mov_moffs`, `reserved_nop` | `va_x86_push_flags`, `va_x86_pop_flags`, `va_x86_retf`, `va_x86_mov_moffs`, `va_x86_reserved_nop` | same names in `x86::` | `x86_push_flags`, `x86_pop_flags`, `x86_retf`, `x86_mov_moffs`, `x86_reserved_nop` | |
 | `packed`, `evex_packed`, `evex_move`, `evex_compare`, `evex_scalar_fp`, `scalar_fp` | `va_x86_select_vector` | `x86::select_vector` | `x86_select_vector` | Reached by mnemonic and options. |
 | Typed vector and system enums: `Simd0f`, `Simd38`, `Fma`, `Simd3a`, `Evex0f`, `Evex38`, `Bf16`, `Fp16`, `MmxOp`, `Avx10Aux`, `AvxConvert`, `Int4Convert`, `AvxInterleave`, `Bmm`, `SatCvtDs`, `Xop`, `MaskOp`, `Comx`, `MovZxc`, `AmxOp`, `MpxOp`, `MsrOp`, `SystemOp`, `StateOp`, `DescriptorOp`, `KeyLockerOp`, `D3NowOp`, `PadLockOp`, `AceOp` | `va_x86_select`, `va_x86_select_vector`, `va_x86_vector_make` | same | same | Rust-only as typed enums: the bindings use mnemonics and form IDs, which name the same forms. |
 | `select_vector`, `VectorCandidate`, `VectorMnemonic`, `VectorOptions` | `va_x86_select_vector`, `va_x86_vector_candidates`, `va_x86_vector_lookup`, `va_x86_vector_options_query` | `x86::select_vector`, `vector_candidates`, `vector_lookup`, `vector_options_of` | `x86_select_vector`, `x86_vector_candidates`, `x86_vector_implicit_immediate`, `VectorOptions.of` | `VectorIndexStorage` is Rust-only scratch. The C library keeps its own index. |
 | `VectorForm` (AVX10, ACE, AMX-AVX512), `evex_options`, `bfly_control`, `bsr_access`, `ace_*` | `va_x86_vector_at`, `va_x86_vector_query`, `va_x86_vector_make` | `x86::vector_at`, `vector_query`, `vector_make` | `x86_vector_forms`, `x86_vector_info`, `VectorForm.build` | |
-| Knights Corner `KncForm`, `MvexOptions` | `va_x86_knc_at`, `va_x86_knc_query`, `va_x86_knc_make` | `x86::knc_at`, `knc_query`, `knc_make` | `x86_knc_forms`, `x86_knc_info`, `KncForm.build` | |
-| `Register` constructors | `va_x86_gpr`, `_high8`, `_st`, `_mm`, `_xmm`, `_ymm`, `_zmm`, `_opmask`, `_tmm`, `_cr`, `_dr`, `_tr`, `_bnd`, `_segment`, `_bsr0` | same names in `x86::` | `x86_gpr` and the other constructors | Partial: `Register::bits`, `is_*` and `RegisterClass::of` are not bound. `va_x86_op_kind` reports classes per form. |
-| `x86_asm::Assembler` | `va_item` arrays and `va_check_item` | `x86::assembler` | `X86Assembler` | The typed `jcc`, `call`, `sub` and `cmp` helpers are mnemonic calls in C++ and Python. |
+| Knights Corner `KncForm`, `MvexOptions`, `select_knc` | `va_x86_knc_at`, `va_x86_knc_query`, `va_x86_knc_make`, `va_x86_select_knc` | `x86::knc_at`, `knc_query`, `knc_make`, `select_knc` | `x86_knc_forms`, `x86_knc_info`, `KncForm.build`, `x86_select_knc` | Selection by published name was added in the closing round. |
+| `Register` constructors, `Register::bits`, `index`, `high_byte`, `is_*`, `RegisterClass::of` | `va_x86_gpr`, `_high8`, `_st`, `_mm`, `_xmm`, `_ymm`, `_zmm`, `_opmask`, `_tmm`, `_cr`, `_dr`, `_tr`, `_bnd`, `_segment`, `_bsr0`, `va_x86_register_query` | same names in `x86::`, `x86::register_info` | `x86_gpr` and the other constructors, `x86_register_info` | The register query was added in the closing round. Each `is_*` predicate is a `VA_X86_CLASS_*` value. |
+| `x86_asm::Assembler`, `emit_vector`, `emit_knc` | `va_item` arrays and `va_check_item` | `x86::assembler`, `emit_vector`, `emit_knc` | `X86Assembler`, `vector`, `knc` | The typed `jcc`, `call`, `sub` and `cmp` helpers are mnemonic calls in C++ and Python. |
 | `Argument`, `Arguments` | – | – | – | Rust-only: generic argument traits. |
 
 ## x86 per-form metadata
@@ -121,12 +124,12 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `assemble_with_pairs`, `PagePair`, `PageTarget` | `va_layout_pairs`, `va_page_pair` | `assemble_with_pairs`, `page_pair` | `assemble(pairs=)`, `PagePair` | `PagePair::address` is not bound. |
 | `Block`, `Statement`, `Label`, `Failure` | `va_block`, `va_item`, `va_result.statement` | `block`, `item` | `Block`, `Reference`, `Bind`, `Align`, `Label` | |
 | `BranchPolicy`, `Expansion` | `va_branch_policy`, `va_expansion` | same enums | `BranchPolicy`, `Expansion` | |
-| `Mapping` | `va_mapping` | `mapping` | `Mapping` | Partial: `expansion` is reported on each part record because `va_mapping` is frozen. |
+| `Mapping` | `va_mapping` | `mapping` | `Mapping` | `expansion` is reported on each part record (`va_record.expansion`, `Part.expansion`) because `va_mapping` is frozen. |
 | `Record`, `Part`, `Fixup`, `PartKind`, `FieldKind`, `visit_layout*`, `layout_record_count` | `va_layout_options.records`, `va_record` | `result.records` | `Assembly.parts`, `Assembly.fixups` | The visitor closure is replaced by a record array. |
 | `a64_veneer_info`, `A64Veneer` | `va_a64_veneer_info` | `a64_veneer_info` | `a64_veneer_info` | |
 | `BlockAssembler`, `Builder` | `va_check_item` per item | `detail::block_builder` | `Assembler` | Python checks reference slots itself instead of calling `va_check_item`. |
 | `map_offset`, `CodeBlock::map_offset` | `va_map_offset`, `va_stream_map_offset` | `map_offset`, `stream_map_offset` | `Assembly.map_offset`, `Assembly.map_stream_offset` | Added in this audit. |
-| `relocate`, `relocate_with`, `relocate_with_pairs`, `relocate_owned*`, `CodeBlock::decode_in` | – | – | – | No one-call form. Decode with `va_batch` and pass the records to `va_layout_pairs`, which keeps their source spans. |
+| `relocate`, `relocate_with`, `relocate_with_pairs`, `relocate_owned*`, `CodeBlock`, `CodeBlock::decode_in` | `va_relocate`, `va_code_block` | `relocate`, `code_block` | `relocate`, `CodeBlock` | Added in the closing round. The library decodes each stream with `CodeBlock::decode_in` and returns the outputs of `va_layout_pairs`. `va_batch` gives the decoded records. |
 | `varcha_layout::Engine`, `prepare`, `layout`, `resolve`, `lookup_label` | – | – | – | Rust-only: engine internals behind `assemble`. |
 
 ## x86 effects and queries
@@ -137,17 +140,19 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `flags`, `flags_for`, `CpuProfile`, `FlagInfo` | `va_x86_details` | `instruction::x86_details` | `Instruction.x86_details`, `X86CPU` | |
 | `flags_with`, `FlagInputs`, observations | `va_x86_observe`, `_observe_result`, `_observe_operand` | `x86_observe`, `x86_observe_result`, `x86_observe_operand` | `Instruction.x86_observe` | |
 | `double_shift_overflow`, `_cl` | `va_x86_double_shift_overflow`, `_cl` | yes | `x86_double_shift_overflow` | |
-| `condition`, `conditional_effects`, `conditional_compare` | `va_x86_conditional` | `x86_conditional` | `x86_conditional` | Partial: `Condition::inverse`, `condition_reads` and `width` are not bound. |
+| `condition`, `conditional_effects`, `conditional_compare`, `Condition::inverse`, `condition_reads`, `width` | `va_x86_conditional`, `va_x86_traits.condition`, `condition_reads`, `operand_bits` | `x86_conditional`, `instruction::x86_traits`, `x86::inverse` | `x86_conditional`, `X86Traits.condition`, `inverse_condition`, `condition_reads`, `operand_bits` | The inverse of condition code `c` is `c ^ 1`. |
 | `conditional_move_effects` | `va_x86_conditional_move` | yes | yes | |
 | `usage`, `usage_with_stack`, `usage_with_repeat` | `va_x86_usage`, `_with_stack`, `_with_repeat` | `x86_usage`, `x86_usage_with_repeat` | `x86_usage` | The visitor is replaced by an array. |
 | `virtual_address`, `masked_memory_use`, `mvex_masked_memory_use`, `bit_string_use` | `va_x86_virtual_address`, `va_x86_masked_memory_use`, `va_x86_mvex_masked_memory_use`, `va_x86_bit_string_use` | yes | yes | |
 | `cpuid::requirements`, `requirements_for` | `va_x86_cpuid`, `va_x86_cpuid_for` | `x86_cpuid` | `x86_cpuid` | `Requirements::evaluate` is Rust-only: it takes a closure. `X86CpuidTest.matches` covers it. |
 | `diagnostics`, `diagnostics_with`, `hint_status`, `hle` | `va_x86_diagnose`, `va_x86_diagnose_with` | `x86_diagnostics` | `x86_diagnostics` | |
 | `string_info`, `padlock_info_for`, `d3now_op`, `legacy38_implicit` | `va_x86_string_query`, `va_x86_padlock_query_for`, `va_x86_d3now_query`, `va_x86_legacy38_implicit` | yes | yes | |
-| `x87_condition`, `x87_stack` | `va_x87_condition`, `va_x87_stack` | yes | yes | |
+| `x87_condition`, `x87_stack`, `x87_state`, `X87State` | `va_x87_condition`, `va_x87_stack`, `va_x87_state_query` | yes, `instruction::x87_state` | yes, `Instruction.x87_state` | The state query was added in the closing round. |
+| `audit::audit`, `Audit`, `Category`, `Coverage`, `Source`, `Gap` | `va_x86_audit`, `va_x86_effect_audit` | `instruction::x86_audit` | `Instruction.x86_audit`, `X86EffectAudit` | Added in the closing round. |
+| `mxcsr`, `Mxcsr`, `MXCSR_*` | `va_x86_mxcsr_query`, `VA_X86_MXCSR_*` | `instruction::x86_mxcsr` | `Instruction.x86_mxcsr`, `X86MxcsrFlag` | Added in the closing round. |
 | Decoded modifier bits `NF`, `NDD`, `REX2`, `EVEX`, `LOCK`, `ADDR_OVERRIDE`, `REL_IP_OVERRIDE`, `SEGMENT_MASK`, EVEX decorators, `PPX`, `ZU`, `SCC`, `DFV`, `HINT_*`, `INVALID_ENCODING`, `INVALID_LOCK` | `VA_X86_MOD_*`, `VA_X86_INVALID_LOCK` | same | `X86Decoded` | Added in this audit and asserted against the Rust constants at build time. |
-| Operation classifiers `system_op`, `loaded_segment`, `state_op`, `descriptor_op`, `msr_op`, `mpx_op`, `fixed01_op`, `historical_op`, `cyrix_op`, `key_locker_op`, `is_amx`, `amx_destination_pair` | – | – | – | No. Their effects are in `va_x86_usage` and the CPUID query. |
-| Helpers `far_pointer`, `far_offset_bits`, `is_jmpabs`, `is_xbegin`, `relative_target_bits`, `is_xop`, `is_simd0f`, `address_bits`, `branch_bits` | – | – | – | No. Layout records report fixup widths in `address_bits`. |
+| Operation classifiers `system_op`, `loaded_segment`, `state_op`, `descriptor_op`, `msr_op`, `mpx_op`, `fixed01_op`, `historical_op`, `cyrix_op`, `key_locker_op`, `is_amx`, `amx_destination_pair` | `va_x86_operation` by `va_x86_operation_family`, `va_x86_traits.loaded_segment`, `amx`, `amx_pair` | `instruction::x86_operation`, `x86_traits` | `Instruction.x86_operation`, `X86OperationFamily`, `X86Traits` | Added in the closing round. Each classifier reports its operation's name, which is also its selector. |
+| Helpers `far_pointer`, `far_offset_bits`, `is_jmpabs`, `is_xbegin`, `relative_target_bits`, `is_xop`, `is_simd0f`, `address_bits`, `branch_bits` | `va_x86_traits_query`, `va_x86_relative_target_bits` | `instruction::x86_traits`, `x86_relative_target_bits` | `Instruction.x86_traits`, `x86_relative_target_bits` | Added in the closing round. `relative_target_bits` equals `branch_bits` except on XBEGIN. |
 | `Requirements::evaluate` | – | – | – | Rust-only: closure over register values. |
 
 ## A64 selection and catalogs
@@ -156,7 +161,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 |---|---|---|---|---|
 | `arm::select` | `va_arm_select` | `arm::select` and operand helpers | `arm_select` | |
 | `arm::select_with`, `Addressing` | `va_arm_select_with`, `va_arm_addressing` | `arm::select_with`, `plain`, `pre_index`, `post_index`, `index`, `assembler::emit_with` | `arm_select(addressing=)`, `ArmAddressing`, `ArmAssembler.instruction(addressing=)` | Added in this audit. |
-| `arm_asm::Assembler` and its typed `Gpr`, `Addend`, `Condition` helpers | `va_item` arrays | `arm::assembler` | `ArmAssembler` | Partial: the typed helpers are mnemonic calls in C++ and Python. |
+| `arm::select_arranged`, `Arrangement`, `Arrangement::of` | `va_arm_select_arranged`, `va_arm_arrangement`, `va_arm_arrangement_query` | `arm::select_arranged`, `elements`, `uniform`, the `with_*` helpers, `assembler::emit_arranged`, `instruction::arm_arrangement` | `arm_select_arranged`, `ArmArrangement`, `ArmAssembler.arranged`, `Instruction.arm_arrangement` | Added in the closing round. |
+| `ScalableIndex`, `ScalableIndexStorage` | `va_arm_scalable_forms` | `arm::scalable_forms` | `arm_scalable_forms` | Added in the closing round. `ScalableIndexStorage` is Rust-only scratch. The C library keeps its own index, as for the x86 vector catalog. |
+| `arm_asm::Assembler`, `literal` and its typed `Gpr`, `Addend`, `Condition` helpers | `va_item` arrays | `arm::assembler`, `literal` | `ArmAssembler`, `literal` | `literal` was added in the closing round. The typed helpers are mnemonic calls in C++ and Python, as for x86. |
 | `integer::forms`, `Form::assemble` | `va_arm_integer_at`, `va_arm_integer_make` | yes | `arm_integer_forms`, `ArmIntegerForm.make` | |
 | `integer::Form::of`, `from_code` | `va_arm_integer_from_code` | `arm_integer_from_code` | `arm_integer_from_code`, `Instruction.arm_integer_form` | Added in this audit. |
 | `branch64::forms`, `Form::assemble`, `compare` | `va_arm_branch64_at`, `_make`, `va_arm_compare_branch` | yes | `arm_branch64_forms`, `ArmBranch64Form.make`, `arm_compare_branch` | |
@@ -164,7 +171,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `crypto::forms`, `Op::from_code`, `name`, `feature`, `operation` | `va_arm_crypto_at`, `va_arm_crypto_from_code` | `arm_crypto_at`, `arm_crypto_from_code` | `arm_crypto_forms`, `arm_crypto_from_code`, `Instruction.arm_crypto_form` | Added in this audit. |
 | `crypto::assemble`, `simd::assemble`, saturating and FP conversion ops | `va_arm_crypto_make`, `va_arm_simd_make`, `va_arm_saturation_make`, `va_arm_fp_conversion_make` | yes | yes, `ArmCryptoForm.make` | |
 | `load::forms`, `Op::example`, `assemble`, `resolve_address` | `va_arm_load_at`, `_make`, `_address` | yes | `arm_load_examples`, `arm_load_make`, `Instruction.arm_load_address` | |
-| `load::Op::single`, `pair`, `literal` | via `va_arm_select_with` | via `arm::select_with` | via `arm_select(addressing=)` | Partial: typed transfer selectors are reached by name and addressing. |
+| `load::Op::single`, `pair`, `literal` | via `va_arm_select_with` and `va_arm_load_make` | via `arm::select_with` | via `arm_select(addressing=)` | The typed transfer selectors return form IDs that the bindings reach by name and addressing or from the load catalog, as for the x86 typed enums. |
 | `ordered`, `atomic`, `lsui`, `rcw`, `fpatomic` catalogs, selectors and builders | `va_arm_ordered_*`, `va_arm_atomic_*`, `va_arm_lsui_*`, `va_arm_rcw_*`, `va_arm_fpatomic_*` | yes | yes | |
 | `mte` | `va_arm_mte_*` (7) | yes | yes | |
 | `mops` including groups and scans | `va_arm_mops_*` (12) | yes, `arm_mops_stream` | yes, `ArmMopsSequence` | |
@@ -175,7 +182,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `FpView`, `fp_register`, `fp_immediate`, `simd::scalar::assemble` | `va_arm_fp_register`, `va_arm_fp_identify`, `va_arm_fp_constant`, `va_arm_fp_assemble` | yes | yes | |
 | `simd::mixed` | `va_arm_mixed_*` (7) | yes | yes | |
 | SVE unary, arithmetic, permutation, transfer, integer, FP and extra catalogs, `sve::assemble`, registers and kinds | `va_arm_sve_*` | yes | yes | |
-| `sve::float` and `Element` typed selectors | via `va_arm_sve_fp_at` and `va_arm_sve_make` codes | same | same | Partial in all three: reached through the catalogs. |
+| `sve::float` and `Element` typed selectors | `va_arm_select_arranged`, or `va_arm_sve_fp_at` and `va_arm_sve_make` codes | `arm::select_arranged` | `arm_select_arranged` | Selection by name and element arrangement reaches every SVE and SME form, so the typed element selectors are covered. |
 | SVE `movprfx` | `va_arm_movprfx_*` (4) | yes | yes | |
 | SME tile, outer, array and transfer catalogs, `sme::assemble`, `tile` | `va_arm_sme_*` | yes | yes | |
 | `apple::assemble`, `apple::operation`, `AmxOp` | `va_arm_amx_make`, `va_arm_amx_query` | `arm_amx_make`, `instruction::arm_amx_operation` | `arm_amx_make`, `Instruction.arm_amx_operation`, `ArmAmxOp` | Added in this audit. |
@@ -203,12 +210,12 @@ A64 has no per-form metadata query comparable to `x86::op_info` in Rust. Each fa
 | `atomic::info`, `ordered`, `lsui`, `rcw`, `fpatomic`, `mte`, `mops`, `pauth` queries | the matching `_query` calls | yes | yes | |
 | `apple::operation`, `transfer`, `AmxOp::effects` | `va_arm_amx_effects`, `va_arm_amx_transfer` | yes | yes | |
 | `system::Register` lookups | `va_arm_system_register*` | yes | yes | |
-| `sme::tile_index`, `accepts_length` | – | – | – | No. Low priority helpers. |
+| `sme::tile_index`, `accepts_length` | `va_arm_sme_tile_index`, `va_arm_sme_accepts_length` | `arm_sme_tile_index`, `instruction::arm_sme_accepts_length` | `arm_sme_tile_index`, `Instruction.arm_sme_accepts_length` | Added in the closing round. |
 
-## Remaining gaps
+## Remaining differences
 
-1. One-call relocation (`relocate*`, `CodeBlock::decode_in`). The composition through `va_batch` and `va_layout_pairs` gives the same result.
-2. x86 operation classifiers and small helpers (`system_op`, `msr_op`, `mpx_op`, `far_pointer`, `is_jmpabs` and others), `Register` introspection and `encode_fields`.
-3. The SME `tile_index` and `accepts_length` helpers.
-4. The Rust render resolver's reference kind and switch element.
-5. Typed assembler helpers in C++ and Python, which use mnemonics instead.
+No capability is partly bound or missing. The bound rows keep these documented differences:
+
+1. The bindings name addresses through a sorted table. The `Resolver` callback, which also sees the reference kind, stays Rust-only with the other trait objects.
+2. Typed Rust selectors and helpers (the x86 vector and system enums, the A64 load selectors and the `Gpr`, `Addend` and `Condition` assembler helpers) are mnemonic or form-ID calls in C++ and Python.
+3. `PagePair::address`, `Inst::set_operand`, `InstFormatter`'s per-form cache and `Requirements::evaluate` stay Rust-only, as their rows note.

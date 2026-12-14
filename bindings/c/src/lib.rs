@@ -1309,14 +1309,15 @@ unsafe fn decode_stream<'a>(
         ip: s.ip,
         base: s.base,
     };
-    // Start from a size estimate. A short slot array reports the exact count.
-    let estimate = if stream.profile.target == e::Target::Arm {
-        s.len / 4
+    // A64 words give the exact count. For x86 start small: a short slot
+    // array reports the exact count, so memory never exceeds the result.
+    let mut slots = if stream.profile.target == e::Target::Arm {
+        s.len / 4 + 1
     } else {
-        s.len / 2
-    } + 1;
-    let mut slots = estimate;
+        (s.len / 2 + 1).min(4096)
+    };
     loop {
+        statements.truncate(start);
         statements
             .try_reserve_exact(slots)
             .map_err(|_| fail(start, e::Error::Scratch(slots)))?;

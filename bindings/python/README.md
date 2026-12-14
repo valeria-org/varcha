@@ -143,7 +143,7 @@ Use `x86_mnemonics()` for canonical selector names and `x86_select(name, *operan
 
 For [opcode-qualified forms](../../backends/x86/SCALAR-SELECT.md#opcode-qualified-selectors), `x86_select("reservednop_0f1f", x86_gpr(0, 32), x86_gpr(3, 32))` builds `0F 1F D8` under the default profile. The `x86_reserved_nop` helper still requires `force-reserved-nop`. Select a Cyrix encoding such as `undoc_d9d7` with the `cyrix-fpu` feature in a legacy profile. Bare `reservednop` and `undoc` names remain ambiguous.
 
-For [alternate shift encodings](../../backends/x86/SCALAR-SELECT.md#alternate-immediate-and-shift-encodings), `x86_select("sal_r6", x86_gpr(0, 32), 1, flags=X86Modifiers.FULL_IMMEDIATE)` emits `C1 F0 01`. Add `X86Modifiers.EVEX` to force EVEX on supported APX Group 2 shifts and rotates. Other scalar operations reject that flag. Use `test_r1` to select the alternate TEST immediate and `add_82` or the corresponding ALU name in legacy mode for a byte immediate.
+For [alternate shift encodings](../../backends/x86/SCALAR-SELECT.md#alternate-immediate-and-shift-encodings), `x86_select("sal_r6", x86_gpr(0, 32), 1, flags=X86Modifiers.FULL_IMMEDIATE)` emits `C1 F0 01`. Add `X86Modifiers.EVEX` to request the APX EVEX encoding of any operation that has one, like the `{evex}` pseudo prefix. Operations without an EVEX form raise `Status.OPERAND`. Use `test_r1` to select the alternate TEST immediate and `add_82` or the corresponding ALU name in legacy mode for a byte immediate.
 
 Select x87 registers with `x86_st(0)` through `x86_st(7)`, relative to TOP. The [scalar selector](../../backends/x86/SCALAR-SELECT.md) accepts x87 operations and one segment override on an explicit memory operand. Use a memory width in bits to choose a format.
 
@@ -237,6 +237,26 @@ assert info.flags & v.X86OpFlags.BROADCAST and info.broadcast_bits == 32
 assert info.operands[2].kind is v.X86OperandKind.REGISTER_OR_MEMORY
 assert info.code in v.x86_forms(p)
 sample = v.x86_representative(p, info.code, v.X86OperandShape.MEMORY)
+```
+
+## Rebuild x86 records and query their effects
+
+`x86_select_query(i)` returns the `x86_select` name and `X86Modifiers` that rebuild a decoded scalar instruction, or `None` for SIMD and Knights Corner forms. `x86_select_knc` selects a Knights Corner form by name. `Instruction.x86_audit()` names the query that reports each effect category, `x86_mxcsr()` and `x87_state()` give MXCSR and x87 control, tag and status uses, `x86_traits()` gives far pointers, loaded segments, condition codes and widths, and `x86_operation(family)` runs one operation classifier. `x86_encode_fields(ip)` encodes and describes the new byte spans.
+
+```python
+from varcha import (Profile, Target, X86EffectSource, X86OperationFamily, decode, x86_select,
+                    x86_select_query)
+
+p = Profile.default(Target.X86)
+lock = decode(p, bytes.fromhex("f0480fb10b"))
+name, flags = x86_select_query(lock)
+assert x86_select(name, *lock.operands, flags=flags).encode() == lock.bytes
+addps = decode(p, bytes.fromhex("0f58c1"))
+assert addps.x86_audit().mxcsr.source is X86EffectSource.MXCSR and addps.x86_mxcsr().daz
+assert decode(p, bytes.fromhex("7400")).x86_traits().condition_reads == 0x40
+assert decode(p, bytes.fromhex("0f30")).x86_operation(X86OperationFamily.SYSTEM) == "wrmsr"
+wire, fields = decode(p, bytes.fromhex("488b0510000000")).x86_encode_fields(0x1000)
+assert wire.hex() == "488b0510f0ffff" and fields.displacement == (3, 4)
 ```
 
 ## AVX10 and ACE forms
@@ -471,6 +491,28 @@ assert fadd.arm_audit().fp_status.source is ArmEffectSource.FP_CONTROLS
 assert fadd.arm_streaming() is ArmStreaming.REQUIRES_FA64
 ```
 
+## A64 selection by element arrangement
+
+A Z, P or ZA register carries no element size. `arm_select_arranged` selects an SVE or SME form by name, operands and an `ArmArrangement` of the suffixes that assembly writes. Build one with `ArmArrangement.uniform(bits)` or `ArmArrangement.elements(*bits)` and add a predicate qualifier, shift, register lists, ZA group, view, orientation or extend with the `with_*` methods. `Instruction.arm_arrangement()` recovers the arrangement of a form, `arm_scalable_forms(name)` lists form IDs, and `ArmAssembler.arranged` and `ArmAssembler.literal` add arranged forms and PC-relative literal loads to a block.
+
+```python
+from varcha import ArmArrangement, ArmAssembler, ArmSvePolicy, Operand, Profile, Target, arm_p, arm_select_arranged, arm_x, arm_z
+
+sve = Profile.named(Target.ARM, "a64-sve")
+add = arm_select_arranged("add", arm_z(0), arm_z(1), arm_z(2), arrangement=ArmArrangement.uniform(32), profile=sve)
+assert add.format() == "add z0.s, z1.s, z2.s"
+shape = ArmArrangement.elements(32).with_predicate(ArmSvePolicy.MERGE).with_shift(8)
+mov = arm_select_arranged("cpy", arm_z(0), arm_p(1), Operand.signed(5), arrangement=shape, profile=sve)
+assert mov.arm_arrangement().shift == 8
+code = ArmAssembler(sve)
+datum = code.label()
+code.literal("ldr", arm_x(1), datum)
+code.instruction("ret")
+code.bind(datum)
+code.data(bytes(8))
+assert code.assemble(0x1000).data[:4] == bytes.fromhex("41000058")
+```
+
 ## A64 branch veneers
 
 Choose `BranchPolicy.A64_VENEER_IP0` or `A64_VENEER_IP1` only if X16 or
@@ -526,6 +568,18 @@ assert image.mappings[1].group_index == 1
 An integer target in `PagePair(index, address, addend)` stays absolute.
 Use `PagePair.source(index, old_ip, addend)` to follow an original instruction
 start across relocation. Both addends default to zero. See the [Arm guide](../../backends/arm/PAGE_PAIRS.md).
+
+## Relocate streams in one call
+
+`relocate` decodes each `CodeBlock(profile, data, ip, base)` and lays its instructions out at the new base, as `assemble` does with decoded blocks. Page pairs count decoded instructions across all streams.
+
+```python
+from varcha import CodeBlock, Profile, Target, relocate
+
+p = Profile.default(Target.X86)
+moved = relocate([CodeBlock(p, bytes.fromhex("90eb00c3"), 0x1000, 0x2000)])
+assert moved.data.hex() == "90eb00c3" and moved.mappings[1].source_ip == 0x1001
+```
 
 ## A64 memory copy and set
 
