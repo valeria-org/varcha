@@ -75,12 +75,16 @@ struct Plain {
 }
 
 impl CompactDecoder {
+    /// A decoder for `profile`. Returns
+    /// [`Error::Profile`](varcha_core::Error::Profile) when
+    /// [`check_profile`](crate::check_profile) rejects the profile.
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check(profile)?;
         Ok(Self { profile })
     }
 
+    /// The validated profile this decoder reads with.
     pub const fn profile(&self) -> Profile {
         self.profile
     }
@@ -407,6 +411,8 @@ impl CompactDecoder {
         })
     }
 
+    /// The index entry of the instruction at the start of `bytes`, as
+    /// [`summary_at`](Self::summary_at) at position zero.
     #[inline]
     pub fn summary(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Summary> {
         self.summary_at(bytes, ip, 0, final_input)
@@ -1220,36 +1226,49 @@ fn initial_fields(prefixes: u8, offset: u8) -> Fields {
 }
 
 impl<'a> CompactInstruction<'a> {
+    /// The profile of the decoder that read this instruction.
     pub const fn profile(&self) -> &'a Profile {
         self.profile
     }
+    /// Form ID.
     pub const fn code(&self) -> u32 {
         self.code
     }
+    /// The encoded bytes of this instruction alone.
     pub const fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
+    /// Address of the first byte.
     pub const fn ip(&self) -> u64 {
         self.ip
     }
+    /// Structural control flow.
     pub const fn flow(&self) -> Flow {
         match self.plan {
             Plan::Plain { flow, .. } | Plan::Replay { flow, .. } => flow,
             Plan::Packed(_) => Flow::Next,
         }
     }
+    /// Decoder modifiers, as in
+    /// [`Instruction::modifiers`](varcha_core::Instruction::modifiers).
     pub const fn modifiers(&self) -> u64 {
         self.modifiers
     }
+    /// Whether the decoding profile supports this form.
     pub const fn is_available(&self) -> bool {
         self.available
     }
+    /// Encoded length in bytes.
     pub const fn len(&self) -> usize {
         self.bytes.len()
     }
+    /// Whether the encoding is empty. A decoded view always holds at
+    /// least one byte.
     pub const fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
+    /// Offset of the final opcode byte within the encoding, after any
+    /// prefixes and map escape bytes.
     pub const fn opcode_offset(&self) -> usize {
         match self.plan {
             Plan::Plain { offset, .. } | Plan::Replay { offset, .. } => offset as usize,
@@ -1257,6 +1276,7 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
+    /// The index entry of this instruction at stream `position`.
     #[inline]
     pub fn summary(&self, position: usize) -> Summary {
         Summary {
@@ -1270,6 +1290,7 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
+    /// Mnemonic in lower case.
     pub fn mnemonic(&self) -> &'static str {
         match self.plan {
             Plan::Plain { .. } => self.plain_name(),
@@ -1611,9 +1632,6 @@ fn project<'a, T>(
     out
 }
 
-// Sign extensions in the plain cache, the repeat-selected bit counts and
-// the in-place alignment and LOCK heads, against the general reader for
-// complete windows and every cut, in each mode and feature profile.
 // The lookup table names the same registers as the general reader.
 #[cfg(test)]
 #[test]
@@ -1631,6 +1649,9 @@ fn register_ids_match_the_register_fields() {
     }
 }
 
+// Sign extensions in the plain cache, the repeat-selected bit counts and
+// the in-place alignment and LOCK heads, against the general reader for
+// complete windows and every cut, in each mode and feature profile.
 #[cfg(test)]
 #[test]
 fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
