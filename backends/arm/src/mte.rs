@@ -287,23 +287,33 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     Some(select(w)?.map(|op| op.apply(i, w)))
 }
 
+/// The form ID, modifiers and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    Some(select(w)?.map(|op| {
+        let (modifiers, available) = op.head(p, w);
+        a64::base::Head::extended(op.code(), modifiers, available)
+    }))
+}
+
 impl Op {
+    fn head(self, p: &Profile, w: u32) -> (u64, bool) {
+        // Arm marks the ADDG and SUBG op3 as (0)(0), distinct from fixed
+        // zero. Leave the original bits in the replay bytes only.
+        if matches!(self, Addg | Subg) && w & 0xc000 != 0 {
+            return (self.modifiers() | MTE_SBZ, false);
+        }
+        (self.modifiers(), self.enabled(*p))
+    }
+
     fn apply(self, i: &mut Instruction<'_>, w: u32) {
         let t = w & 31;
         let base = gp(w >> 5 & 31, true, true);
         let m = w >> 16 & 31;
         let code = self.code();
         let name = self.name();
-        i.available = self.enabled(i.profile);
-        i.modifiers = self.modifiers();
+        (i.modifiers, i.available) = self.head(&i.profile, w);
         match self {
             Addg | Subg => {
-                // Arm marks op3 as (0)(0), distinct from fixed zero.
-                // Leave the original bits in the replay bytes only.
-                if w & 0xc000 != 0 {
-                    i.modifiers |= MTE_SBZ;
-                    i.available = false;
-                }
                 let offset = (w >> 16 & 63) << 4;
                 set(
                     i,

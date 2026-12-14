@@ -23,10 +23,35 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     forms::identify(w).map(|form| form.apply(i, w))
 }
 
+/// The form ID, modifiers, flow and availability of [decode], without
+/// operands.
+pub(super) fn brief(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    if w & 0xffff_e000 == 0xdac1_2000 && w >> 5 & 31 != 31 {
+        return Some(Err(Error::Invalid));
+    }
+    Some(Ok(forms::identify(w)?.head(p, w)))
+}
+
 impl Form {
     pub(super) fn overlap(self, dest: Operand<'_>, base: u16) -> bool {
         // With field value 31 the operands denote different registers (XZR and SP).
         self.writeback() && dest == Reg(base)
+    }
+
+    fn head(self, p: &Profile, w: u32) -> a64::base::Head {
+        let mut available = enabled(*p, self.feature());
+        let (modifiers, flow) = match self.shape {
+            ReturnLabel | Return | ReturnReg | Exception => (0, Flow::Return),
+            BranchZero | Branch if w & (1 << 21) != 0 => (LINK, Flow::Call),
+            BranchZero | Branch => (0, Flow::Indirect),
+            Load => {
+                let rd = Reg(a64::gp(w & 31, true, false));
+                available &= !self.overlap(rd, a64::gp(w >> 5 & 31, true, true));
+                (if self.writeback() { WRITEBACK } else { 0 }, Flow::Next)
+            }
+            _ => (0, Flow::Next),
+        };
+        a64::base::Head::extended(self.code, modifiers, available).with_flow(flow)
     }
 
     fn apply(self, i: &mut Instruction<'_>, w: u32) -> Result<()> {
@@ -35,7 +60,10 @@ impl Form {
         let rn = reg(5, false);
         let code = self.code;
         let name = self.name;
-        i.available = enabled(i.profile, self.feature());
+        let head = self.head(&i.profile, w);
+        i.available = head.available();
+        i.modifiers |= head.modifiers;
+        i.flow = head.flow();
         match self.shape {
             Pointer => set(i, code, name, &[rd, reg(5, true)], 3, 1),
             Unary => set(i, code, name, &[rd], 1, 1),
@@ -45,23 +73,9 @@ impl Form {
             AuthLabel | ReturnLabel => {
                 let delta = u64::from(w >> 5 & 0xffff) * 4;
                 set(i, code, name, &[To(i.ip.wrapping_sub(delta))], 0, 0);
-                if self.shape == ReturnLabel {
-                    i.flow = Flow::Return;
-                }
             }
-            BranchZero | Branch => {
-                if self.shape == BranchZero {
-                    set(i, code, name, &[rn], 1, 0);
-                } else {
-                    set(i, code, name, &[rn, reg(0, true)], 3, 0);
-                }
-                if w & (1 << 21) != 0 {
-                    i.flow = Flow::Call;
-                    i.modifiers |= LINK;
-                } else {
-                    i.flow = Flow::Indirect;
-                }
-            }
+            BranchZero => set(i, code, name, &[rn], 1, 0),
+            Branch => set(i, code, name, &[rn, reg(0, true)], 3, 0),
             Return | ReturnReg | Exception => {
                 if self.shape == ReturnReg {
                     set(i, code, name, &[rd], 1, 0);
@@ -71,14 +85,9 @@ impl Form {
                 if self.shape == Exception {
                     i.effects.written = NZCV;
                 }
-                i.flow = Flow::Return;
             }
             Load => {
                 let base = a64::gp(w >> 5 & 31, true, true);
-                i.available &= !self.overlap(rd, base);
-                if self.writeback() {
-                    i.modifiers |= WRITEBACK;
-                }
                 let scaled = (w >> 12 & 511) | (w >> 13 & 512);
                 let m = memory(base, sign(scaled, 10) * 8, 64);
                 set(i, code, name, &[rd, Mem(m)], 2, 1);

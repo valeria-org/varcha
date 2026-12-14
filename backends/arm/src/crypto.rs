@@ -295,6 +295,13 @@ fn retain_disabled(p: Profile) -> bool {
     p.mode == 64 || p.extensions_hi & R_PROFILE != 0
 }
 
+/// The A64 form ID and availability of [decode], without operands.
+pub(crate) fn brief(p: &Profile, w: u32) -> Option<a64::base::Head> {
+    let op = lookup64(w)?;
+    let available = p.options & op.feature() != 0;
+    Some(a64::base::Head::extended(op.0, 0, available))
+}
+
 pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     let op = lookup(i.profile, w)?;
     if i.profile.options & op.feature() == 0 {

@@ -18,14 +18,14 @@ pub(super) enum Immediate {
 /// The groups in which [lookup] can find a form: ADR, the logical
 /// immediates, EXT, the 256-bit permutations, SPLICE, the broadcasts and
 /// table lookups, packed predicates and the quadword permutations.
+/// Every mask includes the top byte, so the tests combine without branches.
 #[inline]
 pub(super) fn candidate(w: u32) -> bool {
-    match w >> 24 {
-        0x04 => is_adr(w),
-        0x05 => is_mask(w) || w & 0xff20_c000 == 0x0520_0000 || w & 0xff3e_e000 == 0x052c_8000,
-        0x44 => w & 0xff20_e000 == 0x4400_e000,
-        _ => false,
-    }
+    is_adr(w)
+        | is_mask(w)
+        | (w & 0xff20_c000 == 0x0520_0000)
+        | (w & 0xff3e_e000 == 0x052c_8000)
+        | (w & 0xff20_e000 == 0x4400_e000)
 }
 
 pub(super) fn is_mask(w: u32) -> bool {

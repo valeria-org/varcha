@@ -142,11 +142,11 @@ impl Form {
             return None;
         }
         let head = a64::base::select(&A64, code).ok()??;
-        if head.code != code {
+        if head.code() != code {
             return None;
         }
         Some(Self {
-            name: head.kind.name(code),
+            name: head.kind().name(code),
             code,
             shape: Base,
             feature: 0,
@@ -212,101 +212,113 @@ impl Form {
 }
 
 const MINMAX: [&str; 4] = ["smax", "umax", "smin", "umin"];
+// Every test fixes bits of the top byte. The arms keep their order, and
+// each lists the top bytes that its test can match, so a word meets only
+// the tests of its own byte.
 fn describe(w: u32) -> Option<Form> {
     let x = w >> 31 != 0;
-    let (shape, mask, name, feature) = if w >> 16 == 0 {
-        (Trap, 0xffff_0000, "udf", 0)
-    } else if w >> 24 == 0xd4 {
-        let mask = 0xffe0_001f;
-        let name = match w & mask {
-            0xd400_0001 => "svc",
-            0xd400_0002 => "hvc",
-            0xd400_0003 => "smc",
-            0xd420_0000 => "brk",
-            0xd440_0000 => "hlt",
-            _ => return None,
-        };
-        (Trap, mask, name, 0)
-    } else if w & 0x7fff_c000 == 0x5ac0_0000 {
-        let n = (w >> 10 & 15) as usize;
-        let name = match n {
-            0 => "rbit",
-            1 => "rev16",
-            2 if x => "rev32",
-            2 => "rev",
-            3 if x => "rev",
-            4 => "clz",
-            5 => "cls",
-            6 => "ctz",
-            7 => "cnt",
-            8 => "abs",
-            _ => return None,
-        };
-        (Unary, 0xffff_fc00, name, if n >= 6 { CSSC } else { 0 })
-    } else if w & 0x1fe0_0000 == 0x0b20_0000 {
-        let name = ["add", "adds", "sub", "subs"][(w >> 29 & 3) as usize];
-        (Extend, 0xffe0_0000, name, 0)
-    } else if let Some(h) = a64::base::conditional_data(w) {
-        return Some(Form {
-            name: h.kind.name(w),
-            feature: 0,
-            shape: if h.kind == a64::base::Kind::Select {
-                Select
-            } else {
-                Compare
-            },
-            code: h.code,
-        });
-    } else if w & 0xbfe0_e000 == 0x9a00_2000 {
-        (
+    let (shape, mask, name, feature) = match w >> 24 {
+        0x00 if w >> 16 == 0 => (Trap, 0xffff_0000, "udf", 0),
+        0xd4 => {
+            let mask = 0xffe0_001f;
+            let name = match w & mask {
+                0xd400_0001 => "svc",
+                0xd400_0002 => "hvc",
+                0xd400_0003 => "smc",
+                0xd420_0000 => "brk",
+                0xd440_0000 => "hlt",
+                _ => return None,
+            };
+            (Trap, mask, name, 0)
+        }
+        0x5a | 0xda if w & 0x7fff_c000 == 0x5ac0_0000 => {
+            let n = (w >> 10 & 15) as usize;
+            let name = match n {
+                0 => "rbit",
+                1 => "rev16",
+                2 if x => "rev32",
+                2 => "rev",
+                3 if x => "rev",
+                4 => "clz",
+                5 => "cls",
+                6 => "ctz",
+                7 => "cnt",
+                8 => "abs",
+                _ => return None,
+            };
+            (Unary, 0xffff_fc00, name, if n >= 6 { CSSC } else { 0 })
+        }
+        0x0b | 0x2b | 0x4b | 0x6b | 0x8b | 0xab | 0xcb | 0xeb if w & 0x1fe0_0000 == 0x0b20_0000 => {
+            let name = ["add", "adds", "sub", "subs"][(w >> 29 & 3) as usize];
+            (Extend, 0xffe0_0000, name, 0)
+        }
+        0x1a | 0x3a | 0x5a | 0x7a | 0x9a | 0xba | 0xda | 0xfa
+            if w & 0x3fe0_0800 == 0x1a80_0000 || w & 0x3fe0_0410 == 0x3a40_0000 =>
+        {
+            let h = a64::base::conditional_data(w)?;
+            return Some(Form {
+                name: h.kind().name(w),
+                feature: 0,
+                shape: if h.kind() == a64::base::Kind::Select {
+                    Select
+                } else {
+                    Compare
+                },
+                code: h.code(),
+            });
+        }
+        0x9a | 0xda if w & 0xbfe0_e000 == 0x9a00_2000 => (
             Pointer,
             0xffe0_e000,
             if w >> 30 & 1 == 0 { "addpt" } else { "subpt" },
             CPA,
-        )
-    } else if w & 0xffe0_0000 == 0x9b60_0000 {
-        (
+        ),
+        0x9b if w & 0xffe0_0000 == 0x9b60_0000 => (
             PointerMul,
             0xffe0_8000,
             if w >> 15 & 1 == 0 { "maddpt" } else { "msubpt" },
             CPA,
-        )
-    } else if w & 0xff60_0000 == 0x9b20_0000 {
-        let name =
-            ["smaddl", "smsubl", "umaddl", "umsubl"][((w >> 22 & 2) | (w >> 15 & 1)) as usize];
-        (Long, 0xffe0_8000, name, 0)
-    } else if w & 0xff60_8000 == 0x9b40_0000 {
-        // The parenthesized Ra bits in multiply-high are outside the
-        // operands. Keep the existing canonical form ID for all values.
-        return Some(Form {
-            shape: High,
-            code: w & 0xffe0_0000 | 0x7c00,
-            name: if w >> 23 & 1 == 0 { "smulh" } else { "umulh" },
-            feature: 0,
-        });
-    } else if w & 0x7fe0_f000 == 0x1ac0_6000 {
-        (MinReg, 0xffe0_fc00, MINMAX[(w >> 10 & 3) as usize], CSSC)
-    } else if w & 0x7ff0_0000 == 0x11c0_0000 {
-        (MinImm, 0xfffc_0000, MINMAX[(w >> 18 & 3) as usize], CSSC)
-    } else if w & 0xffe0_7c10 == 0xba00_0400 {
-        (Rotate, 0xffe0_7c10, "rmif", FLAGM)
-    } else if w & 0xffff_bc1f == 0x3a00_080d {
-        (
+        ),
+        0x9b if w & 0xff60_0000 == 0x9b20_0000 => {
+            let name =
+                ["smaddl", "smsubl", "umaddl", "umsubl"][((w >> 22 & 2) | (w >> 15 & 1)) as usize];
+            (Long, 0xffe0_8000, name, 0)
+        }
+        0x9b if w & 0xff60_8000 == 0x9b40_0000 => {
+            // The parenthesized Ra bits in multiply-high are outside the
+            // operands. Keep the existing canonical form ID for all values.
+            return Some(Form {
+                shape: High,
+                code: w & 0xffe0_0000 | 0x7c00,
+                name: if w >> 23 & 1 == 0 { "smulh" } else { "umulh" },
+                feature: 0,
+            });
+        }
+        0x1a | 0x9a if w & 0x7fe0_f000 == 0x1ac0_6000 => {
+            (MinReg, 0xffe0_fc00, MINMAX[(w >> 10 & 3) as usize], CSSC)
+        }
+        0x11 | 0x91 if w & 0x7ff0_0000 == 0x11c0_0000 => {
+            (MinImm, 0xfffc_0000, MINMAX[(w >> 18 & 3) as usize], CSSC)
+        }
+        0xba if w & 0xffe0_7c10 == 0xba00_0400 => (Rotate, 0xffe0_7c10, "rmif", FLAGM),
+        0x3a if w & 0xffff_bc1f == 0x3a00_080d => (
             SetFlags,
             0xffff_fc1f,
             if w >> 14 & 1 == 0 { "setf8" } else { "setf16" },
             FLAGM,
-        )
-    } else {
-        // For these three PSTATE encodings CRm is Should-Be-Zero,
-        // outside the opcode identity. It is not an immediate operand.
-        const MASK: u32 = !0xf00;
-        match w & MASK {
-            0xd500_401f => (Invert, MASK, "cfinv", FLAGM),
-            0xd500_403f => (ToArm, MASK, "xaflag", FLAGM2),
-            0xd500_405f => (FromArm, MASK, "axflag", FLAGM2),
-            _ => return None,
+        ),
+        0xd5 => {
+            // For these three PSTATE encodings CRm is Should-Be-Zero,
+            // outside the opcode identity. It is not an immediate operand.
+            const MASK: u32 = !0xf00;
+            match w & MASK {
+                0xd500_401f => (Invert, MASK, "cfinv", FLAGM),
+                0xd500_403f => (ToArm, MASK, "xaflag", FLAGM2),
+                0xd500_405f => (FromArm, MASK, "axflag", FLAGM2),
+                _ => return None,
+            }
         }
+        _ => return None,
     };
     Some(Form {
         name,
@@ -335,17 +347,18 @@ impl Form {
             Base | Select | Compare => unreachable!("common integer layout"),
             _ => 0,
         };
-        Ok(a64::base::Head {
-            code: self.code,
+        let flow = if self.shape == Trap {
+            Flow::Trap
+        } else {
+            Flow::Next
+        };
+        Ok(a64::base::Head::of(
+            a64::base::Kind::Integer,
+            self.code,
             modifiers,
-            flow: if self.shape == Trap {
-                Flow::Trap
-            } else {
-                Flow::Next
-            },
-            kind: a64::base::Kind::Integer,
-            available: modifiers == 0 && self.enabled(p),
-        })
+            flow,
+            modifiers == 0 && self.enabled(p),
+        ))
     }
 
     pub(super) fn write_operands(self, w: u32, out: &mut [Operand<'_>; 5]) {

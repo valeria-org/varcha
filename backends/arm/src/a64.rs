@@ -113,6 +113,77 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     }
     extended(i, w)
 }
+/// Compact selection of the extension families that follow Advanced SIMD,
+/// SME and SVE in [extended]: the general decoder's form ID, modifiers,
+/// flow and availability, or its error, without the editable record. Each
+/// encoding group tries only the families that can claim its words, in
+/// the order of [extended]. `None` leaves the word to the general reader.
+#[inline(always)]
+pub(super) fn brief(p: &Profile, w: u32) -> Option<Result<base::Head>> {
+    match w >> 25 & 15 {
+        4 | 6 | 12 | 14 => transfer_brief(p, w),
+        // ADDG, SUBG and AUTIASPPC among the immediate operations.
+        8 | 9 => mte::brief(p, w).or_else(|| pauth::brief(p, w)),
+        10 | 11 => control_brief(p, w),
+        // Tag arithmetic, CRC32 and pointer authentication.
+        5 | 13 => mte::brief(p, w)
+            .or_else(|| crypto::brief(p, w).map(Ok))
+            .or_else(|| pauth::brief(p, w)),
+        7 | 15 => crypto::brief(p, w).map(Ok),
+        _ => None,
+    }
+}
+
+// Loads and stores.
+fn transfer_brief(p: &Profile, w: u32) -> Option<Result<base::Head>> {
+    if let Some(head) = lsui::brief(p, w) {
+        return Some(head);
+    }
+    if let Some(form) = ordered::parse(w) {
+        return Some(Ok(form.head(p, w)));
+    }
+    if let Some(form) = rcw::parse(w) {
+        return Some(form.head(p, w));
+    }
+    if let Some(head) = load::brief_special(p, w) {
+        return Some(head);
+    }
+    if atomic::matches(w) {
+        return Some(atomic::brief(p, w));
+    }
+    if fpatomic::matches(w) {
+        return Some(fpatomic::brief(p, w));
+    }
+    if let Some(head) = mte::brief(p, w).or_else(|| mops::brief(p, w)) {
+        return Some(head);
+    }
+    if let Some(head) = pauth::brief(p, w) {
+        return Some(head);
+    }
+    load::matches(w).then(|| load::brief_remaining(p, w))
+}
+
+// Branches, exception generation and system instructions.
+fn control_brief(p: &Profile, w: u32) -> Option<Result<base::Head>> {
+    let system = matches!(w >> 24, 0xd4..=0xd6);
+    if system && let Some(head) = system::brief_extra(p, w) {
+        return Some(head);
+    }
+    if let Some(head) = pauth::brief(p, w) {
+        return Some(head);
+    }
+    if system && let Some(head) = system::brief64(w) {
+        return Some(Ok(head));
+    }
+    if matches!(
+        w,
+        0xd503201f | 0xd503203f | 0xd503205f | 0xd503207f | 0xd503209f | 0xd50320bf
+    ) {
+        return Some(Ok(base::Head::extended(w, 0, true)));
+    }
+    (w & 0x7e00_0000 == 0x7400_0000).then(|| branch64::brief(p, w))
+}
+
 #[inline(never)]
 pub(super) fn extended(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     if let Some(result) = simd::decode(i, w) {

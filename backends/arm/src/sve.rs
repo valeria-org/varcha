@@ -640,13 +640,21 @@ impl Form {
         self.ffr_written = write;
         self
     }
-    fn mask(self) -> u32 {
+    fn mask(&self) -> u32 {
         self.mask
     }
-    fn modifiers(self) -> u64 {
+    fn modifiers(&self) -> u64 {
         SCALABLE | if self.indexed { INDEXED } else { 0 }
     }
-    fn enabled(self, p: Profile) -> bool {
+    fn enabled(&self, p: &Profile) -> bool {
+        // The implications below only add options and extensions. A form
+        // that the stated profile enables needs none of them, and this
+        // test does not depend on the form beyond its primary gate.
+        if p.options & self.feature == self.feature
+            && p.extensions & self.extensions == self.extensions
+        {
+            return true;
+        }
         let mut enabled = p.options;
         if enabled & SVE2 != 0 {
             enabled |= SVE;
@@ -744,14 +752,19 @@ pub(crate) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
     if perm::is_mask(w) {
         perm::expanded(w)?;
     }
-    let f = recipe(w).ok_or(Error::Unsupported)?;
-    Ok(a64::base::Head {
-        code: w & !f.mask(),
-        modifiers: f.modifiers(),
-        flow: Flow::Next,
-        kind: a64::base::Kind::Scalable,
-        available: f.enabled(*p),
-    })
+    // Read the fields in place. Moving the form out of the option copies
+    // it in vector-sized pieces that do not forward from its field stores.
+    let found = recipe(w);
+    let Some(f) = &found else {
+        return Err(Error::Unsupported);
+    };
+    Ok(a64::base::Head::of(
+        a64::base::Kind::Scalable,
+        w & !f.mask(),
+        f.modifiers(),
+        Flow::Next,
+        f.enabled(p),
+    ))
 }
 
 #[inline(never)]
@@ -806,16 +819,25 @@ fn recipe(w: u32) -> Option<Form> {
                 2 | u8::from(merge),
             ))
         }
+        // Each lookup writes the result in place. A fallback through
+        // Option::or_else copies the form between the two results.
         0x64 | 0x65 => fp::lookup(w, s, k, m),
-        0x04 | 0x05 => float::extra(w, s).or_else(|| integer::lookup(w, s, k, m)),
+        0x04 | 0x05 => match float::extra(w, s) {
+            None => integer::lookup(w, s, k, m),
+            found => found,
+        },
         0x44 | 0x45 if intx::contains(w) => intx::lookup(w, s, k, m),
         0x45 if w & 0x0020_0000 != 0 && matches!(k, 41..=47 | 56..=63) => extra::lookup(w, s, k, m),
         0x44 | 0x45 => integer::lookup(w, s, k, m),
         0x24 => predicate::lookup(w, s, k, m),
-        0x25 => float::extra(w, s).or_else(|| predicate::lookup(w, s, k, m)),
-        0x84 | 0x85 | 0xc4 | 0xc5 | 0xe4 | 0xe5 => {
-            transfer::lookup(w).or_else(|| gather::lookup(w))
-        }
+        0x25 => match float::extra(w, s) {
+            None => predicate::lookup(w, s, k, m),
+            found => found,
+        },
+        0x84 | 0x85 | 0xc4 | 0xc5 | 0xe4 | 0xe5 => match transfer::lookup(w) {
+            None => gather::lookup(w),
+            found => found,
+        },
         0xa4 | 0xa5 => transfer::lookup(w),
         _ => None,
     }
@@ -825,7 +847,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         perm::expanded(w)?;
     }
     let f = recipe(w).ok_or(Error::Unsupported)?;
-    i.available = f.enabled(i.profile);
+    i.available = f.enabled(&i.profile);
     i.modifiers = f.modifiers();
     let args = f.args.map(|a| a.get(w));
     set(
@@ -848,7 +870,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
 #[cfg(feature = "encode")]
 pub(super) fn encode(i: &Instruction<'_>) -> Result<u32> {
     let f = Op(i.code).form().ok_or(Error::Unsupported)?;
-    if !i.available || !f.enabled(i.profile) {
+    if !i.available || !f.enabled(&i.profile) {
         return Err(Error::Profile);
     }
     if i.modifiers != f.modifiers() {

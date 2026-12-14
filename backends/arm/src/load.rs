@@ -520,6 +520,35 @@ pub(super) fn fill(i: &mut Instruction<'_>, w: u32) {
     (i.effects.reads, i.effects.writes) = write_operands(w, i.ip, &mut i.operands);
 }
 
+/// The form ID, modifiers and availability of [decode] for 64-byte and GCS
+/// stores, which precede the atomic families.
+pub(super) fn brief_special(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    Some(special::parse(w)?.special_head(p, w))
+}
+
+/// The form ID, modifiers and availability of [decode] for the transfers
+/// that remain after the extension families, such as LDPSW and RPRFM.
+pub(super) fn brief_remaining(p: &Profile, w: u32) -> Result<a64::base::Head> {
+    use a64::base::Head;
+    if let Some(op) = special::parse(w) {
+        return op.special_head(p, w);
+    }
+    if w & 0x3e00_0000 == 0x2800_0000 {
+        let mode = w >> 23 & 3;
+        pair_name(w >> 30, mode, w & (1 << 22) != 0)?;
+        return Ok(Head::extended(
+            w & 0xffc0_0000,
+            writeback_bits(mode),
+            !overlap(w),
+        ));
+    }
+    if range_hint(w) {
+        return Ok(Head::extended(Op::RPRFM.code(), 0, true));
+    }
+    let (code, modifiers, available) = brief(w)?.ok_or(Error::Invalid)?;
+    Ok(Head::extended(code, modifiers, available))
+}
+
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     if let Some(op) = special::parse(w) {
         return op.special_decode(i, w);

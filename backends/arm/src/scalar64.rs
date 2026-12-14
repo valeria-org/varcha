@@ -139,17 +139,17 @@ fn analyze(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Info> {
     };
     let mut gpr_slots = u8::MAX;
     let predicated = if let Some(head) = base::select(&i.profile, i.code).ok()? {
-        if head.code != i.code || head.kind == Kind::FpTransfer {
+        if head.code() != i.code || head.kind() == Kind::FpTransfer {
             return None;
         }
         out.pc_relative = matches!(
-            head.kind,
+            head.kind(),
             Kind::Address | Kind::Branch | Kind::Compare | Kind::Test | Kind::Cond
         );
-        if head.flow == Flow::Call {
+        if head.flow() == Flow::Call {
             out.link = Some(i.ip.wrapping_add(4));
         }
-        matches!(head.kind, Kind::Cond | Kind::Select | Kind::FlagCompare)
+        matches!(head.kind(), Kind::Cond | Kind::Select | Kind::FlagCompare)
     } else if let Some(op) = load::Op::of(i) {
         // The uncommon transfer path includes LDPSW and the guarded stores.
         // LS64 lists and range-prefetch metadata are X-only. Reuse the

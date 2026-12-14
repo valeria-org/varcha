@@ -254,8 +254,9 @@ impl Form {
     }
 }
 
-pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
-    let key = match w {
+// The form key of a word, or None for an unallocated MSR (immediate).
+fn select(w: u32) -> Option<Option<u32>> {
+    Some(Some(match w {
         _ if w & !0x3_ffe0 == TENTER => TENTER,
         _ if w & !0x400 == TEXIT => TEXIT,
         _ if matches!(w & !0x2_03ff, TCHANGEF_REG | TCHANGEB_REG) => w & !0x2_03ff,
@@ -275,8 +276,44 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
         _ if matches!(w & !0x100, ALLINT | PM) => w & !0x100,
         // Every named PSTATE field, flag operation and SVCR form has been
         // tried by now. The remaining MSR (immediate) selectors are holes.
-        _ if w & PSTATE_MASK == PSTATE_BITS => return Some(unallocated(i, w)),
+        _ if w & PSTATE_MASK == PSTATE_BITS => return Some(Option::None),
         _ => return Option::None,
+    }))
+}
+
+fn should_be_zero(key: u32, w: u32) -> bool {
+    key == SB && w & 0xf00 != 0
+        || matches!(key, TENTER | TCHANGEF_IMM | TCHANGEB_IMM) && w & 0x1_f000 != 0
+}
+
+/// The form ID, modifiers, flow and availability of [decode], without
+/// operands.
+pub(crate) fn brief(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    use a64::base::Head;
+    let Some(key) = select(w)? else {
+        return Some(Ok(
+            Head::extended(UNALLOCATED_PSTATE, 0, false).with_flow(Flow::Trap)
+        ));
+    };
+    let t = w & 31;
+    if matches!(key, MSRR | MRRS | SYSP) && t & 1 != 0 && !(key == SYSP && t == 31) {
+        return Some(Err(Error::Invalid));
+    }
+    let head = if should_be_zero(key, w) {
+        Head::extended(key, SYSTEM_SBZ, false)
+    } else {
+        Head::extended(key, 0, Form(key).enabled(*p))
+    };
+    Some(Ok(head.with_flow(match key {
+        TENTER => Flow::Trap,
+        TEXIT => Flow::Return,
+        _ => Flow::Next,
+    })))
+}
+
+pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
+    let Some(key) = select(w)? else {
+        return Some(unallocated(i, w));
     };
     let form = Form(key);
     i.available = form.enabled(i.profile);
@@ -285,9 +322,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     let rt = Reg(32 + t);
     let nb = Imm((w >> 17 & 1).into());
     let index = Imm((w >> 5 & 127).into());
-    if key == SB && w & 0xf00 != 0
-        || matches!(key, TENTER | TCHANGEF_IMM | TCHANGEB_IMM) && w & 0x1_f000 != 0
-    {
+    if should_be_zero(key, w) {
         i.available = false;
         i.modifiers |= SYSTEM_SBZ;
     }

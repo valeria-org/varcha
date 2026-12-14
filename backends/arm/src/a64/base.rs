@@ -33,24 +33,111 @@ pub(crate) enum Kind {
     Matrix,
 }
 
+/// A selected layout: form ID, modifiers, flow, kind and availability.
+/// The form ID and the three small fields share one word, so a head moves
+/// between functions as two whole-word stores and loads. Separate field
+/// stores read back as a whole word would not forward from the store
+/// buffer and stall every read.
 #[derive(Clone, Copy)]
 pub(crate) struct Head {
-    pub code: u32,
     pub modifiers: u64,
-    pub flow: Flow,
-    pub kind: Kind,
-    pub available: bool,
+    // Form ID in bits 31:0, flow in 39:32, kind in 47:40 and availability
+    // in bit 48.
+    bits: u64,
 }
+
+const AVAILABLE: u64 = 1 << 48;
 
 impl Head {
     #[inline]
-    fn new(kind: Kind, code: u32) -> Self {
+    pub(crate) const fn of(
+        kind: Kind,
+        code: u32,
+        modifiers: u64,
+        flow: Flow,
+        available: bool,
+    ) -> Self {
         Self {
-            code,
-            kind,
-            flow: Flow::Next,
-            modifiers: 0,
-            available: true,
+            modifiers,
+            bits: code as u64
+                | (flow as u64) << 32
+                | (kind as u64) << 40
+                | if available { AVAILABLE } else { 0 },
+        }
+    }
+
+    #[inline]
+    fn new(kind: Kind, code: u32) -> Self {
+        Self::of(kind, code, 0, Flow::Next, true)
+    }
+
+    /// An extension form selected without the editable record. Its name
+    /// and operands come from the general decoder of the word.
+    #[inline]
+    pub(crate) const fn extended(code: u32, modifiers: u64, available: bool) -> Self {
+        Self::of(Extended, code, modifiers, Flow::Next, available)
+    }
+
+    #[inline]
+    pub(crate) const fn with_flow(self, flow: Flow) -> Self {
+        Self {
+            bits: self.bits & !(0xff << 32) | (flow as u64) << 32,
+            ..self
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn code(self) -> u32 {
+        self.bits as u32
+    }
+
+    #[inline]
+    pub(crate) const fn available(self) -> bool {
+        self.bits & AVAILABLE != 0
+    }
+
+    #[inline]
+    pub(crate) const fn flow(self) -> Flow {
+        // The arms follow the discriminants, so the match folds away.
+        match (self.bits >> 32) as u8 & 7 {
+            0 => Flow::Next,
+            1 => Flow::Branch,
+            2 => Flow::Conditional,
+            3 => Flow::Call,
+            4 => Flow::Return,
+            5 => Flow::Indirect,
+            6 => Flow::Trap,
+            _ => Flow::Stop,
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn kind(self) -> Kind {
+        match (self.bits >> 40) as u8 & 31 {
+            0 => Branch,
+            1 => Cond,
+            2 => Compare,
+            3 => Test,
+            4 => Indirect,
+            5 => Address,
+            6 => Add,
+            7 => Shift,
+            8 => Mask,
+            9 => Bitfield,
+            10 => Extract,
+            11 => Move,
+            12 => Triple,
+            13 => Select,
+            14 => FlagCompare,
+            15 => Multiply,
+            16 => Transfer,
+            17 => FpTransfer,
+            18 => Integer,
+            19 => FpScalar,
+            20 => Simd,
+            21 => Extended,
+            22 => Scalable,
+            _ => Matrix,
         }
     }
 }
@@ -115,46 +202,45 @@ pub(crate) fn select(p: &Profile, w: u32) -> Result<Option<Head>> {
             Head::new(Shift, w & 0xff20_0000)
         }
         0x14..=0x17 if w & 0x7c00_0000 == 0x1400_0000 => {
-            let mut h = Head::new(Branch, w & 0xfc00_0000);
+            let h = Head::new(Branch, w & 0xfc00_0000);
             if x {
-                h.modifiers = LINK;
-                h.flow = Flow::Call;
+                Head {
+                    modifiers: LINK,
+                    ..h.with_flow(Flow::Call)
+                }
             } else {
-                h.flow = Flow::Branch;
+                h.with_flow(Flow::Branch)
             }
-            h
         }
         0x14 if w >> 24 == 0x54 => {
-            let mut h = Head::new(Cond, w & 0xff00_0010);
-            h.available = w & 16 == 0 || p.options & HBC != 0;
-            h.modifiers = PRED | u64::from(w & 15);
-            h.flow = if w & 15 < 14 {
+            let flow = if w & 15 < 14 {
                 Flow::Conditional
             } else {
                 Flow::Branch
             };
-            h
+            let available = w & 16 == 0 || p.options & HBC != 0;
+            Head::of(
+                Cond,
+                w & 0xff00_0010,
+                PRED | u64::from(w & 15),
+                flow,
+                available,
+            )
         }
-        0x14..=0x17 if w & 0x7c00_0000 == 0x3400_0000 => {
-            let mut h = Head::new(
-                if w & 0x0200_0000 == 0 { Compare } else { Test },
-                w & 0xff00_0000,
-            );
-            h.flow = Flow::Conditional;
-            h
-        }
+        0x14..=0x17 if w & 0x7c00_0000 == 0x3400_0000 => Head::new(
+            if w & 0x0200_0000 == 0 { Compare } else { Test },
+            w & 0xff00_0000,
+        )
+        .with_flow(Flow::Conditional),
         0x16 => {
-            let mut h = Head::new(Indirect, w & 0xffff_fc1f);
-            h.flow = match h.code {
-                0xd61f_0000 => Flow::Indirect,
-                0xd63f_0000 => {
-                    h.modifiers = LINK;
-                    Flow::Call
-                }
-                0xd65f_0000 => Flow::Return,
+            let code = w & 0xffff_fc1f;
+            let (modifiers, flow) = match code {
+                0xd61f_0000 => (0, Flow::Indirect),
+                0xd63f_0000 => (LINK, Flow::Call),
+                0xd65f_0000 => (0, Flow::Return),
                 _ => return Ok(None),
             };
-            h
+            Head::of(Indirect, code, modifiers, flow, true)
         }
         0x1a if matches!(
             w & 0x7fe0_fc00,
@@ -184,13 +270,7 @@ pub(crate) fn select(p: &Profile, w: u32) -> Result<Option<Head>> {
             let Some((code, modifiers, available)) = load::brief(w)? else {
                 return Ok(None);
             };
-            Head {
-                code,
-                modifiers,
-                available,
-                flow: Flow::Next,
-                kind: Transfer,
-            }
+            Head::of(Transfer, code, modifiers, Flow::Next, available)
         }
         _ => return Ok(None),
     };
@@ -360,29 +440,30 @@ impl Kind {
 
 impl Head {
     pub(crate) fn fill(self, i: &mut Instruction<'_>, w: u32) -> Result<()> {
-        i.code = self.code;
-        i.flow = self.flow;
-        i.available = self.available;
+        i.code = self.code();
+        i.flow = self.flow();
+        i.available = self.available();
         i.modifiers = self.modifiers;
-        if self.kind == Transfer {
+        let kind = self.kind();
+        if kind == Transfer {
             load::fill(i, w);
             return Ok(());
         }
-        if self.kind == Integer {
+        if kind == Integer {
             integer::selected(w).fill(i, w);
             return Ok(());
         }
-        if self.kind == Simd {
+        if kind == Simd {
             return simd::fill(i, w);
         }
-        if self.kind == FpScalar {
+        if kind == FpScalar {
             float::fill(i, w);
             return Ok(());
         }
-        i.mnemonic = self.kind.name(w);
-        self.kind.write_operands(w, i.ip, &mut i.operands);
+        i.mnemonic = kind.name(w);
+        kind.write_operands(w, i.ip, &mut i.operands);
         let op = w >> 29 & 3;
-        let (reads, writes) = match self.kind {
+        let (reads, writes) = match kind {
             Branch => (0, 0),
             Cond => {
                 pred(i, w & 15);
@@ -391,14 +472,14 @@ impl Head {
             Compare | Test | Indirect => (1, 0),
             Address => (0, 1),
             Add | Shift => {
-                let logical = self.kind == Shift && w >> 24 & 1 == 0;
+                let logical = kind == Shift && w >> 24 & 1 == 0;
                 if logical && op == 3 {
                     i.effects.written = N | Z;
                     i.effects.cleared = C | V;
                 } else if !logical && op & 1 != 0 {
                     i.effects.written = NZCV;
                 }
-                (if self.kind == Add { 2 } else { 6 }, 1)
+                (if kind == Add { 2 } else { 6 }, 1)
             }
             Mask => {
                 if op == 3 {
