@@ -1,0 +1,351 @@
+//! x86 listing options. Every field has a counterpart in iced's
+//! `FormatterOptions` or is a documented Varcha extension. The defaults
+//! of `FormatOptions::new` reproduce the plain `format` text of each
+//! syntax. See FORMAT.md for the mapping and the assembler checks.
+use varcha_core::{
+    Syntax,
+    printing::{Options, Radix},
+};
+
+/// Base of integer operands, displacements, addresses and symbol addends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NumberBase {
+    #[default]
+    Hexadecimal,
+    Decimal,
+    Octal,
+    Binary,
+}
+
+/// When to spell the width of a memory operand (`dword ptr`, `dword`).
+/// GAS uses mnemonic suffixes and ignores this setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemorySize {
+    /// Every sized operand except forms whose width is fixed by the
+    /// operation, such as LEA, descriptor tables and AMX tiles.
+    #[default]
+    Always,
+    /// Only where no register operand of the same width implies it, so
+    /// the listing still selects the same form when assembled.
+    Default,
+    /// Only where no register operand is present at all. Readable, but a
+    /// width-changing form can become ambiguous to an assembler.
+    Minimal,
+    /// Never. For reading only.
+    Never,
+}
+
+/// Sign of immediate operands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Immediates {
+    /// Sign-extended immediates are signed, the others unsigned.
+    #[default]
+    Natural,
+    /// Every immediate is read as a signed value of its encoded width.
+    Signed,
+    /// Every immediate is shown unsigned at the operation width.
+    Unsigned,
+}
+
+/// Spelling of numbers in one base.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Affixes<'a> {
+    pub prefix: &'a str,
+    pub suffix: &'a str,
+    /// Digits per group when `digit_separator` is nonempty. Zero disables grouping.
+    pub group: u8,
+}
+
+impl<'a> Affixes<'a> {
+    pub const fn new(prefix: &'a str, suffix: &'a str, group: u8) -> Self {
+        Self {
+            prefix,
+            suffix,
+            group,
+        }
+    }
+}
+
+macro_rules! conditions {
+    ($($(#[$doc:meta])* $name:ident { $first:ident $(, $rest:ident)* })*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum $name {
+            #[default]
+            $first,
+            $($rest,)*
+        }
+    )*};
+}
+conditions! {
+    /// `jb`, `jc` or `jnae` (also SETcc, CMOVcc and the other condition forms).
+    ConditionB { B, C, Nae }
+    /// `jae`, `jnb` or `jnc`.
+    ConditionAe { Ae, Nb, Nc }
+    /// `je` or `jz`, including LOOPE and REPE.
+    ConditionE { E, Z }
+    /// `jne` or `jnz`, including LOOPNE and REPNE.
+    ConditionNe { Ne, Nz }
+    /// `jbe` or `jna`.
+    ConditionBe { Be, Na }
+    /// `ja` or `jnbe`.
+    ConditionA { A, Nbe }
+    /// `jp` or `jpe`.
+    ConditionP { P, Pe }
+    /// `jnp` or `jpo`.
+    ConditionNp { Np, Po }
+    /// `jl` or `jnge`.
+    ConditionL { L, Nge }
+    /// `jge` or `jnl`.
+    ConditionGe { Ge, Nl }
+    /// `jle` or `jng`.
+    ConditionLe { Le, Ng }
+    /// `jg` or `jnle`.
+    ConditionG { G, Nle }
+}
+
+/// Alternative condition-code spellings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conditions {
+    pub b: ConditionB,
+    pub ae: ConditionAe,
+    pub e: ConditionE,
+    pub ne: ConditionNe,
+    pub be: ConditionBe,
+    pub a: ConditionA,
+    pub p: ConditionP,
+    pub np: ConditionNp,
+    pub l: ConditionL,
+    pub ge: ConditionGe,
+    pub le: ConditionLe,
+    pub g: ConditionG,
+}
+
+impl Conditions {
+    pub(super) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    /// Respell a default condition suffix, or return it unchanged.
+    pub(super) fn spell(&self, cc: &'static str) -> &'static str {
+        match cc {
+            "b" => ["b", "c", "nae"][self.b as usize],
+            "ae" => ["ae", "nb", "nc"][self.ae as usize],
+            "e" => ["e", "z"][self.e as usize],
+            "ne" => ["ne", "nz"][self.ne as usize],
+            "be" => ["be", "na"][self.be as usize],
+            "a" => ["a", "nbe"][self.a as usize],
+            "p" => ["p", "pe"][self.p as usize],
+            "np" => ["np", "po"][self.np as usize],
+            "l" => ["l", "nge"][self.l as usize],
+            "ge" => ["ge", "nl"][self.ge as usize],
+            "le" => ["le", "ng"][self.le as usize],
+            "g" => ["g", "nle"][self.g as usize],
+            other => other,
+        }
+    }
+}
+
+/// Options for one x86 listing. Field names follow iced's
+/// `FormatterOptions` where an equivalent exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatOptions<'a> {
+    pub syntax: Syntax,
+    pub uppercase_prefixes: bool,
+    pub uppercase_mnemonics: bool,
+    pub uppercase_registers: bool,
+    /// Size and distance keywords such as `dword ptr`, `short`, `far` and `db`.
+    pub uppercase_keywords: bool,
+    /// `{z}`, `{sae}`, `{rn-sae}`, `{1to8}` and other decorators. Opmask registers follow `uppercase_registers`.
+    pub uppercase_decorators: bool,
+    /// Pad after the mnemonic so the first operand starts at this column. Zero places it after one space.
+    pub first_operand_char_index: u32,
+    /// Pad with tabs of this width instead of spaces. Zero uses spaces.
+    pub tab_size: u32,
+    pub space_after_operand_separator: bool,
+    pub space_after_memory_bracket: bool,
+    pub space_between_memory_add_operators: bool,
+    pub space_between_memory_mul_operators: bool,
+    pub scale_before_index: bool,
+    pub always_show_scale: bool,
+    /// Spell the effective segment of every memory operand, including the default one.
+    pub always_show_segment_register: bool,
+    pub show_zero_displacements: bool,
+    pub hex: Affixes<'a>,
+    pub decimal: Affixes<'a>,
+    pub octal: Affixes<'a>,
+    pub binary: Affixes<'a>,
+    pub digit_separator: &'a str,
+    /// Pad immediates to their encoded width in hexadecimal, octal and binary.
+    pub leading_zeros: bool,
+    pub uppercase_hex: bool,
+    /// Values from 0 to 9 use decimal when the base is hexadecimal.
+    pub small_hex_numbers_in_decimal: bool,
+    /// Prefix a zero when a hexadecimal number has no prefix and starts with a letter.
+    pub add_leading_zero_to_hex_numbers: bool,
+    pub number_base: NumberBase,
+    /// Pad branch targets to the address width.
+    pub branch_leading_zeros: bool,
+    pub immediates: Immediates,
+    /// Negative displacements use a minus sign. Otherwise they wrap at the address width.
+    pub signed_memory_displacements: bool,
+    /// Pad displacements to their encoded width.
+    pub displacement_leading_zeros: bool,
+    pub memory_size: MemorySize,
+    /// Show `rip + displacement` instead of the target address.
+    pub rip_relative_addresses: bool,
+    /// Show `short` or `near` on relative branches.
+    pub show_branch_size: bool,
+    /// Comparison pseudo-instructions such as `cmpnltps` and `vpcmpequd`.
+    pub use_pseudo_ops: bool,
+    /// Follow a resolved symbol with its numeric address in parentheses.
+    pub show_symbol_address: bool,
+    pub gas_naked_registers: bool,
+    pub gas_show_mnemonic_size_suffix: bool,
+    pub gas_space_after_memory_operand_comma: bool,
+    /// MASM: add `ds:` to a displacement-only address in 16- and 32-bit code.
+    pub masm_add_ds_prefix32: bool,
+    /// MASM: `[ecx+sym]` instead of `sym[ecx]`.
+    pub masm_symbol_displ_in_brackets: bool,
+    /// MASM: `[ecx+10h]` instead of `10h[ecx]`.
+    pub masm_displ_in_brackets: bool,
+    /// NASM: spell the width of a sign-extended immediate, as in `or rcx, byte -1`.
+    pub nasm_show_sign_extended_immediate_size: bool,
+    /// `st(0)` instead of `st` where the stack top is implied.
+    pub prefer_st0: bool,
+    /// Show segment and size prefixes that have no effect on the operation.
+    pub show_useless_prefixes: bool,
+    pub conditions: Conditions,
+    /// Varcha: suppress display aliases (GPR width aliases and Fast predicate names).
+    pub no_aliases: bool,
+    /// Varcha: symbol addends use decimal under the hexadecimal base.
+    pub decimal_symbol_addends: bool,
+}
+
+impl Default for FormatOptions<'_> {
+    fn default() -> Self {
+        Self::new(Syntax::Default)
+    }
+}
+
+impl<'a> FormatOptions<'a> {
+    /// The settings that reproduce `format(i, syntax, ..)`.
+    pub const fn new(syntax: Syntax) -> Self {
+        let fast = matches!(syntax, Syntax::Fast);
+        let suffix = matches!(syntax, Syntax::Fast | Syntax::Masm);
+        Self {
+            syntax,
+            uppercase_prefixes: false,
+            uppercase_mnemonics: false,
+            uppercase_registers: false,
+            uppercase_keywords: false,
+            uppercase_decorators: false,
+            first_operand_char_index: 0,
+            tab_size: 0,
+            space_after_operand_separator: !fast,
+            space_after_memory_bracket: false,
+            space_between_memory_add_operators: !fast,
+            space_between_memory_mul_operators: false,
+            scale_before_index: false,
+            always_show_scale: false,
+            always_show_segment_register: false,
+            show_zero_displacements: false,
+            hex: if suffix {
+                Affixes::new("", "h", 4)
+            } else {
+                Affixes::new("0x", "", 4)
+            },
+            decimal: Affixes::new("", "", 3),
+            octal: match syntax {
+                Syntax::Gas => Affixes::new("0", "", 4),
+                Syntax::Nasm => Affixes::new("0o", "", 4),
+                _ => Affixes::new("", "o", 4),
+            },
+            binary: match syntax {
+                Syntax::Gas | Syntax::Nasm => Affixes::new("0b", "", 4),
+                _ => Affixes::new("", "b", 4),
+            },
+            digit_separator: "",
+            leading_zeros: false,
+            uppercase_hex: fast,
+            small_hex_numbers_in_decimal: !fast,
+            add_leading_zero_to_hex_numbers: suffix,
+            number_base: NumberBase::Hexadecimal,
+            branch_leading_zeros: false,
+            immediates: if fast {
+                Immediates::Unsigned
+            } else {
+                Immediates::Natural
+            },
+            signed_memory_displacements: true,
+            displacement_leading_zeros: false,
+            memory_size: MemorySize::Always,
+            rip_relative_addresses: !fast && !matches!(syntax, Syntax::Nasm),
+            show_branch_size: false,
+            use_pseudo_ops: false,
+            show_symbol_address: false,
+            gas_naked_registers: false,
+            gas_show_mnemonic_size_suffix: false,
+            gas_space_after_memory_operand_comma: false,
+            masm_add_ds_prefix32: false,
+            masm_symbol_displ_in_brackets: true,
+            masm_displ_in_brackets: true,
+            nasm_show_sign_extended_immediate_size: false,
+            prefer_st0: fast,
+            show_useless_prefixes: false,
+            conditions: Conditions {
+                b: ConditionB::B,
+                ae: ConditionAe::Ae,
+                e: ConditionE::E,
+                ne: ConditionNe::Ne,
+                be: ConditionBe::Be,
+                a: ConditionA::A,
+                p: ConditionP::P,
+                np: ConditionNp::Np,
+                l: ConditionL::L,
+                ge: ConditionGe::Ge,
+                le: ConditionLe::Le,
+                g: ConditionG::G,
+            },
+            no_aliases: false,
+            decimal_symbol_addends: !fast,
+        }
+    }
+
+    /// Upper case for every name, keyword and decorator. Numbers keep their spelling.
+    pub const fn uppercase_all(mut self) -> Self {
+        self.uppercase_prefixes = true;
+        self.uppercase_mnemonics = true;
+        self.uppercase_registers = true;
+        self.uppercase_keywords = true;
+        self.uppercase_decorators = true;
+        self
+    }
+
+    /// The settings that the shared printing options select.
+    pub const fn from_printing(o: &Options) -> Self {
+        let mut f = Self::new(o.syntax);
+        f.uppercase_prefixes = o.uppercase_mnemonics;
+        f.uppercase_mnemonics = o.uppercase_mnemonics;
+        f.uppercase_registers = o.uppercase_registers;
+        f.no_aliases = o.no_aliases;
+        match o.radix {
+            Radix::Native => {}
+            Radix::Decimal => {
+                f.number_base = NumberBase::Decimal;
+                // Fast shows signed values when it does not use its own radix.
+                f.immediates = Immediates::Natural;
+            }
+            Radix::Hex => {
+                f.small_hex_numbers_in_decimal = false;
+                f.decimal_symbol_addends = false;
+                f.immediates = Immediates::Natural;
+                if matches!(o.syntax, Syntax::Fast) {
+                    f.hex = Affixes::new("0x", "", 4);
+                    f.uppercase_hex = false;
+                    f.add_leading_zero_to_hex_numbers = false;
+                }
+            }
+        }
+        f
+    }
+}

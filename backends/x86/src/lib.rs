@@ -159,7 +159,11 @@ pub use padlock::{
     padlock_info_for,
 };
 #[cfg(feature = "format")]
-pub use print::{format, render};
+pub use print::{
+    Affixes, ConditionA, ConditionAe, ConditionB, ConditionBe, ConditionE, ConditionG, ConditionGe,
+    ConditionL, ConditionLe, ConditionNe, ConditionNp, ConditionP, Conditions, FormatOptions,
+    Immediates, MemorySize, NumberBase, format, format_with, render, render_with,
+};
 pub use processors::{PROCESSORS, Processor, Vendor, processor};
 pub use read::{
     CompactDecoder, CompactInstruction, Fields, Span, decode, decode_fields, decode_summary,

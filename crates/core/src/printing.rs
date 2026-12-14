@@ -152,6 +152,12 @@ impl<'a, 's> Printer<'a, 's> {
         )
     }
 
+    /// True when no span observer and no resolver are attached. A backend
+    /// can then write plain text without reporting tokens.
+    pub fn is_plain(&self) -> bool {
+        self.observe.is_none() && self.resolve.is_none()
+    }
+
     /// Begin another instruction. Preserve stream offsets across targets.
     pub fn begin(&mut self, target: crate::Target) {
         self.clear_operand();

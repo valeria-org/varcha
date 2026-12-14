@@ -1,0 +1,225 @@
+//! The common case: no prefixes, decorators or form-specific spelling.
+//! Compiled code is almost entirely made of such instructions. Anything
+//! else, and every option this path does not model, takes the general
+//! body. The key sets below are deliberately conservative supersets.
+use super::number::Pad;
+use super::out::Out;
+use super::*;
+
+/// A set of 12-bit form keys built at compile time from inclusive ranges.
+pub(super) struct Keys([u64; 64]);
+
+impl Keys {
+    pub const fn of(ranges: &[(u16, u16)]) -> Self {
+        let mut bits = [0u64; 64];
+        let mut r = 0;
+        while r < ranges.len() {
+            let (first, last) = ranges[r];
+            let mut k = first;
+            while k <= last {
+                bits[(k >> 6) as usize & 63] |= 1 << (k & 63);
+                k += 1;
+            }
+            r += 1;
+        }
+        Self(bits)
+    }
+    #[inline]
+    pub fn has(&self, key: u16) -> bool {
+        self.0[usize::from(key >> 6) & 63] >> (key & 63) & 1 != 0
+    }
+}
+
+/// Keys where any operand-width, size-keyword or spelling rule of the
+/// general body may apply to an unprefixed instruction.
+static SPECIAL: Keys = Keys::of(&[
+    (0x06, 0x07), // PUSH/POP ES
+    (0x0e, 0x0f), // PUSH/POP CS
+    (0x16, 0x17), // PUSH/POP SS
+    (0x1e, 0x1f), // PUSH/POP DS
+    (0x60, 0x62), // PUSHA, POPA, BOUND
+    (0x68, 0x68), // PUSH imm
+    (0x6a, 0x6a),
+    (0x6c, 0x6f), // string I/O
+    (0x9a, 0x9d), // far CALL, FWAIT, PUSHF, POPF
+    (0xa0, 0xa7), // moffs and strings
+    (0xaa, 0xaf),
+    (0xc4, 0xc5),   // LES, LDS
+    (0xc8, 0xc8),   // ENTER keeps its order in AT&T
+    (0xca, 0xcb),   // far RET
+    (0xcf, 0xcf),   // IRET
+    (0xd7, 0xdf),   // XLAT and x87
+    (0xea, 0xea),   // far JMP
+    (0x100, 0x101), // descriptor tables and fixed 0F01 forms
+    (0x104, 0x104), // historical
+    (0x118, 0x11f), // hint NOPs and MPX
+    (0x136, 0x136), // Cyrix
+    (0x1a0, 0x1a1), // PUSH/POP FS
+    (0x1a6, 0x1a9), // PadLock, PUSH/POP GS
+    (0x1ae, 0x1ae), // state, fences, PTWRITE
+    (0x1b2, 0x1b2), // LSS
+    (0x1b4, 0x1b5), // LFS, LGS
+    (0x1c7, 0x1c7), // CMPXCHG8B and state
+    (0x263, 0x263), // ARPL
+    (0x2f7, 0x2f7), // MASKMOVQ
+    (0x3f7, 0x3f7),
+    (0x6d8, 0x6d8), // Key Locker
+    (0x6dc, 0x6df),
+    (0x6fa, 0x6fb),
+    (0x750, 0x753), // VEX-only forms with an explicit {vex}
+    (0x772, 0x772),
+    (0x7b4, 0x7b5),
+    (0xc00, 0xdff), // AMX and Knights Corner
+]);
+
+/// Near branches and returns whose width is implied by the mode.
+static IMPLICIT: Keys = Keys::of(&[
+    (0xc2, 0xc3),
+    (0xc7, 0xc7),
+    (0xc9, 0xc9),
+    (0xe8, 0xe9),
+    (0xff, 0xff),
+    (0x180, 0x18f),
+]);
+
+/// Keys whose memory operand may hide its size keyword.
+pub(super) static SIZE_RULES: Keys = Keys::of(&[
+    (0x62, 0x62),
+    (0x8d, 0x8d),
+    (0x9b, 0x9b),
+    (0xc4, 0xc5),
+    (0xd8, 0xdf),
+    (0x100, 0x101),
+    (0x11a, 0x11b),
+    (0x1ae, 0x1ae),
+    (0x1b2, 0x1b2),
+    (0x1b4, 0x1b5),
+    (0x1c7, 0x1c7),
+    (0x6d8, 0x6d8),
+    (0x6dc, 0x6df),
+    (0x6fa, 0x6fb),
+    (0xc00, 0xcff),
+]);
+
+/// Options the plain path implements. Everything else is general.
+fn simple(f: &FormatOptions<'_>) -> bool {
+    !(f.show_useless_prefixes
+        | f.use_pseudo_ops
+        | f.show_branch_size
+        | f.always_show_segment_register
+        | f.gas_show_mnemonic_size_suffix
+        | f.nasm_show_sign_extended_immediate_size)
+        && f.conditions.is_default()
+}
+
+/// Format an unprefixed common instruction, or return false without
+/// writing anything.
+#[inline]
+pub(super) fn plain<'s, O: Out<'s>>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'_>,
+    out: &mut O,
+) -> bool {
+    // Forced hint encodings can have a display alias.
+    if i.modifiers != 0
+        || i.profile.target != Target::X86
+        || (i.code >> 27) & 7 == u32::from(hints::FORCED)
+    {
+        return false;
+    }
+    let key = forms::key(i.code);
+    if SPECIAL.has(key) {
+        return false;
+    }
+    let size = width(i);
+    let group = ((i.code >> 10) & 15) as u8;
+    if IMPLICIT.has(key)
+        && ((i.profile.mode == 16) != (size == 16) || key == 0xff && matches!(group, 3 | 5))
+    {
+        return false;
+    }
+    let ops = i.operands();
+    if !ops.iter().all(|o| {
+        matches!(
+            o,
+            Operand::Reg(_)
+                | Operand::Mem(_)
+                | Operand::Imm(_)
+                | Operand::Signed(_)
+                | Operand::Target(_)
+        )
+    }) || !simple(f)
+    {
+        return false;
+    }
+    let syntax = f.syntax;
+    let c = Ctx {
+        f,
+        syntax,
+        gas: syntax == Syntax::Gas,
+        fast: syntax == Syntax::Fast,
+        masm: syntax == Syntax::Masm,
+        nasm: syntax == Syntax::Nasm,
+        key,
+        group,
+        size,
+    };
+    let start = out.column();
+    out.open(Role::Mnemonic);
+    if c.gas {
+        let name = i.mnemonic.as_bytes();
+        if matches!(name, b"movsx" | b"movzx" | b"movsxd") {
+            let src = match i.operands[1] {
+                Operand::Reg(r) => Register::from_id(r).map_or(0, Register::bits),
+                Operand::Mem(m) => m.width,
+                _ => 0,
+            };
+            out.raw("mov");
+            out.byte(if name == b"movzx" { b'z' } else { b's' });
+            out.raw(suffix(src));
+            out.raw(suffix(size));
+        } else {
+            out.raw(i.mnemonic);
+            gas_suffix(out, &c, i);
+        }
+    } else {
+        out.raw(i.mnemonic);
+    }
+    out.close();
+    let alias = !c.fast && !f.no_aliases;
+    let branch = c.gas && matches!(i.mnemonic.as_bytes(), b"jmp" | b"call");
+    for k in 0..ops.len() {
+        let index = if c.gas { ops.len() - 1 - k } else { k };
+        let a = ops[index];
+        separator(out, &c, k == 0, start);
+        out.operand(index);
+        if c.gas && matches!(a, Operand::Imm(_) | Operand::Signed(_)) {
+            out.byte(b'$');
+        }
+        if branch && !matches!(a, Operand::Target(_)) {
+            out.byte(b'*');
+        }
+        match a {
+            Operand::Reg(mut id) => {
+                if alias && (97..=128).contains(&id) && dword_alias(i.mnemonic) {
+                    match Register::from_id(id).and_then(|r| Register::gpr(r.index(), 32)) {
+                        Ok(r) => id = r.id(),
+                        Err(_) => out.fail(),
+                    }
+                }
+                register(out, &c, id, c.gas)
+            }
+            Operand::Mem(m) => memory(out, &c, i, m),
+            Operand::Target(v) => {
+                let pad = Pad::Branch(u32::from(address_bits(i.profile, i.modifiers)).max(16));
+                if let Some(s) = out.resolve(ReferenceKind::Target, v) {
+                    symbol(out, &c, s, v, pad)
+                } else {
+                    number::number(out, f, Role::Address, v, pad)
+                }
+            }
+            _ => immediate(out, &c, i, index, a),
+        }
+    }
+    true
+}
