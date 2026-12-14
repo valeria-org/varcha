@@ -157,6 +157,36 @@ pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
     Ok(head(p, w, at, byte, os, modifiers)?.map(finish))
 }
 
+/// As `recognize`, with one copy of the reader for every prefixed head.
+/// The record fill follows the merged head. Two copies measured 0.7 to
+/// 1 ns faster per record there than three, while the summaries, which
+/// finish each copy separately, keep three.
+#[inline(always)]
+pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+) -> Result<Option<Head>> {
+    if !enabled(p) {
+        return Ok(None);
+    }
+    let first = w.next(0)?;
+    let prefix = PREFIX[usize::from(first)];
+    if prefix == 0 {
+        return head(p, w, 0, first, false, 0);
+    }
+    let second = w.next(1)?;
+    let (at, byte, os, modifiers) = if PREFIX[usize::from(second)] == 0 {
+        let (os, modifiers) = selected(prefix & 0xffff);
+        (1, second, os, modifiers)
+    } else {
+        let Some(found) = selectors(w)? else {
+            return Ok(None);
+        };
+        found
+    };
+    head(p, w, at, byte, os, modifiers)
+}
+
 /// The head after the prefixes: `byte` at `at`, an operand-size override
 /// and the other prefixes' modifiers.
 #[inline(always)]

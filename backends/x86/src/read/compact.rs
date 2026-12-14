@@ -166,7 +166,7 @@ impl CompactDecoder {
                         usize::from(h.len),
                     ));
                 }
-            } else if let Some(h) = index::legacy::recognize(p, w)? {
+            } else if let Some(h) = index::legacy::recognize_merged(p, w)? {
                 let mr = w.at(usize::from(h.offset) + 1);
                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
