@@ -25,6 +25,9 @@ using x86_field_summary = va_x86_field_summary;
 // Packed x86 record. Copy and store freely. Read it with the x86:: helpers.
 using x86_inst = va_x86_inst;
 using x86_header = va_x86_header;
+// Owned A64 record. Read it with the arm:: helpers.
+using arm_inst = va_arm_inst;
+using arm_header = va_arm_header;
 
 class mvex_memory_context {
     friend class instruction;
@@ -680,6 +683,10 @@ public:
     status decode_x86(std::vector<x86_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_decode);
     }
+    // Owned A64 records. No record retains the input.
+    status decode_arm(std::vector<arm_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_ARM ? limit : 0, va_arm_decode);
+    }
     class iterator {
         decoder *source_;
         instruction current_;
@@ -881,6 +888,27 @@ public:
 };
 } // namespace detail
 namespace arm {
+inline status header(const arm_inst &inst, arm_header &out) noexcept {
+    return va_arm_inst_header(&inst, &out);
+}
+// Returns the number of explicit operands written, up to five.
+inline std::size_t operands(const arm_inst &inst, std::array<operand, 5> &out) noexcept {
+    std::size_t count = 0;
+    if (va_arm_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+    return count;
+}
+// Static text owned by the loaded library. Empty on failure.
+inline std::string_view mnemonic(const arm_inst &inst) noexcept {
+    va_name name{};
+    if (va_arm_inst_mnemonic(&inst, &name) != VA_OK) return {};
+    return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+}
+// Expand into the general record with effects. The result borrows source.
+inline status expand(const profile &p, const arm_inst &inst, va_instruction &out,
+                     const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+    out.size = sizeof(out);
+    return va_arm_inst_expand(p, &inst, source, len, nullptr, &out);
+}
 namespace detail {
 inline constexpr operand value(std::uint8_t kind, std::uint64_t number) noexcept {
     operand op{};

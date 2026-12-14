@@ -71,6 +71,27 @@ impl RecordReader for x86::CompactDecoder {
     }
 }
 
+#[cfg(feature = "arm")]
+impl RecordReader for arm::CompactDecoder {
+    type Record = arm::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(arm::Inst, usize, u64, State)> {
+        let (view, state) = self.read(bytes, at.ip, at.state, final_input)?;
+        Ok((view.inst(), 4, 4, state))
+    }
+}
+
 /// Effects of a packed x86 record, computed on request. `cl` supplies a
 /// known shift or rotate count. The profile must match the record's mode.
 #[cfg(feature = "x86")]

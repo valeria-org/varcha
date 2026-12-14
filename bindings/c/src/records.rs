@@ -210,3 +210,178 @@ pub unsafe extern "C" fn va_x86_inst_pack(view: *const Instruction, out: *mut X8
         Ok(0)
     })
 }
+
+/// Opaque A64 record. See `va_arm_inst` in the header. The words come from
+/// `arm::Inst::to_bits`, which validates them on the way back in.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct ArmInst {
+    bits: [u64; 4],
+}
+
+impl ArmInst {
+    fn get(&self) -> e::Result<e::arm::Inst> {
+        e::arm::Inst::from_bits(self.bits).ok_or(e::Error::Invalid)
+    }
+}
+
+/// Header fields of an A64 record.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct ArmHeader {
+    size: u32,
+    code: u32,
+    ip: u64,
+    modifiers: u64,
+    word: u32,
+    flow: u8,
+    available: u8,
+    operand_count: u8,
+    reserved: u8,
+}
+
+impl BatchRecord for ArmInst {
+    fn visit(
+        p: e::Profile,
+        bytes: &[u8],
+        at: &mut e::Checkpoint,
+        last: bool,
+        limit: usize,
+        mut emit: impl FnMut(Self),
+    ) -> e::Result<usize> {
+        if p.target != e::Target::Arm {
+            return Err(e::Error::Unsupported);
+        }
+        let reader = e::arm::CompactDecoder::new(p)?;
+        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+            emit(Self { bits: i.to_bits() });
+            Ok(())
+        })
+    }
+}
+
+/// Decode A64 records with the cursor, stride and partial-result rules of
+/// `va_scan`. A valid non-Arm profile returns `VA_UNSUPPORTED`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_decode(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    out: *mut ArmInst,
+    stride: usize,
+    capacity: usize,
+    written: *mut usize,
+    needed: *mut usize,
+) -> i32 {
+    unsafe {
+        batch(
+            profile, bytes, len, last, cursor, out, stride, capacity, written, needed,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_inst_header(inst: *const ArmInst, out: *mut ArmHeader) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        out.write(ArmHeader {
+            size: size_of::<ArmHeader>() as u32,
+            code: i.code(),
+            ip: i.ip(),
+            modifiers: i.modifiers(),
+            word: i.word(),
+            flow: i.flow() as u8,
+            available: i.is_available() as u8,
+            operand_count: i.operand_count() as u8,
+            reserved: 0,
+        });
+        Ok(0)
+    })
+}
+
+/// Write up to `capacity` explicit operands. `count` receives the number of
+/// explicit operands, which can exceed the capacity.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_inst_operands(
+    inst: *const ArmInst,
+    out: *mut Operand,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        let ops = i.operands();
+        let n = i.operand_count();
+        for (k, o) in ops.into_iter().take(n.min(capacity)).enumerate() {
+            out.add(k).write(Operand::from(o));
+        }
+        count.write(n);
+        Ok(if n > capacity { 8 } else { 0 })
+    })
+}
+
+/// Static mnemonic text, valid while the library stays loaded.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_inst_mnemonic(inst: *const ArmInst, out: *mut Name) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let name = (*inst).get()?.mnemonic();
+        if name.is_empty() {
+            return Err(e::Error::Invalid);
+        }
+        out.write(Name::from(name));
+        Ok(0)
+    })
+}
+
+/// Expand into the general record including effects. `bytes` supplies the
+/// original word, or NULL with `len` zero. A NULL `origin` uses position zero
+/// at the record's IP.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_inst_expand(
+    profile: Profile,
+    inst: *const ArmInst,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        if p.target != e::Target::Arm {
+            return Err(e::Error::Profile);
+        }
+        let i = (*inst).get()?;
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < 4 {
+            return Err(e::Error::Truncated);
+        }
+        let full = i.to_instruction(p, source);
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                ..Cursor::default()
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}

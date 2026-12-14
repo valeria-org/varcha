@@ -18,6 +18,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 |---|---:|---|---|---|---|
 | `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86_effects` | Default x86 record. Store, edit and stream it. |
 | `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
+| `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word | Included in `to_instruction` | Default A64 record. Store, edit and stream it. |
 | `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word | Through `expand` | Scanning |
 | `Instruction` | 304 bytes | Borrows its source bytes | Expanded | Stored in the record | Interchange for encoding, formatting and layout |
 
@@ -46,7 +47,7 @@ All stream functions share one cursor contract. The first byte of the input corr
 
 | Item | Status |
 |---|---|
-| `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Open. Waits for the A64 owner's branch. |
+| `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Done. Across all 12 presets and 3,000,000 random words, 14,513,460 records matched their compact views and 21,486,540 errors matched. |
 | Remove eager effects from the generic `Instruction`. Replace the `effects` field with an `effects(&Instruction)` query per target and in the facade, and update the C record and bindings | Open. Touches both backends, the C ABI and Python. Do it after the A64 branch merges. |
 | `NativeRecord`, a runtime-dispatched owned record over both families | Open |
 | A cursor-owning record stream, so the next read does not wait on the record's length field | Open. Under evaluation by the x86 decode performance owner. |

@@ -1,8 +1,8 @@
 //! Packed record streams follow the compact stream's cursor, retry and
 //! error rules, and their on-request effects match the full decoder.
-#![cfg(feature = "x86")]
 use varcha::*;
 
+#[cfg(feature = "x86")]
 const STREAM: &[u8] = &[
     0x48, 0x89, 0xd8, // mov rax, rbx
     0x48, 0x8b, 0x05, 0x10, 0, 0, 0, // mov rax, [rip + 0x10]
@@ -15,6 +15,7 @@ const STREAM: &[u8] = &[
     0xc3,
 ];
 
+#[cfg(feature = "x86")]
 fn records(
     d: &x86::CompactDecoder,
     bytes: &[u8],
@@ -29,6 +30,7 @@ fn records(
     (r, out)
 }
 
+#[cfg(feature = "x86")]
 #[test]
 fn matches_compact_streams_at_every_split() {
     let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
@@ -52,6 +54,7 @@ fn matches_compact_streams_at_every_split() {
     }
 }
 
+#[cfg(feature = "x86")]
 #[test]
 fn callback_errors_keep_the_cursor() {
     let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
@@ -73,6 +76,7 @@ fn callback_errors_keep_the_cursor() {
     );
 }
 
+#[cfg(feature = "x86")]
 #[test]
 fn effects_on_request_match_the_full_decoder() {
     let d = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
@@ -93,4 +97,43 @@ fn effects_on_request_match_the_full_decoder() {
     let r = d.decode_inst(STREAM, 0, true).unwrap();
     let legacy = Profile::new(Target::X86, 32);
     assert_eq!(x86_effects(legacy, &r, None), Err(Error::Profile));
+}
+
+#[cfg(feature = "arm")]
+#[test]
+fn a64_records_match_compact_streams_at_every_split() {
+    let words: [u32; 6] = [
+        0x9100_0420,
+        0x5400_0040,
+        0xf940_0862,
+        0x65a2_0020,
+        0xd503_201f,
+        0xd65f_03c0,
+    ];
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let d = arm::CompactDecoder::new(arm::A64.with_extensions(arm::ext::MASK)).unwrap();
+    for split in 0..=bytes.len() {
+        for last in [false, true] {
+            let start = Checkpoint {
+                ip: 0x8000,
+                ..Default::default()
+            };
+            let (mut a, mut b) = (start, start);
+            let mut got = Vec::new();
+            let ra = visit_records(&d, &bytes[..split], &mut a, last, usize::MAX, |c, r| {
+                got.push((c, r));
+                Ok(())
+            });
+            let mut expected = Vec::new();
+            let rb = visit_compact(&d, &bytes[..split], &mut b, last, usize::MAX, |c, v| {
+                expected.push((c, v.inst()));
+                Ok(())
+            });
+            assert_eq!(
+                (ra, a, &got),
+                (rb, b, &expected),
+                "split {split} last {last}"
+            );
+        }
+    }
 }

@@ -70,7 +70,16 @@ static bool check_packed_records() {
         std::string_view(full.mnemonic)!="add" || full.bytes!=add) return false;
     if (stream.feed({0x00},true) || stream.decode_x86(rows) || rows.size()!=1 ||
         stream.position()!=12 || stream.ip()!=0x100c) return false;
-    return x86::operands(rows[0],ops)==1 && ops[0].kind==VA_IMM && ops[0].value==8;
+    if (x86::operands(rows[0],ops)!=1 || ops[0].kind!=VA_IMM || ops[0].value!=8) return false;
+    std::vector<arm_inst> arows;
+    decoder a64(a,{0x20,0x04,0x00,0x91, 0x40,0x00,0x00,0x54},0x4000);
+    if (a64.decode_arm(arows) || arows.size()!=2) return false;
+    arm_header ah{};
+    if (arm::header(arows[1],ah) || ah.word!=0x54000040u || ah.flow!=VA_CONDITIONAL ||
+        arm::operands(arows[1],ops)!=1 || ops[0].value!=0x400c || arm::mnemonic(arows[0])!="add")
+        return false;
+    va_instruction full2{};
+    return !arm::expand(a,arows[0],full2) && std::string_view(full2.mnemonic)=="add";
 }
 
 static bool check_op_info() {

@@ -57,6 +57,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | `x86::Inst` decode and header, operands, mnemonic | `va_x86_decode`, `va_x86_inst_header`, `va_x86_inst_operands`, `va_x86_inst_mnemonic` | `decoder::decode_x86`, `x86::header`, `x86::operands`, `x86::mnemonic` | `Decoder.decode_x86`, `X86Inst` | |
 | `Inst::to_instruction`, `x86_effects` | `va_x86_inst_expand` | `x86::expand` | `X86Inst.expand` | The CL count of `x86_effects` stays unknown. Use `va_x86_details` for a known count. |
 | `Inst::from_instruction` | `va_x86_inst_pack` | `x86::pack` | `Instruction.x86_pack` | Added in this audit. Edit through the general record. |
+| `arm::Inst` decode, header, operands, mnemonic and expansion | `va_arm_decode`, `va_arm_inst_header`, `va_arm_inst_operands`, `va_arm_inst_mnemonic`, `va_arm_inst_expand` | `decoder::decode_arm`, `arm::header`, `arm::operands`, `arm::mnemonic`, `arm::expand` | `Decoder.decode_arm`, `ArmInst` | The C record holds `Inst::to_bits`. Words the library did not produce return `VA_INVALID`. `Inst::set_operand` stays Rust-only. Edit through the general record and `va_encode`. |
 | `x86::form_name` | `va_x86_form_name` | `x86::form_name` | `x86_form_name` | Added in this audit. |
 | `x86::decode_fields`, `Fields`, `Span` | `va_x86_scan_fields`, `va_x86_details` | `decoder::scan_x86_fields`, `instruction::x86_details` | `Decoder.scan_x86_fields`, `Instruction.x86_details` | |
 | `x86::mnemonics`, `Mnemonic::named` | `va_x86_mnemonic_at` | `x86::mnemonic_at` | `x86_mnemonics` | |

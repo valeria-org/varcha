@@ -1728,6 +1728,25 @@ int32_t va_x86_inst_mnemonic(const va_x86_inst *inst,va_name *out);
    at the record's IP. Set out->size first. */
 int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint8_t *bytes,size_t len,
  const va_cursor *origin,va_instruction *out);
+/* Owned A64 record. The four words come from the library. Decode with
+   va_arm_decode, which follows the cursor, stride and partial-result rules of
+   va_scan, then read it with the va_arm_inst_* accessors. Records that the
+   library did not produce return VA_INVALID. */
+typedef struct { uint64_t bits[4]; } va_arm_inst;
+typedef struct {
+ uint32_t size,code;
+ uint64_t ip,modifiers;
+ uint32_t word;
+ uint8_t flow,available,operand_count,reserved;
+} va_arm_header;
+int32_t va_arm_decode(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_arm_inst *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_arm_inst_header(const va_arm_inst *inst,va_arm_header *out);
+int32_t va_arm_inst_operands(const va_arm_inst *inst,va_operand *out,size_t capacity,size_t *count);
+int32_t va_arm_inst_mnemonic(const va_arm_inst *inst,va_name *out);
+/* Expand into the general record including effects. Set out->size first. */
+int32_t va_arm_inst_expand(va_profile profile,const va_arm_inst *inst,const uint8_t *bytes,size_t len,
+ const va_cursor *origin,va_instruction *out);
 /* Mnemonic of a form ID with its modifiers, as va_x86_inst_mnemonic reports
    it. VA_UNSUPPORTED means the profile has no such form. Static text. */
 int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_name *out);

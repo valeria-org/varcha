@@ -89,6 +89,26 @@ static int check_packed_records(void) {
     CHECK(!va_x86_decode(x,ret,sizeof(ret),1,&at,rows,stride,3,&written,&needed));
     CHECK(written==1 && at.position==12 && at.ip==0x100c);
     CHECK(!va_x86_inst_operands(&rows[0],ops,5,&count) && count==1 && ops[0].kind==VA_IMM && ops[0].value==8);
+    /* A64: add x0,x1,#1; b.eq +8; ret, with the last word cut short. */
+    const uint8_t words[]={0x20,0x04,0x00,0x91, 0x40,0x00,0x00,0x54, 0xc0,0x03,0x5f};
+    va_arm_inst arows[3];
+    va_cursor a64={0};
+    a64.ip=0x4000;
+    CHECK(va_arm_decode(x,NULL,0,1,&a64,NULL,sizeof(arows[0]),0,&written,&needed)==VA_UNSUPPORTED);
+    CHECK(va_arm_decode(arm,words,sizeof(words),0,&a64,arows,sizeof(arows[0]),3,&written,&needed)==VA_MORE);
+    CHECK(written==2 && needed==1 && a64.position==8 && a64.ip==0x4008);
+    va_arm_header ah={0};
+    CHECK(!va_arm_inst_header(&arows[1],&ah) && ah.size==sizeof(ah) && ah.ip==0x4004 &&
+          ah.word==0x54000040u && ah.flow==VA_CONDITIONAL && ah.operand_count==1 && ah.available);
+    CHECK(!va_arm_inst_operands(&arows[1],ops,5,&count) && count==1 && ops[0].kind==VA_TARGET && ops[0].value==0x400c);
+    CHECK(!va_arm_inst_mnemonic(&arows[0],&name) && name.len==3 && !memcmp(name.data,"add",3));
+    full.size=sizeof(full);
+    CHECK(!va_arm_inst_expand(arm,&arows[0],words,4,NULL,&full) && full.len==4 && full.bytes==words &&
+          !strcmp(full.mnemonic,"add"));
+    CHECK(va_arm_inst_expand(x,&arows[0],NULL,0,NULL,&full)==VA_PROFILE);
+    va_arm_inst forged=arows[0];
+    forged.bits[3]|=0xff;
+    CHECK(va_arm_inst_header(&forged,&ah)==VA_INVALID);
     return 0;
 }
 

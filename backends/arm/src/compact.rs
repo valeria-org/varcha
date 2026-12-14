@@ -192,7 +192,35 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
-    fn a64_word(&self) -> u32 {
+    /// Build a view from the fields of an owned record.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts(
+        profile: &'a Profile,
+        bytes: &'a EncodedWord,
+        ip: u64,
+        modifiers: u64,
+        code: u32,
+        flow: Flow,
+        kind: Kind,
+        available: bool,
+    ) -> Self {
+        Self {
+            profile,
+            bytes,
+            ip,
+            modifiers,
+            code,
+            context: if available { 0 } else { UNAVAILABLE },
+            flow,
+            kind,
+        }
+    }
+
+    pub(crate) const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    pub(crate) fn a64_word(&self) -> u32 {
         // A64 instructions always use little-endian byte order.
         #[cfg(not(feature = "wip-arm32"))]
         let bytes = *self.bytes;

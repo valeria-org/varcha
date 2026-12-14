@@ -4347,6 +4347,70 @@ class X86FieldSummary(Summary):
 
 
 @dataclass(frozen=True, slots=True)
+class ArmInst:
+    """Owned A64 record holding the instruction word. It retains no input.
+
+    Header fields are read once. Operands, the mnemonic and the expanded
+    instruction with effects are computed on request.
+    """
+
+    ip: int
+    word: int
+    code: int
+    modifiers: int
+    flow: Flow
+    available: bool
+    operand_count: int
+    _raw: bytes = field(repr=False, compare=True)
+
+    @property
+    def len(self) -> int:
+        return 4
+
+    @classmethod
+    def _copy(cls, row: abi.ArmInst) -> ArmInst:
+        h = abi.ArmHeader()
+        status = abi.lib().va_arm_inst_header(row, h)
+        if status:
+            raise VarchaError(Status(status))
+        return cls(h.ip, h.word, h.code, h.modifiers, Flow(h.flow), bool(h.available),
+                   h.operand_count, bytes(row))
+
+    def _native(self) -> abi.ArmInst:
+        return abi.ArmInst.from_buffer_copy(self._raw)
+
+    @property
+    def operands(self) -> tuple[Operand, ...]:
+        rows = (abi.Operand * 5)()
+        count = abi.Size()
+        status = abi.lib().va_arm_inst_operands(self._native(), rows, 5, count)
+        if status:
+            raise VarchaError(Status(status))
+        return tuple(Operand._copy(rows[k]) for k in range(count.value))
+
+    @property
+    def mnemonic(self) -> str:
+        name = abi.Name()
+        status = abi.lib().va_arm_inst_mnemonic(self._native(), name)
+        if status:
+            raise VarchaError(Status(status))
+        return C.string_at(name.data, name.len).decode()
+
+    def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
+        """The general instruction with effects. Pass the original word when available."""
+        p = _profile(profile)
+        owner = abi.Buffers()
+        source = b"" if data is None else _freeze(data)
+        address = owner.address(source, 0) if source else None
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        status = abi.lib().va_arm_inst_expand(p._raw(), self._native(), address, len(source), None, out)
+        if status:
+            raise VarchaError(Status(status))
+        c = out.origin
+        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+
+
+@dataclass(frozen=True, slots=True)
 class X86Inst:
     """Packed x86 record with every explicit operand. It retains no input.
 
@@ -4461,6 +4525,10 @@ class Decoder(Iterator[Instruction]):
         """Advance as in scan(), returning packed x86 records. Requires x86."""
         return self._batch(limit, "x86")
 
+    def decode_arm(self, limit: int = 256) -> tuple[ArmInst, ...]:
+        """Advance as in scan(), returning owned A64 records. Requires Arm."""
+        return self._batch(limit, "arm")
+
     @overload
     def _batch(self, limit: int, projection: Literal["batch"]) -> tuple[Instruction, ...]: ...
 
@@ -4473,13 +4541,20 @@ class Decoder(Iterator[Instruction]):
     @overload
     def _batch(self, limit: int, projection: Literal["x86"]) -> tuple[X86Inst, ...]: ...
 
+    @overload
+    def _batch(self, limit: int, projection: Literal["arm"]) -> tuple[ArmInst, ...]: ...
+
     def _batch(self, limit: int, projection: str) -> tuple[Instruction | Summary, ...]:
         remaining = len(self._data) - self.position
         capacity = min(_uint(limit, C.sizeof(abi.Size) * 8), max(1, remaining))
-        if not capacity and projection not in ("fields", "x86"):
+        if not capacity and projection not in ("fields", "x86", "arm"):
             return ()
         dll = abi.lib()
-        if projection in ("fields", "x86"):
+        if projection == "arm":
+            if self.profile.target != Target.ARM:
+                capacity = 0
+            fn, slot = dll.va_arm_decode, abi.ArmInst
+        elif projection in ("fields", "x86"):
             # Keep validation in the native API. An unsupported target
             # never needs a buffer proportional to the input length.
             if self.profile.target != Target.X86:
@@ -4504,6 +4579,8 @@ class Decoder(Iterator[Instruction]):
             complete = tuple(X86FieldSummary._from_fields(views[k]) for k in range(count.value))
         elif projection == "x86":
             complete = tuple(X86Inst._copy(views[k]) for k in range(count.value))
+        elif projection == "arm":
+            complete = tuple(ArmInst._copy(views[k]) for k in range(count.value))
         elif projection == "scan":
             complete = tuple(Summary._copy(views[k]) for k in range(count.value))
         else:

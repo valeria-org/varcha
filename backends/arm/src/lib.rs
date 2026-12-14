@@ -18,6 +18,8 @@ pub mod audit;
 mod arm32;
 mod compact;
 pub use compact::{CompactDecoder, CompactInstruction};
+mod inst;
+pub use inst::Inst;
 pub mod atomic;
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
