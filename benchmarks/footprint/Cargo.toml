@@ -1,0 +1,36 @@
+[workspace]
+
+[package]
+name = "varcha-footprint"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# `stack` builds the stack and record-size report. The other features
+# select what the code-size probe calls; tools/footprint.py builds one probe
+# per use case and subtracts a probe built with no features.
+[features]
+default = []
+stack = ["varcha/all", "varcha/alloc"]
+x86 = ["varcha/x86"]
+a64 = ["varcha/arm"]
+format = ["varcha/format"]
+info = ["varcha/info"]
+encode = ["varcha/encode"]
+relocate = ["varcha/relocate", "varcha/alloc"]
+
+[dependencies]
+varcha = { path = "../../crates/disasm", default-features = false }
+
+[[bin]]
+name = "varcha-footprint"
+path = "src/main.rs"
+required-features = ["stack"]
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+
+[profile.release]
+codegen-units = 1
+debug = "line-tables-only"

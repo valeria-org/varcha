@@ -10,11 +10,17 @@
 //! offered address. With BASELINE_DIR, every file must match the file of
 //! the same name there byte for byte. The first differences are printed and
 //! the exit status is nonzero on any mismatch.
+//!
+//! Every record that packs into an `x86::Inst` is also listed from the
+//! packed record, with `format_inst`, a reused `InstFormatter` and two
+//! option sets through `format_inst_with`. Each text must equal the
+//! general record's text under the same options.
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::Path;
 use varcha::printing::{Options, Part, Printer, Radix, Reference, Role, Symbol};
+use varcha::x86::{FormatOptions, Immediates, MemorySize, NumberBase};
 use varcha::{Instruction, Profile, State, Syntax, x86};
 
 const IP: u64 = 0x1_4000_1000;
@@ -152,6 +158,72 @@ fn hex(s: &str) -> Vec<u8> {
     (0..s.len() / 2).map(|k| u8::from_str_radix(&s[2 * k..2 * k + 2], 16).unwrap()).collect()
 }
 
+/// Option sets that exercise the byte-dependent and optional rules.
+fn variants(syntax: Syntax) -> [FormatOptions<'static>; 2] {
+    let base = FormatOptions::new(syntax);
+    [
+        FormatOptions {
+            leading_zeros: true,
+            displacement_leading_zeros: true,
+            branch_leading_zeros: true,
+            show_branch_size: true,
+            immediates: Immediates::Signed,
+            show_useless_prefixes: true,
+            nasm_show_sign_extended_immediate_size: true,
+            gas_show_mnemonic_size_suffix: true,
+            ..base.uppercase_all()
+        },
+        FormatOptions {
+            number_base: NumberBase::Decimal,
+            memory_size: MemorySize::Minimal,
+            use_pseudo_ops: true,
+            space_after_memory_bracket: true,
+            space_between_memory_mul_operators: true,
+            always_show_segment_register: true,
+            rip_relative_addresses: !base.rip_relative_addresses,
+            first_operand_char_index: 9,
+            ..base
+        },
+    ]
+}
+
+/// Packed-record listings that differ from the general record's.
+fn check_packed(src: &Source<'_>, packed: &mut usize) -> usize {
+    let mut bad = 0;
+    for (syntax, label) in SYNTAXES {
+        let mut cached = x86::InstFormatter::with_syntax(syntax);
+        let options = variants(syntax);
+        for (id, item) in &src.items {
+            let Ok(i) = item else { continue };
+            let Ok(p) = x86::Inst::from_instruction(i) else { continue };
+            if syntax == Syntax::Default {
+                *packed += 1;
+            }
+            let mut want = String::new();
+            let _ = x86::format(i, syntax, &mut want);
+            let mut texts = [String::new(), String::new()];
+            let _ = x86::format_inst(&p, i.bytes, syntax, &mut texts[0]);
+            let _ = cached.format(&p, i.bytes, &mut texts[1]);
+            let mut pairs = vec![(want.clone(), texts[0].clone()), (want, texts[1].clone())];
+            for f in &options {
+                let (mut a, mut b) = (String::new(), String::new());
+                let _ = x86::format_with(i, f, &mut a);
+                let _ = x86::format_inst_with(&p, i.bytes, f, &mut b);
+                pairs.push((a, b));
+            }
+            for (n, (a, b)) in pairs.iter().enumerate() {
+                if a != b {
+                    if bad < 8 {
+                        println!("{}.{label} {id} packed check {n}\n  - {a}\n  + {b}", src.name);
+                    }
+                    bad += 1;
+                }
+            }
+        }
+    }
+    bad
+}
+
 fn write_source(dir: &Path, src: &Source<'_>) -> std::io::Result<()> {
     for (syntax, label) in SYNTAXES {
         let path = dir.join(format!("{}.{label}.txt", src.name));
@@ -226,10 +298,13 @@ fn main() {
     let data: Vec<_> =
         names.iter().map(|n| fs::read(inputs.join(format!("{n}.bin"))).unwrap()).collect();
     let mut count = 0;
+    let mut packed = 0;
+    let mut packed_bad = 0;
     for (n, bytes) in names.iter().zip(&data) {
         let src = stream(n, bytes);
         count += src.items.len();
         write_source(out, &src).unwrap();
+        packed_bad += check_packed(&src, &mut packed);
     }
     let rows: Vec<Vec<u8>> = fs::read_to_string(xed)
         .unwrap()
@@ -247,15 +322,23 @@ fn main() {
             })
             .collect::<Vec<_>>();
         count += items.len();
-        write_source(out, &Source { name: format!("xed{mode}"), items }).unwrap();
+        let src = Source { name: format!("xed{mode}"), items };
+        write_source(out, &src).unwrap();
+        packed_bad += check_packed(&src, &mut packed);
     }
     println!("{count} decodes written to {}", out.display());
+    println!("{packed} packed records listed, {packed_bad} packed listings differ");
+    let mut failed = packed_bad > 0;
     if let Some(base) = args.get(4) {
         let bad = compare(Path::new(base), out);
         if bad > 0 {
             println!("{bad} lines differ");
-            std::process::exit(1);
+            failed = true;
+        } else {
+            println!("all listings match {base}");
         }
-        println!("all listings match {base}");
+    }
+    if failed {
+        std::process::exit(1);
     }
 }

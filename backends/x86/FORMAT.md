@@ -64,31 +64,39 @@ The table maps each field of iced's `FormatterOptions` (iced 1.21, `fmt_opts.rs`
 
 iced's `FormatterOptionsProvider`, a callback that changes options per operand, has no counterpart. Symbol resolution and span classification are the shared `Printer` resolver and token roles, which `render_with` supports with every option.
 
-Memory sizes: `Always` keeps every width except forms whose operation fixes it, such as LEA, descriptor tables, AMX tiles and Key Locker handles. `Default` also omits the width when another explicit register operand has the same width, the form has no other source length and no broadcast applies. Shift and rotate counts in CL, and the sources of CRC32 and PTWRITE, do not count. `Minimal` additionally omits it beside any vector or GPR register of at least 128 bits. `Never` keeps only broadcast keywords. For Fast, `Default` is Fast's compact rule and `Always` shows every width. GAS ignores this setting.
+Memory sizes: `Always` keeps every width except forms whose operation fixes it, such as LEA, descriptor tables, AMX tiles and Key Locker handles. `Default` also omits the width when another explicit register operand has the same width, the form has no other source length and no broadcast applies. Shift and rotate counts in CL, and the sources of CRC32, PTWRITE, MOVZX and MOVSX, do not count. GNU as rejects `movzx bx, [rax]`, which could read a byte or a word. `Minimal` additionally omits it beside any vector or GPR register of at least 128 bits. `Never` keeps only broadcast keywords. For Fast, `Default` is Fast's compact rule and `Always` shows every width. GAS ignores this setting.
 
 ### Option reassembly
 
-[`format_reassemble`](../../benchmarks/c4/src/bin/format_reassemble.rs) lists every distinct non-relative instruction once per option and compares the assembled bytes. Relative branches and RIP-relative operands need a layout and are skipped. An option passes when it reproduces exactly the instructions that the default listing of the same syntax reproduces and introduces no rejection. On the four streams (50,415 distinct instructions) LLVM MC 21.1 and ML64 14.51.36260 gave:
+[`format_reassemble`](../../benchmarks/c4/src/bin/format_reassemble.rs) lists every distinct non-relative instruction once per option and compares the assembled bytes. Relative branches and RIP-relative operands need a layout and are skipped. An option passes when it reproduces exactly the instructions that the default listing of the same syntax reproduces and introduces no rejection. On the four streams (50,415 distinct instructions) LLVM MC 21.1, ML64 14.51.36260 and GNU as 2.47.20260726 (the MSYS2 mingw-w64 binutils build used for the [assembly checks](#gas-memory-and-address-widths)) gave:
 
-| Option | LLVM MC Intel | LLVM MC AT&T | ML64 |
-|---|---|---|---|
-| Default listing | 50,399 exact, 16 alternative encodings | same | 47,858 exact, 2,550 alternative encodings, 7 rejected |
-| `uppercase_all` | 16 LOCK listings rejected | 16 rejected | pass |
-| Upper-case mnemonics, registers and keywords | 16 LOCK listings rejected | 16 rejected | pass |
-| `uppercase_hex`, `number_base` decimal and octal, `small_hex_numbers_in_decimal` off, `leading_zeros`, all spacing options, `scale_before_index`, `always_show_scale` on and off, `show_zero_displacements`, `memory_size` `Default`, `signed_memory_displacements` off, `immediates` `Signed`, `first_operand_char_index` with and without tabs, `use_pseudo_ops`, `prefer_st0`, alternative `conditions`, `show_useless_prefixes` | pass | pass | pass |
-| `number_base` binary | pass | pass | rejected: ML64 refuses binary literals wider than 32 bits |
-| hex suffix `h` | rejected | rejected | default spelling |
-| `immediates` `Unsigned` | pass | pass | 39 sign-extended immediates become wider encodings |
-| `always_show_segment_register` | 28,882 gain a 3E prefix | 28,882 gain a 3E prefix | rejected in 64-bit code |
-| `gas_naked_registers` | | rejected | |
-| `gas_show_mnemonic_size_suffix`, `gas_space_after_memory_operand_comma` | | pass | |
-| `masm_displ_in_brackets` off | | | pass |
+| Option | LLVM MC Intel | LLVM MC AT&T | ML64 | GNU as Intel and AT&T |
+|---|---|---|---|---|
+| Default listing | 50,399 exact, 16 alternative encodings | same | 47,858 exact, 2,550 alternative encodings, 7 rejected | 50,399 exact, 16 alternative encodings |
+| `uppercase_all` | 16 LOCK listings rejected | 16 rejected | pass | pass |
+| Upper-case mnemonics, registers and keywords | 16 LOCK listings rejected | 16 rejected | pass | pass |
+| `uppercase_hex`, `number_base` decimal and octal, `small_hex_numbers_in_decimal` off, `leading_zeros`, all spacing options, `scale_before_index`, `always_show_scale` on and off, `show_zero_displacements`, `memory_size` `Default`, `signed_memory_displacements` off, `immediates` `Signed`, `first_operand_char_index` with and without tabs, `use_pseudo_ops`, `prefer_st0`, alternative `conditions`, `show_useless_prefixes` | pass | pass | pass | pass |
+| `number_base` binary | pass | pass | rejected: ML64 refuses binary literals wider than 32 bits | pass |
+| hex suffix `h` | rejected | rejected | default spelling | rejected in both syntaxes (38,742) |
+| `immediates` `Unsigned` | pass | pass | 39 sign-extended immediates become wider encodings | pass |
+| `always_show_segment_register` | 28,882 gain a 3E prefix | 28,882 gain a 3E prefix | rejected in 64-bit code | pass: GNU as omits the default segment |
+| `gas_naked_registers` | | rejected | | pass with `.att_syntax noprefix` |
+| `gas_show_mnemonic_size_suffix`, `gas_space_after_memory_operand_comma` | | pass | | pass |
+| `masm_displ_in_brackets` off | | | pass | |
 
-With `--xed`, LLVM MC also assembled the 64,341 further distinct 64-bit XED witness inputs. The default Intel listing reproduced 100,981 of all 114,756 inputs exactly, AT&T 101,225. Every option in the pass rows again matched the default listing, except that `immediates` `Unsigned` widens one Intel `data16 push`. LLVM MC 21 accepts upper-case mnemonics, registers and keywords, but not a mnemonic that follows a prefix (2,960 XED inputs after LOCK, REP, XACQUIRE, `{evex}`, `{nf}` and others), nor any upper-case prefix or decorator such as `{EVEX}`, `{Z}` or `{SAE}` (6,514 more with `uppercase_all`). It also rejects MASM-style number suffixes in Intel syntax. GNU as and NASM were not available for this check, so the GNU-only and NASM-only spellings (`h` suffix in GNU Intel mode, `noprefix` registers, NASM `0o` and `near`) are unverified.
+With `--xed`, LLVM MC also assembled the 64,341 further distinct 64-bit XED witness inputs. The default Intel listing reproduced 100,981 of all 114,756 inputs exactly, AT&T 101,283 (101,225 before the AT&T vector-length suffixes of narrowing conversions). Every option in the pass rows again matched the default listing, except that `immediates` `Unsigned` widens one Intel `data16 push`. LLVM MC 21 accepts upper-case mnemonics, registers and keywords, but not a mnemonic that follows a prefix (2,960 XED inputs after LOCK, REP, XACQUIRE, `{evex}`, `{nf}` and others), nor any upper-case prefix or decorator such as `{EVEX}`, `{Z}` or `{SAE}` (6,514 more with `uppercase_all`). It also rejects MASM-style number suffixes in Intel syntax.
+
+With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel syntax and 101,552 in AT&T. It accepts upper-case mnemonics, registers, keywords and prefixes, but rejects upper-case decorators such as `{SAE}` and `{RD-SAE}` (6,700 inputs with `uppercase_all`). Every other pass-row option matched the default listing except: `immediates` `Signed` (2,908 negative imm8 operands such as `palignr mm1, mm5, -0x5b`, rejected in both syntaxes), Intel `signed_memory_displacements` off (64 base-free VSIB displacements above 0x7fffffff), `show_useless_prefixes` (two `es` prefixes before an instruction without memory) and `always_show_segment_register`, which adds a 3E prefix to four EVEX MOVRS inputs. `memory_size` `Default` passes since MOVZX and MOVSX keep their width. GNU as 2.47 rejects the `h` suffix in Intel mode too, so that spelling is for MASM only. Run with `--gnu-as path/to/as --llvm-bin C:/LLVM21/bin`, which reads the labels of the GNU object with `llvm-nm`. NASM is not available on this host, so NASM listings, including `0o` and `near`, remain unverified.
 
 ### Comparison with iced's settings
 
 `check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,587 to 12,168 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
+
+## Packed records
+
+`format_inst(inst, source, syntax, out)` and `format_inst_with` list an `x86::Inst` through its public accessors, without expanding it. `source` holds the record's encoded bytes, as for `Inst::to_instruction`, or is empty for an edited or constructed record. The text equals that of `format_with(&inst.to_instruction(profile, source), ..)` with the default profile in the record's mode. Without source bytes a PC-relative operand lists as in a constructed record, as `[rel 0x1017]`, and a MASM byte directive becomes `{unsupported}`. Options that read encoded field widths, such as `leading_zeros` or `show_branch_size`, decode the source under that profile. The MASM directive check compares the decoded source with the record apart from effects, so an expanded packed record, which carries none, lists the directive like the decoded record.
+
+`Inst::mnemonic` rebuilds the name from the form ID, which takes 23 to 28 ns on the compiler streams. `InstFormatter` keeps the mnemonic, the plain-path decision and Fast's width rule of each listed form in a 1,024-entry table of about 40 KiB. The streams use 74 to about 300 forms, so a stream looks each form up once. All format functions accept any `fmt::Write` writer. With its default options, `Syntax::Fast` lists unprefixed instructions by writing compile-time validated pieces such as `,rax` or `,qword ptr [` straight to the writer. Other options and syntaxes build the line in a buffer. [`format_equal`](../../benchmarks/c4/src/bin/format_equal.rs) checks every packable record of the streams and XED witnesses (494,838) in all six syntaxes through `format_inst`, a reused `InstFormatter` and two option sets against the general record's text. See [C4 formatting](../../benchmarks/c4/README.md#formatting) for timings.
 
 ## Text comparison
 
@@ -107,6 +115,8 @@ Fast retains explicit address-size prefixes in 89 examples, distinguishes six im
 ## GAS memory and address widths
 
 The [memory tests](tests/gas_memory.rs) distinguish the size of the operation from the address size. For example, `48 0F BA 20 5A` is `btq $0x5a, (%rax)`. Dropping the `q` makes LLVM MC choose the 32-bit operation. The same issue affects BTS, BTR and BTC with an immediate and a memory operand. A register index already spells the data width. In 16- and 32-bit modes, SGDT, SIDT, LGDT and LIDT use explicit `w` or `l` suffixes even though both forms transfer six bytes.
+
+A narrowing conversion whose XMM destination does not name the source length carries the length in the mnemonic, as `vcvtpd2psx` and `vcvtpd2psy` do. This covers the AVX10.2 conversions VCVTPH2BF8, VCVTPH2HF8 and their saturating `s` forms (`x` and `y`, since a ZMM source has a YMM result) and VFPCLASSBF16 (`x`, `y` and `z`), which LLVM MC 21 spells the same way and reassembles exactly. The AVX10.3 conversions follow the same rule: VCVTBF162BF8, VCVTBF162HF8 and VCVTBF162UF8 with their `s` forms take `x` or `y`, and VCVTPS2BF8, VCVTPS2HF8, VCVTROPS2HF8 with their `s` forms and the FP4 and INT4 conversions VCVTPH2BF4S, VCVTPH2SNS, VCVTPH2UNS, VCVTBF162BF4S, VCVTBF162SNS and VCVTBF162UNS take `x`, `y` or `z`. LLVM MC 21 does not know these forms. A broadcast already names the length. The [differential fuzzer](../../fuzz/README.md) found the gap: each length of VCVTPH2BF8 printed `vcvtph2bf8 (%rax), %xmm0`, which LLVM MC rejects. The change altered 407 GAS listings of the XED witnesses in `format_equal` and nothing else, and [the focused tests](tests/format_vector_length.rs) check that every length of each form lists differently in all three modes.
 
 For A0–A3 with a 64-bit offset, `movabs` preserves the full address independently of the data suffix. For instance, LLVM MC 21.1.0 reassembles `movabsl 0xf0debc9a78563412, %eax` with that full offset and truncates it to `0x78563412` for `movl`. An absolute address or a vector index without a base register also needs an explicit `addr16` or `addr32` when the address size changes. A scalar address register such as `%eax` or `%eip` conveys that choice directly.
 
@@ -198,7 +208,7 @@ Run the comparison from the repository root with a sibling iced checkout. The Py
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter --iced-settings
 cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options
-cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--xed target/xed-inventory/inputs.tsv]
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--gnu-as path/to/as --llvm-bin C:/LLVM21/bin] [--xed target/xed-inventory/inputs.tsv]
 cargo test --frozen -p varcha-x86 --all-features --test evex_inventory -- --ignored
 python -m unittest discover -s bindings/python/tests -p test_x86_masm.py
 python tools/check_x86_assembly.py ../iced/src/UnitTests/Intel/Formatter/InstructionInfos64.txt

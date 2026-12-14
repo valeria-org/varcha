@@ -1,6 +1,9 @@
 //! x86 listings in five styles. One generic body writes either into a
 //! fixed byte buffer (`format`, `format_with` and span-free `render`) or
-//! through a `Printer` that records spans and resolves symbols.
+//! through a `Printer` that records spans and resolves symbols. The
+//! common unprefixed instructions take a plain path, and `Syntax::Fast`
+//! with its default options a minimal one. Both read general and packed
+//! records alike.
 use super::*;
 use core::fmt::{self, Write};
 use varcha_core::{
@@ -8,12 +11,14 @@ use varcha_core::{
     printing::{Printer, ReferenceKind, Role, Symbol},
 };
 
+mod fast;
 mod names;
 mod number;
 mod options;
 mod out;
 mod plain;
 mod pseudo;
+mod view;
 
 use number::Pad;
 pub use options::{
@@ -22,6 +27,7 @@ pub use options::{
     Immediates, MemorySize, NumberBase,
 };
 use out::{Case, Out, Text, Tokens};
+use view::{Form, Names, Packed, View};
 
 static DEFAULTS: [FormatOptions<'static>; 6] = [
     FormatOptions::new(Syntax::Default),
@@ -43,15 +49,166 @@ fn defaults(syntax: Syntax) -> &'static FormatOptions<'static> {
     }]
 }
 
+/// Whether `f` selects the minimal Fast path: the default Fast options.
+#[inline]
+fn minimal(f: &FormatOptions<'_>) -> bool {
+    core::ptr::eq(f, &DEFAULTS[5]) || f.syntax == Syntax::Fast && *f == DEFAULTS[5]
+}
+
+/// Passes a writer of any type to the buffered paths.
+struct Dyn<'w, W: ?Sized>(&'w mut W);
+
+impl<W: Write + ?Sized> Write for Dyn<'_, W> {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0.write_str(s)
+    }
+}
+
 /// Format with the default settings of one syntax.
-pub fn format(i: &Instruction<'_>, syntax: Syntax, out: &mut dyn Write) -> fmt::Result {
+#[inline]
+pub fn format<W: Write + ?Sized>(i: &Instruction<'_>, syntax: Syntax, out: &mut W) -> fmt::Result {
     format_with(i, defaults(syntax), out)
 }
 
 /// Format with explicit options. The text is written with one call.
-pub fn format_with(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut dyn Write) -> fmt::Result {
+#[inline]
+pub fn format_with<W: Write + ?Sized>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'_>,
+    out: &mut W,
+) -> fmt::Result {
+    if minimal(f)
+        && let Some(result) = fast::fast(i, out)
+    {
+        return result;
+    }
+    buffered(i, f, &mut Dyn(out))
+}
+
+#[inline(never)]
+fn buffered(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut dyn Write) -> fmt::Result {
     let mut text = Text::new(out, case(f));
     body(i, f, &mut text);
+    text.finish()
+}
+
+/// Format a packed record with the default settings of one syntax.
+///
+/// `source` holds the record's encoded bytes, as for
+/// [`Inst::to_instruction`]. Pass an empty slice for an edited or
+/// constructed record. The text equals that of
+/// `format(&inst.to_instruction(profile, source), syntax, out)` with the
+/// default profile in the record's mode. Reuse an [`InstFormatter`] to
+/// list many records: the record rebuilds its mnemonic on every call.
+pub fn format_inst<W: Write + ?Sized>(
+    inst: &Inst,
+    source: &[u8],
+    syntax: Syntax,
+    out: &mut W,
+) -> fmt::Result {
+    format_inst_with(inst, source, defaults(syntax), out)
+}
+
+/// Format a packed record with explicit options. See [`format_inst`].
+pub fn format_inst_with<W: Write + ?Sized>(
+    inst: &Inst,
+    source: &[u8],
+    f: &FormatOptions<'_>,
+    out: &mut W,
+) -> fmt::Result {
+    packed(
+        &Packed::new(inst, source, &Form::of(inst)),
+        f,
+        minimal(f),
+        out,
+    )
+}
+
+/// Lists packed records with one set of options.
+///
+/// A packed record rebuilds its mnemonic from the form ID, which takes
+/// longer than listing a plain instruction. The formatter keeps the
+/// mnemonic and plain-path facts of recently listed forms in a 1024-entry
+/// table of about 40 KiB, so a stream of records looks each form up once.
+/// The output of [`format`](Self::format) is that of [`format_inst_with`]
+/// with the same options.
+#[derive(Clone)]
+pub struct InstFormatter<'a> {
+    options: FormatOptions<'a>,
+    minimal: bool,
+    names: Names,
+}
+
+impl<'a> InstFormatter<'a> {
+    /// A formatter with explicit options.
+    pub fn new(options: FormatOptions<'a>) -> Self {
+        Self {
+            minimal: minimal(&options),
+            options,
+            names: Names::new(),
+        }
+    }
+    /// A formatter with the default settings of one syntax.
+    pub fn with_syntax(syntax: Syntax) -> Self {
+        Self::new(*defaults(syntax))
+    }
+    /// The options in use.
+    pub fn options(&self) -> &FormatOptions<'a> {
+        &self.options
+    }
+    /// Format one record. `source` holds its encoded bytes, as for
+    /// [`Inst::to_instruction`], or is empty.
+    #[inline]
+    pub fn format<W: Write + ?Sized>(
+        &mut self,
+        inst: &Inst,
+        source: &[u8],
+        out: &mut W,
+    ) -> fmt::Result {
+        let form = self.names.get(inst);
+        packed(
+            &Packed::new(inst, source, form),
+            &self.options,
+            self.minimal,
+            out,
+        )
+    }
+}
+
+impl Default for InstFormatter<'_> {
+    fn default() -> Self {
+        Self::with_syntax(Syntax::Default)
+    }
+}
+
+impl fmt::Debug for InstFormatter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InstFormatter")
+            .field("options", &self.options)
+            .finish_non_exhaustive()
+    }
+}
+
+#[inline]
+fn packed<W: Write + ?Sized>(
+    v: &Packed<'_, '_>,
+    f: &FormatOptions<'_>,
+    minimal: bool,
+    out: &mut W,
+) -> fmt::Result {
+    if minimal && let Some(result) = fast::fast(v, out) {
+        return result;
+    }
+    packed_buffered(v, f, &mut Dyn(out))
+}
+
+#[inline(never)]
+fn packed_buffered(v: &Packed<'_, '_>, f: &FormatOptions<'_>, out: &mut dyn Write) -> fmt::Result {
+    let mut text = Text::new(out, case(f));
+    if !plain::plain(v, f, &mut text) {
+        v.with_record(|i| general(i, f, &mut text))
+    }
     text.finish()
 }
 
@@ -150,13 +307,13 @@ fn segment_name(prefix: u64) -> &'static str {
 
 // Keep explicit widths where the other operands and the mnemonic alone
 // cannot distinguish forms. Fast syntax is a compact inspection view.
-fn fast_width(i: &Instruction<'_>, key: u16) -> bool {
-    if matches!(i.mnemonic.as_bytes(), b"fldcw" | b"fnstcw" | b"fnstsw") {
+fn fast_width<'a, V: View<'a>>(i: &V, key: u16) -> bool {
+    if matches!(i.mnemonic().as_bytes(), b"fldcw" | b"fnstcw" | b"fnstsw") {
         return false;
     }
     if compact_vector_length(i)
         || matches!(
-            i.mnemonic.as_bytes(),
+            i.mnemonic().as_bytes(),
             b"movsx"
                 | b"movzx"
                 | b"crc32"
@@ -177,7 +334,7 @@ fn fast_width(i: &Instruction<'_>, key: u16) -> bool {
     }
     matches!(key,0x80..=0x83 | 0x8f | 0xc0..=0xc1 | 0xc6..=0xc7 | 0xd0..=0xd3
         | 0xd8..=0xdf | 0xf6..=0xf7 | 0xfe..=0xff | 0x1ba)
-        && i.modifiers & NDD == 0
+        && i.modifiers() & NDD == 0
 }
 
 // Absolute offsets and base-free VSIB have no scalar register to spell
@@ -190,31 +347,76 @@ fn address_size_hidden(operand: &Operand<'_>) -> bool {
 
 // A broadcast specifies only the scalar width. A mask destination or a
 // narrowing conversion may leave two or three possible source lengths.
-fn needs_vector_length(i: &Instruction<'_>) -> bool {
+fn needs_vector_length<'a, V: View<'a>>(i: &V) -> bool {
     // Every listed conversion is a VEX or EVEX form.
-    if !i.mnemonic.starts_with('v') {
+    let name = i.mnemonic();
+    if !name.starts_with('v') {
         return false;
     }
-    match i.mnemonic.as_bytes() {
+    let code = i.code();
+    match name.as_bytes() {
         b"vfpclassph" | b"vfpclassps" | b"vfpclasspd" | b"vcvtpd2ph" | b"vcvtqq2ph"
         | b"vcvtuqq2ph" => true,
         b"vcvtpd2ps" | b"vcvtqq2ps" | b"vcvttpd2dq" | b"vcvtpd2dq" | b"vcvtneps2bf16"
         | b"vcvtdq2ph" | b"vcvtudq2ph" | b"vcvtps2phx" | b"vcvttpd2udq" | b"vcvtpd2udq"
-        | b"vcvtuqq2ps" => width(i) < 512,
-        _ => satcvtds::contains(forms::key(i.code)) && (i.code >> 10) & 15 == 4 && width(i) < 512,
+        | b"vcvtuqq2ps" => code_width(code) < 512,
+        _ => {
+            satcvtds::contains(forms::key(code)) && (code >> 10) & 15 == 4 && code_width(code) < 512
+        }
     }
+}
+
+/// The operation width of a form ID, as `width` reports it.
+#[inline(always)]
+fn code_width(code: u32) -> u16 {
+    u16::from(forms::from_size_tag(((code >> 14) & 15) as u8)) * 8
+}
+
+/// Address width of a record, as `address_bits` reports it.
+#[inline(always)]
+fn view_address_bits<'a, V: View<'a>>(i: &V) -> u8 {
+    address_bits(
+        Profile {
+            mode: i.mode(),
+            ..DEFAULT
+        },
+        i.modifiers(),
+    )
+}
+
+// AT&T has no size keyword, so the VL suffix must select the memory
+// source wherever the destination does not. FP16 and BF16 to FP8 halve
+// the width, so only a ZMM source has a YMM result. FP32 to FP8 and
+// FP16 or BF16 to FP4 or INT4 quarter it, and VFPCLASSBF16 writes a mask,
+// so every length has the same destination. LLVM MC 21 spells the AVX10.2
+// forms with these suffixes, as for VCVTPD2PS.
+fn gas_vector_length<'a, V: View<'a>>(i: &V) -> bool {
+    needs_vector_length(i)
+        || match i.mnemonic().as_bytes() {
+            b"vcvtph2bf8" | b"vcvtph2bf8s" | b"vcvtph2hf8" | b"vcvtph2hf8s" | b"vcvtbf162bf8"
+            | b"vcvtbf162bf8s" | b"vcvtbf162hf8" | b"vcvtbf162hf8s" | b"vcvtbf162uf8"
+            | b"vcvtbf162uf8s" => code_width(i.code()) < 512,
+            b"vcvtps2bf8" | b"vcvtps2bf8s" | b"vcvtps2hf8" | b"vcvtps2hf8s" | b"vcvtrops2hf8"
+            | b"vcvtrops2hf8s" | b"vcvtph2bf4s" | b"vcvtph2sns" | b"vcvtph2uns"
+            | b"vcvtbf162bf4s" | b"vcvtbf162sns" | b"vcvtbf162uns" | b"vfpclassbf16" => true,
+            _ => false,
+        }
 }
 
 // For AVX10.2/3 single-source conversions to FP8, only the ZMM input
 // has a YMM result. FP4/INT4 always writes XMM for a single source.
 // Paired and biased inputs have another full-width register in the text.
-fn compact_vector_length(i: &Instruction<'_>) -> bool {
+fn compact_vector_length<'a, V: View<'a>>(i: &V) -> bool {
     needs_vector_length(i)
-        || i.mnemonic == "vfpclassbf16"
-        || i.modifiers & EVEX != 0
-            && matches!(i.operands(), [Operand::Reg(_), Operand::Mem(_)])
-            && (Int4Convert::of(i).is_some()
-                || width(i) < 512 && AvxConvert::of(i).is_some_and(AvxConvert::narrow))
+        || i.mnemonic() == "vfpclassbf16"
+        || i.modifiers() & EVEX != 0 && i.with_record(evex_vector_length)
+}
+
+#[inline(never)]
+fn evex_vector_length(i: &Instruction<'_>) -> bool {
+    matches!(i.operands(), [Operand::Reg(_), Operand::Mem(_)])
+        && (Int4Convert::of(i).is_some()
+            || width(i) < 512 && AvxConvert::of(i).is_some_and(AvxConvert::narrow))
 }
 
 fn notrack(i: &Instruction<'_>) -> bool {
@@ -225,21 +427,22 @@ fn notrack(i: &Instruction<'_>) -> bool {
 
 // The width of a memory operand is implied when another explicit register
 // operand has the same width and the form has no other source length.
-fn width_implied(i: &Instruction<'_>, m: &Memory, minimal: bool) -> bool {
-    if i.modifiers & BROADCAST != 0 || compact_vector_length(i) {
+fn width_implied<'a, V: View<'a>>(i: &V, m: &Memory, minimal: bool) -> bool {
+    if i.modifiers() & BROADCAST != 0 || compact_vector_length(i) {
         return false;
     }
     // A shift or rotate count in CL says nothing about the data width.
-    // CRC32 and PTWRITE accept several source widths for one register.
-    let name = i.mnemonic.as_bytes();
-    if matches!(name, b"crc32" | b"ptwrite") {
+    // CRC32, PTWRITE, MOVZX and MOVSX accept several source widths for one
+    // register.
+    let name = i.mnemonic().as_bytes();
+    if matches!(name, b"crc32" | b"ptwrite" | b"movzx" | b"movsx") {
         return false;
     }
     let count = matches!(
         name,
         b"rol" | b"ror" | b"rcl" | b"rcr" | b"shl" | b"sal" | b"shr" | b"sar"
     );
-    i.operands().iter().any(|op| match op {
+    i.ops().iter().any(|op| match op {
         Operand::Reg(id) if count && *id == Register::CL.id() => false,
         Operand::Reg(id) => Register::from_id(*id).is_ok_and(|r| {
             !r.is_opmask()
@@ -250,32 +453,31 @@ fn width_implied(i: &Instruction<'_>, m: &Memory, minimal: bool) -> bool {
     })
 }
 
-// Forms whose operation fixes the memory width.
+// Forms whose operation fixes the memory width. The names come first so
+// a packed LEA needs no general record.
 #[inline(never)]
-fn size_hidden(i: &Instruction<'_>, c: &Ctx<'_, '_>, m: &Memory) -> bool {
-    is_amx(i)
-        || mpx_op(i).is_some_and(|k| k != MpxOp::Bndmov)
-        || matches!(m.width, 0 | 4096) && is_state(i)
-        || key_locker_op(i).is_some()
-        || descriptor_op(i).is_some_and(|_| descriptor::memory_only(c.key, c.group))
-        || c.nasm
-            && matches!(
-                i.mnemonic.as_bytes(),
-                b"cmpxchg8b" | b"cmpxchg16b" | b"lds" | b"les"
-            )
-        || matches!(
-            i.mnemonic.as_bytes(),
-            b"lea"
-                | b"bound"
-                | b"fldenv"
-                | b"fnstenv"
-                | b"frstor"
-                | b"fnsave"
-                | b"lfs"
-                | b"lgs"
-                | b"lss"
-                | b"clrssbsy"
-        )
+fn size_hidden<'a, V: View<'a>>(v: &V, c: &Ctx<'_, '_>, m: &Memory) -> bool {
+    let name = v.mnemonic().as_bytes();
+    matches!(
+        name,
+        b"lea"
+            | b"bound"
+            | b"fldenv"
+            | b"fnstenv"
+            | b"frstor"
+            | b"fnsave"
+            | b"lfs"
+            | b"lgs"
+            | b"lss"
+            | b"clrssbsy"
+    ) || c.nasm && matches!(name, b"cmpxchg8b" | b"cmpxchg16b" | b"lds" | b"les")
+        || v.with_record(|i| {
+            is_amx(i)
+                || mpx_op(i).is_some_and(|k| k != MpxOp::Bndmov)
+                || matches!(m.width, 0 | 4096) && is_state(i)
+                || key_locker_op(i).is_some()
+                || descriptor_op(i).is_some_and(|_| descriptor::memory_only(c.key, c.group))
+        })
 }
 
 // Size keywords for the memory operand.
@@ -304,13 +506,13 @@ fn memory_size<'s, O: Out<'s>>(
             _ => "? far ",
         });
     } else if !gas && m.width != 0 && show_size(c, i, m, bcst) {
-        size_keyword(out, c, i, m, bcst);
+        size_keyword(out, c, i.operands(), m, bcst);
     }
 }
 
 // Whether the size keyword of an ordinary memory operand is shown.
 #[inline]
-fn show_size(c: &Ctx<'_, '_>, i: &Instruction<'_>, m: &Memory, bcst: bool) -> bool {
+fn show_size<'a, V: View<'a>>(c: &Ctx<'_, '_>, i: &V, m: &Memory, bcst: bool) -> bool {
     let shown = if c.fast {
         match c.f.memory_size {
             MemorySize::Always => true,
@@ -332,7 +534,7 @@ fn show_size(c: &Ctx<'_, '_>, i: &Instruction<'_>, m: &Memory, bcst: bool) -> bo
 fn size_keyword<'s, O: Out<'s>>(
     out: &mut O,
     c: &Ctx<'_, '_>,
-    i: &Instruction<'_>,
+    ops: &[Operand<'_>],
     m: &Memory,
     bcst: bool,
 ) {
@@ -343,7 +545,7 @@ fn size_keyword<'s, O: Out<'s>>(
         32 => "dword",
         48 => "fword",
         64 if c.masm
-            && i.operands().iter().any(|o| {
+            && ops.iter().any(|o| {
                 matches!(o,Operand::Reg(id) if Register::from_id(*id).is_ok_and(Register::is_mm))
             }) =>
         {
@@ -372,13 +574,19 @@ fn size_keyword<'s, O: Out<'s>>(
 /// An unprefixed memory operand without an instruction-relative target.
 /// The plain path guarantees no segment, broadcast or address form.
 #[inline]
-fn memory_plain<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>, m: Memory) {
+fn memory_plain<'s, 'a, O: Out<'s>, V: View<'a>>(
+    out: &mut O,
+    c: &Ctx<'_, '_>,
+    i: &V,
+    ops: &[Operand<'_>],
+    m: Memory,
+) {
     let f = c.f;
     if m.target.is_some()
         || f.always_show_segment_register
         || c.masm && (f.masm_add_ds_prefix32 || !f.masm_displ_in_brackets)
     {
-        return memory(out, c, i, m);
+        return i.with_record(|i| memory(out, c, i, m));
     }
     if c.gas {
         let show_zero = f.show_zero_displacements && (m.base != 0 || m.index != 0);
@@ -415,7 +623,7 @@ fn memory_plain<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_
         return;
     }
     if m.width != 0 && show_size(c, i, &m, false) {
-        size_keyword(out, c, i, &m, false);
+        size_keyword(out, c, ops, &m, false);
     }
     open_bracket(out, c);
     let mut term = m.base != 0;
@@ -507,20 +715,20 @@ fn displacement_bits(i: &Instruction<'_>) -> u32 {
 
 // A displacement with its sign. Unsigned displacements wrap at the
 // address width.
-fn displacement<'s, O: Out<'s>>(
+fn displacement<'s, 'a, O: Out<'s>, V: View<'a>>(
     out: &mut O,
     c: &Ctx<'_, '_>,
-    i: &Instruction<'_>,
+    i: &V,
     d: i64,
     leading: bool,
 ) {
     let pad = if c.f.displacement_leading_zeros {
-        Pad::Displacement(displacement_bits(i))
+        Pad::Displacement(i.with_record(displacement_bits))
     } else {
         Pad::None
     };
     if d < 0 && !c.f.signed_memory_displacements {
-        let bits = address_bits(i.profile, i.modifiers);
+        let bits = view_address_bits(i);
         let value = (d as u64) & (u64::MAX >> (64 - u32::from(bits)));
         if leading {
             plus(out, c, false);
@@ -923,7 +1131,13 @@ fn masm_bytes<'s, O: Out<'s>>(i: &Instruction<'_>, c: &Ctx<'_, '_>, out: &mut O)
         || i.operands().iter().any(|op| {
             matches!(op, Operand::Target(_)) || matches!(op, Operand::Mem(m) if m.target.is_some())
         })
-        || !decode_fields(i.profile, i.bytes, i.ip, true).is_ok_and(|(source, _)| source == *i)
+        || !decode_fields(i.profile, i.bytes, i.ip, true).is_ok_and(|(source, _)| {
+            // Effects are derived data. An expanded packed record has none.
+            Instruction {
+                effects: i.effects,
+                ..source
+            } == *i
+        })
     {
         out.token(Role::Decorator, "{unsupported}");
         return out.byte(b' ');
@@ -1030,10 +1244,10 @@ fn immediate_bits(i: &Instruction<'_>, slot: usize, size: u16) -> u32 {
     }
 }
 
-fn immediate<'s, O: Out<'s>>(
+fn immediate<'s, 'a, O: Out<'s>, V: View<'a>>(
     out: &mut O,
     c: &Ctx<'_, '_>,
-    i: &Instruction<'_>,
+    i: &V,
     slot: usize,
     a: Operand<'_>,
 ) {
@@ -1046,7 +1260,7 @@ fn immediate<'s, O: Out<'s>>(
         // A sign-extended field is shown at the operation width.
         u32::from(size)
     } else {
-        immediate_bits(i, slot, size)
+        i.with_record(|i| immediate_bits(i, slot, size))
     };
     let pad = Pad::Immediate(bits);
     match a {
@@ -1262,71 +1476,81 @@ fn gas_sized(name: &[u8]) -> bool {
     }
 }
 
-fn gas_suffix<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>) {
+fn gas_suffix<'s, 'a, O: Out<'s>, V: View<'a>>(out: &mut O, c: &Ctx<'_, '_>, i: &V) {
     let (key, size, group) = (c.key, c.size, c.group);
+    let name = i.mnemonic();
+    // The name rules below are gated on the first letter.
+    let first = name.as_bytes().first().copied().unwrap_or(0);
     let before = out.column();
     // LLVM can truncate the A0..A3 offset to disp32 without MOVABS.
     // The data suffix below is independent of the address width.
-    if matches!(key, 0xa0..=0xa3) && address_bits(i.profile, i.modifiers) == 64 {
+    if matches!(key, 0xa0..=0xa3) && view_address_bits(i) == 64 {
         out.raw("abs");
     }
     // No register spells the operation width in these memory forms.
     // A legacy GDTR/IDTR operand occupies six bytes in *both* sizes.
-    if key == 0x11f && i.mnemonic == "nop"
-        || key == 0x1ba && matches!(i.operands[0], Operand::Mem(_))
+    if key == 0x11f && name == "nop"
+        || key == 0x1ba && matches!(i.operand(0), Operand::Mem(_))
         || key == 0x101
-            && i.profile.mode != 64
-            && matches!(i.mnemonic.as_bytes(), b"sgdt" | b"sidt" | b"lgdt" | b"lidt")
+            && i.mode() != 64
+            && matches!(name.as_bytes(), b"sgdt" | b"sidt" | b"lgdt" | b"lidt")
     {
         out.raw(suffix(size));
     }
     // A mask or narrow vector destination can leave the vector length
     // ambiguous. A broadcast already names VL.
-    if needs_vector_length(i)
-        && matches!(i.operands[1], Operand::Mem(_))
-        && i.modifiers & BROADCAST == 0
-    {
-        out.raw(match width(i) {
-            128 => "x",
-            256 => "y",
-            512 => "z",
-            _ => "",
-        });
-    }
-    if matches!(
-        i.mnemonic.as_bytes(),
-        b"vcvtsi2sh" | b"vcvtusi2sh" | b"vcvtsi2ss" | b"vcvtsi2sd" | b"vcvtusi2ss" | b"vcvtusi2sd"
-    ) && let Operand::Mem(m) = i.operands[2]
-    {
-        out.raw(suffix(m.width));
+    if first == b'v' {
+        if gas_vector_length(i)
+            && matches!(i.operand(1), Operand::Mem(_))
+            && i.modifiers() & BROADCAST == 0
+        {
+            out.raw(match size {
+                128 => "x",
+                256 => "y",
+                512 => "z",
+                _ => "",
+            });
+        }
+        if matches!(
+            name.as_bytes(),
+            b"vcvtsi2sh"
+                | b"vcvtusi2sh"
+                | b"vcvtsi2ss"
+                | b"vcvtsi2sd"
+                | b"vcvtusi2ss"
+                | b"vcvtusi2sd"
+        ) && let Operand::Mem(m) = i.operand(2)
+        {
+            out.raw(suffix(m.width));
+        }
     }
     if key == 0x22a
-        && width(i) == 128
-        && let Operand::Mem(m) = i.operands[1]
+        && size == 128
+        && let Operand::Mem(m) = i.operand(1)
     {
         out.raw(suffix(m.width));
     }
-    if i.mnemonic == "crc32" {
-        let bits = match i.operands[1] {
+    if first == b'c' && name == "crc32" {
+        let bits = match i.operand(1) {
             Operand::Reg(id) => Register::from_id(id).map_or(0, Register::bits),
             Operand::Mem(m) => m.width,
             _ => 0,
         };
         out.raw(suffix(bits));
     }
-    if i.mnemonic == "ptwrite" && matches!(i.operands[0], Operand::Mem(_)) {
-        out.raw(suffix(width(i)));
+    if first == b'p' && name == "ptwrite" && matches!(i.operand(0), Operand::Mem(_)) {
+        out.raw(suffix(size));
     }
     if apx::move_cc(key, group) {
-        out.raw(suffix(width(i)));
+        out.raw(suffix(size));
     }
-    if gas_sized(i.mnemonic.as_bytes()) {
+    if gas_sized(name.as_bytes()) {
         let selector =
-            matches!(key, 0x8c | 0x8e) && i.operands().iter().any(|a| matches!(a, Operand::Mem(_)));
-        out.raw(suffix(if selector { 16 } else { width(i) }));
+            matches!(key, 0x8c | 0x8e) && i.ops().iter().any(|a| matches!(a, Operand::Mem(_)));
+        out.raw(suffix(if selector { 16 } else { size }));
     }
     if c.f.gas_show_mnemonic_size_suffix && out.column() == before {
-        pseudo::forced_suffix(out, c, i);
+        i.with_record(|i| pseudo::forced_suffix(out, c, i));
     }
 }
 

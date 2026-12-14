@@ -4,6 +4,7 @@
 //! body. The key sets below are deliberately conservative supersets.
 use super::number::Pad;
 use super::out::Out;
+use super::view::View;
 use super::*;
 
 /// A set of 12-bit form keys built at compile time from inclusive ranges.
@@ -32,7 +33,7 @@ impl Keys {
 
 /// Keys where any operand-width, size-keyword or spelling rule of the
 /// general body may apply to an unprefixed instruction.
-static SPECIAL: Keys = Keys::of(&[
+pub(super) static SPECIAL: Keys = Keys::of(&[
     (0x06, 0x07), // PUSH/POP ES
     (0x0e, 0x0f), // PUSH/POP CS
     (0x16, 0x17), // PUSH/POP SS
@@ -73,7 +74,7 @@ static SPECIAL: Keys = Keys::of(&[
 ]);
 
 /// Near branches and returns whose width is implied by the mode.
-static IMPLICIT: Keys = Keys::of(&[
+pub(super) static IMPLICIT: Keys = Keys::of(&[
     (0xc2, 0xc3),
     (0xc7, 0xc7),
     (0xc9, 0xc9),
@@ -112,33 +113,41 @@ fn simple(f: &FormatOptions<'_>) -> bool {
         && f.conditions.is_default()
 }
 
+/// Whether an unprefixed instruction takes a plain path. Returns the
+/// form key, operation width and group.
+#[inline(always)]
+pub(super) fn eligible<'a, V: View<'a>>(i: &V) -> Option<(u16, u16, u8)> {
+    let code = i.code();
+    // Forced hint encodings can have a display alias.
+    if i.modifiers() != 0 || !i.x86() || (code >> 27) & 7 == u32::from(hints::FORCED) {
+        return None;
+    }
+    let key = forms::key(code);
+    if SPECIAL.has(key) {
+        return None;
+    }
+    let size = code_width(code);
+    let group = ((code >> 10) & 15) as u8;
+    if IMPLICIT.has(key)
+        && ((i.mode() == 16) != (size == 16) || key == 0xff && matches!(group, 3 | 5))
+    {
+        return None;
+    }
+    Some((key, size, group))
+}
+
 /// Format an unprefixed common instruction, or return false without
 /// writing anything.
 #[inline]
-pub(super) fn plain<'s, O: Out<'s>>(
-    i: &Instruction<'_>,
+pub(super) fn plain<'s, 'a, O: Out<'s>, V: View<'a>>(
+    i: &V,
     f: &FormatOptions<'_>,
     out: &mut O,
 ) -> bool {
-    // Forced hint encodings can have a display alias.
-    if i.modifiers != 0
-        || i.profile.target != Target::X86
-        || (i.code >> 27) & 7 == u32::from(hints::FORCED)
-    {
+    let Some((key, size, group)) = i.eligible() else {
         return false;
-    }
-    let key = forms::key(i.code);
-    if SPECIAL.has(key) {
-        return false;
-    }
-    let size = width(i);
-    let group = ((i.code >> 10) & 15) as u8;
-    if IMPLICIT.has(key)
-        && ((i.profile.mode == 16) != (size == 16) || key == 0xff && matches!(group, 3 | 5))
-    {
-        return false;
-    }
-    let ops = i.operands();
+    };
+    let ops = i.ops();
     if !ops.iter().all(|o| {
         matches!(
             o,
@@ -165,11 +174,12 @@ pub(super) fn plain<'s, O: Out<'s>>(
         size,
     };
     let start = out.column();
+    let mnemonic = i.mnemonic();
     out.open(Role::Mnemonic);
     if c.gas {
-        let name = i.mnemonic.as_bytes();
+        let name = mnemonic.as_bytes();
         if matches!(name, b"movsx" | b"movzx" | b"movsxd") {
-            let src = match i.operands[1] {
+            let src = match i.operand(1) {
                 Operand::Reg(r) => Register::from_id(r).map_or(0, Register::bits),
                 Operand::Mem(m) => m.width,
                 _ => 0,
@@ -179,15 +189,15 @@ pub(super) fn plain<'s, O: Out<'s>>(
             out.raw(suffix(src));
             out.raw(suffix(size));
         } else {
-            out.raw(i.mnemonic);
+            out.raw(mnemonic);
             gas_suffix(out, &c, i);
         }
     } else {
-        out.raw(i.mnemonic);
+        out.raw(mnemonic);
     }
     out.close();
     let alias = !c.fast && !f.no_aliases;
-    let branch = c.gas && matches!(i.mnemonic.as_bytes(), b"jmp" | b"call");
+    let branch = c.gas && matches!(mnemonic.as_bytes(), b"jmp" | b"call");
     for k in 0..ops.len() {
         let index = if c.gas { ops.len() - 1 - k } else { k };
         let a = ops[index];
@@ -201,7 +211,7 @@ pub(super) fn plain<'s, O: Out<'s>>(
         }
         match a {
             Operand::Reg(mut id) => {
-                if alias && (97..=128).contains(&id) && dword_alias(i.mnemonic) {
+                if alias && (97..=128).contains(&id) && dword_alias(mnemonic) {
                     match Register::from_id(id).and_then(|r| Register::gpr(r.index(), 32)) {
                         Ok(r) => id = r.id(),
                         Err(_) => out.fail(),
@@ -209,9 +219,9 @@ pub(super) fn plain<'s, O: Out<'s>>(
                 }
                 register(out, &c, id, c.gas)
             }
-            Operand::Mem(m) => memory_plain(out, &c, i, m),
+            Operand::Mem(m) => memory_plain(out, &c, i, &ops, m),
             Operand::Target(v) => {
-                let pad = Pad::Branch(u32::from(address_bits(i.profile, i.modifiers)).max(16));
+                let pad = Pad::Branch(u32::from(view_address_bits(i)).max(16));
                 if let Some(s) = out.resolve(ReferenceKind::Target, v) {
                     symbol(out, &c, s, v, pad)
                 } else {
