@@ -546,13 +546,22 @@ struct Form {
     alternate_sve: u64,
     ffr_read: bool,
     ffr_written: bool,
-    // Union of the operand fields. Computed where the arguments are built,
-    // so that constant arguments fold.
+    // Union of the operand fields and whether an address has an index.
+    // Computed where the arguments are built, so that constant arguments fold.
     mask: u32,
+    indexed: bool,
 }
 #[inline(always)]
 fn field_mask(args: &[Arg; 5]) -> u32 {
     args[0].mask() | args[1].mask() | args[2].mask() | args[3].mask() | args[4].mask()
+}
+#[inline(always)]
+fn indexed(args: &[Arg; 5]) -> bool {
+    args.iter().any(|a| match a {
+        Addressing(addr) => addr.indexed(),
+        Indirect(addr) => addr.indexed(),
+        _ => false,
+    })
 }
 #[inline(always)]
 fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
@@ -561,6 +570,7 @@ fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
     Form {
         name,
         mask: field_mask(&args),
+        indexed: indexed(&args),
         args,
         reads,
         writes: 1,
@@ -576,6 +586,7 @@ fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
 }
 // The base SME alternative is per encoding. Keep forms such as ADR,
 // FFR operations and those with a later SME gate on explicit routes.
+#[inline(always)]
 fn shared(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
     form(name, args, reads).streaming(SME, 0)
 }
@@ -601,12 +612,15 @@ impl Form {
         self.streaming_extensions = extensions;
         self
     }
+    #[inline(always)]
     fn rotation(self, arg: Arg) -> Self {
         self.with_arg(4, arg)
     }
+    #[inline(always)]
     fn with_arg(mut self, n: usize, arg: Arg) -> Self {
         self.args[n] = arg;
         self.mask = field_mask(&self.args);
+        self.indexed = indexed(&self.args);
         self
     }
     fn writes(mut self, mask: u8) -> Self {
@@ -622,16 +636,7 @@ impl Form {
         self.mask
     }
     fn modifiers(self) -> u64 {
-        SCALABLE
-            | if self.args.iter().any(|a| match a {
-                Addressing(addr) => addr.indexed(),
-                Indirect(addr) => addr.indexed(),
-                _ => false,
-            }) {
-                INDEXED
-            } else {
-                0
-            }
+        SCALABLE | if self.indexed { INDEXED } else { 0 }
     }
     fn enabled(self, p: Profile) -> bool {
         let mut enabled = p.options;

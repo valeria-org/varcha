@@ -112,6 +112,7 @@ pub(super) struct Access {
 }
 
 impl Access {
+    #[inline]
     pub(super) fn indexed(self) -> bool {
         self.address != VectorAddress::Immediate
     }

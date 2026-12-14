@@ -13,6 +13,7 @@ pub(super) struct Access {
     replicate_bytes: u8,
 }
 impl Access {
+    #[inline]
     pub(super) fn indexed(self) -> bool {
         self.scalar
     }
