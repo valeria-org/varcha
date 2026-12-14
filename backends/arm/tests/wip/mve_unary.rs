@@ -14,7 +14,7 @@ use varcha_core::{
 const INT: Profile = THUMB.with_options(M_PROFILE | MVE);
 const FULL: Profile = THUMB
     .with_options(M_PROFILE | MVE | M_FP | FP16)
-    .with_extensions_hi(mve::FLOAT);
+    .with_extensions_1(mve::FLOAT);
 
 #[derive(Clone, Copy, Debug)]
 struct Case {

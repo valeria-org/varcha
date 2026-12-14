@@ -44,7 +44,7 @@ class SmeArray(unittest.TestCase):
                 self.assertEqual(info.registers[2:4], (f.left_count, f.right_count))
                 self.assertEqual((info.za_read, info.za_written), (0xffff, 0xffff))
                 self.assertEqual(info.state_required, v.ArmSmeState.SM | v.ArmSmeState.ZA)
-                p = replace(self.base, options=info.feature, extensions=info.extensions)
+                p = replace(self.base, options=info.options, extensions=info.extensions)
                 args = [v.arm_w(8), v.Operand.imm(0), v.arm_z(0)]
                 if f.shape != Shape.UNARY:
                     args.append(v.arm_z(0))
@@ -88,7 +88,7 @@ class SmeArray(unittest.TestCase):
             if lane is not None:
                 args.append(v.Operand.imm(lane))
             info = v.decode(self.base, bytes.fromhex(word)).arm_sme_info()
-            p = replace(self.base, options=info.feature, extensions=info.extensions)
+            p = replace(self.base, options=info.options, extensions=info.extensions)
             i = f.make(p, *args)
             self.assertEqual(i.encode().hex(), word)
             self.assertEqual(i, v.arm_sme_make(p, f.code, *args))

@@ -31,10 +31,10 @@ impl fmt::Write for Buffer {
     }
 }
 
-fn cpu(name: &str) -> x::CpuProfile {
+fn cpu(name: &str) -> x::CpuModel {
     x::processor(name)
         .map(|p| p.flags)
-        .unwrap_or(x::CpuProfile::Intel13900P)
+        .unwrap_or(x::CpuModel::Intel13900P)
 }
 
 pub fn measure(s: &Suite<'_>, records: &[Instruction<'_>]) {

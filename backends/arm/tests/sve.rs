@@ -49,7 +49,7 @@ fn profiles_and_streaming() {
         assert!(!i.available);
         assert_eq!(i.mnemonic, "saddlt");
         let meta = sve::info(&i).unwrap();
-        assert_eq!(meta.feature, SVE2);
+        assert_eq!(meta.options, SVE2);
         assert_eq!(meta.element_bits, [64, 32, 32, 0]);
         assert_eq!(meta.vector_written, 1 << 31);
         assert_eq!(meta.vector_read, 12);
@@ -127,9 +127,9 @@ fn fexpa_streaming_requires_its_own_extension() {
             assert_eq!(sve::Op::of(&i), Some(op));
             assert_eq!(i.operands(), operands);
             let info = sve::info(&i).unwrap();
-            assert_eq!((info.feature, info.extensions), (SVE, 0));
+            assert_eq!((info.options, info.extensions), (SVE, 0));
             assert_eq!(
-                (info.streaming_feature, info.streaming_extensions),
+                (info.streaming_options, info.streaming_extensions),
                 (SME2, ext::SSVE_FEXPA)
             );
             assert_eq!((info.vector_read, info.vector_written), (2, 1 << 31));
@@ -160,15 +160,15 @@ fn fexpa_streaming_requires_its_own_extension() {
         .0;
     assert_eq!(i.mnemonic, "ftssel");
     assert!(!i.available);
-    assert_eq!(sve::info(&i).unwrap().streaming_feature, 0);
+    assert_eq!(sve::info(&i).unwrap().streaming_options, 0);
 }
 
 #[test]
 fn predicates_and_merging() {
     let whilelo = one(&[0x00, 0x1c, 0xa1, 0x25]);
     assert_eq!(whilelo.operands(), &[Reg(128), Reg(32), Reg(33)]);
-    assert_eq!(whilelo.effects.written, N | Z | C);
-    assert_eq!(whilelo.effects.cleared, V);
+    assert_eq!(whilelo.effects.written, NF | ZF | CF);
+    assert_eq!(whilelo.effects.cleared, VF);
     let meta = sve::info(&whilelo).unwrap();
     assert_eq!(meta.gpr_read, 3);
     assert_eq!(meta.predicate_written, 1);

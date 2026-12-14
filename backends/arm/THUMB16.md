@@ -4,13 +4,13 @@
 
 ## Choosing the M profile
 
-The `t32-m` preset selects Mainline. Enable `v8.1m` or use `t32-mve` for Armv8.1-M. To select Armv8.0-M Baseline, combine `M_PROFILE` with `thumb16::BASELINE` in `Profile::extensions_hi`. In the clients that extension is called `m-baseline`. The optional Security Extension is `status::SECURITY` or `m-security`. Baseline rejects Mainline options including DSP, MVE, FP and PACBTI.
+The `t32-m` preset selects Mainline. Enable `v8.1m` or use `t32-mve` for Armv8.1-M. To select Armv8.0-M Baseline, combine `M_PROFILE` with `thumb16::BASELINE` in `Profile::extensions_1`. In the clients that extension is called `m-baseline`. The optional Security Extension is `status::SECURITY` or `m-security`. Baseline rejects Mainline options including DSP, MVE, FP and PACBTI.
 
 ```rust
 use varcha_arm::{Condition32, M_PROFILE, THUMB, thumb16};
 use varcha_core::{Operand::Target, State};
 
-let base = THUMB.with_options(M_PROFILE).with_extensions_hi(thumb16::BASELINE);
+let base = THUMB.with_options(M_PROFILE).with_extensions_1(thumb16::BASELINE);
 let (b, next) = thumb16::Op::BCond.assemble(
     base, 0x1000, Condition32::Ne, State::default(), &[Target(0x100a)]
 ).unwrap();
@@ -25,7 +25,7 @@ from dataclasses import replace
 import varcha as v
 
 m = v.Profile.named(v.Target.ARM, "t32-m")
-base = replace(m, extensions_hi=v.profile_extensions_hi(v.Target.ARM)["m-baseline"])
+base = replace(m, extensions_1=v.profile_extensions_1(v.Target.ARM)["m-baseline"])
 forms = v.arm_thumb16_examples(base)
 i = v.arm_thumb16_make(base, 0xd000, v.Operand.target(0x100a),
                        condition=1, origin=v.Cursor(0x1000))

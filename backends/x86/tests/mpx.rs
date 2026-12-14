@@ -2,7 +2,7 @@ use varcha_core::{Effects, Error, Memory, Operand, Profile, Target};
 use varcha_x86::{MpxOp::*, Register as R, *};
 
 fn profile(mode: u32) -> Profile {
-    Profile::new(Target::X86, mode).with_extensions_hi(MPX)
+    Profile::new(Target::X86, mode).with_extensions_1(MPX)
 }
 
 fn bnd(n: u8) -> Operand<'static> {
@@ -11,7 +11,7 @@ fn bnd(n: u8) -> Operand<'static> {
 
 #[test]
 fn feature_gate_and_register_nop_exceptions() {
-    assert_eq!(DEFAULT.extensions_hi & MPX, 0);
+    assert_eq!(DEFAULT.extensions_1 & MPX, 0);
     for (bytes, op) in [
         (&[15, 0x1a, 8][..], Bndldx),
         (&[15, 0x1b, 8], Bndstx),

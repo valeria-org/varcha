@@ -13,7 +13,7 @@ const STACK: u32 = 1 << 31;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
     /// Minimum extension. PAUTH_LR also enables PAUTH.
-    pub feature: u64,
+    pub options: u64,
     /// X registers read, in the mask layout described above.
     pub gpr_read: u32,
     /// X registers written, in the mask layout described above.
@@ -52,7 +52,7 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let f = Form::of(i)?;
     let lr = i.profile.options & PAUTH_LR != 0;
     let mut e = Info {
-        feature: f.feature(),
+        options: f.options(),
         ..Info::default()
     };
     if f.is_load() {
@@ -107,7 +107,7 @@ fn hint_info(p: Profile, sel: u8) -> Option<Info> {
     };
     let inactive_hint = !enabled(p, feature);
     let mut e = Info {
-        feature,
+        options: feature,
         inactive_hint,
         ..Info::default()
     };

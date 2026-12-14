@@ -100,7 +100,7 @@ impl D3NowOp {
         (Pavgusb, 0xbf, "pavgusb"),
     ];
     /// Required bit in `Profile::extensions`: [`D3NOW`], [`D3NOWEXT`] or [`CYRIX_D3NOW`].
-    pub fn extension(self) -> u64 {
+    pub fn extensions(self) -> u64 {
         match self {
             Pi2fw | Pf2iw | Pfnacc | Pfpnacc | Pswapd => D3NOWEXT,
             Pfrcpv | Pfrsqrtv => CYRIX_D3NOW,
@@ -195,7 +195,7 @@ pub(super) fn available(i: &Instruction<'_>) -> bool {
         if invalid_mode(i) {
             return false;
         }
-        op.extension()
+        op.extensions()
     } else {
         return false;
     };

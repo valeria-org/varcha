@@ -58,12 +58,12 @@ fn standalone_encoding_catalog() {
         assert_eq!(mte::Op::of(&i), Some(op));
         assert_eq!(mte::Op::from_code(op.code()), Some(op));
         assert_eq!(mte::Op::from_code(word), None);
-        assert_eq!(i.mnemonic, op.name());
+        assert_eq!(i.mnemonic, op.mnemonic());
         assert_eq!((i.flow, i.advance), (Flow::Next, 4));
         assert_eq!(load::Op::of(&i), None);
         let f = mte::info(&i).unwrap();
         assert_eq!(f.op, op);
-        assert_eq!(f.privileged, op.feature() == MTE2);
+        assert_eq!(f.privileged, op.options() == MTE2);
         assert_eq!(f.reads_exclude, matches!(op, Addg | Subg | Irg));
         assert!(!f.constrained);
         let base = read(A64, &raw);
@@ -72,7 +72,7 @@ fn standalone_encoding_catalog() {
         assert_eq!(base.bytes, raw);
         assert_eq!(
             read(A64.with_options(MTE), &raw).available,
-            op.feature() == MTE
+            op.options() == MTE
         );
         #[cfg(feature = "format")]
         {

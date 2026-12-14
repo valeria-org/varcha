@@ -134,7 +134,7 @@ fn gprs_system_selector_and_predicates() {
     );
     assert_eq!(
         (i.effects.reads, i.effects.writes, i.effects.read),
-        (4, 1, Z)
+        (4, 1, ZF)
     );
     let s = State { a: 0x18, b: 0 };
     let (i, next) = decode(THUMB, &[0x97, 0xee, 0x78, 0xff], 0x1002, s, true).unwrap();
@@ -142,7 +142,7 @@ fn gprs_system_selector_and_predicates() {
         i.operands(),
         [Index(15), Imm(4), Reg(vfp::APSR_NZCV), Index(0x78), Imm(3)]
     );
-    assert_eq!((i.effects.read, i.effects.written), (Z, NZCV));
+    assert_eq!((i.effects.read, i.effects.written), (ZF, NZCV));
     assert_eq!(next, State::default());
     let i = sample(THUMB, &[0x52, 0xec, 0x43, 0x1e]);
     assert_eq!(i.operands(), [Index(14), Imm(4), Reg(1), Reg(2), Index(3)]);

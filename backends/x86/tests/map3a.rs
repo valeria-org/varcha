@@ -56,7 +56,7 @@ fn profiles_streams_fields_access_and_reconstruction() {
         ("62a3fd4f01ca07", "vpermpd", AVX512F, 7, 1),
     ] {
         let raw = bytes(hex);
-        let p = DEFAULT.with_options(features).with_extensions_hi(0);
+        let p = DEFAULT.with_options(features).with_extensions_1(0);
         let (i, fields) = decode_fields(p, &raw, 0, true).unwrap_or_else(|e| panic!("{hex} {e:?}"));
         assert_eq!(i.mnemonic, name);
         assert!(i.available);
@@ -139,7 +139,7 @@ fn carryless_multiply_profiles_follow_the_encoding() {
                 let mut raw = bytes(hex);
                 let field = raw.len() - 2;
                 raw[field] = rm;
-                let mut p = DEFAULT.with_options(required).with_extensions_hi(0);
+                let mut p = DEFAULT.with_options(required).with_extensions_1(0);
                 p.mode = mode;
                 let (i, _) = decode_fields(p, &raw, 0, true).unwrap();
                 assert!(i.available);
@@ -317,7 +317,7 @@ fn typed_selection_uses_the_requested_encoding_and_memory_source() {
     assert!(
         Mpsadbw
             .build(
-                DEFAULT.with_extensions_hi(AVX10),
+                DEFAULT.with_extensions_1(AVX10),
                 e,
                 128,
                 &[xmm, xmm, xmm, imm]

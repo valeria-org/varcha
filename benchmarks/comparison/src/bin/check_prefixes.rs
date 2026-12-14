@@ -126,7 +126,7 @@ fn check(stats: &mut Stats, data: &[u8], reader: &CompactDecoder, options: u32) 
             }
             _ => panic!("{bytes:02x?} {:?}", o.code()),
         }
-        let forced = p.with_extensions_hi(p.extensions_hi | FORCE_RESERVED_NOP);
+        let forced = p.with_extensions_1(p.extensions_1 | FORCE_RESERVED_NOP);
         let (nop, fields) = decode_fields(forced, bytes, ip, true).unwrap();
         assert_eq!(
             (nop.mnemonic, nop.bytes, fields),

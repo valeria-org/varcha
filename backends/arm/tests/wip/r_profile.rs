@@ -56,15 +56,15 @@ fn text(i: &Instruction<'_>, no_aliases: bool) -> String {
 #[test]
 fn revision_and_combinations() {
     for profile in [
-        A64.with_extensions_hi(R_PROFILE),
+        A64.with_extensions_1(R_PROFILE),
         THUMB_R.with_options(M_PROFILE),
         THUMB_R.with_options(M_PROFILE | MVE),
-        A32.with_extensions_hi(R_SP_ONLY),
-        THUMB_R.with_extensions_hi(R_PROFILE | status::SECURITY),
-        A32.with_extensions_hi(R_SP_ONLY | R_PROFILE)
+        A32.with_extensions_1(R_SP_ONLY),
+        THUMB_R.with_extensions_1(R_PROFILE | status::SECURITY),
+        A32.with_extensions_1(R_SP_ONLY | R_PROFILE)
             .with_options(NO_FP),
         THUMB
-            .with_extensions_hi(R_SP_ONLY | R_PROFILE)
+            .with_extensions_1(R_SP_ONLY | R_PROFILE)
             .with_options(AES),
     ] {
         assert_eq!(check_profile(profile), Err(Error::Profile));
@@ -91,8 +91,8 @@ fn revision_and_combinations() {
             decode(p, &bytes[..3], 0, State::default(), false).unwrap_err(),
             Error::NeedMore(1)
         );
-        assert!(Op::named(p.with_extensions_hi(0), "dfb", 0).is_none());
-        let ordinary = read(p.with_extensions_hi(0), &bytes, true);
+        assert!(Op::named(p.with_extensions_1(0), "dfb", 0).is_none());
+        let ordinary = read(p.with_extensions_1(0), &bytes, true);
         assert_eq!(barrier(&ordinary, 2, 0, true), Err(Error::Profile));
         #[cfg(feature = "format")]
         assert_eq!(text(&ordinary, false), "dsb #12");
@@ -258,7 +258,7 @@ fn unimplemented_operations_keep_fields_and_raw_bytes() {
                     Error::Profile
                 );
             }
-            read(p.with_extensions_hi(0), data, true);
+            read(p.with_extensions_1(0), data, true);
         }
         for (arm, thumb) in [
             (0xe1400072, 0xf7e08002),
@@ -296,7 +296,7 @@ fn el2_without_monitor_mode() {
             for action in [Action::Read, Action::Write] {
                 let op = status::Op::new(action, Register::Banked(n), 0).unwrap();
                 assert_eq!(op.available(p), n == 30);
-                assert!(op.available(p.with_extensions_hi(0)));
+                assert!(op.available(p.with_extensions_1(0)));
             }
         }
     }
@@ -309,7 +309,7 @@ fn optional_crc_and_crypto_keep_raw_fields() {
         for (arm, thumb, feature) in [
             (0xe108404c, 0xfac8f48c, CRC32),
             (0xf3b0230c, 0xffb0230c, AES),
-            (0xf3ba63ce, 0xffba63ce, SHA2),
+            (0xf3ba63ce, 0xffba63ce, SHA256),
         ] {
             let bytes = raw(p, word(p, arm, thumb));
             let i = read(p, &bytes, false);
@@ -320,7 +320,7 @@ fn optional_crc_and_crypto_keep_raw_fields() {
                 (j.code, j.operands(), j.effects)
             );
             let op = crypto::operation(&i).unwrap();
-            assert_eq!(op.feature(), feature);
+            assert_eq!(op.options(), feature);
             #[cfg(feature = "asm")]
             {
                 assert_eq!(
@@ -360,7 +360,7 @@ fn single_only_is_a_d16_transfer_bank() {
             let bytes = raw(p, word(p, arm, thumb));
             read(p, &bytes, true);
             read(p.with_options(p.options | NO_FP), &bytes, false);
-            let sp = p.with_extensions_hi(R_PROFILE | R_SP_ONLY);
+            let sp = p.with_extensions_1(R_PROFILE | R_SP_ONLY);
             let _i = read(sp, &bytes, valid);
             #[cfg(feature = "asm")]
             if let Some(f) = vfp::Op::of(&_i) {

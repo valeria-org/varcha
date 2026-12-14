@@ -43,7 +43,7 @@ impl Operation {
         self.key
     }
     /// Lowercase alias mnemonic, for example `"tlbi"`, `"dc"` or `"gcspushm"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// The option without its optional `nxs` suffix, or an empty string.

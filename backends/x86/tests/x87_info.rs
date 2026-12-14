@@ -104,7 +104,7 @@ fn iced_historical_strict_exceptions() {
             assert!(!old || mode == 64, "{line}");
             assert!(matched.insert((mode, raw, old)), "duplicate {line}");
             let profile =
-                Profile::new(Target::X86, mode).with_extensions_hi(if old { OLD_FPU } else { 0 });
+                Profile::new(Target::X86, mode).with_extensions_1(if old { OLD_FPU } else { 0 });
             let strict = profile.with_options(STRICT_ENCODING);
             // Both the ESC and its fixed ModRM are present. No third byte
             // changes legality or supplies a missing operand.

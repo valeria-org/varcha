@@ -3,7 +3,7 @@ use varcha_core::{Error, Operand, Profile, State, Summary};
 use varcha_x86::*;
 
 fn dialect(bits: u64) -> Profile {
-    DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | bits)
+    DEFAULT.with_extensions_1(DEFAULT.extensions_1 | bits)
 }
 fn strict(p: Profile) -> Profile {
     p.with_options(p.options | STRICT_ENCODING)
@@ -130,7 +130,7 @@ fn fixed_historical_encodings_retain_boundaries() {
             #[cfg(feature = "encode")]
             assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
             let (enabled, _) =
-                decode_fields(p.with_extensions_hi(kind.extension()), &data, 0, false).unwrap();
+                decode_fields(p.with_extensions_1(kind.extensions_1()), &data, 0, false).unwrap();
             assert_eq!(enabled.available, mode != 64);
             assert_eq!(enabled.code, i.code);
         }
@@ -394,7 +394,7 @@ fn withdrawn_commit_and_competing_legacy_immediate() {
             decode_fields(strict(p), &bytes, 0, true),
             Err(Error::Invalid)
         );
-        let enabled = p.with_extensions_hi(p.extensions_hi | PCOMMIT);
+        let enabled = p.with_extensions_1(p.extensions_1 | PCOMMIT);
         assert!(
             decode_fields(strict(enabled), &bytes, 0, true)
                 .unwrap()
@@ -420,7 +420,7 @@ fn withdrawn_commit_and_competing_legacy_immediate() {
                 decode_fields(p, &candidate, 0, true),
                 Err(Error::Unsupported)
             );
-            let jmpe = p.with_extensions_hi(p.extensions_hi | JMPE);
+            let jmpe = p.with_extensions_1(p.extensions_1 | JMPE);
             let (j, fields) = decode_fields(jmpe, &candidate, 0, true).unwrap();
             assert_eq!(historical_op(&j), Some(HistoricalOp::Jmpe));
             assert_eq!(fields.modrm, None);

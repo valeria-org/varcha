@@ -33,14 +33,14 @@ fn catalog_is_unique_on_primary_and_inactive_profiles() {
     for f in array::forms() {
         let code = f.code();
         assert!(ids.insert(code), "{code:08x}");
-        names.insert(f.name());
+        names.insert(f.mnemonic());
         counts[match f.shape() {
             Unary => 0,
             Vector => 1,
             Group => 2,
             Indexed => 3,
         }] += 1;
-        let name = f.name().to_ascii_uppercase();
+        let name = f.mnemonic().to_ascii_uppercase();
         assert_eq!(
             Arithmetic::select(&name, f.za_bits(), f.source_bits(), f.vgx(), f.shape()),
             Some(f)
@@ -51,7 +51,7 @@ fn catalog_is_unique_on_primary_and_inactive_profiles() {
         let template = f.example().unwrap();
         assert_eq!(template.code, code);
         assert!(template.available && template.bytes.is_empty());
-        assert_eq!(template.mnemonic, f.name());
+        assert_eq!(template.mnemonic, f.mnemonic());
         assert_eq!(Arithmetic::of(&template), Some(f));
         assert_eq!(
             f.assemble(template.profile, 0, template.operands()),

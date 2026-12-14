@@ -73,7 +73,7 @@ fn examples_are_checked_assembly_inputs() {
                         let j = selected.unwrap();
                         assert_eq!(predicate_state(&j), it);
                         assert_eq!(condition(&j), Some(1));
-                        assert_eq!(j.effects.read, i.effects.read | Z);
+                        assert_eq!(j.effects.read, i.effects.read | ZF);
                         assert_eq!(check_move(&j), Err(Error::Context));
                         let (k, next) = decoded.unwrap();
                         assert_eq!(k.effects, j.effects);

@@ -137,14 +137,14 @@ class Matrix:
         self.reads = self.writes = 0
         self.bits, self.count, self.stride = [0] * 5, [0] * 5, [0] * 5
         if requirements:
-            self.meta = defaultdict(int, feature=OPTIONS["sme2"])
+            self.meta = defaultdict(int, options=OPTIONS["sme2"])
             for key in requirements:
                 if key in EXTENSIONS:
                     self.meta["extensions"] |= EXTENSIONS[key]
                 else:
-                    self.meta["feature"] |= OPTIONS[key]
+                    self.meta["options"] |= OPTIONS[key]
         else:
-            self.meta = defaultdict(int, feature=required_feature(group, name, args))
+            self.meta = defaultdict(int, options=required_feature(group, name, args))
         self.alias_free = name + args
         vector_movt = groups and name == "movt"
         slice_zero = groups and name == "zero"
@@ -348,7 +348,7 @@ def verify_outer(i, off, matrix, minimum, raw):
     f = i.arm_sme_outer_form()
     check("catalog", arm_sme_outer_from_code(i.code), f)
     check("disabled form", off.arm_sme_outer_form(), f)
-    check("form requirements", (f.feature, f.extensions), (minimum.options, minimum.extensions))
+    check("form requirements", (f.options, f.extensions), (minimum.options, minimum.extensions))
     d, *regs = (op.value for op in matrix.operands)
     za = d - 672
     if "mop4" in matrix.name:
@@ -415,7 +415,7 @@ def verify(group, raw, text, counts, forms, requirements, groups):
             for field in fields(detail):
                 check(field.name, getattr(detail, field.name), matrix.meta[field.name])
             check("disabled metadata", off.arm_sme_info(VL), detail)
-            minimum = replace(BASE, options=matrix.meta["feature"], extensions=matrix.meta["extensions"])
+            minimum = replace(BASE, options=matrix.meta["options"], extensions=matrix.meta["extensions"])
             check("minimum feature mask", decode(minimum, raw).available, True)
             if groups:
                 for key in ("options", "extensions"):

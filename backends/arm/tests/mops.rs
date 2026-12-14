@@ -29,13 +29,13 @@ fn profiles_and_catalog() {
         assert!(keys.insert(f.code()));
         assert_eq!(Form::from_code(f.code()), Some(f));
         assert_eq!(Form::from_code(f.code() | 1), None);
-        assert_eq!(Form::named(&f.name().to_ascii_uppercase()), Some(f));
+        assert_eq!(Form::named(&f.mnemonic().to_ascii_uppercase()), Some(f));
         assert_eq!(
             Form::new(f.operation(), f.stage(), f.read_access(), f.write_access()),
             Ok(f)
         );
         let example = f.example();
-        assert_eq!(example.mnemonic, f.name());
+        assert_eq!(example.mnemonic, f.mnemonic());
         assert_eq!(example.advance, 4);
         assert!(example.bytes.is_empty() && example.available);
         let r = mops::info(&example).unwrap().registers;
@@ -211,7 +211,7 @@ fn effects_and_execution_options() {
                     SetTags => (2, 3),
                 }
             );
-            let state = if op == Copy { N | C } else { C };
+            let state = if op == Copy { NF | CF } else { CF };
             if index == 0 {
                 assert_eq!((f.written, f.cleared, f.read), (state, NZCV & !state, 0));
             } else {
@@ -340,7 +340,7 @@ fn setgo_reference_encodings() {
         let i = read(FULL, &wire);
         let f = Form::named(name).unwrap();
         assert_eq!(Form::of(&i), Some(f));
-        assert_eq!((f.extension(), f.option()), (ext::MOPS_GO, MTE));
+        assert_eq!((f.extensions(), f.options()), (ext::MOPS_GO, MTE));
         assert_eq!(i.mnemonic, name);
         assert!(i.available);
         let r = mops::info(&i).unwrap().registers;

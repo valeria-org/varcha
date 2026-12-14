@@ -1,6 +1,6 @@
 # Armv8.1-M reductions, lane transfers and sequences
 
-The [MVE catalog](src/mve.rs) exposes 133 [forms in this group](src/mve/reduce.rs). They include the eight single-lane VMOV and three VDUP forms also present in the VFP catalog, with their original form keys and argument order. The other 122 forms extend the decoder. Integer forms require `THUMB.with_options(M_PROFILE | MVE)`. For the eight floating-point extrema, add `FP16`, either `M_FP` or `M_FP64`, and `mve::FLOAT` in `extensions_hi`. On integer MVE the latter forms retain their fields with `available = false`.
+The [MVE catalog](src/mve.rs) exposes 133 [forms in this group](src/mve/reduce.rs). They include the eight single-lane VMOV and three VDUP forms also present in the VFP catalog, with their original form keys and argument order. The other 122 forms extend the decoder. Integer forms require `THUMB.with_options(M_PROFILE | MVE)`. For the eight floating-point extrema, add `FP16`, either `M_FP` or `M_FP64`, and `mve::FLOAT` in `extensions_1`. On integer MVE the latter forms retain their fields with `available = false`.
 
 | Family | Forms | Legal words checked by LLVM | Constrained words checked locally |
 |---|---:|---:|---:|

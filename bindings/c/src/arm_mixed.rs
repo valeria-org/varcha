@@ -66,7 +66,7 @@ pub unsafe extern "C" fn va_arm_fp_identify(id: u16, out: *mut Register) -> i32 
 #[repr(C)]
 pub struct Descriptor {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     operation: u8,
     shape: u8,
@@ -103,8 +103,8 @@ impl TryFrom<Form> for Descriptor {
             Destination::MergeIfEnabled => 3,
         };
         Ok(Self {
-            name: f.name().into(),
-            feature: f.feature(),
+            name: f.mnemonic().into(),
+            options: f.options(),
             code: f.code(),
             operation: operation as u8,
             shape,
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn va_arm_mixed_from_code(code: u32, out: *mut Descriptor)
     })
 }
 
-/// Required Profile.extensions mask, separate from Descriptor.feature.
+/// Required Profile.extensions mask, separate from Descriptor.options.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_mixed_extensions(code: u32, out: *mut u64) -> i32 {
     if out.is_null() {
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn va_arm_mixed_extensions(code: u32, out: *mut u64) -> i3
     }
     guard(|| {
         let form = Form::from_code(code).ok_or(e::Error::Unsupported)?;
-        unsafe { out.write(form.extension()) };
+        unsafe { out.write(form.extensions()) };
         Ok(0)
     })
 }
@@ -328,13 +328,13 @@ mod tests {
         for form in mixed::forms() {
             assert_eq!(unsafe { va_arm_mixed_at(count, &mut d) }, 0);
             assert_eq!(d.code, form.code());
-            assert_eq!(d.feature, form.feature());
+            assert_eq!(d.options, form.options());
             let mut extension = u64::MAX;
             assert_eq!(
                 unsafe { va_arm_mixed_extensions(d.code, &mut extension) },
                 0
             );
-            assert_eq!(extension, form.extension());
+            assert_eq!(extension, form.extensions());
             let (dst, src) = form.views();
             assert_eq!((fp(d.dst), fp(d.src)), (Ok(dst), Ok(src)));
             assert_eq!(OPS[usize::from(d.operation - 1)], form.operation());

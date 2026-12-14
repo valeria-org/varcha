@@ -48,7 +48,7 @@ fn gates() {
     ] {
         let reference = one(&bytes);
         let info = sve::info(&reference).unwrap();
-        assert_eq!(info.feature, feature);
+        assert_eq!(info.options, feature);
         for mask in [
             0,
             FP16 | FCMA | BF16,

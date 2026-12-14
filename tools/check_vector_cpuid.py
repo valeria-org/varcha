@@ -131,7 +131,7 @@ def run(archive, report):
                 if feature:
                     cases.append((flags["apx"], hi["avx10"], False))
                 for opts, optional, active in cases:
-                    test = v.decode(replace(p, options=opts, extensions_hi=optional), raw)
+                    test = v.decode(replace(p, options=opts, extensions_1=optional), raw)
                     if test.code != inst.code or test.available != active:
                         raise ValueError(f"AVX10.1 availability {record} {opts} {optional}, expected {active}")
                     profiles[active] += 1

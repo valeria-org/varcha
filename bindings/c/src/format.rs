@@ -1,6 +1,6 @@
 //! x86 listing options across the C boundary. `va_x86_format_options`
 //! carries every field of `x86::FormatOptions`. The size field comes first,
-//! so later ABI 5 libraries can append fields and still accept this layout.
+//! so later ABI 6 libraries can append fields and still accept this layout.
 use super::*;
 use e::x86::{
     Affixes, ConditionA, ConditionAe, ConditionB, ConditionBe, ConditionE, ConditionG, ConditionGe,

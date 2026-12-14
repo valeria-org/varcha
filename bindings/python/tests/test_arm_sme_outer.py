@@ -28,7 +28,7 @@ class SmeOuter(unittest.TestCase):
         for code, f in forms.items():
             with self.subTest(code=f"{code:08x}"):
                 self.assertEqual(f, v.arm_sme_outer_from_code(code))
-                p = replace(self.p, options=f.feature, extensions=f.extensions)
+                p = replace(self.p, options=f.options, extensions=f.extensions)
                 args = {Layout.PREDICATED: Args.predicated(0, 0, 0, 0, 0),
                         Layout.QUARTER: Args.quarter(0, 0, 16),
                         Layout.SPARSE: Args.sparse(0, 0, 0, 20, 0)}[f.layout]
@@ -41,7 +41,7 @@ class SmeOuter(unittest.TestCase):
                 self.assertEqual(j.arm_sme_outer_form(), f)
                 self.assertEqual((j.mnemonic, j.operands, j.effects), (f.name, i.operands, i.effects))
                 meta = i.arm_sme_info()
-                self.assertEqual((meta.feature, meta.extensions), (f.feature, f.extensions))
+                self.assertEqual((meta.options, meta.extensions), (f.options, f.extensions))
                 self.assertEqual((meta.state_required, meta.za_bits), (3, f.tile_bits))
                 self.assertEqual(v.arm_sme_make(p, code, *i.operands).encode(), raw)
                 if f.extensions:

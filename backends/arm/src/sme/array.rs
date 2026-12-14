@@ -157,7 +157,7 @@ impl Arithmetic {
         self.op.code()
     }
     /// Canonical lowercase mnemonic, for example `"fmla"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// Arrangement of the vector sources.

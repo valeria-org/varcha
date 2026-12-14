@@ -13,7 +13,7 @@ import re
 from zipfile import ZipFile
 
 from varcha import (Profile, Status, Syntax, Target, VarchaError, decode,
-                    profile_extensions, profile_extensions_hi, profile_options)
+                    profile_extensions, profile_extensions_1, profile_options)
 
 
 XED = "65b44abb914477fa25fbe78f0dcc6abd4d6586f1"
@@ -202,22 +202,22 @@ def xed_examples(tests):
 def profile(example, strict, high):
     command = example.command
     if example.group == "mpx":
-        strict = replace(strict, extensions_hi=strict.extensions_hi | high["mpx"])
+        strict = replace(strict, extensions_1=strict.extensions_1 | high["mpx"])
     # XED's chip-modes.c enables both MODEP5 and first-prefix selection on
     # Pentium. PENTIUMPRO and QUARK do not select MODEP5.
     if "PENTIUM" in command.split() and example.mode in (16, 32):
-        strict = replace(strict, extensions_hi=strict.extensions_hi | high["p5-rep"])
+        strict = replace(strict, extensions_1=strict.extensions_1 | high["p5-rep"])
     if "-chip-check IVYBRIDGE" in command or "-de-method 0" in command:
         strict = replace(strict, options=strict.options & ~profile_options(Target.X86)["bmi1"])
     if "-set IBHF 0" in command:
         # A disabled hint falls back to structural decoding. Strict rejection
         # of this same byte string is verified independently below.
-        strict = replace(strict, extensions_hi=strict.extensions_hi & ~high["ibhf"],
+        strict = replace(strict, extensions_1=strict.extensions_1 & ~high["ibhf"],
                          options=strict.options & ~profile_options(Target.X86)["strict-encoding"])
     if ("-set CET 0" in command
             or example.source == "tests/tests-base/test-00519"
             or example.group == "tests-prefetch" and "-chip HASWELL" in command):
-        strict = replace(strict, extensions_hi=strict.extensions_hi | high["force-reserved-nop"])
+        strict = replace(strict, extensions_1=strict.extensions_1 | high["force-reserved-nop"])
     return replace(strict, mode=example.mode)
 
 
@@ -295,11 +295,11 @@ def availability(examples, default, high):
     strict = profile_options(Target.X86)["strict-encoding"]
     off = {
         "sm4": replace(default, extensions=default.extensions & ~sm4),
-        "avx10": replace(default, extensions_hi=default.extensions_hi & ~high["avx10"]),
-        "avx10-2": replace(default, extensions_hi=default.extensions_hi & ~high["avx10-2"]),
-        "avx10-bmm": replace(default, extensions_hi=default.extensions_hi & ~high["avx10-bmm"]),
-        "aux-off": replace(default, extensions_hi=high["avx10"] | high["avx10-2"]),
-        "ibhf": replace(default, extensions_hi=default.extensions_hi & ~high["ibhf"]),
+        "avx10": replace(default, extensions_1=default.extensions_1 & ~high["avx10"]),
+        "avx10-2": replace(default, extensions_1=default.extensions_1 & ~high["avx10-2"]),
+        "avx10-bmm": replace(default, extensions_1=default.extensions_1 & ~high["avx10-bmm"]),
+        "aux-off": replace(default, extensions_1=high["avx10"] | high["avx10-2"]),
+        "ibhf": replace(default, extensions_1=default.extensions_1 & ~high["ibhf"]),
         "movrs": replace(default, options=default.options & ~movrs),
     }
     groups = {
@@ -313,7 +313,7 @@ def availability(examples, default, high):
         if (ex.group.startswith("AVX10.2 ") and ex.data[0] == 0x62
                 and ex.group not in ("AVX10.2 COPY", "AVX10.2 AUX")):
             gates = ("avx10", "avx10-2")
-            aux = replace(default, mode=ex.mode, extensions_hi=high["avx10-1-aux"])
+            aux = replace(default, mode=ex.mode, extensions_1=high["avx10-1-aux"])
             selected = decode(aux, ex.data)
             eligible = ex.group == "AVX10.2 CONVERT" or ex.name.startswith("vpdp")
             if (selected.available != eligible or selected.mnemonic != ex.name
@@ -323,7 +323,7 @@ def availability(examples, default, high):
         elif ex.group == "AVX10.2 AUX":
             for gate, mask in (("aux-bit", high["avx10-2-aux"]),
                                ("aux-v3", high["avx10"] | high["avx10-3"])):
-                selected = decode(replace(default, mode=ex.mode, extensions_hi=mask), ex.data)
+                selected = decode(replace(default, mode=ex.mode, extensions_1=mask), ex.data)
                 if (not selected.available or selected.mnemonic != ex.name
                         or selected.replay() != ex.data or selected.encode() != ex.data):
                     raise ValueError(f"{ex.source} unavailable with {gate}")
@@ -408,7 +408,7 @@ def main():
     census(definitions, args.all_groups, args.isa_sets)
     default = Profile.default(Target.X86)
     strict = replace(default, options=default.options | profile_options(Target.X86)["strict-encoding"])
-    high = profile_extensions_hi(Target.X86)
+    high = profile_extensions_1(Target.X86)
     rows = []
     errors = report("XED", xed_examples(tests), strict, high, rows, args.require_all)
     if args.llvm:

@@ -319,7 +319,7 @@ fn public_forms_profiles_and_short_reads() {
         let i = decode_one(p, &raw);
         let kind = state_op(&i).unwrap();
         names.insert(i.mnemonic);
-        assert_eq!(kind.name(), i.mnemonic);
+        assert_eq!(kind.mnemonic(), i.mnemonic);
         if i.modifiers & REX2 == 0 {
             ids.insert(i.code);
         }

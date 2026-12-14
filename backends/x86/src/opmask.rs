@@ -72,7 +72,7 @@ impl MaskOp {
     }
 
     /// The architectural spelling, or None for a nonexistent width.
-    pub fn name(self, bits: u8) -> Option<&'static str> {
+    pub fn mnemonic(self, bits: u8) -> Option<&'static str> {
         let index = match bits {
             8 if self != Self::Unpack => 0,
             16 => 1,
@@ -101,7 +101,7 @@ impl MaskOp {
             return Err(Error::Invalid);
         }
         let name = self
-            .name(size.checked_mul(8).ok_or(Error::Operand)?)
+            .mnemonic(size.checked_mul(8).ok_or(Error::Operand)?)
             .ok_or(Error::Operand)?;
         let slots = if self.three() {
             [Mask, VMask, RmMask]
@@ -144,7 +144,7 @@ impl MaskOp {
         bits: u8,
         args: &[Operand<'_>],
     ) -> Result<Instruction<'static>> {
-        self.name(bits).ok_or(Error::Operand)?;
+        self.mnemonic(bits).ok_or(Error::Operand)?;
         construct::make(p, self.key(), 0, bits / 8, 0, args)
     }
 }

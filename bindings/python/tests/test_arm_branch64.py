@@ -23,7 +23,7 @@ class Branch64(unittest.TestCase):
                 self.assertEqual(made.format(), i.format())
                 self.assertEqual(made.encode(), data)
                 self.assertEqual(made.effects, i.effects)
-                if f.feature:
+                if f.options:
                     p = v.Profile(v.Target.ARM, 64)
                     disabled = v.decode(p, data)
                     self.assertFalse(disabled.available)

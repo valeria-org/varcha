@@ -1,11 +1,11 @@
 # Intel MPX
 
-The legacy opcodes `0F 1A` and `0F 1B` occupy existing NOP slots. Keep the default profile to decode them as reserved hints. To select the MPX interpretation, set `MPX` in `Profile::extensions_hi` (bit 27). This choice assumes MPX is active. Hardware support alone does not establish that the operating system enabled it. The separate F2 BND prefix on near control transfers keeps its existing behavior in both profiles.
+The legacy opcodes `0F 1A` and `0F 1B` occupy existing NOP slots. Keep the default profile to decode them as reserved hints. To select the MPX interpretation, set `MPX` in `Profile::extensions_1` (bit 27). This choice assumes MPX is active. Hardware support alone does not establish that the operating system enabled it. The separate F2 BND prefix on near control transfers keeps its existing behavior in both profiles.
 
 ```rust
 use varcha_x86::{DEFAULT, MPX, MpxOp, Register};
 
-let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | MPX);
+let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | MPX);
 let b = Register::bnd(1)?.operand();
 let i = MpxOp::Bndcl.build(p, &[b, Register::RAX.operand()])?;
 let mut out = [0; 15];

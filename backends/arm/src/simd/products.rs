@@ -74,7 +74,7 @@ pub struct FpComplex {
 
 fn status(i: &Instruction<'_>, feature: u64, flags: u8) -> Status {
     Status {
-        feature,
+        options: feature,
         available: i.available && i.profile.options & (NO_FP | NO_ASIMD | feature) == feature,
         fpcr_read: FpcrRead::Always,
         fpsr_may_set: flags,

@@ -4,7 +4,7 @@ use varcha_arm::*;
 use varcha_core::{Profile, State, Syntax};
 pub(super) const P: Profile = THUMB
     .with_options(M_PROFILE | MVE | M_FP | FP16)
-    .with_extensions_hi(mve::FLOAT);
+    .with_extensions_1(mve::FLOAT);
 
 fn llvm(input: String, dis: bool, big: bool, fp: bool) -> String {
     let (listing, err) = invoke(input, dis, big, fp);

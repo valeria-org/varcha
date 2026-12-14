@@ -21,7 +21,7 @@ Select `SME2` in `Profile::options` for the 151 new forms. The following bits re
 
 The FP8 requirements apply across the three layouts. The FP16 and BF16 forms accumulating into ZA.H additionally require `SME_F16F16` and `SME_B16B16`, respectively. Double-precision and integer quarter-tile products accumulating into ZA.D respectively require `SME_F64F64` and `SME_I16I64`. All four are existing option bits. FP8 supports addition only.
 
-Select a form by filtering `sme::outer::forms()` or calling `Form::from_code`. The catalog is independent of the selected profile. `Form::of` accepts decoded or assembled matrix instructions. Both the descriptor and `sme::info` report the required options in `feature` and extension bits in `extensions`. A disabled instruction retains its nominal effects and can be inspected with `available == false`. Checked assembly and encoding reject it.
+Select a form by filtering `sme::outer::forms()` or calling `Form::from_code`. The catalog is independent of the selected profile. `Form::of` accepts decoded or assembled matrix instructions. Both the descriptor and `sme::info` report the required options in `options` and extension bits in `extensions`. A disabled instruction retains its nominal effects and can be inspected with `available == false`. Checked assembly and encoding reject it.
 
 ```rust
 use varcha_arm::{A64, SME2, ext, sme::outer::{Control, Form}};

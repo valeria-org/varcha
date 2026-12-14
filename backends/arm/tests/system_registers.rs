@@ -72,8 +72,8 @@ fn rndr_updates_flags_even_with_zero_destination() {
             let (i, _) = decode(A64, &raw, 0, State::default(), true).unwrap();
             assert_eq!(i.mnemonic, "mrs");
             assert_eq!(i.effects.read, 0);
-            assert_eq!(i.effects.written, Z);
-            assert_eq!(i.effects.cleared, N | C | V);
+            assert_eq!(i.effects.written, ZF);
+            assert_eq!(i.effects.cleared, NF | CF | VF);
             assert_eq!(i.effects.undefined | i.effects.set, 0);
             let opposite = ((word | rt) ^ (1 << 21)).to_le_bytes();
             let (j, _) = decode(A64, &opposite, 0, State::default(), true).unwrap();

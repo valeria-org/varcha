@@ -2,11 +2,11 @@
 //! See THUMB16.md for spellings that also have a wide encoding.
 use super::*;
 
-/// In Profile::extensions_hi, select Armv8.0-M without the Main Extension.
+/// In Profile::extensions_1, select Armv8.0-M without the Main Extension.
 /// Requires M_PROFILE. The optional Security Extension remains independent.
 pub const BASELINE: u64 = 1 << 4;
 pub(crate) fn baseline(p: Profile) -> bool {
-    p.extensions_hi & BASELINE != 0
+    p.extensions_1 & BASELINE != 0
 }
 
 /// DDI0553B.v, C2.4. Allow the 33 wide diagrams common to implementations
@@ -154,7 +154,7 @@ impl Op {
     fn enabled(self, p: Profile) -> bool {
         let m = p.options & M_PROFILE != 0;
         match self {
-            Bxns | Blxns => m && p.extensions_hi & status::SECURITY != 0,
+            Bxns | Blxns => m && p.extensions_1 & status::SECURITY != 0,
             It => !baseline(p),
             Setpan | Setend | Hlt | Sevl => !m,
             _ => true,

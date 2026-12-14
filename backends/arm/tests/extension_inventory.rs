@@ -30,7 +30,7 @@ fn mask(p: Profile, op: Op) -> u32 {
             SM3TT1A | SM3TT1B | SM3TT2A | SM3TT2B => 0x1f33ff,
             _ => 0x1f03ff,
         }
-    } else if op.feature() == CRC32 {
+    } else if op.options() == CRC32 {
         if p.mode == 32 { 0x000ff00f } else { 0x000f0f0f }
     } else if pair {
         0x0040e02e
@@ -59,7 +59,7 @@ fn samples(p: Profile) -> Vec<([u8; 4], String)> {
     let mut cases = Vec::new();
     for op in OPS {
         let Some(code) = op.code(p) else { continue };
-        let profile = p.with_options(p.options | op.feature());
+        let profile = p.with_options(p.options | op.options());
         for sample in [0, 0x0012_3405, 0x004a_bcd2, 0x005e_e9ee] {
             let word = code | (sample & mask(p, op));
             let bytes = if p.options & BIG_ENDIAN != 0 {
@@ -95,7 +95,7 @@ fn samples(p: Profile) -> Vec<([u8; 4], String)> {
                     #[cfg(feature = "asm")]
                     {
                         assert_eq!(assemble(disabled, 0, op, i.operands()), Err(Error::Profile));
-                        if op.feature() == CRC32 {
+                        if op.options() == CRC32 {
                             assert!(simd::Op::of(&i).is_none());
                         } else {
                             let form = simd::Op::of(&i).unwrap();

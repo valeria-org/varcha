@@ -174,12 +174,12 @@ impl CyrixOp {
     ];
 
     /// Canonical mnemonic. Unidentified ESC pairs return `"undoc"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         Self::ALL[self as usize].2
     }
 
-    /// Required bit in `Profile::extensions_hi`.
-    pub const fn extension(self) -> u64 {
+    /// Required bit in `Profile::extensions_1`.
+    pub const fn extensions_1(self) -> u64 {
         match self {
             Rdshr | Wrshr => CYRIX_SHR,
             Smint | Svdc | Rsdc | Svldt | Rsldt | Svts | Rsts => CYRIX_SMM,
@@ -195,20 +195,20 @@ impl CyrixOp {
     /// Whether the operation requires ring zero. True for every operation outside the
     /// [`CYRIX_FPU`] and [`CYRIX_EMMI`] groups.
     pub const fn requires_ring0(self) -> bool {
-        !matches!(self.extension(), CYRIX_FPU | CYRIX_EMMI)
+        !matches!(self.extensions_1(), CYRIX_FPU | CYRIX_EMMI)
     }
 
     fn selected(self, p: Profile) -> bool {
-        self.extension() & p.extensions_hi != 0
-            && !(self == Bb0Reset && p.extensions_hi & CYRIX_DMI != 0)
+        self.extensions_1() & p.extensions_1 != 0
+            && !(self == Bb0Reset && p.extensions_1 & CYRIX_DMI != 0)
     }
 
     pub(super) fn size(self) -> u8 {
         match self {
             Rdshr | Wrshr => 4,
             Svdc | Rsdc | Svldt | Rsldt | Svts | Rsts => 10,
-            _ if self.extension() == CYRIX_EMMI => 8,
-            _ if self.extension() == CYRIX_FPU => 10,
+            _ if self.extensions_1() == CYRIX_EMMI => 8,
+            _ if self.extensions_1() == CYRIX_FPU => 10,
             _ => 1,
         }
     }
@@ -219,7 +219,7 @@ impl CyrixOp {
             Svdc => [Rm(10), Segment, Empty],
             Rsdc => [Segment, Rm(10), Empty],
             Svldt | Rsldt | Svts | Rsts => [Rm(10), Empty, Empty],
-            _ if self.extension() == CYRIX_EMMI => [Mmx, RmMmx, Empty],
+            _ if self.extensions_1() == CYRIX_EMMI => [Mmx, RmMmx, Empty],
             _ => [Empty; 3],
         }
     }
@@ -287,13 +287,13 @@ pub(super) fn form(g: u8, size: u8, subop: u8) -> Result<Form> {
         g,
         size,
         subop,
-        name: k.name(),
+        name: k.mnemonic(),
         slots: k.slots(),
     })
 }
 
 pub(super) fn esc(f: Form) -> bool {
-    f.op == OP && lookup(f.g, f.subop).is_some_and(|k| k.extension() == CYRIX_FPU)
+    f.op == OP && lookup(f.g, f.subop).is_some_and(|k| k.extensions_1() == CYRIX_FPU)
 }
 
 pub(super) fn flow(f: Form) -> Flow {
@@ -307,7 +307,7 @@ pub(super) fn flow(f: Form) -> Flow {
 pub(super) fn available(f: Form, p: Profile) -> bool {
     lookup(f.g, f.subop).is_some_and(|k| {
         k.selected(p)
-            && match k.extension() {
+            && match k.extensions_1() {
                 CYRIX_FPU => p.options & NO_X87 == 0,
                 CYRIX_EMMI => p.options & MMX != 0,
                 _ => true,
@@ -351,7 +351,7 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
         Wrshr | Rsldt | Rsts => (1, 0),
         Svdc | Rsdc => (2, 1),
         Paddsiw | Psubsiw | Pmulhriw | Pdistib | Pmachriw => (3, 0),
-        _ if k.extension() == CYRIX_EMMI => (3, 1),
+        _ if k.extensions_1() == CYRIX_EMMI => (3, 1),
         Rdm => {
             e.written = STATUS | IF | DF | AC;
             (0, 0)
@@ -407,7 +407,7 @@ pub fn cyrix_effects(i: &Instruction<'_>) -> Option<CyrixEffects> {
             e.gpr_read = 0b1000;
             e.gpr_written = 1;
         }
-        k if k.extension() == CYRIX_EMMI => {
+        k if k.extensions_1() == CYRIX_EMMI => {
             let Operand::Reg(id) = i.operands[0] else {
                 return None;
             };
@@ -441,7 +441,7 @@ pub fn cyrix_effects(i: &Instruction<'_>) -> Option<CyrixEffects> {
             e.c_written = 2;
             e.c_undefined = 0b1101;
         }
-        k if k.extension() == CYRIX_FPU => return None,
+        k if k.extensions_1() == CYRIX_FPU => return None,
         _ => {}
     }
     Some(e)

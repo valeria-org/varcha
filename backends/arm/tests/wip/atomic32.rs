@@ -83,7 +83,7 @@ fn condition_and_it_slots() {
             (0xbf01, 12, 24, State::default())
         );
         assert_eq!((condition(&load), condition(&store)), (Some(0), Some(1)));
-        assert_eq!((load.effects.read, store.effects.read), (Z, Z));
+        assert_eq!((load.effects.read, store.effects.read), (ZF, ZF));
         assert_eq!((load.effects.reads, load.effects.writes), (2, 1));
         assert_eq!((store.effects.reads, store.effects.writes), (2, 5));
         assert!(
@@ -144,7 +144,7 @@ fn condition_and_it_slots() {
     );
     let a = 0x11b4_2e9fu32.to_le_bytes();
     let (i, _) = decode(A32, &a, 0, State::default(), true).unwrap();
-    assert_eq!((condition(&i), i.effects.read), (Some(1), Z));
+    assert_eq!((condition(&i), i.effects.read), (Some(1), ZF));
     assert_eq!((i.effects.reads, i.effects.writes), (4, 3));
     let m = atomic::info(&i).unwrap();
     assert_eq!(
@@ -155,7 +155,7 @@ fn condition_and_it_slots() {
     #[cfg(feature = "asm")]
     {
         let gt = recondition(&i, Condition32::Gt).unwrap();
-        assert_eq!(gt.effects.read, N | V | Z);
+        assert_eq!(gt.effects.read, NF | VF | ZF);
         let mut out = [0; 4];
         assert_eq!(encode(&gt, 0, &mut out), Ok(4));
         assert_eq!(out, 0xc1b4_2e9fu32.to_le_bytes());
@@ -262,7 +262,7 @@ fn assembly_and_invalid_edits() {
     assert!(atomic::assemble(A32, 0, f, &args).is_err());
     let mut out = [0; 4];
     let (pair, next) = atomic::assemble_thumb(THUMB, 2, State { a: 0xc4, b: 0 }, f, &args).unwrap();
-    assert_eq!(pair.effects.read, N | V | Z);
+    assert_eq!(pair.effects.read, NF | VF | ZF);
     assert_eq!(next.a, 0xc8);
     assert_eq!(encode(&pair, 2, &mut out), Ok(4));
     assert_eq!(out, thumb(0xe8d4_3bff));

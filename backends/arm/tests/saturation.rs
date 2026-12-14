@@ -35,7 +35,7 @@ fn saturation_registers_and_upper_halves() {
         assert_eq!(s.registers.vector_written, 1);
         assert_eq!(s.fpsr_may_set, if may { 1 << 27 } else { 0 });
         assert!(s.available);
-        assert_eq!(s.feature, 0);
+        assert_eq!(s.options, 0);
         assert!(simd::scalar::status(&i).is_none());
         assert_eq!(i.effects.written, 0); // No NZCV output.
         let mut edited = i;
@@ -75,7 +75,7 @@ fn overlapping_selectors_and_profiles() {
         assert_eq!(s.available, p == FULL);
         assert_eq!(s.available, view.is_available());
         assert_eq!(
-            (s.feature, s.fpsr_may_set, s.indexed_lane),
+            (s.options, s.fpsr_may_set, s.indexed_lane),
             (RDM, FPSR_QC, Some(3))
         );
         assert!(s.accumulator);
@@ -201,7 +201,7 @@ fn llvm_arm23_a64_profiles_saturation() {
             assert_eq!(
                 actual,
                 simd::Saturation {
-                    feature: if rdm == 0 { 0 } else { RDM },
+                    options: if rdm == 0 { 0 } else { RDM },
                     available: enabled,
                     fpsr_may_set: qc as u32,
                     registers: simd::Effects {

@@ -5,7 +5,7 @@ use e::arm::pauth as backend;
 #[repr(C)]
 pub struct Form {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     arity: u8,
     is_load: u8,
@@ -16,8 +16,8 @@ pub struct Form {
 impl From<backend::Form> for Form {
     fn from(f: backend::Form) -> Self {
         Self {
-            name: f.name().into(),
-            feature: f.feature(),
+            name: f.mnemonic().into(),
+            options: f.options(),
             code: f.code(),
             arity: f.arity() as u8,
             is_load: f.is_load().into(),
@@ -36,7 +36,7 @@ pub struct Hint {
 
 #[repr(C)]
 pub struct Info {
-    feature: u64,
+    options: u64,
     gpr_read: u32,
     gpr_written: u32,
     gpr_read_if_pacm: u32,
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn va_arm_pauth_query(view: *const Instruction, out: *mut 
         let i = (*view).original()?;
         let e = backend::info(&i).ok_or(e::Error::Unsupported)?;
         out.write(Info {
-            feature: e.feature,
+            options: e.options,
             gpr_read: e.gpr_read,
             gpr_written: e.gpr_written,
             gpr_read_if_pacm: e.gpr_read_if_pacm,

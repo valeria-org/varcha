@@ -95,8 +95,8 @@ class CodeAsmParity(unittest.TestCase):
         self.assert_status(v.Status.OPERAND, v.x86_mov_moffs, eax, replace(m, target=1), 32)
         self.assert_status(v.Status.OPERAND, v.x86_mov_moffs, eax, m, 16)
         self.assert_status(v.Status.PROFILE, v.x86_reserved_nop, 0x1f, eax, ebx)
-        dialect = v.profile_extensions_hi(v.Target.X86)["force-reserved-nop"]
-        selected = replace(p, extensions_hi=p.extensions_hi | dialect)
+        dialect = v.profile_extensions_1(v.Target.X86)["force-reserved-nop"]
+        selected = replace(p, extensions_1=p.extensions_1 | dialect)
         for byte in (0x0d, *range(0x18, 0x20)):
             built = v.x86_reserved_nop(byte, eax, ebx, profile=selected)
             self.assertEqual(built.encode(), bytes((0x0f, byte, 0xd8)))

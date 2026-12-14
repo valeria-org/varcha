@@ -11,11 +11,11 @@ target = v.Operand.target
 
 class Thumb16(unittest.TestCase):
     def setUp(self):
-        opt = v.profile_extensions_hi(v.Target.ARM)
+        opt = v.profile_extensions_1(v.Target.ARM)
         self.a = v.Profile.named(v.Target.ARM, "t32")
         self.m = v.Profile.named(v.Target.ARM, "t32-m")
-        self.secure = replace(self.m, extensions_hi=opt["v8.1m"] | opt["m-security"])
-        self.base = replace(self.m, extensions_hi=opt["m-baseline"])
+        self.secure = replace(self.m, extensions_1=opt["v8.1m"] | opt["m-security"])
+        self.base = replace(self.m, extensions_1=opt["m-baseline"])
 
     def test_inventory(self):
         be = v.profile_options(v.Target.ARM)["big-endian"]

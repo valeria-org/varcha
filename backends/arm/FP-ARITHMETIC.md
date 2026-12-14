@@ -2,7 +2,7 @@
 
 `simd::fp_arithmetic(&i)` describes decoded or assembled Advanced SIMD arithmetic, comparisons, estimates and reductions. It includes both scalar and vector forms from these groups. Use [scalar FP status](SCALAR-FP.md#fpcr-and-cumulative-status) for ordinary scalar FP encodings and [SIMD conversion status](FP-CONVERSION.md) for conversions, rounding and widening products. Each query returns `None` for unrelated operations. Complex operations, mixed precision, scalable vectors, matrix operations and FP atomics are outside this query.
 
-An unavailable instruction still has nominal metadata. Test `status.available` before reasoning about execution. `status.feature` gives any extra requirement beyond FP and Advanced SIMD. These H forms require `FP16`. The existing `simd::assemble` constructor checks the profile, operands and canonical form ID. It accepts a separate immediate operand for a broadcast lane.
+An unavailable instruction still has nominal metadata. Test `status.available` before reasoning about execution. `status.options` gives any extra requirement beyond FP and Advanced SIMD. These H forms require `FP16`. The existing `simd::assemble` constructor checks the profile, operands and canonical form ID. It accepts a separate immediate operand for a broadcast lane.
 
 ## Dependencies
 

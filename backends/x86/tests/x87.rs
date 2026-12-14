@@ -184,7 +184,7 @@ fn x87_register_domain_and_modrm_inventory() {
 
 #[test]
 fn historical_coprocessors_mode_prefix_and_policy() {
-    assert_eq!(DEFAULT.extensions_hi & OLD_FPU, 0);
+    assert_eq!(DEFAULT.extensions_1 & OLD_FPU, 0);
     let mut cases = 0;
     for (esc, mr, name) in [
         (0xdb, 0xe5, "frstpm"),
@@ -217,7 +217,7 @@ fn historical_coprocessors_mode_prefix_and_policy() {
                     ] {
                         cases += 1;
                         let p = Profile::new(Target::X86, mode)
-                            .with_extensions_hi(hi)
+                            .with_extensions_1(hi)
                             .with_options(options);
                         let recognized = mode != 64 && hi == OLD_FPU;
                         let result = decode_fields(p, b, 0x1234, true);
@@ -291,7 +291,7 @@ fn historical_coprocessors_mode_prefix_and_policy() {
 #[cfg(feature = "encode")]
 #[test]
 fn historical_fixed_ax_and_neighbouring_escapes() {
-    let p = Profile::new(Target::X86, 32).with_extensions_hi(OLD_FPU);
+    let p = Profile::new(Target::X86, 32).with_extensions_1(OLD_FPU);
     for op in [X87Op::Fnstdw, X87Op::Fnstsg] {
         let mut i = x87(p, op, &[Register::AX.into()]).unwrap();
         assert!(x87(p, op, &[]).is_err());
@@ -308,7 +308,7 @@ fn historical_fixed_ax_and_neighbouring_escapes() {
     assert!(x87(p, X87Op::Frstpm, &[Register::AX.into()]).is_err());
     // DB F4 appears in an early datasheet. It selects FCOMI, not FRSTPM.
     for raw in [[0xdb, 0xe4], [0xdb, 0xf4], [0xdf, 0xe0], [0xdf, 0xe8]] {
-        let plain = decode_fields(p.with_extensions_hi(0), &raw, 0, true)
+        let plain = decode_fields(p.with_extensions_1(0), &raw, 0, true)
             .unwrap()
             .0;
         let historical = decode_fields(p, &raw, 0, true).unwrap().0;

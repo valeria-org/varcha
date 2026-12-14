@@ -8,7 +8,7 @@ mod register;
 mod unary;
 mod vector;
 
-/// Bit in Profile::extensions_hi, independent of scalar FP.
+/// Bit in Profile::extensions_1, independent of scalar FP.
 /// Select with M_PROFILE, MVE, FP16 and either M_FP or M_FP64.
 pub const FLOAT: u64 = 1;
 /// Armv8.1-M Mainline selects and shift space, also implied by MVE.
@@ -256,7 +256,7 @@ impl Op {
         let p = if self.fp {
             THUMB
                 .with_options(M_PROFILE | MVE | M_FP | FP16)
-                .with_extensions_hi(FLOAT)
+                .with_extensions_1(FLOAT)
         } else {
             THUMB.with_options(M_PROFILE | MVE)
         };
@@ -301,7 +301,7 @@ impl Op {
         Self::from_code(i.code).filter(|x| x.supports(i.profile))
     }
     pub(super) fn supports(self, p: Profile) -> bool {
-        p.options & MVE != 0 || p.extensions_hi & MAIN != 0 && matches!(self.form, Form::Core(_))
+        p.options & MVE != 0 || p.extensions_1 & MAIN != 0 && matches!(self.form, Form::Core(_))
     }
     pub const fn code(self) -> u32 {
         self.code
@@ -346,7 +346,7 @@ impl Op {
         } else {
             arm32::advance_vpt(predicate_state(i).b as u32) as u8
         };
-        i.available = !self.fp || i.profile.extensions_hi & FLOAT != 0;
+        i.available = !self.fp || i.profile.extensions_1 & FLOAT != 0;
         match self.form {
             Form::Complex(k) => k.unpack(i, w, self, slot),
             Form::Memory(k) => k.unpack(i, w, self)?,
@@ -434,7 +434,7 @@ impl Op {
     }
     #[cfg(feature = "encode")]
     pub(super) fn pack(self, i: &Instruction<'_>) -> Result<u32> {
-        if self.fp && i.profile.extensions_hi & FLOAT == 0 {
+        if self.fp && i.profile.extensions_1 & FLOAT == 0 {
             return Err(Error::Profile);
         }
         if self.overlap(&i.operands)

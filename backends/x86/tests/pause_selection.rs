@@ -8,7 +8,7 @@ use varcha_x86::{
 };
 
 fn no_pause(p: Profile) -> Profile {
-    p.with_extensions_hi(p.extensions_hi | NO_PAUSE)
+    p.with_extensions_1(p.extensions_1 | NO_PAUSE)
 }
 
 fn gpr(index: u8, bits: u16) -> Operand<'static> {
@@ -39,7 +39,7 @@ fn short_exchange_and_nop_prefixes_keep_the_selected_operation() {
     for mode in [16, 32, 64] {
         let p = Profile { mode, ..DEFAULT };
         for p in [p, no_pause(p)] {
-            let pause_enabled = p.extensions_hi & NO_PAUSE == 0;
+            let pause_enabled = p.extensions_1 & NO_PAUSE == 0;
             for p in [p, p.with_options(p.options | STRICT_ENCODING)] {
                 for (flags, prefix) in [(M::REP, 0xf3), (M::REPNE, 0xf2)] {
                     if pause_enabled && flags == M::REP {

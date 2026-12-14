@@ -38,7 +38,7 @@ fn profiles_access_and_field_spans() {
     ] {
         let raw = bytes(hex);
         let features = features | AVX512F;
-        let p = DEFAULT.with_options(features).with_extensions_hi(0);
+        let p = DEFAULT.with_options(features).with_extensions_1(0);
         let (i, f) = decode_fields(p, &raw, 0, true).unwrap();
         assert_eq!(i.mnemonic, name);
         assert!(i.available);

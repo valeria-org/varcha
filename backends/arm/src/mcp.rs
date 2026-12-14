@@ -204,7 +204,7 @@ impl Op {
         let Index(cp @ (0..=7 | 12 | 13)) = i.operands[0] else {
             return Err(Error::Operand);
         };
-        if cp >= 8 || i.profile.extensions_hi & (BASELINE | cde::extension(cp as u8)) != 0 {
+        if cp >= 8 || i.profile.extensions_1 & (BASELINE | cde::extension(cp as u8)) != 0 {
             return Err(Error::Profile);
         }
         if i.operands().len() != self.arity() || self.constrained(&i.operands) {
@@ -330,7 +330,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<bool> {
             1,
         );
     }
-    i.available = cp < 8 && i.profile.extensions_hi & BASELINE == 0 && !op.constrained(&i.operands);
+    i.available = cp < 8 && i.profile.extensions_1 & BASELINE == 0 && !op.constrained(&i.operands);
     Ok(true)
 }
 
@@ -353,7 +353,7 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let Index(cp @ (0..=7 | 12 | 13)) = i.operands[0] else {
         return None;
     };
-    if i.profile.extensions_hi & cde::extension(cp as u8) != 0 {
+    if i.profile.extensions_1 & cde::extension(cp as u8) != 0 {
         return None;
     }
     let (mut gpr_read, mut gpr_written) = (0, 0);

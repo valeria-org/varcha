@@ -10,7 +10,7 @@ fn profile(mode: u32) -> Profile {
 fn read(p: Profile, raw: &[u8]) -> Instruction<'_> {
     let (i, f) = decode_fields(p, raw, 0, true).unwrap_or_else(|e| panic!("{e:?} {raw:02x?}"));
     let kind = fixed01_op(&i).unwrap();
-    assert_eq!(i.mnemonic, kind.name());
+    assert_eq!(i.mnemonic, kind.mnemonic());
     assert_eq!(i.bytes, raw);
     assert!(i.operands().is_empty());
     assert_eq!(i.effects, analyze(&i, None));
@@ -79,7 +79,7 @@ fn mandatory_prefixes_modes_and_flow() {
 
 #[test]
 fn profile_alias_and_feature_boundaries() {
-    let only_svm = DEFAULT.with_extensions_hi(SVM);
+    let only_svm = DEFAULT.with_extensions_1(SVM);
     for (prefix, kind, hint) in [(0xf3, Vmgexit, HINT_F3), (0xf2, VmgexitF2, HINT_F2)] {
         let raw = [prefix, 0x0f, 0x01, 0xd9];
         let guest = read(DEFAULT, &raw);
@@ -89,7 +89,7 @@ fn profile_alias_and_feature_boundaries() {
         assert_eq!(host.modifiers, hint);
         assert!(host.available && guest.available);
         assert_eq!(diagnostics(&host, None).unwrap().fault, None);
-        let absent = read(DEFAULT.with_extensions_hi(0), &raw);
+        let absent = read(DEFAULT.with_extensions_1(0), &raw);
         assert_eq!(absent.code, guest.code);
         assert!(!absent.available);
         #[cfg(feature = "encode")]
@@ -104,13 +104,13 @@ fn profile_alias_and_feature_boundaries() {
     for byte in [0xdc, 0xde] {
         let raw = [0x0f, 0x01, byte];
         assert!(read(only_svm, &raw).available);
-        assert!(read(DEFAULT.with_extensions_hi(SKINIT), &raw).available);
-        assert!(!read(DEFAULT.with_extensions_hi(SEV_ES), &raw).available);
+        assert!(read(DEFAULT.with_extensions_1(SKINIT), &raw).available);
+        assert!(!read(DEFAULT.with_extensions_1(SEV_ES), &raw).available);
     }
     let raw = [0xd5, 0x80, 0x01, 0xe8];
     assert!(read(DEFAULT, &raw).available);
     assert!(!read(DEFAULT.with_options(ALL_FEATURES & !APX), &raw).available);
-    assert!(!read(DEFAULT.with_extensions_hi(0), &[0x0f, 0x01, 0xe8]).available);
+    assert!(!read(DEFAULT.with_extensions_1(0), &[0x0f, 0x01, 0xe8]).available);
     assert!(
         !read(
             DEFAULT.with_options(ALL_FEATURES & !CET_SS),
@@ -409,7 +409,7 @@ fn llvm_fixed01() {
             let i = op.build(DEFAULT).unwrap();
             let mut s = String::new();
             format(&i, syntax, &mut s).unwrap();
-            assert_eq!(s, op.name());
+            assert_eq!(s, op.mnemonic());
             // LLVM 21 spells VMGEXIT and MCOMMIT through their prefixed forms.
             if let Some(alias) = match op {
                 Vmgexit => Some("rep vmmcall"),

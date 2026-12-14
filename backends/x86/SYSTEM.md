@@ -66,7 +66,7 @@ known illegal combinations. `#UD` and `#GP` are separate diagnostic results.
   encoded address bytes. `SHORT_UD0` selects the two-byte interpretation.
   Both forms report the explicit trap. This choice changes stream boundaries
   independently of `ALT_MOV_CR8`.
-* In `extensions_hi`, `MOV_TR` selects the legacy Intel486 register subset
+* In `extensions_1`, `MOV_TR` selects the legacy Intel486 register subset
   TR3–TR7 in 16- and 32-bit modes. All eight numbers are representable.
   The [80386 manual](https://pdos.csail.mit.edu/6.828/2018/readings/i386.pdf#page=347)
   defines only TR6 and TR7. The [486-era instruction reference](https://bitsavers.trailing-edge.com/pdf/borland/turbo_assembler/Turbo_Assembler_Version_5_Quick_Reference.pdf#page=117)

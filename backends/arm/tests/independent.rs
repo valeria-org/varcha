@@ -123,13 +123,13 @@ fn every_fmov_immediate_has_exact_ieee_bits() {
 fn conditional_flags_and_upper_lane_merges() {
     for cc in 0u8..16 {
         let expected = match cc {
-            0 | 1 => Z,
-            2 | 3 => C,
-            4 | 5 => N,
-            6 | 7 => V,
-            8 | 9 => C | Z,
-            10 | 11 => N | V,
-            12 | 13 => N | V | Z,
+            0 | 1 => ZF,
+            2 | 3 => CF,
+            4 | 5 => NF,
+            6 | 7 => VF,
+            8 | 9 => CF | ZF,
+            10 | 11 => NF | VF,
+            12 | 13 => NF | VF | ZF,
             _ => 0,
         };
         for (base, written) in [(0x1e7d0fdf, 0), (0x1efe07ff, NZCV), (0x1efe07ef, NZCV)] {

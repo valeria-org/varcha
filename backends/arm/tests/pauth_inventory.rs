@@ -235,7 +235,7 @@ fn llvm_pauth() {
         } else {
             let f = Form::of(&i).unwrap();
             keys.insert(f.code());
-            assert_eq!(f.name(), name);
+            assert_eq!(f.mnemonic(), name);
             if f.has_label() {
                 let [Operand::Target(address)] = i.operands() else {
                     panic!()

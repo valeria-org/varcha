@@ -7,7 +7,7 @@ fn profile(mode: u32, hi: u64) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(ALL_FEATURES | STRICT_ENCODING)
         .with_extensions(ALL_EXTENSIONS)
-        .with_extensions_hi(hi)
+        .with_extensions_1(hi)
 }
 
 fn canonical(i: &Instruction<'_>) -> Vec<u8> {
@@ -142,7 +142,7 @@ fn feature_access_and_editing() {
         let (i, _) =
             decode_fields(profile(32, mask).with_options(disabled), bytes, 0, true).unwrap();
         assert!(!i.available);
-        assert_eq!(cyrix_op(&i).unwrap().extension(), mask);
+        assert_eq!(cyrix_op(&i).unwrap().extensions_1(), mask);
         assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
     }
     let p = profile(32, CYRIX);
@@ -296,7 +296,7 @@ fn compare_info(i: &Instruction<'_>, tags: &str) {
         return;
     };
     assert_eq!(e.conditional_write, tags.contains("op0=rcw"));
-    if k.extension() == CYRIX_EMMI {
+    if k.extensions_1() == CYRIX_EMMI {
         let (mut r, mut w) = (e.mm_read, e.mm_written);
         for (n, operand) in i.operands().iter().enumerate() {
             if let Operand::Reg(id) = operand {
@@ -322,7 +322,7 @@ fn compare_info(i: &Instruction<'_>, tags: &str) {
             }
         }
         assert_eq!((r, w), (rr, rw), "{tags}");
-    } else if k.extension() == CYRIX_FPU {
+    } else if k.extensions_1() == CYRIX_FPU {
         let status = |key| {
             item(tags, key)
                 .unwrap_or("")
@@ -341,7 +341,7 @@ fn compare_info(i: &Instruction<'_>, tags: &str) {
             x87_stack(i) == Some(X87StackEffect::Pop),
             tags.contains("fpu-inc=1")
         );
-    } else if k.extension() == CYRIX_DDI {
+    } else if k.extensions_1() == CYRIX_DDI {
         let read = item(tags, "r=").unwrap_or("");
         assert_eq!(
             e.gpr_read,

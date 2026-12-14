@@ -7,7 +7,7 @@ use varcha_x86::*;
 fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(AVX10 | AVX10_3)
+        .with_extensions_1(AVX10 | AVX10_3)
 }
 
 fn verify(i: &Instruction<'_>) {
@@ -124,7 +124,7 @@ fn conversions_and_all_four_interleaves() {
                 assert_eq!(args.last(), Some(&reg(3, source.max(128))));
                 shapes.insert((i.code, false));
                 for hi in [AVX10, AVX10_3, AVX10 | AVX10_2 | AVX10_1_AUX | AVX10_2_AUX] {
-                    let q = p.with_extensions_hi(hi);
+                    let q = p.with_extensions_1(hi);
                     let (disabled, _) = decode_fields(q, &raw, 0, true).unwrap();
                     assert_eq!(disabled.code, i.code);
                     assert!(!disabled.available);
@@ -167,7 +167,7 @@ fn same_slots_as_half_conversions_use_w_to_select_the_revision() {
         for p1 in [0x6c, 0x7e, 0x6f] {
             let half = [0x62, p0, p1, 0x48, op, 0xc1];
             let bf = [0x62, p0, p1 | 0x80, 0x48, op, 0xc1];
-            let p = DEFAULT.with_extensions_hi(AVX10_1_AUX);
+            let p = DEFAULT.with_extensions_1(AVX10_1_AUX);
             let (h, _) = decode_fields(p, &half, 0, true).unwrap();
             let (b, _) = decode_fields(p, &bf, 0, true).unwrap();
             assert!(h.available);
@@ -284,7 +284,7 @@ fn editing_rechecks_widths_masks_and_profile() {
         .unwrap();
     assert!(exact(&made, &[narrow, full]).is_err());
     let mut unavailable = made;
-    unavailable.profile = DEFAULT.with_extensions_hi(AVX10 | AVX10_2 | AVX10_2_AUX);
+    unavailable.profile = DEFAULT.with_extensions_1(AVX10 | AVX10_2 | AVX10_2_AUX);
     assert_eq!(encode(&unavailable, 0, &mut out), Err(Error::Profile));
     let n = encode(&made, 0, &mut out).unwrap();
     assert_eq!(out[n - 1], 16);

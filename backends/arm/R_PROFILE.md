@@ -7,7 +7,7 @@ The `a32-r` and `t32-r` presets select the Arm and Thumb instruction sets of **A
 | `a32-r` | `arm::A32_R` | 32-bit words | 4 bytes |
 | `t32-r` | `arm::THUMB_R` | 16-bit halfwords in instruction order | 2 bytes |
 
-Both presets use `extensions_hi` bit 5, `arm::R_PROFILE` or `r-profile`. The usual `big-endian` option changes byte order **within** a word or halfword. This is the representation of the input buffer. It neither models data endianness nor changes state on SETEND. The caller selects the execution state at each entry. Thumb IT state, explicit branch targets, interworking metadata, group movement and alignment checks follow the existing AArch32 rules.
+Both presets use `extensions_1` bit 5, `arm::R_PROFILE` or `r-profile`. The usual `big-endian` option changes byte order **within** a word or halfword. This is the representation of the input buffer. It neither models data endianness nor changes state on SETEND. The caller selects the execution state at each entry. Thumb IT state, explicit branch targets, interworking metadata, group movement and alignment checks follow the existing AArch32 rules.
 
 ## Instruction differences
 
@@ -49,7 +49,7 @@ assert i.render(aliases=False).text == "dsb #12"
 
 ## Optional register banks
 
-The presets assume full floating point and Advanced SIMD. The architecture also permits a single-precision-only implementation with a D16 register file. Select that variant by retaining bit 5 and adding `extensions_hi` bit 6, `arm::R_SP_ONLY` or `r-sp-only`. It disables Advanced SIMD, including structure transfers, and rejects cryptography and `NO_FP` combinations. D0–D15 still support doubleword loads, stores and core transfers. Double-precision computation, lists crossing D15, D16–D31, vector duplication and 8/16-bit element transfers are unavailable. Single-precision operations, 32-bit lane transfers and single/half conversion remain available. Use `NO_FP` for the no-bank configuration and `NO_ASIMD` for scalar FP without Advanced SIMD.
+The presets assume full floating point and Advanced SIMD. The architecture also permits a single-precision-only implementation with a D16 register file. Select that variant by retaining bit 5 and adding `extensions_1` bit 6, `arm::R_SP_ONLY` or `r-sp-only`. It disables Advanced SIMD, including structure transfers, and rejects cryptography and `NO_FP` combinations. D0–D15 still support doubleword loads, stores and core transfers. Double-precision computation, lists crossing D15, D16–D31, vector duplication and 8/16-bit element transfers are unavailable. Single-precision operations, 32-bit lane transfers and single/half conversion remain available. Use `NO_FP` for the no-bank configuration and `NO_ASIMD` for scalar FP without Advanced SIMD.
 
 The summary sentence in D1.2 on p. 53 conflicts with [A1.3.3](https://kib.kiev.ua/x86docs/ARM/ARMARMv8/DDI0568A_b_armv8_r_supplement.pdf#page=20), [B1.1.1](https://kib.kiev.ua/x86docs/ARM/ARMARMv8/DDI0568A_b_armv8_r_supplement.pdf#page=26) and D1.3 on pp. 54–55. The implementation follows those detailed optional configurations. LLVM 21.1.0 accepts double arithmetic and D16+ registers with `.cpu cortex-r52` and rejects them with the generic `armv8r` triple. This is an instruction profile, with no CPU identification, MPU model, CP15 selector database, permission simulation or guarantee of availability on every core. The generic AArch32 coverage limits still apply. Armv7-R, Armv8-R AArch64 and later R revisions are outside this profile.
 
