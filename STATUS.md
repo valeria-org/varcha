@@ -62,14 +62,15 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 
 `tools/verify.py` runs formatting, documentation, clippy, all-feature, no-default and isolated-backend tests, feature isolation and freestanding links. See [the validation record](coverage/EVIDENCE.md#validation-record) for earlier full results.
 
-Baseline on 14 December 2026 at commit `7b5f80e` (Windows x64, rustc 1.100.1, `python -I -B tools/verify.py --target aarch64-unknown-none --target x86_64-unknown-none`, 9 minutes):
+Latest run on 14 December 2026 at commit `b5cd06d`, with every owner branch merged except the third x86 decode round (Windows x64, rustc 1.100.1, `python -I -B tools/verify.py --target aarch64-unknown-none`, 17 minutes). The morning baseline at `7b5f80e` is in the second column.
 
-| Check | Result |
-|---|---|
-| Graph | 6 workspace packages, zero registry or Git packages, release graph limited to x86 and AArch64 |
-| fmt, rustdoc with warnings denied, clippy with warnings denied | Pass |
-| All features | 1,000 tests passed, 0 failed |
-| No default features | 575 passed, 0 failed |
-| Isolated backends | 44 passed, 0 failed, feature isolation checks pass |
-| AArch64 freestanding link | Pass, 1,378,256 bytes |
-| x86-64 freestanding link | Not run, target not installed |
+| Check | `b5cd06d` | `7b5f80e` |
+|---|---|---|
+| Graph | 6 workspace packages, zero registry or Git packages, release graph limited to x86 and AArch64 | Same |
+| fmt, rustdoc with warnings denied, clippy with warnings denied | Pass | Pass |
+| All features | 1,114 tests passed, 0 failed | 1,000 passed |
+| No default features | 614 passed, 0 failed | 575 passed |
+| Isolated backends | 44 passed, 0 failed, feature isolation checks pass | 44 passed |
+| AArch64 freestanding link | Pass, 1,705,376 bytes | Pass, 1,378,256 bytes |
+| x86-64 freestanding link | Not run, target not installed | Not run |
+| C and C++17 clients, Python, ABI checks (run separately) | Pass: 512 profile bits, 427 Python tests, 298 functions, 118 records and 916 fields with Clang layouts | 272 functions |
