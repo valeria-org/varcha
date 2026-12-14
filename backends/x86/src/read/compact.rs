@@ -176,13 +176,23 @@ impl CompactDecoder {
         {
             return Ok(h.fill(w, ip));
         }
-        if bytes.len() < 16
-            && let Some(h) = plain(p, bytes, final_input)?
-        {
-            return Ok(h.inst(p, bytes, ip));
-        }
-        if let Some(h) = self.prefixed(bytes, final_input)? {
-            return Ok(h.inst(p, bytes, ip));
+        if let Some(w) = bytes.first_chunk() {
+            // Complete windows fill in place.
+            if p.mode == 64
+                && let Some((h, rex, mr)) = index::repeat(p, w)
+            {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr));
+            }
+            if let Some((h, rex, mr)) = self.prefixed_with(bytes, final_input)? {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr));
+            }
+        } else {
+            if let Some(h) = plain(p, bytes, final_input)? {
+                return Ok(h.inst(p, bytes, ip));
+            }
+            if let Some(h) = self.prefixed(bytes, final_input)? {
+                return Ok(h.inst(p, bytes, ip));
+            }
         }
         if p.mode == 64 {
             if let Some(i) = packed::inst(p, bytes, ip) {
@@ -278,6 +288,18 @@ impl CompactDecoder {
     fn prefixed(&self, bytes: &[u8], final_input: bool) -> Result<Option<Head>> {
         match bytes.first() {
             Some(0x66 | 0x2e | 0x0f | 0xf0) => special(&self.profile, bytes, final_input),
+            _ => Ok(None),
+        }
+    }
+
+    /// As `prefixed`, with the REX and ModRM bytes. Only long mode has
+    /// these heads.
+    #[inline(always)]
+    fn prefixed_with(&self, bytes: &[u8], final_input: bool) -> Result<Option<(Head, u8, u8)>> {
+        match bytes.first() {
+            Some(0x66 | 0x2e | 0x0f | 0xf0) => {
+                index::special_with(&self.profile, bytes, final_input)
+            }
             _ => Ok(None),
         }
     }
@@ -385,6 +407,11 @@ impl CompactDecoder {
         if let Some(h) = self.maps(bytes) {
             return Ok(h.summary(ip, position));
         }
+        if let Some(w) = bytes.first_chunk()
+            && let Some((h, _, _)) = index::repeat(&self.profile, w)
+        {
+            return Ok(h.summary(&self.profile, ip, position));
+        }
         self.extended_summary(bytes, ip, position, final_input)
     }
 
@@ -414,7 +441,7 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<Summary> {
         if let Some(h) = self.prefixed(bytes, final_input)? {
-            return Ok(h.bind(&self.profile, bytes, ip).summary(position));
+            return Ok(h.summary(&self.profile, ip, position));
         }
         if let Some(view) = self.deferred(bytes, ip) {
             return Ok(view.summary(position));
@@ -679,10 +706,11 @@ fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
         // JCXZ, JECXZ or JRCXZ by the address size.
         return crate::inst::form_name(*profile, code, modifiers).expect("validated JCXZ");
     }
-    if matches!(op, 0x40 | 0x48) {
+    if matches!(op, 0x40 | 0x48 | 0x98 | 0x99) {
+        // Legacy INC and DEC, and the accumulator sign extensions.
         let size = forms::from_size_tag(((code >> 14) & 15) as u8);
         return forms::form(op, forms::NONE, size, profile.mode as u8, 0, 0)
-            .expect("legacy INC or DEC")
+            .expect("legacy INC or DEC, or a sign extension")
             .name;
     }
     if op >= 0x200 {
@@ -1398,6 +1426,100 @@ fn project<'a, T>(
         set(extra, view.finish(head.layout, i)?);
     }
     out
+}
+
+// Sign extensions in the plain cache, the repeat-selected bit counts and
+// the in-place alignment and LOCK heads, against the general reader for
+// complete windows and every cut, in each mode and feature profile.
+#[cfg(test)]
+#[test]
+fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
+    extern crate std;
+    use std::vec::Vec;
+    let bare = Profile::new(Target::X86, 64);
+    let profiles = [
+        DEFAULT,
+        DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
+        bare,
+        bare.with_options(BMI1 | STRICT_ENCODING),
+        bare.with_options(LZCNT | POPCNT),
+        DEFAULT.with_extensions_hi(HISTORICAL),
+        DEFAULT.with_extensions_hi(FORCE_RESERVED_NOP),
+        DEFAULT.with_extensions_hi(KNC),
+        Profile::new(Target::X86, 32),
+        Profile::new(Target::X86, 16).with_options(POPCNT | BMI1),
+    ];
+    let prefixes: [&[u8]; 16] = [
+        &[],
+        &[0x66],
+        &[0x67],
+        &[0xf0],
+        &[0xf2],
+        &[0xf3],
+        &[0x2e],
+        &[0x66, 0x66, 0x2e],
+        &[0x66, 0xf3],
+        &[0xf3, 0x66],
+        &[0x48],
+        &[0x40],
+        &[0x4d],
+        &[0xf3, 0x48],
+        &[0xf0, 0x49],
+        &[0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2e],
+    ];
+    let opcodes: [&[u8]; 9] = [
+        &[0x98],
+        &[0x99],
+        &[0x0f, 0xb8],
+        &[0x0f, 0xbc],
+        &[0x0f, 0xbd],
+        &[0x0f, 0x1f],
+        &[0xff],
+        &[0x01],
+        &[0x87],
+    ];
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    for prefix in prefixes {
+        for opcode in opcodes {
+            for mr in [0x00, 0x04, 0x05, 0x08, 0x44, 0x84, 0xc0, 0xc9, 0x0c] {
+                let mut bytes = [prefix, opcode].concat();
+                bytes.extend([mr, 0x25, 0xfa, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+                inputs.push(bytes);
+            }
+        }
+    }
+    let ip = u64::MAX - 5;
+    let mut complete = 0;
+    for p in profiles {
+        let d = CompactDecoder::new(p).unwrap();
+        for input in &inputs {
+            for n in 1..=input.len() {
+                let bytes = &input[..n];
+                for last in [false, true] {
+                    let mut slot = None;
+                    let want = decode_inner(p, bytes, ip, last, &mut slot).map(|(i, _)| *i);
+                    let inst = d.decode_inst(bytes, ip, last);
+                    assert_eq!(
+                        inst,
+                        want.and_then(|i| Inst::from_instruction(&i)),
+                        "{p:?} {bytes:02x?} {last}"
+                    );
+                    assert_eq!(
+                        d.summary_at(bytes, ip, 3, last),
+                        want.map(|i| Summary::from_instruction(&i, 3)),
+                        "{p:?} {bytes:02x?} {last}"
+                    );
+                    if let (Ok(view), Ok(i)) = (d.decode(bytes, ip, last), want) {
+                        assert_eq!(view.mnemonic(), i.mnemonic, "{bytes:02x?}");
+                        assert_eq!(view.operands(), i.operands, "{bytes:02x?}");
+                        assert_eq!(view.code(), i.code);
+                        complete += usize::from(n >= 16);
+                    }
+                }
+            }
+        }
+    }
+    assert!(complete > 10_000, "{complete}");
 }
 
 // The alignment reader admits a leading 66, as do the packed SSE forms.

@@ -368,3 +368,25 @@ The maps alone gave avx 24.09 → 18.16 and evex 31.19 → 18.39 in an earlier p
 | compiler32 | 13.37 → 11.09 | 10.93 → 9.32 | 11.36 → 11.14 | 83.83 → 82.03 |
 
 Long-mode `inst-next` and `summary` moved within ±0.35 ns and the unchanged long-mode compact view by +0.2 to +0.4 ns. A two-step pairing on branch-aligned builds separated the parts: the unprefixed copy gave address32 −1.7 and compiler32 −2.0 ns but address16, 80% of whose rows carry 67, +0.6 ns until the one-prefix copy was added (address16 −1.2 ns); the IP wrap gave the legacy streams −0.2 to −0.8 ns. A branch-free wrap for every mode measured up to 0.4 ns slower in long mode than one predicted branch for mode 64. The `inst-next` loop grows from 19,708 to 20,978 bytes and its frame from 328 to 392 bytes, the `summary` loop from 2,607 to 4,165 bytes and its frame from 280 to 296 bytes.
+
+### 15. Sign extensions, repeat-selected bit counts and in-place prefixed heads
+
+The plain cache takes `98` and `99` (CBW, CWDE, CDQE, CWD, CDQ, CQO) with an empty layout. They have no plain recipe, since the name follows the operand size, so `plain_name` names them from the form like legacy INC and DEC, and the encoder's recipe table is unchanged. `index::repeat` recognizes `F3 [REX] 0F B8, BC and BD` in a complete long-mode window as POPCNT, TZCNT and LZCNT when the profile has the feature that selects them; without it the general reader keeps BSF or BSR with the repeat hint. Before, these took the general reader at 170 to 300 ns. Alignment NOPs and LOCK forms in a complete window are filled in place from the window instead of from a padded copy, and the NOP head applies the one `hints::decode` rule it needs inline. A test compares `decode_inst`, `summary_at` and `decode` with the general reader for these heads in ten profiles, three modes and every cut. Paired with the merged parent (main at `4d7e782`):
+
+| Stream | inst-next | summary |
+|---|---:|---:|
+| backend | 18.26 → 17.87 | 11.75 → 11.25 |
+| avx | 16.96 → 16.66 | 11.57 → 11.50 |
+| evex | 18.48 → 18.18 | 12.34 → 12.31 |
+
+The other streams moved within ±0.35 ns. On a stream of one repeated `F0 FF 4E 08`, the record went from 34.5 to 29.9 ns and the summary from 28.0 to 25.8 ns; a repeated `66 0F 1F 44 00 00` stayed at about 30 and 23 ns, against 10 to 11 ns for iced. The alignment and LOCK heads still cost two to three plain records each, about 0.7 ns per instruction in cpp. Moving them ahead of the vector heads in `extended_inst` and `long_summary` brought the repeated NOP to 23.8 and 17.5 ns but made sse, avx and evex 0.6 to 1.5 ns slower per record and 1.5 to 2.3 ns per summary; it was reverted.
+
+### Tried and rejected in the third round
+
+| Change | Result |
+|---|---|
+| Legacy heads filled in each prefix copy of `recognize_with`, not after the merge | inst-next 2 to 5 ns slower on every stream, long mode included (mixed 12.64 → 15.66, address16 16.66 → 20.82) |
+| The record's length, offset, flow, mode and availability bits computed before the long-mode operand dispatch, so that one word stays live across it | 0.7 to 1.5 ns slower on every stream; the frame grew from 328 to 392 bytes |
+| Long-mode recognition in two copies, with and without 66, meeting before the fill | Scalar long-mode streams 0.7 to 1.6 ns slower per record and 0.2 to 0.8 ns per summary; vector streams 0.2 to 0.3 ns faster |
+| A branch-free IP wrap for all three modes | Long mode up to 0.4 ns slower than one predicted branch for mode 64, legacy the same |
+| Alignment and LOCK heads ahead of the vector heads | See step 15: vector streams 0.6 to 2.3 ns slower |
