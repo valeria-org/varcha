@@ -366,7 +366,9 @@ fn rm(parts: &mut Parts, a: Operand<'_>, n: u8, bits: u8, mode: u32) -> Option<(
 
 /// Encode a plain form exactly as the checked encoder would, or return
 /// `None` to defer to it. The caller commits the bytes to its output.
-#[inline]
+/// Out of line, so that a call to the general encoder does not also
+/// carry this frame.
+#[inline(never)]
 pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     let code = i.code;
     let mods = i.modifiers;
