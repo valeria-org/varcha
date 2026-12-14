@@ -19,7 +19,7 @@ struct Entry {
     name: &'static str,
     /// For SSE: RegRm loads, RmReg stores and RegRmImm takes an imm8.
     layout: Layout,
-    flags: u8,
+    flags: u16,
     /// SSE memory operand width in bytes.
     memory: u8,
     /// Operand size by mode (16, 32, 64) and selector (none, 66h, REX.W)
@@ -28,30 +28,39 @@ struct Entry {
 }
 
 /// `forms::lockable` holds for the name.
-const LOCKABLE: u8 = 1;
+const LOCKABLE: u16 = 1;
 /// Reserved in 64-bit mode, as `forms::invalid_mode` reports.
-const INVALID64: u8 = 2;
+const INVALID64: u16 = 2;
 /// Requires 64-bit mode (MOVSXD).
-const LONG_ONLY: u8 = 4;
+const LONG_ONLY: u16 = 4;
 /// CMOVcc, which `NO_CMOV` excludes.
-const CMOV: u8 = 8;
+const CMOV: u16 = 8;
 /// LEA, which requires a memory source.
-const ADDRESS: u8 = 16;
+const ADDRESS: u16 = 16;
 /// 0F map.
-const ESCAPE: u8 = 32;
+const ESCAPE: u16 = 32;
 /// The low opcode bits hold a register.
-const EMBEDDED: u8 = 64;
+const EMBEDDED: u16 = 64;
 /// A legacy SSE recipe. Its group is the mandatory prefix.
-const VECTOR: u8 = 128;
+const VECTOR: u16 = 128;
+/// The wide NOP of the hint space, which a forced reserved-NOP profile
+/// reads as a reserved NOP instead.
+const WIDE_NOP: u16 = 256;
 
 const MISS: Option<Entry> = None;
 const PRIMARY: usize = 0x200;
+/// Opcodes whose form group is the ModRM.reg field: the grouped opcodes
+/// and the hint space's wide NOP, which is group 0.
+const fn grouped(op: u16) -> bool {
+    forms::grouped(op) || op == 0x11f
+}
+
 /// Grouped opcodes of the two maps, each with eight entries after PRIMARY.
 const GROUPS: usize = {
     let mut n = 0;
     let mut op = 0;
     while op < PRIMARY {
-        n += forms::grouped(op as u16) as usize;
+        n += grouped(op as u16) as usize;
         op += 1;
     }
     n
@@ -67,7 +76,7 @@ const fn size(mode: u32, op: u16, g: u8, os: bool, w: bool) -> u8 {
     }
 }
 
-const fn flag(set: bool, bit: u8) -> u8 {
+const fn flag(set: bool, bit: u16) -> u16 {
     if set { bit } else { 0 }
 }
 
@@ -77,9 +86,10 @@ const fn invalid64(op: u16) -> bool {
 }
 
 const fn entry(op: u16, g: u8) -> Option<Entry> {
-    // UD2 belongs to the system family and the wide NOP to the hint space.
-    // Both reach other recipes before the plain table in `forms::form`.
-    if matches!(op, 0x10b | 0x11f) {
+    // UD2 belongs to the system family, which `forms::form` reaches before
+    // the plain recipes. The hint space builds the wide NOP from the same
+    // plain layout, and validates it with the profile check below.
+    if op == 0x10b {
         return None;
     }
     let Some((name, layout)) = recipe(op, g, 0) else {
@@ -106,7 +116,8 @@ const fn entry(op: u16, g: u8) -> Option<Entry> {
             | flag(matches!(op, 0x140..=0x14f), CMOV)
             | flag(op == 0x8d, ADDRESS)
             | flag(op >= 0x100, ESCAPE)
-            | flag(forms::embedded(op), EMBEDDED),
+            | flag(forms::embedded(op), EMBEDDED)
+            | flag(op == 0x11f, WIDE_NOP),
         sizes,
     })
 }
@@ -159,7 +170,7 @@ static INDEX: [u16; PRIMARY] = {
     let mut base = PRIMARY;
     let mut op = 0;
     while op < PRIMARY {
-        if forms::grouped(op as u16) {
+        if grouped(op as u16) {
             index[op] = GROUPED | base as u16;
             base += 8;
         } else {
@@ -397,6 +408,7 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
         || mode == 64 && flags & INVALID64 != 0
         || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
         || flags & ADDRESS != 0 && !matches!(ops[1], Operand::Mem(_))
+        || flags & WIDE_NOP != 0 && p.extensions_hi & FORCE_RESERVED_NOP != 0
     {
         return None;
     }
@@ -695,7 +707,9 @@ mod tests {
                         forms::invalid_mode(p, op),
                         "{op:#x}"
                     );
-                    for size in [1, 2, 4, 8] {
+                    // The sizes this mode selects. The hint space accepts
+                    // only these for the wide NOP.
+                    for size in [1, 2, 4, 8].into_iter().filter(|s| e.sizes[m].contains(s)) {
                         for slot in e.layout.slots(size) {
                             if let Slot::Rm(n) = slot {
                                 let f = forms::form(op, g, size, 64, 0, 0).unwrap();
@@ -903,6 +917,7 @@ mod tests {
             DEFAULT.with_options(ALL_FEATURES | AMD_BRANCHES),
             Profile::new(Target::X86, 64).with_options(NO_CMOV),
             DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | HISTORICAL | MPX),
+            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP),
             Profile::new(Target::X86, 16).with_extensions_2(EARLY_16),
         ];
         let (mut direct, mut accepted) = (0, 0);
