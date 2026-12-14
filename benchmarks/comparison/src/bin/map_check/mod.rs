@@ -120,10 +120,10 @@ fn register(id: u16, expected: iced::Register) {
     // high byte separately and numbers SPL..DIL like their parent GPRs.
     let number = expected.number();
     if expected.size() == 1 && number >= 4 {
-        assert_eq!(reg.high_byte(), number < 8);
+        assert_eq!(reg.is_high8(), number < 8);
         assert_eq!(usize::from(reg.index()), number - 4);
     } else {
-        assert!(!reg.high_byte());
+        assert!(!reg.is_high8());
         assert_eq!(usize::from(reg.index()), number);
     }
     assert_eq!(reg.is_opmask(), expected.base() == iced::Register::K0);

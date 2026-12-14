@@ -1051,6 +1051,18 @@ impl Register {
             Ok(Self(197 + index as u16))
         }
     }
+    /// Whether this is a vector register XMM0 through XMM31.
+    pub const fn is_xmm(self) -> bool {
+        matches!(self.0, 133..=148 | 165..=180)
+    }
+    /// Whether this is a vector register YMM0 through YMM31.
+    pub const fn is_ymm(self) -> bool {
+        matches!(self.0, 149..=164 | 181..=196)
+    }
+    /// Whether this is a vector register ZMM0 through ZMM31.
+    pub const fn is_zmm(self) -> bool {
+        matches!(self.0, 197..=228)
+    }
     /// Explicit mask operands include k0. The optional writemask uses k1–k7.
     pub const fn opmask(index: u8) -> Result<Self> {
         if index >= 8 {
@@ -1124,14 +1136,14 @@ impl Register {
             (self.0 - 197) as u8
         } else if self.0 >= 133 {
             ((self.0 - 133) % 16) as u8 + if self.0 >= 165 { 16 } else { 0 }
-        } else if self.high_byte() {
+        } else if self.is_high8() {
             (self.0 - 129) as u8
         } else {
             ((self.0 - 1) % 32) as u8
         }
     }
     /// Whether this is AH, CH, DH or BH.
-    pub const fn high_byte(self) -> bool {
+    pub const fn is_high8(self) -> bool {
         self.0 >= 129 && self.0 <= 132
     }
     /// A tile has runtime-configured dimensions and reports zero bits.
@@ -1158,7 +1170,7 @@ impl Register {
             256
         } else if self.0 >= 133 {
             128
-        } else if self.high_byte() {
+        } else if self.is_high8() {
             8
         } else {
             8 << ((self.0 - 1) / 32)

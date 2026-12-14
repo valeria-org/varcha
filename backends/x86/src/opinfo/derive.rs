@@ -621,9 +621,9 @@ pub(super) fn info(p: Profile, code: u32, modifiers: u64, shape: OperandShape) -
         .unwrap_or(0);
 
     let mut flags = 0;
-    let mut set = |flag, on: bool| {
+    let mut set = |flag: OpFlags, on: bool| {
         if on {
-            flags |= flag
+            flags |= flag.0
         }
     };
     let any = reg.or(mem);

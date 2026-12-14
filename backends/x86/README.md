@@ -189,7 +189,7 @@ Use `has_bnd_prefix` to inspect the F2 prefix on supported transfers and `Modifi
 
 ```rust
 use varcha_x86::{DEFAULT, cpuid, decode_fields};
-use cpuid::Register::{Ebx, Edx};
+use cpuid::CpuidRegister::{Ebx, Edx};
 
 let (i, _) = decode_fields(DEFAULT, &[0x62, 0xf1, 0x7d, 8, 0x90, 0xcc], 0, true).unwrap();
 let gates = cpuid::requirements(&i).unwrap();
@@ -343,7 +343,7 @@ cargo test -p varcha-x86 --all-features --test apx_promoted_inventory -- --ignor
 
 ## EVEX arithmetic, masking and relocation
 
-The typed builders `evex_packed`, `evex_scalar_fp`, `evex_move` and `evex_compare` select common forms. Use `EvexMove::MovSs` or `MovSd` for scalar memory transfers and `ScalarFp::MovSs` or `MovSd` for three-register scalar moves. Other supported forms are accessible through `exact` and `from_code`.
+The typed builders `evex_packed`, `evex_scalar_fp`, `evex_move` and `evex_compare` select common forms. Use `EvexMove::Movss` or `Movsd` for scalar memory transfers and `ScalarFp::Movss` or `Movsd` for three-register scalar moves. Other supported forms are accessible through `exact` and `from_code`.
 
 ```rust
 use varcha_core::Operand;

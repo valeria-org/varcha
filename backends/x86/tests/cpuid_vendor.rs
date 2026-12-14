@@ -1,5 +1,5 @@
 use varcha_x86::{
-    cpuid::{self, Register::*},
+    cpuid::{self, CpuidRegister::*},
     *,
 };
 

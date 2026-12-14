@@ -61,7 +61,7 @@ fn register_name(id: u16) -> String {
     if r.is_st() {
         return format!("st{n}");
     }
-    if r.high_byte() {
+    if r.is_high8() {
         return ["ah", "ch", "dh", "bh"][n].into();
     }
     let bits = r.bits();

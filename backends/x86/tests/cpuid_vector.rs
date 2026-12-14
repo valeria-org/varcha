@@ -2,7 +2,7 @@
 //! sets, manual corrections and optional installed-package comparison.
 use varcha_core::{Profile, Target};
 use varcha_x86::{
-    cpuid::{self, Register::*},
+    cpuid::{self, CpuidRegister::*},
     *,
 };
 

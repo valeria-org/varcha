@@ -497,41 +497,48 @@ pub enum OperandKind {
 pub struct OpFlags(pub u32);
 impl OpFlags {
     /// The memory form accepts a LOCK prefix.
-    pub const LOCK: u32 = 1;
+    pub const LOCK: Self = Self(1);
     /// The memory form accepts the XACQUIRE hint (F2h), with or without LOCK.
-    pub const XACQUIRE: u32 = 1 << 1;
+    pub const XACQUIRE: Self = Self(1 << 1);
     /// The memory form accepts the XRELEASE hint (F3h), with or without LOCK.
-    pub const XRELEASE: u32 = 1 << 2;
+    pub const XRELEASE: Self = Self(1 << 2);
     /// F3h repeats the string or PadLock operation as REP or REPE. Not set when F3h
     /// is the mandatory prefix of the form.
-    pub const REP: u32 = 1 << 3;
+    pub const REP: Self = Self(1 << 3);
     /// F2h repeats the string operation as REPNE.
-    pub const REPNE: u32 = 1 << 4;
+    pub const REPNE: Self = Self(1 << 4);
     /// The form accepts the MPX BND prefix (F2h).
-    pub const BND: u32 = 1 << 5;
+    pub const BND: Self = Self(1 << 5);
     /// The memory form accepts EVEX or MVEX embedded broadcast.
-    pub const BROADCAST: u32 = 1 << 6;
+    pub const BROADCAST: Self = Self(1 << 6);
     /// The register form accepts embedded rounding control.
-    pub const ROUNDING: u32 = 1 << 7;
+    pub const ROUNDING: Self = Self(1 << 7);
     /// The register form accepts suppress-all-exceptions.
-    pub const SAE: u32 = 1 << 8;
+    pub const SAE: Self = Self(1 << 8);
     /// The form accepts a writemask.
-    pub const MASK: u32 = 1 << 9;
+    pub const MASK: Self = Self(1 << 9);
     /// A writemask other than k0 is mandatory.
-    pub const MASK_REQUIRED: u32 = 1 << 10;
+    pub const MASK_REQUIRED: Self = Self(1 << 10);
     /// The form accepts zeroing-masking (`{z}`).
-    pub const ZEROING: u32 = 1 << 11;
+    pub const ZEROING: Self = Self(1 << 11);
     /// Requires CPL 0.
-    pub const PRIVILEGED: u32 = 1 << 12;
+    pub const PRIVILEGED: Self = Self(1 << 12);
     /// APX new data destination, no-flags or zero-upper variant.
-    pub const NDD: u32 = 1 << 13;
+    pub const NDD: Self = Self(1 << 13);
     /// The form is an APX no-flags (NF) variant.
-    pub const NF: u32 = 1 << 14;
+    pub const NF: Self = Self(1 << 14);
     /// The form is an APX zero-upper (ZU) variant.
-    pub const ZU: u32 = 1 << 15;
-    /// Whether every bit of `flag` is set.
-    pub const fn contains(self, flag: u32) -> bool {
-        self.0 & flag == flag
+    pub const ZU: Self = Self(1 << 15);
+    /// Whether every bit of `flags` is set.
+    pub const fn contains(self, flags: Self) -> bool {
+        self.0 & flags.0 == flags.0
+    }
+}
+impl core::ops::BitOr for OpFlags {
+    type Output = Self;
+    /// The union of both flag sets.
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 }
 

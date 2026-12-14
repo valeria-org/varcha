@@ -607,13 +607,13 @@ fn flags(o: &OpCodeInfo) -> u32 {
         (o.must_be_cpl0(), OpFlags::PRIVILEGED),
     ] {
         if on {
-            f |= flag;
+            f |= flag.0;
         }
     }
     f
 }
 
-const FLAG_NAMES: [(u32, &str); 13] = [
+const FLAG_NAMES: [(OpFlags, &str); 13] = [
     (OpFlags::LOCK, "lock"),
     (OpFlags::XACQUIRE, "xacquire"),
     (OpFlags::XRELEASE, "xrelease"),
@@ -794,9 +794,9 @@ fn compare(o: &OpCodeInfo, v: &OpInfo, mode: u32) -> Vec<Diff> {
     }
     let theirs = flags(o);
     let mine = v.flags.0
-        & !(OpFlags::NDD | OpFlags::NF | OpFlags::ZU);
+        & !(OpFlags::NDD | OpFlags::NF | OpFlags::ZU).0;
     for (flag, name) in FLAG_NAMES {
-        let (a, b) = (theirs & flag != 0, mine & flag != 0);
+        let (a, b) = (theirs & flag.0 != 0, mine & flag.0 != 0);
         if a != b {
             out.push(Diff {
                 field: name,

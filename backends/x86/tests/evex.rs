@@ -319,7 +319,7 @@ fn builders_compression_boundaries_and_edits() {
     };
     let mut i = evex_packed(
         DEFAULT,
-        Packed::AddPs,
+        Packed::Addps,
         z(17),
         z(9),
         Operand::Mem(address),
@@ -368,7 +368,7 @@ fn builders_compression_boundaries_and_edits() {
         ..Default::default()
     };
     let scalar =
-        evex_scalar_fp(DEFAULT, ScalarFp::DivSs, x(20), x(23), x(31).into(), opts).unwrap();
+        evex_scalar_fp(DEFAULT, ScalarFp::Divss, x(20), x(23), x(31).into(), opts).unwrap();
     assert_eq!(scalar.code, sample(7).code);
     let len = encode(&scalar, 0, &mut out).unwrap();
     assert_eq!(&out[..len], CASES[7].0);
@@ -377,11 +377,11 @@ fn builders_compression_boundaries_and_edits() {
         ..Default::default()
     };
     let destination = Operand::Mem(Register::gpr(9, 64).unwrap().memory(0, 512));
-    let store = evex_move(DEFAULT, EvexMove::MovDqu64, destination, z(31).into(), opts).unwrap();
+    let store = evex_move(DEFAULT, EvexMove::Movdqu64, destination, z(31).into(), opts).unwrap();
     let len = encode(&store, 0, &mut out).unwrap();
     assert_eq!(&out[..len], CASES[23].0);
     opts.zeroing = true;
-    assert!(evex_move(DEFAULT, EvexMove::MovDqu64, destination, z(31).into(), opts).is_err());
+    assert!(evex_move(DEFAULT, EvexMove::Movdqu64, destination, z(31).into(), opts).is_err());
     opts.mask = 8;
     assert!(opts.modifiers().is_err());
     let pc = sample(20);
@@ -462,15 +462,15 @@ fn checked_opmask_register_classes_and_memory_forms() {
         broadcast: true,
         ..Default::default()
     };
-    let c = evex_compare(DEFAULT, EvexCompare::Eq32, dst, src, mem, opts).unwrap();
+    let c = evex_compare(DEFAULT, EvexCompare::Pcmpeqd, dst, src, mem, opts).unwrap();
     let mut out = [0; 15];
     let n = encode(&c, 0, &mut out).unwrap();
     assert_eq!(&out[..n], CASES[27].0);
-    assert!(evex_compare(DEFAULT, EvexCompare::Eq32, Register::RAX, src, mem, opts).is_err());
+    assert!(evex_compare(DEFAULT, EvexCompare::Pcmpeqd, Register::RAX, src, mem, opts).is_err());
     assert!(
         evex_compare(
             DEFAULT,
-            EvexCompare::Eq32,
+            EvexCompare::Pcmpeqd,
             dst,
             src,
             Operand::Mem(dst.memory(0, 32)),
@@ -486,7 +486,7 @@ fn checked_opmask_register_classes_and_memory_forms() {
     };
     let load = evex_move(
         DEFAULT,
-        EvexMove::MovSs,
+        EvexMove::Movss,
         xmm.into(),
         Operand::Mem(Register::RDX.memory(508, 32)),
         opts,
@@ -494,8 +494,8 @@ fn checked_opmask_register_classes_and_memory_forms() {
     .unwrap();
     let n = encode(&load, 0, &mut out).unwrap();
     assert_eq!(&out[..n], CASES[25].0);
-    assert!(evex_move(DEFAULT, EvexMove::MovSs, xmm.into(), xmm.into(), opts).is_err());
-    assert!(evex_scalar_fp(DEFAULT, ScalarFp::MovSs, xmm, xmm, mem, opts).is_err());
+    assert!(evex_move(DEFAULT, EvexMove::Movss, xmm.into(), xmm.into(), opts).is_err());
+    assert!(evex_scalar_fp(DEFAULT, ScalarFp::Movss, xmm, xmm, mem, opts).is_err());
     let mut bad = sample(1);
     for mods in [
         u64::MAX,

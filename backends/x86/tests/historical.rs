@@ -301,7 +301,7 @@ fn exhaustive_modrm_and_operand_size_directions() {
                         };
                         let r = R::from_id(id).unwrap();
                         assert_eq!(r.bits(), actual);
-                        assert_eq!(r.index() + u8::from(r.high_byte()) * 4, (mr >> 3) & 7);
+                        assert_eq!(r.index() + u8::from(r.is_high8()) * 4, (mr >> 3) & 7);
                         let rebuilt = from_code(p, i.code, i.modifiers, i.operands()).unwrap();
                         encoded(&rebuilt, u64::MAX);
                         cases += 1;

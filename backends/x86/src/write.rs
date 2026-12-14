@@ -100,7 +100,7 @@ static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
             || r.is_tmm()
             || r.is_bnd())
         {
-            let field = if r.high_byte() {
+            let field = if r.is_high8() {
                 r.index() + 4
             } else {
                 r.index()
@@ -108,7 +108,7 @@ static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
             table[id] = GENERAL
                 | r.bits() as u32
                 | (field as u32) << FIELD_SHIFT
-                | if r.high_byte() {
+                | if r.is_high8() {
                     HIGH_BYTE
                 } else if r.bits() == 8 && r.index() >= 4 {
                     LOW_BYTE
@@ -1380,7 +1380,7 @@ mod tests {
             {
                 return Err(Error::Operand);
             }
-            if r.high_byte() {
+            if r.is_high8() {
                 p.high_byte = true;
                 return Ok(r.index() + 4);
             }

@@ -60,7 +60,7 @@ struct Recipe {
 
 // Form.g holds pp, W and the VEX class bit. In the subopcode field
 // store the map directly except where ModRM.reg or E selects a variant.
-fn map(byte: u8, g: u8, sub: u8) -> u8 {
+const fn map(byte: u8, g: u8, sub: u8) -> u8 {
     match (byte, g & 3) {
         (0x18, 0) | (0xae, 2 | 3) | (0x29, 2 | 3) => 1,
         (0x72, 1) if sub != 0 => 1,
@@ -171,7 +171,7 @@ impl KncForm {
         self.g & 8 == 0
     }
     /// The opcode map number of the form.
-    pub fn opcode_map(self) -> u8 {
+    pub const fn opcode_map(self) -> u8 {
         map(self.byte, self.g, self.sub)
     }
     /// 0 = none, 1 = 66, 2 = F3, 3 = F2.

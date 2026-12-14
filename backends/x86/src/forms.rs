@@ -333,7 +333,7 @@ pub(super) const fn form_id(op: u16, g: u8, size: u8, subop: u8, mods: u64) -> u
 }
 
 /// The extended opcode key keeps existing map-0F form IDs unchanged.
-pub(super) fn key(code: u32) -> u16 {
+pub(super) const fn key(code: u32) -> u16 {
     ((code & 0x3ff) | ((code >> 20) & 0xc00)) as u16
 }
 pub(super) const ALU: [&str; 8] = ["add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"];

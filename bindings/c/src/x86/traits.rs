@@ -165,7 +165,7 @@ pub struct RegisterInfo {
 }
 
 /// Width, class and index of a register ID, as `Register::bits`, `index`,
-/// `high_byte` and `RegisterClass::of`. The class values match `va_x86_op_kind`.
+/// `is_high8` and `RegisterClass::of`. The class values match `va_x86_op_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_x86_register_query(id: u16, out: *mut RegisterInfo) -> i32 {
     if out.is_null() {
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn va_x86_register_query(id: u16, out: *mut RegisterInfo) 
                 bits: r.bits(),
                 register_class: opinfo::class(class),
                 index: r.index(),
-                high_byte: r.high_byte().into(),
+                high_byte: r.is_high8().into(),
                 reserved: [0; 3],
             })
         };

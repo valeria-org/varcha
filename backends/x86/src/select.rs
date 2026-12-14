@@ -1121,7 +1121,7 @@ fn size(o: Operand<'_>) -> Result<u8> {
     }
 }
 fn is_acc(o: Operand<'_>) -> bool {
-    gpr(o).is_ok_and(|r| r.index() == 0 && !r.high_byte())
+    gpr(o).is_ok_and(|r| r.index() == 0 && !r.is_high8())
 }
 
 // Both register fields denote word selectors. Accept the decoded dword

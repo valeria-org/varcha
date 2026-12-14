@@ -766,17 +766,17 @@ pub fn promote(i: &mut Instruction<'_>) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Packed {
     /// ADDPS (NP 0F 58): add packed single-precision values.
-    AddPs,
+    Addps,
     /// ADDPD (66 0F 58): add packed double-precision values.
-    AddPd,
+    Addpd,
     /// SUBPS (NP 0F 5C): subtract packed single-precision values.
-    SubPs,
+    Subps,
     /// SUBPD (66 0F 5C): subtract packed double-precision values.
-    SubPd,
+    Subpd,
     /// XORPS (NP 0F 57): bitwise XOR of packed single-precision values.
-    XorPs,
+    Xorps,
     /// XORPD (66 0F 57): bitwise XOR of packed double-precision values.
-    XorPd,
+    Xorpd,
     /// PXOR (66 0F EF): bitwise XOR of integer vectors.
     Pxor,
     /// PADDB (66 0F FC): add packed bytes.
@@ -800,31 +800,31 @@ pub enum Packed {
     /// PSLLQ (66 0F F3): shift qwords left by the count in the second source.
     Psllq,
     /// MULPS (NP 0F 59): multiply packed single-precision values.
-    MulPs,
+    Mulps,
     /// MULPD (66 0F 59): multiply packed double-precision values.
-    MulPd,
+    Mulpd,
     /// DIVPS (NP 0F 5E): divide packed single-precision values.
-    DivPs,
+    Divps,
     /// DIVPD (66 0F 5E): divide packed double-precision values.
-    DivPd,
+    Divpd,
     /// MAXPS (NP 0F 5F): maximum of packed single-precision values.
-    MaxPs,
+    Maxps,
     /// MAXPD (66 0F 5F): maximum of packed double-precision values.
-    MaxPd,
+    Maxpd,
     /// MINPS (NP 0F 5D): minimum of packed single-precision values.
-    MinPs,
+    Minps,
     /// MINPD (66 0F 5D): minimum of packed double-precision values.
-    MinPd,
+    Minpd,
 }
 fn packed_opcode(op: Packed) -> (u16, u8) {
     use Packed::*;
     match op {
-        AddPs => (0x58, 0),
-        AddPd => (0x58, 1),
-        SubPs => (0x5c, 0),
-        SubPd => (0x5c, 1),
-        XorPs => (0x57, 0),
-        XorPd => (0x57, 1),
+        Addps => (0x58, 0),
+        Addpd => (0x58, 1),
+        Subps => (0x5c, 0),
+        Subpd => (0x5c, 1),
+        Xorps => (0x57, 0),
+        Xorpd => (0x57, 1),
         Pxor => (0xef, 1),
         Paddb => (0xfc, 1),
         Paddw => (0xfd, 1),
@@ -836,14 +836,14 @@ fn packed_opcode(op: Packed) -> (u16, u8) {
         Psllw => (0xf1, 1),
         Pslld => (0xf2, 1),
         Psllq => (0xf3, 1),
-        MulPs => (0x59, 0),
-        MulPd => (0x59, 1),
-        DivPs => (0x5e, 0),
-        DivPd => (0x5e, 1),
-        MaxPs => (0x5f, 0),
-        MaxPd => (0x5f, 1),
-        MinPs => (0x5d, 0),
-        MinPd => (0x5d, 1),
+        Mulps => (0x59, 0),
+        Mulpd => (0x59, 1),
+        Divps => (0x5e, 0),
+        Divpd => (0x5e, 1),
+        Maxps => (0x5f, 0),
+        Maxpd => (0x5f, 1),
+        Minps => (0x5d, 0),
+        Minpd => (0x5d, 1),
     }
 }
 /// Build a [`Packed`] operation in Intel operand order. Without `src1` the legacy
@@ -891,29 +891,29 @@ pub fn evex_packed(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvexMove {
     /// VMOVUPS (NP 0F 10/11 W0): unaligned single-precision move.
-    MovUps,
+    Movups,
     /// VMOVUPD (66 0F 10/11 W1): unaligned double-precision move.
-    MovUpd,
+    Movupd,
     /// VMOVAPS (NP 0F 28/29 W0): aligned single-precision move.
-    MovAps,
+    Movaps,
     /// VMOVAPD (66 0F 28/29 W1): aligned double-precision move.
-    MovApd,
+    Movapd,
     /// VMOVDQA32 (66 0F 6F/7F W0): aligned integer move with dword mask granularity.
-    MovDqa32,
+    Movdqa32,
     /// VMOVDQA64 (66 0F 6F/7F W1): aligned integer move with qword mask granularity.
-    MovDqa64,
+    Movdqa64,
     /// VMOVDQU8 (F2 0F 6F/7F W0): unaligned integer move with byte mask granularity.
-    MovDqu8,
+    Movdqu8,
     /// VMOVDQU16 (F2 0F 6F/7F W1): unaligned integer move with word mask granularity.
-    MovDqu16,
+    Movdqu16,
     /// VMOVDQU32 (F3 0F 6F/7F W0): unaligned integer move with dword mask granularity.
-    MovDqu32,
+    Movdqu32,
     /// VMOVDQU64 (F3 0F 6F/7F W1): unaligned integer move with qword mask granularity.
-    MovDqu64,
+    Movdqu64,
     /// VMOVSS (F3 0F 10/11 W0): scalar single-precision move.
-    MovSs,
+    Movss,
     /// VMOVSD (F2 0F 10/11 W1): scalar double-precision move.
-    MovSd,
+    Movsd,
 }
 /// A memory destination selects the store encoding. Other forms use the load opcode.
 pub fn evex_move(
@@ -925,18 +925,18 @@ pub fn evex_move(
 ) -> Result<Instruction<'static>> {
     use EvexMove::*;
     let (base, pp, w) = match op {
-        MovUps => (0x10, 0, false),
-        MovUpd => (0x10, 1, true),
-        MovAps => (0x28, 0, false),
-        MovApd => (0x28, 1, true),
-        MovDqa32 => (0x6f, 1, false),
-        MovDqa64 => (0x6f, 1, true),
-        MovDqu8 => (0x6f, 3, false),
-        MovDqu16 => (0x6f, 3, true),
-        MovDqu32 => (0x6f, 2, false),
-        MovDqu64 => (0x6f, 2, true),
-        MovSs => (0x10, 2, false),
-        MovSd => (0x10, 3, true),
+        Movups => (0x10, 0, false),
+        Movupd => (0x10, 1, true),
+        Movaps => (0x28, 0, false),
+        Movapd => (0x28, 1, true),
+        Movdqa32 => (0x6f, 1, false),
+        Movdqa64 => (0x6f, 1, true),
+        Movdqu8 => (0x6f, 3, false),
+        Movdqu16 => (0x6f, 3, true),
+        Movdqu32 => (0x6f, 2, false),
+        Movdqu64 => (0x6f, 2, true),
+        Movss => (0x10, 2, false),
+        Movsd => (0x10, 3, true),
     };
     let (b, id) = match (dst, src) {
         (Operand::Reg(id), _) => (base, id),
@@ -961,17 +961,17 @@ pub fn evex_move(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvexCompare {
     /// VPCMPEQB (66 0F 74): compare bytes for equality.
-    Eq8,
+    Pcmpeqb,
     /// VPCMPEQW (66 0F 75): compare words for equality.
-    Eq16,
+    Pcmpeqw,
     /// VPCMPEQD (66 0F 76): compare dwords for equality.
-    Eq32,
+    Pcmpeqd,
     /// VPCMPGTB (66 0F 64): compare signed bytes for greater than.
-    Gt8,
+    Pcmpgtb,
     /// VPCMPGTW (66 0F 65): compare signed words for greater than.
-    Gt16,
+    Pcmpgtw,
     /// VPCMPGTD (66 0F 66): compare signed dwords for greater than.
-    Gt32,
+    Pcmpgtd,
 }
 /// Build an [`EvexCompare`] as `vpcmp k, src1, src2` in Intel order. `dst` is the
 /// mask register that receives the result, and the vector length is the width
@@ -987,12 +987,12 @@ pub fn evex_compare(
 ) -> Result<Instruction<'static>> {
     use EvexCompare::*;
     let b = match op {
-        Eq8 => 0x74,
-        Eq16 => 0x75,
-        Eq32 => 0x76,
-        Gt8 => 0x64,
-        Gt16 => 0x65,
-        Gt32 => 0x66,
+        Pcmpeqb => 0x74,
+        Pcmpeqw => 0x75,
+        Pcmpeqd => 0x76,
+        Pcmpgtb => 0x64,
+        Pcmpgtw => 0x65,
+        Pcmpgtd => 0x66,
     };
     make(
         p,
@@ -1009,59 +1009,59 @@ pub fn evex_compare(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScalarFp {
     /// ADDSS (F3 0F 58): add scalar single-precision values.
-    AddSs,
+    Addss,
     /// ADDSD (F2 0F 58): add scalar double-precision values.
-    AddSd,
+    Addsd,
     /// SUBSS (F3 0F 5C): subtract scalar single-precision values.
-    SubSs,
+    Subss,
     /// SUBSD (F2 0F 5C): subtract scalar double-precision values.
-    SubSd,
+    Subsd,
     /// MULSS (F3 0F 59): multiply scalar single-precision values.
-    MulSs,
+    Mulss,
     /// MULSD (F2 0F 59): multiply scalar double-precision values.
-    MulSd,
+    Mulsd,
     /// DIVSS (F3 0F 5E): divide scalar single-precision values.
-    DivSs,
+    Divss,
     /// DIVSD (F2 0F 5E): divide scalar double-precision values.
-    DivSd,
+    Divsd,
     /// MINSS (F3 0F 5D): minimum of scalar single-precision values.
-    MinSs,
+    Minss,
     /// MINSD (F2 0F 5D): minimum of scalar double-precision values.
-    MinSd,
+    Minsd,
     /// MAXSS (F3 0F 5F): maximum of scalar single-precision values.
-    MaxSs,
+    Maxss,
     /// MAXSD (F2 0F 5F): maximum of scalar double-precision values.
-    MaxSd,
+    Maxsd,
     /// SQRTSS (F3 0F 51): scalar single-precision square root.
-    SqrtSs,
+    Sqrtss,
     /// SQRTSD (F2 0F 51): scalar double-precision square root.
-    SqrtSd,
+    Sqrtsd,
     /// RSQRTSS (F3 0F 52): approximate scalar single-precision reciprocal square root.
-    RsqrtSs,
+    Rsqrtss,
     /// RCPSS (F3 0F 53): approximate scalar single-precision reciprocal.
-    RcpSs,
+    Rcpss,
     /// MOVSS (F3 0F 10): scalar single-precision move.
-    MovSs,
+    Movss,
     /// MOVSD (F2 0F 10): scalar double-precision move.
-    MovSd,
+    Movsd,
 }
 fn scalar_opcode(op: ScalarFp) -> (u16, u8) {
     use ScalarFp::*;
     let b = match op {
-        SqrtSs | SqrtSd => 0x51,
-        RsqrtSs => 0x52,
-        RcpSs => 0x53,
-        MovSs | MovSd => 0x10,
-        AddSs | AddSd => 0x58,
-        MulSs | MulSd => 0x59,
-        SubSs | SubSd => 0x5c,
-        MinSs | MinSd => 0x5d,
-        DivSs | DivSd => 0x5e,
-        MaxSs | MaxSd => 0x5f,
+        Sqrtss | Sqrtsd => 0x51,
+        Rsqrtss => 0x52,
+        Rcpss => 0x53,
+        Movss | Movsd => 0x10,
+        Addss | Addsd => 0x58,
+        Mulss | Mulsd => 0x59,
+        Subss | Subsd => 0x5c,
+        Minss | Minsd => 0x5d,
+        Divss | Divsd => 0x5e,
+        Maxss | Maxsd => 0x5f,
     };
     let pp = if matches!(
         op,
-        AddSd | SubSd | MulSd | DivSd | MinSd | MaxSd | SqrtSd | MovSd
+        Addsd | Subsd | Mulsd | Divsd | Minsd | Maxsd | Sqrtsd | Movsd
     ) {
         3
     } else {

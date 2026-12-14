@@ -1,13 +1,13 @@
 //! Instruction metadata only. The inputs are not executed.
 use varcha_core::{Profile, Target};
 use varcha_x86::{
-    cpuid::{self, Register::*, Requirements, Test},
+    cpuid::{self, CpuidRegister::*, CpuidTest, Requirements},
     *,
 };
 
 const EXT: u32 = 0x8000_0001;
-const fn bit(leaf: u32, subleaf: u32, register: cpuid::Register, n: u8) -> Test {
-    Test {
+const fn bit(leaf: u32, subleaf: u32, register: cpuid::CpuidRegister, n: u8) -> CpuidTest {
+    CpuidTest {
         leaf,
         subleaf,
         register,
@@ -27,7 +27,7 @@ fn query(p: Profile, bytes: &[u8]) -> Option<Requirements> {
     out
 }
 
-fn check(p: Profile, raw: &[u8], groups: &[&[Test]]) -> Requirements {
+fn check(p: Profile, raw: &[u8], groups: &[&[CpuidTest]]) -> Requirements {
     let got = query(p, raw).unwrap_or_else(|| panic!("missing CPUID {raw:02x?}"));
     assert!(
         got.alternatives().eq(groups.iter().copied()),

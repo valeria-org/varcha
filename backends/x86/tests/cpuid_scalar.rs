@@ -1,7 +1,7 @@
 //! Static CPUID columns. No target processor instructions are executed.
 use varcha_core::{Profile, Target};
 use varcha_x86::{
-    cpuid::{self, Register::*, Requirements},
+    cpuid::{self, CpuidRegister::*, Requirements},
     *,
 };
 
@@ -81,7 +81,7 @@ fn rex2_prefix_applies_to_every_alternative() {
     assert!(query(DEFAULT, &[0xd5, 0x80, 0x01, 0xdc]).is_none()); // STGI
 }
 
-fn one(q: Option<Requirements>, leaf: u32, subleaf: u32, reg: cpuid::Register, bit: u8) {
+fn one(q: Option<Requirements>, leaf: u32, subleaf: u32, reg: cpuid::CpuidRegister, bit: u8) {
     let q = q.expect("expected a classified form");
     let mut groups = q.alternatives();
     let [t] = groups.next().unwrap() else {

@@ -693,13 +693,13 @@ fn scalar_and_mixed_width_operands() {
     {
         let x = |n| Register::xmm(n).unwrap();
         let y = |n| Register::ymm(n).unwrap();
-        let v = scalar_fp(DEFAULT, ScalarFp::SqrtSs, x(4), Some(x(2)), x(3).into()).unwrap();
+        let v = scalar_fp(DEFAULT, ScalarFp::Sqrtss, x(4), Some(x(2)), x(3).into()).unwrap();
         assert_eq!(v.code, scalar.code);
         assert_eq!(bytes(&scalar, 0), [0xc5, 0xea, 0x51, 0xe3]);
         assert!(
             scalar_fp(
                 DEFAULT,
-                ScalarFp::AddSd,
+                ScalarFp::Addsd,
                 x(1),
                 None,
                 Operand::Mem(Register::RAX.memory(0, 32))
