@@ -677,6 +677,38 @@ pub(super) fn matches(w: u32) -> bool {
     w & 0x1e00_0000 == 0x0400_0000
 }
 
+/// The variable-field mask of the recipe for a word, for the selection
+/// catalog walk. A form ID is a word whose mask bits are all clear.
+#[cfg(feature = "asm")]
+pub(crate) fn form_mask(w: u32) -> Option<u32> {
+    recipe(w).map(|f| f.mask())
+}
+/// The canonical name of a form ID.
+#[cfg(feature = "asm")]
+pub(crate) fn form_name(code: u32) -> Option<&'static str> {
+    Op::from_code(code).form().map(|f| f.name)
+}
+/// The number of consecutive Z registers each operand names: a block,
+/// a table, a pair or a register followed by a list length.
+#[cfg(feature = "asm")]
+pub(crate) fn form_registers(code: u32) -> [u8; 5] {
+    let mut out = [0; 5];
+    if let Some(f) = Op::from_code(code).form() {
+        for (n, a) in f.args.iter().enumerate() {
+            out[n] = match *a {
+                Block(_, len) | Table(_, len) => len,
+                Pair(_) => 2,
+                VecReg(..) | Indexed(..) => match f.args.get(n + 1) {
+                    Some(List(count)) => *count,
+                    _ => 1,
+                },
+                _ => 0,
+            };
+        }
+    }
+    out
+}
+
 fn recipe(w: u32) -> Option<Form> {
     let s = (w >> 22 & 3) as u8;
     if matches!(w >> 24, 0x04 | 0x05 | 0x44)

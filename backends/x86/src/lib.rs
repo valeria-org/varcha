@@ -28,7 +28,7 @@ pub use vector_form::VectorForm;
 #[cfg(feature = "asm")]
 pub use vector_select::{
     VectorCandidate, VectorIndex, VectorIndexStorage, VectorMnemonic, VectorOptions, VectorPrefix,
-    select_vector,
+    select_knc, select_vector,
 };
 mod avx10_aux;
 pub use avx10_aux::Avx10Aux;

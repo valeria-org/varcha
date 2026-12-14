@@ -535,8 +535,11 @@ fn profile_operand_and_modifier_rejections() {
     }
     assert_eq!(Modifiers::from_bits(1 << 31), Ok(Modifiers::EVEX));
     assert!(Modifiers::from_bits((Modifiers::GS | Modifiers::FS).bits()).is_err());
+    // EVEX requests the promoted form of every APX operation.
+    let promoted = select(DEFAULT, Add, &[a, b], Modifiers::EVEX).unwrap();
+    assert_eq!(promoted.modifiers & EVEX, EVEX);
     assert_eq!(
-        select(DEFAULT, Add, &[a, b], Modifiers::EVEX),
+        select(DEFAULT, Mov, &[a, b], Modifiers::EVEX),
         Err(Error::Operand)
     );
     assert!(Modifiers::default_flags(PF).is_err());

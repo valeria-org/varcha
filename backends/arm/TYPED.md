@@ -107,7 +107,7 @@ assert_eq!(pre.code, 0xf840_0c00); // LDR X0, [X1, #16]!
 # Ok::<(), varcha_core::Error>(())
 ```
 
-The [offline inventory test](tests/select_addressing.rs) gives each enabled input the addressing implied by its decoded writeback and index fields. 22,931 inputs now reconstruct by name, including all 2,108 fixed-width inputs that previously needed an explicit form: 1,088 post-indexed structures, 942 other writebacks and 78 index encodings. The 93 ambiguous requests still return `Context`. Only the 23,169 SVE and SME inputs need an exact form, because a register ID does not name the element arrangement. Every one of them returns `Operand` or `Unsupported` rather than a different instruction.
+The [offline inventory test](tests/select_addressing.rs) gives each enabled input the addressing implied by its decoded writeback and index fields. 22,931 inputs now reconstruct by name, including all 2,108 fixed-width inputs that previously needed an explicit form: 1,088 post-indexed structures, 942 other writebacks and 78 index encodings. The 93 ambiguous requests still return `Context`. The 23,169 SVE and SME inputs that `select_with` cannot name select with an [arrangement](#scalable-arrangements).
 
 ### Ordered and atomic transfers
 
@@ -144,13 +144,48 @@ The [ZA arithmetic catalog](SME-ARRAY.md) selects 328 arrangements by operation,
 
 The [ZA tile catalog](SME-TILES.md) selects 110 arrangements for tile additions, data movement, load and store instructions. The inventory includes 722 examples assembled with these selectors.
 
+### Scalable arrangements
+
+A Z, P or ZA register ID carries no element size, so a scalable request also states the suffixes and qualifiers that assembly syntax writes. [`select_arranged`](src/select/arranged.rs) takes a profile, instruction address, case-insensitive canonical name, operands and an `Arrangement`. It considers every SVE and SME form ID with that name, builds each with its family constructor, and keeps those whose `sve::info` or `sme::info` matches. Exactly one form must remain: a request that several forms accept returns `Error::Context`, a name without scalable forms returns `Error::Unsupported`, and a disabled profile returns `Error::Profile`.
+
+| Arrangement | Assembly | Default |
+| --- | --- | --- |
+| `Arrangement::uniform(bits)` | One width for every sized operand: `add z0.s, z1.s, z2.s` | Required, or `elements` |
+| `Arrangement::elements([u16; 5])` | Width per operand, zero without a suffix: `sdot z0.s, z1.b, z2.b` is `[32, 8, 8, 0, 0]` | Required, or `uniform` |
+| `with_predicate(Policy)` | `/m` or `/z` on the governing predicate | Either |
+| `with_shift(bits)` | `lsl #8` on an arithmetic, CPY or DUP immediate | Either |
+| `with_registers(counts, strides)` | `{z0.s-z3.s}`, `{z0.s, z8.s}` and predicate pairs | Any |
+| `with_group(vgx, slices)` | `vgx2`, `vgx4` and a slice range such as `w8, 0:1` | Any |
+| `with_za(bits)` | `za.s`, `za1.d` | Any |
+| `with_orientation(Orientation)` | Horizontal or vertical tile slices | Either |
+| `with_extend(Extend, bits)` | `[x0, z1.s, sxtw]` and the ADR index extend | Any |
+
+`Arrangement::of(&i)` recovers every qualifier of a decoded or assembled instruction, so selecting with the decoded operands and `Arrangement::of` rebuilds it. Each call walks the scalable encoding space. For repeated selection build a `ScalableIndex` once, in caller storage of `ScalableIndexStorage::CAPACITY` words (`get_or_build`) or a supplied `u32` slice, and call `index.select`. The index holds the 3,932 SVE and SME form IDs sorted by name. It takes about 0.1 s to build in an optimized build and needs no allocator. The walk leaves the low register fields clear in unallocated space unless a probe finds a recipe there. The [catalog test](tests/select_arranged.rs) requires its result to equal the scalable forms of the exhaustive [effects ledger](EFFECTS.psv).
+
+```rust
+use varcha_arm::{A64, SVE2, Arrangement, ScalableIndexStorage, sve::z};
+let mut storage = Box::new(ScalableIndexStorage::empty());
+let index = storage.get_or_build()?;
+let args = [z(0)?, z(1)?, z(2)?];
+let dot = index.select(A64.with_options(SVE2), 0, "sdot", &args, Arrangement::elements([32, 8, 8, 0, 0]))?;
+assert_eq!(dot.code, 0x4480_0000); // sdot z0.s, z1.b, z2.b
+# Ok::<(), varcha_core::Error>(())
+```
+
+On the offline inventory every one of the 23,193 SVE and SME inputs that plain selection cannot name, including the 24 BRKA and BRKB requests that need a predicate policy, rebuilds by name with its arrangement. None remains ambiguous. Together with `select_with`, 46,124 of the 46,193 enabled inputs rebuild by name. The other 69 are fixed-width requests that two forms accept, such as the overlapping shifted and extended 32-bit ADD, and return `Context`. 7,053 of the 7,058 sampled form IDs have a by-name witness. The other five, MOVI and MVNI with MSL on 2S and 4S and the nXS DSB, are reachable only by exact form because each spelling also names an LSL or ordinary barrier form.
+
+```text
+cargo test --frozen -p varcha-arm --all-features --test select_arranged
+VARCHA_AARCHMRS=Instructions.json cargo test --frozen -p varcha-arm --all-features --release --test select_arranged -- --ignored
+```
+
 ## Building a block
 
 The Rust facade’s [`arm::Assembler`](../../crates/disasm/src/arm_asm.rs) shares statement storage and label allocation with x86. Use `with_storage` for a fixed buffer. The [example](../../README.md#building-typed-blocks) assembles a loop without an allocator. For multiple blocks, choose disjoint label ranges with `with_label_base` or `new_with_label_base` and pass their `block(base)` views to the common layout engine.
 
 - Use `Gpr::W(n)` and `Gpr::X(n)` for registers 0 through 31. Index 31 always denotes the zero register. Use `Gpr::Sp` or `Gpr::Wsp` for a stack pointer. The assembler validates the width and role at each use.
 - `add`, `adds`, `sub`, `subs` and `cmp` accept an unshifted register or a `u32` immediate. The immediate must fit 12 bits directly or after an exact right shift by 12. `emit` accepts a mnemonic. `integer` takes a specific catalog form, validation IP, explicit operands and optional condition.
-- `b`, `bl`, `b_cond`, `cbz`, `cbnz`, `tbz`, `tbnz` and `adr` take labels. For bit tests, a low bit of an X register encodes the corresponding W register. `branch_to` accepts a direct branch form, operands before its target, an optional condition and a label. Use `br`, `blr`, `ret` and `nop` for register transfers and padding instructions.
+- `b`, `bl`, `b_cond`, `cbz`, `cbnz`, `tbz`, `tbnz` and `adr` take labels. `literal(name, rt, label)` binds a literal LDR, LDRSW or PRFM to a word-aligned datum within 1 MiB. Layout reports `Range` or `Alignment` beyond that and never expands a literal load. [The literal tests](../../crates/disasm/tests/a64_literals.rs) check all eight literal forms at both range limits and against LLVM MC 21.1.0 objects. For bit tests, a low bit of an X register encodes the corresponding W register. `branch_to` accepts a direct branch form, operands before its target, an optional condition and a label. Use `br`, `blr`, `ret` and `nop` for register transfers and padding instructions.
 - For other families, pass a typed or decoded instruction to `exact`. The backend’s `arm::exact` checks the profile and current operands, clears the source span and recovers derived metadata. [The typed inventory](tests/typed_inventory.rs) compares this reconstruction with each family constructor. Unavailable inputs must be kept for inspection or replay. To keep the original mapping when moving decoded code, use `push` with a borrowed statement.
 
 With `asm` enabled, [`integer::AddSub`](src/integer.rs) and [`branch64::TestBit`](src/branch64.rs) expose these rules for individual instructions. For instance, `integer::AddSub::Add.assemble(p, ip, Reg(32), Reg(33), Imm(4096))` builds an ADD with the shifted imm12. `branch64::TestBit::Tbnz.assemble(p, ip, Reg(33), 7, target)` takes an absolute address. The typed block methods use the same checked construction directly, so a client using these methods alone can omit mnemonic dispatch at link time. CMP uses SUBS with the matching zero register.

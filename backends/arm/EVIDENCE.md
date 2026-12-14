@@ -30,7 +30,12 @@ The gate requires every pinned AARCHMRS A64 record to decode, format, encode and
 
 ## Release gate B3, 14 December 2026
 
-`select_with` adds explicit addressing to mnemonic selection. On the offline inventory, 22,931 of the 46,193 enabled inputs reconstruct by name, up from 20,823. All 2,108 fixed-width inputs that needed an explicit form are now selectable: post-indexed structures, other writebacks and signed or explicitly unshifted indexes. 93 ambiguous requests keep their `Context` error. The remaining 23,169 SVE and SME inputs need exact forms because register IDs carry no element arrangement. The SDK bindings do not yet expose `select_with`.
+`select_with` adds explicit addressing to mnemonic selection, and [`select_arranged`](TYPED.md#scalable-arrangements) adds the element arrangement that SVE and SME register IDs do not carry: per-operand widths, predicate qualifier, immediate shift, register lists and strides, ZA groups, slices, view and orientation, and vector-address extends. `Arrangement::of` recovers it from a decoded instruction.
+
+* **Selection.** On the offline inventory 46,124 of the 46,193 enabled inputs reconstruct by name: 22,931 through `select_with`, including 1,243 scalable inputs, and all 23,193 remaining SVE and SME inputs through a `ScalableIndex` with their arrangement. No scalable request stays ambiguous. The 69 fixed-width requests that two forms accept return `Context`. 7,053 of the 7,058 sampled form IDs have a by-name witness. MOVI and MVNI with MSL on 2S and 4S and the nXS DSB need their exact form. The [inventory test](tests/select_arranged.rs) requires every reconstruction to equal `exact` of the decoded word.
+* **Catalog.** The index walks the SVE and SME encoding spaces and finds 3,932 form IDs, the same set as the scalable rows of the exhaustive [effects ledger](EFFECTS.psv). The test checks the two sets.
+* **Layout.** ADRP pairs (192 LLVM MC and LLD pairs), branch veneers (3,832 LLVM MC sequences and eight LLD links), CBZ, CBNZ, TBZ, TBNZ and B.cond range expansion (the LLVM comparisons in [arm_layout](../../crates/disasm/tests/arm_layout/llvm.rs)), MOPS groups ([layout tests](../../crates/disasm/tests/mops_layout.rs) and the LLVM triplet inventory) and literal loads were re-run with LLVM 21.1.0 tools on this tree and pass. Literal loads are new: the A64 assembler binds LDR, LDRSW and PRFM literals to labels, and [the tests](../../crates/disasm/tests/a64_literals.rs) match 40 LLVM MC objects across all eight literal forms and both range limits. Layout reports a datum beyond 1 MiB as `Range` and does not expand a literal load.
+* **Bindings.** C, C++17 and Python expose neither `select_with` nor `select_arranged`.
 
 ## Catalogs, queries and measurements
 
