@@ -323,7 +323,12 @@ E0 to E3 are ordinary rel8 branches with conditional flow, but took the general 
 | Vector heads in their own out-of-line function returning record and length, called from `decode_inst_len` | Integer heads 1.2 to 4.3 ns slower on every scalar stream |
 | `Inst::operand` and `Inst::memory` through the arithmetic slot count | `inst+access` 0.9 to 3.0 ns slower than the original loops, which stay |
 | `visit_records` keeping its checkpoint in a local instead of the caller's reference | `visit` 0.4 to 1.1 ns slower |
+| A separate exit for a lone 66 in the legacy prefix scan | 16-bit streams 0.2 to 0.9 ns slower. In the same pairing the unchanged long-mode loop moved by 0.8 ns, so layout alone spans about that much. |
 | A runtime-rule head for VEX and EVEX maps 0F38 and 0F3A, like the packed broadcast reader | Not built. Release timings of the general reader on vpternlogd, vpbroadcastd r32, vpermps and cdqe: `prefixes` 20 to 39 ns, `forms::form` 13 to 36, `Form::validate` 11 to 31, `check_memory` 5 to 26, `forms::available` 6 to 28, `Inst::from_instruction` 22 to 59. The same calls in a fast path cannot approach iced. |
+
+### Branch alignment
+
+Layout moves the unchanged loops by up to about 0.8 ns between builds. One pairing built the same tree with `RUSTFLAGS="-C llvm-args=-x86-branches-within-32B-boundaries"`, which keeps jumps clear of the Skylake JCC erratum, against the ordinary build. With the flag, Varcha `inst-next` was 0.3 to 1.4 ns faster (mixed 12.85 → 11.78, backend 19.30 → 17.88, avx 24.68 → 24.07, arithmetic32 17.53 → 16.28) and `summary` within -0.5 to +0.9 ns. yaxpeax gained up to 3.2 ns (address16 14.63 → 11.44) and iced 0 to 0.7 ns. The ratios to the faster engine change little: mixed 1.46 → 1.40, and on the 16/32-bit streams yaxpeax overtakes iced. All tables here use the ordinary build.
 
 ### Remaining work
 
