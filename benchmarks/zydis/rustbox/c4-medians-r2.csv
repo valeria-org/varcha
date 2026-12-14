@@ -1,0 +1,5 @@
+stream,format-intel,format-att,encode,encode-decoded
+mixed,31.31,28.62,60.82,69.88
+backend,45.11,46.78,84.50,95.61
+cpp,40.09,41.39,74.72,87.76
+holdout,45.99,46.10,87.46,100.29

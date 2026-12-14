@@ -1,0 +1,9 @@
+stage,decoder_or_profile,record,auxiliary_output
+summary,40,40,0
+minimal,12,352,0
+compact,40,48,0
+context,12,352,32
+operands,40,48,160
+visible,12,352,400
+expanded,40,304,0
+full,12,352,800

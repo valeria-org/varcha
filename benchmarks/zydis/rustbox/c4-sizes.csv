@@ -1,0 +1,6 @@
+type,bytes
+ZydisDecoder,12
+ZydisDecodedInstruction,352
+ZydisDecodedOperand,80
+ZydisEncoderRequest,400
+ZydisFormatter,592
