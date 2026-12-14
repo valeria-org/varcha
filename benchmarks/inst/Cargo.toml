@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "varcha-inst-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# External reference engines live only in this benchmark workspace.
+[dependencies]
+varcha = { path = "../../crates/disasm", features = ["x86"] }
+iced = { package = "iced-x86", path = "../../../iced/src/rust/iced-x86", default-features = false, features = ["std", "decoder", "mvex"] }
+yaxpeax-x86 = { version = "=2.2.1", default-features = false }
+yaxpeax-arch = { version = "=0.3.3", default-features = false }
+
+[profile.release]
+codegen-units = 1
+debug = "line-tables-only"

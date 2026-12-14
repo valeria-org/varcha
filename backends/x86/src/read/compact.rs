@@ -1,6 +1,7 @@
 //! Borrowed x86 records. Keep policy in the decoder and use the exact
 //! instruction bytes for variable-size values. There is no backing arena.
 use super::*;
+use crate::inst::Packer;
 use forms::plain::{Layout, recipe};
 use varcha_core::Summary;
 
@@ -60,6 +61,24 @@ impl CompactDecoder {
 
     pub const fn profile(&self) -> Profile {
         self.profile
+    }
+
+    /// Decode one instruction into a packed record with all explicit
+    /// operands. Effects are computed on request. Errors and structural
+    /// policy match `decode`.
+    #[inline(always)]
+    pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        if self.profile.mode == 64
+            && let Some(head) = plain(&self.profile, bytes, final_input)?
+        {
+            return Ok(head.inst(&self.profile, bytes, ip));
+        }
+        self.general_inst(bytes, ip, final_input)
+    }
+
+    #[inline(never)]
+    fn general_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        self.decode(bytes, ip, final_input)?.inst()
     }
 
     /// Recognize exactly one instruction. Truncation and structural
@@ -232,6 +251,126 @@ impl Head {
             && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
     }
 
+    /// One-pass packing for validated long-mode plain layouts. Reads the
+    /// same fields as `plain_parts` without the general cursor. Each layout
+    /// has straight-line operand code after a single dispatch.
+    #[inline(always)]
+    fn inst(self, profile: &Profile, bytes: &[u8], ip: u64) -> Inst {
+        use Layout::*;
+        let layout = self.layout;
+        let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
+        let offset = usize::from(self.offset);
+        let op = forms::key(self.code);
+        let prefixes = usize::from(plain_prefixes(op, offset as u8));
+        let rex = if prefixes != 0 && bytes[prefixes - 1] & 0xf0 == 0x40 {
+            bytes[prefixes - 1]
+        } else {
+            0
+        };
+        let q = Fields64 {
+            ext: rex != 0,
+            r: (rex & 4) << 1,
+            x: (rex & 2) << 2,
+            b: (rex & 1) << 3,
+        };
+        let len = usize::from(self.len);
+        let next_ip = ip.wrapping_add(len as u64);
+        let mut out = Packer::new();
+        let mut pos = offset + 1;
+        let mr = if layout.modrm() {
+            pos += 1;
+            bytes[offset + 1]
+        } else {
+            0
+        };
+        // Immediates of the operand size are at most four bytes here.
+        let wide = |out: &mut Packer, at: usize| {
+            if size == 8 {
+                out.imm(little(bytes, at, 4, true), true)
+            } else {
+                out.imm(little(bytes, at, size, false), false)
+            }
+        };
+        match layout {
+            Empty => {}
+            Embedded => out.reg(reg_id((bytes[offset] & 7) + q.b, size, q.ext)),
+            EmbeddedImm => {
+                out.reg(reg_id((bytes[offset] & 7) + q.b, size, q.ext));
+                out.imm(little(bytes, pos, size, false), false);
+            }
+            AccImm => {
+                out.reg(reg_id(0, size, false));
+                wide(&mut out, pos);
+            }
+            Immediate => wide(&mut out, pos),
+            SignedByte => out.imm(little(bytes, pos, 1, true), true),
+            UnsignedWord => out.imm(little(bytes, pos, 2, false), false),
+            Relative => {
+                let rel = little(bytes, pos, size, true) as i64;
+                let g = ((self.code >> 10) & 15) as u8;
+                let bits = rtm::target_bits(*profile, op, g, size, self.modifiers);
+                out.target(wrap(next_ip.wrapping_add_signed(rel), bits));
+            }
+            Rm => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+            }
+            RmReg => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.reg(q.reg(mr, size));
+            }
+            RegRm | RegRmByte | RegRmWord | RegRmDword => {
+                let rm_size = match layout {
+                    RegRmByte => 1,
+                    RegRmWord => 2,
+                    RegRmDword => size.min(4),
+                    _ => size,
+                };
+                out.reg(q.reg(mr, size));
+                q.rm(&mut out, bytes, &mut pos, mr, rm_size, next_ip);
+            }
+            RegRmImm => {
+                out.reg(q.reg(mr, size));
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                wide(&mut out, pos);
+            }
+            RegRmSigned => {
+                out.reg(q.reg(mr, size));
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.imm(little(bytes, pos, 1, true), true);
+            }
+            RmImm => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                wide(&mut out, pos);
+            }
+            RmSigned => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.imm(little(bytes, pos, 1, true), true);
+            }
+            RmByte => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.imm(little(bytes, pos, 1, false), false);
+            }
+            RmOne => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.imm(1, false);
+            }
+            RmCl => {
+                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                out.reg(Register::CL.0);
+            }
+        }
+        out.finish(
+            ip,
+            self.code,
+            self.modifiers,
+            len,
+            offset,
+            self.flow,
+            self.available(profile),
+            profile.mode,
+        )
+    }
+
     #[inline]
     fn bind<'a>(self, profile: &'a Profile, bytes: &'a [u8], ip: u64) -> CompactInstruction<'a> {
         CompactInstruction {
@@ -254,6 +393,127 @@ mod index;
 mod packed;
 pub(super) use index::{plain, special};
 pub(super) use packed::direct;
+
+/// Mnemonic of a validated plain form.
+#[inline]
+fn plain_name(profile: &Profile, code: u32) -> &'static str {
+    let op = forms::key(code);
+    if matches!(op, 0x40 | 0x48) {
+        let size = forms::from_size_tag(((code >> 14) & 15) as u8);
+        return forms::form(op, forms::NONE, size, profile.mode as u8, 0, 0)
+            .expect("legacy INC or DEC")
+            .name;
+    }
+    if op >= 0x200 {
+        vector::basic_recipe(op, 0, 16, false)
+            .expect("validated packed form")
+            .name
+    } else {
+        let g = ((code >> 10) & 15) as u8;
+        recipe(op, g, 0).expect("validated integer form").0
+    }
+}
+
+/// REX state for one-pass long-mode operands.
+#[derive(Clone, Copy)]
+struct Fields64 {
+    ext: bool,
+    r: u8,
+    x: u8,
+    b: u8,
+}
+
+impl Fields64 {
+    #[inline(always)]
+    fn reg(self, mr: u8, size: u8) -> u16 {
+        reg_id(((mr >> 3) & 7) + self.r, size, self.ext)
+    }
+
+    /// ModRM.rm as a register or a 64-bit address. `pos` follows ModRM
+    /// on entry and the address on return.
+    #[inline(always)]
+    fn rm(self, out: &mut Packer, bytes: &[u8], pos: &mut usize, mr: u8, size: u8, next_ip: u64) {
+        if mr >= 0xc0 {
+            out.reg(reg_id((mr & 7) + self.b, size, self.ext));
+            return;
+        }
+        let kind = mr >> 6;
+        let rm = mr & 7;
+        let (mut index, mut scale, mut field) = (0, 0, rm);
+        if rm == 4 {
+            let sib = bytes[*pos];
+            *pos += 1;
+            field = sib & 7;
+            let i = ((sib >> 3) & 7) + self.x;
+            scale = sib >> 6;
+            if i != 4 {
+                index = 97 + u16::from(i);
+            }
+        }
+        let no_base = kind == 0 && field == 5;
+        let base = if no_base {
+            0
+        } else {
+            97 + u16::from(field + self.b)
+        };
+        let disp = match kind {
+            1 => {
+                *pos += 1;
+                bytes[*pos - 1] as i8 as i64
+            }
+            2 => {
+                *pos += 4;
+                little(bytes, *pos - 4, 4, true) as i64
+            }
+            _ if no_base => {
+                *pos += 4;
+                little(bytes, *pos - 4, 4, true) as i64
+            }
+            _ => 0,
+        };
+        let pcrel = no_base && rm != 4;
+        let value = if pcrel {
+            next_ip.wrapping_add_signed(disp)
+        } else {
+            disp as u64
+        };
+        out.mem(base, index, scale, value, u16::from(size) * 8, pcrel);
+    }
+}
+
+/// Register ID for a ModRM or opcode field, matching `Register::field`.
+#[inline(always)]
+fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
+    match size {
+        1 if !ext && index & 0xfc == 4 => 125 + u16::from(index),
+        1..=8 => 1 + size.trailing_zeros() as u16 * 32 + u16::from(index),
+        _ => Register::field(index, size, ext).0,
+    }
+}
+
+/// Little-endian field of 1, 2, 4 or 8 bytes, sign-extended on request.
+#[inline(always)]
+fn little(bytes: &[u8], at: usize, n: u8, signed: bool) -> u64 {
+    match (n, signed) {
+        (1, true) => bytes[at] as i8 as i64 as u64,
+        (1, false) => u64::from(bytes[at]),
+        (2, true) => i16::from_le_bytes([bytes[at], bytes[at + 1]]) as i64 as u64,
+        (2, false) => u64::from(u16::from_le_bytes([bytes[at], bytes[at + 1]])),
+        (4, true) => i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+            as i64 as u64,
+        (4, false) => u64::from(u32::from_le_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+        ])),
+        _ => {
+            let mut v = [0; 8];
+            v.copy_from_slice(&bytes[at..at + 8]);
+            u64::from_le_bytes(v)
+        }
+    }
+}
 
 // Both compact plans store the final opcode byte offset. The prefix
 // span excludes the map escape in a two-byte legacy opcode.
@@ -334,21 +594,7 @@ impl<'a> CompactInstruction<'a> {
     }
 
     fn plain_name(&self) -> &'static str {
-        let op = forms::key(self.code);
-        if matches!(op, 0x40 | 0x48) {
-            let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
-            return forms::form(op, forms::NONE, size, self.profile.mode as u8, 0, 0)
-                .expect("legacy INC or DEC")
-                .name;
-        }
-        if op >= 0x200 {
-            vector::basic_recipe(op, 0, 16, false)
-                .expect("validated packed form")
-                .name
-        } else {
-            let g = ((self.code >> 10) & 15) as u8;
-            recipe(op, g, 0).expect("validated integer form").0
-        }
+        plain_name(self.profile, self.code)
     }
 
     /// Expanded operand slots in architectural order, padded with `Operand::None`.
@@ -450,6 +696,53 @@ impl<'a> CompactInstruction<'a> {
         let (i, fields) = self.raw(&mut slot);
         *out = i.operands;
         fields
+    }
+
+    /// Pack this instruction and its explicit operands. Effects are not
+    /// computed. Returns `Operand` only for a record the packed form cannot
+    /// represent.
+    #[inline(always)]
+    pub fn inst(&self) -> Result<Inst> {
+        if let Plan::Plain {
+            layout,
+            offset,
+            flow,
+        } = self.plan
+            && self.profile.mode == 64
+        {
+            let head = Head {
+                code: self.code,
+                len: self.len() as u8,
+                offset,
+                flow,
+                layout,
+                modifiers: self.modifiers,
+            };
+            return Ok(head.inst(self.profile, self.bytes, self.ip));
+        }
+        self.packed_inst()
+    }
+
+    // The general record needs a large frame. Keep it out of the
+    // one-pass caller.
+    #[cold]
+    #[inline(never)]
+    fn packed_inst(&self) -> Result<Inst> {
+        Inst::from_instruction(&self.unanalyzed())
+    }
+
+    /// The editable record without effects.
+    fn unanalyzed(&self) -> Instruction<'a> {
+        match self.plan {
+            Plan::Plain { layout, .. } => {
+                let mut i = self.start(self.bytes);
+                self.plain_parts(layout, &mut i.operands)
+                    .expect("validated plain instruction");
+                i
+            }
+            Plan::Packed(cache) => packed::unanalyzed(self, cache),
+            Plan::Replay { .. } => self.replay(false).0,
+        }
     }
 
     /// Materialize an editable instruction and its ordinary flag effects.

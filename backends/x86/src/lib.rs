@@ -58,6 +58,8 @@ pub use fixed01::{
     UifAccess, WRMSRNS, fixed01_op,
 };
 mod forms;
+mod inst;
+pub use inst::{Inst, form_name};
 #[cfg(feature = "encode")]
 mod fp16;
 mod hints;

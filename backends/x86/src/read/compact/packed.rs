@@ -409,6 +409,13 @@ fn selected_form(view: &CompactInstruction<'_>) -> Result<forms::Form> {
 }
 
 #[inline(never)]
+pub(super) fn unanalyzed<'a>(view: &CompactInstruction<'a>, cache: Cached) -> Instruction<'a> {
+    let f = form(view);
+    let mut i = view.start_named(view.bytes, f.name);
+    parts(view, cache, f, &mut i.operands).expect("validated vector operands");
+    i
+}
+
 pub(super) fn expand<'a>(
     view: &CompactInstruction<'a>,
     cache: Cached,
