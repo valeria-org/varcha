@@ -129,8 +129,8 @@ impl CompactDecoder {
         if let Some(h) = a64::simd::brief(&self.profile, w)? {
             return Ok(h);
         }
-        if let Some(h) = a64::brief(&self.profile, w)? {
-            return Ok(h);
+        if let Some(head) = a64::brief(&self.profile, w) {
+            return head;
         }
         self.remainder(source, w, ip)
     }

@@ -119,7 +119,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
 /// encoding group tries only the families that can claim its words, in
 /// the order of [extended]. `None` leaves the word to the general reader.
 #[inline(always)]
-pub(super) fn brief(p: &Profile, w: u32) -> Result<Option<base::Head>> {
+pub(super) fn brief(p: &Profile, w: u32) -> Option<Result<base::Head>> {
     match w >> 25 & 15 {
         4 | 6 | 12 | 14 => transfer_brief(p, w),
         // ADDG, SUBG and AUTIASPPC among the immediate operations.
@@ -132,7 +132,6 @@ pub(super) fn brief(p: &Profile, w: u32) -> Result<Option<base::Head>> {
         7 | 15 => crypto::brief(p, w).map(Ok),
         _ => None,
     }
-    .transpose()
 }
 
 // Loads and stores.
