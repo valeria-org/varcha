@@ -49,6 +49,7 @@ fn options() -> Vec<(&'static str, Edit)> {
         ("space_after_memory_bracket", |f| f.space_after_memory_bracket = true),
         ("scale_before_index", |f| f.scale_before_index = true),
         ("always_show_scale", |f| f.always_show_scale = true),
+        ("always_show_scale=false", |f| f.always_show_scale = false),
         ("show_zero_displacements", |f| f.show_zero_displacements = true),
         ("memory_size=default", |f| f.memory_size = MemorySize::Default),
         ("signed_memory_displacements=false", |f| f.signed_memory_displacements = false),

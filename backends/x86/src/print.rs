@@ -397,8 +397,11 @@ fn memory_plain<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_
             if m.index != 0 {
                 out.raw(comma);
                 register(out, c, m.index, true);
-                out.raw(comma);
-                number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+                // AT&T defaults to scale 1. Varcha spells it by default.
+                if m.scale > 1 || c.f.always_show_scale {
+                    out.raw(comma);
+                    number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+                }
             }
             if f.space_after_memory_bracket {
                 out.byte(b' ');
@@ -679,8 +682,11 @@ fn memory<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>, m: 
             if m.index != 0 {
                 out.raw(comma);
                 register(out, c, m.index, true);
-                out.raw(comma);
-                number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+                // AT&T defaults to scale 1. Varcha spells it by default.
+                if m.scale > 1 || c.f.always_show_scale {
+                    out.raw(comma);
+                    number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+                }
             }
             if c.f.space_after_memory_bracket {
                 out.byte(b' ');
@@ -1879,21 +1885,25 @@ fn operands<'s, O: Out<'s>>(
     }
 }
 
-// `short` for 8-bit displacements, `near` otherwise. MASM spells the near
-// form with `ptr`.
+// As in iced: `short` on JMP and Jcc with an 8-bit displacement. MASM
+// spells a wider JMP or Jcc `near ptr`, NASM a wider Jcc `near`. These are
+// the forms whose size an assembler would otherwise choose by itself.
 fn branch_size<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>) {
-    if c.fast {
+    let jcc = matches!(c.key, 0x70..=0x7f | 0x180..=0x18f);
+    let jmp = matches!(c.key, 0xe9 | 0xeb);
+    if c.fast || c.gas || !(jcc || jmp) {
         return;
     }
     let field = decode_fields(i.profile, i.bytes, i.ip, true)
         .ok()
         .and_then(|(_, f)| f.immediate.or(f.displacement))
         .map_or(0, |s| s.len);
-    if field == 1 || i.bytes.is_empty() && forms::short_relative(c.key) {
+    let short = field == 1 || i.bytes.is_empty() && forms::short_relative(c.key);
+    if short {
         out.keyword("short ");
     } else if c.masm {
         out.keyword("near ptr ");
-    } else {
+    } else if c.nasm && jcc {
         out.keyword("near ");
     }
 }

@@ -248,7 +248,9 @@ impl<'a> FormatOptions<'a> {
             space_between_memory_add_operators: !fast,
             space_between_memory_mul_operators: false,
             scale_before_index: false,
-            always_show_scale: false,
+            // AT&T listings spell `,1`. The others show `*1` only where
+            // it distinguishes an index from a base.
+            always_show_scale: matches!(syntax, Syntax::Gas),
             always_show_segment_register: false,
             show_zero_displacements: false,
             hex: if suffix {

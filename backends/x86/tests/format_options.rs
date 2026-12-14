@@ -639,10 +639,14 @@ fn addresses_and_branches() {
     );
     let size = |s| with(s, |f| f.show_branch_size = true);
     check(64, "7000", &size(Intel), "jo short 0x1002");
-    check(64, "0f8000000000", &size(Intel), "jo near 0x1006");
+    check(64, "0f8000000000", &size(Intel), "jo 0x1006");
+    check(64, "0f8000000000", &size(Nasm), "jo near 0x1006");
+    check(64, "e900000000", &size(Nasm), "jmp 0x1005");
     check(64, "7000", &size(Masm), "jo short 1002h");
-    check(64, "e800000000", &size(Masm), "call near ptr 1005h");
-    check(64, "e2fe", &size(Nasm), "loop short 0x1000");
+    check(64, "e900000000", &size(Masm), "jmp near ptr 1005h");
+    check(64, "e800000000", &size(Masm), "call 1005h");
+    check(64, "e2fe", &size(Nasm), "loop 0x1000");
+    check(64, "ebfe", &size(Nasm), "jmp short 0x1000");
     check(64, "7000", &size(Gas), "jo 0x1002");
     check(
         64,
@@ -787,4 +791,17 @@ fn symbols() {
     }
     let f = with(Masm, |f| f.masm_displ_in_brackets = false);
     check(64, "8b8134120000", &f, "mov eax, dword ptr 1234h[rcx]");
+}
+
+#[test]
+fn att_scale() {
+    check(
+        64,
+        "8b0c10",
+        &FormatOptions::new(Gas),
+        "movl (%rax,%rdx,1), %ecx",
+    );
+    let short = with(Gas, |f| f.always_show_scale = false);
+    check(64, "8b0c10", &short, "movl (%rax,%rdx), %ecx");
+    check(64, "8b0c90", &short, "movl (%rax,%rdx,4), %ecx");
 }
