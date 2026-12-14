@@ -151,6 +151,29 @@ impl Arrangement {
     pub const fn shift(self) -> Option<u8> {
         self.shift
     }
+    /// Whether [Self::uniform] built the request.
+    pub const fn is_uniform(self) -> bool {
+        self.uniform
+    }
+    /// Register counts and strides from [Self::with_registers].
+    pub const fn registers(self) -> Option<([u8; 5], [u8; 5])> {
+        self.lists
+    }
+    /// ZA array group and slice count from [Self::with_group].
+    pub const fn group(self) -> Option<(u8, u8)> {
+        self.group
+    }
+    /// ZA view width from [Self::with_za].
+    pub const fn za_bits(self) -> Option<u16> {
+        self.za_bits
+    }
+    pub const fn orientation(self) -> Option<sme::Orientation> {
+        self.orientation
+    }
+    /// Vector-address extend and lane width from [Self::with_extend].
+    pub const fn extend(self) -> Option<(sve::Extend, u8)> {
+        self.extend
+    }
     fn accepts(self, i: &Instruction<'_>) -> bool {
         let Some(actual) = Self::of(i) else {
             return false;

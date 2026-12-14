@@ -157,3 +157,58 @@ fn audit_reports_each_category() {
     assert_eq!(push.stack, Coverage::Known(Source::Usage));
     assert!(push.complete());
 }
+
+#[test]
+fn classes_from_independent_references() {
+    use audit::{Coverage, Gap, Source, audit};
+    let truncating = Some(Mxcsr {
+        rounding: false,
+        daz: true,
+        exceptions: MXCSR_IE | MXCSR_PE,
+        image: None,
+    });
+    // VCVTTPS2DQS zmm2, zmm3 and VCVTTSS2SIS ecx, xmm2 saturate but keep
+    // the class of the truncating conversions.
+    assert_eq!(m(&[0x62, 0xf5, 0x7c, 0x48, 0x6d, 0xd3]), truncating);
+    assert_eq!(m(&[0x62, 0xf5, 0x7e, 0x08, 0x6d, 0xca]), truncating);
+    // VCVTTBF162IBS zmm2, zmm3 and VDPPHPS zmm2, zmm3, zmm4 use no MXCSR.
+    let a = |b: &[u8]| audit(&decode64(b)).unwrap();
+    for b in [
+        &[0x62, 0xf5, 0x7f, 0x48, 0x68, 0xd3][..],
+        &[0x62, 0xf2, 0x64, 0x48, 0x52, 0xd4],
+    ] {
+        assert_eq!(m(b), None);
+        assert_eq!(a(b).mxcsr, Coverage::None);
+    }
+    let sat = a(&[0x62, 0xf5, 0x7c, 0x48, 0x6d, 0xd3]);
+    assert_eq!(sat.mxcsr, Coverage::Known(Source::Mxcsr));
+    // VCVTPH2BF8 ymm2, zmm3: LLVM and XED disagree on MXCSR controls.
+    let fp8 = a(&[0x62, 0xf2, 0x7e, 0x48, 0x74, 0xd3]);
+    assert_eq!(fp8.mxcsr, Coverage::Unknown(Gap::MxcsrClass));
+}
+
+#[test]
+fn interrupt_and_vm_entry_flags() {
+    use audit::{Coverage, Source, audit};
+    let all = STATUS | IF | DF | AC;
+    let int3 = decode64(&[0xcc]);
+    let f = flags(&int3, None);
+    assert_eq!((f.effects.read, f.effects.cleared), (all, IF));
+    assert_eq!((f.may_preserve, f.definitely_overwritten), (IF, 0));
+    assert_eq!(audit(&int3).unwrap().flags, Coverage::Known(Source::Flags));
+    let p16 = varcha_core::Profile {
+        mode: 16,
+        ..DEFAULT
+    };
+    let (int16, _) = decode(p16, &[0xcd, 0x21], 0, State::default(), true).unwrap();
+    assert_eq!(flags(&int16, None).may_preserve, IF | AC);
+    for bytes in [
+        &[0x0f, 0x01, 0xc2][..],
+        &[0x0f, 0x01, 0xc3],
+        &[0x0f, 0x01, 0xd8],
+    ] {
+        let i = decode64(bytes);
+        assert_eq!(analyze(&i, None).written, all, "{bytes:02x?}");
+        assert_eq!(audit(&i).unwrap().flags, Coverage::Known(Source::Flags));
+    }
+}

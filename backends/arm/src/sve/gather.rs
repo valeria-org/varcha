@@ -112,6 +112,7 @@ pub(super) struct Access {
 }
 
 impl Access {
+    #[inline]
     pub(super) fn indexed(self) -> bool {
         self.address != VectorAddress::Immediate
     }
@@ -269,7 +270,7 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
     let nt = address == VectorAddress::Scalar;
     let name = if load {
         let index = usize::from(size) + if signed { 4 } else { 0 };
-        [
+        (&[
             ["ld1b", "ld1h", "ld1w", "ld1d", "ld1sb", "ld1sh", "ld1sw"],
             [
                 "ldff1b", "ldff1h", "ldff1w", "ldff1d", "ldff1sb", "ldff1sh", "ldff1sw",
@@ -277,12 +278,12 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
             [
                 "ldnt1b", "ldnt1h", "ldnt1w", "ldnt1d", "ldnt1sb", "ldnt1sh", "ldnt1sw",
             ],
-        ][if nt { 2 } else { usize::from(first) }][index]
+        ])[if nt { 2 } else { usize::from(first) }][index]
     } else {
-        [
+        (&[
             ["st1b", "st1h", "st1w", "st1d"],
             ["stnt1b", "stnt1h", "stnt1w", "stnt1d"],
-        ][usize::from(nt)][usize::from(size)]
+        ])[usize::from(nt)][usize::from(size)]
     };
     let pg = Pg(if load { Policy::Zero } else { Policy::Filter }, 10, 3);
     let args = [VecReg(elem, 0), pg, Indirect(access), End];

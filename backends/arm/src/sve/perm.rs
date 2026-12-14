@@ -15,6 +15,19 @@ pub(super) enum Immediate {
     Portion(u8),
 }
 
+/// The groups in which [lookup] can find a form: ADR, the logical
+/// immediates, EXT, the 256-bit permutations, SPLICE, the broadcasts and
+/// table lookups, packed predicates and the quadword permutations.
+#[inline]
+pub(super) fn candidate(w: u32) -> bool {
+    match w >> 24 {
+        0x04 => is_adr(w),
+        0x05 => is_mask(w) || w & 0xff20_c000 == 0x0520_0000 || w & 0xff3e_e000 == 0x052c_8000,
+        0x44 => w & 0xff20_e000 == 0x4400_e000,
+        _ => false,
+    }
+}
+
 pub(super) fn is_mask(w: u32) -> bool {
     w & 0xff3c_0000 == 0x0500_0000
 }
@@ -39,6 +52,7 @@ fn low(size: u8) -> u64 {
 }
 
 impl Immediate {
+    #[inline]
     pub(super) fn mask(self) -> u32 {
         match self {
             Self::Mask(size) => (63 << 11) | ([15, 15, 31, 63][size as usize] << 5),
@@ -156,7 +170,7 @@ pub(super) fn lookup(w: u32, s: u8) -> Option<Form> {
         let f = if s == 3 {
             form("dupm", [z, mask, End, End], 0)
         } else {
-            form(["orr", "eor", "and"][s as usize], [z, z, mask, End], 2)
+            form((&["orr", "eor", "and"])[s as usize], [z, z, mask, End], 2)
         };
         return Some(f.streaming(SME, 0));
     }

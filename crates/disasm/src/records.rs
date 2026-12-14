@@ -226,5 +226,6 @@ pub fn x86_effects(profile: Profile, record: &x86::Inst, cl: Option<u8>) -> Resu
     if profile.target != Target::X86 || profile.mode != record.mode() {
         return Err(Error::Profile);
     }
-    Ok(x86::analyze(&record.to_instruction(profile, &[]), cl))
+    // Equal to `analyze` on the expansion, without expanding common forms.
+    Ok(x86::analyze_inst(record, profile, cl))
 }

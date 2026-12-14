@@ -60,7 +60,7 @@ fn public_feature_names_match_the_sdk_ledger() {
     assert_eq!(rows.len(), 64);
 
     let words = |p: Profile| [p.options, p.extensions, p.extensions_hi, p.extensions_2];
-    for (target, column, total, outside) in [(Target::X86, 1, 201, 36), (Target::Arm, 5, 113, 76)] {
+    for (target, column, total, outside) in [(Target::X86, 1, 207, 42), (Target::Arm, 5, 113, 76)] {
         let mut names = BTreeSet::new();
         let mut unselected = 0;
         for (index, entries) in [

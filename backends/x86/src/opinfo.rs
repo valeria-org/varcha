@@ -95,7 +95,7 @@ pub(super) fn enabled(p: Profile) -> Profile {
                 | OLD_FPU
                 | MOV_TR,
         )
-        .with_extensions_2(p.extensions_2 | DEFAULT_EXTENSIONS_2)
+        .with_extensions_2((p.extensions_2 | DEFAULT_EXTENSIONS_2) & !GENERATIONS)
 }
 
 pub(super) fn build(

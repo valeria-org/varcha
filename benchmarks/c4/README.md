@@ -15,6 +15,7 @@ Prepare `target\inputs` as described in [the packed-record benchmark](../inst/RE
 | `format-*-inst` | `InstFormatter::format` of the packed `x86::Inst` with its source bytes into a reused `String` | as above |
 | `encode` | `x86::encode` at the original IP | `Encoder::encode` at the original IP, reusing the buffer |
 | `info` | `x86::analyze` plus a full `x86::usage` visit | `InstructionInfoFactory::info`, both use lists, and the read and written flags |
+| `info-inst` | A full `x86::usage_inst` visit on pre-decoded `x86::Inst` records, flags from its summary | As `info` |
 | `relocate` | `relocate` of the whole stream to IP + 16 MiB, caller storage preallocated | `BlockEncoder::encode` of the whole stream to the same address |
 
 Each formatter, Varcha's `InstFormatter` and iced's, is created once per stream and reused across rounds. The two engines report different information. Varcha's usage also covers implicit stack and segment uses, and its effects keep conditional and undefined flags apart. Treat these figures as costs of the respective public APIs.
@@ -176,6 +177,32 @@ Pinned runs on the i5-9600KF, 14 December 2026, ns per instruction:
 | holdout | 140.2 | 57.6 | 27.0 | 2.14 |
 
 The change dispatches the common integer and legacy SSE move forms directly in `analyze` and `usage` (see [USAGE.md](../../backends/x86/USAGE.md#cost)). Results are unchanged: the [effects digest](../../backends/x86/examples/effects_digest.rs) matched the previous build on all 15,957,076 records. On the backend stream `touch` alone takes 11–14 ns, because each 304-byte `Instruction` is streamed from memory, against iced's 40-byte record. `analyze` takes about 31 ns and `usage` about 52 ns when run alone. Only 1.5% of the instructions in the three large streams still take the general rules.
+
+### Packed records
+
+`info-inst` runs the same query on a pre-decoded `Vec<x86::Inst>` of the same instructions, packed with `Inst::from_instruction`. `x86::usage_inst` visits every use like `usage` and returns a `UsageSummary` whose `effects` equal `analyze_inst(i, profile, None)`, so one call gives the flags and both use lists, as iced's `info` with `rflags_read` and `rflags_written` does. `c4-info --parts` adds `analyze+usage-inst`, both queries as in the record row, `analyze-inst` and `usage-inst` alone, and `touch-inst`. The main `varcha-c4` binary has the same `info-inst` row.
+
+Three pinned runs on core 1 (`/affinity 0x02`), 14 December 2026, ns per instruction (medians of five rounds each, range over the runs):
+
+| Stream | Record `info` | `info-inst` | `analyze+usage-inst` | iced | `info-inst` / iced |
+|---|---:|---:|---:|---:|---:|
+| mixed | 48.7–50.1 | 18.7–19.3 | 25.2 | 24.3–25.1 | 0.75–0.77 |
+| backend | 59.2–61.2 | 25.3–25.5 | 33.5 | 25.9–26.5 | 0.96–0.98 |
+| cpp | 60.1–60.8 | 24.5–25.1 | 31.1 | 26.4–27.7 | 0.90–0.93 |
+| holdout | 58.7–60.7 | 24.1–24.7 | 30.7 | 26.6–28.0 | 0.88–0.91 |
+
+`info-inst` is below iced on all four streams. Calling `analyze_inst` and `usage_inst` separately, as the record row does with `analyze` and `usage`, computes the effects twice and stays 1.05–1.25× iced. The record row is unchanged by this work (46.6, 59.8, 60.7 and 59.8 ns for the previous build in the same session).
+
+How the packed path got there, `usage-inst` on the mixed and backend streams from `c4-info --parts`:
+
+* **Rule templates.** A compile-time index maps the opcode key and group of each fast form to a rule and to the conditions of the fast visit. Each rule holds the flag masks, the explicit read and write masks for zero to three operands (product forms resolved), the stack and implicit uses and one operand-dependent fix. Zero idioms and scalar register moves select the next rule. The table replaces the dispatch on the form's kind.
+* **No operand array.** The first version read `Inst::operands`, which is not inlined into a large caller and builds five 48-byte operands: 44 and 49 ns. Reading only the present operands with `Inst::operand`: 37 and 42 ns.
+* **No patched aggregates.** Building an `Effects` from a template and then storing single fields, and keeping the visit state in a struct passed to an out-of-line helper, made later wide copies wait for store forwarding. Building the effects and the summary once from scalars: 25 and 30 ns.
+* **Scalar accessors.** `Inst::op_kind`, `op_register` and the memory accessors replace the remaining `operand` calls, and the out-of-line fallbacks take the profile by reference: `info-inst` 20 and 25 ns.
+
+Tried and not kept: building the memory operand once before the visit, for every instruction, was 5–10% slower; reading all operands through one inlined `operands()` call depends on that call being the only one in its codegen unit, and was up to 2.5× slower otherwise.
+
+`touch-inst` takes 0.9–3 ns per record against 10–12 ns for the 304-byte record. The [effects digest](../../backends/x86/examples/effects_digest.rs) compares the packed queries with the record queries on every record it decodes: 15,630,990 packed records, no difference.
 
 ## Encoding and relocation, 14 December 2026
 

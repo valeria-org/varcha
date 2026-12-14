@@ -5,6 +5,7 @@ use varcha_core::printing::{Printer, ReferenceKind, Role};
 #[rustfmt::skip]
 mod alias32;
 mod aliases;
+pub(crate) mod out;
 mod specialized;
 pub(super) const COND: [&str; 16] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
@@ -14,15 +15,19 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
     let aliases = !o.options.no_aliases;
     o.group(Role::Register, |o| {
         if a64 {
+            let numbered = |o: &mut dyn Write, bank: &str, k: u16| {
+                o.write_str(bank)?;
+                out::digits(o, k.into())
+            };
             match n {
-                0..=30 => write!(o, "w{n}"),
+                0..=30 => numbered(o, "w", n),
                 WZR => o.write_str("wzr"),
-                32..=62 => write!(o, "x{}", n - 32),
+                32..=62 => numbered(o, "x", n - 32),
                 XZR => o.write_str("xzr"),
                 SP => o.write_str("sp"),
                 WSP => o.write_str("wsp"),
-                96..=127 => write!(o, "z{}", n - 96),
-                128..=143 => write!(o, "p{}", n - 128),
+                96..=127 => numbered(o, "z", n - 96),
+                128..=143 => numbered(o, "p", n - 128),
                 _ => {
                     let (view, k) = fp_register(n).ok_or(core::fmt::Error)?;
                     let letter = match view.element_bits() {
@@ -36,9 +41,14 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
                         view,
                         FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
                     ) {
-                        write!(o, "{letter}{k}")
+                        o.write_char(letter)?;
+                        out::digits(o, k.into())
                     } else {
-                        write!(o, "v{k}.{}{letter}", view.lanes())
+                        o.write_char('v')?;
+                        out::digits(o, k.into())?;
+                        o.write_char('.')?;
+                        out::digits(o, view.lanes().into())?;
+                        o.write_char(letter)
                     }
                 }
             }
@@ -71,7 +81,7 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     // An ORR from the zero register is printed as MOV unless MOVZ or MOVN
     // can express the value in one aligned halfword.
     if !o.options.no_aliases && i.mnemonic == "ands" && d == zr {
-        o.tag(Role::Mnemonic, "tst")?;
+        out::text(o, Role::Mnemonic, "tst")?;
         o.write_char(' ')?;
         o.operand(1);
         reg(o, n, true)?;
@@ -81,12 +91,12 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         && integer::wide_halfword(mask).is_none()
         && integer::wide_halfword(!mask & width_mask).is_none()
     {
-        o.tag(Role::Mnemonic, "mov")?;
+        out::text(o, Role::Mnemonic, "mov")?;
         o.write_char(' ')?;
         o.operand(0);
         reg(o, d, true)?;
     } else {
-        o.tag(Role::Mnemonic, i.mnemonic)?;
+        out::text(o, Role::Mnemonic, i.mnemonic)?;
         o.write_char(' ')?;
         o.operand(0);
         reg(o, d, true)?;
@@ -97,7 +107,7 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     o.separator(false)?;
     o.operand(2);
     o.write_char('#')?;
-    o.hex(mask)
+    out::hex(o, mask)
 }
 
 fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
@@ -124,7 +134,7 @@ fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         (0..=2, _, _) => ["sbfx", "bfxil", "ubfx"][kind],
         _ => return Err(core::fmt::Error),
     };
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     o.write_char(' ')?;
     o.operand(0);
     reg(o, d, true)?;
@@ -140,13 +150,13 @@ fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let shift = if left { width - r } else { r };
     o.operand(2);
     o.write_char('#')?;
-    o.unsigned(shift)?;
+    out::unsigned(o, shift)?;
     if !matches!(name, "asr" | "lsl" | "lsr") {
         let bits = if left { s + 1 } else { s + 1 - r };
         o.separator(false)?;
         o.operand(3);
         o.write_char('#')?;
-        o.unsigned(bits)?;
+        out::unsigned(o, bits)?;
     }
     Ok(())
 }
@@ -160,10 +170,15 @@ fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
         64 => 'd',
         _ => return Err(core::fmt::Error),
     };
-    o.tag(Role::Register, format_args!("v{n}.{size}"))?;
+    o.group(Role::Register, |o| {
+        o.write_char('v')?;
+        out::digits(o, n.into())?;
+        o.write_char('.')?;
+        o.write_char(size)
+    })?;
     o.operand(index_slot);
     o.write_char('[')?;
-    o.tag(Role::Index, k)?;
+    out::index(o, Role::Index, k)?;
     o.write_char(']')
 }
 
@@ -182,7 +197,7 @@ fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             name => name,
         }
     };
-    o.tag(Role::Mnemonic, name)?;
+    out::text(o, Role::Mnemonic, name)?;
     o.write_char(' ')?;
     o.operand(0);
     if insertion {
@@ -211,18 +226,18 @@ fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'
     o.separator(false)?;
     o.operand(slot);
     if k == 3 && value == Imm(0) {
-        return o.tag(Role::Decorator, "rrx");
+        return out::text(o, Role::Decorator, "rrx");
     }
     let name = ["lsl", "lsr", "asr", "ror"]
         .get(k as usize)
         .ok_or(core::fmt::Error)?;
-    o.tag(Role::Decorator, name)?;
+    out::text(o, Role::Decorator, name)?;
     o.write_char(' ')?;
     o.operand(slot + 1);
     match value {
         Imm(v) => {
             o.write_char('#')?;
-            o.unsigned(v)
+            out::unsigned(o, v)
         }
         Reg(r) => reg(o, r, false),
         _ => Err(core::fmt::Error),
@@ -324,7 +339,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             let (Reg(rd), Reg(rn)) = (a, b) else {
                 return Err(core::fmt::Error);
             };
-            o.tag(Role::Mnemonic, "mov")?;
+            out::text(o, Role::Mnemonic, "mov")?;
             o.write_char(' ')?;
             o.operand(0);
             reg(o, rd, true)?;
@@ -339,7 +354,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 let (Reg(rd), Reg(rn), Imm(lsb)) = (a, b, d) else {
                     return Err(core::fmt::Error);
                 };
-                o.tag(Role::Mnemonic, "ror")?;
+                out::text(o, Role::Mnemonic, "ror")?;
                 o.write_char(' ')?;
                 o.operand(0);
                 reg(o, rd, true)?;
@@ -349,7 +364,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 o.separator(false)?;
                 o.operand(3);
                 o.write_char('#')?;
-                return o.unsigned(lsb);
+                return out::unsigned(o, lsb);
             }
             _ => (),
         }
@@ -370,7 +385,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         })?;
         o.operand(0);
         o.write_char(' ')?;
-        return o.tag(Role::Keyword, COND[(cond & 15) as usize]);
+        return out::text(o, Role::Keyword, COND[(cond & 15) as usize]);
     }
     let tail_cond = a64
         && matches!(
@@ -475,7 +490,8 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         let implicit_wide = i.profile.mode == 16
             && (matches!(name, "rrx" | "rrxs") || i.code & 0xfe00_0800 == 0xf800_0800);
         if !suffix.is_empty() && !implicit_wide {
-            write!(o, ".{suffix}")?
+            o.write_char('.')?;
+            o.write_str(suffix)?
         }
         Ok(())
     })?;
@@ -489,7 +505,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     if !a64 && name == "tsb" {
         o.separator(true)?;
-        return o.tag(Role::Keyword, "csync");
+        return out::text(o, Role::Keyword, "csync");
     }
     if aliases && a64 && i.code == 0xd65f0000 && a == Reg(62) {
         return Ok(());
@@ -515,7 +531,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 match d {
                     Imm(v) => {
                         o.write_char('#')?;
-                        o.unsigned(v)
+                        out::unsigned(o, v)
                     }?,
                     Reg(id) => reg(o, id, false)?,
                     _ => return Err(core::fmt::Error),
@@ -542,7 +558,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 } else {
                     ", lsl #"
                 })?;
-                o.unsigned(amount)?;
+                out::unsigned(o, amount)?;
             }
             break;
         }
@@ -552,7 +568,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         {
             if *rot != 0 {
                 o.write_str(", ror #")?;
-                o.unsigned(*rot)?
+                out::unsigned(o, *rot)?
             }
             break;
         }
@@ -566,8 +582,10 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 } else {
                     "lsl"
                 };
-                write!(o, ", {kind} #")?;
-                o.unsigned(shift)?;
+                o.write_str(", ")?;
+                o.write_str(kind)?;
+                o.write_str(" #")?;
+                out::unsigned(o, shift)?;
             }
             break;
         }
@@ -588,11 +606,11 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             .ok_or(core::fmt::Error)?;
             o.separator(false)?;
             o.operand(3);
-            o.tag(Role::Decorator, if stack_lsl { "lsl" } else { extend })?;
+            out::text(o, Role::Decorator, if stack_lsl { "lsl" } else { extend })?;
             if shift != 0 {
                 o.write_str(" #")?;
                 o.operand(4);
-                o.unsigned(shift)?;
+                out::unsigned(o, shift)?;
             }
             break;
         }
@@ -607,7 +625,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     ["lsl", "lsr", "asr", "ror"][(kind & 3) as usize]
                 )?;
                 o.operand(4);
-                o.unsigned(shift)?
+                out::unsigned(o, shift)?
             }
             break;
         }
@@ -621,7 +639,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 && *v != 0
             {
                 o.write_str(", lsl #")?;
-                o.unsigned(*v)?
+                out::unsigned(o, *v)?
             }
             break;
         }
@@ -656,7 +674,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             }
             #[cfg(feature = "wip-arm32")]
             Imm(cc @ 0..=15) if !a64 && n == 3 && i.code == loops::Op::Bfcsel.code() => {
-                o.tag(Role::Keyword, COND[cc as usize])?;
+                out::text(o, Role::Keyword, COND[cc as usize])?;
             }
             Imm(hint) if a64 && name == "rprfm" => {
                 let keyword = match hint {
@@ -667,16 +685,16 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     _ => None,
                 };
                 if let Some(word) = keyword.filter(|_| !o.options.no_aliases) {
-                    o.tag(Role::Keyword, word)?;
+                    out::text(o, Role::Keyword, word)?;
                 } else {
                     o.write_char('#')?;
-                    o.unsigned(hint)?;
+                    out::unsigned(o, hint)?;
                 }
             }
             Imm(hint) if a64 && matches!(name, "prfm" | "prfum") => specialized::prefetch(o, hint)?,
             Imm(mask) if a64 && i.code & 0xbff8_fc00 == 0x2f00_e400 => {
                 o.write_char('#')?;
-                o.hex(mask)?
+                out::hex(o, mask)?
             }
             Imm(_) if a64 && i.mnemonic == "fmov" => {
                 let value = fp_immediate(i).ok_or(core::fmt::Error)?;
@@ -691,26 +709,27 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     ) =>
             {
                 o.write_char('#')?;
-                o.tag(Role::Immediate, "0.0")?
+                out::text(o, Role::Immediate, "0.0")?
             }
             Imm(v @ 1..=7) if !a64 && n == 0 && matches!(name, "cpsie" | "cpsid") => {
-                o.tag(
+                out::text(
+                    o,
                     Role::Keyword,
                     ["", "f", "i", "if", "a", "af", "ai", "aif"][v as usize],
                 )?;
             }
             Imm(v) if !a64 && name == "setend" && v <= 1 => {
-                o.tag(Role::Keyword, if v == 0 { "le" } else { "be" })?;
+                out::text(o, Role::Keyword, if v == 0 { "le" } else { "be" })?;
             }
             Imm(v) => {
                 o.write_char('#')?;
-                o.unsigned(v)
+                out::unsigned(o, v)
             }?,
             Operand::Signed(v) if a64 => {
                 o.write_char('#')?;
-                o.signed(Role::Immediate, v, false)?
+                out::signed(o, Role::Immediate, v, false)?
             }
-            To(t) => o.address(t, ReferenceKind::Target)?,
+            To(t) => out::address(o, t, ReferenceKind::Target)?,
             Mem(m) => {
                 if let Some(t) = m.target {
                     #[cfg(feature = "wip-arm32")]
@@ -722,7 +741,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                         alias32::literal(i, t, o)?;
                         continue;
                     }
-                    o.address(t, ReferenceKind::Memory)?;
+                    out::address(o, t, ReferenceKind::Memory)?;
                     continue;
                 }
                 o.write_char('[')?;
@@ -739,7 +758,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     reg(o, m.index, false)?;
                     if name == "tbh" {
                         o.write_str(", lsl #")?;
-                        o.unsigned(1)?;
+                        out::unsigned(o, 1)?;
                     }
                     if n + 2 < i.operands.len() {
                         shift32(i.operands[n + 1], i.operands[n + 2], n + 1, o)?
@@ -760,9 +779,9 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 if post || negative_zero || m.displacement != 0 || i.modifiers & WRITEBACK != 0 {
                     o.write_str(if post { "], #" } else { ", #" })?;
                     if negative_zero {
-                        o.tag(Role::Displacement, "-0")?;
+                        out::text(o, Role::Displacement, "-0")?;
                     } else {
-                        o.signed(Role::Displacement, m.displacement, false)?;
+                        out::signed(o, Role::Displacement, m.displacement, false)?;
                     }
                 }
                 if !post {
@@ -778,7 +797,8 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     if tail_cond {
         o.clear_operand();
         let cond = condition(i).ok_or(core::fmt::Error)?;
-        write!(o, ", {}", COND[cond as usize])?;
+        o.write_str(", ")?;
+        o.write_str(COND[cond as usize])?;
     }
     Ok(())
 }

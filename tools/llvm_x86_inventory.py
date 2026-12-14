@@ -482,8 +482,9 @@ def main():
     ap.add_argument("json", type=Path)
     ap.add_argument("--llvm-mc", default="llvm-mc")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--modes", default="64,32")
-    ap.add_argument("--xed", help="optional tools/xed_inventory.c adapter for a third listing")
+    ap.add_argument("--modes", default="64,32,16")
+    ap.add_argument("--xed", help="tools/xed_inventory.c adapter for a third listing; "
+                    "check_llvm_x86 needs it for the ledger's exact counts")
     ap.add_argument("--xed-chip", default="ALL", help="XED chip, as in XED-INVENTORY.md")
     args = ap.parse_args()
     d = json.loads(args.json.read_text(encoding="utf-8"))

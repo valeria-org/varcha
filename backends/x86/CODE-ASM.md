@@ -78,12 +78,12 @@ The second command includes the [17 literal Intel sources](tests/codeasm.rs) che
 
 ## Every form by name
 
-The [assembly ledger](ASSEMBLY.psv) has one row for each of the 17,410 form IDs that `forms` lists for the ten dialect profiles, as the [effects ledger](EFFECTS.psv) does. Each row records how a caller reaches the form without its numeric ID. The representative from `representative` supplies the operands, as in the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). A request uses `select`, `select_vector` or `select_knc` with the display name or one of its [opcode-qualified selectors](SCALAR-SELECT.md#opcode-qualified-selectors). It may add explicit options: scalar `Modifiers` recovered from the representative by `Modifiers::of`, plus `FULL_IMMEDIATE` or `EVEX`, or vector `VectorOptions` with the prefix family and width. It may also vary the operands: a wider immediate, or an APX register (R16–R31) or upper vector register in one operand. The search order prefers plain requests, then options, qualified selectors and operand variants. Accumulator moves with a displacement-only address use `mov_moffs`.
+The [assembly ledger](ASSEMBLY.psv) has one row for each of the 17,416 form IDs that `forms` lists for the eleven dialect profiles, as the [effects ledger](EFFECTS.psv) does. Each row records how a caller reaches the form without its numeric ID. The representative from `representative` supplies the operands, as in the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). A request uses `select`, `select_vector` or `select_knc` with the display name or one of its [opcode-qualified selectors](SCALAR-SELECT.md#opcode-qualified-selectors). It may add explicit options: scalar `Modifiers` recovered from the representative by `Modifiers::of`, plus `FULL_IMMEDIATE` or `EVEX`, or vector `VectorOptions` with the prefix family and width. It may also vary the operands: a wider immediate, or an APX register (R16–R31) or upper vector register in one operand. The search order prefers plain requests, then options, qualified selectors and operand variants. Accumulator moves with a displacement-only address use `mov_moffs`.
 
 | Mode | Plain name | Name with options | Qualified selector | Operand variant | `mov_moffs` | Layout widening | Exact only | Forms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 16 | 3,907 | 567 | 65 | 0 | 6 | 0 | 50 | 4,595 |
-| 32 | 3,906 | 567 | 65 | 0 | 6 | 0 | 50 | 4,594 |
+| 16 | 3,907 | 567 | 68 | 0 | 6 | 0 | 50 | 4,598 |
+| 32 | 3,906 | 567 | 68 | 0 | 6 | 0 | 50 | 4,597 |
 | 64 | 5,793 | 806 | 182 | 940 | 8 | 2 | 490 | 8,221 |
 
 The plain column includes the 215 named Knights Corner forms. Layout widening covers the near JKZD and JKNZD forms. `select_knc` takes the short branch, which the block layout widens for a distant label. No form is missing. A form is exact-only for one of three checked reasons.

@@ -6,8 +6,8 @@ const ZERO: Arg = Pg(Policy::Zero, 10, 3);
 const MERGE: Arg = Pg(Policy::Merge, 10, 3);
 const FILTER: Arg = Pg(Policy::Filter, 10, 3);
 
-fn newer(mut f: Form, policy: Arg) -> Form {
-    f.args[1] = policy;
+fn newer(f: Form, policy: Arg) -> Form {
+    let mut f = f.with_arg(1, policy);
     f.reads = if matches!(policy, Pg(Policy::Merge, ..)) {
         7
     } else {
@@ -19,12 +19,21 @@ fn newer(mut f: Form, policy: Arg) -> Form {
 
 fn round_int(selector: u8, policy: Arg) -> Form {
     let size = 2 + ((selector >> 1) & 1);
-    let name = ["frint32z", "frint32x", "frint64z", "frint64x"]
+    let name = &["frint32z", "frint32x", "frint64z", "frint64x"]
         [usize::from((selector >> 1 & 2) | (selector & 1))];
     newer(
         form(name, [VecReg(size, 0), policy, VecReg(size, 5), End], 6),
         policy,
     )
+}
+
+/// The groups in which [lookup] can find a form.
+#[inline]
+pub(super) fn candidate(w: u32) -> bool {
+    matches!(
+        w & 0xff20_e000,
+        0x0400_a000 | 0x0520_8000 | 0x0520_a000 | 0x4400_a000 | 0x6500_a000
+    ) || w & 0xff38_8000 == 0x6418_8000
 }
 
 pub(super) fn lookup(w: u32, s: u8, m: u8) -> Option<Form> {
@@ -39,7 +48,7 @@ pub(super) fn lookup(w: u32, s: u8, m: u8) -> Option<Form> {
         }
         0x0520_a000 => match m {
             4..=7 if m == 7 || s > m - 4 => {
-                same(["revb", "revh", "revw", "rbit"][usize::from(m - 4)])
+                same((&["revb", "revh", "revw", "rbit"])[usize::from(m - 4)])
             }
             14 if s == 0 => form("revd", [VecReg(QUAD, 0), ZERO, VecReg(QUAD, 5), End], 6),
             _ => return None,

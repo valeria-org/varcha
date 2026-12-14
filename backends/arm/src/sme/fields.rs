@@ -57,6 +57,7 @@ impl Pred {
             128
         }
     }
+    #[inline]
     fn mask(self) -> u32 {
         match self {
             Self::Plain | Self::Typed(_) | Self::WrappingPair(_) | Self::CounterSized(_, true) => {
@@ -76,6 +77,7 @@ pub(super) enum Address {
     Scaled(u8, u8),
 }
 impl Address {
+    #[inline]
     fn mask(self) -> u32 {
         0x3e0
             | match self {
@@ -184,6 +186,7 @@ pub(super) enum Arg {
     Address(Address),
 }
 impl Arg {
+    #[inline(always)]
     pub fn mask(self) -> u32 {
         match self {
             End | Fixed(_) => 0,

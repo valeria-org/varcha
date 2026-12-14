@@ -64,7 +64,7 @@ fn indexed(s: u8, k: u8) -> Option<Form> {
             });
         }
         2..=5 => mul(
-            ["mla", "mls", "sqrdmlah", "sqrdmlsh"][usize::from(k - 2)],
+            (&["mla", "mls", "sqrdmlah", "sqrdmlsh"])[usize::from(k - 2)],
             7,
         ),
         6 | 7 if s == 2 => {
@@ -80,12 +80,12 @@ fn indexed(s: u8, k: u8) -> Option<Form> {
         8..=15 | 32..=59 if s >= 2 => {
             let op = ((k >> 1) & !1) | (k & 1);
             let name = if k < 16 {
-                ["sqdmlalb", "sqdmlalt", "sqdmlslb", "sqdmlslt"][usize::from(op - 4)]
+                (&["sqdmlalb", "sqdmlalt", "sqdmlslb", "sqdmlslt"])[usize::from(op - 4)]
             } else {
-                [
+                (&[
                     "smlalb", "smlalt", "umlalb", "umlalt", "smlslb", "smlslt", "umlslb", "umlslt",
                     "smullb", "smullt", "umullb", "umullt", "sqdmullb", "sqdmullt",
-                ][usize::from(op - 16)]
+                ])[usize::from(op - 16)]
             };
             let layout = if s == 2 { Lane::Wide } else { Lane::WideSingle };
             operation(name, s, s - 1, layout, if k < 48 { 7 } else { 6 })
@@ -95,7 +95,7 @@ fn indexed(s: u8, k: u8) -> Option<Form> {
             let name = if k < 28 { "cmla" } else { "sqrdcmlah" };
             operation(name, s - 1, s - 1, lane, 7).rotation(Rotation)
         }
-        60..=62 => mul(["sqdmulh", "sqrdmulh", "mul"][usize::from(k - 60)], 6),
+        60..=62 => mul((&["sqdmulh", "sqrdmulh", "mul"])[usize::from(k - 60)], 6),
         _ => return None,
     };
     Some(f.sve2().streaming(SME, 0))
@@ -185,7 +185,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
         )
         .requires(I8MM),
         (0x4500_0000, 44..=46) => form(
-            ["bext", "bdep", "bgrp"][usize::from(k - 44)],
+            (&["bext", "bdep", "bgrp"])[usize::from(k - 44)],
             [VecReg(s, 0), VecReg(s, 5), VecReg(s, 16), End],
             6,
         )

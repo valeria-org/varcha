@@ -67,6 +67,10 @@ assert_eq!(cyrix_effects(&i).unwrap().mm_written, 1); // MM0
 
 ## Evidence and checks
 
+The [second inventory](FAMILIES.md) builds all 42 iced Cyrix codes, including the two Cyrix 3DNow!
+reciprocals, from iced's opcode metadata. All 104 instances and the 104
+representatives of the 42 Varcha forms agree.
+
 The [6x86MX manual, pp. 104–105](https://www.ardent-tool.com/CPU/docs/Cyrix/6x86MX/94329.pdf#page=104)
 documents the header transfers. The [MediaGX manual, §§3.11 and 4.1.5–6](https://datasheets.chipdb.org/Cyrix/MediaGX/gxmdb_v20.pdf#page=108)
 describes the management instructions, display interface and fixed EBX

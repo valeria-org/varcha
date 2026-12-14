@@ -1,5 +1,7 @@
 //! Gate C4, instruction information only, with a breakdown of the Varcha
 //! cost. Same streams, timing and medians as the main `varcha-c4` binary.
+//! `info` queries the general `Instruction` records and `info-inst` the
+//! packed 48-byte `x86::Inst` records of the same instructions.
 //! Usage: c4-info INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS] [--parts] [--stream NAME]
 use iced::InstructionInfoFactory;
 use std::hint::black_box;
@@ -11,6 +13,7 @@ const IP: u64 = 0x1_4000_1000;
 struct Stream<'a> {
     name: &'a str,
     v: Vec<Instruction<'a>>,
+    p: Vec<x86::Inst>,
     i: Vec<iced::Instruction>,
 }
 
@@ -35,7 +38,11 @@ fn load<'a>(name: &'a str, bytes: &'a [u8]) -> Stream<'a> {
         i.push(d.decode());
     }
     assert_eq!(v.len(), i.len(), "{name}: instruction counts differ");
-    Stream { name, v, i }
+    let p = v
+        .iter()
+        .map(|i| x86::Inst::from_instruction(i).expect("packed record"))
+        .collect();
+    Stream { name, v, p, i }
 }
 
 type Job = for<'a, 'b> fn(&'b Stream<'a>) -> u64;
@@ -67,6 +74,57 @@ fn v_usage(s: &Stream<'_>) -> u64 {
             black_box(u);
         });
         sum = sum.wrapping_add(u.map_or(0, |u| u64::from(u.unknown) + 1));
+    }
+    sum
+}
+/// The gate measurement on packed records: a full `usage_inst` visit.
+/// Its summary holds the effects of `analyze_inst`, read here.
+fn p_info(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let u = x86::usage_inst(i, x86::DEFAULT, |u| {
+            black_box(u);
+        });
+        sum = sum.wrapping_add(u.map_or(1, |u| {
+            u64::from(u.effects.written) ^ u64::from(u.effects.read)
+        }));
+    }
+    sum
+}
+/// `analyze_inst` plus a full `usage_inst` visit, as the record row.
+fn p_both(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let e = x86::analyze_inst(i, x86::DEFAULT, None);
+        let u = x86::usage_inst(i, x86::DEFAULT, |u| {
+            black_box(u);
+        });
+        sum = sum.wrapping_add(u64::from(e.written) ^ u64::from(e.read) ^ u.is_ok() as u64);
+    }
+    sum
+}
+fn p_analyze(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let e = x86::analyze_inst(i, x86::DEFAULT, None);
+        sum = sum.wrapping_add(u64::from(e.written) ^ u64::from(e.read) ^ u64::from(e.reads));
+    }
+    sum
+}
+fn p_usage(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let u = x86::usage_inst(i, x86::DEFAULT, |u| {
+            black_box(u);
+        });
+        sum = sum.wrapping_add(u.map_or(0, |u| u64::from(u.unknown) + 1));
+    }
+    sum
+}
+fn p_touch(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        sum = sum.wrapping_add(u64::from(i.code()) ^ i.modifiers() ^ i.operand_count() as u64);
     }
     sum
 }
@@ -116,11 +174,15 @@ fn main() {
         .map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap())
         .collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
-    let mut jobs: Vec<(&str, Job, Job)> = vec![("info", v_info, i_info)];
+    let mut jobs: Vec<(&str, Job, Job)> = vec![("info", v_info, i_info), ("info-inst", p_info, i_info)];
     if parts {
         jobs.push(("analyze", v_analyze, none));
         jobs.push(("usage", v_usage, none));
         jobs.push(("touch", v_touch, none));
+        jobs.push(("analyze+usage-inst", p_both, i_info));
+        jobs.push(("analyze-inst", p_analyze, none));
+        jobs.push(("usage-inst", p_usage, none));
+        jobs.push(("touch-inst", p_touch, none));
     }
     println!("stream,operation,varcha_ns,iced_ns,ratio");
     for s in &streams {

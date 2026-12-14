@@ -61,6 +61,14 @@ class X86Processor(C.Structure):
                 ("profile", Profile), ("flags", U32)]
 
 
+class X86GenerationInfo(C.Structure):
+    _fields_ = [("name", Name), ("excluded_by", U64), ("profile_bits", U64)]
+
+
+class X86GenerationModel(C.Structure):
+    _fields_ = [("name", Name), ("profile", Profile), ("generation", U32)]
+
+
 class X86PadLockInfo(C.Structure):
     _fields_ = [("extension", U64), ("operation", U8), ("repeat", U8),
                 ("address_bits", U8), ("known_access", U8), ("gpr_read", U8),
@@ -574,6 +582,44 @@ class ArmEffectAudit(C.Structure):
     _fields_ = [("coverage", U8 * 6), ("detail", U8 * 6), ("complete", U8), ("reserved", U8 * 3)]
 
 
+class X86Coverage(C.Structure):
+    _fields_ = [("kind", U8), ("detail", U8)]
+
+
+class X86EffectAudit(C.Structure):
+    _fields_ = [("registers", X86Coverage), ("memory", X86Coverage), ("stack", X86Coverage),
+                ("flags", X86Coverage), ("x87", X86Coverage), ("mxcsr", X86Coverage),
+                ("complete", U8), ("reserved", U8 * 3)]
+
+
+class X86Mxcsr(C.Structure):
+    _fields_ = [("rounding", U8), ("daz", U8), ("exceptions", U8), ("image", U8)]
+
+
+class X87State(C.Structure):
+    _fields_ = [("control", U8), ("tags", U8), ("status", U8), ("top_reset", U8)]
+
+
+class X86Traits(C.Structure):
+    _fields_ = [("far_offset", U64), ("far_selector", U16), ("far_offset_bits", U16),
+                ("loaded_segment", U16), ("amx_pair", U16 * 2), ("operand_bits", U16),
+                ("condition_reads", U32), ("address_bits", U8), ("condition", U8),
+                ("far_pointer", U8), ("jmpabs", U8), ("xbegin", U8), ("xop", U8),
+                ("simd0f", U8), ("amx", U8)]
+
+
+class X86Register(C.Structure):
+    _fields_ = [("bits", U16), ("register_class", U8), ("index", U8), ("high_byte", U8),
+                ("reserved", U8 * 3)]
+
+
+class ArmArrangement(C.Structure):
+    _fields_ = [("element_bits", U16 * 5), ("za_bits", U16), ("registers", U8 * 5),
+                ("stride", U8 * 5), ("require", U8), ("uniform", U8), ("predicate", U8),
+                ("shift", U8), ("vgx", U8), ("slices", U8), ("orientation", U8),
+                ("extend", U8), ("address_bits", U8), ("reserved", U8 * 3)]
+
+
 class X86OpKind(C.Structure):
     _fields_ = [("reg", U16), ("kind", U8), ("register_class", U8), ("field", U8),
                 ("width", U8), ("reserved", U8 * 2)]
@@ -608,6 +654,10 @@ class Item(C.Structure):
 
 class Block(C.Structure):
     _fields_ = [("base", U64), ("items", P(Item)), ("count", Size)]
+
+
+class CodeBlock(C.Structure):
+    _fields_ = [("profile", Profile), ("bytes", Ptr), ("len", Size), ("ip", U64), ("base", U64)]
 
 
 class Mapping(C.Structure):
@@ -744,6 +794,13 @@ REQUIRED_SYMBOLS = (
     "va_arm_branch64_from_code", "va_arm_branch64_example", "va_arm_condition",
     "va_map_offset", "va_stream_map_offset",
     "va_arm_hint_at", "va_arm_hint_query", "va_arm_amx_query", "va_arm_amx_make",
+    "va_x86_select_knc", "va_x86_select_query", "va_x86_operation", "va_x86_traits_query",
+    "va_x86_relative_target_bits", "va_x86_register_query", "va_x86_encode_fields",
+    "va_x86_audit", "va_x86_mxcsr_query", "va_x87_state_query", "va_render_with",
+    "va_arm_select_arranged", "va_arm_arrangement_query", "va_arm_scalable_forms",
+    "va_arm_sme_accepts_length", "va_arm_sme_tile_index", "va_relocate", "va_x86_inst_usage",
+    "va_x86_generation_at", "va_x86_generation_query", "va_x86_form_generation",
+    "va_x86_profile_generation", "va_x86_generation_model_at",
 )
 
 
@@ -1315,6 +1372,56 @@ def lib() -> C.CDLL:
     dll.va_a64_veneer_info.restype = I32
     dll.va_layout_pairs.argtypes = [*dll.va_layout_ex.argtypes, P(PagePair), Size]
     dll.va_layout_pairs.restype = I32
+    dll.va_relocate.argtypes = [P(CodeBlock), Size, P(Mapping), Size, Ptr, Size, P(Result),
+                                P(LayoutOptions), P(PagePair), Size]
+    dll.va_relocate.restype = I32
+    dll.va_x86_select_knc.argtypes = [Profile, Name, P(Operand), Size, MvexOptions, P(Instruction)]
+    dll.va_x86_select_knc.restype = I32
+    dll.va_x86_select_query.argtypes = [P(Instruction), P(Name), P(U32)]
+    dll.va_x86_select_query.restype = I32
+    dll.va_x86_operation.argtypes = [P(Instruction), U32, P(Name)]
+    dll.va_x86_operation.restype = I32
+    dll.va_x86_traits_query.argtypes = [P(Instruction), P(X86Traits)]
+    dll.va_x86_traits_query.restype = I32
+    dll.va_x86_relative_target_bits.argtypes = [P(Instruction), U8, P(U8)]
+    dll.va_x86_relative_target_bits.restype = I32
+    dll.va_x86_register_query.argtypes = [U16, P(X86Register)]
+    dll.va_x86_register_query.restype = I32
+    dll.va_x86_encode_fields.argtypes = [P(Instruction), U64, Ptr, Size, P(Size), P(X86FieldSummary)]
+    dll.va_x86_encode_fields.restype = I32
+    dll.va_x86_audit.argtypes = [P(Instruction), P(X86EffectAudit)]
+    dll.va_x86_audit.restype = I32
+    dll.va_x86_mxcsr_query.argtypes = [P(Instruction), P(X86Mxcsr)]
+    dll.va_x86_mxcsr_query.restype = I32
+    dll.va_x87_state_query.argtypes = [P(Instruction), P(X87State)]
+    dll.va_x87_state_query.restype = I32
+    dll.va_render_with.argtypes = [P(Instruction), P(FormatOptions), P(X86FormatOptions), Ptr, Size,
+                                   P(Token), Size, P(RenderCounts)]
+    dll.va_render_with.restype = I32
+    dll.va_arm_select_arranged.argtypes = [Profile, U64, Name, P(Operand), Size, P(ArmArrangement),
+                                           P(Instruction)]
+    dll.va_arm_select_arranged.restype = I32
+    dll.va_arm_arrangement_query.argtypes = [P(Instruction), P(ArmArrangement)]
+    dll.va_arm_arrangement_query.restype = I32
+    dll.va_arm_scalable_forms.argtypes = [P(Name), P(U32), Size, P(Size)]
+    dll.va_arm_scalable_forms.restype = I32
+    dll.va_arm_sme_accepts_length.argtypes = [P(Instruction), U16, P(U8)]
+    dll.va_arm_sme_accepts_length.restype = I32
+    dll.va_arm_sme_tile_index.argtypes = [U16, P(U8)]
+    dll.va_arm_sme_tile_index.restype = I32
+    dll.va_x86_inst_usage.argtypes = [Profile, P(X86Inst), U32, P(X86UsageInfo), P(X86Use), Size,
+                                      P(Size)]
+    dll.va_x86_inst_usage.restype = I32
+    dll.va_x86_generation_at.argtypes = [U32, P(X86GenerationInfo)]
+    dll.va_x86_generation_at.restype = I32
+    dll.va_x86_generation_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_x86_generation_query.restype = I32
+    dll.va_x86_form_generation.argtypes = [Profile, U32, P(U32)]
+    dll.va_x86_form_generation.restype = I32
+    dll.va_x86_profile_generation.argtypes = [Profile, P(U32)]
+    dll.va_x86_profile_generation.restype = I32
+    dll.va_x86_generation_model_at.argtypes = [Size, U32, P(X86GenerationModel)]
+    dll.va_x86_generation_model_at.restype = I32
     for fn in (dll.va_default, dll.va_step, dll.va_format, dll.va_encode, dll.va_layout):
         fn.restype = I32
     return dll

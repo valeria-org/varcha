@@ -48,6 +48,8 @@ fn dialects(mode: u32) -> Vec<(&'static str, Profile)> {
     if mode == 64 {
         out.push(("knc", KNIGHTS_CORNER));
     }
+    // Early 486 CMPXCHG; HISTORICAL selects XBTS for the same opcodes.
+    out.push(("cmpxchg486a", hi(base, CMPXCHG486A)));
     out
 }
 

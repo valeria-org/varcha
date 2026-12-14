@@ -241,6 +241,41 @@ pub unsafe extern "C" fn va_x86_usage_with_repeat(
     }
 }
 
+/// Uses of a packed record, as `x86::usage_inst_with_stack`. Equal to
+/// `va_x86_usage_with_stack` on the expansion. Zero stack bits select the
+/// code width.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_usage(
+    profile: Profile,
+    inst: *const records::X86Inst,
+    stack_bits: u32,
+    info: *mut Summary,
+    out: *mut Use,
+    capacity: usize,
+    needed: *mut usize,
+) -> i32 {
+    if inst.is_null() || info.is_null() || needed.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| {
+        let p: e::Profile = profile.try_into()?;
+        let i = unsafe { (*inst).get() };
+        if p.target != e::Target::X86 || p.mode != i.mode() {
+            return Err(e::Error::Profile);
+        }
+        let bits = if stack_bits == 0 { p.mode } else { stack_bits };
+        unsafe {
+            gather(
+                |visit| e::x86::usage_inst_with_stack(&i, p, bits, visit),
+                info,
+                out,
+                capacity,
+                needed,
+            )
+        }
+    })
+}
+
 unsafe fn collect(
     view: *const Instruction,
     stack_bits: Option<u32>,
@@ -269,30 +304,41 @@ unsafe fn collect(
             Some(n) => e::x86::usage_with_repeat(&i, bits, n, visit),
             None => e::x86::usage_with_stack(&i, bits, visit),
         };
-        let mut count = 0;
-        let s = query(&mut |_| count += 1)?;
-        unsafe { needed.write(count) };
-        if count > capacity {
-            return Err(e::Error::Capacity(count));
-        }
-        if count != 0 {
-            let mut k = 0;
-            query(&mut |entry| {
-                // Both passes use the same validated, immutable instruction.
-                assert!(k < count);
-                unsafe { out.add(k).write(entry.into()) };
-                k += 1;
-            })?;
-        }
-        unsafe {
-            info.write(Summary {
-                effects: s.effects.into(),
-                stack_delta: s.stack_delta.unwrap_or(0),
-                unknown: s.unknown,
-                has_stack_delta: s.stack_delta.is_some() as u8,
-                reserved: [0; 3],
-            })
-        };
-        Ok(0)
+        unsafe { gather(query, info, out, capacity, needed) }
     })
+}
+
+/// Count the uses, then write them and the summary into caller storage.
+unsafe fn gather(
+    query: impl Fn(&mut dyn FnMut(Usage)) -> e::Result<e::x86::UsageSummary>,
+    info: *mut Summary,
+    out: *mut Use,
+    capacity: usize,
+    needed: *mut usize,
+) -> e::Result<i32> {
+    let mut count = 0;
+    let s = query(&mut |_| count += 1)?;
+    unsafe { needed.write(count) };
+    if count > capacity {
+        return Err(e::Error::Capacity(count));
+    }
+    if count != 0 {
+        let mut k = 0;
+        query(&mut |entry| {
+            // Both passes use the same validated, immutable instruction.
+            assert!(k < count);
+            unsafe { out.add(k).write(entry.into()) };
+            k += 1;
+        })?;
+    }
+    unsafe {
+        info.write(Summary {
+            effects: s.effects.into(),
+            stack_delta: s.stack_delta.unwrap_or(0),
+            unknown: s.unknown,
+            has_stack_delta: s.stack_delta.is_some() as u8,
+            reserved: [0; 3],
+        })
+    };
+    Ok(0)
 }

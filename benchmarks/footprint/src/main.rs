@@ -131,6 +131,8 @@ fn x86_profiles() -> Vec<(u32, &'static str, Profile)> {
         if mode == 64 {
             out.push((mode, "knc", x86::KNIGHTS_CORNER));
         }
+        // Early 486 CMPXCHG; HISTORICAL selects XBTS for the same opcodes.
+        out.push((mode, "cmpxchg486a", hi(base, x86::CMPXCHG486A)));
     }
     out
 }

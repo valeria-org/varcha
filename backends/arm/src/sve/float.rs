@@ -27,6 +27,7 @@ impl Lane {
             3
         }
     }
+    #[inline]
     pub(super) fn mask(self) -> u32 {
         match self {
             Self::Half => 0x0058_0000,
@@ -272,9 +273,9 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
         return None;
     }
     if op == 0x6520_0000 {
-        let name = [
+        let name = (&[
             "fmla", "fmls", "fnmla", "fnmls", "fmad", "fmsb", "fnmad", "fnmsb",
-        ][usize::from(group)];
+        ])[usize::from(group)];
         return Some(form(name, [zd, MERGE, zn, zm], 15));
     }
     if op == 0x6400_0000 {
@@ -285,22 +286,22 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 let name = if m == 16 {
                     "faddp"
                 } else {
-                    ["fmaxnmp", "fminnmp", "fmaxp", "fminp"][usize::from(m - 20)]
+                    (&["fmaxnmp", "fminnmp", "fmaxp", "fminp"])[usize::from(m - 20)]
                 };
                 form(name, [zd, MERGE, zd, zn], 14).sve2()
             }
             _ => return None,
         });
     }
-    let arith = [
+    let arith = &[
         "fadd", "fsub", "fmul", "fsubr", "fmaxnm", "fminnm", "fmax", "fmin", "fabd", "fscale",
         "fmulx", "", "fdivr", "fdiv",
     ];
     Some(match group {
         0 if matches!(k, 0..=3 | 6 | 7) => {
-            let name = [
+            let name = (&[
                 "fadd", "fsub", "fmul", "ftsmul", "", "", "frecps", "frsqrts",
-            ][usize::from(k)];
+            ])[usize::from(k)];
             form(name, [zd, zn, zm, End], 6)
         }
         1 => match m {
@@ -308,7 +309,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 let name = if m == 0 {
                     "faddv"
                 } else {
-                    ["fmaxnmv", "fminnmv", "fmaxv", "fminv"][usize::from(m - 4)]
+                    (&["fmaxnmv", "fminnmv", "fmaxv", "fminv"])[usize::from(m - 4)]
                 };
                 form(name, [scalar, FILTER, zn, End], 6)
             }
@@ -401,9 +402,9 @@ pub(super) fn conversions(top: bool, s: u8, m: u8) -> Option<Form> {
     }
     Some(match m {
         0..=4 | 6 | 7 if s > 0 => unary(
-            [
+            (&[
                 "frintn", "frintp", "frintm", "frintz", "frinta", "", "frintx", "frinti",
-            ][usize::from(m)],
+            ])[usize::from(m)],
             s,
             s,
         ),
@@ -469,9 +470,9 @@ fn indexed_and_widening(s: u8, k: u8) -> Option<Form> {
             if s == 2 || s == 3 && matches!(k, 16..=19 | 32 | 33) =>
         {
             let name = if s == 3 {
-                ["bfmlalb", "bfmlalt"][usize::from(k & 1)]
+                (&["bfmlalb", "bfmlalt"])[usize::from(k & 1)]
             } else {
-                ["fmlalb", "fmlalt", "fmlslb", "fmlslt"][usize::from((k >> 2 & 2) | (k & 1))]
+                (&["fmlalb", "fmlalt", "fmlslb", "fmlslt"])[usize::from((k >> 2 & 2) | (k & 1))]
             };
             let f = if k < 32 {
                 idx(name, 2, 1, Lane::Wide)

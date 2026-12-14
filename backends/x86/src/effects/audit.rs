@@ -351,11 +351,13 @@ pub fn audit(i: &Instruction<'_>) -> Result<Audit> {
     let f = flags(i, None);
     let any_flags = e.read | e.written | e.cleared | e.set | e.undefined | f.may_preserve != 0;
     let flags = match family(i, name) {
-        // Interrupt delivery and VM transitions replace RFLAGS bits that
-        // `analyze` does not report. SMM and enclave entry likewise.
-        Some(g @ (Gap::Interrupt | Gap::VmTransfer | Gap::Smm | Gap::Enclave)) => {
-            Coverage::Unknown(g)
+        // `analyze` reports the flags image of interrupt delivery and of the
+        // VM entries VMLAUNCH, VMRESUME and VMRUN. Other VM transitions, SMM
+        // and enclave entry replace RFLAGS bits that it does not report.
+        Some(Gap::VmTransfer) if matches!(name, "vmlaunch" | "vmresume" | "vmrun") => {
+            Coverage::Known(Source::Flags)
         }
+        Some(g @ (Gap::VmTransfer | Gap::Smm | Gap::Enclave)) => Coverage::Unknown(g),
         _ if any_flags => Coverage::Known(Source::Flags),
         _ => Coverage::None,
     };

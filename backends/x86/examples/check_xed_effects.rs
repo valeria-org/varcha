@@ -1789,8 +1789,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Flags,
         "read: Varcha only",
         "Varcha right. CCMPcc/CTESTcc test their source condition (APX spec, CCMP/CTEST); \
-      64-bit SYSCALL copies RFLAGS to R11 (SDM SYSCALL) and VMRUN saves host RFLAGS (AMD APM). \
-      SAVEPREVSSP {CF}: uncertain.",
+      64-bit SYSCALL copies RFLAGS to R11 (SDM SYSCALL), VMRUN saves host RFLAGS (AMD APM) and \
+      INT n/INT3/INTO/INT1 push the flags image (SDM INT n: Push(EFLAGS)). SAVEPREVSSP {CF}: \
+      uncertain.",
     ),
     (
         Aspect::Flags,
@@ -1812,8 +1813,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         "write: XED mod / Varcha 0",
         "Varcha right (operand- or encoding-specific constants): SAR by 1 clears OF (SDM SAR); \
       VMsucceed/VMfail clear PF/AF/SF/OF and VMPTRST always succeeds (SDM VMX conventions); \
-      CLI clears IF; legacy SYSCALL clears IF (AMD APM); CCMPF/CTESTF use DFV; SUB/XOR r,r. \
-      SEAMOPS {CF}, SEAMCALL {ZF}: uncertain.",
+      CLI clears IF; legacy SYSCALL clears IF (AMD APM); CCMPF/CTESTF use DFV; SUB/XOR r,r; \
+      INT n/INT3/INTO delivery through an interrupt gate clears IF, and in real-address mode \
+      AC (SDM INT n; Varcha marks both may-preserve). SEAMOPS {CF}, SEAMCALL {ZF}: uncertain.",
     ),
     (
         Aspect::Flags,
@@ -1832,7 +1834,8 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Flags,
         "write: XED unchanged / Varcha 0",
         "Varcha right: PTEST/VTESTPS/VTESTPD clear OF, AF, PF and SF (SDM PTEST); TESTUI, CLRSSBSY, \
-      RSTORSSP, RDPRU and MCOMMIT clear the other status flags; SKINIT resets RFLAGS (AMD APM). \
+      RSTORSSP, RDPRU and MCOMMIT clear the other status flags; SKINIT resets RFLAGS (AMD APM); \
+      INT1 is delivered like INT n (SDM INT n/INTO/INT3/INT1), XED declares no FLAGS for it. \
       PBNDKB: likely, not checked against Intel text.",
     ),
     (
@@ -1859,17 +1862,19 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Flags,
         "write: XED mod / Varcha unchanged",
-        "Mixed. Varcha right for RCL/RCR full rings {CF}, 16-bit POPF/IRET {AC} and legacy \
-      SYSCALL_AMD/SYSRET_AMD (AMD APM: only IF, RF, VM change). XED right for INT/INT3/INTO \
-      {IF,AC} (SDM INT n: delivery clears IF and, in real mode, AC) and VMCALL/VMLAUNCH/VMRESUME \
-      {IF,DF,AC} (VM entry/exit replaces RFLAGS); Varcha omits those.",
+        "Mixed. Varcha right for RCL/RCR full rings {CF}, 16-bit POPF/IRET {AC}, legacy \
+      SYSCALL_AMD/SYSRET_AMD (AMD APM: only IF, RF, VM change) and INT/INT3/INTO {AC} in 32- \
+      and 64-bit code (SDM INT n clears AC only in real-address mode). VMCALL {IF,DF,AC}: a VM \
+      exit and the later entry replace RFLAGS; Varcha keeps the documented vm-transfer flags \
+      gap for it.",
     ),
     (
         Aspect::Flags,
         "write: XED unchanged / Varcha mod",
         "Varcha right: ENCLS/ENCLU/ENCLV leaves report errors in ZF/CF, RDPRU/CLRSSBSY/RSTORSSP set \
-      CF, UIRET restores RFLAGS from its frame, PBNDKB sets ZF; XED declares no FLAGS. VMFUNC: \
-      uncertain (SDM VMFUNC leaf 0 lists no flag change).",
+      CF, UIRET restores RFLAGS from its frame, PBNDKB sets ZF, VMRUN loads the guest RFLAGS \
+      from the VMCB (AMD APM Vol. 2 15.5.1); XED declares no FLAGS. VMFUNC: uncertain (SDM \
+      VMFUNC leaf 0 lists no flag change).",
     ),
     (
         Aspect::Flags,
@@ -1880,7 +1885,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Flags,
         "condition: XED MUST / Varcha may preserve",
         "Varcha right: CLI/STI/POPF/IRET can leave IF unchanged depending on CPL, IOPL, VME and PVI \
-      (SDM CLI/STI decision tables); 64-bit SYSCALL clears only IA32_FMASK bits (SDM SYSCALL).",
+      (SDM CLI/STI decision tables); 64-bit SYSCALL clears only IA32_FMASK bits (SDM SYSCALL); \
+      INT n/INT3/INTO keep IF through a trap gate and AC outside real-address mode, and INTO \
+      traps only with OF set (SDM INT n).",
     ),
     (
         Aspect::Flags,
@@ -1992,9 +1999,13 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand conditional GPR: XED rw? / Varcha rw",
-        "SHLD/SHRD r, imm: Varcha uses the known nonzero count, XED is count-generic. Variant \
-      'count 0': SDM SHLD/SHRD perform no operation, so XED's conditional write is safer; \
-      Varcha uncertain there.",
+        "SHLD/SHRD r, imm: Varcha uses the known nonzero count, XED is count-generic.",
+    ),
+    (
+        Aspect::Registers,
+        "operand GPR: XED rw? / Varcha r",
+        "Varcha right: SHLD/SHRD r, imm with a masked count of 0 perform no operation (SDM \
+      SHLD/SHRD), so the destination is read but not written. XED is count-generic.",
     ),
     (
         Aspect::Registers,
@@ -2024,8 +2035,8 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand conditional vector: XED r?w / Varcha rw",
-        "XED more precise: VEX gathers keep masked-off destination elements, so the destination \
-      read is conditional; Varcha reads it unconditionally (conservative).",
+        "None expected: VEX gathers keep masked-off destination elements, and Varcha reports the \
+      destination as a conditional read and a write, as XED does (USAGE.md).",
     ),
     (
         Aspect::Registers,
@@ -2267,7 +2278,13 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Memory,
         "data XED rw? / Varcha rw",
-        "SHLD/SHRD m, imm: as the register class; 'count 0' variant uncertain for Varcha.",
+        "SHLD/SHRD m, imm: Varcha uses the known nonzero count, XED is count-generic.",
+    ),
+    (
+        Aspect::Memory,
+        "data XED rw? / Varcha r",
+        "Varcha right: SHLD/SHRD m, imm with a masked count of 0 perform no operation (SDM \
+      SHLD/SHRD), so the memory destination is not written. XED is count-generic.",
     ),
     (
         Aspect::Memory,
@@ -2358,14 +2375,16 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Mxcsr,
         "uses: XED MXCSR / Varcha explicit unknown (audit)",
-        "Known gap, not a mismatch: FP8/FP6/FP4 and AVX10.2 saturating conversions, VFRCZ*, \
-      VEXP2*, VRCP28*/VRSQRT28* are unclassified (FLAGS.md) and audit() says so.",
+        "Known gap, not a mismatch: the FP8/FP6/FP4 conversions, VCVT[T]{PS,PH}2I[U]BS, VFRCZ*, \
+      VEXP2*, VRCP28*/VRSQRT28* are unclassified (EFFECTS.md mxcsr-class) and audit() says so. \
+      LLVM 21 disagrees with XED on the FP8 and IBS forms and VFRCZ, and neither gives the \
+      AVX-512ER exception set.",
     ),
     (
         Aspect::Mxcsr,
         "uses: XED none / Varcha explicit unknown (audit)",
-        "VCVT[T]BF162I[U]BS and VDPPHPS: XED v2025.06.08 declares no MXCSR use; Varcha leaves them \
-      unclassified. Uncertain.",
+        "None expected since VCVT[T]BF162I[U]BS and VDPPHPS are classified as no MXCSR use (XED \
+      and LLVM 21 agree).",
     ),
     (
         Aspect::Mxcsr,
@@ -2378,8 +2397,10 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Mxcsr,
         "uses: XED MXCSR / Varcha none",
         "Varcha right: (V)CVTSI2SD from a 32-bit integer and CVTPI2PD are exact (SDM CVTPI2PD: no \
-      SIMD floating-point exceptions) and need no RC. VFPCLASS*: the SDM lists no SIMD \
-      floating-point exceptions; DAZ treatment not confirmed, so likely Varcha.",
+      SIMD floating-point exceptions) and need no RC; integer-source conversions with EVEX \
+      embedded rounding take RC from the instruction and suppress exceptions (SDM EVEX.RC). \
+      VFPCLASS*: the SDM lists no SIMD floating-point exceptions, but LLVM 21 lists MXCSR as a \
+      use (DAZ) like XED; uncertain.",
     ),
     (
         Aspect::Mxcsr,
