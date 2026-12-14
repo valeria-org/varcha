@@ -14,11 +14,151 @@ Prepare `target\inputs` as described in [the packed-record benchmark](../inst/RE
 | `format-*` | `x86::format` of the general record into a reused `String` | The matching formatter into a reused `String` |
 | `format-*-inst` | `InstFormatter::format` of the packed `x86::Inst` with its source bytes into a reused `String` | as above |
 | `encode` | `x86::encode` at the original IP | `Encoder::encode` at the original IP, reusing the buffer |
+| `encode-inst` | `InstEncoder::encode` of the packed `x86::Inst` at the original IP, one encoder per pass | as above |
 | `info` | `x86::analyze` plus a full `x86::usage` visit | `InstructionInfoFactory::info`, both use lists, and the read and written flags |
 | `info-inst` | A full `x86::usage_inst` visit on pre-decoded `x86::Inst` records, flags from its summary | As `info` |
-| `relocate` | `relocate` of the whole stream to IP + 16 MiB, caller storage preallocated | `BlockEncoder::encode` of the whole stream to the same address |
+| `relocate` | `relocate` of the whole stream to IP + 16 MiB, caller storage preallocated | `BlockEncoder::encode` of the pre-decoded stream to the same address |
+| `relocate-bytes` | as `relocate` | Decoding the stream into a reused `Vec`, then `BlockEncoder::encode` as above |
 
 Each formatter, Varcha's `InstFormatter` and iced's, is created once per stream and reused across rounds. The two engines report different information. Varcha's usage also covers implicit stack and segment uses, and its effects keep conditional and undefined flags apart. Treat these figures as costs of the respective public APIs.
+
+## Which record each row measures
+
+iced's formatters, encoder and instruction information take `iced::Instruction`, its 40-byte decoded record. Varcha's counterpart is the packed 48-byte `x86::Inst`, which `CompactDecoder::decode_inst` returns. The 304-byte general `Instruction` carries the source bytes, effects and an operand array, and on the three large streams merely reading it costs about 20 ns per instruction. Gate C4 therefore compares iced's record with the packed record:
+
+| Gate row | Varcha | iced | Also reported |
+|---|---|---|---|
+| Formatting | `format-*-inst`: `InstFormatter::format` | `format-*` | `format-*`, the general record |
+| Encoding | `encode-inst`: `InstEncoder::encode` | `encode` | `encode`, the general record |
+| Instruction information | `info-inst`: `usage_inst` | `info` | `info`, the general record |
+| Relocation | `relocate-bytes`: `relocate` from the stream's bytes | iced decoding the bytes, then `BlockEncoder::encode` | `relocate`, against the block encoder alone |
+
+Varcha has no relocation entry point that takes pre-decoded records: `relocate` takes bytes and decodes them itself, and the layout engine works on general records. iced's `BlockEncoder` cannot start from bytes. The like-for-like task is therefore bytes in, relocated bytes out, with each engine's decoder in the timed call. The `relocate` row, which leaves iced's decoding untimed, stays in every table. Both rows share the same Varcha call.
+
+## Third round, 14 December 2026
+
+The second formatting round left Fast at 1.05–1.40× iced and GAS at 0.97–1.16×. Encoding was 1.40–1.52× and relocation 1.06–1.36×. A sampling profiler found the costs this time. It was a local scratch tool, not part of the repository: a thread that suspends the timed thread every millisecond, records its instruction pointer and maps the samples to inlined source lines with `llvm-symbolizer`. [`c4-probe`](src/bin/c4-probe.rs) times the pieces: `touch`, `mnemonic` and operand reads alone; single instructions of each operand shape repeated without misprediction (`single-fast`, `single-gas`, `single-intel`); and, with `VARCHA_PROBE_SORTED=1`, the backend stream sorted by form.
+
+Pinned to core 4 (`/affinity 0x10`) at high priority, five rounds of at least 200,000 instructions, three alternating runs of the previous commit (`d979746`) and this round's final build. Cells give Varcha / iced in ns per instruction (means of the three runs) and the range of the paired ratios. A fuzz campaign shared the machine on cores 0 and 2. Both binaries link the same iced, but its times differ by up to 5% between them with code placement, so compare the paired ratios.
+
+| Stream | Row | Before | After |
+|---|---|---:|---:|
+| mixed | format-intel-inst | 62.8 / 62.8, 0.99–1.01 | 55.1 / 65.8, 0.83–0.84 |
+| mixed | format-masm-inst | 63.0 / 64.1, 0.98–0.99 | 55.5 / 68.3, 0.81–0.82 |
+| mixed | format-nasm-inst | 62.7 / 61.4, 1.01–1.03 | 55.4 / 66.2, 0.83–0.84 |
+| mixed | format-gas-inst | 75.6 / 64.7, 1.15–1.18 | 64.9 / 66.8, 0.97–0.98 |
+| mixed | format-fast-inst | 22.4 / 19.8, 1.11–1.15 | 17.4 / 20.3, 0.84–0.87 |
+| mixed | encode-inst | | 33.4 / 28.5, 1.15–1.19 |
+| mixed | info-inst | 19.7 / 22.9, 0.84–0.87 | 20.2 / 25.5, 0.76–0.82 |
+| mixed | relocate-bytes | | 187.6 / 166.4, 1.11–1.15 |
+| backend | format-intel-inst | 73.6 / 81.2, 0.90–0.91 | 64.9 / 82.5, 0.78–0.80 |
+| backend | format-masm-inst | 73.8 / 84.8, 0.86–0.88 | 65.9 / 87.2, 0.75–0.77 |
+| backend | format-nasm-inst | 73.5 / 82.3, 0.88–0.91 | 65.7 / 84.4, 0.77–0.79 |
+| backend | format-gas-inst | 83.2 / 82.4, 0.99–1.02 | 72.4 / 84.6, 0.85–0.87 |
+| backend | format-fast-inst | 36.6 / 26.2, 1.39–1.40 | 29.6 / 26.5, 1.10–1.14 |
+| backend | encode-inst | | 36.9 / 38.2, 0.96–0.98 |
+| backend | info-inst | 25.5 / 25.2, 1.01–1.02 | 25.3 / 26.7, 0.94–0.96 |
+| backend | relocate-bytes | | 343.0 / 281.4, 1.20–1.25 |
+| cpp | format-intel-inst | 71.3 / 75.1, 0.94–0.96 | 63.1 / 76.0, 0.82–0.84 |
+| cpp | format-masm-inst | 72.2 / 79.7, 0.90–0.91 | 65.0 / 81.3, 0.79–0.81 |
+| cpp | format-nasm-inst | 72.7 / 76.9, 0.93–0.96 | 63.8 / 76.7, 0.82–0.84 |
+| cpp | format-gas-inst | 80.4 / 75.6, 1.05–1.08 | 67.7 / 75.1, 0.90–0.91 |
+| cpp | format-fast-inst | 34.4 / 24.5, 1.39–1.43 | 27.4 / 24.3, 1.11–1.15 |
+| cpp | encode-inst | | 34.5 / 32.1, 1.07–1.08 |
+| cpp | info-inst | 24.8 / 25.5, 0.96–0.98 | 25.1 / 26.9, 0.92–0.94 |
+| cpp | relocate-bytes | | 303.9 / 244.3, 1.22–1.27 |
+| holdout | format-intel-inst | 75.4 / 81.7, 0.92–0.93 | 67.4 / 83.9, 0.79–0.82 |
+| holdout | format-masm-inst | 75.4 / 85.5, 0.87–0.90 | 67.6 / 87.3, 0.77–0.78 |
+| holdout | format-nasm-inst | 75.0 / 81.5, 0.91–0.92 | 67.2 / 84.0, 0.79–0.80 |
+| holdout | format-gas-inst | 83.6 / 83.0, 1.00–1.02 | 73.9 / 83.9, 0.88 |
+| holdout | format-fast-inst | 37.0 / 26.7, 1.38–1.40 | 29.8 / 26.9, 1.09–1.14 |
+| holdout | encode-inst | | 36.8 / 39.2, 0.93–0.94 |
+| holdout | info-inst | 24.8 / 26.2, 0.92–0.97 | 25.1 / 27.9, 0.89–0.90 |
+| holdout | relocate-bytes | | 275.2 / 284.8, 0.94–0.99 |
+
+The rows on general records and against iced's block encoder alone, same runs:
+
+| Stream | Row | Before | After |
+|---|---|---:|---:|
+| mixed | format-intel | 52.7 / 62.8, 0.84 | 51.5 / 65.4, 0.78–0.79 |
+| mixed | format-masm | 53.2 / 65.4, 0.81–0.82 | 52.0 / 67.3, 0.77–0.78 |
+| mixed | format-nasm | 52.7 / 62.8, 0.83–0.85 | 51.9 / 65.9, 0.77–0.80 |
+| mixed | format-gas | 66.3 / 63.9, 1.02–1.05 | 65.7 / 66.9, 0.98–1.00 |
+| mixed | format-fast | 18.1 / 19.8, 0.90–0.94 | 17.6 / 20.6, 0.83–0.88 |
+| mixed | encode | 40.2 / 26.9, 1.48–1.51 | 37.6 / 28.2, 1.29–1.36 |
+| mixed | relocate | 186.2 / 142.7, 1.29–1.32 | 187.7 / 153.1, 1.22–1.24 |
+| backend | format-intel | 74.0 / 82.0, 0.89–0.92 | 72.1 / 85.2, 0.84–0.85 |
+| backend | format-masm | 73.9 / 86.4, 0.84–0.88 | 73.8 / 89.9, 0.82 |
+| backend | format-nasm | 73.5 / 83.5, 0.88 | 72.7 / 85.6, 0.83–0.86 |
+| backend | format-gas | 87.3 / 84.8, 1.02–1.03 | 82.6 / 85.0, 0.96–1.00 |
+| backend | format-fast | 43.8 / 26.2, 1.66–1.70 | 44.7 / 26.6, 1.55–1.74 |
+| backend | encode | 55.4 / 36.5, 1.51–1.53 | 54.1 / 38.6, 1.37–1.45 |
+| backend | relocate | 346.6 / 258.4, 1.32–1.36 | 340.7 / 265.6, 1.27–1.31 |
+| cpp | format-intel | 73.8 / 76.1, 0.95–0.99 | 69.5 / 76.3, 0.89–0.92 |
+| cpp | format-masm | 73.6 / 80.6, 0.91–0.92 | 71.9 / 82.0, 0.86–0.91 |
+| cpp | format-nasm | 72.7 / 76.7, 0.93–0.96 | 69.6 / 76.1, 0.90–0.93 |
+| cpp | format-gas | 82.9 / 75.7, 1.09–1.11 | 78.9 / 75.1, 1.04–1.06 |
+| cpp | format-fast | 44.2 / 24.1, 1.68–1.93 | 41.5 / 24.2, 1.61–1.83 |
+| cpp | encode | 53.1 / 31.4, 1.63–1.79 | 48.7 / 32.1, 1.48–1.56 |
+| cpp | relocate | 300.4 / 220.7, 1.34–1.38 | 298.2 / 226.7, 1.28–1.34 |
+| holdout | format-intel | 74.5 / 82.0, 0.91 | 71.5 / 82.5, 0.85–0.88 |
+| holdout | format-masm | 75.7 / 86.1, 0.87–0.90 | 74.0 / 89.3, 0.82–0.83 |
+| holdout | format-nasm | 77.1 / 83.7, 0.91–0.93 | 73.1 / 85.0, 0.85–0.87 |
+| holdout | format-gas | 85.4 / 82.7, 1.03–1.04 | 83.4 / 85.9, 0.96–0.99 |
+| holdout | format-fast | 44.8 / 26.6, 1.65–1.75 | 45.3 / 27.3, 1.60–1.70 |
+| holdout | encode | 56.0 / 37.8, 1.46–1.51 | 51.9 / 39.1, 1.30–1.35 |
+| holdout | relocate | 273.3 / 255.0, 1.05–1.08 | 267.4 / 266.1, 1.00–1.02 |
+
+With the packed record as the gate representation, Intel, MASM, NASM and GAS formatting, instruction information, and encoding on the backend and held-out streams are below iced. Fast is 0.84–0.87× on the mixed stream and 1.09–1.15× on the others; encoding is 1.15–1.19× on the mixed and 1.07–1.08× on the C++ stream; relocation from bytes is 0.94–0.99× on the held-out stream and 1.11–1.27× on the others. Gate C4 does not pass yet.
+
+### Third-round formatting
+
+Kept, in order. Figures in ns come from `c4-probe` runs against the step before; ratios to iced come from paired harness runs.
+
+* **Scalar operand reads** ([view.rs](../../backends/x86/src/print/view.rs)). The listing paths read packed operands through `Inst::operand`, which is not inlined into them: it walks the earlier operand kinds with a branch each, dispatches on the kind through a jump table and returns its 48-byte `Operand` through memory. A local function builds the same operand from `op_kind`, `op_register`, `op_immediate` and the memory accessors, which inline. A unit test compares the two for every operand shape. Fast from packed records on the backend stream: 35.4 to 34.3 ns.
+* **One kind test for Fast.** A packed record lists in Fast unless an operand is an index (its memory scales are 1, 2, 4 or 8), so one test of all five kind fields replaces a branch chain on the operand count: backend 33.1 to 31.6 ns.
+* **Fast size keywords as literals.** `byte ptr [` and the other keywords were copied a character at a time from a table. A `match` on the width now writes each as a literal, which a `String` copies in fixed-size pieces: `movzx ecx,byte ptr [r8-1h]` repeated, 31.5 to 26.7 ns (iced 28.3); backend 31.6 to 30.4 ns.
+* **No operand array in the plain path** ([plain.rs](../../backends/x86/src/print/plain.rs)). The plain path built all five operands through `View::ops` before listing them, 12% of the GAS samples on the backend stream, mostly waiting for the wide copies of the array. It now reads each operand where it lists it, and the MASM `mmword` and width rules count register operands without the array. GAS from packed records: backend 87 to 75.6 ns, mixed 79 to 68.
+* **The plain operand body out of line.** Inlined into the operand loop, the reads of every option that any operand kind consults, about 60 instructions with spills, were hoisted in front of the loop and paid by every instruction (11% of the GAS samples on the mixed stream). The body is now one out-of-line call per operand. Paired against the inline loop, 3–6% faster on every buffered row, for example GAS from packed records 1.04–1.05 to 0.97–0.99× iced on the mixed stream.
+* **Fast hex digits from a byte table** ([fast.rs](../../backends/x86/src/print/fast.rs)). Digit pairs sliced from a `&str` paid two boundary checks per pair (13% of the Fast samples on the backend stream). One character per digit from a byte table: Fast from packed records 1.16–1.20 to 1.07–1.10× iced on the backend stream, 0.94–0.96 to 0.84–0.87× on the mixed stream.
+
+Cost: `format_equal.exe` shrinks by 7.3 KB of `.text` (597,224 to 589,944 bytes) and 264 bytes of `.rdata`. The frame of `packed_buffered` drops from 1,352 to 680 bytes; it calls the plain operand body, whose frame is 744 bytes for packed records and 136 for general records, so the deepest packed listing needs 1,424 bytes, 72 more than before.
+
+Checks: `format_equal` reproduces every listing of the previous build, all 494,838 packed listings included. `format_reassemble` with LLVM MC 21 over the four streams and the XED witnesses gives the same log as the previous build for every option set. ML64 and GNU as were not available on this host.
+
+Tried and not kept:
+
+* **A `String` sink with fixed-size windows.** `InstFormatter::format_string`, behind a new `alloc` feature, appended each Fast piece as a 16-byte window of a compile-time blob and cut the string back to the piece's length, which removes the branch on each piece's length. In the large Fast function LLVM stopped inlining `push_str` and `truncate`, and each window cost boundary checks: 25.2 against 22.8 ns on the mixed stream, 33.9 against 36.3 on the backend stream. With fat-pointer window tables and the per-key form facts below the backend stream took 40–43 ns. Not kept.
+* **A `String` sink for the buffered syntaxes.** The same API pushed the validated 64-byte line window and truncated it, avoiding the `dyn Write` call and the variable-length copy: GAS 44.7 against 44.8 ns for a repeated `ret`, no change on the streams. Not kept, and with it the `alloc` feature.
+* **Forms from compile-time tables.** `Form::direct` read the mnemonic window, plain-path facts and Fast width rule of plain primary and 0F forms from tables indexed by opcode and group, without the 1,024-entry cache. Together with the windows it was slower; a single-shape test showed `mov r8,rdx` at 24.4 against 18.9 ns.
+* **An operand loop in Fast.** Writing the operands in a loop instead of five constant-index copies: 27.8 against 22.8 ns on the mixed stream; a repeated `mov r8,rdx` took 25.3 against 18.9 ns with the same writer.
+* **The mode out of the form cache's slot hash**, so the slot address does not wait for it: no change (1.10–1.11× on the backend stream either way).
+
+What remains in Fast on the large streams, from the profile of the backend stream: the form cache lookup (`Names::get`) 12%, the per-character `String::push` 25–30%, the operand reads 10% and the hex digits 8%. Sorted by form (before the hex change), the backend stream took 23.3 ns against iced's 22.7, so most of the gap is misprediction between forms: Varcha's operand kind dispatch and its character loops of varying length, against iced's fixed-size copies through raw pointers.
+
+### Third-round encoding
+
+* **`InstEncoder` and `encode_inst`** ([write.rs](../../backends/x86/src/write.rs)). The direct path of the second round is generic over a `Record`: the general record, or the packed record with the encoder's profile. A packed record supplies its operands from the scalar accessors, counts its operands from its kinds, and needs no name check where `Inst::mnemonic` takes its name from the plain recipe of its key, the same recipe the direct table's name comes from. Elsewhere (SSE entries, opcodes 40, 48 and E0–E3) it compares the rebuilt mnemonic as the general record does. `InstEncoder::new` checks the profile once. Any record the direct path declines is expanded with `to_instruction` and goes to `encode`, so the result is that of `encode` on the expansion by construction. `encode-inst` against `encode` at this step: mixed 34.8 against 38.2 ns, backend 41.1 against 54.5.
+* **The direct path writes into the caller's buffer.** It returned its 32-byte buffer by value, and the copy waited for the buffer's byte stores (18% of the samples on the mixed stream). It now fills a buffer in the caller's frame: `encode-inst` 1.30–1.35 to 1.19–1.21× iced on the mixed stream, 1.16–1.17 to 1.05× on the backend and 1.12–1.13 to 1.01× on the held-out stream. The general record's `encode` gains about 3 ns too.
+* **Two overlapping fixed-size copies instead of `memcpy`** when committing the bytes: `encode-inst` 1.02–1.05 to 0.98–1.01× on the backend, 1.12 to 1.08× on the C++ and 1.00–1.01 to 0.96–0.97× on the held-out stream, the mixed stream unchanged.
+
+Cost: `varcha-c4.exe` grows by 10.7 KB of `.text` (1,314,280 to 1,325,016 bytes, with the new harness rows) and 1.7 KB of `.rdata`; `relocate_digest.exe`, which uses only the general encoder, shrinks by 560 bytes of `.text`. Frames: `encode` 128 to 80 bytes, the direct path 296 to 280 for general records and 280 for packed records, the SSE path 168 to 152 and 184, and the packed fallback that expands the record 408 bytes plus the general encoder's 744.
+
+Checks: `encode_digest` gives identical lines and summaries to the previous build. With `VARCHA_ENCODE_INST=1` it also encodes every variant that packs into an `x86::Inst` through `encode_inst` and compares result and buffer with `encode` of the expansion: 141,503,378 comparisons in the 26 sections, no difference. The direct-path unit test does the same for its randomized records under two profiles each.
+
+Tried and not kept: **assembling the encoding in a `u128`** with one shift and OR per byte, so that the commit copies from a single wide store: 13 ns slower on the mixed stream (46.3 against 33.2 ns), as each variable 128-bit shift takes several instructions.
+
+What remains: on the cache-resident mixed stream the packed direct path takes about 31 ns against iced's 26 with no single hot spot in the profile; the entry lookup, operand checks, the size selection and the byte emission each take 2–5%.
+
+### Third-round relocation
+
+Varcha's relocation times move by 0–2% with the general encoder, which the layout passes call; the ratios above move more because iced's times in the new binary are 2–7% higher. Its profile on the backend stream: the layout loops 23%, direct encoding 20%, the hinted search for moved targets (`floor`) 16%, `prepared` 6%, decoding 6%. Each search ends in a random read of the 8 MB map of 80-byte entries.
+
+Tried and not kept: **interpolation in `floor`.** After at most eight outward probes, the bracket search estimated the target's position from the known bracket addresses instead of bisecting, alternating with bisection when an estimate left more than half the bracket. With it the backend stream measured 1.35–1.38× iced against 1.30–1.32× for the previous build in the same session (the final build, without it, 1.27–1.31×), and the 128-bit division took 3.6% of the samples: the cost is the final cache miss, which no search order avoids. The unit test of the search now also covers maps of up to 400 entries with large gaps.
+
+Checks: `relocate_digest` gives the same 12 digests as the previous build, and `relocate_compare` reports 0 unexplained differences from iced's block encoder.
+
+What remains: the passes read every 320-byte statement and 80-byte mapping, and the emission encodes every instruction again. A cheaper layout needs a smaller per-statement record or caller storage for a compact source index, both API changes.
 
 ## 14 December 2026
 
