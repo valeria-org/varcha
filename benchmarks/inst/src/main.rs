@@ -192,6 +192,32 @@ fn inst_access(s: &Stream) -> u64 {
     sum
 }
 
+// The facade record cursor: `CompactStream::try_record`.
+fn stream_records(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let mut st = varcha::CompactStream::with_ip(&d, &s.bytes, ip(s));
+    let mut sum = 0u64;
+    while let Some(v) = st.try_record().unwrap() {
+        sum = sum.wrapping_add(st.position() as u64 ^ u64::from(v.code()));
+        black_box(&v);
+    }
+    sum
+}
+
+// `visit_records` over the whole stream.
+fn visit(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let mut at = varcha::Checkpoint { ip: ip(s), ..Default::default() };
+    let mut sum = 0u64;
+    varcha::visit_records(&d, &s.bytes, &mut at, true, usize::MAX, |c, v| {
+        sum = sum.wrapping_add(c.position as u64 ^ u64::from(v.code()));
+        black_box(&v);
+        Ok(())
+    })
+    .unwrap();
+    sum
+}
+
 // As `iced+ops` with the scalar accessors: each operand's kind and
 // register, then the memory fields and the immediate.
 fn inst_kinds(s: &Stream) -> u64 {
@@ -364,8 +390,10 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 14] = [
+    let jobs: [(&str, Job); 16] = [
         ("inst-widths", inst_widths),
+        ("stream", stream_records),
+        ("visit", visit),
         ("inst+access", inst_access),
         ("inst+kinds", inst_kinds),
         ("inst-next", inst_next),

@@ -58,15 +58,19 @@ impl RecordReader for x86::CompactDecoder {
         self.profile()
     }
 
-    #[inline]
+    // Inline into the stream loop like `decode_inst_next`. As an ordinary
+    // call the record and its length return through memory.
+    #[inline(always)]
     fn record_at(
         &self,
         bytes: &[u8],
         at: Checkpoint,
         final_input: bool,
     ) -> Result<(x86::Inst, usize, u64, State)> {
-        let i = self.decode_inst(bytes, at.ip, final_input)?;
-        let len = i.len();
+        // The cursor form returns the length the reader measured, so the
+        // caller's next read does not wait on the packed length field.
+        let (mut len, mut ip) = (0, at.ip);
+        let i = self.decode_inst_next(bytes, &mut len, &mut ip, final_input)?;
         Ok((i, len, len as u64, at.state))
     }
 }

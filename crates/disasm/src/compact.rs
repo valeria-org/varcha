@@ -169,6 +169,25 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
     }
 }
 
+impl<'a, D: CompactReader + RecordReader> CompactStream<'a, D> {
+    /// Decode the next owned record from a complete buffer, as
+    /// [`visit_records`]. On failure the checkpoint is unchanged. Records,
+    /// views and summaries can be mixed on one stream. For x86 the stream
+    /// advances by the length the reader measured, as
+    /// `x86::CompactDecoder::decode_inst_next` does.
+    #[inline]
+    pub fn try_record(&mut self) -> Result<Option<<D as RecordReader>::Record>> {
+        if self.rest.is_empty() {
+            return Ok(None);
+        }
+        let (record, len, advance, state) = self.decoder.record_at(self.rest, self.at, true)?;
+        let profile = <D as CompactReader>::profile(self.decoder);
+        self.at = self.at.after(profile, self.rest, len, advance, state)?;
+        self.rest = &self.rest[len..];
+        Ok(Some(record))
+    }
+}
+
 impl<'a, D: CompactReader> Iterator for CompactStream<'a, D> {
     type Item = core::result::Result<D::View<'a>, Fault>;
 
