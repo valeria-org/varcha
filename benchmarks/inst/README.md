@@ -351,3 +351,20 @@ Same host, compiler and inputs, at high priority on core 3 (`/affinity 0x08`) wh
 | evex | 30.92 → 18.64 | 22.73 → 12.06 |
 
 The maps alone gave avx 24.09 → 18.16 and evex 31.19 → 18.39 in an earlier pairing; the supplemental forms account for the sse change and 0.9 ns of avx. Scalar streams moved within ±0.35 ns. `full` measured 0 to 2% slower in this pairing without a change to its path. The `inst-next` loop stays at 19,708 bytes with a 328-byte frame. `extended_inst` grows from 4,547 to 8,598 bytes and its frame from 232 to 248 bytes, `long_summary` from 2,346 to 4,482 bytes with its 120-byte frame. The new tables take 47 KB of `.rdata`: two 16 KB indexes, 492 rows of three descriptors, 385 supplemental descriptors and 64 feature masks.
+
+### 14. Legacy heads without prefixes, and the cursor's IP wrap
+
+`legacy::recognize_with` reads an unprefixed head and a head with one prefix in separate inline copies, where the selectors are constants, and keeps the prefix loop for longer runs. Before, the loop's result tuple met the unprefixed path and was spilled to the stack. The summary applies its result in each copy. The packed record takes the merged head and keeps a single fill: filling in each copy as well made every stream 2 to 5 ns slower, long mode included. `decode_inst_next` wraps the next IP with the mode's mask instead of `Profile::next_ip`, which matched the target and mode on every record. Paired with step 13:
+
+| Stream | inst-next | summary | compact | full |
+|---|---:|---:|---:|---:|
+| address16 | 16.67 → 15.09 | 12.24 → 11.04 | 12.50 → 12.06 | 92.22 → 90.47 |
+| arithmetic16 | 15.61 → 14.37 | 12.98 → 12.09 | 14.76 → 13.45 | 95.97 → 94.32 |
+| branch16 | 11.74 → 10.85 | 11.32 → 10.50 | 11.76 → 11.25 | 81.85 → 79.61 |
+| compiler16 | 14.93 → 13.41 | 11.97 → 11.20 | 12.72 → 11.93 | 88.84 → 87.38 |
+| address32 | 15.93 → 13.71 | 11.72 → 10.18 | 11.57 → 11.51 | 91.59 → 89.14 |
+| arithmetic32 | 16.82 → 15.59 | 13.21 → 12.44 | 15.12 → 13.95 | 95.23 → 93.89 |
+| branch32 | 11.78 → 11.02 | 11.29 → 10.59 | 11.78 → 11.20 | 81.11 → 80.10 |
+| compiler32 | 13.37 → 11.09 | 10.93 → 9.32 | 11.36 → 11.14 | 83.83 → 82.03 |
+
+Long-mode `inst-next` and `summary` moved within ±0.35 ns and the unchanged long-mode compact view by +0.2 to +0.4 ns. A two-step pairing on branch-aligned builds separated the parts: the unprefixed copy gave address32 −1.7 and compiler32 −2.0 ns but address16, 80% of whose rows carry 67, +0.6 ns until the one-prefix copy was added (address16 −1.2 ns); the IP wrap gave the legacy streams −0.2 to −0.8 ns. A branch-free wrap for every mode measured up to 0.4 ns slower in long mode than one predicted branch for mode 64. The `inst-next` loop grows from 19,708 to 20,978 bytes and its frame from 328 to 392 bytes, the `summary` loop from 2,607 to 4,165 bytes and its frame from 280 to 296 bytes.

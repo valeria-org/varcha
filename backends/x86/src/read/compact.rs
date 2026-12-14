@@ -98,7 +98,15 @@ impl CompactDecoder {
         let source = bytes.get(*position..).ok_or(Error::Range)?;
         let (inst, len) = self.decode_inst_len(source, *ip, final_input)?;
         *position += len;
-        *ip = self.profile.next_ip(*ip, len as u64);
+        // `Profile::next_ip` for a validated x86 mode: keep the mode's 16,
+        // 32 or 64 low bits.
+        let mode = self.profile.mode;
+        let next = ip.wrapping_add(len as u64);
+        *ip = if mode == 64 {
+            next
+        } else {
+            next & (u64::MAX >> (64 - mode))
+        };
         Ok(inst)
     }
 
@@ -344,9 +352,12 @@ impl CompactDecoder {
         let p = &self.profile;
         if p.mode != 64 {
             if let Some(w) = bytes.first_chunk()
-                && let Some(h) = index::legacy::recognize(p, Window::full(w, final_input))?
+                && let Some(s) =
+                    index::legacy::recognize_with(p, Window::full(w, final_input), |h| {
+                        h.summary(p, ip, position)
+                    })?
             {
-                return Ok(h.summary(p, ip, position));
+                return Ok(s);
             }
             return self.other_summary(bytes, ip, position, final_input);
         }
