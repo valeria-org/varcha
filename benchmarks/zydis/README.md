@@ -1,4 +1,6 @@
-# Native decoder stages compared with Zydis 4.1.1
+# Native decoder stages compared with Zydis
+
+The sections up to [Reproduction](#reproduction) record a Windows run against Zydis 4.1.1. [A same-host Linux run](#rustbox-zydis-500-development-14-december-2026) against a Zydis 5.0.0 development checkout repeats them and adds the Zydis rows of [gate C4](../c4/README.md): formatting and encoding.
 
 On the three large x86-64 compiler streams the compact Varcha record took 12.40–16.50 ns per instruction. Zydis needed 51.12–57.94 ns to produce an instruction with a retained decoder context. The cost shifted on vector-heavy code. **Requesting operands on every compact AVX and EVEX instruction took longer than decoding a full Varcha record directly.** On those streams Zydis was faster in every measured stage. The two x87 compiler streams also favored Zydis once operands were needed.
 
@@ -74,3 +76,104 @@ python -I -B benchmarks/zydis/summarize.py target/zydis-measured
 ```
 
 The [summarizer](summarize.py) rechecks sample order, pass counts, instruction totals and engine checksums before computing medians. Supply the same `--rounds` and `--minimum` if changing either setting.
+
+## rustbox, Zydis 5.0.0 development, 14 December 2026
+
+The Zydis 4.1.1 and Zycore-C 1.5.2 archives are not available on rustbox (Intel Core Ultra 7 265, Linux 7.0.0, rustc 1.100.1, clang 21.1.8). This run builds Zydis from the source checkout in the local mishegos tree instead: commit `b4ebc9a5a8ba3dc38c6097fa8e4438fe54726486` of 2 November 2026, whose `ZYDIS_VERSION` is 5.0.0.0, a development version, with Zycore-C 1.5.2 at `75a36c45ae1ad382b0f4e0ede0af84c11ee69928` from its `dependencies/zycore`. The runner compiles the checkout in place with the same flags as the Windows build, clang at O3 with separate translation units and no LTO, and writes only to its output folder. The prebuilt `libZydis.a` of that tree, a GCC build at O2, is not used. [build.csv](rustbox/build.csv) and [c4-build.csv](rustbox/c4-build.csv) record the commits, versions, a source digest of each tree and that neither tree had modified files.
+
+Builds and gates ran on the efficiency cores 8–19. The timed runs ran on performance core 6 through the host's benchmark runner, which pins with `taskset`, raises the priority to nice -20 and waits until the one-minute load is below 80. The one-minute load was 35–59, from a fuzz campaign and a CI runner on the efficiency cores. The core reported 3.77–4.20 GHz at the start of each run.
+
+### Decoder stages
+
+Medians in nanoseconds per instruction, Varcha first and Zydis second, in the same layout as the Windows table. The [complete table](rustbox/medians.csv) covers all 17 streams. It is one run of 16 rounds and 2,176 samples ([samples](rustbox/samples.csv)). A second run on the same core afterwards ([medians](rustbox/medians-r2.csv)) agreed within 3.6% in every cell.
+
+| Stream | Summary / minimal | Compact / context | Operands / visible | Expanded / full |
+|---|---:|---:|---:|---:|
+| Rust backend | 10.36 / 41.86 | 10.62 / 45.73 | 34.54 / 65.37 | 74.72 / 74.74 |
+| C++ | 8.86 / 35.60 | 8.90 / 38.65 | 31.27 / 56.84 | 69.74 / 68.51 |
+| Rust holdout | 10.05 / 41.71 | 9.96 / 45.75 | 34.03 / 65.73 | 74.27 / 74.72 |
+| SSE | 7.86 / 35.44 | 10.81 / 39.04 | 36.21 / 59.83 | 80.26 / 68.30 |
+| AVX | 8.11 / 37.58 | 12.47 / 40.38 | 43.86 / 61.69 | 90.11 / 70.42 |
+| EVEX | 8.90 / 38.98 | 17.17 / 42.21 | 54.57 / 68.68 | 96.19 / 76.86 |
+| 16-bit compiler | 5.79 / 27.86 | 5.87 / 31.04 | 30.99 / 50.02 | 78.01 / 61.81 |
+| 16-bit floating point | 11.84 / 27.57 | 15.03 / 30.71 | 57.93 / 46.63 | 89.65 / 61.09 |
+| 32-bit compiler | 3.64 / 24.72 | 5.16 / 27.89 | 27.69 / 42.42 | 75.26 / 52.17 |
+| 32-bit floating point | 9.57 / 24.47 | 12.78 / 27.56 | 51.07 / 41.10 | 85.18 / 53.46 |
+
+On the three large compiler streams the compact record takes 8.90–10.62 ns against 38.65–45.75 ns for a Zydis instruction with its context, and compact plus operands 31.27–34.54 ns against 56.84–65.73 ns for Zydis's visible operands. The editable Varcha record and Zydis full decoding are level there: 69.74–74.72 against 68.51–74.74 ns. Since the Windows run, Varcha's vector stages have changed and Zydis is a different version on a different processor. Compact plus operands is now below Zydis's visible operands on the SSE, AVX and EVEX streams as well. Zydis stays ahead of the expanded record on the vector and legacy streams, and of compact plus operands on both x87 streams. Zydis's own times on this host are 0.57–0.83 of its Windows times. That ratio mixes the processor, the compiler and the Zydis version and is not a version comparison.
+
+[sizes.csv](rustbox/sizes.csv) gives the stored outputs. `ZydisDecodedInstruction` grew from 328 to 352 bytes. The decoder (12 bytes), its context (32) and an operand (80) did not change.
+
+### Decoder gate with Zydis 5
+
+All 17 streams, 1,314,176 bytes and 309,981 instructions, passed the gate with the unchanged bridge. Every count in the [audit](rustbox/checks.csv) equals the Windows audit, including the 35,836 condition-name aliases, 1,199 wide NOPs, 2 FXCH, 53 MOVSQ and 2,481 LEA width differences, 290,460 registers, 77,333 immediates and 97,906 addresses. Only `zydis_sum` differs, because Zydis 5 renumbers its mnemonics and the checksum adds native IDs. The bridge already compiled against the Zydis 5 headers with `-Wall -Wextra -Werror`. Three differences from 4.1.1 showed, and none needs a bridge change:
+
+- The decoded instruction is 24 bytes larger, as above.
+- Mnemonic IDs changed, which changes the Zydis checksums. The runner derives each expected checksum from the gate, so no recorded value depends on it.
+- `ZydisDecoderInit` enables the new APX decoder mode by default, which accepts REX2 and the APX EVEX forms in 64-bit mode. The bridge keeps Zydis's defaults, and Varcha recognizes APX forms in every profile as well. None of the 17 streams contains an APX encoding.
+
+The 16- and 32-bit streams were regenerated with `--legacy-tests` from the pinned iced tests, clang 21.1.8 and llvm-objcopy 21.1.8. All ten match the hashes in [streams.csv](streams.csv), including `compiler` and `floating` from clang 21.1.0 on Windows. The restored `target/inputs-legacy` has no `floating16` or `floating32`.
+
+### Formatting and encoding for gate C4
+
+[c4.c](c4.c) and [c4.rs](c4.rs) give Zydis's figures for the C4 gate rows `format-intel-inst`, `format-gas-inst` and `encode-inst` on the four C4 streams `mixed`, `backend`, `cpp` and `holdout`. The [C4 benchmark](../c4/README.md#zydis-on-rustbox-14-december-2026) compares them with Varcha and iced from the same session. The driver links no Varcha crate. Zydis decodes each stream once, untimed, with `ZydisDecoderDecodeFull` in 64-bit mode. Each stream starts at address `0x1_4000_1000`, as in `benchmarks/c4`. It keeps every `ZydisDecodedInstruction`, its visible operands packed one after another and the `ZydisEncoderRequest` from `ZydisEncoderDecodedInstructionToEncoderRequest`. The timed rows are:
+
+| Row | Timed call per instruction | Zydis record read |
+|---|---|---|
+| `format-intel` | `ZydisFormatterFormatInstruction`, default Intel style, into a reused 256-byte buffer at the instruction's address | 352-byte instruction plus 80 bytes per visible operand |
+| `format-att` | The same with the default AT&T style | as above |
+| `encode` | `ZydisEncoderEncodeInstruction` of the stored request into a reused 15-byte buffer | 400-byte request |
+| `encode-decoded` | The conversion to a request, then the same encode | instruction plus visible operands |
+
+Both formatters are created once per stream. The formatted text carries absolute branch and RIP-relative targets. The timed loop reads the first byte of each text, while the gate checks full lengths, so no `strlen` is timed. The request keeps relative operands relative, so the encoder reproduces the instruction at its original address. `encode` is the gate row. `encode-decoded` also shows the cost of starting from Zydis's decoded records, which is where iced's and Varcha's encoders start. Sixteen rounds rotate the four rows through every slot four times, stream order rotates as well, and each sample covers whole passes of at least 200,000 instructions. Every pass must reproduce the gate's instruction count and checksum, and the [summarizer](summarize.py) checks rotation, counts and checksums again.
+
+Before timing, the gate requires the following:
+
+- Zydis's length agrees with every saved boundary of the `.widths` files.
+- Every instruction formats in both styles.
+- Every request encodes. The bytes either equal the original or decode back, at the same address, to an equivalent instruction. An equivalent instruction has the same request, the same Intel text and the same absolute targets.
+
+| Stream | Instructions | Same bytes | Equivalent | Shorter | Same length | Of which `66 90` | Different |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 282 | 282 | 0 | 0 | 0 | 0 | 0 |
+| backend | 103,117 | 102,884 | 233 | 218 | 15 | 7 | 0 |
+| cpp | 79,790 | 78,813 | 977 | 963 | 14 | 32 | 0 |
+| holdout | 120,891 | 120,891 | 0 | 0 | 0 | 0 | 0 |
+
+[c4-encodings.csv](rustbox/c4-encodings.csv) lists all 1,210 changed encodings. There are four kinds:
+
+| Original | Zydis encoding | backend | cpp |
+|---|---|---:|---:|
+| Multi-byte NOP `0F 1F /0`, often with repeated `66` and a `2E` prefix | `0F 19 /0`, a reserved-NOP opcode that Zydis also decodes as `nop`, with the shortest displacement, one `66` at most and no `2E`. 0 to 10 bytes shorter. | 226 | 931 |
+| Two-byte NOP `66 90` | `90`. The requests differ only in the operand-size hint, which the encoder ignores for a NOP without operands. The gate accepts exactly this difference. | 7 | 32 |
+| `jmp` through a register or memory with a redundant REX.W (`48 FF E0`, `48 FF 60 08`) | Without REX.W | 0 | 13 |
+| `cmp ecx, [r8]` with a zero 32-bit displacement | Without the displacement, 4 bytes shorter | 0 | 1 |
+
+Zydis therefore re-encodes padding NOPs with an opcode that assemblers do not emit. Because it drops their padding prefixes and displacements, its encode pass writes 0.2% fewer bytes than the backend stream holds and 1.4% fewer for C++. Its record sizes are in [c4-sizes.csv](rustbox/c4-sizes.csv) and the gate counts in [c4-checks.csv](rustbox/c4-checks.csv).
+
+Medians in ns per instruction: the mean of six runs on core 6, alternating with the C4 benchmark, and the range of the six. The per-run [medians](rustbox/c4-medians-r1.csv) and samples are `rustbox/c4-medians-rN.csv` and `rustbox/c4-samples-rN.csv`.
+
+| Stream | `format-intel` | `format-att` | `encode` | `encode-decoded` |
+|---|---:|---:|---:|---:|
+| mixed | 31.1 (30.7–31.3) | 28.6 (28.2–28.8) | 60.4 (59.6–60.8) | 69.6 (68.2–69.9) |
+| backend | 43.9 (42.0–45.5) | 44.4 (41.3–47.8) | 82.0 (77.8–85.9) | 93.8 (89.7–96.0) |
+| cpp | 39.0 (37.0–41.0) | 39.1 (36.2–42.0) | 72.8 (69.1–75.6) | 85.4 (81.3–87.8) |
+| holdout | 44.4 (42.5–46.1) | 44.3 (41.8–46.4) | 85.4 (81.5–89.1) | 97.8 (93.8–100.3) |
+
+On the three large streams Zydis's times varied by 7–16% between runs, while Varcha's and iced's in the same runs varied by 1–6%. Zydis's stored records for a large stream do not fit in the 30 MB L3 cache: 28–43 MB of instructions plus their operands for formatting, and 32–48 MB of requests for encoding. Varcha's and iced's records take 3–6 MB. Zydis's large-stream rows therefore also measure reading records from memory, and probably vary with the memory traffic of the busy efficiency cores. Its fastest run had the lowest load, 35 against 55–59. On the 282-instruction mixed stream, which stays in cache, Zydis varied by 2.5% at most.
+
+Zydis has no counterpart for the other two C4 rows. Instruction information has no separate query. `ZydisDecoderDecodeFull` already fills operand actions and CPU flag effects, so the decoder stage `full` above includes them. Zydis has no block relocation. `ZydisEncoderEncodeInstructionAbsolute` re-encodes one instruction with absolute targets at a new address. It does not lay out a block, resize branches or move targets that point into the moved block. Neither was timed.
+
+### Linux reproduction
+
+Run these from the repository root. Restore `target/inputs` and `target/inputs-vector` as in [the packed-record benchmark](../inst/README.md). `ZYDIS` is a Zydis checkout with Zycore-C in `dependencies/zycore`. Each run builds and gates first. `--rerun` then times a build that has passed its gate, so building and timing can use different cores. With `--c4` the rounds must be a multiple of four, and the floor defaults to 200,000 instructions.
+
+```sh
+ZYDIS=/path/to/zydis   # here src/worker/zydis/zydis of a mishegos tree
+TREES="--zydis-tree $ZYDIS --zycore-tree $ZYDIS/dependencies/zycore"
+python3 -I -B benchmarks/zydis/run.py $TREES --amd64 target/inputs --amd64 target/inputs-vector \
+    --legacy-tests ../iced/src/UnitTests/Intel/Decoder --out target/zydis-rustbox-c6
+python3 -I -B benchmarks/zydis/run.py $TREES --c4 --amd64 target/inputs --out target/zydis-rustbox-c4
+taskset -c 6 python3 -I -B benchmarks/zydis/run.py --rerun --out target/zydis-rustbox-c6 --rounds 16
+taskset -c 6 python3 -I -B benchmarks/zydis/run.py --rerun --out target/zydis-rustbox-c4 --rounds 16
+```

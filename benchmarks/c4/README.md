@@ -37,6 +37,37 @@ Varcha has no relocation entry point that takes pre-decoded records: `relocate` 
 
 **Decision, 14 December 2026.** The user left the choice of the iced side to the maintainers. Gate C4 uses `relocate-bytes`. Timing iced's block encoder alone would compare a bytes-to-bytes call with half of a task, and adding a Varcha entry point that relocates pre-decoded records only to match iced's shape would add API surface no caller has asked for. The `relocate` row keeps showing the stricter comparison.
 
+## Zydis on rustbox, 14 December 2026
+
+[benchmarks/zydis](../zydis/README.md#formatting-and-encoding-for-gate-c4) times Zydis's formatter and encoder on the same four streams. Zydis 4.1.1 is not available on rustbox (Intel Core Ultra 7 265, Linux 7.0.0), so it builds a Zydis 5.0.0 development checkout, commit `b4ebc9a5` of 2 November 2026, with clang 21.1.8 at O3 and without LTO. Zydis decodes each stream once, untimed. The timed loops then format the stored records with `ZydisFormatterFormatInstruction` into a reused buffer at each instruction's address, or encode the `ZydisEncoderRequest` that `ZydisEncoderDecodedInstructionToEncoderRequest` made from them. Zydis's AT&T style is the counterpart of `format-gas-inst`. Each engine uses its default formatter options. Varcha and iced come from this crate's `varcha-c4`, built by cargo with `CARGO_INCREMENTAL=0` from `a43b44a` (rustc 1.100.1), with `VARCHA_C4_ONLY=format-intel-inst,format-gas-inst,encode-inst` and the arguments `5 200000`. Six pairs of runs alternated the two executables on performance core 6, pinned at nice -20. A fuzz campaign and a CI runner kept the efficiency cores busy, at a one-minute load of 35–59.
+
+Means of the six runs in ns per instruction, and the range of the six paired ratios:
+
+| Stream | Row | Varcha | iced | Zydis | Varcha / iced | Varcha / Zydis |
+|---|---|---:|---:|---:|---:|---:|
+| mixed | format-intel-inst | 25.8 | 32.1 | 31.1 | 0.80–0.82 | 0.82–0.85 |
+| mixed | format-gas-inst | 32.9 | 31.3 | 28.6 | 1.03–1.08 | 1.14–1.16 |
+| mixed | encode-inst | 14.9 | 13.9 | 60.4 | 1.06–1.08 | 0.24–0.25 |
+| backend | format-intel-inst | 39.5 | 50.4 | 43.9 | 0.78–0.80 | 0.86–0.94 |
+| backend | format-gas-inst | 43.7 | 52.8 | 44.4 | 0.81–0.84 | 0.91–1.06 |
+| backend | encode-inst | 25.1 | 27.5 | 82.0 | 0.91–0.92 | 0.29–0.32 |
+| cpp | format-intel-inst | 34.7 | 45.3 | 39.0 | 0.76–0.78 | 0.85–0.94 |
+| cpp | format-gas-inst | 38.4 | 45.6 | 39.1 | 0.83–0.86 | 0.92–1.06 |
+| cpp | encode-inst | 20.1 | 20.5 | 72.8 | 0.97–0.99 | 0.26–0.29 |
+| holdout | format-intel-inst | 40.6 | 50.2 | 44.4 | 0.80–0.82 | 0.88–0.96 |
+| holdout | format-gas-inst | 44.3 | 52.5 | 44.3 | 0.84–0.85 | 0.96–1.07 |
+| holdout | encode-inst | 24.9 | 27.6 | 85.4 | 0.87–0.92 | 0.28–0.31 |
+
+- **Intel formatting** from packed records is below Zydis on all four streams.
+- **GAS formatting** is 1.14–1.16× Zydis's AT&T style on the mixed stream. In these runs it is also 1.03–1.08× iced there, against 0.97–0.98 on Windows. On the large streams the paired ratios straddle 1.0, at 0.91–1.07.
+- **Encoding** costs 0.24–0.32× Zydis. Zydis's encoder takes 60–85 ns per instruction from its stored requests, 2.8–4.4× iced.
+
+Zydis's records are much larger than the other two engines'. Its formatter reads a 352-byte `ZydisDecodedInstruction` plus 80 bytes per visible operand, and its encoder a 400-byte request. Varcha reads a 48-byte `x86::Inst` with its source bytes, and iced a 40-byte record. On the three large streams Zydis's records exceed the 30 MB L3 cache, and its times varied by 7–16% between runs, against 1–6% for Varcha and iced. Its fastest run had the lowest load. Zydis's large-stream figures are therefore less certain than the others, and the GAS comparison there is open within that spread.
+
+Before timing, Zydis had to decode every saved boundary of the four streams, and it did. It also had to format every instruction in both styles. Its encoder reproduced 302,870 of the 304,080 instructions byte for byte. The other 1,210 decode back, at the same address, to the same encoder request, Intel text and absolute targets. 1,157 of these are padding NOPs (`0F 1F /0`) that it re-encodes with the reserved-NOP opcode `0F 19`, shorter displacements and fewer prefixes. 39 are `66 90` re-encoded as `90`, 13 a redundant REX.W on an indirect `jmp`, and 1 a zero 32-bit displacement. The [Zydis README](../zydis/README.md#formatting-and-encoding-for-gate-c4) lists them.
+
+Zydis has no counterpart for the other two gate rows. Its operand actions and flag effects come out of `ZydisDecoderDecodeFull` itself, so instruction information has no separate query to time after decoding. Zydis also has no block relocation. `ZydisEncoderEncodeInstructionAbsolute` re-encodes one instruction at a new address, but it does not lay out a block or adjust branches within one.
+
 ## Third round, 14 December 2026
 
 The second formatting round left Fast at 1.05–1.40× iced and GAS at 0.97–1.16×. Encoding was 1.40–1.52× and relocation 1.06–1.36×. A sampling profiler found the costs this time. It was a local scratch tool, not part of the repository: a thread that suspends the timed thread every millisecond, records its instruction pointer and maps the samples to inlined source lines with `llvm-symbolizer`. [`c4-probe`](src/bin/c4-probe.rs) times the pieces: `touch`, `mnemonic` and operand reads alone; single instructions of each operand shape repeated without misprediction (`single-fast`, `single-gas`, `single-intel`); and, with `VARCHA_PROBE_SORTED=1`, the backend stream sorted by form.

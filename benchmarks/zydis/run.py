@@ -60,7 +60,8 @@ def version(header, name):
 
 def source_tree(zydis, zycore):
     # A local checkout is compiled in place and never written to. Record its
-    # commit, version, a source digest and whether tracked files differ.
+    # commit, version, a source digest and whether tracked files differ, but
+    # not its local path.
     provenance = []
     for name, tree, header, macro in (
             ("zydis", zydis, "include/Zydis/Zydis.h", "ZYDIS_VERSION"),
@@ -72,8 +73,7 @@ def source_tree(zydis, zycore):
             for path in sorted(files, key=lambda p: p.relative_to(tree).as_posix()):
                 digest.update(path.relative_to(tree).as_posix().encode() + b"\0")
                 digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
-        provenance += [(name + "_tree", tree.as_posix()),
-                       (name + "_commit", git(tree, "rev-parse", "HEAD")),
+        provenance += [(name + "_commit", git(tree, "rev-parse", "HEAD")),
                        (name + "_version", version(tree / header, macro)),
                        (name + "_source_sha256", digest.hexdigest()),
                        (name + "_modified_files",
