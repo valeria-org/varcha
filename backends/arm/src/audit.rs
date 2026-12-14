@@ -56,6 +56,8 @@ pub enum Source {
     FpControls,
     /// [simd::saturation]: FPSR.QC.
     Saturation,
+    /// [simd::streaming]: Streaming SVE mode legality.
+    Streaming,
     /// [load::effects], which also covers atomic, ordered, LSUI and RCW
     /// transfers and floating-point atomics.
     Load,
@@ -71,6 +73,10 @@ pub enum Source {
     Sve,
     /// [sme::info], including [sme::Info::transition] for SMSTART and SMSTOP.
     Sme,
+    /// [sve::fp_controls].
+    SveFp,
+    /// [sme::fp_controls].
+    SmeFp,
     /// [apple::operation] and [apple::AmxOp::effects].
     Apple,
 }
@@ -84,6 +90,7 @@ impl Source {
             Self::Simd => "simd",
             Self::FpControls => "fp_controls",
             Self::Saturation => "saturation",
+            Self::Streaming => "streaming",
             Self::Load => "load",
             Self::FpAtomic => "fpatomic",
             Self::Mops => "mops",
@@ -91,6 +98,8 @@ impl Source {
             Self::Pauth => "pauth",
             Self::Sve => "sve",
             Self::Sme => "sme",
+            Self::SveFp => "sve_fp_controls",
+            Self::SmeFp => "sme_fp_controls",
             Self::Apple => "apple",
         }
     }
@@ -110,12 +119,18 @@ pub enum Gap {
     /// such as CHKFEAT on X16 and ESB on DISR_EL1. [pauth::info] resolves
     /// only the pointer authentication selectors of this form.
     Hint,
-    /// FPCR use and FPSR updates of SVE floating-point instructions.
+    /// FPCR use and FPSR updates of SVE floating-point forms whose element
+    /// semantics [sve::fp_controls] does not classify: BF16 arithmetic
+    /// without widening, BF16 to FP8 narrowing and FLOGB.
     SveFpStatus,
-    /// FPCR use and FPSR updates of SME floating-point instructions.
+    /// FPCR use and FPSR updates of SME floating-point forms that
+    /// [sme::fp_controls] does not classify: BF16 outer products and BF16
+    /// arithmetic without widening.
     SmeFpStatus,
-    /// Advanced SIMD legality in Streaming SVE mode. It depends on the
-    /// individual instruction, FEAT_SME_FA64 enablement and SME2.2.
+    /// Streaming SVE mode legality of SMOV, UMOV, the scalar Advanced SIMD
+    /// conversions, FMULX and reciprocal operations, the FEAT_FPRCVT
+    /// conversions and the SIMD&FP forms of LSFE, LRCPC3 and LSUI
+    /// transfers. See [simd::streaming].
     StreamingLegality,
     /// Floating-point controls and exceptions of Apple AMX operations.
     Vendor,
@@ -257,6 +272,8 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
     if let Some(info) = sme::info(i) {
         let fp_status = if info.state_written != 0 {
             Known(Source::Sme)
+        } else if sme::fp_controls(i).is_some() {
+            Known(Source::SmeFp)
         } else if floating(i.mnemonic) {
             Unknown(Gap::SmeFpStatus)
         } else {
@@ -280,7 +297,9 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             registers: Known(Source::Sve),
             memory: memory(Source::Sve),
             flags,
-            fp_status: if floating(i.mnemonic) {
+            fp_status: if sve::fp_controls(i).is_some() {
+                Known(Source::SveFp)
+            } else if floating(i.mnemonic) {
                 Unknown(Gap::SveFpStatus)
             } else {
                 Absent
@@ -361,8 +380,6 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
     }
     // SIMD&FP register effects, including FP and SIMD transfers.
     if simd::effects(i).is_some() {
-        let scalar = simd::scalar::info(i).is_some();
-        let fp_transfer = a64::fp_transfer(i) && !a64::fp_structure(i.code);
         let fp_status = if simd::fp_controls(i).is_some() {
             Known(Source::FpControls)
         } else if simd::saturation(i).is_some() {
@@ -375,10 +392,10 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             memory: memory(Source::Load),
             flags,
             fp_status,
-            matrix: if scalar || fp_transfer {
-                Absent
-            } else {
-                Unknown(Gap::StreamingLegality)
+            matrix: match simd::streaming(i) {
+                Some(simd::Streaming::Legal) => Absent,
+                Some(simd::Streaming::RequiresFa64) => Known(Source::Streaming),
+                None => Unknown(Gap::StreamingLegality),
             },
             ..NONE
         });

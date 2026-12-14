@@ -20,12 +20,13 @@ const FULL: Profile = A64
     .with_options(0xffff_1fff_fcff_ffc8 | APPLE_M1_SYS | APPLE_AMX)
     .with_extensions(0x7fff_c03f_ffff_ffff);
 
-const SOURCES: [Source; 13] = [
+const SOURCES: [Source; 16] = [
     Source::Operands,
     Source::Scalar64,
     Source::Simd,
     Source::FpControls,
     Source::Saturation,
+    Source::Streaming,
     Source::Load,
     Source::FpAtomic,
     Source::Mops,
@@ -33,6 +34,8 @@ const SOURCES: [Source; 13] = [
     Source::Pauth,
     Source::Sve,
     Source::Sme,
+    Source::SveFp,
+    Source::SmeFp,
     Source::Apple,
 ];
 const GAPS: [Gap; 7] = [
@@ -257,8 +260,13 @@ fn facts(i: &Instruction<'_>) -> Facts {
             f.fpexc = Some(false);
             f.fpmr = Some(false);
         }
-        Coverage::Known(Source::FpControls) => {
-            let c = simd::fp_controls(i).unwrap();
+        Coverage::Known(source @ (Source::FpControls | Source::SveFp | Source::SmeFp)) => {
+            let c = match source {
+                Source::SveFp => sve::fp_controls(i),
+                Source::SmeFp => sme::fp_controls(i),
+                _ => simd::fp_controls(i),
+            }
+            .unwrap();
             f.fpcr = Some(c.fpcr_read != simd::scalar::FpcrRead::None);
             f.fpexc = Some(c.fpsr_may_set != Some(0));
             f.fpmr = Some(c.fpmr_read != 0);
@@ -398,6 +406,7 @@ fn llvm_implicit_state() {
     let mut tally = [[0usize; 3]; 9];
     let mut differences: std::collections::BTreeMap<String, (usize, u32)> = Default::default();
     let mut unnamed = 0;
+    let mut streaming: std::collections::BTreeMap<(&str, String), usize> = Default::default();
     for (&w, line) in words.iter().zip(&lines) {
         let f: Vec<&str> = line.split(' ').collect();
         assert_eq!(u32::from_str_radix(f[0], 16).unwrap(), w);
@@ -426,6 +435,23 @@ fn llvm_implicit_state() {
             (v.load, bit(f[4])),
             (v.store, bit(f[5])),
         ];
+        // Streaming SVE legality of SIMD&FP forms against LLVM predicates.
+        let ours = match simd::streaming(&i) {
+            Some(simd::Streaming::Legal) => "legal",
+            Some(simd::Streaming::RequiresFa64) => "fa64",
+            None if simd::effects(&i).is_some() => "unresolved",
+            None => "",
+        };
+        if !ours.is_empty() {
+            *streaming.entry((ours, f[7].to_owned())).or_default() += 1;
+            // LLVM's NEON predicate marks Advanced SIMD that needs FA64 in
+            // Streaming SVE mode. Its streaming-safe and scalar FP
+            // predicates mark legal instructions. Neither may contradict.
+            assert!(
+                !matches!((ours, f[7]), ("legal", "neon") | ("fa64", "safe" | "fp")),
+                "{line} {ours}"
+            );
+        }
         for (k, (ours, theirs)) in pairs.into_iter().enumerate() {
             let (Some(ours), Some(theirs)) = (ours, theirs) else {
                 continue;
@@ -454,6 +480,7 @@ fn llvm_implicit_state() {
             .insert(f[3].to_owned());
     }
     println!("{} words, {unnamed} without an LLVM opcode", words.len());
+    println!("streaming (varcha, llvm): {streaming:?}");
     for (name, t) in names.iter().zip(tally) {
         println!(
             "{name}: agree {} varcha-only {} llvm-only {}",
@@ -473,14 +500,31 @@ fn llvm_implicit_state() {
     assert_eq!(actual.len(), reviewed.len());
     if std::env::var_os("VARCHA_AARCHMRS").is_some() {
         assert_eq!((words.len(), unnamed), (50567, 567));
+        let counts: Vec<_> = streaming
+            .iter()
+            .map(|((a, b), n)| (*a, b.as_str(), *n))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("fa64", "-", 845),
+                ("fa64", "neon", 7429),
+                ("legal", "-", 882),
+                ("legal", "fp", 2560),
+                ("legal", "safe", 12),
+                ("unresolved", "-", 1440),
+                ("unresolved", "neon", 916),
+                ("unresolved", "safe", 468),
+            ]
+        );
         assert_eq!(
             tally,
             [
                 [49913, 26, 61],
                 [49968, 4, 28],
-                [41404, 1768, 20],
-                [42967, 134, 91],
-                [43192, 0, 0],
+                [42845, 6110, 20],
+                [46341, 2411, 223],
+                [48975, 0, 0],
                 [50000, 0, 0],
                 [50000, 0, 0],
                 [20735, 0, 962],
@@ -493,32 +537,51 @@ fn llvm_implicit_state() {
 /// Reviewed differences from LLVM 21.1.0, by property and the side that
 /// reports the fact. See EFFECTS.md for the Arm rule behind each class.
 const REVIEWED: [(&str, &str); 10] = [
-    ("fp-exceptions llvm", "fdot scvtf sqdmulh sqrdmulh ucvtf"),
+    (
+        "fp-exceptions llvm",
+        "bfdot bfmmla fdot scvtf sqdmulh sqrdmulh ucvtf",
+    ),
     (
         "fp-exceptions varcha",
-        "bf1cvtl bf1cvtl2 bf2cvtl bf2cvtl2 f1cvtl f1cvtl2 f2cvtl f2cvtl2 fcvtn fcvtn2 fcvtzs fcvtzu scvtf ucvtf",
+        concat!(
+            "bf1cvt bf1cvtl bf1cvtl2 bf1cvtlt bf2cvt bf2cvtl bf2cvtl2 bf2cvtlt bfcvt bfcvtn ",
+            "bfmlal bfmlsl f1cvt f1cvtl f1cvtl2 f1cvtlt f2cvt f2cvtl f2cvtl2 f2cvtlt fadd ",
+            "famax famin fclamp fcvt fcvtl fcvtn fcvtn2 fcvtnb fcvtnt fcvtzs fcvtzu fdot fmax ",
+            "fmaxnm fmin fminnm fmla fmlal fmls fmlsl fmop4a fmop4s fmopa fmops fmul frinta ",
+            "frintm frintn frintp fscale fsub ftmopa fvdot scvtf ucvtf"
+        ),
     ),
     ("fpcr-read llvm", "sqdmulh sqrdmulh"),
     (
         "fpcr-read varcha",
         concat!(
-            "bfdot bfmmla fabs fccmp fccmpe fcvtzs fcvtzu fneg ldbfadd ldbfadda ldbfaddal ",
-            "ldbfaddl ldbfmax ldbfmaxa ldbfmaxal ldbfmaxl ldbfmaxnm ldbfmaxnma ldbfmaxnmal ",
-            "ldbfmaxnml ldbfmin ldbfmina ldbfminal ldbfminl ldbfminnm ldbfminnma ldbfminnmal ",
-            "ldbfminnml ldfadd ldfadda ldfaddal ldfaddl ldfmax ldfmaxa ldfmaxal ldfmaxl ldfmaxnm ",
-            "ldfmaxnma ldfmaxnmal ldfmaxnml ldfmin ldfmina ldfminal ldfminl ldfminnm ldfminnma ",
-            "ldfminnmal ldfminnml scvtf stbfadd stbfaddl stbfmax stbfmaxl stbfmaxnm stbfmaxnml ",
-            "stbfmin stbfminl stbfminnm stbfminnml stfadd stfaddl stfmax stfmaxl stfmaxnm ",
-            "stfmaxnml stfmin stfminl stfminnm stfminnml ucvtf"
+            "bfcvt bfcvtn bfcvtnt bfdot bfmlal bfmlalb bfmlalt bfmlsl bfmlslb bfmlslt bfmmla ",
+            "bfvdot fabd fabs facge facgt fadd fadda faddp faddqv faddv famax famin fcadd ",
+            "fccmp fccmpe fclamp fcmeq fcmge fcmgt fcmla fcmle fcmlt fcmne fcmuo fcvt fcvtl ",
+            "fcvtlt fcvtn fcvtnt fcvtx fcvtxnt fcvtzs fcvtzu fdiv fdivr fdot fmad fmax fmaxnm ",
+            "fmaxnmp fmaxnmqv fmaxnmv fmaxp fmaxqv fmaxv fmin fminnm fminnmp fminnmqv fminnmv ",
+            "fminp fminqv fminv fmla fmlal fmlalb fmlalt fmls fmlsl fmlslb fmlslt fmmla fmopa ",
+            "fmops fmsb fmul fmulx fneg fnmad fnmla fnmls fnmsb frecpe frecps frecpx frint32x ",
+            "frint32z frint64x frint64z frinta frinti frintm frintn frintp frintx frintz ",
+            "frsqrte frsqrts fscale fsqrt fsub fsubr ftmad ftsmul ftssel fvdot ldbfadd ",
+            "ldbfadda ldbfaddal ldbfaddl ldbfmax ldbfmaxa ldbfmaxal ldbfmaxl ldbfmaxnm ",
+            "ldbfmaxnma ldbfmaxnmal ldbfmaxnml ldbfmin ldbfmina ldbfminal ldbfminl ldbfminnm ",
+            "ldbfminnma ldbfminnmal ldbfminnml ldfadd ldfadda ldfaddal ldfaddl ldfmax ldfmaxa ",
+            "ldfmaxal ldfmaxl ldfmaxnm ldfmaxnma ldfmaxnmal ldfmaxnml ldfmin ldfmina ldfminal ",
+            "ldfminl ldfminnm ldfminnma ldfminnmal ldfminnml scvtf stbfadd stbfaddl stbfmax ",
+            "stbfmaxl stbfmaxnm stbfmaxnml stbfmin stbfminl stbfminnm stbfminnml stfadd ",
+            "stfaddl stfmax stfmaxl stfmaxnm stfmaxnml stfmin stfminl stfminnm stfminnml ",
+            "ucvtf"
         ),
     ),
     (
         "load llvm",
         concat!(
             "bf1cvt bf1cvtl bf1cvtl2 bf1cvtlt bf2cvt bf2cvtl bf2cvtl2 bf2cvtlt bfcvt bfcvtn ",
-            "clrex f1cvt f1cvtl f1cvtl2 f1cvtlt f2cvt f2cvtl f2cvtl2 f2cvtlt fcvt fcvtn fcvtn2 ",
-            "fcvtnb fcvtnt fdot fmlalb fmlallbb fmlallbt fmlalltb fmlalltt fmlalt hint mov movaz ",
-            "nop sev sevl stltxr stlxp stlxr stlxrb stlxrh stxp stxr stxrb stxrh wfe wfi yield"
+            "clrex f1cvt f1cvtl f1cvtl2 f1cvtlt f2cvt f2cvtl f2cvtl2 f2cvtlt fcvt fcvtn ",
+            "fcvtn2 fcvtnb fcvtnt fdot fmlalb fmlallbb fmlallbt fmlalltb fmlalltt fmlalt hint ",
+            "mov movaz nop sev sevl stltxr stlxp stlxr stlxrb stlxrh stxp stxr stxrb stxrh ",
+            "wfe wfi yield"
         ),
     ),
     (
@@ -531,8 +594,102 @@ const REVIEWED: [(&str, &str); 10] = [
     (
         "store llvm",
         concat!(
-            "clrex hint ldatxr ldaxp ldaxr ldaxrb ldaxrh ldxp ldxr ldxrb ldxrh nop sev sevl wfe ",
-            "wfi yield"
+            "clrex hint ldatxr ldaxp ldaxr ldaxrb ldaxrh ldxp ldxr ldxrb ldxrh nop sev sevl ",
+            "wfe wfi yield"
         ),
     ),
 ];
+
+/// Observed FPSR exception flags of SVE floating-point words on QEMU TCG
+/// must lie within `sve::fp_controls`. Uses every ledger representative
+/// and, with VARCHA_AARCHMRS set, every inventory word whose FP status
+/// comes from that query.
+#[test]
+#[ignore = "requires qemu-system-aarch64, llvm-mc and ld.lld on PATH"]
+fn qemu_sve_fp_status() {
+    let mut words: Vec<u32> = ledger().values().map(|e| e.word).collect();
+    words.extend(inventory_words());
+    words.sort_unstable();
+    words.dedup();
+    let words: Vec<u32> = words
+        .into_iter()
+        .filter(|w| {
+            let bytes = w.to_le_bytes();
+            let (i, _) = decode(FULL, &bytes, 0, State::default(), true).unwrap();
+            audit(&i).unwrap().fp_status == Coverage::Known(Source::SveFp)
+        })
+        .collect();
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/a64_inventory/qemu_scalable.py");
+    let mut child = std::process::Command::new("python")
+        .args(["-I", "-B"])
+        .arg(script)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input: String = words.iter().map(|w| format!("{w:08x}\n")).collect();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        stdin.write_all(input.as_bytes())
+    });
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut observed: HashMap<u32, u8> = HashMap::new();
+    let (mut runs, mut undefined) = (0, std::collections::BTreeSet::new());
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let f: Vec<&str> = line.split(' ').collect();
+        let w = u32::from_str_radix(f[0], 16).unwrap();
+        if f[2] == "undefined" {
+            undefined.insert(w);
+            continue;
+        }
+        let flags: u8 = f[2].parse().unwrap();
+        let bytes = w.to_le_bytes();
+        let (i, _) = decode(FULL, &bytes, 0, State::default(), true).unwrap();
+        let predicted = sve::fp_controls(&i).unwrap().fpsr_may_set.unwrap();
+        assert_eq!(
+            flags & !predicted,
+            0,
+            "{line} {} predicted {predicted:02x}",
+            i.mnemonic
+        );
+        *observed.entry(w).or_default() |= flags;
+        runs += 1;
+    }
+    let mut exact = 0;
+    let mut forms = std::collections::BTreeSet::new();
+    for (&w, &flags) in &observed {
+        let bytes = w.to_le_bytes();
+        let (i, _) = decode(FULL, &bytes, 0, State::default(), true).unwrap();
+        exact += usize::from(flags == sve::fp_controls(&i).unwrap().fpsr_may_set.unwrap());
+        forms.insert(i.code);
+    }
+    println!(
+        "{} words, {} executed in {} forms, {} undefined on QEMU, {runs} runs, {exact} reached every predicted flag",
+        words.len(),
+        observed.len(),
+        forms.len(),
+        undefined.len()
+    );
+    if std::env::var_os("VARCHA_AARCHMRS").is_some() {
+        assert_eq!(
+            (
+                words.len(),
+                observed.len(),
+                forms.len(),
+                undefined.len(),
+                runs,
+                exact
+            ),
+            (3137, 2289, 365, 848, 109872, 1208)
+        );
+    }
+}

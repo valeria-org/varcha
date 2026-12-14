@@ -6,6 +6,8 @@ use Operand::Signed;
 pub mod extra;
 mod float;
 pub mod fp;
+pub(crate) mod fpstatus;
+pub use fpstatus::fp_controls;
 mod gather;
 pub use gather::VectorAddress;
 mod integer;

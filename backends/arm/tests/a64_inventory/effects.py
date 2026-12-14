@@ -5,10 +5,13 @@ opcode of each word. The TableGen records of the same release supply the
 opcode's implicit definitions and uses (NZCV, FPCR, FPMR, FFR), mayLoad,
 mayStore and mayRaiseFPException. Prints one line per word:
 
-    word opcode defs uses load store fpexc
+    word opcode defs uses load store fpexc stream
 
 Lists are comma separated, `-` when empty. Unset TableGen bits print `?`.
-Words LLVM cannot disassemble print `- - - - ? ? ?`. No Varcha code runs.
+`stream` classifies the instruction predicates: `safe` for Advanced SIMD
+that LLVM permits in Streaming SVE mode, `neon` for other Advanced SIMD,
+`fp` for scalar floating point and `-` otherwise. Words LLVM cannot
+disassemble print `- - - - ? ? ? -`. No Varcha code runs.
 
 Generate the records once from the LLVM 21.1.0 sources:
 
@@ -53,13 +56,18 @@ def main(records):
     for w in words:
         op = names.get(w)
         if op is None:
-            print(f"{w:08x} - - - ? ? ?")
+            print(f"{w:08x} - - - ? ? ? -")
             continue
         r = data[op]
         defs = [d["def"] for d in r.get("Defs", []) if d["def"] in STATE]
         uses = [u["def"] for u in r.get("Uses", []) if u["def"] in STATE]
+        predicates = {p["def"] for p in r.get("Predicates", [])}
+        stream = ("safe" if "HasNEONandIsStreamingSafe" in predicates else
+                  "neon" if "HasNEON" in predicates else
+                  "fp" if "HasFPARMv8" in predicates else "-")
         print(f"{w:08x} {op} {','.join(defs) or '-'} {','.join(uses) or '-'} "
-              f"{bit(r.get('mayLoad'))} {bit(r.get('mayStore'))} {bit(r.get('mayRaiseFPException'))}")
+              f"{bit(r.get('mayLoad'))} {bit(r.get('mayStore'))} "
+              f"{bit(r.get('mayRaiseFPException'))} {stream}")
 
 
 if __name__ == "__main__":
