@@ -590,10 +590,13 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
     let status = STATUS | AC | DF | IF;
     match fixed01_op(i) {
         Some(Enclv | Encls | Enclu | Vmfunc | Pvalidate) => e.written = STATUS,
-        Some(Vmcall | Vmlaunch | Vmresume | Vmxoff | Seamret) => {
+        Some(Vmcall | Vmxoff | Seamret) => {
             e.written = CF | ZF;
             e.cleared = STATUS & !(CF | ZF);
         }
+        // VMfail writes CF or ZF and clears the other status flags. A VM
+        // entry loads RFLAGS from the guest-state area (SDM Vol. 3C 27.3.2.3).
+        Some(Vmlaunch | Vmresume) => e.written = status,
         Some(Pconfig | Pbndkb | Seamops) => {
             e.written = ZF;
             e.cleared = STATUS & !ZF;
@@ -608,7 +611,12 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
         Some(Erets | Eretu) => e.written = status,
         Some(Uiret) => e.written = status & !IF,
         Some(Skinit) => e.cleared = status,
-        Some(Vmrun) => e.read = status,
+        // VMRUN saves the host RFLAGS and loads the guest RFLAGS from the
+        // VMCB (AMD APM Vol. 2 15.5.1).
+        Some(Vmrun) => {
+            e.read = status;
+            e.written = status;
+        }
         Some(Saveprevssp) => e.read = CF,
         _ => {}
     }

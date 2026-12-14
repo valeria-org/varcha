@@ -478,3 +478,23 @@ fn hidden_status_controls_do_not_access_data_memory() {
         assert_eq!(u.summary.unknown, 0, "{raw:02x?}");
     }
 }
+
+#[test]
+fn vex_gather_destination_and_zero_count_double_shift() {
+    // VPGATHERDD xmm2, [rcx + xmm4*4 + 1], xmm6 keeps masked-off elements
+    // and clears the bits above the vector length.
+    let g = info(&[0xc4, 0xe2, 0x49, 0x90, 0x54, 0xa1, 0x01]);
+    let xmm2 = R::xmm(2).unwrap();
+    let dst: Vec<_> = g.regs.iter().filter(|e| e.operand == Some(0)).collect();
+    assert_eq!(dst.len(), 2, "{g:?}");
+    assert_eq!((dst[0].register, dst[0].access), (xmm2, ConditionalRead));
+    assert_eq!((dst[1].register, dst[1].access), (xmm2, Write));
+    assert_eq!(dst[1].zero_extends_to, R::zmm(2).ok());
+    assert_eq!(g.reg(R::xmm(6).unwrap(), ReadWrite).operand, Some(2));
+    // SHLD esi, ecx, 0 performs no operation. A count of one writes.
+    let zero = info(&[0x0f, 0xa4, 0xce, 0x00]);
+    assert_eq!(zero.reg(R::ESI, Read).operand, Some(0));
+    assert_eq!(zero.summary.effects.writes, 0);
+    let one = info(&[0x0f, 0xa4, 0xce, 0x01]);
+    assert_eq!(one.reg(R::ESI, ReadWrite).zero_extends_to, Some(R::RSI));
+}

@@ -191,6 +191,18 @@ fn v_info(s: &Stream<'_>) -> u64 {
     }
     sum
 }
+/// A full `usage_inst` visit on packed records. Its summary holds the
+/// effects of `analyze_inst`. See c4-info for the breakdown.
+fn p_info(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let u = x86::usage_inst(i, x86::DEFAULT, |u| {
+            black_box(u);
+        });
+        sum = sum.wrapping_add(u.map_or(1, |u| u64::from(u.effects.written) ^ u64::from(u.effects.read)));
+    }
+    sum
+}
 fn i_info(s: &Stream<'_>) -> u64 {
     let mut f = InstructionInfoFactory::new();
     let mut sum = 0u64;
@@ -228,9 +240,10 @@ fn main() {
     let names = ["mixed", "backend", "cpp", "holdout"];
     let data: Vec<_> = names.iter().map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap()).collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
-    let pairs: [(&str, Job, Job); 3] = [
+    let pairs: [(&str, Job, Job); 4] = [
         ("encode", v_encode, i_encode),
         ("info", v_info, i_info),
+        ("info-inst", p_info, i_info),
         ("relocate", v_relocate, i_relocate),
     ];
     // VARCHA_C4_ONLY=encode,relocate restricts the run to the named operations.

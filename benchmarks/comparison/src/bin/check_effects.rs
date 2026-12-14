@@ -778,6 +778,24 @@ const CLASSES: &[ClassInfo] = &[
         basis: "Zhaoxin PadLock reference: XRNG2 takes its controls in AX/DX and reports through DX; iced models the VIA alternate XSTORE (EDX read, EAX written).",
     },
     ClassInfo {
+        id: "flags/interrupt",
+        title: "INT n/INT1/INT3/INTO: iced reports no RFLAGS use, Varcha reads the flags image and may clear IF (and AC in 16-bit code)",
+        right: "Varcha",
+        basis: "SDM Vol. 2A INT n/INTO/INT3/INT1: the processor pushes (E)FLAGS; delivery through an interrupt gate clears IF, a trap gate keeps it, and real-address-mode delivery also clears AC. TF, NT, RF and VM are outside the tracked set.",
+    },
+    ClassInfo {
+        id: "flags/vm-entry",
+        title: "VMLAUNCH/VMRESUME/VMRUN: Varcha writes every tracked flag (guest RFLAGS), iced lists the VMfail constants or reads only",
+        right: "Varcha",
+        basis: "SDM Vol. 3C 27.3.2.3: VM entry loads RFLAGS from the guest-state area, VMfail writes CF or ZF; AMD APM Vol. 2 sec. 15.5.1: VMRUN saves the host RFLAGS and loads the guest RFLAGS from the VMCB.",
+    },
+    ClassInfo {
+        id: "regs/vex-gather-dest",
+        title: "VEX gathers: iced reads the destination, Varcha reads it conditionally and writes it",
+        right: "Varcha",
+        basis: "SDM Vol. 2C VGATHERDPS/VPGATHERDD etc.: elements whose mask bit is clear keep their destination value, and the bits above the vector length are always cleared.",
+    },
+    ClassInfo {
         id: "mem/vex-gather",
         title: "VEX gathers: iced memory read, Varcha conditional read",
         right: "Varcha",
@@ -849,6 +867,11 @@ fn classify(mode: u32, m: &str, a: &Atom) -> Option<&'static str> {
                     "flags/double-shift-cl"
                 }
                 "syscall" | "sysret" if mode != 64 => "flags/syscall-legacy",
+                "int" | "int1" | "int3" | "into" if matches!(pair, ("-", "r" | "r0")) => {
+                    "flags/interrupt"
+                }
+                "vmlaunch" | "vmresume" if matches!(pair, ("-" | "0", "w")) => "flags/vm-entry",
+                "vmrun" if pair == ("r", "rw") => "flags/vm-entry",
                 _ => return None,
             }
         }
@@ -872,6 +895,9 @@ fn classify(mode: u32, m: &str, a: &Atom) -> Option<&'static str> {
                 "rsm" if only && *varcha == Rw::new(0, 2) => "regs/rsm-state",
                 "vmlaunch" | "vmresume" if only && *varcha == Rw::new(0, 1) => "regs/vm-entry",
                 "vmrun" if varcha.write == 1 => "regs/vmrun",
+                _ if gather && *iced == Rw::new(2, 0) && *varcha == Rw::new(1, 0) => {
+                    "regs/vex-gather-dest"
+                }
                 "skinit" if name == "cr0" => "regs/skinit-cr0",
                 _ if (m.starts_with("xsave") && *varcha == Rw::new(1, 0)
                     || m.starts_with("xrstor") && *varcha == Rw::new(0, 1))

@@ -17,7 +17,7 @@ cargo run --frozen --release --manifest-path benchmarks/comparison/Cargo.toml --
     --bin check_llvm_x86 -- target/llvm/inventory.tsv
 ```
 
-The JSON dump has SHA-256 `b9bff4ed…62be2c14a` and the resulting TSV for all three modes `0b33a238…d9b5edff0`. `--xed` is optional and uses the [XED adapter](../../tools/xed_inventory.c) with chip `ALL`.
+The JSON dump has SHA-256 `b9bff4ed…62be2c14a` and the resulting TSV for all three modes `0b33a238…d9b5edff0`. `--xed` runs the [XED adapter](../../tools/xed_inventory.c) with chip `ALL`. The comparison needs that column, because XED arbitrates several ledger categories: without it, those rows stay unexplained and the check fails. The generator covers all three modes by default. On 14 December the regenerated TSV matched the hash above and the check passed on the merged tree.
 
 ## Method
 
