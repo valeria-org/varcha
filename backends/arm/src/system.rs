@@ -99,7 +99,7 @@ impl Register {
     }
 }
 /// NZCV, the condition flags (S3_3_C4_C2_0).
-pub const FLAGS: Register = Register(0xda10);
+pub const NZCV: Register = Register(0xda10);
 /// RNDR, a random number (FEAT_RNG). Named only for reads.
 pub const RNDR: Register = Register(0xd920);
 /// RNDRRS, a reseeded random number (FEAT_RNG). Named only for reads.
@@ -305,17 +305,17 @@ pub(crate) fn decode64(i: &mut Instruction<'_>, w: u32) -> bool {
         } else {
             set(i, MSR, "msr", &[Reg(id), rt], 2, 1)
         }
-        if id == FLAGS.id() {
+        if id == NZCV.id() {
             if read {
-                i.effects.read = NZCV
+                i.effects.read = crate::NZCV
             } else {
-                i.effects.written = NZCV
+                i.effects.written = crate::NZCV
             }
         } else if read && matches!(Register(id), RNDR | RNDRRS) {
             // On completion the result is 0000 for success or 0100 for
             // failure. This also applies if Xt is the zero register.
-            i.effects.written = Z;
-            i.effects.cleared = N | C | V;
+            i.effects.written = ZF;
+            i.effects.cleared = NF | CF | VF;
         }
     } else if matches!(w & 0xfff8_0000, SYS | SYSL) {
         let op1 = Imm((w >> 16 & 7).into());
@@ -339,7 +339,7 @@ pub(crate) fn decode64(i: &mut Instruction<'_>, w: u32) -> bool {
     } else if matches!(w, ERET | DRPS) {
         set(i, w, if w == ERET { "eret" } else { "drps" }, &[], 0, 0);
         i.flow = Flow::Return;
-        i.effects.written = NZCV;
+        i.effects.written = crate::NZCV;
     } else if matches!(w & 0xffe0_001f, 0xd4a0_0001..=0xd4a0_0003) {
         set(
             i,

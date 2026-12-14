@@ -51,8 +51,8 @@ fn predicate_and_quad_effects() {
             let d = sve::info(&i).unwrap();
             assert_eq!(d.gpr_read, 1 << 7 | 1 << 29);
             assert_eq!(d.gpr_written, 0);
-            assert_eq!(i.effects.read, C);
-            assert_eq!(i.effects.written, N | V);
+            assert_eq!(i.effects.read, CF);
+            assert_eq!(i.effects.written, NF | VF);
             assert_eq!(i.effects.cleared, 0);
         }
     }

@@ -309,7 +309,7 @@ fn optional_crc_and_crypto_keep_raw_fields() {
         for (arm, thumb, feature) in [
             (0xe108404c, 0xfac8f48c, CRC32),
             (0xf3b0230c, 0xffb0230c, AES),
-            (0xf3ba63ce, 0xffba63ce, SHA2),
+            (0xf3ba63ce, 0xffba63ce, SHA256),
         ] {
             let bytes = raw(p, word(p, arm, thumb));
             let i = read(p, &bytes, false);

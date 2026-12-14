@@ -373,14 +373,14 @@ These features are opt-in. The A64 selectors follow the [Advanced SIMD instructi
 | `AES` | AESE, AESD, AESMC, AESIMC |
 | `PMULL` | PMULL and PMULL2 on 64-bit inputs |
 | `SHA1` | SHA1C, SHA1M, SHA1P, SHA1H, SHA1SU0, SHA1SU1 |
-| `SHA2` | SHA256H, SHA256H2, SHA256SU0, SHA256SU1 |
+| `SHA256` | SHA256H, SHA256H2, SHA256SU0, SHA256SU1 |
 | `SHA512` | SHA512H, SHA512H2, SHA512SU0, SHA512SU1 |
 | `SHA3` | EOR3, BCAX, RAX1, XAR |
 | `SM3` | SM3SS1, SM3TT1A/B, SM3TT2A/B, SM3PARTW1/2 |
 | `SM4` | SM4E, SM4EKEY |
 | `CRC32` | CRC32 and CRC32C with B, H, W and X inputs |
 
-`CRYPTO` combines AES, PMULL, SHA1 and SHA2. `CRYPTO_EXT` adds SHA512, SHA3, SM3 and SM4. CRC32 is a separate integer option, usable even with `NO_FP`. The polynomial byte multiply remains part of base A64 SIMD. Recognized A64 vector crypto and [CRC32 operations](A64-PROFILES.md#crc32-correction) retain their operands and effects with `available = false` if the required option is missing. Checked assembly and encoding then return `Error::Profile`. Use `crypto::operation` to identify a decoded selector and `crypto::assemble` to construct it.
+`CRYPTO` combines AES, PMULL, SHA1 and SHA256. `CRYPTO_EXT` adds SHA512, SHA3, SM3 and SM4. CRC32 is a separate integer option, usable even with `NO_FP`. The polynomial byte multiply remains part of base A64 SIMD. Recognized A64 vector crypto and [CRC32 operations](A64-PROFILES.md#crc32-correction) retain their operands and effects with `available = false` if the required option is missing. Checked assembly and encoding then return `Error::Profile`. Use `crypto::operation` to identify a decoded selector and `crypto::assemble` to construct it.
 
 ```rust
 # #[cfg(feature = "asm")]

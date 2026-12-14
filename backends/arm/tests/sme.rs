@@ -306,8 +306,8 @@ fn predicates_and_prefix() {
     let m = sme::info(&i).unwrap();
     assert_eq!(i.mnemonic, "whilelt");
     assert_eq!(i.operands(), [Reg(141), Reg(34), Reg(XZR), Imm(4)]);
-    assert_eq!(i.effects.written, N | Z | C);
-    assert_eq!(i.effects.cleared, V);
+    assert_eq!(i.effects.written, NF | ZF | CF);
+    assert_eq!(i.effects.cleared, VF);
     assert_eq!(m.predicate_written, 1 << 13);
     assert_eq!(m.gpr_read, 4);
     let m = info(0x25a0_759e);

@@ -168,7 +168,7 @@ fn flags_immediates_and_roles() {
             .effects
     };
     for cond in 0..16 {
-        let flags = [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cond / 2) as usize];
+        let flags = [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cond / 2) as usize];
         for id in [0x7a400000, 0xba400800] {
             let f = effects(id | cond << 12);
             assert_eq!(
@@ -182,14 +182,17 @@ fn flags_immediates_and_roles() {
     for mask in 0..16 {
         assert_eq!(effects(0xba00_0400 | mask).written, mask);
     }
-    assert_eq!(effects(0x3a00_080d).written, N | Z | V);
-    assert_eq!(effects(0x3a00_480d).written, N | Z | V);
-    assert_eq!(effects(0xd500_401f).read, C);
-    assert_eq!(effects(0xd500_401f).written, C);
-    assert_eq!(effects(0xd500_403f).read, C | Z);
+    assert_eq!(effects(0x3a00_080d).written, NF | ZF | VF);
+    assert_eq!(effects(0x3a00_480d).written, NF | ZF | VF);
+    assert_eq!(effects(0xd500_401f).read, CF);
+    assert_eq!(effects(0xd500_401f).written, CF);
+    assert_eq!(effects(0xd500_403f).read, CF | ZF);
     assert_eq!(effects(0xd500_403f).written, NZCV);
     let f = effects(0xd500_405f);
-    assert_eq!((f.read, f.written, f.cleared), (C | Z | V, C | Z, N | V));
+    assert_eq!(
+        (f.read, f.written, f.cleared),
+        (CF | ZF | VF, CF | ZF, NF | VF)
+    );
     assert_eq!(verify(0x91c20020), "smax x0, x1, #-128");
     assert_eq!(verify(0x11c7fc20), "umax w0, w1, #255");
     assert_eq!(

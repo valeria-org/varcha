@@ -211,8 +211,8 @@ fn reject_forbidden_operands_and_profiles() {
 fn status_effects_and_predication() {
     for (p, w, read, written, reads, writes) in [
         (A32, 0xe10f_0000, ALL, 0, 2, 1),
-        (A32, 0x114f_0000, Z, 0, 2, 1),
-        (A32, 0x1128_f000, Z, NZCV | media::Q, 2, 1),
+        (A32, 0x114f_0000, ZF, 0, 2, 1),
+        (A32, 0x1128_f000, ZF, NZCV | media::Q, 2, 1),
         (A32, 0xe16f_f000, 0, 0, 2, 1),
         (THUMB, 0xf38d_8f00, 0, ALL, 2, 1),
         (THUMB, 0xf382_8400, 0, media::GE, 2, 1),
@@ -237,7 +237,7 @@ fn status_effects_and_predication() {
     let b = raw(THUMB, 0xf381_8c00);
     let (i, s) = decode(THUMB, &b, 0, NE, true).unwrap();
     assert_eq!(s, State::default());
-    assert_eq!(i.effects.read, Z);
+    assert_eq!(i.effects.read, ZF);
     assert_eq!(i.effects.written, ALL);
     assert_eq!(condition(&i), Some(1));
     assert_eq!(predicate_state(&i), NE);

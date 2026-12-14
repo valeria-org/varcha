@@ -169,7 +169,7 @@ pub const PMULL: u64 = 256;
 /// Profile option bit for FEAT_SHA1: SHA1C, SHA1H, SHA1M, SHA1P, SHA1SU0 and SHA1SU1.
 pub const SHA1: u64 = 512;
 /// Profile option bit for FEAT_SHA256: SHA256H, SHA256H2, SHA256SU0 and SHA256SU1.
-pub const SHA2: u64 = 1024;
+pub const SHA256: u64 = 1024;
 /// Profile option bit for FEAT_SHA512: SHA512H, SHA512H2, SHA512SU0 and SHA512SU1.
 pub const SHA512: u64 = 2048;
 /// Profile option bit for FEAT_SHA3: EOR3, BCAX, RAX1 and XAR.
@@ -284,8 +284,8 @@ pub const F8F32MM: u64 = 1 << 56;
 const MIXED_EXT: u64 = LUT | FAMINMAX | FP8 | FP8DOT2 | FP8DOT4 | FP8FMA | F8F16MM | F8F32MM;
 /// Scoped A64 vendor preset. Other Arm features remain individually selectable.
 pub const APPLE_M1_MAX: Profile = A64.with_options(APPLE_M1_SYS | APPLE_AMX);
-/// The base cryptographic extensions: [`AES`], [`PMULL`], [`SHA1`] and [`SHA2`].
-pub const CRYPTO: u64 = AES | PMULL | SHA1 | SHA2;
+/// The base cryptographic extensions: [`AES`], [`PMULL`], [`SHA1`] and [`SHA256`].
+pub const CRYPTO: u64 = AES | PMULL | SHA1 | SHA256;
 /// [`CRYPTO`] with [`SHA512`], [`SHA3`], [`SM3`] and [`SM4`].
 pub const CRYPTO_EXT: u64 = CRYPTO | SHA512 | SHA3 | SM3 | SM4;
 /// Standard A64 features for LLVM 23.1.5's `apple-m1` compiler target.
@@ -332,13 +332,13 @@ pub const PC: u16 = 66;
 /// All four condition flags in the [`Effects`](varcha_core::Effects) flag masks.
 pub const NZCV: u32 = 0xf;
 /// The carry flag C in the effects flag masks.
-pub const C: u32 = 2;
+pub const CF: u32 = 2;
 /// The overflow flag V in the effects flag masks.
-pub const V: u32 = 1;
+pub const VF: u32 = 1;
 /// The zero flag Z in the effects flag masks.
-pub const Z: u32 = 4;
+pub const ZF: u32 = 4;
 /// The negative flag N in the effects flag masks.
-pub const N: u32 = 8;
+pub const NF: u32 = 8;
 /// Modifier bit: the transfer writes the updated address back to its base
 /// register, as with pre- and post-index addressing.
 pub const WRITEBACK: u64 = 1 << 8;
@@ -396,7 +396,7 @@ pub fn predicate_state(i: &Instruction<'_>) -> State {
 }
 fn pred(i: &mut Instruction<'_>, cond: u32) {
     i.modifiers |= PRED | cond as u64;
-    i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cond >> 1) as usize];
+    i.effects.read |= [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cond >> 1) as usize];
 }
 fn set<'a>(
     i: &mut Instruction<'a>,

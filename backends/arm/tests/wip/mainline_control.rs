@@ -246,7 +246,7 @@ fn all_hint_selectors_and_barrier_options() {
                 let (predicated, after) = decode(p, &raw, 0, it, true).unwrap();
                 assert_eq!(condition(&predicated), Some(0));
                 assert_eq!(after, State::default());
-                assert_eq!(predicated.effects.read & Z, Z);
+                assert_eq!(predicated.effects.read & ZF, ZF);
             }
         }
         for sel in 0x40..=0x6f {

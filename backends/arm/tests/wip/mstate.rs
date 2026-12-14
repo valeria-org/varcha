@@ -129,7 +129,7 @@ fn assignments() {
                 let (it, after) = decode(p, &raw, 0, State { a: 8, b: 0 }, true).unwrap();
                 assert_eq!(after, state);
                 assert_eq!(condition(&it), Some(0));
-                assert_ne!(it.effects.read & Z, 0);
+                assert_ne!(it.effects.read & ZF, 0);
                 assert_eq!(check_move(&it), Err(Error::Context));
                 let (built, next) = op
                     .assemble(p, 0, State { a: 8, b: 0 }, it.operands())

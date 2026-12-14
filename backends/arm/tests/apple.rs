@@ -294,7 +294,7 @@ fn apple_selector_aliases() {
         }
     }
     assert_eq!(apple::register("unknown"), None);
-    assert_eq!(system::FLAGS.name_for(p, true), Some("nzcv"));
+    assert_eq!(system::NZCV.name_for(p, true), Some("nzcv"));
     // Independent LLVM MC 21.1.0 examples with -mcpu=apple-m1.
     for (word, alias, raw) in [
         (0xd539f000u32, "mrs x0, pmcr0_el1", "mrs x0, s3_1_c15_c0_0"),

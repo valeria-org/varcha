@@ -210,7 +210,7 @@ impl Op {
                     0,
                 );
                 // bcond chooses a cache entry. It does not predicate BFCSEL itself.
-                i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize];
+                i.effects.read |= [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize];
             }
             _ if self.while_loop() => {
                 set(

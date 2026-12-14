@@ -32,13 +32,13 @@ pub const SHA1SU0: Op = Op(0x5e00_3000);
 pub const SHA1H: Op = Op(0x5e28_0800);
 /// SHA1SU1: SHA1 schedule update 1. Requires [`crate::SHA1`].
 pub const SHA1SU1: Op = Op(0x5e28_1800);
-/// SHA256H: SHA256 hash update, part 1. Requires [`crate::SHA2`].
+/// SHA256H: SHA256 hash update, part 1. Requires [`crate::SHA256`].
 pub const SHA256H: Op = Op(0x5e00_4000);
-/// SHA256H2: SHA256 hash update, part 2. Requires [`crate::SHA2`].
+/// SHA256H2: SHA256 hash update, part 2. Requires [`crate::SHA256`].
 pub const SHA256H2: Op = Op(0x5e00_5000);
-/// SHA256SU0: SHA256 schedule update 0. Requires [`crate::SHA2`].
+/// SHA256SU0: SHA256 schedule update 0. Requires [`crate::SHA256`].
 pub const SHA256SU0: Op = Op(0x5e28_2800);
-/// SHA256SU1: SHA256 schedule update 1. Requires [`crate::SHA2`].
+/// SHA256SU1: SHA256 schedule update 1. Requires [`crate::SHA256`].
 pub const SHA256SU1: Op = Op(0x5e00_6000);
 /// SHA512H: SHA512 hash update, part 1. Requires [`crate::SHA512`].
 pub const SHA512H: Op = Op(0xce60_8000);
@@ -144,7 +144,7 @@ impl Op {
             AESE | AESD | AESMC | AESIMC => AES,
             PMULL64 | PMULL2 => PMULL,
             SHA1C | SHA1P | SHA1M | SHA1H | SHA1SU0 | SHA1SU1 => SHA1,
-            SHA256H | SHA256H2 | SHA256SU0 | SHA256SU1 => SHA2,
+            SHA256H | SHA256H2 | SHA256SU0 | SHA256SU1 => SHA256,
             SHA512H | SHA512H2 | SHA512SU0 | SHA512SU1 => SHA512,
             EOR3 | BCAX | RAX1 | XAR => SHA3,
             SM3SS1 | SM3TT1A | SM3TT1B | SM3TT2A | SM3TT2B | SM3PARTW1 | SM3PARTW2 => SM3,

@@ -436,14 +436,14 @@ impl Form {
                 (1, 0)
             }
             SetFlags => {
-                i.effects.written = N | Z | V;
+                i.effects.written = NF | ZF | VF;
                 (1, 0)
             }
             Invert | ToArm | FromArm => {
                 let (read, write, clear) = match self.shape {
-                    Invert => (C, C, 0),
-                    ToArm => (Z | C, NZCV, 0),
-                    _ => (Z | C | V, Z | C, N | V),
+                    Invert => (CF, CF, 0),
+                    ToArm => (ZF | CF, NZCV, 0),
+                    _ => (ZF | CF | VF, ZF | CF, NF | VF),
                 };
                 i.effects.read = read;
                 i.effects.written = write;

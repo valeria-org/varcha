@@ -419,8 +419,8 @@ impl Layout {
         let (reads, writes) = match self {
             HighMove => (2 | (w >> 16 & 1) as u8, 1),
             Fjcvtzs => {
-                i.effects.written = Z;
-                i.effects.cleared = N | C | V;
+                i.effects.written = ZF;
+                i.effects.cleared = NF | CF | VF;
                 (2, 1)
             }
             Fused => (14, 1),

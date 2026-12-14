@@ -399,7 +399,7 @@ pub(super) fn thumb(i: &mut Instruction<'_>, w: u32, s: State) -> Result<State> 
             (op != 1) as u8,
         );
         if it == 0 || op == 1 {
-            i.effects.written = if op == 0 { N | Z } else { NZCV }
+            i.effects.written = if op == 0 { NF | ZF } else { NZCV }
         }
     } else if w & 0xf800 == 0x4800 {
         let mut mem = memory(15, 0, 32);

@@ -300,7 +300,7 @@ fn lane_and_pair_layouts() {
         );
         assert_eq!(
             (next, i.effects.read, x.p0_read),
-            (State::default(), Z, false)
+            (State::default(), ZF, false)
         );
         assert!(!x.constrained && i.available);
         assert_eq!(decode(P, &raw, 0, VPT, true), Err(Error::Context));

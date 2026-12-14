@@ -14,7 +14,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32, it: bool) -> Resu
                     return Err(Error::Context);
                 }
                 set(i, 0, "movs", &[a, b], 2, 1);
-                i.effects.written = N | Z;
+                i.effects.written = NF | ZF;
             } else {
                 let name = if it {
                     ["lsl", "lsr", "asr"]
@@ -24,7 +24,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32, it: bool) -> Resu
                 let shift = if amount == 0 { 32 } else { amount };
                 set(i, w & 0xf800, name[op], &[a, b, Imm(shift.into())], 2, 1);
                 if !it {
-                    i.effects.written = N | Z | C
+                    i.effects.written = NF | ZF | CF
                 }
             }
         }
@@ -73,16 +73,16 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32, it: bool) -> Resu
                 ),
             }
             if matches!(op, 5 | 6) {
-                i.effects.read |= C
+                i.effects.read |= CF
             }
             if !it || test {
                 i.effects.written = match op {
                     5 | 6 | 9..=11 => NZCV,
                     2..=4 | 7 => {
-                        i.effects.read |= C;
-                        N | Z | C
+                        i.effects.read |= CF;
+                        NF | ZF | CF
                     }
-                    _ => N | Z,
+                    _ => NF | ZF,
                 }
             }
         }

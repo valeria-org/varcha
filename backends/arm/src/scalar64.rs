@@ -84,10 +84,10 @@ pub const fn condition_holds(cond: u8, nzcv: u8) -> Option<bool> {
     if cond >= 16 || nzcv >= 16 {
         return None;
     }
-    let n = nzcv & N as u8 != 0;
-    let z = nzcv & Z as u8 != 0;
-    let c = nzcv & C as u8 != 0;
-    let v = nzcv & V as u8 != 0;
+    let n = nzcv & NF as u8 != 0;
+    let z = nzcv & ZF as u8 != 0;
+    let c = nzcv & CF as u8 != 0;
+    let v = nzcv & VF as u8 != 0;
     let yes = match cond >> 1 {
         0 => z,
         1 => c,

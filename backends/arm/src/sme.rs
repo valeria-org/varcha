@@ -572,8 +572,8 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         f.writes,
     );
     if f.name.starts_with("while") {
-        i.effects.written = N | Z | C;
-        i.effects.cleared = V;
+        i.effects.written = NF | ZF | CF;
+        i.effects.cleared = VF;
     }
     Ok(())
 }

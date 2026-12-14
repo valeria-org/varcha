@@ -211,7 +211,7 @@ fn effects_and_execution_options() {
                     SetTags => (2, 3),
                 }
             );
-            let state = if op == Copy { N | C } else { C };
+            let state = if op == Copy { NF | CF } else { CF };
             if index == 0 {
                 assert_eq!((f.written, f.cleared, f.read), (state, NZCV & !state, 0));
             } else {

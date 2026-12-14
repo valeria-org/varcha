@@ -36,8 +36,8 @@ fn integer_shapes_and_control_effects() {
         (0xd434_2460, "brk", &[Imm(0xa123)], 0, 0),
         (0x5ac0_1820, "ctz", &[Reg(0), Reg(1)], 0, CSSC),
         (0xba17_846d, "rmif", &[Reg(35), Imm(47), Imm(13)], 13, FLAGM),
-        (0xd500_401f, "cfinv", &[], C, FLAGM),
-        (0x3a00_084d, "setf8", &[Reg(2)], N | Z | V, FLAGM),
+        (0xd500_401f, "cfinv", &[], CF, FLAGM),
+        (0x3a00_084d, "setf8", &[Reg(2)], NF | ZF | VF, FLAGM),
         (
             0x91cb_f820,
             "smin",

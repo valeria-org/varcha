@@ -651,7 +651,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("aes", arm::AES),
             ("pmull", arm::PMULL),
             ("sha1", arm::SHA1),
-            ("sha2", arm::SHA2),
+            ("sha256", arm::SHA256),
             ("sha512", arm::SHA512),
             ("sha3", arm::SHA3),
             ("sm3", arm::SM3),

@@ -936,11 +936,11 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         f.writes,
     );
     if f.flags {
-        i.effects.written = N | Z | C;
-        i.effects.cleared = V
+        i.effects.written = NF | ZF | CF;
+        i.effects.cleared = VF
     } else if matches!(f.name, "ctermeq" | "ctermne") {
-        i.effects.read = C;
-        i.effects.written = N | V;
+        i.effects.read = CF;
+        i.effects.written = NF | VF;
     }
     Ok(())
 }

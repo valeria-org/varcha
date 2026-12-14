@@ -218,9 +218,9 @@ fn three_hints_and_all_address_roles() {
 #[test]
 fn shifter_carry_pc_and_m_profile() {
     for (word, _name, c) in [
-        (0xf652_f060, "pli [r2, -r0, rrx]", C),
-        (0xf752_f060, "pld [r2, -r0, rrx]", C),
-        (0xf712_f060, "pldw [r2, -r0, rrx]", C),
+        (0xf652_f060, "pli [r2, -r0, rrx]", CF),
+        (0xf752_f060, "pld [r2, -r0, rrx]", CF),
+        (0xf712_f060, "pldw [r2, -r0, rrx]", CF),
         (0xf712_f420, "pldw [r2, -r0, lsr #8]", 0),
         (0xf752_f040, "pld [r2, -r0, asr #32]", 0),
         (0xf652_f020, "pli [r2, -r0, lsr #32]", 0),
@@ -277,7 +277,7 @@ fn hints_are_it_members() {
         (condition(&a), condition(&b), next),
         (Some(0), Some(1), State::default())
     );
-    assert_eq!((a.effects.read, b.effects.read), (Z, Z));
+    assert_eq!((a.effects.read, b.effects.read), (ZF, ZF));
     assert_eq!(check_move(&a), Err(Error::Context));
     assert_eq!(
         decode(
@@ -515,7 +515,7 @@ fn preferred_adr_and_explicit_pc_arithmetic() {
     let bytes = 0x924f_2492u32.to_le_bytes();
     let (a, _) = decode(A32, &bytes, 0, State::default(), true).unwrap();
     assert_eq!(text(&a, true), "subls r2, pc, #2449473536");
-    assert_eq!(a.effects.read, C | Z);
+    assert_eq!(a.effects.read, CF | ZF);
     assert_eq!(adr32(THUMB, 0, Condition32::Al, 2, 8), Err(Error::Profile));
     assert_eq!(adr32(A32, 0, Condition32::Al, 15, 8), Err(Error::Operand));
     assert_eq!(

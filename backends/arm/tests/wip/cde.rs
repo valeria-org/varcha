@@ -134,7 +134,7 @@ fn rf_and_rfd() {
     assert_eq!((i.effects.read, i.effects.written), (NZCV, NZCV));
     let b = [0x00, 0xfe, 0x00, 0x00];
     let i = decode(P, &b, 0, IT, true).unwrap().0;
-    assert_eq!((i.effects.read, i.effects.written), (Z, 0));
+    assert_eq!((i.effects.read, i.effects.written), (ZF, 0));
     assert_eq!(decode(V, &b, 0, VPT, true), Err(Error::Context));
 }
 

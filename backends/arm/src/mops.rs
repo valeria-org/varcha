@@ -533,7 +533,7 @@ impl Form {
         }
         // C carries the implementation option. CPY can also carry a
         // backward direction in N. CPYF is always forward.
-        let state = if self.operation == Copy { C | N } else { C };
+        let state = if self.operation == Copy { CF | NF } else { CF };
         if self.stage == Prologue {
             i.effects.written = state;
             i.effects.cleared = NZCV & !state;

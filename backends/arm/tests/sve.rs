@@ -167,8 +167,8 @@ fn fexpa_streaming_requires_its_own_extension() {
 fn predicates_and_merging() {
     let whilelo = one(&[0x00, 0x1c, 0xa1, 0x25]);
     assert_eq!(whilelo.operands(), &[Reg(128), Reg(32), Reg(33)]);
-    assert_eq!(whilelo.effects.written, N | Z | C);
-    assert_eq!(whilelo.effects.cleared, V);
+    assert_eq!(whilelo.effects.written, NF | ZF | CF);
+    assert_eq!(whilelo.effects.cleared, VF);
     let meta = sve::info(&whilelo).unwrap();
     assert_eq!(meta.gpr_read, 3);
     assert_eq!(meta.predicate_written, 1);

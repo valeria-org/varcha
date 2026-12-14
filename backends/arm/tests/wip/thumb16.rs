@@ -228,7 +228,7 @@ fn conditional_state_and_breakpoints() {
         assert_eq!(i.flow, Flow::Trap);
         assert_eq!(predicate_state(&i), then);
         assert_eq!(condition(&i), cc);
-        assert_eq!(i.effects.read, if cc.is_some() { Z } else { 0 });
+        assert_eq!(i.effects.read, if cc.is_some() { ZF } else { 0 });
         #[cfg(feature = "encode")]
         {
             let mut out = [0; 2];

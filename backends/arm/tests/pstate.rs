@@ -133,7 +133,11 @@ fn pstate_field_matrix() {
                 assert!(i.operands().is_empty());
                 assert_eq!(
                     (i.effects.read, i.effects.written, i.effects.cleared),
-                    [(C, C, 0), (Z | C, NZCV, 0), (Z | C | V, Z | C, N | V)][b as usize]
+                    [
+                        (CF, CF, 0),
+                        (ZF | CF, NZCV, 0),
+                        (ZF | CF | VF, ZF | CF, NF | VF)
+                    ][b as usize]
                 );
             } else if (a, b) == (3, 3) {
                 counts[3] += 1;

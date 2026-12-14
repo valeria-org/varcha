@@ -223,7 +223,7 @@ fn core_register_ownership() {
             assert_eq!(i.available, p == P);
             assert_eq!(
                 i.effects.read,
-                Z | if shift == "uqrshll" { media::Q } else { 0 }
+                ZF | if shift == "uqrshll" { media::Q } else { 0 }
             );
             let x = mve::info(&i).unwrap();
             assert_eq!(x.gpr_written, 2 | if shift == "asrl" { 1 } else { 1 << 14 });
@@ -240,7 +240,7 @@ fn core_register_ownership() {
         let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
         assert_eq!(i.mnemonic, "csel");
         assert_eq!(i.operands(), [Reg(0), Reg(mve::ZR), Reg(0), Imm(3)]);
-        assert_eq!((i.effects.read, i.effects.reads), (C, 4));
+        assert_eq!((i.effects.read, i.effects.reads), (CF, 4));
         assert_eq!(decode(p, &b, 0, it, true), Err(Error::Context));
     }
     for w in [
@@ -328,7 +328,7 @@ fn vector_carry_status_and_rotations() {
         let b = raw(P, w);
         let x = decode(P, &b, 0, State::default(), true).unwrap().0;
         let y = decode(P, &b, 0, State { a: 0, b: 8 }, true).unwrap().0;
-        let c = C << 9;
+        let c = CF << 9;
         let all = vfp::FPSCR_NZCV;
         assert_eq!(x.effects.cleared, all & !c);
         assert_eq!(x.effects.written, c);

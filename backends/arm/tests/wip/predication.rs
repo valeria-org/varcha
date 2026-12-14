@@ -12,7 +12,7 @@ const VECTOR: Profile = THUMB.with_options(M_PROFILE | MVE);
 const CC: [&str; 15] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al",
 ];
-const FLAGS: [u32; 8] = [Z, C, N, V, C | Z, N | V, N | V | Z, 0];
+const FLAGS: [u32; 8] = [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0];
 // Armv8.1-M DDI0553B.v p.191, order by encoding, not by length.
 const VPT: [&str; 16] = [
     "", "tttt", "ttt", "ttte", "tt", "ttee", "tte", "ttet", "t", "teee", "tee", "teet", "te",
@@ -332,11 +332,11 @@ fn replacement_state_recomputes_flags_preserves_source_and_rejects_reordering() 
     let p = THUMB;
     let (head, next) = predication::it(p, 0, Condition32::Ne, 8).unwrap();
     let mov = decode(p, &[1, 32], 2, State::default(), true).unwrap().0;
-    assert_eq!(mov.effects.written, N | Z);
+    assert_eq!(mov.effects.written, NF | ZF);
     let (slot, after) = predication::with_state(&mov, next).unwrap();
     assert_eq!(after, State::default());
     assert_eq!(slot.bytes, mov.bytes);
-    assert_eq!((slot.effects.read, slot.effects.written), (Z, 0));
+    assert_eq!((slot.effects.read, slot.effects.written), (ZF, 0));
     assert_eq!(show(&slot), "movne r0, #1");
     assert_eq!(
         predication::with_state(&slot, State::default()).unwrap().0,

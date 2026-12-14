@@ -539,7 +539,7 @@ fn arm64_register_classes_and_memory() {
     }
     let i = one(A64, &[0x40, 0, 0, 0x54]);
     assert_eq!(i.operands[0], Target(0x1008));
-    assert_eq!(i.effects.read, Z);
+    assert_eq!(i.effects.read, ZF);
 }
 #[test]
 fn sve_register_group() {
