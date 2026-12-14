@@ -101,7 +101,8 @@ enum va_branch_policy {VA_EXACT, VA_WIDEN, VA_DIRECT, VA_ALLOW_INDIRECT,
                        VA_A64_BTI_IP0, VA_A64_BTI_IP1};
 enum va_expansion {VA_SINGLE,VA_COUNTED_DIRECT,VA_COUNTED_INDIRECT,VA_JUMP_INDIRECT,
  VA_CALL_INDIRECT,VA_CONDITIONAL_INDIRECT,VA_CONDITIONAL_DIRECT,
- VA_A64_PAGE_IP0,VA_A64_PAGE_IP1,VA_A64_WIDE_IP0,VA_A64_WIDE_IP1};
+ VA_A64_PAGE_IP0,VA_A64_PAGE_IP1,VA_A64_WIDE_IP0,VA_A64_WIDE_IP1,
+ VA_A64_LITERAL_PAGE,VA_A64_LITERAL_IP0,VA_A64_LITERAL_IP1};
 /* Supply the input branch, first output IP of the statement and its expansion.
    The taken path writes X registers in gpr_written. btype is 1 for BR and
    2 for BLR. return_ip is set only for BLR. No literal pool is required. */

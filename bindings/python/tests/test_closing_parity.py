@@ -185,6 +185,27 @@ class ArrangedSelectionTests(unittest.TestCase):
         with self.assertRaises(v.VarchaError):
             code.literal("add", v.arm_x(1), datum)
 
+    def test_literal_expansion(self):
+        # Beyond 1 MiB a direct policy loads X1 through ADRP X1 and LDR X1,
+        # [X1, #16]. A SIMD&FP load needs a veneer policy's scratch register.
+        code = v.ArmAssembler()
+        far = code.label("far")
+        code.literal("ldr", v.arm_x(1), far)
+        image = code.assemble(0x1000, branches=v.BranchPolicy.DIRECT, symbols={far: 0x40001010})
+        self.assertEqual(image.data, bytes.fromhex("01002090210840f9"))
+        self.assertEqual([p.expansion for p in image.parts], [v.Expansion.A64_LITERAL_PAGE] * 2)
+        self.assertEqual([(f.base, f.target) for f in image.fixups],
+                         [(0x1000, 0x40001010), (0x40001000, 0x40001010)])
+        fp = v.ArmAssembler()
+        far = fp.label("far")
+        fp.literal("ldr", v.arm_fp_register(v.ArmFpView.D, 2), far)
+        with self.assertRaises(v.VarchaError) as caught:
+            fp.assemble(0x1000, branches=v.BranchPolicy.DIRECT, symbols={far: 0x40001010})
+        self.assertEqual(caught.exception.status, v.Status.RANGE)
+        image = fp.assemble(0x1000, branches=v.BranchPolicy.A64_VENEER_IP1, symbols={far: 0x40001010})
+        self.assertEqual(image.data, bytes.fromhex("11002090220a40fd"))
+        self.assertEqual(image.parts[0].expansion, v.Expansion.A64_LITERAL_IP1)
+
     def test_sme_helpers(self):
         self.assertEqual(v.arm_sme_tile_index(v.arm_sme_tile(5).value), 5)
         with self.assertRaises(v.VarchaError):

@@ -5,6 +5,8 @@ pub use varcha_layout::{
 };
 #[cfg(feature = "arm")]
 mod arm_branch;
+#[cfg(feature = "arm")]
+mod arm_literal;
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
 mod arm_predication;
@@ -147,6 +149,8 @@ impl varcha_layout::Engine for Driver<'_> {
     ) -> Option<Expansion> {
         match i.profile.target {
             #[cfg(feature = "arm")]
+            Target::Arm if arm_literal::is_literal(i) => arm_literal::select(i, previous, policy),
+            #[cfg(feature = "arm")]
             Target::Arm if self.veneers => arm_veneer::select(i, previous, policy),
             #[cfg(feature = "arm")]
             Target::Arm => arm_branch::select(i, previous, policy),
@@ -177,6 +181,8 @@ impl varcha_layout::Engine for Driver<'_> {
             }
             #[cfg(feature = "arm")]
             Target::Arm if kind.a64_scratch().is_some() => arm_veneer::encode(i, ip, kind, out),
+            #[cfg(feature = "arm")]
+            Target::Arm if kind.a64_literal() => arm_literal::encode(i, ip, kind, out),
             #[cfg(feature = "wip-power")]
             Target::Power if kind == Expansion::CountedDirect => power_branch::encode(i, ip, out),
             #[cfg(feature = "x86")]

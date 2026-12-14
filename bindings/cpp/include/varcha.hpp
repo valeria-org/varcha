@@ -1279,7 +1279,9 @@ public:
     }
     // Load a PC-relative literal at a label: LDR to a W, X or SIMD&FP
     // register, LDRSW to an X register, or PRFM with an immediate hint.
-    // Layout checks the 1 MiB range and word alignment.
+    // Layout checks word alignment. Beyond 1 MiB it expands a load into a
+    // general register under VA_DIRECT, VA_INDIRECT and the A64 veneer
+    // policies, and a SIMD&FP load or PRFM under a veneer policy.
     status literal(std::string_view mnemonic, const operand &rt, std::uint32_t label) {
         if (valid_ != VA_OK) return valid_;
         instruction i;
