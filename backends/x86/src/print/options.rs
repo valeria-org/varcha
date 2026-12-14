@@ -18,7 +18,9 @@ pub enum NumberBase {
 }
 
 /// When to spell the width of a memory operand (`dword ptr`, `dword`).
-/// GAS uses mnemonic suffixes and ignores this setting.
+/// GAS uses mnemonic suffixes and ignores this setting. Fast syntax
+/// defaults to `Default`, which there keeps only the widths its compact
+/// operands cannot otherwise distinguish.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemorySize {
     /// Every sized operand except forms whose width is fixed by the
@@ -278,7 +280,11 @@ impl<'a> FormatOptions<'a> {
             },
             signed_memory_displacements: true,
             displacement_leading_zeros: false,
-            memory_size: MemorySize::Always,
+            memory_size: if fast {
+                MemorySize::Default
+            } else {
+                MemorySize::Always
+            },
             rip_relative_addresses: !fast && !matches!(syntax, Syntax::Nasm),
             show_branch_size: false,
             use_pseudo_ops: false,

@@ -85,15 +85,20 @@ fn digits(
 #[inline]
 fn hex_plain<'s, O: Out<'s>>(out: &mut O, role: Role, n: u64, f: &FormatOptions<'_>) {
     out.open(role);
-    out.raw(f.hex.prefix);
-    if f.hex.prefix.is_empty() && f.add_leading_zero_to_hex_numbers {
+    if !f.hex.prefix.is_empty() {
+        out.raw(f.hex.prefix);
+    } else if f.add_leading_zero_to_hex_numbers {
         let top = (63 - (n | 1).leading_zeros()) & !3;
         if (n >> top) & 15 > 9 {
             out.byte(b'0');
         }
     }
     out.hex(n, f.uppercase_hex);
-    out.raw(f.hex.suffix);
+    match f.hex.suffix.as_bytes() {
+        [] => {}
+        [b] => out.byte(*b),
+        _ => out.raw(f.hex.suffix),
+    }
     out.close();
 }
 

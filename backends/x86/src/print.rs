@@ -111,6 +111,7 @@ struct Ctx<'f, 'a> {
     size: u16,
 }
 
+#[inline]
 fn register<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, id: u16, gas: bool) {
     out.open(Role::Register);
     if gas && !c.f.gas_naked_registers && names::valid(id) {
@@ -287,48 +288,147 @@ fn memory_size<'s, O: Out<'s>>(
             80 => "qword far ",
             _ => "? far ",
         });
-    } else if !gas
-        && m.width != 0
-        && (!fast || bcst || fast_width(i, key))
-        && !(plain::SIZE_RULES.has(key) && size_hidden(i, c, m))
-        && match c.f.memory_size {
+    } else if !gas && m.width != 0 && show_size(c, i, m, bcst) {
+        size_keyword(out, c, i, m, bcst);
+    }
+}
+
+// Whether the size keyword of an ordinary memory operand is shown.
+#[inline]
+fn show_size(c: &Ctx<'_, '_>, i: &Instruction<'_>, m: &Memory, bcst: bool) -> bool {
+    let shown = if c.fast {
+        match c.f.memory_size {
+            MemorySize::Always => true,
+            MemorySize::Default => bcst || fast_width(i, c.key),
+            MemorySize::Minimal => bcst || fast_width(i, c.key) && !width_implied(i, m, true),
+            MemorySize::Never => bcst,
+        }
+    } else {
+        match c.f.memory_size {
             MemorySize::Always => true,
             MemorySize::Default => bcst || !width_implied(i, m, false),
             MemorySize::Minimal => bcst || !width_implied(i, m, true),
             MemorySize::Never => bcst,
         }
+    };
+    shown && !(plain::SIZE_RULES.has(c.key) && size_hidden(i, c, m))
+}
+
+fn size_keyword<'s, O: Out<'s>>(
+    out: &mut O,
+    c: &Ctx<'_, '_>,
+    i: &Instruction<'_>,
+    m: &Memory,
+    bcst: bool,
+) {
+    let nasm = c.nasm;
+    out.keyword(match m.width {
+        8 => "byte",
+        16 => "word",
+        32 => "dword",
+        48 => "fword",
+        64 if c.masm
+            && i.operands().iter().any(|o| {
+                matches!(o,Operand::Reg(id) if Register::from_id(*id).is_ok_and(Register::is_mm))
+            }) =>
+        {
+            "mmword"
+        }
+        64 => "qword",
+        80 if nasm => "tword",
+        80 => "tbyte",
+        128 if nasm => "oword",
+        256 if nasm => "yword",
+        512 if nasm => "zword",
+        128 => "xmmword",
+        256 => "ymmword",
+        512 => "zmmword",
+        _ => "?",
+    });
+    out.keyword(if nasm {
+        " "
+    } else if bcst {
+        " bcst "
+    } else {
+        " ptr "
+    });
+}
+
+/// An unprefixed memory operand without an instruction-relative target.
+/// The plain path guarantees no segment, broadcast or address form.
+#[inline]
+fn memory_plain<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>, m: Memory) {
+    let f = c.f;
+    if m.target.is_some()
+        || f.always_show_segment_register
+        || c.masm && (f.masm_add_ds_prefix32 || !f.masm_displ_in_brackets)
     {
-        out.keyword(match m.width {
-            8 => "byte",
-            16 => "word",
-            32 => "dword",
-            48 => "fword",
-            64 if c.masm
-                && i.operands().iter().any(|o| {
-                    matches!(o,Operand::Reg(id) if Register::from_id(*id).is_ok_and(Register::is_mm))
-                }) =>
-            {
-                "mmword"
-            }
-            64 => "qword",
-            80 if nasm => "tword",
-            80 => "tbyte",
-            128 if nasm => "oword",
-            256 if nasm => "yword",
-            512 if nasm => "zword",
-            128 => "xmmword",
-            256 => "ymmword",
-            512 => "zmmword",
-            _ => "?",
-        });
-        out.keyword(if nasm {
-            " "
-        } else if bcst {
-            " bcst "
-        } else {
-            " ptr "
-        });
+        return memory(out, c, i, m);
     }
+    if c.gas {
+        let show_zero = f.show_zero_displacements && (m.base != 0 || m.index != 0);
+        if m.displacement != 0 || show_zero || m.base == 0 && m.index == 0 {
+            displacement(out, c, i, m.displacement, false);
+        }
+        if m.base != 0 || m.index != 0 {
+            let comma = if f.gas_space_after_memory_operand_comma {
+                ", "
+            } else {
+                ","
+            };
+            out.byte(b'(');
+            if f.space_after_memory_bracket {
+                out.byte(b' ');
+            }
+            if m.base != 0 {
+                register(out, c, m.base, true);
+            }
+            if m.index != 0 {
+                out.raw(comma);
+                register(out, c, m.index, true);
+                out.raw(comma);
+                number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+            }
+            if f.space_after_memory_bracket {
+                out.byte(b' ');
+            }
+            out.byte(b')');
+        }
+        return;
+    }
+    if m.width != 0 && show_size(c, i, &m, false) {
+        size_keyword(out, c, i, &m, false);
+    }
+    open_bracket(out, c);
+    let mut term = m.base != 0;
+    if term {
+        register(out, c, m.base, false);
+    }
+    if m.index != 0 {
+        if term {
+            plus(out, c, false);
+        }
+        let scale = m.scale > 1 || c.fast && m.base == 0 || f.always_show_scale;
+        let mul = if f.space_between_memory_mul_operators {
+            " * "
+        } else {
+            "*"
+        };
+        if scale && f.scale_before_index {
+            number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+            out.raw(mul);
+        }
+        register(out, c, m.index, false);
+        if scale && !f.scale_before_index {
+            out.raw(mul);
+            number::decimal(out, Role::Scale, u64::from(m.scale.max(1)));
+        }
+        term = true;
+    }
+    if m.displacement != 0 || !term || f.show_zero_displacements {
+        displacement(out, c, i, m.displacement, term);
+    }
+    close_bracket(out, c)
 }
 
 // The segment that applies without an override prefix.

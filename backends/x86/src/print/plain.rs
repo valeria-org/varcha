@@ -209,7 +209,7 @@ pub(super) fn plain<'s, O: Out<'s>>(
                 }
                 register(out, &c, id, c.gas)
             }
-            Operand::Mem(m) => memory(out, &c, i, m),
+            Operand::Mem(m) => memory_plain(out, &c, i, m),
             Operand::Target(v) => {
                 let pad = Pad::Branch(u32::from(address_bits(i.profile, i.modifiers)).max(16));
                 if let Some(s) = out.resolve(ReferenceKind::Target, v) {

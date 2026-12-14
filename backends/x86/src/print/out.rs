@@ -141,7 +141,7 @@ impl<'w> Text<'w> {
             Err(_) => self.failed = true,
         }
     }
-    #[inline]
+    #[inline(always)]
     fn put(&mut self, s: &[u8]) {
         let n = s.len();
         let at = self.len;
@@ -171,6 +171,10 @@ impl<'w> Text<'w> {
             self.len = at + n;
             return;
         }
+        self.put_long(s)
+    }
+    #[inline(never)]
+    fn put_long(&mut self, s: &[u8]) {
         let end = self.len + s.len();
         let Some(dst) = self.buf.get_mut(self.len..end) else {
             return self.spill(s);
@@ -188,19 +192,19 @@ impl<'w> Text<'w> {
 }
 
 impl<'s> Out<'s> for Text<'_> {
-    #[inline]
+    #[inline(always)]
     fn open(&mut self, role: Role) {
         self.upper = self.case.has(role);
     }
-    #[inline]
+    #[inline(always)]
     fn close(&mut self) {
         self.upper = false;
     }
-    #[inline]
+    #[inline(always)]
     fn raw(&mut self, s: &str) {
         self.put(s.as_bytes());
     }
-    #[inline]
+    #[inline(always)]
     fn byte(&mut self, b: u8) {
         if let Some(dst) = self.buf.get_mut(self.len) {
             *dst = if self.upper {
@@ -219,7 +223,7 @@ impl<'s> Out<'s> for Text<'_> {
         self.put(s.as_bytes());
         self.upper = false;
     }
-    #[inline]
+    #[inline(always)]
     fn name(&mut self, n: &Name) {
         let Some(dst) = self.buf.get_mut(self.len..self.len + 8) else {
             return self.spill(n.text());
