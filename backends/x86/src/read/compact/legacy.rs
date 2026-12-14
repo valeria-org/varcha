@@ -13,7 +13,8 @@ const WIDTHS: &[[Width; 2]; CAPACITY] = &{
         if let Some(layout) = e.layout {
             let op = e.key & 0x3ff;
             let g = (e.key >> 10) as u8;
-            if op >= 0x200 {
+            // A bare NOP keeps its implicit width in both modes.
+            if op >= 0x200 || n == LEGACY_NOP {
                 table[n] = [e.widths[0]; 2];
             } else {
                 table[n] = [
@@ -67,6 +68,7 @@ const PREFIX: &[u32; 256] = &{
     table[0x63] = SPECIAL;
     table[0x0f] = SPECIAL;
     table[0x82] = SPECIAL;
+    table[0x90] = SPECIAL;
     table[0x66] = OS;
     table[0x67] = ADDR_OVERRIDE as u32;
     table[0xf0] = LOCK as u32;
@@ -154,29 +156,30 @@ pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
     if prefix & !SPECIAL == 0 {
-        return Ok(head(p, w, 0, first, false, 0)?.map(&finish));
+        return Ok(head(p, w, 0, first, false, 0)?.map(|(h, _)| finish(h)));
     }
     // One prefix, the next most common case.
     let second = w.next(1)?;
     if PREFIX[usize::from(second)] & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
-        return Ok(head(p, w, 1, second, os, modifiers)?.map(&finish));
+        return Ok(head(p, w, 1, second, os, modifiers)?.map(|(h, _)| finish(h)));
     }
     let Some((at, byte, os, modifiers)) = selectors(w)? else {
         return Ok(None);
     };
-    Ok(head(p, w, at, byte, os, modifiers)?.map(finish))
+    Ok(head(p, w, at, byte, os, modifiers)?.map(|(h, _)| finish(h)))
 }
 
-/// As `recognize`, with one copy of the reader for every prefixed head.
-/// The record fill follows the merged head. Two copies measured 0.7 to
-/// 1 ns faster per record there than three, while the summaries, which
-/// finish each copy separately, keep three.
+/// As `recognize`, with one copy of the reader for every prefixed head,
+/// and the byte after the opcode, the ModRM byte of a ModRM layout. The
+/// record fill follows the merged head. Two copies measured 0.7 to 1 ns
+/// faster per record there than three, while the summaries, which finish
+/// each copy separately, keep three.
 #[inline(always)]
 pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
-) -> Result<Option<Head>> {
+) -> Result<Option<(Head, u8)>> {
     if !enabled(p) {
         return Ok(None);
     }
@@ -199,7 +202,8 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
 }
 
 /// The head after the prefixes: `byte` at `at`, an operand-size override
-/// and the other prefixes' modifiers.
+/// and the other prefixes' modifiers. Also returns the byte after the
+/// opcode, the ModRM byte of a ModRM layout, for the record fill.
 #[inline(always)]
 fn head<const FULL: bool>(
     p: &Profile,
@@ -208,7 +212,7 @@ fn head<const FULL: bool>(
     byte: u8,
     os: bool,
     mut modifiers: u64,
-) -> Result<Option<Head>> {
+) -> Result<Option<(Head, u8)>> {
     let wide = (p.mode == 32) ^ os;
     let special = PREFIX[usize::from(byte)] & SPECIAL != 0;
     // 40..4f are the one-byte INC/DEC forms here, never a REX prefix.
@@ -216,15 +220,18 @@ fn head<const FULL: bool>(
         if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
             return Ok(None);
         }
-        return Ok(Some(Head {
-            code: INC_DEC[usize::from(byte & 8 != 0)][usize::from(wide)],
-            len: at as u8 + 1,
-            offset: at as u8,
-            flow: INC_DEC_FLOW,
-            layout: Layout::Embedded,
-            modifiers,
-            _abi: 0,
-        }));
+        return Ok(Some((
+            Head {
+                code: INC_DEC[usize::from(byte & 8 != 0)][usize::from(wide)],
+                len: at as u8 + 1,
+                offset: at as u8,
+                flow: INC_DEC_FLOW,
+                layout: Layout::Embedded,
+                modifiers,
+                _abi: 0,
+            },
+            0,
+        )));
     }
     // The cache index of the first entry, which is the opcode's own but
     // for 82.
@@ -237,6 +244,10 @@ fn head<const FULL: bool>(
         0x82 => {
             first = LEGACY_82;
             0x82
+        }
+        0x90 if !os => {
+            first = LEGACY_NOP;
+            0x90
         }
         0x0f => {
             // Historical map assignments precede SSE. In particular 0F 10
@@ -291,6 +302,7 @@ fn head<const FULL: bool>(
     if os && forms::short_relative(raw as u16) {
         modifiers |= REL_IP_OVERRIDE;
     }
+    let next = w.at(end);
     if layout.modrm() {
         let mr = w.next(end)?;
         if raw == 0x8d && mr >= 0xc0 {
@@ -298,11 +310,7 @@ fn head<const FULL: bool>(
         }
         end = address_end(p, w, end, mr, modifiers)?;
     }
-    let width = if raw == 0x90 && !os {
-        e.widths[0]
-    } else {
-        WIDTHS[index][usize::from(wide)]
-    };
+    let width = WIDTHS[index][usize::from(wide)];
     let full = end + width.tail();
     if !FULL && !w.has(full - 1) {
         // ModRM, SIB, displacement and immediate report missing bytes in
@@ -311,7 +319,7 @@ fn head<const FULL: bool>(
         w.require(full)?;
     }
     debug_assert!(full <= 15);
-    Ok(Some(Head {
+    let head = Head {
         code: u32::from(e.key) | forms::size_bits(width.tag()),
         len: full as u8,
         offset: at as u8,
@@ -319,7 +327,8 @@ fn head<const FULL: bool>(
         layout,
         modifiers,
         _abi: 0,
-    }))
+    };
+    Ok(Some((head, next)))
 }
 
 #[inline(always)]

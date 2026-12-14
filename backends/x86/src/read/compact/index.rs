@@ -45,11 +45,14 @@ const MISS: Entry = Entry {
 const PRIMARY: usize = 0x200;
 // A power of two, so that a masked group index needs no bounds check.
 const CAPACITY: usize = 1024;
-const _: () = assert!(PRIMARY + 20 * 8 < LEGACY_82);
+const _: () = assert!(PRIMARY + 20 * 8 < LEGACY_NOP);
 /// The group entry of 82, an alias of 80 outside long mode only. The
 /// shared entry at 82 is a miss, so that the long-mode readers leave its
 /// unavailable or rejected form to the general reader without a test.
 pub(super) const LEGACY_82: usize = CAPACITY - 1;
+/// A copy of the entry of 90 for a bare NOP outside long mode, whose width
+/// does not follow the operand size, so that other heads need no test.
+pub(super) const LEGACY_NOP: usize = CAPACITY - 2;
 
 const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
     // A branch with an override can depend on AMD_BRANCHES. It goes to
@@ -132,6 +135,7 @@ const CACHE: &[Entry; CAPACITY] = &{
         }
         raw += 1;
     }
+    keys[LEGACY_NOP] = keys[0x90];
     keys
 };
 
@@ -500,12 +504,15 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         return Ok(None);
     }
     let mut end = at + 1;
+    // Zero padding reads as a ModRM of zero and a SIB without a base.
+    let mr = w.at(end);
     let mut e = &CACHE[raw];
     if e.layout.is_none() {
         if e.key == 0 {
             return Ok(None);
         }
-        let g = (w.next(end)? >> 3) & 7;
+        w.next(end)?;
+        let g = (mr >> 3) & 7;
         e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
@@ -518,8 +525,6 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     // A missing ModRM contributes one required byte via ADDRESS[0].
     // Group forms already asked for a real ModRM above. The incomplete
     // path below handles missing SIBs before any displacement or tail.
-    // Zero padding reads as a ModRM of zero and a SIB without a base.
-    let mr = w.at(end);
     if (raw == 0x8d) & (mr >= 0xc0) {
         return Ok(None);
     }

@@ -170,8 +170,7 @@ impl CompactDecoder {
                         usize::from(h.len),
                     ));
                 }
-            } else if let Some(h) = index::legacy::recognize_merged(p, w)? {
-                let mr = w.at(usize::from(h.offset) + 1);
+            } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
         }
@@ -621,6 +620,14 @@ impl Head {
             && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
     }
 
+    /// `available` for a 16- or 32-bit plain head, which never has an
+    /// invalid LOCK: the legacy readers leave those to the general reader.
+    #[inline(always)]
+    fn legacy_available(self, p: &Profile) -> bool {
+        debug_assert!(self.modifiers & INVALID_LOCK == 0);
+        p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f)
+    }
+
     /// One-pass packing for validated plain layouts in any mode. Reads the
     /// same fields as `plain_parts` without the general cursor. Each layout
     /// has straight-line operand code after a single dispatch.
@@ -799,7 +806,11 @@ impl Head {
             len,
             offset,
             self.flow,
-            self.available(profile),
+            if LONG {
+                self.available(profile)
+            } else {
+                self.legacy_available(profile)
+            },
             if LONG { 64 } else { profile.mode },
         )
     }
@@ -1073,25 +1084,28 @@ impl Fields64 {
 #[inline(always)]
 fn legacy_address(w: &[u8; 16], mut pos: usize, mr: u8, width: u16, addr16: bool) -> Address {
     use crate::inst::words::WIDTH;
-    let e = if addr16 {
-        MODRM16[usize::from(mr) & 0xff]
+    let (e, disp, len) = if addr16 {
+        let e = MODRM16[usize::from(mr) & 0xff];
+        let (disp, len) = match e & KIND {
+            DISP8 => (little(w, pos, 1, true), 1),
+            DISP16 => (little(w, pos, 2, true), 2),
+            ABS16 => (little(w, pos, 2, false), 2),
+            _ => (0, 0),
+        };
+        (e, disp, len)
     } else {
-        let e = MODRM32[usize::from(mr) & 0xff];
-        if e & SIB_FOLLOWS == 0 {
-            e
-        } else {
-            let sib = w[pos & 15];
+        let mut e = MODRM32[usize::from(mr) & 0xff];
+        if e & SIB_FOLLOWS != 0 {
+            e |= SIB32[(e as usize & SIB_ROW) | usize::from(w[pos & 15])];
             pos += 1;
-            e | SIB32[usize::from(mr < 0x40) << 8 | usize::from(sib)]
         }
-    };
-    let (disp, len) = match (e >> DISP_SHIFT) & 7 {
-        DISP8 => (little(w, pos, 1, true), 1),
-        DISP16 => (little(w, pos, 2, true), 2),
-        ABS16 => (little(w, pos, 2, false), 2),
-        DISP32 => (little(w, pos, 4, true), 4),
-        ABS32 => (little(w, pos, 4, false), 4),
-        _ => (0, 0),
+        let (disp, len) = match e & KIND {
+            DISP8 => (little(w, pos, 1, true), 1),
+            DISP32 => (little(w, pos, 4, true), 4),
+            ABS32 => (little(w, pos, 4, false), 4),
+            _ => (0, 0),
+        };
+        (e, disp, len)
     };
     Address {
         mem: e & ADDRESS_REGS | u64::from(width) << WIDTH,
@@ -1115,16 +1129,14 @@ fn long_address(
     next_ip: u64,
 ) -> Address {
     use crate::inst::words::WIDTH;
-    let e = MODRM64[(usize::from(rex & 1) << 8 | usize::from(mr)) & 511];
-    let e = if e & SIB_FOLLOWS == 0 {
-        e
-    } else {
-        let sib = w[pos & 15];
+    let mut e = MODRM64[(usize::from(rex & 1) << 8 | usize::from(mr)) & 511];
+    if e & SIB_FOLLOWS != 0 {
+        // REX.X selects the upper half of the SIB table.
+        let row = (e as usize & SIB_ROW) | usize::from(rex & 2) << 9;
+        e |= SIB64[(row | usize::from(w[pos & 15])) & 2047];
         pos += 1;
-        e | SIB64
-            [(usize::from(rex & 3) << 9 | usize::from(mr < 0x40) << 8 | usize::from(sib)) & 2047]
-    };
-    let (disp, len, pcrel) = match (e >> DISP_SHIFT) & 7 {
+    }
+    let (disp, len, pcrel) = match e & KIND {
         DISP8 => (little(w, pos, 1, true), 1, false),
         DISP32 => (little(w, pos, 4, true), 4, false),
         RELATIVE32 => (next_ip.wrapping_add(little(w, pos, 4, true)), 4, true),
@@ -1139,18 +1151,24 @@ fn long_address(
 }
 
 // Address table entries: the base, index and scale bits of the register
-// word below `WIDTH`, a displacement kind at `DISP_SHIFT` and whether a
-// SIB byte follows. A legacy absolute address is unsigned, a long-mode
-// one without a base or SIB is RIP-relative.
-const DISP_SHIFT: u32 = crate::inst::words::WIDTH;
+// word in the memory slots, and below them, where a memory operand's word
+// has its register operands, the displacement kind, whether a SIB byte
+// follows and the row of the SIB table. A legacy absolute address is
+// unsigned, a long-mode one without a base or SIB is RIP-relative.
+const KIND: u64 = 7;
 const DISP8: u64 = 1;
 const DISP16: u64 = 2;
 const ABS16: u64 = 3;
 const DISP32: u64 = 4;
 const ABS32: u64 = 5;
 const RELATIVE32: u64 = 6;
-const SIB_FOLLOWS: u64 = 8 << DISP_SHIFT;
-const ADDRESS_REGS: u64 = (1 << DISP_SHIFT) - 1;
+const SIB_FOLLOWS: u64 = 8;
+/// The SIB table row bits of an entry with `SIB_FOLLOWS`: `(mod == 0) << 8`,
+/// and in long mode `REX.B << 9`.
+const SIB_ROW: usize = 0x300;
+/// The register word bits of an entry: everything from the base slot up.
+const ADDRESS_REGS: u64 = !((1 << crate::inst::words::BASE) - 1);
+const _: () = assert!(SIB_ROW < 1 << crate::inst::words::BASE);
 
 /// 64-bit ModRM addresses by `REX.B << 8 | ModRM`.
 const MODRM64: &[u64; 512] = &{
@@ -1166,11 +1184,11 @@ const MODRM64: &[u64; 512] = &{
         };
         if mr < 0xc0 {
             table[n] = if rm == 4 {
-                SIB_FOLLOWS | disp << DISP_SHIFT
+                SIB_FOLLOWS | disp | ((kind == 0) as u64) << 8 | (n as u64 >> 8) << 9
             } else if kind == 0 && rm == 5 {
-                RELATIVE32 << DISP_SHIFT
+                RELATIVE32
             } else {
-                address_regs(97 + rm as u16 + b, 0, 0) | disp << DISP_SHIFT
+                address_regs(97 + rm as u16 + b, 0, 0) | disp
             };
         }
         n += 1;
@@ -1194,7 +1212,7 @@ const SIB64: &[u64; 2048] = &{
         let (base, i, scale) = (sib as u16 & 7, (sib as u16 >> 3) & 7, (sib >> 6) as u8);
         let index = if i + x == 4 { 0 } else { 97 + i + x };
         table[n] = if no_disp && base == 5 {
-            address_regs(0, index, scale) | DISP32 << DISP_SHIFT
+            address_regs(0, index, scale) | DISP32
         } else {
             address_regs(97 + base + b, index, scale)
         };
@@ -1220,11 +1238,11 @@ const MODRM32: &[u64; 256] = &{
             _ => 0,
         };
         table[mr] = if rm == 4 {
-            SIB_FOLLOWS | disp << DISP_SHIFT
+            SIB_FOLLOWS | disp | ((kind == 0) as u64) << 8
         } else if kind == 0 && rm == 5 {
-            ABS32 << DISP_SHIFT
+            ABS32
         } else {
-            address_regs(65 + rm as u16, 0, 0) | disp << DISP_SHIFT
+            address_regs(65 + rm as u16, 0, 0) | disp
         };
         mr += 1;
     }
@@ -1243,7 +1261,7 @@ const SIB32: &[u64; 512] = &{
         let index = if i == 4 { 0 } else { 65 + i as u16 };
         table[n] = if no_disp && base == 5 {
             let disp = if index == 0 { ABS32 } else { DISP32 };
-            address_regs(0, index, scale) | disp << DISP_SHIFT
+            address_regs(0, index, scale) | disp
         } else {
             address_regs(65 + base as u16, index, scale)
         };
@@ -1275,10 +1293,10 @@ const MODRM16: &[u64; 256] = &{
         let (kind, rm) = (mr >> 6, mr & 7);
         let (base, index) = PAIRS[rm];
         table[mr] = match kind {
-            0 if rm == 6 => ABS16 << DISP_SHIFT,
+            0 if rm == 6 => ABS16,
             0 => address_regs(base, index, 0),
-            1 => address_regs(base, index, 0) | DISP8 << DISP_SHIFT,
-            _ => address_regs(base, index, 0) | DISP16 << DISP_SHIFT,
+            1 => address_regs(base, index, 0) | DISP8,
+            _ => address_regs(base, index, 0) | DISP16,
         };
         mr += 1;
     }
