@@ -30,6 +30,8 @@ These witnesses span 3,650 mode and decoder-slot pairs. A single field suffices 
 | 4 + 53 | The ordinary [PREFETCHW column](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=525) is CPUID.80000001H:ECX[8] for `0F 0D /1` memory operands. XED also names /3 PREFETCHW. The other PREFETCH_NOP witnesses return `None`. For AMD's additional long-mode and 3DNow! alternatives, use `cpuid::requirements_for` with `Vendor::Amd` and decode the [AMD forms](https://www.scs.stanford.edu/~zyedidia/docs/x86/amd-manual-v3.pdf#page=325) first. Intel PREFETCHWT1 retains its separate bit. |
 | 14 | The [VIA and Zhaoxin layouts](VENDOR.md) disagree on XCRYPTCTR. The ordinary query leaves it unclassified. Use `PadLockModel::features` for a known vendor. Shared PadLock operations require their presence and enable bits together. The extra Zhaoxin-specific selectors follow the Zhaoxin layout. |
 
+Forms that predate CPUID have no CPUID test. Use [`generation`](GENERATIONS.md) for the processor generation that introduced a form, from the 8086 to the CPUID instruction itself. A profile with `NO_CPUID_FEATURES` marks every form with a CPUID column unavailable, whatever its feature words select.
+
 ENCLV remains unclassified. An [earlier Intel extension reference](https://www.intel.com/content/dam/develop/external/us/en/documents/architecture-instruction-set-extensions-programming-reference-806695.pdf#page=27) associates the ENCLV leaves with CPUID.12H.0:EAX[5]. [Intel SDM revision 090](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=490) reserves that bit.
 
 ## C example

@@ -22,6 +22,10 @@ The valid widths are 16, 32 and 64. Use the lookup again when changing mode. Rep
 
 Both Ryzen profiles apply `AMD_SEGMENT_LOAD` to LSS, LFS and LGS. The [AMD instruction reference, volume 3](https://www.scs.stanford.edu/~zyedidia/docs/x86/amd-manual-v3.pdf#page=252) describes 16- and 32-bit offsets. Under this rule a REX.W form keeps a 32-bit offset and a 16-bit selector. A 66h override alone can still select a 16-bit offset. This profile choice follows the documented map and the [pinned fork's AMD decoding](https://github.com/valeria-org/iced/blob/eb021de2c9296bd3916fbc0645de1882d766aa33/src/rust/iced-x86/src/decoder/handlers/legacy.rs#L2148-L2157). It is independent of observed flag behavior. See [byte-level tests](tests/structural.rs).
 
+## Processors before CPUID
+
+These records describe processors that report their features through CPUID. `GENERATION_MODELS` in the same module selects the 8086, 8088, 80186, 80188, 80286, 80386 and 80486, without and with CPUID, by [processor generation](GENERATIONS.md). `generation_model(name)?.profile(mode)?` returns the profile. Forms introduced by a later generation decode as unavailable. These models carry no flag evidence and are not part of `PROCESSORS`.
+
 ## Evidence by model
 
 All rows include `FXSR`, `XSAVE`, `XSAVEOPT`, `CLFSH`, `FSGSBASE`, `RDRAND`, `RDSEED`, `MSR` and `RDPMC` in the low word. The high word includes `MONITOR`, `SMAP` and `RDTSCP`. The table lists additions to these common masks and the mode-specific choices above.
