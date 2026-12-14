@@ -515,6 +515,20 @@ public:
         text.resize(n);
         return format(reinterpret_cast<std::uint8_t *>(text.data()), n, n, syntax);
     }
+    // x86 listing with explicit options. See x86::format_options.
+    status format_with(std::uint8_t *out, std::size_t capacity, std::size_t &needed,
+                       const va_x86_format_options &options) const noexcept {
+        return va_format_with(&value_, &options, out, capacity, &needed);
+    }
+    status format_with(std::string &text, const va_x86_format_options &options) const {
+        std::size_t n = 0;
+        auto code = format_with(nullptr, 0, n, options);
+        if (code != VA_CAPACITY && code != VA_OK) return code;
+        std::string staged(n, '\0');
+        code = format_with(reinterpret_cast<std::uint8_t *>(staged.data()), n, n, options);
+        if (code == VA_OK) text = std::move(staged);
+        return code;
+    }
     status render(formatted &out, const format_options &options = {}) const {
         std::vector<va_address_name> names;
         names.reserve(options.names.size());
@@ -1785,6 +1799,34 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+}
+// Listing options with the defaults of a syntax. Change fields before use.
+// String options are borrowed: keep their storage alive while formatting.
+inline va_x86_format_options format_options(va_syntax syntax = VA_DEFAULT) noexcept {
+    va_x86_format_options out{};
+    out.size = sizeof(out);
+    if (va_x86_format_defaults(static_cast<std::uint32_t>(syntax), &out) != VA_OK) out.size = 0;
+    return out;
+}
+inline va_span text(std::string_view s) noexcept {
+    return {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()};
+}
+// Format a packed record without expanding it. Pass the original bytes
+// when available. The text matches the expanded record's listing.
+inline status format(const x86_inst &inst, std::string &text, const va_x86_format_options &options,
+                     const std::uint8_t *source = nullptr, std::size_t len = 0) {
+    std::size_t n = 0;
+    auto code = va_x86_inst_format_with(&inst, source, len, &options, nullptr, 0, &n);
+    if (code != VA_CAPACITY && code != VA_OK) return code;
+    std::string staged(n, '\0');
+    code = va_x86_inst_format_with(&inst, source, len, &options,
+                                   reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
+    if (code == VA_OK) text = std::move(staged);
+    return code;
+}
+inline status format(const x86_inst &inst, std::string &text, va_syntax syntax = VA_DEFAULT,
+                     const std::uint8_t *source = nullptr, std::size_t len = 0) {
+    return format(inst, text, format_options(syntax), source, len);
 }
 // Pack the current fields of a general record. Effects are not kept.
 inline status pack(const instruction &view, x86_inst &out) noexcept {

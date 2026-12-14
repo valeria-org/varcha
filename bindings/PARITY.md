@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge. The C ABI has 267 functions and 105 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options added afterwards. The C ABI has 275 functions and 108 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -13,7 +13,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Profiles and processors | 8 | 7 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 6 | 1 | 0 | 2 |
 | Records and scans | 8 | 6 | 0 | 0 | 2 |
-| Formatting | 5 | 1 | 1 | 0 | 3 |
+| Formatting | 6 | 2 | 1 | 0 | 3 |
 | Encoding and exact construction | 6 | 5 | 0 | 1 | 0 |
 | x86 selection and construction | 11 | 9 | 1 | 0 | 1 |
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
@@ -21,7 +21,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 16 | 12 | 1 | 2 | 1 |
 | A64 selection and catalogs | 30 | 26 | 3 | 0 | 1 |
 | A64 effects and metadata | 13 | 12 | 0 | 1 | 0 |
-| Total | 123 | 98 | 8 | 5 | 12 |
+| Total | 124 | 99 | 8 | 5 | 12 |
 
 ## Profiles and processors
 
@@ -70,6 +70,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 |---|---|---|---|---|
 | `format`, `format_into`, `format_owned`, `Syntax` | `va_format` | `instruction::format` | `Instruction.format` | |
 | `render`, `render_owned`, `printing::Options`, `Formatted`, tokens and symbols | `va_render` | `instruction::render` | `Instruction.render` | Partial: the bindings take a sorted address table. The Rust resolver also receives the reference kind and switch element. |
+| `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `render_with`, spans with explicit x86 options, is not bound. |
 | `listing::tokens`, `Tokens`, `TokenKind` | – | – | – | Rust-only: lexical tokens are superseded by the semantic `va_token` spans. |
 | `printing::Printer`, `Resolver`, `listing::Display` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |
 | `listing::write_listing`, `with_symbols` | – | – | – | Rust-only: `std::io::Write` and closures. `va_render` covers the output. |

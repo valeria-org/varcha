@@ -29,7 +29,7 @@ pub enum MemorySize {
     Always,
     /// Only where no other register operand of the same width implies it,
     /// so the listing still selects the same form when assembled. Shift
-    /// counts and CRC32 or PTWRITE sources never imply a width.
+    /// counts and CRC32, PTWRITE, MOVZX or MOVSX sources never imply a width.
     Default,
     /// As `Default`, and also omitted beside any vector register of at
     /// least 128 bits, whose mnemonic usually names the element. For reading.

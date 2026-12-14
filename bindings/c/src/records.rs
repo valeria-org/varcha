@@ -23,7 +23,7 @@ impl X86Inst {
         // SAFETY: equal sizes checked above, and both are plain integer data.
         unsafe { transmute::<e::x86::Inst, Self>(i) }
     }
-    fn get(&self) -> e::x86::Inst {
+    pub(super) fn get(&self) -> e::x86::Inst {
         // SAFETY: as above. The packed record accepts any bit pattern.
         unsafe { transmute::<Self, e::x86::Inst>(*self) }
     }
