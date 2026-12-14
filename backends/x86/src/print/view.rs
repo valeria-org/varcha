@@ -76,6 +76,24 @@ pub(super) trait View<'a> {
                                     || listed(self.operand(3))
                                         && (count < 5 || listed(self.operand(4))))))
     }
+    /// The plain path's AT&T facts of this plain form, with its key and
+    /// group. A general record runs every rule of `gas_suffix` on each
+    /// call, so only its name facts are derived here.
+    #[inline(always)]
+    fn gas_facts(&self, _key: u16, _group: u8) -> u8
+    where
+        Self: Sized,
+    {
+        super::plain::facts::RULES | super::plain::name_facts(self.mnemonic().as_bytes())
+    }
+    /// Whether 64-bit register operands of this form are spelled as 32-bit.
+    #[inline(always)]
+    fn dword_alias(&self) -> bool
+    where
+        Self: Sized,
+    {
+        super::dword_alias(self.mnemonic())
+    }
     /// Fast syntax keeps the memory width of this plain instruction.
     #[inline(always)]
     fn fast_width(&self, key: u16) -> bool
@@ -147,6 +165,8 @@ pub(super) struct Form {
     pub plain: Option<(u16, u16, u8)>,
     /// `fast_width` of a plain form, which depends on the form alone.
     pub fast_width: bool,
+    /// The plain path's facts of a plain form.
+    pub facts: u8,
 }
 
 impl Form {
@@ -158,6 +178,7 @@ impl Form {
             name,
             plain: None,
             fast_width: false,
+            facts: 0,
         };
         let v = Packed {
             inst,
@@ -169,6 +190,7 @@ impl Form {
             name,
             plain,
             fast_width: plain.is_some_and(|(key, ..)| super::fast_width(&v, key)),
+            facts: plain.map_or(0, |(key, _, group)| super::plain::facts(name, key, group)),
         }
     }
 }
@@ -317,6 +339,14 @@ impl<'a> View<'a> for Packed<'_, 'a> {
     fn fast_width(&self, _: u16) -> bool {
         self.form.fast_width
     }
+    #[inline(always)]
+    fn gas_facts(&self, _: u16, _: u8) -> u8 {
+        self.form.facts
+    }
+    #[inline(always)]
+    fn dword_alias(&self) -> bool {
+        self.form.facts & super::plain::facts::ALIAS != 0
+    }
     /// Only an index operand is not listed: packed memory scales are 1,
     /// 2, 4 or 8. One test of all five kinds, without a branch per operand.
     #[inline(always)]
@@ -348,6 +378,7 @@ const EMPTY: Entry = Entry {
         name: "",
         plain: None,
         fast_width: false,
+        facts: 0,
     },
 };
 
