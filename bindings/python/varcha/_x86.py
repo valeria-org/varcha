@@ -708,6 +708,21 @@ class X86Assembler(Assembler):
             raise TypeError("expected a Label")
         self.reference(self._select(name, (Operand.target(0),), flags), 0, label)
 
+    def emit_reference(self, name: str, *args: Operand | Memory | int, operand: int, label: Label,
+                       flags: X86Modifiers = X86Modifiers.NONE) -> None:
+        """Select a scalar form by name, then bind one operand to a label.
+
+        As Rust Assembler::emit_reference: a direct target, PC-relative
+        memory, an absolute memory address, an address immediate or a far
+        pointer offset. The placeholder value selects the form, so pass
+        X86Modifiers.FULL_IMMEDIATE for an address immediate that a short
+        sign-extended form cannot hold. Layout raises Status.RANGE when the
+        field cannot hold the label's address.
+        """
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        self.reference(self._select(name, args, flags), operand, label)
+
     def mov(self, dst: Operand | Memory, src: Operand | Memory | int) -> None:
         self.instruction("mov", dst, src)
 
