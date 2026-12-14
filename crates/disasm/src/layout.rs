@@ -370,12 +370,7 @@ pub fn assemble_with_pairs(
     let mut profile: Option<Profile> = None;
     for (statement, s) in blocks.iter().flat_map(|b| b.statements).enumerate() {
         if let Statement::Instruction(i) | Statement::Reference(i, ..) = s {
-            let incompatible = profile.is_some_and(|p| p.target != i.profile.target);
-            let wrong_isa = options.branches.a64_scratch().is_some()
-                && (!cfg!(feature = "arm")
-                    || i.profile.target != Target::Arm
-                    || i.profile.mode != 64);
-            if !i.available || incompatible || wrong_isa {
+            if rejects(profile, i, options) {
                 return Err(Failure {
                     statement,
                     reason: Error::Profile,
@@ -384,6 +379,32 @@ pub fn assemble_with_pairs(
             profile = Some(i.profile);
         }
     }
+    assemble_checked(blocks, map, out, options, pairs, profile)
+}
+
+/// Whether [assemble_with_pairs] rejects an instruction with `Profile`,
+/// given the profile of the instructions before it.
+pub(crate) fn rejects(
+    previous: Option<Profile>,
+    i: &Instruction<'_>,
+    options: Options<'_>,
+) -> bool {
+    let incompatible = previous.is_some_and(|p| p.target != i.profile.target);
+    let wrong_isa = options.branches.a64_scratch().is_some()
+        && (!cfg!(feature = "arm") || i.profile.target != Target::Arm || i.profile.mode != 64);
+    !i.available || incompatible || wrong_isa
+}
+
+/// [assemble_with_pairs] after its pair and statement checks. `profile` is
+/// that of the instructions, all of which passed [rejects].
+pub(crate) fn assemble_checked(
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    pairs: &[PagePair],
+    profile: Option<Profile>,
+) -> Outcome<usize> {
     #[cfg(feature = "wip-lua")]
     if let Some(p) = profile.filter(|p| p.target == Target::Lua) {
         check_lua_fragments(p, blocks)?;

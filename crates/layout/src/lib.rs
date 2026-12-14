@@ -265,29 +265,76 @@ pub trait Engine {
 }
 /// Remap only instruction starts. Reject a jump into the middle of moved code.
 pub fn resolve(map: &[Mapping], target: u64) -> Result<u64> {
-    resolve_in(map, target, false)
+    resolve_in(map, target, None)
 }
 
-/// As [resolve]. When `sorted` is set, the caller guarantees that source
-/// spans appear in map order with increasing, disjoint addresses, which
-/// permits a binary search. Entries without a source are skipped.
-fn resolve_in(map: &[Mapping], target: u64, sorted: bool) -> Result<u64> {
-    if sorted {
-        let (mut lo, mut hi, mut best) = (0, map.len(), None);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let Some(k) = (mid..hi).find(|&k| map[k].source.is_some()) else {
-                hi = mid;
-                continue;
-            };
-            let (old, _) = map[k].source.unwrap_or_default();
-            if old <= target {
-                best = Some(k);
-                lo = k + 1;
-            } else {
-                hi = mid;
+/// The source address of the first entry at or after `k` that has one.
+fn source_from(map: &[Mapping], k: usize, end: usize) -> Option<(usize, u64)> {
+    (k..end).find_map(|j| map[j].source.map(|(ip, _)| (j, ip)))
+}
+
+/// The last entry whose source starts at or below `target`, for sources in
+/// increasing map order. Probe outward from `hint` in growing steps, as
+/// branch targets usually lie near the branch, then search the bracket.
+fn floor(map: &[Mapping], target: u64, hint: usize) -> Option<usize> {
+    // Every sourced entry below lo starts at or below target, every one at
+    // or above hi starts above it, and best is the last such entry below lo.
+    let (mut lo, mut hi, mut best) = (0, map.len(), None);
+    let h = hint.min(map.len());
+    match source_from(map, h, map.len()) {
+        Some((k, ip)) if ip <= target => {
+            (lo, best) = (k + 1, Some(k));
+            let mut step = 1;
+            while let Some(p) = lo.checked_add(step - 1).filter(|&p| p < hi) {
+                match source_from(map, p, hi) {
+                    None => break,
+                    Some((j, ip)) if ip <= target => (lo, best) = (j + 1, Some(j)),
+                    Some(_) => {
+                        hi = p;
+                        break;
+                    }
+                }
+                step *= 2;
             }
         }
+        // The entries from h are all above target or have no source.
+        _ => {
+            hi = h;
+            let mut step = 1;
+            while let Some(p) = hi.checked_sub(step) {
+                match source_from(map, p, hi) {
+                    Some((j, ip)) if ip <= target => {
+                        (lo, best) = (j + 1, Some(j));
+                        break;
+                    }
+                    _ => hi = p,
+                }
+                step *= 2;
+            }
+        }
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let Some((k, old)) = source_from(map, mid, hi) else {
+            hi = mid;
+            continue;
+        };
+        if old <= target {
+            best = Some(k);
+            lo = k + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    best
+}
+
+/// As [resolve]. With `sorted`, the caller guarantees that source spans
+/// appear in map order with increasing, disjoint addresses, which permits
+/// a search near the given hint. Entries without a source are skipped.
+fn resolve_in(map: &[Mapping], target: u64, sorted: Option<usize>) -> Result<u64> {
+    if let Some(hint) = sorted {
+        let best = floor(map, target, hint);
         let Some(point) = best.map(|k| map[k]) else {
             return Ok(target);
         };
@@ -346,17 +393,17 @@ pub fn prepare<'a>(
     map: &[Mapping],
     options: Options<'_>,
 ) -> Result<Instruction<'a>> {
-    prepare_in(engine, s, m, map, options, false)
+    prepare_in(engine, s, m, map, options, None)
 }
 
-/// As [prepare], with the sorted-source guarantee of [resolve_in].
+/// As [prepare], with the sorted-source guarantee and search hint of [resolve_in].
 fn prepare_in<'a>(
     engine: &impl Engine,
     s: Statement<'a>,
     m: Mapping,
     map: &[Mapping],
     options: Options<'_>,
-    sorted: bool,
+    sorted: Option<usize>,
 ) -> Result<Instruction<'a>> {
     let mut i = s.instruction().ok_or(Error::Invalid)?;
     if m.source.is_some() && m.group_len == 0 {
@@ -412,7 +459,7 @@ fn prepared<'s, 'a>(
     m: Mapping,
     map: &[Mapping],
     options: Options<'_>,
-    sorted: bool,
+    sorted: Option<usize>,
 ) -> Result<Prepared<'s, 'a>> {
     let stored = match s {
         Statement::Instruction(i) => i,
@@ -593,8 +640,15 @@ fn emit_group(
         .instruction()
         .ok_or(problem(n, Error::Context))?; MAX_GROUP];
     for (j, s) in statements.iter().enumerate() {
-        group[j] = prepare_in(engine, *s, map[n + j], map, options, sorted)
-            .map_err(|e| problem(n + j, e))?;
+        group[j] = prepare_in(
+            engine,
+            *s,
+            map[n + j],
+            map,
+            options,
+            sorted.then_some(n + j),
+        )
+        .map_err(|e| problem(n + j, e))?;
     }
     let end = map[n + len - 1];
     let width = end.offset + end.len - head.offset;
@@ -788,7 +842,8 @@ pub fn layout_with(
             if stored(s).is_none() || settled && reusable(s, map[n]) {
                 continue;
             }
-            let i = prepared(engine, s, map[n], map, options, sorted).map_err(|e| problem(n, e))?;
+            let i = prepared(engine, s, map[n], map, options, sorted.then_some(n))
+                .map_err(|e| problem(n, e))?;
             let len = match emit_statement(engine, &i, map[n], map, &mut []) {
                 Err(Error::Capacity(len)) if len > 0 => len,
                 Err(reason @ (Error::Range | Error::Alignment)) => {
@@ -897,8 +952,8 @@ pub fn layout_with(
                 Statement::Align { fill, .. } => dst.fill(*fill),
                 Statement::Bind(_) => (),
                 _ => {
-                    let i =
-                        prepared(engine, s, m, map, options, sorted).map_err(|e| problem(n, e))?;
+                    let i = prepared(engine, s, m, map, options, sorted.then_some(n))
+                        .map_err(|e| problem(n, e))?;
                     let written =
                         emit_statement(engine, &i, m, map, dst).map_err(|e| problem(n, e))?;
                     if written != m.len {
@@ -962,6 +1017,50 @@ impl<'buf, 'a> Assembler<'buf, 'a> {
         Block {
             base,
             statements: &self.slots[..self.len],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hinted search finds the last sourced entry at or below the
+    /// target from every hint, with and without entries lacking a source.
+    #[test]
+    fn floor_matches_linear_search() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut map = [Mapping::default(); 40];
+        for _ in 0..3000 {
+            let len = (next() % 41) as usize;
+            let mut ip = next() % 8;
+            for m in &mut map[..len] {
+                *m = Mapping::default();
+                if next() % 4 != 0 {
+                    let size = 1 + (next() % 5) as usize;
+                    m.source = Some((ip, size));
+                    ip += size as u64 + next() % 3;
+                }
+            }
+            let map = &map[..len];
+            for target in 0..ip + 3 {
+                let expected = map
+                    .iter()
+                    .rposition(|m| m.source.is_some_and(|(s, _)| s <= target));
+                for hint in 0..=len + 1 {
+                    assert_eq!(
+                        floor(map, target, hint),
+                        expected,
+                        "{map:?} {target} {hint}"
+                    );
+                }
+            }
         }
     }
 }
