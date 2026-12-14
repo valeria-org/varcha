@@ -640,13 +640,21 @@ impl Form {
         self.ffr_written = write;
         self
     }
-    fn mask(self) -> u32 {
+    fn mask(&self) -> u32 {
         self.mask
     }
-    fn modifiers(self) -> u64 {
+    fn modifiers(&self) -> u64 {
         SCALABLE | if self.indexed { INDEXED } else { 0 }
     }
-    fn enabled(self, p: Profile) -> bool {
+    fn enabled(&self, p: &Profile) -> bool {
+        // The implications below only add options and extensions. A form
+        // that the stated profile enables needs none of them, and this
+        // test does not depend on the form beyond its primary gate.
+        if p.options & self.feature == self.feature
+            && p.extensions & self.extensions == self.extensions
+        {
+            return true;
+        }
         let mut enabled = p.options;
         if enabled & SVE2 != 0 {
             enabled |= SVE;
@@ -744,13 +752,18 @@ pub(crate) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
     if perm::is_mask(w) {
         perm::expanded(w)?;
     }
-    let f = recipe(w).ok_or(Error::Unsupported)?;
+    // Read the fields in place. Moving the form out of the option copies
+    // it in vector-sized pieces that do not forward from its field stores.
+    let found = recipe(w);
+    let Some(f) = &found else {
+        return Err(Error::Unsupported);
+    };
     Ok(a64::base::Head::of(
         a64::base::Kind::Scalable,
         w & !f.mask(),
         f.modifiers(),
         Flow::Next,
-        f.enabled(*p),
+        f.enabled(p),
     ))
 }
 
@@ -825,7 +838,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         perm::expanded(w)?;
     }
     let f = recipe(w).ok_or(Error::Unsupported)?;
-    i.available = f.enabled(i.profile);
+    i.available = f.enabled(&i.profile);
     i.modifiers = f.modifiers();
     let args = f.args.map(|a| a.get(w));
     set(
@@ -848,7 +861,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
 #[cfg(feature = "encode")]
 pub(super) fn encode(i: &Instruction<'_>) -> Result<u32> {
     let f = Op(i.code).form().ok_or(Error::Unsupported)?;
-    if !i.available || !f.enabled(i.profile) {
+    if !i.available || !f.enabled(&i.profile) {
         return Err(Error::Profile);
     }
     if i.modifiers != f.modifiers() {

@@ -430,6 +430,7 @@ fn bits(size: u8) -> u16 {
     if size == WHOLE { 0 } else { 8 << size }
 }
 
+#[inline]
 pub(super) fn matches(w: u32) -> bool {
     matches!(
         w >> 24,
@@ -468,7 +469,11 @@ pub(crate) fn form_name(code: u32) -> Option<&'static str> {
 /// [decode] but without operands. None leaves the unallocated SVCR
 /// selector to the general reader.
 pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<a64::base::Head>> {
-    let f = recipe(w).ok_or(Error::Unsupported)?;
+    // Read the fields in place, as for SVE.
+    let found = recipe(w);
+    let Some(f) = &found else {
+        return Err(Error::Unsupported);
+    };
     if matches!(f.kind, Kind::State(_)) && f.args[0].get(w) == Imm(0) {
         return Ok(None);
     }

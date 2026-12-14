@@ -116,13 +116,14 @@ impl CompactDecoder {
 
     #[inline(never)]
     fn extended(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
-        if let Some(h) = a64::simd::brief(&self.profile, w)? {
-            return Ok(h);
-        }
         // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:
         // exactly the words for which sme::matches or sve::matches holds.
+        // None of them is an Advanced SIMD word.
         if sve::matches(w) || w & 0x9e00_0000 == 0x8000_0000 || w >> 24 == 0xd5 && sme::matches(w) {
             return self.scalable(source, w, ip);
+        }
+        if let Some(h) = a64::simd::brief(&self.profile, w)? {
+            return Ok(h);
         }
         if let Some(h) = a64::brief(&self.profile, w)? {
             return Ok(h);
