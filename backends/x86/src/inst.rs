@@ -355,6 +355,18 @@ impl Inst {
     /// Mnemonic in lower case, reconstructed from the form.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
+        // Plain primary and 0F forms without variant bits take their name
+        // straight from the recipe. Everything else rebuilds the form.
+        let op = crate::forms::key(self.code);
+        if self.code >> 18 == 0
+            && op < 0x200
+            && !matches!(op, 0x40 | 0x48 | 0xe0..=0xe3)
+            && self.modifiers & (crate::PPX | crate::ZU | crate::ADDR_OVERRIDE) == 0
+            && let Some((name, _)) =
+                crate::forms::plain::recipe(op, ((self.code >> 10) & 15) as u8, 0)
+        {
+            return name;
+        }
         form_name(
             Profile::new(varcha_core::Target::X86, self.mode()),
             self.code,

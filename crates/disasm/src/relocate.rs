@@ -65,6 +65,34 @@ impl<'a> CodeBlock<'a> {
         Ok(self.decode_checked(slots, Options::default())?.0)
     }
 
+    /// Decode an x86 stream through packed records. Layout never reads
+    /// effects, so each statement is the full decoder's record without them.
+    #[cfg(feature = "x86")]
+    fn decode_x86(
+        &self,
+        mut keep: impl FnMut(usize, Instruction<'a>),
+        count: &mut usize,
+    ) -> Outcome<()> {
+        let d = x86::CompactDecoder::new(self.profile).map_err(|reason| Failure {
+            statement: 0,
+            reason,
+        })?;
+        let (mut at, mut ip) = (0, self.ip);
+        while at < self.bytes.len() {
+            let rest = &self.bytes[at..];
+            let record = d.decode_inst(rest, ip, true).map_err(|reason| Failure {
+                statement: *count,
+                reason,
+            })?;
+            let len = record.len();
+            keep(*count, record.to_instruction(self.profile, rest));
+            at += len;
+            ip = self.profile.next_ip(ip, len as u64);
+            *count += 1
+        }
+        Ok(())
+    }
+
     /// As [Self::decode_in]. Also return the first statement that the layout
     /// statement check rejects under `options`, while it is still in cache.
     fn decode_checked<'b>(
@@ -77,19 +105,31 @@ impl<'a> CodeBlock<'a> {
     {
         let mut count = 0;
         let mut rejected = None;
-        for result in self.decoder()? {
-            let i = result.map_err(|f| Failure {
-                statement: count,
-                reason: f.error,
-            })?;
+        let mut keep = |count: usize, i: Instruction<'a>, slots: &mut [Statement<'a>]| {
             if let Some(slot) = slots.get_mut(count) {
                 // Every instruction of one stream has the same profile.
                 if rejected.is_none() && layout::rejects(Some(i.profile), &i, options) {
                     rejected = Some(count);
                 }
-                *slot = Statement::Instruction(i.edit())
+                *slot = Statement::Instruction(i)
             }
-            count += 1
+        };
+        #[cfg(feature = "x86")]
+        let packed = self.profile.target == Target::X86;
+        #[cfg(not(feature = "x86"))]
+        let packed = false;
+        if packed {
+            #[cfg(feature = "x86")]
+            self.decode_x86(|n, i| keep(n, i, slots), &mut count)?;
+        } else {
+            for result in self.decoder()? {
+                let i = result.map_err(|f| Failure {
+                    statement: count,
+                    reason: f.error,
+                })?;
+                keep(count, i.edit(), slots);
+                count += 1
+            }
         }
         if slots.len() < count {
             return Err(Failure {
