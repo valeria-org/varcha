@@ -24,6 +24,8 @@ struct Stream<'a> {
     name: String,
     bytes: &'a [u8],
     v: Vec<Instruction<'a>>,
+    /// The same instructions as packed records.
+    p: Vec<x86::Inst>,
     i: Vec<iced::Instruction>,
     scratch: RefCell<Scratch<'a>>,
 }
@@ -52,7 +54,8 @@ fn load<'a>(name: &str, bytes: &'a [u8]) -> Stream<'a> {
         map: vec![Mapping::default(); 2 * n],
         out: vec![0u8; 3 * bytes.len()],
     });
-    Stream { name: name.into(), bytes, v, i, scratch }
+    let p = v.iter().map(|i| x86::Inst::from_instruction(i).expect("packed record")).collect();
+    Stream { name: name.into(), bytes, v, p, i, scratch }
 }
 
 type Job = for<'a, 'b> fn(&'b Stream<'a>) -> u64;
@@ -129,6 +132,18 @@ fn v_info(s: &Stream<'_>) -> u64 {
     }
     sum
 }
+/// A full `usage_inst` visit on packed records. Its summary holds the
+/// effects of `analyze_inst`. See c4-info for the breakdown.
+fn p_info(s: &Stream<'_>) -> u64 {
+    let mut sum = 0u64;
+    for i in &s.p {
+        let u = x86::usage_inst(i, x86::DEFAULT, |u| {
+            black_box(u);
+        });
+        sum = sum.wrapping_add(u.map_or(1, |u| u64::from(u.effects.written) ^ u64::from(u.effects.read)));
+    }
+    sum
+}
 fn i_info(s: &Stream<'_>) -> u64 {
     let mut f = InstructionInfoFactory::new();
     let mut sum = 0u64;
@@ -166,7 +181,7 @@ fn main() {
     let names = ["mixed", "backend", "cpp", "holdout"];
     let data: Vec<_> = names.iter().map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap()).collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
-    let pairs: [(&str, Job, Job); 9] = [
+    let pairs: [(&str, Job, Job); 10] = [
         ("format-intel", v_intel, i_intel),
         ("format-masm", v_masm, i_masm),
         ("format-nasm", v_nasm, i_nasm),
@@ -174,6 +189,7 @@ fn main() {
         ("format-fast", v_fast, i_fast),
         ("encode", v_encode, i_encode),
         ("info", v_info, i_info),
+        ("info-inst", p_info, i_info),
         ("relocate", v_relocate, i_relocate),
         ("relocate", v_relocate, i_relocate),
     ];
@@ -185,7 +201,7 @@ fn main() {
     for s in &streams {
         let n = s.v.len();
         let reps = target.div_ceil(n).max(1);
-        for (name, v, i) in pairs.iter().take(8).filter(|p| p.0.starts_with(only) && selected(p.0)) {
+        for (name, v, i) in pairs.iter().take(9).filter(|p| p.0.starts_with(only) && selected(p.0)) {
             let mut samples = [Vec::new(), Vec::new()];
             for r in 0..rounds {
                 for k in 0..2 {
