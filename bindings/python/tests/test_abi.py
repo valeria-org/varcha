@@ -109,7 +109,18 @@ class ProfileAbiTests(unittest.TestCase):
         self.assertEqual(extra["ace-2"], 1)
         early = {extra[name] for name in ("pop-cs", "early-segment", "early-jcc", "early-ret", "early-mov-imm",
                                            "early-lock", "early-push")}
+        generations = [extra[name] for name in ("no-80186", "no-80286", "no-80386", "no-80486", "no-cpuid",
+                                                "no-cpuid-features")]
+        for n in range(len(generations)):
+            # Each generation bit needs every later one, and none admits long mode.
+            p = Profile(Target.X86, 16, extensions_2=sum(generations[n:]))
+            self.assertEqual(decode(p, b"\x90").profile, p)
+            with self.assertRaises(VarchaError) as err:
+                decode(replace(p, extensions_2=generations[n]) if n < 5 else replace(p, mode=64), b"\x90")
+            self.assertEqual(err.exception.status, Status.PROFILE)
         for flag in [0, *extra.values()]:
+            if flag in generations:
+                continue
             p = Profile(Target.X86, 16 if flag in early else 64, extensions_2=flag)
             self.assertEqual(decode(p, b"\x90").profile, p)
             self.assertEqual(x86_select("nop", profile=p).profile, p)

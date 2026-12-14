@@ -22,6 +22,7 @@ opinfo-check = ["codeasm-check"]
 operands-check = ["varcha/encode", "varcha/format"]
 llvm-check = ["operands-check", "varcha/asm"]
 effects-check = ["varcha/encode", "iced/instr_info", "iced/encoder"]
+generation-check = ["varcha/encode", "varcha/asm", "iced/instr_info", "iced/encoder", "iced/op_code_info", "iced/mvex"]
 yaxpeax = ["dep:yaxpeax-x86", "dep:yaxpeax-arch"]
 
 [[bin]]
@@ -108,6 +109,11 @@ required-features = ["map38-check"]
 name = "check_evex0f"
 path = "src/bin/check_evex0f.rs"
 required-features = ["map38-check"]
+
+[[bin]]
+name = "check_generations"
+path = "src/bin/check_generations.rs"
+required-features = ["generation-check"]
 
 # Optional external comparison client. This is deliberately a separate workspace.
 [dependencies]

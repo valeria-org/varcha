@@ -116,7 +116,8 @@ const _: () = assert!(matches!(
 /// Whether the profile can use the plain legacy reader at all.
 #[inline(always)]
 pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
-    p.extensions_2 & EARLY_16 == 0 && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
+    p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
+        && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
 }
 
 #[inline(always)]
@@ -308,7 +309,7 @@ pub(in crate::read::compact) fn floating<'a>(
     ip: u64,
 ) -> Option<CompactInstruction<'a>> {
     if p.options != ALL_FEATURES
-        || p.extensions_2 & EARLY_16 != 0
+        || p.extensions_2 & (EARLY_16 | GENERATIONS) != 0
         || p.extensions_hi & (KNC | cyrix::EXTENSIONS) != 0
     {
         return None;

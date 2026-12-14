@@ -203,3 +203,66 @@ pub fn processor(name: &str) -> Result<Processor> {
         .find(|cpu| cpu.name == name)
         .ok_or(Error::Profile)
 }
+
+/// A processor without CPUID, or the later 80486 that added it. The
+/// profile names the generation in `extensions_2`, so every form a later
+/// generation introduced is unavailable. Decoding still recognizes such
+/// forms structurally. See GENERATIONS.md.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GenerationModel {
+    pub name: &'static str,
+    pub generation: Generation,
+}
+
+impl GenerationModel {
+    /// The decode profile at the requested width. The 8086 through 80286
+    /// models are 16-bit only. No model admits long mode.
+    ///
+    /// The CPUID feature words are clear, since the generation excludes
+    /// every form they would enable. The x87 coprocessor of the generation
+    /// is assumed. Add `NO_X87` for a processor without one. F3 90 is a
+    /// repeated NOP and F3 0F 09 a repeated WBINVD, as on these processors.
+    /// The 80386 and 80486 models add the test register moves. The 8086
+    /// and 8088 models add the early decoding rules of EARLY.md.
+    pub fn profile(self, mode: u32) -> Result<Profile> {
+        let mut hi = NO_PAUSE | NO_WBNOINVD;
+        if self.generation >= Generation::I80386 {
+            hi |= MOV_TR;
+        }
+        let mut bits = self.generation.profile_bits();
+        if self.generation == Generation::I8086 {
+            bits |= EARLY_16;
+        }
+        let p = Profile::new(Target::X86, mode)
+            .with_options(NO_SSE3 | NO_CMOV)
+            .with_extensions_hi(hi)
+            .with_extensions_2(bits);
+        check(p)?;
+        Ok(p)
+    }
+}
+
+const fn model(name: &'static str, generation: Generation) -> GenerationModel {
+    GenerationModel { name, generation }
+}
+
+/// Select by name. The 8088 and 80188 share the instruction set of the
+/// 8086 and 80186. Ordinals have no persistent meaning.
+pub const GENERATION_MODELS: &[GenerationModel] = &[
+    model("intel-8086", Generation::I8086),
+    model("intel-8088", Generation::I8086),
+    model("intel-80186", Generation::I80186),
+    model("intel-80188", Generation::I80186),
+    model("intel-80286", Generation::I80286),
+    model("intel-80386", Generation::I80386),
+    model("intel-80486", Generation::I80486),
+    model("intel-80486-cpuid", Generation::Cpuid),
+];
+
+pub fn generation_model(name: &str) -> Result<GenerationModel> {
+    GENERATION_MODELS
+        .iter()
+        .copied()
+        .find(|m| m.name == name)
+        .ok_or(Error::Profile)
+}

@@ -245,6 +245,12 @@ pub fn profile_extensions_2(target: Target) -> &'static [(&'static str, u64)] {
             ("early-mov-imm", x86::EARLY_MOV_IMM),
             ("early-lock", x86::EARLY_LOCK),
             ("early-push", x86::EARLY_PUSH),
+            ("no-80186", x86::NO_80186),
+            ("no-80286", x86::NO_80286),
+            ("no-80386", x86::NO_80386),
+            ("no-80486", x86::NO_80486),
+            ("no-cpuid", x86::NO_CPUID),
+            ("no-cpuid-features", x86::NO_CPUID_FEATURES),
         ],
         _ => &[],
     }
