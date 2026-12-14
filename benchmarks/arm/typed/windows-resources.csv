@@ -1,0 +1,7 @@
+task,version,file,.text,.rdata,probe_bytes,local_frame
+mixed,archived,483328,395208,77562,1724,312
+mixed,current,380928,300216,70818,1568,312
+registers,archived,481280,393144,77530,793,296
+registers,current,196096,144216,43578,717,296
+generic,archived,481280,393112,77538,1190,408
+generic,current,481792,394088,77250,1190,408

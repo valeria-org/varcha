@@ -1,0 +1,6 @@
+symbol,code_bytes,stackalloc,push_bytes,call_sites,jump_sites
+_RNvCs29mtWeuk7Ys_5probe3raw,1330,456,64,6,57
+_RNvCs29mtWeuk7Ys_5probe4scan,1174,136,64,3,54
+_RNvCs29mtWeuk7Ys_5probe6expand,1059,144,56,5,42
+_RNvCs29mtWeuk7Ys_5probe7compact,876,80,56,4,41
+_RNvCs29mtWeuk7Ys_5probe7summary,839,80,56,3,40

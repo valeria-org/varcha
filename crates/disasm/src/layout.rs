@@ -1,0 +1,456 @@
+use super::*;
+pub use varcha_layout::{
+    Assembler, Block, BranchPolicy, Expansion, Failure, Label, Mapping, Options, Outcome,
+    Statement, Symbol,
+};
+#[cfg(feature = "arm")]
+mod arm_branch;
+#[cfg(feature = "wip-arm32")]
+#[rustfmt::skip]
+mod arm_predication;
+#[cfg(feature = "arm")]
+mod arm_veneer;
+#[cfg(feature = "arm")]
+pub use arm_veneer::{A64Veneer, a64_veneer_info};
+#[cfg(feature = "x86")]
+mod branch;
+#[cfg(feature = "wip-evm")]
+#[rustfmt::skip]
+mod evm_control;
+mod page;
+#[cfg(feature = "wip-power")]
+#[rustfmt::skip]
+mod power_branch;
+pub use page::{PagePair, PageTarget};
+mod records;
+#[cfg(any(feature = "wip-cil", feature = "wip-cpython", feature = "wip-lua"))]
+#[rustfmt::skip]
+mod vm_bounds;
+pub use records::*;
+struct Driver<'a> {
+    _blocks: &'a [Block<'a>],
+    pairs: &'a [PagePair],
+    #[cfg(feature = "arm")]
+    veneers: bool,
+}
+impl varcha_layout::Engine for Driver<'_> {
+    fn encode(
+        &self,
+        i: &Instruction<'_>,
+        ip: u64,
+        output: &mut [u8],
+        _map: &[Mapping],
+    ) -> Result<usize> {
+        #[cfg(feature = "wip-cil")]
+        if i.profile.target == Target::Cil && i.code == 0x45 && !i.bytes.is_empty() {
+            return cil::encode_mapped(i, ip, output, |t| varcha_layout::resolve(_map, t));
+        }
+        #[cfg(feature = "wip-mips")]
+        if i.profile.target == Target::Mips && i.modifiers & mips::FORBIDDEN_NEXT != 0 {
+            // A compact branch does not own its successor. Check the actual
+            // fallthrough address even across labels or adjacent blocks.
+            let next = i.profile.next_ip(ip, 4);
+            if let Some(successor) = _map
+                .iter()
+                .find(|m| m.ip == next && m.len != 0)
+                .and_then(|m| self._blocks[m.block].statements[m.index].instruction())
+            {
+                mips::check_fallthrough(i, &successor)?;
+            }
+        }
+        encode(i, ip, output)
+    }
+    #[cfg(feature = "x86")]
+    fn shorten(&self, i: &mut Instruction<'_>) -> bool {
+        i.profile.target == Target::X86 && (x86::shorten(i) || x86::set_relative_ip_width(i, 64))
+    }
+    #[cfg(feature = "x86")]
+    fn promote_relaxed(&self, i: &mut Instruction<'_>) -> bool {
+        self.promote(i) || (i.profile.target == Target::X86 && x86::set_relative_ip_width(i, 32))
+    }
+    fn promote(&self, i: &mut Instruction<'_>) -> bool {
+        match i.profile.target {
+            #[cfg(feature = "arm")]
+            Target::Arm => {
+                if self.veneers {
+                    arm_veneer::promote_always(i)
+                } else {
+                    #[cfg(feature = "wip-arm32")]
+                    return arm_branch::promote(i);
+                    #[cfg(not(feature = "wip-arm32"))]
+                    false
+                }
+            }
+            #[cfg(feature = "wip-power")]
+            Target::Power => power_branch::promote(i),
+            #[cfg(feature = "x86")]
+            Target::X86 => x86::promote(i),
+            #[cfg(feature = "wip-cil")]
+            Target::Cil => cil::promote(i),
+            _ => false,
+        }
+    }
+    #[cfg(feature = "arm")]
+    fn widens_alignment(&self, i: &Instruction<'_>) -> bool {
+        i.profile.target == Target::Arm && i.profile.mode == 16 && i.code == 0xa000
+    }
+    fn initial_size(&self, i: &Instruction<'_>) -> Option<usize> {
+        let mut placeholder = *i;
+        // The end of a wordcode jump with all required EXTENDED_ARGs is a
+        // zero displacement for both forward and backward forms.
+        let target = i.ip;
+        #[cfg(feature = "arm")]
+        let target = if !self.pairs.is_empty()
+            && i.profile.target == Target::Arm
+            && i.profile.mode == 64
+            && i.code == 0x9000_0000
+        {
+            i.ip & !4095
+        } else {
+            target
+        };
+        // Start at the minimum width so a forward reference just below a
+        // PUSH boundary cannot stabilize at a larger, self-imposed size.
+        #[cfg(feature = "wip-evm")]
+        let target = if i.profile.target == Target::Evm {
+            0
+        } else {
+            target
+        };
+        #[cfg(feature = "wip-cpython")]
+        let target = if i.profile.target == Target::CPython && i.modifiers <= 3 {
+            placeholder.ip = 0;
+            2 * (1 + i.modifiers + cpython::cache_words_for(i.profile, i.code as u8) as u64)
+        } else {
+            target
+        };
+        for op in &mut placeholder.operands {
+            match op {
+                Operand::Target(t) => *t = target,
+                Operand::Mem(m) if m.target.is_some() => m.target = Some(i.ip),
+                _ => (),
+            }
+        }
+        match encode(&placeholder, placeholder.ip, &mut []) {
+            Err(Error::Capacity(n)) => Some(n),
+            _ => usize::try_from(i.advance).ok(),
+        }
+    }
+    #[cfg(any(feature = "x86", feature = "arm", feature = "wip-power"))]
+    fn expansion(
+        &self,
+        i: &Instruction<'_>,
+        previous: Expansion,
+        policy: BranchPolicy,
+    ) -> Option<Expansion> {
+        match i.profile.target {
+            #[cfg(feature = "arm")]
+            Target::Arm if self.veneers => arm_veneer::select(i, previous, policy),
+            #[cfg(feature = "arm")]
+            Target::Arm => arm_branch::select(i, previous, policy),
+            #[cfg(feature = "wip-power")]
+            Target::Power => power_branch::select(i, previous, policy),
+            #[cfg(feature = "x86")]
+            Target::X86 => branch::select(i, previous, policy),
+            _ => None,
+        }
+    }
+    #[cfg(any(feature = "x86", feature = "arm", feature = "wip-power"))]
+    fn expand(
+        &self,
+        i: &Instruction<'_>,
+        ip: u64,
+        kind: Expansion,
+        out: &mut [u8],
+    ) -> Result<usize> {
+        match i.profile.target {
+            #[cfg(feature = "arm")]
+            Target::Arm
+                if matches!(
+                    kind,
+                    Expansion::ConditionalDirect | Expansion::CountedDirect
+                ) =>
+            {
+                arm_branch::encode(i, ip, out)
+            }
+            #[cfg(feature = "arm")]
+            Target::Arm if kind.a64_scratch().is_some() => arm_veneer::encode(i, ip, kind, out),
+            #[cfg(feature = "wip-power")]
+            Target::Power if kind == Expansion::CountedDirect => power_branch::encode(i, ip, out),
+            #[cfg(feature = "x86")]
+            Target::X86 => branch::encode(i, ip, kind, out),
+            _ => Err(Error::Unsupported),
+        }
+    }
+    fn moving(&self, _i: &Instruction<'_>) -> Result<()> {
+        #[cfg(feature = "arm")]
+        if _i.profile.target == Target::Arm {
+            return arm::check_move(_i);
+        }
+        #[cfg(feature = "wip-mips")]
+        if _i.profile.target == Target::Mips {
+            return mips::check_move(_i);
+        }
+        #[cfg(feature = "wip-evm")]
+        if _i.profile.target == Target::Evm {
+            // A declared jump pair can only be checked after final placement.
+            if matches!(_i.code, 0x56 | 0x57) || evm_control::declared(_i) {
+                return Ok(());
+            }
+            return evm::check_move(_i);
+        }
+        Ok(())
+    }
+    fn validate_layout(
+        &self,
+        _blocks: &[Block<'_>],
+        _map: &[Mapping],
+        _options: Options<'_>,
+    ) -> Outcome<()> {
+        #[cfg(feature = "wip-evm")]
+        evm_control::validate(_blocks, _map, _options.symbols)?;
+        #[cfg(any(feature = "wip-cil", feature = "wip-cpython", feature = "wip-lua"))]
+        vm_bounds::validate(_blocks, _map, _options.symbols)?;
+        #[cfg(feature = "arm")]
+        page::check_entries(self, _blocks, _map, _options)?;
+        #[cfg(feature = "wip-arm32")]
+        arm_predication::check_entries(self, _blocks, _map, _options)?;
+        #[cfg(feature = "arm")]
+        if self.veneers {
+            arm_veneer::validate(self, _blocks, _map, _options)?;
+        }
+        Ok(())
+    }
+    fn control_target(&self, i: &Instruction<'_>) -> bool {
+        // Target is also used for materialized data addresses. Keep those
+        // fixed unless a Reference explicitly requests rebinding.
+        match i.profile.target {
+            Target::Arm => !matches!(
+                (i.profile.mode, i.code),
+                (64, 0x10000000 | 0x90000000) | (32, 0x028f0000) | (16, 0xa000 | 0xf20f_0000)
+            ),
+            #[cfg(feature = "wip-power")]
+            Target::Power => !matches!(i.code, 0x0400001d | 0x4c000004), // PC-relative paddi, addpcis
+            #[cfg(feature = "wip-mips")]
+            Target::Mips if i.profile.options & mips::MIPS16 != 0 => {
+                !matches!(i.code, 0x0800 | 0xf0000800) // PC-relative ADDIU
+            }
+            #[cfg(feature = "wip-mips")]
+            Target::Mips if i.profile.options & mips::MICROMIPS != 0 => i.code >> 26 != 30, // ADDIUPC and R6 PCREL
+            #[cfg(feature = "wip-mips")]
+            Target::Mips if i.code >> 26 == 59 => false, // PCREL computes data addresses.
+            #[cfg(feature = "wip-evm")]
+            Target::Evm => evm_control::declared(i),
+            Target::X86 => true,
+            _ => false,
+        }
+    }
+    fn group_len(&self, i: &Instruction<'_>, _tail: &[Statement<'_>]) -> Result<usize> {
+        match i.profile.target {
+            #[cfg(feature = "arm")]
+            Target::Arm if i.profile.mode == 64 => return arm::mops::group_len(i),
+            #[cfg(feature = "wip-arm32")]
+            Target::Arm if i.profile.mode == 16 => {
+                if i.code == 0xbf01 || arm::mve::starts_group(i) {
+                    let members = _tail
+                        .iter()
+                        .take(5)
+                        .take_while(|s| {
+                            s.instruction()
+                                .is_some_and(|m| m.modifiers & (arm::IN_IT | arm::IN_VPT) != 0)
+                        })
+                        .count();
+                    return Ok(members + 1);
+                }
+                arm::check_move(i)?;
+            }
+            #[cfg(feature = "wip-mips")]
+            Target::Mips => {
+                if i.modifiers & mips::DELAYED != 0 {
+                    if !_tail
+                        .first()
+                        .and_then(|s| s.instruction())
+                        .is_some_and(|m| m.modifiers & mips::SLOT != 0)
+                    {
+                        return Err(Error::Context);
+                    }
+                    return Ok(2);
+                }
+                mips::check_move(i)?;
+            }
+            _ => (),
+        }
+        Ok(0)
+    }
+    fn explicit_groups(&self, mark: &mut dyn FnMut(usize, usize) -> Outcome<()>) -> Outcome<()> {
+        for pair in self.pairs {
+            mark(pair.statement, 2)?;
+        }
+        Ok(())
+    }
+    #[cfg(feature = "arm")]
+    fn encode_group_at(
+        &self,
+        group: &[Instruction<'_>],
+        statement: usize,
+        map: &[Mapping],
+        symbols: &[Symbol],
+        out: &mut [u8],
+    ) -> Outcome<usize> {
+        if let Some(pair) = self.pairs.iter().find(|p| p.statement == statement) {
+            return pair.emit(group, map, symbols, out);
+        }
+        self.encode_group(group, map[statement].ip, out)
+            .map_err(|reason| Failure { statement, reason })
+    }
+    fn encode_group(&self, group: &[Instruction<'_>], _ip: u64, _out: &mut [u8]) -> Result<usize> {
+        match group.first().ok_or(Error::Context)?.profile.target {
+            #[cfg(feature = "arm")]
+            Target::Arm => arm::encode_group(group, _ip, _out),
+            #[cfg(feature = "wip-mips")]
+            Target::Mips if group.len() == 2 => mips::encode_pair(&group[0], &group[1], _ip, _out),
+            _ => Err(Error::Context),
+        }
+    }
+}
+/// Lay out the blocks in slice order. On success each statement owns one map
+/// entry, including zero-length labels. Output contains no gaps between blocks.
+/// For explicit A64 page associations use [assemble_with_pairs].
+pub fn assemble(blocks: &[Block<'_>], map: &mut [Mapping], out: &mut [u8]) -> Outcome<usize> {
+    assemble_with(blocks, map, out, Options::default())
+}
+pub fn assemble_with(
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+) -> Outcome<usize> {
+    assemble_with_pairs(blocks, map, out, options, &[])
+}
+
+/// Like [assemble_with], with opt-in A64 ADRP associations. Each pair marks
+/// two adjacent plain instructions. No neighboring instructions are inferred.
+/// Pass the same pairs and options to [visit_layout_with_pairs] for labels.
+pub fn assemble_with_pairs(
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    pairs: &[PagePair],
+) -> Outcome<usize> {
+    #[cfg(not(feature = "arm"))]
+    if let Some(pair) = pairs.first() {
+        return Err(Failure {
+            statement: pair.statement,
+            reason: Error::Profile,
+        });
+    }
+    // Implicit references use one address space. A numeric coincidence in
+    // a different architecture must never redirect a branch.
+    let mut profile: Option<Profile> = None;
+    for (statement, s) in blocks.iter().flat_map(|b| b.statements).enumerate() {
+        if let Statement::Instruction(i) | Statement::Reference(i, ..) = s {
+            let incompatible = profile.is_some_and(|p| p.target != i.profile.target);
+            let wrong_isa = options.branches.a64_scratch().is_some()
+                && (!cfg!(feature = "arm")
+                    || i.profile.target != Target::Arm
+                    || i.profile.mode != 64);
+            if !i.available || incompatible || wrong_isa {
+                return Err(Failure {
+                    statement,
+                    reason: Error::Profile,
+                });
+            }
+            profile = Some(i.profile);
+        }
+    }
+    #[cfg(feature = "wip-lua")]
+    if let Some(p) = profile.filter(|p| p.target == Target::Lua) {
+        check_lua_fragments(p, blocks)?;
+    }
+    varcha_layout::layout_with(
+        &Driver {
+            _blocks: blocks,
+            pairs,
+            #[cfg(feature = "arm")]
+            veneers: options.branches.a64_scratch().is_some(),
+        },
+        blocks,
+        map,
+        out,
+        options,
+    )
+}
+
+// Lua skip, test and fallback words have fixed relative positions. Unlike
+// ARM IT groups their members need no context to encode. Check the original
+// and edited neighbors before relaxation, keeping labels, alignment directives
+// and data from introducing an entry point or padding inside the group.
+#[cfg(feature = "wip-lua")]
+fn check_lua_fragments(p: Profile, blocks: &[Block<'_>]) -> Outcome<()> {
+    let mut at = 0;
+    for b in blocks {
+        let mut left = None;
+        for s in b.statements {
+            let right = match s {
+                Statement::Instruction(i) | Statement::Reference(i, ..) => Some(i),
+                _ => None,
+            };
+            if left.is_some() || right.is_some() {
+                lua::pairs::check(p, left, right).map_err(|reason| Failure {
+                    statement: at,
+                    reason,
+                })?;
+            }
+            left = right;
+            at += 1;
+        }
+        if left.is_some() {
+            lua::pairs::check(p, left, None).map_err(|reason| Failure {
+                statement: at - 1,
+                reason,
+            })?;
+        }
+    }
+    Ok(())
+}
+#[cfg(feature = "alloc")]
+pub fn assemble_owned(
+    blocks: &[Block<'_>],
+) -> Outcome<(alloc::vec::Vec<u8>, alloc::vec::Vec<Mapping>)> {
+    assemble_owned_with(blocks, Options::default())
+}
+#[cfg(feature = "alloc")]
+pub fn assemble_owned_with(
+    blocks: &[Block<'_>],
+    options: Options<'_>,
+) -> Outcome<(alloc::vec::Vec<u8>, alloc::vec::Vec<Mapping>)> {
+    assemble_owned_with_pairs(blocks, options, &[])
+}
+
+/// Allocate the packed output and map of [assemble_with_pairs].
+#[cfg(feature = "alloc")]
+pub fn assemble_owned_with_pairs(
+    blocks: &[Block<'_>],
+    options: Options<'_>,
+    pairs: &[PagePair],
+) -> Outcome<(alloc::vec::Vec<u8>, alloc::vec::Vec<Mapping>)> {
+    let count = blocks
+        .iter()
+        .try_fold(0usize, |n, b| n.checked_add(b.statements.len()))
+        .ok_or(Failure {
+            statement: 0,
+            reason: Error::Overflow,
+        })?;
+    let mut map = alloc::vec![Mapping::default();count];
+    let size = match assemble_with_pairs(blocks, &mut map, &mut [], options, pairs) {
+        Err(Failure {
+            reason: Error::Capacity(n),
+            ..
+        }) => n,
+        other => other?,
+    };
+    let mut output = alloc::vec![0;size];
+    assemble_with_pairs(blocks, &mut map, &mut output, options, pairs)?;
+    Ok((output, map))
+}

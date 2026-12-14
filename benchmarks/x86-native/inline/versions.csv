@@ -1,0 +1,5 @@
+engine,version,options
+varcha,ABI4,x86_64 DEFAULT VA_INTEL final=1 options=9115268053611832319 ext=9223370937330565119 hi=17793722677530198015 ext2=15
+zydis,4.1.0.0,LONG_64 STACK_WIDTH_64 DecodeFull INTEL decoder defaults
+capstone,5.0,X86 MODE_64 INTEL SKIPDATA_OFF DETAIL_OFF(intel) DETAIL_ON(record)
+llvm,21.1.0,x86_64-pc-windows-msvc default CPU/features AsmPrinterVariant

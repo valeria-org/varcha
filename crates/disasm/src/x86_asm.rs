@@ -1,0 +1,203 @@
+#[cfg(feature = "alloc")]
+pub use crate::block_asm::Assembled;
+use crate::x86::{self, Condition, Mnemonic, Modifiers, Register};
+use crate::{Error, Instruction, Label, Memory, Operand, Outcome, Profile, Statement, Target};
+
+/// Scalar operands accepted by the mnemonic emitter. Signed numbers use
+/// sign extension where a shorter equivalent encoding exists. Use
+/// `Operand::Target` to distinguish absolute destinations from immediates.
+pub trait Argument {
+    fn into_operand(self) -> Operand<'static>;
+}
+impl Argument for Operand<'static> {
+    fn into_operand(self) -> Operand<'static> {
+        self
+    }
+}
+impl Argument for Register {
+    fn into_operand(self) -> Operand<'static> {
+        self.into()
+    }
+}
+impl Argument for Memory {
+    fn into_operand(self) -> Operand<'static> {
+        Operand::Mem(self)
+    }
+}
+impl Argument for i32 {
+    fn into_operand(self) -> Operand<'static> {
+        Operand::Signed(self.into())
+    }
+}
+impl Argument for i64 {
+    fn into_operand(self) -> Operand<'static> {
+        Operand::Signed(self)
+    }
+}
+impl Argument for u32 {
+    fn into_operand(self) -> Operand<'static> {
+        Operand::Imm(self.into())
+    }
+}
+impl Argument for u64 {
+    fn into_operand(self) -> Operand<'static> {
+        Operand::Imm(self)
+    }
+}
+
+/// Tuple or slice accepted by `Assembler::emit`. Native x86 instructions
+/// retain no references to these arguments.
+pub trait Arguments {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>>;
+}
+impl Arguments for () {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(p, op, &[], flags)
+    }
+}
+impl<A: Argument> Arguments for (A,) {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(p, op, &[self.0.into_operand()], flags)
+    }
+}
+impl<A: Argument, B: Argument> Arguments for (A, B) {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(
+            p,
+            op,
+            &[self.0.into_operand(), self.1.into_operand()],
+            flags,
+        )
+    }
+}
+impl<A: Argument, B: Argument, C: Argument> Arguments for (A, B, C) {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(
+            p,
+            op,
+            &[
+                self.0.into_operand(),
+                self.1.into_operand(),
+                self.2.into_operand(),
+            ],
+            flags,
+        )
+    }
+}
+impl Arguments for &[Operand<'_>] {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(p, op, self, flags)
+    }
+}
+impl<const N: usize> Arguments for [Operand<'_>; N] {
+    fn select(
+        self,
+        p: Profile,
+        op: Mnemonic,
+        flags: Modifiers,
+    ) -> crate::Result<Instruction<'static>> {
+        x86::select(p, op, &self, flags)
+    }
+}
+
+/// Typed x86 block assembler. Use caller storage or opt in to growing storage with alloc.
+pub type Assembler<'buf, 'data> = crate::block_asm::Builder<'buf, 'data, { Target::X86 as u16 }>;
+
+impl<'buf, 'data> Assembler<'buf, 'data> {
+    pub fn emit(&mut self, op: Mnemonic, args: impl Arguments, flags: Modifiers) -> Outcome<()> {
+        let i = args
+            .select(self.profile, op, flags)
+            .map_err(|e| self.error(e))?;
+        self.exact(&i)
+    }
+    /// Keep a precise form and operands. Detach from any original byte stream.
+    pub fn exact(&mut self, i: &Instruction<'_>) -> Outcome<()> {
+        if i.profile != self.profile {
+            return Err(self.error(Error::Profile));
+        }
+        let owned = x86::exact(i, i.operands()).map_err(|e| self.error(e))?;
+        self.append(Statement::Instruction(owned))
+    }
+    /// Associate a direct transfer or a PC-relative memory operand with a label.
+    pub fn reference(&mut self, i: &Instruction<'_>, operand: usize, label: Label) -> Outcome<()> {
+        if i.profile != self.profile {
+            return Err(self.error(Error::Profile));
+        }
+        let owned = x86::exact(i, i.operands()).map_err(|e| self.error(e))?;
+        self.check_reference(&owned, operand)?;
+        self.append(Statement::Reference(owned, operand, label))
+    }
+    pub fn branch(&mut self, op: Mnemonic, label: Label, flags: Modifiers) -> Outcome<()> {
+        let i = x86::select(self.profile, op, &[Operand::Target(0)], flags)
+            .map_err(|e| self.error(e))?;
+        self.reference(&i, 0, label)
+    }
+    pub fn jcc(&mut self, cc: Condition, label: Label) -> Outcome<()> {
+        self.branch(Mnemonic::Jcc(cc), label, Modifiers::NONE)
+    }
+    pub fn jz(&mut self, label: Label) -> Outcome<()> {
+        self.jcc(Condition::E, label)
+    }
+    pub fn jnz(&mut self, label: Label) -> Outcome<()> {
+        self.jcc(Condition::Ne, label)
+    }
+    pub fn jmp(&mut self, label: Label) -> Outcome<()> {
+        self.branch(Mnemonic::Jmp, label, Modifiers::NONE)
+    }
+    /// Encode APX JMPABS with a fixed-width 64-bit absolute target.
+    pub fn jmpabs(&mut self, label: Label) -> Outcome<()> {
+        let i = x86::jmpabs(self.profile, 0).map_err(|e| self.error(e))?;
+        self.reference(&i, 0, label)
+    }
+    pub fn call(&mut self, label: Label) -> Outcome<()> {
+        self.branch(Mnemonic::Call, label, Modifiers::NONE)
+    }
+    pub fn mov(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
+        self.emit(Mnemonic::Mov, (dst, src), Modifiers::NONE)
+    }
+    pub fn add(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
+        self.emit(Mnemonic::Add, (dst, src), Modifiers::NONE)
+    }
+    pub fn sub(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
+        self.emit(Mnemonic::Sub, (dst, src), Modifiers::NONE)
+    }
+    pub fn cmp(&mut self, a: impl Argument, b: impl Argument) -> Outcome<()> {
+        self.emit(Mnemonic::Cmp, (a, b), Modifiers::NONE)
+    }
+    pub fn ret(&mut self) -> Outcome<()> {
+        self.emit(Mnemonic::Ret, (), Modifiers::NONE)
+    }
+    pub fn nop(&mut self) -> Outcome<()> {
+        self.emit(Mnemonic::Nop, (), Modifiers::NONE)
+    }
+}

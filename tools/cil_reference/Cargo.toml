@@ -1,0 +1,11 @@
+[package]
+name = "cil-reference"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+varcha-core = { path = "../../crates/core" }
+varcha-cil = { path = "../../backends/cil", features = ["info", "encode"] }

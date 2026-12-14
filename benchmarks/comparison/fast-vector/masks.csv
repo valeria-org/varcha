@@ -1,0 +1,16 @@
+offset,bytes,iced,yaxpeax
+0xa2d3,c5fb93c0,VEX_Kmovd_r32_kr,InvalidOpcode
+0xb839,c4e37930c801,VEX_Kshiftrb_kr_kr_imm8,InvalidOpcode
+0xb83f,c5fb93c9,VEX_Kmovd_r32_kr,InvalidOpcode
+0xb843,c57b93c0,VEX_Kmovd_r32_kr,InvalidOpcode
+0xb9ce,c5fb93c0,VEX_Kmovd_r32_kr,InvalidOpcode
+0xd287,c57b93c0,VEX_Kmovd_r32_kr,InvalidOpcode
+0x14bc2,c5fb93c0,VEX_Kmovd_r32_kr,InvalidOpcode
+0x218dd,c5fc41c9,VEX_Kandw_kr_kr_kr,InvalidOpcode
+0x218e1,c4e37932c904,VEX_Kshiftlb_kr_kr_imm8,InvalidOpcode
+0x218e7,c4e37930c904,VEX_Kshiftrb_kr_kr_imm8,InvalidOpcode
+0x218ed,c4e3f930c004,VEX_Kshiftrw_kr_kr_imm8,InvalidOpcode
+0x218f3,c4e37932c004,VEX_Kshiftlb_kr_kr_imm8,InvalidOpcode
+0x218f9,c5fd45c1,VEX_Korb_kr_kr_kr,InvalidOpcode
+0x218fd,c5f944c0,VEX_Knotb_kr_kr,InvalidOpcode
+0x21901,c5fb93c8,VEX_Kmovd_r32_kr,InvalidOpcode

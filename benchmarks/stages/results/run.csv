@@ -1,0 +1,54 @@
+key,value
+mixed.bin,08300eae7e2e17033b224a1126ce6f8154cab7b9e3399b8658f087f9dc5ad33b
+mixed.widths,bcb6eec3f5fa7b7079d6f0a7d3787bfdf67c8b94a9a2ff1ac6c9c4d3deb0d524
+backend.bin,8370e14122e73bd6a8a2bab0e7a17f565046de63ef7e481b85004a749257e3fd
+backend.widths,f9446393a71ade29879e5af8342c56a4defa9066572650f202c9b7a4e0cadc65
+cpp.bin,439c7cf8bb78f3bc2e9a497f23402566b22e0601891a806f6e4fab7e0a0a9a9e
+cpp.widths,02d0175519eefea4f7c59988151d7452d9ca02642bbe4f18bc1491781fa61de0
+mode,all
+rounds,3
+target,30000
+baseline_compact,False
+platform,Windows-10-10.0.26300-SP0
+cpu,"Intel64 Family 6 Model 158 Stepping 12, GenuineIntel"
+rustc,rustc 1.100.1 (20ddd0171 2026-11-25)
+rustflags,
+before,fe59a88eb41a20b78c11d92ecf8677d6dc0da3acd38cdbba954766b23de6bbee
+after,81445bd2331a2df7afc5fb3402c3b56a4c6f52a3847bc1e6a15787027e32f62b
+cxx,clang version 21.1.0
+before_rust,0bb7c5d9749bf9ea23f536f4f5b1e7ec10821feac6fcb869037455798656d192
+before_rust_0,sizes Profile=40 Operand=32 Instruction=304 Decoded=336 Decoder=112 Summary=40 Fields=17
+before_rust_1,"mixed n=282 primary=263 memory=34 opcode_offset>0=183 top=[(""mov"", 62), (""cmp"", 21), (""xor"", 20), (""add"", 19), (""je"", 19), (""lea"", 13), (""test"", 12), (""pop"", 10), (""push"", 10), (""ret"", 10), (""inc"", 9), (""jmp"", 8), (""sub"", 7), (""shr"", 5), (""imul"", 4), (""jne"", 4), (""call"", 3), (""div"", 3), (""jb"", 3), (""movzx"", 3)] key=[(""89"", 47), (""83"", 21), (""31"", 20), (""74"", 19), (""8d"", 13), (""39"", 12), (""85"", 11), (""1"", 10), (""50"", 10), (""58"", 10), (""b8"", 10), (""c3"", 10), (""ff"", 10), (""eb"", 8), (""f7"", 8), (""c1"", 7), (""75"", 4), (""8b"", 4), (""29"", 3), (""72"", 3)]"
+before_rust_2,mixed x86-64 available=282/282
+before_rust_3,mixed intel-i9-13900-p available=282/282
+before_rust_4,mixed amd-ryzen-7-7700x available=282/282
+before_rust_5,"backend n=103117 primary=84745 memory=26791 opcode_offset>0=62213 top=[(""mov"", 29205), (""cmp"", 12557), (""lea"", 6611), (""jmp"", 6090), (""je"", 5199), (""jne"", 4854), (""movzx"", 4614), (""xor"", 3339), (""test"", 3282), (""or"", 2460), (""and"", 2331), (""call"", 2060), (""add"", 2001), (""pop"", 1767), (""push"", 1326), (""ja"", 1308), (""shl"", 1181), (""shr"", 1055), (""sete"", 1051), (""jae"", 1030)] key=[(""89"", 11665), (""83"", 6816), (""8d"", 6611), (""b8"", 5286), (""8b"", 4937), (""80"", 4020), (""e9"", 3904), (""81"", 3802), (""1b6"", 3179), (""b0"", 2860), (""184"", 2678), (""185"", 2667), (""74"", 2521), (""c7"", 2349), (""75"", 2187), (""31"", 2030), (""e8"", 1978), (""eb"", 1795), (""58"", 1767), (""84"", 1598)]"
+before_rust_6,backend x86-64 available=103117/103117
+before_rust_7,"cpp n=79790 primary=68973 memory=31356 opcode_offset>0=53947 top=[(""mov"", 21167), (""push"", 8742), (""lea"", 8122), (""call"", 6125), (""pop"", 5461), (""movaps"", 4159), (""sub"", 2950), (""jne"", 2929), (""cmp"", 2582), (""test"", 2373), (""add"", 2216), (""movups"", 1727), (""je"", 1607), (""xor"", 1404), (""nop"", 1168), (""jmp"", 1118), (""ret"", 895), (""xorps"", 714), (""dec"", 711), (""int3"", 589)] key=[(""89"", 10493), (""50"", 8742), (""8d"", 8122), (""8b"", 5907), (""58"", 5461), (""e8"", 5415), (""83"", 3901), (""229"", 2917), (""c7"", 2365), (""85"", 2183), (""b8"", 1756), (""ff"", 1592), (""185"", 1577), (""29"", 1488), (""31"", 1381), (""75"", 1352), (""228"", 1242), (""74"", 1207), (""211"", 1052), (""81"", 933)]"
+before_rust_8,cpp x86-64 available=79790/79790
+before_rust_9,"extensions n=9 primary=3 memory=2 opcode_offset>0=8 top=[(""add"", 1), (""bzhi"", 1), (""cmpxchg16b"", 1), (""endbr64"", 1), (""fld1"", 1), (""mov"", 1), (""nop"", 1), (""pavgusb"", 1), (""vaddps"", 1)] key=[(""1"", 1), (""89"", 1), (""d9"", 1), (""10f"", 1), (""11f"", 1), (""1c7"", 1), (""21e"", 1), (""358"", 1), (""5f5"", 1)]"
+before_rust_10,extensions x86-64 available=9/9
+before_rust_11,extensions intel-i9-13900-p available=5/9
+before_rust_12,extensions amd-ryzen-7-7700x available=6/9
+before_native,60027366eaab52f98a95f20b0a130ffa788d78131867f24fc710bf80919241ff
+before_dll,15285367beeadde6ed549173bdf3a65bedf3c22a20a85b1871b552a7f397a0f4
+before_native_0,sizes va_instruction=448 va_summary=48 va_cursor=32 va_profile=40
+after_rust,bca90c56c1144a799c79518d3ae6c5952bd390ff601f843658616b52d85d842d
+after_rust_0,sizes Profile=40 Operand=32 Instruction=304 Decoded=336 Decoder=112 Summary=40 Fields=17
+after_rust_1,sizes CompactDecoder=40 CompactInstruction=48
+after_rust_2,"mixed n=282 primary=263 memory=34 opcode_offset>0=183 top=[(""mov"", 62), (""cmp"", 21), (""xor"", 20), (""add"", 19), (""je"", 19), (""lea"", 13), (""test"", 12), (""pop"", 10), (""push"", 10), (""ret"", 10), (""inc"", 9), (""jmp"", 8), (""sub"", 7), (""shr"", 5), (""imul"", 4), (""jne"", 4), (""call"", 3), (""div"", 3), (""jb"", 3), (""movzx"", 3)] key=[(""89"", 47), (""83"", 21), (""31"", 20), (""74"", 19), (""8d"", 13), (""39"", 12), (""85"", 11), (""1"", 10), (""50"", 10), (""58"", 10), (""b8"", 10), (""c3"", 10), (""ff"", 10), (""eb"", 8), (""f7"", 8), (""c1"", 7), (""75"", 4), (""8b"", 4), (""29"", 3), (""72"", 3)]"
+after_rust_3,mixed x86-64 available=282/282
+after_rust_4,mixed intel-i9-13900-p available=282/282
+after_rust_5,mixed amd-ryzen-7-7700x available=282/282
+after_rust_6,"backend n=103117 primary=84745 memory=26791 opcode_offset>0=62213 top=[(""mov"", 29205), (""cmp"", 12557), (""lea"", 6611), (""jmp"", 6090), (""je"", 5199), (""jne"", 4854), (""movzx"", 4614), (""xor"", 3339), (""test"", 3282), (""or"", 2460), (""and"", 2331), (""call"", 2060), (""add"", 2001), (""pop"", 1767), (""push"", 1326), (""ja"", 1308), (""shl"", 1181), (""shr"", 1055), (""sete"", 1051), (""jae"", 1030)] key=[(""89"", 11665), (""83"", 6816), (""8d"", 6611), (""b8"", 5286), (""8b"", 4937), (""80"", 4020), (""e9"", 3904), (""81"", 3802), (""1b6"", 3179), (""b0"", 2860), (""184"", 2678), (""185"", 2667), (""74"", 2521), (""c7"", 2349), (""75"", 2187), (""31"", 2030), (""e8"", 1978), (""eb"", 1795), (""58"", 1767), (""84"", 1598)]"
+after_rust_7,backend x86-64 available=103117/103117
+after_rust_8,"cpp n=79790 primary=68973 memory=31356 opcode_offset>0=53947 top=[(""mov"", 21167), (""push"", 8742), (""lea"", 8122), (""call"", 6125), (""pop"", 5461), (""movaps"", 4159), (""sub"", 2950), (""jne"", 2929), (""cmp"", 2582), (""test"", 2373), (""add"", 2216), (""movups"", 1727), (""je"", 1607), (""xor"", 1404), (""nop"", 1168), (""jmp"", 1118), (""ret"", 895), (""xorps"", 714), (""dec"", 711), (""int3"", 589)] key=[(""89"", 10493), (""50"", 8742), (""8d"", 8122), (""8b"", 5907), (""58"", 5461), (""e8"", 5415), (""83"", 3901), (""229"", 2917), (""c7"", 2365), (""85"", 2183), (""b8"", 1756), (""ff"", 1592), (""185"", 1577), (""29"", 1488), (""31"", 1381), (""75"", 1352), (""228"", 1242), (""74"", 1207), (""211"", 1052), (""81"", 933)]"
+after_rust_9,cpp x86-64 available=79790/79790
+after_rust_10,"extensions n=9 primary=3 memory=2 opcode_offset>0=8 top=[(""add"", 1), (""bzhi"", 1), (""cmpxchg16b"", 1), (""endbr64"", 1), (""fld1"", 1), (""mov"", 1), (""nop"", 1), (""pavgusb"", 1), (""vaddps"", 1)] key=[(""1"", 1), (""89"", 1), (""d9"", 1), (""10f"", 1), (""11f"", 1), (""1c7"", 1), (""21e"", 1), (""358"", 1), (""5f5"", 1)]"
+after_rust_11,extensions x86-64 available=9/9
+after_rust_12,extensions intel-i9-13900-p available=5/9
+after_rust_13,extensions amd-ryzen-7-7700x available=6/9
+after_native,c78609b7a9873c6ba9fcc476dc17b09091391db68fa287ffce8bb40a57710c75
+after_dll,7a82981e972389be461fad81bf1adbe31d0c84ace40a502c4e1f597fbd4b0595
+after_native_0,sizes va_instruction=448 va_summary=48 va_cursor=32 va_profile=40
+start_utc,2026-12-13T16:05:22.584741+00:00

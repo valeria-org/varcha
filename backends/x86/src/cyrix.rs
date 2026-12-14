@@ -1,0 +1,379 @@
+//! Optional historical opcode dialects. See CYRIX.md for sources and scope.
+use super::*;
+use forms::{Form, Slot, Slot::*};
+
+/// SMM header pointer transfers.
+pub const CYRIX_SHR: u64 = 1 << 40;
+/// SMM selector and descriptor transfers plus SMINT 0F 38.
+pub const CYRIX_SMM: u64 = 1 << 41;
+/// MediaGX integrated functions interface.
+pub const CYRIX_DDI: u64 = 1 << 42;
+/// Extended MMX instruction set.
+pub const CYRIX_EMMI: u64 = 1 << 43;
+/// Cyrix x87 aliases and unidentified fixed ESC pairs.
+pub const CYRIX_FPU: u64 = 1 << 44;
+/// Debug management instructions. RDM takes priority over BB0_RESET.
+pub const CYRIX_DMI: u64 = 1 << 45;
+/// Earlier encoding of SMINT at 0F 7E.
+pub const CYRIX_SMINT_0F7E: u64 = 1 << 46;
+/// A broad historical decoding dialect, independent of CYRIX_D3NOW in
+/// the low extension word. Does not select a specific chip or stepping.
+pub const CYRIX: u64 = CYRIX_SHR | CYRIX_SMM | CYRIX_DDI | CYRIX_EMMI | CYRIX_FPU;
+pub(super) const EXTENSIONS: u64 = CYRIX | CYRIX_DMI | CYRIX_SMINT_0F7E;
+
+// Keep the internal key distinct from modern SIMD, SMM and x87 forms.
+pub(super) const OP: u16 = 0x136;
+
+/// Encoding identity, including distinct unknown operations spelled `undoc`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum CyrixOp {
+    Rdshr,
+    Wrshr,
+    Smint,
+    Dmint,
+    Rdm,
+    Bb0Reset,
+    Bb1Reset,
+    CpuWrite,
+    CpuRead,
+    Svdc,
+    Rsdc,
+    Svldt,
+    Rsldt,
+    Svts,
+    Rsts,
+    Smint0f7e,
+    Paveb,
+    Paddsiw,
+    Pmagw,
+    Pdistib,
+    Psubsiw,
+    Pmvzb,
+    Pmulhrw,
+    Pmvnzb,
+    Pmvlzb,
+    Pmvgezb,
+    Pmulhriw,
+    Pmachriw,
+    D9d7,
+    D9e2,
+    Ftstp,
+    D9e7,
+    Frint2,
+    Frichop,
+    Ded8,
+    Deda,
+    Dedc,
+    Dedd,
+    Dede,
+    Frinear,
+}
+use CyrixOp::*;
+
+impl CyrixOp {
+    /// Operation, two leading bytes in reading order and canonical mnemonic.
+    pub const ALL: [(Self, u16, &'static str); 40] = [
+        (Rdshr, 0x0f36, "rdshr"),
+        (Wrshr, 0x0f37, "wrshr"),
+        (Smint, 0x0f38, "smint"),
+        (Dmint, 0x0f39, "dmint"),
+        (Rdm, 0x0f3a, "rdm"),
+        (Bb0Reset, 0x0f3a, "bb0_reset"),
+        (Bb1Reset, 0x0f3b, "bb1_reset"),
+        (CpuWrite, 0x0f3c, "cpu_write"),
+        (CpuRead, 0x0f3d, "cpu_read"),
+        (Svdc, 0x0f78, "svdc"),
+        (Rsdc, 0x0f79, "rsdc"),
+        (Svldt, 0x0f7a, "svldt"),
+        (Rsldt, 0x0f7b, "rsldt"),
+        (Svts, 0x0f7c, "svts"),
+        (Rsts, 0x0f7d, "rsts"),
+        (Smint0f7e, 0x0f7e, "smint"),
+        (Paveb, 0x0f50, "paveb"),
+        (Paddsiw, 0x0f51, "paddsiw"),
+        (Pmagw, 0x0f52, "pmagw"),
+        (Pdistib, 0x0f54, "pdistib"),
+        (Psubsiw, 0x0f55, "psubsiw"),
+        (Pmvzb, 0x0f58, "pmvzb"),
+        (Pmulhrw, 0x0f59, "pmulhrw"),
+        (Pmvnzb, 0x0f5a, "pmvnzb"),
+        (Pmvlzb, 0x0f5b, "pmvlzb"),
+        (Pmvgezb, 0x0f5c, "pmvgezb"),
+        (Pmulhriw, 0x0f5d, "pmulhriw"),
+        (Pmachriw, 0x0f5e, "pmachriw"),
+        (D9d7, 0xd9d7, "undoc"),
+        (D9e2, 0xd9e2, "undoc"),
+        (Ftstp, 0xd9e6, "ftstp"),
+        (D9e7, 0xd9e7, "undoc"),
+        (Frint2, 0xdbfc, "frint2"),
+        (Frichop, 0xddfc, "frichop"),
+        (Ded8, 0xded8, "undoc"),
+        (Deda, 0xdeda, "undoc"),
+        (Dedc, 0xdedc, "undoc"),
+        (Dedd, 0xdedd, "undoc"),
+        (Dede, 0xdede, "undoc"),
+        (Frinear, 0xdffc, "frinear"),
+    ];
+
+    pub const fn name(self) -> &'static str {
+        Self::ALL[self as usize].2
+    }
+
+    /// Required bit in `Profile::extensions_hi`.
+    pub const fn extension(self) -> u64 {
+        match self {
+            Rdshr | Wrshr => CYRIX_SHR,
+            Smint | Svdc | Rsdc | Svldt | Rsldt | Svts | Rsts => CYRIX_SMM,
+            Smint0f7e => CYRIX_SMINT_0F7E,
+            Dmint | Rdm => CYRIX_DMI,
+            Bb0Reset | Bb1Reset | CpuWrite | CpuRead => CYRIX_DDI,
+            Paveb | Paddsiw | Pmagw | Pdistib | Psubsiw | Pmvzb | Pmulhrw | Pmvnzb | Pmvlzb
+            | Pmvgezb | Pmulhriw | Pmachriw => CYRIX_EMMI,
+            _ => CYRIX_FPU,
+        }
+    }
+
+    pub const fn requires_ring0(self) -> bool {
+        !matches!(self.extension(), CYRIX_FPU | CYRIX_EMMI)
+    }
+
+    fn selected(self, p: Profile) -> bool {
+        self.extension() & p.extensions_hi != 0
+            && !(self == Bb0Reset && p.extensions_hi & CYRIX_DMI != 0)
+    }
+
+    pub(super) fn size(self) -> u8 {
+        match self {
+            Rdshr | Wrshr => 4,
+            Svdc | Rsdc | Svldt | Rsldt | Svts | Rsts => 10,
+            _ if self.extension() == CYRIX_EMMI => 8,
+            _ if self.extension() == CYRIX_FPU => 10,
+            _ => 1,
+        }
+    }
+
+    fn slots(self) -> [Slot; 3] {
+        match self {
+            Rdshr | Wrshr => [Rm(4), Empty, Empty],
+            Svdc => [Rm(10), Segment, Empty],
+            Rsdc => [Segment, Rm(10), Empty],
+            Svldt | Rsldt | Svts | Rsts => [Rm(10), Empty, Empty],
+            _ if self.extension() == CYRIX_EMMI => [Mmx, RmMmx, Empty],
+            _ => [Empty; 3],
+        }
+    }
+
+    fn memory_only(self) -> Option<usize> {
+        match self {
+            Svdc | Svldt | Rsldt | Svts | Rsts => Some(0),
+            Rsdc | Pdistib | Pmvzb | Pmvnzb | Pmvlzb | Pmvgezb | Pmachriw => Some(1),
+            _ => None,
+        }
+    }
+
+    /// Match this exact spelling of the operation to checked operands.
+    #[cfg(feature = "encode")]
+    pub fn build(self, p: Profile, args: &[Operand<'_>]) -> Result<Instruction<'static>> {
+        let id = self as u8;
+        construct::make_with_subop(p, OP, id >> 3, self.size(), 0, args, id & 7)
+    }
+}
+
+fn lookup(g: u8, subop: u8) -> Option<CyrixOp> {
+    CyrixOp::ALL
+        .get(usize::from(g) * 8 + usize::from(subop))
+        .map(|row| row.0)
+}
+
+/// Query a form even when its MMX or x87 prerequisite is unavailable.
+pub fn cyrix_op(i: &Instruction<'_>) -> Option<CyrixOp> {
+    if i.profile.target != Target::X86 || forms::key(i.code) != OP {
+        return None;
+    }
+    let k = lookup(((i.code >> 10) & 15) as u8, ((i.code >> 27) & 7) as u8)?;
+    (width(i) == u16::from(k.size()) * 8).then_some(k)
+}
+
+/// Match before expanding 0F38/0F3A as three-byte maps. This also resolves
+/// the two meanings of 0F3A without consulting bytes from the next instruction.
+pub(super) fn decode(p: Profile, first: u8, second: u8) -> Option<CyrixOp> {
+    let pair = u16::from_be_bytes([first, second]);
+    CyrixOp::ALL
+        .iter()
+        .find(|(k, bytes, _)| pair == *bytes && k.selected(p))
+        .map(|row| row.0)
+}
+
+#[cfg(feature = "encode")]
+pub(super) fn shadows(p: Profile, mut bytes: &[u8]) -> bool {
+    while let [
+        0x26 | 0x2e | 0x36 | 0x3e | 0x64..=0x67 | 0xf0 | 0xf2 | 0xf3,
+        rest @ ..,
+    ] = bytes
+    {
+        bytes = rest;
+    }
+    matches!(bytes, [a, b, ..] if decode(p, *a, *b).is_some())
+}
+
+pub(super) fn form(g: u8, size: u8, subop: u8) -> Result<Form> {
+    let k = lookup(g, subop).ok_or(Error::Operand)?;
+    if k.size() != size {
+        return Err(Error::Operand);
+    }
+    Ok(Form {
+        op: OP,
+        g,
+        size,
+        subop,
+        name: k.name(),
+        slots: k.slots(),
+    })
+}
+
+pub(super) fn esc(f: Form) -> bool {
+    f.op == OP && lookup(f.g, f.subop).is_some_and(|k| k.extension() == CYRIX_FPU)
+}
+
+pub(super) fn flow(f: Form) -> Flow {
+    match lookup(f.g, f.subop) {
+        Some(Rdm) => Flow::Return,
+        Some(Smint | Smint0f7e | Dmint) => Flow::Trap,
+        _ => Flow::Next,
+    }
+}
+
+pub(super) fn available(f: Form, p: Profile) -> bool {
+    lookup(f.g, f.subop).is_some_and(|k| {
+        k.selected(p)
+            && match k.extension() {
+                CYRIX_FPU => p.options & NO_X87 == 0,
+                CYRIX_EMMI => p.options & MMX != 0,
+                _ => true,
+            }
+    })
+}
+
+pub(super) fn check_modrm(f: Form, mr: u8) -> Result<()> {
+    let k = lookup(f.g, f.subop).ok_or(Error::Invalid)?;
+    let reg = (mr >> 3) & 7;
+    if (matches!(k, Svdc | Rsdc) && reg > 5)
+        || (matches!(k, Rdshr | Wrshr | Svldt | Rsldt | Svts | Rsts) && reg != 0)
+        || (mr >= 0xc0 && k.memory_only().is_some())
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub(super) fn check_memory(f: Form, ops: &[Operand<'_>]) -> Result<()> {
+    let k = lookup(f.g, f.subop).ok_or(Error::Invalid)?;
+    if let Some(idx) = k.memory_only()
+        && !matches!(ops.get(idx), Some(Operand::Mem(_)))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "encode")]
+pub(super) fn encoding(f: Form) -> Result<[u8; 2]> {
+    let k = lookup(f.g, f.subop).ok_or(Error::Operand)?;
+    Ok(CyrixOp::ALL[k as usize].1.to_be_bytes())
+}
+
+pub(super) fn effects(i: &Instruction<'_>) -> Effects {
+    let mut e = Effects::default();
+    let Some(k) = cyrix_op(i) else { return e };
+    (e.reads, e.writes) = match k {
+        Rdshr | Svldt | Svts => (0, 1),
+        Wrshr | Rsldt | Rsts => (1, 0),
+        Svdc | Rsdc => (2, 1),
+        Paddsiw | Psubsiw | Pmulhriw | Pdistib | Pmachriw => (3, 0),
+        _ if k.extension() == CYRIX_EMMI => (3, 1),
+        Rdm => {
+            e.written = STATUS | IF | DF | AC;
+            (0, 0)
+        }
+        _ => (0, 0),
+    };
+    // A reserved r/m number in a descriptor transfer is neither a
+    // register nor a memory access. Keep the explicit segment role.
+    if i.modifiers & INVALID_ENCODING != 0
+        && let Some(n) = k.memory_only()
+        && matches!(i.operands[n], Operand::Index(_))
+    {
+        e.reads &= !(1 << n);
+        e.writes &= !(1 << n);
+    }
+    e
+}
+
+/// Additional fixed register effects. GPR and MM masks use register index
+/// bits and describe implicit operands only. C masks use bits 0..3 for x87
+/// C0..C3. This omits the management state and the registers inside it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CyrixEffects {
+    pub gpr_read: u8,
+    pub gpr_written: u8,
+    pub mm_read: u8,
+    pub mm_written: u8,
+    /// The explicit destination can retain elements of the old value.
+    pub conditional_write: bool,
+    pub st0_read: bool,
+    pub st0_written: bool,
+    pub c_written: u8,
+    pub c_cleared: u8,
+    pub c_undefined: u8,
+}
+
+/// Unknown ESC pairs return None. Use `analyze` for explicit operands and
+/// `x87_stack` for TOP movement on successful completion.
+pub fn cyrix_effects(i: &Instruction<'_>) -> Option<CyrixEffects> {
+    let mut e = CyrixEffects::default();
+    match cyrix_op(i)? {
+        CpuWrite => e.gpr_read = 0b1001,
+        CpuRead => {
+            e.gpr_read = 0b1000;
+            e.gpr_written = 1;
+        }
+        k if k.extension() == CYRIX_EMMI => {
+            let Operand::Reg(id) = i.operands[0] else {
+                return None;
+            };
+            let reg = Register::from_id(id).ok()?;
+            if !reg.is_mm() {
+                return None;
+            }
+            let mate = 1 << (reg.index() ^ 1);
+            match k {
+                Paddsiw | Psubsiw | Pmulhriw => e.mm_written = mate,
+                Pdistib | Pmachriw => {
+                    e.mm_read = mate;
+                    e.mm_written = mate;
+                }
+                Pmvzb | Pmvnzb | Pmvlzb | Pmvgezb => {
+                    e.mm_read = mate;
+                    e.conditional_write = true;
+                }
+                Pmagw => e.conditional_write = true,
+                _ => {}
+            }
+        }
+        Ftstp => {
+            e.st0_read = true;
+            e.c_written = 0b1101;
+            e.c_cleared = 2;
+        }
+        Frint2 | Frichop | Frinear => {
+            e.st0_read = true;
+            e.st0_written = true;
+            e.c_written = 2;
+            e.c_undefined = 0b1101;
+        }
+        k if k.extension() == CYRIX_FPU => return None,
+        _ => {}
+    }
+    Some(e)
+}

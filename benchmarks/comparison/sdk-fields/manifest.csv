@@ -1,0 +1,17 @@
+key,value
+varcha.dll,c54fbcd4776da70822860d0880763aec05d8be03b3ae29da3b2fd6233e0cdd68
+varcha.dll.lib,14fbe727867fa396db86f39bf4383e5b3d9c2193a2f606f8bc2d84b01f157f87
+measure.cpp,d62381106b979e421c28abde28d5b46d1eaa951d8321fad1303174f6f1c6a704
+measure.exe,6dbb1f6854ce7e6088afcfa414eb3932d163d916825d0c740cbe9ddf3bbef3a2
+varcha.h,4d132227c4cc5da6c81e17934adee5372089ccd74c5974beb5f21bd55b3a6147
+varcha.hpp,37be0a6ef74fbf807cc4cfebdd20379bcdea1e5b88aa184cc331c6bcc8e88889
+cpu,Intel(R) Core(TM) i5-9600KF CPU @ 3.70GHz
+os,Windows-10-10.0.26300-SP0
+compiler,clang version 21.1.0
+flags,-O3 -std=c++17 -Wall -Wextra -Werror
+rustc,rustc 1.100.1 (20ddd0171 2026-11-25)
+rounds,12
+minimum,65536
+priority,"above normal, default affinity"
+setup,summary=48 fields=48 full=448 detail=64 owned=464 decoder=120 arrays=64
+samples.csv,5ce6d4a7242ccb1218251b312b2ba78a643c13569b35440a326758a2eca8257d

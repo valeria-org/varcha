@@ -1,0 +1,20 @@
+[package]
+name = "varcha-arm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+format = ["varcha-core/format"]
+info = []
+encode = []
+asm = ["encode"]
+relocate = ["encode"]
+
+[dependencies]
+varcha-core.workspace = true
+
+# Reserve names for dormant code without exposing selectable Cargo features.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("wip-arm32"))'] }

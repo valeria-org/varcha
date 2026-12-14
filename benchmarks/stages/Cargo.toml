@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "varcha-stages"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+compact = []
+
+[dependencies]
+varcha = { path = "../../crates/disasm", features = ["x86", "asm", "format", "info", "relocate"] }
+
+[profile.release]
+codegen-units = 1

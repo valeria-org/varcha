@@ -1,0 +1,94 @@
+[workspace]
+[package]
+name = "varcha-comparison"
+version = "0.0.0"
+edition = "2024"
+publish = false
+default-run = "varcha-comparison"
+
+[profile.lto]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[features]
+relax-check = ["varcha/layout", "iced/block_encoder", "iced/instr_info"]
+map38-check = ["varcha/encode", "iced/instr_info"]
+xop-check = ["map38-check", "iced/encoder"]
+knc-check = ["xop-check", "iced/mvex"]
+codeasm-check = ["knc-check", "varcha/asm", "iced/op_code_info"]
+truncation-check = ["varcha/encode"]
+yaxpeax = ["dep:yaxpeax-x86", "dep:yaxpeax-arch"]
+
+[[bin]]
+name = "check_relax"
+path = "src/bin/check_relax.rs"
+required-features = ["relax-check"]
+
+[[bin]]
+name = "check_codeasm"
+path = "src/bin/check_codeasm.rs"
+required-features = ["codeasm-check"]
+
+[[bin]]
+name = "check_prefixes"
+path = "src/bin/check_prefixes.rs"
+required-features = ["map38-check"]
+
+[[bin]]
+name = "check_truncation"
+path = "src/bin/check_truncation.rs"
+required-features = ["truncation-check"]
+
+[[bin]]
+name = "check_amx"
+path = "src/bin/check_amx.rs"
+required-features = ["xop-check"]
+
+[[bin]]
+name = "check_simd0f"
+path = "src/bin/check_simd0f.rs"
+required-features = ["xop-check"]
+
+[[bin]]
+name = "check_system"
+path = "src/bin/check_system.rs"
+required-features = ["xop-check"]
+
+[[bin]]
+name = "knc_check"
+path = "src/bin/knc_check.rs"
+required-features = ["knc-check"]
+
+[[bin]]
+name = "check_xop"
+path = "src/bin/check_xop.rs"
+required-features = ["xop-check"]
+
+[[bin]]
+name = "check_map38"
+path = "src/bin/check_map38.rs"
+required-features = ["map38-check"]
+
+[[bin]]
+name = "check_map3a"
+path = "src/bin/check_map3a.rs"
+required-features = ["map38-check"]
+
+[[bin]]
+name = "check_fp16"
+path = "src/bin/check_fp16.rs"
+required-features = ["map38-check"]
+
+[[bin]]
+name = "check_evex0f"
+path = "src/bin/check_evex0f.rs"
+required-features = ["map38-check"]
+
+# Optional external comparison client. This is deliberately a separate workspace.
+[dependencies]
+varcha = { package="varcha", path="../../crates/disasm", features=["targets"] }
+iced = { package="iced-x86", path="../../../iced/src/rust/iced-x86", default-features=false, features=["std","decoder","mvex"] }
+yaxpeax-x86 = { version = "=2.2.1", default-features = false, optional = true }
+yaxpeax-arch = { version = "=0.3.3", default-features = false, optional = true }
+arm = { package="fARM64", path="../../../fARM64", features=["full"] }

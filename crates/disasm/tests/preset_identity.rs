@@ -1,0 +1,113 @@
+//! The reviewed external inventory also pins each public profile offline.
+#![cfg(feature = "targets")]
+use std::collections::{BTreeMap, BTreeSet};
+use varcha::*;
+
+#[test]
+fn profiles_match_the_reviewed_inventory() {
+    let source = include_str!("../../../coverage/native-presets.csv");
+    let mut actual = BTreeMap::new();
+    for target in [Target::X86, Target::Arm] {
+        for &(name, profile) in presets(target) {
+            assert_eq!(profile.target, target);
+            assert!(actual.insert(name, profile).is_none());
+        }
+    }
+
+    for line in source.lines().skip(1) {
+        let fields = line.split(',').collect::<Vec<_>>();
+        assert_eq!(fields.len(), 16, "{line}");
+        let name = fields[0];
+        let profile = actual.remove(name).expect(name);
+        let number = |n: usize| fields[n].parse::<u64>().expect(name);
+        assert_eq!(profile.target as u64, number(1), "{name}");
+        assert_eq!(u64::from(profile.mode), number(2), "{name}");
+        assert_eq!(profile.options, number(3), "{name}");
+        assert_eq!(profile.extensions, number(4), "{name}");
+        assert_eq!(profile.extensions_hi, number(5), "{name}");
+        assert_eq!(profile.extensions_2, number(6), "{name}");
+        assert!(number(7) > 0 && number(8) >= number(7));
+        assert!(number(9) > 0 && number(9) <= number(8));
+        assert_eq!(number(9), (10..14).map(number).sum::<u64>(), "{name}");
+        for hash in &fields[14..] {
+            assert_eq!(hash.len(), 64);
+            assert!(hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+    }
+    assert!(actual.is_empty(), "missing {actual:?}");
+}
+
+#[test]
+fn public_feature_names_match_the_sdk_ledger() {
+    // The positions, not the discovery order, are part of a stored profile.
+    let mut lines = include_str!("../../../consumers/examples/profile-bits.csv").lines();
+    assert_eq!(
+        lines.next(),
+        Some(concat!(
+            "bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,",
+            "a64.options,a64.extensions,a64.extensions_hi,a64.extensions_2"
+        ))
+    );
+    let rows: Vec<_> = lines
+        .enumerate()
+        .map(|(bit, line)| {
+            let cells = line.split(',').collect::<Vec<_>>();
+            assert_eq!(cells.len(), 9, "{line}");
+            assert_eq!(cells[0], bit.to_string());
+            cells
+        })
+        .collect();
+    assert_eq!(rows.len(), 64);
+
+    let words = |p: Profile| [p.options, p.extensions, p.extensions_hi, p.extensions_2];
+    for (target, column, total, outside) in [(Target::X86, 1, 201, 36), (Target::Arm, 5, 113, 76)] {
+        let mut names = BTreeSet::new();
+        let mut unselected = 0;
+        for (index, entries) in [
+            profile_options(target),
+            profile_extensions(target),
+            profile_extensions_hi(target),
+            profile_extensions_2(target),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut observed = BTreeMap::new();
+            for &(name, mask) in *entries {
+                assert!(!name.is_empty() && mask.is_power_of_two());
+                assert!(names.insert(name), "{target:?} duplicate feature {name}");
+                assert!(
+                    observed.insert(mask, name).is_none(),
+                    "{target:?} mask reused for {name}"
+                );
+            }
+            let enabled = presets(target)
+                .iter()
+                .fold(0, |bits, &(_, p)| bits | words(p)[index]);
+            for (bit, row) in rows.iter().enumerate() {
+                let name = row[column + index];
+                let mask = 1u64 << bit;
+                let found = observed.remove(&mask);
+                let label = format!("{target:?} word {index} bit {bit}");
+                if name == "-" {
+                    assert_eq!(found, None, "{label}");
+                    assert_eq!(enabled & mask, 0, "{label}");
+                    let mut bad = default_profile(target).unwrap();
+                    let word = [
+                        &mut bad.options,
+                        &mut bad.extensions,
+                        &mut bad.extensions_hi,
+                        &mut bad.extensions_2,
+                    ];
+                    *word[index] |= mask;
+                    assert_eq!(check_profile(bad), Err(Error::Profile), "{label}");
+                } else {
+                    assert_eq!(found, Some(name), "{label}");
+                    unselected += usize::from(enabled & mask == 0);
+                }
+            }
+            assert!(observed.is_empty());
+        }
+        assert_eq!((names.len(), unselected), (total, outside), "{target:?}");
+    }
+}

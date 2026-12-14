@@ -1,0 +1,8 @@
+stream,instructions,replay_before,replay_after,packed_before,packed_after
+sse,357,19,0,80,99
+avx,448,11,4,229,236
+evex,465,11,11,221,221
+backend,103117,339,189,507,657
+cpp,79790,31,1,108,138
+holdout,120891,70,63,13,20
+mixed,282,0,0,0,0

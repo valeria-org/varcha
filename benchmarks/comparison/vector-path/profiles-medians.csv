@@ -1,0 +1,13 @@
+stream,profile,stage,unavailable,before,after,change_percent
+avx,default,compact,0,37.35,29.21,-21.8
+avx,default,summary,0,35.49,25.33,-28.6
+avx,intel-i9-13900-p,compact,0,52.11,50.92,-2.3
+avx,intel-i9-13900-p,summary,0,51.96,49.61,-4.5
+avx,amd-ryzen-9-3900x,compact,0,51.94,50.88,-2.1
+avx,amd-ryzen-9-3900x,summary,0,51.31,49.19,-4.1
+evex,default,compact,0,44.66,34.43,-22.9
+evex,default,summary,0,42.28,30.07,-28.9
+evex,intel-i9-13900-p,compact,176,58.91,56.69,-3.8
+evex,intel-i9-13900-p,summary,176,57.98,55.39,-4.5
+evex,amd-ryzen-9-3900x,compact,176,58.15,56.32,-3.1
+evex,amd-ryzen-9-3900x,summary,176,57.04,54.91,-3.7

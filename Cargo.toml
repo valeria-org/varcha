@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/layout", "crates/disasm", "backends/x86", "backends/arm", "bindings/c"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+varcha-core = { path = "crates/core" }
+varcha-layout = { path = "crates/layout" }

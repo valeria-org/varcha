@@ -1,0 +1,784 @@
+use super::*;
+use core::fmt::{Result as Fmt, Write};
+use varcha_core::printing::{Printer, ReferenceKind, Role};
+#[cfg(feature = "wip-arm32")]
+#[rustfmt::skip]
+mod alias32;
+mod aliases;
+mod specialized;
+pub(super) const COND: [&str; 16] = [
+    "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
+];
+pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
+    #[cfg(feature = "wip-arm32")]
+    let aliases = !o.options.no_aliases;
+    o.group(Role::Register, |o| {
+        if a64 {
+            match n {
+                0..=30 => write!(o, "w{n}"),
+                WZR => o.write_str("wzr"),
+                32..=62 => write!(o, "x{}", n - 32),
+                XZR => o.write_str("xzr"),
+                SP => o.write_str("sp"),
+                WSP => o.write_str("wsp"),
+                96..=127 => write!(o, "z{}", n - 96),
+                128..=143 => write!(o, "p{}", n - 128),
+                _ => {
+                    let (view, k) = fp_register(n).ok_or(core::fmt::Error)?;
+                    let letter = match view.element_bits() {
+                        8 => 'b',
+                        16 => 'h',
+                        32 => 's',
+                        64 => 'd',
+                        _ => 'q',
+                    };
+                    if matches!(
+                        view,
+                        FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
+                    ) {
+                        write!(o, "{letter}{k}")
+                    } else {
+                        write!(o, "v{k}.{}{letter}", view.lanes())
+                    }
+                }
+            }
+        } else {
+            match n {
+                13 => o.write_str("sp"),
+                14 => o.write_str("lr"),
+                15 => o.write_str("pc"),
+                160..=175 => write!(o, "q{}", n - 160),
+                256..=287 => write!(o, "s{}", n - 256),
+                288..=319 => write!(o, "d{}", n - 288),
+                #[cfg(feature = "wip-arm32")]
+                vfp::APSR_NZCV => o.write_str("apsr_nzcv"),
+                #[cfg(feature = "wip-arm32")]
+                status::FIRST..=status::LAST => {
+                    o.write_str(status::register_name(n, aliases).ok_or(core::fmt::Error)?)
+                }
+                _ => write!(o, "r{n}"),
+            }
+        }
+    })
+}
+fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+    let [Reg(d), Reg(n), Imm(mask), ..] = i.operands else {
+        return Err(core::fmt::Error);
+    };
+    let wide = i.code >> 31 != 0;
+    let zr = if wide { XZR } else { WZR };
+    let width_mask = if wide { u64::MAX } else { u32::MAX as u64 };
+    // An ORR from the zero register is printed as MOV unless MOVZ or MOVN
+    // can express the value in one aligned halfword.
+    if !o.options.no_aliases && i.mnemonic == "ands" && d == zr {
+        o.tag(Role::Mnemonic, "tst")?;
+        o.write_char(' ')?;
+        o.operand(1);
+        reg(o, n, true)?;
+    } else if !o.options.no_aliases
+        && i.mnemonic == "orr"
+        && n == zr
+        && integer::wide_halfword(mask).is_none()
+        && integer::wide_halfword(!mask & width_mask).is_none()
+    {
+        o.tag(Role::Mnemonic, "mov")?;
+        o.write_char(' ')?;
+        o.operand(0);
+        reg(o, d, true)?;
+    } else {
+        o.tag(Role::Mnemonic, i.mnemonic)?;
+        o.write_char(' ')?;
+        o.operand(0);
+        reg(o, d, true)?;
+        o.separator(false)?;
+        o.operand(1);
+        reg(o, n, true)?;
+    }
+    o.separator(false)?;
+    o.operand(2);
+    o.write_char('#')?;
+    o.hex(mask)
+}
+
+fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+    let [Reg(d), Reg(n), Imm(r), Imm(s), _] = i.operands else {
+        return Err(core::fmt::Error);
+    };
+    let width = if i.code >> 31 != 0 { 64 } else { 32 };
+    if r >= width || s >= width {
+        return Err(core::fmt::Error);
+    }
+    let kind = (i.code >> 29 & 3) as usize;
+    let left = s < r;
+    let name = match (kind, r, s) {
+        (0, _, _) if s + 1 == width => "asr",
+        (2, _, _) if s + 1 == width => "lsr",
+        (2, _, _) if s + 1 == r => "lsl",
+        (0, 0, 7) => "sxtb",
+        (0, 0, 15) => "sxth",
+        (0, 0, 31) => "sxtw",
+        (2, 0, 7) if width == 32 => "uxtb",
+        (2, 0, 15) if width == 32 => "uxth",
+        (1, _, _) if left && matches!(n, WZR | XZR) => "bfc",
+        (0..=2, _, _) if left => ["sbfiz", "bfi", "ubfiz"][kind],
+        (0..=2, _, _) => ["sbfx", "bfxil", "ubfx"][kind],
+        _ => return Err(core::fmt::Error),
+    };
+    o.tag(Role::Mnemonic, name)?;
+    o.write_char(' ')?;
+    o.operand(0);
+    reg(o, d, true)?;
+    o.separator(false)?;
+    o.operand(1);
+    if matches!(name, "sxtb" | "sxth" | "sxtw" | "uxtb" | "uxth") {
+        return reg(o, n & 31, true);
+    }
+    if name != "bfc" {
+        reg(o, n, true)?;
+        o.write_str(", ")?;
+    }
+    let shift = if left { width - r } else { r };
+    o.operand(2);
+    o.write_char('#')?;
+    o.unsigned(shift)?;
+    if !matches!(name, "asr" | "lsl" | "lsr") {
+        let bits = if left { s + 1 } else { s + 1 - r };
+        o.separator(false)?;
+        o.operand(3);
+        o.write_char('#')?;
+        o.unsigned(bits)?;
+    }
+    Ok(())
+}
+
+fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
+    let (view, n) = fp_register(id).ok_or(core::fmt::Error)?;
+    let size = match view.element_bits() {
+        8 => 'b',
+        16 => 'h',
+        32 => 's',
+        64 => 'd',
+        _ => return Err(core::fmt::Error),
+    };
+    o.tag(Role::Register, format_args!("v{n}.{size}"))?;
+    o.operand(index_slot);
+    o.write_char('[')?;
+    o.tag(Role::Index, k)?;
+    o.write_char(']')
+}
+
+fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+    let [Reg(d), Reg(n), Imm(k), other, _] = i.operands else {
+        return Err(core::fmt::Error);
+    };
+    let insertion = i.mnemonic == "ins" || i.mnemonic == "fmov" && fp_register(d).is_some();
+    let name = if o.options.no_aliases {
+        i.mnemonic
+    } else {
+        match i.mnemonic {
+            "ins" => "mov",
+            "dup" if i.code >> 28 & 1 != 0 => "mov",
+            "umov" if fp_register(n).is_some_and(|(v, _)| v.element_bits() >= 32) => "mov",
+            name => name,
+        }
+    };
+    o.tag(Role::Mnemonic, name)?;
+    o.write_char(' ')?;
+    o.operand(0);
+    if insertion {
+        lane(o, d, k, 2)?
+    } else {
+        reg(o, d, true)?
+    }
+    o.separator(false)?;
+    o.operand(1);
+    if let Imm(src) = other {
+        lane(o, n, src, 3)
+    } else if insertion {
+        reg(o, n, true)
+    } else {
+        lane(o, n, k, 2)
+    }
+}
+
+fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'_, '_>) -> Fmt {
+    if kind == Operand::None {
+        return Ok(());
+    }
+    let Imm(k) = kind else {
+        return Err(core::fmt::Error);
+    };
+    o.separator(false)?;
+    o.operand(slot);
+    if k == 3 && value == Imm(0) {
+        return o.tag(Role::Decorator, "rrx");
+    }
+    let name = ["lsl", "lsr", "asr", "ror"]
+        .get(k as usize)
+        .ok_or(core::fmt::Error)?;
+    o.tag(Role::Decorator, name)?;
+    o.write_char(' ')?;
+    o.operand(slot + 1);
+    match value {
+        Imm(v) => {
+            o.write_char('#')?;
+            o.unsigned(v)
+        }
+        Reg(r) => reg(o, r, false),
+        _ => Err(core::fmt::Error),
+    }
+}
+
+pub fn format(i: &Instruction<'_>, syntax: varcha_core::Syntax, o: &mut dyn Write) -> Fmt {
+    render(i, &mut Printer::plain(o, syntax))
+}
+pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+    if i.profile.target != Target::Arm || (!cfg!(feature = "wip-arm32") && i.profile.mode != 64) {
+        return Err(core::fmt::Error);
+    }
+    o.begin(i.profile.target);
+    #[cfg(feature = "wip-arm32")]
+    {
+        if let Some(op) = mstate::Op::of(i) {
+            return mstate::render(i, op, o, COND);
+        }
+        if let Some(op) = cde::Op::of(i) {
+            return op.render(i, o, COND);
+        }
+        if let Some(op) = mcp::Op::of(i) {
+            return op.render(i, o, COND);
+        }
+        if let Some(op) = mve::Op::of(i) {
+            return mve::render(i, op, o);
+        }
+    }
+    let aliases = !o.options.no_aliases;
+    let a64 = !cfg!(feature = "wip-arm32") || i.profile.mode == 64;
+    let [a, b, c, d, e] = i.operands;
+    #[cfg(feature = "wip-arm32")]
+    {
+        if matches!(
+            (i.profile.mode, i.code),
+            (32, 0x028f0000) | (16, 0xf20f0000)
+        ) && let Some(result) = arm32::render_adr(i, o, COND)
+        {
+            return result;
+        }
+        if aliases && let Some(alias) = thumb_mem::stack(i) {
+            let Reg(rt) = a else {
+                return Err(core::fmt::Error);
+            };
+            let name = match alias {
+                thumb_mem::Stack::Push => "push",
+                thumb_mem::Stack::Pop => "pop",
+            };
+            o.group(Role::Mnemonic, |o| {
+                o.write_str(name)?;
+                if let Some(cc) = condition(i) {
+                    o.write_str(COND[cc as usize])?;
+                }
+                o.write_str(".w")
+            })?;
+            o.separator(true)?;
+            o.operand(0);
+            o.write_char('{')?;
+            reg(o, rt, false)?;
+            return o.write_char('}');
+        }
+        if prefetch::matches(i.profile, i.code) {
+            return prefetch::render(i, o, COND);
+        }
+        if structure::matches(i.profile, i.code) {
+            return structure::render(i, o, COND);
+        }
+        if !a64 && let Some(result) = neon::render(i, o, COND) {
+            return result;
+        }
+        if !a64 && let Some(result) = vfp::render(i, o, COND) {
+            return result;
+        }
+    }
+    if a64 && let Some(form) = mops::Form::of(i) {
+        return mops::render(form, i, o);
+    }
+    if a64 && i.modifiers & MATRIX != 0 {
+        return sme::render(i, o);
+    }
+    if a64 && sve::matches(i.code) {
+        return sve::render(i, o);
+    }
+    if a64
+        && aliases
+        && let Some(result) = aliases::render(i, o)
+    {
+        return result;
+    }
+    if let Some(result) = specialized::format(i, o) {
+        return result;
+    }
+    if a64 {
+        if matches!(i.mnemonic, "ins" | "dup" | "smov" | "umov" | "fmov") && matches!(c, Imm(_)) {
+            return copy_lane(i, o);
+        }
+        if aliases && i.code & 0xbfe0_fc00 == 0x0ea0_1c00 && b == c {
+            let (Reg(rd), Reg(rn)) = (a, b) else {
+                return Err(core::fmt::Error);
+            };
+            o.tag(Role::Mnemonic, "mov")?;
+            o.write_char(' ')?;
+            o.operand(0);
+            reg(o, rd, true)?;
+            o.separator(false)?;
+            o.operand(1);
+            return reg(o, rn, true);
+        }
+        match i.code & 0x1f800000 {
+            0x12000000 => return logical(i, o),
+            0x13000000 if aliases => return bitfield(i, o),
+            0x13800000 if aliases && matches!(i.code, 0x1380_0000 | 0x93c0_0000) && b == c => {
+                let (Reg(rd), Reg(rn), Imm(lsb)) = (a, b, d) else {
+                    return Err(core::fmt::Error);
+                };
+                o.tag(Role::Mnemonic, "ror")?;
+                o.write_char(' ')?;
+                o.operand(0);
+                reg(o, rd, true)?;
+                o.separator(false)?;
+                o.operand(1);
+                reg(o, rn, true)?;
+                o.separator(false)?;
+                o.operand(3);
+                o.write_char('#')?;
+                return o.unsigned(lsb);
+            }
+            _ => (),
+        }
+    }
+    #[cfg(feature = "wip-arm32")]
+    if i.profile.mode == 16 && i.code == 0xbf01 {
+        let (Imm(cond), Imm(mask)) = (a, b) else {
+            return Err(core::fmt::Error);
+        };
+        o.group(Role::Mnemonic, |o| {
+            o.write_str("it")?;
+            let mut state = arm32::advance_it(((cond & 15) as u32) << 4 | mask as u32 & 15);
+            while state != 0 {
+                o.write_char(if state >> 4 == cond as u32 { 't' } else { 'e' })?;
+                state = arm32::advance_it(state)
+            }
+            Ok(())
+        })?;
+        o.operand(0);
+        o.write_char(' ')?;
+        return o.tag(Role::Keyword, COND[(cond & 15) as usize]);
+    }
+    let tail_cond = a64
+        && matches!(
+            i.mnemonic,
+            "fcsel" | "fccmp" | "fccmpe" | "ccmp" | "ccmn" | "csel" | "csinc" | "csinv" | "csneg"
+        );
+    let (mut name, mut suffix) = i.mnemonic.split_once('.').unwrap_or((i.mnemonic, ""));
+    #[cfg(feature = "wip-arm32")]
+    if !a64 && let Some(result) = alias32::render(i, o) {
+        return result;
+    }
+    // Under IT a low-register MUL with an overlapping destination can
+    // silently assemble as T1. Preserve the T2 width even on assemblers
+    // that diagnose this explicit spelling instead of accepting it.
+    if i.profile.mode == 16
+        && i.code == 0xfb00_f000
+        && i.modifiers & IN_IT != 0
+        && let (Reg(rd @ 0..=7), Reg(rn @ 0..=7), Reg(rm @ 0..=7)) = (a, b, c)
+        && (rd == rm || rd == rn)
+    {
+        suffix = "w";
+    }
+    if a64 && aliases {
+        name = match name {
+            "lslv" => "lsl",
+            "lsrv" => "lsr",
+            "asrv" => "asr",
+            "rorv" => "ror",
+            "not" => "mvn",
+            _ => name,
+        };
+    }
+    // Narrow PUSH/POP have their own encodings. For the multiple-transfer
+    // aliases expose SP on request. A32 singleton PUSH/POP would assemble
+    // as a different, single-register transfer, so always spell those out.
+    let explicit_stack = !a64
+        && i.code > 65535
+        && matches!(name, "push" | "pop")
+        && (!aliases || matches!(a,Imm(list) if list.count_ones()==1));
+    if explicit_stack {
+        if name == "push" {
+            name = "stmdb";
+            suffix = "";
+        } else {
+            name = "ldm";
+        }
+    }
+    let omitted = if aliases
+        && a64
+        && let Some((alias, n)) = aliases::omit_zero(i)
+    {
+        name = alias;
+        Some(n)
+    } else {
+        None
+    };
+    let store_alias = if aliases && a64 {
+        atomic::store_alias(i).or_else(|| lsui::store_alias(i))
+    } else {
+        None
+    };
+    if let Some(alias) = store_alias {
+        name = alias;
+    }
+    let shifted = !a64
+        && (i.profile.mode == 32 && i.code & 0x0e00_0080 == 0 && i.code & 15 == 0
+            || i.profile.mode == 16 && i.code & 0xfe00_0000 == 0xea00_0000);
+    let shift_alias = aliases && shifted && matches!(name, "mov" | "movs") && matches!(c, Imm(_));
+    if shift_alias {
+        let Imm(kind) = c else {
+            return Err(core::fmt::Error);
+        };
+        let op = if kind == 3 && d == Imm(0) {
+            4
+        } else {
+            kind as usize
+        };
+        name = if name == "movs" {
+            ["lsls", "lsrs", "asrs", "rors", "rrxs"]
+        } else {
+            ["lsl", "lsr", "asr", "ror", "rrx"]
+        }
+        .get(op)
+        .ok_or(core::fmt::Error)?;
+    }
+    let block = !a64 && (name.starts_with("ldm") || name.starts_with("stm"));
+    o.group(Role::Mnemonic, |o| {
+        o.write_str(name)?;
+        if let Some(cond) = condition(i)
+            && (i.profile.mode != 16 || cond != 14)
+            && !tail_cond
+        {
+            if a64 {
+                o.write_char('.')?
+            }
+            o.write_str(COND[cond as usize])?
+        }
+        #[cfg(feature = "wip-arm32")]
+        if let Some(then) = vector_then(i) {
+            o.write_char(if then { 't' } else { 'e' })?
+        }
+        let implicit_wide = i.profile.mode == 16
+            && (matches!(name, "rrx" | "rrxs") || i.code & 0xfe00_0800 == 0xf800_0800);
+        if !suffix.is_empty() && !implicit_wide {
+            write!(o, ".{suffix}")?
+        }
+        Ok(())
+    })?;
+    #[cfg(feature = "wip-arm32")]
+    if !a64 && let Some(op) = coprocessor::Op::of(i) {
+        return coprocessor::render(i, op, o);
+    }
+    #[cfg(feature = "wip-arm32")]
+    if !a64 && name == "clrm" {
+        return control32::mainline::list(i, o);
+    }
+    if !a64 && name == "tsb" {
+        o.separator(true)?;
+        return o.tag(Role::Keyword, "csync");
+    }
+    if aliases && a64 && i.code == 0xd65f0000 && a == Reg(62) {
+        return Ok(());
+    }
+    if explicit_stack {
+        o.clear_operand();
+        o.separator(true)?;
+        reg(o, 13, false)?;
+        o.write_char('!')?;
+    }
+    for (n, op) in i.operands().iter().enumerate() {
+        if omitted == Some(n) || n == 1 && store_alias.is_some() {
+            continue;
+        }
+        o.operand(n);
+        if shifted && n >= 2 && matches!(op, Imm(_)) && n + 2 == i.operands().len() {
+            if shift_alias {
+                if matches!(name, "rrx" | "rrxs") {
+                    break;
+                }
+                o.write_str(", ")?;
+                o.operand(3);
+                match d {
+                    Imm(v) => {
+                        o.write_char('#')?;
+                        o.unsigned(v)
+                    }?,
+                    Reg(id) => reg(o, id, false)?,
+                    _ => return Err(core::fmt::Error),
+                }
+            } else {
+                shift32(*op, i.operands[n + 1], n, o)?;
+            }
+            break;
+        }
+        if !a64 && n == 3 && matches!(name, "ssat" | "usat") {
+            if (d, e) != (Imm(0), Imm(0)) {
+                shift32(d, e, n, o)?;
+            }
+            break;
+        }
+        if !a64
+            && n == 3
+            && matches!(name, "pkhbt" | "pkhtb")
+            && let Imm(amount) = *op
+        {
+            if amount != 0 {
+                o.write_str(if name == "pkhtb" {
+                    ", asr #"
+                } else {
+                    ", lsl #"
+                })?;
+                o.unsigned(amount)?;
+            }
+            break;
+        }
+        if (i.profile.mode == 32 && i.code & 0x0f80_03f0 == 0x0680_0070
+            || i.profile.mode == 16 && i.code & 0xff80_f0c0 == 0xfa00_f080)
+            && let Imm(rot) = op
+        {
+            if *rot != 0 {
+                o.write_str(", ror #")?;
+                o.unsigned(*rot)?
+            }
+            break;
+        }
+        if a64 && n == 2 && i.code & 0x9ff8_0400 == 0x0f00_0400 {
+            let Imm(shift) = c else {
+                return Err(core::fmt::Error);
+            };
+            if shift != 0 {
+                let kind = if i.code >> 12 & 15 == 12 {
+                    "msl"
+                } else {
+                    "lsl"
+                };
+                write!(o, ", {kind} #")?;
+                o.unsigned(shift)?;
+            }
+            break;
+        }
+        if a64 && n == 3 && i.code & 0x1fe0_0000 == 0x0b20_0000 {
+            let (Imm(option), Imm(shift)) = (d, e) else {
+                return Err(core::fmt::Error);
+            };
+            let stack_lsl = aliases
+                && (matches!(a, Reg(SP | WSP)) || matches!(b, Reg(SP | WSP)))
+                && option == 2 + u64::from(i.code >> 31);
+            if stack_lsl && shift == 0 {
+                break;
+            }
+            let extend = [
+                "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx",
+            ]
+            .get(option as usize)
+            .ok_or(core::fmt::Error)?;
+            o.separator(false)?;
+            o.operand(3);
+            o.tag(Role::Decorator, if stack_lsl { "lsl" } else { extend })?;
+            if shift != 0 {
+                o.write_str(" #")?;
+                o.operand(4);
+                o.unsigned(shift)?;
+            }
+            break;
+        }
+        if a64 && n == 3 && matches!(d, Imm(_)) && matches!(e, Imm(_)) {
+            let (Imm(kind), Imm(shift)) = (d, e) else {
+                return Err(core::fmt::Error);
+            };
+            if kind != 0 || shift != 0 {
+                write!(
+                    o,
+                    ", {} #",
+                    ["lsl", "lsr", "asr", "ror"][(kind & 3) as usize]
+                )?;
+                o.operand(4);
+                o.unsigned(shift)?
+            }
+            break;
+        }
+        if a64
+            && (n == 2 && i.code & 0x1f800000 == 0x12800000
+                || n == 3
+                    && (i.code & 0x1f800000 == 0x11000000
+                        || matches!(i.code, 0x9a00_2000 | 0xda00_2000)))
+        {
+            if let Imm(v) = op
+                && *v != 0
+            {
+                o.write_str(", lsl #")?;
+                o.unsigned(*v)?
+            }
+            break;
+        }
+        o.separator(n == usize::from(omitted == Some(0)) && !explicit_stack)?;
+        o.operand(n);
+        match *op {
+            Imm(list) if !a64 && (block || matches!(name, "pop" | "push")) => {
+                let mut first = true;
+                o.write_char('{')?;
+                for r in 0..16 {
+                    if list & (1 << r) != 0 {
+                        if !first {
+                            o.write_str(", ")?
+                        }
+                        reg(o, r, false)?;
+                        first = false
+                    }
+                }
+                o.write_char('}')?;
+                if i.modifiers & (USER_BANK | EXCEPTION_RETURN) != 0 {
+                    o.write_char('^')?;
+                }
+            }
+            Reg(r) => {
+                reg(o, r, a64)?;
+                if (block || i.modifiers & (EXCEPTION_RETURN | BANKED_SP) != 0)
+                    && n == 0
+                    && i.modifiers & WRITEBACK != 0
+                {
+                    o.write_char('!')?
+                }
+            }
+            #[cfg(feature = "wip-arm32")]
+            Imm(cc @ 0..=15) if !a64 && n == 3 && i.code == loops::Op::Bfcsel.code() => {
+                o.tag(Role::Keyword, COND[cc as usize])?;
+            }
+            Imm(hint) if a64 && name == "rprfm" => {
+                let keyword = match hint {
+                    0 => Some("pldkeep"),
+                    1 => Some("pstkeep"),
+                    4 => Some("pldstrm"),
+                    5 => Some("pststrm"),
+                    _ => None,
+                };
+                if let Some(word) = keyword.filter(|_| !o.options.no_aliases) {
+                    o.tag(Role::Keyword, word)?;
+                } else {
+                    o.write_char('#')?;
+                    o.unsigned(hint)?;
+                }
+            }
+            Imm(hint) if a64 && matches!(name, "prfm" | "prfum") => specialized::prefetch(o, hint)?,
+            Imm(mask) if a64 && i.code & 0xbff8_fc00 == 0x2f00_e400 => {
+                o.write_char('#')?;
+                o.hex(mask)?
+            }
+            Imm(_) if a64 && i.mnemonic == "fmov" => {
+                let value = fp_immediate(i).ok_or(core::fmt::Error)?;
+                o.write_char('#')?;
+                o.tag(Role::Immediate, format_args!("{value:?}"))?
+            }
+            Imm(0)
+                if a64
+                    && matches!(
+                        i.mnemonic,
+                        "fcmp" | "fcmpe" | "fcmeq" | "fcmgt" | "fcmge" | "fcmlt" | "fcmle"
+                    ) =>
+            {
+                o.write_char('#')?;
+                o.tag(Role::Immediate, "0.0")?
+            }
+            Imm(v @ 1..=7) if !a64 && n == 0 && matches!(name, "cpsie" | "cpsid") => {
+                o.tag(
+                    Role::Keyword,
+                    ["", "f", "i", "if", "a", "af", "ai", "aif"][v as usize],
+                )?;
+            }
+            Imm(v) if !a64 && name == "setend" && v <= 1 => {
+                o.tag(Role::Keyword, if v == 0 { "le" } else { "be" })?;
+            }
+            Imm(v) => {
+                o.write_char('#')?;
+                o.unsigned(v)
+            }?,
+            Operand::Signed(v) if a64 => {
+                o.write_char('#')?;
+                o.signed(Role::Immediate, v, false)?
+            }
+            To(t) => o.address(t, ReferenceKind::Target)?,
+            Mem(m) => {
+                if let Some(t) = m.target {
+                    #[cfg(feature = "wip-arm32")]
+                    if !a64
+                        && !aliases
+                        && m.base == 15
+                        && (name.starts_with("str") || name.starts_with("ldr"))
+                    {
+                        alias32::literal(i, t, o)?;
+                        continue;
+                    }
+                    o.address(t, ReferenceKind::Memory)?;
+                    continue;
+                }
+                o.write_char('[')?;
+                reg(o, m.base, a64)?;
+                if !a64 && i.modifiers & INDEXED != 0 {
+                    let post = i.modifiers & POST_INDEX != 0;
+                    if post {
+                        o.write_char(']')?
+                    }
+                    o.write_str(", ")?;
+                    if i.modifiers & SUBTRACT_INDEX != 0 {
+                        o.write_char('-')?
+                    }
+                    reg(o, m.index, false)?;
+                    if name == "tbh" {
+                        o.write_str(", lsl #")?;
+                        o.unsigned(1)?;
+                    }
+                    if n + 2 < i.operands.len() {
+                        shift32(i.operands[n + 1], i.operands[n + 2], n + 1, o)?
+                    }
+                    if !post {
+                        o.write_char(']')?;
+                        if i.modifiers & WRITEBACK != 0 {
+                            o.write_char('!')?
+                        }
+                    }
+                    break;
+                }
+                let post = i.modifiers & POST_INDEX != 0;
+                #[cfg(not(feature = "wip-arm32"))]
+                let negative_zero = false;
+                #[cfg(feature = "wip-arm32")]
+                let negative_zero = m.displacement == 0 && thumb_mem::negative_zero(i);
+                if post || negative_zero || m.displacement != 0 || i.modifiers & WRITEBACK != 0 {
+                    o.write_str(if post { "], #" } else { ", #" })?;
+                    if negative_zero {
+                        o.tag(Role::Displacement, "-0")?;
+                    } else {
+                        o.signed(Role::Displacement, m.displacement, false)?;
+                    }
+                }
+                if !post {
+                    o.write_char(']')?;
+                    if i.modifiers & WRITEBACK != 0 {
+                        o.write_char('!')?
+                    }
+                }
+            }
+            _ => return Err(core::fmt::Error),
+        }
+    }
+    if tail_cond {
+        o.clear_operand();
+        let cond = condition(i).ok_or(core::fmt::Error)?;
+        write!(o, ", {}", COND[cond as usize])?;
+    }
+    Ok(())
+}

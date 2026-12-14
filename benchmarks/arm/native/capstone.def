@@ -1,0 +1,10 @@
+LIBRARY capstone.dll
+EXPORTS
+ cs_close
+ cs_disasm_iter
+ cs_free
+ cs_malloc
+ cs_open
+ cs_option
+ cs_support
+ cs_version

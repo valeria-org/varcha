@@ -1,0 +1,232 @@
+//! Handwritten A64 mnemonic selection. Family constructors validate
+//! register roles, extensions, reserved fields and displacement ranges.
+use super::*;
+use branch64::TestBit;
+use integer::AddSub;
+mod alias;
+mod catalog;
+mod scalable;
+mod transfers;
+mod vector;
+
+fn width(reg: Operand<'_>) -> Result<u32> {
+    match reg {
+        Reg(0..=31 | WSP) => Ok(0),
+        Reg(32..=63 | SP) => Ok(1 << 31),
+        _ => Err(Error::Operand),
+    }
+}
+
+pub(super) fn arithmetic(
+    p: Profile,
+    ip: u64,
+    op: AddSub,
+    dst: Operand<'_>,
+    lhs: Operand<'_>,
+    rhs: Operand<'_>,
+) -> Result<Instruction<'static>> {
+    let high = width(dst)?
+        | match op {
+            AddSub::Add => 0,
+            AddSub::Adds => 0x2000_0000,
+            AddSub::Sub => 0x4000_0000,
+            AddSub::Subs => 0x6000_0000,
+        };
+    let (code, operands, count) = match rhs {
+        Reg(_) => (0x0b00_0000, [dst, lhs, rhs, Imm(0), Imm(0)], 5),
+        Imm(value) => {
+            let shift = if value <= 4095 {
+                0
+            } else if value & 4095 == 0 && value <= 0xfff000 {
+                12
+            } else {
+                return Err(Error::Range);
+            };
+            (
+                0x1100_0000,
+                [dst, lhs, Imm(value >> shift), Imm(shift), Operand::None],
+                4,
+            )
+        }
+        _ => return Err(Error::Operand),
+    };
+    integer::Form::from_code(code | high)
+        .ok_or(Error::Unsupported)?
+        .assemble(p, ip, &operands[..count], None)
+}
+
+pub(super) fn check(p: Profile, ip: u64, args: &[Operand<'_>], cc: Option<u8>) -> Result<()> {
+    validate(p, ip)?;
+    if p.mode != 64 {
+        return Err(Error::Profile);
+    }
+    if args.len() > 5 || args.contains(&Operand::None) || cc.is_some_and(|c| c > 15) {
+        return Err(Error::Operand);
+    }
+    Ok(())
+}
+
+pub(super) fn test_bit(
+    p: Profile,
+    ip: u64,
+    op: TestBit,
+    reg: Operand<'_>,
+    bit: u64,
+    target: Operand<'_>,
+    cc: Option<u8>,
+) -> Result<Instruction<'static>> {
+    let wide = width(reg)? != 0;
+    if bit >= if wide { 64 } else { 32 } {
+        return Err(Error::Range);
+    }
+    let r = match reg {
+        Reg(n @ 32..=63) if bit < 32 => Reg(n - 32),
+        _ => reg,
+    };
+    let base = match op {
+        TestBit::Tbz => 0x3600_0000,
+        TestBit::Tbnz => 0x3700_0000,
+    };
+    branch(p, ip, base | width(r)?, &[r, Imm(bit), target], cc)
+}
+
+fn branch(
+    p: Profile,
+    ip: u64,
+    code: u32,
+    args: &[Operand<'_>],
+    cc: Option<u8>,
+) -> Result<Instruction<'static>> {
+    branch64::Form::from_code(code)
+        .ok_or(Error::Unsupported)?
+        .assemble(p, ip, args, cc)
+}
+
+/// Select a checked A64 instruction by case-insensitive ASCII mnemonic.
+/// Use the canonical operands for the chosen family. FP operands use
+/// the same views and constants as [simd::scalar::assemble]. Scalable counts
+/// infer the lane width from the mnemonic suffix. Use explicit SVE or SME
+/// forms for other arrangements requiring caller-supplied sizes. Supplying
+/// a MOPS stage does not waive the layout requirements of its group.
+/// Fixed-width SIMD uses explicit register views. Lane indexes follow the
+/// register operands. Unshifted GPR logical operations accept three registers.
+/// Use canonical register IDs and absolute destinations. Pass a condition
+/// separately for conditional compares, selects, B.cond and BC.cond.
+/// Register and immediate MOV aliases produce one instruction. Integer
+/// constants must fit the destination width as the specified signed or
+/// unsigned type. Conditional aliases such as CSET accept conditions 0..=13.
+/// ADD, ADDS, SUB, SUBS, CMP and CMN also accept a register or unshifted
+/// immediate value as the last operand. RET with no operands selects X30.
+/// A [Memory] operand uses the element width in bits. Nonzero scale
+/// selects a W (UXTW) or X (LSL) index. For a literal LDR, LDRSW or
+/// PRFM use a PC-relative memory operand or an absolute target.
+/// For writeback, signed indexes or explicit forms use the checked
+/// family constructor directly.
+/// In particular, a five-operand 32-bit add or subtract can match both
+/// shifted and extended register forms. Such requests return `Error::Context`.
+pub fn select(
+    p: Profile,
+    ip: u64,
+    name: &str,
+    args: &[Operand<'_>],
+    cc: Option<u8>,
+) -> Result<Instruction<'static>> {
+    check(p, ip, args, cc)?;
+    if let Some(result) = scalable::select(p, ip, name, args, cc) {
+        return result;
+    }
+    if let Some(i) = vector::select(p, ip, name, args, cc)? {
+        return Ok(i);
+    }
+    if let Some(i) = alias::select(p, ip, name, args, cc)? {
+        return Ok(i);
+    }
+    match canonical(p, ip, name, args, cc) {
+        Err(Error::Unsupported) if vector::known(name) => Err(Error::Operand),
+        result => result,
+    }
+}
+
+fn canonical(
+    p: Profile,
+    ip: u64,
+    name: &str,
+    args: &[Operand<'_>],
+    cc: Option<u8>,
+) -> Result<Instruction<'static>> {
+    let is = |s: &str| name.eq_ignore_ascii_case(s);
+    if is("nop") {
+        if cc.is_some() || !args.is_empty() {
+            return Err(Error::Operand);
+        }
+        return system::Hint::from_immediate(0)
+            .ok_or(Error::Unsupported)?
+            .assemble(p, ip);
+    }
+    if is("ret") && args.is_empty() {
+        return branch(p, ip, 0xd65f_0000, &[Reg(62)], cc);
+    }
+    if let [dst, lhs, rhs] = args
+        && let Some((_, op)) = [
+            ("add", AddSub::Add),
+            ("adds", AddSub::Adds),
+            ("sub", AddSub::Sub),
+            ("subs", AddSub::Subs),
+        ]
+        .into_iter()
+        .find(|(s, _)| is(s))
+    {
+        if cc.is_some() {
+            return Err(Error::Operand);
+        }
+        return arithmetic(p, ip, op, *dst, *lhs, *rhs);
+    }
+    if (is("tbz") || is("tbnz"))
+        && let [reg, Imm(bit), target] = args
+    {
+        let op = if is("tbz") {
+            TestBit::Tbz
+        } else {
+            TestBit::Tbnz
+        };
+        return test_bit(p, ip, op, *reg, *bit, *target, cc);
+    }
+
+    if let Some(result) = load::by_name(p, ip, name, args, cc) {
+        return result;
+    }
+
+    // Only the canonical operand tuple may select a form. Keep ambiguity
+    // explicit so inserting another form cannot silently change a selection.
+    let mut matched = None;
+    let mut error = Error::Unsupported;
+    let mut consider = |candidate: Result<Instruction<'static>>| -> Result<()> {
+        match candidate {
+            Ok(i) => {
+                if matched.replace(i).is_some() {
+                    return Err(Error::Context);
+                }
+            }
+            Err(Error::Profile) => error = Error::Profile,
+            Err(e @ (Error::Range | Error::Alignment)) if error != Error::Profile => error = e,
+            Err(_) if error == Error::Unsupported => error = Error::Operand,
+            Err(_) => {}
+        }
+        Ok(())
+    };
+    for form in branch64::forms().filter(|f| is(f.name())) {
+        consider(form.assemble(p, ip, args, cc))?;
+    }
+    for form in integer::forms().filter(|f| is(f.name())) {
+        consider(form.assemble(p, ip, args, cc))?;
+    }
+    if simd::scalar::recognizes(name) {
+        consider(simd::scalar::assemble(p, ip, name, args, cc))?;
+    }
+    catalog::candidates(p, ip, name, args, cc, &mut consider)?;
+    transfers::candidates(p, ip, name, args, cc, consider)?;
+    if matched.is_none() && error == Error::Unsupported {
+        return catalog::hint(p, ip, name, args, cc);
+    }
+    matched.ok_or(error)
+}

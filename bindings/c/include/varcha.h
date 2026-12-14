@@ -1,0 +1,1639 @@
+#ifndef VARCHA_H
+#define VARCHA_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define VA_ABI_VERSION 5u
+/* Link and load the library supplied with these headers. Check
+   va_version()==VA_ABI_VERSION first, then
+   va_instruction_size()==sizeof(va_instruction) before exchanging structures.
+   Inputs and returned views borrow immutable storage for each operation.
+   Supply disjoint buffers and valid, aligned pointers. A NULL byte pointer is
+   valid only at length zero. All output lengths are in bytes, excluding NUL. */
+enum va_status {
+ VA_OK=0, VA_MORE, VA_TRUNCATED, VA_INVALID, VA_UNSUPPORTED, VA_PROFILE,
+ VA_OPERAND, VA_RANGE, VA_CAPACITY, VA_SCRATCH, VA_CONTEXT, VA_UNBOUND,
+ VA_OVERLAP, VA_ALIGNMENT, VA_OVERFLOW, VA_ARGUMENT, VA_END
+};
+/* Supported modes are 16, 32 and 64 for x86 and 64 for Arm (A64).
+   Target IDs 3..9 are reserved. Unsupported IDs return VA_UNSUPPORTED.
+   A mode outside the selected target's supported set returns VA_PROFILE. */
+enum va_target {VA_X86=1, VA_ARM=2};
+enum va_operand_kind {VA_NONE, VA_REG, VA_IMM, VA_SIGNED, VA_TARGET, VA_MEM, VA_BYTES, VA_INDEX, VA_DEPTH};
+enum va_flow {VA_NEXT,VA_BRANCH,VA_CONDITIONAL,VA_CALL,VA_RETURN,VA_INDIRECT,VA_TRAP,VA_STOP};
+enum va_syntax {VA_DEFAULT, VA_INTEL, VA_GAS, VA_NASM, VA_MASM, VA_FAST};
+/* Set reserved to zero. Each mask has its own discovery function, respectively
+   va_option_at, va_extension_at, va_extension_hi_at and va_extension_2_at.
+   Unknown bits in any extension word return VA_PROFILE. */
+typedef struct { uint16_t target, reserved; uint32_t mode; uint64_t options, extensions, extensions_hi, extensions_2; } va_profile;
+typedef struct { const uint8_t *data; size_t len; } va_name;
+typedef struct { uint64_t ip,a,b; size_t position; } va_cursor;
+typedef struct {
+ uint64_t value;
+ int64_t displacement;
+ const uint8_t *data;
+ size_t len;
+ uint16_t base,index,width;
+ uint8_t kind,scale,has_target;
+} va_operand;
+typedef struct {
+ uint32_t read,written,cleared,set,undefined_flags;
+ int32_t pop,push; /* -1 means unknown */
+ uint8_t reads,writes;
+} va_effects;
+typedef struct {
+ uint32_t size,code;
+ va_profile profile;
+ va_cursor origin;
+ uint64_t advance,modifiers;
+ const uint8_t *bytes;
+ size_t len,opcode_offset;
+ va_operand operands[5];
+ va_effects effects;
+ uint8_t flow,available;
+ char mnemonic[48];
+} va_instruction;
+typedef struct {
+ uint32_t size,code;
+ size_t position,len;
+ uint64_t ip,advance;
+ uint8_t flow,available;
+} va_summary;
+/* Compact x86 index entry. All lengths and offsets count physical bytes
+   from the instruction start. ModRM and SIB use 255 when absent. Other
+   absent spans have length zero. EVEX disp8 occupies one byte regardless
+   of its scale. A second immediate has its own span, as for ENTER. */
+typedef struct {
+ uint32_t size,code;
+ size_t position;
+ uint64_t ip,modifiers;
+ uint8_t len,advance,flow,available;
+ uint8_t prefix_len,opcode_offset,opcode_len,modrm,sib;
+ uint8_t displacement,displacement_len,immediate,immediate_len,immediate2,immediate2_len;
+} va_x86_field_summary;
+enum va_item_kind {VA_INSTRUCTION,VA_REFERENCE,VA_BIND,VA_DATA,VA_ALIGN};
+typedef struct {
+ uint32_t kind,label,operand,alignment;
+ uint8_t fill;
+ const va_instruction *instruction;
+ const uint8_t *data;
+ size_t len;
+} va_item;
+typedef struct { uint64_t base; const va_item *items; size_t count; } va_block;
+typedef struct {
+ uint64_t ip,source_ip;
+ size_t block,index,offset,len,source_len;
+ uint32_t label;
+ uint8_t has_label,widened,group_len,group_index; /* group_len=0 for standalone items */
+} va_mapping;
+typedef struct {size_t size, statement, mappings;} va_result;
+
+/* RELAX variants try equivalent short x86 branches and eligible AMD64
+   RIP/EIP-relative memory forms before widening. */
+enum va_branch_policy {VA_EXACT, VA_WIDEN, VA_DIRECT, VA_ALLOW_INDIRECT,
+                       VA_RELAX, VA_RELAX_DIRECT, VA_RELAX_INDIRECT,
+                       /* A64 only. Authorize X16 (IP0) or X17 (IP1) on taken
+                          indirect paths. BTI variants require a compatible
+                          BTI instruction in the supplied layout. */
+                       VA_A64_VENEER_IP0, VA_A64_VENEER_IP1,
+                       VA_A64_BTI_IP0, VA_A64_BTI_IP1};
+enum va_expansion {VA_SINGLE,VA_COUNTED_DIRECT,VA_COUNTED_INDIRECT,VA_JUMP_INDIRECT,
+ VA_CALL_INDIRECT,VA_CONDITIONAL_INDIRECT,VA_CONDITIONAL_DIRECT,
+ VA_A64_PAGE_IP0,VA_A64_PAGE_IP1,VA_A64_WIDE_IP0,VA_A64_WIDE_IP1};
+/* Supply the input branch, first output IP of the statement and its expansion.
+   The taken path writes X registers in gpr_written. btype is 1 for BR and
+   2 for BLR. return_ip is set only for BLR. No literal pool is required. */
+typedef struct {
+ uint64_t return_ip;
+ uint32_t gpr_written;
+ uint8_t scratch,guard_words,address_words,btype;
+} va_a64_veneer;
+int32_t va_a64_veneer_info(const va_instruction *branch,uint64_t ip,uint32_t expansion,
+ va_a64_veneer *out);
+enum va_record_kind {
+ VA_PART_INSTRUCTION=1,VA_PART_DATA,VA_PART_PADDING,VA_PART_LITERAL,
+ VA_FIELD_RELATIVE=17,VA_FIELD_ABSOLUTE,VA_FIELD_INSTRUCTION
+};
+typedef struct {uint32_t label; uint64_t address;} va_symbol;
+enum va_page_target {VA_PAGE_LABEL, VA_PAGE_ABSOLUTE, VA_PAGE_SOURCE};
+/* A64 ADRP and its immediate successor. statement counts every item across
+   all blocks. Zero address for a label and label for the two address kinds.
+   VA_PAGE_SOURCE follows a decoded instruction start across relocation. */
+typedef struct {
+ size_t statement;
+ uint32_t kind,label;
+ uint64_t address;
+ int64_t addend;
+} va_page_pair;
+typedef struct {
+ size_t statement,offset,len;
+ uint64_t ip,target; /* instruction IP for parts, relocation base and destination for fields */
+ uint32_t label;
+ uint8_t kind,has_label,expansion,address_bits; /* relative arithmetic wraps at address_bits */
+} va_record;
+typedef struct {
+ uint32_t size,branches; /* initialize size to sizeof(va_layout_options) */
+ const va_symbol *symbols;
+ size_t symbol_count;
+ va_record *records;
+ size_t record_capacity,record_count;
+} va_layout_options;
+
+/* Select by canonical mnemonic plus typed operands. The result has no source
+   bytes, can be formatted before layout and owns all its operand values.
+   Set out->size first. Failed calls leave out unchanged. Use VA_TARGET for
+   direct transfers. Default flags for CCMP/CTEST use RFLAGS bits 0,6,7,11
+   shifted left by 16. The flags below apply only to this one selection. */
+enum va_x86_select_flags {VA_X86_NF=1,VA_X86_LOCK=2,VA_X86_FULL_IMMEDIATE=4,VA_X86_NEAR=8,VA_X86_ZU=16,
+                          VA_X86_XACQUIRE=32,VA_X86_XRELEASE=64,VA_X86_OPERAND_OVERRIDE=128,
+                          VA_X86_REP=256,VA_X86_REPNE=512,VA_X86_ADDRESS_OVERRIDE=1024,
+                          VA_X86_BND=2048,VA_X86_BRANCH16=4096,
+                          /* IP width is independent of the short/near choice.
+                             Select one hint or one segment override. */
+                          VA_X86_BRANCH32=1<<20,VA_X86_BRANCH64=1<<21,
+                          VA_X86_HINT_TAKEN=1<<28,VA_X86_HINT_NOT_TAKEN=1<<29,VA_X86_NOTRACK=1<<30,
+                          VA_X86_ES=0x2000,VA_X86_CS=0x4000,VA_X86_SS=0x8000,
+                          VA_X86_DS=0x20000,VA_X86_FS=0x40000,VA_X86_GS=0x80000,
+                          /* Stack operand size for PUSH/POP, PUSHF/POPF and ENTER/LEAVE. */
+                          VA_X86_STACK16=1<<24, VA_X86_STACK32=1<<25, VA_X86_STACK64=1<<26};
+/* Require EVEX, currently for APX Group 2 rotates/shifts only. This bit
+   exceeds the range of a portable C11 int enumerator. FULL_IMMEDIATE
+   requests a count byte even when the rotate/shift count is one. */
+#define VA_X86_EVEX UINT32_C(0x80000000)
+int32_t va_x86_mnemonic_at(size_t index,va_name *name);
+int32_t va_x86_gpr(uint8_t index,uint16_t width,va_operand *out);
+/* AH, CH, DH and BH are separate from low byte registers SPL through DIL. */
+int32_t va_x86_high8(uint8_t index,va_operand *out);
+/* ST(0) through ST(7), IDs 237 through 244, relative to x87 TOP. */
+int32_t va_x86_st(uint8_t index,va_operand *out);
+/* MM0 through MM7. */
+int32_t va_x86_mm(uint8_t index,va_operand *out);
+/* TMM0 through TMM7, register IDs 261 through 268. The active tile shape
+   depends on configuration, so these registers have no fixed bit width. */
+int32_t va_x86_tmm(uint8_t index,va_operand *out);
+/* Control and debug fields accept 0 through 15 at width 32, 0 through 31 at width 64.
+   Reserved fields are representable for structural decoding. */
+int32_t va_x86_cr(uint8_t index,uint16_t width,va_operand *out);
+int32_t va_x86_dr(uint8_t index,uint16_t width,va_operand *out);
+int32_t va_x86_tr(uint8_t index,va_operand *out);
+/* BND0..3 are architectural. Indices 4..15 preserve reserved fields. */
+int32_t va_x86_bnd(uint8_t index,va_operand *out);
+int32_t va_x86_xmm(uint8_t index,va_operand *out);
+int32_t va_x86_ymm(uint8_t index,va_operand *out);
+int32_t va_x86_zmm(uint8_t index,va_operand *out);
+int32_t va_x86_bsr0(va_operand *out);
+/* EVEX mask 0 disables predication. Rounding values 1..4 request embedded
+   rounding with SAE, 5 requests SAE alone. Use zero for ordinary operation. */
+enum va_evex_rounding { VA_EVEX_NONE,VA_EVEX_RN,VA_EVEX_RD,VA_EVEX_RU,VA_EVEX_RZ,VA_EVEX_SAE };
+typedef struct { uint8_t mask,zeroing,broadcast,rounding; } va_evex_options;
+/* The vector selector covers legacy, VEX, EVEX and XOP. Use bits=0
+   to infer the width. VA_CONTEXT indicates an ambiguous vector length.
+   address accepts the address-size override and segment bits only. */
+#define VA_VECTOR_ADDRESS_OVERRIDE UINT64_C(32)
+#define VA_VECTOR_ES UINT64_C(0x2600)
+#define VA_VECTOR_CS UINT64_C(0x2e00)
+#define VA_VECTOR_SS UINT64_C(0x3600)
+#define VA_VECTOR_DS UINT64_C(0x3e00)
+#define VA_VECTOR_FS UINT64_C(0x6400)
+#define VA_VECTOR_GS UINT64_C(0x6500)
+enum va_vector_prefix {
+ VA_VECTOR_AUTO=0,VA_VECTOR_LEGACY,VA_VECTOR_VEX,VA_VECTOR_EVEX,VA_VECTOR_XOP
+};
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint16_t bits;
+ uint8_t prefix,reserved;
+} va_x86_vector_candidate;
+typedef struct {
+ uint64_t address;
+ va_evex_options evex;
+ uint16_t bits;
+ uint8_t prefix,reserved;
+} va_x86_vector_options;
+/* Query with NULL,0 first. VA_CAPACITY reports the required number of
+   entries and leaves the array unchanged. Name views have static lifetime. */
+int32_t va_x86_vector_candidates(va_x86_vector_candidate *out,size_t capacity,size_t *needed);
+/* Resolve one canonical name or alias, including source width constraints.
+   Both needed and immediate are set on success and VA_CAPACITY. Candidate
+   names are canonical. immediate is the implied imm8 or this sentinel. */
+enum { VA_X86_NO_CONTROL = 256 };
+int32_t va_x86_vector_lookup(va_name name,va_x86_vector_candidate *out,
+                             size_t capacity,size_t *needed,uint16_t *immediate);
+int32_t va_x86_vector_options_query(const va_instruction *view,va_x86_vector_options *out);
+int32_t va_x86_select_vector(va_profile profile,va_name name,const va_operand *args,
+                             size_t count,va_x86_vector_options options,va_instruction *out);
+enum va_ace_scale_format { VA_ACE_NO_SCALE,VA_ACE_E8M0,VA_ACE_E5M3 };
+enum va_bsr_access {
+ VA_BSR_NONE,VA_BSR_INIT,VA_BSR_WRITE_FULL,VA_BSR_WRITE_HIGH,VA_BSR_WRITE_LOW,
+ VA_BSR_READ_HIGH,VA_BSR_READ_LOW,VA_BSR_READ_GROUPS
+};
+/* AVX10 additions, ACE and AMX-AVX512 data operations. avx10_version is zero
+   for ACE and AMX. bits is the encoded vector length, zero for BSRINIT.
+   group_a and group_b are valid with VA_BSR_READ_GROUPS. */
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint16_t bits;
+ uint8_t avx10_version,opcode_map,opcode,pp,w;
+ va_evex_options options;
+ uint8_t bsr_access,group_a,group_b;
+ uint8_t butterfly,twiddle_select,pair_select,gentleman_sande,reserved_control;
+ uint8_t scale_format,reserved_scale;
+ /* Register IDs, both zero for instructions without a ZMM pair. MXCSR
+    fields apply only to TOP1PS and TOP1PD. */
+ uint16_t source_pair[2],mxcsr_read,mxcsr_written;
+} va_x86_vector_info;
+int32_t va_x86_vector_at(size_t index,va_x86_vector_info *out);
+int32_t va_x86_vector_query(const va_instruction *view,va_x86_vector_info *out);
+int32_t va_x86_vector_make(va_profile profile,uint32_t code,const va_operand *args,
+                           size_t count,va_evex_options options,va_instruction *out);
+int32_t va_x86_opmask(uint8_t index,va_operand *out);
+/* Select x86-knc for the Intel Knights Corner dialect. Initialization
+   with all zeros requests no transform, writemask or eviction hint. */
+enum va_mvex_transform {
+ VA_MVEX_IDENTITY=0, VA_MVEX_BROADCAST_ONE, VA_MVEX_BROADCAST_FOUR,
+ VA_MVEX_FLOAT16, VA_MVEX_UINT8, VA_MVEX_SINT8, VA_MVEX_UINT16, VA_MVEX_SINT16,
+ VA_MVEX_DCBA, VA_MVEX_CDAB, VA_MVEX_BADC, VA_MVEX_DACB, VA_MVEX_AAAA,
+ VA_MVEX_BBBB, VA_MVEX_CCCC, VA_MVEX_DDDD, VA_MVEX_CONTROL, VA_MVEX_SAE,
+ VA_MVEX_RN, VA_MVEX_RD, VA_MVEX_RU, VA_MVEX_RZ,
+ VA_MVEX_RN_SAE, VA_MVEX_RD_SAE, VA_MVEX_RU_SAE, VA_MVEX_RZ_SAE
+};
+typedef struct { uint8_t mask,transform,eviction,reserved; } va_mvex_options;
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint8_t opcode_map,opcode,pp,w,group,mvex,requires_mask,writes_mask;
+ va_mvex_options options;
+} va_x86_knc_info;
+/* Enumeration ends at VA_END. Group 255 means no opcode extension.
+   Query inspects the original record. Make requires initialized out->size. */
+int32_t va_x86_knc_at(size_t index,va_x86_knc_info *out);
+int32_t va_x86_knc_query(const va_instruction *view,va_x86_knc_info *out);
+int32_t va_x86_knc_make(va_profile profile,uint32_t code,const va_operand *args,
+ size_t count,va_mvex_options options,va_instruction *out);
+/* Segment register indices 0 through 5 select ES, CS, SS, DS, FS and GS. */
+int32_t va_x86_segment(uint8_t index,va_operand *out);
+/* Widths are in bits. NULL release omits the RETF immediate, unlike &zero. */
+int32_t va_x86_push_flags(va_profile profile,uint8_t bits,va_instruction *out);
+int32_t va_x86_pop_flags(va_profile profile,uint8_t bits,va_instruction *out);
+int32_t va_x86_retf(va_profile profile,uint8_t bits,const uint16_t *release,
+                    va_instruction *out);
+/* MOV accumulator and a displacement-only memory operand, in Intel order. */
+int32_t va_x86_mov_moffs(va_profile profile,uint8_t address_bits,const va_operand *dst,
+                         const va_operand *src,va_instruction *out);
+/* FORCE_RESERVED_NOP dialect only. Supply the opcode byte after 0F. */
+int32_t va_x86_reserved_nop(va_profile profile,uint8_t byte,const va_operand *dst,
+                            const va_operand *src,va_instruction *out);
+/* Opcode-qualified selectors include reservednop_0f0d and reservednop_0f18
+   through reservednop_0f1f (r/m,reg), plus eight undoc_XXXX Cyrix forms.
+   Bare reservednop and undoc are ambiguous. REP/REPNE select F3/F2 on
+   reserved NOPs. The profile must permit the requested interpretation. */
+int32_t va_x86_select(va_profile profile,va_name name,const va_operand *args,
+                      size_t count,uint32_t flags,va_instruction *out);
+
+enum va_x86_cpu {VA_ARCHITECTURAL,VA_INTEL_13900P,VA_RYZEN_7700X,
+                 VA_INTEL_13900E,VA_RYZEN_3900X,VA_XEON_SILVER_4110,
+                 VA_INTEL_9600KF_HYPERVISOR};
+/* Model identity is separate from the 64-bit default profile and flag rules.
+   Names are borrowed, static UTF-8. An empty archive means no comparison file. */
+typedef struct { va_name name,vendor,archive; va_profile profile; uint32_t flags; } va_x86_processor;
+int32_t va_x86_processor_at(size_t index,va_x86_processor *out);
+/* Recompute mode-dependent features for 16, 32 or 64 bits. The unqualified
+   function above is the 64-bit shorthand. */
+int32_t va_x86_processor_at_mode(size_t index,uint32_t mode,va_x86_processor *out);
+/* A group is a conjunction. Satisfying any complete group meets the
+   reported CPUID fields. OS state, privilege and inherited restrictions
+   are separate. Group numbers start at zero and are contiguous.
+   Compare (register_value & mask) to value, using >= if at_least is set.
+   VA_UNSUPPORTED means there is no classification. On VA_CAPACITY only
+   *needed changes. Use NULL,0 to discover the required number of tests. */
+enum va_x86_cpuid_register { VA_X86_CPUID_EAX, VA_X86_CPUID_EBX, VA_X86_CPUID_ECX, VA_X86_CPUID_EDX };
+typedef struct {
+ uint32_t leaf,subleaf,mask,value;
+ uint8_t reg,at_least,group,reserved;
+} va_x86_cpuid_test;
+int32_t va_x86_cpuid(const va_instruction *view,va_x86_cpuid_test *dst,size_t capacity,size_t *needed);
+/* Select the vendor's CPUID enumeration rules for decoded PREFETCH forms.
+   This never reinterprets a decoded instruction under another profile. */
+enum va_x86_vendor { VA_X86_VENDOR_GENERIC=0, VA_X86_VENDOR_INTEL=1, VA_X86_VENDOR_AMD=2 };
+int32_t va_x86_cpuid_for(const va_instruction *view,uint32_t vendor,va_x86_cpuid_test *dst,size_t capacity,size_t *needed);
+#define VA_X86_INVALID_LOCK (UINT64_C(1) << 63)
+enum va_x86_lock_use {VA_LOCK_ABSENT,VA_LOCK_ALLOWED,VA_LOCK_FORBIDDEN};
+enum va_x86_hint {VA_HINT_NONE,VA_HINT_DEFINED,VA_HINT_RESERVED,VA_HINT_INVALID_OPERAND,VA_HINT_INACTIVE};
+enum va_x86_hle {VA_HLE_NONE,VA_HLE_XACQUIRE,VA_HLE_XRELEASE};
+enum va_x86_fault {VA_FAULT_UNKNOWN=0,VA_FAULT_UD=6,VA_FAULT_GP=13};
+typedef struct {
+ uint8_t lock,hint,hle,requires_ring0,fault,invalid_operand,invalid_mode;
+} va_x86_diagnostics;
+/* Read original bytes. cpl=-1 means unknown, 0..3 a protected-mode CPL.
+   VA_FAULT_UNKNOWN means no covered rule identified a fault. A clear
+   requires_ring0 flag makes no guarantee about other privilege checks. */
+int32_t va_x86_diagnose(const va_instruction *view,int32_t cpl,va_x86_diagnostics *out);
+/* Execution facts for MONITOR/MWAIT, VMCALL and RSM. A zeroed record
+   preserves va_x86_diagnose semantics. All fields except vmx are va_x86_fact. */
+enum va_x86_fact {VA_X86_UNSPECIFIED,VA_X86_FALSE,VA_X86_TRUE};
+enum va_vmx_state {VA_VMX_UNKNOWN,VA_VMX_OUTSIDE,VA_VMX_ROOT,VA_VMX_NON_ROOT,VA_VMX_ROOT_COMPATIBILITY};
+typedef struct {
+ uint8_t monitor_user,vmx,in_smm,rsm_cpl0_only;
+} va_x86_privilege_state;
+int32_t va_x86_diagnose_with(const va_instruction *view,int32_t cpl,va_x86_privilege_state state,va_x86_diagnostics *out);
+enum va_x86_access {
+ VA_X86_READ=1, VA_X86_WRITE, VA_X86_READ_WRITE, VA_X86_CONDITIONAL_READ,
+ VA_X86_CONDITIONAL_WRITE, VA_X86_READ_CONDITIONAL_WRITE,
+ VA_X86_CONDITIONAL_READ_WRITE, VA_X86_ADDRESS
+};
+enum va_x86_role {
+ VA_X86_USE_OPERAND, VA_X86_USE_BASE, VA_X86_USE_INDEX, VA_X86_USE_SEGMENT,
+ VA_X86_USE_MASK, VA_X86_USE_IMPLICIT, VA_X86_USE_STACK, VA_X86_USE_STRING
+};
+enum va_x86_unknown {
+ VA_X86_UNKNOWN_REGISTERS=1, VA_X86_UNKNOWN_MEMORY=2, VA_X86_UNKNOWN_STACK=4,
+ VA_X86_UNKNOWN_CONDITION=8, VA_X86_UNKNOWN_WIDTH=16, VA_X86_INVALID_USAGE=32
+};
+typedef struct {
+ va_operand location;
+ uint16_t segment,zero_extends_to;
+ uint8_t access,role,slot,address_bits,vsib_bits,reserved[7];
+} va_x86_use;
+/* Pass the original EVEX/MVEX k bits or packed vector sign bits. VA_OK writes
+   a nominal memory expression, its element width and a logical memory
+   element bitset. Bit j denotes VSIB lane j or byte offset j * element_bits/8
+   from the scalar origin. No fault prediction. Errors leave outputs alone. */
+int32_t va_x86_masked_memory_use(const va_instruction *view,uint64_t mask,
+                                 va_x86_use *out,uint8_t *element_bits,uint64_t *active);
+/* VA_CONTEXT from the plain query requests additional MVEX input.
+   STREAM_ORIGIN is the nominal linear stream start, already adjusted
+   by -64 for high forms. PERMUTE_INDICES packs the low four bits of each
+   VPERMD index into bits 4*j..4*j+3. REMAINING_MASK holds the observed
+   k register after one successful gather/scatter invocation. */
+enum va_x86_mvex_memory_context {
+ VA_X86_MVEX_STREAM_ORIGIN=1, VA_X86_MVEX_PERMUTE_INDICES, VA_X86_MVEX_REMAINING_MASK
+};
+int32_t va_x86_mvex_masked_memory_use(const va_instruction *view,uint64_t mask,
+                                      uint32_t kind,uint64_t value,
+                                      va_x86_use *out,uint8_t *element_bits,uint64_t *active);
+/* Register-indexed memory BT/BTS/BTR/BTC. index is the raw register
+   value. The low operand-width bits are signed. VA_OK writes the adjusted
+   word address expression and a zero-based bit within that word. */
+int32_t va_x86_bit_string_use(const va_instruction *view,uint64_t index,
+                              va_x86_use *out,uint8_t *bit);
+/* Scalar registers and segment bases have element = element_bits = 0.
+   VSIB values specify one lane and its width in bits, 32 or 64. */
+typedef struct {
+ uint16_t reg;
+ uint8_t element,element_bits;
+ uint32_t reserved;
+ uint64_t value;
+} va_x86_address_value;
+/* Evaluate one nominal memory event from va_x86_usage. Provide zero for
+   a flat segment base. Clear the entry's segment for the effective offset.
+   Missing or duplicate required inputs yield VA_CONTEXT. An invalid expression
+   or lane yields VA_OPERAND. Only VA_OK writes out. No memory is accessed at
+   the calculated address. See also va_x86_usage_info.unknown. */
+int32_t va_x86_virtual_address(const va_x86_use *entry,uint8_t element,
+                               const va_x86_address_value *values,size_t count,
+                               uint64_t *out);
+typedef struct {
+ va_effects effects;
+ int64_t stack_delta;
+ uint32_t unknown;
+ uint8_t has_stack_delta,reserved[3];
+} va_x86_usage_info;
+/* Inspect original bytes or a checked constructed instruction. Slots are zero
+   based, 255 for implicit. Absent register IDs and VSIB widths are zero.
+   VA_X86_ADDRESS means address calculation only. Check unknown before relying
+   on completeness. Stack delta is in bytes when has_stack_delta is set.
+   Capacity and needed count records. Supply NULL,0 to size the array. Only
+   needed is written on VA_CAPACITY. Empty results still fill info on VA_OK. */
+int32_t va_x86_usage(const va_instruction *view,va_x86_usage_info *info,
+                     va_x86_use *out,size_t capacity,size_t *needed);
+/* Same output rules. stack_bits selects the SS stack-address width, 16 or
+   32 outside 64-bit mode, 64 in 64-bit mode. A mismatch returns VA_PROFILE.
+   The ordinary query uses the code width. Neither changes the instruction. */
+int32_t va_x86_usage_with_stack(const va_instruction *view,uint32_t stack_bits,
+                                va_x86_usage_info *info,va_x86_use *out,
+                                size_t capacity,size_t *needed);
+/* Same stack and output rules, with the original REP count. Address size
+   selects the low count bits. A memory use still describes one element.
+   No change for other instructions, invalid records or unspecified F2. */
+int32_t va_x86_usage_with_repeat(const va_instruction *view,uint32_t stack_bits,
+                                 uint64_t count,va_x86_usage_info *info,
+                                 va_x86_use *out,size_t capacity,size_t *needed);
+enum va_x86_string_op {VA_X86_INS,VA_X86_OUTS,VA_X86_MOVS,VA_X86_CMPS,
+                       VA_X86_STOS,VA_X86_LODS,VA_X86_SCAS};
+enum va_x86_repeat {VA_REPEAT_ONCE,VA_REPEAT_REP,VA_REPEAT_REPE,
+                    VA_REPEAT_REPNE,VA_REPEAT_UNSPECIFIED_F2};
+enum va_x86_padlock_op {
+ VA_MONTMUL,VA_XSHA1,VA_XSHA256,VA_XSHA384,VA_XSHA512,VA_SM3,
+ VA_MONTMUL2,VA_XMODEXP,VA_XSTORE,VA_XCRYPTECB,VA_XCRYPTCBC,
+ VA_XCRYPTCTR,VA_XCRYPTCFB,VA_XCRYPTOFB,VA_SM4,VA_XRNG2,VA_SM2
+};
+/* Register masks use bit n for GPR family n. Memory masks identify ES
+   pointer registers. Check known_access before interpreting any mask. */
+typedef struct {
+ uint64_t extension;
+ uint8_t operation,repeat,address_bits,known_access;
+ uint8_t gpr_read,gpr_written,memory_read,memory_written;
+} va_x86_padlock_info;
+int32_t va_x86_padlock_query(const va_instruction *view,va_x86_padlock_info *out);
+enum va_x86_padlock_model {VA_PADLOCK_UNION,VA_PADLOCK_VIA,VA_PADLOCK_ZHAOXIN};
+int32_t va_x86_padlock_query_for(const va_instruction *view,uint32_t model,va_x86_padlock_info *out);
+/* Interpret a supplied CPUID.C0000001H:EDX for VIA or Zhaoxin.
+   The outputs are separate Varcha extension masks. */
+int32_t va_x86_padlock_features(uint32_t model,uint32_t edx,uint64_t *present,uint64_t *enabled);
+/* Only assigned 3DNow! selectors have this detail. FEMMS has no selector. */
+typedef struct { uint64_t extension; uint8_t selector,reserved; } va_x86_d3now_info;
+int32_t va_x86_d3now_query(const va_instruction *view,va_x86_d3now_info *out);
+/* Implicit register accesses for covered legacy 0F 38 forms. Bit n means
+   XMMn. Writes include conditional updates and clobbers. Reads the original
+   decoded bytes or a checked constructed instruction. VA_UNSUPPORTED means
+   no modeled implicit operands for this form. */
+typedef struct { uint8_t reads_eax,xmm_reads,xmm_writes; } va_x86_legacy38_info;
+int32_t va_x86_legacy38_implicit(const va_instruction *view,va_x86_legacy38_info *out);
+typedef struct {
+ uint64_t minimum,maximum;
+ uint16_t source_index,destination_index,counter;
+ uint8_t operation,repeat,element_bits,address_bits,source_segment;
+ int8_t step;
+ uint8_t known_bounds;
+} va_x86_string_info;
+/* Supply the incoming count register and RFLAGS. The engine masks the count
+   to address size. Bounds assume normal completion and apply only when
+   known_bounds is set. Zero register IDs and segment bytes mean absent.
+   The SI side defaults to DS (0x3e), the DI side always uses ES. */
+int32_t va_x86_string_query(const va_instruction *view,uint64_t count,
+                            uint32_t rflags,va_x86_string_info *out);
+typedef struct {
+ uint32_t read,written,cleared,set,undefined_flags,may_preserve,definitely_overwritten;
+ uint32_t observed_set,observed_clear;
+ uint8_t guard_mask; /* apply observations only if CL & guard_mask, unless mask is zero */
+ uint8_t prefix_len,opcode_offset,opcode_len,modrm,sib,displacement,displacement_len,immediate,immediate_len;
+ uint8_t immediate2,immediate2_len; /* second immediate, e.g. ENTER nesting level */
+ const uint8_t *source;
+ size_t source_len;
+} va_x86_detail;
+/* Query original bytes. cl=-1 means unknown. Absent ModRM/SIB have offset 255.
+   The provenance URL or source path is static, borrowed and not NUL terminated. */
+int32_t va_x86_details(const va_instruction *view,uint32_t cpu,int32_t cl,va_x86_detail *detail);
+
+typedef struct {
+ va_name source;
+ uint32_t set,cleared,from_prior,from_product;
+ uint8_t width,guard_mask;
+} va_x86_observation;
+/* Read original bytes. cl=-1 or NULL prior/product leaves that dependency
+   symbolic. Bits are RFLAGS positions. Width is in bits. Nonzero guard_mask
+   requires (CL & guard_mask) != 0. VA_UNSUPPORTED means no matching rule.
+   source is a borrowed static URL or source path. Only architectural undefined bits occur. */
+int32_t va_x86_observe(const va_instruction *view,uint32_t cpu,int32_t cl,
+                       const uint32_t *prior,const uint64_t *product,va_x86_observation *out);
+/* Also report PF from even parity of the low byte of the destination for
+   selected BMI instructions. Pass NULL result to retain that dependency. */
+typedef struct {va_x86_observation flags; uint32_t from_result;} va_x86_result_observation;
+int32_t va_x86_observe_result(const va_instruction *view,uint32_t cpu,int32_t cl,
+                              const uint32_t *prior,const uint64_t *product,
+                              const uint64_t *result,va_x86_result_observation *out);
+/* Undefined OF for observed shifts and rotates. If operand_mask or carry is nonzero,
+   XOR the selected bits of operand zero before execution, prior CF if carry
+   is set, and invert. For memory supply the original little-endian value.
+   For observed byte shifts by eight, carry_operand_mask selects the bit of
+   operand zero that becomes CF (1 or 0x80). It is zero otherwise, including
+   after resolution. This dependency is independent of the incoming CF.
+   Supply NULL to leave inputs symbolic. Older queries omit operand terms
+   and report VA_UNSUPPORTED if no representable observation remains. */
+typedef struct {
+    va_x86_result_observation result;
+    uint64_t overflow_operand_mask;
+    uint8_t overflow_carry,overflow_invert,reserved,carry_operand_mask;
+} va_x86_operand_observation;
+int32_t va_x86_observe_operand(const va_instruction *view,uint32_t cpu,int32_t cl,
+                               const uint32_t *prior,const uint64_t *product,
+                               const uint64_t *result,const uint64_t *operand,
+                               va_x86_operand_observation *out);
+
+/* Observed undefined OF for immediate SHLD and SHRD. Supply the original
+   data values in Intel order, including any loaded destination value.
+   The count comes from the instruction. Self-register inputs must agree
+   at operand width. VA_OK writes zero or one, errors leave out unchanged.
+   VA_UNSUPPORTED includes absent evidence and defined or preserved OF. */
+int32_t va_x86_double_shift_overflow(const va_instruction *view,uint32_t cpu,
+                                     uint64_t destination,uint64_t source,uint8_t *out);
+/* Same contract for SHRD by CL. Pass the original CL byte. Its full value
+   must match the low byte of each ECX or RCX data operand. */
+int32_t va_x86_double_shift_overflow_cl(const va_instruction *view,uint32_t cpu,
+                                        uint64_t destination,uint64_t source,uint8_t cl,uint8_t *out);
+
+enum va_x87_stack_effect {VA_X87_UNCHANGED,VA_X87_PUSH,VA_X87_CONDITIONAL_PUSH,
+ VA_X87_POP,VA_X87_POP_TWICE,VA_X87_INCREMENT_TOP,VA_X87_DECREMENT_TOP,VA_X87_RESET,VA_X87_RESTORE};
+/* Effect on TOP after successful execution, including conditional pushes. */
+int32_t va_x87_stack(const va_instruction *view,uint32_t *effect);
+enum va_x87_condition_mask {VA_X87_C0=0x100,VA_X87_C1=0x200,VA_X87_C2=0x400,
+ VA_X87_C3=0x4000,VA_X87_ALL=0x4700};
+enum va_x87_c1_source {VA_X87_C1_NONE,VA_X87_C1_ROUNDING,VA_X87_C1_STACK_OVERFLOW,
+ VA_X87_C1_STACK_FAULT,VA_X87_C1_SIGN,VA_X87_C1_QUOTIENT,VA_X87_C1_RESTORED,VA_X87_C1_UNSPECIFIED};
+/* Nominal ESC and WAIT status-word effects. written excludes cleared.
+   if_complete selects results usable only when output C2 is zero.
+   c1 names a va_x87_c1_source. STACK_OVERFLOW sets C1 on overflow, clearing
+   it otherwise. STACK_FAULT describes only the applicable fault cases.
+   VA_UNSUPPORTED leaves out unchanged, including on unverified selectors. */
+typedef struct {
+    uint16_t read,written,cleared,undefined,if_complete;
+    uint8_t c1,reserved;
+} va_x87_condition_info;
+int32_t va_x87_condition(const va_instruction *view,va_x87_condition_info *out);
+
+typedef struct {const uint8_t *data; size_t len;} va_span;
+typedef struct {
+ va_effects effects;
+ uint32_t default_flags;
+ uint8_t condition,taken;
+} va_x86_condition;
+/* A64 V-register and general-purpose register masks. */
+typedef struct { uint32_t vector_read,vector_written,gpr_read,gpr_written; } va_arm_vector;
+/* The five fields are op0, op1, CRn, CRm and op2. The name borrows static
+   storage. A zero length means the selected direction has no known name. */
+typedef struct { va_name name; uint16_t id; uint8_t fields[5]; } va_arm_system;
+int32_t va_arm_vector_effects(const va_instruction *view,va_arm_vector *detail);
+/* A64 view IDs mirror FpView. Every view shares the underlying V0..V31. */
+enum va_arm_fp_view {
+ VA_ARM_FP_B,VA_ARM_FP_H,VA_ARM_FP_S,VA_ARM_FP_D,VA_ARM_FP_Q,
+ VA_ARM_FP_V8B,VA_ARM_FP_V16B,VA_ARM_FP_V4H,VA_ARM_FP_V8H,
+ VA_ARM_FP_V2S,VA_ARM_FP_V4S,VA_ARM_FP_V1D,VA_ARM_FP_V2D,VA_ARM_FP_V1Q,VA_ARM_FP_V2H
+};
+typedef struct { uint8_t view,index; } va_arm_fp_ref;
+int32_t va_arm_fp_register(uint8_t view,uint8_t index,va_operand *out);
+int32_t va_arm_fp_identify(uint16_t id,va_arm_fp_ref *out);
+/* A64 scalar FP. Use VA_ARM_FP_H/S/D for the corresponding register view
+   and FP constants. Constants must be exactly encodable FMOV immediates.
+   FCMP/E against zero takes VA_IMM 0. For a transfer to or from Vn.D[1],
+   use VA_ARM_FP_V2D and a trailing VA_IMM 1. GPR IDs 0..31 are W0..WZR,
+   32..63 are X0..XZR. The mnemonic is case insensitive. FCCMP/E takes
+   a third immediate NZCV nibble. Supply condition 0..15 for FCCMP/E
+   and FCSEL, -1 for other operations. Initialize out->size for assembly. */
+int32_t va_arm_fp_constant(uint8_t view,double value,va_operand *out);
+int32_t va_arm_fp_assemble(va_profile profile,uint64_t ip,va_name name,int32_t condition,
+                           const va_operand *args,size_t count,va_instruction *out);
+/* Query the original bytes or a checked byte-free template. Supply incoming
+   NZCV in 0..15 (N=8, Z=4, C=2, V=1) or VA_ARM_NZCV_UNKNOWN. The result
+   reports data dependencies. condition is UINT8_MAX for unconditional forms.
+   Read condition_passed only when condition_known is set. Errors leave all
+   output objects unchanged. These functions are additive ABI 4 exports. */
+typedef struct {
+ va_arm_vector registers;
+ va_effects effects;
+ uint8_t condition,condition_known,condition_passed,reserved;
+} va_arm_fp_info;
+int32_t va_arm_fp_query(const va_instruction *view,int32_t nzcv,va_arm_fp_info *out);
+/* Implicit state assuming execution is permitted. Control dependencies
+   and possible sticky flags remain inspectable on unavailable forms.
+   feature is a VA_ARM option bit, zero for base scalar FP. An unresolved
+   predicate includes both paths. fpsr_may_set is an upper bound. An
+   existing status bit is never cleared. merge_operand names a zero-based
+   input when IsMerging holds, or UINT8_MAX for no FPCR-controlled merge. */
+enum va_arm_fpcr_read {
+ VA_ARM_FPCR_NONE=0,VA_ARM_FPCR_CONDITIONAL=1,VA_ARM_FPCR_ALWAYS=2
+};
+enum va_arm_fpsr_flag {
+ VA_ARM_FPSR_IOC=1,VA_ARM_FPSR_DZC=2,VA_ARM_FPSR_OFC=4,
+ VA_ARM_FPSR_UFC=8,VA_ARM_FPSR_IXC=16,VA_ARM_FPSR_IDC=128,
+ VA_ARM_FPSR_QC=1<<27
+};
+typedef struct {
+ uint64_t feature;
+ uint8_t available,fpcr_read,fpsr_may_set,merge_operand,reserved[4];
+} va_arm_fp_status;
+int32_t va_arm_fp_status_query(const va_instruction *view,int32_t nzcv,va_arm_fp_status *out);
+/* Unified scalar and fixed-width FP dependencies. NZCV and merge_operand
+   follow va_arm_fp_status_query. feature and extension are required profile
+   masks. fpmr_read identifies consulted fields or subfields. Only inspect
+   fpsr_may_set if fpsr_known is set. A clear fpsr_known means unresolved. */
+#define VA_ARM_FPMR_F8S1 UINT64_C(7)
+#define VA_ARM_FPMR_F8S2 (UINT64_C(7) << 3)
+#define VA_ARM_FPMR_F8D (UINT64_C(7) << 6)
+#define VA_ARM_FPMR_OSM (UINT64_C(1) << 14)
+#define VA_ARM_FPMR_OSC (UINT64_C(1) << 15)
+#define VA_ARM_FPMR_LSCALE (UINT64_C(127) << 16)
+#define VA_ARM_FPMR_NSCALE (UINT64_C(255) << 24)
+#define VA_ARM_FPMR_LSCALE2 (UINT64_C(63) << 32)
+typedef struct {
+ uint64_t feature,extension,fpmr_read;
+ uint8_t available,fpcr_read,fpsr_known,fpsr_may_set,merge_operand,reserved[3];
+} va_arm_fp_controls;
+int32_t va_arm_fp_controls_query(const va_instruction *view,int32_t nzcv,va_arm_fp_controls *out);
+/* Fixed-width A64 SIMD saturation, including scalar forms. fpsr_may_set
+   is VA_ARM_FPSR_QC or zero. Prior QC is preserved. Use available before
+   assuming execution. Lane ranges start at source_start in operand 1 and
+   result_start in operand 0, each of length lanes. indexed_lane is UINT8_MAX
+   unless operand 2 is indexed. accumulator marks arithmetic input from
+   operand 0. A nonzero result_start preserves the low half.
+   Query original bytes or a checked byte-free template. Construction takes
+   a canonical form code and operands in printed order. */
+typedef struct {
+ uint64_t feature;
+ va_arm_vector registers;
+ uint32_t fpsr_may_set;
+ uint8_t source_bits,result_bits,lanes,source_start;
+ uint8_t result_start,indexed_lane,accumulator,available;
+ uint32_t reserved;
+} va_arm_saturation;
+int32_t va_arm_saturation_query(const va_instruction *view,va_arm_saturation *out);
+int32_t va_arm_saturation_make(va_profile profile,uint64_t ip,uint32_t code,
+                               const va_operand *args,size_t count,va_instruction *out);
+/* Standard A64 FP and Advanced SIMD operations, including FP register
+   transfers. Use the fixed form ID, explicit operands in decode order and
+   absolute memory targets for literal loads. Copies use canonical unused
+   bits. Use va_arm_fp_assemble for conditions and va_encode to preserve
+   ignored fields of a decoded record. Crypto also handles GPR CRC32. */
+int32_t va_arm_simd_make(va_profile profile,uint64_t ip,uint32_t code,
+                         const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_crypto_make(va_profile profile,uint64_t ip,uint32_t code,
+                           const va_operand *args,size_t count,va_instruction *out);
+/* Fixed-width BF16 products and complex arithmetic. Each inputs[k] holds
+   masks of the source lanes consumed for result k. Bit j names component j
+   of Vd, Vn or Vm. Unused rows are zero. BF16 uses 32-bit Vd and 16-bit Vn
+   and Vm. Rotation is in degrees. indexed_lane is a Vm pair for BFDOT or
+   FCMLA, one Vm element for BFMLALB/T, or UINT8_MAX for non-indexed forms. */
+typedef struct { uint8_t vd,vn,vm; } va_arm_fp_lane_inputs;
+enum va_arm_bf16_op {
+ VA_ARM_BF16_DOT=0,VA_ARM_BF16_MATRIX=1,VA_ARM_BF16_BOTTOM=2,VA_ARM_BF16_TOP=3
+};
+typedef struct {
+ va_arm_fp_status status;
+ va_arm_vector registers;
+ uint8_t operation,result_lanes,indexed_lane,reserved;
+ va_arm_fp_lane_inputs inputs[4];
+} va_arm_fp_bf16;
+typedef struct {
+ va_arm_fp_status status;
+ va_arm_vector registers;
+ uint16_t rotation;
+ uint8_t element_bits,result_lanes,indexed_lane,accumulator,reserved[2];
+ va_arm_fp_lane_inputs inputs[8];
+} va_arm_fp_complex;
+int32_t va_arm_fp_bf16_query(const va_instruction *view,va_arm_fp_bf16 *out);
+int32_t va_arm_fp_complex_query(const va_instruction *view,va_arm_fp_complex *out);
+/* Fixed-width SIMD arithmetic, comparisons, estimates and reductions.
+   source_lanes counts lanes of Vn. indexed_lane is a Vm broadcast lane or
+   UINT8_MAX. Registers describe unconditional dependencies. FPCR-controlled
+   scalar upper-bit merges are reported separately in status.merge_operand.
+   Use va_arm_simd_make to construct these instructions. */
+enum va_arm_fp_layout {
+ VA_ARM_FP_ELEMENTWISE=0,VA_ARM_FP_PAIRWISE=1,VA_ARM_FP_ACROSS=2
+};
+typedef struct {
+ va_arm_fp_status status;
+ va_arm_vector registers;
+ uint8_t layout,element_bits,source_lanes,result_lanes;
+ uint8_t indexed_lane,accumulator,compare_zero,reserved;
+} va_arm_fp_arithmetic;
+int32_t va_arm_fp_arithmetic_query(const va_instruction *view,va_arm_fp_arithmetic *out);
+/* Fixed-width A64 SIMD FP conversions, rounding and widening products.
+   Lane ranges and indexed_lane follow va_arm_saturation. Registers include
+   unconditional reads. status.merge_operand separately describes any upper
+   V bits read under FPCR control. scale counts fractional bits. integer_limit
+   is the FRINT32/64 signed range width, or zero. BFloat uses FPCR rounding
+   unless effective AH forces nearest-even and suppresses FP exceptions. */
+enum va_arm_fp_rounding {
+ VA_ARM_FP_ROUND_FPCR=0,VA_ARM_FP_ROUND_NEAREST_EVEN=1,VA_ARM_FP_ROUND_NEAREST_AWAY=2,
+ VA_ARM_FP_ROUND_POSITIVE_INFINITY=3,VA_ARM_FP_ROUND_NEGATIVE_INFINITY=4,
+ VA_ARM_FP_ROUND_ZERO=5,VA_ARM_FP_ROUND_ODD=6,VA_ARM_FP_ROUND_BFLOAT=7
+};
+typedef struct {
+ va_arm_fp_status status;
+ va_arm_vector registers;
+ uint8_t rounding,source_bits,result_bits,lanes,source_start,result_start;
+ uint8_t indexed_lane,accumulator,scale,integer_limit,reserved[6];
+} va_arm_fp_conversion;
+int32_t va_arm_fp_conversion_query(const va_instruction *view,va_arm_fp_conversion *out);
+int32_t va_arm_fp_conversion_make(va_profile profile,uint64_t ip,uint32_t code,
+                                  const va_operand *args,size_t count,va_instruction *out);
+enum va_arm_mixed_operation {
+ VA_ARM_MIXED_FCVTNS=1,VA_ARM_MIXED_FCVTNU,VA_ARM_MIXED_FCVTPS,VA_ARM_MIXED_FCVTPU,
+ VA_ARM_MIXED_FCVTMS,VA_ARM_MIXED_FCVTMU,VA_ARM_MIXED_FCVTZS,VA_ARM_MIXED_FCVTZU,
+ VA_ARM_MIXED_FCVTAS,VA_ARM_MIXED_FCVTAU,VA_ARM_MIXED_SCVTF,VA_ARM_MIXED_UCVTF,
+ VA_ARM_MIXED_LUTI2,VA_ARM_MIXED_LUTI4,VA_ARM_MIXED_FAMAX,VA_ARM_MIXED_FAMIN,
+ VA_ARM_MIXED_FSCALE,VA_ARM_MIXED_FCVTN,VA_ARM_MIXED_FCVTN2,
+ VA_ARM_MIXED_F1CVTL,VA_ARM_MIXED_F1CVTL2,VA_ARM_MIXED_F2CVTL,VA_ARM_MIXED_F2CVTL2,
+ VA_ARM_MIXED_BF1CVTL,VA_ARM_MIXED_BF1CVTL2,VA_ARM_MIXED_BF2CVTL,VA_ARM_MIXED_BF2CVTL2,
+ VA_ARM_MIXED_FDOT,VA_ARM_MIXED_FMLALB,VA_ARM_MIXED_FMLALT,VA_ARM_MIXED_FMLALLBB,
+ VA_ARM_MIXED_FMLALLBT,VA_ARM_MIXED_FMLALLTB,VA_ARM_MIXED_FMLALLTT,VA_ARM_MIXED_FMMLA
+};
+enum va_arm_mixed_shape {
+ VA_ARM_MIXED_PAIR=1,VA_ARM_MIXED_THREE,VA_ARM_MIXED_INDEXED,VA_ARM_MIXED_LOOKUP
+};
+enum va_arm_mixed_destination {
+ VA_ARM_MIXED_REPLACE,VA_ARM_MIXED_ACCUMULATE,VA_ARM_MIXED_PRESERVE_LOW64,
+ VA_ARM_MIXED_MERGE_IF_ENABLED
+};
+/* Original form or checked byte-free template. Name is static. Feature is
+   the required A64 option mask (zero for extension-only forms).
+   Use va_arm_mixed_extensions for Profile.extensions.
+   dst and src are the Rd and Rn views. For
+   INDEXED, element_bytes describes one selected byte or dot-product group.
+   LOOKUP exposes the table length in registers and number of segments.
+   Unused descriptor fields are zero. VA_END terminates enumeration. */
+typedef struct {
+ va_name name;
+ uint64_t feature;
+ uint32_t code;
+ uint8_t operation,shape,dst,src,destination,uses_fpcr,uses_fpmr;
+ uint8_t element_bytes,table_count,segments,reserved[2];
+} va_arm_mixed_form;
+int32_t va_arm_mixed_at(size_t index,va_arm_mixed_form *out);
+int32_t va_arm_mixed_from_code(uint32_t code,va_arm_mixed_form *out);
+int32_t va_arm_mixed_extensions(uint32_t code,uint64_t *out);
+/* indexed=1 only for FDOT or FMLAL* by element. Pass 0 for LUTI. */
+int32_t va_arm_mixed_select(uint8_t operation,uint8_t dst,uint8_t src,uint8_t indexed,
+                            va_arm_mixed_form *out);
+int32_t va_arm_mixed_query(const va_instruction *view,va_arm_mixed_form *out);
+/* Numbered registers. PAIR uses d,n. THREE adds m. INDEXED adds index.
+   LOOKUP uses n for first table register, m for packed indices and index
+   for the segment number. Unused and reserved fields must be zero.
+   Set out->size first. Success writes a byte-free four-byte template. */
+typedef struct { uint8_t shape,d,n,m,index,reserved[3]; } va_arm_mixed_registers;
+int32_t va_arm_mixed_assemble(va_profile p,uint64_t ip,uint32_t code,
+                              va_arm_mixed_registers fields,va_instruction *out);
+/* Exact operand alternative. For INDEXED use Rd,Rn,Vm.16B,imm(index).
+   For LOOKUP use Rd,Rn,imm(table_count),Qm,imm(segment). */
+int32_t va_arm_mixed_make(va_profile p,uint64_t ip,uint32_t code,
+                          const va_operand *args,size_t count,va_instruction *out);
+/* Original SVE or SVE2 operation, including unavailable forms. Bit n denotes
+   Zn, Pn or general register n (31 means SP). feature is the option mask.
+   Use va_arm_sve_query_ex for extension bits and the alternative SME path.
+   Pass vl_bits=0 for static metadata or a multiple of 128 in [128,2048].
+   transfer_bytes counts all lanes before predication or faults. footprint
+   gives the maximum contiguous size in bytes and is zero for gather/scatter.
+   byte_offset resolves the MUL VL displacement only. All three are zero for
+   unknown VL. The memory operand holds the index, scale and displacement.
+   extend applies to the index. signed_load describes the data separately. */
+enum va_arm_sve_policy {
+ VA_SVE_NONE=0,VA_SVE_MERGE,VA_SVE_ZERO,VA_SVE_SELECT,VA_SVE_FILTER
+};
+enum va_arm_sve_address {
+ VA_SVE_NO_ADDRESS=0,VA_SVE_SCALAR,VA_SVE_SCALED,
+ VA_SVE_VECTOR_OFFSET,VA_SVE_VECTOR_BASE,VA_SVE_VECTOR_SCALAR,VA_SVE_IMMEDIATE
+};
+enum va_arm_sve_extend {
+ VA_SVE_NO_EXTEND=0,VA_SVE_UXTW,VA_SVE_SXTW
+};
+typedef struct {
+ uint64_t feature;
+ int64_t byte_offset;
+ uint32_t footprint,vector_read,vector_written,gpr_read,gpr_written;
+ uint16_t predicate_read,predicate_written,element_bits[4],memory_bits;
+ uint8_t immediate_shift,policy,ffr_read,ffr_written,first_fault,address,registers,divisor;
+ uint16_t transfer_bytes;
+ uint8_t address_bits,extend,signed_load,non_temporal;
+} va_arm_sve_info;
+int32_t va_arm_sve_query(const va_instruction *view,uint16_t vl_bits,va_arm_sve_info *detail);
+/* The primary route uses info.feature with extensions. If streaming_feature
+   is nonzero, streaming_feature with streaming_extensions also suffices.
+   prefetch is the raw four-bit hint or VA_SVE_NOT_PREFETCH. No data bytes
+   are transferred by hints. replicate_bytes is the fixed source block
+   size, zero on other forms. VL zero queries metadata only. A supplied length must reach
+   minimum_vl (bits), including LD1RO, LUTI4/6 and Q-element ZIP, UZP and TRN. */
+#define VA_SVE_NOT_PREFETCH UINT8_MAX
+#define VA_SVE_NO_PREDICATE UINT8_MAX
+typedef struct {
+ va_arm_sve_info info;
+ uint64_t extensions,streaming_feature,streaming_extensions;
+ uint8_t prefetch,replicate_bytes;
+ uint16_t minimum_vl;
+ uint8_t reserved[4];
+} va_arm_sve_info_ex;
+int32_t va_arm_sve_query_ex(const va_instruction *view,uint16_t vl_bits,va_arm_sve_info_ex *out);
+
+/* Numeric fields in assembly order. PAIR is the even first Z register.
+   LANE is an index within a 128-bit segment. FLOAT_BITS takes exact
+   element bits, including the fixed positive zero on compares. */
+enum va_arm_sve_fp_field {
+ VA_SVE_FP_END=0,VA_SVE_FP_Z,VA_SVE_FP_PAIR,VA_SVE_FP_PREDICATE,
+ VA_SVE_FP_SCALAR,VA_SVE_FP_VECTOR128,VA_SVE_FP_LANE,VA_SVE_FP_DEGREES,
+ VA_SVE_FP_UNSIGNED,VA_SVE_FP_FLOAT_BITS
+};
+typedef struct {
+ va_name name;
+ uint64_t feature,extensions,streaming_feature,streaming_extensions;
+ uint32_t code;
+ uint16_t element_bits[5];
+ uint8_t fields[5],policy,reads,writes,lanes,reads_fpmr;
+} va_arm_sve_fp_form;
+/* Iterate to VA_END. Reads and writes are operand masks. Query uses original
+   bytes, even when disabled, or validates a byte-free template. Supply
+   register numbers, repeat tied sources and set out->size for construction. */
+int32_t va_arm_sve_fp_at(size_t index,va_arm_sve_fp_form *out);
+int32_t va_arm_sve_fp_from_code(uint32_t code,va_arm_sve_fp_form *out);
+int32_t va_arm_sve_fp_query(const va_instruction *view,va_arm_sve_fp_form *out);
+int32_t va_arm_sve_fp_make(va_profile profile,uint64_t ip,uint32_t code,
+                           const uint64_t *values,size_t count,va_instruction *out);
+/* Integer forms in the SVE unpredicated multiply, indexed, widening,
+   constructive, accumulate and narrowing groups. Pass widths of Zd
+   and the first input in bits. indexed is 1 for a bracketed index.
+   Enumerate templates with out->size initialized until VA_END.
+   Use the returned code with va_arm_sve_make for checked assembly. */
+int32_t va_arm_sve_intx_select(va_name mnemonic,uint16_t destination_bits,uint16_t source_bits,
+                               uint8_t indexed,uint32_t *code);
+int32_t va_arm_sve_intx_at(size_t index,va_instruction *out);
+/* SVE predicated arithmetic. Select by mnemonic, destination width and
+   source shape. Pass Zd, Pg, Zn and either Zm or an unsigned shift amount
+   to va_arm_sve_make. TIED, WIDE and IMMEDIATE require Zn equal to Zd.
+   WIDE uses a 64-bit lane for Zm. MULTIPLY reads Zd as an accumulator or
+   multiplicand. INDEPENDENT describes SEL and HISTCNT. */
+enum va_arm_sve_arithmetic_shape {
+ VA_SVE_ARITH_TIED=0,VA_SVE_ARITH_WIDE,VA_SVE_ARITH_IMMEDIATE,
+ VA_SVE_ARITH_MULTIPLY,VA_SVE_ARITH_INDEPENDENT
+};
+typedef struct {
+ uint16_t element_bits;
+ uint8_t shape,policy,tied,reserved[3];
+} va_arm_sve_arithmetic;
+int32_t va_arm_sve_arithmetic_info(uint32_t code,va_arm_sve_arithmetic *out);
+int32_t va_arm_sve_arithmetic_select(va_name mnemonic,uint16_t element_bits,uint8_t shape,uint32_t *code);
+int32_t va_arm_sve_arithmetic_at(size_t index,va_instruction *out);
+/* Permutation, vector ADR and logical-immediate templates. Use VA_END to
+   stop enumeration. Pass the selected code to va_arm_sve_make together
+   with all operands including list counts, ties and portion indices. */
+enum va_arm_sve_perm_shape {
+ VA_SVE_PERM_PLAIN=0,VA_SVE_PERM_SXTW,VA_SVE_PERM_UXTW,VA_SVE_PERM_DESTRUCTIVE,
+ VA_SVE_PERM_CONSTRUCTIVE,VA_SVE_PERM_TABLE_PAIR,VA_SVE_PERM_TO_PREDICATE,
+ VA_SVE_PERM_TO_VECTOR
+};
+/* alternative_extensions is an alternative SVE extension path to the
+   primary SVE+F64MM feature set. Zero when no such path exists. */
+typedef struct {
+ uint64_t alternative_extensions;
+ uint16_t element_bits,minimum_vl_bits;
+ uint8_t shape,reserved[3];
+} va_arm_sve_perm;
+int32_t va_arm_sve_perm_info(uint32_t code,va_arm_sve_perm *out);
+int32_t va_arm_sve_perm_select(va_name mnemonic,uint16_t element_bits,uint8_t shape,uint32_t *code);
+int32_t va_arm_sve_perm_at(size_t index,va_instruction *out);
+/* Exact mnemonic and transfer shape. element_bits is the data lane
+   width (zero for prefetch and whole registers). Scale is the byte
+   multiplier for an index, zero otherwise. predicate is 1 only for
+   whole P transfers. Set reserved to zero. */
+typedef struct {
+ uint16_t element_bits;
+ uint8_t address,address_bits,extend,scale,predicate,reserved;
+} va_arm_sve_shape;
+/* Predicated Zd, Pg, Zn forms. Widths are in bits. Use VA_SVE_MERGE,
+   VA_SVE_ZERO or VA_SVE_FILTER, and supply all three registers to va_arm_sve_make. */
+int32_t va_arm_sve_unary_at(size_t index,va_instruction *out);
+/* Lookup, cryptographic, predicate count, quad reduction, pointer arithmetic
+   and pairwise integer templates. A group operand names its first register. */
+int32_t va_arm_sve_extra_at(size_t index,va_instruction *out);
+int32_t va_arm_sve_unary_select(va_name mnemonic,uint16_t dst,uint16_t src,
+                               uint8_t policy,uint32_t *code);
+int32_t va_arm_sve_transfer_select(va_name mnemonic,va_arm_sve_shape shape,uint32_t *code);
+/* Set out->size for templates and builds. Enumerate to VA_END. */
+int32_t va_arm_sve_transfer_at(size_t index,va_instruction *out);
+/* Base and index use register IDs. Pass index 0 for an immediate address.
+   Use the printed multiplier for VA_SVE_SCALED, bytes for other modes. */
+int32_t va_arm_sve_memory(uint32_t code,uint16_t base,uint16_t index,int64_t displacement,
+                          va_operand *out);
+/* first is a Z/P number or PRF hint. pg is 0..7, or VA_SVE_NO_PREDICATE
+   on a whole-register LDR/STR. The form supplies any list count. */
+int32_t va_arm_sve_transfer_build(va_profile p,uint64_t ip,uint32_t code,uint8_t first,
+                                  uint8_t pg,const va_operand *address,va_instruction *out);
+/* Select common scalable forms by element size in bits. For SADDLB and SADDLT
+   specify the widened result size. Any supported decoded form's code
+   also works with va_arm_sve_make. Supply tied operands explicitly.
+   va_arm_sve_register uses predicate 0 for Z0..31 and 1 for P0..15. */
+enum va_arm_sve_kind {
+ VA_SVE_PTRUE=0,VA_SVE_WHILELO_W,VA_SVE_WHILELO_X,VA_SVE_INDEX_IMM,
+ VA_SVE_COUNT,VA_SVE_INCREMENT,VA_SVE_ADD,VA_SVE_ADD_MERGE,VA_SVE_SEL,
+ VA_SVE_SADDLB,VA_SVE_SADDLT,VA_SVE_LD1,VA_SVE_LD1_INDEX,VA_SVE_ST1,VA_SVE_ST1_INDEX,
+ VA_SVE_FEXPA, /* 16, 32 or 64 bits. SVE or SME2 with ssve-fexpa. */
+ /* CPY Zd, Pg, signed byte. Pass the unshifted value even with LSL8.
+    LSL8 requires at least 16 bits per element. */
+ VA_SVE_CPY_IMM_ZERO,VA_SVE_CPY_IMM_MERGE,
+ VA_SVE_CPY_IMM_ZERO_LSL8,VA_SVE_CPY_IMM_MERGE_LSL8,
+ /* BRKA and BRKB take Pd, Pg, Pn with element_bits=8. */
+ VA_SVE_BRKA_ZERO,VA_SVE_BRKA_MERGE,VA_SVE_BRKB_ZERO,VA_SVE_BRKB_MERGE
+};
+int32_t va_arm_sve_register(uint8_t index,uint8_t predicate,va_operand *out);
+int32_t va_arm_sve_form(uint8_t kind,uint16_t element_bits,uint32_t *code);
+int32_t va_arm_sve_make(va_profile profile,uint64_t ip,uint32_t code,
+                        const va_operand *args,size_t count,va_instruction *out);
+/* A64 SVE MOVPRFX. For VA_SVE_NONE set the other fields to zero.
+   VA_SVE_MERGE and VA_SVE_ZERO take 8/16/32/64 bits and P0..P7.
+   Source and destination are Z indices in 0..31. */
+typedef struct { uint16_t element_bits; uint8_t policy,predicate; } va_arm_movprfx_kind;
+enum va_arm_movprfx_verdict {
+ VA_ARM_MOVPRFX_COMPATIBLE, VA_ARM_MOVPRFX_REJECTED, VA_ARM_MOVPRFX_UNVERIFIED
+};
+enum va_arm_movprfx_violation {
+ VA_ARM_MOVPRFX_NONE, VA_ARM_MOVPRFX_FOLLOWER, VA_ARM_MOVPRFX_DESTINATION,
+ VA_ARM_MOVPRFX_SOURCE_OVERLAP, VA_ARM_MOVPRFX_UNPREDICATED_REQUIRED,
+ VA_ARM_MOVPRFX_PREDICATE, VA_ARM_MOVPRFX_ELEMENT_SIZE
+};
+/* Rejected pairs have a violation. Only SOURCE_OVERLAP has a zero-based
+   consumer operand index. All other results set operand to UINT8_MAX. */
+typedef struct { uint8_t verdict,violation,operand,reserved; } va_arm_movprfx_info;
+/* Make builds a standalone prefix. Prepend checks the pair and returns only
+   the prefix, using the existing consumer's destination and IP minus four.
+   Initialize out->size for both functions. All views use current edits. */
+int32_t va_arm_movprfx_make(va_profile profile,uint64_t ip,va_arm_movprfx_kind kind,
+                            uint8_t dst,uint8_t source,va_instruction *out);
+int32_t va_arm_movprfx_prepend(va_arm_movprfx_kind kind,uint8_t source,
+                               const va_instruction *consumer,va_instruction *out);
+/* Query needs adjacent instructions on one enabled profile. VA_OK includes
+   all three verdicts. Prepend and encode_pair require COMPATIBLE, returning
+   VA_CONTEXT for rejected pairs and VA_UNSUPPORTED for unverified pairs.
+   Errors leave out unchanged. Encode reports needed=8 on success or
+   VA_CAPACITY (including a NULL,0 size probe), zero on pair failure.
+   VA_ARGUMENT leaves needed unchanged. */
+int32_t va_arm_movprfx_query(const va_instruction *prefix,const va_instruction *consumer,
+                             va_arm_movprfx_info *out);
+int32_t va_arm_movprfx_encode_pair(const va_instruction *prefix,const va_instruction *consumer,
+                                   uint8_t *out,size_t cap,size_t *needed);
+/* Seven-bit A64 architectural HINT. Unknown selectors keep their number. */
+int32_t va_arm_hint_make(va_profile profile,uint64_t ip,uint8_t selector,va_instruction *out);
+/* System templates carry the required profile option or extension.
+   MSR immediate uses [field, value]. SYSP uses [op1, (CRn<<4)|CRm, op2,
+   Xt, Xt2] with the CR pair stored as VA_INDEX. */
+int32_t va_arm_system64_at(size_t index,va_instruction *out);
+int32_t va_arm_system64_make(va_profile profile,uint64_t ip,uint32_t code,
+                             const va_operand *args,size_t count,va_instruction *out);
+/* Assigned SYS, SYSL and SYSP aliases. Operation code includes the selector.
+   Use an architectural X number in rt, 31 when the register is omitted.
+   Append "nxs" to option if nxs is set. Query reads the original instruction. */
+enum { VA_ARM_SYS_OMITTED=0, VA_ARM_SYS_SOURCE=1, VA_ARM_SYS_DESTINATION=2, VA_ARM_SYS_PAIR=3 };
+typedef struct {
+    va_name name, option;
+    uint32_t code;
+    uint8_t arguments, nxs;
+    uint16_t reserved;
+} va_arm_system_op;
+int32_t va_arm_system_op_at(size_t index,va_arm_system_op *out);
+int32_t va_arm_system_op_query(const va_instruction *view,va_arm_system_op *out);
+int32_t va_arm_system_op_make(va_profile profile,uint64_t ip,uint32_t code,uint8_t rt,va_instruction *out);
+/* A64 branch catalog. Supply absolute VA_TARGET destinations. Only B.cond
+   and BC.cond take condition 0..15. Pass -1 otherwise. For CMPBR, compare_bits
+   gives the input width and va_arm_compare_branch accepts alias spellings. */
+typedef struct {
+ va_name name;
+ uint64_t feature;
+ uint32_t code;
+ uint8_t uses_condition,compare_bits,reserved[2];
+} va_arm_branch64_form;
+/* Select by ASCII A64 mnemonic. Use -1 for no condition or 0..15 for a
+   separate condition field. Targets are absolute. Scalar floating point
+   uses the register views and operands of va_arm_fp_assemble.
+   GPR MOV selects one instruction. Immediate values must fit the
+   destination width as VA_IMM (unsigned) or VA_SIGNED (signed).
+   CSET, CSETM, CINC, CINV and CNEG require condition 0..13.
+   Advanced SIMD uses explicit views and lane indexes after registers.
+   MOVI and MVNI on V2S/V4S with shift 8 or 16 return VA_CONTEXT.
+   Choose LSL or MSL with va_arm_simd_make.
+   Scalable counts use a mnemonic suffix and default to ALL, MUL #1.
+   RDVL, RDSVL and the ADD length instructions take VA_SIGNED.
+   SMSTART/SMSTOP take no operands or an immediate state mask (1..3).
+   BRKA, BRKB and a predicated MOV with three P registers require
+   explicit inactive-lane policy. Use va_arm_sve_make.
+   For VA_MEM use element width in bits and displacement in bytes.
+   Structure transfers use the total transfer width in bits.
+   Nonzero scale specifies a W or X index, including W0 at index zero.
+   VA_TARGET is accepted for PC-relative LDR, LDRSW and PRFM.
+   SYSP uses VA_INDEX for the packed CRn and CRm fields.
+   Only successful selection changes the initialized destination. */
+int32_t va_arm_select(va_profile profile,uint64_t ip,va_name name,int32_t condition,
+                      const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_branch64_at(size_t index,va_arm_branch64_form *out);
+int32_t va_arm_branch64_make(va_profile profile,uint64_t ip,uint32_t code,int32_t condition,
+                            const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_compare_branch(va_profile profile,uint64_t ip,va_name name,uint16_t lhs,
+                              va_operand rhs,uint64_t target,va_instruction *out);
+/* A64 pointer authentication. Dedicated forms have unique codes. For
+   compatible HINT aliases use the selector with va_arm_hint_make.
+   A label is an absolute VA_TARGET modifier address. LDRAA/B take a
+   VA_MEM of width 64. Use X0..X30 = 32..62, XZR = 63 and SP = 64. */
+typedef struct {
+ va_name name;
+ uint64_t feature;
+ uint32_t code;
+ uint8_t arity,is_load,writeback,has_label;
+} va_arm_pauth_form;
+typedef struct { va_name name; uint8_t selector,reserved[7]; } va_arm_pauth_hint;
+/* Bit 31 represents SP. XZR is absent from both physical masks. PACM
+   reads are additional to the unconditional masks. An inactive hint
+   acts as NOP. Dedicated forms describe nominal accesses even when
+   the decoded instruction is unavailable on the selected profile. */
+typedef struct {
+ uint64_t feature;
+ uint32_t gpr_read,gpr_written,gpr_read_if_pacm;
+ uint8_t read_bytes,pc_read,pc_read_if_pacm,pacm_written;
+ uint8_t exception_return,inactive_hint,reserved[6];
+} va_arm_pauth_info;
+int32_t va_arm_pauth_at(size_t index,va_arm_pauth_form *out);
+int32_t va_arm_pauth_from_code(uint32_t code,va_arm_pauth_form *out);
+int32_t va_arm_pauth_named(va_name name,uint8_t writeback,va_arm_pauth_form *out);
+int32_t va_arm_pauth_hint_at(size_t index,va_arm_pauth_hint *out);
+int32_t va_arm_pauth_example(uint32_t code,va_instruction *out);
+int32_t va_arm_pauth_make(va_profile profile,uint64_t ip,uint32_t code,
+                          const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_pauth_query(const va_instruction *view,va_arm_pauth_info *out);
+/* Nonzero Should-Be-Zero bits in SB, CFINV, XAFLAG, AXFLAG, TENTER or a
+   TIndex immediate. The original bytes remain available for inspection. */
+#define VA_ARM_SYSTEM_SBZ (UINT64_C(1) << 45)
+/* SMULH or UMULH with a Should-Be-One bit clear in Ra. */
+#define VA_ARM_INTEGER_SBO (UINT64_C(1) << 48)
+/* FCMP or FCMPE against zero with a nonzero Should-Be-Zero Rm field. */
+#define VA_ARM_FP_SBZ (UINT64_C(1) << 49)
+/* Enumerate the A64 integer subset in arm::integer. Feature zero denotes
+   a base form. Conditional forms take an Arm condition 0..15, others -1.
+   Ids 0..31 are W registers (31 is WZR), 32..63 X registers (63 is XZR).
+   SP is 64 and WSP is 65. ADR and ADRP take an absolute VA_TARGET after
+   the destination. Supply explicit zero shifts and expanded mask values. */
+typedef struct {
+ va_name name;
+ uint64_t feature;
+ uint32_t code;
+ uint8_t conditional,reserved[3];
+} va_arm_integer_form;
+int32_t va_arm_integer_at(size_t index,va_arm_integer_form *out);
+int32_t va_arm_integer_make(va_profile profile,uint64_t ip,uint32_t code,int32_t condition,
+                           const va_operand *args,size_t count,va_instruction *out);
+/* Enumerate A64 integer transfer forms as editable examples at IP zero.
+   The GPR masks use bits 0..30 for Wn/Xn and bit 31 for SP. Byte counts
+   cover the entire transfer. Prefetch has no architectural data transfer.
+   LS64 uses a 512-bit memory operand and the first even X register (0..22)
+   in a block of eight. ST64BV and ST64BV0 put a status register first.
+   GCSSTR and GCSSTTR use a 64-bit memory operand. See profile.extensions.
+   Memory width is in bits per element. A literal uses base 66 and a target. */
+typedef struct {
+ uint32_t gpr_read,gpr_written;
+ uint8_t read_bytes,written_bytes,prefetch,constrained;
+} va_arm_load_info;
+int32_t va_arm_load_at(size_t index,va_instruction *out);
+int32_t va_arm_load_make(va_profile profile,uint64_t ip,uint32_t code,
+                        const va_operand *args,size_t count,va_instruction *out);
+/* Also accepts authenticated loads, A64 fixed-width FP/SIMD, ordered,
+   exclusive, atomic and LSUI transfers. Byte counts are nominal. Check
+   the dedicated operation metadata for conditional writes and ordering.
+   Structure byte counts cover the full contiguous list or lane access.
+   If constrained is set, accesses are nominal. Check view->available before
+   emitting. va_arm_vector_effects provides the separate vector masks. */
+int32_t va_arm_load_query(const va_instruction *view,va_arm_load_info *out);
+/* First byte and optional base writeback for va_arm_load_at forms, A64
+   FP/SIMD, ordered, exclusive, atomic and LSUI transfers. A structure register post-increment
+   takes the X register in index. Authenticated loads return VA_UNSUPPORTED.
+   Pass pre-instruction register values or NULL if unknown. Literals, ZR
+   and immediate offsets require no corresponding input. An index alias
+   may reuse the base. VA_CONTEXT indicates missing or conflicting values.
+   No checks for faults. With no writeback both writeback fields are zero. */
+typedef struct va_arm_resolved_address {
+ uint64_t address,writeback;
+ uint16_t writeback_reg;
+ uint8_t reserved[6];
+} va_arm_resolved_address;
+int32_t va_arm_load_address(const va_instruction *view,const uint64_t *base,
+                            const uint64_t *index,va_arm_resolved_address *out);
+/* A64 Read-Check-Write transfers. Operation and order share the va_arm_atomic_*
+   enums. The required bits belong in profile.extensions. The sample uses
+   X0, X2 and base X4. The registers constructor takes numbers 0..31, where
+   31 is XZR for data and SP for the address. For CASP pass even pair starts.
+   The explicit builder takes all members of both CASP pairs. */
+typedef struct {
+ uint64_t extensions;
+ uint32_t gpr_read,gpr_written;
+ uint8_t operation,order,effective_order,element_bits,elements;
+ uint8_t conditional_write,constrained,tagchecked,soft,reserved[7];
+} va_arm_rcw_info;
+int32_t va_arm_rcw_at(size_t index,va_instruction *out);
+int32_t va_arm_rcw_registers(va_profile profile,uint64_t ip,uint32_t code,
+                            uint8_t first,uint8_t second,uint8_t base,va_instruction *out);
+int32_t va_arm_rcw_make(va_profile profile,uint64_t ip,uint32_t code,
+                       const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_rcw_query(const va_instruction *view,va_arm_rcw_info *out);
+/* A64 FEAT_LSFE, profile.extensions bit "lsfe". Every operation reads
+   and writes memory. Both BF16 and F16 use H registers. Order uses the
+   va_arm_atomic_order values. GPR bit 31 is SP, V bit 31 is V31. */
+enum va_arm_fpatomic_operation {
+ VA_ARM_FPATOMIC_ADD=0,VA_ARM_FPATOMIC_MAX,VA_ARM_FPATOMIC_MIN,
+ VA_ARM_FPATOMIC_MAX_NUM,VA_ARM_FPATOMIC_MIN_NUM
+};
+enum va_arm_fpatomic_precision {
+ VA_ARM_FPATOMIC_BF16=0,VA_ARM_FPATOMIC_F16,VA_ARM_FPATOMIC_F32,VA_ARM_FPATOMIC_F64
+};
+enum va_arm_fpatomic_access {
+ VA_ARM_FPATOMIC_LOAD=0,VA_ARM_FPATOMIC_LOAD_ACQUIRE,VA_ARM_FPATOMIC_LOAD_RELEASE,
+ VA_ARM_FPATOMIC_LOAD_ACQ_REL,VA_ARM_FPATOMIC_STORE,VA_ARM_FPATOMIC_STORE_RELEASE
+};
+typedef struct {
+ uint64_t extensions;
+ uint32_t code,gpr_read,v_read,v_written;
+ uint8_t operation,precision,access,order,element_bits,returns_old;
+ uint8_t tagchecked,reads_fpcr,writes_fpsr,reserved[7];
+} va_arm_fpatomic_info;
+/* Editable examples use source V0, optional result V1 and base X2. */
+int32_t va_arm_fpatomic_at(size_t index,va_instruction *out);
+int32_t va_arm_fpatomic_select(uint8_t operation,uint8_t precision,uint8_t access,uint32_t *code);
+/* Use destination 0..31 for loads and -1 for stores. Register numbers
+   0..31 select the scalar FP views and the Xn or SP address base. */
+int32_t va_arm_fpatomic_registers(va_profile profile,uint64_t ip,uint32_t code,
+                                 uint8_t source,int32_t destination,uint8_t base,va_instruction *out);
+/* Supply source, optional destination and a base-only memory operand.
+   The element width is 16, 32 or 64 bits. */
+int32_t va_arm_fpatomic_make(va_profile profile,uint64_t ip,uint32_t code,
+                            const va_operand *args,size_t count,va_instruction *out);
+/* Read original decoded bytes or the current fields of a byte-free template. */
+int32_t va_arm_fpatomic_query(const va_instruction *view,va_arm_fpatomic_info *out);
+/* FEAT_LRCPC3 and FEAT_LSCP ordered pairs, writeback and floating-point transfers.
+   Orders use va_arm_atomic_order. GPR bit 31 is SP, vector bit 31 is V31.
+   For a D-lane transfer, pass Vt.2D, list length 1, memory and lane 0 or 1. */
+typedef struct {
+ uint32_t gpr_read,gpr_written,vector_read,vector_written;
+ uint8_t order,effective_order,element_bits,elements,writeback,constrained,tagchecked,reserved;
+} va_arm_ordered_info;
+int32_t va_arm_ordered_at(size_t index,va_instruction *out);
+int32_t va_arm_ordered_make(va_profile profile,uint64_t ip,uint32_t code,
+                         const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_ordered_query(const va_instruction *view,va_arm_ordered_info *out);
+/* FEAT_LSUI unprivileged transfers. Reuse va_arm_atomic_operation and
+   va_arm_atomic_order. BASE applies to atomics and exclusives. The other
+   addresses take two X or two Q registers, relaxed order and byte offsets.
+   The element width is in bits. The vector forms additionally require FP.
+   Register masks use bit 31 for SP and V31 respectively. Omit WZR and XZR
+   from these masks, but pass both registers of each pair to CASPT. */
+enum va_arm_lsui_address {
+ VA_ARM_LSUI_BASE, VA_ARM_LSUI_NON_TEMPORAL, VA_ARM_LSUI_POST_INDEX,
+ VA_ARM_LSUI_OFFSET, VA_ARM_LSUI_PRE_INDEX
+};
+typedef struct {
+ uint64_t extensions;
+ uint32_t gpr_read,gpr_written,vector_read,vector_written;
+ uint8_t operation,order,effective_order,element_bits,elements,read_bytes,written_bytes,address;
+ uint8_t vector,writeback,non_temporal,conditional_write,constrained,tagchecked,reserved[2];
+} va_arm_lsui_info;
+int32_t va_arm_lsui_at(size_t index,va_instruction *out);
+int32_t va_arm_lsui_select(uint8_t operation,uint8_t order,uint8_t element_bits,
+                           uint8_t elements,uint8_t address,uint32_t *code);
+int32_t va_arm_lsui_make(va_profile profile,uint64_t ip,uint32_t code,
+                         const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_lsui_query(const va_instruction *view,va_arm_lsui_info *out);
+/* Standalone A64 memory tagging. Address describes the displacement field.
+   Use OFFSET for LDG, POST_INDEX/OFFSET/PRE_INDEX for STG, STZG, ST2G,
+   STZ2G or STGP, and NO_OFFSET for the remaining forms, including blocks. */
+enum va_arm_mte_operation {
+ VA_ARM_MTE_ADDG=1,VA_ARM_MTE_SUBG,VA_ARM_MTE_SUBP,VA_ARM_MTE_SUBPS,
+ VA_ARM_MTE_IRG,VA_ARM_MTE_GMI,VA_ARM_MTE_LDG,VA_ARM_MTE_STG,VA_ARM_MTE_STZG,
+ VA_ARM_MTE_ST2G,VA_ARM_MTE_STZ2G,VA_ARM_MTE_STGP,VA_ARM_MTE_LDGM,
+ VA_ARM_MTE_STGM,VA_ARM_MTE_STZGM
+};
+enum va_arm_mte_address {
+ VA_ARM_MTE_NO_OFFSET,VA_ARM_MTE_POST_INDEX,VA_ARM_MTE_OFFSET,VA_ARM_MTE_PRE_INDEX
+};
+enum va_arm_mte_tags {
+ VA_ARM_MTE_TAG_NONE,VA_ARM_MTE_TAG_LOAD,VA_ARM_MTE_TAG_STORE,
+ VA_ARM_MTE_TAG_STORE_ADDRESS,VA_ARM_MTE_TAG_LOAD_PACKED,
+ VA_ARM_MTE_TAG_STORE_PACKED,VA_ARM_MTE_TAG_STORE_LOW_NIBBLE
+};
+enum va_arm_mte_block {
+ VA_ARM_MTE_BLOCK_NONE,VA_ARM_MTE_BLOCK_ONE,VA_ARM_MTE_BLOCK_TWO,
+ VA_ARM_MTE_BLOCK_GMID,VA_ARM_MTE_BLOCK_DCZID
+};
+enum va_arm_mte_data_write {
+ VA_ARM_MTE_DATA_NONE,VA_ARM_MTE_DATA_ZERO,VA_ARM_MTE_DATA_PAIR
+};
+#define VA_ARM_MTE_DYNAMIC UINT8_MAX
+#define VA_ARM_MTE_SBZ (UINT64_C(1) << 43)
+typedef struct {
+ va_name name;
+ uint64_t feature;
+ uint32_t code;
+ uint8_t operation,address,reserved[2];
+} va_arm_mte_form;
+/* Bit 31 is SP, XZR is omitted. Each allocation tag covers 16 bytes.
+   written_bytes excludes tags. VA_ARM_MTE_DYNAMIC indicates an unknown
+   runtime count for granules or written_bytes. constrained denotes a
+   nonzero Should-Be-Zero field in ADDG or SUBG (VA_ARM_MTE_SBZ). */
+typedef struct {
+ va_arm_mte_form form;
+ uint32_t gpr_read,gpr_written;
+ uint8_t tags,block,data_write,reads_exclude,privileged,constrained,granules,written_bytes;
+} va_arm_mte_info;
+/* Set out->size for instruction outputs. The catalog yields editable
+   byte-free examples up to VA_END. feature is the minimum option bit. */
+int32_t va_arm_mte_at(size_t index,va_instruction *out);
+int32_t va_arm_mte_select(uint8_t operation,uint8_t address,va_arm_mte_form *out);
+int32_t va_arm_mte_from_code(uint32_t code,va_arm_mte_form *out);
+/* Base IDs 32..62 are X0..X30, 64 is SP. Use a byte displacement in
+   multiples of 16, zero for block operations. Width counts data bits. */
+int32_t va_arm_mte_memory(uint32_t code,uint16_t base,int64_t displacement,va_operand *out);
+int32_t va_arm_mte_make(va_profile profile,uint64_t ip,uint32_t code,
+                        const va_operand *args,size_t count,va_instruction *out);
+/* Inspect original bytes (including unavailable forms) or check a template. */
+int32_t va_arm_mte_query(const va_instruction *view,va_arm_mte_info *out);
+/* First covered data byte, 16-byte tag count and ordinary data bytes
+   written. writeback_reg is zero for no writeback. */
+typedef struct {
+ uint64_t address,writeback;
+ uint16_t writeback_reg,written_bytes;
+ uint8_t granules,reserved[3];
+} va_arm_mte_resolved_address;
+/* Pass the original Xn or SP value. bs is NULL except for LDGM and STGM
+   (GMID_EL1.BS, 2..6) and STZGM (DCZID_EL0.BS, 2..9). */
+int32_t va_arm_mte_resolve(const va_instruction *view,uint64_t base,const uint8_t *bs,
+                           va_arm_mte_resolved_address *out);
+/* A64 memory copy and set. Minimum gates are split between profile.options
+   and profile.extensions. MTE2 also enables MTE and MOPS_GO enables MOPS. */
+enum va_arm_mops_operation {
+ VA_ARM_MOPS_COPY_FORWARD, VA_ARM_MOPS_COPY, VA_ARM_MOPS_SET,
+ VA_ARM_MOPS_SET_TAGGED, VA_ARM_MOPS_SET_TAGS
+};
+enum va_arm_mops_stage {VA_ARM_MOPS_PROLOGUE, VA_ARM_MOPS_MAIN, VA_ARM_MOPS_EPILOGUE};
+enum va_arm_mops_access {
+ VA_ARM_MOPS_NORMAL, VA_ARM_MOPS_UNPRIVILEGED, VA_ARM_MOPS_NON_TEMPORAL,
+ VA_ARM_MOPS_UNPRIVILEGED_NON_TEMPORAL, VA_ARM_MOPS_NO_READ=255
+};
+#define VA_ARM_MOPS_NO_SOURCE UINT8_MAX
+#define VA_ARM_MOPS_SBO (UINT64_C(1) << 44)
+typedef struct {
+ va_name name;
+ uint64_t option,extension;
+ uint32_t code;
+ uint8_t operation,stage,read_access,write_access;
+} va_arm_mops_form;
+/* Use distinct X register numbers 0..30. Source may be 31 (XZR) on SET
+   and SETG. Use VA_ARM_MOPS_NO_SOURCE on SETGO. Set reserved to zero. */
+typedef struct { uint8_t destination,count,source,reserved; } va_arm_mops_registers;
+/* GPR bit n denotes Xn, excluding XZR. The subset option_b_only identifies
+   writes unique to implementation option B. granule is a byte unit, not
+   the number of bytes transferred. Only nominal roles apply if constrained. */
+typedef struct {
+ va_arm_mops_form form;
+ uint32_t gpr_read,gpr_written,option_b_only;
+ va_arm_mops_registers registers;
+ uint8_t reads_data,writes_data,writes_tags,granule,constrained,reserved[3];
+} va_arm_mops_info;
+/* Set size on every instruction output. Enumerate byte-free examples up
+   to VA_END. Use VA_ARM_MOPS_NO_READ for SET, SETG and SETGO. */
+int32_t va_arm_mops_at(size_t index,va_instruction *out);
+int32_t va_arm_mops_select(uint8_t operation,uint8_t stage,uint8_t read_access,
+                          uint8_t write_access,va_arm_mops_form *out);
+int32_t va_arm_mops_named(va_name mnemonic,va_arm_mops_form *out);
+int32_t va_arm_mops_from_code(uint32_t code,va_arm_mops_form *out);
+/* Query the original bytes, including unavailable forms, or check a template. */
+int32_t va_arm_mops_query(const va_instruction *view,va_arm_mops_info *out);
+/* Explicit operands use base-only memory and A64 register IDs 32..63.
+   build and sequence take architectural register numbers instead. */
+int32_t va_arm_mops_make(va_profile profile,uint64_t ip,uint32_t code,
+                         const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_mops_build(va_profile profile,uint64_t ip,uint32_t code,
+                          va_arm_mops_registers regs,va_instruction *out);
+/* Supply three outputs with size initialized. Only a prologue starts a
+   sequence. decode_group borrows the first 12 bytes and reports additional
+   bytes required via needed on VA_MORE. On error the group is unchanged. */
+int32_t va_arm_mops_sequence(va_profile profile,uint64_t ip,uint32_t prologue,
+                             va_arm_mops_registers regs,va_instruction out[3]);
+int32_t va_arm_mops_decode_group(va_profile profile,uint64_t ip,const uint8_t *bytes,
+                                size_t len,uint8_t last,va_instruction out[3],size_t *needed);
+/* All three functions below inspect current edits. check_group verifies
+   one triplet. scan checks a stream including ordinary instructions and
+   reports the pending next IP and code (both zero outside a triplet).
+   Set last to reject an unfinished triplet. Checks accept disabled forms. */
+int32_t va_arm_mops_check_group(const va_instruction *views,size_t count);
+int32_t va_arm_mops_scan(const va_instruction *views,size_t count,uint8_t last,
+                         uint64_t *next_ip,uint32_t *next_code);
+/* Relocate a complete, enabled triplet. VA_CAPACITY reports 12 in needed. */
+int32_t va_arm_mops_encode_group(const va_instruction *views,size_t count,uint64_t ip,
+                                 uint8_t *out,size_t cap,size_t *needed);
+/* SME and SME2. The state bits describe SVCR, independently of profile
+   availability. ZA masks use one bit per ZA0.Q through ZA15.Q alias tile.
+   registers and stride count Z registers per operand. Supply svl_bits=0 for
+   static metadata, or a power of two in 128..2048. Unknown scalable sizes
+   and offsets are zero. ZT0 has fixed size. byte_offset resolves MUL VL.
+   An invalid incoming state or missing state requirement yields VA_CONTEXT. */
+enum va_arm_sme_state {VA_SME_SM=1, VA_SME_ZA_ENABLED=2};
+enum va_arm_sme_orientation {VA_SME_NONE, VA_SME_HORIZONTAL, VA_SME_VERTICAL};
+enum va_arm_sme_register {VA_SME_ZA=688, VA_SME_ZT0=689};
+#define VA_SME_SMSTART UINT32_C(0xd503417f)
+#define VA_SME_SMSTOP UINT32_C(0xd503407f)
+#define VA_SME_ZERO UINT32_C(0xc0080000)
+#define VA_SME_ZERO_ZT0 UINT32_C(0xc0480001)
+#define VA_SME_ADDSVL UINT32_C(0x04205800)
+#define VA_SME_ADDSPL UINT32_C(0x04605800)
+#define VA_SME_RDSVL UINT32_C(0x04bf5800)
+typedef struct {
+ uint64_t feature;
+ int64_t byte_offset;
+ uint32_t vector_read,vector_written,gpr_read,gpr_written,transfer_bytes;
+ uint16_t predicate_read,predicate_written,za_read,za_written;
+ uint16_t element_bits[5],za_bits,memory_bits;
+ uint8_t registers[5],stride[5],zt0_read,zt0_written;
+ uint8_t state_required,state_written,state_value,orientation;
+ uint8_t za_slices,vgx,memory_vectors,scaled,non_temporal,reserved;
+} va_arm_sme_info;
+/* If reset_sve is set, the SM change clears Z, P and FFR and replaces
+   FPSR and (where implemented) FPMR with the values below. FPCR is
+   unchanged. An instruction's own arithmetic effects are separate. */
+#define VA_SME_FPSR_RESET UINT32_C(0x0800009f)
+#define VA_SME_FPMR_RESET UINT64_C(0)
+typedef struct { uint8_t state,reset_sve,zero_za,invalidate_za; } va_arm_sme_change;
+int32_t va_arm_sme_query(const va_instruction *view,uint16_t svl_bits,va_arm_sme_info *out);
+/* Preserve the ABI 4 size of va_arm_sme_info. The extended query reports
+   minimum profile.options in info.feature and additional profile.extensions
+   in extensions. SME2 satisfies SME and SME_F8F16 satisfies SME_F8F32.
+   ZA.H FADD/FSUB report the SME2 plus SME_F8F16 route when enabled
+   without SME_F16F16. Otherwise they report SME2 with SME_F16F16.
+   SME2P3 includes SME2P2 and SME2P1. SME2P2 includes SME2P1. The revision
+   and SME_LUTV2 bits require SME2 in options for the corresponding forms.
+   The instruction's available field accounts for these implications. */
+typedef struct { va_arm_sme_info info; uint64_t extensions; } va_arm_sme_info_ex;
+int32_t va_arm_sme_query_ex(const va_instruction *view,uint16_t svl_bits,va_arm_sme_info_ex *out);
+/* Minimum streaming vector length in bits for this operand shape.
+   Compare it separately with the actual SVL. Querying the metadata of a
+   disabled form or requesting a smaller transfer scale remains valid.
+   As with query_ex, decoded views use the original bytes. */
+int32_t va_arm_sme_minimum_svl(const va_instruction *view,uint16_t *out);
+int32_t va_arm_sme_transition(const va_instruction *view,uint8_t incoming,va_arm_sme_change *out);
+int32_t va_arm_sme_tile(uint8_t index,va_operand *out);
+/* Tile operations. Enumerate to VA_END. ZA width is in bits. Use
+   VA_SME_HORIZONTAL and width 0 for LDR/STR of a whole row. ADDHA,
+   ADDVA and ZA.D array moves use VA_SME_NONE. Count is the Z group
+   size on moves and 1 otherwise. MOV and MOVA select the same form.
+   Query uses original bytes, also for disabled words, or a checked
+   byte-free template. Example supplies a valid operand list and minimum
+   profile. Set out->size for example. Use va_arm_sme_make for edits. */
+enum va_arm_sme_tile_shape {
+ VA_SME_TILE_ADD=0,VA_SME_TILE_LOAD,VA_SME_TILE_STORE,VA_SME_TILE_TO_ZA,VA_SME_TILE_FROM_ZA
+};
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint16_t za_bits;
+ uint8_t orientation,count,shape,reserved[7];
+} va_arm_sme_tile_form;
+int32_t va_arm_sme_tile_at(size_t index,va_arm_sme_tile_form *out);
+int32_t va_arm_sme_tile_from_code(uint32_t code,va_arm_sme_tile_form *out);
+int32_t va_arm_sme_tile_query(const va_instruction *view,va_arm_sme_tile_form *out);
+int32_t va_arm_sme_tile_select(va_name mnemonic,uint16_t za_bits,uint8_t orientation,
+                              uint8_t count,uint8_t shape,va_arm_sme_tile_form *out);
+int32_t va_arm_sme_tile_example(uint32_t code,va_instruction *out);
+/* Use a decoded matrix form code or a VA_SME_* code. SMSTART and SMSTOP
+   take one immediate state mask. Use va_arm_sve_register for Z and P operands. */
+int32_t va_arm_sme_make(va_profile profile,uint64_t ip,uint32_t code,
+                        const va_operand *args,size_t count,va_instruction *out);
+/* Enumerate up to VA_END. A code has all variable operand fields clear.
+   Group sizes belong to the form. Query uses original bytes, also for
+   disabled operations, or validates a byte-free template. */
+enum va_arm_sme_outer_layout {
+ VA_SME_OUTER_PREDICATED=0, VA_SME_OUTER_QUARTER=1, VA_SME_OUTER_SPARSE=2
+};
+typedef struct {
+ va_name name;
+ uint64_t feature,extensions;
+ uint32_t code;
+ uint16_t tile_bits,source_bits;
+ uint8_t layout,left_count,right_count,reserved[5];
+} va_arm_sme_outer_form;
+/* Supply register numbers, using the first Z number of each group.
+   Predicated uses pn,pm in 0..7. Quarter uses even zn in 0..14 and even
+   zm in 16..30. Sparse uses even zn, zk in 20..23 or 28..31, index 0..3.
+   The layout must match the code. Zero unused fields and set out->size. */
+typedef struct { uint8_t layout,za,zn,zm,pn,pm,zk,index; } va_arm_sme_outer_args;
+int32_t va_arm_sme_outer_at(size_t index,va_arm_sme_outer_form *out);
+int32_t va_arm_sme_outer_from_code(uint32_t code,va_arm_sme_outer_form *out);
+int32_t va_arm_sme_outer_query(const va_instruction *view,va_arm_sme_outer_form *out);
+int32_t va_arm_sme_outer_make(va_profile profile,uint64_t ip,uint32_t code,
+                              va_arm_sme_outer_args args,va_instruction *out);
+/* ZA array arithmetic. Select by mnemonic (ASCII case-insensitive), ZA
+   and input element sizes, VGx (0 for a single source, 2 or 4) and shape.
+   Use the fixed code for identity. Enumerate to VA_END. Query uses original
+   decoded bytes, even on a disabled profile, or validates a checked template.
+   va_arm_sme_make takes W8..W11, first ZA offset (an immediate), first Z,
+   optional second Z and optional immediate lane (0..lanes-1). UNARY omits
+   the second Z. Only INDEXED takes a lane. Supply Z register IDs at group
+   starts. When left_aligned is set the left start is a multiple of
+   left_count. The right group is always aligned. */
+enum va_arm_sme_array_shape {
+ VA_SME_ARRAY_UNARY=0,VA_SME_ARRAY_VECTOR,VA_SME_ARRAY_GROUP,VA_SME_ARRAY_INDEXED
+};
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint16_t za_bits,source_bits;
+ uint8_t vgx,shape,slices,left_count,right_count,lanes,left_aligned,reserved;
+} va_arm_sme_array_form;
+int32_t va_arm_sme_array_at(size_t index,va_arm_sme_array_form *out);
+int32_t va_arm_sme_array_from_code(uint32_t code,va_arm_sme_array_form *out);
+int32_t va_arm_sme_array_query(const va_instruction *view,va_arm_sme_array_form *out);
+int32_t va_arm_sme_array_select(va_name mnemonic,uint16_t za_bits,uint16_t source_bits,
+                               uint8_t vgx,uint8_t shape,va_arm_sme_array_form *out);
+/* Grouped Z transfers. Count 2 allows register strides 1 or 8, count 4
+   allows 1 or 4. Consecutive groups require SME2 or SVE2.1, strided groups
+   require SME2. Group stride does not change the contiguous memory layout.
+   Enumerate up to VA_END. Use the fixed code for identity. Query uses
+   original decoded bytes (including disabled words) or a checked template. */
+enum va_arm_sme_transfer_address { VA_SME_TRANSFER_INDEX=1, VA_SME_TRANSFER_SCALED=2 };
+typedef struct {
+ va_name name;
+ uint32_t code;
+ uint16_t element_bits;
+ uint8_t count,stride,address,store,non_temporal,reserved[5];
+} va_arm_sme_transfer_form;
+int32_t va_arm_sme_transfer_at(size_t index,va_arm_sme_transfer_form *out);
+int32_t va_arm_sme_transfer_from_code(uint32_t code,va_arm_sme_transfer_form *out);
+int32_t va_arm_sme_transfer_query(const va_instruction *view,va_arm_sme_transfer_form *out);
+int32_t va_arm_sme_transfer_select(va_name mnemonic,uint8_t count,uint8_t stride,
+                                  uint8_t address,va_arm_sme_transfer_form *out);
+/* Base is an X or SP register ID. INDEX takes an X or XZR ID and zero
+   displacement. SCALED takes index 0 and the printed signed MUL VL
+   multiplier, a multiple of count. Both helpers validate before writing.
+   Build takes the first Z number (0..31), PN number (8..15) and a memory
+   operand. Set out->size for build. */
+int32_t va_arm_sme_transfer_memory(uint32_t code,uint16_t base,uint16_t index,
+                                  int64_t displacement,va_operand *out);
+int32_t va_arm_sme_transfer_build(va_profile profile,uint64_t ip,uint32_t code,
+                                 uint8_t first,uint8_t pn,const va_operand *address,
+                                 va_instruction *out);
+int32_t va_arm_system_register(uint16_t id,uint8_t read,va_arm_system *detail);
+/* Pair transfers have their own smaller spelling set. The selector fields
+   are returned even when there is no corresponding symbolic name. */
+int32_t va_arm_system_pair_register(uint16_t id,va_arm_system *detail);
+/* Look up an MRS (read=1) or MSR (read=0) symbolic operand, ignoring ASCII case. */
+int32_t va_arm_system_register_named(va_profile profile,uint8_t read,va_name name,va_arm_system *detail);
+/* Resolve architecture and optional vendor names under an A64 profile. */
+int32_t va_arm_system_register_for(va_profile profile,uint16_t id,uint8_t read,va_arm_system *detail);
+int32_t va_arm_system_id(uint8_t op0,uint8_t op1,uint8_t crn,uint8_t crm,uint8_t op2,uint16_t *id);
+/* A64 integer, transfer, branch, CRC and system GPR effects. System register
+   selectors remain in the operand masks only. Supply NZCV
+   as a nibble (N=8, Z=4, C=2, V=1) or VA_ARM_NZCV_UNKNOWN for the query.
+   Uses original decoded bytes or checks a byte-free template. W/X masks
+   include integer transfer address inputs, writeback and LS64 lists.
+   Bit 31 is WSP or SP. Zero registers contribute no GPR bits.
+   gpr_written includes implicit X30 writes.
+   Use has_link and condition_known before reading link and condition_passed.
+   On failure the output is unchanged. */
+#define VA_ARM_NZCV_UNKNOWN (-1)
+typedef struct {
+ uint64_t link;
+ va_effects effects;
+ uint32_t w_read,x_read,w_written,x_written,implicit_x_written,gpr_read,gpr_written;
+ uint8_t flow,has_link,pc_relative,pc_read,condition_known,condition_passed,reserved[2];
+} va_arm_scalar64_info;
+int32_t va_arm_scalar64_query(const va_instruction *view,int32_t nzcv,va_arm_scalar64_info *out);
+int32_t va_arm_condition_holds(uint32_t condition,uint32_t nzcv,uint8_t *out);
+/* Arm ordered and exclusive transfers and A64 atomic read-modify-write.
+   Query a decoded instruction (including unavailable forms) or a checked
+   construction. Feature
+   is the minimum option bit or zero for a baseline transfer. A64 loads retain
+   ordering with zero destinations. Discarded atomic update results can drop
+   acquire ordering. Constrained marks a register restriction or
+   Should-Be-One violation. Conditional refers to the new value being stored. */
+#define VA_ARM_ATOMIC_SBO (UINT64_C(1) << 37)
+enum va_arm_atomic_operation {
+ VA_ARM_ATOMIC_LOAD=0,VA_ARM_ATOMIC_STORE,VA_ARM_ATOMIC_LOAD_EXCLUSIVE,VA_ARM_ATOMIC_STORE_EXCLUSIVE,
+ VA_ARM_ATOMIC_COMPARE_SWAP,VA_ARM_ATOMIC_SWAP,VA_ARM_ATOMIC_ADD,VA_ARM_ATOMIC_CLEAR,
+ VA_ARM_ATOMIC_XOR,VA_ARM_ATOMIC_SET,VA_ARM_ATOMIC_SIGNED_MAX,VA_ARM_ATOMIC_SIGNED_MIN,
+ VA_ARM_ATOMIC_UNSIGNED_MAX,VA_ARM_ATOMIC_UNSIGNED_MIN,VA_ARM_ATOMIC_LOAD_UNSCALED,
+ VA_ARM_ATOMIC_STORE_UNSCALED,VA_ARM_ATOMIC_LOAD_SIGNED_WORD,VA_ARM_ATOMIC_LOAD_SIGNED_DOUBLE
+};
+enum va_arm_atomic_order {
+ VA_ARM_RELAXED=0,VA_ARM_ACQUIRE,VA_ARM_RELEASE,VA_ARM_ACQ_REL,
+ VA_ARM_ACQUIRE_PC,VA_ARM_LIMITED_ACQUIRE,VA_ARM_LIMITED_RELEASE
+};
+typedef struct {
+ uint8_t operation,order,effective_order,element_bits,elements,conditional_write,constrained,reserved;
+ uint64_t feature;
+} va_arm_atomic_info;
+/* Catalog entries are byte-free examples with a sufficient profile. The
+   index is build-local. Select by encoded order, memory width per element
+   and element count (1 or 2). Supply both register pairs for CASP and the
+   explicit zero-register result for store aliases. Address offsets use bytes. */
+int32_t va_arm_atomic_at(size_t index,va_instruction *out);
+int32_t va_arm_atomic_select(uint8_t operation,uint8_t order,uint8_t element_bits,
+                             uint8_t elements,uint32_t *code);
+int32_t va_arm_atomic_make(va_profile profile,uint64_t ip,uint32_t code,
+                           const va_operand *args,size_t count,va_instruction *out);
+int32_t va_arm_atomic_query(const va_instruction *view,va_arm_atomic_info *detail);
+#define VA_ARM_UNPRIVILEGED (UINT64_C(1) << 40)
+/* Apple AMX implicit bank masks are independent of A64 X and V registers.
+   The effects are conservative until the packed Xt value is known. */
+enum va_arm_amx_bank { VA_AMX_X=1,VA_AMX_Y=2,VA_AMX_Z=4 };
+enum va_arm_amx_access { VA_AMX_NO_MEMORY=0,VA_AMX_LOAD=1,VA_AMX_STORE=2 };
+typedef struct { uint8_t reads,writes,undefined,memory; } va_arm_amx;
+/* second and half are UINT8_MAX when absent. Interleaved Z pairs select
+   half 0 or 1. The transfer query never accesses the described address. */
+typedef struct {
+ uint64_t address;
+ uint8_t bytes,access,bank,first,second,half;
+} va_arm_amx_memory;
+int32_t va_arm_amx_effects(const va_instruction *view,va_arm_amx *detail);
+int32_t va_arm_amx_transfer(const va_instruction *view,uint64_t xt_value,va_arm_amx_memory *detail);
+int32_t va_x86_conditional(const va_instruction *view,uint32_t rflags,va_x86_condition *detail);
+/* Refine APX CMOVcc and CFCMOVcc operand accesses for these incoming flags. */
+int32_t va_x86_conditional_move(const va_instruction *view,uint32_t rflags,va_effects *detail);
+
+uint32_t va_version(void);
+size_t va_instruction_size(void);
+int32_t va_default(uint16_t target,va_profile *profile);
+/* Check mode, feature conflicts and reserved fields without requiring input.
+   VA_OK describes a usable profile, independent of instruction availability. */
+int32_t va_check_profile(va_profile profile);
+/* Indices start at zero and end at VA_END. Names are borrowed UTF-8, static
+   for the life of the library, without a NUL. Do not persist the index. */
+int32_t va_preset_at(uint16_t target,size_t index,va_name *name,va_profile *profile);
+int32_t va_option_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
+int32_t va_extension_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
+int32_t va_extension_hi_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
+int32_t va_extension_2_at(uint16_t target,size_t index,va_name *name,uint64_t *bit);
+/* Probe the next stream read without advancing cursor. Pass the suffix
+   starting at cursor->position. VA_OK means a complete next instruction,
+   VA_END means final EOF. On failure evidence_len names a prefix of bytes
+   (at most 15 for x86, 4 for A64). It is never a recovery length.
+   Needed is additional input for VA_MORE, zero otherwise. Both output
+   pointers must be disjoint and non-null. VA_ARGUMENT writes neither. */
+int32_t va_diagnose(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ const va_cursor *cursor,size_t *evidence_len,size_t *needed);
+/* Verify position from the beginning of the entire buffer at base_ip.
+   On success set out and offset to the requested boundary. On failure
+   leave out untouched and report the first unaccepted instruction in offset
+   (zero for a position beyond len). Needed is extra input for VA_MORE.
+   All three output pointers are required and must be disjoint. */
+int32_t va_seek(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ uint64_t base_ip,size_t position,va_cursor *out,size_t *offset,size_t *needed);
+/* bytes points at the current instruction. Cursor advances only on success.
+   Set instruction.size=sizeof(va_instruction). Needed is extra input for MORE. */
+int32_t va_step(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_instruction *instruction,size_t *needed);
+/* Batch input starts at cursor.position, as for va_step. Pass sizeof(*out)
+   as stride. No slot initialization required. A zero capacity is a no-op.
+   On a decode error, written includes the complete prefix and cursor points
+   at the error. VA_MORE sets needed to the minimum extra input. VA_END
+   signals empty final input. A successful nonempty prefix returns VA_OK
+   when it fills the buffer or consumes the entire input.
+   Instruction views borrow bytes. Summaries contain no borrowed fields. */
+int32_t va_batch(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_instruction *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_scan(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_summary *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+/* Same cursor, stride and partial-result rules as va_scan. Use
+   sizeof(va_x86_field_summary) as stride. No row borrows input. A valid
+   non-x86 profile returns VA_UNSUPPORTED even at zero capacity. */
+int32_t va_x86_scan_fields(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_x86_field_summary *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+/* Format the pristine view at its original context. Constructed instructions
+   without source bytes use their effective operands. Output is UTF-8 without NUL. */
+int32_t va_format(const va_instruction *instruction,uint32_t syntax,uint8_t *out,size_t cap,size_t *needed);
+/* Semantic spans partition the UTF-8 output into byte ranges. operand is
+   the original instruction slot, even in GAS order, or -1 for no slot. */
+enum va_token_role {
+ VA_T_SPACE, VA_T_PUNCTUATION, VA_T_MNEMONIC, VA_T_PREFIX, VA_T_REGISTER,
+ VA_T_IMMEDIATE, VA_T_DISPLACEMENT, VA_T_SCALE, VA_T_ADDRESS, VA_T_SYMBOL,
+ VA_T_INDEX, VA_T_DEPTH, VA_T_DECORATOR, VA_T_KEYWORD, VA_T_BYTES, VA_T_OPERATOR
+};
+enum va_radix { VA_NATIVE_RADIX, VA_DECIMAL, VA_HEX };
+enum va_format_flags {
+ VA_UPPER_MNEMONICS=1, VA_UPPER_REGISTERS=2, VA_NO_ALIASES=4, VA_TEXT_ONLY=8
+};
+typedef struct { size_t offset,len; uint8_t role; int8_t operand; } va_token;
+typedef struct { uint64_t address; int64_t addend; va_span name; } va_address_name;
+typedef struct {
+ uint32_t size,syntax,radix,flags;
+ const va_address_name *names;
+ size_t name_count;
+} va_format_options;
+typedef struct { size_t bytes,tokens; } va_render_counts;
+/* Set options.size. Supply names in ascending unique address order with
+   nonempty UTF-8 names. Only explicit target, memory and switch addresses
+   participate in lookup. Short buffers update both counts without writing
+   either array. VA_TEXT_ONLY omits token storage and reports zero tokens. */
+int32_t va_render(const va_instruction *instruction,const va_format_options *options,
+ uint8_t *out,size_t capacity,va_token *tokens,size_t token_capacity,va_render_counts *counts);
+/* Encode the edited fields, or construct with size, code, profile, available=1,
+   operands and modifiers. Zero initialize all other fields. */
+int32_t va_encode(const va_instruction *instruction,uint64_t ip,uint8_t *out,size_t cap,size_t *needed);
+/* Rebuild the edited form, refresh metadata and detach it from its source.
+   Initialize both size fields to sizeof(va_instruction). Use disjoint records.
+   Success clears all source pointers and lengths. A64 keeps origin.ip for
+   address validation, x86 uses zero. Failure leaves out unchanged. */
+int32_t va_exact(const va_instruction *instruction,va_instruction *out);
+/* Check an item before appending it to a typed block. A reference needs a
+   target or memory with has_target. Alignment must be a nonzero power of two.
+   Encoding, label resolution and final displacement checks occur at layout.
+   Point the item at a va_exact result to omit the original source mapping. */
+int32_t va_check_item(va_profile profile,const va_item *item);
+/* Map capacity is the total number of items. result.size is required byte count
+   on VA_CAPACITY. result.statement is the failing flattened item on errors. */
+int32_t va_layout(const va_block *blocks,size_t count,va_mapping *map,size_t map_cap,
+ uint8_t *out,size_t cap,va_result *result);
+/* VA_CAPACITY reports both result.size and options.record_count. No output bytes,
+   mappings or records are written until all three destination buffers fit. */
+int32_t va_layout_ex(const va_block *blocks,size_t count,va_mapping *map,size_t map_cap,
+ uint8_t *out,size_t cap,va_result *result,va_layout_options *options);
+/* The pair list is explicit. Both members must use VA_INSTRUCTION.
+   Both VA_FIELD_INSTRUCTION records carry the full address including addend.
+   Their ip fields give the ADRP page and target page, respectively.
+   With options=NULL this emits bytes and mappings without record collection. */
+int32_t va_layout_pairs(const va_block *blocks,size_t count,va_mapping *map,size_t map_cap,
+ uint8_t *out,size_t cap,va_result *result,va_layout_options *options,
+ const va_page_pair *pairs,size_t pair_count);
+#ifdef __cplusplus
+}
+#endif
+#endif

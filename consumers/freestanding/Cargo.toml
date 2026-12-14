@@ -1,0 +1,10 @@
+[workspace]
+[package]
+name = "freestanding"
+version = "0.0.0"
+edition = "2024"
+publish = false
+[dependencies]
+varcha = { path = "../../crates/disasm", features=["all"], default-features = false }
+[profile.release]
+panic="abort"

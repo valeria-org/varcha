@@ -1,0 +1,791 @@
+#![no_std]
+#![forbid(unsafe_code)]
+//! Caller-owned block layout. Maps double as scratch storage.
+use varcha_core::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Label(pub u32);
+/// A label whose value is supplied by the linker instead of a Bind statement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub label: Label,
+    pub address: u64,
+}
+
+/// Controls the changes allowed for an out-of-range direct branch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BranchPolicy {
+    /// Keep a selected short form. Reject displacement overflow.
+    Exact,
+    /// Permit a wider direct form of the same instruction.
+    #[default]
+    Widen,
+    /// Also permit direct sequences for limited-range branches.
+    Direct,
+    /// Also permit indirect transfers through readable inline addresses.
+    Indirect,
+    /// As Widen, first trying the shortest equivalent direct form.
+    Relax,
+    /// As Direct, first trying the shortest equivalent direct form.
+    RelaxDirect,
+    /// As Indirect, first trying the shortest equivalent direct form.
+    RelaxIndirect,
+    /// A64 only. Permit indirect veneers which overwrite X16 on the taken
+    /// path. The caller guarantees that all indirect destinations are valid.
+    A64VeneerIp0,
+    /// As A64VeneerIp0, authorizing X17 instead of X16.
+    A64VeneerIp1,
+    /// As A64VeneerIp0, requiring an explicit compatible BTI instruction
+    /// at every generated indirect destination inside the supplied layout.
+    A64BtiIp0,
+    /// As A64BtiIp0, authorizing X17 instead of X16.
+    A64BtiIp1,
+}
+impl BranchPolicy {
+    /// Architectural register authorized for a taken A64 veneer.
+    pub const fn a64_scratch(self) -> Option<u8> {
+        match self {
+            Self::A64VeneerIp0 | Self::A64BtiIp0 => Some(16),
+            Self::A64VeneerIp1 | Self::A64BtiIp1 => Some(17),
+            _ => None,
+        }
+    }
+
+    fn relax(self) -> bool {
+        matches!(self, Self::Relax | Self::RelaxDirect | Self::RelaxIndirect)
+    }
+    fn expansion_policy(self) -> Self {
+        match self {
+            Self::Relax => Self::Widen,
+            Self::RelaxDirect => Self::Direct,
+            Self::RelaxIndirect => Self::Indirect,
+            _ => self,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options<'a> {
+    pub branches: BranchPolicy,
+    pub symbols: &'a [Symbol],
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Expansion {
+    #[default]
+    None,
+    /// Original predicate, direct skip on fallthrough and direct transfer.
+    CountedDirect,
+    CountedIndirect,
+    JumpIndirect,
+    CallIndirect,
+    ConditionalIndirect,
+    /// An inverted conditional skip followed by a direct, unconditional branch.
+    ConditionalDirect,
+    /// A64 optional guard, ADRP and ADD into X16, then BR or BLR.
+    A64PageIp0,
+    /// As A64PageIp0 with X17.
+    A64PageIp1,
+    /// A64 optional guard, MOVZ and three MOVKs into X16, then BR or BLR.
+    A64WideIp0,
+    /// As A64WideIp0 with X17.
+    A64WideIp1,
+}
+impl Expansion {
+    /// Architectural register actually overwritten on a taken A64 veneer.
+    pub const fn a64_scratch(self) -> Option<u8> {
+        match self {
+            Self::A64PageIp0 | Self::A64WideIp0 => Some(16),
+            Self::A64PageIp1 | Self::A64WideIp1 => Some(17),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Statement<'a> {
+    Instruction(Instruction<'a>),
+    Reference(Instruction<'a>, usize, Label),
+    Bind(Label),
+    Data(&'a [u8]),
+    Align { alignment: u32, fill: u8 },
+}
+impl<'a> Statement<'a> {
+    pub fn instruction(self) -> Option<Instruction<'a>> {
+        match self {
+            Self::Instruction(i) | Self::Reference(i, ..) => Some(i),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Block<'a> {
+    pub base: u64,
+    pub statements: &'a [Statement<'a>],
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mapping {
+    pub block: usize,
+    pub index: usize,
+    pub ip: u64,
+    pub offset: usize,
+    pub len: usize,
+    pub source: Option<(u64, usize)>,
+    pub label: Option<Label>,
+    pub widened: bool,
+    pub expansion: Expansion,
+    /// Zero for standalone instructions. Groups include the leader at index 0.
+    pub group_len: u8,
+    pub group_index: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub statement: usize,
+    pub reason: Error,
+}
+impl core::fmt::Display for Failure {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{} at statement {}", self.reason, self.statement)
+    }
+}
+impl core::error::Error for Failure {}
+pub type Outcome<T> = core::result::Result<T, Failure>;
+fn problem(statement: usize, reason: Error) -> Failure {
+    Failure { statement, reason }
+}
+pub trait Engine {
+    fn encode(
+        &self,
+        i: &Instruction<'_>,
+        ip: u64,
+        output: &mut [u8],
+        map: &[Mapping],
+    ) -> Result<usize>;
+    /// Choose a shorter equivalent form before the first sizing pass.
+    /// Must be deterministic and reversible by `promote_relaxed`.
+    fn shorten(&self, _i: &mut Instruction<'_>) -> bool {
+        false
+    }
+    fn promote(&self, i: &mut Instruction<'_>) -> bool;
+    /// Additional reach alternatives permitted only in relaxing layouts.
+    fn promote_relaxed(&self, i: &mut Instruction<'_>) -> bool {
+        self.promote(i)
+    }
+    /// True for a short address form whose wider encoding can represent
+    /// a less aligned data target. Control-flow alignment remains mandatory.
+    fn widens_alignment(&self, _i: &Instruction<'_>) -> bool {
+        false
+    }
+    fn expansion(
+        &self,
+        _i: &Instruction<'_>,
+        _previous: Expansion,
+        _policy: BranchPolicy,
+    ) -> Option<Expansion> {
+        None
+    }
+    fn expand(
+        &self,
+        _i: &Instruction<'_>,
+        _ip: u64,
+        _kind: Expansion,
+        _out: &mut [u8],
+    ) -> Result<usize> {
+        Err(Error::Unsupported)
+    }
+    /// Estimate the encoded width with a nearby placeholder for a pending label.
+    fn initial_size(&self, i: &Instruction<'_>) -> Option<usize> {
+        usize::try_from(i.advance).ok()
+    }
+    fn moving(&self, _i: &Instruction<'_>) -> Result<()> {
+        Ok(())
+    }
+    /// Validate dependencies across the stabilized output regions. Called
+    /// before capacity checks or writes, including for a sizing-only pass.
+    fn validate_layout(
+        &self,
+        _blocks: &[Block<'_>],
+        _map: &[Mapping],
+        _options: Options<'_>,
+    ) -> Outcome<()> {
+        Ok(())
+    }
+    /// Classify Target operands after edits. Derived flow metadata can be stale.
+    fn control_target(&self, i: &Instruction<'_>) -> bool {
+        matches!(i.flow, Flow::Branch | Flow::Conditional | Flow::Call)
+    }
+    /// Return zero for standalone instructions, or the number of fixed-width
+    /// members (including the leader) that must be emitted together.
+    fn group_len(&self, _i: &Instruction<'_>, _tail: &[Statement<'_>]) -> Result<usize> {
+        Ok(0)
+    }
+    fn encode_group(&self, _group: &[Instruction<'_>], _ip: u64, _out: &mut [u8]) -> Result<usize> {
+        Err(Error::Context)
+    }
+    /// Request extra groups by flat statement index and member count.
+    /// The callback accepts only adjacent plain instructions in a single
+    /// block which do not already belong to another group.
+    fn explicit_groups(&self, _mark: &mut dyn FnMut(usize, usize) -> Outcome<()>) -> Outcome<()> {
+        Ok(())
+    }
+    /// Resolve grouped references against this pass's tentative placement.
+    /// Return the failing member's flat statement index on error.
+    fn encode_group_at(
+        &self,
+        group: &[Instruction<'_>],
+        statement: usize,
+        map: &[Mapping],
+        _symbols: &[Symbol],
+        out: &mut [u8],
+    ) -> Outcome<usize> {
+        let head = map
+            .get(statement)
+            .ok_or(problem(statement, Error::Context))?;
+        self.encode_group(group, head.ip, out)
+            .map_err(|e| problem(statement, e))
+    }
+}
+/// Remap only instruction starts. Reject a jump into the middle of moved code.
+pub fn resolve(map: &[Mapping], target: u64) -> Result<u64> {
+    for point in map {
+        if let Some((old, len)) = point.source {
+            if target == old {
+                if point.group_index != 0 {
+                    return Err(Error::Context);
+                }
+                return Ok(point.ip);
+            }
+            if target > old && target - old < len as u64 {
+                return Err(Error::Context);
+            }
+        }
+    }
+    Ok(target)
+}
+fn promote(engine: &impl Engine, i: &mut Instruction<'_>, policy: BranchPolicy) -> bool {
+    if policy.relax() {
+        engine.promote_relaxed(i)
+    } else {
+        engine.promote(i)
+    }
+}
+
+/// Look up a label in a placement with unique definitions and imports.
+pub fn lookup_label(map: &[Mapping], symbols: &[Symbol], label: Label) -> Result<u64> {
+    map.iter()
+        .find(|e| e.label == Some(label))
+        .map(|e| e.ip)
+        .or_else(|| symbols.iter().find(|s| s.label == label).map(|s| s.address))
+        .ok_or(Error::Unbound)
+}
+
+/// Apply promotion and the ordinary single-statement bindings for a pass.
+/// The caller supplies the corresponding statement, its mapping and full map.
+pub fn prepare<'a>(
+    engine: &impl Engine,
+    s: Statement<'a>,
+    m: Mapping,
+    map: &[Mapping],
+    options: Options<'_>,
+) -> Result<Instruction<'a>> {
+    let mut i = s.instruction().ok_or(Error::Invalid)?;
+    if m.source.is_some() && m.group_len == 0 {
+        engine.moving(&i)?;
+    }
+    if options.branches.relax() && m.group_len == 0 {
+        engine.shorten(&mut i);
+    }
+    if m.widened && !promote(engine, &mut i, options.branches) {
+        return Err(Error::Range);
+    }
+    if let Statement::Reference(_, index, label) = s {
+        let address = lookup_label(map, options.symbols, label)?;
+        let slot = i.operands.get_mut(index).ok_or(Error::Operand)?;
+        match slot {
+            Operand::Target(t) => *t = address,
+            Operand::Mem(mem) if mem.target.is_some() => mem.target = Some(address),
+            _ => return Err(Error::Operand),
+        }
+    } else if m.source.is_some() && engine.control_target(&i) {
+        // An address materialized by ADR(P) or a data load can coincide with
+        // moved code by accident. Only explicit labels may redirect that data.
+        for operand in &mut i.operands {
+            if let Operand::Target(target) = operand {
+                *target = resolve(map, *target)?
+            }
+        }
+    }
+    Ok(i)
+}
+
+fn overlaps(a: u64, alen: usize, b: u64, blen: usize) -> bool {
+    alen != 0
+        && blen != 0
+        && if a <= b {
+            b - a < alen as u64
+        } else {
+            a - b < blen as u64
+        }
+}
+fn address_mask(s: &Statement<'_>) -> Option<u64> {
+    match s {
+        Statement::Instruction(i) | Statement::Reference(i, ..) => {
+            Some(i.profile.next_ip(u64::MAX, 0))
+        }
+        _ => None,
+    }
+}
+
+// Keep map addresses linear, including explicitly lifted x86 origins. When
+// a block starts inside a narrow address space, account for the low bytes
+// it also occupies after wrap. Data and padding inherit an unambiguous width
+// from their block. Unprofiled bytes always participate in the linear check.
+fn wrapped_outputs<'a>(
+    blocks: &'a [Block<'_>],
+    map: &'a [Mapping],
+) -> impl Iterator<Item = (usize, u64, usize)> + 'a {
+    let mut at = 0;
+    blocks.iter().flat_map(move |b| {
+        let first = at;
+        at += b.statements.len();
+        let mut masks = b.statements.iter().filter_map(address_mask);
+        let common = masks.next().filter(|m| masks.all(|other| other == *m));
+        map[first..at].iter().filter_map(move |m| {
+            let mask = address_mask(&b.statements[m.index]).or(common)?;
+            if b.base > mask || m.len == 0 {
+                return None;
+            }
+            // layout_with already checked the linear end for u64 overflow.
+            let last = m.ip + m.len as u64 - 1;
+            if last <= mask {
+                return None;
+            }
+            let lo = m.ip.saturating_sub(mask + 1);
+            Some((first + m.index, lo, (last - mask - lo) as usize))
+        })
+    })
+}
+
+fn items<'a>(blocks: &'a [Block<'a>]) -> impl Iterator<Item = (usize, Statement<'a>)> {
+    blocks
+        .iter()
+        .flat_map(|b| b.statements.iter().copied())
+        .enumerate()
+}
+/// No bytes are emitted until all constraints and output capacity are checked.
+/// The engine must return Capacity(exact_length) for valid requests with empty output.
+pub fn layout(
+    engine: &impl Engine,
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+) -> Outcome<usize> {
+    layout_with(engine, blocks, map, out, Options::default())
+}
+
+fn emit_statement(
+    engine: &impl Engine,
+    i: &Instruction<'_>,
+    point: Mapping,
+    map: &[Mapping],
+    out: &mut [u8],
+) -> Result<usize> {
+    if point.expansion == Expansion::None {
+        engine.encode(i, point.ip, out, map)
+    } else {
+        engine.expand(i, point.ip, point.expansion, out)
+    }
+}
+
+const MAX_GROUP: usize = 5;
+
+fn mark_groups(engine: &impl Engine, blocks: &[Block<'_>], map: &mut [Mapping]) -> Outcome<bool> {
+    let mut start = 0;
+    for (block, b) in blocks.iter().enumerate() {
+        for (index, s) in b.statements.iter().enumerate() {
+            let n = start + index;
+            map[n].block = block;
+            map[n].index = index;
+            if map[n].group_index != 0 {
+                continue;
+            }
+            let Some(i) = s.instruction() else { continue };
+            let len = engine
+                .group_len(&i, &b.statements[index + 1..])
+                .map_err(|e| problem(n, e))?;
+            if len == 0 {
+                continue;
+            }
+            if !(2..=MAX_GROUP).contains(&len) || len > b.statements.len() - index {
+                return Err(problem(n, Error::Context));
+            }
+            for (j, m) in map[n..n + len].iter_mut().enumerate() {
+                if b.statements[index + j].instruction().is_none() {
+                    return Err(problem(n + j, Error::Context));
+                }
+                m.group_len = len as u8;
+                m.group_index = j as u8;
+            }
+        }
+        start += b.statements.len();
+    }
+    let mut explicit = false;
+    engine.explicit_groups(&mut |n, len| {
+        explicit = true;
+        if !(2..=MAX_GROUP).contains(&len) {
+            return Err(problem(n, Error::Context));
+        }
+        let members = map
+            .get_mut(n..)
+            .and_then(|tail| tail.get_mut(..len))
+            .ok_or(problem(n, Error::Context))?;
+        let block = members[0].block;
+        for (j, m) in members.iter().enumerate() {
+            if m.group_len != 0 {
+                return Err(problem(n + j, Error::Overlap));
+            }
+            if m.block != block
+                || !matches!(blocks[block].statements[m.index], Statement::Instruction(_))
+            {
+                return Err(problem(n + j, Error::Context));
+            }
+        }
+        for (j, m) in members.iter_mut().enumerate() {
+            m.group_len = len as u8;
+            m.group_index = j as u8;
+        }
+        Ok(())
+    })?;
+    Ok(explicit)
+}
+
+fn emit_group(
+    engine: &impl Engine,
+    blocks: &[Block<'_>],
+    n: usize,
+    map: &[Mapping],
+    options: Options<'_>,
+    out: &mut [u8],
+) -> Outcome<usize> {
+    let head = map[n];
+    let len = usize::from(head.group_len);
+    let statements = &blocks[head.block].statements[head.index..head.index + len];
+    let mut group = [statements[0]
+        .instruction()
+        .ok_or(problem(n, Error::Context))?; MAX_GROUP];
+    for (j, s) in statements.iter().enumerate() {
+        group[j] = prepare(engine, *s, map[n + j], map, options).map_err(|e| problem(n + j, e))?;
+    }
+    let end = map[n + len - 1];
+    let width = end.offset + end.len - head.offset;
+    let writing = !out.is_empty();
+    let dest = if writing {
+        &mut out[head.offset..head.offset + width]
+    } else {
+        out
+    };
+    match engine.encode_group_at(&group[..len], n, map, options.symbols, dest) {
+        Ok(w) if writing && w == width => Ok(w),
+        Err(Failure {
+            reason: Error::Capacity(w),
+            ..
+        }) if !writing && w == width => Ok(w),
+        Ok(_)
+        | Err(Failure {
+            reason: Error::Capacity(_),
+            ..
+        }) => Err(problem(n, Error::Context)),
+        Err(failure) => Err(failure),
+    }
+}
+
+pub fn layout_with(
+    engine: &impl Engine,
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+) -> Outcome<usize> {
+    let count = blocks
+        .iter()
+        .try_fold(0usize, |n, b| n.checked_add(b.statements.len()))
+        .ok_or(problem(0, Error::Overflow))?;
+    let map = map
+        .get_mut(..count)
+        .ok_or(problem(0, Error::Scratch(count)))?;
+    for (n, s) in options.symbols.iter().enumerate() {
+        if options.symbols[..n].iter().any(|e| e.label == s.label) {
+            return Err(problem(0, Error::Overlap));
+        }
+    }
+    let mut wrapped = None;
+    for (n, s) in items(blocks) {
+        let mut m = Mapping::default();
+        match s {
+            Statement::Bind(label) => {
+                if map[..n].iter().any(|e| e.label == Some(label))
+                    || options.symbols.iter().any(|e| e.label == label)
+                {
+                    return Err(problem(n, Error::Overlap));
+                }
+                m.label = Some(label)
+            }
+            Statement::Align { alignment, .. } if !alignment.is_power_of_two() => {
+                return Err(problem(n, Error::Alignment));
+            }
+            Statement::Align { .. } => (),
+            Statement::Data(bytes) => m.len = bytes.len(),
+            Statement::Instruction(i) | Statement::Reference(i, ..) => {
+                let mut initial = i;
+                let shortened = options.branches.relax() && engine.shorten(&mut initial);
+                let estimate = shortened || i.bytes.is_empty();
+                if estimate {
+                    m.len = engine
+                        .initial_size(&initial)
+                        .ok_or(problem(n, Error::Overflow))?;
+                }
+                if !i.bytes.is_empty() {
+                    let original = i.bytes.len();
+                    if !estimate {
+                        m.len = original;
+                    }
+                    i.ip.checked_add(original as u64)
+                        .ok_or(problem(n, Error::Overflow))?;
+                    // A narrower source cursor can wrap inside an instruction.
+                    // Record the low tail [0, end) missing from the linear map.
+                    let end = i.profile.next_ip(i.ip, original as u64);
+                    if end != 0 && end < i.ip && i.profile.next_ip(i.ip, 0) == i.ip {
+                        if wrapped.is_some() {
+                            return Err(problem(n, Error::Overlap));
+                        }
+                        wrapped = Some((n, end));
+                    }
+                    if map[..n].iter().any(|e| {
+                        e.source
+                            .is_some_and(|(ip, len)| overlaps(i.ip, original, ip, len))
+                    }) {
+                        return Err(problem(n, Error::Overlap));
+                    }
+                    m.source = Some((i.ip, original));
+                }
+            }
+        }
+        map[n] = m;
+    }
+    if let Some((owner, end)) = wrapped {
+        if let Some(n) = map
+            .iter()
+            .position(|m| m.source.is_some_and(|(ip, _)| ip < end))
+        {
+            return Err(problem(owner.max(n), Error::Overlap));
+        }
+        // As in prepare(), only implicit control targets are translated.
+        // Data references and explicit labels can legitimately name low addresses.
+        for (n, s) in items(blocks) {
+            if let Statement::Instruction(i) = s
+                && map[n].source.is_some()
+                && engine.control_target(&i)
+                && i.operands()
+                    .iter()
+                    .any(|op| matches!(op, Operand::Target(t) if *t < end))
+            {
+                return Err(problem(n, Error::Context));
+            }
+        }
+    }
+    let explicit_groups = mark_groups(engine, blocks, map)?;
+    // A branch can widen once, then expand. Recompute sizes and alignment
+    // before promotion so an unsettled preceding statement cannot force it.
+    for _ in 0..count.saturating_mul(8).saturating_add(4) {
+        let mut n = 0;
+        let mut size = 0usize;
+        for b in blocks {
+            let mut ip = b.base;
+            for s in b.statements {
+                let m = &mut map[n];
+                m.ip = ip;
+                m.offset = size;
+                if let Statement::Align { alignment, .. } = s {
+                    m.len = (ip.wrapping_neg() & (*alignment as u64 - 1)) as usize;
+                }
+                ip = ip
+                    .checked_add(m.len as u64)
+                    .ok_or(problem(n, Error::Overflow))?;
+                size = size.checked_add(m.len).ok_or(problem(n, Error::Overflow))?;
+                n += 1;
+            }
+        }
+        let mut changed = false;
+        let mut pending = None;
+        let mut candidate = None;
+        for (n, s) in items(blocks) {
+            if map[n].group_len != 0 {
+                if map[n].group_index == 0 {
+                    match emit_group(engine, blocks, n, map, options, &mut []) {
+                        Ok(_) => (),
+                        // A signed addend on a forward label can underflow
+                        // until an earlier branch reaches its final width.
+                        Err(f)
+                            if matches!(f.reason, Error::Range | Error::Alignment)
+                                || explicit_groups && f.reason == Error::Overflow =>
+                        {
+                            pending.get_or_insert(f);
+                        }
+                        Err(f) => return Err(f),
+                    }
+                }
+                continue;
+            }
+            if s.instruction().is_none() {
+                continue;
+            }
+            let mut i = prepare(engine, s, map[n], map, options).map_err(|e| problem(n, e))?;
+            let len = match emit_statement(engine, &i, map[n], map, &mut []) {
+                Err(Error::Capacity(len)) if len > 0 => len,
+                Err(reason @ (Error::Range | Error::Alignment)) => {
+                    pending.get_or_insert(problem(n, reason));
+                    if (reason == Error::Range || engine.widens_alignment(&i))
+                        && options.branches != BranchPolicy::Exact
+                        && candidate.is_none()
+                    {
+                        let mut point = map[n];
+                        if !point.widened
+                            && point.expansion == Expansion::None
+                            && promote(engine, &mut i, options.branches)
+                        {
+                            point.widened = true;
+                            candidate = Some((n, point));
+                        } else if let Some(kind) = engine.expansion(
+                            &i,
+                            point.expansion,
+                            options.branches.expansion_policy(),
+                        ) {
+                            point.expansion = kind;
+                            candidate = Some((n, point));
+                        }
+                    }
+                    continue;
+                }
+                Err(e) => return Err(problem(n, e)),
+                Ok(_) => return Err(problem(n, Error::Invalid)),
+            };
+            if len != map[n].len {
+                map[n].len = len;
+                changed = true
+            }
+        }
+        if changed {
+            continue;
+        }
+        if let Some((n, point)) = candidate {
+            map[n] = point;
+            continue;
+        }
+        if let Some(e) = pending {
+            return Err(e);
+        }
+        for (n, m) in map.iter().enumerate() {
+            if map[..n]
+                .iter()
+                .any(|other| other.block != m.block && overlaps(m.ip, m.len, other.ip, other.len))
+            {
+                return Err(problem(n, Error::Overlap));
+            }
+        }
+        // Check the finalized widths, including promoted or expanded forms.
+        // A single statement may be wider than its entire address space.
+        for (n, lo, len) in wrapped_outputs(blocks, map) {
+            if let Some(other) = map.iter().position(|m| overlaps(lo, len, m.ip, m.len)) {
+                return Err(problem(n.max(other), Error::Overlap));
+            }
+            if wrapped_outputs(blocks, map)
+                .take_while(|&(k, ..)| k < n)
+                .any(|(_, addr, size)| overlaps(lo, len, addr, size))
+            {
+                return Err(problem(n, Error::Overlap));
+            }
+        }
+        engine.validate_layout(blocks, map, options)?;
+        if size > out.len() {
+            return Err(problem(count, Error::Capacity(size)));
+        }
+        for (n, s) in items(blocks) {
+            let m = map[n];
+            if m.group_len != 0 {
+                if m.group_index == 0 {
+                    emit_group(engine, blocks, n, map, options, out)?;
+                }
+                continue;
+            }
+            let dst = &mut out[m.offset..m.offset + m.len];
+            match s {
+                Statement::Data(data) => dst.copy_from_slice(data),
+                Statement::Align { fill, .. } => dst.fill(fill),
+                Statement::Bind(_) => (),
+                _ => {
+                    let i = prepare(engine, s, m, map, options).map_err(|e| problem(n, e))?;
+                    let written =
+                        emit_statement(engine, &i, m, map, dst).map_err(|e| problem(n, e))?;
+                    if written != m.len {
+                        return Err(problem(n, Error::Invalid));
+                    }
+                }
+            }
+        }
+        return Ok(size);
+    }
+    Err(problem(0, Error::Range))
+}
+
+/// Typed label builder over caller-owned slots.
+pub struct Assembler<'buf, 'a> {
+    slots: &'buf mut [Statement<'a>],
+    len: usize,
+    labels: u32,
+}
+impl<'buf, 'a> Assembler<'buf, 'a> {
+    pub fn new(slots: &'buf mut [Statement<'a>]) -> Self {
+        Self::with_label_base(slots, 0)
+    }
+    /// Allocate disjoint label ranges when composing independent blocks.
+    pub fn with_label_base(slots: &'buf mut [Statement<'a>], first: u32) -> Self {
+        Self {
+            slots,
+            len: 0,
+            labels: first,
+        }
+    }
+    pub fn label(&mut self) -> Result<Label> {
+        let l = Label(self.labels);
+        self.labels = self.labels.checked_add(1).ok_or(Error::Overflow)?;
+        Ok(l)
+    }
+    pub fn push(&mut self, s: Statement<'a>) -> Result<()> {
+        *self
+            .slots
+            .get_mut(self.len)
+            .ok_or(Error::Scratch(self.len + 1))? = s;
+        self.len += 1;
+        Ok(())
+    }
+    pub fn emit(&mut self, i: Instruction<'a>) -> Result<()> {
+        self.push(Statement::Instruction(i))
+    }
+    pub fn reference(&mut self, i: Instruction<'a>, operand: usize, l: Label) -> Result<()> {
+        self.push(Statement::Reference(i, operand, l))
+    }
+    pub fn bind(&mut self, l: Label) -> Result<()> {
+        self.push(Statement::Bind(l))
+    }
+    pub fn data(&mut self, data: &'a [u8]) -> Result<()> {
+        self.push(Statement::Data(data))
+    }
+    pub fn align(&mut self, alignment: u32, fill: u8) -> Result<()> {
+        self.push(Statement::Align { alignment, fill })
+    }
+    pub fn block(&self, base: u64) -> Block<'_> {
+        Block {
+            base,
+            statements: &self.slots[..self.len],
+        }
+    }
+}
