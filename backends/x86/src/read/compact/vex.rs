@@ -36,6 +36,22 @@ const fn index(byte: u8, g: u8, slot: usize) -> usize {
     ((byte as usize) << 6) | ((g as usize & 15) << 2) | (slot & 3)
 }
 
+/// The size bits of a form ID by size slot: 16, 32 and 64 bytes, and
+/// slot 3 for 16 bytes again.
+const SLOT_SIZE_BITS: [u32; 4] = [
+    forms::size_bits(forms::size_tag(16)),
+    forms::size_bits(forms::size_tag(32)),
+    forms::size_bits(forms::size_tag(64)),
+    forms::size_bits(forms::size_tag(16)),
+];
+
+/// `forms::form_id` of a vector form with a size of size slot `slot`:
+/// the size bits come from `SLOT_SIZE_BITS` instead of the size tag rule.
+#[inline(always)]
+fn vector_id(op: u16, g: u8, slot: usize, modifiers: u64) -> u32 {
+    forms::form_id(op, g, 0, 0, modifiers) | SLOT_SIZE_BITS[slot & 3]
+}
+
 const fn class(size: u8) -> u16 {
     match size {
         16 => 0,
@@ -312,8 +328,10 @@ fn vex(p: &Profile, w: &[u8; 16], at: usize, r: u8, x: u8, b: u8, payload: u8) -
         } else {
             tail(w, at, mr, descriptor)
         };
+    let code = vector_id(op, g, usize::from(size == 32), 0);
+    debug_assert_eq!(code, forms::form_id(op, g, size, 0, 0));
     Some(Head {
-        code: forms::form_id(op, g, size, 0, 0),
+        code,
         modifiers: 0,
         descriptor,
         len: len as u8,
@@ -365,8 +383,10 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
     }
     let available =
         p.options == ALL_FEATURES || forms::has_features(p, evex::requires(byte, g, size));
+    let code = vector_id(op, g, usize::from(size >> 5), modifiers);
+    debug_assert_eq!(code, forms::form_id(op, g, size, 0, modifiers));
     Some(Head {
-        code: forms::form_id(op, g, size, 0, modifiers),
+        code,
         modifiers,
         descriptor,
         len: (5 + tail(w, 4, mr, descriptor)) as u8,

@@ -431,7 +431,8 @@ impl CompactDecoder {
         let p = &self.profile;
         // The out-of-line readers return a `Brief` in a register, so that
         // every path meets in registers before the caller stores the summary.
-        let mut error = Error::Invalid;
+        // Each slow path sets up its own error slot, so that the inline
+        // heads store nothing for it.
         if p.mode != 64 {
             if let Some(w) = bytes.first_chunk()
                 && let Some(s) =
@@ -441,11 +442,13 @@ impl CompactDecoder {
             {
                 return Ok(s);
             }
+            let mut error = Error::Invalid;
             return self
                 .other_brief(bytes, ip, position, final_input, &mut error)
                 .summary(ip, position, error);
         }
         if bytes.len() < 16 {
+            let mut error = Error::Invalid;
             return self
                 .other_brief(bytes, ip, position, final_input, &mut error)
                 .summary(ip, position, error);
@@ -453,6 +456,7 @@ impl CompactDecoder {
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
         }
+        let mut error = Error::Invalid;
         self.long_brief(bytes, ip, position, final_input, &mut error)
             .summary(ip, position, error)
     }
