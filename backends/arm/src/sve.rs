@@ -421,6 +421,14 @@ impl Arg {
         }
     }
     #[inline(always)]
+    fn indexed(self) -> bool {
+        match self {
+            Addressing(addr) => addr.indexed(),
+            Indirect(addr) => addr.indexed(),
+            _ => false,
+        }
+    }
+    #[inline(always)]
     fn mask(self) -> u32 {
         if let Part(segment) = self {
             return segment.mask();
@@ -557,11 +565,11 @@ fn field_mask(args: &[Arg; 5]) -> u32 {
 }
 #[inline(always)]
 fn indexed(args: &[Arg; 5]) -> bool {
-    args.iter().any(|a| match a {
-        Addressing(addr) => addr.indexed(),
-        Indirect(addr) => addr.indexed(),
-        _ => false,
-    })
+    args[0].indexed()
+        | args[1].indexed()
+        | args[2].indexed()
+        | args[3].indexed()
+        | args[4].indexed()
 }
 #[inline(always)]
 fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
