@@ -403,6 +403,10 @@ The fill computes availability and the mode bits with the mode as a constant, an
 
 `operands` itself fell from 11 to 12 ns per record to 6 to 8 ns. The `inst-next` loop is byte-identical before and after the `operands` change, yet it measured +0.3 to +0.9 ns slower on the long-mode streams in the same ordinary pairing and +0.25 to +0.5 ns with aligned branches: placement alone moves the loop by that much. Maps 0F38 and 0F3A and the other extended forms still rebuild their name through `form_name`, 10 to 18 ns per vector record. The loops are 21,013 (`inst-next`), 20,689 (`inst`) and 4,074 (`summary`) bytes with frames of 392, 376 and 296 bytes.
 
+### 17. A smaller frame for the vector records
+
+`extended_inst` keeps only the map 0F, 0F38, 0F3A and supplemental vector heads and passes everything else to a new out-of-line `other_inst`: the alignment, LOCK and repeat heads, short inputs, the packed reader and the general reader. Its frame shrinks from 248 to 152 bytes (7,445 bytes of code), `other_inst` takes 8,408 bytes with a 216-byte frame. Paired with step 16, evex `inst-next` 17.76 → 17.13 and avx 16.49 → 16.23 ns on ordinary builds, avx 16.36 → 15.91 with aligned branches; sse and the scalar streams moved within ±0.35 ns, the scalar streams mostly upward. The same split of `long_summary`, with the repeat head moved into `extended_summary`, left every summary within ±0.3 ns and was not kept.
+
 ### Tried and rejected in the third round
 
 | Change | Result |
@@ -412,4 +416,5 @@ The fill computes availability and the mode bits with the mode as a constant, an
 | Long-mode recognition in two copies, with and without 66, meeting before the fill | Scalar long-mode streams 0.7 to 1.6 ns slower per record and 0.2 to 0.8 ns per summary; vector streams 0.2 to 0.3 ns faster |
 | A branch-free IP wrap for all three modes | Long mode up to 0.4 ns slower than one predicted branch for mode 64, legacy the same |
 | Mode-specific availability in the summaries as well | Within ±0.1 ns on every stream |
+| `long_summary` reduced to the vector heads, the repeat head moved to `extended_summary` | Summaries within ±0.3 ns, avx 0.15 to 0.3 ns slower |
 | Alignment and LOCK heads ahead of the vector heads | See step 15: vector streams 0.6 to 2.3 ns slower |

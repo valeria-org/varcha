@@ -159,6 +159,8 @@ impl CompactDecoder {
 
     // The same readers as `decode` and `extended`, each filling the record
     // directly. Only the general reader's result is packed afterwards.
+    // The vector heads stay in this small frame; the other readers have
+    // their own.
     #[inline(never)]
     fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
@@ -176,6 +178,13 @@ impl CompactDecoder {
         {
             return Ok(h.fill(w, ip));
         }
+        self.other_inst(bytes, ip, final_input)
+    }
+
+    // Records outside the plain and vector heads.
+    #[inline(never)]
+    fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        let p = &self.profile;
         if let Some(w) = bytes.first_chunk() {
             // Complete windows fill in place.
             if p.mode == 64
