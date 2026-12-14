@@ -476,3 +476,249 @@ The fill computes availability and the mode bits with the mode as a constant, an
 | Mode-specific availability in the summaries as well | Within ±0.1 ns on every stream |
 | `long_summary` reduced to the vector heads, the repeat head moved to `extended_summary` | Summaries within ±0.3 ns, avx 0.15 to 0.3 ns slower |
 | Alignment and LOCK heads ahead of the vector heads | See step 15: vector streams 0.6 to 2.3 ns slower |
+
+## Fourth round
+
+Same host, compiler and inputs, at high priority on core 3 (`/affinity 0x08`) while other owners built and a fuzz campaign ran on the remaining cores. The vector and 16/32-bit streams come from the prepared corpus as before. Each change was paired against its parent in alternating runs, two pairs of three rounds unless noted; cells are the median of the runs' medians in ns per instruction.
+
+Two properties of the inputs shaped this round. The `mixed`, vector and 16/32-bit streams hold 282 to 981 instructions each and are repeated for every sample, so the branch predictor learns them: their timings measure instruction count and code generation, not misprediction. A stream of `mixed` sorted by encoding, with the same instructions, was only 1.2 ns faster per record. The large streams (`backend`, `cpp`, `holdout`) have 80,000 to 121,000 instructions. Second, the summary took about 8.8 ns per instruction on every repeated single-instruction stream, `ret` and `call` included, against 4.8 to 8.8 ns for iced, which pointed at a fixed cost rather than at recognition. Five of the seven kept changes remove such code generation costs rather than work: a failed store forward, aggregates returned as packed integers, merged reader copies and spilled REX fields.
+
+### Standing after the fourth round
+
+Three alternating pairs of the round's starting tree (`1e7c0f1`) and the final tree (`19a264c`, merged with main at `7f9105e`), three rounds each. Each cell is the median of the three runs' medians in ns per instruction. iced and yaxpeax are from the newer binary.
+
+| Stream | iced | yaxpeax | inst-next | summary | compact | full |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 8.56 | 9.59 | 12.40 → 10.12 | 9.02 → 6.51 | 10.92 → 9.66 | 73.64 → 71.78 |
+| backend | 15.03 | 17.40 | 17.38 → 16.29 | 11.29 → 9.53 | 14.47 → 13.37 | 80.36 → 78.33 |
+| cpp | 10.75 | 12.78 | 14.42 → 12.76 | 10.46 → 8.19 | 12.35 → 11.11 | 76.13 → 73.37 |
+| holdout | 15.21 | 17.45 | 17.28 → 16.32 | 11.12 → 9.20 | 13.89 → 12.72 | 79.89 → 77.17 |
+| sse | 12.51 | 13.38 | 14.27 → 12.77 | 10.13 → 7.83 | 13.41 → 12.47 | 103.72 → 102.88 |
+| avx | 13.02 | 16.69 | 16.20 → 15.21 | 11.08 → 9.71 | 16.42 → 15.73 | 128.28 → 126.61 |
+| evex | 13.57 | 22.30 | 17.70 → 16.70 | 11.88 → 10.33 | 23.04 → 21.77 | 134.92 → 133.77 |
+| address16 | 9.71 | 14.71 | 15.15 → 12.17 | 11.08 → 6.37 | 12.22 → 10.28 | 87.54 → 87.95 |
+| arithmetic16 | 10.73 | 13.85 | 14.24 → 11.81 | 11.87 → 7.93 | 13.58 → 12.20 | 91.41 → 91.29 |
+| branch16 | 9.24 | 13.07 | 10.99 → 9.07 | 10.54 → 6.51 | 11.44 → 9.76 | 78.52 → 77.62 |
+| compiler16 | 11.45 | 11.32 | 13.60 → 10.76 | 11.12 → 6.80 | 12.57 → 10.41 | 85.45 → 84.44 |
+| address32 | 8.81 | 13.67 | 13.58 → 11.66 | 9.89 → 5.26 | 11.30 → 9.28 | 85.87 → 86.73 |
+| arithmetic32 | 10.45 | 13.76 | 15.47 → 12.89 | 12.35 → 8.10 | 14.14 → 12.33 | 93.69 → 91.79 |
+| branch32 | 9.82 | 11.19 | 11.07 → 9.39 | 10.59 → 6.45 | 11.53 → 9.69 | 79.09 → 77.38 |
+| compiler32 | 7.42 | 9.58 | 10.76 → 9.43 | 9.21 → 5.12 | 10.75 → 8.96 | 79.22 → 78.29 |
+
+Operand access in the same run:
+
+| Stream | iced+ops | inst+access | inst+kinds | inst+ops | stream | inst+name |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 10.03 | 22.19 → 18.87 | 16.46 → 15.09 | 20.20 → 18.23 | 14.55 → 12.60 | 14.97 → 13.26 |
+| backend | 16.58 | 27.14 → 25.25 | 21.97 → 20.91 | 24.23 → 22.88 | 19.28 → 17.52 | 21.27 → 20.18 |
+| cpp | 12.35 | 24.17 → 21.63 | 19.05 → 17.23 | 21.71 → 19.92 | 16.53 → 14.42 | 18.67 → 16.77 |
+| holdout | 16.87 | 27.16 → 25.33 | 21.85 → 21.15 | 24.49 → 22.90 | 19.18 → 17.50 | 21.38 → 20.24 |
+| sse | 14.19 | 25.35 → 23.26 | 19.47 → 18.25 | 21.83 → 21.00 | 15.91 → 14.67 | 26.33 → 23.98 |
+| avx | 14.53 | 29.37 → 27.56 | 22.20 → 21.23 | 25.30 → 24.56 | 18.21 → 16.89 | 31.05 → 29.34 |
+| evex | 15.41 | 30.80 → 29.13 | 23.92 → 22.98 | 26.93 → 26.08 | 19.65 → 18.85 | 35.79 → 33.81 |
+| address16 | 11.79 | 25.89 → 23.14 | 21.12 → 18.30 | 23.19 → 20.98 | 15.27 → 14.08 | 31.91 → 16.08 |
+| arithmetic16 | 11.89 | 25.38 → 22.07 | 19.76 → 17.18 | 21.81 → 19.62 | 14.10 → 13.33 | 18.83 → 16.40 |
+| branch16 | 10.51 | 18.33 → 15.57 | 15.31 → 13.98 | 17.12 → 16.64 | 11.11 → 11.04 | 15.32 → 13.70 |
+| compiler16 | 13.13 | 24.04 → 20.08 | 19.00 → 16.34 | 21.37 → 19.45 | 13.98 → 12.59 | 25.32 → 15.47 |
+| address32 | 10.78 | 25.38 → 21.74 | 19.26 → 17.56 | 20.86 → 19.22 | 13.97 → 12.93 | 19.37 → 14.44 |
+| arithmetic32 | 12.13 | 27.33 → 23.28 | 21.52 → 18.09 | 23.46 → 20.76 | 15.86 → 14.58 | 20.66 → 17.74 |
+| branch32 | 11.20 | 18.69 → 15.64 | 15.62 → 13.92 | 17.29 → 16.55 | 10.80 → 10.82 | 15.45 → 13.86 |
+| compiler32 | 9.19 | 19.28 → 16.26 | 15.15 → 14.53 | 19.01 → 17.21 | 12.09 → 11.03 | 15.52 → 14.20 |
+
+Gate C1 compares `inst-next` with the faster engine. It passes on branch16 (0.98), compiler16 (0.95 against yaxpeax) and branch32 (0.96); sse is at 1.02, the other long-mode and vector streams at 1.07 to 1.23 and the other 16/32-bit streams at 1.10 to 1.32. Gate C2, `x86::Inst` at most 1.25 times iced, passes on twelve streams: mixed (1.18), backend (1.08), cpp (1.19), holdout (1.07), sse (1.02), avx (1.17), evex (1.23), arithmetic16 (1.10), branch16, compiler16, arithmetic32 (1.23) and branch32. address16 (1.25, 12.17 against 12.14) misses by 0.03 ns, compiler32 (1.27) and address32 (1.32) remain. Gate C3, `summary` at most 0.8 times iced, passes on all fifteen streams, at 0.59 to 0.78: mixed 0.76, cpp 0.76, evex 0.76 and arithmetic32 0.78 are the nearest. iced itself moves by up to 0.5 ns between binaries with identical iced code (compiler32 7.31 to 7.42 here, arithmetic16 10.45 to 10.73), so the evex and arithmetic32 C2 passes and the address16 miss sit within that band.
+
+The general decoder (`full`) moved by −3.6 to +1.0%, faster on thirteen streams. `stream`, the facade record cursor, is within 2.5 ns of `inst-next`. `inst+kinds` is 0.6 to 3.4 ns faster than at the start, but the scalar accessors' own share, 4.5 to 6.3 ns over the cursor, did not shrink, so the round-3 regression of that share is not resolved. `inst+name` takes 2.8 to 4.9 ns more than the cursor on the scalar streams, against 2.6 to 16.8 before.
+
+Code size: the `inst-next`, `inst`, `summary` and `compact` loops are 17,775, 18,503, 3,917 and 1,268 bytes with frames of 360, 328, 248 and 216 bytes plus eight pushes, against 21,013, 20,689, 4,074 and 1,421 bytes with 392, 376, 296 and 216 at the start. `extended_inst` is 7,556 bytes with a 152-byte frame (7,445 and 152), `other_inst` 14,645 bytes with 232 (8,408 and 216), since it now also fills the 66 heads. `long_brief` is 5,431 bytes with 152 (`long_summary` 4,837 and 120) and `other_brief` 330 bytes. The register table adds 2 KB of `.rdata`. `x86::Inst` stays at 48 bytes.
+
+The checks all pass on the final tree: `check` (24,598,108 matching records and 10,920,004 matching errors, 0 mismatches), the workspace tests with all features, clippy, rustdoc with warnings denied, the release walks `effects_ledger`, `form_identity` and `x86_assembly_ledger`, `format_equal` against a baseline listed from main's sources (523,962 decodes and 494,838 packed records, byte-identical), and the effects digest against main (15,990,766 records, 0 differ; 15,660,814 packed records equal to the general queries).
+
+### Remaining work
+
+* The plain long-mode record still costs about 3.6 ns more than its summary on `mixed` (10.12 against 6.51), and C1 needs it at iced's 8.56. Even a repeated `ret` takes about 7 ns per record against 4.8 for iced. The fill keeps the head's code, flow, length and offset, the window and the loop state live across the layout dispatch, and some of them spill; two restructurings that removed the dispatch or its arms (one ModRM arm, closures) were slower.
+* The 16/32-bit memory records are the slowest against iced: address32 1.32, address16 1.25, compiler32 1.27. At step 21 a repeated `89 44 24 08` in 32-bit mode took 11.9 ns per record against 5.1 per summary and 7.7 for iced; the fill and the merged legacy head cost about 7 ns there against 4 ns for a long-mode memory record. In the legacy loop the stream position and the checksum are spilled and reloaded in the fill.
+* The 16/32-bit and long-mode loops share one benchmark function, so a change to either moves the other's register allocation and frame: steps 22 and 24 each moved the unchanged mode by 0.3 to 0.5 ns. Layout effects of that size remain in every comparison here.
+* A vector record still pays the failed plain probe, the call into `extended_inst` and the record returned through memory; evex is at 1.23 against iced for C2 and avx 1.17.
+* `Inst::mnemonic` still rebuilds names for maps 0F38 and 0F3A (`inst+name` 29 to 34 ns on avx and evex) through `form_name`.
+
+### 18. Out-of-line summaries returned in a register
+
+The out-of-line summary readers (`long_summary`, `other_summary`) returned a `Summary` through memory, and the inline heads met them there. The benchmark's copy of the result then read the 4-byte code and the two flag bytes back with one 8-byte load. A load that needs several earlier stores cannot be forwarded and waits until they reach the cache, which held every summary near 8.8 ns. The readers now return a `Brief`, the code, length, flow and availability packed into one word, from `long_brief` and `other_brief`; an error is left in a caller slot. Every path meets in registers, and the caller stores the summary once.
+
+Paired with the parent:
+
+| Stream | summary before → after |
+|---|---:|
+| mixed | 9.09 → 6.92 |
+| backend | 11.52 → 9.84 |
+| cpp | 10.53 → 8.57 |
+| holdout | 11.21 → 9.63 |
+| sse | 10.34 → 8.04 |
+| avx | 11.32 → 9.51 |
+| evex | 12.12 → 10.25 |
+| address16 | 11.15 → 7.70 |
+| arithmetic16 | 12.14 → 9.47 |
+| branch16 | 10.63 → 7.67 |
+| compiler16 | 11.25 → 8.21 |
+| address32 | 10.00 → 7.19 |
+| arithmetic32 | 12.75 → 9.88 |
+| branch32 | 10.66 → 7.74 |
+| compiler32 | 9.36 → 6.79 |
+
+`inst-next` moved within ±0.3 ns. On repeated single instructions the summary of `ret` went from 8.92 to 6.12 ns and of `48 89 c3` from 8.81 to 7.52. The `summary` loop is 4,108 bytes (4,074) and its frame shrinks from 296 to 248 bytes.
+
+### 19. Register IDs from a table
+
+`reg_id` computed each register from the operand size, field and REX presence with about a dozen operations: a trailing-zero count, the XMM and high-byte corrections and their selects. `REG_IDS`, a 1,024-entry `u16` table built at compile time from the same formula and indexed by `size << 5 | ext << 4 | index`, gives it in one load. A test compares it with `Register::field` for every size, REX state and index. The vector readers share it.
+
+Paired with step 18:
+
+| Stream | inst-next | inst+kinds |
+|---|---:|---:|
+| mixed | 12.33 → 11.00 | 16.18 → 14.96 |
+| backend | 17.55 → 16.69 | 21.82 → 20.63 |
+| cpp | 14.56 → 13.69 | 18.95 → 17.27 |
+| holdout | 17.71 → 16.77 | 21.95 → 20.76 |
+| sse | 14.38 → 13.91 | 19.79 → 17.89 |
+| avx | 16.75 → 16.44 | 22.24 → 20.96 |
+| evex | 18.16 → 17.96 | 23.94 → 22.25 |
+| address16 | 15.09 → 14.12 | 21.72 → 19.19 |
+| arithmetic16 | 14.48 → 14.04 | 20.55 → 18.16 |
+| branch16 | 10.92 → 11.21 | 16.20 → 14.30 |
+| compiler16 | 13.29 → 13.04 | 19.51 → 17.17 |
+| address32 | 13.55 → 13.02 | 19.78 → 18.00 |
+| arithmetic32 | 15.26 → 15.39 | 21.64 → 19.62 |
+| branch32 | 10.92 → 11.35 | 16.22 → 14.30 |
+| compiler32 | 11.23 → 10.11 | 15.82 → 14.41 |
+
+Summaries moved within ±0.3 ns. The `inst-next` loop shrinks from 21,013 to 19,803 bytes, frame unchanged at 392 bytes; the table takes 2 KB of `.rdata`.
+
+### 20. A plain head above 16 bytes
+
+rustc returns aggregates of up to 16 bytes packed into integers. The plain `Head` was exactly 16 bytes, so the three prefix copies of the legacy reader and the record and summary paths merged their heads as packed words, shifted the fields out again and spilled them. A padding word (`_abi`) makes the head 24 bytes; it now returns through memory, which the optimizer splits into separate values. A byte of padding instead, sharing the word with the form ID, measured 1 to 1.6 ns slower per summary.
+
+Paired with step 19, with the word of padding:
+
+| Stream | inst-next | summary | compact |
+|---|---:|---:|---:|
+| mixed | 11.11 → 11.45 | 6.94 → 6.92 | 10.88 → 9.71 |
+| backend | 17.03 → 16.88 | 9.96 → 10.04 | 14.84 → 13.57 |
+| cpp | 13.75 → 14.14 | 8.69 → 8.79 | 12.44 → 11.42 |
+| holdout | 17.10 → 16.95 | 9.77 → 9.79 | 14.14 → 12.73 |
+| sse | 13.96 → 14.07 | 8.10 → 8.07 | 13.54 → 12.68 |
+| avx | 16.70 → 17.07 | 9.64 → 9.59 | 17.41 → 16.38 |
+| evex | 18.24 → 18.32 | 10.43 → 10.37 | 24.57 → 23.66 |
+| address16 | 14.25 → 13.30 | 7.75 → 6.56 | 12.50 → 10.69 |
+| arithmetic16 | 14.26 → 13.11 | 9.53 → 8.18 | 14.38 → 12.50 |
+| branch16 | 11.28 → 10.41 | 7.70 → 6.53 | 11.56 → 10.25 |
+| compiler16 | 13.27 → 12.09 | 8.34 → 7.08 | 12.59 → 10.64 |
+| address32 | 13.14 → 11.80 | 7.24 → 5.30 | 11.57 → 9.29 |
+| arithmetic32 | 15.83 → 14.13 | 9.77 → 8.41 | 15.09 → 12.86 |
+| branch32 | 11.50 → 10.44 | 7.75 → 6.50 | 11.62 → 10.03 |
+| compiler32 | 10.29 → 9.79 | 6.70 → 5.14 | 10.91 → 8.89 |
+
+The commit first used a byte of padding (`4100bd3`); step 21 widened it. With the byte, the `inst-next` loop is 19,168 bytes with a 424-byte frame and the `summary` loop 4,078 bytes with 264.
+
+### 21. Operand-size overrides out of line
+
+The inline long-mode recognizer handled a leading 66 in every head: the compare, a second read of the REX position, the 66 width variant and the flow restriction. 66 heads are 0.4% of `mixed`, 1.4% of `cpp` and 2.3 to 3.4% of the large Rust streams, and 66 0F forms never took the plain path. The inline reader now returns None for a leading 66; `plain66` reads those heads with the same rules after the vector heads in `other_inst` and `long_summary`, and `special` reads them for the general reader and the compact views, which keeps the general reader's results and error precedence. The record fill takes its own head type, `Plain`, with the REX and ModRM bytes; with the summary head's padding word it measured 0.5 to 1 ns slower per long-mode record.
+
+Paired with step 20 as committed, with the byte of padding:
+
+| Stream | inst-next | summary | compact |
+|---|---:|---:|---:|
+| mixed | 11.41 → 10.14 | 6.87 → 6.48 | 10.16 → 9.92 |
+| backend | 16.67 → 16.23 | 9.60 → 9.40 | 14.07 → 13.52 |
+| cpp | 13.73 → 13.00 | 8.52 → 8.17 | 11.97 → 11.32 |
+| holdout | 16.54 → 16.23 | 9.37 → 9.12 | 13.43 → 12.77 |
+| sse | 13.84 → 12.79 | 8.12 → 7.86 | 12.80 → 12.75 |
+| avx | 16.41 → 16.00 | 9.75 → 9.77 | 15.75 → 16.31 |
+| evex | 18.14 → 16.71 | 10.34 → 10.50 | 22.23 → 22.71 |
+| address16 | 14.64 → 13.57 | 7.36 → 6.35 | 11.48 → 10.32 |
+| arithmetic16 | 13.11 → 12.74 | 9.40 → 7.89 | 12.38 → 12.12 |
+| branch16 | 11.04 → 9.99 | 7.63 → 6.54 | 10.72 → 9.84 |
+| compiler16 | 12.70 → 12.06 | 8.18 → 6.88 | 11.34 → 10.39 |
+| address32 | 12.68 → 12.34 | 6.37 → 5.25 | 10.13 → 9.41 |
+| arithmetic32 | 14.13 → 14.02 | 9.70 → 8.12 | 13.02 → 12.35 |
+| branch32 | 11.24 → 10.02 | 7.66 → 6.55 | 10.70 → 9.87 |
+| compiler32 | 10.17 → 9.69 | 6.35 → 5.09 | 9.65 → 8.68 |
+
+The 16/32-bit summaries gain from the word of padding, the long-mode records from the inline reader without 66. The `inst-next` loop shrinks from 19,168 to 18,015 bytes and its frame from 424 to 344 bytes, the `summary` loop from 4,078 to 3,917 bytes with a 248-byte frame, the `compact` loop from 1,409 to 1,268. A test of round 3 already compares the 66 heads of nine opcodes with the general reader at every cut under ten profiles.
+
+### 22. One prefixed copy for the 16- and 32-bit records
+
+Round 3 gave the legacy recognizer separate inline copies for unprefixed heads, heads with one prefix and longer runs. The summaries finish each copy separately and keep all three. The record fill follows the merged head, and there one copy for every prefixed head, `recognize_merged`, is cheaper to merge than two.
+
+Paired with step 21 in three pairs:
+
+| Stream | inst-next |
+|---|---:|
+| mixed | 10.20 → 10.54 |
+| backend | 16.05 → 16.58 |
+| cpp | 12.86 → 13.12 |
+| holdout | 16.07 → 16.55 |
+| sse | 12.70 → 13.07 |
+| avx | 15.65 → 15.65 |
+| evex | 16.41 → 16.45 |
+| address16 | 13.59 → 12.92 |
+| arithmetic16 | 12.69 → 11.95 |
+| branch16 | 9.93 → 9.89 |
+| compiler16 | 12.03 → 11.19 |
+| address32 | 12.31 → 11.30 |
+| arithmetic32 | 14.02 → 13.24 |
+| branch32 | 10.04 → 9.98 |
+| compiler32 | 9.61 → 8.71 |
+
+The summaries moved within ±0.15 ns. The long-mode code is unchanged, but it shares the benchmark loop's frame (344 → 360 bytes) and register allocation with the legacy fill; iced in the same binaries moved by up to +0.3 ns as well. The `inst-next` loop is 18,391 bytes.
+
+### 23. Names of address-size-overridden records
+
+`Inst::mnemonic` rebuilt the form through `form_name` for every record with 67h, 10 to 18 ns. Of the plain recipes only JCXZ is named by the address size, and it already keeps the form rules; a test checks every other recipe with the override, with and without LOCK, in all three address sizes. `inst+name`, paired:
+
+| Stream | inst+name |
+|---|---:|
+| address16 | 30.46 → 14.69 |
+| compiler16 | 22.93 → 15.66 |
+| address32 | 17.29 → 13.75 |
+
+The other streams moved within ±0.4 ns, and `inst-next` is unchanged.
+
+### 24. REX bits read where they are used
+
+The fill split the REX byte into its extension, R, X and B values before the layout dispatch, and the four stayed live across it, spilled. `Rex` keeps the byte, and each operand masks the bits it needs; `Fields64`, the address reader's state, shrinks to the index and base bits. Paired with step 23:
+
+| Stream | inst-next |
+|---|---:|
+| mixed | 10.61 → 9.84 |
+| backend | 16.66 → 16.34 |
+| cpp | 13.28 → 12.79 |
+| holdout | 16.80 → 16.26 |
+| sse | 13.06 → 12.71 |
+| avx | 15.61 → 15.05 |
+| evex | 16.45 → 16.74 |
+| address16 | 12.82 → 12.13 |
+| arithmetic16 | 12.01 → 11.96 |
+| branch16 | 9.88 → 9.07 |
+| compiler16 | 11.16 → 10.83 |
+| address32 | 11.26 → 11.48 |
+| arithmetic32 | 13.12 → 13.00 |
+| branch32 | 9.99 → 9.39 |
+| compiler32 | 8.70 → 9.18 |
+
+In legacy modes the REX byte is zero and both versions fold to the same operations; their changes there come from the shared loop. A first version that kept the four fields in the vector readers' state measured long mode 0.2 to 0.4 ns faster and 16/32-bit 0.2 to 0.5 ns slower. The summaries moved within ±0.25 ns except avx and evex, 0.5 ns slower, whose code is unchanged. The `inst-next` loop is 17,775 bytes with its 360-byte frame.
+
+### Tried and rejected in the fourth round
+
+| Change | Result |
+|---|---|
+| A leaner per-layout fill with closures for the r/m operand, immediates and register field | 1.5 to 4.5 ns slower on every stream: the closures, called from many arms, were not inlined |
+| The same fill with an always-inlined helper struct instead of closures | 16/32-bit records 0.3 to 1.4 ns faster, long mode 1 to 1.6 ns slower; on the padded head, within ±0.4 |
+| Filling the long-mode record inside the recognizer's closure | 4 to 5 ns slower on every stream, 16/32-bit included: the benchmark loop was no longer split by mode, and the mode and profile were read from memory each iteration |
+| The 16/32-bit fill in each prefix copy (as in round 3) | 3 to 5 ns slower on every 16/32-bit stream |
+| The 66 head first in `long_summary`, before the vector heads | evex summary 0.6 ns slower; after the vector heads it is not |
+| Heads of more than one prefix out of line for the 16/32-bit records | address and compiler streams 0.9 to 1 ns faster, arithmetic and branch streams, 29 to 32% of whose rows carry two or more prefixes, 1.2 to 2 ns slower |
+| One prefixed copy for the 16/32-bit summaries as well | 16/32-bit summaries 0.2 to 1.4 ns slower |
+| Immediates read back from the instruction's end rather than after the address | 0.1 to 0.9 ns slower |
+| One shared ModRM arm whose operand order, second register and immediate come from a shape table | 0.5 to 2.6 ns slower on twelve streams, mixed 0.4 and branch16/32 0.6 faster |
+
+Two stubs located the costs. With the plain fill replaced by a record of only the code and length, `inst-next` fell to the summary's time (mixed 12.6 → 7.2 ns, address16 15.0 → 8.9): before this round the fill alone cost as much as recognition. With the memory operand stubbed as a register, mixed fell 1.2 ns and address16 3.7 ns.
