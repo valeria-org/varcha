@@ -5,32 +5,32 @@ use forms::{Form, Slot};
 
 pub(super) const SSE: u16 = 0x600;
 pub(super) const VEX: u16 = 0x700;
-pub(super) fn contains(op: u16) -> bool {
-    (SSE..0x800).contains(&op)
+pub(super) const fn contains(op: u16) -> bool {
+    op >= SSE && op < 0x800
 }
 
-fn fma(b: u8) -> bool {
+const fn fma(b: u8) -> bool {
     matches!(b,0x96..=0x9f|0xa6..=0xaf|0xb6..=0xbf)
 }
-pub(super) fn scalar(b: u8, g: u8) -> bool {
+pub(super) const fn scalar(b: u8, g: u8) -> bool {
     g & 3 == 1
         && (g >= 8 && matches!(b, 0x2d | 0x43 | 0x4d | 0x4f) || fma(b) && b & 15 >= 9 && b & 1 != 0)
 }
 /// WIG is canonicalized to 0 while the original byte is retained for replay.
-pub(super) fn group(b: u8, pp: u8, w: bool, evex: bool) -> u8 {
+pub(super) const fn group(b: u8, pp: u8, w: bool, evex: bool) -> u8 {
     let wig = pp == 1
         && if evex {
             matches!(b,0|4|0xb|0x1c|0x1d|0x20..=0x24|0x30..=0x34|0x38|0x3a|0x3c|0x3e)
         } else {
             matches!(b,0..=0xb|0x17|0x1c..=0x1e|0x20..=0x25|0x28..=0x2b|0x30..=0x35|0x37..=0x41|0xdb..=0xdf)
         };
-    (u8::from(evex) << 3) | (u8::from(w && !wig) << 2) | pp
+    ((evex as u8) << 3) | (((w && !wig) as u8) << 2) | pp
 }
 
-fn sae(b: u8, g: u8) -> bool {
+pub(super) const fn sae(b: u8, g: u8) -> bool {
     g & 3 == 1 && matches!(b, 0x13 | 0x42 | 0x43)
 }
-fn round(b: u8, g: u8) -> bool {
+pub(super) const fn round(b: u8, g: u8) -> bool {
     g & 3 == 1 && (fma(b) || matches!(b, 0x2c | 0x2d | 0x67))
 }
 pub(super) fn length(b: u8, g: u8, p2: u8, register: bool, mods: &mut u64) -> Result<u8> {
@@ -128,23 +128,23 @@ const NARROW: [[&str; 6]; 3] = [
     ],
 ];
 
-fn fraction(b: u8, size: u8) -> u8 {
-    size / [2, 4, 8, 2, 4, 2][usize::from(b & 15)]
+const fn fraction(b: u8, size: u8) -> u8 {
+    size / [2, 4, 8, 2, 4, 2][(b & 15) as usize]
 }
 /// Explicit broadcasts from vector or memory sources. EVEX.b
 /// broadcasting on other operations follows separate decorator rules.
-pub(super) fn broadcast_opcode(b: u8) -> bool {
+pub(super) const fn broadcast_opcode(b: u8) -> bool {
     matches!(b,0x18..=0x1b|0x58..=0x5b|0x78|0x79)
 }
 
 /// Both decoders establish the opcode class, mandatory 66 selector
 /// and vector length before choosing the register and memory widths.
-pub(super) fn broadcast_form(op: u16, g: u8, size: u8) -> Result<Form> {
+pub(super) const fn broadcast_form(op: u16, g: u8, size: u8) -> Result<Form> {
     use Slot::*;
     let b = op as u8;
     let ev = g >= 8;
     let w = g & 4 != 0;
-    let wi = usize::from(w);
+    let wi = w as usize;
     debug_assert!(op >= VEX && broadcast_opcode(b) && g & 3 == 1);
     debug_assert!(matches!(size, 16 | 32) || ev && size == 64);
     let name = match (b, w, ev) {
@@ -175,25 +175,43 @@ pub(super) fn broadcast_form(op: u16, g: u8, size: u8) -> Result<Form> {
 }
 
 pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
+    if matches!(op, 0x767 | 0x774)
+        && shaped(op, g, size)
+        && let Some(f) = avx10::convert::form(op, g, size)
+    {
+        return Ok(f);
+    }
+    rules(op, g, size)
+}
+
+/// Whether the group and vector length can name a form at all.
+const fn shaped(op: u16, g: u8, size: u8) -> bool {
+    let v = op >= VEX;
+    let ev = g >= 8;
+    let b = op as u8;
+    !(!matches!(size, 16 | 32 | 64)
+        || (!ev && size == 64)
+        || ((!v || scalar(b, g)) && size != 16)
+        || (!v && g != 1 && !(g == 0 && matches!(b, 0xc8..=0xcd)))
+        || group(b, g & 3, g & 4 != 0, ev) != g)
+}
+
+const fn at_least_16(size: u8) -> u8 {
+    if size < 16 { 16 } else { size }
+}
+
+/// `form` except the AVX10 conversions of opcodes 67 and 74, as a
+/// constant expression for the compact descriptor tables.
+pub(super) const fn rules(op: u16, g: u8, size: u8) -> Result<Form> {
     use Slot::*;
     let v = op >= VEX;
     let ev = g >= 8;
     let b = op as u8;
     let pp = g & 3;
     let w = g & 4 != 0;
-    let wi = usize::from(w);
-    if !matches!(size, 16 | 32 | 64)
-        || (!ev && size == 64)
-        || ((!v || scalar(b, g)) && size != 16)
-        || (!v && g != 1 && !(g == 0 && matches!(b, 0xc8..=0xcd)))
-        || group(b, pp, w, ev) != g
-    {
+    let wi = w as usize;
+    if !shaped(op, g, size) {
         return Err(Error::Operand);
-    }
-    if matches!(op, 0x767 | 0x774)
-        && let Some(f) = avx10::convert::form(op, g, size)
-    {
-        return Ok(f);
     }
     let unary = [Reg(size), Rm(size), Empty];
     let store = [Rm(size), Reg(size), Empty];
@@ -211,14 +229,14 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
             "vsha256rnds2",
             "vsha256msg1",
             "vsha256msg2",
-        ][usize::from(b - 0xc8)],
+        ][(b - 0xc8) as usize],
         (0xcf, 1) if !ev && !w => "vgf2p8mulb",
         (0xdb, 1) if !ev && size == 16 => {
             slots = unary;
             "vaesimc"
         }
         (0xdc..=0xdf, 1) if !ev => {
-            ["vaesenc", "vaesenclast", "vaesdec", "vaesdeclast"][usize::from(b - 0xdc)]
+            ["vaesenc", "vaesenclast", "vaesdec", "vaesdeclast"][(b - 0xdc) as usize]
         }
         (0xcb..=0xcd, 3) if v && !ev && !w && size == 32 => {
             slots = match b {
@@ -226,22 +244,22 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
                 0xcc => [Reg(32), Rm(16), Empty],
                 _ => unary,
             };
-            ["vsha512rnds2", "vsha512msg1", "vsha512msg2"][usize::from(b - 0xcb)]
+            ["vsha512rnds2", "vsha512msg1", "vsha512msg2"][(b - 0xcb) as usize]
         }
         (0xda, _) if v && !w && (pp >= 2 || !ev && size == 16) => {
-            ["vsm3msg1", "vsm3msg2", "vsm4key4", "vsm4rnds4"][usize::from(pp)]
+            ["vsm3msg1", "vsm3msg2", "vsm4key4", "vsm4rnds4"][pp as usize]
         }
         (0x50..=0x51, _) if v && !w => [
             ["vpdpbuud", "vpdpbusd", "vpdpbsud", "vpdpbssd"],
             ["vpdpbuuds", "vpdpbusds", "vpdpbsuds", "vpdpbssds"],
-        ][usize::from(b & 1)][usize::from(pp)],
-        (0x52..=0x53, 1) if v && !ev && !w => ["vpdpwssd", "vpdpwssds"][usize::from(b & 1)],
+        ][(b & 1) as usize][pp as usize],
+        (0x52..=0x53, 1) if v && !ev && !w => ["vpdpwssd", "vpdpwssds"][(b & 1) as usize],
         (0x52, 0) if ev && !w => "vdpphps",
         (0xd2..=0xd3, 0..=2) if v && !w => [
             ["vpdpwuud", "vpdpwusd", "vpdpwsud"],
             ["vpdpwuuds", "vpdpwusds", "vpdpwsuds"],
-        ][usize::from(b & 1)][usize::from(pp)],
-        (0xb4..=0xb5, 1) if v && !ev && w => ["vpmadd52luq", "vpmadd52huq"][usize::from(b & 1)],
+        ][(b & 1) as usize][pp as usize],
+        (0xb4..=0xb5, 1) if v && !ev && w => ["vpmadd52luq", "vpmadd52huq"][(b & 1) as usize],
         (0x72, 2) if v && !ev && !w => {
             slots = [Reg(16), Rm(size), Empty];
             "vcvtneps2bf16"
@@ -253,7 +271,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
                 "vcvtneeph2ps",
                 "vcvtneebf162ps",
                 "vcvtneobf162ps",
-            ][usize::from(pp)]
+            ][pp as usize]
         }
         (0xb1, 1 | 2) if v && !ev && !w => {
             slots = unary;
@@ -271,7 +289,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
                 ["vpgatherqd", "vpgatherqq"],
                 ["vgatherdps", "vgatherdpd"],
                 ["vgatherqps", "vgatherqpd"],
-            ][usize::from(b & 3)][wi]
+            ][(b & 3) as usize][wi]
         }
         // The implicit blend control is XMM0, outside the explicit operand masks.
         (0x10, 1) if !v => "vpblendvb",
@@ -296,12 +314,12 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
             ["vpabsb", "vpabsw", "vpabsd", "vpabsq"][(b & 3) as usize]
         }
         (0x20..=0x25 | 0x30..=0x35, 1) if !w => {
-            slots = [Reg(size), Rm(fraction(b, size).max(16)), Empty];
-            EXTEND[usize::from(b & 15) + 6 * usize::from(b >= 0x30)]
+            slots = [Reg(size), Rm(at_least_16(fraction(b, size))), Empty];
+            EXTEND[(b & 15) as usize + 6 * (b >= 0x30) as usize]
         }
         (0x10..=0x15 | 0x20..=0x25 | 0x30..=0x35, 2) if ev && !w => {
-            slots = [Rm(fraction(b, size).max(16)), Reg(size), Empty];
-            NARROW[usize::from((b >> 4) - 1)][usize::from(b & 15)]
+            slots = [Rm(at_least_16(fraction(b, size))), Reg(size), Empty];
+            NARROW[((b >> 4) - 1) as usize][(b & 15) as usize]
         }
         (0x28, 1) if w == ev => "vpmuldq",
         (0x29 | 0x37, 1) if w == ev => {
@@ -321,7 +339,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
                 "vpmaxud",
             ],
             ["", "vpminsq", "", "vpminuq", "", "vpmaxsq", "", "vpmaxuq"],
-        ][wi][usize::from(b & 7)],
+        ][wi][(b & 7) as usize],
         (0x40, 1) => ["vpmulld", "vpmullq"][wi],
         (0x41, 1) if !ev && size == 16 => {
             slots = unary;
@@ -343,7 +361,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
             }
         }
         (0x13, 1) if v && !w => {
-            slots = [Reg(size), Rm((size / 2).max(16)), Empty];
+            slots = [Reg(size), Rm(at_least_16(size / 2)), Empty];
             "vcvtph2ps"
         }
         (0x16, 1) if v && size >= 32 && (ev || !w) => ["vpermps", "vpermpd"][wi],
@@ -368,37 +386,35 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
             ["vpmaskmovd", "vpmaskmovq"][wi]
         }
         (_, 1) if v && broadcast_opcode(b) => return broadcast_form(op, g, size),
-        (_, 1) if v && fma(b) => {
-            FMA_NAMES[usize::from((b >> 4) - 9)][usize::from((b & 15) - 6)][wi]
-        }
+        (_, 1) if v && fma(b) => FMA_NAMES[((b >> 4) - 9) as usize][((b & 15) - 6) as usize][wi],
         _ if !ev => return Err(Error::Unsupported),
         (0x26 | 0x27, 1 | 2) => {
             slots[0] = Mask;
             [
                 ["vptestmb", "vptestmw", "vptestmd", "vptestmq"],
                 ["vptestnmb", "vptestnmw", "vptestnmd", "vptestnmq"],
-            ][usize::from(pp - 1)][2 * usize::from(b & 1) + wi]
+            ][(pp - 1) as usize][2 * (b & 1) as usize + wi]
         }
         (0x28 | 0x38, 2) => {
             slots = [Reg(size), RmMask, Empty];
-            ["vpmovm2b", "vpmovm2w", "vpmovm2d", "vpmovm2q"][2 * usize::from(b == 0x38) + wi]
+            ["vpmovm2b", "vpmovm2w", "vpmovm2d", "vpmovm2q"][2 * (b == 0x38) as usize + wi]
         }
         (0x29 | 0x39, 2) => {
             slots = [Mask, Rm(size), Empty];
-            ["vpmovb2m", "vpmovw2m", "vpmovd2m", "vpmovq2m"][2 * usize::from(b == 0x39) + wi]
+            ["vpmovb2m", "vpmovw2m", "vpmovd2m", "vpmovq2m"][2 * (b == 0x39) as usize + wi]
         }
         (0x2a | 0x3a, 2) if w == (b == 0x2a) => {
             slots = [Reg(size), RmMask, Empty];
             ["vpbroadcastmw2d", "vpbroadcastmb2q"][wi]
         }
-        (0x10..=0x12, 1) if w => ["vpsrlvw", "vpsravw", "vpsllvw"][usize::from(b & 3)],
+        (0x10..=0x12, 1) if w => ["vpsrlvw", "vpsravw", "vpsllvw"][(b & 3) as usize],
         (0x14, 1) => ["vprorvd", "vprorvq"][wi],
         (0x15, 1) => ["vprolvd", "vprolvq"][wi],
         (0x2c | 0x2d | 0x42 | 0x43 | 0x4c..=0x4f, 1) => {
             if b & 1 == 0 && b != 0x2c {
                 slots = unary
             }
-            let i = 2 * usize::from(b & 1) + wi;
+            let i = 2 * (b & 1) as usize + wi;
             match b & !1 {
                 0x2c => ["vscalefps", "vscalefpd", "vscalefss", "vscalefsd"][i],
                 0x42 => ["vgetexpps", "vgetexppd", "vgetexpss", "vgetexpsd"][i],
@@ -415,12 +431,12 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
             ["vpconflictd", "vpconflictq"][wi]
         }
         (0x52..=0x53, 1) if !w => {
-            ["vpdpbusd", "vpdpbusds", "vpdpwssd", "vpdpwssds"][usize::from(b & 3)]
+            ["vpdpbusd", "vpdpbusds", "vpdpwssd", "vpdpwssds"][(b & 3) as usize]
         }
         (0x52, 2) if !w => "vdpbf16ps",
         (0x54 | 0x55, 1) => {
             slots = unary;
-            ["vpopcntb", "vpopcntw", "vpopcntd", "vpopcntq"][2 * usize::from(b & 1) + wi]
+            ["vpopcntb", "vpopcntw", "vpopcntd", "vpopcntq"][2 * (b & 1) as usize + wi]
         }
         (0x62, 1) => {
             slots = unary;
@@ -438,7 +454,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
         (0x72, 1) if w => "vpshrdvw",
         (0x73, 1) => ["vpshrdvd", "vpshrdvq"][wi],
         (0x72, 2) if !w => {
-            slots = [Reg((size / 2).max(16)), Rm(size), Empty];
+            slots = [Reg(at_least_16(size / 2)), Rm(size), Empty];
             "vcvtneps2bf16"
         }
         (0x72, 3) if !w => "vcvtne2ps2bf16",
@@ -455,7 +471,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
                 "vpbroadcastw",
                 "vpbroadcastd",
                 "vpbroadcastq",
-            ][usize::from(b - 0x7a) + wi]
+            ][(b - 0x7a) as usize + wi]
         }
         (0x83, 1) if w => "vpmultishiftqb",
         (0x88, 1) => {
@@ -483,7 +499,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
         (0xb5, 1) if w => "vpmadd52huq",
         _ => return Err(Error::Unsupported),
     };
-    let name = if v { name } else { &name[1..] };
+    let name = if v { name } else { name.split_at(1).1 };
     Ok(Form {
         op,
         g,
@@ -496,7 +512,7 @@ pub(super) fn form(op: u16, g: u8, size: u8) -> Result<Form> {
 
 /// VEX gathers carry the mask as a read-write vector in vvvv. With
 /// qword indices and dword data L=1 selects YMM indices but XMM data.
-pub(super) fn source_size(f: Form) -> u8 {
+pub(super) const fn source_size(f: Form) -> u8 {
     if ace::row_index(f.op) {
         4
     } else if matches!(f.op, 0x791 | 0x793) && f.g == 1 {
@@ -524,7 +540,7 @@ pub(super) fn overlap(op: u16, ops: &[Operand<'_>]) -> bool {
     d.index() == index.index() || index.index() == k.index() || k.index() == d.index()
 }
 
-pub(super) fn extension(f: Form) -> u64 {
+pub(super) const fn extension(f: Form) -> u64 {
     match (f.op, f.g) {
         (0x750..=0x753, 1) => AVX_VNNI,
         (0x750 | 0x751, _) => AVX_VNNI_INT8,
@@ -543,7 +559,7 @@ pub(super) fn requires(f: Form, ops: &[Operand<'_>]) -> u64 {
     source_features(f, matches!(ops.get(1), Some(Operand::Reg(_))))
 }
 
-pub(super) fn source_features(f: Form, register: bool) -> u64 {
+pub(super) const fn source_features(f: Form, register: bool) -> u64 {
     let b = f.op as u8;
     let pp = f.g & 3;
     let w = f.g & 4 != 0;
@@ -621,7 +637,7 @@ pub(super) fn source_features(f: Form, register: bool) -> u64 {
     AVX512F | vl | ext
 }
 
-fn broadcast(b: u8, pp: u8) -> bool {
+const fn broadcast(b: u8, pp: u8) -> bool {
     if matches!(b, 0x67 | 0x74) {
         return true;
     }
@@ -638,7 +654,7 @@ fn broadcast(b: u8, pp: u8) -> bool {
         _ => false,
     }
 }
-pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
+pub(super) const fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
     let b = f.op as u8;
     let pp = f.g & 3;
     let control = evex::rc(mods);
@@ -646,7 +662,7 @@ pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
         || map2::vsib(f.op) && address_bits(p, mods) == 16
         || f.is_evex_vector() != (mods & EVEX != 0)
         || b == 0xda && mods & evex::DECORATORS != 0
-        || mods & ZEROING != 0 && (mods & MASK == 0 || f.slots[0] == Slot::Mask)
+        || mods & ZEROING != 0 && (mods & MASK == 0 || matches!(f.slots[0], Slot::Mask))
         || mods & MASK != 0 && matches!((b,pp),(0x2a,1)|(0x28..=0x2a|0x38..=0x3a,2))
         || mods & BROADCAST != 0 && !broadcast(b, pp)
         || b == 0x7c && f.g & 4 != 0 && p.mode != 64
@@ -672,7 +688,7 @@ pub(super) fn check_memory(f: Form, ops: &[Operand<'_>], mods: u64) -> Result<()
     check_modrm(f, ops.iter().any(|a| matches!(a, Operand::Mem(_))))
 }
 
-pub(super) fn check_modrm(f: Form, mem: bool) -> Result<()> {
+pub(super) const fn check_modrm(f: Form, mem: bool) -> Result<()> {
     let b = f.op as u8;
     let pp = f.g & 3;
     let only_mem = matches!(f.op, 0x7b0 | 0x7b1)
@@ -686,7 +702,7 @@ pub(super) fn check_modrm(f: Form, mem: bool) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn memory_size(f: Form, n: u8, mods: u64) -> u8 {
+pub(super) const fn memory_size(f: Form, n: u8, mods: u64) -> u8 {
     if f.op == 0x774 && mods & BROADCAST != 0 {
         return 2;
     }
@@ -714,7 +730,7 @@ pub(super) fn memory_size(f: Form, n: u8, mods: u64) -> u8 {
         _ => n,
     }
 }
-pub(super) fn disp8_scale(f: Form, size: u8) -> u8 {
+pub(super) const fn disp8_scale(f: Form, size: u8) -> u8 {
     let w = (f.g >> 2) & 1;
     match f.op as u8 {
         0x62 | 0x63 => 1 << w,

@@ -125,12 +125,49 @@ pub(in crate::read::compact) fn recognize<const FULL: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
 ) -> Result<Option<Head>> {
+    recognize_with(p, w, |h| h)
+}
+
+/// As `recognize`, applying `finish` to the head. An unprefixed head,
+/// the common case, takes a separate copy of the reader and of `finish`
+/// in which the selectors are constants.
+#[inline(always)]
+pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    finish: impl Fn(Head) -> T,
+) -> Result<Option<T>> {
     if !enabled(p) {
         return Ok(None);
     }
-    let Some((mut at, byte, os, mut modifiers)) = selectors(w)? else {
+    let first = w.next(0)?;
+    let prefix = PREFIX[usize::from(first)];
+    if prefix == 0 {
+        return Ok(head(p, w, 0, first, false, 0)?.map(&finish));
+    }
+    // One prefix, the next most common case.
+    let second = w.next(1)?;
+    if PREFIX[usize::from(second)] == 0 {
+        let (os, modifiers) = selected(prefix & 0xffff);
+        return Ok(head(p, w, 1, second, os, modifiers)?.map(&finish));
+    }
+    let Some((at, byte, os, modifiers)) = selectors(w)? else {
         return Ok(None);
     };
+    Ok(head(p, w, at, byte, os, modifiers)?.map(finish))
+}
+
+/// The head after the prefixes: `byte` at `at`, an operand-size override
+/// and the other prefixes' modifiers.
+#[inline(always)]
+fn head<const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    mut at: usize,
+    byte: u8,
+    os: bool,
+    mut modifiers: u64,
+) -> Result<Option<Head>> {
     let wide = (p.mode == 32) ^ os;
     // 40..4f are the one-byte INC/DEC forms here, never a REX prefix.
     if byte & 0xf0 == 0x40 {
@@ -177,7 +214,7 @@ pub(in crate::read::compact) fn recognize<const FULL: bool>(
             return Ok(None);
         }
         let g = (w.next(end)? >> 3) & 7;
-        index = usize::from(e.key) + usize::from(g);
+        index = (usize::from(e.key) + usize::from(g)) & (CAPACITY - 1);
         e = &CACHE[index];
     }
     let Some(layout) = e.layout else {
@@ -252,11 +289,17 @@ fn selectors<const FULL: bool>(w: Window<'_, FULL>) -> Result<Option<(usize, u8,
         at += 1;
         byte = w.next(at)?;
     }
+    let (os, modifiers) = selected(flags);
+    Ok(Some((at, byte, os, modifiers)))
+}
+
+/// The operand-size override and modifiers of accumulated prefix flags.
+#[inline(always)]
+fn selected(flags: u32) -> (bool, u64) {
     let os = flags & OS != 0;
     let modifiers =
         u64::from(flags & !(OS | REPEAT)) | (u64::from(flags & REPEAT) << HINT_F2.trailing_zeros());
-
-    Ok(Some((at, byte, os, modifiers)))
+    (os, modifiers)
 }
 
 // SIB precedes displacement. A missing SIB must request exactly one

@@ -43,7 +43,9 @@ const MISS: Entry = Entry {
     prefixes: 0,
 };
 const PRIMARY: usize = 0x200;
-const CAPACITY: usize = PRIMARY + 20 * 8;
+// A power of two, so that a masked group index needs no bounds check.
+const CAPACITY: usize = 1024;
+const _: () = assert!(PRIMARY + 20 * 8 <= CAPACITY);
 
 const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
     // A branch with an override can depend on AMD_BRANCHES. It goes to
@@ -56,8 +58,12 @@ const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
 }
 
 const fn entry(op: u16, g: u8) -> Entry {
-    let Some((name, layout)) = recipe(op, g, 0) else {
-        return MISS;
+    // The accumulator sign extensions are named by their width, so they
+    // have no plain recipe. `plain_name` names them from the form.
+    let (name, layout) = match recipe(op, g, 0) {
+        Some(recipe) => recipe,
+        None if matches!(op, 0x98 | 0x99) => ("cwde", Layout::Empty),
+        None => return MISS,
     };
     let key = forms::form_key(op, g);
     assert!(key <= u16::MAX as u32);
@@ -234,7 +240,8 @@ fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
 
 // Only the common complete long-mode alignment forms. Other prefixes,
 // reassigned groups, overlong fields and cuts go through full validation.
-fn alignment(p: &Profile, bytes: &[u8]) -> Option<Head> {
+// The head, no REX byte and the ModRM byte.
+fn alignment(p: &Profile, bytes: &[u8]) -> Option<(Head, u8, u8)> {
     let source = &bytes[..bytes.len().min(15)];
     let mut at = 0;
     while source.get(at) == Some(&0x66) {
@@ -246,13 +253,14 @@ fn alignment(p: &Profile, bytes: &[u8]) -> Option<Head> {
     let [0x0f, 0x1f, mr, tail @ ..] = &source[at..] else {
         return None;
     };
-    let (op, g, mut modifiers) = hints::decode(*p, 0x11f, *mr, os, false, 0);
-    if g != 0 {
+    // `hints::decode` assigns 0F 1F /0 group 0 and no modifiers without a
+    // repeat prefix or REX.W, unless the profile forces reserved NOPs.
+    if p.extensions_hi & FORCE_RESERVED_NOP != 0 || mr & 0x38 != 0 {
         return None;
     }
-    if cs {
-        modifiers |= 0x2e << 8;
-    }
+    let (op, g) = (0x11f, 0);
+    debug_assert_eq!(hints::decode(*p, op, *mr, os, false, 0), (op, g, 0));
+    let modifiers = if cs { 0x2e << 8 } else { 0 };
     let mut len = at + 2 + usize::from(ADDRESS[usize::from(*mr)]);
     if mr & 0xc7 == 4 && tail.first()? & 7 == 5 {
         len += 4;
@@ -261,20 +269,32 @@ fn alignment(p: &Profile, bytes: &[u8]) -> Option<Head> {
         return None;
     }
     let size = forms::integer_size(64, op, g, os, false);
-    Some(Head {
+    let head = Head {
         code: forms::form_key(op, g) | forms::size_bits(forms::size_tag(size)),
         len: len as u8,
         offset: at as u8 + 1,
         flow: forms::basic_flow(op, g, 0),
         layout: forms::plain::WIDE_NOP.1,
         modifiers,
-    })
+    };
+    Some((head, 0, *mr))
 }
 
 // Keep the infrequent explicit-prefix checks out of the ordinary path.
 // Reuse the same form layouts and LOCK rules as the general reader.
 #[inline]
 pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    Ok(special_with(p, bytes, last)?.map(|(h, _, _)| h))
+}
+
+/// As `special`, with the REX byte or zero and the ModRM byte or zero, so
+/// that a complete window can be filled in place.
+#[inline]
+pub(in crate::read) fn special_with(
+    p: &Profile,
+    bytes: &[u8],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
     if p.mode != 64 || p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
@@ -283,13 +303,22 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     }
     let source = &bytes[1..];
     let strict = p.options & STRICT_ENCODING != 0;
-    let mut buffer = [0; 16];
-    let mut h = match recognize(p, Window::short(&mut buffer, source, last), |h, _, _| h) {
-        Ok(Some(h)) => h,
+    // Sixteen or more bytes read the same as a padded copy of sixteen.
+    let found = match source.first_chunk() {
+        Some(w) => recognize(p, Window::full(w, last), |h, rex, mr| (h, rex, mr)),
+        None => recognize(
+            p,
+            Window::short(&mut [0; 16], source, last),
+            |h, rex, mr| (h, rex, mr),
+        ),
+    };
+    let (mut h, rex, mr) = match found {
+        Ok(Some(found)) => found,
         // A strict reader can reject the prefix before reading all
         // operands. Preserve the general reader's error precedence.
         Err(_) if strict => return Ok(None),
-        other => return other,
+        Ok(None) => return Ok(None),
+        Err(e) => return Err(e),
     };
     let allowed = memory_lock(h.code, h.layout, source.get(h.offset as usize + 1));
     if strict && !allowed {
@@ -298,7 +327,43 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
     h.offset += 1;
     h.len += 1;
-    Ok(Some(h))
+    Ok(Some((h, rex, mr)))
+}
+
+/// `F3 [REX] 0F B8, BC or BD` in a complete long-mode window: POPCNT, and
+/// TZCNT or LZCNT where the profile selects them over BSF and BSR with an
+/// ignored repeat prefix. A profile without the feature keeps the general
+/// reader, which owns the repeat hint and availability. The head, the REX
+/// byte or zero and the ModRM byte.
+#[inline(always)]
+pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
+    if w[0] != 0xf3 || p.extensions_hi & (HISTORICAL | KNC) != 0 {
+        return None;
+    }
+    let rex = if w[1] & 0xf0 == 0x40 { w[1] } else { 0 };
+    let at = 2 + usize::from(rex != 0);
+    if w[at - 1] != 0x0f {
+        return None;
+    }
+    let op = match w[at] {
+        0xb8 if p.options & POPCNT != 0 => forms::POP_COUNT,
+        0xbc if p.options & BMI1 != 0 => forms::TRAILING,
+        0xbd if p.options & LZCNT != 0 => forms::LEADING,
+        _ => return None,
+    };
+    let mr = w[at + 1];
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let len = at + 1 + usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    let size = forms::integer_size(64, op, forms::NONE, false, rex & 8 != 0);
+    let head = Head {
+        code: forms::form_key(op, forms::NONE) | forms::size_bits(forms::size_tag(size)),
+        len: len as u8,
+        offset: at as u8,
+        flow: Flow::Next,
+        layout: Layout::RegRm,
+        modifiers: 0,
+    };
+    Some((head, rex, mr))
 }
 
 /// Return None only when the general reader must make the decision. For
@@ -388,7 +453,7 @@ fn recognize<T, const FULL: bool>(
             return Ok(None);
         }
         let g = (w.next(end)? >> 3) & 7;
-        e = &CACHE[usize::from(e.key) + usize::from(g)];
+        e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
         return Ok(None);

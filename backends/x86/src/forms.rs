@@ -323,13 +323,13 @@ pub(super) const fn size_bits(tag: u8) -> u32 {
 }
 
 #[inline(always)]
-pub(super) fn form_id(op: u16, g: u8, size: u8, subop: u8, mods: u64) -> u32 {
+pub(super) const fn form_id(op: u16, g: u8, size: u8, subop: u8, mods: u64) -> u32 {
     form_key(op, g)
         | size_bits(size_tag(size))
         | ((mods & APX_BITS) as u32) << 18
-        | u32::from(mods & PPX != 0) << 22
+        | ((mods & PPX != 0) as u32) << 22
         | (((mods & SCC) >> 28) as u32) << 23
-        | u32::from(subop) << 27
+        | (subop as u32) << 27
 }
 
 /// The extended opcode key keeps existing map-0F form IDs unchanged.
@@ -571,7 +571,7 @@ pub(super) struct Form {
     pub slots: [Slot; 3],
 }
 impl Form {
-    pub fn is_evex_vector(self) -> bool {
+    pub const fn is_evex_vector(self) -> bool {
         if self.op < 0x300 {
             return false;
         }

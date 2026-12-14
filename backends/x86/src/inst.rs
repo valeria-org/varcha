@@ -367,6 +367,9 @@ impl Inst {
         {
             return name;
         }
+        if let Some(name) = vector_name(self.code) {
+            return name;
+        }
         form_name(
             Profile::new(varcha_core::Target::X86, self.mode()),
             self.code,
@@ -571,6 +574,56 @@ impl Inst {
     /// All explicit operands followed by `Operand::None`.
     #[inline]
     pub fn operands(&self) -> [Operand<'static>; 5] {
+        use Operand::{Imm, Mem, Reg, Signed, Target};
+        const N: Operand<'static> = Operand::None;
+        // Common shapes, all kind fields at once: registers, one memory
+        // operand and at most one immediate. One dispatch replaces a
+        // dispatch per operand.
+        const R: u32 = REG;
+        const M: u32 = MEM;
+        const RR: u32 = REG | REG << 3;
+        const RM: u32 = REG | MEM << 3;
+        const MR: u32 = MEM | REG << 3;
+        const RI: u32 = REG | IMM << 3;
+        const RS: u32 = REG | SIGNED << 3;
+        const MI: u32 = MEM | IMM << 3;
+        const MS: u32 = MEM | SIGNED << 3;
+        const RRR: u32 = REG | REG << 3 | REG << 6;
+        const RRM: u32 = REG | REG << 3 | MEM << 6;
+        const RRI: u32 = REG | REG << 3 | IMM << 6;
+        const RMI: u32 = REG | MEM << 3 | IMM << 6;
+        const RRS: u32 = REG | REG << 3 | SIGNED << 6;
+        const RMS: u32 = REG | MEM << 3 | SIGNED << 6;
+        let s = |n| self.slot(n);
+        let m = || Mem(self.address(self.next_ip()));
+        // With one immediate, `imm` holds it whole.
+        let i = self.imm;
+        match self.meta & 0x7fff {
+            0 => [N; 5],
+            R => [Reg(s(0)), N, N, N, N],
+            M => [m(), N, N, N, N],
+            TARGET => [Target(self.disp), N, N, N, N],
+            IMM => [Imm(i), N, N, N, N],
+            SIGNED => [Signed(i as i64), N, N, N, N],
+            RR => [Reg(s(0)), Reg(s(1)), N, N, N],
+            RM => [Reg(s(0)), m(), N, N, N],
+            MR => [m(), Reg(s(0)), N, N, N],
+            RI => [Reg(s(0)), Imm(i), N, N, N],
+            RS => [Reg(s(0)), Signed(i as i64), N, N, N],
+            MI => [m(), Imm(i), N, N, N],
+            MS => [m(), Signed(i as i64), N, N, N],
+            RRR => [Reg(s(0)), Reg(s(1)), Reg(s(2)), N, N],
+            RRM => [Reg(s(0)), Reg(s(1)), m(), N, N],
+            RRI => [Reg(s(0)), Reg(s(1)), Imm(i), N, N],
+            RMI => [Reg(s(0)), m(), Imm(i), N, N],
+            RRS => [Reg(s(0)), Reg(s(1)), Signed(i as i64), N, N],
+            RMS => [Reg(s(0)), m(), Signed(i as i64), N, N],
+            _ => self.walk_operands(),
+        }
+    }
+
+    /// `operands` for any shape, one kind field at a time.
+    fn walk_operands(&self) -> [Operand<'static>; 5] {
         let mut out = [Operand::None; 5];
         let next_ip = self.next_ip();
         let mut regs = 0;
@@ -848,6 +901,32 @@ impl Packer {
     }
 }
 
+/// The name of a map 0F vector form ID straight from the shared recipe, as
+/// `forms::form` gives it, without the general form selection.
+#[inline]
+fn vector_name(code: u32) -> Option<&'static str> {
+    let op = crate::forms::key(code);
+    if code >> 22 != 0
+        || !matches!(op, 0x200..=0x3ff)
+        || !crate::vector::opcode(op as u8)
+        || crate::map1::contains(op)
+    {
+        return None;
+    }
+    let g = ((code >> 10) & 15) as u8;
+    let size = crate::forms::from_size_tag(((code >> 14) & 15) as u8);
+    crate::vector::form_0f(op, g, size, op >= 0x300)
+        .ok()
+        .filter(|f| f.id(code_modifiers(code)) == code)
+        .map(|f| f.name)
+}
+
+/// The EVEX bit of a form ID as a modifier, for rebuilding the ID.
+#[inline(always)]
+const fn code_modifiers(code: u32) -> u64 {
+    ((code >> 18) & 15) as u64
+}
+
 /// Mnemonic of the form `code` with `modifiers` under `profile`'s mode.
 /// Returns `None` when the ID does not name a form.
 pub fn form_name(profile: Profile, code: u32, modifiers: u64) -> Option<&'static str> {
@@ -870,6 +949,35 @@ mod tests {
     #[test]
     fn size() {
         assert_eq!(core::mem::size_of::<Inst>(), 48);
+    }
+
+    // The vector shortcut names exactly the forms `forms::form` names.
+    #[test]
+    fn vector_names_match_the_forms() {
+        let mut named = 0;
+        for op in 0x200..=0x3ffu16 {
+            for g in 0..16 {
+                for size in [8, 16, 32, 64] {
+                    for mods in [0, crate::EVEX, crate::REX2, crate::NF] {
+                        for addr in [16, 32, 64] {
+                            let f = crate::forms::form(op, g, size, addr, mods, 0);
+                            let code = crate::forms::form_id(op, g, size, 0, mods);
+                            let fast = vector_name(code);
+                            match f {
+                                Ok(f) if f.id(mods) == code => {
+                                    if let Some(name) = fast {
+                                        assert_eq!(name, f.name, "{op:03x} {g} {size}");
+                                        named += 1;
+                                    }
+                                }
+                                _ => assert_eq!(fast, None, "{op:03x} {g} {size} {mods}"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(named > 1000, "{named}");
     }
 
     // Every combination of up to five kinds, with distinct field values.

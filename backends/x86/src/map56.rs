@@ -5,8 +5,8 @@ use forms::{Form, Slot};
 
 pub(super) const M5: u16 = 0xe00;
 pub(super) const M6: u16 = 0xf00;
-pub(super) fn contains(op: u16) -> bool {
-    (M5..0x1000).contains(&op)
+pub(super) const fn contains(op: u16) -> bool {
+    op >= M5 && op < 0x1000
 }
 fn fma(op: u16) -> bool {
     matches!(op,0xf96..=0xf9f | 0xfa6..=0xfaf | 0xfb6..=0xfbf)
@@ -17,7 +17,7 @@ pub(super) fn complex(op: u16) -> bool {
 fn compare(op: u16) -> bool {
     matches!(op, 0xe2e | 0xe2f)
 }
-pub(super) fn gpr_rm(op: u16, pp: u8) -> bool {
+pub(super) const fn gpr_rm(op: u16, pp: u8) -> bool {
     op == 0xe2a || matches!(op, 0xe6e | 0xe7e) && pp == 1 || op == 0xe7b && pp == 2
 }
 pub(super) fn gpr_reg(op: u16, pp: u8) -> bool {

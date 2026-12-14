@@ -21,7 +21,7 @@ impl AvxInterleave {
         Self::fields(forms::key(i.code), ((i.code >> 10) & 15) as u8)
     }
 
-    fn fields(op: u16, g: u8) -> Option<Self> {
+    const fn fields(op: u16, g: u8) -> Option<Self> {
         Some(match (op, g) {
             (0xf60, 1) => Self::LowBytes,
             (0xf61, 1) => Self::LowWords,
@@ -64,7 +64,7 @@ impl AvxInterleave {
     }
 }
 
-pub(crate) fn contains(op: u16, g: u8) -> bool {
+pub(crate) const fn contains(op: u16, g: u8) -> bool {
     AvxInterleave::fields(op, g).is_some()
 }
 

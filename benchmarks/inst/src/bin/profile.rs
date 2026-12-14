@@ -68,4 +68,21 @@ fn main() {
     for (m, (c, a, s, ex)) in v.iter().take(top) {
         println!("{m},{c},{:.2},{:.1},{:.1},{:02x?}", a / n, a / *c as f64, s / *c as f64, ex);
     }
+    // With PROFILE_SLOW=NS, also group the instructions slower than NS by
+    // mnemonic and leading bytes up to the opcode, to find slow paths.
+    if let Some(limit) = std::env::var("PROFILE_SLOW").ok().and_then(|s| s.parse::<f64>().ok()) {
+        let mut slow: std::collections::BTreeMap<(String, Vec<u8>), (usize, f64)> = Default::default();
+        for r in rows.iter().filter(|r| r.0 > limit) {
+            let lead = r.2[..r.2.len().min(3)].to_vec();
+            let e = slow.entry((r.3.to_string(), lead)).or_insert((0, 0.0));
+            e.0 += 1;
+            e.1 += r.0;
+        }
+        let mut v: Vec<_> = slow.into_iter().collect();
+        v.sort_by(|a, b| b.1.1.partial_cmp(&a.1.1).unwrap());
+        println!("slow,count,share_inst_ns,mean_inst,lead");
+        for ((m, lead), (c, a)) in v.iter().take(top) {
+            println!("{m},{c},{:.3},{:.1},{lead:02x?}", a / n, a / *c as f64);
+        }
+    }
 }

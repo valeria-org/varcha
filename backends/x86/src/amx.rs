@@ -8,7 +8,7 @@ pub(super) const BASE: u16 = 0xc00;
 pub(super) fn contains(op: u16) -> bool {
     (BASE..BASE + 0x100).contains(&op)
 }
-pub(super) fn map2(op: u16) -> bool {
+pub(super) const fn map2(op: u16) -> bool {
     matches!(
         op,
         0x748..=0x74b | 0x75c | 0x75e | 0x75f | 0x76b | 0x76c | 0x76e | 0x76f

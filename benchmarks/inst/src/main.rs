@@ -234,6 +234,18 @@ fn inst_kinds(s: &Stream) -> u64 {
     sum
 }
 
+// The cursor, then the mnemonic of every record.
+fn inst_name(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()) ^ v.mnemonic().len() as u64);
+        black_box(&v);
+    }
+    sum
+}
+
 fn inst_operands(s: &Stream) -> u64 {
     let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
@@ -390,7 +402,8 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 16] = [
+    let jobs: [(&str, Job); 17] = [
+        ("inst+name", inst_name),
         ("inst-widths", inst_widths),
         ("stream", stream_records),
         ("visit", visit),
@@ -408,6 +421,11 @@ fn main() {
         ("inst+ops", inst_operands),
         ("full", full),
     ];
+    // `VARCHA_BENCH_JOBS` restricts the timed jobs to a comma-separated list.
+    let only_jobs = std::env::var("VARCHA_BENCH_JOBS").ok();
+    let selected: Vec<usize> = (0..jobs.len())
+        .filter(|j| only_jobs.as_ref().is_none_or(|o| o.split(',').any(|x| x == jobs[*j].0)))
+        .collect();
     println!("stream,engine,median_ns,min_ns,max_ns");
     for s in &streams {
         let n = s.widths.len();
@@ -415,8 +433,8 @@ fn main() {
         let mut samples = vec![Vec::new(); jobs.len()];
         for round in 0..rounds {
             // Rotate and alternate the order so drift affects every engine.
-            let mut order: Vec<usize> = (0..jobs.len()).collect();
-            order.rotate_left(round % jobs.len());
+            let mut order = selected.clone();
+            order.rotate_left(round % selected.len());
             if round % 2 == 1 {
                 order.reverse();
             }
@@ -432,7 +450,8 @@ fn main() {
                 samples[j].push(t.elapsed().as_nanos() as f64 / (reps * n) as f64);
             }
         }
-        for (j, (name, _)) in jobs.iter().enumerate() {
+        for &j in &selected {
+            let name = jobs[j].0;
             let v = &mut samples[j];
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
             println!("{},{},{:.2},{:.2},{:.2}", s.name, name, v[v.len() / 2], v[0], v[v.len() - 1]);

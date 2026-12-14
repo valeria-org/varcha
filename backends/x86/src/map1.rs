@@ -3,19 +3,19 @@
 use super::*;
 use forms::{Form, Slot};
 
-pub(super) fn contains(op: u16) -> bool {
+pub(super) const fn contains(op: u16) -> bool {
     matches!(op,0x312|0x313|0x316|0x317|0x32a..=0x32d|0x36e|0x371..=0x373|0x378..=0x37b|0x37e|0x3c2|0x3c4..=0x3c6|0x3d6|0x3e7)
 }
-pub(super) fn shift(op: u16) -> bool {
+pub(super) const fn shift(op: u16) -> bool {
     matches!(op, 0x371..=0x373)
 }
-pub(super) fn tail(op: u16) -> bool {
+pub(super) const fn tail(op: u16) -> bool {
     matches!(op, 0x3c2 | 0x3c4 | 0x3c6)
 }
-pub(super) fn gpr_rm(op: u16, pp: u8) -> bool {
+pub(super) const fn gpr_rm(op: u16, pp: u8) -> bool {
     matches!(op, 0x32a | 0x36e | 0x3c4) || op == 0x37b && pp >= 2 || op == 0x37e && pp == 1
 }
-pub(super) fn gpr_reg(op: u16, pp: u8) -> bool {
+pub(super) const fn gpr_reg(op: u16, pp: u8) -> bool {
     matches!(op, 0x32c | 0x32d | 0x3c5) || matches!(op, 0x378 | 0x379) && pp >= 2
 }
 fn has_gpr(op: u16, g: u8) -> bool {

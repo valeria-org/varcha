@@ -63,9 +63,12 @@ pub(super) const CMPXADD: [&str; 16] = [
 pub(super) fn scalar_vex(op: u16) -> bool {
     (0x500..0x600).contains(&op)
 }
-pub(super) fn promoted_key(op: u16) -> Option<u16> {
-    matches!(op,0x390..=0x393|0x7e0..=0x7ef|0x7f2|0x7f3|0x7f5..=0x7f7|0xbf0)
-        .then_some(0x500 | (op & 255))
+pub(super) const fn promoted_key(op: u16) -> Option<u16> {
+    if matches!(op,0x390..=0x393|0x7e0..=0x7ef|0x7f2|0x7f3|0x7f5..=0x7f7|0xbf0) {
+        Some(0x500 | (op & 255))
+    } else {
+        None
+    }
 }
 /// Legacy 0F38 and APX map 4 use different opcode bytes and mandatory
 /// prefixes. Normalize the pair before selecting slots, CPUID and effects.
@@ -166,7 +169,7 @@ pub(super) fn promoted_group(op: u16, pp: u8, w: bool, mr: u8) -> Result<u8> {
         _ => Err(Error::Invalid),
     }
 }
-pub(super) fn vector_gpr_rm(op: u16, pp: u8) -> bool {
+pub(super) const fn vector_gpr_rm(op: u16, pp: u8) -> bool {
     map1::gpr_rm(op, pp)
         || map56::gpr_rm(op, pp)
         || map3a::contains(op) && map3a::gpr_rm(op as u8)

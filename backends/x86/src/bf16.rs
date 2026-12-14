@@ -12,7 +12,7 @@ enum Shape {
     Class,
 }
 
-fn recipe(op: u16, group: u8) -> Option<(&'static str, Shape)> {
+const fn recipe(op: u16, group: u8) -> Option<(&'static str, Shape)> {
     use Shape::*;
     Some(match (op, group) {
         // EVEX.66.MAP5.W0
@@ -51,14 +51,16 @@ fn recipe(op: u16, group: u8) -> Option<(&'static str, Shape)> {
     })
 }
 
-pub(super) fn contains(op: u16, group: u8) -> bool {
+pub(super) const fn contains(op: u16, group: u8) -> bool {
     recipe(op, group).is_some()
 }
 
 /// Called after the appropriate map has checked the encoded vector length.
-pub(super) fn form(op: u16, g: u8, size: u8) -> Option<Form> {
+pub(super) const fn form(op: u16, g: u8, size: u8) -> Option<Form> {
     use Slot::*;
-    let (name, shape) = recipe(op, g)?;
+    let Some((name, shape)) = recipe(op, g) else {
+        return None;
+    };
     let slots = match shape {
         Shape::Unary => [Reg(size), Rm(size), Empty],
         Shape::Binary => [Reg(size), VSource, Rm(size)],
