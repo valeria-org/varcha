@@ -219,6 +219,8 @@ A final paired run of `6d43f0f` (A) against `10b5a9c` (B), pinned to performance
 | inv-sve | 234.01 | 154.83 | 85.33 | 129.72 | 339.22 | 1.78–1.82 | 1.19–1.20 | 0.66–0.66 | 0.25–0.25 |
 | inv-sme | 261.31 | 170.11 | 102.61 | 157.72 | 428.89 | 1.64–1.70 | 1.06–1.08 | 0.65–0.65 | 0.24–0.24 |
 
+A single confirmation run of the merged build `5ef5964` on the same core, seven rounds of at least 300,000 words at a load of 3.4 ([raw output](results/printing/merged-5ef5964.txt)), agrees: `record+print` is 0.47–0.83× `farm+print` and 0.12–0.28× LLVM on all ten streams, and `print` is 0.85–0.98× `farm+print` on six streams and 1.07–1.59× on Clang SVE2 and SME2 and the SVE and SME inventories.
+
 The fARM64 medians of the two builds differed by up to 9% on the mixed, simd and Clang SVE2 streams (the reference code moves between builds), and by at most 3% elsewhere; each ratio uses its own run. Decoding did not change: the compact view is 0.47–0.95 of `farm` and the owned record 0.47–0.92, as before this round.
 
 | Instructions per word (branch misses) | backend | isolated | mixed | simd | sve | sme | inv-base | inv-simd | inv-sve | inv-sme |
@@ -235,7 +237,7 @@ The gate row for formatting is now `record+print`, as C4 times the x86 packed-re
 * **rustbox**: decoding is below fARM64 on all ten streams (0.47–0.95) and `record+print` is below fARM64's decoding and printing on all ten, 0.47–0.84, with the Clang SME2 stream closest; it is 0.12–0.28 of LLVM. Capstone, not rerun, printed at 700–1,004 ns in the first round. C5 passes on this host. `print` is below fARM64 on six streams (0.84–0.99) and above it on the Clang SVE2 and SME2 streams and the SVE and SME inventories (1.06–1.62).
 * **Windows** (i5-9600KF): not measured; it needs a run with `record+print`. Varcha executes fewer instructions than fARM64 on seven streams (0.67–0.95 of its count), and 5–10% more on the base, SIMD and SVE inventories, where it mispredicts about half as many branches (3.3–4.6 against 7.2–10.4 per word). Skylake retires fewer instructions per cycle than Lion Cove, so those three streams carry the smallest margin there.
 
-C5 stays Partial in [STATUS.md](../../../STATUS.md) until Windows is measured; this round does not edit it.
+C5 stays Partial in [STATUS.md](../../../STATUS.md) until Windows is measured.
 
 ## Results, 14 December 2026, third round
 

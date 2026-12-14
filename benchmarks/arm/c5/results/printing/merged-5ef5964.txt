@@ -1,0 +1,55 @@
+# label=c5-confirm-5ef5964 core=5 start=2026-12-14T19:23:30+01:00 load_before=3.40 5.12 11.11 3/1708 2834176 waited=0s
+# mhz_core=5126689
+# cmd=env VARCHA_C5_JOBS=print,record+print,farm+print,llvm ./c5-main-5ef5964 target/a64-oracle/a64 7 300000
+backend: 147934 words, SHA-256 9da1295e0df51baa67bdc52086c2decf7407855a91bbbbda6bd36137f383542e, all engines accept every word, Varcha text equals LLVM's on 113907
+isolated: 90536 words, SHA-256 5d1076add62a75e681a8d5697bc3c0b98c1a2e0effa6bd68a65b915ed3ce803c, all engines accept every word, Varcha text equals LLVM's on 70522
+mixed: 454 words, SHA-256 3de8cf3e67e7164133a42d05841728a9c2c904dd31085c9c00721557b279ce77, all engines accept every word, Varcha text equals LLVM's on 389
+simd: 290 words, SHA-256 62422ec9d27ad7a6f9d4db7114243df89e0dec19ce27a596ad3d988c673c6d79, all engines accept every word, Varcha text equals LLVM's on 249
+sve: 888 words, SHA-256 10dae91cb7a9944f8a170f88502a9a0b6cc346cab5c47a5ca97213e05d4d98a4, all engines accept every word, Varcha text equals LLVM's on 687
+sme: 260 words, SHA-256 1fb527c1f5b1de7e7a8bf7d1ec6e4ae411e3a2377f1e6840ba779a67947cf858, all engines accept every word, Varcha text equals LLVM's on 200
+inv-base: 13098 words, SHA-256 0231fcceeca69358ef1ece2a7113d8b641fa0f8a56615c9200e7ff639eea069d, all engines accept every word (candidates rejected by Varcha 0, fARM64 30, LLVM 122), Varcha text equals LLVM's on 9988
+inv-simd: 8647 words, SHA-256 384c802be521d630a2852ca92ed0592a796c7e3e624623bc9722b878554a009d, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 48), Varcha text equals LLVM's on 8427
+inv-sve: 14485 words, SHA-256 f12fe34208953a1419a551a6f2e0ce8d76645c725157ff331f4b70cfcb37b576, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 261), Varcha text equals LLVM's on 10295
+inv-sme: 9611 words, SHA-256 d6e5abe8d876c0deb96085cfe6de14dbff750bb1da0695c9b246984498fd57e5, all engines accept every word (candidates rejected by Varcha 0, fARM64 22, LLVM 57), Varcha text equals LLVM's on 1768
+stream,engine,median_ns,min_ns,max_ns
+backend,print,47.37,47.27,47.57
+backend,record+print,29.12,28.91,29.22
+backend,farm+print,51.67,51.54,51.90
+backend,llvm,186.69,186.46,186.81
+isolated,print,47.10,47.02,47.29
+isolated,record+print,28.83,28.71,28.86
+isolated,farm+print,50.73,50.50,50.83
+isolated,llvm,186.29,186.04,187.02
+mixed,print,44.41,44.21,44.90
+mixed,record+print,23.85,23.59,24.27
+mixed,farm+print,50.26,49.97,50.71
+mixed,llvm,191.06,190.62,191.28
+simd,print,45.70,45.10,45.81
+simd,record+print,26.53,26.33,26.79
+simd,farm+print,46.75,46.19,47.07
+simd,llvm,192.97,192.62,194.25
+sve,print,62.41,62.24,62.46
+sve,record+print,32.95,32.91,33.08
+sve,farm+print,55.78,55.58,56.00
+sve,llvm,199.40,198.92,200.86
+sme,print,77.86,77.66,77.96
+sme,record+print,40.47,40.36,40.64
+sme,farm+print,48.91,48.45,49.17
+sme,llvm,209.08,207.61,209.79
+inv-base,print,87.66,87.63,88.04
+inv-base,record+print,78.76,78.41,78.90
+inv-base,farm+print,97.74,97.15,97.84
+inv-base,llvm,280.15,279.54,280.75
+inv-simd,print,73.80,73.60,74.14
+inv-simd,record+print,62.85,62.61,63.22
+inv-simd,farm+print,87.04,86.69,87.43
+inv-simd,llvm,260.84,260.52,261.01
+inv-sve,print,155.12,154.90,155.43
+inv-sve,record+print,85.56,85.24,86.20
+inv-sve,farm+print,129.99,129.50,130.41
+inv-sve,llvm,338.91,337.72,339.88
+inv-sme,print,170.10,169.81,171.16
+inv-sme,record+print,102.23,102.09,102.40
+inv-sme,farm+print,158.38,158.10,159.15
+inv-sme,llvm,428.53,427.78,430.92
+# end=2026-12-14T19:23:41+01:00 rc=0 load_after=3.31 5.01 10.98 3/1682 2834309
