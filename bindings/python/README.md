@@ -581,6 +581,29 @@ moved = relocate([CodeBlock(p, bytes.fromhex("90eb00c3"), 0x1000, 0x2000)])
 assert moved.data.hex() == "90eb00c3" and moved.mappings[1].source_ip == 0x1001
 ```
 
+## Bind absolute x86 addresses
+
+A reference can also bind a label to an absolute memory address, an address immediate or a far-pointer offset, which yields one `FieldKind.ABSOLUTE` fixup. `X86Assembler.emit_reference(name, *args, operand=, label=, flags=)` selects by name and binds one operand. `Instruction.x86_address_operand(k)` returns the `X86Address` an operand holds, or `None`. `x86_set_address(k, address)` stores one, and `x86_address_span(fields, k)` finds its bytes. In moved code a RIP- or EIP-relative target, or an absolute address in the code segment, that names a moved instruction start follows it. Immediates and far pointers stay. See the [x86 block guide](../../backends/x86/BLOCKS.md#binding-an-absolute-address).
+
+```python
+from varcha import (CodeBlock, Memory, Profile, Target, X86Address, X86AddressField,
+                    X86Assembler, decode, relocate, x86_gpr)
+
+p = Profile.named(Target.X86, "x86-32")
+a = X86Assembler(p)
+table = a.label()
+a.emit_reference("mov", x86_gpr(3, 32), Memory(width=32), operand=1, label=table)
+a.bind(table)
+a.data(bytes(4))
+image = a.assemble(0x401000)
+assert image.data.hex() == "8b1d0610400000000000"
+load = decode(p, image.data[:6], 0x401000)
+assert load.x86_address_operand(1) == X86Address(X86AddressField.MEMORY, 0x401006)
+x = Profile.default(Target.X86)
+moved = relocate([CodeBlock(x, bytes.fromhex("90eb7f8b05f7ffffff90"), 0x1000, 0x2000)])
+assert moved.data.hex() == "90e97cf0ffff8b05f4ffffff90"
+```
+
 ## A64 memory copy and set
 
 Use `arm_mops_named` for a mnemonic or `arm_mops_from_code` for a form key. Each of the 132 editable templates in `arm_mops_examples()` carries the minimum profile masks. The 44 prologue forms build complete operations. For example, copy with an unprivileged read and a non-temporal write.

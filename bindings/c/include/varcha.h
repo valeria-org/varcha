@@ -2183,8 +2183,41 @@ int32_t va_encode(const va_instruction *instruction,uint64_t ip,uint8_t *out,siz
    Success clears all source pointers and lengths. A64 keeps origin.ip for
    address validation, x86 uses zero. Failure leaves out unchanged. */
 int32_t va_exact(const va_instruction *instruction,va_instruction *out);
+/* x86 operands that hold an absolute address a reference can bind to a
+   label, as Rust x86::AddressField and x86::address_operand.
+   VA_X86_ADDRESS_FIELD_MEMORY is memory without base, index or has_target:
+   a ModRM disp16 or disp32 address or the moffs of an accumulator MOV,
+   reduced to the address size. VA_X86_ADDRESS_FIELD_IMMEDIATE is an
+   immediate that fills an immediate field of the checked form, as the
+   operand-size value it supplies. The trailing control byte of 0F 3A, XOP,
+   3DNow! and Knights Corner forms and the implicit count of a shift by one
+   fill none. VA_X86_ADDRESS_FIELD_FAR_OFFSET is the offset of a direct far
+   JMP or CALL pointer. Every other operand, direct and IP-relative targets
+   included, returns VA_OPERAND, and other targets VA_UNSUPPORTED. These
+   calls read the record's current fields, edits included. */
+enum va_x86_address_field {VA_X86_ADDRESS_FIELD_MEMORY=1,VA_X86_ADDRESS_FIELD_IMMEDIATE,
+                           VA_X86_ADDRESS_FIELD_FAR_OFFSET};
+typedef struct { uint64_t address; uint8_t field,reserved[7]; } va_x86_address;
+int32_t va_x86_address_operand(const va_instruction *view,size_t operand,va_x86_address *out);
+/* Store address in such an operand, as x86::set_address. VA_RANGE means the
+   field cannot hold it: a memory address beyond the address size, an
+   immediate beyond its zero- or sign-extended field, or a far offset beyond
+   16 or 32 bits. A sign-extended immediate takes the operand-size value, so
+   0xffffff80 fits a byte of a 32-bit operation. A 64-bit ModRM address must
+   also sign-extend from 32 bits, which va_encode and layout check. A far
+   pointer keeps its selector. Set both size fields first. The result keeps
+   the input's source span and origin as layout provenance. out may be the
+   input record. */
+int32_t va_x86_set_address(const va_instruction *view,size_t operand,uint64_t address,
+                           va_instruction *out);
+/* The bytes of such an operand within its encoding, as x86::address_span,
+   from the field summary of the same encoding (va_x86_scan_fields or
+   va_x86_encode_fields). A far pointer's span covers its offset alone. */
+int32_t va_x86_address_span(const va_instruction *view,const va_x86_field_summary *fields,
+                            size_t operand,uint8_t *offset,uint8_t *len);
 /* Check an item before appending it to a typed block. A reference needs a
-   target or memory with has_target. Alignment must be a nonzero power of two.
+   target, memory with has_target or, on x86, an operand that
+   va_x86_address_operand accepts. Alignment must be a nonzero power of two.
    Encoding, label resolution and final displacement checks occur at layout.
    Point the item at a va_exact result to omit the original source mapping. */
 int32_t va_check_item(va_profile profile,const va_item *item);

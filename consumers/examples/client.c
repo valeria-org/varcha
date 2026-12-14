@@ -725,6 +725,331 @@ static int check_relocate(void) {
     CHECK(!va_relocate(NULL,0,NULL,0,NULL,0,&result,NULL,NULL,0) && !result.size && !result.mappings);
     return 0;
 }
+static int select_x86(va_profile p, const char *mnemonic, const va_operand *args, size_t count,
+                      uint32_t flags, va_instruction *out) {
+    va_name name={(const uint8_t*)mnemonic,strlen(mnemonic)};
+    out->size=sizeof(*out);
+    return va_x86_select(p,name,args,count,flags,out);
+}
+static va_operand absolute_memory(uint16_t width) {
+    va_operand m;
+    memset(&m,0,sizeof(m));
+    m.kind=VA_MEM;
+    m.width=width;
+    return m;
+}
+static va_operand immediate(uint64_t value) {
+    va_operand m;
+    memset(&m,0,sizeof(m));
+    m.kind=VA_IMM;
+    m.value=value;
+    return m;
+}
+/* Lay out ref at base with operand slot bound to a label on the NOP after
+   it. The only fixup is absolute and holds the label's address, the output
+   decodes to the same address in the same bytes, and the mapping keeps a
+   decoded instruction's source span. */
+static int bound_absolute(va_profile p, const va_instruction *ref, uint32_t slot, uint64_t base,
+                          uint8_t kind, uint8_t len, size_t source_len) {
+    static const uint8_t nop=0x90;
+    va_item items[3];
+    va_block block={base,items,3};
+    va_mapping map[3];
+    va_result result;
+    va_record records[8];
+    va_layout_options opts;
+    uint8_t out[32];
+    memset(items,0,sizeof(items));
+    memset(&opts,0,sizeof(opts));
+    items[0].kind=VA_REFERENCE;
+    items[0].instruction=ref;
+    items[0].operand=slot;
+    items[0].label=7;
+    items[1].kind=VA_BIND;
+    items[1].label=7;
+    items[2].kind=VA_DATA;
+    items[2].data=&nop;
+    items[2].len=1;
+    CHECK(!va_check_item(p,&items[0]));
+    opts.size=sizeof(opts);
+    opts.branches=VA_WIDEN;
+    opts.records=records;
+    opts.record_capacity=8;
+    CHECK(!va_layout_ex(&block,1,map,3,out,sizeof(out),&result,&opts));
+    CHECK(map[0].source_len==source_len && (!source_len || map[0].source_ip==0x1000));
+    const uint64_t mask=p.mode==64 ? UINT64_MAX : (UINT64_C(1)<<p.mode)-1;
+    const va_record *f=NULL;
+    for (size_t k=0; k<opts.record_count; ++k) {
+        if (records[k].kind<VA_FIELD_RELATIVE) continue;
+        CHECK(!f);
+        f=&records[k];
+    }
+    CHECK(f && f->kind==VA_FIELD_ABSOLUTE && f->has_label && f->label==7 && !f->statement &&
+          !f->ip && !f->address_bits && f->target==(map[1].ip&mask) && f->len==len);
+    /* The field holds the address little-endian. */
+    uint64_t stored=0;
+    for (size_t k=0; k<f->len; ++k) stored|=(uint64_t)out[f->offset+k]<<(8*k);
+    CHECK(stored==(f->len==8 ? f->target : f->target&((UINT64_C(1)<<(8*f->len))-1)));
+    va_instruction moved;
+    va_x86_address a;
+    va_x86_field_summary fields;
+    va_cursor at={0};
+    size_t written=0, needed=0;
+    uint8_t offset=0, field_len=0;
+    at.ip=base;
+    moved.size=sizeof(moved);
+    CHECK(!va_step(p,out,map[0].len,1,&at,&moved,&needed));
+    CHECK(!va_x86_address_operand(&moved,slot,&a) && a.field==kind && a.address==f->target);
+    memset(&at,0,sizeof(at));
+    at.ip=base;
+    CHECK(!va_x86_scan_fields(p,out,map[0].len,1,&at,&fields,sizeof(fields),1,&written,&needed) &&
+          written==1);
+    CHECK(!va_x86_address_span(&moved,&fields,slot,&offset,&field_len) &&
+          map[0].offset+offset==f->offset && field_len==f->len);
+    return 0;
+}
+/* Bind the selected instruction, then the same instruction decoded at
+   0x1000 and moved to another base, which keeps its source span. */
+static int bound_twice(va_profile p, const va_instruction *selected, uint32_t slot, uint8_t kind,
+                       uint8_t len) {
+    uint8_t wire[16];
+    size_t n=0, needed=0;
+    va_instruction decoded;
+    va_cursor at={0};
+    CHECK(!bound_absolute(p,selected,slot,0x200,kind,len,0));
+    CHECK(!va_encode(selected,0x1000,wire,sizeof(wire),&n));
+    at.ip=0x1000;
+    decoded.size=sizeof(decoded);
+    CHECK(!va_step(p,wire,n,1,&at,&decoded,&needed) && decoded.len==n);
+    CHECK(!bound_absolute(p,&decoded,slot,0x3000,kind,len,n));
+    return 0;
+}
+typedef struct { uint8_t bytes[64]; size_t size; va_record records[32]; size_t count; } moved_code;
+/* Move code from ip to base with va_relocate. An implicitly moved address
+   adds no fixup, so no record is absolute. */
+static int relocated(va_profile p, const uint8_t *code, size_t len, uint64_t ip, uint64_t base,
+                     moved_code *m) {
+    va_code_block s={p,code,len,ip,base};
+    va_mapping map[16];
+    va_result result;
+    va_layout_options opts;
+    memset(&opts,0,sizeof(opts));
+    opts.size=sizeof(opts);
+    opts.branches=VA_WIDEN;
+    opts.records=m->records;
+    opts.record_capacity=32;
+    int rc=va_relocate(&s,1,map,16,m->bytes,sizeof(m->bytes),&result,&opts,NULL,0);
+    if (rc) return rc;
+    m->size=result.size;
+    m->count=opts.record_count;
+    for (size_t k=0; k<m->count; ++k)
+        if (m->records[k].kind==VA_FIELD_ABSOLUTE) return -1;
+    return 0;
+}
+#define MOVED(p,code,ip,base,expected) \
+    (!relocated(p,(const uint8_t*)code,sizeof(code)-1,ip,base,&m) && m.size==sizeof(expected)-1 && \
+     !memcmp(m.bytes,expected,m.size))
+/* Absolute data addresses, address immediates and far-pointer offsets as
+   layout fields in 16-, 32- and 64-bit code, and the data addresses of
+   moved code. */
+static int check_absolute_references(void) {
+    va_profile x, p16, p32, arm;
+    CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
+    p16=p32=x;
+    p16.mode=16;
+    p32.mode=32;
+    va_instruction i, made;
+    va_operand args[2], reg;
+    va_x86_address a;
+    va_x86_field_summary fields;
+    va_cursor at={0};
+    uint8_t out[16], offset=0, len=0;
+    size_t n=0;
+    i.size=made.size=sizeof(i);
+    /* Each kind in each mode, through the C equivalent of emit_reference:
+       select by name, then a VA_REFERENCE item. */
+    CHECK(!va_x86_gpr(3,16,&args[0]));
+    args[1]=absolute_memory(16);
+    CHECK(!select_x86(p16,"mov",args,2,0,&made) && !bound_twice(p16,&made,1,VA_X86_ADDRESS_FIELD_MEMORY,2));
+    CHECK(!va_x86_gpr(0,16,&args[0]));
+    CHECK(!va_x86_mov_moffs(p16,16,&args[0],&args[1],&made) &&
+          !bound_twice(p16,&made,1,VA_X86_ADDRESS_FIELD_MEMORY,2));
+    args[1]=immediate(0);
+    CHECK(!select_x86(p16,"mov",args,2,0,&made) && !bound_twice(p16,&made,1,VA_X86_ADDRESS_FIELD_IMMEDIATE,2));
+    args[0]=immediate(UINT64_C(0x1234)<<16);
+    CHECK(!select_x86(p16,"ljmp",args,1,VA_X86_BRANCH16,&made) &&
+          !bound_twice(p16,&made,0,VA_X86_ADDRESS_FIELD_FAR_OFFSET,2));
+    CHECK(!va_x86_gpr(3,32,&args[0]));
+    args[1]=absolute_memory(32);
+    CHECK(!select_x86(p32,"mov",args,2,0,&made) && !bound_twice(p32,&made,1,VA_X86_ADDRESS_FIELD_MEMORY,4));
+    args[0]=immediate(0);
+    CHECK(!select_x86(p32,"push",args,1,VA_X86_FULL_IMMEDIATE,&made) &&
+          !bound_twice(p32,&made,0,VA_X86_ADDRESS_FIELD_IMMEDIATE,4));
+    args[0]=immediate(UINT64_C(0x1234)<<32);
+    CHECK(!select_x86(p32,"lcall",args,1,VA_X86_BRANCH32,&made) &&
+          !bound_twice(p32,&made,0,VA_X86_ADDRESS_FIELD_FAR_OFFSET,4));
+    CHECK(!va_x86_gpr(3,32,&args[0]));
+    args[1]=absolute_memory(32);
+    CHECK(!select_x86(x,"mov",args,2,0,&made) && !bound_twice(x,&made,1,VA_X86_ADDRESS_FIELD_MEMORY,4));
+    CHECK(!va_x86_gpr(0,64,&args[0]));
+    args[1]=absolute_memory(64);
+    CHECK(!va_x86_mov_moffs(x,64,&args[0],&args[1],&made) &&
+          !bound_twice(x,&made,1,VA_X86_ADDRESS_FIELD_MEMORY,8));
+    args[1]=immediate(0);
+    CHECK(!select_x86(x,"mov",args,2,VA_X86_FULL_IMMEDIATE,&made) &&
+          !bound_twice(x,&made,1,VA_X86_ADDRESS_FIELD_IMMEDIATE,8));
+    /* Long mode has no direct far pointer. */
+    args[0]=immediate(UINT64_C(0x1234)<<32);
+    CHECK(select_x86(x,"ljmp",args,1,VA_X86_BRANCH32,&made)!=VA_OK);
+
+    /* The field accepts only addresses it can hold. */
+    {
+        va_item items[3];
+        va_block block={0x100,items,3};
+        va_mapping map[3];
+        va_result result;
+        va_layout_options opts;
+        va_record records[8];
+        va_symbol high={9,0x10000};
+        CHECK(!va_x86_gpr(3,16,&args[0]));
+        args[1]=absolute_memory(16);
+        CHECK(!select_x86(p16,"mov",args,2,0,&made));
+        memset(items,0,sizeof(items));
+        memset(&opts,0,sizeof(opts));
+        items[0].kind=VA_REFERENCE;
+        items[0].instruction=&made;
+        items[0].operand=1;
+        items[0].label=9;
+        items[1].kind=VA_INSTRUCTION;
+        items[1].instruction=&made;
+        items[2].kind=VA_INSTRUCTION;
+        items[2].instruction=&made;
+        opts.size=sizeof(opts);
+        opts.branches=VA_WIDEN;
+        opts.symbols=&high;
+        opts.symbol_count=1;
+        opts.records=records;
+        opts.record_capacity=8;
+        CHECK(va_layout_ex(&block,1,map,3,out,sizeof(out),&result,&opts)==VA_RANGE && !result.statement);
+        high.address=0xffff;
+        CHECK(!va_layout_ex(&block,1,map,3,out,sizeof(out),&result,&opts) && result.size==12 &&
+              out[2]==0xff && out[3]==0xff);
+    }
+
+    /* Operands that hold no address. */
+    {
+        const uint8_t shl1[]={0xd1,0xe0}, shl5[]={0xc1,0xe0,5}, rip[]={0x8b,0x05,0,0,0,0},
+                      based[]={0x8b,0x03}, round[]={0x66,0x0f,0x3a,0x08,0xc1,0};
+        CHECK(!va_step(x,shl1,sizeof(shl1),1,&at,&i,&n) && va_x86_address_operand(&i,0,&a)==VA_OPERAND &&
+              va_x86_address_operand(&i,1,&a)==VA_OPERAND && va_x86_address_operand(&i,5,&a)==VA_OPERAND);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,shl5,sizeof(shl5),1,&at,&i,&n) && !va_x86_address_operand(&i,1,&a) &&
+              a.field==VA_X86_ADDRESS_FIELD_IMMEDIATE && a.address==5);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,rip,sizeof(rip),1,&at,&i,&n) && va_x86_address_operand(&i,1,&a)==VA_OPERAND);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,based,sizeof(based),1,&at,&i,&n) && va_x86_address_operand(&i,1,&a)==VA_OPERAND);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,round,sizeof(round),1,&at,&i,&n) && va_x86_address_operand(&i,2,&a)==VA_OPERAND);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(arm,(const uint8_t*)"\x1f\x20\x03\xd5",4,1,&at,&i,&n) &&
+              va_x86_address_operand(&i,0,&a)==VA_UNSUPPORTED);
+        CHECK(va_x86_address_operand(NULL,0,&a)==VA_ARGUMENT && va_x86_address_operand(&i,0,NULL)==VA_ARGUMENT);
+    }
+
+    /* Store an address, query its field and find its bytes. */
+    {
+        const uint8_t load[]={0xa1,0x05,0x10,0x40,0}, push8[]={0x6a,0}, far[]={0xea,0,0,0,0,0x34,0x12},
+                      wide[]={0x8b,0x04,0x25,0,0,0,0};
+        memset(&at,0,sizeof(at));
+        at.ip=0x401000;
+        CHECK(!va_step(p32,load,sizeof(load),1,&at,&i,&n) && !va_x86_address_operand(&i,1,&a) &&
+              a.field==VA_X86_ADDRESS_FIELD_MEMORY && a.address==0x401005 && !a.reserved[0]);
+        CHECK(!va_x86_set_address(&i,1,0x500005,&made) && made.len==sizeof(load) &&
+              made.origin.ip==0x401000 && !va_x86_address_operand(&made,1,&a) && a.address==0x500005);
+        CHECK(!va_x86_encode_fields(&made,0x401000,out,sizeof(out),&n,&fields) && n==5 &&
+              !memcmp(out,"\xa1\x05\x00\x50\x00",5));
+        CHECK(!va_x86_address_span(&made,&fields,1,&offset,&len) && offset==1 && len==4);
+        CHECK(va_x86_address_span(&made,&fields,0,&offset,&len)==VA_OPERAND && offset==1);
+        fields.size=0;
+        CHECK(va_x86_address_span(&made,&fields,1,&offset,&len)==VA_ARGUMENT);
+        CHECK(va_x86_set_address(&i,0,0x500005,&made)==VA_OPERAND);
+        /* In place, and refused beyond the address size. */
+        CHECK(!va_x86_set_address(&made,1,0x123456,&made) && !va_x86_address_operand(&made,1,&a) &&
+              a.address==0x123456);
+        CHECK(va_x86_set_address(&made,1,UINT64_C(0x100000000),&made)==VA_RANGE &&
+              !va_x86_address_operand(&made,1,&a) && a.address==0x123456);
+        /* A sign-extended byte takes the operand-size value. */
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(p32,push8,sizeof(push8),1,&at,&i,&n));
+        CHECK(!va_x86_set_address(&i,0,0xffffff80,&made) && !va_encode(&made,0,out,sizeof(out),&n) &&
+              n==2 && out[1]==0x80);
+        CHECK(va_x86_set_address(&i,0,0x80,&made)==VA_RANGE);
+        /* A far pointer keeps its selector, and its span is the offset. */
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(p32,far,sizeof(far),1,&at,&i,&n) && !va_x86_set_address(&i,0,0x401000,&made));
+        CHECK(!va_x86_address_operand(&made,0,&a) && a.field==VA_X86_ADDRESS_FIELD_FAR_OFFSET &&
+              a.address==0x401000);
+        CHECK(!va_x86_encode_fields(&made,0,out,sizeof(out),&n,&fields) && n==7 &&
+              !memcmp(out,"\xea\x00\x10\x40\x00\x34\x12",7));
+        CHECK(!va_x86_address_span(&made,&fields,0,&offset,&len) && offset==1 && len==4);
+        CHECK(va_x86_set_address(&i,0,UINT64_C(0x100000000),&made)==VA_RANGE);
+        /* A 64-bit ModRM address must sign-extend from 32 bits, which the
+           encoder checks. */
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,wide,sizeof(wide),1,&at,&i,&n));
+        CHECK(!va_x86_set_address(&i,1,0x80000000,&made) &&
+              va_encode(&made,0,out,sizeof(out),&n)==VA_RANGE);
+        CHECK(!va_x86_set_address(&i,1,UINT64_C(0xffffffff80000000),&made) &&
+              !va_encode(&made,0,out,sizeof(out),&n) && !memcmp(out,"\x8b\x04\x25\x00\x00\x00\x80",7));
+        CHECK(!va_x86_gpr(3,64,&reg) && !va_x86_set_address(&i,1,0,&made));
+        made.operands[1].base=(uint16_t)reg.value;
+        CHECK(va_x86_set_address(&made,1,0,&made)==VA_OPERAND);
+    }
+
+    /* Moved code. A data address that names a moved instruction start
+       follows it, any other stays. Immediates and far pointers stay. */
+    moved_code m;
+    /* 16-bit code: only an explicit CS override addresses the code. */
+    CHECK(MOVED(p16,"\x2e\xa1\x04\x01\x90",0x100,0x200,"\x2e\xa1\x04\x02\x90"));
+    CHECK(MOVED(p16,"\x90\xa1\x04\x01\x90",0x100,0x200,"\x90\xa1\x04\x01\x90"));
+    CHECK(MOVED(p16,"\xb8\x03\x01\x90",0x100,0x200,"\xb8\x03\x01\x90"));
+    CHECK(MOVED(p16,"\xea\x05\x01\x00\x00\x90",0x100,0x200,"\xea\x05\x01\x00\x00\x90"));
+    /* 32-bit code: CS, DS, ES and SS share the flat segment, FS does not. */
+    CHECK(MOVED(p32,"\xa1\x05\x10\x40\x00\x90",0x401000,0x500000,"\xa1\x05\x00\x50\x00\x90"));
+    CHECK(MOVED(p32,"\x26\xa1\x06\x10\x40\x00\x90",0x401000,0x500000,"\x26\xa1\x06\x00\x50\x00\x90"));
+    CHECK(MOVED(p32,"\x64\xa1\x06\x10\x40\x00\x90",0x401000,0x500000,"\x64\xa1\x06\x10\x40\x00\x90"));
+    CHECK(MOVED(p32,"\xa1\x02\x10\x40\x00\x90",0x401000,0x500000,"\xa1\x02\x10\x40\x00\x90"));
+    CHECK(MOVED(p32,"\x68\x05\x10\x40\x00\x90",0x401000,0x500000,"\x68\x05\x10\x40\x00\x90"));
+    CHECK(MOVED(p32,"\xea\x07\x10\x40\x00\x08\x00\x90",0x401000,0x500000,
+                "\xea\x07\x10\x40\x00\x08\x00\x90"));
+    /* 64-bit code: an absolute address, and RIP-relative targets. */
+    CHECK(MOVED(x,"\x8b\x04\x25\x07\x10\x00\x00\x90",0x1000,0x2000,"\x8b\x04\x25\x07\x20\x00\x00\x90"));
+    CHECK(relocated(x,(const uint8_t*)"\x8b\x04\x25\x07\x10\x00\x00\x90",8,0x1000,
+                    UINT64_C(0x100000000),&m)==VA_RANGE);
+    CHECK(MOVED(x,"\x48\xb8\x0a\x10\x00\x00\x00\x00\x00\x00\x90",0x1000,0x2000,
+                "\x48\xb8\x0a\x10\x00\x00\x00\x00\x00\x00\x90"));
+    /* The RIP-relative load reaches the NOP before a branch that widens,
+       so its displacement grows by the three extra bytes. */
+    CHECK(MOVED(x,"\x90\xeb\x7f\x8b\x05\xf7\xff\xff\xff\x90",0x1000,0x2000,
+                "\x90\xe9\x7c\xf0\xff\xff\x8b\x05\xf4\xff\xff\xff\x90"));
+    {
+        const va_record *rel=NULL;
+        for (size_t k=0; k<m.count; ++k)
+            if (m.records[k].kind==VA_FIELD_RELATIVE && m.records[k].statement==2) rel=&m.records[k];
+        CHECK(rel && rel->target==0x2000 && !rel->has_label && rel->offset==8 && rel->len==4 &&
+              rel->ip==0x200c && rel->address_bits==64);
+    }
+    /* A target inside the load itself or outside the code stays. */
+    CHECK(MOVED(x,"\x8b\x05\xfd\xff\xff\xff\x90",0x1000,0x2000,"\x8b\x05\xfd\xef\xff\xff\x90"));
+    CHECK(MOVED(x,"\x8b\x05\xfa\x3f\x00\x00\x90",0x1000,0x2000,"\x8b\x05\xfa\x2f\x00\x00\x90"));
+    /* EIP-relative targets follow modulo 2^32 and must stay below 4 GiB. */
+    CHECK(MOVED(x,"\x67\x8b\x05\x00\x00\x00\x00\x90",0x1000,0x80000000,"\x67\x8b\x05\x00\x00\x00\x00\x90"));
+    CHECK(relocated(x,(const uint8_t*)"\x67\x8b\x05\x00\x00\x00\x00\x90",8,0x1000,
+                    UINT64_C(0x100000000),&m)==VA_RANGE);
+    return 0;
+}
+#undef MOVED
 /* Processor generations before CPUID and their models. */
 static int check_generations(void) {
     va_x86_generation_info g;
@@ -836,8 +1161,17 @@ static int check_detached(void) {
     items[0].operand=UINT32_MAX;
     CHECK(va_check_item(x,items)==VA_OPERAND);
     items[0].operand=1;
+    /* Without has_target the operand is an absolute address, which a
+       reference also binds. Based memory holds none. */
     copy.operands[1].has_target=0;
-    CHECK(va_check_item(x,items)==VA_OPERAND);
+    CHECK(!va_check_item(x,items));
+    {
+        va_operand rbx;
+        CHECK(!va_x86_gpr(3,64,&rbx));
+        copy.operands[1].base=(uint16_t)rbx.value;
+        CHECK(va_check_item(x,items)==VA_OPERAND);
+        copy.operands[1].base=0;
+    }
     copy.operands[1].has_target=1;
     CHECK(!va_check_item(x,items));
     items[1].kind=VA_ALIGN;
@@ -903,6 +1237,7 @@ int main(int argc, char **argv) {
     CHECK(!check_x86_queries());
     CHECK(!check_arranged());
     CHECK(!check_relocate());
+    CHECK(!check_absolute_references());
     CHECK(!check_packed_usage());
     CHECK(!check_generations());
     CHECK(!check_arm_effects());

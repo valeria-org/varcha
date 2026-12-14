@@ -613,6 +613,10 @@ class X86Register(C.Structure):
                 ("reserved", U8 * 3)]
 
 
+class X86Address(C.Structure):
+    _fields_ = [("address", U64), ("field", U8), ("reserved", U8 * 7)]
+
+
 class ArmArrangement(C.Structure):
     _fields_ = [("element_bits", U16 * 5), ("za_bits", U16), ("registers", U8 * 5),
                 ("stride", U8 * 5), ("require", U8), ("uniform", U8), ("predicate", U8),
@@ -801,6 +805,7 @@ REQUIRED_SYMBOLS = (
     "va_arm_sme_accepts_length", "va_arm_sme_tile_index", "va_relocate", "va_x86_inst_usage",
     "va_x86_generation_at", "va_x86_generation_query", "va_x86_form_generation",
     "va_x86_profile_generation", "va_x86_generation_model_at",
+    "va_x86_address_operand", "va_x86_set_address", "va_x86_address_span",
 )
 
 
@@ -1422,6 +1427,12 @@ def lib() -> C.CDLL:
     dll.va_x86_profile_generation.restype = I32
     dll.va_x86_generation_model_at.argtypes = [Size, U32, P(X86GenerationModel)]
     dll.va_x86_generation_model_at.restype = I32
+    dll.va_x86_address_operand.argtypes = [P(Instruction), Size, P(X86Address)]
+    dll.va_x86_address_operand.restype = I32
+    dll.va_x86_set_address.argtypes = [P(Instruction), Size, U64, P(Instruction)]
+    dll.va_x86_set_address.restype = I32
+    dll.va_x86_address_span.argtypes = [P(Instruction), P(X86FieldSummary), Size, P(U8), P(U8)]
+    dll.va_x86_address_span.restype = I32
     for fn in (dll.va_default, dll.va_step, dll.va_format, dll.va_encode, dll.va_layout):
         fn.restype = I32
     return dll
