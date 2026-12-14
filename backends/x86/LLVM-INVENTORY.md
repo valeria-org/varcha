@@ -57,12 +57,12 @@ XED reads 56,501 of the encodings that Varcha decodes across the three modes, in
 
 For every available record, encoding from the decoded form ID succeeded. It reproduced LLVM's bytes except for 8 AVX-512 and 2 VEX records in each legacy mode, 121 legacy records in 16-bit mode and 1 in long mode. Those re-encode canonically, mostly by dropping an operand-size or address-size prefix that has no effect, and decode to the same instruction. Rebuilding from the mnemonic through the typed selectors succeeded for every AVX-512, AVX10.2, AMX, VEX and XOP record in every mode. It returned the original bytes for 12,224 AVX-512, 2,296 AVX10.2 and 50 AMX records in long mode. The others select an equally valid shorter VEX or legacy encoding.
 
-These are the encoder and assembler gaps found. They are reported for the encoder owner and were not changed here.
+The checker rebuilds scalar records with `Mnemonic::of` and `Modifiers::of`, which recover the qualified selector and every stated option from the decoded record. Every available record in every group and mode now rebuilds. The same bytes come back for 1,239, 1,744 and 2,012 legacy records in 16-, 32- and 64-bit mode and 1,808 APX records. The others select an equally valid shorter or canonical encoding. The four gaps reported here earlier are closed and tested in [rebuild_select.rs](tests/rebuild_select.rs) with LLVM encodings:
 
-* The 46 APX `CCMP` and `CTEST` records cannot be rebuilt through `select`, because `Modifiers` has no default flag value field. `from_code` with the decoded modifiers reproduces all of them.
-* Direct and indirect far `CALL` and `JMP` fail in `select` with `Operand` when rebuilt from their decoded operands, in 15 records across the modes. `far_call`, `far_jmp` and `far_indirect` build them.
-* In 16-bit mode, string instructions with a 67 override (19 records) fail in `select` with `Operand`, and `PUSH imm32` with 66 fails with `Range`.
-* The scalar selector honors an explicit EVEX request only for shifts. A promoted APX form without NDD or NF comes back as its legacy encoding, which is the same instruction but not the same bytes.
+* CCMP and CTEST default flags are recovered as `Modifiers::default_flags`.
+* Far CALL and JMP select `CallFar` and `JmpFar` with the offset width.
+* 16-bit string instructions with 67h request `ADDRESS_OVERRIDE`, and `PUSH imm32` with 66h requests `STACK32`.
+* `Modifiers::EVEX` now applies to every promoted APX operation, including RORX. See [SCALAR-SELECT.md](SCALAR-SELECT.md#alternate-immediate-and-shift-encodings).
 
 ## Added in this pass
 

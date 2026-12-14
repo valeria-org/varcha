@@ -1,12 +1,14 @@
 //! Reassemble x86 listings produced with individual formatter options.
 //!
-//! Usage: format_reassemble INPUT_DIR WORK_DIR [--llvm-mc PATH] [--ml64 PATH] [--limit N]
-//!        [--only SYNTAX] [--xed INPUTS_TSV]
+//! Usage: format_reassemble INPUT_DIR WORK_DIR [--llvm-mc PATH] [--ml64 PATH] [--gnu-as PATH]
+//!        [--llvm-bin DIR] [--limit N] [--only SYNTAX] [--xed INPUTS_TSV]
 //!
 //! Every distinct instruction of the four pinned 64-bit streams is listed
 //! once per option set (with `--xed`, also every 64-bit XED witness input
-//! that decodes to its full length), assembled by LLVM MC (Intel and AT&T) and ML64
-//! (MASM), and compared with its original bytes. Instructions with a
+//! that decodes to its full length), assembled by LLVM MC (Intel and AT&T),
+//! ML64 (MASM) and GNU as (Intel and AT&T, styles `gnu-intel` and
+//! `gnu-gas`), and compared with its original bytes. The labels of the GNU
+//! as object are read with `llvm-nm` from `--llvm-bin`. Instructions with a
 //! relative operand need a layout and are skipped. An option passes when it
 //! reproduces exactly the same instructions as the default listing of the
 //! same syntax and introduces no rejection.
@@ -205,6 +207,91 @@ fn ml64(ml: &Path, dir: &Path, lines: &[String]) -> Vec<Option<Vec<u8>>> {
     results
 }
 
+/// Assemble with GNU as. Each line gets a label, so the bytes of every
+/// instruction come from the symbol table. Lines that GNU as rejects are
+/// dropped and the rest assembled again.
+fn gnu(gas: &Path, tools: &Path, dir: &Path, lines: &[String], att: bool, naked: bool) -> Vec<Option<Vec<u8>>> {
+    let mut results = vec![None; lines.len()];
+    let mut keep: Vec<usize> = (0..lines.len()).collect();
+    let header = if !att {
+        ".intel_syntax noprefix"
+    } else if naked {
+        ".att_syntax noprefix"
+    } else {
+        ".att_syntax prefix"
+    };
+    for _ in 0..6 {
+        let mut source = format!("{header}\n.text\n");
+        for &n in &keep {
+            source.push_str(&format!("v{n}:\n{}\n", lines[n]));
+        }
+        source.push_str("vend:\n");
+        fs::write(dir.join("gnu.s"), source).unwrap();
+        let _ = fs::remove_file(dir.join("gnu.o"));
+        let run = Command::new(gas)
+            .current_dir(dir)
+            .args(["--64", "-o", "gnu.o", "gnu.s"])
+            .output()
+            .expect("GNU as");
+        if !run.status.success() {
+            let text = String::from_utf8_lossy(&run.stderr).to_string();
+            let mut bad = BTreeSet::new();
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("gnu.s:")
+                    && rest.contains("Error")
+                    && let Some(n) = rest.split(':').next().and_then(|n| n.parse::<usize>().ok())
+                    && n >= 4
+                    && (n - 4) % 2 == 0
+                    && (n - 4) / 2 < keep.len()
+                {
+                    bad.insert((n - 4) / 2);
+                }
+            }
+            if bad.is_empty() {
+                panic!("GNU as failed: {}", &text[..text.len().min(400)]);
+            }
+            if std::env::var_os("GNU_ERRORS").is_some() {
+                eprintln!("{}", &text[..text.len().min(600)]);
+            }
+            keep = keep.iter().enumerate().filter(|(k, _)| !bad.contains(k)).map(|(_, &n)| n).collect();
+            continue;
+        }
+        let nm = Command::new(tools.join("llvm-nm"))
+            .current_dir(dir)
+            .args(["--defined-only", "gnu.o"])
+            .output()
+            .expect("llvm-nm");
+        // A COFF object without an optional header: the first section
+        // header follows the 20-byte file header.
+        let obj = fs::read(dir.join("gnu.o")).unwrap();
+        assert_eq!(&obj[20..25], b".text");
+        let size = u32::from_le_bytes(obj[36..40].try_into().unwrap()) as usize;
+        let offset = u32::from_le_bytes(obj[40..44].try_into().unwrap()) as usize;
+        let text = obj[offset..offset + size].to_vec();
+        let mut at = std::collections::BTreeMap::new();
+        for line in String::from_utf8_lossy(&nm.stdout).lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(addr), Some(_), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            let Ok(addr) = usize::from_str_radix(addr, 16) else { continue };
+            if name == "vend" {
+                at.insert(usize::MAX, addr);
+            } else if let Some(n) = name.strip_prefix('v').and_then(|n| n.parse::<usize>().ok()) {
+                at.insert(n, addr);
+            }
+        }
+        let end = at[&usize::MAX];
+        for (k, &n) in keep.iter().enumerate() {
+            let a = at[&n];
+            let b = keep.get(k + 1).map_or(end, |m| at[m]);
+            results[n] = Some(text[a..b].to_vec());
+        }
+        return results;
+    }
+    results
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let inputs = Path::new(&args[1]);
@@ -213,6 +300,8 @@ fn main() {
     let flag = |name: &str| args.iter().position(|a| a == name).map(|k| PathBuf::from(&args[k + 1]));
     let mc = flag("--llvm-mc").unwrap_or_else(|| PathBuf::from("llvm-mc"));
     let ml = flag("--ml64");
+    let gas = flag("--gnu-as");
+    let tools = flag("--llvm-bin").unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin"));
     let limit = flag("--limit").map_or(usize::MAX, |p| p.to_string_lossy().parse().unwrap());
     let only = flag("--only").map(|p| p.to_string_lossy().to_string());
     let names = ["mixed", "backend", "cpp", "holdout"];
@@ -258,6 +347,10 @@ fn main() {
     if ml.is_some() {
         styles.push(("masm", Syntax::Masm, false));
     }
+    if gas.is_some() {
+        styles.push(("gnu-intel", Syntax::Intel, false));
+        styles.push(("gnu-gas", Syntax::Gas, true));
+    }
     println!("syntax,option,exact,changed,rejected,new_changed,new_rejected");
     let mut failures = 0;
     for (label, syntax, att) in styles {
@@ -266,7 +359,8 @@ fn main() {
         }
         let mut base: Option<Vec<Option<Vec<u8>>>> = None;
         for (name, edit) in options() {
-            if label != "gas" && name.starts_with("gas_") || label != "masm" && name.starts_with("masm_") {
+            let att_style = matches!(label, "gas" | "gnu-gas");
+            if !att_style && name.starts_with("gas_") || label != "masm" && name.starts_with("masm_") {
                 continue;
             }
             let mut f = FormatOptions::new(syntax);
@@ -285,6 +379,8 @@ fn main() {
             }
             let out = if label == "masm" {
                 ml64(ml.as_deref().unwrap(), &dir, &lines)
+            } else if label.starts_with("gnu") {
+                gnu(gas.as_deref().unwrap(), &tools, &dir, &lines, att, name == "gas_naked_registers")
             } else {
                 llvm(&mc, &dir, &lines, att)
             };

@@ -10,7 +10,7 @@ pub(super) struct Name {
 }
 
 impl Name {
-    const fn new(text: &[u8]) -> Self {
+    pub(super) const fn new(text: &[u8]) -> Self {
         let mut bytes = [0; 8];
         let mut n = 0;
         while n < text.len() {
@@ -46,7 +46,7 @@ impl Name {
     }
 }
 
-const COUNT: usize = Register::BSR0.id() as usize + 1;
+pub(super) const COUNT: usize = Register::BSR0.id() as usize + 1;
 
 const fn spell(id: u16) -> Name {
     let Ok(r) = Register::from_id(id) else {
@@ -120,7 +120,9 @@ const fn table() -> [Name; COUNT] {
     names
 }
 
-static NAMES: [Name; COUNT] = table();
+/// The spellings, for other compile-time tables.
+pub(super) const TABLE: [Name; COUNT] = table();
+static NAMES: [Name; COUNT] = TABLE;
 static UNKNOWN: Name = Name::new(b"?");
 
 pub(super) fn valid(id: u16) -> bool {

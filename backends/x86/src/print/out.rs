@@ -76,11 +76,17 @@ pub(super) fn hex_digits(buf: &mut [u8; 16], n: u64, upper: bool) -> usize {
 }
 
 const CAP: usize = 128;
+/// Short listings are checked as one aligned block of this size.
+const WINDOW: usize = 64;
+
+/// The line buffer, aligned so the UTF-8 check takes whole words.
+#[repr(C, align(16))]
+struct Block([u8; CAP]);
 
 /// Plain text with no spans and no resolver. The buffer is flushed early
 /// only when a listing exceeds its capacity.
 pub(super) struct Text<'w> {
-    buf: [u8; CAP],
+    buf: Block,
     len: usize,
     done: usize,
     out: &'w mut dyn Write,
@@ -93,7 +99,7 @@ impl<'w> Text<'w> {
     #[inline]
     pub fn new(out: &'w mut dyn Write, case: Case) -> Self {
         Self {
-            buf: [0; CAP],
+            buf: Block([0; CAP]),
             len: 0,
             done: 0,
             out,
@@ -131,7 +137,20 @@ impl<'w> Text<'w> {
     }
     fn flush(&mut self) {
         let len = core::mem::take(&mut self.len);
-        match core::str::from_utf8(&self.buf[..len]) {
+        // The UTF-8 check costs about as much as a short listing. A fixed,
+        // aligned window keeps it short: bytes after the listing are zero,
+        // or text of an earlier part when a long listing was split.
+        if len <= WINDOW
+            && let Ok(block) = core::str::from_utf8(&self.buf.0[..WINDOW])
+            && let Some(s) = block.get(..len)
+        {
+            self.done += len;
+            if !s.is_empty() && self.out.write_str(s).is_err() {
+                self.failed = true;
+            }
+            return;
+        }
+        match core::str::from_utf8(&self.buf.0[..len]) {
             Ok(s) => {
                 self.done += len;
                 if !s.is_empty() && self.out.write_str(s).is_err() {
@@ -148,7 +167,7 @@ impl<'w> Text<'w> {
         // Short pieces use two overlapping fixed-size copies instead of a
         // call to memcpy.
         if n <= 16
-            && let Some(dst) = self.buf.get_mut(at..at + 16)
+            && let Some(dst) = self.buf.0.get_mut(at..at + 16)
         {
             if n >= 8 {
                 let head: [u8; 8] = s[..8].try_into().unwrap_or_default();
@@ -176,7 +195,7 @@ impl<'w> Text<'w> {
     #[inline(never)]
     fn put_long(&mut self, s: &[u8]) {
         let end = self.len + s.len();
-        let Some(dst) = self.buf.get_mut(self.len..end) else {
+        let Some(dst) = self.buf.0.get_mut(self.len..end) else {
             return self.spill(s);
         };
         dst.copy_from_slice(s);
@@ -206,7 +225,7 @@ impl<'s> Out<'s> for Text<'_> {
     }
     #[inline(always)]
     fn byte(&mut self, b: u8) {
-        if let Some(dst) = self.buf.get_mut(self.len) {
+        if let Some(dst) = self.buf.0.get_mut(self.len) {
             *dst = if self.upper {
                 b.to_ascii_uppercase()
             } else {
@@ -225,7 +244,7 @@ impl<'s> Out<'s> for Text<'_> {
     }
     #[inline(always)]
     fn name(&mut self, n: &Name) {
-        let Some(dst) = self.buf.get_mut(self.len..self.len + 8) else {
+        let Some(dst) = self.buf.0.get_mut(self.len..self.len + 8) else {
             return self.spill(n.text());
         };
         dst.copy_from_slice(&n.bytes);
@@ -238,7 +257,7 @@ impl<'s> Out<'s> for Text<'_> {
     fn hex(&mut self, n: u64, upper: bool) {
         let count = (67 - (n | 1).leading_zeros() as usize) / 4;
         let at = self.len;
-        let Some(dst) = self.buf.get_mut(at..at + count) else {
+        let Some(dst) = self.buf.0.get_mut(at..at + count) else {
             let mut buf = [0u8; 16];
             let first = hex_digits(&mut buf, n, upper);
             return self.spill(&buf[first..]);

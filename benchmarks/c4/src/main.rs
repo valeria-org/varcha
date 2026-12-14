@@ -1,6 +1,11 @@
 //! Gate C4: formatting, encoding, instruction information and block
 //! relocation against iced on the same pre-decoded compiler streams.
 //! Usage: varcha-c4 INPUT_DIR [ROUNDS] [MIN_INSTRUCTIONS] [OPERATION_PREFIX]
+//!
+//! Formatting rows exist twice for Varcha: from the general `Instruction`
+//! records and, with the `-inst` suffix, from packed `x86::Inst` records
+//! through one `InstFormatter` per stream. Every formatter, Varcha's and
+//! iced's, is created once per stream and reused across passes.
 use iced::{
     BlockEncoder, BlockEncoderOptions, Encoder, FastFormatter, Formatter, GasFormatter,
     InstructionBlock, InstructionInfoFactory, IntelFormatter, MasmFormatter, NasmFormatter,
@@ -24,6 +29,7 @@ struct Stream<'a> {
     name: String,
     bytes: &'a [u8],
     v: Vec<Instruction<'a>>,
+    p: Vec<x86::Inst>,
     i: Vec<iced::Instruction>,
     scratch: RefCell<Scratch<'a>>,
 }
@@ -47,15 +53,18 @@ fn load<'a>(name: &str, bytes: &'a [u8]) -> Stream<'a> {
         assert_eq!(a.bytes.len(), b.len(), "{name}: boundaries differ at {:#x}", a.ip);
     }
     let n = v.len();
+    let p = v.iter().map(|r| x86::Inst::from_instruction(r).expect("packed record")).collect();
     let scratch = RefCell::new(Scratch {
         slots: vec![Statement::Data(&[]); n],
         map: vec![Mapping::default(); 2 * n],
         out: vec![0u8; 3 * bytes.len()],
     });
-    Stream { name: name.into(), bytes, v, i, scratch }
+    Stream { name: name.into(), bytes, v, p, i, scratch }
 }
 
 type Job = for<'a, 'b> fn(&'b Stream<'a>) -> u64;
+/// A job with state that lives as long as one stream's measurements.
+type Stateful<'f> = Box<dyn for<'a, 'b> FnMut(&'b Stream<'a>) -> u64 + 'f>;
 
 fn vfmt(s: &Stream<'_>, syntax: Syntax) -> u64 {
     let mut out = String::with_capacity(128);
@@ -63,6 +72,17 @@ fn vfmt(s: &Stream<'_>, syntax: Syntax) -> u64 {
     for i in &s.v {
         out.clear();
         x86::format(i, syntax, &mut out).expect("varcha format");
+        sum = sum.wrapping_add(out.len() as u64);
+    }
+    sum
+}
+fn pfmt(s: &Stream<'_>, f: &mut x86::InstFormatter<'_>) -> u64 {
+    let mut out = String::with_capacity(128);
+    let mut sum = 0u64;
+    for p in &s.p {
+        out.clear();
+        let at = (p.ip() - IP) as usize;
+        f.format(p, &s.bytes[at..], &mut out).expect("varcha format");
         sum = sum.wrapping_add(out.len() as u64);
     }
     sum
@@ -77,17 +97,7 @@ fn ifmt(s: &Stream<'_>, f: &mut dyn Formatter) -> u64 {
     }
     sum
 }
-fn v_intel(s: &Stream<'_>) -> u64 { vfmt(s, Syntax::Intel) }
-fn v_masm(s: &Stream<'_>) -> u64 { vfmt(s, Syntax::Masm) }
-fn v_nasm(s: &Stream<'_>) -> u64 { vfmt(s, Syntax::Nasm) }
-fn v_gas(s: &Stream<'_>) -> u64 { vfmt(s, Syntax::Gas) }
-fn v_fast(s: &Stream<'_>) -> u64 { vfmt(s, Syntax::Fast) }
-fn i_intel(s: &Stream<'_>) -> u64 { ifmt(s, &mut IntelFormatter::new()) }
-fn i_masm(s: &Stream<'_>) -> u64 { ifmt(s, &mut MasmFormatter::new()) }
-fn i_nasm(s: &Stream<'_>) -> u64 { ifmt(s, &mut NasmFormatter::new()) }
-fn i_gas(s: &Stream<'_>) -> u64 { ifmt(s, &mut GasFormatter::new()) }
-fn i_fast(s: &Stream<'_>) -> u64 {
-    let mut f = FastFormatter::new();
+fn i_fast(s: &Stream<'_>, f: &mut FastFormatter) -> u64 {
     let mut out = String::with_capacity(128);
     let mut sum = 0u64;
     for i in &s.i {
@@ -96,6 +106,58 @@ fn i_fast(s: &Stream<'_>) -> u64 {
         sum = sum.wrapping_add(out.len() as u64);
     }
     sum
+}
+
+/// Paired formatting jobs for one stream: Varcha on general records,
+/// Varcha on packed records and iced, with formatters reused across passes.
+fn format_jobs<'f>() -> Vec<(&'static str, Stateful<'f>, Stateful<'f>)> {
+    let syntaxes = [
+        ("intel", Syntax::Intel),
+        ("masm", Syntax::Masm),
+        ("nasm", Syntax::Nasm),
+        ("gas", Syntax::Gas),
+        ("fast", Syntax::Fast),
+    ];
+    let iced = |name: &str| -> Stateful<'f> {
+        match name {
+            "intel" => {
+                let mut f = IntelFormatter::new();
+                Box::new(move |s| ifmt(s, &mut f))
+            }
+            "masm" => {
+                let mut f = MasmFormatter::new();
+                Box::new(move |s| ifmt(s, &mut f))
+            }
+            "nasm" => {
+                let mut f = NasmFormatter::new();
+                Box::new(move |s| ifmt(s, &mut f))
+            }
+            "gas" => {
+                let mut f = GasFormatter::new();
+                Box::new(move |s| ifmt(s, &mut f))
+            }
+            _ => {
+                let mut f = FastFormatter::new();
+                Box::new(move |s| i_fast(s, &mut f))
+            }
+        }
+    };
+    let names = [
+        ["format-intel", "format-intel-inst"],
+        ["format-masm", "format-masm-inst"],
+        ["format-nasm", "format-nasm-inst"],
+        ["format-gas", "format-gas-inst"],
+        ["format-fast", "format-fast-inst"],
+    ];
+    let mut jobs: Vec<(&'static str, Stateful<'f>, Stateful<'f>)> = Vec::new();
+    for ((name, syntax), [record, _]) in syntaxes.into_iter().zip(names) {
+        jobs.push((record, Box::new(move |s| vfmt(s, syntax)), iced(name)));
+    }
+    for ((name, syntax), [_, packed]) in syntaxes.into_iter().zip(names) {
+        let mut f = x86::InstFormatter::with_syntax(syntax);
+        jobs.push((packed, Box::new(move |s| pfmt(s, &mut f)), iced(name)));
+    }
+    jobs
 }
 
 fn v_encode(s: &Stream<'_>) -> u64 {
@@ -166,15 +228,9 @@ fn main() {
     let names = ["mixed", "backend", "cpp", "holdout"];
     let data: Vec<_> = names.iter().map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap()).collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
-    let pairs: [(&str, Job, Job); 9] = [
-        ("format-intel", v_intel, i_intel),
-        ("format-masm", v_masm, i_masm),
-        ("format-nasm", v_nasm, i_nasm),
-        ("format-gas", v_gas, i_gas),
-        ("format-fast", v_fast, i_fast),
+    let pairs: [(&str, Job, Job); 3] = [
         ("encode", v_encode, i_encode),
         ("info", v_info, i_info),
-        ("relocate", v_relocate, i_relocate),
         ("relocate", v_relocate, i_relocate),
     ];
     // VARCHA_C4_ONLY=encode,relocate restricts the run to the named operations.
@@ -185,12 +241,16 @@ fn main() {
     for s in &streams {
         let n = s.v.len();
         let reps = target.div_ceil(n).max(1);
-        for (name, v, i) in pairs.iter().take(8).filter(|p| p.0.starts_with(only) && selected(p.0)) {
+        let mut jobs = format_jobs();
+        for (name, v, i) in &pairs {
+            jobs.push((name, Box::new(*v), Box::new(*i)));
+        }
+        for (name, v, i) in jobs.iter_mut().filter(|p| p.0.starts_with(only) && selected(p.0)) {
             let mut samples = [Vec::new(), Vec::new()];
             for r in 0..rounds {
                 for k in 0..2 {
                     let side = if r % 2 == 0 { k } else { 1 - k };
-                    let f = if side == 0 { *v } else { *i };
+                    let f = if side == 0 { &mut *v } else { &mut *i };
                     black_box(f(s));
                     let t = Instant::now();
                     let mut acc = 0u64;

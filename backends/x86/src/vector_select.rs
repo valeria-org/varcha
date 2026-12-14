@@ -3,6 +3,8 @@
 //! It needs no parallel mnemonic table or generated instruction list.
 use super::*;
 mod alias;
+mod knc;
+pub use knc::select_knc;
 
 /// Prefix family constraint for a SIMD mnemonic. Vex allows VEX2 and VEX3.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

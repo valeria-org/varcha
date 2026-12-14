@@ -82,6 +82,46 @@ static bool check_packed_records() {
     return !arm::expand(a,arows[0],full2) && std::string_view(full2.mnemonic)=="add";
 }
 
+// Listing options for general and packed records.
+static bool check_format_options() {
+    profile x{};
+    if (defaults(VA_X86,x)) return false;
+    const bytes code{0x48,0x8b,0x05,0x10,0,0,0, 0x48,0x83,0xec,0x28, 0x74,0x02};
+    decoder general(x,code,0x1000);
+    std::vector<instruction> rows;
+    instruction i;
+    while (!general.next(i)) rows.push_back(i);
+    std::vector<x86_inst> packed;
+    decoder stream(x,code,0x1000);
+    if (rows.size()!=3 || stream.decode_x86(packed) || packed.size()!=3) return false;
+    std::string a,b;
+    for (va_syntax s : {VA_DEFAULT,VA_INTEL,VA_GAS,VA_NASM,VA_MASM,VA_FAST}) {
+        const auto options=x86::format_options(s);
+        if (options.size!=sizeof(options)) return false;
+        std::size_t at=0;
+        for (std::size_t k=0;k<3;k++) {
+            x86_header h{};
+            if (x86::header(packed[k],h) || rows[k].format(a,s) || rows[k].format_with(b,options) || a!=b ||
+                x86::format(packed[k],b,options,code.data()+at,h.len) || a!=b) return false;
+            at+=h.len;
+        }
+    }
+    auto upper=x86::format_options(VA_INTEL);
+    upper.flags|=VA_X86_FMT_UPPERCASE_MNEMONICS|VA_X86_FMT_UPPERCASE_REGISTERS;
+    upper.number_base=VA_X86_BASE_DECIMAL;
+    if (rows[1].format_with(a,upper) || a!="SUB RSP, 40") return false;
+    auto masm=x86::format_options(VA_MASM);
+    const std::string prefix="0x";
+    masm.hex_prefix=x86::text(prefix);
+    masm.hex_suffix=x86::text("");
+    if (rows[1].format_with(a,masm) || a!="sub rsp, 0x28") return false;
+    // Without bytes the packed record lists like a constructed one.
+    if (x86::format(packed[0],a,VA_INTEL) || a!="mov rax, qword ptr [rel 0x1017]") return false;
+    upper.conditions[0]=9;
+    // A failed call leaves the text unchanged.
+    return rows[2].format_with(a,upper)==VA_ARGUMENT && a=="mov rax, qword ptr [rel 0x1017]";
+}
+
 static bool check_op_info() {
     profile x{},a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -437,6 +477,7 @@ int main(int argc, char **argv) {
         if (!check_streaming()) return 485;
         if (!check_field_scan()) return 486;
         if (!check_packed_records()) return 488;
+        if (!check_format_options()) return 487;
         if (!check_op_info()) return 489;
         if (!check_arm_effects()) return 490;
         if (!check_parity_additions()) return 491;

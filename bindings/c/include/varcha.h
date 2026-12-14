@@ -1926,6 +1926,77 @@ typedef struct { size_t bytes,tokens; } va_render_counts;
    either array. VA_TEXT_ONLY omits token storage and reports zero tokens. */
 int32_t va_render(const va_instruction *instruction,const va_format_options *options,
  uint8_t *out,size_t capacity,va_token *tokens,size_t token_capacity,va_render_counts *counts);
+/* x86 listing options with every field of the Rust x86::FormatOptions. Set
+   size to sizeof(va_x86_format_options), fill the defaults of a syntax with
+   va_x86_format_defaults, then change fields. Bit n of flags is option n
+   below. Spans are borrowed UTF-8 for each call. The defaults point at static
+   library text. A group size applies when digit_separator is nonempty. Each
+   conditions byte selects a spelling of b, ae, e, ne, be, a, p, np, l, ge, le
+   and g in that order: 0 is the name shown, 1 the second spelling (c, nb, z,
+   nz, na, nbe, pe, po, nge, nl, ng, nle) and 2 the third (nae, nc). Reserved
+   fields are zero. A later ABI 5 library may append fields behind a larger
+   size and will accept this one. */
+#define VA_X86_FMT_UPPERCASE_PREFIXES (1ull<<0)
+#define VA_X86_FMT_UPPERCASE_MNEMONICS (1ull<<1)
+#define VA_X86_FMT_UPPERCASE_REGISTERS (1ull<<2)
+#define VA_X86_FMT_UPPERCASE_KEYWORDS (1ull<<3)
+#define VA_X86_FMT_UPPERCASE_DECORATORS (1ull<<4)
+#define VA_X86_FMT_SPACE_AFTER_OPERAND_SEPARATOR (1ull<<5)
+#define VA_X86_FMT_SPACE_AFTER_MEMORY_BRACKET (1ull<<6)
+#define VA_X86_FMT_SPACE_BETWEEN_MEMORY_ADD_OPERATORS (1ull<<7)
+#define VA_X86_FMT_SPACE_BETWEEN_MEMORY_MUL_OPERATORS (1ull<<8)
+#define VA_X86_FMT_SCALE_BEFORE_INDEX (1ull<<9)
+#define VA_X86_FMT_ALWAYS_SHOW_SCALE (1ull<<10)
+#define VA_X86_FMT_ALWAYS_SHOW_SEGMENT_REGISTER (1ull<<11)
+#define VA_X86_FMT_SHOW_ZERO_DISPLACEMENTS (1ull<<12)
+#define VA_X86_FMT_LEADING_ZEROS (1ull<<13)
+#define VA_X86_FMT_UPPERCASE_HEX (1ull<<14)
+#define VA_X86_FMT_SMALL_HEX_NUMBERS_IN_DECIMAL (1ull<<15)
+#define VA_X86_FMT_ADD_LEADING_ZERO_TO_HEX_NUMBERS (1ull<<16)
+#define VA_X86_FMT_BRANCH_LEADING_ZEROS (1ull<<17)
+#define VA_X86_FMT_SIGNED_MEMORY_DISPLACEMENTS (1ull<<18)
+#define VA_X86_FMT_DISPLACEMENT_LEADING_ZEROS (1ull<<19)
+#define VA_X86_FMT_RIP_RELATIVE_ADDRESSES (1ull<<20)
+#define VA_X86_FMT_SHOW_BRANCH_SIZE (1ull<<21)
+#define VA_X86_FMT_USE_PSEUDO_OPS (1ull<<22)
+#define VA_X86_FMT_SHOW_SYMBOL_ADDRESS (1ull<<23)
+#define VA_X86_FMT_GAS_NAKED_REGISTERS (1ull<<24)
+#define VA_X86_FMT_GAS_SHOW_MNEMONIC_SIZE_SUFFIX (1ull<<25)
+#define VA_X86_FMT_GAS_SPACE_AFTER_MEMORY_OPERAND_COMMA (1ull<<26)
+#define VA_X86_FMT_MASM_ADD_DS_PREFIX32 (1ull<<27)
+#define VA_X86_FMT_MASM_SYMBOL_DISPL_IN_BRACKETS (1ull<<28)
+#define VA_X86_FMT_MASM_DISPL_IN_BRACKETS (1ull<<29)
+#define VA_X86_FMT_NASM_SHOW_SIGN_EXTENDED_IMMEDIATE_SIZE (1ull<<30)
+#define VA_X86_FMT_PREFER_ST0 (1ull<<31)
+#define VA_X86_FMT_SHOW_USELESS_PREFIXES (1ull<<32)
+#define VA_X86_FMT_NO_ALIASES (1ull<<33)
+#define VA_X86_FMT_DECIMAL_SYMBOL_ADDENDS (1ull<<34)
+enum va_x86_number_base { VA_X86_BASE_HEX, VA_X86_BASE_DECIMAL, VA_X86_BASE_OCTAL, VA_X86_BASE_BINARY };
+enum va_x86_immediates { VA_X86_IMM_NATURAL, VA_X86_IMM_SIGNED, VA_X86_IMM_UNSIGNED };
+enum va_x86_memory_size { VA_X86_MEM_ALWAYS, VA_X86_MEM_DEFAULT, VA_X86_MEM_MINIMAL, VA_X86_MEM_NEVER };
+typedef struct {
+ uint32_t size,syntax;
+ uint64_t flags;
+ uint32_t first_operand_char_index,tab_size;
+ va_span hex_prefix,hex_suffix,decimal_prefix,decimal_suffix,octal_prefix,octal_suffix;
+ va_span binary_prefix,binary_suffix,digit_separator;
+ uint8_t hex_group,decimal_group,octal_group,binary_group;
+ uint8_t number_base,immediates,memory_size,reserved;
+ uint8_t conditions[12];
+ uint32_t reserved_tail;
+} va_x86_format_options;
+int32_t va_x86_format_defaults(uint32_t syntax,va_x86_format_options *out);
+/* Format an x86 instruction with explicit options, with the (out,cap,needed)
+   protocol of va_format. Other targets return VA_UNSUPPORTED. With the
+   defaults of a syntax the text equals va_format's. */
+int32_t va_format_with(const va_instruction *instruction,const va_x86_format_options *options,
+ uint8_t *out,size_t cap,size_t *needed);
+/* Format a packed record without expanding it. Pass the original bytes, or
+   NULL with len zero for an edited record. The text equals va_format_with on
+   the record that va_x86_inst_expand gives under the default profile of the
+   record's mode. Short bytes return VA_TRUNCATED. */
+int32_t va_x86_inst_format_with(const va_x86_inst *inst,const uint8_t *bytes,size_t len,
+ const va_x86_format_options *options,uint8_t *out,size_t cap,size_t *needed);
 /* Encode the edited fields, or construct with size, code, profile, available=1,
    operands and modifiers. Zero initialize all other fields. */
 int32_t va_encode(const va_instruction *instruction,uint64_t ip,uint8_t *out,size_t cap,size_t *needed);

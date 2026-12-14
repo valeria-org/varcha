@@ -115,6 +115,19 @@ class FormatOptions(C.Structure):
     ]
 
 
+class X86FormatOptions(C.Structure):
+    _fields_ = [
+        ("size", U32), ("syntax", U32), ("flags", U64),
+        ("first_operand_char_index", U32), ("tab_size", U32),
+        ("hex_prefix", Span), ("hex_suffix", Span), ("decimal_prefix", Span),
+        ("decimal_suffix", Span), ("octal_prefix", Span), ("octal_suffix", Span),
+        ("binary_prefix", Span), ("binary_suffix", Span), ("digit_separator", Span),
+        ("hex_group", U8), ("decimal_group", U8), ("octal_group", U8), ("binary_group", U8),
+        ("number_base", U8), ("immediates", U8), ("memory_size", U8), ("reserved", U8),
+        ("conditions", U8 * 12), ("reserved_tail", U32),
+    ]
+
+
 class RenderCounts(C.Structure):
     _fields_ = [("bytes", Size), ("tokens", Size)]
 
@@ -664,7 +677,8 @@ REQUIRED_SYMBOLS = (
     "va_x86_vector_at", "va_x86_vector_query", "va_x86_vector_make",
     "va_x86_cr", "va_x86_dr", "va_x86_tr", "va_x86_bnd",
     "va_x86_zmm", "va_x86_opmask", "va_x86_knc_at", "va_x86_knc_query", "va_x86_knc_make",
-    "va_render", "va_arm_vector_effects",
+    "va_render", "va_x86_format_defaults", "va_format_with", "va_x86_inst_format_with",
+    "va_arm_vector_effects",
     "va_arm_fp_register", "va_arm_fp_identify", "va_arm_mixed_at",
     "va_arm_mixed_from_code", "va_arm_mixed_extensions", "va_arm_mixed_select", "va_arm_mixed_query",
     "va_arm_mixed_make", "va_arm_mixed_assemble",
@@ -1282,6 +1296,13 @@ def lib() -> C.CDLL:
                dll.va_x86_op_cpuid, dll.va_x86_representative):
         fn.restype = I32
     dll.va_format.argtypes = [P(Instruction), U32, Ptr, Size, P(Size)]
+    dll.va_x86_format_defaults.argtypes = [U32, P(X86FormatOptions)]
+    dll.va_x86_format_defaults.restype = I32
+    dll.va_format_with.argtypes = [P(Instruction), P(X86FormatOptions), Ptr, Size, P(Size)]
+    dll.va_format_with.restype = I32
+    dll.va_x86_inst_format_with.argtypes = [
+        P(X86Inst), Ptr, Size, P(X86FormatOptions), Ptr, Size, P(Size)]
+    dll.va_x86_inst_format_with.restype = I32
     dll.va_encode.argtypes = [P(Instruction), U64, Ptr, Size, P(Size)]
     dll.va_exact.argtypes = [P(Instruction), P(Instruction)]
     dll.va_exact.restype = I32

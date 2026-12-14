@@ -4,6 +4,8 @@ use super::*;
 use branch64::TestBit;
 use integer::AddSub;
 mod alias;
+mod arranged;
+pub use arranged::{Arrangement, ScalableIndex, ScalableIndexStorage, select_arranged};
 mod catalog;
 mod scalable;
 mod transfers;

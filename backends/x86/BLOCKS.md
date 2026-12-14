@@ -13,6 +13,32 @@ Choose `Relax`, `RelaxDirect` or `RelaxIndirect` for the corresponding policy wi
 
 The [Rust tests](../../crates/disasm/tests/x86_relax.rs) cover wrapped IP, address-size prefixes, symbol fields, capacity and alignment. The [binding tests](../../bindings/python/tests/test_relax.py) include a masked Knights Corner branch. A native instruction view can omit the display name. Predicate inversion therefore uses the checked form ID.
 
+## Relocation kinds
+
+The layout binds a label to two operand kinds: a direct `Operand::Target` and IP-relative memory (`Memory.target`). The [relocation kinds test](../../crates/disasm/tests/x86_relocation_kinds.rs) exercises each kind through the typed block assembler in all three modes. It checks the decoded destination against the bound label, the fixup's field length, kind and IP width, and the refusal of every kind the engine cannot bind. The table is the test's ledger.
+
+| Kind | 16 | 32 | 64 | Check |
+|---|---|---|---|---|
+| rel8 branch | Yes | Yes | Yes | JMP, Jcc, LOOP and JCXZ/JECXZ (no JCXZ in long mode) with the native IP width |
+| rel16 branch | Yes | Yes | Yes | Native in 16-bit code, `BRANCH16` (66h) in 32-bit code, AMD 16-bit IP in long mode. JMP, Jcc and CALL |
+| rel32 branch | Yes | Yes | Yes | `BRANCH32` (66h) in 16-bit code. JMP, Jcc and CALL |
+| Short to near widening | Yes | Yes | Yes | `Exact` reports `Range`, `Widen` promotes and marks the mapping |
+| Near to short relaxation | Yes | Yes | Yes | `Relax` shortens a NEAR request in range |
+| Counted branch expansion | Yes | Yes | Yes | LOOP beyond rel8 under `Direct` |
+| XBEGIN fallback | Yes | Yes | Yes | rel16 and rel32 |
+| IP wrap across blocks | Yes | Yes | n/a | A branch at the top of the address space to a label at the bottom. The fixup computes modulo the IP width. |
+| IP wrap within a block | Missing | Missing | n/a | A label after the wrap in the same block keeps its linear map address and the encoder returns `Range`. |
+| External symbol | Yes | Yes | Yes | `Options.symbols` supplies the label. An unbound label returns `Unbound`. |
+| RIP-relative data | n/a | n/a | Yes | Memory operand bound with `reference` |
+| EIP-relative data | n/a | n/a | Yes | `ADDRESS_OVERRIDE` (67h) and 32-bit address arithmetic |
+| Absolute branch | n/a | n/a | Yes | APX JMPABS, an 8-byte `Absolute` field |
+| Absolute pointer literal | n/a | n/a | Yes | `Indirect` policy inline pointer for a distant JMP |
+| Absolute data address | Missing | Missing | Missing | ModRM disp16 or disp32 and moffs operands without a base. `reference` returns `Operand`. |
+| Address immediate | Missing | Missing | Missing | An immediate holding a label address, as in `mov eax, offset label`. `reference` returns `Operand`. |
+| Far pointer | Missing | Missing | n/a | The offset of a direct far JMP or CALL. `reference` returns `Operand`. |
+
+The missing kinds need layout support: a label value that is not IP-relative, written into a displacement or immediate field of the selected width, with a range check, and an `Absolute` fixup record. Far pointers also need the selector half. Within one block, the wrap case needs label addresses reduced to the IP width before encoding.
+
 ## Scalar memory
 
 For an explicit PC-relative memory operand, `Relax`, `RelaxDirect` and `RelaxIndirect` first remove any address-size override. Compute the signed 32-bit displacement from the end of the **whole** instruction, including any immediate. If this fails, `67` selects a zero-extended 32-bit address and changes that end by one byte. [AMD64 Architecture Programmer’s Manual, volume 1, section 2.2.5](https://docs.amd.com/api/khub/documents/sfvvekC9mDflu6vd3R0NXA/content) describes the address calculation. The encoder rejects a target whose high bits would be lost. Other policies keep the address size fixed.

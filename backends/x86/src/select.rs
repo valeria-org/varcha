@@ -586,6 +586,54 @@ fn alias_condition(text: &str) -> Option<Mnemonic> {
 }
 
 impl Mnemonic {
+    /// The selector that rebuilds a decoded or constructed scalar
+    /// instruction, with [Modifiers::of] for its options. Display names
+    /// shared by several encodings map to their qualified selectors: far
+    /// transfers, reserved NOPs, the Cyrix duplicates, SAL /6, opcode 82
+    /// and TEST /1. SIMD and Knights Corner forms have their own
+    /// selectors and return `None`, as does an unpublished selector.
+    pub fn of(i: &Instruction<'_>) -> Option<Self> {
+        if i.profile.target != Target::X86
+            || knc_form(i).is_some()
+            || VectorCandidate::from_code(i.code).is_some()
+        {
+            return None;
+        }
+        if let Some(op) = cyrix_op(i) {
+            return Some(Cyrix(op));
+        }
+        let key = forms::key(i.code);
+        let g = ((i.code >> 10) & 15) as u8;
+        if i.mnemonic == "reservednop" {
+            return Some(ReservedNop(key as u8));
+        }
+        let named = Self::named(i.mnemonic).ok()?;
+        Some(match (named, key, g) {
+            (Call, ..) if far_offset_bits(i).is_some() => CallFar,
+            (Jmp, ..) if far_offset_bits(i).is_some() => JmpFar,
+            (_, 0x82, _) => Alu82(forms::ALU.iter().position(|n| *n == i.mnemonic).and_then(
+                |k| {
+                    [
+                        Alu::Add,
+                        Alu::Or,
+                        Alu::Adc,
+                        Alu::Sbb,
+                        Alu::And,
+                        Alu::Sub,
+                        Alu::Xor,
+                        Alu::Cmp,
+                    ]
+                    .get(k)
+                    .copied()
+                },
+            )?),
+            (Shl, 0xc0 | 0xc1 | 0xd0..=0xd3, 6) => SalR6,
+            (Test, 0xf6 | 0xf7, 1) => TestR1,
+            // The alias needs one active generation. Name the decoded one.
+            (Loadall, ..) => Historical(historical_op(i)?),
+            (other, ..) => other,
+        })
+    }
     pub fn named(text: &str) -> Result<Self> {
         if let Some(alias) = alias_condition(text) {
             return Ok(alias);
@@ -666,8 +714,13 @@ impl Modifiers {
     pub const HINT_NOT_TAKEN: Self = Self(1 << 29);
     /// Emit the 3Eh branch-tracking prefix on a near indirect CALL or JMP.
     pub const NOTRACK: Self = Self(1 << 30);
-    /// Require an EVEX encoding. Currently restricted to APX Group 2 rotates
-    /// and shifts. This flag does not request NF or an extra destination.
+    /// Require an APX EVEX encoding, like the `{evex}` pseudo prefix. The
+    /// selector chooses the ordinary operation, width and direction first.
+    /// It keeps an EVEX choice already implied by NF, an extra destination,
+    /// ZU or extended registers. Otherwise it rebuilds the same form in the
+    /// promoted map. Short accumulator and embedded-register forms use their
+    /// ModRM equivalents. Operations without an EVEX form fail. This flag
+    /// does not request NF or an extra destination.
     pub const EVEX: Self = Self(1 << 31);
     const BRANCH: u32 = Self::BRANCH16.0 | Self::BRANCH32.0 | Self::BRANCH64.0;
     const HINTS: u32 = Self::HINT_TAKEN.0 | Self::HINT_NOT_TAKEN.0 | Self::NOTRACK.0;
@@ -714,6 +767,113 @@ impl Modifiers {
     }
     pub const fn bits(self) -> u32 {
         self.0
+    }
+    /// The options that rebuild an instruction with `op`, usually from
+    /// [Mnemonic::of]: APX controls including an EVEX request, LOCK and
+    /// HLE hints, BND, repeat prefixes, stack, branch and far-pointer
+    /// widths, address size and segment overrides, and the CCMP or CTEST
+    /// default flags. Selecting with them reproduces the form ID except
+    /// where several encodings share the operands, for example a redundant
+    /// REX2 prefix or an undocumented duplicate.
+    pub fn of(i: &Instruction<'_>, op: Mnemonic) -> Self {
+        let mods = i.modifiers;
+        let mut flags = Self::NONE;
+        for (bit, flag) in [(NF, Self::NF), (ZU, Self::ZU), (LOCK, Self::LOCK)] {
+            if mods & bit != 0 {
+                flags = flags | flag;
+            }
+        }
+        if mods & EVEX != 0 {
+            flags = flags | Self::EVEX;
+        }
+        if let Some((_, dfv)) = conditional_compare(i) {
+            flags = flags | Self(dfv << 16);
+        }
+        flags = flags
+            | match hle(i) {
+                Some(Hle::Xacquire) => Self::XACQUIRE,
+                Some(Hle::Xrelease) => Self::XRELEASE,
+                None => Self::NONE,
+            };
+        if has_bnd_prefix(i) {
+            flags = flags | Self::BND;
+        }
+        let embedded = matches!(op, Nop | Xchg) && matches!(i.code & 0x3ff, 0x90 | 0x290);
+        if (embedded || matches!(op, StringForm(..) | Ret | PadLock(_))) && mods & HINT_F3 != 0 {
+            flags = flags | Self::REP;
+        }
+        if (embedded || matches!(op, StringForm(..))) && mods & HINT_F2 != 0 {
+            flags = flags | Self::REPNE;
+        }
+        let bits = width(i);
+        if matches!(op, Push | Pop | Pushf | Popf | Leave | Enter) {
+            flags = flags | stack_width(bits);
+        }
+        if matches!(op, Descriptor(_))
+            && matches!(i.operands[0], Operand::Mem(_))
+            && matches!((i.profile.mode, bits), (16, 32) | (32 | 64, 16))
+        {
+            flags = flags | Self::OPERAND_OVERRIDE;
+        }
+        if matches!(i.operands[0], Operand::Target(_)) && op != Jmpabs {
+            if bits > 8 && matches!(op, Jmp | Jcc(_)) {
+                flags = flags | Self::NEAR;
+            }
+            let ip = if op == Xbegin {
+                bits
+            } else {
+                u16::from(branch_bits(i.profile, (bits / 8) as u8, mods))
+            };
+            flags = flags | branch_width(ip);
+        }
+        if (matches!(op, CallFar | JmpFar | Historical(HistoricalOp::Jmpe))
+            && matches!(i.operands[0], Operand::Imm(_)))
+            || matches!(op, Retf | Ret)
+        {
+            flags = flags | branch_width(bits);
+        }
+        let sized = matches!(op, Fixed(o) if o.address_sized())
+            || matches!(
+                op,
+                StringForm(..) | Xlatb | PadLock(_) | Loop | Loopne | Loope
+            )
+            || i.operands()
+                .iter()
+                .any(|o| matches!(o, Operand::Mem(x) if x.base == 0 && x.index == 0));
+        if sized && mods & ADDR_OVERRIDE != 0 {
+            flags = flags | Self::ADDRESS_OVERRIDE;
+        }
+        let implicit = matches!(
+            op,
+            Xlatb
+                | Fixed(Fixed01::Monitor | Fixed01::Monitorx | Fixed01::Clzero)
+                | StateForm(StateOp::Umonitor)
+                | StringForm(
+                    StringOp::Movs | StringOp::Cmps | StringOp::Lods | StringOp::Outs,
+                    _
+                )
+        );
+        let memory = op != Lea && i.operands().iter().any(|o| matches!(o, Operand::Mem(_)));
+        flags
+            | match ((mods & SEGMENT_MASK) >> 8, op) {
+                (0x3e, Call | Jmp)
+                    if matches!(i.operands[0], Operand::Mem(_) | Operand::Reg(_)) =>
+                {
+                    Self::NOTRACK
+                }
+                (0x3e, Jcc(_)) => Self::HINT_TAKEN,
+                (0x2e, Jcc(_)) => Self::HINT_NOT_TAKEN,
+                (seg, _) if seg != 0 && (memory || implicit) => match seg {
+                    0x26 => Self::ES,
+                    0x2e => Self::CS,
+                    0x36 => Self::SS,
+                    0x3e => Self::DS,
+                    0x64 => Self::FS,
+                    0x65 => Self::GS,
+                    _ => Self::NONE,
+                },
+                _ => Self::NONE,
+            }
     }
     fn has(self, opt: Self) -> bool {
         self.0 & opt.0 != 0
@@ -785,14 +945,21 @@ fn arithmetic(
     if nf && matches!(op, Alu::Cmp | Alu::Adc | Alu::Sbb) {
         return Err(Error::Operand);
     }
+    // A promoted CMP encoding is CCMP. Select that by name instead.
+    if op == Alu::Cmp && flags.has(Modifiers::EVEX) {
+        return Err(Error::Operand);
+    }
     let lock = flags.has(Modifiers::LOCK);
     if lock && (op == Alu::Cmp || nf || dst.is_some() || !matches!(left, Operand::Mem(_))) {
         return Err(Error::Operand);
     }
     let full = flags.has(Modifiers::FULL_IMMEDIATE);
+    let evex = flags.has(Modifiers::EVEX);
+    // Any APX bit also rules out the short accumulator forms below.
     let mods = if lock { LOCK } else { 0 }
         | if nf { EVEX | NF } else { 0 }
-        | if dst.is_some() { EVEX | NDD } else { 0 };
+        | if dst.is_some() { EVEX | NDD } else { 0 }
+        | if evex { EVEX } else { 0 };
     let (opcode, group, rhs) = if matches!(right, Operand::Imm(_) | Operand::Signed(_)) {
         let value = Immediate::new(right, s)?;
         let short = s != 1 && value.short(full);
@@ -817,7 +984,8 @@ fn arithmetic(
             return Err(Error::Operand);
         }
         if !lock {
-            return alu(p, op, dst, left, right, nf);
+            let i = alu(p, op, dst, left, right, nf)?;
+            return if evex { evex_form(p, i) } else { Ok(i) };
         }
         (8 * op as u16 + u16::from(s != 1), NONE, right)
     };
@@ -882,6 +1050,38 @@ fn unary(p: Profile, op: Mnemonic, dst: Operand<'_>, mods: u64) -> Result<Instru
     make(p, key, g, s, mods, &[dst])
 }
 
+fn stack_width(bits: u16) -> Modifiers {
+    match bits {
+        16 => Modifiers::STACK16,
+        32 => Modifiers::STACK32,
+        64 => Modifiers::STACK64,
+        _ => Modifiers::NONE,
+    }
+}
+
+fn branch_width(bits: u16) -> Modifiers {
+    match bits {
+        16 => Modifiers::BRANCH16,
+        32 => Modifiers::BRANCH32,
+        64 => Modifiers::BRANCH64,
+        _ => Modifiers::NONE,
+    }
+}
+
+fn alu_op(op: Mnemonic) -> Option<Alu> {
+    Some(match op {
+        Add => Alu::Add,
+        Or => Alu::Or,
+        Adc => Alu::Adc,
+        Sbb => Alu::Sbb,
+        And => Alu::And,
+        Sub => Alu::Sub,
+        Xor => Alu::Xor,
+        Cmp => Alu::Cmp,
+        _ => return None,
+    })
+}
+
 fn group2(op: Mnemonic) -> Option<u8> {
     Some(match op {
         Rol => 0,
@@ -896,6 +1096,27 @@ fn group2(op: Mnemonic) -> Option<u8> {
     })
 }
 
+/// Rebuild an ordinary choice in the APX promoted map. The form ID keeps
+/// its opcode key, group and width and gains the EVEX bit. A REX2 prefix
+/// is redundant once EVEX carries the register extensions.
+fn evex_form(p: Profile, i: Instruction<'static>) -> Result<Instruction<'static>> {
+    if i.modifiers & EVEX != 0 {
+        return Ok(i);
+    }
+    let mods = (i.modifiers & !REX2) | EVEX;
+    let apx = (NF | NDD | REX2 | EVEX) as u32;
+    let code = (i.code & !(apx << 18)) | ((mods & u64::from(apx)) as u32) << 18;
+    let j = from_code(p, code, mods, i.operands()).map_err(|e| match e {
+        Error::Profile => e,
+        _ => Error::Operand,
+    })?;
+    // In map 4, TEST and CMP opcodes mean CTEST and CCMP.
+    if j.mnemonic != i.mnemonic {
+        return Err(Error::Operand);
+    }
+    Ok(j)
+}
+
 /// Select a legal scalar form before a final IP or branch destination is known.
 /// Direct transfers take an absolute `Operand::Target`. The layout layer may
 /// widen a short branch. Use `from_code` to request an exact form instead.
@@ -905,9 +1126,31 @@ pub fn select(
     args: &[Operand<'_>],
     flags: Modifiers,
 ) -> Result<Instruction<'static>> {
-    if flags.has(Modifiers::EVEX) && group2(op).is_none() {
-        return Err(Error::Operand);
+    if !flags.has(Modifiers::EVEX) {
+        return select_any(p, op, args, flags);
     }
+    // These operations choose a promoted opcode or skip an accumulator
+    // form while selecting. The others promote their ordinary choice.
+    let direct = group2(op).is_some()
+        || alu_op(op).is_some()
+        || matches!(
+            op,
+            Imul | Popcnt | Tzcnt | Lzcnt | Shld | Shrd | Setcc(_) | Rorx
+        );
+    let rest = if direct {
+        flags
+    } else {
+        Modifiers(flags.0 & !Modifiers::EVEX.0)
+    };
+    evex_form(p, select_any(p, op, args, rest)?)
+}
+
+fn select_any(
+    p: Profile,
+    op: Mnemonic,
+    args: &[Operand<'_>],
+    flags: Modifiers,
+) -> Result<Instruction<'static>> {
     let branch = Modifiers(flags.0 & Modifiers::BRANCH);
     if branch.0.count_ones() > 1 {
         return Err(Error::Operand);
@@ -1377,10 +1620,11 @@ fn select_base(
     {
         return Err(Error::Operand);
     }
+    let evex = flags.has(Modifiers::EVEX);
     let mods = if lock { LOCK } else { 0 }
         | if nf { EVEX | NF } else { 0 }
         | if zu { EVEX | ZU } else { 0 }
-        | if flags.has(Modifiers::EVEX) { EVEX } else { 0 };
+        | if evex { EVEX } else { 0 };
     if near && (!matches!(op, Jmp | Jcc(_)) || !matches!(args, [To(_)]))
         || flags.0 & Modifiers::DEFAULTS != 0 && !matches!(op, Ccmp(_) | Ctest(_))
         || lock && !matches!(args.first(), Some(Mem(_)))
@@ -1403,18 +1647,7 @@ fn select_base(
         let imm = Immediate::new(value, 1)?.operand(false);
         return make(p, 0x82, a as u8, 1, mods, &[dst, imm]);
     }
-    let arith = match op {
-        Add => Some(Alu::Add),
-        Or => Some(Alu::Or),
-        Adc => Some(Alu::Adc),
-        Sbb => Some(Alu::Sbb),
-        And => Some(Alu::And),
-        Sub => Some(Alu::Sub),
-        Xor => Some(Alu::Xor),
-        Cmp => Some(Alu::Cmp),
-        _ => None,
-    };
-    if let Some(a) = arith {
+    if let Some(a) = alu_op(op) {
         return arithmetic(p, a, args, flags);
     }
     if nf
@@ -1724,7 +1957,7 @@ fn select_base(
                 _ => (0x5f0, 3),
             };
             let s = size(d)?;
-            if promotion() != 0 || nf {
+            if promotion() != 0 || nf || evex {
                 make(p, key, g, s, mods | EVEX, args)
             } else if op == Rorx {
                 make(
@@ -1807,7 +2040,7 @@ fn select_base(
                 args,
             )
         }
-        (Imul | Popcnt | Tzcnt | Lzcnt, &[d, _]) if nf => {
+        (Imul | Popcnt | Tzcnt | Lzcnt, &[d, _]) if nf || evex => {
             let key = match op {
                 Imul => 0x4af,
                 Popcnt => 0x488,
@@ -1838,7 +2071,7 @@ fn select_base(
             make(p, key + wide(s), g, s, mods | EVEX | NDD, args)
         }
         (Shld | Shrd, &[d, _, count] | &[d, _, _, count]) => {
-            if args.len() == 3 && !nf {
+            if args.len() == 3 && !nf && !evex {
                 let key = if op == Shld { 0x1a4 } else { 0x1ac };
                 return build(key + u16::from(matches!(count, Reg(_))), NONE, size(d)?);
             }
@@ -1884,6 +2117,7 @@ fn select_base(
             cmov_ndd(p, cc, gpr(d)?, gpr(a)?, b, matches!(op, Cfcmovcc(_)))
         }
         (Setcc(cc) | Setzucc(cc), &[d]) if zu => setzu(p, cc, d),
+        (Setcc(cc), &[d]) if evex => make(p, 0x440 + cc as u16, 4, 1, mods, &[d]),
         (Setcc(cc), &[d]) => setcc(p, cc, d),
         (Ccmp(cc), &[a, b]) => ccmp(p, cc, flags.0 >> 16, a, b),
         (Ctest(cc), &[a, b]) => ctest(p, cc, flags.0 >> 16, a, b),
