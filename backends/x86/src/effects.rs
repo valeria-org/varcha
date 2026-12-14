@@ -16,8 +16,12 @@ pub fn condition_reads(cc: u8) -> u32 {
     [OF, CF, ZF, CF | ZF, SF, PF, SF | OF, SF | OF | ZF][((cc & 15) / 2) as usize]
 }
 pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
-    let bits = width(i);
-    let count = match *i.operands().last()? {
+    count_of(i.code, i.operands().last().copied(), cl)
+}
+/// [shift_count] for form `code` whose last explicit operand is `last`.
+pub(crate) fn count_of(code: u32, last: Option<Operand<'_>>, cl: Option<u8>) -> Option<u8> {
+    let bits = width_of(code);
+    let count = match last? {
         Operand::Reg(_) => cl?,
         Operand::Imm(n) => n as u8,
         _ => return None,
@@ -25,7 +29,7 @@ pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
     // On RCL/RCR an entire carry ring leaves the flags unchanged. For
     // nonzero rotations Intel tests the masked count, before the ring
     // modulus, to determine whether OF is defined (e.g. RCL AL,10).
-    if matches!((i.code >> 10) & 15, 2 | 3)
+    if matches!((code >> 10) & 15, 2 | 3)
         && matches!(bits, 8 | 16)
         && count.is_multiple_of(bits as u8 + 1)
     {
@@ -34,7 +38,11 @@ pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
     Some(count)
 }
 pub fn width(i: &Instruction<'_>) -> u16 {
-    u16::from(forms::from_size_tag(((i.code >> 14) & 15) as u8)) * 8
+    width_of(i.code)
+}
+/// Operand width in bits of form `code`, as [width].
+pub(crate) const fn width_of(code: u32) -> u16 {
+    forms::from_size_tag(((code >> 14) & 15) as u8) as u16 * 8
 }
 
 /// The effects describe possible updates. Count, privilege and system
@@ -127,7 +135,11 @@ fn product(e: &mut Effects, n: usize) {
 
 // Group 2 has rotates in /0–3, shifts in /4–7, and SAR at /7.
 fn shift(i: &Instruction<'_>, cl: Option<u8>, g: u8, e: &mut Effects) {
-    let count = shift_count(i, cl);
+    shift_by(shift_count(i, cl), width(i), g, e)
+}
+
+/// [shift] with the count of [shift_count] and the operand width in bits.
+pub(crate) fn shift_by(count: Option<u8>, bits: u16, g: u8, e: &mut Effects) {
     if count != Some(0) {
         if matches!(g, 2 | 3) {
             e.read = CF
@@ -136,7 +148,7 @@ fn shift(i: &Instruction<'_>, cl: Option<u8>, g: u8, e: &mut Effects) {
             e.written = PF | ZF | SF;
             e.undefined = AF
         }
-        if matches!(g, 4..=6) && count.map_or_else(|| width(i) < 32, |c| u16::from(c) >= width(i)) {
+        if matches!(g, 4..=6) && count.map_or_else(|| bits < 32, |c| u16::from(c) >= bits) {
             e.undefined |= CF
         }
         if matches!(count, Some(1) | None) {
@@ -580,7 +592,9 @@ pub mod audit;
 pub(super) mod fast;
 mod mxcsr;
 mod observations;
+pub(super) mod packed;
 mod x87state;
 pub use mxcsr::*;
 pub use observations::*;
+pub use packed::analyze_inst;
 pub use x87state::*;
