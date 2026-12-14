@@ -21,7 +21,8 @@ export TMP="$(pwd -W)/target/tmp" TEMP="$(pwd -W)/target/tmp"
 mkdir -p target/tmp
 run() {
     # A run with unexplained findings exits 1; keep going.
-    MSYS_NO_PATHCONV=1 cmd /c "start \"\" /affinity $AFFINITY /wait /b $BIN run --threads 2 --seed $SEED --out $OUT --asm-batch 30000 --stream-every 8 $XED $*" > /dev/null 2>&1 || true
+    # No window title argument: `start` would read a quoted one as the title.
+    MSYS_NO_PATHCONV=1 cmd /c "start /affinity $AFFINITY /wait /b $BIN run --threads 2 --seed $SEED --out $OUT --asm-batch 30000 --stream-every 8 $XED $*" > /dev/null 2>&1 || true
 }
 for gen in random structured corpus; do
     run --family x86 --mode 64 --gen $gen --time $((M64 * 60)) --corpus "$X86_INPUTS"
