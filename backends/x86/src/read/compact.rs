@@ -646,8 +646,9 @@ impl Head {
         self.fill::<true>(profile, w, ip, rex, mr)
     }
 
-    /// As `inst`, with the REX and ModRM bytes already read, or zero. `w`
-    /// holds the instruction from its first byte. `LONG` selects long mode.
+    /// As `inst`, with the REX byte or zero and the ModRM byte already
+    /// read; layouts without ModRM ignore `mr`. `w` holds the instruction
+    /// from its first byte. `LONG` selects long mode.
     /// Each layout computes the packed words as plain values, so that no
     /// operand accumulator is kept in memory across the dispatch.
     #[inline(always)]
@@ -664,7 +665,10 @@ impl Head {
         debug_assert_eq!(LONG, profile.mode == 64);
         let layout = self.layout;
         let tag = ((self.code >> 14) & 15) as u8;
-        let size = SIZES[usize::from(tag)];
+        // Integer sizes are their own size tags. Only the packed SSE
+        // entries, RegRm and RmReg layouts without immediates, have tag 3
+        // for 16 bytes, which the memory width alone reads through SIZES.
+        let size = tag;
         let offset = usize::from(self.offset);
         let q = Rex(rex, tag);
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
@@ -685,7 +689,7 @@ impl Head {
             ),
             AccImm => {
                 let (v, k) = wide(w, at, size);
-                (u64::from(reg_id(0, size, false)), REG | k << 3, 0, v, false)
+                (u64::from(reg_row(tag, 0)[0]), REG | k << 3, 0, v, false)
             }
             Immediate => {
                 let (v, k) = wide(w, at, size);
@@ -711,36 +715,39 @@ impl Head {
                 (0, TARGET, target, 0, false)
             }
             Rm => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (o.regs, o.kind, o.disp, 0, o.pcrel)
             }
             RmReg => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, reg);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, reg);
                 (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
             RegRm | RegRmByte | RegRmWord | RegRmDword => {
-                // Integer sizes are their own tags.
-                let (rm_size, rm_tag) = match layout {
-                    RegRmByte => (1, 1),
-                    RegRmWord => (2, 2),
-                    RegRmDword => (size.min(4), size.min(4)),
-                    _ => (size, tag),
+                let rm_tag = match layout {
+                    RegRmByte => 1,
+                    RegRmWord => 2,
+                    RegRmDword => size.min(4),
+                    _ => tag,
                 };
                 let reg = q.reg(mr);
-                let row = reg_row(rm_tag, rex);
-                let o = q.operand::<LONG>(w, after, mr, row, rm_size, next_ip, addr16, reg, 0);
+                let row = if rm_tag == tag {
+                    q.row()
+                } else {
+                    reg_row(rm_tag, rex)
+                };
+                let o = q.operand::<LONG>(w, after, mr, row, rm_tag, next_ip, addr16, reg, 0);
                 (o.regs, REG | o.kind << 3, o.disp, 0, o.pcrel)
             }
             RegRmImm => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, reg, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
                 let (v, k) = wide(w, o.end, size);
                 (o.regs, REG | o.kind << 3 | k << 6, o.disp, v, o.pcrel)
             }
             RegRmSigned => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, reg, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
                 (
                     o.regs,
                     REG | o.kind << 3 | SIGNED << 6,
@@ -750,12 +757,12 @@ impl Head {
                 )
             }
             RmImm => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 let (v, k) = wide(w, o.end, size);
                 (o.regs, o.kind | k << 3, o.disp, v, o.pcrel)
             }
             RmSigned => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (
                     o.regs,
                     o.kind | SIGNED << 3,
@@ -765,7 +772,7 @@ impl Head {
                 )
             }
             RmByte => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (
                     o.regs,
                     o.kind | IMM << 3,
@@ -775,12 +782,12 @@ impl Head {
                 )
             }
             RmOne => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (o.regs, o.kind | IMM << 3, o.disp, 1, o.pcrel)
             }
             RmCl => {
                 let cl = u64::from(Register::CL.0);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), size, next_ip, addr16, 0, cl);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, cl);
                 (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
         };
@@ -919,10 +926,12 @@ fn wide(w: &[u8; 16], at: usize, size: u8) -> (u64, u32) {
 #[derive(Clone, Copy)]
 struct Rex(u8, u8);
 
-/// The `REG_IDS` row of registers of size tag `tag` under `rex`.
+/// The `REG_IDS` row of registers of size tag `tag` under `rex`, a REX
+/// byte or zero, whose bit 6 states its presence.
 #[inline(always)]
 fn reg_row(tag: u8, rex: u8) -> &'static [u16; 16] {
-    &REG_IDS[(usize::from(tag) << 1 | usize::from(rex != 0)) & 31]
+    debug_assert!(rex == 0 || rex & 0xf0 == 0x40);
+    &REG_IDS[(usize::from(tag) << 1 | usize::from(rex >> 6)) & 31]
 }
 
 impl Rex {
@@ -944,10 +953,11 @@ impl Rex {
         u64::from(self.row()[usize::from((w[offset & 15] & 7) | (self.0 & 1) << 3) & 15])
     }
 
-    /// ModRM.rm as a register of `size` bytes from its `row` or an address
-    /// of the mode's width, or a 16-bit address, with the register `before` it in slot 0 and
-    /// the register `after` it in the next free slot, or zero. `pos`
-    /// follows ModRM. Each case places its registers with constant shifts.
+    /// ModRM.rm as a register from its `row` or an address of the mode's
+    /// width, or a 16-bit address, of size tag `tag`, with the register
+    /// `before` it in slot 0 and the register `after` it in the next free
+    /// slot, or zero. `pos` follows ModRM. Each case places its registers
+    /// with constant shifts.
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     fn operand<const LONG: bool>(
@@ -956,7 +966,7 @@ impl Rex {
         pos: usize,
         mr: u8,
         row: &[u16; 16],
-        size: u8,
+        tag: u8,
         next_ip: u64,
         addr16: bool,
         before: u64,
@@ -978,7 +988,7 @@ impl Rex {
                 end: pos,
             };
         }
-        let width = u16::from(size) * 8;
+        let width = u16::from(SIZES[usize::from(tag) & 15]) * 8;
         let a = if LONG {
             long_address(w, pos, mr, self.0, width, next_ip)
         } else {
@@ -1334,7 +1344,7 @@ const SIZES: &[u8; 16] = &{
 /// Register ID for a ModRM or opcode field, matching `Register::field`
 /// for general registers and XMM registers below 16. One load without
 /// branches: REX presence is data-dependent.
-#[inline(always)]
+#[cfg(test)]
 fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
     debug_assert!(matches!(size, 1 | 2 | 4 | 8) || size == 16 && index < 16);
     debug_assert!(index < 16);

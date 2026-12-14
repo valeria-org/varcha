@@ -292,8 +292,9 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     Ok(special_with(p, bytes, last)?.map(|(h, _, _)| h))
 }
 
-/// As `special`, with the REX byte or zero and the ModRM byte or zero, so
-/// that a complete window can be filled in place.
+/// As `special`, with the REX byte or zero and the byte after the opcode,
+/// the ModRM byte of a ModRM layout, so that a complete window can be
+/// filled in place.
 #[inline]
 pub(in crate::read) fn special_with(
     p: &Profile,
@@ -388,7 +389,7 @@ pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8
 
 /// A plain head with an operand-size override in a complete long-mode
 /// window, which the inline readers leave to the out-of-line ones. The
-/// head, the REX byte or zero and the ModRM byte or zero.
+/// head, the REX byte or zero and the byte after the opcode.
 #[inline(always)]
 pub(in crate::read) fn plain66(
     p: &Profile,
@@ -438,9 +439,9 @@ pub(in crate::read) fn plain_full(p: &Profile, bytes: &[u8], last: bool) -> Resu
 }
 
 /// Long-mode plain recognition with a caller-selected result. The caller
-/// checks the mode. `finish` receives the head, the window, the REX byte or
-/// zero and the ModRM byte or zero, so one-pass readers need not read them
-/// again.
+/// checks the mode. `finish` receives the head, the REX byte or zero and
+/// the byte after the opcode, the ModRM byte of a ModRM layout, so
+/// one-pass readers need not read them again.
 #[inline(always)]
 pub(in crate::read) fn plain_with<T, const FULL: bool>(
     p: &Profile,
@@ -549,5 +550,5 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         modifiers: 0,
         _abi: 0,
     };
-    Ok(Some(finish(head, rex, if layout.modrm() { mr } else { 0 })))
+    Ok(Some(finish(head, rex, mr)))
 }
