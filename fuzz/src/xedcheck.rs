@@ -314,25 +314,38 @@ fn fuzz_reconcile(x: &mut Text, v: &mut Text, i: &Instruction<'_>) -> Vec<&'stat
     // and names R8D-R15D, which exist only in 64-bit mode. Varcha, iced
     // and LLVM read the legacy register with the same low number.
     if i.profile.mode != 64 {
-        let mut changed = false;
-        let mut fix = |a: &mut Option<String>, b: &Option<String>| {
-            if let (Some(ra), Some(rb)) = (a.as_ref(), b.as_ref())
-                && same_low_register(ra, rb)
-            {
-                *a = Some(rb.clone());
-                changed = true;
+        fn fix(a: &mut Option<String>, b: &Option<String>) -> bool {
+            match (a.as_ref(), b.as_ref()) {
+                (Some(ra), Some(rb)) if same_low_register(ra, rb) => {
+                    *a = Some(rb.clone());
+                    true
+                }
+                _ => false,
             }
-        };
+        }
+        let mut changed = false;
         for (a, b) in x.ops.iter_mut().zip(v.ops.iter()) {
             match (a, b) {
-                (Op::Reg(ra), Op::Reg(rb)) => {
-                    let mut o = Some(ra.clone());
-                    fix(&mut o, &Some(rb.clone()));
-                    *ra = o.unwrap_or_default();
+                (Op::Reg(ra), Op::Reg(rb)) if same_low_register(ra, rb) => {
+                    *ra = rb.clone();
+                    changed = true;
                 }
                 (Op::Mem(ma), Op::Mem(mb)) => {
-                    fix(&mut ma.base, &mb.base);
-                    fix(&mut ma.index, &mb.index);
+                    changed |= fix(&mut ma.base, &mb.base);
+                    changed |= fix(&mut ma.index, &mb.index);
+                    // SIB.index 100 is "no index" outside 64-bit mode.
+                    // With the inverted X bit applied, XED names R12.
+                    if mb.index.is_none()
+                        && ma
+                            .index
+                            .as_deref()
+                            .and_then(extended_gpr)
+                            .is_some_and(|(n, _)| n == 4)
+                    {
+                        ma.index = None;
+                        ma.scale = 1;
+                        changed = true;
+                    }
                 }
                 _ => {}
             }
