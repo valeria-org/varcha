@@ -35,12 +35,12 @@ COMBINED_DIGEST = "e38e9b91ff8d7d4def439d144d24aa0a637a7734b244ebd98127c2f73a9a4
 WORD_RESULTS = {
     "A32": Counter(preferred=8912, explicit=24, inactive=78, invalid=170, context=3, unsupported=55),
     "T32": Counter(preferred=9487, explicit=3, inactive=119, invalid=128, unsupported=13),
-    "A64": Counter(preferred=46180, explicit=13, inactive=176, unsupported=10),
+    "A64": Counter(preferred=46180, explicit=13, inactive=186),
 }
 WORD_DIGEST = {
     "A32": "a035b091e335950b3ec6ba423146e8d0674c301bf59e4d2bf43beba700a06187",
     "T32": "9eaa9bbefb95d2290a209fe8600530df8d9d4816ea5a1aae8dbdfaa92ec5bc98",
-    "A64": "1716dd1cc3d91b7a674cae79931f6851daf35ef7141884734e72f38ae1e47a2a",
+    "A64": "752971db2491b682ae7cd306180877bfee865b878785e2b5d5aa8f01ed9712b7",
 }
 TRIPLES = {"A32": "armv8.9a", "T32": "thumbv8.9a", "A64": "aarch64"}
 FEATURES = "+neon,+crypto,+crc,+fullfp16,+dotprod,+bf16,+i8mm,+fp16fml,+ras"
@@ -283,8 +283,8 @@ UNASSIGNED_PSTATE = {
 
 
 # Counts include only enabled words. One Arm record can span multiple form
-# IDs. The 176 constrained words and ten unassigned PSTATE selectors are
-# still checked by check_words, never used as construction templates.
+# IDs. The 186 unavailable words, including ten unallocated PSTATE selectors,
+# are still checked by check_words, never used as construction templates.
 TYPED = {
     "integer": (1750, 159, 159), "branch": (585, 49, 51), "hint": (47, 33, 7),
     "system64": (242, 27, 28), "pauth": (454, 51, 51), "load": (1102, 115, 159),
@@ -747,7 +747,8 @@ def check_words(mode, p, rows, samples, verified, diagnostics, typed=False):
     print(mode, len(words), "distinct corroborated words,", dict(sorted(counts.items())))
     print(mode, "word digest", digest.hexdigest())
     if mode == "A64":
-        assert unsupported == UNASSIGNED_PSTATE, unsupported ^ UNASSIGNED_PSTATE
+        # The unallocated PSTATE selectors now decode as unavailable records.
+        assert not unsupported, unsupported
     assert counts == WORD_RESULTS[mode], (mode, counts, WORD_RESULTS[mode])
     assert digest.hexdigest() == WORD_DIGEST[mode], (mode, digest.hexdigest())
     if typed:
