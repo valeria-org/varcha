@@ -1042,6 +1042,23 @@ pub fn decode_fields(
     final_input: bool,
 ) -> Result<(Instruction<'_>, Fields)> {
     check(profile)?;
+    if profile.mode != 64 || bytes.len() < 16 {
+        return other_fields(profile, bytes, ip, final_input);
+    }
+    if let Some(head) = compact::plain_full(&profile, bytes, final_input)? {
+        return compact::expand_plain(&profile, bytes, ip, head);
+    }
+    extended_fields(profile, bytes, ip, final_input)
+}
+
+// Other modes and short inputs, separate from the complete long-mode window.
+#[inline(never)]
+fn other_fields(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<(Instruction<'_>, Fields)> {
     if let Some(head) = compact::plain(&profile, bytes, final_input)? {
         return compact::expand_plain(&profile, bytes, ip, head);
     }
@@ -1634,6 +1651,24 @@ pub fn decode(
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
     check(profile)?;
+    if profile.mode != 64 || bytes.len() < 16 {
+        return other(profile, bytes, ip, state, final_input);
+    }
+    if let Some(head) = compact::plain_full(&profile, bytes, final_input)? {
+        return compact::expand_state(&profile, bytes, ip, head, state);
+    }
+    extended(profile, bytes, ip, state, final_input)
+}
+
+// Other modes and short inputs, separate from the complete long-mode window.
+#[inline(never)]
+fn other(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(Instruction<'_>, State)> {
     if let Some(head) = compact::plain(&profile, bytes, final_input)? {
         return compact::expand_state(&profile, bytes, ip, head, state);
     }

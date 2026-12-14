@@ -69,18 +69,30 @@ impl CompactDecoder {
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
-        if p.mode == 64
-            && let Some((h, rex, mr)) =
-                index::plain_with(p, bytes, final_input, |h, rex, mr| (h, rex, mr))?
-        {
-            return Ok(h.inst_with(p, bytes, ip, rex, mr));
+        // A complete window holds any instruction, so the plain readers
+        // need no length checks. Shorter inputs take the general path.
+        if let Some(w) = bytes.first_chunk() {
+            let w = Window::full(w, final_input);
+            if p.mode == 64 {
+                if let Some((h, rex, mr)) = index::plain_with(p, w, |h, rex, mr| (h, rex, mr))? {
+                    return Ok(h.fill::<true>(p, w.bytes(), ip, rex, mr));
+                }
+            } else if let Some(h) = index::legacy::recognize(p, w)? {
+                let mr = w.at(usize::from(h.offset) + 1);
+                return Ok(h.fill::<false>(p, w.bytes(), ip, 0, mr));
+            }
         }
-        self.general_inst(bytes, ip, final_input)
+        self.extended_inst(bytes, ip, final_input)
     }
 
     #[inline(never)]
-    fn general_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        self.decode(bytes, ip, final_input)?.inst()
+    fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        if bytes.len() < 16
+            && let Some(h) = plain(&self.profile, bytes, final_input)?
+        {
+            return Ok(h.inst(&self.profile, bytes, ip));
+        }
+        self.extended(bytes, ip, final_input)?.inst()
     }
 
     /// Recognize exactly one instruction. Truncation and structural
@@ -95,10 +107,26 @@ impl CompactDecoder {
         if self.profile.mode != 64 {
             return self.legacy_decode(bytes, ip, final_input);
         }
-        if let Some(head) = plain(&self.profile, bytes, final_input)? {
+        if bytes.len() < 16 {
+            return self.short_decode(bytes, ip, final_input);
+        }
+        if let Some(head) = index::plain_full(&self.profile, bytes, final_input)? {
             return Ok(head.bind(&self.profile, bytes, ip));
         }
         self.extended(bytes, ip, final_input)
+    }
+
+    #[inline(never)]
+    fn short_decode<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        final_input: bool,
+    ) -> Result<CompactInstruction<'a>> {
+        match plain(&self.profile, bytes, final_input)? {
+            Some(head) => Ok(head.bind(&self.profile, bytes, ip)),
+            None => self.extended(bytes, ip, final_input),
+        }
     }
 
     // Keep the legacy result in this frame so that a successful long-mode
@@ -110,7 +138,14 @@ impl CompactDecoder {
         ip: u64,
         final_input: bool,
     ) -> Result<CompactInstruction<'a>> {
-        match index::legacy::recognize(&self.profile, bytes, final_input)? {
+        let p = &self.profile;
+        let head = index::legacy::with(
+            bytes,
+            final_input,
+            |w| index::legacy::recognize(p, w),
+            |w| index::legacy::recognize(p, w),
+        )?;
+        match head {
             Some(head) => Ok(head.bind(&self.profile, bytes, ip)),
             None => self.extended(bytes, ip, final_input),
         }
@@ -194,7 +229,10 @@ impl CompactDecoder {
         if self.profile.mode != 64 {
             return self.legacy_summary(bytes, ip, position, final_input);
         }
-        if let Some(h) = plain(&self.profile, bytes, final_input)? {
+        if bytes.len() < 16 {
+            return self.short_summary(bytes, ip, position, final_input);
+        }
+        if let Some(h) = index::plain_full(&self.profile, bytes, final_input)? {
             return Ok(h.summary(&self.profile, ip, position));
         }
         self.extended_summary(bytes, ip, position, final_input)
@@ -208,7 +246,28 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<Summary> {
-        match index::legacy::recognize(&self.profile, bytes, final_input)? {
+        let p = &self.profile;
+        let head = index::legacy::with(
+            bytes,
+            final_input,
+            |w| index::legacy::recognize(p, w),
+            |w| index::legacy::recognize(p, w),
+        )?;
+        match head {
+            Some(h) => Ok(h.summary(&self.profile, ip, position)),
+            None => self.extended_summary(bytes, ip, position, final_input),
+        }
+    }
+
+    #[inline(never)]
+    fn short_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+    ) -> Result<Summary> {
+        match plain(&self.profile, bytes, final_input)? {
             Some(h) => Ok(h.summary(&self.profile, ip, position)),
             None => self.extended_summary(bytes, ip, position, final_input),
         }
@@ -253,77 +312,102 @@ impl Head {
             && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
     }
 
-    /// One-pass packing for validated long-mode plain layouts. Reads the
+    /// One-pass packing for validated plain layouts in any mode. Reads the
     /// same fields as `plain_parts` without the general cursor. Each layout
     /// has straight-line operand code after a single dispatch.
     #[inline]
     fn inst(self, profile: &Profile, bytes: &[u8], ip: u64) -> Inst {
+        let mut buffer = [0; 16];
+        let w = Window::short(&mut buffer, bytes, true).bytes();
         let offset = usize::from(self.offset);
-        let prefixes = usize::from(plain_prefixes(forms::key(self.code), self.offset));
-        let rex = if prefixes != 0 && bytes[prefixes - 1] & 0xf0 == 0x40 {
-            bytes[prefixes - 1]
-        } else {
-            0
-        };
         let mr = if self.layout.modrm() {
-            bytes[offset + 1]
+            w[(offset + 1) & 15]
         } else {
             0
         };
-        self.inst_with(profile, bytes, ip, rex, mr)
+        if profile.mode != 64 {
+            return self.fill::<false>(profile, w, ip, 0, mr);
+        }
+        let prefixes = usize::from(plain_prefixes(forms::key(self.code), self.offset));
+        let rex = if prefixes != 0 && w[(prefixes - 1) & 15] & 0xf0 == 0x40 {
+            w[(prefixes - 1) & 15]
+        } else {
+            0
+        };
+        self.fill::<true>(profile, w, ip, rex, mr)
     }
 
-    /// As `inst`, with the REX and ModRM bytes already read, or zero.
+    /// As `inst`, with the REX and ModRM bytes already read, or zero. `w`
+    /// holds the instruction from its first byte. `LONG` selects long mode.
     #[inline(always)]
-    fn inst_with(self, profile: &Profile, bytes: &[u8], ip: u64, rex: u8, mr: u8) -> Inst {
+    fn fill<const LONG: bool>(
+        self,
+        profile: &Profile,
+        w: &[u8; 16],
+        ip: u64,
+        rex: u8,
+        mr: u8,
+    ) -> Inst {
         use Layout::*;
+        debug_assert_eq!(LONG, profile.mode == 64);
         let layout = self.layout;
         let size = forms::from_size_tag(((self.code >> 14) & 15) as u8);
         let offset = usize::from(self.offset);
-        let op = forms::key(self.code);
         let q = Fields64 {
             ext: rex != 0,
             r: (rex & 4) << 1,
             x: (rex & 2) << 2,
             b: (rex & 1) << 3,
         };
+        let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
         let mut out = Packer::new();
         let mut pos = offset + 1 + usize::from(layout.modrm());
+        let rm = |out: &mut Packer, pos: &mut usize, size: u8| {
+            q.rm::<LONG>(out, w, pos, mr, size, next_ip, addr16)
+        };
         // Immediates of the operand size are at most four bytes here.
         let wide = |out: &mut Packer, at: usize| {
             if size == 8 {
-                out.imm(little(bytes, at, 4, true), true)
+                out.imm(little(w, at, 4, true), true)
             } else {
-                out.imm(little(bytes, at, size, false), false)
+                out.imm(little(w, at, size, false), false)
             }
         };
         match layout {
             Empty => {}
-            Embedded => out.reg(reg_id((bytes[offset] & 7) + q.b, size, q.ext)),
+            Embedded => out.reg(reg_id((w[offset & 15] & 7) + q.b, size, q.ext)),
             EmbeddedImm => {
-                out.reg(reg_id((bytes[offset] & 7) + q.b, size, q.ext));
-                out.imm(little(bytes, pos, size, false), false);
+                out.reg(reg_id((w[offset & 15] & 7) + q.b, size, q.ext));
+                out.imm(little(w, pos, size, false), false);
             }
             AccImm => {
                 out.reg(reg_id(0, size, false));
                 wide(&mut out, pos);
             }
             Immediate => wide(&mut out, pos),
-            SignedByte => out.imm(little(bytes, pos, 1, true), true),
-            UnsignedWord => out.imm(little(bytes, pos, 2, false), false),
+            SignedByte => out.imm(little(w, pos, 1, true), true),
+            UnsignedWord => out.imm(little(w, pos, 2, false), false),
             Relative => {
-                let rel = little(bytes, pos, size, true) as i64;
-                let g = ((self.code >> 10) & 15) as u8;
-                let bits = rtm::target_bits(*profile, op, g, size, self.modifiers);
-                out.target(wrap(next_ip.wrapping_add_signed(rel), bits));
+                let rel = little(w, pos, size, true) as i64;
+                let target = next_ip.wrapping_add_signed(rel);
+                // Long-mode plain branches have no size override, so
+                // their targets wrap at 64 bits.
+                out.target(if LONG {
+                    target
+                } else {
+                    let op = forms::key(self.code);
+                    let g = ((self.code >> 10) & 15) as u8;
+                    wrap(
+                        target,
+                        rtm::target_bits(*profile, op, g, size, self.modifiers),
+                    )
+                });
             }
-            Rm => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
-            }
+            Rm => rm(&mut out, &mut pos, size),
             RmReg => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                rm(&mut out, &mut pos, size);
                 out.reg(q.reg(mr, size));
             }
             RegRm | RegRmByte | RegRmWord | RegRmDword => {
@@ -334,36 +418,36 @@ impl Head {
                     _ => size,
                 };
                 out.reg(q.reg(mr, size));
-                q.rm(&mut out, bytes, &mut pos, mr, rm_size, next_ip);
+                rm(&mut out, &mut pos, rm_size);
             }
             RegRmImm => {
                 out.reg(q.reg(mr, size));
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                rm(&mut out, &mut pos, size);
                 wide(&mut out, pos);
             }
             RegRmSigned => {
                 out.reg(q.reg(mr, size));
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
-                out.imm(little(bytes, pos, 1, true), true);
+                rm(&mut out, &mut pos, size);
+                out.imm(little(w, pos, 1, true), true);
             }
             RmImm => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                rm(&mut out, &mut pos, size);
                 wide(&mut out, pos);
             }
             RmSigned => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
-                out.imm(little(bytes, pos, 1, true), true);
+                rm(&mut out, &mut pos, size);
+                out.imm(little(w, pos, 1, true), true);
             }
             RmByte => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
-                out.imm(little(bytes, pos, 1, false), false);
+                rm(&mut out, &mut pos, size);
+                out.imm(little(w, pos, 1, false), false);
             }
             RmOne => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                rm(&mut out, &mut pos, size);
                 out.imm(1, false);
             }
             RmCl => {
-                q.rm(&mut out, bytes, &mut pos, mr, size, next_ip);
+                rm(&mut out, &mut pos, size);
                 out.reg(Register::CL.0);
             }
         }
@@ -399,7 +483,8 @@ impl Head {
 
 mod index;
 mod packed;
-pub(super) use index::{plain, special};
+use index::Window;
+pub(super) use index::{plain, plain_full, special};
 pub(super) use packed::direct;
 
 /// Mnemonic of a validated plain form.
@@ -437,56 +522,121 @@ impl Fields64 {
         reg_id(((mr >> 3) & 7) + self.r, size, self.ext)
     }
 
-    /// ModRM.rm as a register or a 64-bit address. `pos` follows ModRM
-    /// on entry and the address on return.
+    /// ModRM.rm as a register or an address of the mode's width, or a
+    /// 16-bit address. `pos` follows ModRM on entry and the address on
+    /// return.
+    #[allow(clippy::too_many_arguments)]
     #[inline(always)]
-    fn rm(self, out: &mut Packer, bytes: &[u8], pos: &mut usize, mr: u8, size: u8, next_ip: u64) {
+    fn rm<const LONG: bool>(
+        self,
+        out: &mut Packer,
+        w: &[u8; 16],
+        pos: &mut usize,
+        mr: u8,
+        size: u8,
+        next_ip: u64,
+        addr16: bool,
+    ) {
         if mr >= 0xc0 {
             out.reg(reg_id((mr & 7) + self.b, size, self.ext));
             return;
         }
+        let width = u16::from(size) * 8;
+        if !LONG && addr16 {
+            return address16(out, w, pos, mr, width);
+        }
+        // Register IDs of the address width: 64-bit in long mode, else 32-bit.
+        let gpr = if LONG { 97 } else { 65 };
         let kind = mr >> 6;
         let rm = mr & 7;
         let (mut index, mut scale, mut field) = (0, 0, rm);
         if rm == 4 {
-            let sib = bytes[*pos];
+            let sib = w[*pos & 15];
             *pos += 1;
             field = sib & 7;
             let i = ((sib >> 3) & 7) + self.x;
             scale = sib >> 6;
             if i != 4 {
-                index = 97 + u16::from(i);
+                index = gpr + u16::from(i);
             }
         }
         let no_base = kind == 0 && field == 5;
         let base = if no_base {
             0
         } else {
-            97 + u16::from(field + self.b)
+            gpr + u16::from(field + self.b)
         };
         let disp = match kind {
             1 => {
                 *pos += 1;
-                bytes[*pos - 1] as i8 as i64
+                w[(*pos - 1) & 15] as i8 as i64
             }
             2 => {
                 *pos += 4;
-                little(bytes, *pos - 4, 4, true) as i64
+                little(w, *pos - 4, 4, true) as i64
             }
             _ if no_base => {
                 *pos += 4;
-                little(bytes, *pos - 4, 4, true) as i64
+                little(w, *pos - 4, 4, true) as i64
             }
             _ => 0,
         };
-        let pcrel = no_base && rm != 4;
+        let pcrel = LONG && no_base && rm != 4;
         let value = if pcrel {
             next_ip.wrapping_add_signed(disp)
+        } else if !LONG && no_base && index == 0 {
+            // A legacy absolute address is unsigned.
+            disp as u32 as u64
         } else {
             disp as u64
         };
-        out.mem(base, index, scale, value, u16::from(size) * 8, pcrel);
+        out.mem(base, index, scale, value, width, pcrel);
     }
+}
+
+/// A 16-bit ModRM address: a fixed base and index pair and an optional
+/// displacement, unsigned only without either register.
+#[inline(always)]
+fn address16(out: &mut Packer, w: &[u8; 16], pos: &mut usize, mr: u8, width: u16) {
+    const BX: u16 = Register::BX.0;
+    const BP: u16 = Register::BP.0;
+    const SI: u16 = Register::SI.0;
+    const DI: u16 = Register::DI.0;
+    const PAIRS: [(u16, u16); 8] = [
+        (BX, SI),
+        (BX, DI),
+        (BP, SI),
+        (BP, DI),
+        (SI, 0),
+        (DI, 0),
+        (BP, 0),
+        (BX, 0),
+    ];
+    let kind = mr >> 6;
+    let rm = mr & 7;
+    let absolute = kind == 0 && rm == 6;
+    let (base, index) = if absolute {
+        (0, 0)
+    } else {
+        PAIRS[usize::from(rm)]
+    };
+    let disp = if absolute {
+        *pos += 2;
+        little(w, *pos - 2, 2, false)
+    } else {
+        match kind {
+            1 => {
+                *pos += 1;
+                little(w, *pos - 1, 1, true)
+            }
+            2 => {
+                *pos += 2;
+                little(w, *pos - 2, 2, true)
+            }
+            _ => 0,
+        }
+    };
+    out.mem(base, index, 0, disp, width, false);
 }
 
 /// Register ID for a ModRM or opcode field, matching `Register::field`.
@@ -499,25 +649,42 @@ fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
     }
 }
 
-/// Little-endian field of 1, 2, 4 or 8 bytes, sign-extended on request.
+/// Little-endian field of 1, 2, 4 or 8 bytes at `at`, sign-extended on
+/// request. Every field ends within the window, so the clamped start
+/// only lets the compiler drop the bounds check.
 #[inline(always)]
-fn little(bytes: &[u8], at: usize, n: u8, signed: bool) -> u64 {
-    match (n, signed) {
-        (1, true) => bytes[at] as i8 as i64 as u64,
-        (1, false) => u64::from(bytes[at]),
-        (2, true) => i16::from_le_bytes([bytes[at], bytes[at + 1]]) as i64 as u64,
-        (2, false) => u64::from(u16::from_le_bytes([bytes[at], bytes[at + 1]])),
-        (4, true) => i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-            as i64 as u64,
-        (4, false) => u64::from(u32::from_le_bytes([
-            bytes[at],
-            bytes[at + 1],
-            bytes[at + 2],
-            bytes[at + 3],
-        ])),
+fn little(w: &[u8; 16], at: usize, n: u8, signed: bool) -> u64 {
+    match n {
+        1 => {
+            let v = w[at & 15];
+            if signed {
+                v as i8 as i64 as u64
+            } else {
+                u64::from(v)
+            }
+        }
+        2 => {
+            let a = at.min(14);
+            let v = u16::from_le_bytes([w[a], w[a + 1]]);
+            if signed {
+                v as i16 as i64 as u64
+            } else {
+                u64::from(v)
+            }
+        }
+        4 => {
+            let a = at.min(12);
+            let v = u32::from_le_bytes([w[a], w[a + 1], w[a + 2], w[a + 3]]);
+            if signed {
+                v as i32 as i64 as u64
+            } else {
+                u64::from(v)
+            }
+        }
         _ => {
+            let a = at.min(8);
             let mut v = [0; 8];
-            v.copy_from_slice(&bytes[at..at + 8]);
+            v.copy_from_slice(&w[a..a + 8]);
             u64::from_le_bytes(v)
         }
     }
@@ -657,9 +824,10 @@ impl<'a> CompactInstruction<'a> {
             fields.modrm = Some(end);
             let mr = self.bytes[usize::from(end)];
             let addr16 = address_bits(*self.profile, self.modifiers) == 16;
-            let (after, sib) =
-                index::legacy::address_extent(self.bytes, usize::from(end), mr, addr16, true)
-                    .expect("validated address");
+            let mut buffer = [0; 16];
+            let w = Window::short(&mut buffer, self.bytes, true);
+            let (after, sib) = index::legacy::address_extent(w, usize::from(end), mr, addr16)
+                .expect("validated address");
             fields.sib = sib;
             let disp = end + 1 + u8::from(sib.is_some());
             end = after as u8;
@@ -716,7 +884,6 @@ impl<'a> CompactInstruction<'a> {
             offset,
             flow,
         } = self.plan
-            && self.profile.mode == 64
         {
             let head = Head {
                 code: self.code,

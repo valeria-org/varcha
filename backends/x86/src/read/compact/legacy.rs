@@ -5,7 +5,7 @@ use super::*;
 // Two widths indexed by effective operand size. A bare NOP has a distinct
 // implicit width and is handled separately below. Avoid duplicating the keys,
 // group offsets, flow fields or layouts from CACHE.
-static WIDTHS: [[Width; 2]; CAPACITY] = {
+const WIDTHS: &[[Width; 2]; CAPACITY] = &{
     let mut table = [[Width(0); 2]; CAPACITY];
     let mut n = 0;
     while n < CAPACITY {
@@ -38,7 +38,7 @@ pub(super) const fn prefix_policy(op: u16, g: u8, name: &str) -> u8 {
         | ((hints::bnd_form(op, g) as u8) * BND)
 }
 
-static ADDRESS16: [u8; 256] = {
+const ADDRESS16: &[u8; 256] = &{
     let mut table = [1; 256];
     let mut mr = 0;
     while mr < 0xc0 {
@@ -54,7 +54,7 @@ static ADDRESS16: [u8; 256] = {
 const OS: u32 = 4;
 const REPEAT: u32 = 3;
 const _: () = assert!(HINT_F3 == HINT_F2 << 1);
-static PREFIX: [u32; 256] = {
+const PREFIX: &[u32; 256] = &{
     let mut table = [0; 256];
     table[0x66] = OS;
     table[0x67] = ADDR_OVERRIDE as u32;
@@ -73,21 +73,40 @@ static PREFIX: [u32; 256] = {
 
 // This branch stays out of long-mode call sites. Prefix dialects which
 // reassign bytes are resolved by the full reader before any lookahead.
-#[inline(never)]
+#[inline]
 pub(super) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
-    recognize(p, bytes, last)
+    with(bytes, last, |w| recognize(p, w), |w| recognize(p, w))
+}
+
+/// Apply `full` to a complete window over `bytes`, or `short` to a padded copy.
+#[inline(always)]
+pub(in crate::read::compact) fn with<R>(
+    bytes: &[u8],
+    last: bool,
+    full: impl FnOnce(Window<'_, true>) -> R,
+    short: impl FnOnce(Window<'_, false>) -> R,
+) -> R {
+    match bytes.first_chunk() {
+        Some(w) => full(Window::full(w, last)),
+        None => short(Window::short(&mut [0; 16], bytes, last)),
+    }
+}
+
+/// Whether the profile can use the plain legacy reader at all.
+#[inline(always)]
+pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
+    p.extensions_2 & EARLY_16 == 0 && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
 }
 
 #[inline(always)]
-pub(in crate::read::compact) fn recognize(
+pub(in crate::read::compact) fn recognize<const FULL: bool>(
     p: &Profile,
-    bytes: &[u8],
-    last: bool,
+    w: Window<'_, FULL>,
 ) -> Result<Option<Head>> {
-    if p.extensions_2 & EARLY_16 != 0 || p.extensions_hi & (KNC | cyrix::EXTENSIONS) != 0 {
+    if !enabled(p) {
         return Ok(None);
     }
-    let Some((mut at, byte, os, mut modifiers)) = selectors(bytes, last)? else {
+    let Some((mut at, byte, os, mut modifiers)) = selectors(w)? else {
         return Ok(None);
     };
     let wide = (p.mode == 32) ^ os;
@@ -118,7 +137,7 @@ pub(in crate::read::compact) fn recognize(
                 return Ok(None);
             }
             at += 1;
-            let b = next(bytes, at, last)?;
+            let b = w.next(at)?;
             let raw = 0x100 | usize::from(b);
             // 66 selects alternate packed opcodes. Only direct integer
             // recipes have an unambiguous width override in this map.
@@ -134,10 +153,10 @@ pub(in crate::read::compact) fn recognize(
     let mut index = raw;
     let mut e = &CACHE[index];
     if e.layout.is_none() {
-        if e.key == 0 || bytes.len() <= end && modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
+        if e.key == 0 || !w.has(end) && modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
             return Ok(None);
         }
-        let g = (next(bytes, end, last)? >> 3) & 7;
+        let g = (w.next(end)? >> 3) & 7;
         index = usize::from(e.key) + usize::from(g);
         e = &CACHE[index];
     }
@@ -151,7 +170,7 @@ pub(in crate::read::compact) fn recognize(
         if modifiers & LOCK != 0 {
             if e.prefixes & LOCKABLE == 0
                 || !matches!(layout.slots(4)[0], Slot::Rm(_))
-                || !bytes.get(end).is_some_and(|mr| *mr < 0xc0)
+                || !w.get(end).is_some_and(|mr| mr < 0xc0)
                 || modifiers & (HINT_F2 | HINT_F3) != 0 && e.prefixes & HLE == 0
             {
                 return Ok(None);
@@ -164,11 +183,11 @@ pub(in crate::read::compact) fn recognize(
         modifiers |= REL_IP_OVERRIDE;
     }
     if layout.modrm() {
-        let mr = next(bytes, end, last)?;
+        let mr = w.next(end)?;
         if raw == 0x8d && mr >= 0xc0 {
             return Ok(None);
         }
-        end = address_end(p, bytes, end, mr, modifiers, last)?;
+        end = address_end(p, w, end, mr, modifiers)?;
     }
     let width = if raw == 0x90 && !os {
         e.widths[0]
@@ -176,11 +195,11 @@ pub(in crate::read::compact) fn recognize(
         WIDTHS[index][usize::from(wide)]
     };
     let full = end + width.tail();
-    if full > bytes.len() {
+    if !FULL && !w.has(full - 1) {
         // ModRM, SIB, displacement and immediate report missing bytes in
         // that order. The first incomplete field decides NeedMore.
-        varcha_core::require(bytes, end, last)?;
-        varcha_core::require(bytes, full, last)?;
+        w.require(end)?;
+        w.require(full)?;
     }
     debug_assert!(full <= 15);
     Ok(Some(Head {
@@ -194,9 +213,9 @@ pub(in crate::read::compact) fn recognize(
 }
 
 #[inline(always)]
-fn selectors(bytes: &[u8], last: bool) -> Result<Option<(usize, u8, bool, u64)>> {
+fn selectors<const FULL: bool>(w: Window<'_, FULL>) -> Result<Option<(usize, u8, bool, u64)>> {
     let mut at = 0;
-    let mut byte = next(bytes, at, last)?;
+    let mut byte = w.next(at)?;
     if PREFIX[usize::from(byte)] == 0 {
         return Ok(Some((0, byte, false, 0)));
     }
@@ -211,7 +230,7 @@ fn selectors(bytes: &[u8], last: bool) -> Result<Option<(usize, u8, bool, u64)>>
         }
         flags = (flags & !(prefix >> 16)) | (prefix & 0xffff);
         at += 1;
-        byte = next(bytes, at, last)?;
+        byte = w.next(at)?;
     }
     let os = flags & OS != 0;
     let modifiers =
@@ -223,27 +242,25 @@ fn selectors(bytes: &[u8], last: bool) -> Result<Option<(usize, u8, bool, u64)>>
 // SIB precedes displacement. A missing SIB must request exactly one
 // byte, even when ModRM already requires an additional disp8 or disp32.
 #[inline(always)]
-fn address_end(
+fn address_end<const FULL: bool>(
     p: &Profile,
-    bytes: &[u8],
+    w: Window<'_, FULL>,
     end: usize,
     mr: u8,
     modifiers: u64,
-    last: bool,
 ) -> Result<usize> {
     let addr16 = (p.mode == 16) ^ (modifiers & ADDR_OVERRIDE != 0);
-    Ok(address_extent(bytes, end, mr, addr16, last)?.0)
+    Ok(address_extent(w, end, mr, addr16)?.0)
 }
 
 // Shared by legacy recognition and physical span projection in all modes.
 // The starting offset includes the opcode but excludes the ModRM byte.
 #[inline(always)]
-pub(in crate::read::compact) fn address_extent(
-    bytes: &[u8],
+pub(in crate::read::compact) fn address_extent<const FULL: bool>(
+    w: Window<'_, FULL>,
     mut end: usize,
     mr: u8,
     addr16: bool,
-    last: bool,
 ) -> Result<(usize, Option<u8>)> {
     let mut sib_offset = None;
     if addr16 {
@@ -251,7 +268,7 @@ pub(in crate::read::compact) fn address_extent(
     } else {
         if mr & 7 == 4 && mr < 0xc0 {
             sib_offset = Some((end + 1) as u8);
-            let sib = next(bytes, end + 1, last)?;
+            let sib = w.next(end + 1)?;
             if mr < 0x40 && sib & 7 == 5 {
                 end += 4;
             }
@@ -277,17 +294,19 @@ pub(in crate::read::compact) fn floating<'a>(
     {
         return None;
     }
-    let (at, op, os, modifiers) = selectors(bytes, true).ok()??;
+    let mut buffer = [0; 16];
+    let w = Window::short(&mut buffer, bytes, true);
+    let (at, op, os, modifiers) = selectors(w).ok()??;
     if !(0xd8..=0xdf).contains(&op) || modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
         return None;
     }
     let op = u16::from(op);
-    let mr = *bytes.get(at + 1)?;
+    let mr = w.get(at + 1)?;
     let group = ((mr >> 3) & 7) | (u8::from(mr >= 0xc0) << 3);
     let width = x87::size(p.mode, op, group, os);
     let f = x87::form(op, group, width, mr & 7).ok()?;
     f.validate(*p, modifiers).ok()?;
-    let end = address_end(p, bytes, at + 1, mr, modifiers, true).ok()?;
+    let end = address_end(p, w, at + 1, mr, modifiers).ok()?;
     Some(CompactInstruction {
         profile: p,
         bytes: bytes.get(..end)?,
