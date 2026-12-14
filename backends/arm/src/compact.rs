@@ -117,7 +117,7 @@ impl CompactDecoder {
     #[inline(never)]
     fn extended(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
         // SVE words that SME does not claim. The recipe's frame stays apart.
-        if sve::matches(w) && !sme::matches(w) {
+        if sve::matches(w) && !sme::claims_scalable(w) {
             return sve::brief(&self.profile, w);
         }
         // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:

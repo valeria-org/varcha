@@ -93,7 +93,21 @@ const SOFT: u32 = 1 << 30;
 const A: u32 = 1 << 23;
 const R: u32 = 1 << 22;
 
+/// A necessary condition for [parse]: the fixed bits 31, 29:23 and 21:16
+/// of the two classes and the operation bits 15:10. The tests combine
+/// without branches.
+#[inline(always)]
+fn candidate(word: u32) -> bool {
+    // 0x0800, 0x0c00, 0x9000, 0xa000 and 0xb000.
+    const OPERATIONS: u64 = 1 << 2 | 1 << 3 | 1 << 36 | 1 << 40 | 1 << 44;
+    let class = (word & !(SOFT | A | R | FIELDS)) >> 16;
+    ((class == 0x1920) | (class == 0x3820)) & (OPERATIONS >> (word >> 10 & 63) & 1 != 0)
+}
+
 pub(super) fn parse(word: u32) -> Option<Form> {
+    if !candidate(word) {
+        return None;
+    }
     // Match before the overlapping broad LSE and LSE128 selectors.
     let (operation, pair) = match word & !(SOFT | A | R | FIELDS) {
         0x1920_0800 => (CompareSwap, false),
@@ -420,4 +434,32 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
         gpr_read: read | (1 << regs.base),
         gpr_written: written,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The selection never reads bits 9:0.
+    #[test]
+    fn candidate_is_necessary() {
+        for high in 0..1u32 << 22 {
+            let w = high << 10;
+            let full = matches!(
+                w & !(SOFT | A | R | FIELDS),
+                0x1920_0800
+                    | 0x1920_0c00
+                    | 0x3820_9000
+                    | 0x3820_a000
+                    | 0x3820_b000
+                    | 0x1920_9000
+                    | 0x1920_a000
+                    | 0x1920_b000
+            );
+            assert_eq!(parse(w).is_some(), full, "{w:08x}");
+            if full {
+                assert!(candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

@@ -643,10 +643,13 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
     Some(properties(f, i))
 }
 
+// The tests combine without branches.
+#[inline(always)]
 pub(crate) fn matches(w: u32) -> bool {
-    w & 0x3f00_0000 == 0x0800_0000
-        || matches!(w & 0x3f20_0c00, 0x3820_0000 | 0x1900_0000)
-        || w & 0xff20_0c00 == 0x1920_0000
+    (w & 0x3f00_0000 == 0x0800_0000)
+        | (w & 0x3f20_0c00 == 0x3820_0000)
+        | (w & 0x3f20_0c00 == 0x1900_0000)
+        | (w & 0xff20_0c00 == 0x1920_0000)
 }
 
 /// The form ID, modifiers and availability of [decode] for an A64 word

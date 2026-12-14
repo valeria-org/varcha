@@ -121,7 +121,34 @@ fn table(w: u32) -> Option<Form> {
     })
 }
 
+/// A necessary condition for [vector]: the lookup tables, the FP8 widening
+/// conversions, and opcode bits 15:10 of the full-register forms or 15:12
+/// and 10 of the by-element forms. The tests combine without branches.
+#[inline(always)]
+pub(crate) fn vector_candidate(w: u32) -> bool {
+    // Bits 15:10 of the full-register forms: 0x1c00, 0x3c00, 0xc400,
+    // 0xdc00, 0xec00, 0xf400 and 0xfc00.
+    const FULL: u64 = 1 << 7 | 1 << 15 | 1 << 49 | 1 << 55 | 1 << 59 | 1 << 61 | 1 << 63;
+    // Bits 15:12 of the by-element forms, whose bit 10 is clear.
+    const ELEMENT: u32 = 1 | 1 << 8 | 1 << 9;
+    let indexed = w & (1 << 24) != 0;
+    (w & 0xff20_8c00 == 0x4e00_0000)
+        | (w & 0xbf3f_fc00 == 0x2e21_7800)
+        | (!indexed & (FULL >> (w >> 10 & 63) & 1 != 0))
+        | (indexed & (w & 0x400 == 0) & (ELEMENT >> (w >> 12 & 15) & 1 != 0))
+}
+
+/// The mixed-precision form of an Advanced SIMD vector word.
+#[inline(always)]
 pub(crate) fn vector(w: u32) -> Option<Form> {
+    if !vector_candidate(w) {
+        return None;
+    }
+    vector_form(w)
+}
+
+#[inline(never)]
+fn vector_form(w: u32) -> Option<Form> {
     let q = w & HIGH != 0;
     let v8 = if q { V16B } else { V8B };
     let v16 = if q { V8H } else { V4H };
@@ -198,4 +225,20 @@ pub(crate) fn vector(w: u32) -> Option<Form> {
         dst,
         src,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The selection never reads bits 9:0.
+    #[test]
+    fn vector_candidate_is_necessary() {
+        for high in 0..1u32 << 22 {
+            let w = high << 10;
+            if vector_form(w).is_some() {
+                assert!(vector_candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

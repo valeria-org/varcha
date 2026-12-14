@@ -123,11 +123,44 @@ impl Op {
     }
 }
 
+/// A necessary condition for [parse]: GCSSTR and GCSSTTR, LD64B and ST64B,
+/// and ST64BV and ST64BV0. The tests combine without branches.
+#[inline(always)]
+fn candidate(w: u32) -> bool {
+    (w & 0xffff_ec00 == 0xd91f_0c00)
+        | (w & 0xffff_bc00 == 0xf83f_9000)
+        | (w & 0xffe0_ec00 == 0xf820_a000)
+}
+
+#[inline(always)]
 pub(in crate::load) fn parse(w: u32) -> Option<Op> {
+    if !candidate(w) {
+        return None;
+    }
     let fixed = Op(w & 0xffff_fc00);
     if matches!(fixed, Op::LD64B | Op::ST64B | Op::GCSSTR | Op::GCSSTTR) {
         return Some(fixed);
     }
     let status = Op(w & 0xffe0_fc00);
     status.status().then_some(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The selection never reads bits 9:0.
+    #[test]
+    fn candidate_is_necessary() {
+        for high in 0..1u32 << 22 {
+            let w = high << 10;
+            let fixed = Op(w & 0xffff_fc00);
+            let full = matches!(fixed, Op::LD64B | Op::ST64B | Op::GCSSTR | Op::GCSSTTR)
+                || Op(w & 0xffe0_fc00).status();
+            assert_eq!(parse(w).is_some(), full, "{w:08x}");
+            if full {
+                assert!(candidate(w), "{w:08x}");
+            }
+        }
+    }
 }

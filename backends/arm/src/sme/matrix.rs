@@ -17,6 +17,33 @@ pub(super) fn candidate(w: u32) -> bool {
     }
 }
 
+/// Whether [extra] finds a form for a word of the SVE encoding space,
+/// whose top byte is never 0xd5, without building it. The candidate tests
+/// include the top byte, so they combine without branches on it.
+#[inline(always)]
+pub(super) fn claims_scalable(w: u32) -> bool {
+    // RDSVL, ADDSVL and ADDSPL, REVD, SCLAMP and UCLAMP always have a form.
+    let fixed = (w & !0x7ff == 0x04bf_5800)
+        | (w & !0x5f_07ff == 0x0420_5800)
+        | (w & !0x1fff == 0x052e_8000)
+        | (w & !0xdf_07ff == 0x4400_c000);
+    fixed || w & 0xff20_0000 == 0x2520_0000 && claims_predicate(w)
+}
+
+/// Whether [extra] finds PSEL or a [predicate] form for a word with top
+/// byte 0x25. PSEL needs an element size in bits 23:22 and 20:18.
+fn claims_predicate(w: u32) -> bool {
+    if w & !0xdf_3def == 0x2520_4000 {
+        return w & 0x5c_0000 != 0;
+    }
+    let v = w & !0xc0_0000;
+    (0x2520_7810..=0x2520_7817).contains(&v)
+        || (0x2520_8200..=0x2520_87ff).contains(&v) && w & 0x200 != 0
+        || (0x2520_7010..=0x2520_75ff).contains(&v) && w & 16 != 0
+        || w & !0xdf_2fef == 0x2520_4010
+        || w & !0xdf_0fef == 0x2520_5010
+}
+
 pub(super) fn extra(w: u32) -> Option<Form> {
     let v = w & !0x600;
     if matches!(v, 0xd503_417f | 0xd503_407f) {
@@ -507,4 +534,26 @@ fn lookup_table(w: u32) -> Option<Form> {
         )
         .shape(Kind::Lookup, BOTH),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every word of the SVE space whose top byte has an SME candidate.
+    #[test]
+    fn scalable_claims_match_the_forms() {
+        for top in [0x04u32, 0x05, 0x25, 0x44] {
+            for low in 0..1u32 << 24 {
+                let w = top << 24 | low;
+                if candidate(w) || claims_scalable(w) {
+                    assert_eq!(
+                        claims_scalable(w),
+                        candidate(w) && extra(w).is_some(),
+                        "{w:08x}"
+                    );
+                }
+            }
+        }
+    }
 }

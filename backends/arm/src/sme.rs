@@ -437,6 +437,12 @@ pub(super) fn matches(w: u32) -> bool {
         0x80 | 0x81 | 0xa0 | 0xa1 | 0xc0 | 0xc1 | 0xe0 | 0xe1
     ) || matrix::candidate(w) && matrix::extra(w).is_some()
 }
+/// [matches] for a word of the SVE encoding space (`sve::matches`),
+/// decided without building the SME form.
+#[inline(always)]
+pub(crate) fn claims_scalable(w: u32) -> bool {
+    matrix::claims_scalable(w)
+}
 fn recipe(w: u32) -> Option<Form> {
     let mut f = match w >> 24 {
         0xa0 | 0xa1 if w & (1 << 23) == 0 => vector::memory(w),
