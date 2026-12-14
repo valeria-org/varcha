@@ -57,13 +57,18 @@ pub fn set_tmp(dir: PathBuf) {
 
 /// An assembler for one-off checks (minimisation and replay).
 pub fn scratch_assembler(tag: &str) -> Assembler {
-    let dll = DLL.get().cloned().unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"));
+    let dll = DLL
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"));
     let dir = TMP.get().cloned().unwrap_or_else(std::env::temp_dir);
     Assembler::new(find_llvm_mc(&dll), dir, tag.to_string())
 }
 
 fn api() -> Result<&'static Api, String> {
-    API.get_or_init(|| unsafe { load() }).as_ref().map_err(Clone::clone)
+    API.get_or_init(|| unsafe { load() })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 unsafe fn load() -> Result<Api, String> {
@@ -91,8 +96,15 @@ unsafe fn load() -> Result<Api, String> {
         }
     };
     for arch in ["X86", "AArch64"] {
-        for part in ["TargetInfo", "Target", "TargetMC", "AsmPrinter", "Disassembler"] {
-            let f: Init = unsafe { std::mem::transmute(sym(&format!("LLVMInitialize{arch}{part}"))?) };
+        for part in [
+            "TargetInfo",
+            "Target",
+            "TargetMC",
+            "AsmPrinter",
+            "Disassembler",
+        ] {
+            let f: Init =
+                unsafe { std::mem::transmute(sym(&format!("LLVMInitialize{arch}{part}"))?) };
             unsafe { f() };
         }
     }
@@ -175,7 +187,10 @@ impl Disasm {
             )
         };
         if dc.is_null() {
-            return Err(format!("LLVMCreateDisasmCPUFeatures failed for {}", kind.triple()));
+            return Err(format!(
+                "LLVMCreateDisasmCPUFeatures failed for {}",
+                kind.triple()
+            ));
         }
         if kind != Llvm::AArch64 && intel {
             // Intel operand order makes reproducer notes easier to compare.
@@ -258,12 +273,7 @@ impl Assembler {
     /// `fz{k}` so x86 listings can name a branch target relative to the
     /// start of their own instruction. Lines that LLVM rejects are retried
     /// without the failing ones so one error does not hide the others.
-    pub fn assemble(
-        &mut self,
-        mode: u32,
-        dialect: AsmDialect,
-        lines: &[String],
-    ) -> Vec<Assembled> {
+    pub fn assemble(&mut self, mode: u32, dialect: AsmDialect, lines: &[String]) -> Vec<Assembled> {
         let mut out: Vec<Option<Assembled>> = vec![None; lines.len()];
         let live: Vec<usize> = (0..lines.len()).collect();
         self.assemble_set(mode, dialect, lines, live, &mut out, 0);
@@ -447,7 +457,9 @@ impl Assembler {
     /// invalid encoding (LLVM-C returns zero for both).
     pub fn a64_word_status(&mut self, words: &[Vec<u8>]) -> Result<Vec<WordStatus>, String> {
         self.counter += 1;
-        let src = self.dir.join(format!("{}-{}-words.txt", self.tag, self.counter));
+        let src = self
+            .dir
+            .join(format!("{}-{}-words.txt", self.tag, self.counter));
         let mut text = String::new();
         for w in words {
             for b in w {
@@ -460,7 +472,9 @@ impl Assembler {
             .arg("-disassemble")
             .arg("-triple=aarch64-unknown-linux-gnu")
             .arg("-mattr=+all")
-            .stdin(Stdio::from(std::fs::File::open(&src).map_err(|e| e.to_string())?))
+            .stdin(Stdio::from(
+                std::fs::File::open(&src).map_err(|e| e.to_string())?,
+            ))
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -472,7 +486,11 @@ impl Assembler {
         let mut status = vec![WordStatus::Decoded; words.len()];
         for l in String::from_utf8_lossy(&output.stderr).lines() {
             if let Some(rest) = l.strip_prefix("<stdin>:") {
-                let n: usize = rest.split(':').next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let n: usize = rest
+                    .split(':')
+                    .next()
+                    .and_then(|x| x.parse().ok())
+                    .unwrap_or(0);
                 if n == 0 || n > words.len() {
                     continue;
                 }
@@ -513,7 +531,9 @@ impl Elf {
             Ok(u32::from_le_bytes(d.get(o..o + 4).ok_or_else(bad)?.try_into().unwrap()) as u64)
         };
         let u64_at = |o: usize| -> Result<u64, String> {
-            Ok(u64::from_le_bytes(d.get(o..o + 8).ok_or_else(bad)?.try_into().unwrap()))
+            Ok(u64::from_le_bytes(
+                d.get(o..o + 8).ok_or_else(bad)?.try_into().unwrap(),
+            ))
         };
         let word = |o: usize| if wide { u64_at(o) } else { u32_at(o) };
         let (shoff, shentsize, shnum, shstrndx) = if wide {
@@ -557,7 +577,8 @@ impl Elf {
             sections.push(sh);
         }
         let slice = |s: &Sh| -> Result<&[u8], String> {
-            d.get(s.offset as usize..(s.offset + s.size) as usize).ok_or_else(bad)
+            d.get(s.offset as usize..(s.offset + s.size) as usize)
+                .ok_or_else(bad)
         };
         let strtab = slice(sections.get(shstrndx as usize).ok_or_else(bad)?)?;
         let cstr = |tab: &[u8], at: u64| -> String {
@@ -584,7 +605,11 @@ impl Elf {
                     // SHT_SYMTAB
                     let names = slice(sections.get(s.link as usize).ok_or_else(bad)?)?;
                     let data = slice(s)?;
-                    let n = if s.entsize == 0 { 0 } else { s.size / s.entsize };
+                    let n = if s.entsize == 0 {
+                        0
+                    } else {
+                        s.size / s.entsize
+                    };
                     for e in 0..n {
                         let b = s.offset as usize + (e * s.entsize) as usize;
                         let (name, value, shndx) = if wide {
@@ -600,7 +625,11 @@ impl Elf {
                 }
                 4 | 9 if s.info as usize == text_index => {
                     // SHT_RELA / SHT_REL against .text
-                    let n = if s.entsize == 0 { 0 } else { s.size / s.entsize };
+                    let n = if s.entsize == 0 {
+                        0
+                    } else {
+                        s.size / s.entsize
+                    };
                     for e in 0..n {
                         let b = s.offset as usize + (e * s.entsize) as usize;
                         relocs.push(word(b)?);

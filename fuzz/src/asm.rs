@@ -33,7 +33,12 @@ fn distance(mode: u32, from: u64, to: u64) -> i64 {
 
 /// Render `i` for llvm-mc. x86 branch targets become `fzK+distance`
 /// where `fzK` labels the start of the same instruction.
-pub fn listing(ctx: &Ctx, i: &Instruction<'_>, syntax: Syntax, index: usize) -> Result<String, String> {
+pub fn listing(
+    ctx: &Ctx,
+    i: &Instruction<'_>,
+    syntax: Syntax,
+    index: usize,
+) -> Result<String, String> {
     let mut out = String::new();
     let label = label_symbol(index);
     let mode = ctx.mode;
@@ -47,7 +52,9 @@ pub fn listing(ctx: &Ctx, i: &Instruction<'_>, syntax: Syntax, index: usize) -> 
         x86::decode_fields(i.profile, i.bytes, i.ip, true)
             .ok()
             .and_then(|(_, f)| f.immediate.or(f.displacement))
-            .map_or(mode, |span| u32::from(x86::relative_target_bits(i, span.len)))
+            .map_or(mode, |span| {
+                u32::from(x86::relative_target_bits(i, span.len))
+            })
     } else {
         64
     };
@@ -115,20 +122,33 @@ fn operands_equivalent(a: &Instruction<'_>, b: &Instruction<'_>) -> bool {
         varcha::Target::X86 => u32::from(x86::width(a)).clamp(8, 64),
         _ => 64,
     };
-    let mask = if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 };
+    let mask = if bits >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << bits) - 1
+    };
     let value = |o: &Operand<'_>| match o {
         Operand::Imm(v) => Some(*v & mask),
         Operand::Signed(v) => Some(*v as u64 & mask),
         _ => None,
     };
-    a.operands.iter().zip(&b.operands).all(|(x, y)| match (value(x), value(y)) {
-        (Some(p), Some(q)) => p == q,
-        _ => crate::check::same_operands(&[*x; 5], &[*y; 5]),
-    })
+    a.operands
+        .iter()
+        .zip(&b.operands)
+        .all(|(x, y)| match (value(x), value(y)) {
+            (Some(p), Some(q)) => p == q,
+            _ => crate::check::same_operands(&[*x; 5], &[*y; 5]),
+        })
 }
 
 /// Reviewed semantic equivalences for a re-read whose text differs.
-fn equivalence(ctx: &Ctx, a: &Instruction<'_>, b: &Instruction<'_>, original: &str, reread: &str) -> Option<&'static str> {
+fn equivalence(
+    ctx: &Ctx,
+    a: &Instruction<'_>,
+    b: &Instruction<'_>,
+    original: &str,
+    reread: &str,
+) -> Option<&'static str> {
     if ctx.family != Family::X86 {
         return None;
     }
@@ -142,10 +162,23 @@ fn equivalence(ctx: &Ctx, a: &Instruction<'_>, b: &Instruction<'_>, original: &s
     {
         return Some("equivalent.encoding-choice");
     }
+    // A segment prefix on an instruction without a memory operand has no
+    // effect (SDM Vol. 2A 2.1.1); the assembler drops it.
+    let has_mem = |i: &Instruction<'_>| i.operands().iter().any(|o| matches!(o, Operand::Mem(_)));
+    if a.mnemonic == b.mnemonic
+        && operands_equivalent(a, b)
+        && other(a.modifiers) == other(b.modifiers)
+        && seg(a.modifiers) != seg(b.modifiers)
+        && !has_mem(a)
+        && !has_mem(b)
+    {
+        return Some("equivalent.segment-without-memory-dropped");
+    }
     // XCHG is symmetric (SDM Vol. 2D, XCHG): LLVM may emit either order.
     if a.mnemonic == "xchg" && b.mnemonic == "xchg" {
         let ops = |s: &str| -> Vec<String> {
-            s.split_once(' ').map_or(vec![], |(_, r)| r.split(", ").map(str::to_string).collect())
+            s.split_once(' ')
+                .map_or(vec![], |(_, r)| r.split(", ").map(str::to_string).collect())
         };
         let (mut x, mut y) = (ops(original), ops(reread));
         x.sort();
@@ -158,7 +191,11 @@ fn equivalence(ctx: &Ctx, a: &Instruction<'_>, b: &Instruction<'_>, original: &s
     // the default for any base other than (E/R)BP and (E/R)SP.
     if seg(a.modifiers) == 0x3e00 && seg(b.modifiers) == 0 {
         let stripped = original.replace("%ds:", "").replace("ds:", "");
-        let stack_base = ["bp", "sp"].iter().any(|r| original.contains(&format!("[{r}")) || original.contains(&format!("e{r}")) || original.contains(&format!("r{r}")));
+        let stack_base = ["bp", "sp"].iter().any(|r| {
+            original.contains(&format!("[{r}"))
+                || original.contains(&format!("e{r}"))
+                || original.contains(&format!("r{r}"))
+        });
         if stripped == reread && !stack_base {
             return Some("equivalent.default-segment-dropped");
         }
@@ -175,8 +212,10 @@ fn equivalence(ctx: &Ctx, a: &Instruction<'_>, b: &Instruction<'_>, original: &s
     // x87 arithmetic with ST(0) as both operands: the D8 and DC encodings
     // compute the same result (SDM Vol. 2A, FADD/FSUB/FMUL/FDIV families).
     let st0 = |s: &str| {
-        s.split_once(' ')
-            .is_some_and(|(_, r)| r.split(", ").all(|o| matches!(o, "st" | "st(0)" | "%st" | "%st(0)")))
+        s.split_once(' ').is_some_and(|(_, r)| {
+            r.split(", ")
+                .all(|o| matches!(o, "st" | "st(0)" | "%st" | "%st(0)"))
+        })
     };
     if a.mnemonic == b.mnemonic && a.mnemonic.starts_with('f') && st0(original) && st0(reread) {
         return Some("equivalent.x87-st0-st0");
@@ -194,7 +233,13 @@ struct Pending<'a> {
 }
 
 /// Assemble one batch of items of the same syntax and record each outcome.
-pub fn run_batch(ctx: &Ctx, assembler: &mut Assembler, syntax: Syntax, batch: &[&AsmItem], s: &mut Sink) {
+pub fn run_batch(
+    ctx: &Ctx,
+    assembler: &mut Assembler,
+    syntax: Syntax,
+    batch: &[&AsmItem],
+    s: &mut Sink,
+) {
     let ip = asm_ip(ctx.family);
     let tag = syntax_name(syntax);
     let mut lines = Vec::with_capacity(batch.len());
@@ -275,7 +320,11 @@ pub fn run_batch(ctx: &Ctx, assembler: &mut Assembler, syntax: Syntax, batch: &[
     // loss is in LLVM's assembler or printer rather than in Varcha's text.
     let own = own_spelling(ctx, assembler, syntax, &unresolved);
     for (p, own_ok) in unresolved.iter().zip(own) {
-        let what = if p.assembled.is_some() { "text-differs" } else { "rejected" };
+        let what = if p.assembled.is_some() {
+            "text-differs"
+        } else {
+            "rejected"
+        };
         let cat = if own_ok == Some(false) {
             Some("llvm-own-listing-also-fails")
         } else if let Some(msg) = &p.message {
@@ -319,7 +368,12 @@ pub fn run_batch(ctx: &Ctx, assembler: &mut Assembler, syntax: Syntax, batch: &[
 /// reassembles to an instruction Varcha prints exactly as the original,
 /// Some(false) when it does not, None when the check does not apply
 /// (x86 branches, whose LLVM listing prints a relative number).
-fn own_spelling(ctx: &Ctx, assembler: &mut Assembler, syntax: Syntax, pending: &[Pending<'_>]) -> Vec<Option<bool>> {
+fn own_spelling(
+    ctx: &Ctx,
+    assembler: &mut Assembler,
+    syntax: Syntax,
+    pending: &[Pending<'_>],
+) -> Vec<Option<bool>> {
     let ip = asm_ip(ctx.family);
     let disasm = match (ctx.family, syntax) {
         (Family::X86, Syntax::Gas) => ctx.llvm_att.as_ref(),

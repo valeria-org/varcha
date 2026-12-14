@@ -58,7 +58,12 @@ impl Sink {
             self.counts.insert(key.to_string(), n);
         }
     }
-    pub fn fail(&mut self, key: impl Into<String>, signature: impl Into<String>, detail: impl Into<String>) {
+    pub fn fail(
+        &mut self,
+        key: impl Into<String>,
+        signature: impl Into<String>,
+        detail: impl Into<String>,
+    ) {
         let key = key.into();
         self.count(format!("FAIL.{key}"));
         self.findings.push(Finding {

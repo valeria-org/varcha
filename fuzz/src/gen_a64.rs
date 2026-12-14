@@ -42,7 +42,10 @@ impl Group {
             Group::DataImmediate => op0(w, 0b1000 | (rng.next_u32() & 1)),
             Group::BranchSystem => op0(w, 0b1010 | (rng.next_u32() & 1)),
             // x1x0
-            Group::LoadStore => op0(w, 0b0100 | ((rng.next_u32() & 1) << 3) | ((rng.next_u32() & 1) << 1)),
+            Group::LoadStore => op0(
+                w,
+                0b0100 | ((rng.next_u32() & 1) << 3) | ((rng.next_u32() & 1) << 1),
+            ),
             // x101
             Group::DataRegister => op0(w, 0b0101 | ((rng.next_u32() & 1) << 3)),
             // x111
@@ -74,7 +77,11 @@ pub fn structured(rng: &mut Rng) -> (u32, Group) {
         let lo = rng.below(24) as u32;
         let width = 1 + rng.below(6) as u32;
         let mask = ((1u32 << width) - 1) << lo;
-        w = if rng.chance(1, 2) { w & !mask } else { w | mask };
+        w = if rng.chance(1, 2) {
+            w & !mask
+        } else {
+            w | mask
+        };
     }
     (g.apply(rng, w), g)
 }
@@ -94,8 +101,10 @@ impl Words {
             if d.len() % 4 != 0 {
                 return Err(format!("{}: not a whole number of words", p.display()));
             }
-            w.words
-                .extend(d.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+            w.words.extend(
+                d.chunks_exact(4)
+                    .map(|c| u32::from_le_bytes(c.try_into().unwrap())),
+            );
             w.sources.push(p.display().to_string());
         }
         if w.words.is_empty() {

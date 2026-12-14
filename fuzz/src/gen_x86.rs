@@ -10,8 +10,8 @@ pub const LEGACY_PREFIXES: [u8; 11] = [
 /// Documented AMD 3DNow! suffix opcodes (AMD 3DNow! Technology Manual,
 /// 21928, and the 3DNow! extensions in 22466).
 pub const D3NOW_SUFFIXES: [u8; 26] = [
-    0x0c, 0x0d, 0x1c, 0x1d, 0x8a, 0x8e, 0x90, 0x94, 0x96, 0x97, 0x9a, 0x9e, 0xa0, 0xa4, 0xa6,
-    0xa7, 0xaa, 0xae, 0xb0, 0xb4, 0xb6, 0xb7, 0xbb, 0xbf, 0x86, 0x87,
+    0x0c, 0x0d, 0x1c, 0x1d, 0x8a, 0x8e, 0x90, 0x94, 0x96, 0x97, 0x9a, 0x9e, 0xa0, 0xa4, 0xa6, 0xa7,
+    0xaa, 0xae, 0xb0, 0xb4, 0xb6, 0xb7, 0xbb, 0xbf, 0x86, 0x87,
 ];
 
 /// One pinned stream: bytes plus the start offset of every instruction.
@@ -65,7 +65,6 @@ impl Corpus {
         }
         Ok(Self { streams })
     }
-
 }
 
 /// Uniformly random bytes. Mostly long enough for any instruction; one
@@ -308,10 +307,7 @@ pub fn corpus(rng: &mut Rng, corpus: &Corpus, mode: u32) -> Vec<u8> {
     let s = rng.pick(&corpus.streams);
     let i = rng.below(s.starts.len() as u64) as usize;
     let start = s.starts[i] as usize;
-    let end = s
-        .starts
-        .get(i + 1)
-        .map_or(s.bytes.len(), |&e| e as usize);
+    let end = s.starts.get(i + 1).map_or(s.bytes.len(), |&e| e as usize);
     let mut v = s.bytes[start..end].to_vec();
     let edits = if rng.chance(1, 8) { 0 } else { rng.range(1, 3) };
     for _ in 0..edits {
@@ -354,4 +350,3 @@ fn mutate(rng: &mut Rng, v: &mut Vec<u8>, mode: u32) {
         _ => v.truncate(at.max(1)),
     }
 }
-

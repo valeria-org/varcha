@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 export TMP="$(pwd)/target/tmp" TEMP="$(pwd)/target/tmp"
 mkdir -p "$TMP"
 run() {
-    "$BIN" run --threads 2 --seed "$SEED" --out "$OUT" "$@" > /dev/null || true
+    "$BIN" run --threads 2 --seed "$SEED" --out "$OUT" --asm-batch 30000 --stream-every 8 "$@" > /dev/null || true
 }
 for gen in random structured corpus; do
     run --family x86 --mode 64 --gen $gen --time $((M64 * 60)) --corpus "$X86_INPUTS"

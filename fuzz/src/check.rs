@@ -91,11 +91,13 @@ impl Ctx {
             mode,
             profile,
             llvm: Disasm::new(kind)?,
-            llvm_att: if family == Family::X86 { Some(Disasm::with_variant(kind, false)?) } else { None },
-            x86c: (family == Family::X86)
-                .then(|| x86::CompactDecoder::new(profile).unwrap()),
-            a64c: (family == Family::A64)
-                .then(|| arm::CompactDecoder::new(profile).unwrap()),
+            llvm_att: if family == Family::X86 {
+                Some(Disasm::with_variant(kind, false)?)
+            } else {
+                None
+            },
+            x86c: (family == Family::X86).then(|| x86::CompactDecoder::new(profile).unwrap()),
+            a64c: (family == Family::A64).then(|| arm::CompactDecoder::new(profile).unwrap()),
             reassemble,
         })
     }
@@ -103,7 +105,13 @@ impl Ctx {
 
 /// Decode `bytes` at `ip` and describe the result (for evidence).
 pub fn describe_bytes(ctx: &Ctx, bytes: &[u8], ip: u64) -> String {
-    outcome(&varcha::step(ctx.profile, bytes, ip, State::default(), true))
+    outcome(&varcha::step(
+        ctx.profile,
+        bytes,
+        ip,
+        State::default(),
+        true,
+    ))
 }
 
 pub fn describe(i: &Instruction<'_>) -> String {
@@ -132,7 +140,11 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
     let r1 = varcha::step(p, bytes, ip, state, true);
     let r2 = varcha::step(p, bytes, ip, state, true);
     if r1 != r2 {
-        s.fail("api.nondeterministic", "decode", format!("{} vs {}", outcome(&r1), outcome(&r2)));
+        s.fail(
+            "api.nondeterministic",
+            "decode",
+            format!("{} vs {}", outcome(&r1), outcome(&r2)),
+        );
     }
     match &r1 {
         Ok((i, out)) => {
@@ -141,9 +153,16 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
                 s.count("varcha.unavailable");
             }
             if *out != state && ctx.family == Family::A64 {
-                s.fail("api.a64-state", i.mnemonic, format!("outgoing state {out:?}"));
+                s.fail(
+                    "api.a64-state",
+                    i.mnemonic,
+                    format!("outgoing state {out:?}"),
+                );
             }
-            if i.bytes.is_empty() || i.bytes.len() > bytes.len() || i.bytes != &bytes[..i.bytes.len()] {
+            if i.bytes.is_empty()
+                || i.bytes.len() > bytes.len()
+                || i.bytes != &bytes[..i.bytes.len()]
+            {
                 s.fail("api.span", i.mnemonic, describe(i));
             }
             if ctx.family == Family::X86 && i.bytes.len() > 15 {
@@ -201,7 +220,13 @@ fn x86_invalid(ctx: &Ctx) -> u64 {
 }
 
 /// A non-final read must either match the final read or ask for more bytes.
-fn nonfinal(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'_>, State)>, s: &mut Sink) {
+fn nonfinal(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    s: &mut Sink,
+) {
     let nf = varcha::step(ctx.profile, bytes, ip, State::default(), false);
     let ok = match (r1, &nf) {
         (Ok(a), Ok(b)) => a == b,
@@ -218,7 +243,13 @@ fn nonfinal(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'
     }
 }
 
-fn diagnose(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'_>, State)>, s: &mut Sink) {
+fn diagnose(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    s: &mut Sink,
+) {
     let at = Checkpoint {
         position: 0,
         ip,
@@ -227,15 +258,27 @@ fn diagnose(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'
     let d = varcha::diagnose(ctx.profile, bytes, at, true);
     let ok = match (r1, &d) {
         (Ok(_), None) => true,
-        (Err(e), Some(d)) => d.fault.error == *e && d.fault.at == at && d.evidence.len() <= bytes.len(),
+        (Err(e), Some(d)) => {
+            d.fault.error == *e && d.fault.at == at && d.evidence.len() <= bytes.len()
+        }
         _ => false,
     };
     if !ok {
-        s.fail("api.diagnose", "diagnose", format!("{} vs {:?}", outcome(r1), d));
+        s.fail(
+            "api.diagnose",
+            "diagnose",
+            format!("{} vs {:?}", outcome(r1), d),
+        );
     }
 }
 
-fn x86_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'_>, State)>, s: &mut Sink) {
+fn x86_views(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    s: &mut Sink,
+) {
     let p = ctx.profile;
     let fields = x86::decode_fields(p, bytes, ip, true);
     match (r1, &fields) {
@@ -244,7 +287,11 @@ fn x86_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<
         _ => s.fail(
             "api.decode-fields",
             "decode_fields",
-            format!("{} vs {:?}", outcome(r1), fields.as_ref().map(|f| describe(&f.0))),
+            format!(
+                "{} vs {:?}",
+                outcome(r1),
+                fields.as_ref().map(|f| describe(&f.0))
+            ),
         ),
     }
     let c = ctx.x86c.as_ref().unwrap();
@@ -295,7 +342,12 @@ fn x86_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<
                 s.fail(
                     "api.compact-view",
                     bad.join(","),
-                    format!("{} view {:?} expand {}", describe(i), v, describe(&v.expand())),
+                    format!(
+                        "{} view {:?} expand {}",
+                        describe(i),
+                        v,
+                        describe(&v.expand())
+                    ),
                 );
             }
         }
@@ -303,22 +355,46 @@ fn x86_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<
         _ => s.fail(
             "api.compact-view",
             "result",
-            format!("{} vs {:?}", outcome(r1), view.as_ref().map(|v| describe(&v.expand()))),
+            format!(
+                "{} vs {:?}",
+                outcome(r1),
+                view.as_ref().map(|v| describe(&v.expand()))
+            ),
         ),
     }
     let summary = x86::decode_summary(p, bytes, ip, 3, true);
-    let expect = r1.as_ref().map(|(i, _)| Summary::from_instruction(i, 3)).map_err(|e| *e);
+    let expect = r1
+        .as_ref()
+        .map(|(i, _)| Summary::from_instruction(i, 3))
+        .map_err(|e| *e);
     if summary != expect {
-        s.fail("api.summary", "decode_summary", format!("{summary:?} vs {expect:?}"));
+        s.fail(
+            "api.summary",
+            "decode_summary",
+            format!("{summary:?} vs {expect:?}"),
+        );
     }
     let scan = c.summary(bytes, ip, true);
-    let expect0 = r1.as_ref().map(|(i, _)| Summary::from_instruction(i, 0)).map_err(|e| *e);
+    let expect0 = r1
+        .as_ref()
+        .map(|(i, _)| Summary::from_instruction(i, 0))
+        .map_err(|e| *e);
     if scan != expect0 {
-        s.fail("api.summary", "compact.summary", format!("{scan:?} vs {expect0:?}"));
+        s.fail(
+            "api.summary",
+            "compact.summary",
+            format!("{scan:?} vs {expect0:?}"),
+        );
     }
 }
 
-fn a64_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<'_>, State)>, s: &mut Sink) {
+fn a64_views(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    s: &mut Sink,
+) {
     let c = ctx.a64c.as_ref().unwrap();
     let view = c.read(bytes, ip, State::default(), true);
     match (r1, &view) {
@@ -354,7 +430,11 @@ fn a64_views(ctx: &Ctx, bytes: &[u8], ip: u64, r1: &varcha::Result<(Instruction<
         _ => s.fail(
             "api.compact-view",
             "result",
-            format!("{} vs {:?}", outcome(r1), view.as_ref().map(|v| describe(&v.0.expand()))),
+            format!(
+                "{} vs {:?}",
+                outcome(r1),
+                view.as_ref().map(|v| describe(&v.0.expand()))
+            ),
         ),
     }
     let scan = c.scan(bytes, ip, State::default(), 9, true);
@@ -374,7 +454,11 @@ fn formatting(i: &Instruction<'_>, s: &mut Sink) {
         let text = match varcha::format_owned(i, syntax) {
             Ok(t) => t,
             Err(e) => {
-                s.fail("format.error", format!("{syntax:?}"), format!("{} {e:?}", hex(i.bytes)));
+                s.fail(
+                    "format.error",
+                    format!("{syntax:?}"),
+                    format!("{} {e:?}", hex(i.bytes)),
+                );
                 continue;
             }
         };
@@ -445,7 +529,11 @@ fn formatting(i: &Instruction<'_>, s: &mut Sink) {
                 ),
             );
             if r.is_err() || out.is_empty() {
-                s.fail("format.options", format!("{syntax:?}/{radix:?}"), hex(i.bytes));
+                s.fail(
+                    "format.options",
+                    format!("{syntax:?}/{radix:?}"),
+                    hex(i.bytes),
+                );
             }
         }
     }
@@ -508,7 +596,11 @@ fn queries(ctx: &Ctx, i: &Instruction<'_>) {
             let _ = x86::mpx_op(i);
             let _ = x86::msr_op(i);
             let _ = x86::padlock_info(i);
-            for m in [x86::PadLockModel::Union, x86::PadLockModel::Via, x86::PadLockModel::Zhaoxin] {
+            for m in [
+                x86::PadLockModel::Union,
+                x86::PadLockModel::Via,
+                x86::PadLockModel::Zhaoxin,
+            ] {
                 let _ = x86::padlock_info_for(i, m);
             }
             let _ = x86::is_xbegin(i);
@@ -577,12 +669,20 @@ fn replay(ctx: &Ctx, i: &Instruction<'_>, s: &mut Sink) {
             return s.fail(
                 "api.replay",
                 "redecode-span",
-                format!("{} -> {:?}", describe(i), other.map(|o| o.map(|x| describe(&x)))),
+                format!(
+                    "{} -> {:?}",
+                    describe(i),
+                    other.map(|o| o.map(|x| describe(&x)))
+                ),
             );
         }
     };
     if *decoded != *i {
-        s.fail("api.replay", "redecode-span", format!("{} -> {}", describe(i), describe(&decoded)));
+        s.fail(
+            "api.replay",
+            "redecode-span",
+            format!("{} -> {}", describe(i), describe(&decoded)),
+        );
     }
     let mut out = [0u8; 16];
     match decoded.replay(i.ip, &mut out) {
@@ -603,7 +703,11 @@ fn replay(ctx: &Ctx, i: &Instruction<'_>, s: &mut Sink) {
     }
     match snap.replay(i.ip, &mut out) {
         Ok(n) if &out[..n] == i.bytes => s.count("replay.exact"),
-        r => s.fail("api.replay", "snapshot-replay", format!("{} -> {r:?}", describe(i))),
+        r => s.fail(
+            "api.replay",
+            "snapshot-replay",
+            format!("{} -> {r:?}", describe(i)),
+        ),
     }
 }
 
@@ -614,7 +718,13 @@ pub fn same_operands(a: &[varcha::Operand<'_>; 5], b: &[varcha::Operand<'_>; 5])
     use varcha::{Memory, Operand};
     a.iter().zip(b).all(|(x, y)| match (x, y) {
         (Operand::Mem(m), Operand::Mem(n)) if m.target.is_some() || n.target.is_some() => {
-            Memory { displacement: 0, ..*m } == Memory { displacement: 0, ..*n }
+            Memory {
+                displacement: 0,
+                ..*m
+            } == Memory {
+                displacement: 0,
+                ..*n
+            }
         }
         _ => x == y,
     })
@@ -685,7 +795,11 @@ fn encode(ctx: &Ctx, i: &Instruction<'_>, s: &mut Sink) {
     if ctx.family == Family::X86 {
         match x86::encode_fields(i, i.ip, &mut out) {
             Ok((m, _)) if out[..m] == bytes[..] => {}
-            r => s.fail("encode.fields", i.mnemonic, format!("{} -> {r:?}", describe(i))),
+            r => s.fail(
+                "encode.fields",
+                i.mnemonic,
+                format!("{} -> {r:?}", describe(i)),
+            ),
         }
     }
     if bytes == i.bytes {
@@ -724,7 +838,11 @@ fn encode(ctx: &Ctx, i: &Instruction<'_>, s: &mut Sink) {
                         format!("{} -> {} -> {}", describe(i), hex(&out[..m]), outcome(&r)),
                     ),
                 },
-                Err(e) => s.fail("construct.encode", i.mnemonic, format!("{} -> {e:?}", describe(i))),
+                Err(e) => s.fail(
+                    "construct.encode",
+                    i.mnemonic,
+                    format!("{} -> {e:?}", describe(i)),
+                ),
             },
             Err(e) => match classify::construct_refusal(i, e) {
                 Some(cat) => s.count(format!("construct.refused.{cat}")),
@@ -755,7 +873,9 @@ fn differential(
         Err(_) => Verdict::Reject,
     };
     let llvm = ctx.llvm.decode(bytes, ip);
-    let llvm_v = llvm.as_ref().map_or(Verdict::Reject, |(n, _)| Verdict::Len(*n));
+    let llvm_v = llvm
+        .as_ref()
+        .map_or(Verdict::Reject, |(n, _)| Verdict::Len(*n));
     let mut facts = Facts {
         family: ctx.family,
         profile: ctx.profile,
@@ -775,7 +895,12 @@ fn differential(
     match ctx.family {
         Family::X86 => {
             facts.iced = Some(oracle::iced(ctx.mode, bytes, ip, oracle::ICED_DEFAULT));
-            facts.iced_nic = Some(oracle::iced(ctx.mode, bytes, ip, oracle::ICED_NO_INVALID_CHECK));
+            facts.iced_nic = Some(oracle::iced(
+                ctx.mode,
+                bytes,
+                ip,
+                oracle::ICED_NO_INVALID_CHECK,
+            ));
             // yaxpeax votes in every mode but is compared (and its own
             // differences classified) only in 64-bit mode.
             facts.yaxpeax = Some(oracle::yaxpeax(ctx.mode, bytes).0);

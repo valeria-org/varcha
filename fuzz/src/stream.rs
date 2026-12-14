@@ -50,29 +50,33 @@ fn visit(
             });
             Ok(())
         }),
-        Visitor::Compact => varcha::visit_compact(native, bytes, cursor, final_input, usize::MAX, |at, v| {
-            let e = v.expand();
-            recs.push(Rec {
-                at,
-                len: v.bytes().len(),
-                summary: v.summary(at.position),
-                full: Some(format!("{e:?}")),
-            });
-            Ok(())
-        }),
-        Visitor::Summaries => varcha::visit_summaries(p, bytes, cursor, final_input, usize::MAX, |e| {
-            recs.push(Rec {
-                at: Checkpoint {
-                    position: e.position,
-                    ip: e.ip,
-                    state: State::default(),
-                },
-                len: e.len,
-                summary: e,
-                full: None,
-            });
-            Ok(())
-        }),
+        Visitor::Compact => {
+            varcha::visit_compact(native, bytes, cursor, final_input, usize::MAX, |at, v| {
+                let e = v.expand();
+                recs.push(Rec {
+                    at,
+                    len: v.bytes().len(),
+                    summary: v.summary(at.position),
+                    full: Some(format!("{e:?}")),
+                });
+                Ok(())
+            })
+        }
+        Visitor::Summaries => {
+            varcha::visit_summaries(p, bytes, cursor, final_input, usize::MAX, |e| {
+                recs.push(Rec {
+                    at: Checkpoint {
+                        position: e.position,
+                        ip: e.ip,
+                        state: State::default(),
+                    },
+                    len: e.len,
+                    summary: e,
+                    full: None,
+                });
+                Ok(())
+            })
+        }
     }
 }
 
@@ -98,7 +102,11 @@ fn whole(which: Visitor, p: Profile, native: &NativeDecoder, buf: &[u8], base: u
     let mut cursor = start(base);
     let mut recs = Vec::new();
     let result = visit(which, p, native, buf, &mut cursor, true, &mut recs);
-    Run { recs, result, cursor }
+    Run {
+        recs,
+        result,
+        cursor,
+    }
 }
 
 /// Maximum instruction length, which bounds a request for more input.
@@ -118,7 +126,11 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
         s.fail(
             format!("stream.{what}"),
             what.to_string(),
-            format!("bytes {} base {base:#x} mode {}\n  {detail}", hex(buf), p.mode),
+            format!(
+                "bytes {} base {base:#x} mode {}\n  {detail}",
+                hex(buf),
+                p.mode
+            ),
         )
     };
     s.count("stream.sequences");
@@ -129,7 +141,11 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
     for which in [Visitor::Compact, Visitor::Summaries] {
         let other = whole(which, p, &native, buf, base);
         let same_recs = other.recs.len() == reference.recs.len()
-            && other.recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b));
+            && other
+                .recs
+                .iter()
+                .zip(&reference.recs)
+                .all(|(a, b)| same(a, b));
         if !same_recs || other.result != reference.result || other.cursor != reference.cursor {
             fail(
                 s,
@@ -162,10 +178,18 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
             error: e,
         });
         if n != reference.recs.len() || fault != expect {
-            fail(s, "decoder-iterator", format!("{n} then {fault:?}, expected {expect:?}"));
+            fail(
+                s,
+                "decoder-iterator",
+                format!("{n} then {fault:?}, expected {expect:?}"),
+            );
         }
     }
-    let ends: Vec<usize> = reference.recs.iter().map(|r| r.at.position + r.len).collect();
+    let ends: Vec<usize> = reference
+        .recs
+        .iter()
+        .map(|r| r.at.position + r.len)
+        .collect();
     let limit = max_len(p);
     for k in 0..=buf.len() {
         s.count("stream.splits");
@@ -179,8 +203,14 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
             let mut cursor = start(base);
             let r = visit(which, p, &native, &buf[..k], &mut cursor, false, &mut recs);
             let m = recs.len();
-            if m > reference.recs.len() || !recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b)) {
-                fail(s, "nonfinal-records", format!("{which:?} split {k}: {m} records differ"));
+            if m > reference.recs.len()
+                || !recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b))
+            {
+                fail(
+                    s,
+                    "nonfinal-records",
+                    format!("{which:?} split {k}: {m} records differ"),
+                );
                 continue;
             }
             let expected_cursor = if m == 0 { 0 } else { ends[m - 1] };
@@ -188,13 +218,18 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 fail(
                     s,
                     "nonfinal-cursor",
-                    format!("{which:?} split {k}: cursor {} expected {expected_cursor}", cursor.position),
+                    format!(
+                        "{which:?} split {k}: cursor {} expected {expected_cursor}",
+                        cursor.position
+                    ),
                 );
                 continue;
             }
             let have = k - cursor.position;
             match r {
-                Ok(c) if c == m && cursor.position == k && k > 0 => s.count("stream.nonfinal-exact"),
+                Ok(c) if c == m && cursor.position == k && k > 0 => {
+                    s.count("stream.nonfinal-exact")
+                }
                 Err(Error::NeedMore(n)) => {
                     s.count("stream.need-more");
                     // The request must not overshoot the instruction.
@@ -207,16 +242,21 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                         fail(
                             s,
                             "need-more-bound",
-                            format!("{which:?} split {k}: NeedMore({n}) with {have} bytes, instruction needs {bound}"),
+                            format!(
+                                "{which:?} split {k}: NeedMore({n}) with {have} bytes, instruction needs {bound}"
+                            ),
                         );
                     }
-                    if m < reference.recs.len() && reference.recs[m].at.position == cursor.position
+                    if m < reference.recs.len()
+                        && reference.recs[m].at.position == cursor.position
                         && have >= reference.recs[m].len
                     {
                         fail(
                             s,
                             "need-more-complete",
-                            format!("{which:?} split {k}: NeedMore({n}) with complete instruction ({have} bytes)"),
+                            format!(
+                                "{which:?} split {k}: NeedMore({n}) with complete instruction ({have} bytes)"
+                            ),
                         );
                     }
                 }
@@ -237,13 +277,25 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                     continue;
                 }
                 Ok(c) => {
-                    fail(s, "nonfinal-ok", format!("{which:?} split {k}: Ok({c}) cursor {:?}", cursor.position));
+                    fail(
+                        s,
+                        "nonfinal-ok",
+                        format!("{which:?} split {k}: Ok({c}) cursor {:?}", cursor.position),
+                    );
                     continue;
                 }
             }
             // Resume with the rest of the buffer as final input.
             let mut cursor2 = cursor;
-            let r2 = visit(which, p, &native, &buf[cursor.position..], &mut cursor2, true, &mut recs);
+            let r2 = visit(
+                which,
+                p,
+                &native,
+                &buf[cursor.position..],
+                &mut cursor2,
+                true,
+                &mut recs,
+            );
             let total_ok = recs.len() == reference.recs.len()
                 && recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b));
             let result_ok = match (r2, reference.result) {
@@ -271,7 +323,15 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
         {
             let mut recs = Vec::new();
             let mut cursor = start(base);
-            let r = visit(Visitor::Full, p, &native, &buf[..k], &mut cursor, true, &mut recs);
+            let r = visit(
+                Visitor::Full,
+                p,
+                &native,
+                &buf[..k],
+                &mut cursor,
+                true,
+                &mut recs,
+            );
             let mut ok = true;
             let mut diverged = false;
             for (n, rec) in recs.iter().enumerate() {
@@ -293,9 +353,11 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 Ok(_) => {}
                 Err(Error::Truncated) => s.count("stream.final-truncated"),
                 Err(e) => {
-                    if !(reference.result == Err(e) && reference.cursor.position == cursor.position) {
+                    if !(reference.result == Err(e) && reference.cursor.position == cursor.position)
+                    {
                         // Invalid only because the remaining bytes are missing?
-                        let crossing = containing.is_some_and(|c| reference.recs[c].at.position == cursor.position);
+                        let crossing = containing
+                            .is_some_and(|c| reference.recs[c].at.position == cursor.position);
                         if crossing {
                             s.count(format!("stream.final-prefix-error.{e:?}"));
                         } else {
@@ -305,7 +367,15 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 }
             }
             if !ok {
-                fail(s, "final-prefix", format!("split {k}: {r:?} at {} with {} records", cursor.position, recs.len()));
+                fail(
+                    s,
+                    "final-prefix",
+                    format!(
+                        "split {k}: {r:?} at {} with {} records",
+                        cursor.position,
+                        recs.len()
+                    ),
+                );
             }
         }
         // checkpoint_at on the complete buffer.
@@ -322,15 +392,25 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 at.position = k;
                 at.ip = p.next_ip(reference.recs[n].at.ip, reference.recs[n].summary.advance);
                 // The outgoing state is the next record's incoming state.
-                at.state = reference.recs.get(n + 1).map_or(reference.cursor.state, |r| r.at.state);
+                at.state = reference
+                    .recs
+                    .get(n + 1)
+                    .map_or(reference.cursor.state, |r| r.at.state);
                 Ok(at)
             }
         } else {
-            Err((reference.cursor, reference.result.err().unwrap_or(Error::Alignment)))
+            Err((
+                reference.cursor,
+                reference.result.err().unwrap_or(Error::Alignment),
+            ))
         };
         let got_cmp = got.map_err(|f| (f.at, f.error));
         if got_cmp != expect {
-            fail(s, "checkpoint-at", format!("position {k}: {got_cmp:?} expected {expect:?}"));
+            fail(
+                s,
+                "checkpoint-at",
+                format!("position {k}: {got_cmp:?} expected {expect:?}"),
+            );
         }
     }
 }

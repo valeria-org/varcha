@@ -41,13 +41,21 @@ unsafe extern "system" {
 pub fn thread_seconds() -> f64 {
     let (mut c, mut e, mut k, mut u) = Default::default();
     let ok = unsafe { GetThreadTimes(GetCurrentThread(), &mut c, &mut e, &mut k, &mut u) };
-    if ok == 0 { 0.0 } else { k.seconds() + u.seconds() }
+    if ok == 0 {
+        0.0
+    } else {
+        k.seconds() + u.seconds()
+    }
 }
 
 fn process_seconds(h: *mut c_void) -> f64 {
     let (mut c, mut e, mut k, mut u) = Default::default();
     let ok = unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) };
-    if ok == 0 { 0.0 } else { k.seconds() + u.seconds() }
+    if ok == 0 {
+        0.0
+    } else {
+        k.seconds() + u.seconds()
+    }
 }
 
 /// Collect stderr, wait, and report the child's own CPU seconds.

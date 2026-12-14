@@ -2,16 +2,16 @@
 kind = case
 family = x86
 mode = 64
-ip = 0x1000
+ip = 0xffffffffffffffeb
 bytes = 660f37
 key = diff.yaxpeax
 signature = getsec/len3/reject
-generator = structured
-case_seed = 0xd393d8b975b8b286
+generator = corpus
+case_seed = 0x3d0dc26d7daa5bda
 campaign_seed = 0x135295e
 status = open
 evidence:
-  bytes 660f37 mode 64 ip 0x1000
+  bytes 660f37 mode 64 ip 0xffffffffffffffeb
     varcha  len3 "getsec" code 0x12137 mods 0x0 available true
     varcha-isa Some(Requirements { tests: [Test { leaf: 1, subleaf: 0, register: Ecx, mask: 64, value: 64, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }], first: 1, second: 1, len: 1 }) avx10 None
     llvm    len3 "getsec"
