@@ -7,7 +7,9 @@
 //! the raw register fields, without reading Varcha's operands. The decoder
 //! must agree, keep the bytes for replay and refuse emission.
 use varcha_arm::*;
-use varcha_core::{Error, Instruction, State};
+use varcha_core::State;
+#[cfg(feature = "encode")]
+use varcha_core::{Error, Instruction};
 
 // Same non-Apple extension set as the typed inventory.
 const FULL: varcha_core::Profile = A64
@@ -189,6 +191,7 @@ fn every_unavailable_inventory_input_is_justified() {
     assert_eq!(counts, [10, 36, 60, 12, 68]);
 }
 
+#[cfg(all(feature = "format", feature = "encode"))]
 /// Run the offline inventory reproduction: AARCHMRS bit diagrams, LLVM MC
 /// 21.1.0 and the recorded LLVM 23.1.5 spellings for 493 words. Set
 /// `VARCHA_LLVM_ARM23` to an LLVM 23.1.5 `llc` to repeat the live check.

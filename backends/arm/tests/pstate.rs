@@ -1,7 +1,9 @@
 //! Exhaustive A64 PSTATE selector checks. Only the LLVM cross-check needs
 //! external tools. The decode table here follows MSR (immediate) pseudocode.
 use varcha_arm::*;
-use varcha_core::{Error, Operand::Imm, Profile, State, Summary};
+#[cfg(feature = "encode")]
+use varcha_core::Error;
+use varcha_core::{Operand::Imm, Profile, State, Summary};
 
 const FULL: Profile = A64
     .with_options(FLAGM2 | MTE2 | SME2)

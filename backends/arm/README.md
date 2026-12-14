@@ -27,6 +27,10 @@ For common A64 integer, branch and memory layouts, full decoding and scanning sh
 
 For [A64 scalar, CRC and system register effects](SCALAR64.md), use `scalar64::info` to distinguish W and X operands, stack and zero registers and implicit link writes. Use `scalar64::info_with_nzcv` for the chosen source, flag result or branch flow when the incoming flags are known.
 
+## Effects
+
+[`audit::audit`](src/audit.rs) reports for any A64 instruction which public query describes its register, memory, NZCV, FP status, predicate and matrix effects, or why a category stays unknown. The [effects ledger](EFFECTS.md) applies it to every form ID.
+
 ## Supported instructions
 
 - A64 covers direct, indirect, compare and bit-test branches, ADR and ADRP, move-wide instructions, immediate and shifted-register arithmetic and logic, SBFM, BFM, UBFM, EXTR, register shifts, division, multiply-add and subtract, carry arithmetic, common hints and traps, literal loads, immediate scalar transfers and pairs. SVE and SVE2 add scalable integer, floating-point, predicate and transfer families.
