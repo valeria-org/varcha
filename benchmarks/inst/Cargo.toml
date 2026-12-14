@@ -28,3 +28,7 @@ debug = "line-tables-only"
 [[bin]]
 name = "profile"
 path = "src/bin/profile.rs"
+
+[[bin]]
+name = "shapes"
+path = "src/bin/shapes.rs"

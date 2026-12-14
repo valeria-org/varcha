@@ -771,17 +771,31 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
     })
 }
 
-/// Register ID of an index in a class, as `Register::field`.
+/// Register ID of an index in a class, as `Register::field`, from
+/// `REGISTERS`.
 #[inline(always)]
 fn register(index: u8, class: u32) -> u64 {
-    const BASE: [u16; 8] = [133, 149, 197, 65, 97, 0, 0, 0];
-    let high = if class < ZMM {
-        u16::from(index & 16)
-    } else {
-        0
-    };
-    u64::from(BASE[(class & 7) as usize] + u16::from(index) + high)
+    debug_assert!(index < 32);
+    u64::from(REGISTERS[(class & 7) as usize][usize::from(index & 31)])
 }
+
+/// Register IDs by class and index: the base of the class, and for XMM
+/// and YMM a second step of 16 above index 15.
+const REGISTERS: &[[u16; 32]; 8] = &{
+    const BASE: [u16; 8] = [133, 149, 197, 65, 97, 0, 0, 0];
+    let mut table = [[0; 32]; 8];
+    let mut class = 0;
+    while class < 8 {
+        let mut index = 0;
+        while index < 32 {
+            let high = if (class as u32) < ZMM { index & 16 } else { 0 };
+            table[class][index] = BASE[class] + (index + high) as u16;
+            index += 1;
+        }
+        class += 1;
+    }
+    table
+};
 
 impl Head {
     #[inline(always)]
@@ -828,18 +842,24 @@ impl Head {
             } else {
                 (1u8 << ((f >> MEMORY) & 7), 1u8 << ((f >> TUPLE) & 7))
             };
-            let a = q.address::<true>(w, offset + 2, mr, u16::from(size) * 8, tuple, next_ip);
+            let a = q.table_address(w, offset + 2, mr, u16::from(size) * 8, tuple, next_ip);
             (0, a.mem, MEM, a.disp, a.pcrel, a.end)
         };
-        // Registers fill slots in operand order. Memory takes none.
-        let next = if kind == REG { 9 } else { 0 };
+        // Registers fill slots in operand order. Memory takes none. Each
+        // case places its registers with constant shifts.
+        let register = kind == REG;
         let imm = u64::from(w[end & 15]);
+        let rm_reg = if register { rm | reg << 9 } else { reg };
         let (regs, kinds, imm) = match f & PATTERN {
             REG_RM => (reg | rm << 9, REG | kind << 3, 0),
-            RM_REG => (rm | reg << next, kind | REG << 3, 0),
+            RM_REG => (rm_reg, kind | REG << 3, 0),
             REG_SRC_RM => (reg | src << 9 | rm << 18, REG | REG << 3 | kind << 6, 0),
             RM_SRC_REG => (
-                rm | src << next | reg << (next + 9),
+                if register {
+                    rm | src << 9 | reg << 18
+                } else {
+                    src | reg << 9
+                },
                 kind | REG << 3 | REG << 6,
                 0,
             ),
@@ -849,7 +869,7 @@ impl Head {
                 REG | REG << 3 | kind << 6 | IMM << 9,
                 imm,
             ),
-            RM_REG_IMM => (rm | reg << next, kind | REG << 3 | IMM << 6, imm),
+            RM_REG_IMM => (rm_reg, kind | REG << 3 | IMM << 6, imm),
             RM_IMM => (rm, kind | IMM << 3, imm),
             _ => (src | rm << 9, REG | kind << 3 | IMM << 6, imm),
         };

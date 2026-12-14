@@ -471,7 +471,7 @@ fn fill(view: &CompactInstruction<'_>, cache: Cached, f: forms::Form, w: &[u8; 1
                     let size = f.memory_size(n, view.modifiers);
                     let width = f.memory_bits(size);
                     let tuple = f.disp8_scale(size);
-                    let a = q.address::<true>(w, pos, mr, width, tuple, next_ip);
+                    let a = q.table_address(w, pos, mr, width, tuple, next_ip);
                     out.mem_words(a.mem, a.disp, a.pcrel);
                     pos = a.end;
                 }

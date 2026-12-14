@@ -1,5 +1,5 @@
 //! Read-only cache of plain long-mode recipes. All entries are constant
-//! expressions over the normal handwritten form, size and flow rules.
+//! expressions over the normal explicit form, size and flow rules.
 //! Group offsets refer only to this private cache.
 use super::*;
 
@@ -45,7 +45,14 @@ const MISS: Entry = Entry {
 const PRIMARY: usize = 0x200;
 // A power of two, so that a masked group index needs no bounds check.
 const CAPACITY: usize = 1024;
-const _: () = assert!(PRIMARY + 20 * 8 <= CAPACITY);
+const _: () = assert!(PRIMARY + 20 * 8 < LEGACY_NOP);
+/// The group entry of 82, an alias of 80 outside long mode only. The
+/// shared entry at 82 is a miss, so that the long-mode readers leave its
+/// unavailable or rejected form to the general reader without a test.
+pub(super) const LEGACY_82: usize = CAPACITY - 1;
+/// A copy of the entry of 90 for a bare NOP outside long mode, whose width
+/// does not follow the operand size, so that other heads need no test.
+pub(super) const LEGACY_NOP: usize = CAPACITY - 2;
 
 const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
     // A branch with an override can depend on AMD_BRANCHES. It goes to
@@ -113,7 +120,7 @@ const CACHE: &[Entry; CAPACITY] = &{
         {
             keys[raw] = packed(op);
         } else if forms::grouped(op) {
-            keys[raw] = Entry {
+            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = Entry {
                 key: base as u16,
                 ..MISS
             };
@@ -128,6 +135,7 @@ const CACHE: &[Entry; CAPACITY] = &{
         }
         raw += 1;
     }
+    keys[LEGACY_NOP] = keys[0x90];
     keys
 };
 
@@ -288,8 +296,9 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     Ok(special_with(p, bytes, last)?.map(|(h, _, _)| h))
 }
 
-/// As `special`, with the REX byte or zero and the ModRM byte or zero, so
-/// that a complete window can be filled in place.
+/// As `special`, with the REX byte or zero and the byte after the opcode,
+/// the ModRM byte of a ModRM layout, so that a complete window can be
+/// filled in place.
 #[inline]
 pub(in crate::read) fn special_with(
     p: &Profile,
@@ -305,10 +314,9 @@ pub(in crate::read) fn special_with(
         if bytes.first() == Some(&0x66) {
             let found = match bytes.first_chunk() {
                 Some(w) => {
-                    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
+                    recognize::<_, true, true>(Window::full(w, last), |h, rex, mr| (h, rex, mr))
                 }
                 None => recognize::<_, false, true>(
-                    p,
                     Window::short(&mut [0; 16], bytes, last),
                     |h, rex, mr| (h, rex, mr),
                 ),
@@ -323,12 +331,10 @@ pub(in crate::read) fn special_with(
     let strict = p.options & STRICT_ENCODING != 0;
     // Sixteen or more bytes read the same as a padded copy of sixteen.
     let found = match source.first_chunk() {
-        Some(w) => recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr)),
-        None => recognize_any(
-            p,
-            Window::short(&mut [0; 16], source, last),
-            |h, rex, mr| (h, rex, mr),
-        ),
+        Some(w) => recognize_any(Window::full(w, last), |h, rex, mr| (h, rex, mr)),
+        None => recognize_any(Window::short(&mut [0; 16], source, last), |h, rex, mr| {
+            (h, rex, mr)
+        }),
     };
     let (mut h, rex, mr) = match found {
         Ok(Some(found)) => found,
@@ -387,7 +393,7 @@ pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8
 
 /// A plain head with an operand-size override in a complete long-mode
 /// window, which the inline readers leave to the out-of-line ones. The
-/// head, the REX byte or zero and the ModRM byte or zero.
+/// head, the REX byte or zero and the byte after the opcode.
 #[inline(always)]
 pub(in crate::read) fn plain66(
     p: &Profile,
@@ -397,7 +403,7 @@ pub(in crate::read) fn plain66(
     if w[0] != 0x66 || p.mode != 64 || p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
+    recognize::<_, true, true>(Window::full(w, last), |h, rex, mr| (h, rex, mr))
 }
 
 /// Return None only when the general reader must make the decision. For
@@ -412,8 +418,8 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
         return Ok(None);
     }
     match bytes.first_chunk() {
-        Some(w) => recognize_any(p, Window::full(w, last), |h, _, _| h),
-        None => recognize_any(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
+        Some(w) => recognize_any(Window::full(w, last), |h, _, _| h),
+        None => recognize_any(Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
     }
 }
 
@@ -437,9 +443,9 @@ pub(in crate::read) fn plain_full(p: &Profile, bytes: &[u8], last: bool) -> Resu
 }
 
 /// Long-mode plain recognition with a caller-selected result. The caller
-/// checks the mode. `finish` receives the head, the window, the REX byte or
-/// zero and the ModRM byte or zero, so one-pass readers need not read them
-/// again.
+/// checks the mode. `finish` receives the head, the REX byte or zero and
+/// the byte after the opcode, the ModRM byte of a ModRM layout, so
+/// one-pass readers need not read them again.
 #[inline(always)]
 pub(in crate::read) fn plain_with<T, const FULL: bool>(
     p: &Profile,
@@ -450,20 +456,19 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize::<_, FULL, false>(p, w, finish)
+    recognize::<_, FULL, false>(w, finish)
 }
 
 /// `recognize` with or without a leading operand-size override.
 #[inline(always)]
 fn recognize_any<T, const FULL: bool>(
-    p: &Profile,
     w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
     if w.get(0) == Some(0x66) {
-        recognize::<_, FULL, true>(p, w, finish)
+        recognize::<_, FULL, true>(w, finish)
     } else {
-        recognize::<_, FULL, false>(p, w, finish)
+        recognize::<_, FULL, false>(w, finish)
     }
 }
 
@@ -471,7 +476,6 @@ fn recognize_any<T, const FULL: bool>(
 /// an operand-size override; without it, a leading 66 returns None.
 #[inline(always)]
 fn recognize<T, const FULL: bool, const OS: bool>(
-    p: &Profile,
     w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
@@ -500,12 +504,15 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         return Ok(None);
     }
     let mut end = at + 1;
+    // Zero padding reads as a ModRM of zero and a SIB without a base.
+    let mr = w.at(end);
     let mut e = &CACHE[raw];
     if e.layout.is_none() {
         if e.key == 0 {
             return Ok(None);
         }
-        let g = (w.next(end)? >> 3) & 7;
+        w.next(end)?;
+        let g = (mr >> 3) & 7;
         e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
@@ -514,15 +521,10 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     if os && e.flow != Flow::Next {
         return Ok(None);
     }
-    if raw == 0x82 && p.options & STRICT_ENCODING != 0 {
-        return Err(Error::Invalid);
-    }
     // Calculate the possible address width independently of layout.
     // A missing ModRM contributes one required byte via ADDRESS[0].
     // Group forms already asked for a real ModRM above. The incomplete
     // path below handles missing SIBs before any displacement or tail.
-    // Zero padding reads as a ModRM of zero and a SIB without a base.
-    let mr = w.at(end);
     if (raw == 0x8d) & (mr >= 0xc0) {
         return Ok(None);
     }
@@ -553,5 +555,5 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         modifiers: 0,
         _abi: 0,
     };
-    Ok(Some(finish(head, rex, if layout.modrm() { mr } else { 0 })))
+    Ok(Some(finish(head, rex, mr)))
 }

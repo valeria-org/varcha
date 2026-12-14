@@ -170,8 +170,7 @@ impl CompactDecoder {
                         usize::from(h.len),
                     ));
                 }
-            } else if let Some(h) = index::legacy::recognize_merged(p, w)? {
-                let mr = w.at(usize::from(h.offset) + 1);
+            } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
         }
@@ -432,7 +431,8 @@ impl CompactDecoder {
         let p = &self.profile;
         // The out-of-line readers return a `Brief` in a register, so that
         // every path meets in registers before the caller stores the summary.
-        let mut error = Error::Invalid;
+        // Each slow path sets up its own error slot, so that the inline
+        // heads store nothing for it.
         if p.mode != 64 {
             if let Some(w) = bytes.first_chunk()
                 && let Some(s) =
@@ -442,11 +442,13 @@ impl CompactDecoder {
             {
                 return Ok(s);
             }
+            let mut error = Error::Invalid;
             return self
                 .other_brief(bytes, ip, position, final_input, &mut error)
                 .summary(ip, position, error);
         }
         if bytes.len() < 16 {
+            let mut error = Error::Invalid;
             return self
                 .other_brief(bytes, ip, position, final_input, &mut error)
                 .summary(ip, position, error);
@@ -454,6 +456,7 @@ impl CompactDecoder {
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
         }
+        let mut error = Error::Invalid;
         self.long_brief(bytes, ip, position, final_input, &mut error)
             .summary(ip, position, error)
     }
@@ -612,19 +615,21 @@ impl Head {
         }
     }
 
+    /// Whether the profile has the form. The long-mode readers leave 82,
+    /// unavailable there, to the general reader.
     #[inline]
     fn available(self, p: &Profile) -> bool {
+        debug_assert!(self.code & 0x3ff != 0x82 || p.mode != 64);
         self.modifiers & INVALID_LOCK == 0
-            && (self.code & 0x3ff != 0x82 || p.mode != 64)
             && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
     }
 
-    /// `available` where `LONG` states whether the mode is 64.
+    /// `available` for a 16- or 32-bit plain head, which never has an
+    /// invalid LOCK: the legacy readers leave those to the general reader.
     #[inline(always)]
-    fn available_in<const LONG: bool>(self, p: &Profile) -> bool {
-        self.modifiers & INVALID_LOCK == 0
-            && (!LONG || self.code & 0x3ff != 0x82)
-            && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
+    fn legacy_available(self, p: &Profile) -> bool {
+        debug_assert!(self.modifiers & INVALID_LOCK == 0);
+        p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f)
     }
 
     /// One-pass packing for validated plain layouts in any mode. Reads the
@@ -652,8 +657,9 @@ impl Head {
         self.fill::<true>(profile, w, ip, rex, mr)
     }
 
-    /// As `inst`, with the REX and ModRM bytes already read, or zero. `w`
-    /// holds the instruction from its first byte. `LONG` selects long mode.
+    /// As `inst`, with the REX byte or zero and the ModRM byte already
+    /// read; layouts without ModRM ignore `mr`. `w` holds the instruction
+    /// from its first byte. `LONG` selects long mode.
     /// Each layout computes the packed words as plain values, so that no
     /// operand accumulator is kept in memory across the dispatch.
     #[inline(always)]
@@ -669,9 +675,13 @@ impl Head {
         use Layout::*;
         debug_assert_eq!(LONG, profile.mode == 64);
         let layout = self.layout;
-        let size = SIZES[((self.code >> 14) & 15) as usize];
+        let tag = ((self.code >> 14) & 15) as u8;
+        // Integer sizes are their own size tags. Only the packed SSE
+        // entries, RegRm and RmReg layouts without immediates, have tag 3
+        // for 16 bytes, which the memory width alone reads through SIZES.
+        let size = tag;
         let offset = usize::from(self.offset);
-        let q = Rex(rex);
+        let q = Rex(rex, tag);
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
@@ -680,9 +690,9 @@ impl Head {
         let after = at + 1;
         let (regs, kinds, disp, imm, pcrel) = match layout {
             Empty => (0, 0, 0, 0, false),
-            Embedded => (q.embedded(w, offset, size), REG, 0, 0, false),
+            Embedded => (q.embedded(w, offset), REG, 0, 0, false),
             EmbeddedImm => (
-                q.embedded(w, offset, size),
+                q.embedded(w, offset),
                 REG | IMM << 3,
                 0,
                 little(w, at, size, false),
@@ -690,7 +700,7 @@ impl Head {
             ),
             AccImm => {
                 let (v, k) = wide(w, at, size);
-                (u64::from(reg_id(0, size, false)), REG | k << 3, 0, v, false)
+                (u64::from(reg_row(tag, 0)[0]), REG | k << 3, 0, v, false)
             }
             Immediate => {
                 let (v, k) = wide(w, at, size);
@@ -716,54 +726,41 @@ impl Head {
                 (0, TARGET, target, 0, false)
             }
             Rm => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                (o.reg | o.mem, o.kind, o.disp, 0, o.pcrel)
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                (o.regs, o.kind, o.disp, 0, o.pcrel)
             }
             RmReg => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                let reg = u64::from(q.reg(mr, size));
-                (
-                    o.reg | o.mem | reg << o.next,
-                    o.kind | REG << 3,
-                    o.disp,
-                    0,
-                    o.pcrel,
-                )
+                let reg = q.reg(mr);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, reg);
+                (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
             RegRm | RegRmByte | RegRmWord | RegRmDword => {
-                let rm_size = match layout {
+                let rm_tag = match layout {
                     RegRmByte => 1,
                     RegRmWord => 2,
                     RegRmDword => size.min(4),
-                    _ => size,
+                    _ => tag,
                 };
-                let o = q.operand::<LONG>(w, after, mr, rm_size, next_ip, addr16);
-                let reg = u64::from(q.reg(mr, size));
-                (
-                    reg | o.reg << 9 | o.mem,
-                    REG | o.kind << 3,
-                    o.disp,
-                    0,
-                    o.pcrel,
-                )
+                let reg = q.reg(mr);
+                let row = if rm_tag == tag {
+                    q.row()
+                } else {
+                    reg_row(rm_tag, rex)
+                };
+                let o = q.operand::<LONG>(w, after, mr, row, rm_tag, next_ip, addr16, reg, 0);
+                (o.regs, REG | o.kind << 3, o.disp, 0, o.pcrel)
             }
             RegRmImm => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                let reg = u64::from(q.reg(mr, size));
+                let reg = q.reg(mr);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
                 let (v, k) = wide(w, o.end, size);
-                (
-                    reg | o.reg << 9 | o.mem,
-                    REG | o.kind << 3 | k << 6,
-                    o.disp,
-                    v,
-                    o.pcrel,
-                )
+                (o.regs, REG | o.kind << 3 | k << 6, o.disp, v, o.pcrel)
             }
             RegRmSigned => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                let reg = u64::from(q.reg(mr, size));
+                let reg = q.reg(mr);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
                 (
-                    reg | o.reg << 9 | o.mem,
+                    o.regs,
                     REG | o.kind << 3 | SIGNED << 6,
                     o.disp,
                     little(w, o.end, 1, true),
@@ -771,14 +768,14 @@ impl Head {
                 )
             }
             RmImm => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 let (v, k) = wide(w, o.end, size);
-                (o.reg | o.mem, o.kind | k << 3, o.disp, v, o.pcrel)
+                (o.regs, o.kind | k << 3, o.disp, v, o.pcrel)
             }
             RmSigned => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (
-                    o.reg | o.mem,
+                    o.regs,
                     o.kind | SIGNED << 3,
                     o.disp,
                     little(w, o.end, 1, true),
@@ -786,9 +783,9 @@ impl Head {
                 )
             }
             RmByte => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
                 (
-                    o.reg | o.mem,
+                    o.regs,
                     o.kind | IMM << 3,
                     o.disp,
                     little(w, o.end, 1, false),
@@ -796,18 +793,13 @@ impl Head {
                 )
             }
             RmOne => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                (o.reg | o.mem, o.kind | IMM << 3, o.disp, 1, o.pcrel)
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                (o.regs, o.kind | IMM << 3, o.disp, 1, o.pcrel)
             }
             RmCl => {
-                let o = q.operand::<LONG>(w, after, mr, size, next_ip, addr16);
-                (
-                    o.reg | o.mem | u64::from(Register::CL.0) << o.next,
-                    o.kind | REG << 3,
-                    o.disp,
-                    0,
-                    o.pcrel,
-                )
+                let cl = u64::from(Register::CL.0);
+                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, cl);
+                (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
         };
         let meta = kinds | if pcrel { PCREL } else { 0 };
@@ -818,7 +810,11 @@ impl Head {
             len,
             offset,
             self.flow,
-            self.available_in::<LONG>(profile),
+            if LONG {
+                self.available(profile)
+            } else {
+                self.legacy_available(profile)
+            },
             if LONG { 64 } else { profile.mode },
         )
     }
@@ -881,18 +877,15 @@ struct Fields64 {
     b: u8,
 }
 
-/// The r/m operand of a plain layout as packed words: a register in the
-/// first free slot, or a memory operand's base, index, scale and width.
+/// The r/m operand of a plain layout as packed words: the register word
+/// with the r/m register or the memory operand's base, index, scale and
+/// width, and any registers before and after it, then the displacement.
 #[derive(Clone, Copy)]
 struct Operand64 {
     kind: u32,
-    /// The register in slot 0, or zero.
-    reg: u64,
-    mem: u64,
+    regs: u64,
     disp: u64,
     pcrel: bool,
-    /// Shift of the slot after this operand's registers, 9 or 0.
-    next: u32,
     /// Position after the address.
     end: usize,
 }
@@ -907,7 +900,7 @@ struct Address {
 }
 
 impl Address {
-    #[inline(always)]
+    #[cfg(test)]
     fn new(
         base: u16,
         index: u16,
@@ -942,39 +935,44 @@ fn wide(w: &[u8; 16], at: usize, size: u8) -> (u64, u32) {
     }
 }
 
-/// The REX byte of a plain long-mode record, or zero. Each operand reads
-/// the bits it needs, so that none of them stays live across the layout
-/// dispatch of the fill.
+/// The REX byte of a plain long-mode record, or zero, and the size tag of
+/// the record's operand size. Each operand reads the bits it needs, so
+/// that none of them stays live across the layout dispatch of the fill.
 #[derive(Clone, Copy)]
-struct Rex(u8);
+struct Rex(u8, u8);
+
+/// The `REG_IDS` row of registers of size tag `tag` under `rex`, a REX
+/// byte or zero, whose bit 6 states its presence.
+#[inline(always)]
+fn reg_row(tag: u8, rex: u8) -> &'static [u16; 16] {
+    debug_assert!(rex == 0 || rex & 0xf0 == 0x40);
+    &REG_IDS[(usize::from(tag) << 1 | usize::from(rex >> 6)) & 31]
+}
 
 impl Rex {
+    /// The `REG_IDS` row of the operand size.
     #[inline(always)]
-    fn fields(self) -> Fields64 {
-        Fields64 {
-            x: (self.0 & 2) << 2,
-            b: (self.0 & 1) << 3,
-        }
+    fn row(self) -> &'static [u16; 16] {
+        reg_row(self.1, self.0)
     }
 
-    /// The ModRM reg field as a register of `size` bytes.
+    /// The ModRM reg field as a register of the operand size.
     #[inline(always)]
-    fn reg(self, mr: u8, size: u8) -> u16 {
-        reg_id(((mr >> 3) & 7) | (self.0 & 4) << 1, size, self.0 != 0)
+    fn reg(self, mr: u8) -> u64 {
+        u64::from(self.row()[usize::from(((mr >> 3) & 7) | (self.0 & 4) << 1) & 15])
     }
 
     /// The register in the low opcode bits.
     #[inline(always)]
-    fn embedded(self, w: &[u8; 16], offset: usize, size: u8) -> u64 {
-        u64::from(reg_id(
-            (w[offset & 15] & 7) | (self.0 & 1) << 3,
-            size,
-            self.0 != 0,
-        ))
+    fn embedded(self, w: &[u8; 16], offset: usize) -> u64 {
+        u64::from(self.row()[usize::from((w[offset & 15] & 7) | (self.0 & 1) << 3) & 15])
     }
 
-    /// ModRM.rm as a register or an address of the mode's width, or a
-    /// 16-bit address. `pos` follows ModRM.
+    /// ModRM.rm as a register from its `row` or an address of the mode's
+    /// width, or a 16-bit address, of size tag `tag`, with the register
+    /// `before` it in slot 0 and the register `after` it in the next free
+    /// slot, or zero. `pos` follows ModRM. Each case places its registers
+    /// with constant shifts.
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     fn operand<const LONG: bool>(
@@ -982,44 +980,67 @@ impl Rex {
         w: &[u8; 16],
         pos: usize,
         mr: u8,
-        size: u8,
+        row: &[u16; 16],
+        tag: u8,
         next_ip: u64,
         addr16: bool,
+        before: u64,
+        after: u64,
     ) -> Operand64 {
         use crate::inst::words::{MEM, REG};
+        debug_assert!(before == 0 || after == 0);
         if mr >= 0xc0 {
+            let rm = u64::from(row[usize::from((mr & 7) | (self.0 & 1) << 3) & 15]);
             return Operand64 {
                 kind: REG,
-                reg: u64::from(reg_id((mr & 7) | (self.0 & 1) << 3, size, self.0 != 0)),
-                mem: 0,
+                regs: if before != 0 {
+                    before | rm << 9
+                } else {
+                    rm | after << 9
+                },
                 disp: 0,
                 pcrel: false,
-                next: 9,
                 end: pos,
             };
         }
-        let width = u16::from(size) * 8;
-        let a = if !LONG && addr16 {
-            address16(w, pos, mr, width)
+        let width = u16::from(SIZES[usize::from(tag) & 15]) * 8;
+        let a = if LONG {
+            long_address(w, pos, mr, self.0, width, 1, next_ip)
         } else {
-            self.fields().address::<LONG>(w, pos, mr, width, 1, next_ip)
+            legacy_address(w, pos, mr, width, addr16)
         };
         Operand64 {
             kind: MEM,
-            reg: 0,
-            mem: a.mem,
+            regs: a.mem | before | after,
             disp: a.disp,
             pcrel: a.pcrel,
-            next: 0,
             end: a.end,
         }
     }
 }
 
 impl Fields64 {
-    /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
+    /// A memory ModRM.rm of 64-bit addressing from the address tables, as
+    /// `long_address` with these extension bits. `tuple` scales a
     /// compressed disp8.
     #[inline(always)]
+    pub(super) fn table_address(
+        self,
+        w: &[u8; 16],
+        pos: usize,
+        mr: u8,
+        width: u16,
+        tuple: u8,
+        next_ip: u64,
+    ) -> Address {
+        debug_assert!(self.x & !8 == 0 && self.b & !8 == 0);
+        let rex = (self.x >> 2) | (self.b >> 3);
+        long_address(w, pos, mr, rex, width, tuple, next_ip)
+    }
+
+    /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
+    /// compressed disp8.
+    #[cfg(test)]
     fn address<const LONG: bool>(
         self,
         w: &[u8; 16],
@@ -1078,9 +1099,242 @@ impl Fields64 {
     }
 }
 
+/// A memory ModRM of 16- or 32-bit addressing outside long mode, from
+/// the `MODRM16`, `MODRM32` and `SIB32` tables: the base, index and scale
+/// bits of the register word and the displacement's kind. `pos` follows
+/// ModRM.
+#[inline(always)]
+fn legacy_address(w: &[u8; 16], mut pos: usize, mr: u8, width: u16, addr16: bool) -> Address {
+    use crate::inst::words::WIDTH;
+    let (e, disp, len) = if addr16 {
+        let e = MODRM16[usize::from(mr) & 0xff];
+        let (disp, len) = match e & KIND {
+            DISP8 => (little(w, pos, 1, true), 1),
+            DISP16 => (little(w, pos, 2, true), 2),
+            ABS16 => (little(w, pos, 2, false), 2),
+            _ => (0, 0),
+        };
+        (e, disp, len)
+    } else {
+        let mut e = MODRM32[usize::from(mr) & 0xff];
+        if e & SIB_FOLLOWS != 0 {
+            e |= SIB32[(e as usize & SIB_ROW) | usize::from(w[pos & 15])];
+            pos += 1;
+        }
+        let (disp, len) = match e & KIND {
+            DISP8 => (little(w, pos, 1, true), 1),
+            DISP32 => (little(w, pos, 4, true), 4),
+            ABS32 => (little(w, pos, 4, false), 4),
+            _ => (0, 0),
+        };
+        (e, disp, len)
+    };
+    Address {
+        mem: e & ADDRESS_REGS | u64::from(width) << WIDTH,
+        disp,
+        pcrel: false,
+        end: pos + len,
+    }
+}
+
+/// A memory ModRM of 64-bit addressing in a long-mode record, from the
+/// `MODRM64` and `SIB64` tables with the B and X bits of `rex`, a REX
+/// byte or the same two bits of a vector prefix. A RIP-relative
+/// displacement becomes the absolute target after the instruction, and
+/// `tuple` scales a compressed disp8. `pos` follows ModRM.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn long_address(
+    w: &[u8; 16],
+    mut pos: usize,
+    mr: u8,
+    rex: u8,
+    width: u16,
+    tuple: u8,
+    next_ip: u64,
+) -> Address {
+    use crate::inst::words::WIDTH;
+    let mut e = MODRM64[(usize::from(rex & 1) << 8 | usize::from(mr)) & 511];
+    if e & SIB_FOLLOWS != 0 {
+        // REX.X selects the upper half of the SIB table.
+        let row = (e as usize & SIB_ROW) | usize::from(rex & 2) << 9;
+        e |= SIB64[(row | usize::from(w[pos & 15])) & 2047];
+        pos += 1;
+    }
+    let (disp, len, pcrel) = match e & KIND {
+        DISP8 => (
+            (little(w, pos, 1, true) as i64 * i64::from(tuple)) as u64,
+            1,
+            false,
+        ),
+        DISP32 => (little(w, pos, 4, true), 4, false),
+        RELATIVE32 => (next_ip.wrapping_add(little(w, pos, 4, true)), 4, true),
+        _ => (0, 0, false),
+    };
+    Address {
+        mem: e & ADDRESS_REGS | u64::from(width) << WIDTH,
+        disp,
+        pcrel,
+        end: pos + len,
+    }
+}
+
+// Address table entries: the base, index and scale bits of the register
+// word in the memory slots, and below them, where a memory operand's word
+// has its register operands, the displacement kind, whether a SIB byte
+// follows and the row of the SIB table. A legacy absolute address is
+// unsigned, a long-mode one without a base or SIB is RIP-relative.
+const KIND: u64 = 7;
+const DISP8: u64 = 1;
+const DISP16: u64 = 2;
+const ABS16: u64 = 3;
+const DISP32: u64 = 4;
+const ABS32: u64 = 5;
+const RELATIVE32: u64 = 6;
+const SIB_FOLLOWS: u64 = 8;
+/// The SIB table row bits of an entry with `SIB_FOLLOWS`: `(mod == 0) << 8`,
+/// and in long mode `REX.B << 9`.
+const SIB_ROW: usize = 0x300;
+/// The register word bits of an entry: everything from the base slot up.
+const ADDRESS_REGS: u64 = !((1 << crate::inst::words::BASE) - 1);
+const _: () = assert!(SIB_ROW < 1 << crate::inst::words::BASE);
+
+/// 64-bit ModRM addresses by `REX.B << 8 | ModRM`.
+const MODRM64: &[u64; 512] = &{
+    let mut table = [0; 512];
+    let mut n = 0;
+    while n < 512 {
+        let (b, mr) = ((n >> 8) as u16 * 8, n & 255);
+        let (kind, rm) = (mr >> 6, mr & 7);
+        let disp = match kind {
+            1 => DISP8,
+            2 => DISP32,
+            _ => 0,
+        };
+        if mr < 0xc0 {
+            table[n] = if rm == 4 {
+                SIB_FOLLOWS | disp | ((kind == 0) as u64) << 8 | (n as u64 >> 8) << 9
+            } else if kind == 0 && rm == 5 {
+                RELATIVE32
+            } else {
+                address_regs(97 + rm as u16 + b, 0, 0) | disp
+            };
+        }
+        n += 1;
+    }
+    table
+};
+
+/// The SIB byte's part of a 64-bit address, at `REX.X << 10 | REX.B << 9
+/// | (mod == 0) << 8 | SIB`. Without a base, the displacement is a
+/// disp32; an index of 4 without REX.X is none.
+const SIB64: &[u64; 2048] = &{
+    let mut table = [0; 2048];
+    let mut n = 0;
+    while n < 2048 {
+        let (x, b, no_disp, sib) = (
+            (n >> 10) as u16 * 8,
+            (n >> 9 & 1) as u16 * 8,
+            n >> 8 & 1 != 0,
+            n & 255,
+        );
+        let (base, i, scale) = (sib as u16 & 7, (sib as u16 >> 3) & 7, (sib >> 6) as u8);
+        let index = if i + x == 4 { 0 } else { 97 + i + x };
+        table[n] = if no_disp && base == 5 {
+            address_regs(0, index, scale) | DISP32
+        } else {
+            address_regs(97 + base + b, index, scale)
+        };
+        n += 1;
+    }
+    table
+};
+
+const fn address_regs(base: u16, index: u16, scale: u8) -> u64 {
+    use crate::inst::words::{BASE, INDEX, SCALE};
+    (base as u64) << BASE | (index as u64) << INDEX | (scale as u64) << SCALE
+}
+
+/// 32-bit ModRM addresses outside long mode by ModRM byte.
+const MODRM32: &[u64; 256] = &{
+    let mut table = [0; 256];
+    let mut mr = 0;
+    while mr < 0xc0 {
+        let (kind, rm) = (mr >> 6, mr & 7);
+        let disp = match kind {
+            1 => DISP8,
+            2 => DISP32,
+            _ => 0,
+        };
+        table[mr] = if rm == 4 {
+            SIB_FOLLOWS | disp | ((kind == 0) as u64) << 8
+        } else if kind == 0 && rm == 5 {
+            ABS32
+        } else {
+            address_regs(65 + rm as u16, 0, 0) | disp
+        };
+        mr += 1;
+    }
+    table
+};
+
+/// The SIB byte's part of a 32-bit address, at `(mod == 0) << 8 | SIB`.
+/// Without a base, the displacement is a disp32, unsigned without an
+/// index as well.
+const SIB32: &[u64; 512] = &{
+    let mut table = [0; 512];
+    let mut n = 0;
+    while n < 512 {
+        let (no_disp, sib) = (n >> 8 != 0, n & 255);
+        let (base, i, scale) = (sib & 7, (sib >> 3) & 7, (sib >> 6) as u8);
+        let index = if i == 4 { 0 } else { 65 + i as u16 };
+        table[n] = if no_disp && base == 5 {
+            let disp = if index == 0 { ABS32 } else { DISP32 };
+            address_regs(0, index, scale) | disp
+        } else {
+            address_regs(65 + base as u16, index, scale)
+        };
+        n += 1;
+    }
+    table
+};
+
+/// 16-bit ModRM addresses by ModRM byte: a fixed base and index pair and
+/// an optional displacement, unsigned only without either register.
+const MODRM16: &[u64; 256] = &{
+    const BX: u16 = Register::BX.0;
+    const BP: u16 = Register::BP.0;
+    const SI: u16 = Register::SI.0;
+    const DI: u16 = Register::DI.0;
+    const PAIRS: [(u16, u16); 8] = [
+        (BX, SI),
+        (BX, DI),
+        (BP, SI),
+        (BP, DI),
+        (SI, 0),
+        (DI, 0),
+        (BP, 0),
+        (BX, 0),
+    ];
+    let mut table = [0; 256];
+    let mut mr = 0;
+    while mr < 0xc0 {
+        let (kind, rm) = (mr >> 6, mr & 7);
+        let (base, index) = PAIRS[rm];
+        table[mr] = match kind {
+            0 if rm == 6 => ABS16,
+            0 => address_regs(base, index, 0),
+            1 => address_regs(base, index, 0) | DISP8,
+            _ => address_regs(base, index, 0) | DISP16,
+        };
+        mr += 1;
+    }
+    table
+};
+
 /// A 16-bit ModRM address: a fixed base and index pair and an optional
 /// displacement, unsigned only without either register.
-#[inline(always)]
+#[cfg(test)]
 fn address16(w: &[u8; 16], mut pos: usize, mr: u8, width: u16) -> Address {
     const BX: u16 = Register::BX.0;
     const BP: u16 = Register::BP.0;
@@ -1137,24 +1391,28 @@ const SIZES: &[u8; 16] = &{
 /// Register ID for a ModRM or opcode field, matching `Register::field`
 /// for general registers and XMM registers below 16. One load without
 /// branches: REX presence is data-dependent.
-#[inline(always)]
+#[cfg(test)]
 fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
     debug_assert!(matches!(size, 1 | 2 | 4 | 8) || size == 16 && index < 16);
     debug_assert!(index < 16);
-    REG_IDS[(usize::from(size) << 5 | usize::from(ext) << 4 | usize::from(index)) & 1023]
+    REG_IDS[usize::from(forms::size_tag(size)) << 1 | usize::from(ext)][usize::from(index) & 15]
 }
 
-/// `reg_id` for every size below 32 bytes, REX presence and index, at
-/// `size << 5 | ext << 4 | index`. The lookup replaces about a dozen
-/// operations per register, which measured 0.7 to 1.4 ns per record.
-const REG_IDS: &[u16; 1024] = &{
-    let mut table = [0; 1024];
+/// `reg_id` for the general and XMM register sizes by size tag, REX
+/// presence and index, one row of sixteen fields per `tag << 1 | ext`.
+/// The lookup replaces about a dozen operations per register, which
+/// measured 0.7 to 1.4 ns per record. A fill takes the row once for each
+/// operand size, straight from the form ID's size tag, so that its
+/// registers share one table address.
+const REG_IDS: &[[u16; 16]; 32] = &{
+    let mut table = [[0; 16]; 32];
     let mut n = 0;
-    while n < 1024 {
-        let (size, ext, index) = ((n >> 5) as u8, n & 16 != 0, (n & 15) as u8);
-        if size != 0 {
+    while n < 512 {
+        let (tag, ext, index) = ((n >> 5) as u8, n & 16 != 0, (n & 15) as u8);
+        let size = forms::from_size_tag(tag);
+        if matches!(size, 1 | 2 | 4 | 8 | 16) {
             let high = (size == 1) & !ext & (index & 0xfc == 4);
-            table[n] = 1
+            table[n >> 4][n & 15] = 1
                 + 32 * size.trailing_zeros() as u16
                 + 4 * (size == 16) as u16
                 + index as u16
@@ -1630,6 +1888,68 @@ fn project<'a, T>(
         set(extra, view.finish(head.layout, i)?);
     }
     out
+}
+
+// The address tables decode every ModRM, SIB, REX and displacement as the
+// arithmetic readers do, which the vector readers keep.
+#[cfg(test)]
+#[test]
+fn address_tables_match_the_address_rules() {
+    let disp = [0x80, 0xff, 0x7f, 0x80, 0x12, 0x34, 0x56, 0x78];
+    for mr in 0..0xc0u8 {
+        for sib in 0..=255u8 {
+            if mr & 7 != 4 && sib != 0 {
+                continue;
+            }
+            // ModRM at 2, so that every field ends within the window.
+            let mut w = [0x90; 16];
+            w[2] = mr;
+            w[3] = sib;
+            let at = if mr & 7 == 4 { 4 } else { 3 };
+            for (n, d) in disp.iter().enumerate() {
+                w[(at + n).min(15)] = *d;
+            }
+            let pos = 3;
+            for rex in 0..16u8 {
+                let rex = 0x40 | rex;
+                let fields = Fields64 {
+                    x: (rex & 2) << 2,
+                    b: (rex & 1) << 3,
+                };
+                let a = fields.address::<true>(&w, pos, mr, 64, 1, 0x1234);
+                let t = long_address(&w, pos, mr, rex, 64, 1, 0x1234);
+                assert_eq!(
+                    (a.mem, a.disp, a.pcrel, a.end),
+                    (t.mem, t.disp, t.pcrel, t.end),
+                    "{mr:02x} {sib:02x} {rex:02x}"
+                );
+                let a = fields.address::<true>(&w, pos, mr, 64, 8, 0x1234);
+                let t = fields.table_address(&w, pos, mr, 64, 8, 0x1234);
+                assert_eq!(
+                    (a.mem, a.disp, a.pcrel, a.end),
+                    (t.mem, t.disp, t.pcrel, t.end),
+                    "{mr:02x} {sib:02x} {rex:02x}"
+                );
+            }
+            let none = Fields64 { x: 0, b: 0 };
+            let a = none.address::<false>(&w, pos, mr, 32, 1, 0);
+            let t = legacy_address(&w, pos, mr, 32, false);
+            assert_eq!(
+                (a.mem, a.disp, a.pcrel, a.end),
+                (t.mem, t.disp, t.pcrel, t.end),
+                "{mr:02x} {sib:02x}"
+            );
+            if sib == 0 {
+                let a = address16(&w, pos, mr, 16);
+                let t = legacy_address(&w, pos, mr, 16, true);
+                assert_eq!(
+                    (a.mem, a.disp, a.pcrel, a.end),
+                    (t.mem, t.disp, t.pcrel, t.end),
+                    "{mr:02x}"
+                );
+            }
+        }
+    }
 }
 
 // The lookup table names the same registers as the general reader.
