@@ -76,6 +76,33 @@ cargo run --frozen --release --manifest-path benchmarks/comparison/Cargo.toml --
 
 The second command includes the [17 literal Intel sources](tests/codeasm.rs) checked against LLVM MC 21.1.0 on PATH. The final command writes a per-case TSV and prints summaries to stderr. Omit `--details` for the summary alone.
 
+## Every form by name
+
+The [assembly ledger](ASSEMBLY.psv) has one row for each of the 17,402 form IDs that `forms` lists for the ten dialect profiles, as the [effects ledger](EFFECTS.psv) does. Each row records how a caller reaches the form without its numeric ID. The representative from `representative` supplies the operands, as in the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). A request uses `select`, `select_vector` or `select_knc` with the display name or one of its [opcode-qualified selectors](SCALAR-SELECT.md#opcode-qualified-selectors). It may add explicit options: scalar `Modifiers` recovered from the representative such as `FULL_IMMEDIATE`, `EVEX`, stack, branch and address widths, or vector `VectorOptions` with the prefix family and width. It may also vary the operands: a wider immediate, or an APX register (R16–R31) or upper vector register in one operand. The search order prefers plain requests, then options, qualified selectors and operand variants. Accumulator moves with a displacement-only address use `mov_moffs`.
+
+| Mode | Plain name | Name with options | Qualified selector | Operand variant | `mov_moffs` | Layout widening | Exact only | Forms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 3,907 | 567 | 65 | 0 | 6 | 0 | 50 | 4,595 |
+| 32 | 3,906 | 567 | 65 | 0 | 6 | 0 | 50 | 4,594 |
+| 64 | 5,460 | 1,077 | 182 | 994 | 8 | 2 | 490 | 8,213 |
+
+The plain column includes the 215 named Knights Corner forms. Layout widening covers the near JKZD and JKNZD forms. `select_knc` takes the short branch, which the block layout widens for a distant label. No form is missing. A form is exact-only for one of three checked reasons.
+
+| Reason | 16 | 32 | 64 | Meaning |
+|---|---:|---:|---:|---|
+| `alias` | 50 | 50 | 159 | The same name and operands select an equivalent instruction under another ID: the undocumented x87 register duplicates, fence ModRM.rm variants, reserved PREFETCH groups, F2 WBINVD and VMGEXIT, explicitly sized NOPs, the dword ARPL spelling, reversed register moves with equal length, the 0F 3A 15 PEXTRW register form and the TEST /1 encodings of CTEST. |
+| `rex2` | 0 | 0 | 293 | A REX2 prefix that extends no register. The same form without it is selectable and decodes to the same operands. |
+| `unnamed` | 0 | 0 | 38 | Knights Corner selectors published without a mnemonic. Build them with `KncForm::build` or `from_code`. |
+
+The [ledger test](../../crates/disasm/tests/x86_assembly_ledger.rs) replays each recorded request on its representative, encodes and decodes the result and requires the same form ID. For an exact-only row it recomputes the reason: the REX2-free sibling must be selectable and equivalent, or the first request by the same name must select an equivalent instruction. Every row is then emitted through the typed block assembler (`emit`, `emit_vector`, `emit_knc` or `exact`), laid out at the representative's address and decoded again. The ignored release-mode sweep enumerates `forms` for every dialect, repeats the search and requires the same ledger. Set `VARCHA_BLESS` to a path to write a regenerated ledger. The ledger checks reachability and round trips. It does not establish that a selected encoding is the one another assembler prefers.
+
+```powershell
+cargo test --frozen -p varcha --all-features --test x86_assembly_ledger
+cargo test --frozen -p varcha --all-features --release --test x86_assembly_ledger -- --ignored
+```
+
+The Rust `x86::Assembler` emits scalar names with `emit`, vector names with `emit_vector` and Knights Corner names with `emit_knc`. The [relocation kinds](BLOCKS.md#relocation-kinds) of the block layout are listed separately.
+
 ## Installed clients
 
 The C API adds explicit-width `va_x86_push_flags`, `va_x86_pop_flags`, `va_x86_retf`, `va_x86_mov_moffs` and `va_x86_reserved_nop`. Pass a null release pointer to omit the RETF immediate. Passing a pointer to zero retains the immediate. C++17 exposes these constructors in `varcha::x86`. Python uses the corresponding `x86_` names and `None` for an omitted immediate. The `zero_bytes()` assembler methods in C++17 and Python create a zero-length data item. It keeps its mapping and leaves the next address unchanged.

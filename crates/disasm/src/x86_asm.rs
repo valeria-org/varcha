@@ -1,6 +1,8 @@
 #[cfg(feature = "alloc")]
 pub use crate::block_asm::Assembled;
-use crate::x86::{self, Condition, Mnemonic, Modifiers, Register};
+use crate::x86::{
+    self, Condition, Mnemonic, Modifiers, MvexOptions, Register, VectorMnemonic, VectorOptions,
+};
 use crate::{Error, Instruction, Label, Memory, Operand, Outcome, Profile, Statement, Target};
 
 /// Scalar operands accepted by the mnemonic emitter. Signed numbers use
@@ -138,6 +140,29 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         let i = args
             .select(self.profile, op, flags)
             .map_err(|e| self.error(e))?;
+        self.exact(&i)
+    }
+    /// Select a SIMD, mask or AMX-AVX form by mnemonic, as
+    /// [`x86::select_vector`]. The constraints choose a prefix family,
+    /// vector width, EVEX decorators and address modifiers.
+    pub fn emit_vector(
+        &mut self,
+        op: VectorMnemonic,
+        args: &[Operand<'_>],
+        options: VectorOptions,
+    ) -> Outcome<()> {
+        let i = x86::select_vector(self.profile, op, args, options).map_err(|e| self.error(e))?;
+        self.exact(&i)
+    }
+    /// Select a Knights Corner form by published name, as [`x86::select_knc`].
+    /// A direct mask branch takes its short form, which layout may widen.
+    pub fn emit_knc(
+        &mut self,
+        name: &str,
+        args: &[Operand<'_>],
+        options: MvexOptions,
+    ) -> Outcome<()> {
+        let i = x86::select_knc(self.profile, name, args, options).map_err(|e| self.error(e))?;
         self.exact(&i)
     }
     /// Keep a precise form and operands. Detach from any original byte stream.
