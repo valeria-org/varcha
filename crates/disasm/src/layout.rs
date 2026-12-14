@@ -30,6 +30,8 @@ pub use records::*;
 struct Driver<'a> {
     _blocks: &'a [Block<'a>],
     pairs: &'a [PagePair],
+    /// Whether `group_len` can be nonzero for the common target.
+    groups: bool,
     #[cfg(feature = "arm")]
     veneers: bool,
 }
@@ -221,6 +223,21 @@ impl varcha_layout::Engine for Driver<'_> {
         }
         Ok(())
     }
+    fn position_independent(&self, i: &Instruction<'_>) -> bool {
+        // An x86 encoding uses its address only for relative branch and
+        // IP-relative memory fields, both of which carry an absolute target.
+        i.profile.target == Target::X86
+            && !i.operands.iter().any(|op| {
+                matches!(
+                    op,
+                    Operand::Target(_)
+                        | Operand::Mem(Memory {
+                            target: Some(_),
+                            ..
+                        })
+                )
+            })
+    }
     fn control_target(&self, i: &Instruction<'_>) -> bool {
         // Target is also used for materialized data addresses. Keep those
         // fixed unless a Reference explicitly requests rebinding.
@@ -244,6 +261,9 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::X86 => true,
             _ => false,
         }
+    }
+    fn implicit_groups(&self) -> bool {
+        self.groups
     }
     fn group_len(&self, i: &Instruction<'_>, _tail: &[Statement<'_>]) -> Result<usize> {
         match i.profile.target {
@@ -372,6 +392,9 @@ pub fn assemble_with_pairs(
         &Driver {
             _blocks: blocks,
             pairs,
+            // Only Arm and MIPS instructions form groups. All x86 statements
+            // are standalone.
+            groups: profile.is_some_and(|p| p.target != Target::X86),
             #[cfg(feature = "arm")]
             veneers: options.branches.a64_scratch().is_some(),
         },
