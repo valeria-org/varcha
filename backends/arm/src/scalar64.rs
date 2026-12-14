@@ -13,11 +13,14 @@ use varcha_core::Effects;
 /// complete LS64 register lists and registers hidden by RET or CMP.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
+    /// Registers read as 32-bit W views.
     pub w_read: u32,
+    /// Registers read as 64-bit X views.
     pub x_read: u32,
     /// Writing a W register also clears the upper half of the X register.
     /// The same rule applies to WSP and SP.
     pub w_written: u32,
+    /// Registers written as 64-bit X views, excluding the implicit link register.
     pub x_written: u32,
     /// The implicit X30 value for BL and BLR, including address wraparound.
     pub link: Option<u64>,
@@ -51,10 +54,12 @@ impl Info {
         Some(())
     }
 
+    /// Physical registers read through either view.
     pub const fn gpr_read(&self) -> u32 {
         self.w_read | self.x_read
     }
 
+    /// The implicit X30 write of BL and BLR, as a mask (bit 30), or zero.
     pub const fn implicit_x_written(&self) -> u32 {
         if self.link.is_some() { 1 << 30 } else { 0 }
     }
@@ -134,17 +139,17 @@ fn analyze(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Info> {
     };
     let mut gpr_slots = u8::MAX;
     let predicated = if let Some(head) = base::select(&i.profile, i.code).ok()? {
-        if head.code != i.code || head.kind == Kind::FpTransfer {
+        if head.code() != i.code || head.kind() == Kind::FpTransfer {
             return None;
         }
         out.pc_relative = matches!(
-            head.kind,
+            head.kind(),
             Kind::Address | Kind::Branch | Kind::Compare | Kind::Test | Kind::Cond
         );
-        if head.flow == Flow::Call {
+        if head.flow() == Flow::Call {
             out.link = Some(i.ip.wrapping_add(4));
         }
-        matches!(head.kind, Kind::Cond | Kind::Select | Kind::FlagCompare)
+        matches!(head.kind(), Kind::Cond | Kind::Select | Kind::FlagCompare)
     } else if let Some(op) = load::Op::of(i) {
         // The uncommon transfer path includes LDPSW and the guarded stores.
         // LS64 lists and range-prefetch metadata are X-only. Reuse the

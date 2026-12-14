@@ -131,6 +131,8 @@ mod legacy_bits {
     pub const BANKED_SP: u64 = 1 << 41;
 }
 
+/// AArch64 (A64) with every feature word clear: the base architecture,
+/// including floating point and Advanced SIMD, without optional extensions.
 pub const A64: Profile = Profile::new(Target::Arm, 64);
 #[cfg(feature = "wip-arm32")]
 pub const A32: Profile = Profile::new(Target::Arm, 32);
@@ -145,11 +147,13 @@ pub const THUMB_R: Profile = THUMB.with_extensions_hi(R_PROFILE);
 /// Armv8-R single-precision-only FP with D0-D15 and no Advanced SIMD.
 #[cfg(feature = "wip-arm32")]
 pub const R_SP_ONLY: u64 = 1 << 6;
+/// The default profile, [`A64`].
 pub const DEFAULT: Profile = A64;
 #[cfg(feature = "wip-arm32")]
 pub const BIG_ENDIAN: u64 = 1;
 #[cfg(feature = "wip-arm32")]
 pub const MVE: u64 = 4;
+/// Profile option bit for FEAT_SVE, the base Scalable Vector Extension forms.
 pub const SVE: u64 = 8;
 /// Disable the floating-point and vector register bank.
 pub const NO_FP: u64 = 16;
@@ -161,20 +165,35 @@ pub const FP16: u64 = 64;
 pub const AES: u64 = 128;
 /// FEAT_PMULL polynomial multiply with 64-bit inputs.
 pub const PMULL: u64 = 256;
+/// Profile option bit for FEAT_SHA1: SHA1C, SHA1H, SHA1M, SHA1P, SHA1SU0 and SHA1SU1.
 pub const SHA1: u64 = 512;
+/// Profile option bit for FEAT_SHA256: SHA256H, SHA256H2, SHA256SU0 and SHA256SU1.
 pub const SHA2: u64 = 1024;
+/// Profile option bit for FEAT_SHA512: SHA512H, SHA512H2, SHA512SU0 and SHA512SU1.
 pub const SHA512: u64 = 2048;
+/// Profile option bit for FEAT_SHA3: EOR3, BCAX, RAX1 and XAR.
 pub const SHA3: u64 = 4096;
+/// Profile option bit for FEAT_SM3: the SM3 hash instructions.
 pub const SM3: u64 = 8192;
+/// Profile option bit for FEAT_SM4: SM4E and SM4EKEY.
 pub const SM4: u64 = 16384;
+/// Profile option bit for FEAT_RDM: SQRDMLAH and SQRDMLSH.
 pub const RDM: u64 = 32768;
+/// Profile option bit for FEAT_DotProd: SDOT and UDOT.
 pub const DOTPROD: u64 = 65536;
+/// Profile option bit for FEAT_BF16: BFloat16 conversions, dot products and matrix multiply.
 pub const BF16: u64 = 131072;
+/// Profile option bit for FEAT_I8MM: 8-bit integer matrix multiply and mixed-sign dot products.
 pub const I8MM: u64 = 262144;
+/// Profile option bit for FEAT_FCMA: FCADD and FCMLA complex arithmetic.
 pub const FCMA: u64 = 524288;
+/// Profile option bit for FEAT_FHM: FMLAL and FMLSL half-precision widening multiply-add.
 pub const FHM: u64 = 1048576;
+/// Profile option bit for FEAT_JSCVT: FJCVTZS.
 pub const JSCVT: u64 = 2097152;
+/// Profile option bit for FEAT_FRINTTS: FRINT32X, FRINT32Z, FRINT64X and FRINT64Z.
 pub const FRINTTS: u64 = 4194304;
+/// Profile option bit for FEAT_CRC32: the CRC32 and CRC32C instructions.
 pub const CRC32: u64 = 8388608;
 /// Name selected Apple M1 implementation-defined A64 system registers.
 pub const APPLE_M1_SYS: u64 = 1 << 24;
@@ -264,7 +283,9 @@ pub const F8F32MM: u64 = 1 << 56;
 const MIXED_EXT: u64 = LUT | FAMINMAX | FP8 | FP8DOT2 | FP8DOT4 | FP8FMA | F8F16MM | F8F32MM;
 /// Scoped A64 vendor preset. Other Arm features remain individually selectable.
 pub const APPLE_M1_MAX: Profile = A64.with_options(APPLE_M1_SYS | APPLE_AMX);
+/// The base cryptographic extensions: [`AES`], [`PMULL`], [`SHA1`] and [`SHA2`].
 pub const CRYPTO: u64 = AES | PMULL | SHA1 | SHA2;
+/// [`CRYPTO`] with [`SHA512`], [`SHA3`], [`SM3`] and [`SM4`].
 pub const CRYPTO_EXT: u64 = CRYPTO | SHA512 | SHA3 | SM3 | SM4;
 /// Standard A64 features for LLVM 23.1.5's `apple-m1` compiler target.
 /// This models instruction availability, independent of OS support and
@@ -296,22 +317,39 @@ const VECTOR_EXT: u64 =
     SVE | SVE2 | F32MM | F64MM | MATRIX_EXT | CRYPTO_EXT | RDM | DOTPROD | BF16 | I8MM | FCMA | FHM;
 #[cfg(feature = "wip-arm32")]
 const NEON_EXT: u64 = CRYPTO | RDM | DOTPROD | I8MM | FCMA | FHM;
+// Register IDs. W0 to W30 are 0 to 30 and X0 to X30 are 32 to 62.
+/// Register ID of the 64-bit stack pointer SP.
 pub const SP: u16 = 64;
+/// Register ID of the 32-bit stack pointer WSP.
 pub const WSP: u16 = 65;
+/// Register ID of the 64-bit zero register XZR.
 pub const XZR: u16 = 63;
+/// Register ID of the 32-bit zero register WZR.
 pub const WZR: u16 = 31;
+/// Register ID of the program counter, the base of PC-relative memory operands.
 pub const PC: u16 = 66;
+/// All four condition flags in the [`Effects`](varcha_core::Effects) flag masks.
 pub const NZCV: u32 = 0xf;
+/// The carry flag C in the effects flag masks.
 pub const C: u32 = 2;
+/// The overflow flag V in the effects flag masks.
 pub const V: u32 = 1;
+/// The zero flag Z in the effects flag masks.
 pub const Z: u32 = 4;
+/// The negative flag N in the effects flag masks.
 pub const N: u32 = 8;
+/// Modifier bit: the transfer writes the updated address back to its base
+/// register, as with pre- and post-index addressing.
 pub const WRITEBACK: u64 = 1 << 8;
+/// Modifier bit: post-index addressing, together with [`WRITEBACK`].
 pub const POST_INDEX: u64 = 1 << 9;
 #[cfg(feature = "wip-arm32")]
 pub const INTERWORK: u64 = 1 << 10;
+/// Modifier bit: ADRP, which forms the address of a 4 KiB page.
 pub const PAGE: u64 = 1 << 11;
+/// Modifier bit: an SVE or SME form with scalable vector operands.
 pub const SCALABLE: u64 = 1 << 14;
+/// Modifier bit: a branch with link, which writes the return address to X30.
 pub const LINK: u64 = 1 << 15;
 /// A memory index is present, including register number zero.
 pub const INDEXED: u64 = 1 << 28;
@@ -335,6 +373,8 @@ pub const INTEGER_SBO: u64 = 1 << 48;
 /// FCMP or FCMPE against zero with a nonzero Should-Be-Zero Rm field.
 pub const FP_SBZ: u64 = 1 << 49;
 const PRED: u64 = 1 << 7;
+/// The four-bit condition field of a conditional form, such as B.cond, CSEL,
+/// CCMP or FCSEL, or `None` for a form without one.
 pub fn condition(i: &Instruction<'_>) -> Option<u8> {
     (i.modifiers & PRED != 0).then_some((i.modifiers & 15) as u8)
 }
@@ -382,6 +422,8 @@ fn memory(base: u16, displacement: i64, width: u16) -> Memory {
         ..Memory::default()
     }
 }
+/// Arm options in `Profile::extensions_hi` shared with the runtime facade.
+/// A64 defines none.
 #[cfg(not(feature = "wip-arm32"))]
 pub const EXTENSIONS_HI: u64 = 0;
 /// Arm options in Profile::extensions_hi shared with the runtime facade.
@@ -506,6 +548,37 @@ fn check_ip(p: &Profile, ip: u64) -> Result<()> {
     }
     Ok(())
 }
+/// Decode one A64 instruction from the first four bytes of `bytes`, at
+/// address `ip`.
+///
+/// `state` must be the default; it is returned unchanged. A recognized form
+/// that the profile does not enable decodes with `available` false.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] for an invalid profile, [`Error::Alignment`] when `ip` is not a multiple of four,
+/// [`Error::Context`] for a nondefault state, [`Error::NeedMore`] or
+/// [`Error::Truncated`] for fewer than four bytes, and [`Error::Invalid`] for
+/// an unallocated or reserved encoding.
+///
+/// # Examples
+///
+/// ```
+/// use varcha_arm::{A64, decode};
+/// use varcha_core::{Error, Flow, State};
+///
+/// let ret = [0xc0, 0x03, 0x5f, 0xd6];
+/// let (i, _) = decode(A64, &ret, 0x1000, State::default(), true)?;
+/// assert_eq!((i.mnemonic, i.flow, i.advance), ("ret", Flow::Return, 4));
+/// assert_eq!(decode(A64, &ret[..2], 0x1000, State::default(), false), Err(Error::NeedMore(2)));
+/// # #[cfg(feature = "format")]
+/// # {
+/// let mut text = String::new();
+/// varcha_arm::format(&i, varcha_core::Syntax::Default, &mut text).unwrap();
+/// assert_eq!(text, "ret");
+/// # }
+/// # Ok::<(), Error>(())
+/// ```
 pub fn decode(
     p: Profile,
     bytes: &[u8],
@@ -652,6 +725,19 @@ pub fn check_move(i: &Instruction<'_>) -> Result<()> {
     }
     Ok(())
 }
+/// Encode `i` at address `ip` into `out` and return the length, four bytes.
+///
+/// The word is built from the edited fields and decoded again to check that
+/// it reproduces the form ID, modifiers and operands.
+///
+/// # Errors
+///
+/// Returns the profile and alignment errors of [`decode`] for the profile and
+/// `ip`, [`Error::Context`] when `ip` differs from `i.ip` for an instruction
+/// that cannot move (such as a MOPS stage), [`Error::Operand`] when the word
+/// does not reproduce the instruction, [`Error::Profile`] for an unavailable
+/// SIMD form, and [`Error::Capacity`] when `out` holds fewer than four bytes.
+/// Field encoders can also return [`Error::Range`] or [`Error::Alignment`].
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     validate(i.profile, ip)?;
@@ -785,6 +871,14 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     Ok(checked)
 }
 
+/// A direct B to `target`, or BL when `link` is set, at address `ip`. The
+/// instruction is checked by encoding it.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] for a mode other than 64, and the errors of
+/// [`encode`], such as [`Error::Range`] for a target out of reach or
+/// [`Error::Alignment`] for a misaligned target.
 #[cfg(feature = "asm")]
 pub fn branch(p: Profile, ip: u64, target: u64, link: bool) -> Result<Instruction<'static>> {
     let c = match (p.mode, link) {

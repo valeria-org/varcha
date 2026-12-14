@@ -8,26 +8,38 @@ use super::*;
 use Operation::*;
 use Order::*;
 
+/// The Read-Check-Write operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Operation {
+    /// RCWCAS: compare and swap.
     CompareSwap,
+    /// RCWCLR: atomic bit clear.
     Clear,
+    /// RCWSWP: atomic swap.
     Swap,
+    /// RCWSET: atomic bit set.
     Set,
 }
 
+/// Memory ordering encoded by the A and R bits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Order {
+    /// No ordering (no suffix).
     Relaxed,
+    /// Acquire (A suffix).
     Acquire,
+    /// Release (L suffix).
     Release,
+    /// Acquire and release (AL suffix).
     AcqRel,
 }
 
+/// One of the 64 Read-Check-Write forms. Use [`Form::code`] for its form ID.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Form {
+    /// The operation.
     pub operation: Operation,
     /// As encoded. See [Info::effective_order] for XZR suppression.
     pub order: Order,
@@ -41,9 +53,14 @@ pub struct Form {
 /// X0..X30 as bits 0..30 and SP as bit 31. XZR has no backing register.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// The form.
     pub form: Form,
+    /// Ordering after XZR suppression: a single-register form whose result is discarded
+    /// loses acquire ordering.
     pub effective_order: Order,
+    /// Memory width of each element in bits: always 64.
     pub element_bits: u8,
+    /// Number of 64-bit elements: 2 for pairs, otherwise 1.
     pub elements: u8,
     /// A rejected update can still write the old value back.
     pub conditional_write: bool,
@@ -53,7 +70,9 @@ pub struct Info {
     pub tagchecked: bool,
     /// Required bits of Profile::extensions.
     pub extensions: u64,
+    /// X registers read, in the mask layout described above.
     pub gpr_read: u32,
+    /// X registers written, in the mask layout described above.
     pub gpr_written: u32,
 }
 
@@ -111,6 +130,8 @@ impl Form {
         base | [0, A, R, A | R][self.order as usize] | if self.soft { SOFT } else { 0 }
     }
 
+    /// Resolve a form ID returned by [`Form::code`]. Returns None if any register field is
+    /// set.
     pub fn from_code(code: u32) -> Option<Self> {
         if code & FIELDS != 0 {
             return None;
@@ -126,6 +147,7 @@ impl Form {
         Self::from_code(i.code)
     }
 
+    /// Lowercase mnemonic, for example `"rcwscaspal"`.
     pub fn mnemonic(self) -> &'static str {
         let names = match (self.operation, self.soft, self.pair) {
             (CompareSwap, false, false) => ["rcwcas", "rcwcasa", "rcwcasl", "rcwcasal"],
@@ -148,6 +170,7 @@ impl Form {
         names[self.order as usize]
     }
 
+    /// Required bits of `Profile::extensions`: [`ext::THE`], plus [`ext::D128`] for pairs.
     pub fn extensions(self) -> u64 {
         ext::THE | if self.pair { ext::D128 } else { 0 }
     }
@@ -164,7 +187,7 @@ impl Form {
         self.pair && !self.cas()
     }
 
-    pub(super) fn decode(self, i: &mut Instruction<'_>, word: u32) -> Result<()> {
+    fn registers(self, word: u32) -> Result<Registers> {
         let lo = (word & 31) as u8;
         let hi = ((word >> 16) & 31) as u8;
         let (first, second) = if self.reversed() { (lo, hi) } else { (hi, lo) };
@@ -176,8 +199,19 @@ impl Form {
         if !regs.valid(self) {
             return Err(Error::Invalid);
         }
-        self.populate(i, regs);
+        Ok(regs)
+    }
+
+    pub(super) fn decode(self, i: &mut Instruction<'_>, word: u32) -> Result<()> {
+        self.populate(i, self.registers(word)?);
         Ok(())
+    }
+
+    /// The form ID and availability of [Form::decode], without operands.
+    pub(super) fn head(self, p: &Profile, word: u32) -> Result<a64::base::Head> {
+        let regs = self.registers(word)?;
+        let available = self.enabled(*p) && !regs.constrained(self);
+        Ok(a64::base::Head::extended(self.code(), 0, available))
     }
 
     fn populate(self, i: &mut Instruction<'_>, regs: Registers) {

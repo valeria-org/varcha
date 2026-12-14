@@ -19,6 +19,7 @@ impl Register {
         }
         Ok(Self(333 + index as u16))
     }
+    /// Whether this is a historical test register TR0–TR7.
     pub const fn is_tr(self) -> bool {
         matches!(self.0, 333..=340)
     }
@@ -35,12 +36,15 @@ impl Register {
             269 + index as u16 + if debug { 16 } else { 0 } + if bits == 64 { 32 } else { 0 },
         ))
     }
+    /// Whether this is a control register, including the reserved and REX2-extended numbers.
     pub const fn is_cr(self) -> bool {
         matches!(self.0,269..=284|301..=316|357..=372)
     }
+    /// Whether this is a debug register, including the reserved and REX2-extended numbers.
     pub const fn is_dr(self) -> bool {
         matches!(self.0,285..=300|317..=332|373..=388)
     }
+    /// Whether this is a control, debug or test register.
     pub const fn is_system(self) -> bool {
         self.is_cr() || self.is_dr() || self.is_tr()
     }
@@ -49,40 +53,69 @@ impl Register {
 /// Non-MOV operations. `mov` accepts a CR/DR/TR as either source or destination.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SystemOp {
+    /// LAR (0F 02): load access rights from a segment descriptor.
     Lar,
+    /// LSL (0F 03): load a segment limit.
     Lsl,
+    /// SYSCALL (0F 05): fast system call.
     Syscall,
+    /// CLTS (0F 06): clear the task-switched flag in CR0.
     Clts,
+    /// SYSRET (0F 07): return from SYSCALL to 32-bit code.
     Sysret,
+    /// SYSRETQ (REX.W 0F 07): return from SYSCALL to 64-bit code.
     Sysretq,
+    /// INVD (0F 08): invalidate caches without writing them back.
     Invd,
+    /// WBINVD (0F 09): write back and invalidate caches.
     Wbinvd,
+    /// WBNOINVD (F3 0F 09): write back caches without invalidating them.
     Wbnoinvd,
+    /// UD2 (0F 0B): raise an invalid-opcode exception.
     Ud2,
+    /// WRMSR (0F 30): write EDX:EAX to the MSR selected by ECX.
     Wrmsr,
+    /// RDMSR (0F 32): read the MSR selected by ECX into EDX:EAX.
     Rdmsr,
+    /// RDPMC (0F 33): read the performance counter selected by ECX into EDX:EAX.
     Rdpmc,
+    /// SYSENTER (0F 34): fast system call through the SYSENTER MSRs.
     Sysenter,
+    /// SYSEXIT (0F 35): return from SYSENTER to 32-bit code.
     Sysexit,
+    /// SYSEXITQ (REX.W 0F 35): return from SYSENTER to 64-bit code.
     Sysexitq,
+    /// GETSEC (0F 37): SMX leaf function selected by EAX.
     Getsec,
+    /// GETSECQ (REX.W 0F 37): GETSEC with a 64-bit operand size.
     Getsecq,
+    /// VMREAD (0F 78): read a VMCS field.
     Vmread,
+    /// VMWRITE (0F 79): write a VMCS field.
     Vmwrite,
+    /// RSM (0F AA): resume from system management mode.
     Rsm,
+    /// LSS (0F B2): load a far pointer into SS and a register.
     Lss,
+    /// LFS (0F B4): load a far pointer into FS and a register.
     Lfs,
+    /// LGS (0F B5): load a far pointer into GS and a register.
     Lgs,
+    /// UD1 (0F B9 /r): raise an invalid-opcode exception.
     Ud1,
+    /// UD0 (0F FF): raise an invalid-opcode exception. With `SHORT_UD0` the form ends
+    /// after 0F FF; otherwise it consumes ModRM.
     Ud0,
 }
 use SystemOp::*;
 impl SystemOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 26] = [
         Lar, Lsl, Syscall, Clts, Sysret, Sysretq, Invd, Wbinvd, Wbnoinvd, Ud2, Wrmsr, Rdmsr, Rdpmc,
         Sysenter, Sysexit, Sysexitq, Getsec, Getsecq, Vmread, Vmwrite, Rsm, Lss, Lfs, Lgs, Ud1,
         Ud0,
     ];
+    /// Canonical mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Lar => "lar",
@@ -114,6 +147,10 @@ impl SystemOp {
         }
     }
     #[cfg(feature = "encode")]
+    /// Build a checked instruction from operands in Intel order. Operations without a fixed
+    /// width take it from the first operand and return `Error::Operand` when there is none.
+    /// Other failures come from the shared form checks, for example `Error::Operand` for
+    /// operands that do not fit the form.
     pub fn build(self, p: Profile, ops: &[Operand<'_>]) -> Result<Instruction<'static>> {
         let op = match self {
             Lar => 0x102,
@@ -153,6 +190,8 @@ impl SystemOp {
         construct::make(p, op, g, size, 0, ops)
     }
 }
+/// Classify an x86 form ID as a [`SystemOp`], independent of availability. Returns `None`
+/// for other targets and forms.
 pub fn system_op(i: &Instruction<'_>) -> Option<SystemOp> {
     if i.profile.target != Target::X86 {
         return None;

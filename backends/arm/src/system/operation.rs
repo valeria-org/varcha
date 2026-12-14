@@ -8,9 +8,13 @@ use forms::SYSP;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Arguments {
+    /// No register operand. Rt must be 31.
     Omitted,
+    /// One register read as the source operand.
     Source,
+    /// One register written as the destination (SYSL).
     Destination,
+    /// An even-odd register pair (SYSP), or XZR.
     Pair,
 }
 use Arguments::*;
@@ -34,9 +38,11 @@ pub fn operations() -> impl Iterator<Item = Operation> {
 }
 
 impl Operation {
+    /// The operation key: the SYS, SYSL or SYSP encoding with Rt cleared.
     pub const fn code(self) -> u32 {
         self.key
     }
+    /// Lowercase alias mnemonic, for example `"tlbi"`, `"dc"` or `"gcspushm"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
@@ -44,12 +50,16 @@ impl Operation {
     pub const fn option(self) -> &'static str {
         self.option
     }
+    /// Whether the option carries the `nxs` suffix.
     pub const fn nxs(self) -> bool {
         self.nxs
     }
+    /// The register operands of the named spelling.
     pub const fn arguments(self) -> Arguments {
         self.arguments
     }
+    /// Look up an operation key. Returns None if the Rt field is set or the selector has
+    /// no assigned spelling.
     pub fn from_code(key: u32) -> Option<Self> {
         if key & 31 != 0 {
             return None;

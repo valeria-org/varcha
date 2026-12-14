@@ -50,17 +50,17 @@ impl CompactDecoder {
         let (source, h, next) = self.recognize(bytes, ip, state, final_input)?;
         debug_assert!(state.a <= 255 && state.b <= 31);
         let context =
-            state.a as u16 | (state.b as u16) << 8 | if h.available { 0 } else { UNAVAILABLE };
+            state.a as u16 | (state.b as u16) << 8 | if h.available() { 0 } else { UNAVAILABLE };
         Ok((
             CompactInstruction {
                 profile: &self.profile,
                 bytes: source,
                 ip,
                 modifiers: h.modifiers,
-                code: h.code,
+                code: h.code(),
                 context,
-                flow: h.flow,
-                kind: h.kind,
+                flow: h.flow(),
+                kind: h.kind(),
             },
             next,
         ))
@@ -84,9 +84,9 @@ impl CompactDecoder {
                 ip,
                 len,
                 advance: len as u64,
-                code: h.code,
-                flow: h.flow,
-                available: h.available,
+                code: h.code(),
+                flow: h.flow(),
+                available: h.available(),
             },
             next,
         ))
@@ -101,67 +101,69 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<(&'a EncodedWord, Head, State)> {
         let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
-        if (!cfg!(feature = "wip-arm32") || self.profile.mode == 64)
-            && let Some(h) = base::select(&self.profile, w)?
-        {
-            return Ok((source, h, state));
+        #[cfg(feature = "wip-arm32")]
+        if self.profile.mode != 64 {
+            let (head, next) = self.legacy(source, w, ip, state)?;
+            return Ok((source, head, next));
         }
-        let (head, next) = self.extended(source, w, ip, state)?;
-        Ok((source, head, next))
+        let head = match base::select(&self.profile, w)? {
+            Some(h) => h,
+            None => self.extended(source, w, ip)?,
+        };
+        // A64 requires and keeps the empty state.
+        Ok((source, head, state))
     }
 
     #[inline(never)]
-    fn extended(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
-        if !cfg!(feature = "wip-arm32") || self.profile.mode == 64 {
-            if let Some(h) = a64::simd::brief(&self.profile, w)? {
-                return Ok((h, state));
-            }
-            // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:
-            // exactly the words for which sme::matches or sve::matches holds.
-            if sve::matches(w)
-                || w & 0x9e00_0000 == 0x8000_0000
-                || w >> 24 == 0xd5 && sme::matches(w)
-            {
-                return self.scalable(source, w, ip, state);
-            }
+    fn extended(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
+        // SVE words that SME does not claim. The recipe's frame stays apart.
+        if sve::matches(w) && !sme::matches(w) {
+            return sve::brief(&self.profile, w);
         }
-        self.remainder(source, w, ip, state)
+        // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:
+        // exactly the words for which sme::matches or sve::matches holds.
+        // None of them is an Advanced SIMD word.
+        if sve::matches(w) || w & 0x9e00_0000 == 0x8000_0000 || w >> 24 == 0xd5 && sme::matches(w) {
+            return self.scalable(source, w, ip);
+        }
+        if let Some(h) = a64::simd::brief(&self.profile, w)? {
+            return Ok(h);
+        }
+        if let Some(head) = a64::brief(&self.profile, w) {
+            return head;
+        }
+        self.remainder(source, w, ip)
     }
 
     // Kept apart so that the recipe's frame stays off the path of the
     // other extensions.
     #[inline(never)]
-    fn scalable(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
+    fn scalable(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
         // The Advanced SIMD group never overlaps these, so the order of
         // the general reader reduces to SME before SVE.
         if !sme::matches(w) {
-            return Ok((sve::brief(&self.profile, w)?, state));
+            return sve::brief(&self.profile, w);
         }
         match sme::brief(&self.profile, w)? {
-            Some(h) => Ok((h, state)),
-            None => self.remainder(source, w, ip, state),
+            Some(h) => Ok(h),
+            None => self.remainder(source, w, ip),
         }
     }
 
     #[inline(never)]
-    fn remainder(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
+    fn remainder(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
         let mut i = Instruction::new(self.profile, ip, source, 0, "");
-        let next = match self.profile.mode {
-            #[cfg(feature = "wip-arm32")]
-            16 | 32 => legacy(&mut i, w, state)?,
-            _ => {
-                a64::extended(&mut i, w)?;
-                state
-            }
-        };
+        a64::extended(&mut i, w)?;
+        Ok(Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow))
+    }
+
+    #[cfg(feature = "wip-arm32")]
+    #[inline(never)]
+    fn legacy(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
+        let mut i = Instruction::new(self.profile, ip, source, 0, "");
+        let next = legacy(&mut i, w, state)?;
         Ok((
-            Head {
-                code: i.code,
-                modifiers: i.modifiers,
-                flow: i.flow,
-                kind: Kind::Extended,
-                available: i.available,
-            },
+            Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow),
             next,
         ))
     }
@@ -293,13 +295,13 @@ impl<'a> CompactInstruction<'a> {
             return self.replay();
         }
         let mut i = Instruction::new(*self.profile, self.ip, self.bytes, 0, "");
-        let h = Head {
-            code: self.code,
-            kind: self.kind,
-            modifiers: self.modifiers,
-            flow: self.flow,
-            available: self.is_available(),
-        };
+        let h = Head::of(
+            self.kind,
+            self.code,
+            self.modifiers,
+            self.flow,
+            self.is_available(),
+        );
         h.fill(&mut i, self.a64_word())
             .expect("validated A64 layout");
         i

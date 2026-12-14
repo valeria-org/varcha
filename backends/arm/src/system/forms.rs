@@ -85,6 +85,8 @@ const BASE: [u32; 20] = [
     MRRS,
     SYSP,
 ];
+/// Enumerate the base forms, the MSR (immediate) PSTATE fields and the FEAT_TEV
+/// forms. Catalog positions are local to the build; use [`Form::code`] for identity.
 pub fn forms() -> impl Iterator<Item = Form> {
     BASE.into_iter()
         .map(Form)
@@ -93,21 +95,26 @@ pub fn forms() -> impl Iterator<Item = Form> {
 }
 
 impl Form {
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         if !matches!(code >> 24, 0xd4..=0xd6) {
             return Option::None;
         }
         forms().find(|f| f.0 == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and forms.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return Option::None;
         }
         Self::from_code(i.code)
     }
+    /// The form ID: the fixed encoding bits with operand fields clear.
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// Lowercase mnemonic, for example `"mrs"` or `"tchangef"`.
     pub const fn name(self) -> &'static str {
         match self.0 {
             MRS => "mrs",
@@ -156,6 +163,7 @@ impl Form {
             .position(|&(k, _)| k == self.0)
             .map(|p| p as u8)
     }
+    /// The PSTATE field name of an MSR (immediate) form, for example `"daifset"`.
     pub fn field_name(self) -> Option<&'static str> {
         self.field().map(|id| FIELDS[usize::from(id)].1)
     }
@@ -194,6 +202,11 @@ impl Form {
             _ => Option::None,
         }
     }
+    /// Assemble explicit operands at `ip`, checked by encoding and decoding again.
+    /// Errors include the [`check_profile`](crate::check_profile) errors, `Error::Alignment` for
+    /// an IP that is not a multiple of 4, `Error::Profile` outside A64 or when the form's
+    /// extension is disabled, and `Error::Operand` for more than five operands, a `None`
+    /// slot or operands that do not round-trip, besides the encoder's field errors.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,
@@ -241,8 +254,9 @@ impl Form {
     }
 }
 
-pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
-    let key = match w {
+// The form key of a word, or None for an unallocated MSR (immediate).
+fn select(w: u32) -> Option<Option<u32>> {
+    Some(Some(match w {
         _ if w & !0x3_ffe0 == TENTER => TENTER,
         _ if w & !0x400 == TEXIT => TEXIT,
         _ if matches!(w & !0x2_03ff, TCHANGEF_REG | TCHANGEB_REG) => w & !0x2_03ff,
@@ -262,8 +276,44 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
         _ if matches!(w & !0x100, ALLINT | PM) => w & !0x100,
         // Every named PSTATE field, flag operation and SVCR form has been
         // tried by now. The remaining MSR (immediate) selectors are holes.
-        _ if w & PSTATE_MASK == PSTATE_BITS => return Some(unallocated(i, w)),
+        _ if w & PSTATE_MASK == PSTATE_BITS => return Some(Option::None),
         _ => return Option::None,
+    }))
+}
+
+fn should_be_zero(key: u32, w: u32) -> bool {
+    key == SB && w & 0xf00 != 0
+        || matches!(key, TENTER | TCHANGEF_IMM | TCHANGEB_IMM) && w & 0x1_f000 != 0
+}
+
+/// The form ID, modifiers, flow and availability of [decode], without
+/// operands.
+pub(crate) fn brief(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    use a64::base::Head;
+    let Some(key) = select(w)? else {
+        return Some(Ok(
+            Head::extended(UNALLOCATED_PSTATE, 0, false).with_flow(Flow::Trap)
+        ));
+    };
+    let t = w & 31;
+    if matches!(key, MSRR | MRRS | SYSP) && t & 1 != 0 && !(key == SYSP && t == 31) {
+        return Some(Err(Error::Invalid));
+    }
+    let head = if should_be_zero(key, w) {
+        Head::extended(key, SYSTEM_SBZ, false)
+    } else {
+        Head::extended(key, 0, Form(key).enabled(*p))
+    };
+    Some(Ok(head.with_flow(match key {
+        TENTER => Flow::Trap,
+        TEXIT => Flow::Return,
+        _ => Flow::Next,
+    })))
+}
+
+pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
+    let Some(key) = select(w)? else {
+        return Some(unallocated(i, w));
     };
     let form = Form(key);
     i.available = form.enabled(i.profile);
@@ -272,9 +322,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     let rt = Reg(32 + t);
     let nb = Imm((w >> 17 & 1).into());
     let index = Imm((w >> 5 & 127).into());
-    if key == SB && w & 0xf00 != 0
-        || matches!(key, TENTER | TCHANGEF_IMM | TCHANGEB_IMM) && w & 0x1_f000 != 0
-    {
+    if should_be_zero(key, w) {
         i.available = false;
         i.modifiers |= SYSTEM_SBZ;
     }

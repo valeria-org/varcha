@@ -2140,6 +2140,35 @@ inline status set_relative_ip_width(const instruction &view, std::uint8_t bits,
         return va_x86_set_relative_ip_width(in, bits, result);
     });
 }
+// An absolute memory address, address immediate or far-pointer offset that
+// a reference can bind to a label, as Rust x86::address_operand. The record
+// holds a va_x86_address_field kind. VA_OPERAND means the operand holds none.
+using address_info = va_x86_address;
+inline status address_operand(const instruction &view, std::size_t operand_index,
+                              address_info &out) noexcept {
+    return va_x86_address_operand(&view.view(), operand_index, &out);
+}
+// Store an address in that operand, as Rust x86::set_address. VA_RANGE
+// means the field cannot hold it. The result keeps the source span.
+inline status set_address(const instruction &view, std::size_t operand_index,
+                          std::uint64_t address, instruction &out) noexcept {
+    return detail::adjust(view, out, [=](const va_instruction *in, va_instruction *result) {
+        return va_x86_set_address(in, operand_index, address, result);
+    });
+}
+// The bytes of that operand within an encoding, from the same encoding's
+// field summary, as Rust x86::address_span. A far pointer's span is its offset.
+inline status address_span(const instruction &view, const x86_field_summary &fields,
+                           std::size_t operand_index, std::uint8_t &offset,
+                           std::uint8_t &len) noexcept {
+    std::uint8_t at{}, n{};
+    auto rc = va_x86_address_span(&view.view(), &fields, operand_index, &at, &n);
+    if (rc == VA_OK) {
+        offset = at;
+        len = n;
+    }
+    return rc;
+}
 // Mnemonic of a form ID with its modifiers. Static text.
 inline status form_name(profile p, std::uint32_t code, std::uint64_t modifiers,
                         std::string_view &out) noexcept {
@@ -2457,6 +2486,19 @@ public:
         instruction i;
         auto rc = select(profile_, mnemonic, {target(0)}, i, flags);
         return rc == VA_OK ? reference(std::move(i), 0, label) : rc;
+    }
+    // Select a scalar form by name, then bind operand operand_index to the
+    // label, as Rust Assembler::emit_reference: a direct target, IP-relative
+    // memory or an operand that address_operand accepts. The placeholder
+    // value selects the form, so pass VA_X86_FULL_IMMEDIATE for an address
+    // immediate that a short sign-extended form cannot hold.
+    status emit_reference(std::string_view mnemonic, std::initializer_list<operand> args,
+                          std::uint32_t operand_index, std::uint32_t label,
+                          std::uint32_t flags=0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select(profile_, mnemonic, args, i, flags);
+        return rc == VA_OK ? reference(std::move(i), operand_index, label) : rc;
     }
     status zero_bytes() { return append(item::data({})); }
 };

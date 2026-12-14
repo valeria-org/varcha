@@ -38,8 +38,10 @@ pub enum Generation {
 use Generation::*;
 
 impl Generation {
+    /// Every generation, oldest first.
     pub const ALL: [Self; 7] = [I8086, I80186, I80286, I80386, I80486, Cpuid, Feature];
 
+    /// Short name of the generation, such as `80386`, `cpuid` or `feature`.
     pub const fn name(self) -> &'static str {
         match self {
             I8086 => "8086",

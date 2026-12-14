@@ -27,11 +27,15 @@ pub enum Operation {
     SetTags,
 }
 
+/// One of the three instructions of a memory copy or set sequence.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Stage {
+    /// The prologue (P suffix), for example CPYP or SETP.
     Prologue,
+    /// The main stage (M suffix), for example CPYM or SETM.
     Main,
+    /// The epilogue (E suffix), for example CPYE or SETE.
     Epilogue,
 }
 
@@ -40,9 +44,13 @@ pub enum Stage {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Access {
+    /// No access option.
     Normal,
+    /// Unprivileged access (T).
     Unprivileged,
+    /// Non-temporal access (N).
     NonTemporal,
+    /// Unprivileged and non-temporal access (TN).
     UnprivilegedNonTemporal,
 }
 
@@ -193,12 +201,15 @@ impl Form {
         })
     }
 
+    /// The operation.
     pub const fn operation(self) -> Operation {
         self.operation
     }
+    /// The sequence stage.
     pub const fn stage(self) -> Stage {
         self.stage
     }
+    /// The same operation and access options at another stage.
     pub const fn with_stage(self, stage: Stage) -> Self {
         Self { stage, ..self }
     }
@@ -207,6 +218,7 @@ impl Form {
         matches!(self.operation, CopyForward | Copy)
     }
 
+    /// The source access options of a copy, or None for set forms.
     pub const fn read_access(self) -> Option<Access> {
         let f = self.flags as u32;
         if self.copy() {
@@ -216,6 +228,7 @@ impl Form {
         }
     }
 
+    /// The destination access options.
     pub const fn write_access(self) -> Access {
         let f = self.flags as u32;
         Access::from_bits(if self.copy() {
@@ -248,6 +261,7 @@ impl Form {
             && (self.option() == 0 || p.options & (MTE | MTE2) != 0)
     }
 
+    /// Lowercase mnemonic, for example `"cpyfpwtrn"` or `"setgoe"`.
     pub const fn name(self) -> &'static str {
         let row = self.operation as usize * 3 + self.stage as usize;
         if self.copy() {
@@ -257,10 +271,12 @@ impl Form {
         }
     }
 
+    /// Find a form by mnemonic, ignoring ASCII case. Returns None for an unknown name.
     pub fn named(name: &str) -> Option<Self> {
         forms().find(|f| f.name().eq_ignore_ascii_case(name))
     }
 
+    /// The form ID: the fixed encoding with every register field clear.
     pub const fn code(self) -> u32 {
         let base = match self.operation {
             CopyForward => 0x1900_0400,
@@ -273,11 +289,14 @@ impl Form {
         base | stage | ((self.flags as u32) << 12)
     }
 
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         let form = select(code)?.ok()?;
         (form.code() == code).then_some(form)
     }
 
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target == Target::Arm && i.profile.mode == 64 {
             Self::from_code(i.code)
@@ -321,8 +340,12 @@ fn select(w: u32) -> Option<Result<Form>> {
 /// SET and SETG accept XZR (31) as a zero fill. SETGO takes no source.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Registers {
+    /// Destination address register (Xd).
     pub destination: u8,
+    /// Byte count register (Xn).
     pub count: u8,
+    /// Source address register of a copy, or fill register of SET and SETG (Xs).
+    /// None for SETGO.
     pub source: Option<u8>,
 }
 
@@ -390,13 +413,20 @@ impl Registers {
 /// update the count only. Bit n represents Xn, excluding XZR.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// The form.
     pub form: Form,
+    /// The architectural register numbers of the explicit operands.
     pub registers: Registers,
+    /// X registers read: the destination, count and source.
     pub gpr_read: u32,
+    /// X registers written: the address registers and the count, under either
+    /// implementation option.
     pub gpr_written: u32,
     /// GPR writes unique to implementation option B.
     pub option_b_only: u32,
+    /// Whether the stage reads ordinary memory data. True for copies.
     pub reads_data: bool,
+    /// Whether the stage writes ordinary memory data. False only for SETGO.
     pub writes_data: bool,
     /// Allocation tags come from the logical tag in the destination address.
     pub writes_tags: bool,
@@ -436,12 +466,29 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
 pub(super) fn decode(i: &mut Instruction<'_>, word: u32) -> Option<Result<()>> {
     Some(select(word)?.map(|f| {
         f.apply(i, Registers::from_word(f, word));
-        // AARCHMRS memset_go marks every Rs bit with should_be_mask.
-        // This is a two-operand form even with noncanonical Rs.
-        if f.operation == SetTags && word >> 16 & 31 != 31 {
+        if sbo(f, word) {
             i.modifiers |= MOPS_SBO;
             i.available = false;
         }
+    }))
+}
+
+// AARCHMRS memset_go marks every Rs bit with should_be_mask.
+// This is a two-operand form even with noncanonical Rs.
+fn sbo(f: Form, word: u32) -> bool {
+    f.operation == SetTags && word >> 16 & 31 != 31
+}
+
+/// The form ID, modifiers and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, word: u32) -> Option<Result<a64::base::Head>> {
+    Some(select(word)?.map(|f| {
+        let head = if sbo(f, word) {
+            (WRITEBACK | MOPS_SBO, false)
+        } else {
+            let available = f.enabled(*p) && !Registers::from_word(f, word).constrained(f);
+            (WRITEBACK, available)
+        };
+        a64::base::Head::extended(f.code(), head.0, head.1)
     }))
 }
 

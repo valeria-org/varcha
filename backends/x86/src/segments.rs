@@ -3,11 +3,17 @@
 use super::*;
 
 impl Register {
+    /// The ES segment register (segment field 0).
     pub const ES: Self = Self(253);
+    /// The CS segment register (segment field 1).
     pub const CS: Self = Self(254);
+    /// The SS segment register (segment field 2).
     pub const SS: Self = Self(255);
+    /// The DS segment register (segment field 3).
     pub const DS: Self = Self(256);
+    /// The FS segment register (segment field 4).
     pub const FS: Self = Self(257);
+    /// The GS segment register (segment field 5).
     pub const GS: Self = Self(258);
 
     /// Segment encoding field, in ES, CS, SS, DS, FS, GS order.

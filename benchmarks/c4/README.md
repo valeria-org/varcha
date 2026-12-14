@@ -265,6 +265,57 @@ Checks:
 
 Merging this branch with the second decode round exposed a bug: round 2 had added opcode E3 to the plain recipes under the single name `jrcxz`, and the direct encoding table assumes a recipe name holds in every address size. The direct path then encoded `jrcxz` in 32-bit mode, where the general encoder refuses it. The unit tests of the direct table caught it after the merge. E3 now takes the general path (`b93e1e0`). `encode_digest` gives identical lines and summaries before the encoder change (`364c24f`) and after it with this fix.
 
+### Absolute relocation kinds
+
+The layout now binds labels to absolute memory addresses, address immediates and far pointer offsets, reduces labels and moved targets past a 16- or 32-bit IP wrap, and redirects absolute data addresses in moved code (see [BLOCKS.md](../../backends/x86/BLOCKS.md#data-addresses-in-moved-code)). None of the four streams has a flat absolute data address: the C++ stream's one displacement-only operand uses FS or GS. The passes therefore keep their previous shape. While layout reads the statements to build the source map, it notes whether any moved statement has a memory operand without base, index or IP-relative target, and asks the engine about that statement only. Only a layout that has one checks moved statements for redirection in every pass and re-encodes them after the sizes settle.
+
+Pinned to core 4 (`/affinity 0x10`) at high priority, `VARCHA_C4_ONLY=relocate,encode`, five rounds of at least 200,000 instructions, three alternating runs each of `main` (`b5cd06d`) and this change merged into it. Medians in ns per instruction, Varcha / iced. Other builds shared the machine, so single runs vary by up to 15%.
+
+| Stream | relocate before | relocate after | encode before | encode after |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 188.3 / 145.2 | 187.8 / 139.9 | 39.5 / 27.4 | 39.0 / 27.0 |
+| Rust backend | 339.4 / 254.7 | 341.7 / 252.8 | 53.1 / 35.8 | 52.3 / 35.9 |
+| C++ client | 293.0 / 217.7 | 291.8 / 217.4 | 47.9 / 31.0 | 48.1 / 30.7 |
+| Held-out Rust | 269.2 / 250.9 | 261.6 / 243.9 | 51.7 / 36.6 | 52.6 / 36.9 |
+
+A layout-only loop, which lays out the decoded statements of each stream again and again and keeps the fastest run, resolves smaller differences. On the cache-resident mixed stream layout costs 127.3 ns per statement on `main` and 129–131 ns for this change before the merge, 134 ns after it with the same layout code. The larger streams stay within 1–4%: 277.6 against 279.3 ns (backend), 229.9 against 234.5 (C++) and 206.1 against 214.4 (held-out). Function sizes did not change with the merge, so the remaining spread on the mixed stream follows code placement.
+
+Checks: `relocate_digest` gives the same 12 digests as `main` (`b5cd06d`) and as the commit before the change, and `encode_digest` gives identical lines and summaries.
+
+### RIP-relative targets follow moved code
+
+A RIP- or EIP-relative target in moved code that starts a moved instruction now follows that instruction, and any other target keeps its address, as iced's block encoder does (see [BLOCKS.md](../../backends/x86/BLOCKS.md#data-addresses-in-moved-code)). Before, every such target kept its old address. The four streams have 9,857 RIP-relative operands whose targets lie in their own address range: 9,428 at an instruction start, which now follow, and 429 inside an instruction, which stay. A moved instruction with an IP-relative operand therefore goes through the editing path of a branch in each pass.
+
+`relocate_digest` changes for 10 of the 12 placements. Output lengths and instruction counts are unchanged. The in-place placements of the mixed and held-out streams keep their digests, because every followed target lands at its old address there. In place, the backend and C++ streams shift where a re-encoding changes an instruction's length.
+
+| Stream | Placement | Before | After |
+|---|---|---|---|
+| mixed | `0x141001000` | `eae1a52498128277` | `e19b8c91c6a91a57` |
+| mixed | `0x13f801000` | `3361936e266e7de5` | `97552a023c6fd95d` |
+| mixed | `0x140001000` | `28253234731dd9ee` | `28253234731dd9ee` |
+| backend | `0x141001000` | `4d1fdb09d192a142` | `9a65db5a76a5c97b` |
+| backend | `0x13f801000` | `1d77dc6cb5895694` | `7199552c513c6deb` |
+| backend | `0x140001000` | `f26715390589281a` | `9b4dea5033c09012` |
+| cpp | `0x141001000` | `e60b2815a11b39f0` | `ecdddc411a539910` |
+| cpp | `0x13f801000` | `677eb9effc91a0bc` | `2372cc92ecf063e2` |
+| cpp | `0x140001000` | `7449bbc92df7bb9e` | `394beaf13c9931cc` |
+| holdout | `0x141001000` | `711631fcabf32de0` | `7f8d222f814573df` |
+| holdout | `0x13f801000` | `ad3ec5569ffbe643` | `71e261401f715061` |
+| holdout | `0x140001000` | `609ec08ad43f919e` | `609ec08ad43f919e` |
+
+[`relocate_compare`](src/bin/relocate_compare.rs) relocates each stream to the same placements with iced's `BlockEncoder` and checks every branch and IP-relative target of the decoded outputs. Both engines follow or keep the same targets at all 12 placements, with no other difference class. Instructions byte-identical to iced's: 282 of 282 (mixed), 98,827 of 103,117 (backend), 77,927 of 79,790 (C++) and 119,277 of 120,891 (held-out). `encode_digest` lines and summaries are unchanged.
+
+Pinned to core 4 at high priority, `VARCHA_C4_ONLY=relocate,encode`, three alternating runs each of the previous commit (`26049ce`) and this change. Medians in ns per instruction, Varcha / iced:
+
+| Stream | relocate before | relocate after | encode before | encode after |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 173.3 / 136.6 | 184.7 / 138.0 | 37.6 / 27.2 | 38.1 / 26.2 |
+| Rust backend | 320.4 / 250.5 | 331.8 / 243.7 | 52.6 / 35.6 | 55.0 / 35.8 |
+| C++ client | 277.9 / 209.7 | 282.3 / 208.2 | 48.8 / 31.3 | 50.4 / 31.0 |
+| Held-out Rust | 247.5 / 239.6 | 263.4 / 247.6 | 51.8 / 36.7 | 54.4 / 36.5 |
+
+Relocation is 2–7% slower, and its ratio to iced moves from 1.01–1.33 to 1.06–1.36. The encoder did not change; its rows move within the spread of earlier runs. On the layout-only loop the mixed stream takes 136–137 ns per statement against 131–134 before, and the backend stream 284–287 against 272–286. Most of the backend cost is the editing path of its 3,551 RIP-relative instructions, which now resolve their targets in every pass as branches do.
+
 ### Tried and not kept
 
 * **Exact replay of unchanged instructions.** Re-encoding is canonical and changes 211 instructions of the backend stream and 931 of the C++ stream, some at equal length, for example by reordering prefixes. Replay would need the sizing pass's comparison to reach emission, and the public `Mapping` has no field for it.
@@ -274,3 +325,5 @@ Merging this branch with the second decode round exposed a bug: round 2 had adde
 * **Pointer comparison of mnemonics:** never true, as noted above.
 * **Inlining the direct path into `encode`:** the same speed and a 360-byte frame under every fallback.
 * **A runtime cache of recipes or mnemonic pointers:** it would add mutable global state to the encoder.
+* **Absolute relocation kinds, measured on a layout-only loop over the mixed stream** (base 127–128 ns per statement): checking every moved statement for an absolute operand in `prepared`, 139; a single fused operand scan, 139; returning a map index from the target search instead of the address, 138; forcing the hinted search inline into both of its callers, 137; specializing the whole layout on a constant redirect flag, 136; a runtime flag tested inside `prepared`, 133. The kept version tests the flag before calling `prepared`, which stays as it was, at 129–131. A second pass over all statements to confirm candidates cost 20 ns per statement on the C++ stream and was replaced by asking the engine only about the candidate statement.
+* **IP-relative targets, same loop** (before 131–132 ns on the mixed stream, 271–286 on the backend stream): accumulating a target flag and a data flag over all five operands in `prepared`, 141 and 294–298. One early-exit scan for either kind followed by the engine's two answers, 136–137 and 284–287, is kept. The backend stream's remaining cost is the editing path that its 3,551 RIP-relative instructions now take in every pass.

@@ -445,7 +445,12 @@ class Assembler:
         self._items.append(instruction)
 
     def reference(self, instruction: Instruction, operand: int, label: Label) -> None:
-        """Use a label at a target slot and retain the original source mapping."""
+        """Use a label at an operand and retain the original source mapping.
+
+        The operand is a direct target, PC-relative memory or, on x86, an
+        absolute address that Instruction.x86_address_operand accepts: the
+        label's address replaces its value.
+        """
         self._check_profile(instruction)
         if not isinstance(label, Label):
             raise TypeError("expected a Label")
@@ -453,7 +458,9 @@ class Assembler:
         if not 0 <= operand < len(instruction.operands):
             raise VarchaError(Status.OPERAND, statement=len(self._items))
         op = instruction.operands[operand]
-        if op.kind != Kind.TARGET and not (op.kind == Kind.MEM and op.value.target is not None):
+        if (op.kind != Kind.TARGET and not (op.kind == Kind.MEM and op.value.target is not None)
+                and not (instruction.profile.target == Target.X86
+                         and instruction.x86_address_operand(operand) is not None)):
             raise VarchaError(Status.OPERAND, statement=len(self._items))
         self._items.append(Reference(instruction, operand, label))
 
@@ -469,7 +476,7 @@ class Assembler:
         self._items.append(self._detached(instruction))
 
     def reference_exact(self, instruction: Instruction, operand: int, label: Label) -> None:
-        """Validate, detach, then bind a direct or memory target to a label."""
+        """Validate, detach, then bind a target, memory target or x86 address to a label."""
         self.reference(self._detached(instruction), operand, label)
 
     def data(self, data: Buffer) -> None:

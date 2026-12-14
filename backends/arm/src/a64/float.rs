@@ -305,13 +305,13 @@ impl Layout {
                 .enabled(*p),
             _ => modifiers & FP_SBZ == 0 && enabled(*p, code),
         };
-        Ok(base::Head {
+        Ok(base::Head::of(
+            base::Kind::FpScalar,
             code,
-            kind: base::Kind::FpScalar,
             modifiers,
+            Flow::Next,
             available,
-            flow: Flow::Next,
-        })
+        ))
     }
 
     fn name(self, w: u32) -> &'static str {

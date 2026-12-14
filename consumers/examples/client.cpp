@@ -388,6 +388,121 @@ static int check_closing_parity() {
     }
     return 0;
 }
+// Absolute data addresses, address immediates and far-pointer offsets as
+// layout fields in 16-, 32- and 64-bit code, and data addresses in moved code.
+static int check_absolute_references() {
+    profile x{}, p16{}, p32{};
+    if (defaults(VA_X86,x)) return __LINE__;
+    p16 = p32 = x;
+    p16.mode = 16;
+    p32.mode = 32;
+    // emit_reference binds the operand. The only fixup is absolute and holds
+    // the label's address, which the output reads back from the same bytes.
+    auto bind = [](profile p, std::string_view name, std::initializer_list<operand> args,
+                   std::uint32_t slot, std::uint32_t flags, std::uint8_t kind, std::uint8_t len) {
+        constexpr std::uint32_t label = 5;
+        x86::assembler code(p);
+        result image;
+        if (code.emit_reference(name,args,slot,label,flags) || code.bind(label) || code.emit("nop") ||
+            code.assemble(0x200,image)) return false;
+        const va_record *field = nullptr;
+        for (const auto &r : image.records) {
+            if (r.kind < VA_FIELD_RELATIVE) continue;
+            if (field) return false;
+            field = &r;
+        }
+        const std::uint64_t mask = p.mode==64 ? ~std::uint64_t{0} : (std::uint64_t{1}<<p.mode)-1;
+        if (!field || field->kind!=VA_FIELD_ABSOLUTE || !field->has_label || field->label!=label ||
+            field->ip || field->address_bits || field->len!=len ||
+            field->target!=(image.map[1].ip & mask)) return false;
+        decoder output(p,image.output,0x200);
+        instruction moved;
+        x86::address_info found{};
+        x86_field_summary fields{};
+        bytes wire;
+        std::uint8_t offset{}, n{};
+        return !output.next(moved) && !x86::address_operand(moved,slot,found) &&
+               found.field==kind && found.address==field->target &&
+               !moved.x86_encode_fields(0x200,wire,fields) &&
+               !x86::address_span(moved,fields,slot,offset,n) && offset==field->offset && n==len;
+    };
+    auto memory = [](std::uint16_t width) {
+        operand m{};
+        m.kind = VA_MEM;
+        m.width = width;
+        return m;
+    };
+    operand bx{}, ax{}, ebx{}, eax{}, rax{};
+    if (x86::gpr(3,16,bx) || x86::gpr(0,16,ax) || x86::gpr(3,32,ebx) || x86::gpr(0,32,eax) ||
+        x86::gpr(0,64,rax)) return __LINE__;
+    const std::uint64_t selector = 0x1234;
+    if (!bind(p16,"mov",{bx,memory(16)},1,0,VA_X86_ADDRESS_FIELD_MEMORY,2) ||
+        !bind(p16,"mov",{ax,x86::immediate(0)},1,0,VA_X86_ADDRESS_FIELD_IMMEDIATE,2) ||
+        !bind(p16,"ljmp",{x86::immediate(selector<<16)},0,VA_X86_BRANCH16,
+              VA_X86_ADDRESS_FIELD_FAR_OFFSET,2) ||
+        !bind(p32,"mov",{ebx,memory(32)},1,0,VA_X86_ADDRESS_FIELD_MEMORY,4) ||
+        !bind(p32,"push",{x86::immediate(0)},0,VA_X86_FULL_IMMEDIATE,VA_X86_ADDRESS_FIELD_IMMEDIATE,4) ||
+        !bind(p32,"lcall",{x86::immediate(selector<<32)},0,VA_X86_BRANCH32,
+              VA_X86_ADDRESS_FIELD_FAR_OFFSET,4) ||
+        !bind(x,"mov",{ebx,memory(32)},1,0,VA_X86_ADDRESS_FIELD_MEMORY,4) ||
+        !bind(x,"mov",{rax,x86::immediate(0)},1,VA_X86_FULL_IMMEDIATE,VA_X86_ADDRESS_FIELD_IMMEDIATE,8))
+        return __LINE__;
+    {
+        // Registers hold no address, and long mode has no direct far pointer.
+        x86::assembler code(x);
+        if (code.emit_reference("mov",{eax,ebx},1,5)!=VA_OPERAND || code.size() ||
+            code.emit_reference("ljmp",{x86::immediate(selector<<32)},0,5,VA_X86_BRANCH32)==VA_OK ||
+            code.size()) return __LINE__;
+    }
+    // Query, store and locate an address.
+    bytes wire;
+    instruction i, edited;
+    x86::address_info a{};
+    x86_field_summary fields{};
+    std::uint8_t offset{}, len{};
+    decoder load(p32,{0xa1,0x05,0x10,0x40,0},0x401000), far(p32,{0xea,0,0,0,0,0x34,0x12});
+    if (load.next(i) || x86::address_operand(i,1,a) || a.field!=VA_X86_ADDRESS_FIELD_MEMORY ||
+        a.address!=0x401005 || x86::set_address(i,1,0x500005,edited) || edited.view().len!=5 ||
+        edited.view().origin.ip!=0x401000 || x86::address_operand(edited,1,a) ||
+        a.address!=0x500005 || edited.encode(0x401000,wire) || wire!=bytes{0xa1,0x05,0,0x50,0} ||
+        x86::set_address(i,1,0x100000000,edited)!=VA_RANGE || x86::address_operand(edited,1,a) ||
+        a.address!=0x500005 || x86::address_operand(i,0,a)!=VA_OPERAND ||
+        x86::set_address(i,0,0,edited)!=VA_OPERAND) return __LINE__;
+    if (far.next(i) || x86::set_address(i,0,0x401000,edited) || edited.x86_encode_fields(0,wire,fields) ||
+        wire!=bytes{0xea,0,0x10,0x40,0,0x34,0x12} || x86::address_span(edited,fields,0,offset,len) ||
+        offset!=1 || len!=4 || x86::address_span(edited,fields,1,offset,len)!=VA_OPERAND ||
+        offset!=1) return __LINE__;
+    // In moved code an address in the code segment that names a moved
+    // instruction start follows it, and so does a RIP-relative target, even
+    // across a branch that widens. Immediates and far pointers stay. No
+    // implicit move adds an absolute fixup.
+    auto moved = [](profile p, bytes code, std::uint64_t ip, std::uint64_t base,
+                    const bytes &expected) {
+        result r;
+        if (relocate({{p,std::move(code),ip,base}},r) || r.output!=expected) return false;
+        for (const auto &record : r.records)
+            if (record.kind==VA_FIELD_ABSOLUTE) return false;
+        return true;
+    };
+    if (!moved(p16,{0x2e,0xa1,0x04,0x01,0x90},0x100,0x200,{0x2e,0xa1,0x04,0x02,0x90}) ||
+        !moved(p16,{0x90,0xa1,0x04,0x01,0x90},0x100,0x200,{0x90,0xa1,0x04,0x01,0x90}) ||
+        !moved(p16,{0xb8,0x03,0x01,0x90},0x100,0x200,{0xb8,0x03,0x01,0x90}) ||
+        !moved(p32,{0xa1,0x05,0x10,0x40,0,0x90},0x401000,0x500000,{0xa1,0x05,0,0x50,0,0x90}) ||
+        !moved(p32,{0x64,0xa1,0x06,0x10,0x40,0,0x90},0x401000,0x500000,
+               {0x64,0xa1,0x06,0x10,0x40,0,0x90}) ||
+        !moved(p32,{0xea,0x07,0x10,0x40,0,0x08,0,0x90},0x401000,0x500000,
+               {0xea,0x07,0x10,0x40,0,0x08,0,0x90}) ||
+        !moved(x,{0x8b,0x04,0x25,0x07,0x10,0,0,0x90},0x1000,0x2000,
+               {0x8b,0x04,0x25,0x07,0x20,0,0,0x90}) ||
+        !moved(x,{0x90,0xeb,0x7f,0x8b,0x05,0xf7,0xff,0xff,0xff,0x90},0x1000,0x2000,
+               {0x90,0xe9,0x7c,0xf0,0xff,0xff,0x8b,0x05,0xf4,0xff,0xff,0xff,0x90}) ||
+        !moved(x,{0x8b,0x05,0xfd,0xff,0xff,0xff,0x90},0x1000,0x2000,
+               {0x8b,0x05,0xfd,0xef,0xff,0xff,0x90})) return __LINE__;
+    result r;
+    if (relocate({{x,{0x8b,0x04,0x25,0x07,0x10,0,0,0x90},0x1000,0x100000000}},r)!=VA_RANGE)
+        return __LINE__;
+    return 0;
+}
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -639,6 +754,10 @@ int main(int argc, char **argv) {
         if (int line = check_closing_parity()) {
             std::cerr << "closing parity check failed at line " << line << '\n';
             return 492;
+        }
+        if (int line = check_absolute_references()) {
+            std::cerr << "absolute reference check failed at line " << line << '\n';
+            return 493;
         }
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);

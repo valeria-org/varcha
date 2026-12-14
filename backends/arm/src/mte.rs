@@ -14,8 +14,11 @@ use a64::gp;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Address {
+    /// Post-index: access at the base, then write back base plus displacement.
     PostIndex = 1,
+    /// Signed offset without writeback.
     Offset = 2,
+    /// Pre-index: access at base plus displacement and write the address back.
     PreIndex = 3,
 }
 use Address::*;
@@ -24,20 +27,35 @@ use Address::*;
 /// three bulk operations take a plain base with no offset field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
+    /// ADDG: add an immediate offset and tag offset to a tagged address.
     Addg,
+    /// SUBG: subtract an immediate offset and add a tag offset to a tagged address.
     Subg,
+    /// SUBP: subtract two tagged pointers, ignoring the tags.
     Subp,
+    /// SUBPS: SUBP that also sets NZCV. CMPP is SUBPS with XZR as the destination.
     Subps,
+    /// IRG: insert a random allocation tag into an address.
     Irg,
+    /// GMI: add a tag to an exclusion mask.
     Gmi,
+    /// LDG: load an allocation tag into the tag bits of a register.
     Ldg,
+    /// STG: store the allocation tag of one granule.
     Stg(Address),
+    /// STZG: store the allocation tag of one granule and zero its data.
     Stzg(Address),
+    /// ST2G: store the allocation tags of two granules.
     St2g(Address),
+    /// STZ2G: store the allocation tags of two granules and zero their data.
     Stz2g(Address),
+    /// STGP: store a register pair and the allocation tag of the address.
     Stgp(Address),
+    /// LDGM: load a block of packed allocation tags (FEAT_MTE2).
     Ldgm,
+    /// STGM: store a block of packed allocation tags (FEAT_MTE2).
     Stgm,
+    /// STZGM: store one tag to every granule of a block and zero its data (FEAT_MTE2).
     Stzgm,
 }
 use Op::*;
@@ -54,6 +72,7 @@ pub fn forms() -> impl Iterator<Item = Op> {
 }
 
 impl Op {
+    /// Lowercase mnemonic, for example `"stz2g"`.
     pub const fn name(self) -> &'static str {
         match self {
             Addg => "addg",
@@ -95,6 +114,7 @@ impl Op {
         }
     }
 
+    /// Required option bit: [`crate::MTE2`] for LDGM, STGM and STZGM, otherwise [`crate::MTE`].
     pub const fn feature(self) -> u64 {
         match self {
             Ldgm | Stgm | Stzgm => MTE2,
@@ -105,9 +125,13 @@ impl Op {
         p.options & (self.feature() | MTE2) != 0
     }
 
+    /// Resolve an exact form ID returned by [`Op::code`]. A word with operand bits set is
+    /// not an ID.
     pub fn from_code(code: u32) -> Option<Self> {
         select(code)?.ok().filter(|op| op.code() == code)
     }
+    /// The operation of a decoded or constructed A64 instruction, or None for other targets,
+    /// modes and forms.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;
@@ -263,23 +287,33 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     Some(select(w)?.map(|op| op.apply(i, w)))
 }
 
+/// The form ID, modifiers and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, w: u32) -> Option<Result<a64::base::Head>> {
+    Some(select(w)?.map(|op| {
+        let (modifiers, available) = op.head(p, w);
+        a64::base::Head::extended(op.code(), modifiers, available)
+    }))
+}
+
 impl Op {
+    fn head(self, p: &Profile, w: u32) -> (u64, bool) {
+        // Arm marks the ADDG and SUBG op3 as (0)(0), distinct from fixed
+        // zero. Leave the original bits in the replay bytes only.
+        if matches!(self, Addg | Subg) && w & 0xc000 != 0 {
+            return (self.modifiers() | MTE_SBZ, false);
+        }
+        (self.modifiers(), self.enabled(*p))
+    }
+
     fn apply(self, i: &mut Instruction<'_>, w: u32) {
         let t = w & 31;
         let base = gp(w >> 5 & 31, true, true);
         let m = w >> 16 & 31;
         let code = self.code();
         let name = self.name();
-        i.available = self.enabled(i.profile);
-        i.modifiers = self.modifiers();
+        (i.modifiers, i.available) = self.head(&i.profile, w);
         match self {
             Addg | Subg => {
-                // Arm marks op3 as (0)(0), distinct from fixed zero.
-                // Leave the original bits in the replay bytes only.
-                if w & 0xc000 != 0 {
-                    i.modifiers |= MTE_SBZ;
-                    i.available = false;
-                }
                 let offset = (w >> 16 & 63) << 4;
                 set(
                     i,
@@ -428,6 +462,7 @@ impl Op {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Tags {
+    /// No tag access.
     None,
     /// Merge the loaded tag into the original destination register.
     Load,
@@ -437,6 +472,7 @@ pub enum Tags {
     StoreAddress,
     /// Read or write a packed block of four-bit tags.
     LoadPacked,
+    /// Write a packed block of four-bit tags.
     StorePacked,
     /// STZGM uses bits 3..0 of Xt for every granule.
     StoreLowNibble,
@@ -447,8 +483,11 @@ pub enum Tags {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Block {
+    /// No granule.
     None,
+    /// One 16-byte granule.
     One,
+    /// Two 16-byte granules.
     Two,
     /// GMID_EL1.BS for LDGM and STGM.
     Gmid,
@@ -456,11 +495,15 @@ pub enum Block {
     Dczid,
 }
 
+/// Ordinary data written besides allocation tags.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum DataWrite {
+    /// No data is written.
     None,
+    /// The affected granules are zeroed.
     Zero,
+    /// A register pair is stored (16 bytes).
     Pair,
 }
 
@@ -469,11 +512,17 @@ pub enum DataWrite {
 /// and SUBPS flags remain in the instruction's generic effects.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// The operation.
     pub op: Op,
+    /// X registers read, one bit per register with SP in bit 31.
     pub gpr_read: u32,
+    /// X registers written, including base writeback, in the same layout as `gpr_read`.
     pub gpr_written: u32,
+    /// Allocation-tag access.
     pub tags: Tags,
+    /// Number of tag granules affected.
     pub block: Block,
+    /// Ordinary data written.
     pub data_write: DataWrite,
     /// IRG, ADDG and SUBG consult GCR_EL1.Exclude.
     pub reads_exclude: bool,

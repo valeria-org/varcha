@@ -284,9 +284,11 @@ pub enum Encoding {
     Legacy,
     /// APX REX2 prefix on a legacy map 0 or map 1 opcode.
     Rex2,
+    /// VEX prefix (C4 or C5).
     Vex,
     /// EVEX vector forms and APX promoted forms in map 4.
     Evex,
+    /// AMD XOP prefix (8F with map select 8, 9 or 0Ah).
     Xop,
     /// AMD 3DNow! with its trailing opcode byte.
     D3Now,
@@ -300,16 +302,25 @@ pub enum Encoding {
 pub enum OpcodeMap {
     /// One-byte legacy opcodes, and REX2 or EVEX map 0.
     Primary,
+    /// Two-byte map 0F, or VEX, EVEX and REX2 map 1.
     Map0F,
+    /// Three-byte map 0F 38, or VEX and EVEX map 2.
     Map0F38,
+    /// Three-byte map 0F 3A, or VEX and EVEX map 3.
     Map0F3A,
     /// APX promoted legacy instructions.
     Map4,
+    /// EVEX map 5.
     Map5,
+    /// EVEX map 6.
     Map6,
+    /// VEX or EVEX map 7.
     Map7,
+    /// XOP map 8.
     Xop8,
+    /// XOP map 9.
     Xop9,
+    /// XOP map 0Ah.
     XopA,
     /// 3DNow! (0F 0F) with the opcode in the trailing byte.
     Map0F0F,
@@ -322,15 +333,20 @@ pub enum MandatoryPrefix {
     None,
     /// No prefix. Adding 66, F2 or F3 selects another form or is invalid.
     Np,
+    /// 66h, or `pp` = 1 in a VEX, EVEX or XOP prefix.
     P66,
+    /// F3h, or `pp` = 2 in a VEX, EVEX or XOP prefix.
     PF3,
+    /// F2h, or `pp` = 3 in a VEX, EVEX or XOP prefix.
     PF2,
 }
 
 /// The W bit in REX, REX2, VEX, EVEX, XOP or MVEX.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum WBit {
+    /// The form requires W = 0.
     W0,
+    /// The form requires W = 1.
     W1,
     /// Ignored in the selected mode.
     Ignored,
@@ -339,8 +355,11 @@ pub enum WBit {
 /// VEX.L, EVEX.L'L, XOP.L or MVEX vector length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum VectorLength {
+    /// 128-bit vectors (L = 0).
     L128,
+    /// 256-bit vectors (L = 1).
     L256,
+    /// 512-bit vectors (EVEX L'L = 2, or MVEX).
     L512,
     /// Ignored, as for most scalar operations.
     Ignored,
@@ -350,22 +369,39 @@ pub enum VectorLength {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub enum RegisterClass {
+    /// 8-bit general registers, including AH, CH, DH and BH.
     Gpr8,
+    /// 16-bit general registers.
     Gpr16,
+    /// 32-bit general registers.
     Gpr32,
+    /// 64-bit general registers.
     Gpr64,
+    /// Segment registers.
     Segment,
+    /// Control registers (CRn).
     Control,
+    /// Debug registers (DRn).
     Debug,
+    /// Legacy test registers TR0 through TR7.
     Test,
+    /// x87 stack registers ST(0) through ST(7).
     St,
+    /// MMX registers MM0 through MM7.
     Mmx,
+    /// 128-bit XMM registers.
     Xmm,
+    /// 256-bit YMM registers.
     Ymm,
+    /// 512-bit ZMM registers.
     Zmm,
+    /// AVX-512 opmask registers k0 through k7.
     Opmask,
+    /// MPX bound registers (BNDn).
     Bound,
+    /// AMX tile registers TMM0 through TMM7.
     Tile,
+    /// The ACE block scale register BSR0.
     BlockScale,
 }
 
@@ -426,6 +462,7 @@ pub enum Field {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub enum OperandKind {
+    /// A register of the class, numbered by the given encoding field.
     Register(RegisterClass, Field),
     /// ModRM.rm register or memory.
     RegisterOrMemory(RegisterClass),
@@ -459,25 +496,40 @@ pub enum OperandKind {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct OpFlags(pub u32);
 impl OpFlags {
+    /// The memory form accepts a LOCK prefix.
     pub const LOCK: u32 = 1;
+    /// The memory form accepts the XACQUIRE hint (F2h), with or without LOCK.
     pub const XACQUIRE: u32 = 1 << 1;
+    /// The memory form accepts the XRELEASE hint (F3h), with or without LOCK.
     pub const XRELEASE: u32 = 1 << 2;
+    /// F3h repeats the string or PadLock operation as REP or REPE. Not set when F3h
+    /// is the mandatory prefix of the form.
     pub const REP: u32 = 1 << 3;
+    /// F2h repeats the string operation as REPNE.
     pub const REPNE: u32 = 1 << 4;
+    /// The form accepts the MPX BND prefix (F2h).
     pub const BND: u32 = 1 << 5;
+    /// The memory form accepts EVEX or MVEX embedded broadcast.
     pub const BROADCAST: u32 = 1 << 6;
+    /// The register form accepts embedded rounding control.
     pub const ROUNDING: u32 = 1 << 7;
+    /// The register form accepts suppress-all-exceptions.
     pub const SAE: u32 = 1 << 8;
+    /// The form accepts a writemask.
     pub const MASK: u32 = 1 << 9;
     /// A writemask other than k0 is mandatory.
     pub const MASK_REQUIRED: u32 = 1 << 10;
+    /// The form accepts zeroing-masking (`{z}`).
     pub const ZEROING: u32 = 1 << 11;
     /// Requires CPL 0.
     pub const PRIVILEGED: u32 = 1 << 12;
     /// APX new data destination, no-flags or zero-upper variant.
     pub const NDD: u32 = 1 << 13;
+    /// The form is an APX no-flags (NF) variant.
     pub const NF: u32 = 1 << 14;
+    /// The form is an APX zero-upper (ZU) variant.
     pub const ZU: u32 = 1 << 15;
+    /// Whether every bit of `flag` is set.
     pub const fn contains(self, flag: u32) -> bool {
         self.0 & flag == flag
     }
@@ -486,12 +538,17 @@ impl OpFlags {
 /// OpCodeInfo-style description of one form in one mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpInfo {
+    /// The form ID that was described.
     pub code: u32,
+    /// Display mnemonic of the form.
     pub mnemonic: &'static str,
     /// Mode of the query: 16, 32 or 64.
     pub mode: u8,
+    /// Encoding space of the form.
     pub encoding: Encoding,
+    /// Opcode map of the form.
     pub map: OpcodeMap,
+    /// Prefix that selects the operation.
     pub prefix: MandatoryPrefix,
     /// The opcode byte. For 3DNow! the trailing selector byte.
     pub opcode: u8,
@@ -505,9 +562,15 @@ pub struct OpInfo {
     pub operand_size: Option<u8>,
     /// Address size when it selects the form (a16, a32, a64).
     pub address_size: Option<u8>,
+    /// Requirement on the W bit. `None` for encodings without a W bit, and for REX
+    /// and REX2 forms with W clear.
     pub w: Option<WBit>,
+    /// Requirement on the vector length. `None` outside VEX, EVEX, XOP and MVEX.
     pub l: Option<VectorLength>,
+    /// Operand kinds in instruction order. Only the first `operand_count` are used;
+    /// [`OpInfo::operands`] returns that prefix.
     pub operands: [OperandKind; 5],
+    /// Number of meaningful entries in `operands`.
     pub operand_count: u8,
     /// Memory access width in bits, zero without a memory operand.
     pub memory_bits: u16,
@@ -515,6 +578,7 @@ pub struct OpInfo {
     pub broadcast_bits: u16,
     /// Bit 0 for 16-bit, bit 1 for 32-bit and bit 2 for 64-bit mode.
     pub modes: u8,
+    /// Prefix, decorator and privilege properties.
     pub flags: OpFlags,
     /// Encoding of the representative, for CPUID and string queries.
     sample: Instruction<'static>,
@@ -525,12 +589,15 @@ impl OpInfo {
     pub fn operands(&self) -> &[OperandKind] {
         &self.operands[..usize::from(self.operand_count)]
     }
+    /// Whether the form ID is recognized and encodable in 16-bit mode (bit 0 of `modes`).
     pub const fn mode16(&self) -> bool {
         self.modes & 1 != 0
     }
+    /// Whether the form ID is recognized and encodable in 32-bit mode (bit 1 of `modes`).
     pub const fn mode32(&self) -> bool {
         self.modes & 2 != 0
     }
+    /// Whether the form ID is recognized and encodable in 64-bit mode (bit 2 of `modes`).
     pub const fn mode64(&self) -> bool {
         self.modes & 4 != 0
     }

@@ -49,7 +49,9 @@ pub fn has_bnd_prefix(i: &Instruction<'_>) -> bool {
 /// Effective hardware lock elision hint on a memory destination.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Hle {
+    /// XACQUIRE: an F2 prefix starting a lock elision region.
     Xacquire,
+    /// XRELEASE: an F3 prefix ending a lock elision region.
     Xrelease,
 }
 

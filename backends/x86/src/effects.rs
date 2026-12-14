@@ -1,17 +1,29 @@
 //! Masks use architectural RFLAGS bit positions. Explicit operand accesses use index bits.
 use super::*;
 
+/// Carry flag, RFLAGS bit 0.
 pub const CF: u32 = 1;
+/// Parity flag, RFLAGS bit 2.
 pub const PF: u32 = 1 << 2;
+/// Auxiliary carry flag, RFLAGS bit 4.
 pub const AF: u32 = 1 << 4;
+/// Zero flag, RFLAGS bit 6.
 pub const ZF: u32 = 1 << 6;
+/// Sign flag, RFLAGS bit 7.
 pub const SF: u32 = 1 << 7;
+/// Interrupt enable flag, RFLAGS bit 9.
 pub const IF: u32 = 1 << 9;
+/// Direction flag, RFLAGS bit 10.
 pub const DF: u32 = 1 << 10;
+/// Overflow flag, RFLAGS bit 11.
 pub const OF: u32 = 1 << 11;
+/// Alignment check flag, RFLAGS bit 18.
 pub const AC: u32 = 1 << 18;
+/// The six status flags: CF, PF, AF, ZF, SF and OF.
 pub const STATUS: u32 = CF | PF | AF | ZF | SF | OF;
 
+/// The status flags read by condition code `cc`, the low four bits of a Jcc,
+/// SETcc or CMOVcc opcode. Higher bits are ignored.
 pub fn condition_reads(cc: u8) -> u32 {
     [OF, CF, ZF, CF | ZF, SF, PF, SF | OF, SF | OF | ZF][((cc & 15) / 2) as usize]
 }
@@ -37,6 +49,7 @@ pub(crate) fn count_of(code: u32, last: Option<Operand<'_>>, cl: Option<u8>) -> 
     }
     Some(count)
 }
+/// Operand width in bits of the instruction's form, as encoded in its form ID.
 pub fn width(i: &Instruction<'_>) -> u16 {
     width_of(i.code)
 }
@@ -49,6 +62,7 @@ pub(crate) const fn width_of(code: u32) -> u16 {
 /// controls can leave some of those flags untouched on successful execution.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlagInfo {
+    /// The flag and operand effects, as [analyze] returns them.
     pub effects: Effects,
     /// Flags with both a possible update and a path retaining the old value.
     pub may_preserve: u32,
@@ -56,6 +70,10 @@ pub struct FlagInfo {
     pub definitely_overwritten: u32,
 }
 
+/// The flag effects of `i` with the flags that a modeled path can leave unchanged.
+/// `cl` is the CL value when known. Without it, shifts by CL count every changed
+/// flag as possibly preserved. Repeated string comparisons, POPF, IRET, CLI, STI,
+/// software interrupts and 64-bit SYSCALL also have preserving paths.
 pub fn flags(i: &Instruction<'_>, cl: Option<u8>) -> FlagInfo {
     let effects = analyze(i, cl);
     let changed = effects.written | effects.set | effects.cleared | effects.undefined;
@@ -553,6 +571,7 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
 }
 
 impl Condition {
+    /// Every condition in encoding order, so `ALL[cc]` is the condition with code `cc`.
     pub const ALL: [Condition; 16] = [
         Self::O,
         Self::No,
@@ -571,6 +590,7 @@ impl Condition {
         Self::Le,
         Self::G,
     ];
+    /// The opposite condition, which differs in the lowest code bit.
     pub fn inverse(self) -> Self {
         Self::ALL[(self as usize) ^ 1]
     }
@@ -592,6 +612,9 @@ impl Condition {
         positive ^ (self as u8 & 1 != 0)
     }
 }
+/// The condition of a conditional jump, SETcc, conditional move or CMPccXADD form,
+/// taken from the low four bits of its form ID. `None` for other forms, including
+/// the count-register branches.
 pub fn condition(i: &Instruction<'_>) -> Option<Condition> {
     match forms::key(i.code) {
         0x70..=0x7f

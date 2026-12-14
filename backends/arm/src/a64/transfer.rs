@@ -80,13 +80,13 @@ pub(super) fn select(p: &Profile, w: u32) -> Result<Option<base::Head>> {
             (0xffe0_0c00, writeback(mode))
         }
     };
-    Ok(Some(base::Head {
-        code: w & mask,
+    Ok(Some(base::Head::of(
+        base::Kind::FpTransfer,
+        w & mask,
         modifiers,
-        flow: Flow::Next,
-        kind: base::Kind::FpTransfer,
+        Flow::Next,
         available,
-    }))
+    )))
 }
 
 pub(super) fn name(w: u32) -> &'static str {

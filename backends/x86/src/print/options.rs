@@ -10,10 +10,14 @@ use varcha_core::{
 /// Base of integer operands, displacements, addresses and symbol addends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NumberBase {
+    /// Base 16, spelled with the `hex` affixes. The default.
     #[default]
     Hexadecimal,
+    /// Base 10, spelled with the `decimal` affixes.
     Decimal,
+    /// Base 8, spelled with the `octal` affixes.
     Octal,
+    /// Base 2, spelled with the `binary` affixes.
     Binary,
 }
 
@@ -53,13 +57,16 @@ pub enum Immediates {
 /// Spelling of numbers in one base.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Affixes<'a> {
+    /// Text written before the digits, such as `0x`.
     pub prefix: &'a str,
+    /// Text written after the digits, such as `h`.
     pub suffix: &'a str,
     /// Digits per group when `digit_separator` is nonempty. Zero disables grouping.
     pub group: u8,
 }
 
 impl<'a> Affixes<'a> {
+    /// Affixes with the given prefix, suffix and digit group size.
     pub const fn new(prefix: &'a str, suffix: &'a str, group: u8) -> Self {
         Self {
             prefix,
@@ -74,9 +81,13 @@ macro_rules! conditions {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub enum $name {
+            /// The default spelling, which `FormatOptions::new` selects.
             #[default]
             $first,
-            $($rest,)*
+            $(
+                /// An alternative spelling, named by the variant.
+                $rest,
+            )*
         }
     )*};
 }
@@ -110,17 +121,29 @@ conditions! {
 /// Alternative condition-code spellings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Conditions {
+    /// Spelling of the below condition (`b`, `c` or `nae`).
     pub b: ConditionB,
+    /// Spelling of the above-or-equal condition (`ae`, `nb` or `nc`).
     pub ae: ConditionAe,
+    /// Spelling of the equal condition (`e` or `z`).
     pub e: ConditionE,
+    /// Spelling of the not-equal condition (`ne` or `nz`).
     pub ne: ConditionNe,
+    /// Spelling of the below-or-equal condition (`be` or `na`).
     pub be: ConditionBe,
+    /// Spelling of the above condition (`a` or `nbe`).
     pub a: ConditionA,
+    /// Spelling of the parity condition (`p` or `pe`).
     pub p: ConditionP,
+    /// Spelling of the no-parity condition (`np` or `po`).
     pub np: ConditionNp,
+    /// Spelling of the less condition (`l` or `nge`).
     pub l: ConditionL,
+    /// Spelling of the greater-or-equal condition (`ge` or `nl`).
     pub ge: ConditionGe,
+    /// Spelling of the less-or-equal condition (`le` or `ng`).
     pub le: ConditionLe,
+    /// Spelling of the greater condition (`g` or `nle`).
     pub g: ConditionG,
 }
 
@@ -152,9 +175,13 @@ impl Conditions {
 /// `FormatterOptions` where an equivalent exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FormatOptions<'a> {
+    /// Dialect of the listing. [`FormatOptions::new`] derives the other defaults from it.
     pub syntax: Syntax,
+    /// Upper-case prefixes such as `lock` and `rep`. Default false.
     pub uppercase_prefixes: bool,
+    /// Upper-case mnemonics. Default false.
     pub uppercase_mnemonics: bool,
+    /// Upper-case register names, including opmask registers in decorators. Default false.
     pub uppercase_registers: bool,
     /// Size and distance keywords such as `dword ptr`, `short`, `far` and `db`.
     pub uppercase_keywords: bool,
@@ -164,35 +191,60 @@ pub struct FormatOptions<'a> {
     pub first_operand_char_index: u32,
     /// Pad with tabs of this width instead of spaces. Zero uses spaces.
     pub tab_size: u32,
+    /// Write `, ` between operands instead of `,`. Default true except for `Syntax::Fast`.
     pub space_after_operand_separator: bool,
+    /// Write a space inside the memory brackets (or GAS parentheses). Default false.
     pub space_after_memory_bracket: bool,
+    /// Write ` + ` and ` - ` between memory terms instead of `+` and `-`. Default true
+    /// except for `Syntax::Fast`.
     pub space_between_memory_add_operators: bool,
+    /// Write ` * ` between index and scale instead of `*`. Default false.
     pub space_between_memory_mul_operators: bool,
+    /// Write the scale before the index (`4*rcx`) instead of after it. Default false.
     pub scale_before_index: bool,
+    /// Show a scale of 1 on every indexed operand. Default true for `Syntax::Gas` only.
     pub always_show_scale: bool,
     /// Spell the effective segment of every memory operand, including the default one.
     pub always_show_segment_register: bool,
+    /// Show a zero displacement on a memory operand with a base or index. Default false.
     pub show_zero_displacements: bool,
+    /// Hexadecimal spelling. Default suffix `h` for `Syntax::Masm` and `Syntax::Fast`,
+    /// prefix `0x` otherwise, with groups of 4 digits.
     pub hex: Affixes<'a>,
+    /// Decimal spelling. Default no affixes, with groups of 3 digits.
     pub decimal: Affixes<'a>,
+    /// Octal spelling. Default prefix `0o` for `Syntax::Nasm`, suffix `o` for
+    /// `Syntax::Masm` and `Syntax::Fast`, and prefix `0` otherwise, with groups of 4 digits.
+    /// A `0` prefix doubles as the leading zero.
     pub octal: Affixes<'a>,
+    /// Binary spelling. Default suffix `b` for `Syntax::Masm` and `Syntax::Fast`,
+    /// prefix `0b` otherwise, with groups of 4 digits.
     pub binary: Affixes<'a>,
+    /// Text inserted between digit groups of the size given by each base's affixes.
+    /// Empty, the default, disables grouping.
     pub digit_separator: &'a str,
     /// Pad immediates to their encoded width in hexadecimal, octal and binary.
     pub leading_zeros: bool,
+    /// Upper-case hexadecimal digits. Default true for `Syntax::Fast` only.
     pub uppercase_hex: bool,
     /// Values from 0 to 9 use decimal when the base is hexadecimal.
     pub small_hex_numbers_in_decimal: bool,
     /// Prefix a zero when a hexadecimal number has no prefix and starts with a letter.
     pub add_leading_zero_to_hex_numbers: bool,
+    /// Base of integer operands, displacements, addresses and symbol addends.
+    /// Default hexadecimal.
     pub number_base: NumberBase,
     /// Pad branch targets to the address width.
     pub branch_leading_zeros: bool,
+    /// Sign of immediate operands. Default `Immediates::Unsigned` for `Syntax::Fast`
+    /// and `Immediates::Natural` otherwise.
     pub immediates: Immediates,
     /// Negative displacements use a minus sign. Otherwise they wrap at the address width.
     pub signed_memory_displacements: bool,
     /// Pad displacements to their encoded width.
     pub displacement_leading_zeros: bool,
+    /// When to spell memory operand widths. Default `MemorySize::Default` for
+    /// `Syntax::Fast` and `MemorySize::Always` otherwise.
     pub memory_size: MemorySize,
     /// Show `rip + displacement` instead of the target address.
     pub rip_relative_addresses: bool,
@@ -202,8 +254,12 @@ pub struct FormatOptions<'a> {
     pub use_pseudo_ops: bool,
     /// Follow a resolved symbol with its numeric address in parentheses.
     pub show_symbol_address: bool,
+    /// GAS: omit the `%` before register names. Default false.
     pub gas_naked_registers: bool,
+    /// GAS: add the operation-size suffix (`b`, `w`, `l` or `q`) to a mnemonic that
+    /// would otherwise have none because its operands imply the size. Default false.
     pub gas_show_mnemonic_size_suffix: bool,
+    /// GAS: write `, ` instead of `,` inside a memory operand's parentheses. Default false.
     pub gas_space_after_memory_operand_comma: bool,
     /// MASM: add `ds:` to a displacement-only address in 16- and 32-bit code.
     pub masm_add_ds_prefix32: bool,
@@ -217,6 +273,7 @@ pub struct FormatOptions<'a> {
     pub prefer_st0: bool,
     /// Show segment and size prefixes that have no effect on the operation.
     pub show_useless_prefixes: bool,
+    /// Spellings of the condition-code suffixes. Default the first spelling of each.
     pub conditions: Conditions,
     /// Varcha: suppress display aliases (GPR width aliases and Fast predicate names).
     pub no_aliases: bool,

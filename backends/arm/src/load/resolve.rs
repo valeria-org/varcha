@@ -5,7 +5,9 @@ use super::*;
 /// operations, the architectural base register ID and value written back.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ResolvedAddress {
+    /// Byte address of the first byte accessed.
     pub address: u64,
+    /// For pre-index and post-index forms, the base register ID and the value written back.
     pub writeback: Option<(u16, u64)>,
 }
 

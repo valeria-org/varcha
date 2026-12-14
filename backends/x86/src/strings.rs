@@ -4,35 +4,53 @@
 use super::*;
 use forms::{Form, Slot};
 
+/// The x86 string operations, each with byte and wider element forms.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StringOp {
+    /// INS (6C/6D): input from the port in DX to ES:rDI.
     Ins,
+    /// OUTS (6E/6F): output from DS:rSI to the port in DX.
     Outs,
+    /// MOVS (A4/A5): copy from DS:rSI to ES:rDI.
     Movs,
+    /// CMPS (A6/A7): compare DS:rSI with ES:rDI.
     Cmps,
+    /// STOS (AA/AB): store the accumulator to ES:rDI.
     Stos,
+    /// LODS (AC/AD): load the accumulator from DS:rSI.
     Lods,
+    /// SCAS (AE/AF): compare the accumulator with ES:rDI.
     Scas,
 }
 
+/// The repeat prefix of a string operation.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Repeat {
+    /// No repeat prefix: one iteration.
     Once,
+    /// F3 on a non-comparison: repeat while the counter is nonzero.
     Rep,
+    /// F3 on CMPS or SCAS: repeat while equal and the counter is nonzero.
     Repe,
+    /// F2 on CMPS or SCAS: repeat while not equal and the counter is nonzero.
     Repne,
     /// F2 on a non-comparison. Keep the encoding without promising
     /// either single or repeated execution on a particular processor.
     UnspecifiedF2,
 }
 
+/// Implicit operands and repetition of a string instruction, from [`string_info`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StringInfo {
+    /// The string operation.
     pub operation: StringOp,
+    /// The repeat prefix.
     pub repeat: Repeat,
+    /// Element width in bits: 8, 16, 32 or 64.
     pub element_bits: u8,
+    /// Effective address width in bits, which selects the index and counter registers.
     pub address_bits: u8,
     /// SI, ESI or RSI. Updated after each successful iteration.
     pub source_index: Option<Register>,

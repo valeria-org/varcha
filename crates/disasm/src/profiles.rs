@@ -735,6 +735,13 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
     }
 }
 
+/// The built-in preset of `target` called `name`, as listed by [`presets`].
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] when the target has no presets, for example
+/// because its feature is not enabled, and [`Error::Profile`] for an unknown
+/// name.
 pub fn named_profile(target: Target, name: &str) -> Result<Profile> {
     if presets(target).is_empty() {
         return Err(Error::Unsupported);

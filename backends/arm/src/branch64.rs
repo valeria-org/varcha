@@ -2,6 +2,8 @@
 //! comparisons of FEAT_CMPBR. All direct destinations are absolute addresses.
 use super::*;
 
+/// An A64 branch form: B, BL, B.cond, BC.cond, CBZ, CBNZ, TBZ, TBNZ, BR, BLR, RET and the
+/// FEAT_CMPBR compare-and-branch forms. The value is the form ID.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Form(u32);
 
@@ -9,7 +11,9 @@ pub struct Form(u32);
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TestBit {
+    /// TBZ: branch if the selected bit is zero.
     Tbz,
+    /// TBNZ: branch if the selected bit is not zero.
     Tbnz,
 }
 
@@ -55,6 +59,8 @@ const SHAPES: [u32; 6] = [
     0xf500_0000,
 ];
 const ORDERS: [u32; 6] = [0, 1, 2, 3, 6, 7];
+/// Enumerate the base branch forms and the 36 FEAT_CMPBR forms. Catalog positions are
+/// local to the build; use [`Form::code`] for identity.
 pub fn forms() -> impl Iterator<Item = Form> {
     BASE.into_iter().map(Form).chain(
         SHAPES
@@ -77,21 +83,27 @@ fn cmp(w: u32) -> Option<Form> {
 }
 
 impl Form {
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         if BASE.contains(&code) {
             return Some(Self(code));
         }
         cmp(code).filter(|f| f.0 == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return Option::None;
         }
         Self::from_code(i.code)
     }
+    /// The form ID: the fixed encoding bits with operand and condition fields cleared.
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// Required bit in `Profile::options`: [`crate::HBC`] for BC.cond, [`crate::CMPBR`] for
+    /// the compare-and-branch forms, otherwise zero.
     pub const fn feature(self) -> u64 {
         if self.0 == 0x5400_0010 {
             HBC
@@ -101,6 +113,7 @@ impl Form {
             0
         }
     }
+    /// Whether the form takes a four-bit condition: B.cond and BC.cond.
     pub const fn uses_condition(self) -> bool {
         matches!(self.0, 0x5400_0000 | 0x5400_0010)
     }
@@ -119,6 +132,8 @@ impl Form {
             16
         })
     }
+    /// Lowercase mnemonic, for example `"cbz"` or `"cbhge"`. B.cond is spelled `"b"` and
+    /// BC.cond `"bc"`; the condition is separate.
     pub const fn name(self) -> &'static str {
         match self.0 {
             0x1400_0000 | 0x5400_0000 => "b",
@@ -182,6 +197,7 @@ impl Form {
         Ok(out)
     }
 
+    /// An editable example at IP zero with the required option enabled.
     #[cfg(feature = "asm")]
     pub fn example(self) -> Result<Instruction<'static>> {
         let w = self.0
@@ -262,6 +278,13 @@ pub fn compare(
         )
     };
     Form(base | cc << 21).assemble(p, ip, &args, Option::None)
+}
+
+/// The form ID, flow and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
+    let form = cmp(w).ok_or(Error::Invalid)?;
+    let available = p.options & CMPBR != 0;
+    Ok(a64::base::Head::extended(form.0, 0, available).with_flow(Flow::Conditional))
 }
 
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {

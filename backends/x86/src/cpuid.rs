@@ -16,9 +16,13 @@ mod vector;
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Register {
+    /// EAX output.
     Eax,
+    /// EBX output.
     Ebx,
+    /// ECX output.
     Ecx,
+    /// EDX output.
     Edx,
 }
 
@@ -26,15 +30,22 @@ pub enum Register {
 /// is equality unless `at_least` selects an unsigned lower bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Test {
+    /// CPUID leaf, the input EAX.
     pub leaf: u32,
+    /// CPUID subleaf, the input ECX.
     pub subleaf: u32,
+    /// The output register to test.
     pub register: Register,
+    /// Bits of the output register that form the field.
     pub mask: u32,
+    /// Required field value, compared after masking.
     pub value: u32,
+    /// Compare as an unsigned lower bound instead of for equality.
     pub at_least: bool,
 }
 
 impl Test {
+    /// Whether the raw output register value passes the test.
     pub const fn matches(self, raw: u32) -> bool {
         let field = raw & self.mask;
         if self.at_least {

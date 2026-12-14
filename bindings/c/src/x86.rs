@@ -1,5 +1,6 @@
 use super::*;
 use e::x86::{CpuProfile, FlagInputs, Guard, decode_fields, flags_for, flags_with};
+mod address;
 mod audit;
 mod builders;
 mod generation;

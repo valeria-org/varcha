@@ -4,7 +4,7 @@ use super::*;
 use float::FpView as View;
 mod extra;
 pub(super) mod fields;
-use fields::{Row, Slots, set};
+use fields::{Brief, Row, Slots, set};
 mod index;
 mod scalar;
 
@@ -363,20 +363,25 @@ fn covers(w: u32) -> bool {
     }
 }
 
-// Mixed-precision operations have their own layout and feature selector.
+// Mixed-precision operations have their own feature selector, and their
+// names and operands come from the general decoder.
 #[inline(always)]
 pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<base::Head>> {
-    if !covers(w) || crate::simd::mixed::vector(w).is_some() {
+    if !covers(w) {
         return Ok(None);
     }
-    let row = select(p.options, w, ())?;
-    Ok(Some(base::Head {
-        code: row.code,
-        modifiers: row.modifiers,
-        flow: Flow::Next,
-        kind: base::Kind::Simd,
-        available: row.available,
-    }))
+    if let Some(form) = crate::simd::mixed::vector(w) {
+        let available = form.enabled(*p);
+        return Ok(Some(base::Head::extended(form.code(), 0, available)));
+    }
+    let row = select(p.options, w, Brief)?;
+    Ok(Some(base::Head::of(
+        base::Kind::Simd,
+        row.code,
+        row.modifiers,
+        Flow::Next,
+        row.available,
+    )))
 }
 
 // Options affect availability alone. The spelling and positions of validated

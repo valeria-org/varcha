@@ -28,45 +28,102 @@ pub(super) const OP: u16 = 0x136;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum CyrixOp {
+    /// RDSHR (0F 36 /0): read the SMM header pointer into r/m32. Needs [`CYRIX_SHR`].
     Rdshr,
+    /// WRSHR (0F 37 /0): write the SMM header pointer from r/m32. Needs [`CYRIX_SHR`].
     Wrshr,
+    /// SMINT (0F 38): software SMM interrupt. Needs [`CYRIX_SMM`].
     Smint,
+    /// DMINT (0F 39): debug management interrupt. Needs [`CYRIX_DMI`].
     Dmint,
+    /// RDM (0F 3A): return from debug management mode. Needs [`CYRIX_DMI`], which takes
+    /// priority over BB0_RESET at the same bytes.
     Rdm,
+    /// BB0_RESET (0F 3A): MediaGX BLT buffer 0 pointer reset. Needs [`CYRIX_DDI`] without
+    /// [`CYRIX_DMI`].
     Bb0Reset,
+    /// BB1_RESET (0F 3B): MediaGX BLT buffer 1 pointer reset. Needs [`CYRIX_DDI`].
     Bb1Reset,
+    /// CPU_WRITE (0F 3C): MediaGX write of EAX to the internal register addressed by EBX.
+    /// Needs [`CYRIX_DDI`].
     CpuWrite,
+    /// CPU_READ (0F 3D): MediaGX read of the internal register addressed by EBX into EAX.
+    /// Needs [`CYRIX_DDI`].
     CpuRead,
+    /// SVDC (0F 78): save a segment register and its descriptor to 10 bytes of memory.
+    /// Needs [`CYRIX_SMM`].
     Svdc,
+    /// RSDC (0F 79): restore a segment register and its descriptor from 10 bytes of memory.
+    /// Needs [`CYRIX_SMM`].
     Rsdc,
+    /// SVLDT (0F 7A /0): save LDTR and its descriptor to 10 bytes of memory. Needs [`CYRIX_SMM`].
     Svldt,
+    /// RSLDT (0F 7B /0): restore LDTR and its descriptor from 10 bytes of memory. Needs
+    /// [`CYRIX_SMM`].
     Rsldt,
+    /// SVTS (0F 7C /0): save TR and its descriptor to 10 bytes of memory. Needs [`CYRIX_SMM`].
     Svts,
+    /// RSTS (0F 7D /0): restore TR and its descriptor from 10 bytes of memory. Needs [`CYRIX_SMM`].
     Rsts,
+    /// SMINT at its earlier encoding 0F 7E. Needs [`CYRIX_SMINT_0F7E`].
     Smint0f7e,
+    /// EMMI PAVEB (0F 50): packed average of bytes. Needs [`CYRIX_EMMI`].
     Paveb,
+    /// EMMI PADDSIW (0F 51): packed signed saturating word add into the implied destination,
+    /// the MM register paired with the explicit destination. Needs [`CYRIX_EMMI`].
     Paddsiw,
+    /// EMMI PMAGW (0F 52): packed word magnitude; each destination word may keep its old value.
+    /// Needs [`CYRIX_EMMI`].
     Pmagw,
+    /// EMMI PDISTIB (0F 54): packed byte distance accumulated into the implied destination.
+    /// The source must be memory. Needs [`CYRIX_EMMI`].
     Pdistib,
+    /// EMMI PSUBSIW (0F 55): packed signed saturating word subtract into the implied
+    /// destination. Needs [`CYRIX_EMMI`].
     Psubsiw,
+    /// EMMI PMVZB (0F 58): move bytes whose implied-register byte is zero. The source must be
+    /// memory. Needs [`CYRIX_EMMI`].
     Pmvzb,
+    /// EMMI PMULHRW (0F 59): packed word multiply, high result rounded. Needs [`CYRIX_EMMI`].
     Pmulhrw,
+    /// EMMI PMVNZB (0F 5A): move bytes whose implied-register byte is not zero. The source
+    /// must be memory. Needs [`CYRIX_EMMI`].
     Pmvnzb,
+    /// EMMI PMVLZB (0F 5B): move bytes whose implied-register byte is negative. The source
+    /// must be memory. Needs [`CYRIX_EMMI`].
     Pmvlzb,
+    /// EMMI PMVGEZB (0F 5C): move bytes whose implied-register byte is zero or positive. The
+    /// source must be memory. Needs [`CYRIX_EMMI`].
     Pmvgezb,
+    /// EMMI PMULHRIW (0F 5D): packed word multiply, high result rounded, into the implied
+    /// destination. Needs [`CYRIX_EMMI`].
     Pmulhriw,
+    /// EMMI PMACHRIW (0F 5E): packed word multiply, high result rounded, accumulated into the
+    /// implied destination. The source must be memory. Needs [`CYRIX_EMMI`].
     Pmachriw,
+    /// Unidentified ESC pair D9 D7, spelled `undoc`. Needs [`CYRIX_FPU`].
     D9d7,
+    /// Unidentified ESC pair D9 E2, spelled `undoc`. Needs [`CYRIX_FPU`].
     D9e2,
+    /// FTSTP (D9 E6): compare ST(0) with 0.0, then pop. Needs [`CYRIX_FPU`].
     Ftstp,
+    /// Unidentified ESC pair D9 E7, spelled `undoc`. Needs [`CYRIX_FPU`].
     D9e7,
+    /// FRINT2 (DB FC): Cyrix round of ST(0) to an integer. Needs [`CYRIX_FPU`].
     Frint2,
+    /// FRICHOP (DD FC): Cyrix round of ST(0) to an integer toward zero. Needs [`CYRIX_FPU`].
     Frichop,
+    /// Unidentified ESC pair DE D8, spelled `undoc`. Needs [`CYRIX_FPU`].
     Ded8,
+    /// Unidentified ESC pair DE DA, spelled `undoc`. Needs [`CYRIX_FPU`].
     Deda,
+    /// Unidentified ESC pair DE DC, spelled `undoc`. Needs [`CYRIX_FPU`].
     Dedc,
+    /// Unidentified ESC pair DE DD, spelled `undoc`. Needs [`CYRIX_FPU`].
     Dedd,
+    /// Unidentified ESC pair DE DE, spelled `undoc`. Needs [`CYRIX_FPU`].
     Dede,
+    /// FRINEAR (DF FC): Cyrix round of ST(0) to the nearest integer. Needs [`CYRIX_FPU`].
     Frinear,
 }
 use CyrixOp::*;
@@ -116,6 +173,7 @@ impl CyrixOp {
         (Frinear, 0xdffc, "frinear"),
     ];
 
+    /// Canonical mnemonic. Unidentified ESC pairs return `"undoc"`.
     pub const fn name(self) -> &'static str {
         Self::ALL[self as usize].2
     }
@@ -134,6 +192,8 @@ impl CyrixOp {
         }
     }
 
+    /// Whether the operation requires ring zero. True for every operation outside the
+    /// [`CYRIX_FPU`] and [`CYRIX_EMMI`] groups.
     pub const fn requires_ring0(self) -> bool {
         !matches!(self.extension(), CYRIX_FPU | CYRIX_EMMI)
     }
@@ -315,16 +375,25 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
 /// C0..C3. This omits the management state and the registers inside it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct CyrixEffects {
+    /// Implicit general registers read, as a mask of register index bits (bit 0 is EAX).
     pub gpr_read: u8,
+    /// Implicit general registers written, as a mask of register index bits.
     pub gpr_written: u8,
+    /// Implied MM registers read, as a mask of register index bits.
     pub mm_read: u8,
+    /// Implied MM registers written, as a mask of register index bits.
     pub mm_written: u8,
     /// The explicit destination can retain elements of the old value.
     pub conditional_write: bool,
+    /// ST(0) is read.
     pub st0_read: bool,
+    /// ST(0) is written.
     pub st0_written: bool,
+    /// x87 condition codes written, with bits 0 to 3 for C0 to C3.
     pub c_written: u8,
+    /// x87 condition codes cleared, with bits 0 to 3 for C0 to C3.
     pub c_cleared: u8,
+    /// x87 condition codes left undefined, with bits 0 to 3 for C0 to C3.
     pub c_undefined: u8,
 }
 

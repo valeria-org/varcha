@@ -1280,6 +1280,26 @@ class X86Traits:
                    bool(t.xop), bool(t.simd0f), bool(t.amx))
 
 
+class X86AddressField(IntEnum):
+    """How an x86 operand holds an absolute address that a reference can bind."""
+    MEMORY = 1
+    IMMEDIATE = 2
+    FAR_OFFSET = 3
+
+
+@dataclass(frozen=True, slots=True)
+class X86Address:
+    """An operand's absolute address, as Rust x86::address_operand.
+
+    MEMORY is a ModRM disp16 or disp32 address or an accumulator moffs
+    without base or index, reduced to the address size. IMMEDIATE is the
+    operand-size value of an immediate field. FAR_OFFSET is the offset of a
+    direct far pointer, whose selector stays.
+    """
+    field: X86AddressField
+    address: int
+
+
 # Form ID of an MSR (immediate) word with an unallocated PSTATE selector.
 # It decodes as an unavailable trap. Encoding raises Status.PROFILE, or
 # Status.INVALID once the record is marked available.
@@ -4446,6 +4466,60 @@ class Instruction:
             raise VarchaError(Status(rc), needed=needed.value)
         return bytes(wire[:needed.value]), X86FieldSummary._from_fields(row)
 
+    def x86_address_operand(self, operand: int) -> X86Address | None:
+        """The absolute address in an operand that a reference can bind, or None.
+
+        A memory operand without base, index or target, an immediate that
+        fills an immediate field and the offset of a direct far pointer
+        qualify, as Rust x86::address_operand. Registers, based memory,
+        direct and PC-relative targets, trailing control bytes and the
+        implicit count of a shift by one do not. The current operands
+        count, edits included. None for A64.
+        """
+        buffers = abi.Buffers()
+        out = abi.X86Address()
+        rc = abi.lib().va_x86_address_operand(self._raw(buffers), _uint(operand), out)
+        if rc in (Status.OPERAND, Status.UNSUPPORTED):
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return X86Address(X86AddressField(out.field), out.address)
+
+    def x86_set_address(self, operand: int, address: int) -> Instruction:
+        """Store address in an operand that x86_address_operand accepts.
+
+        As Rust x86::set_address. Raises Status.RANGE when the field cannot
+        hold it and Status.OPERAND for any other operand. A sign-extended
+        immediate takes the operand-size value. A far pointer keeps its
+        selector. The result keeps the source span, like any other edit.
+        """
+        slot = _uint(operand)
+        buffers = abi.Buffers()
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        rc = abi.lib().va_x86_set_address(self._raw(buffers), slot, _uint(address), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return self.with_operand(slot, Operand._copy(out.operands[slot]))
+
+    def x86_address_span(self, fields: X86FieldSummary, operand: int) -> tuple[int, int] | None:
+        """The (offset, length) of an address operand's bytes, or None.
+
+        fields describe the same encoding, from Decoder.scan_x86_fields or
+        x86_encode_fields, as for Rust x86::address_span. A far pointer's
+        span covers its offset alone.
+        """
+        if not isinstance(fields, X86FieldSummary):
+            raise TypeError("expected an X86FieldSummary")
+        buffers = abi.Buffers()
+        offset, length = abi.U8(), abi.U8()
+        rc = abi.lib().va_x86_address_span(self._raw(buffers), fields._raw(), _uint(operand),
+                                           offset, length)
+        if rc in (Status.OPERAND, Status.UNSUPPORTED):
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return offset.value, length.value
+
     def arm_fp_status(self, nzcv: int | None = None) -> ArmFpStatus | None:
         """Resolve A64 scalar FPCR use, potential FPSR updates and conditional upper merges."""
         out = abi.ArmFpStatus()
@@ -4999,6 +5073,18 @@ class X86FieldSummary(Summary):
     def _from_fields(cls, row: abi.X86FieldSummary) -> X86FieldSummary:
         return cls(row.position, row.ip, row.len, row.advance, row.code, Flow(row.flow),
                    bool(row.available), row.modifiers, *_x86_spans(row))
+
+    def _raw(self) -> abi.X86FieldSummary:
+        def span(s: tuple[int, int] | None) -> tuple[int, int]:
+            return (0, 0) if s is None else (_uint(s[0], 8), _uint(s[1], 8))
+        def byte(value: int | None) -> int:
+            return 255 if value is None else _uint(value, 8)
+        return abi.X86FieldSummary(
+            C.sizeof(abi.X86FieldSummary), _uint(self.code, 32), _uint(self.position),
+            _uint(self.ip), _uint(self.modifiers), _uint(self.length, 8), _uint(self.advance, 8),
+            int(self.flow), bool(self.available), _uint(self.prefix_len, 8), *span(self.opcode),
+            byte(self.modrm), byte(self.sib), *span(self.displacement), *span(self.immediate),
+            *span(self.immediate2))
 
 
 @dataclass(frozen=True, slots=True)

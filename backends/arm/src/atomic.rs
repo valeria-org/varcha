@@ -9,26 +9,41 @@ use Order::*;
 #[rustfmt::skip]
 pub(crate) mod aarch32;
 
+/// The transfer or read-modify-write operation of a [`Form`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Operation {
+    /// Ordered load: LDAR, LDAPR or LDLAR, depending on the [`Order`].
     Load,
+    /// Ordered store: STLR or STLLR, depending on the [`Order`].
     Store,
     /// Establishes the exclusive reservation.
     LoadExclusive,
     /// Checks the reservation and reports status in operand zero.
     StoreExclusive,
+    /// CAS, or CASP for pairs. Requires FEAT_LSE.
     CompareSwap,
+    /// SWP, or SWPP for a doubleword pair (FEAT_LSE128).
     Swap,
+    /// LDADD: atomic add.
     Add,
+    /// LDCLR: atomic bit clear, or LDCLRP for a doubleword pair (FEAT_LSE128).
     Clear,
+    /// LDEOR: atomic exclusive OR.
     Xor,
+    /// LDSET: atomic bit set, or LDSETP for a doubleword pair (FEAT_LSE128).
     Set,
+    /// LDSMAX: atomic signed maximum.
     SignedMax,
+    /// LDSMIN: atomic signed minimum.
     SignedMin,
+    /// LDUMAX: atomic unsigned maximum.
     UnsignedMax,
+    /// LDUMIN: atomic unsigned minimum.
     UnsignedMin,
+    /// LDAPUR: RCpc load with an unscaled signed offset. Requires FEAT_LRCPC2.
     LoadUnscaled,
+    /// STLUR: release store with an unscaled signed offset. Requires FEAT_LRCPC2.
     StoreUnscaled,
     /// An LDAPURSB or LDAPURSH sign-extending to a W register.
     LoadSignedWord,
@@ -36,15 +51,23 @@ pub enum Operation {
     LoadSignedDouble,
 }
 
+/// Memory ordering encoded by a transfer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Order {
+    /// No ordering.
     Relaxed,
+    /// Acquire (RCsc), as in LDAR and the A forms of atomics.
     Acquire,
+    /// Release, as in STLR and the L forms of atomics.
     Release,
+    /// Acquire and release, as in the AL forms of atomics.
     AcqRel,
+    /// RCpc acquire, as in LDAPR and LDAPUR. Requires FEAT_LRCPC or FEAT_LRCPC2.
     AcquirePc,
+    /// LoadLOAcquire (LDLAR). Requires FEAT_LOR.
     LimitedAcquire,
+    /// StoreLORelease (STLLR). Requires FEAT_LOR.
     LimitedRelease,
 }
 
@@ -52,31 +75,45 @@ pub enum Order {
 /// operands, including the implicit successors in CASP.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Size {
+    /// One 8-bit element.
     Byte,
+    /// One 16-bit element.
     Half,
+    /// One 32-bit element.
     Word,
+    /// One 64-bit element.
     Double,
+    /// Two 32-bit elements.
     PairWord,
+    /// Two 64-bit elements.
     PairDouble,
 }
 
+/// An exclusive, ordered or atomic A64 transfer: operation, ordering and size.
+/// Use [`Form::code`] for its form ID.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Form {
+    /// The operation.
     pub operation: Operation,
+    /// The ordering encoded in the instruction.
     pub order: Order,
+    /// The element size and multiplicity.
     pub size: Size,
 }
 
 /// Static properties of a recognized transfer, independent of availability.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// The operation.
     pub operation: Operation,
     /// Ordering encoded in the instruction.
     pub order: Order,
     /// A discarded atomic update result can remove acquire ordering.
     /// Ordered loads and exclusive loads keep their encoded order.
     pub effective_order: Order,
+    /// Memory width of each element in bits.
     pub element_bits: u8,
+    /// Number of elements: 2 for pairs, otherwise 1.
     pub elements: u8,
     /// The new value depends on a successful exclusive check or comparison.
     /// On mismatch CAS can still write the old value back.
@@ -299,6 +336,7 @@ impl Form {
         self.size.bits()
     }
 
+    /// Number of elements: 2 for pairs, otherwise 1.
     pub fn elements(self) -> u8 {
         if self.size.pair() { 2 } else { 1 }
     }
@@ -609,6 +647,36 @@ pub(crate) fn matches(w: u32) -> bool {
     w & 0x3f00_0000 == 0x0800_0000
         || matches!(w & 0x3f20_0c00, 0x3820_0000 | 0x1900_0000)
         || w & 0xff20_0c00 == 0x1920_0000
+}
+
+/// The form ID, modifiers and availability of [decode] for an A64 word
+/// that [matches], without operands. The register conditions are those of
+/// the decoded operands in [properties].
+pub(crate) fn brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
+    let f = Form::parse(word).ok_or(Error::Unsupported)?;
+    let code = f.code()?;
+    let pair = f.size.pair();
+    let rs = word >> 16 & 31;
+    let rt = word & 31;
+    let constrained = match f.operation {
+        CompareSwap if pair && (rs | rt) & 1 != 0 => return Err(Error::Invalid),
+        LoadExclusive if pair => rt == word >> 10 & 31,
+        StoreExclusive => {
+            let n = word >> 5 & 31;
+            rs == rt || pair && rs == word >> 10 & 31 || n != 31 && rs == n
+        }
+        Load | Store | LoadExclusive | LoadUnscaled | StoreUnscaled | LoadSignedWord
+        | LoadSignedDouble | CompareSwap => false,
+        _ if pair && (rt == 31 || rs == 31) => return Err(Error::Invalid),
+        Swap | Set | Clear if pair => rt == rs,
+        _ => false,
+    };
+    let sbo = word & code != code;
+    Ok(a64::base::Head::extended(
+        code,
+        if sbo { ATOMIC_SBO } else { 0 },
+        f.enabled(*p) && !constrained && !sbo,
+    ))
 }
 
 pub(crate) fn decode(i: &mut Instruction<'_>, word: u32) -> Result<()> {

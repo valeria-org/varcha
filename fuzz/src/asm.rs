@@ -174,6 +174,22 @@ fn equivalence(
     {
         return Some("equivalent.segment-without-memory-dropped");
     }
+    // An address-size prefix changes only memory addressing and implicit
+    // address registers (SDM Vol. 1, 3.6; Vol. 2A, 2.1.1). Without a memory
+    // operand and with identical effects, which would show a changed count
+    // register such as LOOP's ECX, it has no effect and the listing omits it.
+    let addr = |m: u64| other(m) & !x86::ADDR_OVERRIDE;
+    if a.mnemonic == b.mnemonic
+        && operands_equivalent(a, b)
+        && addr(a.modifiers) == addr(b.modifiers)
+        && other(a.modifiers) != other(b.modifiers)
+        && seg(a.modifiers) == seg(b.modifiers)
+        && !has_mem(a)
+        && !has_mem(b)
+        && x86::analyze(a, None) == x86::analyze(b, None)
+    {
+        return Some("equivalent.address-size-without-memory-dropped");
+    }
     // XCHG is symmetric (SDM Vol. 2D, XCHG): LLVM may emit either order.
     if a.mnemonic == "xchg" && b.mnemonic == "xchg" {
         let ops = |s: &str| -> Vec<String> {

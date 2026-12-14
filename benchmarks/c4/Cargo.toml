@@ -23,6 +23,10 @@ path = "src/bin/relocate_digest.rs"
 name = "encode_digest"
 path = "src/bin/encode_digest.rs"
 
+[[bin]]
+name = "relocate_compare"
+path = "src/bin/relocate_compare.rs"
+
 [profile.release]
 codegen-units = 1
 debug = "line-tables-only"

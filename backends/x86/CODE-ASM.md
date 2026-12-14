@@ -101,7 +101,7 @@ cargo test --frozen -p varcha --all-features --test x86_assembly_ledger
 cargo test --frozen -p varcha --all-features --release --test x86_assembly_ledger -- --ignored
 ```
 
-The Rust `x86::Assembler` emits scalar names with `emit`, vector names with `emit_vector` and Knights Corner names with `emit_knc`. The [relocation kinds](BLOCKS.md#relocation-kinds) of the block layout are listed separately.
+The Rust `x86::Assembler` emits scalar names with `emit`, vector names with `emit_vector` and Knights Corner names with `emit_knc`. `reference` binds a label to a direct branch target, IP-relative memory, an absolute memory address, an address immediate or a far pointer offset, and `emit_reference` selects a scalar form by name and binds one of its operands, as in `mov eax, offset label` or `jmp far 0x1234:label`. The [relocation kinds](BLOCKS.md#relocation-kinds) of the block layout and the [rules for absolute addresses](BLOCKS.md#binding-an-absolute-address) are listed separately.
 
 ## Installed clients
 

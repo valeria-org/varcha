@@ -7,27 +7,47 @@ pub const SCC: u64 = 15 << 28;
 /// Default flag nibble (CF, ZF, SF, OF, low to high) in modifier bits 32–35.
 pub const DFV: u64 = 15 << 32;
 
+/// The source condition (SCC) of APX CCMP and CTEST. The discriminant is the four-bit
+/// field. It follows [`Condition`] except that 10 and 11 replace the parity tests with
+/// constant true and false.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceCondition {
+    /// Overflow (OF = 1).
     O,
+    /// No overflow (OF = 0).
     No,
+    /// Below, unsigned (CF = 1).
     B,
+    /// Above or equal, unsigned (CF = 0).
     Ae,
+    /// Equal (ZF = 1).
     E,
+    /// Not equal (ZF = 0).
     Ne,
+    /// Below or equal, unsigned (CF = 1 or ZF = 1).
     Be,
+    /// Above, unsigned (CF = 0 and ZF = 0).
     A,
+    /// Sign (SF = 1).
     S,
+    /// No sign (SF = 0).
     Ns,
+    /// Always true, in place of the parity-even test.
     True,
+    /// Always false, in place of the parity-odd test.
     False,
+    /// Less, signed (SF ≠ OF).
     L,
+    /// Greater or equal, signed (SF = OF).
     Ge,
+    /// Less or equal, signed (ZF = 1 or SF ≠ OF).
     Le,
+    /// Greater, signed (ZF = 0 and SF = OF).
     G,
 }
 impl SourceCondition {
+    /// Every condition in discriminant order.
     pub const ALL: [Self; 16] = [
         Self::O,
         Self::No,
@@ -54,12 +74,15 @@ impl SourceCondition {
             _ => Condition::ALL[self as usize].test(rflags),
         }
     }
+    /// RFLAGS bits the condition reads. [`True`](Self::True) and [`False`](Self::False)
+    /// read none.
     pub fn reads(self) -> u32 {
         match self {
             Self::True | Self::False => 0,
             _ => condition_reads(self as u8),
         }
     }
+    /// The opposite condition, which differs in the low bit. True and false swap.
     pub fn inverse(self) -> Self {
         Self::ALL[self as usize ^ 1]
     }

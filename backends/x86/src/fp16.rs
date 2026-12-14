@@ -5,73 +5,157 @@ use super::*;
 /// an explicit operand order, matching the corresponding FMA3 constructors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Fp16 {
+    /// VMOVSH (F3 map 5 10, or 11 for a memory destination): move a scalar FP16 value.
     Movsh,
+    /// VMOVW (66 map 5 6E for an XMM destination, 7E otherwise): move a word between a
+    /// general-purpose register or memory and an XMM register. A 64-bit register
+    /// operand sets W1.
     Movw,
+    /// VCVTSS2SH (NP map 5 1D): convert scalar single precision to FP16.
     Cvtss2sh,
+    /// VCVTPS2PHX (66 map 5 1D): convert packed single precision to FP16.
     Cvtps2phx,
+    /// VCVTSI2SH (F3 map 5 2A): convert a signed integer to scalar FP16. A 64-bit
+    /// source sets W1.
     Cvtsi2sh,
+    /// VCVTTSH2SI (F3 map 5 2C): convert scalar FP16 to a signed integer with
+    /// truncation. A 64-bit destination sets W1.
     Cvttsh2si,
+    /// VCVTSH2SI (F3 map 5 2D): convert scalar FP16 to a signed integer. A 64-bit
+    /// destination sets W1.
     Cvtsh2si,
+    /// VUCOMISH (NP map 5 2E): unordered scalar FP16 compare that sets ZF, PF and CF.
     Ucomish,
+    /// VCOMISH (NP map 5 2F): ordered scalar FP16 compare that sets ZF, PF and CF.
     Comish,
+    /// VSQRTPH (NP map 5 51): packed FP16 square root.
     Sqrtph,
+    /// VSQRTSH (F3 map 5 51): scalar FP16 square root.
     Sqrtsh,
+    /// VADDPH (NP map 5 58): add packed FP16 values.
     Addph,
+    /// VADDSH (F3 map 5 58): add scalar FP16 values.
     Addsh,
+    /// VMULPH (NP map 5 59): multiply packed FP16 values.
     Mulph,
+    /// VMULSH (F3 map 5 59): multiply scalar FP16 values.
     Mulsh,
+    /// VSUBPH (NP map 5 5C): subtract packed FP16 values.
     Subph,
+    /// VSUBSH (F3 map 5 5C): subtract scalar FP16 values.
     Subsh,
+    /// VMINPH (NP map 5 5D): minimum of packed FP16 values.
     Minph,
+    /// VMINSH (F3 map 5 5D): minimum of scalar FP16 values.
     Minsh,
+    /// VDIVPH (NP map 5 5E): divide packed FP16 values.
     Divph,
+    /// VDIVSH (F3 map 5 5E): divide scalar FP16 values.
     Divsh,
+    /// VMAXPH (NP map 5 5F): maximum of packed FP16 values.
     Maxph,
+    /// VMAXSH (F3 map 5 5F): maximum of scalar FP16 values.
     Maxsh,
+    /// VCVTPH2PD (NP map 5 5A): convert packed FP16 to double precision.
     Cvtph2pd,
+    /// VCVTPD2PH (66 map 5 5A W1): convert packed double precision to FP16.
     Cvtpd2ph,
+    /// VCVTSH2SD (F3 map 5 5A): convert scalar FP16 to double precision.
     Cvtsh2sd,
+    /// VCVTSD2SH (F2 map 5 5A W1): convert scalar double precision to FP16.
     Cvtsd2sh,
+    /// VCVTDQ2PH (NP map 5 5B): convert packed signed dwords to FP16.
     Cvtdq2ph,
+    /// VCVTQQ2PH (NP map 5 5B W1): convert packed signed qwords to FP16.
     Cvtqq2ph,
+    /// VCVTPH2DQ (66 map 5 5B): convert packed FP16 to signed dwords.
     Cvtph2dq,
+    /// VCVTTPH2DQ (F3 map 5 5B): convert packed FP16 to signed dwords with truncation.
     Cvttph2dq,
+    /// VCVTTPH2UDQ (NP map 5 78): convert packed FP16 to unsigned dwords with
+    /// truncation.
     Cvttph2udq,
+    /// VCVTTPH2UQQ (66 map 5 78): convert packed FP16 to unsigned qwords with
+    /// truncation.
     Cvttph2uqq,
+    /// VCVTTSH2USI (F3 map 5 78): convert scalar FP16 to an unsigned integer with
+    /// truncation. A 64-bit destination sets W1.
     Cvttsh2usi,
+    /// VCVTPH2UDQ (NP map 5 79): convert packed FP16 to unsigned dwords.
     Cvtph2udq,
+    /// VCVTPH2UQQ (66 map 5 79): convert packed FP16 to unsigned qwords.
     Cvtph2uqq,
+    /// VCVTSH2USI (F3 map 5 79): convert scalar FP16 to an unsigned integer. A 64-bit
+    /// destination sets W1.
     Cvtsh2usi,
+    /// VCVTTPH2QQ (66 map 5 7A): convert packed FP16 to signed qwords with truncation.
     Cvttph2qq,
+    /// VCVTUDQ2PH (F2 map 5 7A): convert packed unsigned dwords to FP16.
     Cvtudq2ph,
+    /// VCVTUQQ2PH (F2 map 5 7A W1): convert packed unsigned qwords to FP16.
     Cvtuqq2ph,
+    /// VCVTPH2QQ (66 map 5 7B): convert packed FP16 to signed qwords.
     Cvtph2qq,
+    /// VCVTUSI2SH (F3 map 5 7B): convert an unsigned integer to scalar FP16. A 64-bit
+    /// source sets W1.
     Cvtusi2sh,
+    /// VCVTTPH2UW (NP map 5 7C): convert packed FP16 to unsigned words with truncation.
     Cvttph2uw,
+    /// VCVTTPH2W (66 map 5 7C): convert packed FP16 to signed words with truncation.
     Cvttph2w,
+    /// VCVTPH2UW (NP map 5 7D): convert packed FP16 to unsigned words.
     Cvtph2uw,
+    /// VCVTPH2W (66 map 5 7D): convert packed FP16 to signed words.
     Cvtph2w,
+    /// VCVTW2PH (F3 map 5 7D): convert packed signed words to FP16.
     Cvtw2ph,
+    /// VCVTUW2PH (F2 map 5 7D): convert packed unsigned words to FP16.
     Cvtuw2ph,
+    /// VCVTPH2PSX (66 map 6 13): convert packed FP16 to single precision.
     Cvtph2psx,
+    /// VCVTSH2SS (NP map 6 13): convert scalar FP16 to single precision.
     Cvtsh2ss,
+    /// VSCALEFPH (66 map 6 2C): scale packed FP16 values by powers of two from the
+    /// second source.
     Scalefph,
+    /// VSCALEFSH (66 map 6 2D): scalar form of [`Fp16::Scalefph`].
     Scalefsh,
+    /// VGETEXPPH (66 map 6 42): exponents of packed FP16 values, as FP16.
     Getexpph,
+    /// VGETEXPSH (66 map 6 43): scalar form of [`Fp16::Getexpph`].
     Getexpsh,
+    /// VRCPPH (66 map 6 4C): approximate reciprocals of packed FP16 values.
     Rcpph,
+    /// VRCPSH (66 map 6 4D): approximate reciprocal of a scalar FP16 value.
     Rcpsh,
+    /// VRSQRTPH (66 map 6 4E): approximate reciprocal square roots of packed FP16
+    /// values.
     Rsqrtph,
+    /// VRSQRTSH (66 map 6 4F): approximate reciprocal square root of a scalar FP16
+    /// value.
     Rsqrtsh,
+    /// VFMADDCPH (F3 map 6 56): complex multiply-add of packed FP16 pairs.
     Fmaddcph,
+    /// VFCMADDCPH (F2 map 6 56): complex conjugate multiply-add of packed FP16 pairs.
     Fcmaddcph,
+    /// VFMADDCSH (F3 map 6 57): complex multiply-add of the low FP16 pair.
     Fmaddcsh,
+    /// VFCMADDCSH (F2 map 6 57): complex conjugate multiply-add of the low FP16 pair.
     Fcmaddcsh,
+    /// VFMULCPH (F3 map 6 D6): complex multiply of packed FP16 pairs.
     Fmulcph,
+    /// VFCMULCPH (F2 map 6 D6): complex conjugate multiply of packed FP16 pairs.
     Fcmulcph,
+    /// VFMULCSH (F3 map 6 D7): complex multiply of the low FP16 pair.
     Fmulcsh,
+    /// VFCMULCSH (F2 map 6 D7): complex conjugate multiply of the low FP16 pair.
     Fcmulcsh,
+    /// Packed FP16 fused multiply-add such as VFMADD231PH (66 map 6, at the FMA3
+    /// opcode bytes of [`crate::Fma`]).
     FmaPh(FmaOp, FmaOrder),
+    /// Scalar FP16 fused multiply-add such as VFMADD231SH (66 map 6, at the FMA3
+    /// opcode bytes of [`crate::Fma`]). [`FmaOp::AddSub`] and [`FmaOp::SubAdd`]
+    /// return `Error::Operand`.
     FmaSh(FmaOp, FmaOrder),
 }
 
