@@ -381,6 +381,9 @@ impl CompactDecoder {
         // Each mode returns its own head: merging the two inline readers'
         // heads measurably slowed the long-mode scan.
         let p = &self.profile;
+        // The out-of-line readers return a `Brief` in a register, so that
+        // every path meets in registers before the caller stores the summary.
+        let mut error = Error::Invalid;
         if p.mode != 64 {
             if let Some(w) = bytes.first_chunk()
                 && let Some(s) =
@@ -390,19 +393,50 @@ impl CompactDecoder {
             {
                 return Ok(s);
             }
-            return self.other_summary(bytes, ip, position, final_input);
+            return self
+                .other_brief(bytes, ip, position, final_input, &mut error)
+                .summary(ip, position, error);
         }
         if bytes.len() < 16 {
-            return self.other_summary(bytes, ip, position, final_input);
+            return self
+                .other_brief(bytes, ip, position, final_input, &mut error)
+                .summary(ip, position, error);
         }
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
         }
-        self.long_summary(bytes, ip, position, final_input)
+        self.long_brief(bytes, ip, position, final_input, &mut error)
+            .summary(ip, position, error)
+    }
+
+    /// `long_summary` as a `Brief`, with any error in `error`.
+    #[inline(never)]
+    fn long_brief(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+        error: &mut Error,
+    ) -> Brief {
+        Brief::of(self.long_summary(bytes, ip, position, final_input), error)
+    }
+
+    /// `other_summary` as a `Brief`, with any error in `error`.
+    #[inline(never)]
+    fn other_brief(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+        error: &mut Error,
+    ) -> Brief {
+        Brief::of(self.other_summary(bytes, ip, position, final_input), error)
     }
 
     // Complete long-mode windows outside the plain index.
-    #[inline(never)]
+    #[inline(always)]
     fn long_summary(
         &self,
         bytes: &[u8],
@@ -425,7 +459,7 @@ impl CompactDecoder {
     }
 
     // Short inputs and every form outside the plain window readers.
-    #[inline(never)]
+    #[inline(always)]
     fn other_summary(
         &self,
         bytes: &[u8],
@@ -456,6 +490,57 @@ impl CompactDecoder {
             return Ok(view.summary(position));
         }
         Ok(self.replay(bytes, ip, final_input)?.summary(position))
+    }
+}
+
+/// The form, length, flow and availability of a summary in one word, or
+/// `FAILED`. Out-of-line summary readers return it in a register: a
+/// `Summary` returned through memory met the inline heads there, and the
+/// caller's copy then read its narrow fields back with one wide load that
+/// cannot be forwarded from the stores.
+#[derive(Clone, Copy)]
+struct Brief(u64);
+
+impl Brief {
+    const FAILED: Self = Self(u64::MAX);
+
+    /// Pack `s`, or store its error in `error` and return `FAILED`.
+    #[inline(always)]
+    fn of(s: Result<Summary>, error: &mut Error) -> Self {
+        match s {
+            Ok(s) => {
+                debug_assert_eq!(s.advance, s.len as u64);
+                debug_assert!(s.len < 16);
+                Self(
+                    u64::from(s.code)
+                        | (s.len as u64) << 32
+                        | (s.flow as u64) << 40
+                        | u64::from(s.available) << 48,
+                )
+            }
+            Err(e) => {
+                *error = e;
+                Self::FAILED
+            }
+        }
+    }
+
+    /// The summary at `ip` and `position`, or `error` for `FAILED`.
+    #[inline(always)]
+    fn summary(self, ip: u64, position: usize, error: Error) -> Result<Summary> {
+        if self.0 == Self::FAILED.0 {
+            return Err(error);
+        }
+        let len = ((self.0 >> 32) & 0xff) as usize;
+        Ok(Summary {
+            position,
+            ip,
+            len,
+            advance: len as u64,
+            code: self.0 as u32,
+            flow: crate::inst::flow_from((self.0 >> 40) as u32),
+            available: (self.0 >> 48) & 1 != 0,
+        })
     }
 }
 

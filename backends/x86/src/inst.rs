@@ -146,7 +146,7 @@ const fn flow_bits(f: Flow) -> u32 {
     f as u32
 }
 
-const fn flow_from(bits: u32) -> Flow {
+pub(crate) const fn flow_from(bits: u32) -> Flow {
     match bits & 7 {
         0 => Flow::Next,
         1 => Flow::Branch,
