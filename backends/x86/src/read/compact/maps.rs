@@ -819,8 +819,6 @@ impl Head {
             (rm, 0, REG, 0, false, offset + 2)
         } else {
             let q = Fields64 {
-                ext: true,
-                r: self.r,
                 x: self.x,
                 b: self.b,
             };

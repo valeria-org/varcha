@@ -456,12 +456,7 @@ fn fill(view: &CompactInstruction<'_>, cache: Cached, f: forms::Form, w: &[u8; 1
     if f.slots[0] != Slot::Empty {
         let mr = w[(offset + 1) & 15];
         let mut pos = offset + 2;
-        let q = Fields64 {
-            ext: p.ext,
-            r: p.r,
-            x: p.x,
-            b: p.b,
-        };
+        let q = Fields64 { x: p.x, b: p.b };
         for slot in f.slots {
             match slot {
                 Slot::Empty => break,

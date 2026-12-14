@@ -665,12 +665,7 @@ impl Head {
         let layout = self.layout;
         let size = SIZES[((self.code >> 14) & 15) as usize];
         let offset = usize::from(self.offset);
-        let q = Fields64 {
-            ext: rex != 0,
-            r: (rex & 4) << 1,
-            x: (rex & 2) << 2,
-            b: (rex & 1) << 3,
-        };
+        let q = Rex(rex);
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
@@ -873,11 +868,9 @@ fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
     }
 }
 
-/// REX state for one-pass long-mode operands.
+/// The extension bits of an address's index and base fields, 0 or 8.
 #[derive(Clone, Copy)]
 struct Fields64 {
-    ext: bool,
-    r: u8,
     x: u8,
     b: u8,
 }
@@ -943,16 +936,35 @@ fn wide(w: &[u8; 16], at: usize, size: u8) -> (u64, u32) {
     }
 }
 
-impl Fields64 {
+/// The REX byte of a plain long-mode record, or zero. Each operand reads
+/// the bits it needs, so that none of them stays live across the layout
+/// dispatch of the fill.
+#[derive(Clone, Copy)]
+struct Rex(u8);
+
+impl Rex {
+    #[inline(always)]
+    fn fields(self) -> Fields64 {
+        Fields64 {
+            x: (self.0 & 2) << 2,
+            b: (self.0 & 1) << 3,
+        }
+    }
+
+    /// The ModRM reg field as a register of `size` bytes.
     #[inline(always)]
     fn reg(self, mr: u8, size: u8) -> u16 {
-        reg_id(((mr >> 3) & 7) + self.r, size, self.ext)
+        reg_id(((mr >> 3) & 7) | (self.0 & 4) << 1, size, self.0 != 0)
     }
 
     /// The register in the low opcode bits.
     #[inline(always)]
     fn embedded(self, w: &[u8; 16], offset: usize, size: u8) -> u64 {
-        u64::from(reg_id((w[offset & 15] & 7) + self.b, size, self.ext))
+        u64::from(reg_id(
+            (w[offset & 15] & 7) | (self.0 & 1) << 3,
+            size,
+            self.0 != 0,
+        ))
     }
 
     /// ModRM.rm as a register or an address of the mode's width, or a
@@ -972,7 +984,7 @@ impl Fields64 {
         if mr >= 0xc0 {
             return Operand64 {
                 kind: REG,
-                reg: u64::from(reg_id((mr & 7) + self.b, size, self.ext)),
+                reg: u64::from(reg_id((mr & 7) | (self.0 & 1) << 3, size, self.0 != 0)),
                 mem: 0,
                 disp: 0,
                 pcrel: false,
@@ -984,7 +996,7 @@ impl Fields64 {
         let a = if !LONG && addr16 {
             address16(w, pos, mr, width)
         } else {
-            self.address::<LONG>(w, pos, mr, width, 1, next_ip)
+            self.fields().address::<LONG>(w, pos, mr, width, 1, next_ip)
         };
         Operand64 {
             kind: MEM,
@@ -996,7 +1008,9 @@ impl Fields64 {
             end: a.end,
         }
     }
+}
 
+impl Fields64 {
     /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
     /// compressed disp8.
     #[inline(always)]
