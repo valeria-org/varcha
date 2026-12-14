@@ -21,9 +21,7 @@ pub fn reason(mode: u32, code: Code, _v: &OpInfo, d: &Diff) -> Option<&'static s
         "modes" if any(n, &["Bndldx", "Bndstx"]) => "id-mpx-width",
         "modes" | "operand-size" if any(n, &["Nopw", "Nopd"]) => "id-nop-width",
         // Reader decisions reflected by the metadata.
-        "prefix" if n.starts_with("Getsec") => "reader-ignores-66",
         "prefix" if n == "Wbinvd" && varcha == "F2" => "reader-f2-selector",
-        "l" if n.starts_with("VEX_KNC_") && varcha == "LIG" => "reader-knc-lig",
         "lock" if n.starts_with("Cmpxchg486") => "cmpxchg486-lock",
         "cpl0" if n == "Vmcall" => "vmcall-non-root",
         "cpl0" if any(n, &["Rdudbg", "Wrudbg"]) => "udbg-privileged",
@@ -63,7 +61,7 @@ pub fn reason(mode: u32, code: Code, _v: &OpInfo, d: &Diff) -> Option<&'static s
 
 /// Reviewed differences by field and reason. Each count is the number of
 /// mode, iced code and Varcha form pairs with that difference.
-pub const EXPECTED: [(&str, &str, usize); 30] = [
+pub const EXPECTED: [(&str, &str, usize); 28] = [
     ("cpl0", "udbg-privileged", 6),
     ("cpl0", "vmcall-non-root", 3),
     ("cpuid", "cpuid-amd-prefetch", 18),
@@ -81,7 +79,6 @@ pub const EXPECTED: [(&str, &str, usize); 30] = [
     ("cpuid", "cpuid-sgx", 6),
     ("cpuid", "cpuid-svm", 12),
     ("cpuid", "cpuid-unclassified", 12),
-    ("l", "reader-knc-lig", 48),
     ("lock", "cmpxchg486-lock", 6),
     ("modes", "id-branch-width", 185),
     ("modes", "id-mpx-width", 10),
@@ -89,7 +86,6 @@ pub const EXPECTED: [(&str, &str, usize); 30] = [
     ("operand-size", "id-nop-width", 3),
     ("operands", "id-register-memory", 42),
     ("prefix", "reader-f2-selector", 3),
-    ("prefix", "reader-ignores-66", 4),
     ("rounding", "exact-conversion", 12),
     ("rounding", "mvex-immediate-rounding", 8),
     ("rounding", "mvex-undocumented", 3),

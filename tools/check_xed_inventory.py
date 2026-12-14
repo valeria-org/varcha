@@ -34,7 +34,7 @@ SLOTS_SHA = "061036978f8774d1601efb0a58c70af1854ccb1e74cc23e87e02a6387a48646b"
 POOL_SHA = "6ce371fb4cf87c95a67bba6b9c0c17bc41ff2e9a407648721b30194230a942c4"
 ICED_SHA = "dd093db454b8ee05788864004cb300fc25d574f4bd8784bb4f6e7433ad5f16e8"
 GAS_SHA = "e18939cd6aea9d67c7a1a64ac84aaeaed91bb32bc54afb1446b65cbddf6ff060"
-RESULT_SHA = "0cb5bc65d8092a4815d6852ed0413d74cbf8f0d2b076e1d98491dc58024af441"
+RESULT_SHA = "c402d4cab2f7edf6b85e2afa8d0110e9e05d632fdf7f062c726ef4b16cfc85f9"
 
 
 def require(condition, reason):
@@ -328,6 +328,14 @@ def logical(operand):
     return operand
 
 
+def reserved_sae(r):
+    """XED admits EVEX.b on the register form of these two conversions with a
+    fixed 512-bit length. Intel 361050-004 ch. 12 gives them no SAE, so Varcha
+    keeps an unavailable structural record (see DIFFERENCES.psv)."""
+    return (r.iclass in ("VCVTTBF162IBS", "VCVTTBF162IUBS") and "BCRC=1" in r.pattern
+            and "MOD=3" in r.pattern)
+
+
 def inspect(r, mode, chip, h, intel):
     p, selected = profile(mode, r.iform, chip)
     wire = bytes.fromhex(h)
@@ -345,7 +353,7 @@ def inspect(r, mode, chip, h, intel):
     if VECTOR.findall(intel) != VECTOR.findall(text):
         raise ValueError(("vector register order", intel, text))
     legacy_query = conflict and mode != 64
-    if legacy_query or (r.iclass == "REP_MONTMUL" and r.easz == "a16"):
+    if legacy_query or (r.iclass == "REP_MONTMUL" and r.easz == "a16") or reserved_sae(r):
         require(not i.available, "unavailable mode or address size")
         if legacy_query:
             d = i.x86_diagnostics()
@@ -721,7 +729,9 @@ def run(args):
                for m, h, name, n, intel in decoded(xed(args, chip, sorted(literals)))}
     checked = {(m, table[n].iform) for m, n in verified}
     require(named == checked, ("unverified forms", sorted(named - checked)))
-    require(assigned - set(verified) == {(16, 2058), (32, 2058)} and
+    reserved = {(m, n) for m in MODES for n, r in table.items() if reserved_sae(r)}
+    require(len(reserved) == 6, ("reserved EVEX.b slots", sorted(reserved)))
+    require(assigned - set(verified) == {(16, 2058), (32, 2058)} | reserved and
             table[2058].iform == "REP_MONTMUL", "unexpected unavailable slots")
     checks = Counter()
     digest = sha256()
@@ -770,7 +780,7 @@ def run(args):
                     sum(numbers.values()) - numbers["verified"] - numbers["structural"],
                     int((m, name) in strict_forms))
     require(len(strict_forms) == 24262, "unexpected strict policy")
-    require(registers == {"same": 89995, "no-gpr": 38842, "string-accumulator": 401,
+    require(registers == {"same": 89995, "no-gpr": 38836, "string-accumulator": 401,
                           "reserved-nop": 270, "implicit-io": 183, "implicit-system": 57,
                           "ud-width": 40, "segment-source": 32, "mpx-address": 21,
                           "lsl-source": 8, "mpx-index": 4}, ("XED register shape", registers))

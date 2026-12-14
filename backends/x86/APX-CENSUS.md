@@ -18,6 +18,10 @@ The default decoder retains the complete span and target for these forbidden com
 
 The [structural test](tests/apx_promoted.rs) crosses 128 low-map REX2 payloads with 40 prefix sequences. The 5,120 complete inputs include 512 valid encodings, 128 invalid only because of LOCK and 4,480 with another forbidden field or prefix. The test checks APX-disabled profiles, legacy AAD boundaries, compact summaries, offsets, diagnostics and the eight incomplete target lengths. These checks are independent of the XED pattern count.
 
+## EVEX.B4 with a vector register
+
+[APX](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf) repurposes EVEX P0 bit 3 as B4, the fifth bit of a general-purpose ModRM.rm or SIB base. A vector register in ModRM.rm keeps its fifth bit in EVEX.X, as in AVX-512, so B4 does not select it. Varcha ignores B4 for these registers and keeps the form available. The pinned XED kit agrees: `62 F9 6C 48 58 CB` decodes as `vaddps zmm1, zmm2, zmm3`, the same as without B4, and `62 B9 6C 48 58 CB` as `vaddps zmm1, zmm2, zmm19`. LLVM 21 reads the first as `zmm19` and the second as a mask register. The differential fuzzer records this as `llvm-lacks-apx-evex-form`.
+
 ## Family counts
 
 | Family | Classes | Forms | Patterns | Patterns hit by XED | XED examples | LLVM additions |

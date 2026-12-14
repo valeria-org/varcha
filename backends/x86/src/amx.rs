@@ -171,7 +171,9 @@ impl AmxOp {
         Self::ALL.into_iter().find(|&x| x as u16 == key)
     }
 
-    /// True for the seven tile-memory operations promoted by APX.
+    /// True for the tile-memory operations promoted by APX: the seven
+    /// current forms and the eight historical AMX-TRANSPOSE pair loads,
+    /// EVEX map 2 6E/6F and map 5 F8/F9 (LLVM 21 `T2RPNTLVW*_EVEX`).
     pub const fn supports_evex(self) -> bool {
         matches!(
             self,
@@ -182,6 +184,14 @@ impl AmxOp {
                 | Tileloaddrs
                 | Tileloaddrst1
                 | Tilestored
+                | T2rpntlvwz0
+                | T2rpntlvwz0t1
+                | T2rpntlvwz1
+                | T2rpntlvwz1t1
+                | T2rpntlvwz0rs
+                | T2rpntlvwz0rst1
+                | T2rpntlvwz1rs
+                | T2rpntlvwz1rst1
         )
     }
 

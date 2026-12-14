@@ -48,7 +48,7 @@ Queries ignore the CPU features of the profile and keep its dialect switches. MP
 |---|---:|---:|---:|---:|---:|
 | 16 | 4,498 | 4,595 | 4,210 | 3,911 | 0 |
 | 32 | 4,498 | 4,594 | 4,209 | 3,911 | 0 |
-| 64 | 7,853 | 8,213 | 7,474 | 7,011 | 0 |
+| 64 | 7,861 | 8,221 | 7,472 | 7,019 | 0 |
 
 Two encoder-only IDs were found and are now rejected by validation: PAUSE with REX2, which the reader treats as unsupported, and the long-mode LOCK form of MOV CR8, which the reader gives the REX.R form ID.
 
@@ -68,10 +68,10 @@ Add `--details` to print one tab-separated line per difference with both notatio
 |---|---:|
 | iced codes with a positive row | 4,915 of 4,936 |
 | Mode, code and form pairs | 13,176 |
-| Identical in every compared field | 12,317 |
-| With reviewed differences only | 856 |
+| Identical in every compared field | 12,369 |
+| With reviewed differences only | 804 |
 | Without metadata (MONTMUL with 16-bit or 64-bit addressing, structural only) | 3 |
-| Identical opcode strings | 12,554 |
+| Identical opcode strings | 12,558 |
 | Identical instruction strings | 10,953 |
 
 The 21 codes without a row are INVALID, the four data directives, Zero_bytes, POP CS, which Varcha decodes only in the [early 16-bit dialect](EARLY.md), and the 14 WAIT-prefixed x87 aliases, which Varcha represents as two instructions. Encoding, map, opcode bytes, ModRM group, W, address size, broadcast, masking, zeroing, BND, REP, REPNE, XACQUIRE and XRELEASE agree on every pair. W and L are compared for VEX, EVEX, XOP and MVEX. A legacy REX.W is compared as operand size 64. The instruction strings follow the same conventions but are not compared field by field.
@@ -86,9 +86,7 @@ Counts are mode, code and form pairs.
 | modes | id-mpx-width | 10 | BNDLDX and BNDSTX have 32- and 64-bit IDs, matching XED's `BND32` and `BND64` forms. |
 | modes, operand size | id-nop-width | 3 + 3 | Bare 90 keeps its width-independent ID. An explicit 66 90 has the selected width in 16-bit code and another ID in 32- and 64-bit code. See [ENCODER.md](ENCODER.md#pinned-results). |
 | operands | id-register-memory | 42 | VEX VBROADCASTSS and VBROADCASTSD have one Varcha ID for both sources, iced two codes. KMOV has separate Varcha register and memory IDs, iced one code. |
-| prefix | reader-ignores-66 | 4 | Varcha's reader, including strict validation, accepts 66 on GETSEC without changing the form. iced marks it NP. Reported for the decoder audit. |
-| prefix | reader-f2-selector | 3 | F2 0F 09 has its own form ID, parallel to F3 0F 09. iced decodes it as WBINVD. |
-| l | reader-knc-lig | 48 | Varcha's Knights Corner reader ignores VEX.L on these VEX forms. iced requires L0. Reported for the decoder audit. |
+| prefix | reader-f2-selector | 3 | F2 0F 09 has its own form ID, parallel to F3 0F 09. iced and XED decode it as WBINVD. See [the decoder audit](#decoder-audit). |
 | lock | cmpxchg486-lock | 6 | The early 486 CMPXCHG opcodes take LOCK like CMPXCHG. iced forbids it. |
 | cpl0 | vmcall-non-root | 3 | VMCALL in VMX non-root operation exits at any CPL. Varcha reports CPL 0 only when every state requires it. |
 | cpl0 | udbg-privileged | 6 | RDUDBG and WRUDBG carry iced's own `priv` annotation, which Varcha uses as CPL 0. iced's `must_be_cpl0` is false. See [HISTORICAL.md](HISTORICAL.md). |
@@ -112,6 +110,14 @@ Counts are mode, code and form pairs.
 | cpuid | cpuid-ptwrite | 4 | PTWRITE also tests Intel PT. |
 
 Nothing remains open. A new difference outside these reasons fails the client.
+
+## Decoder audit
+
+The comparison raised three questions for the decoder. Each answer below has been checked against the pinned XED kit through [its adapter](../../tools/xed_inventory.c), iced's tables and Intel's documentation.
+
+* **GETSEC with 66.** The SDM lists GETSEC as NP 0F 37. XED's pattern is `0x0F 0x37 no_refining_prefix norex2_prefix`, and `no_refining_prefix` means `REP=0 OSZ=0`, so XED has no decode of `66 0F 37` in any mode. iced marks the opcode NP. The reader accepted 66 silently. It now keeps the structural record with `INVALID_ENCODING`, unavailable with an invalid-opcode fault, and strict decoding returns `Invalid`. Checked encoding refuses the record. The [system test](tests/system.rs) covers all three modes. F2 and F3 0F 37 already returned `Unsupported`. The Cyrix `WRSHR` reading of `66 0F 37` is unchanged. The four `reader-ignores-66` pairs are gone.
+* **Knights Corner VEX.L.** The reader already marks VEX.L=1 on the KNC VEX forms as a reserved field: the record is unavailable and strict decoding rejects it, matching iced's `VEX.128` (L0) table entries. `op_info` reported `LIG` only because the L=1 variant keeps the same form ID. Its probe now ignores a variant with that reserved KNC field, so the 48 `reader-knc-lig` pairs report L0 and match iced.
+* **F2 0F 09.** Both references read it as WBINVD with an ignored prefix: iced's `Wbinvd` and XED's `WBINVD` IFORM (`0x0F 0x09 WBNOINVD=1 REP!=3`). The SDM defines only `0F 09` (WBINVD) and `F3 0F 09` (WBNOINVD). Varcha decodes the same WBINVD operation, operands, effects and availability, but keeps a separate form ID whose canonical encoding retains F2, just as F3 0F 09 keeps its own WBNOINVD ID. Form IDs are append-only, and the operation-level fields agree, so the three pairs remain a reviewed difference of form identity.
 
 ## Limits
 

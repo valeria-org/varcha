@@ -317,3 +317,50 @@ fn llvm_x86_files_avx10_v2() {
         assert_eq!(count, total, "{file}");
     }
 }
+
+// EVEX.b on the register form of the truncating BF16 conversions. XED's
+// pinned patterns admit it with a fixed 512-bit length. Intel 361050-004
+// gives these conversions no SAE and LLVM 21 rejects them, as for the
+// non-truncating VCVTBF162IBS. The default decoder keeps the structural
+// ZMM record unavailable, and strict decoding rejects it. Reproducer from
+// fuzz/regressions/x86-64-diff_llvm-vcvttbf162iubs_len7_reject-2e62657ffa6ae8.repro.
+#[test]
+fn truncating_bf16_register_b_is_reserved() {
+    for mode in [16, 32, 64] {
+        let strict = profile(mode);
+        let p = strict.with_options(0);
+        for (raw, name) in [
+            (&[0x62, 0xf5, 0x7f, 0x18, 0x68, 0xd3][..], "vcvttbf162ibs"),
+            (&[0x62, 0xf5, 0x7f, 0x18, 0x6a, 0xd3], "vcvttbf162iubs"),
+            (&[0x62, 0xf5, 0x7f, 0x78, 0x6a, 0xd3], "vcvttbf162iubs"),
+        ] {
+            assert_eq!(
+                decode_fields(strict, raw, 0, true).map(|x| x.0.code),
+                Err(varcha_core::Error::Invalid)
+            );
+            let (i, _) = decode_fields(p, raw, 0, true).unwrap();
+            assert_eq!((i.mnemonic, i.bytes, width(&i)), (name, raw, 512));
+            assert!(!i.available);
+            assert_ne!(i.modifiers & INVALID_ENCODING, 0);
+            assert_eq!(evex_options(&i).unwrap().rounding, None);
+            let d = diagnostics(&i, None).unwrap();
+            assert!(d.invalid_operand);
+            assert_eq!(d.fault, Some(Exception::InvalidOpcode));
+            #[cfg(feature = "encode")]
+            assert_eq!(encode(&i, 0, &mut [0; 15]), Err(Error::Profile));
+            // The same form without EVEX.b and with L'L=10 is the legal one.
+            let mut legal = raw.to_vec();
+            legal[3] = (legal[3] & !0x70) | 0x40;
+            let (j, _) = decode_fields(strict, &legal, 0, true).unwrap();
+            assert!(j.available);
+            assert_eq!((j.code, j.operands()), (i.code, i.operands()));
+        }
+        if mode == 64 {
+            let raw = [0x2e, 0x62, 0x65, 0x7f, 0xfa, 0x6a, 0xe8];
+            assert!(decode_fields(strict, &raw, 0, true).is_err());
+            let (i, _) = decode_fields(p, &raw, 0, true).unwrap();
+            assert_eq!(i.mnemonic, "vcvttbf162iubs");
+            assert!(!i.available);
+        }
+    }
+}

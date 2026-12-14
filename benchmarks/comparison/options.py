@@ -107,15 +107,34 @@ def inventory(directory):
     return rows
 
 
+LEDGER = Path(__file__).resolve().parents[2] / "backends/x86/DIFFERENCES.psv"
+
+
+def ledger():
+    """Reviewed iced categories from the single x86 difference ledger."""
+    rows = {}
+    with LEDGER.open(encoding="utf-8") as f:
+        for row in csv.DictReader(f, delimiter="|"):
+            if row["source"] == "iced-decoder":
+                counts = list(map(int, row["counts"].split("/")))
+                rows[row["id"]] = (row["kind"], dict(zip((16, 32, 64), counts)))
+    return rows
+
+
 def compare_checker(text, rows):
     """Check all per-mode partitions against a supplied check_decoder run."""
+    reviewed = ledger()
     # These differences are outside the valid_* and invalid_* partitions.
     vendor = {int(m): int(n) for m, n in re.findall(
         r"^(16|32|64): Zhaoxin SM2 differences=(\d+)", text, re.MULTILINE)}
     mpx = {int(m): int(n) for m, n in re.findall(
         r"^(16|32|64): MPX Rows .*rex_differences: (\d+)", text, re.MULTILINE)}
-    if vendor != {16: 3, 32: 2, 64: 3} or mpx != {16: 0, 32: 0, 64: 12}:
+    if vendor != reviewed["iced-zhaoxin-sm2"][1] or mpx != reviewed["iced-mpx-reserved-bnd"][1]:
         raise ValueError(f"unexpected separate SM2 or MPX counts {vendor} {mpx}")
+    printed = {m[0]: tuple(map(int, m[1:])) for m in re.findall(
+        r"^ledger iced-decoder (\S+) \[(\d+), (\d+), (\d+)\]", text, re.MULTILINE)}
+    if printed != {k: tuple(v[1].values()) for k, v in reviewed.items()}:
+        raise ValueError(f"check_decoder categories differ from {LEDGER.name}: {printed}")
     relaxed = {int(m): (int(n), int(u)) for m, n, u in re.findall(
         r"^(16|32|64): NoInvalidCheck matched=(\d+) unavailable=(\d+)", text, re.MULTILINE)}
     for mode in COUNTS:
@@ -149,8 +168,9 @@ def compare_checker(text, rows):
         if any(values[k] for k in ("valid_unsupported", "valid_rejected", "valid_mismatch",
                                    "invalid_unsupported", "invalid_accepted")):
             raise ValueError(f"unexpected checker discrepancy in {line}")
+        errors = sum(c[mode] for kind, c in reviewed.values() if kind == "error-class")
         if (values["valid_iced_rc_difference"], values["invalid_wrong_error"]) != (
-                16, 23 if mode == 64 else 5):
+                reviewed["iced-exact-conversion-rounding"][1][mode], errors):
             raise ValueError(f"known difference counts changed in {line}")
         found.add(mode)
     if found != set(COUNTS):
