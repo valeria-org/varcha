@@ -42,6 +42,10 @@ The timing arguments are the input folder, rounds and the minimum instructions p
 
 The `compact+name` and `compact+flow` jobs of the first version were dropped.
 
+Since the fifth round, the gate jobs `summary`, `inst-next` and `iced` run in one function per mode with the mode as a constant, as a loop over code of a known mode would, so that one mode's code no longer moves another mode's frame and register allocation. The other jobs keep one function for all modes.
+
+[`src/bin/shapes.rs`](src/bin/shapes.rs) times `inst-next`, `summary` and `iced` on one repeated instruction per hexadecimal argument, or on a saved stream with `@FILE` or its first bytes with `@FILE:BYTES`: `shapes MODE HEX...`. Under a debugger it also counts instructions (see the fifth round).
+
 ## 14 December 2026
 
 Windows x64, Intel Core i5-9600KF, rustc 1.100.1, one codegen unit, seven rounds. The process ran at high priority, pinned to one core with `start /high /affinity 0x20`. Other build jobs ran on the remaining cores. Within each cell, the spread between minimum and maximum stayed within about 2%.
@@ -722,3 +726,222 @@ In legacy modes the REX byte is zero and both versions fold to the same operatio
 | One shared ModRM arm whose operand order, second register and immediate come from a shape table | 0.5 to 2.6 ns slower on twelve streams, mixed 0.4 and branch16/32 0.6 faster |
 
 Two stubs located the costs. With the plain fill replaced by a record of only the code and length, `inst-next` fell to the summary's time (mixed 12.6 → 7.2 ns, address16 15.0 → 8.9): before this round the fill alone cost as much as recognition. With the memory operand stubbed as a register, mixed fell 1.2 ns and address16 3.7 ns.
+
+## Fifth round
+
+Same host, compiler and inputs, at high priority on core 3 (`/affinity 0x08`) while other owners built, tested and fuzzed on the remaining cores. The vector and 16/32-bit streams come from the prepared corpus as before. Cells are the median of the runs' medians in ns per instruction, from alternating runs of three rounds, three pairs unless noted.
+
+### Method
+
+Two observations shaped this round. First, the record loops run at close to four instructions per cycle, the issue width of this core: on `mixed` the start of the round executed 159.8 instructions per record in 10.1 ns. Time per record therefore follows the number of executed instructions, and that number can be counted exactly. Under `cdb`, `wt` over one pass of a stream through the `shapes` binary reports every executed instruction, callees included, without any timing noise:
+
+```text
+cdb -c "bp shapes!shapes::inst_next::long; g; wt -l 1; q" target\...\shapes.exe 64 @target\inputs\mixed.bin
+```
+
+Single-stepping one record of a repeated shape (`t` with `.prompt_allow -reg +dis`) lists the path itself, with every spill and taken jump. Each change below was first judged by these counts and then timed.
+
+Second, placement moves timings by up to 1 ns with byte-identical or nearly identical loop code. On this Skylake core a jump that crosses or ends on a 32-byte boundary keeps its 32-byte window out of the decoded-instruction cache. Traced in the benchmark binary, the long-mode summary loop had one such window on the hot path of a repeated `48 89 c3` at the start of the round and three after steps 26 to 28, which made it 0.3 to 0.5 ns slower with three fewer instructions; in builds with `-x86-branches-within-32B-boundaries` the summary change of step 28 was 0.2 ns faster. Since functions follow each other in the binary, a change to one loop also moves the next: step 29's last part, a long-mode-only change, made the unchanged 16/32-bit records 0.4 to 0.9 ns slower. Aligned-branch builds served as a cross-check where an ordinary pairing contradicted the counts. All tables use ordinary builds.
+
+### Standing after the fifth round
+
+Three alternating runs of the round's starting tree (`051f108`) and the final tree (`afd649b`, merged with main at `08b0346`), three rounds each, both in the per-mode benchmark of step 25; a third binary, the starting tree in the benchmark as it was, ran in the same alternation. Each cell is the median of the three runs' medians in ns per instruction. iced and yaxpeax are from the final binary.
+
+| Stream | iced | yaxpeax | inst-next | summary | compact | full |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 8.50 | 9.18 | 9.99 → 9.04 | 6.28 → 6.52 | 9.36 → 8.54 | 73.13 → 72.69 |
+| backend | 15.21 | 17.33 | 15.91 → 14.86 | 9.47 → 9.37 | 13.49 → 13.33 | 83.27 → 80.56 |
+| cpp | 10.98 | 12.99 | 12.53 → 11.30 | 8.28 → 8.33 | 11.27 → 10.98 | 74.69 → 75.16 |
+| holdout | 15.29 | 17.46 | 15.96 → 14.84 | 9.21 → 9.18 | 13.06 → 12.45 | 79.33 → 79.07 |
+| sse | 12.43 | 13.48 | 12.88 → 11.39 | 7.75 → 7.93 | 12.31 → 12.02 | 105.65 → 105.34 |
+| avx | 13.23 | 17.27 | 15.30 → 13.62 | 9.36 → 9.32 | 15.86 → 15.70 | 129.77 → 130.34 |
+| evex | 13.71 | 22.67 | 16.63 → 15.02 | 10.10 → 10.08 | 22.59 → 21.63 | 134.80 → 137.03 |
+| address16 | 9.84 | 15.00 | 11.84 → 9.07 | 6.57 → 5.17 | 10.65 → 10.16 | 87.92 → 88.63 |
+| arithmetic16 | 10.63 | 14.13 | 11.37 → 10.34 | 7.91 → 6.89 | 12.51 → 11.31 | 95.88 → 94.19 |
+| branch16 | 9.28 | 13.01 | 9.36 → 8.32 | 6.22 → 5.38 | 10.00 → 9.82 | 78.51 → 78.02 |
+| compiler16 | 11.42 | 11.45 | 10.55 → 8.57 | 6.66 → 5.53 | 10.59 → 10.17 | 86.12 → 84.97 |
+| address32 | 8.50 | 13.85 | 11.12 → 8.06 | 5.41 → 5.29 | 9.41 → 8.62 | 87.22 → 87.20 |
+| arithmetic32 | 10.33 | 13.91 | 12.72 → 10.75 | 8.21 → 7.50 | 12.69 → 11.51 | 94.92 → 93.64 |
+| branch32 | 9.87 | 11.35 | 9.04 → 8.30 | 6.49 → 5.56 | 10.08 → 9.73 | 79.77 → 77.59 |
+| compiler32 | 7.34 | 9.51 | 8.61 → 7.59 | 5.02 → 4.52 | 8.83 → 8.95 | 80.92 → 80.00 |
+
+In the starting benchmark the starting tree measured `inst-next` at 10.12 (mixed), 16.43 (backend), 13.06 (cpp), 16.33 (holdout), 12.76 (sse), 15.13 (avx), 16.92 (evex), 12.41 (address16), 11.80 (arithmetic16), 9.14 (branch16), 10.72 (compiler16), 11.85 (address32), 13.02 (arithmetic32), 9.45 (branch32) and 9.49 ns (compiler32), as in the fourth round's standing.
+
+Operand access in the same run:
+
+| Stream | iced+ops | inst+access | inst+kinds | inst+ops | stream | inst+name |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 9.90 | 18.98 → 17.90 | 14.90 → 12.95 | 17.64 → 17.31 | 12.45 → 10.19 | 12.90 → 11.59 |
+| backend | 16.74 | 25.29 → 24.28 | 21.17 → 19.25 | 22.97 → 22.29 | 17.51 → 15.78 | 19.89 → 19.15 |
+| cpp | 12.58 | 21.78 → 21.00 | 17.41 → 15.70 | 20.06 → 19.08 | 14.86 → 12.33 | 16.66 → 15.37 |
+| holdout | 16.85 | 25.21 → 24.19 | 20.81 → 19.36 | 22.92 → 22.07 | 17.66 → 15.87 | 20.25 → 19.23 |
+| sse | 13.89 | 23.39 → 22.06 | 18.43 → 15.81 | 20.76 → 19.96 | 15.11 → 12.83 | 24.37 → 22.72 |
+| avx | 14.81 | 27.70 → 25.93 | 21.42 → 18.56 | 24.42 → 22.94 | 17.17 → 14.85 | 29.42 → 27.55 |
+| evex | 15.87 | 28.82 → 27.54 | 22.60 → 19.68 | 25.77 → 23.83 | 18.62 → 16.01 | 33.82 → 32.56 |
+| address16 | 11.81 | 23.25 → 21.20 | 18.30 → 15.41 | 20.49 → 18.29 | 14.41 → 11.09 | 15.85 → 13.69 |
+| arithmetic16 | 12.05 | 22.36 → 22.19 | 17.38 → 15.59 | 19.46 → 18.22 | 13.36 → 11.44 | 16.56 → 15.52 |
+| branch16 | 10.57 | 15.72 → 15.42 | 14.02 → 12.26 | 16.14 → 14.77 | 10.97 → 9.55 | 13.83 → 12.34 |
+| compiler16 | 13.08 | 20.03 → 18.82 | 16.36 → 13.77 | 19.17 → 16.56 | 12.83 → 10.41 | 15.71 → 13.87 |
+| address32 | 10.79 | 21.93 → 20.12 | 17.66 → 14.80 | 19.06 → 16.79 | 13.04 → 10.11 | 14.24 → 11.89 |
+| arithmetic32 | 11.77 | 23.27 → 22.29 | 18.09 → 16.04 | 20.78 → 19.22 | 14.59 → 12.09 | 17.58 → 16.37 |
+| branch32 | 11.16 | 15.73 → 15.28 | 13.95 → 12.58 | 16.37 → 14.84 | 10.86 → 9.45 | 13.77 → 12.25 |
+| compiler32 | 8.88 | 16.51 → 15.81 | 14.49 → 12.07 | 17.07 → 15.48 | 10.89 → 10.07 | 14.36 → 12.01 |
+
+Gate C1 compares `inst-next` with the faster engine. It passes on nine streams: backend (0.98), holdout (0.97), sse (0.92), address16 (0.92), arithmetic16 (0.97), branch16 (0.90), compiler16 (0.75 against iced), address32 (0.95) and branch32 (0.84). cpp and avx are at 1.03, compiler32 1.03, arithmetic32 1.04, mixed 1.06 and evex 1.10. Gate C2, `x86::Inst` at most 1.25 times iced, passes on all fifteen streams, at most 1.10 (evex). Gate C3, `summary` at most 0.8 times iced, passes on all fifteen at 0.48 to 0.77: mixed 0.77, cpp 0.76, evex 0.74 and arithmetic32 0.73 are the nearest. The long-mode summaries are where they started, between −0.1 and +0.25 ns, while their instruction counts fell by three to five per record; their placement moved as described under Method. As before, iced moves by up to 0.5 ns between binaries with identical code (cpp 10.91 to 11.42 across the three binaries here), and placement moves Varcha's loops by as much, so the mixed, cpp, avx and compiler32 C1 misses and the backend and holdout passes sit within that band.
+
+The general decoder (`full`) moved by −3.3 to +1.7%. The access jobs keep one function for all modes, so their 16/32-bit loops lack the constant mode of `inst-next`: `stream`, the facade record cursor, is within 1.5 ns of `inst-next` in long mode and 2.5 ns in the 16/32-bit modes. `inst+kinds` gained 1.4 to 2.9 ns, `inst+access` 0.2 to 2.1 ns and `inst+name` 0.7 to 2.4 ns.
+
+Code size: the `inst-next` loops are 5,582 bytes for long mode (216-byte frame), 7,975 for 32-bit (232) and 8,100 for 16-bit (216), against 7,212 (248), 10,910 (296) and 11,375 (296) at the start in the per-mode benchmark. The `summary` loops are 959 (long mode, 168), 3,154 (32-bit, 200) and 3,033 bytes (16-bit, 200), against 980, 2,979 and 2,685. `extended_inst` is 7,194 bytes with a 152-byte frame (7,558 and 152), `other_inst` 11,913 bytes with 200 (14,650 and 232) and `long_brief` 5,114 bytes (5,433). The address tables add 28 KB of `.rdata`, the register row tables are the same 1 KB as before in a different order, and the vector register tables add 0.75 KB. `x86::Inst` stays at 48 bytes.
+
+The checks all pass on the final tree: `check` (24,598,108 matching records and 10,920,004 matching errors, 0 mismatches), the tests of `varcha-x86` and `varcha` with all features, clippy and rustdoc with warnings denied, the release walks `effects_ledger`, `form_identity` and `x86_assembly_ledger`, `format_equal` against a baseline listed from the starting tree's sources (523,962 decodes and 494,838 packed records, byte-identical), and the effects digest against the starting tree (15,990,766 records, 0 differ; 15,660,814 packed records equal to the general queries).
+
+### Instructions per record
+
+Executed instructions per record over one pass, from `cdb` `wt` on the `shapes` binary, at the start of the round and at its end. The large streams are represented by their first 6,000 bytes.
+
+| Stream | inst-next | summary |
+|---|---:|---:|
+| mixed | 159.8 → 143.0 | 92.6 → 87.5 |
+| backend | 168.3 → 152.2 | 100.4 → 95.6 |
+| cpp | 171.1 → 151.1 | 93.7 → 88.8 |
+| holdout | 162.2 → 145.8 | 93.1 → 88.0 |
+| sse | 206.4 → 185.3 | 121.3 → 118.4 |
+| avx | 254.3 → 225.8 | 156.2 → 151.0 |
+| evex | 270.3 → 241.7 | 167.8 → 162.9 |
+| address16 | 231.3 → 175.8 | 110.2 → 96.6 |
+| arithmetic16 | 199.6 → 171.0 | 116.2 → 107.4 |
+| branch16 | 181.9 → 155.5 | 101.6 → 94.2 |
+| compiler16 | 190.3 → 154.4 | 108.1 → 97.1 |
+| address32 | 217.4 → 161.2 | 92.4 → 82.1 |
+| arithmetic32 | 222.1 → 182.2 | 130.2 → 116.0 |
+| branch32 | 179.2 → 158.0 | 108.0 → 93.8 |
+| compiler32 | 145.6 → 118.9 | 73.0 → 68.0 |
+
+### 25. Gate loops per mode
+
+`summary`, `inst-next` and `iced` run in one function per mode with the mode as a constant. Before, one function per job held the loops of every mode, unswitched by the compiler on mode 64 only, so the 16- and 32-bit loop shared one copy and both shared the long-mode loop's frame. iced's loop takes its bitness at run time in both versions and moved within ±0.3 ns. Paired with the parent:
+
+| Stream | inst-next | summary |
+|---|---:|---:|
+| mixed | 9.91 → 9.80 | 6.42 → 6.30 |
+| backend | 16.27 → 15.71 | 9.44 → 9.42 |
+| cpp | 12.80 → 12.45 | 8.15 → 8.07 |
+| holdout | 16.24 → 15.70 | 9.22 → 9.15 |
+| sse | 12.69 → 12.65 | 7.93 → 7.84 |
+| avx | 15.09 → 15.13 | 9.62 → 9.26 |
+| evex | 16.49 → 16.30 | 10.27 → 10.19 |
+| address16 | 12.13 → 11.87 | 6.39 → 6.41 |
+| arithmetic16 | 11.72 → 11.13 | 7.95 → 7.88 |
+| branch16 | 9.04 → 9.31 | 6.35 → 6.20 |
+| compiler16 | 10.71 → 10.46 | 6.77 → 6.74 |
+| address32 | 11.80 → 11.03 | 5.24 → 5.38 |
+| arithmetic32 | 12.78 → 12.71 | 8.04 → 8.24 |
+| branch32 | 9.33 → 8.99 | 6.38 → 6.39 |
+| compiler32 | 9.25 → 8.61 | 5.13 → 5.03 |
+
+A version with one function for long mode and one for the 16- and 32-bit modes, with the mode still read at run time in the latter, gave long mode the same gain and moved the 16/32-bit records by −0.4 to +0.4 ns: their gain comes from a constant mode. The library cannot give a runtime-mode caller that loop (see the rejected attempts), so the standing tables use the per-mode loops for every column. The `inst-next` loops are 7,212 bytes (long mode, 248-byte frame), 10,910 (32-bit, 296) and 11,375 (16-bit, 296).
+
+### 26. Memory operands from ModRM and SIB tables
+
+A 16- or 32-bit memory operand took about 3 ns of a record: with the address stubbed to a constant, address32 fell from 11.1 to 7.9 ns and address16 from 11.9 to 9.6. The fill decoded it with branches on SIB presence, the index field, the displacement kind and the missing base. `legacy_address` now reads one entry of `MODRM16` or `MODRM32` by ModRM, and for a SIB one entry of `SIB32` by `(mod == 0) << 8 | SIB`: the base, index and scale bits of the register word, already in place, and the displacement kind. `long_address` does the same for plain long-mode records with `MODRM64` by `REX.B << 8 | ModRM` and `SIB64` by REX.X, REX.B, `mod == 0` and SIB, including RIP-relative targets. A test compares the tables with the arithmetic readers, which the vector readers kept, for every ModRM, SIB and REX value. Paired, 16/32-bit tables alone:
+
+| Stream | inst-next | instructions per record |
+|---|---:|---:|
+| address16 | 12.03 → 11.41 | 231.3 → 211.8 |
+| arithmetic16 | 11.75 → 10.86 | 199.6 → 191.7 |
+| compiler16 | 10.56 → 9.77 | 190.3 → 179.1 |
+| address32 | 11.23 → 10.72 | 217.4 → 196.9 |
+| arithmetic32 | 13.34 → 12.12 | 222.1 → 202.4 |
+| compiler32 | 8.77 → 8.73 | 145.6 → 141.3 |
+
+The 32-bit loop shrinks from 10,910 to 8,252 bytes and its frame from 296 to 280 bytes. The long-mode tables brought a repeated `48 8b 44 24 20` from 204 to 191 instructions. The tables take 2 KB each (`MODRM16`, `MODRM32`), 4 KB each (`MODRM64`, `SIB32`) and 16 KB (`SIB64`) of `.rdata`, of which a record touches one or two lines.
+
+### 27. Register IDs from one table row per size tag
+
+Each register looked up `REG_IDS[size << 5 | ext << 4 | index]`, and the compiler rebuilt the row address from the size and the REX presence for every register. A register r/m operand was placed with `reg << o.next`, a shift by a variable that this core executes as three micro-operations. `REG_IDS` is now a table of 16-entry rows, indexed by the form ID's size tag and REX bit 6, which is set in every REX byte; integer sizes are their own tags, so the fill reads `SIZES` only for a memory width. The r/m reader takes the registers before and after it and places them with constant shifts in each case. Steps 27 and 28 together (`ac77a9d`, `dda1477`, the long-mode tables of step 26 included) took mixed from 159.8 to 145.0 instructions per record, the first 6,000 bytes of cpp from 171.1 to 153.0 and compiler32 from 141.3 to 128.7. A first version that indexed the flat table with a row offset was slower (see the rejected attempts).
+
+### 28. Smaller long-mode and legacy heads
+
+* Long-mode 82, an alias of 80 outside long mode, is a miss in the shared plain cache, and the 16/32-bit reader takes its group from a separate entry. The long-mode heads lost the availability test for it, 5 instructions per record; the general reader keeps the unavailable or rejected form, as for every other miss.
+* The 16/32-bit prefix table marks 40 to 4F, 63, 0F and 82 as special opcode bytes, so that an ordinary byte costs one test of the entry the prefix scan loaded anyway instead of three compares: compiler32 139.5 → 135.8, address32 190.8 → 187.1 instructions. In aligned-branch builds address16 −0.77, compiler16 −0.5 and compiler32 −0.8 ns; in the ordinary pairing address32 was 1.2 ns slower from placement.
+* The plain heads pass the byte after the opcode unconditionally instead of selecting zero for layouts without ModRM, which saved a select and a spill: mixed 150.1 → 146.6.
+
+Paired with the start of the round after these steps (`dda1477`):
+
+| Stream | inst-next | summary |
+|---|---:|---:|
+| mixed | 10.00 → 8.66 | 6.34 → 6.71 |
+| backend | 15.97 → 14.99 | 9.52 → 9.72 |
+| cpp | 12.64 → 11.75 | 8.15 → 8.47 |
+| holdout | 16.05 → 14.92 | 9.35 → 9.55 |
+| sse | 12.72 → 11.89 | 7.85 → 8.09 |
+| avx | 15.45 → 14.66 | 9.41 → 9.21 |
+| evex | 16.75 → 15.77 | 10.19 → 10.22 |
+| address16 | 11.94 → 9.87 | 6.55 → 6.77 |
+| arithmetic16 | 11.26 → 10.49 | 7.91 → 7.80 |
+| branch16 | 9.33 → 8.26 | 6.19 → 6.38 |
+| compiler16 | 10.52 → 9.20 | 6.64 → 6.77 |
+| address32 | 10.96 → 10.57 | 5.37 → 5.83 |
+| arithmetic32 | 12.67 → 12.31 | 8.17 → 8.32 |
+| branch32 | 9.01 → 9.09 | 6.39 → 6.59 |
+| compiler32 | 8.54 → 8.21 | 5.04 → 5.29 |
+
+The summaries were 0.2 to 0.5 ns slower with fewer instructions: their loops had three affected 32-byte windows instead of one (see Method).
+
+### 29. Table metadata in the register slots, and the legacy head's ModRM byte
+
+* The address table entries keep the displacement kind, the SIB flag and the SIB table row below the base slot, where a memory operand's word holds its register operands, so that one sign-extended 32-bit mask clears them and the kind is the entry's low bits. The SIB row needs no shift of its own.
+* The merged 16/32-bit head returns the ModRM byte it read. The fill read it again from the merged offset, six instructions on every record.
+* A 16/32-bit plain head never has an invalid LOCK (the reader leaves those to the general reader), so its fill skips that test.
+* A bare NOP outside long mode, whose width does not follow the operand size, takes its own cache entry, so that no other head compares its opcode with 90.
+* The long-mode head reads ModRM once for a group lookup.
+
+| Stream | inst-next |
+|---|---:|
+| address16 | 9.91 → 8.83 |
+| arithmetic16 | 10.86 → 9.89 |
+| compiler16 | 9.16 → 8.58 |
+| address32 | 10.78 → 8.27 |
+| arithmetic32 | 12.23 → 11.08 |
+| branch32 | 9.10 → 8.36 |
+| compiler32 | 8.32 → 7.81 |
+
+address32 went from 180.6 to 161.2 instructions per record and compiler32 from 128.7 to 118.9, of which the ModRM byte from the head took 12 and 8. The 16/32-bit summaries were 1.2 to 1.7 ns faster in the same pairing, largely from placement. The group change alone took mixed from 146.1 to 143.0 instructions and paired at mixed −0.19, backend −0.47 and cpp −0.28 ns, while the unchanged 16/32-bit loops moved by +0.4 to +0.9 ns. The `inst-next` loops are now 5,582 bytes (long mode, 216-byte frame), 7,975 (32-bit, 232) and 8,100 (16-bit, 216).
+
+### 30. Vector registers, addresses and form IDs
+
+The vector fills computed each register as a class base plus the index plus a correction above 15, placed registers after a register r/m with variable shifts, and decoded memory operands with the arithmetic reader. Register IDs now come from one table per class (`VREGS`, `REGISTERS`), each case places its registers with constant shifts, and memory operands take the long-mode address tables with the compressed disp8 scale. VEX and EVEX form IDs take their size bits from a table by size slot instead of the size tag rule. The summary sets up the out-of-line readers' error slot only on their paths; before, it stored it for every instruction.
+
+| Stream | inst-next | instructions per record |
+|---|---:|---:|
+| sse | 11.84 → 11.38 | 195.8 → 185.4 |
+| avx | 14.83 → 13.96 | 249.4 → 225.8 |
+| evex | 16.38 → 15.28 | 265.2 → 241.7 |
+
+The times are without the form IDs and the error slot (`f5241ad`), which then removed 13 instructions from an EVEX and 11 from a VEX record and moved the times within ±0.3 ns. `extended_inst` shrinks from 7,558 to 7,342 bytes and its frame from 152 to 136 bytes; with the form IDs it is 7,194 bytes with a 152-byte frame.
+
+### 31. An inlined operand accessor
+
+`Inst::operand` stays out of line: with `#[inline(always)]` and the arithmetic slot count of `op_register`, `inst+access`, which calls it with a varying index, was 3.7 to 5.8 ns slower on every stream. `Inst::operand_inline` is that inlined version, for callers with constant indices such as the listing paths, where only the fields of one operand are read; the accessor test compares it with `operand` for every combination of kinds.
+
+### Tried and rejected in the fifth round
+
+| Change | Result |
+|---|---|
+| 16- and 32-bit record copies inside the library, each with its mode as a constant, in one loop with a runtime mode | Against the same loop without them: address16 +0.43, address32 +0.55, arithmetic32 +0.81, compiler32 −0.22 ns. The copies meet in one loop and share its frame; only a caller's loop per mode gains (step 25) |
+| The register table row computed once before the layout dispatch | mixed 159.8 → 167.1 and cpp 171.1 → 181.2 instructions per record: the row stayed live across the dispatch and spilled |
+| The row as a flat index computed in each arm | mixed 157.5 instructions, but a repeated `48 8b 44 24 20` 204 → 217: the compiler split the index into address terms and recomputed the size and REX parts per register |
+| A test for 82 in the long-mode head, instead of the cache miss of step 28 | 6 more instructions and 4 more taken jumps per summary, mixed summary 0.6 ns slower |
+| One test for the 90-with-REX.B and register-LEA rejections, and a branch-free missing-base test | 11 more instructions per summary and 12 per record; the compiler kept two branches and added spills |
+| The length, offset, flow, mode and availability bits computed before the long-mode dispatch, a third time | mixed 152.7 → 154.8 and compiler32 131.6 → 134.3 instructions per record |
+| `Inst::operand` inlined with the arithmetic count | `inst+access` 3.7 to 5.8 ns slower; kept as `operand_inline` |
+
+### Remaining work
+
+* C1 misses on six streams: mixed (1.06), cpp (1.03), avx (1.03), evex (1.10), arithmetic32 (1.04) and compiler32 (1.03). Those near 1.03 sit within the layout band.
+* A plain long-mode record still executes about 55 instructions more than its summary: 143.0 against 87.5 per record on mixed, 144 against 83 for a repeated `48 89 c3`. Most of the difference is spills. The loop's sum, IP, stream pointer and length and the head's code, offset, length, flow, REX and ModRM bytes outnumber the registers across the layout dispatch, so 20 to 25 stack accesses per record remain, and computing the meta bits or the register row before the dispatch to save registers made the counts worse. The record's seven stores are fixed.
+* A vector record takes 261 instructions for a VEX `vaddps` and 337 for an EVEX one, against 83 to 87 for a plain record's summary: about 25 for the failed plain probe, 20 for the call into `extended_inst` with its eight saved registers, about 30 to copy the record from the return slot into the caller's, and the VEX and EVEX field checks. Inlining the vector heads slowed the scalar streams in rounds 2 and 3.
+* arithmetic32 executes 182 instructions per record against 116 per summary. 29 to 32% of its rows carry two or more prefixes and take the merged legacy head.
+* Placement moves the gate loops by up to 1 ns (see Method). Aligning every function of the benchmark binary to 64 bytes would at least stop one loop's size from moving the next; it was not tried.
+* `Inst::operand` stays out of line for varying indices. The listing paths' local copies of it (`print/view.rs`, `write/plain.rs`) can use `Inst::operand_inline`, which has the same semantics and the same arithmetic.
+* The fast paths leave every `F3`-prefixed REX2 head, such as REX2 PAUSE, to the general reader.
