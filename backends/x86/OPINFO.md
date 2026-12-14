@@ -184,14 +184,14 @@ Counts are rows. Several classes name a reference limitation, a difference where
 | bytes | XED | xed-encoder-movzxc | 8 | XED's encoder fails on the register forms of the AVX10.2 VMOVD zero-extending copies. |
 | bytes | XED | xed-encoder-drops-zu | 56 | XED re-encodes IMULZU as IMUL without EVEX.ND, which its own decoder reads as IMUL. |
 | bytes | XED | xed-encoder-other-iclass | 20 | XED's encoder emits bytes that its own decoder reads as another instruction: PREFETCHWT1 for the reserved 0F 0D /4 to /7 prefetches and RDSSPQ for the register forms of the reserved NOPs 0F 19 to 0F 1E. |
-| bytes, operands, operand size | LLVM | llvm-ppx-without-w | 4 + 2 + 2 | LLVM 21 reads REX2 PUSH and POP with W=0 as PUSHP and POPP and ignores 66. The [APX specification](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=323) and XED require REX2.W=1 for the hint. |
+| bytes, operands, operand size | LLVM | llvm-ppx-without-w | 4 + 2 + 2 | LLVM 21 reads REX2 PUSH and POP with W=0 as PUSHP and POPP and ignores 66. The [APX specification](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf) and XED require REX2.W=1 for the hint. |
 | bytes, pp, operands, RFLAGS | LLVM | llvm-rex2-mandatory-prefix | 13 + 13 + 10 + 2 | LLVM 21 ignores a mandatory 66 or F3 before REX2: it reads VMGEXIT as VMMCALL, MCOMMIT as MONITORX, TPAUSE as a fence and MOVMSKPD, MOVQ, PEXTRW, PINSRW and PMOVMSKB as their MMX or packed-single forms. XED reads them as Varcha does. |
 | bytes | LLVM | llvm-drops-operand-size | 6 | LLVM drops 66 from REX2 ENTER, LEAVE, FLDENV, FNSTENV, FRSTOR and FNSAVE, which changes the stack or image width. XED keeps it. |
 | decode | LLVM | llvm-lacks-test-alias, llvm-lacks-sal-alias, llvm-lacks-nf-zu | 128 + 96 + 12 | LLVM has no CTEST F6/F7 /1 or EVEX SAL /6 record and no `{nf} imulzu`. XED reads all three. |
 | decode | XED | xed-predates-amx-transpose | 8 | The promoted AMX-TRANSPOSE pair loads postdate the kit. See [AMX.md](AMX.md#apx-tile-memory). |
 | group | XED | alias-group | 256 | XED reads CTEST /0 and /1 and the EVEX SHL /4 and SAL /6 with one IFORM. Varcha decodes the other ModRM.reg value, available, with the same listing but its own alias form ID, so ModRM.reg is part of the ID. |
 | L | both | comx-ll-zero | 36 XED, 24 LLVM | VCOMXSS, VCOMXSD, VCOMXSH and their unordered forms. Varcha's reader requires L'L = 00, after [Intel 361050-004 chapter 8](https://cdrdv2-public.intel.com/855340/361050-004-intel-avx10.2-spec.pdf), and `op_info` reports L0. XED reads them as LIG, like VCOMISS, and LLVM marks the SS and SD records LIG but not the SH ones. |
-| W | LLVM | llvm-rejects-ignored-w | 69 | LLVM rejects EVEX.W=1 on SETcc, SETZUcc, ENQCMD(S), MOVDIR64B, RDMSR and WRMSRNS in map 4. XED's patterns leave W free and Varcha ignores it. |
+| W | LLVM | llvm-rejects-ignored-w | 69 | LLVM rejects EVEX.W=1 on the promoted SETcc, SETZUcc, ENQCMD, ENQCMDS, MOVDIR64B, RDMSR and WRMSRNS. XED's patterns leave W free and Varcha ignores it. |
 | memory width | LLVM | llvm-movzxc-store-width | 3 | As the `llvm-movzxc-store-width` row of [DIFFERENCES.psv](DIFFERENCES.psv). |
 | ndd | XED | push2-pop2-nd | 4 | PUSH2, PUSH2P, POP2 and POP2P need EVEX.ND=1 to carry the second register, and XED tags them APX_NDD. They are not new-data-destination forms. |
 | operands | LLVM | llvm-shift-one, llvm-absolute-immediate | 192 + 1 | LLVM omits the count 1 of D0/D1 shifts (`llvm-shift-one` in [DIFFERENCES.psv](DIFFERENCES.psv)) and types JMPABS's target as `i64imm`. |
@@ -203,7 +203,7 @@ Counts are rows. Several classes name a reference limitation, a difference where
 | RFLAGS | LLVM | ccmp-constant-condition, llvm-vmx-flags | 92 + 2 | LLVM's CCMP and CTEST records use EFLAGS for the always-true and always-false conditions too. Its EVEX INVEPT and INVVPID records define no EFLAGS, although VMX instructions report failure in CF and ZF. |
 | several | both | legacy-inherited | 609 XED, 337 LLVM | A REX2 form shows the same difference as its legacy twin. With XED: operand kinds 282 (operands XED hides, such as string, MMX and x87 implicit operands), access 188 (conditional moves, reserved NOPs, prefetches), W 37 (iced's W1 width forms, which XED reads with W ignored), memory width 30 (address-only LEA, cache-line prefetches), RFLAGS 28, CPL 0 15 (SVM, MONITOR, MWAIT, VMCALL), ModRM.reg 11, CPUID 8 and operand size 4 (XED reads 0F 1A and 0F 1B as MPX), decoding 6 (UD0 with 66). With LLVM: operand kinds 110, decoding 96 (aliases LLVM lacks, such as SAL /6, TEST /1 and the x87 aliases), RFLAGS 60, access 45, operand size 14, ModRM.reg 7, memory width 4 and opcode 1. |
 
-Two classes rest on a document against both references and need a decision if the document changes: `comx-ll-zero`, where XED and LLVM read the COMX length as ignored, and `apx-nci-intel-table`.
+Two classes follow Intel's documents where a reference disagrees, and need a decision if the documents change: `comx-ll-zero`, where XED and LLVM read the COMX length as ignored, and `apx-nci-intel-table`, where XED's `_N3` labels differ from the APX tables.
 
 ### Corrected
 
