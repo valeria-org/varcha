@@ -30,6 +30,8 @@ python -I -B tools/check_avx_census.py /refs/xed-65b44abb914477fa25fbe78f0dcc6ab
 
 Use `--llvm-dis PATH` if the Disassembler directory is stored separately. The optional `--patterns` report lists each XED location, count, first example, mode and bytes. Each source group is pinned by SHA-256 over sorted relative paths and contents separated by NUL, with CRLF normalized to LF.
 
+On rustbox (Linux 7.0.0 x86-64, 14 December 2026), the census could not run, because the LLVM MC test trees at `a8d64261` are not on that host. With the checker's own readers, the XED ZIP (made with `git archive` from `65b44abb`, see [XED inventory](XED-INVENTORY.md#linux-run-on-rustbox)) matched `ISA_SHA`. It gave the 925 declarations of the five folders and the CPUID gates of 53 ISA sets. The eight GNU expectation files at `3e4ea664` matched `GNU_SHA` and give 1,014 EVEX lines. The 18 disassembler and four assembly fixtures (`DIS_SHA`, `MC_SHA`) and the three LLVM files of the typed catalog check stay unverified until those trees are supplied. The table above was not re-run.
+
 ## What the checks prove
 
 The matcher uses EVEX map, opcode, mandatory prefix, ModR/M class, mode, W, vector length, b, U, vvvv, register-extension and mask restrictions from this XED subset. Every counted example must have exactly one matching declaration before calling Varcha. This is a matcher for these pinned fixtures. It does not evaluate arbitrary XED grammar or enumerate all bit combinations.

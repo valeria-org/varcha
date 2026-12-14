@@ -48,6 +48,23 @@ The [four Rust regressions](tests/xed_inventory.rs) also run without external in
 * `inputs.tsv` lists each distinct input, first source location and matching slots in each mode. An empty field means neither tested chip interpretation yielded a full-span decode in that mode.
 * `witnesses.tsv` records each of 129,862 unique mode, slot and input triples with chip selection, profile adjustment, XED and Varcha Intel text, numeric code, strict result, canonical bytes and independent re-decode outcome.
 
+### Linux run on rustbox
+
+On 14 December 2026 the checker ran on rustbox (Linux 7.0.0 x86-64, Intel Core Ultra 7 265) with Python 3.14.4 and a wheel built from this tree (rustc 1.100.1, `CARGO_INCREMENTAL=0`), installed in a virtual environment under `target/`.
+
+* **XED inputs.** The ZIP was made with `git archive --prefix=xed-65b44abb914477fa25fbe78f0dcc6abd4d6586f1/` from that commit (SHA-256 `db5ac8f447d8409a242185399a8f145e38f5019507353daa1a8b78860fe035bc`). Its bytes differ from GitHub's archive, but the checkers pin member contents, and every member they read matched. mbuild was `c40618acd549e6ae2569a84eaf0407f64dc7b6b2`, not the pinned `1b437e40`. Step 1 ran with `python3 -B mfile.py --shared --no-werror -j 12` and GCC 15.2. The effective database (11,243 records, `DB_SHA`) and the compiled table (11,267 slots, `SLOTS_SHA`) match their pins, so the mbuild difference does not reach the inventory. A second shared kit built from the same commit elsewhere on the host gives the same table.
+* **Adapter.** Use clang 21.1.8 in place of `cl`, with the library path recorded in the binary:
+
+  ```sh
+  kit="$refs/xed/obj/wkit"
+  clang -O2 -Wall -Wextra -Werror -I "$kit/include" tools/xed_inventory.c -L "$kit/lib" -lxed \
+      -Wl,-rpath,"$kit/lib" -o target/xed_inventory
+  ```
+
+* **Pool.** The LLVM MC test trees at `a8d64261` were not on the host. For this run, the 5,021 inputs whose first source is an LLVM fixture were taken from the `inputs.tsv` of an earlier report. The other 68,273 were read from the pinned iced, XED and GNU trees with the checker's own readers and fingerprints. The checker's `POOL_SHA` accepted the combined pool. Everything after the pool check ran unchanged and passed, including `RESULT_SHA`. That covers every figure on this page, the LOCK, feature, REX2 and privilege comparisons, and the APX layout check. The [operand client](#operand-level-comparison) reproduced its table on the new `witnesses.tsv`. The LLVM fixture fingerprints themselves stay unverified until those trees are supplied.
+* **Report consumers.** On the same report, [check_scalar_cpuid.py](../../tools/check_scalar_cpuid.py) and [check_rex2_cpuid.py](../../tools/check_rex2_cpuid.py) reproduce the [scalar](CPUID-SCALAR.md) and [legacy](CPUID-LEGACY.md) figures. The XED-ZIP checkers [check_xed.py](APX-XED.md), [check_apx_census.py](APX-CENSUS.md), [check_xed_more.py](XED-MORE.md) without `--llvm`, and [check_redundant_selectors.py](SIMD0F.md) reproduce their figures.
+* **Two stale checkers.** [check_vector_cpuid.py](../../tools/check_vector_cpuid.py) and [check_vector_witnesses.py](../../tools/check_vector_witnesses.py) fail on the six `reserved-bf16-sae` witnesses (`62f57f1868d3` and `62f57f186ad3` in each mode). Both predate the rule that keeps those records unavailable. One expects CPUID requirements, which `x86_cpuid()` does not report for these records. The other expects a canonical encoding. With those six rows checked separately as unavailable and unencodable, every [CPUID-VECTOR](CPUID-VECTOR.md) figure holds. The witness audit counts 129,856 replayed, 129,850 canonical and 93,521 selected rows, with the unchanged 581, 4,609 and 3,359, and it still reaches all 3,614 vector IDs. Both checkers need these six records added to their expectations.
+
 ## Denominator and matching rules
 
 The checker reads [XED's effective database](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/pysrc/read_xed_db.py) before collecting samples. The pinned build yields 11,243 effective records after deletion and version resolution. Four 0F 1C patterns each cover REG 1 through 7. These 24 additional slots reconcile to the library's 11,267 decoder entries excluding the invalid sentinel. The adapter returns XED's own slot index and IFORM via the [public decoder API](https://intelxed.github.io/ref-manual/group__DEC.html). The checker joins declarations in IFORM order and requires actual XED witnesses to cover the precise set of eligible slot and mode pairs. No Varcha table or result determines eligibility.
