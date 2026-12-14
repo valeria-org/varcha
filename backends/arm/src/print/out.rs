@@ -89,6 +89,13 @@ pub(crate) trait Out: Piece {
         let _ = id;
         None
     }
+    /// A64 register `id` and `suffix` as one token, or `None` as for
+    /// [`Out::register`].
+    #[inline]
+    fn register_with(&mut self, id: u16, suffix: &str) -> Option<Fmt> {
+        let _ = (id, suffix);
+        None
+    }
     /// The decimal digits of `n` as one token.
     #[inline]
     fn decimal(&mut self, role: Role, n: u64) -> Fmt {
@@ -590,6 +597,10 @@ impl Out for Text<'_> {
         dst.copy_from_slice(&REGISTERS.0[usize::from(id)]);
         self.len = at + len;
         Some(Ok(()))
+    }
+    #[inline(always)]
+    fn register_with(&mut self, id: u16, suffix: &str) -> Option<Fmt> {
+        Some(self.register(id)?.and_then(|()| self.put(suffix)))
     }
     #[inline]
     fn decimal(&mut self, _: Role, n: u64) -> Fmt {

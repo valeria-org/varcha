@@ -13,6 +13,10 @@ fn register<O: Out>(o: &mut O, id: u16, s: u8) -> fmt::Result {
         _ => return Err(fmt::Error),
     };
     let suffix = (&["b", "h", "s", "d", "q"])[usize::from(s)];
+    let dotted = (&[".b", ".h", ".s", ".d", ".q"])[usize::from(s)];
+    if let Some(r) = o.register_with(id, dotted) {
+        return r;
+    }
     o.group(Role::Register, |o| {
         o.write_char(bank)?;
         o.digits(n.into())?;

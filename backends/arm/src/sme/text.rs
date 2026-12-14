@@ -8,6 +8,12 @@ fn suffix(size: u8) -> &'static str {
     (&[".b", ".h", ".s", ".d", ".q", ""])[size as usize]
 }
 fn predicate<O: Out>(o: &mut O, bank: &str, n: u16, suffix: &str) -> fmt::Result {
+    if bank == "p"
+        && n < 16
+        && let Some(r) = o.register_with(128 + n, suffix)
+    {
+        return r;
+    }
     o.group(Role::Register, |o| {
         o.write_str(bank)?;
         o.digits(n.into())?;
