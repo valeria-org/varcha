@@ -336,6 +336,31 @@ def reserved_sae(r):
             and "MOD=3" in r.pattern)
 
 
+# The six witnesses of those reserved slots, one per mode and IFORM. They are
+# the reviewed reserved-bf16-sae category (AVX-CENSUS.md, DIFFERENCES.psv).
+# Report consumers check them with check_reserved_sae instead of an available
+# record's expectations.
+RESERVED_SAE_WITNESSES = frozenset(
+    (mode, form, data) for mode in MODES for form, data in (
+        ("VCVTTBF162IBS_ZMMi8_MASKmskw_ZMMbf16_AVX512", "62f57f1868d3"),
+        ("VCVTTBF162IUBS_ZMMu8_MASKmskw_ZMMbf16_AVX512", "62f57f186ad3")))
+
+
+def check_reserved_sae(p, data):
+    """Require the reviewed reserved-bf16-sae outcome for one witness: the full
+    structural record, unavailable with an invalid-operand #UD diagnostic,
+    rejected by strict decoding and refused by checked encoding."""
+    i = v.decode(p, data, IP)
+    d = i.x86_diagnostics()
+    require(i.len == i.advance == len(data) and i.replay() == data and not i.available
+            and d.invalid_operand and d.fault == v.X86Fault.INVALID_OPCODE,
+            ("reserved-bf16-sae", data.hex(), i.available, d))
+    strict = replace(p, options=p.options | defaults(p.mode)[3]["strict-encoding"])
+    expect_failure(v.Status.INVALID, v.decode, strict, data, IP)
+    expect_failure(v.Status.PROFILE, i.encode, IP)
+    return i
+
+
 def inspect(r, mode, chip, h, intel):
     p, selected = profile(mode, r.iform, chip)
     wire = bytes.fromhex(h)

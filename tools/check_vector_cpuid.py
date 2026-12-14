@@ -18,7 +18,7 @@ import varcha as v
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_apx_census import REVISION, cpuid_test, check_cpuid
-from check_xed_inventory import defaults, profile
+from check_xed_inventory import RESERVED_SAE_WITNESSES, check_reserved_sae, defaults, profile
 sys.path.pop(0)
 
 
@@ -87,6 +87,7 @@ def run(archive, report):
     digest = sha256()
     reached = set()
     forms = set()
+    reserved = set()
 
     with (report / "witnesses.tsv").open(encoding="utf-8", newline="") as stream:
         for r in csv.DictReader(stream, delimiter="\t"):
@@ -106,7 +107,16 @@ def run(archive, report):
                 raise ValueError(f"Partial decode {mode} {raw.hex()} {form}")
             expression = expectations[label, name]
             counts[mode] += 1
-            check_cpuid(inst, expression, raw)
+            if (mode, form, r["input"]) in RESERVED_SAE_WITNESSES:
+                # Reviewed reserved-bf16-sae record (AVX-CENSUS.md): unavailable
+                # with an invalid-operand #UD, so it states no CPUID requirement.
+                # The IFORM's available witnesses keep the comparison.
+                check_reserved_sae(p, raw)
+                if inst.x86_cpuid() is not None:
+                    raise ValueError(f"{raw.hex()} reserved-bf16-sae record with CPUID {inst.x86_cpuid()}")
+                reserved.add((mode, form, r["input"]))
+            else:
+                check_cpuid(inst, expression, raw)
             if expression != unadjusted[label]:
                 fixes[label] += 1
 
@@ -127,6 +137,8 @@ def run(archive, report):
                     profiles[active] += 1
     if digest.hexdigest() != "c3ce1588cc6aeb1c45e2a0d13dc91626cef61ae58ff76cbed409a4547befb8a8":
         raise ValueError(f"Unexpected XED vector witnesses {digest.hexdigest()}")
+    if reserved != RESERVED_SAE_WITNESSES:
+        raise ValueError(("reserved-bf16-sae witnesses", sorted(reserved)))
     metrics = (len(table), len(set(expectations.values())), len(slots), len(forms), sum(fixes.values()))
     if (reached != slots.keys() or metrics != (156, 75, 17621, 16566, 634)
             or counts != {16: 21526, 32: 22767, 64: 41908} or profiles != {False: 60204, True: 59667}):
@@ -134,6 +146,8 @@ def run(archive, report):
     print(f"CPUID on {len(slots)} vector slots, {len(forms)} mode/IFORM pairs", counts)
     print("Intel manual corrections by XED set", fixes)
     print("AVX10.1 profile availability", profiles)
+    print(f"{sum(counts.values()) - sum(fixes.values()) - len(reserved)} direct XED expressions,"
+          f" {len(reserved)} reserved-bf16-sae records without a CPUID requirement")
 
 
 if __name__ == "__main__":
