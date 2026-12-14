@@ -260,62 +260,121 @@ pub(super) fn effects(i: &Instruction<'_>) -> Effects {
 pub struct Evex38(u8, u8, u8);
 #[cfg(feature = "encode")]
 impl Evex38 {
+    /// `vp4dpwssd`, map 0F38 opcode 52h.
     pub const P4DPWSSD: Self = Self(0x52, 11, 0);
+    /// `vp4dpwssds`, map 0F38 opcode 53h.
     pub const P4DPWSSDS: Self = Self(0x53, 11, 0);
+    /// `vp2intersectd`, map 0F38 opcode 68h.
     pub const P2INTERSECTD: Self = Self(0x68, 11, 0);
+    /// `vp2intersectq`, map 0F38 opcode 68h.
     pub const P2INTERSECTQ: Self = Self(0x68, 15, 0);
+    /// `vpgatherdd`, map 0F38 opcode 90h.
     pub const PGATHERDD: Self = Self(0x90, 9, 0);
+    /// `vpgatherdq`, map 0F38 opcode 90h.
     pub const PGATHERDQ: Self = Self(0x90, 13, 0);
+    /// `vpgatherqd`, map 0F38 opcode 91h.
     pub const PGATHERQD: Self = Self(0x91, 9, 0);
+    /// `vpgatherqq`, map 0F38 opcode 91h.
     pub const PGATHERQQ: Self = Self(0x91, 13, 0);
+    /// `vgatherdps`, map 0F38 opcode 92h.
     pub const GATHERDPS: Self = Self(0x92, 9, 0);
+    /// `vgatherdpd`, map 0F38 opcode 92h.
     pub const GATHERDPD: Self = Self(0x92, 13, 0);
+    /// `vgatherqps`, map 0F38 opcode 93h.
     pub const GATHERQPS: Self = Self(0x93, 9, 0);
+    /// `vgatherqpd`, map 0F38 opcode 93h.
     pub const GATHERQPD: Self = Self(0x93, 13, 0);
+    /// `v4fmaddps`, map 0F38 opcode 9Ah.
     pub const V4FMADDPS: Self = Self(0x9a, 11, 0);
+    /// `v4fmaddss`, map 0F38 opcode 9Bh.
     pub const V4FMADDSS: Self = Self(0x9b, 11, 0);
+    /// `vpscatterdd`, map 0F38 opcode A0h.
     pub const PSCATTERDD: Self = Self(0xa0, 9, 0);
+    /// `vpscatterdq`, map 0F38 opcode A0h.
     pub const PSCATTERDQ: Self = Self(0xa0, 13, 0);
+    /// `vpscatterqd`, map 0F38 opcode A1h.
     pub const PSCATTERQD: Self = Self(0xa1, 9, 0);
+    /// `vpscatterqq`, map 0F38 opcode A1h.
     pub const PSCATTERQQ: Self = Self(0xa1, 13, 0);
+    /// `vscatterdps`, map 0F38 opcode A2h.
     pub const SCATTERDPS: Self = Self(0xa2, 9, 0);
+    /// `vscatterdpd`, map 0F38 opcode A2h.
     pub const SCATTERDPD: Self = Self(0xa2, 13, 0);
+    /// `vscatterqps`, map 0F38 opcode A3h.
     pub const SCATTERQPS: Self = Self(0xa3, 9, 0);
+    /// `vscatterqpd`, map 0F38 opcode A3h.
     pub const SCATTERQPD: Self = Self(0xa3, 13, 0);
+    /// `v4fnmaddps`, map 0F38 opcode AAh.
     pub const V4FNMADDPS: Self = Self(0xaa, 11, 0);
+    /// `v4fnmaddss`, map 0F38 opcode ABh.
     pub const V4FNMADDSS: Self = Self(0xab, 11, 0);
+    /// `vgatherpf0dps`, map 0F38 opcode C6h.
     pub const GATHERPF0DPS: Self = Self(0xc6, 9, 1);
+    /// `vgatherpf1dps`, map 0F38 opcode C6h.
     pub const GATHERPF1DPS: Self = Self(0xc6, 9, 2);
+    /// `vgatherpf0dpd`, map 0F38 opcode C6h.
     pub const GATHERPF0DPD: Self = Self(0xc6, 13, 1);
+    /// `vgatherpf1dpd`, map 0F38 opcode C6h.
     pub const GATHERPF1DPD: Self = Self(0xc6, 13, 2);
+    /// `vgatherpf0qps`, map 0F38 opcode C7h.
     pub const GATHERPF0QPS: Self = Self(0xc7, 9, 1);
+    /// `vgatherpf1qps`, map 0F38 opcode C7h.
     pub const GATHERPF1QPS: Self = Self(0xc7, 9, 2);
+    /// `vgatherpf0qpd`, map 0F38 opcode C7h.
     pub const GATHERPF0QPD: Self = Self(0xc7, 13, 1);
+    /// `vgatherpf1qpd`, map 0F38 opcode C7h.
     pub const GATHERPF1QPD: Self = Self(0xc7, 13, 2);
+    /// `vscatterpf0dps`, map 0F38 opcode C6h.
     pub const SCATTERPF0DPS: Self = Self(0xc6, 9, 5);
+    /// `vscatterpf1dps`, map 0F38 opcode C6h.
     pub const SCATTERPF1DPS: Self = Self(0xc6, 9, 6);
+    /// `vscatterpf0dpd`, map 0F38 opcode C6h.
     pub const SCATTERPF0DPD: Self = Self(0xc6, 13, 5);
+    /// `vscatterpf1dpd`, map 0F38 opcode C6h.
     pub const SCATTERPF1DPD: Self = Self(0xc6, 13, 6);
+    /// `vscatterpf0qps`, map 0F38 opcode C7h.
     pub const SCATTERPF0QPS: Self = Self(0xc7, 9, 5);
+    /// `vscatterpf1qps`, map 0F38 opcode C7h.
     pub const SCATTERPF1QPS: Self = Self(0xc7, 9, 6);
+    /// `vscatterpf0qpd`, map 0F38 opcode C7h.
     pub const SCATTERPF0QPD: Self = Self(0xc7, 13, 5);
+    /// `vscatterpf1qpd`, map 0F38 opcode C7h.
     pub const SCATTERPF1QPD: Self = Self(0xc7, 13, 6);
+    /// `vexp2ps`, map 0F38 opcode C8h.
     pub const EXP2PS: Self = Self(0xc8, 9, 0);
+    /// `vexp2pd`, map 0F38 opcode C8h.
     pub const EXP2PD: Self = Self(0xc8, 13, 0);
+    /// `vrcp28ps`, map 0F38 opcode CAh.
     pub const RCP28PS: Self = Self(0xca, 9, 0);
+    /// `vrcp28pd`, map 0F38 opcode CAh.
     pub const RCP28PD: Self = Self(0xca, 13, 0);
+    /// `vrcp28ss`, map 0F38 opcode CBh.
     pub const RCP28SS: Self = Self(0xcb, 9, 0);
+    /// `vrcp28sd`, map 0F38 opcode CBh.
     pub const RCP28SD: Self = Self(0xcb, 13, 0);
+    /// `vrsqrt28ps`, map 0F38 opcode CCh.
     pub const RSQRT28PS: Self = Self(0xcc, 9, 0);
+    /// `vrsqrt28pd`, map 0F38 opcode CCh.
     pub const RSQRT28PD: Self = Self(0xcc, 13, 0);
+    /// `vrsqrt28ss`, map 0F38 opcode CDh.
     pub const RSQRT28SS: Self = Self(0xcd, 9, 0);
+    /// `vrsqrt28sd`, map 0F38 opcode CDh.
     pub const RSQRT28SD: Self = Self(0xcd, 13, 0);
+    /// `vgf2p8mulb`, map 0F38 opcode CFh.
     pub const GF2P8MULB: Self = Self(0xcf, 9, 0);
+    /// `vaesenc`, map 0F38 opcode DCh.
     pub const AESENC: Self = Self(0xdc, 9, 0);
+    /// `vaesenclast`, map 0F38 opcode DDh.
     pub const AESENCLAST: Self = Self(0xdd, 9, 0);
+    /// `vaesdec`, map 0F38 opcode DEh.
     pub const AESDEC: Self = Self(0xde, 9, 0);
+    /// `vaesdeclast`, map 0F38 opcode DFh.
     pub const AESDECLAST: Self = Self(0xdf, 9, 0);
 
+    /// Build the form with `bits` (128, 256 or 512), operands `ops` in
+    /// Intel order and the decorators of `options`. Returns
+    /// [`Error::Operand`] for another width, and an error for operands or
+    /// decorators the form does not accept.
     pub fn build(
         self,
         p: Profile,

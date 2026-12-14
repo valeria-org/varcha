@@ -50,15 +50,41 @@ pub(super) struct Head {
     flow: Flow,
     layout: Layout,
     modifiers: u64,
+    /// Keeps the head above 16 bytes. rustc returns smaller aggregates
+    /// packed into integers, and the inline readers then merged their
+    /// heads as packed words and spilled them; a larger head returns
+    /// through memory, which the optimizer splits into separate values.
+    /// A word here measured 1 to 1.6 ns faster per summary than a byte,
+    /// which shares a word with the form ID.
+    _abi: u32,
+}
+
+/// A long-mode plain head with its REX and ModRM bytes for the record
+/// fill. The byte fields share a word with the form ID, the layout that
+/// measured fastest for the fill, while summaries keep `Head`.
+#[derive(Clone, Copy)]
+struct Plain {
+    modifiers: u64,
+    code: u32,
+    len: u8,
+    offset: u8,
+    flow: Flow,
+    layout: Layout,
+    rex: u8,
+    mr: u8,
 }
 
 impl CompactDecoder {
+    /// A decoder for `profile`. Returns
+    /// [`Error::Profile`](varcha_core::Error::Profile) when
+    /// [`check_profile`](crate::check_profile) rejects the profile.
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check(profile)?;
         Ok(Self { profile })
     }
 
+    /// The validated profile this decoder reads with.
     pub const fn profile(&self) -> Profile {
         self.profile
     }
@@ -120,13 +146,31 @@ impl CompactDecoder {
         if let Some(w) = bytes.first_chunk() {
             let w = Window::full(w, final_input);
             if p.mode == 64 {
-                if let Some((h, rex, mr)) = index::plain_with(p, w, |h, rex, mr| (h, rex, mr))? {
+                if let Some(f) = index::plain_with(p, w, |h, rex, mr| Plain {
+                    modifiers: h.modifiers,
+                    code: h.code,
+                    len: h.len,
+                    offset: h.offset,
+                    flow: h.flow,
+                    layout: h.layout,
+                    rex,
+                    mr,
+                })? {
+                    let h = Head {
+                        code: f.code,
+                        len: f.len,
+                        offset: f.offset,
+                        flow: f.flow,
+                        layout: f.layout,
+                        modifiers: f.modifiers,
+                        _abi: 0,
+                    };
                     return Ok((
-                        h.fill::<true>(p, w.bytes(), ip, rex, mr),
+                        h.fill::<true>(p, w.bytes(), ip, f.rex, f.mr),
                         usize::from(h.len),
                     ));
                 }
-            } else if let Some(h) = index::legacy::recognize(p, w)? {
+            } else if let Some(h) = index::legacy::recognize_merged(p, w)? {
                 let mr = w.at(usize::from(h.offset) + 1);
                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
@@ -187,6 +231,9 @@ impl CompactDecoder {
         let p = &self.profile;
         if let Some(w) = bytes.first_chunk() {
             // Complete windows fill in place.
+            if let Some((h, rex, mr)) = index::plain66(p, w, final_input)? {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr));
+            }
             if p.mode == 64
                 && let Some((h, rex, mr)) = index::repeat(p, w)
             {
@@ -364,6 +411,8 @@ impl CompactDecoder {
         })
     }
 
+    /// The index entry of the instruction at the start of `bytes`, as
+    /// [`summary_at`](Self::summary_at) at position zero.
     #[inline]
     pub fn summary(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Summary> {
         self.summary_at(bytes, ip, 0, final_input)
@@ -381,6 +430,9 @@ impl CompactDecoder {
         // Each mode returns its own head: merging the two inline readers'
         // heads measurably slowed the long-mode scan.
         let p = &self.profile;
+        // The out-of-line readers return a `Brief` in a register, so that
+        // every path meets in registers before the caller stores the summary.
+        let mut error = Error::Invalid;
         if p.mode != 64 {
             if let Some(w) = bytes.first_chunk()
                 && let Some(s) =
@@ -390,19 +442,50 @@ impl CompactDecoder {
             {
                 return Ok(s);
             }
-            return self.other_summary(bytes, ip, position, final_input);
+            return self
+                .other_brief(bytes, ip, position, final_input, &mut error)
+                .summary(ip, position, error);
         }
         if bytes.len() < 16 {
-            return self.other_summary(bytes, ip, position, final_input);
+            return self
+                .other_brief(bytes, ip, position, final_input, &mut error)
+                .summary(ip, position, error);
         }
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
         }
-        self.long_summary(bytes, ip, position, final_input)
+        self.long_brief(bytes, ip, position, final_input, &mut error)
+            .summary(ip, position, error)
+    }
+
+    /// `long_summary` as a `Brief`, with any error in `error`.
+    #[inline(never)]
+    fn long_brief(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+        error: &mut Error,
+    ) -> Brief {
+        Brief::of(self.long_summary(bytes, ip, position, final_input), error)
+    }
+
+    /// `other_summary` as a `Brief`, with any error in `error`.
+    #[inline(never)]
+    fn other_brief(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        position: usize,
+        final_input: bool,
+        error: &mut Error,
+    ) -> Brief {
+        Brief::of(self.other_summary(bytes, ip, position, final_input), error)
     }
 
     // Complete long-mode windows outside the plain index.
-    #[inline(never)]
+    #[inline(always)]
     fn long_summary(
         &self,
         bytes: &[u8],
@@ -417,6 +500,11 @@ impl CompactDecoder {
             return Ok(h.summary(ip, position));
         }
         if let Some(w) = bytes.first_chunk()
+            && let Some((h, _, _)) = index::plain66(&self.profile, w, final_input)?
+        {
+            return Ok(h.summary(&self.profile, ip, position));
+        }
+        if let Some(w) = bytes.first_chunk()
             && let Some((h, _, _)) = index::repeat(&self.profile, w)
         {
             return Ok(h.summary(&self.profile, ip, position));
@@ -425,7 +513,7 @@ impl CompactDecoder {
     }
 
     // Short inputs and every form outside the plain window readers.
-    #[inline(never)]
+    #[inline(always)]
     fn other_summary(
         &self,
         bytes: &[u8],
@@ -456,6 +544,57 @@ impl CompactDecoder {
             return Ok(view.summary(position));
         }
         Ok(self.replay(bytes, ip, final_input)?.summary(position))
+    }
+}
+
+/// The form, length, flow and availability of a summary in one word, or
+/// `FAILED`. Out-of-line summary readers return it in a register: a
+/// `Summary` returned through memory met the inline heads there, and the
+/// caller's copy then read its narrow fields back with one wide load that
+/// cannot be forwarded from the stores.
+#[derive(Clone, Copy)]
+struct Brief(u64);
+
+impl Brief {
+    const FAILED: Self = Self(u64::MAX);
+
+    /// Pack `s`, or store its error in `error` and return `FAILED`.
+    #[inline(always)]
+    fn of(s: Result<Summary>, error: &mut Error) -> Self {
+        match s {
+            Ok(s) => {
+                debug_assert_eq!(s.advance, s.len as u64);
+                debug_assert!(s.len < 16);
+                Self(
+                    u64::from(s.code)
+                        | (s.len as u64) << 32
+                        | (s.flow as u64) << 40
+                        | u64::from(s.available) << 48,
+                )
+            }
+            Err(e) => {
+                *error = e;
+                Self::FAILED
+            }
+        }
+    }
+
+    /// The summary at `ip` and `position`, or `error` for `FAILED`.
+    #[inline(always)]
+    fn summary(self, ip: u64, position: usize, error: Error) -> Result<Summary> {
+        if self.0 == Self::FAILED.0 {
+            return Err(error);
+        }
+        let len = ((self.0 >> 32) & 0xff) as usize;
+        Ok(Summary {
+            position,
+            ip,
+            len,
+            advance: len as u64,
+            code: self.0 as u32,
+            flow: crate::inst::flow_from((self.0 >> 40) as u32),
+            available: (self.0 >> 48) & 1 != 0,
+        })
     }
 }
 
@@ -532,12 +671,7 @@ impl Head {
         let layout = self.layout;
         let size = SIZES[((self.code >> 14) & 15) as usize];
         let offset = usize::from(self.offset);
-        let q = Fields64 {
-            ext: rex != 0,
-            r: (rex & 4) << 1,
-            x: (rex & 2) << 2,
-            b: (rex & 1) << 3,
-        };
+        let q = Rex(rex);
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
@@ -740,11 +874,9 @@ fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
     }
 }
 
-/// REX state for one-pass long-mode operands.
+/// The extension bits of an address's index and base fields, 0 or 8.
 #[derive(Clone, Copy)]
 struct Fields64 {
-    ext: bool,
-    r: u8,
     x: u8,
     b: u8,
 }
@@ -810,16 +942,35 @@ fn wide(w: &[u8; 16], at: usize, size: u8) -> (u64, u32) {
     }
 }
 
-impl Fields64 {
+/// The REX byte of a plain long-mode record, or zero. Each operand reads
+/// the bits it needs, so that none of them stays live across the layout
+/// dispatch of the fill.
+#[derive(Clone, Copy)]
+struct Rex(u8);
+
+impl Rex {
+    #[inline(always)]
+    fn fields(self) -> Fields64 {
+        Fields64 {
+            x: (self.0 & 2) << 2,
+            b: (self.0 & 1) << 3,
+        }
+    }
+
+    /// The ModRM reg field as a register of `size` bytes.
     #[inline(always)]
     fn reg(self, mr: u8, size: u8) -> u16 {
-        reg_id(((mr >> 3) & 7) + self.r, size, self.ext)
+        reg_id(((mr >> 3) & 7) | (self.0 & 4) << 1, size, self.0 != 0)
     }
 
     /// The register in the low opcode bits.
     #[inline(always)]
     fn embedded(self, w: &[u8; 16], offset: usize, size: u8) -> u64 {
-        u64::from(reg_id((w[offset & 15] & 7) + self.b, size, self.ext))
+        u64::from(reg_id(
+            (w[offset & 15] & 7) | (self.0 & 1) << 3,
+            size,
+            self.0 != 0,
+        ))
     }
 
     /// ModRM.rm as a register or an address of the mode's width, or a
@@ -839,7 +990,7 @@ impl Fields64 {
         if mr >= 0xc0 {
             return Operand64 {
                 kind: REG,
-                reg: u64::from(reg_id((mr & 7) + self.b, size, self.ext)),
+                reg: u64::from(reg_id((mr & 7) | (self.0 & 1) << 3, size, self.0 != 0)),
                 mem: 0,
                 disp: 0,
                 pcrel: false,
@@ -851,7 +1002,7 @@ impl Fields64 {
         let a = if !LONG && addr16 {
             address16(w, pos, mr, width)
         } else {
-            self.address::<LONG>(w, pos, mr, width, 1, next_ip)
+            self.fields().address::<LONG>(w, pos, mr, width, 1, next_ip)
         };
         Operand64 {
             kind: MEM,
@@ -863,7 +1014,9 @@ impl Fields64 {
             end: a.end,
         }
     }
+}
 
+impl Fields64 {
     /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
     /// compressed disp8.
     #[inline(always)]
@@ -982,17 +1135,35 @@ const SIZES: &[u8; 16] = &{
 };
 
 /// Register ID for a ModRM or opcode field, matching `Register::field`
-/// for general registers and XMM registers below 16. Computed without
+/// for general registers and XMM registers below 16. One load without
 /// branches: REX presence is data-dependent.
 #[inline(always)]
 fn reg_id(index: u8, size: u8, ext: bool) -> u16 {
     debug_assert!(matches!(size, 1 | 2 | 4 | 8) || size == 16 && index < 16);
-    let high = (size == 1) & !ext & (index & 0xfc == 4);
-    1 + 32 * size.trailing_zeros() as u16
-        + 4 * u16::from(size == 16)
-        + u16::from(index)
-        + 124 * u16::from(high)
+    debug_assert!(index < 16);
+    REG_IDS[(usize::from(size) << 5 | usize::from(ext) << 4 | usize::from(index)) & 1023]
 }
+
+/// `reg_id` for every size below 32 bytes, REX presence and index, at
+/// `size << 5 | ext << 4 | index`. The lookup replaces about a dozen
+/// operations per register, which measured 0.7 to 1.4 ns per record.
+const REG_IDS: &[u16; 1024] = &{
+    let mut table = [0; 1024];
+    let mut n = 0;
+    while n < 1024 {
+        let (size, ext, index) = ((n >> 5) as u8, n & 16 != 0, (n & 15) as u8);
+        if size != 0 {
+            let high = (size == 1) & !ext & (index & 0xfc == 4);
+            table[n] = 1
+                + 32 * size.trailing_zeros() as u16
+                + 4 * (size == 16) as u16
+                + index as u16
+                + 124 * high as u16;
+        }
+        n += 1;
+    }
+    table
+};
 
 /// Little-endian field of 1, 2, 4 or 8 bytes at `at`, sign-extended on
 /// request. Every field ends within the window, so the clamped start
@@ -1055,36 +1226,49 @@ fn initial_fields(prefixes: u8, offset: u8) -> Fields {
 }
 
 impl<'a> CompactInstruction<'a> {
+    /// The profile of the decoder that read this instruction.
     pub const fn profile(&self) -> &'a Profile {
         self.profile
     }
+    /// Form ID.
     pub const fn code(&self) -> u32 {
         self.code
     }
+    /// The encoded bytes of this instruction alone.
     pub const fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
+    /// Address of the first byte.
     pub const fn ip(&self) -> u64 {
         self.ip
     }
+    /// Structural control flow.
     pub const fn flow(&self) -> Flow {
         match self.plan {
             Plan::Plain { flow, .. } | Plan::Replay { flow, .. } => flow,
             Plan::Packed(_) => Flow::Next,
         }
     }
+    /// Decoder modifiers, as in
+    /// [`Instruction::modifiers`](varcha_core::Instruction::modifiers).
     pub const fn modifiers(&self) -> u64 {
         self.modifiers
     }
+    /// Whether the decoding profile supports this form.
     pub const fn is_available(&self) -> bool {
         self.available
     }
+    /// Encoded length in bytes.
     pub const fn len(&self) -> usize {
         self.bytes.len()
     }
+    /// Whether the encoding is empty. A decoded view always holds at
+    /// least one byte.
     pub const fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
+    /// Offset of the final opcode byte within the encoding, after any
+    /// prefixes and map escape bytes.
     pub const fn opcode_offset(&self) -> usize {
         match self.plan {
             Plan::Plain { offset, .. } | Plan::Replay { offset, .. } => offset as usize,
@@ -1092,6 +1276,7 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
+    /// The index entry of this instruction at stream `position`.
     #[inline]
     pub fn summary(&self, position: usize) -> Summary {
         Summary {
@@ -1105,6 +1290,7 @@ impl<'a> CompactInstruction<'a> {
         }
     }
 
+    /// Mnemonic in lower case.
     pub fn mnemonic(&self) -> &'static str {
         match self.plan {
             Plan::Plain { .. } => self.plain_name(),
@@ -1237,6 +1423,7 @@ impl<'a> CompactInstruction<'a> {
                 flow,
                 layout,
                 modifiers: self.modifiers,
+                _abi: 0,
             };
             return Ok(head.inst(self.profile, self.bytes, self.ip));
         }
@@ -1443,6 +1630,23 @@ fn project<'a, T>(
         set(extra, view.finish(head.layout, i)?);
     }
     out
+}
+
+// The lookup table names the same registers as the general reader.
+#[cfg(test)]
+#[test]
+fn register_ids_match_the_register_fields() {
+    for size in [1, 2, 4, 8, 16] {
+        for ext in [false, true] {
+            for index in 0..16 {
+                assert_eq!(
+                    reg_id(index, size, ext),
+                    Register::field(index, size, ext).0,
+                    "{index} {size} {ext}"
+                );
+            }
+        }
+    }
 }
 
 // Sign extensions in the plain cache, the repeat-selected bit counts and

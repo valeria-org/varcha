@@ -276,6 +276,7 @@ fn alignment(p: &Profile, bytes: &[u8]) -> Option<(Head, u8, u8)> {
         flow: forms::basic_flow(op, g, 0),
         layout: forms::plain::WIDE_NOP.1,
         modifiers,
+        _abi: 0,
     };
     Some((head, 0, *mr))
 }
@@ -299,14 +300,31 @@ pub(in crate::read) fn special_with(
         return Ok(None);
     }
     if bytes.first() != Some(&0xf0) {
+        // Plain heads with an operand-size override stay out of the
+        // inline readers, which reject a leading 66.
+        if bytes.first() == Some(&0x66) {
+            let found = match bytes.first_chunk() {
+                Some(w) => {
+                    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
+                }
+                None => recognize::<_, false, true>(
+                    p,
+                    Window::short(&mut [0; 16], bytes, last),
+                    |h, rex, mr| (h, rex, mr),
+                ),
+            }?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
         return Ok(alignment(p, bytes));
     }
     let source = &bytes[1..];
     let strict = p.options & STRICT_ENCODING != 0;
     // Sixteen or more bytes read the same as a padded copy of sixteen.
     let found = match source.first_chunk() {
-        Some(w) => recognize(p, Window::full(w, last), |h, rex, mr| (h, rex, mr)),
-        None => recognize(
+        Some(w) => recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr)),
+        None => recognize_any(
             p,
             Window::short(&mut [0; 16], source, last),
             |h, rex, mr| (h, rex, mr),
@@ -362,8 +380,24 @@ pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8
         flow: Flow::Next,
         layout: Layout::RegRm,
         modifiers: 0,
+        _abi: 0,
     };
     Some((head, rex, mr))
+}
+
+/// A plain head with an operand-size override in a complete long-mode
+/// window, which the inline readers leave to the out-of-line ones. The
+/// head, the REX byte or zero and the ModRM byte or zero.
+#[inline(always)]
+pub(in crate::read) fn plain66(
+    p: &Profile,
+    w: &[u8; 16],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    if w[0] != 0x66 || p.mode != 64 || p.extensions_hi & KNC != 0 {
+        return Ok(None);
+    }
+    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
 }
 
 /// Return None only when the general reader must make the decision. For
@@ -378,8 +412,8 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
         return Ok(None);
     }
     match bytes.first_chunk() {
-        Some(w) => recognize(p, Window::full(w, last), |h, _, _| h),
-        None => recognize(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
+        Some(w) => recognize_any(p, Window::full(w, last), |h, _, _| h),
+        None => recognize_any(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
     }
 }
 
@@ -416,17 +450,36 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize(p, w, finish)
+    recognize::<_, FULL, false>(p, w, finish)
 }
 
+/// `recognize` with or without a leading operand-size override.
 #[inline(always)]
-fn recognize<T, const FULL: bool>(
+fn recognize_any<T, const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    if w.get(0) == Some(0x66) {
+        recognize::<_, FULL, true>(p, w, finish)
+    } else {
+        recognize::<_, FULL, false>(p, w, finish)
+    }
+}
+
+/// Long-mode plain recognition. `OS` states whether the head starts with
+/// an operand-size override; without it, a leading 66 returns None.
+#[inline(always)]
+fn recognize<T, const FULL: bool, const OS: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
     let first = w.next(0)?;
-    let os = first == 0x66;
+    if (first == 0x66) != OS {
+        return Ok(None);
+    }
+    let os = OS;
     let mut at = usize::from(os);
     let b = if os { w.next(at)? } else { first };
     let rex = if b & 0xf0 == 0x40 { b } else { 0 };
@@ -498,6 +551,7 @@ fn recognize<T, const FULL: bool>(
         flow: e.flow,
         layout,
         modifiers: 0,
+        _abi: 0,
     };
     Ok(Some(finish(head, rex, if layout.modrm() { mr } else { 0 })))
 }

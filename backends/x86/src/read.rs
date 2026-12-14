@@ -3,18 +3,30 @@ use forms::{self, Slot};
 mod compact;
 pub use compact::{CompactDecoder, CompactInstruction};
 
+/// A byte range of an encoding.
 #[derive(Default, Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Span {
+    /// Offset of the first byte from the start of the encoding.
     pub offset: u8,
+    /// Number of bytes.
     pub len: u8,
 }
+/// The physical fields of one encoding, as offsets and spans from its
+/// first byte.
 #[derive(Default, Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Fields {
+    /// Every byte before the opcode and its map escape, from offset zero:
+    /// legacy prefixes, REX, REX2, VEX and EVEX.
     pub prefixes: Span,
+    /// The final opcode byte, after any 0F, 0F38 or 0F3A escape.
     pub opcode: Span,
+    /// Offset of the ModRM byte, if any.
     pub modrm: Option<u8>,
+    /// Offset of the SIB byte, if any.
     pub sib: Option<u8>,
+    /// The address displacement, if any.
     pub displacement: Option<Span>,
+    /// The first immediate, if any.
     pub immediate: Option<Span>,
     /// Second physical immediate, independently editable (e.g. ENTER).
     pub immediate2: Option<Span>,
@@ -1052,6 +1064,7 @@ fn memory_operand(
     Ok(Operand::Mem(m))
 }
 
+/// As [`decode`], with the byte spans of the encoding's fields.
 pub fn decode_fields(
     profile: Profile,
     bytes: &[u8],
@@ -1677,6 +1690,13 @@ pub fn decode_summary(
     CompactDecoder::new(profile)?.summary_at(bytes, ip, position, final_input)
 }
 
+/// Decode one instruction at `ip` from the start of `bytes` into the
+/// editable record with its effects. x86 keeps no decoder state and
+/// returns `state` unchanged. When `final_input` is false a cut
+/// instruction returns [`Error::NeedMore`](varcha_core::Error::NeedMore)
+/// with the missing byte count, otherwise
+/// [`Error::Truncated`](varcha_core::Error::Truncated); an invalid profile
+/// returns [`Error::Profile`](varcha_core::Error::Profile).
 #[inline]
 pub fn decode(
     profile: Profile,
