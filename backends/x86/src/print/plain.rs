@@ -113,6 +113,59 @@ fn simple(f: &FormatOptions<'_>) -> bool {
         && f.conditions.is_default()
 }
 
+/// What the plain path spells from the form alone: its name, key and
+/// group. The packed listing caches these per form, so that a plain form
+/// without operand-dependent AT&T rules skips `gas_suffix`. A general
+/// record derives the name facts on every call and runs every rule.
+pub(super) mod facts {
+    /// The AT&T suffix needs the operand rules of `gas_suffix`.
+    pub const RULES: u8 = 1;
+    /// Otherwise, the number of data-width suffixes in bits 1 and 2.
+    pub const SUFFIXES: u8 = 2;
+    /// JMP or CALL, whose indirect operands AT&T marks with `*`.
+    pub const BRANCH: u8 = 8;
+    /// MOVSX, MOVZX or MOVSXD, which AT&T spells with both widths.
+    pub const EXTEND: u8 = 16;
+    /// A form whose 64-bit register operands are spelled as 32-bit.
+    pub const ALIAS: u8 = 32;
+}
+
+/// The [`facts`] of a plain form: [`gas_facts`] and the alias.
+pub(super) fn facts(name: &str, key: u16, group: u8) -> u8 {
+    gas_facts(name, key, group) | if dword_alias(name) { facts::ALIAS } else { 0 }
+}
+
+/// The [`facts`] of a plain form that AT&T listings read.
+pub(super) fn gas_facts(name: &str, key: u16, group: u8) -> u8 {
+    let bytes = name.as_bytes();
+    // Every name rule of `gas_suffix` that reads operands, the address
+    // width or a non-plain option; see there.
+    let rules = matches!(key, 0xa0..=0xa3 | 0x11f | 0x1ba | 0x101 | 0x22a)
+        || bytes.first() == Some(&b'v')
+        || matches!(bytes, b"crc32" | b"ptwrite")
+        || gas_sized(bytes) && matches!(key, 0x8c | 0x8e);
+    let suffixes = u8::from(apx::move_cc(key, group)) + u8::from(gas_sized(bytes));
+    let f = if rules {
+        facts::RULES
+    } else {
+        suffixes * facts::SUFFIXES
+    };
+    f | name_facts(bytes)
+}
+
+/// The [`facts`] that the name alone gives.
+#[inline(always)]
+pub(super) fn name_facts(name: &[u8]) -> u8 {
+    let mut f = 0;
+    if matches!(name, b"jmp" | b"call") {
+        f |= facts::BRANCH;
+    }
+    if matches!(name, b"movsx" | b"movzx" | b"movsxd") {
+        f |= facts::EXTEND;
+    }
+    f
+}
+
 /// Whether an unprefixed instruction takes a plain path. Returns the
 /// form key, operation width and group.
 #[inline(always)]
@@ -165,10 +218,11 @@ pub(super) fn plain<'s, 'a, O: Out<'s>, V: View<'a>>(
     };
     let start = out.column();
     let mnemonic = i.mnemonic();
+    let facts = if c.gas { i.gas_facts(key, group) } else { 0 };
     out.open(Role::Mnemonic);
     if c.gas {
         let name = mnemonic.as_bytes();
-        if matches!(name, b"movsx" | b"movzx" | b"movsxd") {
+        if facts & facts::EXTEND != 0 {
             let src = match i.operand(1) {
                 Operand::Reg(r) => Register::from_id(r).map_or(0, Register::bits),
                 Operand::Mem(m) => m.width,
@@ -180,18 +234,25 @@ pub(super) fn plain<'s, 'a, O: Out<'s>, V: View<'a>>(
             out.raw(suffix(size));
         } else {
             out.raw(mnemonic);
-            gas_suffix(out, &c, i);
+            if facts & facts::RULES != 0 {
+                gas_suffix(out, &c, i);
+            } else {
+                // `simple` excludes the forced suffix option.
+                for _ in 0..(facts / facts::SUFFIXES) & 3 {
+                    out.raw(suffix(size));
+                }
+            }
         }
     } else {
         out.raw(mnemonic);
     }
     out.close();
     let alias = !c.fast && !f.no_aliases;
-    let branch = c.gas && matches!(mnemonic.as_bytes(), b"jmp" | b"call");
+    let branch = facts & facts::BRANCH != 0;
     for k in 0..count {
         let index = if c.gas { count - 1 - k } else { k };
         separator(out, &c, k == 0, start);
-        operand(out, &c, i, index, alias, branch, mnemonic);
+        operand(out, &c, i, index, alias, branch);
     }
     true
 }
@@ -207,7 +268,6 @@ fn operand<'s, 'a, O: Out<'s>, V: View<'a>>(
     index: usize,
     alias: bool,
     branch: bool,
-    mnemonic: &str,
 ) {
     let a = i.operand(index);
     out.operand(index);
@@ -219,7 +279,7 @@ fn operand<'s, 'a, O: Out<'s>, V: View<'a>>(
     }
     match a {
         Operand::Reg(mut id) => {
-            if alias && (97..=128).contains(&id) && dword_alias(mnemonic) {
+            if alias && (97..=128).contains(&id) && i.dword_alias() {
                 match Register::from_id(id).and_then(|r| Register::gpr(r.index(), 32)) {
                     Ok(r) => id = r.id(),
                     Err(_) => out.fail(),
