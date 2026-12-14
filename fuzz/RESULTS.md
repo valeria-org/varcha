@@ -4,6 +4,115 @@ Recorded campaign of 14 December 2026, run with `fuzz/campaign.sh 10 8 20261214`
 
 CPU time is measured, not wall time multiplied by threads. It is the sum of worker-thread time (`GetThreadTimes`) and the llvm-mc child processes (`GetProcessTimes`). Time spent waiting for llvm-mc to start is not counted.
 
+## XED campaign (x86)
+
+Run on 14 December 2026 with `fuzz/campaign-xed.sh 10 8 20261216` and the harness of commit `c0a3a18`. XED was enabled in every x86 mode, with 10 minutes per x86-64 generator and 8 minutes per x86-32 and x86-16 generator and two worker threads each. The oracle is Intel XED v2026.11.29, the kit built from source for the [XED inventory](../backends/x86/XED-INVENTORY.md) (`target/wip-x86scope27/xed/obj/wkit/bin/xed.dll`), configured as described in [README.md](README.md#checks). All checks of the earlier campaigns also ran, including the llvm-mc listing round trips (`--asm-batch 30000 --stream-every 8`). The runs were pinned with `start /affinity 0x05` to cores 0 and 2 at normal priority. Other jobs held cores 1, 3 and 4, and one below-normal job with affinity 0x31 also used core 0. The toolchain was rustc 1.100.1 with iced-x86 1.22.0, yaxpeax-x86 2.2.1 and LLVM 21.1.0. Summaries are in [campaign/xed/](campaign/xed/).
+
+"XED agreements" counts inputs where XED's verdict equals Varcha's, including both rejecting. "Instruction level" counts inputs that both accept with the same length, whose availability, identity and operands were compared. "Operands reviewed" counts the instruction-level inputs whose operands differ only by reviewed conventions.
+
+| Mode | Generator | Inputs | XED agreements | XED classified differences | Instruction level | Operands equal | Operands reviewed | CPU-hours | Unexplained: product finding | Unexplained: other |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 64 | random | 4,001,024 | 3,638,584 | 362,439 | 3,394,231 | 3,118,552 | 275,679 | 0.179 | 1 | 0 |
+| 64 | structured | 6,508,992 | 6,041,530 | 467,365 | 2,082,356 | 1,940,963 | 141,393 | 0.180 | 97 | 0 |
+| 64 | corpus | 2,733,248 | 2,579,964 | 153,284 | 2,541,251 | 2,486,702 | 54,549 | 0.166 | 0 | 0 |
+| 32 | random | 5,095,424 | 5,027,910 | 67,514 | 4,796,511 | 4,448,512 | 347,999 | 0.202 | 0 | 0 |
+| 32 | structured | 2,739,008 | 2,542,410 | 196,598 | 1,075,732 | 1,022,125 | 53,607 | 0.090 | 0 | 0 |
+| 32 | corpus | 2,837,056 | 2,749,205 | 87,851 | 2,730,579 | 2,689,730 | 40,849 | 0.117 | 0 | 0 |
+| 16 | random | 3,097,280 | 3,055,486 | 41,794 | 2,941,912 | 2,742,876 | 199,036 | 0.132 | 0 | 0 |
+| 16 | structured | 909,184 | 843,575 | 65,609 | 357,121 | 339,093 | 18,028 | 0.077 | 0 | 0 |
+| 16 | corpus | 878,656 | 851,395 | 27,261 | 845,682 | 833,652 | 12,030 | 0.088 | 0 | 0 |
+| **Total** | | **28,799,872** | **27,330,059** | **1,469,715** | **20,765,375** | **19,622,205** | **1,143,170** | **1.23** | **98** | **0** |
+
+Every XED difference other than the product finding below fell into a reviewed category. Every instruction-level comparison passed. Availability and normalized identity matched, and the operands were equal or explained by a ledger row of [DIFFERENCES.psv](../backends/x86/DIFFERENCES.psv) or a fuzzer category in [README.md](README.md#xed). No panic, API inconsistency, encoding failure or stream failure occurred. All 40,932,150 Intel and AT&T listing round trips held, 32,456,830 of them byte-identical. The campaign checked 3,600,220 stream sequences at 65,325,230 split points.
+
+### Product finding: PAUSE with REX2 (x86-64)
+
+`F3 D5 00 90` returns `Unsupported`. XED v2026.11.29 decodes PAUSE for every REX2 payload: its pattern (`xed-isa.txt`) has the comment "Ignores REX completely". LLVM 21 decodes PAUSE when REX2.B3 and B4 are clear and XCHG otherwise. Varcha reads `F3 REX 90` as PAUSE, including REX.B, and the comment in backends/x86/src/read.rs says PAUSE ignores REX. With REX2 the reader returns `Unsupported`, and OPINFO.md and SCALAR-SELECT.md record this choice without an architectural reference. All 98 unexplained cases are this encoding with other redundant prefixes. Expected: decode PAUSE with an ignored REX2 payload, as for REX, or document the APX rule that makes the combination invalid and classify it here. The minimal reproducer is [x86-64-diff_xed-…-f3d50090](regressions/x86-64-diff_xed-Some_Unsupported__reject_len4-f3d50090.repro). The nine other `x86-64-diff_xed-Some_Unsupported_*` files are the same finding with redundant prefixes. They stay open.
+
+### XED votes on the other oracles' majority categories
+
+For the majority categories of iced, LLVM and yaxpeax (two decoders against one), XED's verdict on the same input sided with Varcha 260,439 times. It sided with the dissenting oracle 10,233 times and with neither 71 times. Each of those 10,304 inputs is also a `diff.xed` difference in a reviewed XED category. Most are the Cyrix dialect decodings (9,290, `xed-rejects.iced-dialect-option-agrees`). The rest are mainly PadLock and Zhaoxin selectors that iced decodes and XED's patterns do not cover. One new LLVM difference from the triage runs, `llvm-only-accepts.xed-agrees`, depends on XED's vote. The XED campaign did not reach it.
+
+### Category counts
+
+Counters summed over the three generators. Category names are explained in [README.md](README.md#xed).
+
+| Counter | x86-64 | x86-32 | x86-16 |
+|---|---:|---:|---:|
+| `FAIL.diff.xed` | 98 |  |  |
+| `agree.xed` | 12,260,078 | 10,319,525 | 4,750,456 |
+| `diff.xed.structural.i64-opcode` | 440,457 |  |  |
+| `diff.xed.structural.iced-nic-length` | 309,947 | 233,621 | 82,089 |
+| `diff.xed.structural.invalid-lock` | 55,568 | 5,480 | 1,895 |
+| `diff.xed.structural.reserved-encoding` | 54,528 | 46,133 | 25,235 |
+| `diff.xed.structural.unavailable` | 120,033 | 59,564 | 23,010 |
+| `diff.xed.xed-accepts-rex2-vendor-opcode` | 1,091 |  |  |
+| `diff.xed.xed-ignores-prefix-on-rdpru` | 5 | 2 | 1 |
+| `diff.xed.xed-lacks-invlpgb-a16` |  | 1 | 1 |
+| `diff.xed.xed-lacks-withdrawn-amx` | 5 |  |  |
+| `diff.xed.xed-lacks-zhaoxin-selector` | 96 | 54 | 26 |
+| `diff.xed.xed-padlock-exact-selector` | 229 | 168 | 57 |
+| `diff.xed.xed-rejects.iced-dialect-option-agrees` |  | 6,940 | 2,350 |
+| `diff.xed.xed-rex2-udb` | 1,129 |  |  |
+| `xed-vote.llvm.llvm-length.iced-agrees.neither` |  | 69 | 2 |
+| `xed-vote.llvm.llvm-length.iced-agrees.varcha` |  | 463 | 58 |
+| `xed-vote.llvm.llvm-only-accepts.varcha` | 3,306 | 6,345 | 2,239 |
+| `xed-vote.llvm.llvm-rejects.iced-agrees.llvm` | 318 | 221 | 83 |
+| `xed-vote.llvm.llvm-rejects.iced-agrees.varcha` | 56,225 | 55,198 | 28,556 |
+| `xed-vote.llvm.llvm-rejects.iced-dialect-option-agrees.llvm` |  | 6,940 | 2,350 |
+| `xed-vote.yaxpeax.yaxpeax-only-accepts.varcha` | 554 |  |  |
+| `xed-vote.yaxpeax.yaxpeax-rejects.iced-agrees.varcha` | 107,495 |  |  |
+| `xed-vote.yaxpeax.yaxpeax-rejects.iced-agrees.yaxpeax` | 321 |  |  |
+| `xed.available.comx-reserved-ll` | 1 |  |  |
+| `xed.available.rmpquery-legacy-mode` |  | 1 | 1 |
+| `xed.available.same` | 8,017,837 | 8,602,821 | 4,144,714 |
+| `xed.identity.rmpquery-amd-assignment` | 2 | 1 | 1 |
+| `xed.identity.same` | 8,017,836 | 8,602,821 | 4,144,714 |
+| `xed.operands.address-only-memory` | 214 | 116 | 45 |
+| `xed.operands.agen-segment` | 12,829 | 5,877 | 2,032 |
+| `xed.operands.equal` | 7,546,217 | 8,160,367 | 3,915,621 |
+| `xed.operands.gpr32-ignored-w` | 1,598 |  |  |
+| `xed.operands.is4-immediate` | 90 | 34 | 7 |
+| `xed.operands.lsl-source-width` | 479 |  |  |
+| `xed.operands.masked-store-destination` | 1,536 | 762 | 239 |
+| `xed.operands.reserved-nop-fields` | 9,227 | 5,031 | 1,721 |
+| `xed.operands.segment-source-width` | 4,234 | 3,742 | 26 |
+| `xed.operands.selector-register-width` | 1,051 | 23,685 | 112 |
+| `xed.operands.string-accumulator` | 195,470 | 164,615 | 88,616 |
+| `xed.operands.string-io-port` | 101,968 | 100,263 | 55,991 |
+| `xed.operands.system-implicit-registers` | 144 | 48 | 13 |
+| `xed.operands.ud-operand-width` | 2,369 | 347 | 1,133 |
+| `xed.operands.x87-implicit-st0` | 114,585 | 113,408 | 65,413 |
+| `xed.operands.xed-padlock-segment-operand` |  | 2 | 1 |
+| `xed.operands.xed-register-block` | 43 | 6 | 3 |
+| `xed.operands.xed-register-outside-64-bit` |  | 15 |  |
+| `xed.operands.xed-segment-operand` |  | 23 | 6 |
+| `xed.operands.xed-writemask-operand` | 2 |  |  |
+| `xed.operands.xlat-table` | 25,782 | 24,481 | 13,736 |
+| `xed.profile.force-reserved-nop` | 24,630 | 12,693 | 4,272 |
+| `xed.profile.no-sev-es` | 25 | 17 | 7 |
+
+### Triage before the campaign
+
+Three exploratory rounds, with XED and without listing round trips, checked 28.4 million x86 inputs in 0.52 CPU-hours (seed 7 for 30 seconds and seed 11 for 90 seconds per configuration, pinned to the same cores). The first round left 8,506 unexplained differences in nine kinds. Its review gave the XED configuration (MPX and PPRO_UD0_SHORT removed from chip ALL), the form-based profiles for reserved NOPs and VMMCALL taken from the static comparison, and the REX2 ModRM position for 0F 1F in the identity rules. It also gave the reviewed XED categories for PadLock selectors, Zhaoxin operations, REX2 vendor opcodes, REX2 UDB, INVLPGB with 16-bit addressing, iced dialect decodings, COMX L'L, RMPQUERY and XED's PadLock and register-name listings. The second round (same seed) left 8: seven PAUSE with REX2 and one 32-bit INVLPGB with `addr16`, for which the variant now removes 67. The third round (seed 11) left 45: 39 PAUSE with REX2, one withdrawn AMX-TRANSPOSE operation (`xed-lacks-withdrawn-amx`), two 66 RDPRU (`xed-ignores-prefix-on-rdpru`, generalized from F2) and three LLVM differences. LLVM read `F2 66 F3 D5 A3 78 …` as INSERTQ, ignoring the conflicting mandatory prefixes. The earlier campaigns' categories did not cover this. Varcha and XED reject it (`llvm-only-accepts.xed-agrees`). No other kind recurred.
+
+### Confirmation runs
+
+The campaign harness then ran each x86 mode's structured generator, which produced all findings, with seed 20261217 for 180 seconds and two threads, plus 120 seconds of mixed A64 inputs. The A64 run shows that the XED changes left the A64 path intact. The x86-32 run found one new instruction-level difference, `8F A8 00 B6 3C A7 00` (VPMADCSWD). Its SIB.index is 100, which means no index outside 64-bit mode, and XED applied the inverted XOP.X bit and named R12D as the index. This is the cause already reviewed as `xed.operands.xed-register-outside-64-bit`, and commit `d1d5f2c` extends that category to the no-index encoding. Its reproducer replays as passing with the final harness. The final harness then repeated the three x86 runs with seed 20261218. Summaries are in [campaign/xed/confirm/](campaign/xed/confirm/) and [campaign/xed/confirm-final/](campaign/xed/confirm-final/).
+
+| Harness | Family | Mode | Generator | Inputs | CPU-hours | Unexplained | Of which PAUSE with REX2 |
+|---|---|---|---|---:|---:|---:|---:|
+| `c0a3a18` | x86 | 64 | structured | 1,458,880 | 0.041 | 23 | 23 |
+| `c0a3a18` | x86 | 32 | structured | 2,101,568 | 0.063 | 1 | 0 |
+| `c0a3a18` | x86 | 16 | structured | 378,112 | 0.030 | 0 | 0 |
+| `c0a3a18` | A64 | 64 | mix | 2,686,592 | 0.051 | 0 | 0 |
+| `d1d5f2c` | x86 | 64 | structured | 2,085,312 | 0.055 | 30 | 30 |
+| `d1d5f2c` | x86 | 32 | structured | 1,728,768 | 0.053 | 0 | 0 |
+| `d1d5f2c` | x86 | 16 | structured | 711,744 | 0.057 | 0 | 0 |
+| **Total** | | | | **11,150,976** | **0.35** | **54** | **53** |
+
+With the final harness, `replay` reports the 74 earlier reproducers in `regressions/` as passing and the 10 PAUSE reproducers as open. Across all recorded campaigns and confirmation runs, the fuzzer has now checked about 212 million inputs in 6.0 CPU-hours. The only unexplained difference left is the PAUSE finding.
+
 ## Second campaign, after the fixes
 
 Run on 14 December 2026 with a fuzzer built at commit `8c71db5`, which has the same product code as the formatter merge `486c6cc` and the fixes for all three product findings below, using `fuzz/campaign.sh 20 12 20261215`: a new seed, 20 minutes per x86-64 generator and 12 minutes for every other configuration. The runs shared the host with other workloads at below-normal priority, pinned to cores 0 and 2, so CPU time per wall second was lower than in the first campaign. Summaries are in [campaign/second/](campaign/second/).

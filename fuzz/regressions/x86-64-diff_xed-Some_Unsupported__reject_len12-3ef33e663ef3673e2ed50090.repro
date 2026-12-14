@@ -1,0 +1,20 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0x1000
+bytes = 3ef33e663ef3673e2ed50090
+key = diff.xed
+signature = Some(Unsupported)/reject/len12
+generator = structured
+case_seed = 0x8a7c48a4e0e3b06e
+campaign_seed = 0x1352960
+status = open
+evidence:
+  bytes 3ef33e663ef3673e2ed50090 mode 64 ip 0x1000
+    varcha  Some(Unsupported)
+    llvm    reject ""
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOpcode
+    xed     len12 PAUSE PAUSE slot 931 ""
