@@ -175,6 +175,46 @@ pub unsafe extern "C" fn va_x86_knc_make(
         Ok(0)
     })
 }
+/// Select a Knights Corner form by its published name, as `x86::select_knc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_select_knc(
+    profile: Profile,
+    name: Name,
+    args: *const Operand,
+    count: usize,
+    options: Options,
+    out: *mut Instruction,
+) -> i32 {
+    if out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (count != 0 && args.is_null())
+        || name.data.is_null()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let text =
+            std::str::from_utf8(input(name.data, name.len)?).map_err(|_| e::Error::Operand)?;
+        let mut operands = [e::Operand::None; 4];
+        if count > operands.len() {
+            return Err(e::Error::Operand);
+        }
+        for (slot, arg) in operands.iter_mut().zip(input(args, count)?) {
+            if !matches!(arg.kind, 1..=5) || arg.kind == 5 && arg.has_target > 1 {
+                return Err(e::Error::Operand);
+            }
+            *slot = arg.import()?;
+        }
+        let i = e::x86::select_knc(
+            profile.try_into()?,
+            text,
+            &operands[..count],
+            options.try_into()?,
+        )?;
+        out.write(Instruction::export(i, Cursor::default())?);
+        Ok(0)
+    })
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_x86_zmm(index: u8, out: *mut Operand) -> i32 {
     if out.is_null() {

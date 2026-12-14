@@ -16,8 +16,12 @@ pub fn condition_reads(cc: u8) -> u32 {
     [OF, CF, ZF, CF | ZF, SF, PF, SF | OF, SF | OF | ZF][((cc & 15) / 2) as usize]
 }
 pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
-    let bits = width(i);
-    let count = match *i.operands().last()? {
+    count_of(i.code, i.operands().last().copied(), cl)
+}
+/// [shift_count] for form `code` whose last explicit operand is `last`.
+pub(crate) fn count_of(code: u32, last: Option<Operand<'_>>, cl: Option<u8>) -> Option<u8> {
+    let bits = width_of(code);
+    let count = match last? {
         Operand::Reg(_) => cl?,
         Operand::Imm(n) => n as u8,
         _ => return None,
@@ -25,7 +29,7 @@ pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
     // On RCL/RCR an entire carry ring leaves the flags unchanged. For
     // nonzero rotations Intel tests the masked count, before the ring
     // modulus, to determine whether OF is defined (e.g. RCL AL,10).
-    if matches!((i.code >> 10) & 15, 2 | 3)
+    if matches!((code >> 10) & 15, 2 | 3)
         && matches!(bits, 8 | 16)
         && count.is_multiple_of(bits as u8 + 1)
     {
@@ -34,7 +38,11 @@ pub(super) fn shift_count(i: &Instruction<'_>, cl: Option<u8>) -> Option<u8> {
     Some(count)
 }
 pub fn width(i: &Instruction<'_>) -> u16 {
-    u16::from(forms::from_size_tag(((i.code >> 14) & 15) as u8)) * 8
+    width_of(i.code)
+}
+/// Operand width in bits of form `code`, as [width].
+pub(crate) const fn width_of(code: u32) -> u16 {
+    forms::from_size_tag(((code >> 14) & 15) as u8) as u16 * 8
 }
 
 /// The effects describe possible updates. Count, privilege and system
@@ -58,6 +66,9 @@ pub fn flags(i: &Instruction<'_>, cl: Option<u8>) -> FlagInfo {
         // POPF and IRET can leave IF unchanged according to CPL and IOPL.
         // CLI and STI can update VIF instead of IF under PVI or VME.
         0x9d | 0xcf | 0xfa | 0xfb => IF,
+        // A trap gate keeps IF, protected-mode delivery keeps AC and INTO
+        // traps only with OF set.
+        0xcc..=0xce | 0xf1 => changed,
         // SYSCALL in 64-bit mode clears just the tracked flags selected by
         // IA32_FMASK / SFMASK. A zero mask preserves every tracked flag.
         0x105 if i.profile.mode == 64 => changed,
@@ -127,7 +138,11 @@ fn product(e: &mut Effects, n: usize) {
 
 // Group 2 has rotates in /0–3, shifts in /4–7, and SAR at /7.
 fn shift(i: &Instruction<'_>, cl: Option<u8>, g: u8, e: &mut Effects) {
-    let count = shift_count(i, cl);
+    shift_by(shift_count(i, cl), width(i), g, e)
+}
+
+/// [shift] with the count of [shift_count] and the operand width in bits.
+pub(crate) fn shift_by(count: Option<u8>, bits: u16, g: u8, e: &mut Effects) {
     if count != Some(0) {
         if matches!(g, 2 | 3) {
             e.read = CF
@@ -136,7 +151,7 @@ fn shift(i: &Instruction<'_>, cl: Option<u8>, g: u8, e: &mut Effects) {
             e.written = PF | ZF | SF;
             e.undefined = AF
         }
-        if matches!(g, 4..=6) && count.map_or_else(|| width(i) < 32, |c| u16::from(c) >= width(i)) {
+        if matches!(g, 4..=6) && count.map_or_else(|| bits < 32, |c| u16::from(c) >= bits) {
             e.undefined |= CF
         }
         if matches!(count, Some(1) | None) {
@@ -275,7 +290,15 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
         (0x07 | 0x0f | 0x17 | 0x1f | 0x1a1 | 0x1a9, _) => e.reads = 0,
         (0..=0x3d, _) => alu(i, &mut e, (op >> 3) as u8, false),
         (0xe4 | 0xe5 | 0xec | 0xed, _) => e.reads = 2,
-        (0xce, _) => e.read = OF,
+        (0xcc..=0xce | 0xf1, _) => {
+            // INT3, INT n, INTO and INT1 push the flags image. Delivery
+            // through an interrupt gate clears IF, and in real-address
+            // mode also AC (SDM INT n). TF, NT, RF and VM, which these
+            // masks do not track, are cleared as well. INTO reads OF.
+            e.writes = 0;
+            e.read = STATUS | IF | DF | AC;
+            e.cleared = IF | if i.profile.mode == 16 { AC } else { 0 };
+        }
         (0x9c, _) => e.read = STATUS | IF | DF | if width(i) > 16 { AC } else { 0 },
         (0x9d | 0xcf, _) => e.written = STATUS | IF | DF | if width(i) > 16 { AC } else { 0 },
         (0x80..=0x83, _) => alu(i, &mut e, g, false),
@@ -470,6 +493,10 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
                         e.undefined = STATUS;
                     }
                 }
+            } else if i.modifiers & NDD == 0 {
+                // A masked count of zero is no operation (SDM SHLD/SHRD):
+                // the destination keeps its value and is not written.
+                e.writes = 0;
             }
         }
         (0xc0 | 0xc1 | 0xd0..=0xd3, _) => shift(i, cl, g, &mut e),
@@ -580,7 +607,9 @@ pub mod audit;
 pub(super) mod fast;
 mod mxcsr;
 mod observations;
+pub(super) mod packed;
 mod x87state;
 pub use mxcsr::*;
 pub use observations::*;
+pub use packed::analyze_inst;
 pub use x87state::*;

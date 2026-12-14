@@ -396,6 +396,7 @@ enum Arg {
     Indirect(gather::Access),
 }
 impl Arg {
+    #[inline(always)]
     fn field(self) -> (u8, u8) {
         match self {
             VecReg(_, pos) | Scalar(_, pos) | Gpr(_, _, pos) => (pos, 5),
@@ -419,6 +420,15 @@ impl Arg {
             }
         }
     }
+    #[inline(always)]
+    fn indexed(self) -> bool {
+        match self {
+            Addressing(addr) => addr.indexed(),
+            Indirect(addr) => addr.indexed(),
+            _ => false,
+        }
+    }
+    #[inline(always)]
     fn mask(self) -> u32 {
         if let Part(segment) = self {
             return segment.mask();
@@ -544,12 +554,32 @@ struct Form {
     alternate_sve: u64,
     ffr_read: bool,
     ffr_written: bool,
+    // Union of the operand fields and whether an address has an index.
+    // Computed where the arguments are built, so that constant arguments fold.
+    mask: u32,
+    indexed: bool,
 }
+#[inline(always)]
+fn field_mask(args: &[Arg; 5]) -> u32 {
+    args[0].mask() | args[1].mask() | args[2].mask() | args[3].mask() | args[4].mask()
+}
+#[inline(always)]
+fn indexed(args: &[Arg; 5]) -> bool {
+    args[0].indexed()
+        | args[1].indexed()
+        | args[2].indexed()
+        | args[3].indexed()
+        | args[4].indexed()
+}
+#[inline(always)]
 fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
     let [a, b, c, d] = args;
+    let args = [a, b, c, d, End];
     Form {
         name,
-        args: [a, b, c, d, End],
+        mask: field_mask(&args),
+        indexed: indexed(&args),
+        args,
         reads,
         writes: 1,
         flags: false,
@@ -564,6 +594,7 @@ fn form(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
 }
 // The base SME alternative is per encoding. Keep forms such as ADR,
 // FFR operations and those with a later SME gate on explicit routes.
+#[inline(always)]
 fn shared(name: &'static str, args: [Arg; 4], reads: u8) -> Form {
     form(name, args, reads).streaming(SME, 0)
 }
@@ -589,8 +620,15 @@ impl Form {
         self.streaming_extensions = extensions;
         self
     }
-    fn rotation(mut self, arg: Arg) -> Self {
-        self.args[4] = arg;
+    #[inline(always)]
+    fn rotation(self, arg: Arg) -> Self {
+        self.with_arg(4, arg)
+    }
+    #[inline(always)]
+    fn with_arg(mut self, n: usize, arg: Arg) -> Self {
+        self.args[n] = arg;
+        self.mask = field_mask(&self.args);
+        self.indexed = indexed(&self.args);
         self
     }
     fn writes(mut self, mask: u8) -> Self {
@@ -603,19 +641,10 @@ impl Form {
         self
     }
     fn mask(self) -> u32 {
-        self.args.iter().fold(0, |mask, a| mask | a.mask())
+        self.mask
     }
     fn modifiers(self) -> u64 {
-        SCALABLE
-            | if self.args.iter().any(|a| match a {
-                Addressing(addr) => addr.indexed(),
-                Indirect(addr) => addr.indexed(),
-                _ => false,
-            }) {
-                INDEXED
-            } else {
-                0
-            }
+        SCALABLE | if self.indexed { INDEXED } else { 0 }
     }
     fn enabled(self, p: Profile) -> bool {
         let mut enabled = p.options;
@@ -709,17 +738,45 @@ pub(crate) fn form_registers(code: u32) -> [u8; 5] {
     out
 }
 
+/// The compact reader's selection, with the same checks and errors as
+/// [decode] but without operands.
+pub(crate) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
+    if perm::is_mask(w) {
+        perm::expanded(w)?;
+    }
+    let f = recipe(w).ok_or(Error::Unsupported)?;
+    Ok(a64::base::Head {
+        code: w & !f.mask(),
+        modifiers: f.modifiers(),
+        flow: Flow::Next,
+        kind: a64::base::Kind::Scalable,
+        available: f.enabled(*p),
+    })
+}
+
+#[inline(never)]
+pub(crate) fn name(w: u32) -> &'static str {
+    recipe(w).expect("validated SVE form").name
+}
+
+#[inline(never)]
+pub(crate) fn write_operands(w: u32, out: &mut [Operand<'_>; 5]) {
+    *out = recipe(w)
+        .expect("validated SVE form")
+        .args
+        .map(|a| a.get(w));
+}
+
 fn recipe(w: u32) -> Option<Form> {
     let s = (w >> 22 & 3) as u8;
-    if matches!(w >> 24, 0x04 | 0x05 | 0x44)
+    if perm::candidate(w)
         && let Some(f) = perm::lookup(w, s)
     {
         return Some(f);
     }
     let k = (w >> 10 & 63) as u8;
     let m = (w >> 16 & 31) as u8;
-    if matches!(w >> 24, 0x04 | 0x05 | 0x44 | 0x64 | 0x65)
-        && w & 0x8000 != 0
+    if unary::candidate(w)
         && let Some(f) = unary::lookup(w, s, m)
     {
         return Some(f);

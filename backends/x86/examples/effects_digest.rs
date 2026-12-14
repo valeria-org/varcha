@@ -7,6 +7,10 @@
 //! the complete Debug output of `analyze`, `flags`, `flags_for`, `usage` and
 //! its stack and repeat variants, the x87, MXCSR, string and masked-memory
 //! queries and `audit`.
+//! `dump` also packs every record that `Inst::from_instruction` accepts and
+//! requires `analyze_inst`, `usage_inst` and `usage_inst_with_stack` to equal
+//! `analyze`, `usage` and `usage_with_stack` on the record. It prints the
+//! number of packed records and of differences, and fails on any difference.
 //! `compare A B` reports every record whose results differ. `show` prints
 //! the full results of one record so two builds can be diffed directly.
 //!
@@ -37,6 +41,8 @@ const MAGIC: &[u8; 8] = b"VAFXDG01";
 type Query<'q> = &'q dyn Fn(&mut dyn FnMut(Usage)) -> varcha_core::Result<UsageSummary>;
 /// Job index and (source, mode, profile); profile `None` walks the forms.
 type Job = (usize, (u8, u32, Option<usize>));
+/// The records of one job and its packed-record comparison counts.
+type Part = (usize, Vec<(Key, u64)>, Packed);
 
 /// FNV-1a over the formatted text, so no intermediate string is needed.
 struct Hasher(u64);
@@ -116,6 +122,72 @@ fn digest(i: &Instruction<'_>, cpu: CpuProfile) -> u64 {
     h.0
 }
 
+const CLS: [Option<u8>; 8] = [
+    None,
+    Some(0),
+    Some(1),
+    Some(7),
+    Some(8),
+    Some(9),
+    Some(17),
+    Some(33),
+];
+
+/// The queries with a packed counterpart, on the record (`packed` None) or
+/// on its packed form.
+fn shared(i: &Instruction<'_>, packed: Option<&Inst>, w: &mut dyn fmt::Write) -> fmt::Result {
+    let p = i.profile;
+    for cl in CLS {
+        let e = match packed {
+            Some(r) => analyze_inst(r, p, cl),
+            None => analyze(i, cl),
+        };
+        writeln!(w, "analyze {cl:?} {e:?}")?;
+    }
+    let mode = p.mode;
+    let stacks: &[u32] = if mode == 64 { &[64] } else { &[16, 32] };
+    let mut events = String::new();
+    for &stack in stacks {
+        events.clear();
+        let mut visit = |u: Usage| {
+            let _ = writeln!(events, "  {u:?}");
+        };
+        let r = match (packed, stack == mode) {
+            (Some(r), true) => usage_inst(r, p, &mut visit),
+            (Some(r), false) => usage_inst_with_stack(r, p, stack, &mut visit),
+            (None, true) => usage(i, &mut visit),
+            (None, false) => usage_with_stack(i, stack, &mut visit),
+        };
+        writeln!(w, "usage {stack} {r:?}\n{events}")?;
+    }
+    Ok(())
+}
+
+/// Packed-record comparison counts of one walk.
+#[derive(Clone, Copy, Default)]
+struct Packed {
+    records: usize,
+    differ: usize,
+}
+
+/// Compare the packed queries with the record queries on one record.
+fn check_packed(i: &Instruction<'_>, label: &dyn Fn() -> String, out: &mut Packed) {
+    let Ok(r) = Inst::from_instruction(i) else {
+        return;
+    };
+    out.records += 1;
+    let mut a = Hasher(0xcbf2_9ce4_8422_2325);
+    let mut b = Hasher(0xcbf2_9ce4_8422_2325);
+    shared(i, None, &mut a).expect("hash writer");
+    shared(i, Some(&r), &mut b).expect("hash writer");
+    if a.0 != b.0 {
+        out.differ += 1;
+        if out.differ <= 20 {
+            eprintln!("packed record differs: {}", label());
+        }
+    }
+}
+
 /// One record: source, mode, profile and a position within the source.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Key {
@@ -149,7 +221,14 @@ fn parse_hex(s: &str) -> Vec<u8> {
 }
 
 /// Records of one source in one mode under one profile, in input order.
-fn walk(source: u8, items: &[Vec<u8>], mode: u32, pi: usize, out: &mut Vec<(Key, u64)>) {
+fn walk(
+    source: u8,
+    items: &[Vec<u8>],
+    mode: u32,
+    pi: usize,
+    out: &mut Vec<(Key, u64)>,
+    packed: &mut Packed,
+) {
     let Some((_, p, cpu)) = profile(pi, mode) else {
         return;
     };
@@ -166,6 +245,9 @@ fn walk(source: u8, items: &[Vec<u8>], mode: u32, pi: usize, out: &mut Vec<(Key,
             match decode(p, &bytes[at..], IP + at as u64, State::default(), true) {
                 Ok((i, _)) => {
                     out.push((key(at), digest(&i, cpu)));
+                    let label =
+                        || format!("source {source} mode {mode} profile {pi} offset {at:#x}");
+                    check_packed(&i, &label, packed);
                     at += i.bytes.len();
                 }
                 Err(e) => {
@@ -179,7 +261,11 @@ fn walk(source: u8, items: &[Vec<u8>], mode: u32, pi: usize, out: &mut Vec<(Key,
     } else {
         for (n, bytes) in items.iter().enumerate() {
             let value = match decode(p, bytes, IP, State::default(), true) {
-                Ok((i, _)) => digest(&i, cpu),
+                Ok((i, _)) => {
+                    let label = || format!("source {source} mode {mode} profile {pi} item {n}");
+                    check_packed(&i, &label, packed);
+                    digest(&i, cpu)
+                }
                 Err(e) => {
                     let mut h = Hasher(0);
                     let _ = write!(h, "{e:?}");
@@ -224,13 +310,15 @@ fn dialects(mode: u32) -> Vec<(&'static str, varcha_core::Profile)> {
     if mode == 64 {
         out.push(("knc", KNIGHTS_CORNER));
     }
+    // Early 486 CMPXCHG; HISTORICAL selects XBTS for the same opcodes.
+    out.push(("cmpxchg486a", hi(base, CMPXCHG486A)));
     out
 }
 
 /// Representatives of every form: position = code, profile = dialect index,
 /// source = forms (register shape) or forms + 1 (memory shape).
 #[cfg(feature = "encode")]
-fn walk_forms(source: u8, mode: u32, out: &mut Vec<(Key, u64)>) {
+fn walk_forms(source: u8, mode: u32, out: &mut Vec<(Key, u64)>, packed: &mut Packed) {
     for (d, (_, p)) in dialects(mode).into_iter().enumerate() {
         for code in forms(p) {
             for (s, shape) in [OperandShape::Register, OperandShape::Memory]
@@ -244,7 +332,11 @@ fn walk_forms(source: u8, mode: u32, out: &mut Vec<(Key, u64)>) {
                     position: code,
                 };
                 let value = match representative(p, code, shape) {
-                    Ok(i) => digest(&i, CpuProfile::Architectural),
+                    Ok(i) => {
+                        let label = || format!("form {code:#x} mode {mode} dialect {d} shape {s}");
+                        check_packed(&i, &label, packed);
+                        digest(&i, CpuProfile::Architectural)
+                    }
                     Err(_) => 0,
                 };
                 out.push((key, value));
@@ -253,7 +345,7 @@ fn walk_forms(source: u8, mode: u32, out: &mut Vec<(Key, u64)>) {
     }
 }
 #[cfg(not(feature = "encode"))]
-fn walk_forms(_: u8, _: u32, _: &mut Vec<(Key, u64)>) {}
+fn walk_forms(_: u8, _: u32, _: &mut Vec<(Key, u64)>, _: &mut Packed) {}
 
 fn dump(out: &str, inputs: PathBuf, xed: PathBuf) {
     let src = sources(&inputs, &xed);
@@ -282,7 +374,7 @@ fn dump(out: &str, inputs: PathBuf, xed: PathBuf) {
                 .collect()
         })
         .collect();
-    let mut parts: Vec<(usize, Vec<(Key, u64)>)> = thread::scope(|scope| {
+    let mut parts: Vec<Part> = thread::scope(|scope| {
         let handles: Vec<_> = chunks
             .iter()
             .map(|chunk| {
@@ -291,11 +383,12 @@ fn dump(out: &str, inputs: PathBuf, xed: PathBuf) {
                     let mut done = Vec::new();
                     for &(n, (s, mode, pi)) in chunk {
                         let mut v = Vec::new();
+                        let mut packed = Packed::default();
                         match pi {
-                            Some(pi) => walk(s, &src[s as usize].1, mode, pi, &mut v),
-                            None => walk_forms(s, mode, &mut v),
+                            Some(pi) => walk(s, &src[s as usize].1, mode, pi, &mut v, &mut packed),
+                            None => walk_forms(s, mode, &mut v, &mut packed),
                         }
-                        done.push((n, v));
+                        done.push((n, v, packed));
                     }
                     done
                 })
@@ -306,11 +399,14 @@ fn dump(out: &str, inputs: PathBuf, xed: PathBuf) {
             .flat_map(|h| h.join().unwrap())
             .collect()
     });
-    parts.sort_by_key(|(n, _)| *n);
+    parts.sort_by_key(|(n, ..)| *n);
     let mut file = std::io::BufWriter::new(fs::File::create(out).expect("create output"));
     file.write_all(MAGIC).unwrap();
     let mut total = 0usize;
-    for (_, records) in &parts {
+    let mut packed = Packed::default();
+    for (_, records, p) in &parts {
+        packed.records += p.records;
+        packed.differ += p.differ;
         for (k, h) in records {
             file.write_all(&[k.source, k.mode, k.profile, 0]).unwrap();
             file.write_all(&k.position.to_le_bytes()).unwrap();
@@ -327,6 +423,13 @@ fn dump(out: &str, inputs: PathBuf, xed: PathBuf) {
         "{total} records from {} and form representatives",
         names.join(", ")
     );
+    println!(
+        "{} packed records compared with the record queries, {} differ",
+        packed.records, packed.differ
+    );
+    if packed.differ != 0 {
+        std::process::exit(1);
+    }
 }
 
 fn load(path: &str) -> Vec<(Key, u64)> {

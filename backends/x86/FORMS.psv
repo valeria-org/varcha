@@ -17409,3 +17409,9 @@ mode|form|dialect|mnemonic
 64|f8018118|knc|vprefetche2
 64|f80189ae|knc|clevict1
 64|f8018dae|knc|clevict0
+16|08007504|cmpxchg486a|cmpxchg
+16|0800b904|cmpxchg486a|cmpxchg
+16|08013904|cmpxchg486a|cmpxchg
+32|08007504|cmpxchg486a|cmpxchg
+32|0800b904|cmpxchg486a|cmpxchg
+32|08013904|cmpxchg486a|cmpxchg

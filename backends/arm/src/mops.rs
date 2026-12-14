@@ -709,7 +709,7 @@ pub(super) fn render(
     use core::fmt::Write;
     use varcha_core::printing::Role;
     f.registers(i).map_err(|_| core::fmt::Error)?;
-    o.tag(Role::Mnemonic, f.name())?;
+    crate::print::out::text(o, Role::Mnemonic, f.name())?;
     for (slot, &arg) in i.operands().iter().enumerate() {
         o.separator(slot == 0)?;
         o.operand(slot);

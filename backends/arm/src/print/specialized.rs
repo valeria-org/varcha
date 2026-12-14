@@ -48,10 +48,10 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             Imm(14) => "synxs",
             _ => return Err(core::fmt::Error),
         };
-        o.tag(Role::Mnemonic, "dsb")?;
+        out::text(o, Role::Mnemonic, "dsb")?;
         o.separator(true)?;
         o.operand(0);
-        return o.tag(Role::Keyword, name);
+        return out::text(o, Role::Keyword, name);
     }
     let suffix = condition(i).map_or("", |cond| COND[cond as usize]);
     if !o.options.no_aliases && i.mnemonic == "dsb" && i.profile.extensions_hi & R_PROFILE != 0 {
@@ -60,12 +60,15 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         }
     } else if !o.options.no_aliases && i.mnemonic == "dsb" && suffix.is_empty() {
         match i.operands[0] {
-            Imm(0) => return o.tag(Role::Mnemonic, "ssbb"),
-            Imm(4) => return o.tag(Role::Mnemonic, "pssbb"),
+            Imm(0) => return out::text(o, Role::Mnemonic, "ssbb"),
+            Imm(4) => return out::text(o, Role::Mnemonic, "pssbb"),
             _ => {}
         }
     }
-    o.tag(Role::Mnemonic, format_args!("{}{suffix}", i.mnemonic))?;
+    o.group(Role::Mnemonic, |o| {
+        o.write_str(i.mnemonic)?;
+        o.write_str(suffix)
+    })?;
     let Imm(v) = i.operands[0] else { return Ok(()) };
     let full = matches!(i.mnemonic, "isb" | "clrex");
     if full && v == 15 && !o.options.no_aliases {
@@ -89,9 +92,9 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     };
     if name.is_empty() {
         o.write_char('#')?;
-        o.unsigned(v)
+        out::unsigned(o, v)
     } else {
-        o.tag(Role::Keyword, name)
+        out::text(o, Role::Keyword, name)
     }
 }
 
@@ -100,7 +103,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         && let Some(alias) = system::Operation::of(i)
     {
         use system::Arguments::*;
-        o.tag(Role::Mnemonic, alias.name())?;
+        out::text(o, Role::Mnemonic, alias.name())?;
         // GICR takes a destination before the operation keyword.
         if alias.arguments() == Destination {
             let Reg(r) = i.operands[0] else {
@@ -117,16 +120,16 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             }
             o.separator(false)?;
             o.operand(1);
-            return o.tag(Role::Keyword, alias.option());
+            return out::text(o, Role::Keyword, alias.option());
         }
         let has_option = !alias.option().is_empty();
         if has_option {
             o.separator(true)?;
             o.operand(0);
-            o.tag(
-                Role::Keyword,
-                format_args!("{}{}", alias.option(), if alias.nxs() { "nxs" } else { "" }),
-            )?;
+            o.group(Role::Keyword, |o| {
+                o.write_str(alias.option())?;
+                o.write_str(if alias.nxs() { "nxs" } else { "" })
+            })?;
         }
         let start = match alias.arguments() {
             Source => 4,
@@ -143,7 +146,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         }
         return Ok(());
     }
-    o.tag(Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, i.mnemonic)?;
     if i.code == system::UNALLOCATED_PSTATE {
         // Arm has no <pstatefield> spelling. Use the generic selector syntax.
         let [
@@ -172,7 +175,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 Imm(1) => {
                     o.separator(n == 0)?;
                     o.operand(n);
-                    return o.tag(Role::Keyword, "nb");
+                    return out::text(o, Role::Keyword, "nb");
                 }
                 _ => return Err(core::fmt::Error),
             }
@@ -191,7 +194,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     _ => sys.name_for(i.profile, i.mnemonic == "mrs"),
                 };
                 if let Some(name) = name {
-                    o.tag(Role::Register, name)?;
+                    out::text(o, Role::Register, name)?;
                 } else {
                     let [op0, op1, crn, crm, op2] = sys.fields();
                     o.tag(
@@ -206,22 +209,26 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 if form.field().map(u64::from) != Some(id) {
                     return Err(core::fmt::Error);
                 }
-                o.tag(Role::Register, form.field_name().ok_or(core::fmt::Error)?)?;
+                out::text(
+                    o,
+                    Role::Register,
+                    form.field_name().ok_or(core::fmt::Error)?,
+                )?;
             }
             Operand::Index(pair @ 0..=255) if i.mnemonic == "sysp" && n == 1 => {
-                o.tag(Role::Register, format_args!("c{}", pair >> 4))?;
+                numbered(o, 'c', u64::from(pair >> 4))?;
                 o.separator(false)?;
-                o.tag(Role::Register, format_args!("c{}", pair & 15))?;
+                numbered(o, 'c', u64::from(pair & 15))?;
             }
             Imm(v)
                 if matches!(i.mnemonic, "sys" | "sysl")
                     && (1..=2).contains(&n.saturating_sub(usize::from(sysl))) =>
             {
-                o.tag(Role::Register, format_args!("c{v}"))?;
+                numbered(o, 'c', v)?;
             }
             Imm(v) => {
                 o.write_char('#')?;
-                o.unsigned(v)?
+                out::unsigned(o, v)?
             }
             _ => return Err(core::fmt::Error),
         }
@@ -232,14 +239,14 @@ fn structure(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let [Reg(first), Imm(count), Mem(m), lane, _] = i.operands else {
         return Err(core::fmt::Error);
     };
-    o.tag(Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, i.mnemonic)?;
     o.separator(true)?;
     o.operand(0);
     list(o, first, count, matches!(lane, Imm(_)))?;
     if let Imm(n) = lane {
         o.operand(3);
         o.write_char('[')?;
-        o.tag(Role::Index, n)?;
+        out::index(o, Role::Index, n)?;
         o.write_char(']')?;
     }
     o.separator(false)?;
@@ -253,7 +260,7 @@ fn structure(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             reg(o, m.index, true)?
         } else {
             o.write_char('#')?;
-            o.signed(Role::Displacement, m.displacement, false)?;
+            out::signed(o, Role::Displacement, m.displacement, false)?;
         }
     }
     Ok(())
@@ -285,10 +292,10 @@ pub(super) fn prefetch(o: &mut Printer<'_, '_>, hint: u64) -> Fmt {
         "pstl3strm",
     ];
     if !o.options.no_aliases && hint < names.len() as u64 && !names[hint as usize].is_empty() {
-        o.tag(Role::Keyword, names[hint as usize])
+        out::text(o, Role::Keyword, names[hint as usize])
     } else {
         o.write_char('#')?;
-        o.unsigned(hint)
+        out::unsigned(o, hint)
     }
 }
 
@@ -296,7 +303,7 @@ fn offset_register(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let [d, Mem(m), ..] = i.operands else {
         return Err(core::fmt::Error);
     };
-    o.tag(Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, i.mnemonic)?;
     o.separator(true)?;
     o.operand(0);
     match d {
@@ -320,10 +327,11 @@ fn offset_register(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let shift = i.code & 1 << 12 != 0;
     if shift || extend != "lsl" {
         o.write_str(", ")?;
-        o.tag(Role::Keyword, extend)?;
+        out::text(o, Role::Keyword, extend)?;
         if shift {
             o.write_str(" #")?;
-            o.tag(
+            out::index(
+                o,
                 Role::Scale,
                 m.scale.checked_ilog2().ok_or(core::fmt::Error)?,
             )?;
@@ -336,7 +344,7 @@ fn table(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let [Reg(d), Reg(first), Imm(count), Reg(m), part] = i.operands else {
         return Err(core::fmt::Error);
     };
-    o.tag(Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, i.mnemonic)?;
     o.separator(true)?;
     o.operand(0);
     reg(o, d, true)?;
@@ -350,10 +358,10 @@ fn table(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             return Err(core::fmt::Error);
         };
         let (_, number) = fp_register(m).ok_or(core::fmt::Error)?;
-        o.tag(Role::Register, format_args!("v{number}"))?;
+        numbered(o, 'v', number.into())?;
         o.write_char('[')?;
         o.operand(4);
-        o.tag(Role::Index, segment)?;
+        out::index(o, Role::Index, segment)?;
         return o.write_char(']');
     }
     reg(o, m, true)
@@ -378,7 +386,12 @@ fn list(o: &mut Printer<'_, '_>, first: u16, count: u64, single: bool) -> Fmt {
                 64 => "d",
                 _ => return Err(core::fmt::Error),
             };
-            o.tag(Role::Register, format_args!("v{index}.{size}"))?;
+            o.group(Role::Register, |o| {
+                o.write_char('v')?;
+                out::digits(o, index.into())?;
+                o.write_char('.')?;
+                o.write_str(size)
+            })?;
         } else {
             reg(o, view.reg(index).map_err(|_| core::fmt::Error)?, true)?
         }
@@ -390,7 +403,7 @@ fn indexed(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     let [Reg(d), Reg(n), Reg(m), Imm(k), angle] = i.operands else {
         return Err(core::fmt::Error);
     };
-    o.tag(Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, i.mnemonic)?;
     for (pos, id) in [d, n].into_iter().enumerate() {
         o.separator(pos == 0)?;
         o.operand(pos);
@@ -413,16 +426,29 @@ fn indexed(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             _ => return Err(core::fmt::Error),
         },
     };
-    o.tag(Role::Register, format_args!("v{index}.{shape}"))?;
+    o.group(Role::Register, |o| {
+        o.write_char('v')?;
+        out::digits(o, index.into())?;
+        o.write_char('.')?;
+        o.write_str(shape)
+    })?;
     o.write_char('[')?;
     o.operand(3);
-    o.tag(Role::Index, k)?;
+    out::index(o, Role::Index, k)?;
     o.write_char(']')?;
     if let Imm(v) = angle {
         o.separator(false)?;
         o.operand(4);
         o.write_char('#')?;
-        o.unsigned(v)?;
+        out::unsigned(o, v)?;
     }
     Ok(())
+}
+
+// A register spelled as a letter and a decimal number.
+fn numbered(o: &mut Printer<'_, '_>, bank: char, n: u64) -> Fmt {
+    o.group(Role::Register, |o| {
+        o.write_char(bank)?;
+        out::digits(o, n)
+    })
 }

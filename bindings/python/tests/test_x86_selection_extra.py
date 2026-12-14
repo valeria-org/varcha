@@ -34,7 +34,11 @@ class ExtraSelections(unittest.TestCase):
         asm = v.X86Assembler()
         asm.instruction("shl", eax, 1, flags=flags.EVEX | flags.FULL_IMMEDIATE)
         self.assertEqual(asm.assemble().data.hex(), "62f47c08c1e001")
-        for op, args, options in (("add", (eax, eax), flags.EVEX),
+        # EVEX promotes any operation with an APX form, keeping its width and direction.
+        promoted = v.x86_select("add", eax, v.x86_gpr(3, 32), flags=flags.EVEX)
+        self.assertEqual(promoted.encode().hex(), "62f47c0801d8")
+        self.assertEqual(v.x86_select_query(promoted), ("add", flags.EVEX))
+        for op, args, options in (("test_r1", (v.x86_gpr(0, 8), 1), flags.EVEX),
                                   ("rcl", (eax, 1), flags.EVEX | flags.NF),
                                   ("sal_r6", (eax, cl), flags.FULL_IMMEDIATE)):
             with self.assertRaises(v.VarchaError):

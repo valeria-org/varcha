@@ -5,7 +5,9 @@ pub use address::virtual_address;
 mod fast;
 mod implicit;
 mod masked;
+mod packed;
 pub use masked::{MaskedMemoryUse, MvexMemoryContext, masked_memory_use, mvex_masked_memory_use};
+pub use packed::{usage_inst, usage_inst_with_stack};
 mod stack;
 mod vendor;
 use Access::*;
@@ -287,6 +289,14 @@ impl Uses<'_> {
             match (*operand, access) {
                 (Operand::Reg(id), Some(a)) => {
                     let r = R::from_id(id)?;
+                    if index == 0 && a == ReadWrite && self.vex_gather() {
+                        // Masked-off elements keep their old values, and
+                        // the bits above the vector length are always
+                        // cleared: a conditional read and a write.
+                        self.reg(r, ConditionalRead, UseRole::Operand, Some(index));
+                        self.reg(r, Write, UseRole::Operand, Some(index));
+                        continue;
+                    }
                     self.reg(self.narrow(r, index, a), a, UseRole::Operand, Some(index));
                 }
                 (Operand::Mem(m), a) => self.address(m, a.unwrap_or(Address), index)?,
@@ -314,6 +324,10 @@ impl Uses<'_> {
 
     fn mode(&self) -> u16 {
         self.i.profile.mode as u16
+    }
+    /// VGATHERDPS, VGATHERQPS, VPGATHERDD and the other AVX2 gathers.
+    fn vex_gather(&self) -> bool {
+        matches!(self.op, 0x790..=0x793) && self.i.modifiers & EVEX == 0 && !knc::contains(self.op)
     }
     fn reg(&mut self, r: R, access: Access, role: UseRole, operand: Option<u8>) {
         let writes = !matches!(access, Read | ConditionalRead | Address);

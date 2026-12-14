@@ -168,9 +168,13 @@ fn destructive(w: u32, size: u8) -> Option<Form> {
         0x100..=0x121 => {
             let n = (((w >> 4) & 2) | (w & 1)) as usize;
             if bf {
-                (["bfmax", "bfmin", "bfmaxnm", "bfminnm"][n], H, SVE_B16B16)
+                (
+                    (&["bfmax", "bfmin", "bfmaxnm", "bfminnm"])[n],
+                    H,
+                    SVE_B16B16,
+                )
             } else {
-                (["fmax", "fmin", "fmaxnm", "fminnm"][n], size, 0)
+                ((&["fmax", "fmin", "fmaxnm", "fminnm"])[n], size, 0)
             }
         }
         0x140 if many && !bf => ("famax", size, FAMINMAX),
@@ -244,7 +248,7 @@ fn unary(w: u32, size: u8) -> Option<Form> {
             list(S, 5, 4),
         )),
         0xc126_e000 | 0xc166_e000 | 0xc1a6_e000 | 0xc1e6_e000 => {
-            let names = [
+            let names = &[
                 ["f1cvt", "f1cvtl"],
                 ["bf1cvt", "bf1cvtl"],
                 ["f2cvt", "f2cvtl"],
@@ -276,7 +280,7 @@ fn unary(w: u32, size: u8) -> Option<Form> {
         (0, round, _) if count == 2 && size <= H => {
             let n = 2 * size as usize + round as usize;
             (
-                ["fcvt", "fcvtn", "bfcvt", "bfcvtn"][n],
+                (&["fcvt", "fcvtn", "bfcvt", "bfcvtn"])[n],
                 vec(H, 0),
                 list(S, 5, 2),
             )
@@ -284,7 +288,7 @@ fn unary(w: u32, size: u8) -> Option<Form> {
         (1 | 2, sign, _) if size == B => {
             let n = 2 * ((w >> 16 & 3) - 1) + sign;
             (
-                ["fcvtzs", "fcvtzu", "scvtf", "ucvtf"][n as usize],
+                (&["fcvtzs", "fcvtzu", "scvtf", "ucvtf"])[n as usize],
                 list(S, 0, count),
                 list(S, 5, count),
             )

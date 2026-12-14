@@ -195,7 +195,7 @@ impl X86FormatOptions {
     }
 
     /// The Rust options, borrowing the strings. `None` is `VA_ARGUMENT`.
-    unsafe fn read(&self) -> e::Result<Option<FormatOptions<'_>>> {
+    pub(super) unsafe fn read(&self) -> e::Result<Option<FormatOptions<'_>>> {
         let Some(syntax) = render::syntax(self.syntax) else {
             return Ok(None);
         };
@@ -290,7 +290,7 @@ static DEFAULTS: [FormatOptions<'static>; 6] = [
     FormatOptions::new(e::Syntax::Fast),
 ];
 
-unsafe fn options<'a>(raw: *const X86FormatOptions) -> Option<&'a X86FormatOptions> {
+pub(super) unsafe fn options<'a>(raw: *const X86FormatOptions) -> Option<&'a X86FormatOptions> {
     if raw.is_null() || unsafe { (*raw).size } as usize != size_of::<X86FormatOptions>() {
         return None;
     }

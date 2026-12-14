@@ -51,6 +51,8 @@ fn dialects(mode: u32) -> Vec<(&'static str, Profile)> {
     if mode == 64 {
         out.push(("knc", KNIGHTS_CORNER));
     }
+    // Early 486 CMPXCHG; HISTORICAL selects XBTS for the same opcodes.
+    out.push(("cmpxchg486a", hi(base, CMPXCHG486A)));
     out
 }
 
@@ -131,7 +133,7 @@ fn every_form_has_effects_or_an_explicit_unknown() {
     }
     eprintln!("{forms} forms, {complete} complete, [none, known, unknown] {totals:?}");
     eprintln!("gaps {gaps:?}");
-    assert_eq!(forms, 17_402);
+    assert_eq!(forms, 17_416);
 }
 
 #[test]

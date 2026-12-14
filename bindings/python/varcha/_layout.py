@@ -10,7 +10,7 @@ from typing import Iterable, Mapping as SymbolTable
 from . import _abi as abi
 from ._engine import (
     Buffer, Instruction, Kind, Memory, Operand, Profile, Status, Target, VarchaError,
-    _freeze, _signed, _uint, arm_select, ArmAddressing,
+    _freeze, _signed, _uint, arm_select, arm_select_arranged, ArmAddressing, ArmArrangement,
 )
 
 
@@ -333,7 +333,71 @@ def assemble(blocks: Iterable[Block], *, branches: BranchPolicy = BranchPolicy.W
         status = run()
     if status:
         raise VarchaError(Status(status), statement=result.statement, needed=result.size)
-    names = tuple(labels)
+    return _assembly(out, result, maps, records, opts, tuple(labels))
+
+
+@dataclass(frozen=True, slots=True)
+class CodeBlock:
+    """A byte stream to relocate: decode data from ip and place it at base."""
+    profile: Profile
+    data: bytes
+    ip: int = 0
+    base: int = 0
+
+
+def relocate(streams: Iterable[CodeBlock], *, branches: BranchPolicy = BranchPolicy.WIDEN,
+             symbols: SymbolTable[Label, int] | None = None,
+             pairs: Iterable[PagePair] = ()) -> Assembly:
+    """Decode each stream and lay it out at its base in one call.
+
+    Each decoded instruction keeps its source span. Page pairs count decoded
+    instructions across all streams. Keep a complete A64 MOPS group in one
+    stream.
+    """
+    groups = tuple(streams)
+    buffers = abi.Buffers()
+    raw_streams = (abi.CodeBlock * len(groups))()
+    for k, s in enumerate(groups):
+        if not isinstance(s, CodeBlock):
+            raise TypeError("expected a CodeBlock")
+        data = _freeze(s.data)
+        raw_streams[k] = abi.CodeBlock(s.profile._raw(), buffers.address(data), len(data),
+                                       _uint(s.ip), _uint(s.base))
+    labels: dict[Label, int] = {}
+    associations = tuple(pairs)
+    raw_pairs = (abi.PagePair * len(associations))(*(p._raw(labels) for p in associations))
+    symbols = {} if symbols is None else symbols
+    imports = (abi.Symbol * len(symbols))()
+    for k, (label, address) in enumerate(symbols.items()):
+        imports[k] = abi.Symbol(_uint(labels.setdefault(label, len(labels)), 32), _uint(address))
+    opts = abi.LayoutOptions(C.sizeof(abi.LayoutOptions), BranchPolicy(branches),
+                             imports, len(imports))
+    result = abi.Result()
+    maps = (abi.Mapping * 0)()
+    records = (abi.Record * 0)()
+    out = C.create_string_buffer(0)
+    status = Status.OK
+    # The mapping count is the number of decoded instructions.
+    for _ in range(3):
+        opts.records = records
+        opts.record_capacity = len(records)
+        status = abi.lib().va_relocate(raw_streams, len(raw_streams), maps, len(maps), out,
+                                       len(out), C.byref(result), C.byref(opts), raw_pairs,
+                                       len(raw_pairs))
+        if status == Status.SCRATCH and result.mappings > len(maps):
+            maps = (abi.Mapping * result.mappings)()
+        elif status == Status.CAPACITY:
+            out = C.create_string_buffer(result.size)
+            records = (abi.Record * opts.record_count)()
+        else:
+            break
+    if status:
+        raise VarchaError(Status(status), statement=result.statement, needed=result.size)
+    return _assembly(out, result, maps, records, opts, tuple(labels))
+
+
+def _assembly(out, result: abi.Result, maps, records, opts: abi.LayoutOptions,
+              names: tuple[Label, ...]) -> Assembly:
     mappings = tuple(
         Mapping(m.block, m.index, m.ip, m.offset, m.len, m.source_ip if m.source_len else None,
                 m.source_len, names[m.label] if m.has_label else None, bool(m.widened),
@@ -457,3 +521,26 @@ class ArmAssembler(Assembler):
             raise TypeError("expected a Label")
         selected = self._select(name, (*args, Operand.target(0)), condition, 0)
         self.reference(selected, len(selected.operands) - 1, label)
+
+    def arranged(self, name: str, *args: Operand | Memory | int, arrangement: ArmArrangement,
+                 ip: int = 0) -> None:
+        """Append an SVE or SME form selected by name and element arrangement."""
+        try:
+            self.emit(arm_select_arranged(name, *args, arrangement=arrangement,
+                                          profile=self.profile, ip=ip))
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+
+    def literal(self, name: str, rt: Operand | int, label: Label) -> None:
+        """Load a PC-relative literal at a label: LDR, LDRSW or PRFM with a hint.
+
+        The datum must be word aligned within 1 MiB of the load. Layout checks both.
+        """
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        selected = self._select(name, (rt, Operand.target(0)), None, 0)
+        for k, op in enumerate(selected.operands):
+            if op.kind == Kind.TARGET or (op.kind == Kind.MEM and op.value.target is not None):
+                self.reference(selected, k, label)
+                return
+        raise VarchaError(Status.OPERAND, statement=len(self._items))

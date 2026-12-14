@@ -127,7 +127,10 @@ fn user_interrupt_and_status_masks() {
     for (raw, op, read_flags, write, set, clear, uif) in [
         (&[0x0f, 0x01, 0xca][..], Clac, 0, 0, 0, AC, None),
         (&[0x0f, 0x01, 0xcb], Stac, 0, 0, AC, 0, None),
-        (&[0x0f, 0x01, 0xd8], Vmrun, full, 0, 0, 0, None),
+        // VMRUN saves the host RFLAGS and loads the guest RFLAGS (AMD APM 15.5.1).
+        (&[0x0f, 0x01, 0xd8], Vmrun, full, full, 0, 0, None),
+        (&[0x0f, 0x01, 0xc2], Vmlaunch, 0, full, 0, 0, None),
+        (&[0x0f, 0x01, 0xc3], Vmresume, 0, full, 0, 0, None),
         (&[0x0f, 0x01, 0xde], Skinit, 0, 0, 0, full, None),
         (&[0xf2, 0x0f, 0x01, 0xca], Erets, 0, full, 0, 0, None),
         (&[0xf3, 0x0f, 0x01, 0xea], Saveprevssp, CF, 0, 0, 0, None),

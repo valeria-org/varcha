@@ -219,7 +219,7 @@ fn memories(m: Memory, mode: u32) -> Vec<Memory> {
 
 /// Variants of one representative: registers, memory, immediates, the
 /// destination equal to the source, prefixes and availability.
-fn variants(base: Instruction<'static>) -> Vec<Instruction<'static>> {
+pub(crate) fn variants(base: Instruction<'static>) -> Vec<Instruction<'static>> {
     let mut out = std::vec![base];
     let n = base.operands().len();
     for slot in 0..n {
@@ -314,7 +314,7 @@ fn variants(base: Instruction<'static>) -> Vec<Instruction<'static>> {
 }
 
 #[cfg(feature = "encode")]
-fn dialects(mode: u32) -> Vec<Profile> {
+pub(crate) fn dialects(mode: u32) -> Vec<Profile> {
     let mut base = DEFAULT;
     base.mode = mode;
     let hi = |p: Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);

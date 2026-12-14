@@ -58,6 +58,8 @@ pub use fixed01::{
     UifAccess, WRMSRNS, fixed01_op,
 };
 mod forms;
+mod generation;
+pub use generation::{Generation, form_generation, generation, profile_generation};
 mod inst;
 pub use inst::{Inst, OpKind, form_name};
 #[cfg(feature = "encode")]
@@ -165,7 +167,9 @@ pub use print::{
     Immediates, InstFormatter, MemorySize, NumberBase, format, format_inst, format_inst_with,
     format_with, render, render_with,
 };
-pub use processors::{PROCESSORS, Processor, Vendor, processor};
+pub use processors::{
+    GENERATION_MODELS, GenerationModel, PROCESSORS, Processor, Vendor, generation_model, processor,
+};
 pub use read::{
     CompactDecoder, CompactInstruction, Fields, Span, decode, decode_fields, decode_summary,
 };
@@ -555,7 +559,26 @@ pub const EARLY_PUSH: u64 = 1 << 10;
 pub const EARLY_16: u64 =
     POP_CS | EARLY_SEGMENT | EARLY_JCC | EARLY_RET | EARLY_MOV_IMM | EARLY_LOCK | EARLY_PUSH;
 pub const DEFAULT_EXTENSIONS_2: u64 = ACE_2 | ACE_OP_FP16 | ACE_OP_FP32 | ACE_OP_FP64;
-pub const EXTENSION_2_MASK: u64 = DEFAULT_EXTENSIONS_2 | EARLY_16;
+// Processor generations before CPUID, in `Profile::extensions_2`. Each bit
+// excludes the forms one generation introduced and requires the bits of
+// every later generation. See GENERATIONS.md and `Generation::profile_bits`.
+/// Exclude the 80186 and 80188 additions.
+pub const NO_80186: u64 = 1 << 11;
+/// Exclude the 80286 and 80287 additions.
+pub const NO_80286: u64 = 1 << 12;
+/// Exclude the 80386 and 80387 additions, including 32-bit operand and
+/// address sizes and FS and GS (16-bit only).
+pub const NO_80386: u64 = 1 << 13;
+/// Exclude the 80486 additions.
+pub const NO_80486: u64 = 1 << 14;
+/// Exclude the CPUID instruction of later 80486 steppings.
+pub const NO_CPUID: u64 = 1 << 15;
+/// Exclude every later form, whatever the CPUID feature bits of the profile.
+pub const NO_CPUID_FEATURES: u64 = 1 << 16;
+/// All generation bits. None of them is valid in long mode.
+pub const GENERATIONS: u64 =
+    NO_80186 | NO_80286 | NO_80386 | NO_80486 | NO_CPUID | NO_CPUID_FEATURES;
+pub const EXTENSION_2_MASK: u64 = DEFAULT_EXTENSIONS_2 | EARLY_16 | GENERATIONS;
 pub const DEFAULT: Profile = Profile::new(Target::X86, 64)
     .with_options(ALL_FEATURES)
     .with_extensions(ALL_EXTENSIONS)
@@ -593,6 +616,7 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
         || p.extensions_hi & KNC != 0 && p.mode != 64
         || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+        || generation::invalid(p)
     {
         Err(Error::Profile)
     } else {

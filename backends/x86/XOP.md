@@ -73,6 +73,10 @@ Run from the workspace with the sibling
 The optional LLVM test needs `llvm-mc` on PATH. The checks use instruction
 bytes as data.
 
+The [second inventory](FAMILIES.md) builds all 111 iced XOP, TBM and LWP
+codes from iced's opcode metadata, walks the 111 Varcha forms back through
+iced and decodes all 2,442 XED witnesses. Every case agrees.
+
 ```text
 cargo test -p varcha-x86 --all-features --test xop -- --include-ignored --nocapture
 cargo run -p varcha-x86 --all-features --example check_decoder -- ../iced/src/UnitTests/Intel/Decoder --xop-effects

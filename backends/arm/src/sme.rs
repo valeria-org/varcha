@@ -304,12 +304,17 @@ struct Form {
     kind: Kind,
     state: u8,
     alternative: Alternative,
+    // Union of the operand fields, computed where the arguments are built
+    // so that constant arguments fold.
+    mask: u32,
 }
+#[inline(always)]
 fn form(name: &'static str, feature: u64, args: [Arg; 5], reads: u8, writes: u8) -> Form {
     Form {
         name,
         feature,
         extensions: 0,
+        mask: args[0].mask() | args[1].mask() | args[2].mask() | args[3].mask() | args[4].mask(),
         args,
         reads,
         writes,
@@ -338,7 +343,7 @@ impl Form {
         self
     }
     fn mask(&self) -> u32 {
-        self.args.iter().fold(0, |mask, arg| mask | arg.mask())
+        self.mask
     }
     // Both checked writing and metadata queries can receive edited
     // instructions. Shared fields must name the same register, and an
@@ -429,7 +434,7 @@ pub(super) fn matches(w: u32) -> bool {
     matches!(
         w >> 24,
         0x80 | 0x81 | 0xa0 | 0xa1 | 0xc0 | 0xc1 | 0xe0 | 0xe1
-    ) || matches!(w >> 24, 0x04 | 0x05 | 0x25 | 0x44 | 0xd5) && matrix::extra(w).is_some()
+    ) || matrix::candidate(w) && matrix::extra(w).is_some()
 }
 fn recipe(w: u32) -> Option<Form> {
     let mut f = match w >> 24 {
@@ -458,6 +463,37 @@ pub(crate) fn form_mask(w: u32) -> Option<u32> {
 pub(crate) fn form_name(code: u32) -> Option<&'static str> {
     Op::from_code(code).form().map(|f| f.name)
 }
+
+/// The compact reader's selection, with the same checks and errors as
+/// [decode] but without operands. None leaves the unallocated SVCR
+/// selector to the general reader.
+pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<a64::base::Head>> {
+    let f = recipe(w).ok_or(Error::Unsupported)?;
+    if matches!(f.kind, Kind::State(_)) && f.args[0].get(w) == Imm(0) {
+        return Ok(None);
+    }
+    Ok(Some(a64::base::Head {
+        code: w & !f.mask(),
+        modifiers: f.modifiers(),
+        flow: Flow::Next,
+        kind: a64::base::Kind::Matrix,
+        available: f.enabled(*p),
+    }))
+}
+
+#[inline(never)]
+pub(crate) fn name(w: u32) -> &'static str {
+    recipe(w).expect("validated SME form").name
+}
+
+#[inline(never)]
+pub(crate) fn write_operands(w: u32, out: &mut [Operand<'_>; 5]) {
+    *out = recipe(w)
+        .expect("validated SME form")
+        .args
+        .map(|a| a.get(w));
+}
+
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let f = recipe(w).ok_or(Error::Unsupported)?;
     let args = f.args.map(|a| a.get(w));

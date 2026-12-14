@@ -42,12 +42,12 @@ Queries ignore the CPU features of the profile and keep its dialect switches. MP
 
 ## Every form encodes and decodes back
 
-`forms(p)` walks every opcode key, group, width, sub-operation and APX selector and keeps the recipes that the profile recognizes and the constructor builds. The [unit test](src/opinfo/tests.rs) repeats the walk for ten dialect profiles. For each form it builds the register shape and the memory shape where they exist, encodes at address zero, checks `encode_fields`, decodes and requires the same ID, modifiers, mnemonic and operands with the instruction available. Outside the Knights Corner dialect the encoding must also be canonical: removing any legacy prefix or REX byte must change the decoded instruction, and C4 appears only where C5 cannot express the prefix. The walk takes about a second per profile in an optimized build.
+`forms(p)` walks every opcode key, group, width, sub-operation and APX selector and keeps the recipes that the profile recognizes and the constructor builds. The [unit test](src/opinfo/tests.rs) repeats the walk for eleven dialect profiles. For each form it builds the register shape and the memory shape where they exist, encodes at address zero, checks `encode_fields`, decodes and requires the same ID, modifiers, mnemonic and operands with the instruction available. Outside the Knights Corner dialect the encoding must also be canonical: removing any legacy prefix or REX byte must change the decoded instruction, and C4 appears only where C5 cannot express the prefix. The walk takes about a second per profile in an optimized build.
 
 | Mode | Default profile | Union over dialects | Register shapes | Memory shapes | Round-trip failures |
 |---|---:|---:|---:|---:|---:|
-| 16 | 4,498 | 4,595 | 4,210 | 3,911 | 0 |
-| 32 | 4,498 | 4,594 | 4,209 | 3,911 | 0 |
+| 16 | 4,498 | 4,598 | 4,213 | 3,914 | 0 |
+| 32 | 4,498 | 4,597 | 4,212 | 3,914 | 0 |
 | 64 | 7,861 | 8,221 | 7,472 | 7,019 | 0 |
 
 Two encoder-only IDs were found and are now rejected by validation: PAUSE with REX2, which the reader treats as unsupported, and the long-mode LOCK form of MOV CR8, which the reader gives the REX.R form ID.
