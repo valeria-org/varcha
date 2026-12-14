@@ -7,6 +7,7 @@ mod arm_fp;
 mod arm_mixed;
 mod arm_scalar64;
 mod detail;
+mod records;
 mod render;
 mod sme;
 mod sve;

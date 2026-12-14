@@ -22,6 +22,9 @@ using operand = va_operand;
 using mapping = va_mapping;
 using summary = va_summary;
 using x86_field_summary = va_x86_field_summary;
+// Packed x86 record. Copy and store freely. Read it with the x86:: helpers.
+using x86_inst = va_x86_inst;
+using x86_header = va_x86_header;
 
 class mvex_memory_context {
     friend class instruction;
@@ -633,6 +636,10 @@ public:
     status scan_x86_fields(std::vector<x86_field_summary> &out, std::size_t limit = 256) {
         // The native reader still validates the profile at capacity zero.
         return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_scan_fields);
+    }
+    // Packed records with every explicit operand. No record retains the input.
+    status decode_x86(std::vector<x86_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_decode);
     }
     class iterator {
         decoder *source_;
@@ -1621,6 +1628,28 @@ inline status arm_movprfx_encode_pair(const arm_movprfx_pair &pair, bytes &out) 
     return arm_movprfx_encode_pair(pair[0],pair[1],out);
 }
 namespace x86 {
+inline status header(const x86_inst &inst, x86_header &out) noexcept {
+    return va_x86_inst_header(&inst, &out);
+}
+// Returns the number of explicit operands written, up to five.
+inline std::size_t operands(const x86_inst &inst, std::array<operand, 5> &out) noexcept {
+    std::size_t count = 0;
+    if (va_x86_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+    return count;
+}
+// Static text owned by the loaded library. Empty on failure.
+inline std::string_view mnemonic(const x86_inst &inst) noexcept {
+    va_name name{};
+    if (va_x86_inst_mnemonic(&inst, &name) != VA_OK) return {};
+    return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+}
+// Expand into the general record with effects. Pass the original bytes when
+// available. The result borrows them.
+inline status expand(const profile &p, const x86_inst &inst, va_instruction &out,
+                     const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+    out.size = sizeof(out);
+    return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+}
 // The name borrows static storage from the loaded library. Catalog order is build-local.
 inline status mnemonic_at(std::size_t index, std::string_view &out) noexcept {
     va_name name{};

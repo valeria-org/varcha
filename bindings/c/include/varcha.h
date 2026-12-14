@@ -1577,6 +1577,31 @@ int32_t va_scan(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final
    non-x86 profile returns VA_UNSUPPORTED even at zero capacity. */
 int32_t va_x86_scan_fields(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
  va_cursor *cursor,va_x86_field_summary *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+/* Packed x86 record holding all explicit operands. The library defines the
+   layout. Copy and store records freely, since they borrow nothing. Decode
+   with va_x86_decode, which follows the cursor, stride and partial-result
+   rules of va_scan. Read header fields with va_x86_inst_header and operands
+   with va_x86_inst_operands. Effects, formatting and encoding use the
+   general record from va_x86_inst_expand. */
+typedef struct { uint64_t opaque[6]; } va_x86_inst;
+typedef struct {
+ uint32_t size,code;
+ uint64_t ip,modifiers;
+ uint8_t len,opcode_offset,flow,available,mode,operand_count;
+} va_x86_header;
+int32_t va_x86_decode(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_x86_inst *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_x86_inst_header(const va_x86_inst *inst,va_x86_header *out);
+/* Writes at most capacity operands. count receives the number of explicit
+   operands. VA_CAPACITY reports a count above the capacity. */
+int32_t va_x86_inst_operands(const va_x86_inst *inst,va_operand *out,size_t capacity,size_t *count);
+/* The text is static while the library stays loaded. */
+int32_t va_x86_inst_mnemonic(const va_x86_inst *inst,va_name *out);
+/* Expand into the general record including effects. Pass the original bytes,
+   or NULL with len zero for an edited record. NULL origin means position zero
+   at the record's IP. Set out->size first. */
+int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint8_t *bytes,size_t len,
+ const va_cursor *origin,va_instruction *out);
 /* Format the pristine view at its original context. Constructed instructions
    without source bytes use their effective operands. Output is UTF-8 without NUL. */
 int32_t va_format(const va_instruction *instruction,uint32_t syntax,uint8_t *out,size_t cap,size_t *needed);

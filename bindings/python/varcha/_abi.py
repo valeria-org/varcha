@@ -521,6 +521,18 @@ class X86FieldSummary(C.Structure):
     ]
 
 
+class X86Inst(C.Structure):
+    _fields_ = [("opaque", U64 * 6)]
+
+
+class X86Header(C.Structure):
+    _fields_ = [
+        ("size", U32), ("code", U32), ("ip", U64), ("modifiers", U64),
+        ("len", U8), ("opcode_offset", U8), ("flow", U8), ("available", U8),
+        ("mode", U8), ("operand_count", U8),
+    ]
+
+
 class Instruction(C.Structure):
     _fields_ = [
         ("size", U32), ("code", U32), ("profile", Profile), ("origin", Cursor),
@@ -589,6 +601,8 @@ REQUIRED_SYMBOLS = (
     "va_instruction_size", "va_default", "va_check_profile", "va_preset_at",
     "va_option_at", "va_extension_at", "va_extension_hi_at", "va_extension_2_at",
     "va_layout", "va_layout_ex", "va_diagnose", "va_seek", "va_step", "va_batch", "va_scan", "va_x86_scan_fields",
+    "va_x86_decode", "va_x86_inst_header", "va_x86_inst_operands", "va_x86_inst_mnemonic",
+    "va_x86_inst_expand",
     "va_format", "va_encode", "va_x86_details", "va_x86_conditional", "va_x86_observe",
     "va_x87_stack", "va_x87_condition", "va_x86_select", "va_x86_gpr", "va_x86_high8", "va_x86_segment", "va_x86_mnemonic_at",
     "va_x86_processor_at", "va_x86_processor_at_mode", "va_x86_cpuid", "va_x86_cpuid_for", "va_x86_diagnose", "va_x86_string_query", "va_x86_usage",
@@ -1146,9 +1160,17 @@ def lib() -> C.CDLL:
     dll.va_seek.restype = I32
     dll.va_step.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(Instruction), P(Size)]
     for fn, row in ((dll.va_scan, Summary), (dll.va_batch, Instruction),
-                    (dll.va_x86_scan_fields, X86FieldSummary)):
+                    (dll.va_x86_scan_fields, X86FieldSummary), (dll.va_x86_decode, X86Inst)):
         fn.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(row), Size, Size, P(Size), P(Size)]
         fn.restype = I32
+    dll.va_x86_inst_header.argtypes = [P(X86Inst), P(X86Header)]
+    dll.va_x86_inst_header.restype = I32
+    dll.va_x86_inst_operands.argtypes = [P(X86Inst), P(Operand), Size, P(Size)]
+    dll.va_x86_inst_operands.restype = I32
+    dll.va_x86_inst_mnemonic.argtypes = [P(X86Inst), P(Name)]
+    dll.va_x86_inst_mnemonic.restype = I32
+    dll.va_x86_inst_expand.argtypes = [Profile, P(X86Inst), Ptr, Size, P(Cursor), P(Instruction)]
+    dll.va_x86_inst_expand.restype = I32
     dll.va_format.argtypes = [P(Instruction), U32, Ptr, Size, P(Size)]
     dll.va_encode.argtypes = [P(Instruction), U64, Ptr, Size, P(Size)]
     dll.va_exact.argtypes = [P(Instruction), P(Instruction)]

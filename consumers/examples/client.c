@@ -46,6 +46,52 @@ static int check_field_scan(void) {
     return 0;
 }
 
+static int check_packed_records(void) {
+    va_profile x,arm;
+    CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
+    va_x86_inst rows[3];
+    va_cursor at={0};
+    at.ip=0x1000;
+    /* mov rax,[rip+0x10]; add eax,ebx; ret, cut inside the last one. */
+    const uint8_t input[]={0x48,0x8b,0x05,0x10,0,0,0,0x01,0xd8,0xc2,0x08};
+    size_t written=9, needed=9, stride=sizeof(*rows);
+    CHECK(va_x86_decode(x,input,sizeof(input),1,&at,rows,stride-1,3,&written,&needed)==VA_ARGUMENT);
+    CHECK(va_x86_decode(arm,NULL,0,1,&at,NULL,stride,0,&written,&needed)==VA_UNSUPPORTED);
+    CHECK(va_x86_decode(x,input,sizeof(input),0,&at,rows,stride,3,&written,&needed)==VA_MORE);
+    CHECK(written==2 && needed==1 && at.position==9 && at.ip==0x1009);
+    va_x86_header info={0};
+    CHECK(va_x86_inst_header(NULL,&info)==VA_ARGUMENT);
+    CHECK(!va_x86_inst_header(&rows[0],&info));
+    CHECK(info.size==sizeof(info) && info.ip==0x1000 && info.len==7 && info.mode==64 &&
+          info.operand_count==2 && info.available && info.flow==VA_NEXT && info.opcode_offset==1);
+    va_operand ops[5];
+    size_t count=0;
+    CHECK(va_x86_inst_operands(&rows[0],ops,1,&count)==VA_CAPACITY && count==2);
+    CHECK(!va_x86_inst_operands(&rows[0],ops,5,&count) && count==2);
+    CHECK(ops[0].kind==VA_REG && ops[1].kind==VA_MEM && ops[1].has_target &&
+          ops[1].value==0x1017 && ops[1].displacement==0x10 && ops[1].width==64);
+    va_name name={0};
+    CHECK(!va_x86_inst_mnemonic(&rows[1],&name) && name.len==3 && !memcmp(name.data,"add",3));
+    /* Copies are independent of the input and of the decoder. */
+    va_x86_inst copy=rows[1];
+    va_instruction full={0};
+    full.size=sizeof(full);
+    CHECK(!va_x86_inst_expand(x,&copy,input+7,2,NULL,&full));
+    CHECK(full.len==2 && full.bytes==input+7 && full.origin.ip==0x1007 && full.operands[1].kind==VA_REG &&
+          full.effects.written!=0 && !strcmp(full.mnemonic,"add"));
+    CHECK(va_x86_inst_expand(x,&copy,input+7,1,NULL,&full)==VA_TRUNCATED);
+    va_profile legacy=x;
+    legacy.mode=32;
+    CHECK(va_x86_inst_expand(legacy,&copy,NULL,0,NULL,&full)==VA_PROFILE);
+    CHECK(va_x86_decode(x,input+9,2,1,&at,rows,stride,3,&written,&needed)==VA_TRUNCATED);
+    CHECK(!written && at.position==9);
+    const uint8_t ret[]={0xc2,0x08,0x00};
+    CHECK(!va_x86_decode(x,ret,sizeof(ret),1,&at,rows,stride,3,&written,&needed));
+    CHECK(written==1 && at.position==12 && at.ip==0x100c);
+    CHECK(!va_x86_inst_operands(&rows[0],ops,5,&count) && count==1 && ops[0].kind==VA_IMM && ops[0].value==8);
+    return 0;
+}
+
 static int check_detached(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -148,6 +194,7 @@ int main(int argc, char **argv) {
     CHECK(parity_active_profiles());
     CHECK(!check_detached());
     CHECK(!check_field_scan());
+    CHECK(!check_packed_records());
     {
         const uint8_t code[]={0x90,0xb8,0xaa,0xbb,0xcc,0xdd};
         size_t at=0,needed=0;

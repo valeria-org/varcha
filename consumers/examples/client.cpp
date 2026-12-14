@@ -49,6 +49,30 @@ static bool check_field_scan() {
            r.displacement==6 && r.displacement_len==1 && r.immediate==7 && r.immediate_len==1;
 }
 
+static bool check_packed_records() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    std::vector<x86_inst> rows;
+    decoder wrong(a,bytes(16,0));
+    if (wrong.decode_x86(rows)!=VA_UNSUPPORTED || !rows.empty()) return false;
+    // mov rax,[rip+0x10]; add eax,ebx; ret 8 split across two chunks.
+    decoder stream(x,{0x48,0x8b,0x05,0x10,0,0,0,0x01,0xd8,0xc2,0x08},0x1000,false);
+    if (stream.decode_x86(rows)!=VA_MORE || rows.size()!=2 || stream.position()!=9 ||
+        stream.needed()!=1) return false;
+    x86_header h{};
+    std::array<operand,5> ops{};
+    if (x86::header(rows[0],h) || h.len!=7 || h.ip!=0x1000 || h.mode!=64 || h.operand_count!=2 ||
+        x86::operands(rows[0],ops)!=2 || ops[1].kind!=VA_MEM || !ops[1].has_target ||
+        ops[1].value!=0x1017 || x86::mnemonic(rows[1])!="add") return false;
+    const std::uint8_t add[]={0x01,0xd8};
+    va_instruction full{};
+    if (x86::expand(x,rows[1],full,add,sizeof(add)) || full.effects.written==0 ||
+        std::string_view(full.mnemonic)!="add" || full.bytes!=add) return false;
+    if (stream.feed({0x00},true) || stream.decode_x86(rows) || rows.size()!=1 ||
+        stream.position()!=12 || stream.ip()!=0x100c) return false;
+    return x86::operands(rows[0],ops)==1 && ops[0].kind==VA_IMM && ops[0].value==8;
+}
+
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -292,6 +316,7 @@ int main(int argc, char **argv) {
     {
         if (!check_streaming()) return 485;
         if (!check_field_scan()) return 486;
+        if (!check_packed_records()) return 488;
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};

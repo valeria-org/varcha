@@ -50,3 +50,17 @@ Before this change, the generic editable record took 82 to 87 ns on the three co
 Advancing by the record's length adds a loop-carried dependency worth 4 to 5 ns. The `inst, saved widths` column removes it.
 
 The equality checks covered 24,598,228 successful decodes and 10,919,884 matching errors. The inputs were the XED witnesses at three addresses and 2,000,000 random inputs, under eight profiles and both finality states.
+
+## C interface
+
+[`c_bench.c`](c_bench.c) decodes each stream through `va_x86_decode` in batches of 64. It times decoding alone, and decoding plus `va_x86_inst_header` and `va_x86_inst_operands` on every record. Build it against the release `varcha.dll` and run it pinned as above. Same host and run conditions as the table above, ns per instruction:
+
+| Stream | Rust `inst` | C batch | C batch with header and operands |
+|---|---:|---:|---:|
+| Mixed Rust | 22.60 | 22.17 | 47.66 |
+| Rust backend | 32.79 | 32.46 | 60.91 |
+| C++ client | 27.35 | 26.05 | 52.15 |
+| Held-out Rust | 30.83 | 29.31 | 57.13 |
+
+The C batch path costs the same as the Rust loop, within measurement spread. Reading the header and operands adds two calls and an operand conversion per record. The [Zydis comparison](../zydis/README.md) recorded 51.12 to 57.94 ns for Zydis full decoding on an earlier run. A matched same-host comparison needs the pinned Zydis 4.1.1 and Zycore-C 1.5.2 source archives, which are not present on this host.
+

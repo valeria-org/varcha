@@ -1,0 +1,191 @@
+//! Packed x86 records across the C boundary. The library owns the layout.
+//! C callers copy and store the opaque value and read it through the
+//! accessors below, so the packing can change between library builds.
+use super::*;
+use std::mem::{align_of, transmute};
+
+/// Opaque packed x86 record. See `va_x86_inst` in the header.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct X86Inst {
+    opaque: [u64; 6],
+}
+
+// The packed record holds only integers and has no padding, so every bit
+// pattern is a valid value and the two types can be exchanged directly.
+const _: () = assert!(
+    size_of::<e::x86::Inst>() == size_of::<X86Inst>()
+        && align_of::<e::x86::Inst>() <= align_of::<X86Inst>()
+);
+
+impl X86Inst {
+    fn new(i: e::x86::Inst) -> Self {
+        // SAFETY: equal sizes checked above, and both are plain integer data.
+        unsafe { transmute::<e::x86::Inst, Self>(i) }
+    }
+    fn get(&self) -> e::x86::Inst {
+        // SAFETY: as above. The packed record accepts any bit pattern.
+        unsafe { transmute::<Self, e::x86::Inst>(*self) }
+    }
+}
+
+/// Header fields of a packed x86 record.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct X86Header {
+    size: u32,
+    code: u32,
+    ip: u64,
+    modifiers: u64,
+    len: u8,
+    opcode_offset: u8,
+    flow: u8,
+    available: u8,
+    mode: u8,
+    operand_count: u8,
+}
+
+impl BatchRecord for X86Inst {
+    fn visit(
+        p: e::Profile,
+        bytes: &[u8],
+        at: &mut e::Checkpoint,
+        last: bool,
+        limit: usize,
+        mut emit: impl FnMut(Self),
+    ) -> e::Result<usize> {
+        if p.target != e::Target::X86 {
+            return Err(e::Error::Unsupported);
+        }
+        let reader = e::x86::CompactDecoder::new(p)?;
+        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+            emit(Self::new(i));
+            Ok(())
+        })
+    }
+}
+
+/// Decode packed records with the cursor, stride and partial-result rules
+/// of `va_scan`. A valid non-x86 profile returns `VA_UNSUPPORTED`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_decode(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    out: *mut X86Inst,
+    stride: usize,
+    capacity: usize,
+    written: *mut usize,
+    needed: *mut usize,
+) -> i32 {
+    unsafe {
+        batch(
+            profile, bytes, len, last, cursor, out, stride, capacity, written, needed,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_header(inst: *const X86Inst, out: *mut X86Header) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get();
+        out.write(X86Header {
+            size: size_of::<X86Header>() as u32,
+            code: i.code(),
+            ip: i.ip(),
+            modifiers: i.modifiers(),
+            len: i.len() as u8,
+            opcode_offset: i.opcode_offset() as u8,
+            flow: i.flow() as u8,
+            available: i.is_available() as u8,
+            mode: i.mode() as u8,
+            operand_count: i.operand_count() as u8,
+        });
+        Ok(0)
+    })
+}
+
+/// Write up to `capacity` explicit operands. `count` receives the number of
+/// explicit operands, which can exceed the capacity.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_operands(
+    inst: *const X86Inst,
+    out: *mut Operand,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get();
+        let n = i.operand_count();
+        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
+            out.add(k).write(Operand::from(o));
+        }
+        count.write(n);
+        Ok(if n > capacity { 8 } else { 0 })
+    })
+}
+
+/// Static mnemonic text, valid while the library stays loaded.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_mnemonic(inst: *const X86Inst, out: *mut Name) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let name = (*inst).get().mnemonic();
+        if name.is_empty() {
+            return Err(e::Error::Invalid);
+        }
+        out.write(Name::from(name));
+        Ok(0)
+    })
+}
+
+/// Expand into the general record with effects. `bytes` supplies the
+/// original encoding, or NULL with `len` zero for an edited record. A NULL
+/// `origin` uses position zero at the record's IP.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_inst_expand(
+    profile: Profile,
+    inst: *const X86Inst,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        let i = (*inst).get();
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < i.len() {
+            return Err(e::Error::Truncated);
+        }
+        let effects = e::x86_effects(p, &i, None)?;
+        let mut full = i.to_instruction(p, source);
+        full.effects = effects;
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                ..Cursor::default()
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}

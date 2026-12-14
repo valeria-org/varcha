@@ -34,8 +34,8 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 | C3 | Length scan at most 0.8× iced | Open | Summary 10.8–16.2 | About 1.0× iced. |
 | C4 | Formatting, encoding, relocation and instruction info at or below iced and Zydis | Open | [Zydis comparison](benchmarks/zydis/README.md) | Not measured against the iced formatter, encoder, BlockEncoder or InstructionInfoFactory. |
 | C5 | A64 decode and formatting at or below LLVM, Capstone and fARM64 on every stream | Partial | [A64 native](benchmarks/arm/native/README.md) | Compact 14.2 against fARM64 20.2. LLVM leads the SIMD stream. |
-| C6 | C/C++ batch within 15% of Rust; C decode plus details at or below Zydis | Open | [SDK fields](benchmarks/comparison/sdk-fields/README.md) | C decode plus details 257–288 against Zydis 51–58. |
-| C7 | x86 record at most 48 bytes (aim 32–40), A64 at most 40 bytes | Partial | [compact](benchmarks/comparison/COMPACT.md) | Compact views meet this. The editable x86 record is 304 bytes. |
+| C6 | C/C++ batch within 15% of Rust; C decode plus details at or below Zydis | Partial | [packed records](benchmarks/inst/README.md#c-interface) | `va_x86_decode` matches the Rust packed loop within measurement spread. C decode with header and operands takes 47.7–60.9 ns. Zydis took 51–58 on an earlier run. A same-host comparison needs the Zydis archives. |
+| C7 | x86 record at most 48 bytes (aim 32–40), A64 at most 40 bytes | Partial | [packed record](backends/x86/src/inst.rs), [compact](benchmarks/comparison/COMPACT.md) | The editable `x86::Inst` is 48 bytes and the A64 compact view 40 bytes. Stack and code size are not yet reported for every change. |
 
 ## Robustness, API and documentation
 
@@ -44,7 +44,7 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 | D1 | External differential fuzzer for both families with round trips, no panics, recorded CPU-hours | Open | | No fuzzing harness exists. |
 | D2 | Streaming at every split; malformed and truncated inputs | Partial | [stream splits](coverage/PRESETS.md#streaming-at-every-split), [truncation](benchmarks/comparison/TRUNCATION.md) | Needs a re-run on the current tree. |
 | E1 | Frozen 0.1 Rust API without performance-limiting shapes; rustdoc and examples | Open | [contract](CONTRACT.md) | The shared record shape blocks C2. The API must be revised before it is frozen. |
-| E2 | C, C++17 and Python parity with versioned, ABI-checked headers | Partial | [parity matrix](consumers/examples/parity.psv), [bindings](bindings/README.md) | Target-specific constructors, fixups and metadata are incomplete. |
+| E2 | C, C++17 and Python parity with versioned, ABI-checked headers | Partial | [parity matrix](consumers/examples/parity.psv), [bindings](bindings/README.md) | Packed x86 records are available in all three languages. The ABI check covers 238 functions and 99 records. Target-specific constructors, fixups and metadata are incomplete, and A64 has no packed record yet. |
 | E3 | Clean SDKs and wheels for Windows x64 and Linux x86-64/AArch64; offline build; freestanding links | Partial | [validation record](coverage/EVIDENCE.md#validation-record) | Passed on the previous tree. Needs a re-run after each API change. |
 | F1 | One-page ledger with detailed evidence in backend docs | Pass | This page | |
 
@@ -53,6 +53,7 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 - License and publication policy.
 - A second machine for processor flag measurements.
 - Any macOS target.
+- The pinned Zydis 4.1.1 and Zycore-C 1.5.2 source archives (downloads) for same-host Zydis comparisons in C4 and C6.
 - Installing the `x86_64-unknown-none` Rust target (a download). Until then the x86-64 freestanding link cannot run. The installed `x86_64-unknown-linux-gnu` core library needs libc memory functions and unwinding, so it is no substitute.
 
 ## Validation baseline
