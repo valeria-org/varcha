@@ -193,7 +193,11 @@ impl<'a, D: CompactReader + RecordReader> CompactStream<'a, D> {
     /// views and summaries can be mixed on one stream. For x86 the stream
     /// advances by the length the reader measured, as
     /// `x86::CompactDecoder::decode_inst_next` does.
-    #[inline]
+    // Always inline, like `record_at`: as a call the record returns
+    // through memory. With the vector heads in the reader's frame the
+    // cursor outgrew the inliner's threshold, and the facade's record loop
+    // was 3 to 8 ns slower per record.
+    #[inline(always)]
     pub fn try_record(&mut self) -> Result<Option<<D as RecordReader>::Record>> {
         if self.rest.is_empty() {
             return Ok(None);

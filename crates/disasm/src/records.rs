@@ -26,7 +26,10 @@ pub trait RecordReader {
 /// [`visit_compact`]. The first byte of `bytes` corresponds to
 /// `cursor.position`. A callback error, overflow or incomplete instruction
 /// leaves the cursor on the first unaccepted instruction.
-#[inline]
+// Always inline, so that the loop keeps the caller's constant arguments:
+// with the vector heads in the x86 reader's frame it outgrew the
+// inliner's threshold and ran 7 to 30% slower as a call.
+#[inline(always)]
 pub fn visit_records<D: RecordReader>(
     decoder: &D,
     mut bytes: &[u8],
