@@ -67,6 +67,29 @@ fn main() -> varcha::Result<()> {
 }
 ```
 
+### Packed x86 records
+
+`x86::CompactDecoder::decode_inst` returns an owned 48-byte `x86::Inst` with every explicit operand. It borrows neither the input nor the decoder, so you can store, copy and edit it. `set_operand` replaces one operand. `to_instruction` produces the general record for encoding and formatting, and `varcha::x86_effects` computes effects on request. `visit_records` streams records with the same cursor and retry rules as `visit_compact`.
+
+```rust
+use varcha::{Checkpoint, Operand, visit_records, x86};
+
+fn main() -> varcha::Result<()> {
+    let decoder = x86::CompactDecoder::new(x86::DEFAULT)?;
+    let code = [0x48, 0x8b, 0x05, 0x10, 0, 0, 0, 0xc3];
+    let mut at = Checkpoint { ip: 0x1000, ..Default::default() };
+    let mut records = Vec::new();
+    visit_records(&decoder, &code, &mut at, true, usize::MAX, |_, r| {
+        records.push(r);
+        Ok(())
+    })?;
+    let Operand::Mem(m) = records[0].operand(1) else { unreachable!() };
+    assert_eq!(m.target, Some(0x1017));
+    assert_eq!(records[1].mnemonic(), "ret");
+    Ok(())
+}
+```
+
 ### Selecting the compact decoder at runtime
 
 Use `NativeDecoder::new(profile)` when the target is supplied by the caller.
