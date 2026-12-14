@@ -22,10 +22,10 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             if !matches!(m, 0 | 1 | 3 | 4 | 6 | 7 | 12 | 13 | 15) {
                 return None;
             }
-            let name = [
+            let name = (&[
                 "asr", "lsr", "", "lsl", "asrd", "", "sqshl", "uqshl", "", "", "", "", "srshr",
                 "urshr", "", "sqshlu",
-            ][usize::from(m)];
+            ])[usize::from(m)];
             let size = shift_size((w >> 5 & 31) as u8)?;
             let d = VecReg(size, 0);
             let f = shared(
@@ -46,8 +46,8 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
         0x0400_0000 if (8..16).contains(&k) && matches!(m,5|12..=15|28..=30) => {
             let name = match m {
                 5 => "addqv",
-                12..=15 => ["smaxqv", "umaxqv", "sminqv", "uminqv"][usize::from(m - 12)],
-                _ => ["orqv", "eorqv", "andqv"][usize::from(m - 28)],
+                12..=15 => (&["smaxqv", "umaxqv", "sminqv", "uminqv"])[usize::from(m - 12)],
+                _ => (&["orqv", "eorqv", "andqv"])[usize::from(m - 28)],
             };
             Some(
                 form(name, [Vector128(s), FILTER, zn, End], 6)
@@ -64,11 +64,11 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 .requires_ext(ext::SVE2P3)
                 .streaming(SME2, ext::SME2P3),
             0 | 1 | 4..=7 => {
-                bin(["add", "sub", "", "", "sqadd", "uqadd", "sqsub", "uqsub"][usize::from(k)])
+                bin((&["add", "sub", "", "", "sqadd", "uqadd", "sqsub", "uqsub"])[usize::from(k)])
                     .streaming(SME, 0)
             }
             12 => shared(
-                ["and", "orr", "eor", "bic"][usize::from(s)],
+                (&["and", "orr", "eor", "bic"])[usize::from(s)],
                 [VecReg(3, 0), VecReg(3, 5), VecReg(3, 16), End],
                 6,
             ),
@@ -79,9 +79,9 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             }
             14 | 15 if k == 15 || s < 2 => {
                 let name = if k == 14 {
-                    ["eor3", "bcax"][usize::from(s)]
+                    (&["eor3", "bcax"])[usize::from(s)]
                 } else {
-                    ["bsl", "bsl1n", "bsl2n", "nbsl"][usize::from(s)]
+                    (&["bsl", "bsl1n", "bsl2n", "nbsl"])[usize::from(s)]
                 };
                 shared(
                     name,
@@ -109,19 +109,20 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 shared("rdvl", [Gpr(true, false, 0), SImm(5, 6), End, End], 0)
             }
             24..=29 if k != 25 || s == 0 => {
-                bin(["mul", "pmul", "smulh", "umulh", "sqdmulh", "sqrdmulh"][usize::from(k - 24)])
-                    .sve2()
-                    .streaming(SME, 0)
+                bin((&["mul", "pmul", "smulh", "umulh", "sqdmulh", "sqrdmulh"])
+                    [usize::from(k - 24)])
+                .sve2()
+                .streaming(SME, 0)
             }
             32 | 33 | 35 if s < 3 => shared(
-                ["asr", "lsr", "", "lsl"][usize::from(k - 32)],
+                (&["asr", "lsr", "", "lsl"])[usize::from(k - 32)],
                 [zd, zn, VecReg(3, 16), End],
                 6,
             ),
             36 | 37 | 39 => {
                 let size = shift_size(m)?;
                 shared(
-                    ["asr", "lsr", "", "lsl"][usize::from(k - 36)],
+                    (&["asr", "lsr", "", "lsl"])[usize::from(k - 36)],
                     [
                         VecReg(size, 0),
                         VecReg(size, 5),
@@ -155,12 +156,12 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             .sve2(),
             2 | 3 | 16..=27 if s > 0 => {
                 let name = if k < 4 {
-                    ["sqdmlalbt", "sqdmlslbt"][usize::from(k - 2)]
+                    (&["sqdmlalbt", "sqdmlslbt"])[usize::from(k - 2)]
                 } else {
-                    [
+                    (&[
                         "smlalb", "smlalt", "umlalb", "umlalt", "smlslb", "smlslt", "umlslb",
                         "umlslt", "sqdmlalb", "sqdmlalt", "sqdmlslb", "sqdmlslt",
-                    ][usize::from(k - 16)]
+                    ])[usize::from(k - 16)]
                 };
                 form(name, [zd, VecReg(s - 1, 5), VecReg(s - 1, 16), End], 7).sve2()
             }
@@ -179,7 +180,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             match k {
                 40..=43 if s < 2 => {
                     let size = shift_size(m)?;
-                    let name = ["sshllb", "sshllt", "ushllb", "ushllt"][usize::from(k - 40)];
+                    let name = (&["sshllb", "sshllt", "ushllb", "ushllt"])[usize::from(k - 40)];
                     form(
                         name,
                         [
@@ -193,7 +194,8 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 }
                 52 | 53 => {
                     let size = 2 + (s & 1);
-                    let name = ["adclb", "adclt", "sbclb", "sbclt"][usize::from((s & 2) | (k & 1))];
+                    let name =
+                        (&["adclb", "adclt", "sbclb", "sbclt"])[usize::from((s & 2) | (k & 1))];
                     form(
                         name,
                         [VecReg(size, 0), VecReg(size, 5), VecReg(size, 16), End],
@@ -203,7 +205,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                 56..=61 => {
                     let size = shift_size(m)?;
                     let name =
-                        ["ssra", "usra", "srsra", "ursra", "sri", "sli"][usize::from(k - 56)];
+                        (&["ssra", "usra", "srsra", "ursra", "sri", "sli"])[usize::from(k - 56)];
                     form(
                         name,
                         [
@@ -223,7 +225,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             match k {
                 0..=15 if s < 2 => {
                     let size = shift_size(m)?;
-                    let name = [
+                    let name = (&[
                         "sqshrunb",
                         "sqshrunt",
                         "sqrshrunb",
@@ -240,7 +242,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                         "uqshrnt",
                         "uqrshrnb",
                         "uqrshrnt",
-                    ][usize::from(k)];
+                    ])[usize::from(k)];
                     form(
                         name,
                         [
@@ -259,7 +261,7 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                         (1, 0) => 2,
                         _ => return None,
                     };
-                    let name = ["sqxtnb", "sqxtnt", "uqxtnb", "uqxtnt", "sqxtunb", "sqxtunt"]
+                    let name = &["sqxtnb", "sqxtnt", "uqxtnb", "uqxtnt", "sqxtunb", "sqxtunt"]
                         [usize::from(k - 16)];
                     form(
                         name,
@@ -268,10 +270,10 @@ pub(super) fn lookup(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
                     )
                 }
                 24..=31 if s > 0 => {
-                    let name = [
+                    let name = (&[
                         "addhnb", "addhnt", "raddhnb", "raddhnt", "subhnb", "subhnt", "rsubhnb",
                         "rsubhnt",
-                    ][usize::from(k - 24)];
+                    ])[usize::from(k - 24)];
                     form(name, [VecReg(s - 1, 0), zn, zm, End], 6 | k & 1)
                 }
                 32..=39 if s < 2 => form(
@@ -298,11 +300,11 @@ pub(super) fn predicated(s: u8, op: u8, m: u8) -> Option<Form> {
     let f = match op {
         0 => {
             let name = match m {
-                0 | 1 | 3 => ["add", "sub", "", "subr"][n],
-                8..=13 => ["smax", "umax", "smin", "umin", "sabd", "uabd"][n - 8],
-                16 | 18 | 19 => ["mul", "", "smulh", "umulh"][n - 16],
-                20..=23 if s >= 2 => ["sdiv", "udiv", "sdivr", "udivr"][n - 20],
-                24..=27 => ["orr", "eor", "and", "bic"][n - 24],
+                0 | 1 | 3 => (&["add", "sub", "", "subr"])[n],
+                8..=13 => (&["smax", "umax", "smin", "umin", "sabd", "uabd"])[n - 8],
+                16 | 18 | 19 => (&["mul", "", "smulh", "umulh"])[n - 16],
+                20..=23 if s >= 2 => (&["sdiv", "udiv", "sdivr", "udivr"])[n - 20],
+                24..=27 => (&["orr", "eor", "and", "bic"])[n - 24],
                 _ => return None,
             };
             form(name, [zd, MERGE, zd, zn], 14)
@@ -311,8 +313,8 @@ pub(super) fn predicated(s: u8, op: u8, m: u8) -> Option<Form> {
             let name = match m {
                 0 if s != 3 => "saddv",
                 1 => "uaddv",
-                8..=11 => ["smaxv", "umaxv", "sminv", "uminv"][n - 8],
-                24..=26 => ["orv", "eorv", "andv"][n - 24],
+                8..=11 => (&["smaxv", "umaxv", "sminv", "uminv"])[n - 8],
+                24..=26 => (&["orv", "eorv", "andv"])[n - 24],
                 _ => return None,
             };
             form(
@@ -323,9 +325,9 @@ pub(super) fn predicated(s: u8, op: u8, m: u8) -> Option<Form> {
         }
         2 | 3 => form(if op == 2 { "mla" } else { "mls" }, [zd, MERGE, zn, zm], 15),
         4 if matches!(m, 16 | 17 | 19 | 20 | 21 | 23) || (s < 3 && matches!(m, 24 | 25 | 27)) => {
-            let name = [
+            let name = (&[
                 "asr", "lsr", "", "lsl", "asrr", "lsrr", "", "lslr", "asr", "lsr", "", "lsl",
-            ][n - 16];
+            ])[n - 16];
             form(
                 name,
                 [zd, MERGE, zd, VecReg(if m > 23 { 3 } else { s }, 5)],
@@ -336,10 +338,10 @@ pub(super) fn predicated(s: u8, op: u8, m: u8) -> Option<Form> {
             if (m < 22 && s <= (m - 16) / 2) || (matches!(m, 28 | 29) && s == 0) {
                 return None;
             }
-            let name = [
+            let name = (&[
                 "sxtb", "uxtb", "sxth", "uxth", "sxtw", "uxtw", "abs", "neg", "cls", "clz", "cnt",
                 "cnot", "fabs", "fneg", "not",
-            ][n - 16];
+            ])[n - 16];
             form(name, [zd, MERGE, zn, End], 7)
         }
         6 | 7 => form(if op == 6 { "mad" } else { "msb" }, [zd, MERGE, zm, zn], 15),
@@ -355,12 +357,12 @@ fn predicated2(s: u8, shifts: bool, m: u8) -> Option<Form> {
         if matches!(m, 0 | 1 | 4 | 5) {
             return None;
         }
-        [
+        (&[
             "", "", "srshl", "urshl", "", "", "srshlr", "urshlr", "sqshl", "uqshl", "sqrshl",
             "uqrshl", "sqshlr", "uqshlr", "sqrshlr", "uqrshlr", "shadd", "uhadd", "shsub", "uhsub",
             "srhadd", "urhadd", "shsubr", "uhsubr", "sqadd", "uqadd", "sqsub", "uqsub", "suqadd",
             "usqadd", "sqsubr", "uqsubr",
-        ][usize::from(m)]
+        ])[usize::from(m)]
     } else {
         match m {
             4 | 5 if s > 0 => {
@@ -393,7 +395,7 @@ fn predicated2(s: u8, shifts: bool, m: u8) -> Option<Form> {
                 );
             }
             17 => "addp",
-            20..=23 => ["smaxp", "umaxp", "sminp", "uminp"][usize::from(m - 20)],
+            20..=23 => (&["smaxp", "umaxp", "sminp", "uminp"])[usize::from(m - 20)],
             _ => return None,
         }
     };
@@ -402,22 +404,28 @@ fn predicated2(s: u8, shifts: bool, m: u8) -> Option<Form> {
 
 fn widen(s: u8, k: u8) -> Option<Form> {
     let name = match k {
-        0..=7 => [
-            "saddlb", "saddlt", "uaddlb", "uaddlt", "ssublb", "ssublt", "usublb", "usublt",
-        ][usize::from(k)],
-        12..=15 => ["sabdlb", "sabdlt", "uabdlb", "uabdlt"][usize::from(k - 12)],
-        16..=23 => [
-            "saddwb", "saddwt", "uaddwb", "uaddwt", "ssubwb", "ssubwt", "usubwb", "usubwt",
-        ][usize::from(k - 16)],
-        24..=31 if !matches!(k, 26 | 27) || s & 1 != 0 => [
-            "sqdmullb", "sqdmullt", "pmullb", "pmullt", "smullb", "smullt", "umullb", "umullt",
-        ][usize::from(k - 24)],
+        0..=7 => {
+            (&[
+                "saddlb", "saddlt", "uaddlb", "uaddlt", "ssublb", "ssublt", "usublb", "usublt",
+            ])[usize::from(k)]
+        }
+        12..=15 => (&["sabdlb", "sabdlt", "uabdlb", "uabdlt"])[usize::from(k - 12)],
+        16..=23 => {
+            (&[
+                "saddwb", "saddwt", "uaddwb", "uaddwt", "ssubwb", "ssubwt", "usubwb", "usubwt",
+            ])[usize::from(k - 16)]
+        }
+        24..=31 if !matches!(k, 26 | 27) || s & 1 != 0 => {
+            (&[
+                "sqdmullb", "sqdmullt", "pmullb", "pmullt", "smullb", "smullt", "umullb", "umullt",
+            ])[usize::from(k - 24)]
+        }
         32 => "saddlbt",
         34 => "ssublbt",
         35 => "ssubltb",
         36 => "eorbt",
         37 => "eortb",
-        48..=51 => ["sabalb", "sabalt", "uabalb", "uabalt"][usize::from(k - 48)],
+        48..=51 => (&["sabalb", "sabalt", "uabalb", "uabalt"])[usize::from(k - 48)],
         62 => "saba",
         63 => "uaba",
         _ => return None,
@@ -444,21 +452,21 @@ fn counts(s: u8, k: u8, high: bool) -> Option<Form> {
     let x = Gpr(true, false, 0);
     let w = Gpr(false, false, 0);
     let v = VecReg(s, 0);
-    let sat = [
+    let sat = (&[
         ["sqincb", "sqinch", "sqincw", "sqincd"],
         ["uqincb", "uqinch", "uqincw", "uqincd"],
         ["sqdecb", "sqdech", "sqdecw", "sqdecd"],
         ["uqdecb", "uqdech", "uqdecw", "uqdecd"],
-    ][usize::from(k & 3)][usize::from(s)];
-    let name = [
+    ])[usize::from(k & 3)][usize::from(s)];
+    let name = (&[
         ["incb", "inch", "incw", "incd"],
         ["decb", "dech", "decw", "decd"],
-    ][usize::from(k & 1)][usize::from(s)];
+    ])[usize::from(k & 1)][usize::from(s)];
     let f = match k {
         48..=51 if !high && s > 0 => form(sat, [v, Pattern, Multiplier, End], 1),
         48 | 49 if high && s > 0 => form(name, [v, Pattern, Multiplier, End], 1),
         56 if !high => form(
-            ["cntb", "cnth", "cntw", "cntd"][usize::from(s)],
+            (&["cntb", "cnth", "cntw", "cntd"])[usize::from(s)],
             [x, Pattern, Multiplier, End],
             0,
         ),
@@ -479,15 +487,15 @@ fn permute(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
     let pn = PredReg(s, 5);
     let gd = Gpr(s == 3, false, 0);
     let fd = Scalar(s, 0);
-    let last = ["lasta", "lastb"][usize::from(m & 1)];
-    let clast = ["clasta", "clastb"][usize::from(m & 1)];
-    let perm = ["zip1", "zip2", "uzp1", "uzp2", "trn1", "trn2"];
+    let last = (&["lasta", "lastb"])[usize::from(m & 1)];
+    let clast = (&["clasta", "clastb"])[usize::from(m & 1)];
+    let perm = &["zip1", "zip2", "uzp1", "uzp2", "trn1", "trn2"];
     let f = match k {
         14 => match m {
             0 => form("dup", [zd, Gpr(s == 3, true, 5), End, End], 2),
             4 => form("insr", [zd, Gpr(s == 3, false, 5), End, End], 3),
             16..=19 if s > 0 => form(
-                ["sunpklo", "sunpkhi", "uunpklo", "uunpkhi"][usize::from(m - 16)],
+                (&["sunpklo", "sunpkhi", "uunpklo", "uunpkhi"])[usize::from(m - 16)],
                 [zd, VecReg(s - 1, 5), End, End],
                 2,
             ),
@@ -514,7 +522,7 @@ fn permute(w: u32, s: u8, k: u8, m: u8) -> Option<Form> {
             }
             2 | 3 => form(last, [fd, FILTER, zn, End], 6),
             4..=7 if m == 7 || s > m - 4 => form(
-                ["revb", "revh", "revw", "rbit"][usize::from(m - 4)],
+                (&["revb", "revh", "revw", "rbit"])[usize::from(m - 4)],
                 [zd, MERGE, zn, End],
                 7,
             ),

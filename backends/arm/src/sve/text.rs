@@ -12,7 +12,7 @@ fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
         128..=143 => ('p', id - 128),
         _ => return Err(fmt::Error),
     };
-    let suffix = ["b", "h", "s", "d", "q"][usize::from(s)];
+    let suffix = (&["b", "h", "s", "d", "q"])[usize::from(s)];
     o.tag(Role::Register, format_args!("{bank}{n}.{suffix}"))
 }
 
@@ -285,7 +285,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             }
             (Addressing(addr), Mem(m)) => address(o, m, addr)?,
             (Prefetch, Imm(k @ 0..=15)) => {
-                let name = [
+                let name = (&[
                     "pldl1keep",
                     "pldl1strm",
                     "pldl2keep",
@@ -302,7 +302,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     "pstl3strm",
                     "",
                     "",
-                ][k as usize];
+                ])[k as usize];
                 if aliases && !name.is_empty() {
                     o.tag(Role::Keyword, name)?;
                 } else {

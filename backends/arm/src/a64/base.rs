@@ -27,6 +27,10 @@ pub(crate) enum Kind {
     FpScalar,
     Simd,
     Extended,
+    /// SVE form. Operands and the name come from the recipe of the word.
+    Scalable,
+    /// SME form, as for `Scalable`.
+    Matrix,
 }
 
 #[derive(Clone, Copy)]
@@ -282,6 +286,8 @@ impl Kind {
             Integer => integer::selected(w).name(),
             FpScalar => float::name(w),
             Simd => simd::name(w),
+            Scalable => crate::sve::name(w),
+            Matrix => crate::sme::name(w),
             Extended => unreachable!(),
             Add | Shift => ADD_SUB[op],
         }
@@ -345,6 +351,8 @@ impl Kind {
             Integer => return integer::selected(w).write_operands(w, out),
             FpScalar => return float::write_operands(w, out),
             Simd => return simd::write_operands(w, out),
+            Scalable => return crate::sve::write_operands(w, out),
+            Matrix => return crate::sme::write_operands(w, out),
             Transfer | Extended => unreachable!(),
         }
     }
@@ -423,7 +431,9 @@ impl Head {
             }
             Multiply => (14, 1),
             FpTransfer => transfer::access(w),
-            FpScalar | Simd | Integer | Transfer | Extended => unreachable!(),
+            FpScalar | Simd | Integer | Transfer | Extended | Scalable | Matrix => {
+                unreachable!()
+            }
         };
         i.effects.reads = reads;
         i.effects.writes = writes;

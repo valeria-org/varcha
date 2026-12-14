@@ -218,7 +218,7 @@ impl Inst {
 }
 
 // Discriminant order of the layout kinds and flows, for from_bits.
-const KINDS: [Kind; 22] = {
+const KINDS: [Kind; 24] = {
     use Kind::*;
     [
         Branch,
@@ -243,6 +243,8 @@ const KINDS: [Kind; 22] = {
         FpScalar,
         Simd,
         Extended,
+        Scalable,
+        Matrix,
     ]
 };
 const FLOWS: [Flow; 8] = [

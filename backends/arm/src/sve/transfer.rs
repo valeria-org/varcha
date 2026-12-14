@@ -20,6 +20,7 @@ impl Access {
     pub(super) fn vl_scaled(self) -> bool {
         self.replicate_bytes == 0
     }
+    #[inline]
     pub(super) fn mask(self) -> u32 {
         if self.size == WHOLE {
             0x003f_1fe0
@@ -161,7 +162,7 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
         if !scalar && load && w & 0x0010_0000 != 0 {
             return None;
         }
-        let name = [
+        let name = (&[
             ["ldnt1b", "ldnt1h", "ldnt1w", "ldnt1d"],
             ["ld2b", "ld2h", "ld2w", "ld2d"],
             ["ld3b", "ld3h", "ld3w", "ld3d"],
@@ -170,7 +171,7 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
             ["st2b", "st2h", "st2w", "st2d"],
             ["st3b", "st3h", "st3w", "st3d"],
             ["st4b", "st4h", "st4w", "st4d"],
-        ][usize::from(low) + if load { 0 } else { 4 }][usize::from(high)];
+        ])[usize::from(low) + if load { 0 } else { 4 }][usize::from(high)];
         (name, low + 1, high, high)
     } else {
         if !matches!(
@@ -189,9 +190,9 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
             (high, low)
         };
         let name = if !load {
-            ["st1b", "st1h", "st1w", "st1d"][usize::from(size)]
+            (&["st1b", "st1h", "st1w", "st1d"])[usize::from(size)]
         } else {
-            [
+            (&[
                 ["ld1b", "ld1h", "ld1w", "ld1d", "ld1sb", "ld1sh", "ld1sw"],
                 [
                     "ldnf1b", "ldnf1h", "ldnf1w", "ldnf1d", "ldnf1sb", "ldnf1sh", "ldnf1sw",
@@ -199,7 +200,7 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
                 [
                     "ldff1b", "ldff1h", "ldff1w", "ldff1d", "ldff1sb", "ldff1sh", "ldff1sw",
                 ],
-            ][if first { 2 } else { usize::from(nf) }]
+            ])[if first { 2 } else { usize::from(nf) }]
                 [usize::from(size) + if signed { 4 } else { 0 }]
         };
         (name, 1, size, elem)
@@ -261,9 +262,9 @@ fn more(w: u32) -> Option<Form> {
         } else {
             (high, low)
         };
-        let name = [
+        let name = (&[
             "ld1rb", "ld1rh", "ld1rw", "ld1rd", "ld1rsb", "ld1rsh", "ld1rsw",
-        ][usize::from(size) + if signed { 4 } else { 0 }];
+        ])[usize::from(size) + if signed { 4 } else { 0 }];
         access.size = size;
         access.signed_load = signed;
         access.replicate_bytes = 1 << size;
@@ -277,10 +278,10 @@ fn more(w: u32) -> Option<Form> {
             return None;
         }
         let octa = w & (1 << 21) != 0;
-        let name = [
+        let name = (&[
             ["ld1rqb", "ld1rqh", "ld1rqw", "ld1rqd"],
             ["ld1rob", "ld1roh", "ld1row", "ld1rod"],
-        ][usize::from(octa)][usize::from(high)];
+        ])[usize::from(octa)][usize::from(high)];
         access.scalar = scalar;
         access.replicate_bytes = if octa { 32 } else { 16 };
         let f = form(name, [VecReg(high, 0), zero, Addressing(access), End], 6);
@@ -366,7 +367,7 @@ fn more(w: u32) -> Option<Form> {
         access.size = size;
         access.count = count;
         access.divisor = 1 << (QUAD - size);
-        let names = [
+        let names = &[
             ["ld1w", "ld1d", "ld2q", "ld3q", "ld4q"],
             ["st1w", "st1d", "st2q", "st3q", "st4q"],
         ];
@@ -399,7 +400,7 @@ fn indirect(size: u8, elem: u8, address: VectorAddress) -> Arg {
 }
 
 fn prefetch(size: u8, addr: Arg) -> Form {
-    let name = ["prfb", "prfh", "prfw", "prfd"][usize::from(size)];
+    let name = (&["prfb", "prfh", "prfw", "prfd"])[usize::from(size)];
     // Read the predicate and address registers. No architecturally
     // guaranteed data access and no update to the base or index.
     form(name, [Prefetch, Pg(Policy::Filter, 10, 3), addr, End], 2).writes(0)

@@ -145,9 +145,9 @@ fn predicate(w: u32) -> Option<Form> {
     };
     let low = if w & 0x1000 == 0 { w >> 3 } else { w };
     let op = ((w >> 9 & 6) | (low & 1)) as usize;
-    let name = [
+    let name = (&[
         "whilege", "whilegt", "whilelt", "whilele", "whilehs", "whilehi", "whilelo", "whilels",
-    ][op];
+    ])[op];
     Some(form(name, SME2, args, 6, 1))
 }
 

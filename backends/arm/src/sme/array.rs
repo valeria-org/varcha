@@ -321,21 +321,31 @@ pub(super) fn lookup(w: u32) -> Option<Form> {
             (true, 24) => product("udot", S, H, 1),
             _ => return None,
         },
-        6 => product(["fmla", "fmls", "add", "sub"][(op >> 3) as usize], d, d, 1),
+        6 => product(
+            (&["fmla", "fmls", "add", "sub"])[(op >> 3) as usize],
+            d,
+            d,
+            1,
+        ),
         7 if both => {
             let rm = w & 0x1e0000;
             if rm == 0x40000 && op < 16 {
                 let n = 2 * usize::from(wide) + (op >> 3) as usize;
-                product(["fadd", "fsub", "bfadd", "bfsub"][n], H, H, 1)
+                product((&["fadd", "fsub", "bfadd", "bfsub"])[n], H, H, 1)
             } else if rm == 0 {
-                product(["fadd", "fsub", "add", "sub"][(op >> 3) as usize], d, d, 1)
+                product(
+                    (&["fadd", "fsub", "add", "sub"])[(op >> 3) as usize],
+                    d,
+                    d,
+                    1,
+                )
             } else {
                 return None;
             }
         }
         7 if op < 16 => {
             let n = 2 * usize::from(wide) + (op >> 3) as usize;
-            product(["fmla", "fmls", "bfmla", "bfmls"][n], H, H, 1)
+            product((&["fmla", "fmls", "bfmla", "bfmls"])[n], H, H, 1)
         }
         _ => return None,
     };
@@ -499,7 +509,7 @@ fn indexed(w: u32) -> Option<Form> {
         (B, 2 | 4, true) => {
             let n = (op >> 4) as usize;
             (
-                product(["fmla", "fmls", "bfmla", "bfmls"][n], H, H, 1),
+                product((&["fmla", "fmls", "bfmla", "bfmls"])[n], H, H, 1),
                 0xc08,
             )
         }

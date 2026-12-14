@@ -5,7 +5,7 @@ use fields::{Address as Addr, Pred};
 use varcha_core::printing::{Printer, Role};
 
 fn suffix(size: u8) -> &'static str {
-    [".b", ".h", ".s", ".d", ".q", ""][size as usize]
+    (&[".b", ".h", ".s", ".d", ".q", ""])[size as usize]
 }
 fn tile(o: &mut Printer<'_, '_>, id: u16, size: u8, orient: &str) -> fmt::Result {
     let n = tile_index(id).ok_or(fmt::Error)?;
@@ -136,7 +136,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
             if o.options.no_aliases {
                 o.separator(true)?;
                 o.operand(n);
-                let r = ["svcrsm", "svcrza", "svcrsmza"][mask as usize - 1];
+                let r = (&["svcrsm", "svcrza", "svcrsmza"])[mask as usize - 1];
                 o.tag(Role::Register, format_args!("{r}"))?;
                 o.write_str(", #")?;
                 return o.unsigned(start.into());

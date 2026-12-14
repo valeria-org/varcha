@@ -112,10 +112,19 @@ impl CompactDecoder {
 
     #[inline(never)]
     fn extended(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
-        if (!cfg!(feature = "wip-arm32") || self.profile.mode == 64)
-            && let Some(h) = a64::simd::brief(&self.profile, w)?
-        {
-            return Ok((h, state));
+        if !cfg!(feature = "wip-arm32") || self.profile.mode == 64 {
+            if let Some(h) = a64::simd::brief(&self.profile, w)? {
+                return Ok((h, state));
+            }
+            // The Advanced SIMD group never overlaps these, so the order of
+            // the general reader reduces to SME before SVE.
+            if sme::matches(w) {
+                if let Some(h) = sme::brief(&self.profile, w)? {
+                    return Ok((h, state));
+                }
+            } else if sve::matches(w) {
+                return Ok((sve::brief(&self.profile, w)?, state));
+            }
         }
         self.remainder(source, w, ip, state)
     }
@@ -266,7 +275,7 @@ impl<'a> CompactInstruction<'a> {
     /// Obtain the editable record and ordinary effects. Expand once if
     /// repeatedly using operands or analysis on an extension form.
     pub fn expand(&self) -> Instruction<'a> {
-        if self.kind == Kind::Extended {
+        if matches!(self.kind, Kind::Extended | Kind::Scalable | Kind::Matrix) {
             return self.replay();
         }
         let mut i = Instruction::new(*self.profile, self.ip, self.bytes, 0, "");
@@ -293,7 +302,13 @@ impl<'a> CompactInstruction<'a> {
             legacy(&mut i, w, state).expect("validated Arm instruction");
             return i;
         }
-        a64::extended(&mut i, self.a64_word()).expect("validated A64 extension");
+        let w = self.a64_word();
+        match self.kind {
+            Kind::Scalable => sve::decode(&mut i, w),
+            Kind::Matrix => sme::decode(&mut i, w),
+            _ => a64::extended(&mut i, w),
+        }
+        .expect("validated A64 extension");
         i
     }
 }

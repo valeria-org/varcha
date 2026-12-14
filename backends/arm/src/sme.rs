@@ -447,6 +447,36 @@ fn recipe(w: u32) -> Option<Form> {
     }
     Some(f)
 }
+/// The compact reader's selection, with the same checks and errors as
+/// [decode] but without operands. None leaves the unallocated SVCR
+/// selector to the general reader.
+pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<a64::base::Head>> {
+    let f = recipe(w).ok_or(Error::Unsupported)?;
+    if matches!(f.kind, Kind::State(_)) && f.args[0].get(w) == Imm(0) {
+        return Ok(None);
+    }
+    Ok(Some(a64::base::Head {
+        code: w & !f.mask(),
+        modifiers: f.modifiers(),
+        flow: Flow::Next,
+        kind: a64::base::Kind::Matrix,
+        available: f.enabled(*p),
+    }))
+}
+
+#[inline(never)]
+pub(crate) fn name(w: u32) -> &'static str {
+    recipe(w).expect("validated SME form").name
+}
+
+#[inline(never)]
+pub(crate) fn write_operands(w: u32, out: &mut [Operand<'_>; 5]) {
+    *out = recipe(w)
+        .expect("validated SME form")
+        .args
+        .map(|a| a.get(w));
+}
+
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let f = recipe(w).ok_or(Error::Unsupported)?;
     let args = f.args.map(|a| a.get(w));
