@@ -2,7 +2,7 @@
 
 `varcha-fuzz` checks the x86 (16-, 32- and 64-bit) and A64 backends against independent decoders and assemblers. It covers release gates D1 and D2 in the [ledger](../STATUS.md). Results of the recorded campaign are in [RESULTS.md](RESULTS.md).
 
-The fuzzer is a separate Cargo workspace like the [comparison workspace](../benchmarks/comparison/Cargo.toml). It path-depends on `crates/disasm` with `targets, format, info, encode, std`. No product crate depends on it, so product crates keep zero third-party dependencies. The oracle crates come from the local registry cache, pinned in [Cargo.lock](Cargo.lock): iced-x86 1.22.0, yaxpeax-x86 2.2.1 and yaxpeax-arch 0.3.3. LLVM 21.1.0 is used without bindings. `LLVM-C.dll` is loaded at run time with `LoadLibraryW` and `GetProcAddress`, and `llvm-mc.exe` from the same directory reassembles listings. Intel XED v2026.11.29, the kit built from source for the [XED inventory](../backends/x86/XED-INVENTORY.md), is a fourth x86 oracle. Its `xed.dll` is loaded the same way, and all of its unsafe code is in [xed.rs](src/xed.rs). XED never enters a product crate. The harness targets Windows and uses Win32 calls for library loading and CPU accounting.
+The fuzzer is a separate Cargo workspace like the [comparison workspace](../benchmarks/comparison/Cargo.toml). It path-depends on `crates/disasm` with `targets, format, info, encode, std`. No product crate depends on it, so product crates keep zero third-party dependencies. The oracle crates come from the local registry cache, pinned in [Cargo.lock](Cargo.lock): iced-x86 1.22.0, yaxpeax-x86 2.2.1 and yaxpeax-arch 0.3.3. LLVM 21.1.0 is used without bindings. `LLVM-C.dll` is loaded at run time with `LoadLibraryW` and `GetProcAddress`, and `llvm-mc.exe` from the same directory reassembles listings. Intel XED v2026.11.29, the kit built from source for the [XED inventory](../backends/x86/XED-INVENTORY.md), is a fourth x86 oracle. Its `xed.dll` is loaded the same way, and all of its unsafe code is in [xed.rs](src/xed.rs). XED never enters a product crate. The harness runs on Windows and on Linux ([below](#linux)). Windows uses Win32 calls for library loading and CPU accounting. Linux uses `dlopen` and `dlsym`, the thread CPU clock and the resource usage of each llvm-mc child, declared directly in [llvm.rs](src/llvm.rs), [xed.rs](src/xed.rs) and [cpu.rs](src/cpu.rs) without a crate. Unsafe code is confined to these three files.
 
 ## Build
 
@@ -15,10 +15,26 @@ CARGO_TARGET_DIR=../target cargo build --release --frozen
 
 The release profile keeps optimisation but enables debug assertions and overflow checks, so arithmetic faults in the product crates become panics. It unwinds so `catch_unwind` can record them. Output goes to the repository's `target/` directory. Set `TMP` and `TEMP` to a directory under `target/` if the system drive is short of space. llvm-mc batch files go to `--out DIR/tmp`, which defaults to `target/fuzz/tmp`.
 
+### Linux
+
+The same command builds the Linux binary `target/release/varcha-fuzz`. It uses the system LLVM 21.1.8 (`llvm-21` packages): `/usr/lib/llvm-21/lib/libLLVM.so.21.1` for LLVM-C and `/usr/lib/llvm-21/bin/llvm-mc`. llvm-mc is found as `../bin/llvm-mc` from the library's directory, joined without resolving links, because the distribution's `lib/libLLVM.so.21.1` links to `/usr/lib/x86_64-linux-gnu`. llvm-mc batch files go to `--out DIR/tmp` as on Windows. `TMPDIR` (else `/tmp`) takes the place of `TMP` and `TEMP` as the system temporary directory.
+
+The XED oracle needs a shared kit of the same XED commit. Build it out of tree into the main checkout's `target/xed-linux`, so that every worktree finds it:
+
+```sh
+cd XED_SOURCE/xed      # Intel XED 65b44abb914477fa25fbe78f0dcc6abd4d6586f1 (v2026.11.29), mbuild as ../mbuild
+PYTHONDONTWRITEBYTECODE=1 python3 -B mfile.py --shared --no-werror -j 8 \
+    --build-dir=VARCHA/target/xed-linux/obj --install-dir=VARCHA/target/xed-linux/kit install
+```
+
+`VARCHA` is the absolute path of the main checkout. This is the default ISA configuration and shared build of the [XED inventory](../backends/x86/XED-INVENTORY.md#how-to-reproduce), built with GCC 15.2 and Python 3.14. The kit on rustbox was built from the XED and mbuild checkouts of the local mishegos tree (`src/worker/xed/xed` and `src/worker/xed/mbuild`), which use mbuild v2025.11.23 (c40618acd549e6ae2569a84eaf0407f64dc7b6b2) instead of the inventory's pinned 1b437e409221a2b5703b4d8896baa20d43e4ba1a. mbuild is the build driver; the tables come from XED's own generator. The kit's headers give the values that [xed.rs](src/xed.rs) expects: `XED_MAX_INST_TABLE_NODES` 11268, `sizeof(xed_decoded_inst_t)` 216 with the length at offset 190 and the template at 192, and `sizeof(xed_inst_t)` 12 with the IFORM at offset 6. Its layout check passes and `xed_get_version` reports v2026.11.29. The library is `target/xed-linux/kit/lib/libxed.so`.
+
+On rustbox `replay` passes all 74 reproducers, as on Windows. For each of the 69 `case` reproducers LLVM 21.1.8 gives the length and text recorded from 21.1.0 in its evidence, and llvm-mc 21.1.8 still rejects the five recorded AT&T listings with the recorded error. Varcha's current listings of those five inputs reassemble.
+
 ## Run
 
 ```sh
-B=target/release/varcha-fuzz.exe
+B=target/release/varcha-fuzz.exe    # Linux: B=target/release/varcha-fuzz
 $B run --family x86 --mode 64 --gen mix --seed 1 --time 600 --threads 2 \
        --corpus D:/binsnake/disassemblers/varcha/target/inputs
 $B run --family a64 --gen structured --seed 1 --iters 1000000 --threads 2
@@ -34,16 +50,16 @@ $B replay                                            # every fuzz/regressions/*.
 | `--seed N` | Campaign seed. Case seeds are derived from it, the worker and the iteration. |
 | `--iters N` or `--time S` | Stop after N cases or S seconds of wall time. |
 | `--threads N` | Worker threads, each with its own decoders and LLVM contexts. |
-| `--corpus DIR` | x86 streams as `NAME.bin` with `NAME.widths` (one length byte per instruction). |
+| `--corpus DIR` | x86 streams as `NAME.bin` with `NAME.widths` (one length byte per instruction). The default is `target/inputs` in this checkout or, from a git worktree, in the main checkout. |
 | `--a64-corpus F1,F2` | Little-endian A64 word files. |
 | `--stream-every N` | Also check a generated sequence at every split for about one case in N. The default is 16. |
 | `--asm-batch N`, `--no-asm` | Listings per llvm-mc batch (default 8000), or skip reassembly. |
 | `--out DIR`, `--regressions DIR` | Summary directory (default `target/fuzz`) and reproducer directory (default `fuzz/regressions`). |
-| `--llvm-dll PATH` | Defaults to `C:/LLVM21/bin/LLVM-C.dll`. `llvm-mc.exe` must be next to it. |
-| `--xed-dll PATH`, `--no-xed` | XED library for the x86 oracle, or none. The default is the kit's `target/wip-x86scope27/xed/obj/wkit/bin/xed.dll` in this checkout or in `D:/binsnake/disassemblers/varcha`, if present. Without a library the XED checks are skipped. A library that fails to load or fails the layout check stops the run. |
+| `--llvm-dll PATH`, `--llvm-lib PATH` | Defaults to `C:/LLVM21/bin/LLVM-C.dll`. `llvm-mc.exe` must be next to it. On Linux the default is `/usr/lib/llvm-21/lib/libLLVM.so.21.1` and llvm-mc must be `../bin/llvm-mc` from the library's directory. |
+| `--xed-dll PATH`, `--xed-lib PATH`, `--no-xed` | XED library for the x86 oracle, or none. The default is the kit's `target/wip-x86scope27/xed/obj/wkit/bin/xed.dll` in this checkout, in the main checkout of a git worktree or in `D:/binsnake/disassemblers/varcha`, if present. On Linux it is `target/xed-linux/kit/lib/libxed.so` in this checkout or in the main checkout. Without a library the XED checks are skipped. A library that fails to load or fails the layout check stops the run. |
 | `--dump PATH` | Write every unexplained finding before deduplication, one line each. Used for triage. |
 
-`run` writes `summary-FAMILY-MODE-GEN-SEED.md` to `--out`. It contains the case count, wall time, worker and llvm-mc CPU seconds, the XED version and path for x86, every counter and the reproducers. It exits with status 1 if any finding is unexplained. [campaign.sh](campaign.sh) runs the recorded campaign: three generators for each of x86-64, x86-32, x86-16 and A64. [campaign-xed.sh](campaign-xed.sh) runs the x86 configurations with the XED oracle, pinned with `start /affinity` to cores 0 and 2.
+`run` writes `summary-FAMILY-MODE-GEN-SEED.md` to `--out`. It contains the case count, wall time, worker and llvm-mc CPU seconds, the XED version and path for x86, every counter and the reproducers. It exits with status 1 if any finding is unexplained. [campaign.sh](campaign.sh) runs the recorded campaign: three generators for each of x86-64, x86-32, x86-16 and A64. [campaign-xed.sh](campaign-xed.sh) runs the x86 configurations with the XED oracle, pinned with `start /affinity` to cores 0 and 2. Both scripts run from the repository root under Git Bash on Windows or bash on Linux and pick `varcha-fuzz.exe` or `varcha-fuzz` by `uname -s`. Inputs default to `target/inputs` and `target/fp71/corpus` of the main checkout, which they find through `git rev-parse --git-common-dir`, so they also work from a worktree. On Linux both pin every run with `taskset -c "$CPUS"`, where `CPUS` defaults to 8-19, the efficiency cores of rustbox (cores 0–7 are kept for benchmarks), and set `TMPDIR` to `target/tmp`.
 
 ## Reproduce a failure
 
@@ -203,5 +219,5 @@ An unexplained listing difference gets the key `asm.SYNTAX.text-differs` or `asm
 * The oracles disagree on some encodings. A majority category (`*.iced-agrees`, `*-only-accepts`, `others-agree`) records that one decoder dissents from two others, not which of them follows the processor. Category counts and reproducers are kept so they can be reviewed. With XED enabled, `xed-vote.*` counts XED's verdict on the same inputs. XED is a reference decoder too, not a processor.
 * XED is one build (kit v2026.11.29) in one configuration: chip ALL without MPX and PPRO_UD0_SHORT. The inventory's other chip settings (unspecified chip, PENTIUM) and Varcha's no-pause, no-wbnoinvd, MPX and short-UD0 profiles are not fuzzed against it. The instruction-level comparison covers the first instruction of each case and compares operands as XED's Intel listing shows them. Implicit operands that XED does not list, effects and flags are outside it.
 * The listing check covers instructions LLVM can disassemble, with the same length, on the all-features profile. NASM, MASM and Fast syntax are only checked for panics, render consistency and spans.
-* LLVM 21 is the only assembler. GNU as and LLVM 23 are not available offline on this machine.
+* LLVM 21 is the only assembler. GNU as and LLVM 23 are not available offline on the Windows host. On rustbox GNU as 2.46 is installed, but the harness does not use it.
 * Both x86 profiles enable every default feature. Named processor presets, KNC and the early 16-bit dialect are not fuzzed.

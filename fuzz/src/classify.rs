@@ -75,7 +75,7 @@ pub fn evidence(f: &Facts<'_>) -> String {
     s += &format!(
         "  llvm    {} {:?}\n",
         f.llvm.tag(),
-        f.llvm_text.as_deref().unwrap_or("")
+        f.llvm_text.unwrap_or("")
     );
     if f.family == Family::X86 {
         let bits = f.mode;
@@ -1216,7 +1216,7 @@ fn a64_difference(f: &Facts<'_>) -> Option<&'static str> {
             // 0xd54/0xd56) encode op0 as 1:o0, so bit 20 is 1. With bit
             // 20 clear LLVM prints a generic S0_/S1_ name for an encoding
             // that is a hint, PSTATE, SYS or unallocated space.
-            let text = f.llvm_text.as_deref().unwrap_or("");
+            let text = f.llvm_text.unwrap_or("");
             let class = w & 0xff80_0000;
             if (class == 0xd500_0000 || class == 0xd540_0000)
                 && w & (1 << 20) == 0

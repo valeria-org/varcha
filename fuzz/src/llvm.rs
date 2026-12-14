@@ -1,7 +1,8 @@
 //! LLVM MC oracles: the in-process LLVM-C disassembler (loaded at run time
-//! with LoadLibrary/GetProcAddress, no import library or bindings crate) and
-//! the `llvm-mc` assembler for listing round trips (batched, one process per
-//! batch, object output parsed from ELF).
+//! with LoadLibraryW/GetProcAddress on Windows and dlopen/dlsym on Linux,
+//! no import library or bindings crate) and the `llvm-mc` assembler for
+//! listing round trips (batched, one process per batch, object output
+//! parsed from ELF).
 use std::collections::BTreeMap;
 use std::ffi::{CString, c_char, c_void};
 use std::path::{Path, PathBuf};
@@ -25,10 +26,78 @@ type DisasmInstruction =
 type Dispose = unsafe extern "C" fn(*mut c_void);
 type Init = unsafe extern "C" fn();
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn LoadLibraryW(name: *const u16) -> *mut c_void;
-    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+/// The LLVM-C library of the LLVM 21 installation, and llvm-mc relative
+/// to it (`find_llvm_mc`).
+#[cfg(windows)]
+pub const DEFAULT_DLL: &str = "C:/LLVM21/bin/LLVM-C.dll";
+#[cfg(unix)]
+pub const DEFAULT_DLL: &str = "/usr/lib/llvm-21/lib/libLLVM.so.21.1";
+
+/// Run-time library loading. The library is never unloaded.
+#[cfg(windows)]
+mod dl {
+    use std::ffi::{CStr, c_char, c_void};
+    use std::path::Path;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+
+    pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+        if module.is_null() {
+            return Err(format!("LoadLibraryW failed for {}", path.display()));
+        }
+        Ok(module)
+    }
+
+    pub unsafe fn symbol(module: *mut c_void, name: &CStr) -> *mut c_void {
+        unsafe { GetProcAddress(module, name.as_ptr()) }
+    }
+}
+
+/// Run-time library loading. The library is never unloaded.
+#[cfg(unix)]
+mod dl {
+    use std::ffi::{CStr, CString, c_char, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    const RTLD_NOW: i32 = 2;
+
+    unsafe extern "C" {
+        fn dlopen(file: *const c_char, mode: i32) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+    }
+
+    pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
+        let name = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| format!("NUL in library path {}", path.display()))?;
+        let module = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+        if module.is_null() {
+            let e = unsafe { dlerror() };
+            let why = if e.is_null() {
+                String::new()
+            } else {
+                unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned()
+            };
+            return Err(format!("dlopen failed for {}: {why}", path.display()));
+        }
+        Ok(module)
+    }
+
+    pub unsafe fn symbol(module: *mut c_void, name: &CStr) -> *mut c_void {
+        unsafe { dlsym(module, name.as_ptr()) }
+    }
 }
 
 struct Api {
@@ -37,7 +106,7 @@ struct Api {
     disasm: DisasmInstruction,
     dispose: Dispose,
 }
-// The function pointers are plain code addresses in a DLL that stays loaded.
+// The function pointers are plain code addresses in a library that stays loaded.
 unsafe impl Send for Api {}
 unsafe impl Sync for Api {}
 
@@ -60,7 +129,7 @@ pub fn scratch_assembler(tag: &str) -> Assembler {
     let dll = DLL
         .get()
         .cloned()
-        .unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"));
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_DLL));
     let dir = TMP.get().cloned().unwrap_or_else(std::env::temp_dir);
     Assembler::new(find_llvm_mc(&dll), dir, tag.to_string())
 }
@@ -75,20 +144,11 @@ unsafe fn load() -> Result<Api, String> {
     let path = DLL
         .get()
         .cloned()
-        .unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin/LLVM-C.dll"));
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .to_string_lossy()
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-    if module.is_null() {
-        return Err(format!("LoadLibraryW failed for {}", path.display()));
-    }
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_DLL));
+    let module = unsafe { dl::open(&path) }?;
     let sym = |name: &str| -> Result<*mut c_void, String> {
         let c = CString::new(name).unwrap();
-        let p = unsafe { GetProcAddress(module, c.as_ptr()) };
+        let p = unsafe { dl::symbol(module, &c) };
         if p.is_null() {
             Err(format!("{name} missing from {}", path.display()))
         } else {
@@ -605,11 +665,7 @@ impl Elf {
                     // SHT_SYMTAB
                     let names = slice(sections.get(s.link as usize).ok_or_else(bad)?)?;
                     let data = slice(s)?;
-                    let n = if s.entsize == 0 {
-                        0
-                    } else {
-                        s.size / s.entsize
-                    };
+                    let n = s.size.checked_div(s.entsize).unwrap_or(0);
                     for e in 0..n {
                         let b = s.offset as usize + (e * s.entsize) as usize;
                         let (name, value, shndx) = if wide {
@@ -625,11 +681,7 @@ impl Elf {
                 }
                 4 | 9 if s.info as usize == text_index => {
                     // SHT_RELA / SHT_REL against .text
-                    let n = if s.entsize == 0 {
-                        0
-                    } else {
-                        s.size / s.entsize
-                    };
+                    let n = s.size.checked_div(s.entsize).unwrap_or(0);
                     for e in 0..n {
                         let b = s.offset as usize + (e * s.entsize) as usize;
                         relocs.push(word(b)?);
@@ -654,6 +706,17 @@ pub fn label_symbol(index: usize) -> String {
     format!("fz{index}")
 }
 
+/// llvm-mc of the same installation: next to `LLVM-C.dll` on Windows, and
+/// `../bin/llvm-mc` from the library directory elsewhere (an LLVM install
+/// keeps `libLLVM.so` in `lib` and the tools in `bin`). The path is joined
+/// without resolving links, because a distribution's `lib/libLLVM.so.21.1`
+/// may link to a shared library directory.
 pub fn find_llvm_mc(dll: &Path) -> PathBuf {
-    dll.with_file_name("llvm-mc.exe")
+    if cfg!(windows) {
+        return dll.with_file_name("llvm-mc.exe");
+    }
+    match dll.parent().and_then(Path::parent) {
+        Some(prefix) => prefix.join("bin").join("llvm-mc"),
+        None => PathBuf::from("../bin/llvm-mc"),
+    }
 }

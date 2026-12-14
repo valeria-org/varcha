@@ -101,10 +101,8 @@ impl Words {
             if d.len() % 4 != 0 {
                 return Err(format!("{}: not a whole number of words", p.display()));
             }
-            w.words.extend(
-                d.chunks_exact(4)
-                    .map(|c| u32::from_le_bytes(c.try_into().unwrap())),
-            );
+            w.words
+                .extend(d.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)));
             w.sources.push(p.display().to_string());
         }
         if w.words.is_empty() {
