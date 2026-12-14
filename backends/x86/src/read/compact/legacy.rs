@@ -252,7 +252,8 @@ fn head<const FULL: bool>(
         0x0f => {
             // Historical map assignments precede SSE. In particular 0F 10
             // and 0F 11 can select UMOV with 8-, 16- or 32-bit operands.
-            if p.extensions_hi & HISTORICAL != 0 {
+            // A profile that forces reserved NOPs reassigns 0F 1F.
+            if p.extensions_hi & (HISTORICAL | FORCE_RESERVED_NOP) != 0 {
                 return Ok(None);
             }
             at += 1;

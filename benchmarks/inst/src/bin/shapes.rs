@@ -144,6 +144,28 @@ fn main() {
             assert_eq!(i.len(), one.len(), "{h}");
             (bytes, 1000)
         };
+        // `SHAPES_COUNT=JOB[:PASSES]` runs only that job, PASSES times
+        // (default 200), for counting executed instructions: the
+        // difference between two pass counts, divided by the passes and
+        // the records, is the job's instructions per record.
+        if let Ok(job) = std::env::var("SHAPES_COUNT") {
+            let (job, passes) = match job.split_once(':') {
+                Some((j, p)) => (j.to_string(), p.parse().unwrap()),
+                None => (job, 200usize),
+            };
+            let f: fn(&[u8], u32) -> u64 = match job.as_str() {
+                "inst-next" => inst_next,
+                "summary" => summary,
+                "iced" => iced,
+                _ => panic!("SHAPES_COUNT: inst-next, summary or iced"),
+            };
+            let mut acc = 0u64;
+            for _ in 0..passes {
+                acc = acc.wrapping_add(f(black_box(&bytes), bits));
+            }
+            println!("{h},{job},{n},{passes},{acc}");
+            continue;
+        }
         let i = d.decode_inst(&bytes, ip(bits), true).unwrap();
         let a = time(n, &|| inst_next(black_box(&bytes), bits));
         let s = time(n, &|| summary(black_box(&bytes), bits));

@@ -43,9 +43,13 @@ const MISS: Entry = Entry {
     prefixes: 0,
 };
 const PRIMARY: usize = 0x200;
+/// The first group: 0F 1F, whose /0 is the NOP of alignment padding. Its
+/// form follows `hints::decode` unless the profile forces reserved NOPs,
+/// which the readers test only for the first group.
+const WIDE_NOP: usize = PRIMARY;
 // A power of two, so that a masked group index needs no bounds check.
 const CAPACITY: usize = 1024;
-const _: () = assert!(PRIMARY + 20 * 8 < LEGACY_NOP);
+const _: () = assert!(PRIMARY + 21 * 8 < LEGACY_NOP);
 /// The group entry of 82, an alias of 80 outside long mode only. The
 /// shared entry at 82 is a miss, so that the long-mode readers leave its
 /// unavailable or rejected form to the general reader without a test.
@@ -112,11 +116,19 @@ const fn packed(raw: u16) -> Entry {
 // address a promoted copy directly instead of through an import slot.
 const CACHE: &[Entry; CAPACITY] = &{
     let mut keys = [MISS; CAPACITY];
-    let mut base = PRIMARY;
+    // 0F 1F /0 as a group of one form.
+    keys[0x11f] = Entry {
+        key: WIDE_NOP as u16,
+        ..MISS
+    };
+    keys[WIDE_NOP] = entry(0x11f, 0);
+    let mut base = WIDE_NOP + 8;
     let mut raw = 0;
     while raw < PRIMARY {
         let op = forms::canonical(raw as u16, 0);
-        if matches!(op, 0x110 | 0x111 | 0x114 | 0x115 | 0x128 | 0x129 | 0x151..=0x159 | 0x15b..=0x15f)
+        if raw == 0x11f {
+            // Above.
+        } else if matches!(op, 0x110 | 0x111 | 0x114 | 0x115 | 0x128 | 0x129 | 0x151..=0x159 | 0x15b..=0x15f)
         {
             keys[raw] = packed(op);
         } else if forms::grouped(op) {
@@ -236,14 +248,77 @@ impl<'a, const FULL: bool> Window<'a, FULL> {
     }
 }
 
+/// Whether the plain recipe of each opcode below 200h and group, bit
+/// `g << 9 | op`, is lockable: `forms::lockable` of its name. Groups
+/// 0 to 7 of grouped opcodes and 0F 1F, `forms::NONE` for the others.
+const LOCKABLE: &[u64; 128] = &{
+    let mut table = [0; 128];
+    let mut op = 0;
+    while op < 0x200 {
+        let grouped = forms::grouped(op) || op == 0x11f;
+        let mut g = if grouped { 0 } else { forms::NONE };
+        while g < if grouped { 8 } else { forms::NONE + 1 } {
+            if let Some((name, _)) = recipe(op, g, 0)
+                && forms::lockable(name)
+            {
+                let i = (g as usize) << 9 | op as usize;
+                table[i >> 6] |= 1 << (i & 63);
+            }
+            g += 1;
+        }
+        op += 1;
+    }
+    table
+};
+
 #[inline]
 fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
     let op = forms::key(key);
-    let g = ((key >> 10) & 15) as u8;
+    let i = ((key >> 1) & 0x1e00) as usize | usize::from(op & 0x1ff);
     op < 0x200
         && layout.rm_first()
         && mr.is_some_and(|mr| *mr < 0xc0)
-        && recipe(op, g, 0).is_some_and(|(name, _)| forms::lockable(name))
+        && LOCKABLE[(i >> 6) & 127] >> (i & 63) & 1 != 0
+}
+
+/// `alignment` in a complete window: `66* [2E] 0F 1F /0`. A run of 66
+/// bytes can fill the window, so every read is masked and the length is
+/// checked against the 15-byte limit as in `alignment`.
+#[inline(always)]
+pub(in crate::read) fn alignment_full(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
+    if p.extensions_hi & FORCE_RESERVED_NOP != 0 {
+        return None;
+    }
+    let mut at = 0;
+    while at < 15 && w[at] == 0x66 {
+        at += 1;
+    }
+    let os = at != 0;
+    let cs = w[at & 15] == 0x2e;
+    at += usize::from(cs);
+    let mr = w[(at + 2) & 15];
+    if at > 12 || w[at & 15] != 0x0f || w[(at + 1) & 15] != 0x1f || mr & 0x38 != 0 {
+        return None;
+    }
+    let (op, g) = (0x11f, 0);
+    let no_base = mr & 0xc7 == 4 && w[(at + 3) & 15] & 7 == 5;
+    let len = at + 2 + usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    if len > 15 {
+        return None;
+    }
+    let size = forms::integer_size(64, op, g, os, false);
+    let head = Head {
+        code: forms::form_key(op, g) | forms::size_bits(forms::size_tag(size)),
+        len: len as u8,
+        offset: at as u8 + 1,
+        flow: forms::basic_flow(op, g, 0),
+        layout: forms::plain::WIDE_NOP.1,
+        modifiers: if cs { 0x2e << 8 } else { 0 },
+        _abi: 0,
+    };
+    let fields = |h: Head, mr: u8| (h.code, h.len, h.offset, h.modifiers, mr);
+    debug_assert!(alignment(p, w).is_some_and(|(a, _, m)| fields(a, m) == fields(head, mr)));
+    Some((head, 0, mr))
 }
 
 // Only the common complete long-mode alignment forms. Other prefixes,
@@ -314,9 +389,10 @@ pub(in crate::read) fn special_with(
         if bytes.first() == Some(&0x66) {
             let found = match bytes.first_chunk() {
                 Some(w) => {
-                    recognize::<_, true, true>(Window::full(w, last), |h, rex, mr| (h, rex, mr))
+                    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
                 }
                 None => recognize::<_, false, true>(
+                    p,
                     Window::short(&mut [0; 16], bytes, last),
                     |h, rex, mr| (h, rex, mr),
                 ),
@@ -328,14 +404,16 @@ pub(in crate::read) fn special_with(
         return Ok(alignment(p, bytes));
     }
     let source = &bytes[1..];
+    if let Some(w) = source.first_chunk() {
+        return lock_full(p, w, last);
+    }
     let strict = p.options & STRICT_ENCODING != 0;
-    // Sixteen or more bytes read the same as a padded copy of sixteen.
-    let found = match source.first_chunk() {
-        Some(w) => recognize_any(Window::full(w, last), |h, rex, mr| (h, rex, mr)),
-        None => recognize_any(Window::short(&mut [0; 16], source, last), |h, rex, mr| {
-            (h, rex, mr)
-        }),
-    };
+    // Fewer bytes read the same as a padded copy of sixteen.
+    let found = recognize_any(
+        p,
+        Window::short(&mut [0; 16], source, last),
+        |h, rex, mr| (h, rex, mr),
+    );
     let (mut h, rex, mr) = match found {
         Ok(Some(found)) => found,
         // A strict reader can reject the prefix before reading all
@@ -346,6 +424,32 @@ pub(in crate::read) fn special_with(
     };
     let allowed = memory_lock(h.code, h.layout, source.get(h.offset as usize + 1));
     if strict && !allowed {
+        return Err(Error::Invalid);
+    }
+    h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
+    h.offset += 1;
+    h.len += 1;
+    Ok(Some((h, rex, mr)))
+}
+
+/// The LOCK head of `special_with` in long mode outside Knights Corner,
+/// for the complete window `w` after F0. The head, the REX byte or zero
+/// and the byte after the opcode.
+#[inline(always)]
+pub(in crate::read) fn lock_full(
+    p: &Profile,
+    w: &[u8; 16],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    debug_assert!(p.mode == 64 && p.extensions_hi & KNC == 0);
+    // A complete window has no incomplete field, so no error to order.
+    let Some((mut h, rex, mr)) =
+        recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))?
+    else {
+        return Ok(None);
+    };
+    let allowed = memory_lock(h.code, h.layout, w.get(h.offset as usize + 1));
+    if p.options & STRICT_ENCODING != 0 && !allowed {
         return Err(Error::Invalid);
     }
     h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
@@ -403,7 +507,7 @@ pub(in crate::read) fn plain66(
     if w[0] != 0x66 || p.mode != 64 || p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize::<_, true, true>(Window::full(w, last), |h, rex, mr| (h, rex, mr))
+    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
 }
 
 /// Return None only when the general reader must make the decision. For
@@ -418,8 +522,8 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
         return Ok(None);
     }
     match bytes.first_chunk() {
-        Some(w) => recognize_any(Window::full(w, last), |h, _, _| h),
-        None => recognize_any(Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
+        Some(w) => recognize_any(p, Window::full(w, last), |h, _, _| h),
+        None => recognize_any(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
     }
 }
 
@@ -456,19 +560,20 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize::<_, FULL, false>(w, finish)
+    recognize::<_, FULL, false>(p, w, finish)
 }
 
 /// `recognize` with or without a leading operand-size override.
 #[inline(always)]
 fn recognize_any<T, const FULL: bool>(
+    p: &Profile,
     w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
     if w.get(0) == Some(0x66) {
-        recognize::<_, FULL, true>(w, finish)
+        recognize::<_, FULL, true>(p, w, finish)
     } else {
-        recognize::<_, FULL, false>(w, finish)
+        recognize::<_, FULL, false>(p, w, finish)
     }
 }
 
@@ -476,6 +581,7 @@ fn recognize_any<T, const FULL: bool>(
 /// an operand-size override; without it, a leading 66 returns None.
 #[inline(always)]
 fn recognize<T, const FULL: bool, const OS: bool>(
+    p: &Profile,
     w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
@@ -486,8 +592,11 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     let os = OS;
     let mut at = usize::from(os);
     let b = if os { w.next(at)? } else { first };
-    let rex = if b & 0xf0 == 0x40 { b } else { 0 };
-    at += usize::from(rex != 0);
+    // The opcode's position follows the REX test itself, not the REX
+    // value: the next instruction waits on this chain.
+    let is_rex = b & 0xf0 == 0x40;
+    let rex = if is_rex { b } else { 0 };
+    at += usize::from(is_rex);
     let primary = w.next(at)?;
     let raw = if primary == 0x0f {
         if os {
@@ -508,7 +617,10 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     let mr = w.at(end);
     let mut e = &CACHE[raw];
     if e.layout.is_none() {
-        if e.key == 0 {
+        // One test for a miss and the NOP group.
+        if usize::from(e.key) <= WIDE_NOP
+            && (e.key == 0 || p.extensions_hi & FORCE_RESERVED_NOP != 0)
+        {
             return Ok(None);
         }
         w.next(end)?;
@@ -556,4 +668,24 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         _abi: 0,
     };
     Ok(Some(finish(head, rex, mr)))
+}
+
+// The lockable bits name the same forms as the recipes, for every key the
+// plain cache can give a head.
+#[cfg(test)]
+#[test]
+fn lockable_bits_match_the_recipes() {
+    let mut lockable = 0;
+    for e in CACHE.iter() {
+        let Some(layout) = e.layout else { continue };
+        let key = u32::from(e.key);
+        let (op, g) = (forms::key(key), ((key >> 10) & 15) as u8);
+        let want = op < 0x200
+            && layout.rm_first()
+            && recipe(op, g, 0).is_some_and(|(name, _)| forms::lockable(name));
+        assert_eq!(memory_lock(key, layout, Some(&0)), want, "{op:x} {g}");
+        assert!(!memory_lock(key, layout, Some(&0xc0)));
+        lockable += usize::from(want);
+    }
+    assert!(lockable > 20, "{lockable}");
 }
