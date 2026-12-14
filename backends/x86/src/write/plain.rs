@@ -323,6 +323,11 @@ fn same_name(a: &str, b: &str) -> bool {
     if n != b.len() {
         return false;
     }
+    // A record expanded from a packed one names its plain form with the
+    // recipe's own string.
+    if core::ptr::eq(a, b) {
+        return true;
+    }
     if n > 16 {
         a == b
     } else if n >= 8 {
