@@ -3,6 +3,7 @@ use e::x86::{CpuProfile, FlagInputs, Guard, decode_fields, flags_for, flags_with
 mod builders;
 mod knc;
 mod opinfo;
+mod relative;
 mod vector;
 
 #[repr(C)]

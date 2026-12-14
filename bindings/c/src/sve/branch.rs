@@ -158,16 +158,47 @@ pub unsafe extern "C" fn va_arm_branch64_at(index: usize, out: *mut Form) -> i32
         let Some(form) = branch64::forms().nth(index) else {
             return Ok(16);
         };
-        unsafe {
-            out.write(Form {
-                name: form.name().into(),
-                feature: form.feature(),
-                code: form.code(),
-                uses_condition: form.uses_condition() as u8,
-                compare_bits: form.compare_bits().unwrap_or_default(),
-                reserved: [0; 2],
-            })
-        };
+        unsafe { out.write(form.into()) };
+        Ok(0)
+    })
+}
+
+impl From<branch64::Form> for Form {
+    fn from(form: branch64::Form) -> Self {
+        Self {
+            name: form.name().into(),
+            feature: form.feature(),
+            code: form.code(),
+            uses_condition: form.uses_condition() as u8,
+            compare_bits: form.compare_bits().unwrap_or_default(),
+            reserved: [0; 2],
+        }
+    }
+}
+
+/// Catalog entry of a branch form ID, as `branch64::Form::of` reports it
+/// for a decoded A64 instruction.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_branch64_from_code(code: u32, out: *mut Form) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let form = branch64::Form::from_code(code).ok_or(e::Error::Unsupported)?;
+        unsafe { out.write(form.into()) };
+        Ok(0)
+    })
+}
+
+/// An editable example of a branch form at IP zero, with the form's feature.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_branch64_example(code: u32, out: *mut Instruction) -> i32 {
+    if out.is_null() || unsafe { (*out).size } as usize != size_of::<Instruction>() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let form = branch64::Form::from_code(code).ok_or(e::Error::Unsupported)?;
+        out.write(arm_mixed::export(form.example()?)?);
         Ok(0)
     })
 }

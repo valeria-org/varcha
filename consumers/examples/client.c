@@ -272,6 +272,80 @@ static int check_arm_effects(void) {
     }
     return 0;
 }
+/* Branch widths, packing, A64 catalog lookups, conditions and mapping offsets. */
+static int check_parity_additions(void) {
+    va_profile x, a;
+    CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&a));
+    va_cursor at={0};
+    va_instruction i={0}, made={0};
+    uint8_t out[16];
+    size_t n=0;
+    i.size=made.size=sizeof(i);
+    const uint8_t jmp[]={0xe9,0,0,0,0}, load[]={0x48,0x8b,0x05,0x10,0,0,0};
+    at.ip=0x1000;
+    CHECK(!va_step(x,jmp,sizeof(jmp),1,&at,&i,&n));
+    CHECK(!va_x86_shorten(&i,&made) && made.bytes==jmp && made.len==5 && made.code!=i.code);
+    CHECK(!va_encode(&made,0x1000,out,sizeof(out),&n) && n==2 && out[0]==0xeb && out[1]==3);
+    {
+        va_instruction wide={0};
+        wide.size=sizeof(wide);
+        CHECK(!va_x86_promote(&made,&wide) && wide.code==i.code);
+        wide.code=7;
+        CHECK(va_x86_promote(&i,&wide)==VA_UNSUPPORTED && wide.code==7);
+        va_block block={0x1000,NULL,1};
+        va_item item={0};
+        va_mapping map;
+        va_result result;
+        item.kind=VA_INSTRUCTION;
+        item.instruction=&made;
+        block.items=&item;
+        CHECK(!va_layout(&block,1,&map,1,out,sizeof(out),&result) && result.size==2 &&
+              map.source_ip==0x1000 && map.source_len==5);
+        uint64_t offset=0;
+        CHECK(!va_map_offset(&map,1,0,0x1000,0x1000,5,&offset) && offset==2);
+        CHECK(!va_stream_map_offset(x,jmp,sizeof(jmp),0x1000,0x1000,&map,1,0,0,&offset) && !offset);
+        CHECK(va_map_offset(&map,1,0,0x1000,0x1000,1,&offset)==VA_CONTEXT && !offset);
+        CHECK(va_map_offset(NULL,1,0,0,0,0,&offset)==VA_ARGUMENT);
+    }
+    memset(&at,0,sizeof(at));
+    CHECK(!va_step(x,load,sizeof(load),1,&at,&i,&n));
+    CHECK(!va_x86_set_relative_ip_width(&i,32,&made) && (made.modifiers & VA_X86_MOD_ADDRESS_OVERRIDE));
+    CHECK(va_x86_set_relative_ip_width(&i,64,&made)==VA_UNSUPPORTED);
+    {
+        va_x86_inst packed;
+        va_x86_header h;
+        CHECK(!va_x86_inst_pack(&i,&packed) && !va_x86_inst_header(&packed,&h) &&
+              h.code==i.code && h.len==7 && h.operand_count==2);
+    }
+    {
+        va_arm_crypto_form form;
+        va_arm_integer_form integer;
+        va_arm_branch64_form branch;
+        size_t k=0;
+        uint32_t cc=99;
+        while (!va_arm_crypto_at(k,&form)) ++k;
+        CHECK(va_arm_crypto_at(k,&form)==VA_END && k>30);
+        CHECK(!va_arm_crypto_from_code(0x4e284800,&form) && form.name.len==4 &&
+              !memcmp(form.name.data,"aese",4) && form.code==0x4e284800 && !form.reserved);
+        CHECK(va_arm_crypto_from_code(0x4e284820,&form)==VA_UNSUPPORTED);
+        const uint8_t csel[]={0x20,0x00,0x80,0x1a}, bne[]={0x41,0x00,0x00,0x54}, nop[]={0x1f,0x20,0x03,0xd5};
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,csel,4,1,&at,&i,&n) && !va_arm_condition(&i,&cc) && cc==0);
+        CHECK(!va_arm_integer_from_code(i.code,&integer) && integer.conditional && integer.name.len==4);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,bne,4,1,&at,&i,&n) && !va_arm_condition(&i,&cc) && cc==1);
+        CHECK(!va_arm_branch64_from_code(i.code,&branch) && branch.uses_condition);
+        CHECK(!va_arm_branch64_example(i.code,&made) && made.code==i.code);
+        memset(&at,0,sizeof(at));
+        cc=99;
+        CHECK(!va_step(a,nop,4,1,&at,&i,&n) && va_arm_condition(&i,&cc)==VA_UNSUPPORTED && cc==99);
+        const uint8_t pre[]={0x20,0x0c,0x41,0xf8};
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,pre,4,1,&at,&i,&n) &&
+              (i.modifiers & (VA_ARM_MOD_WRITEBACK|VA_ARM_MOD_POST_INDEX))==VA_ARM_MOD_WRITEBACK);
+    }
+    return 0;
+}
 static int check_detached(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -377,6 +451,7 @@ int main(int argc, char **argv) {
     CHECK(!check_packed_records());
     CHECK(!check_op_info());
     CHECK(!check_arm_effects());
+    CHECK(!check_parity_additions());
     {
         const uint8_t code[]={0x90,0xb8,0xaa,0xbb,0xcc,0xdd};
         size_t at=0,needed=0;

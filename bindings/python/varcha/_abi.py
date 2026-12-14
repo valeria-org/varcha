@@ -533,6 +533,10 @@ class X86Header(C.Structure):
     ]
 
 
+class ArmCryptoForm(C.Structure):
+    _fields_ = [("name", Name), ("feature", U64), ("code", U32), ("reserved", U32)]
+
+
 class ArmAddressing(C.Structure):
     _fields_ = [("kind", U8), ("extend", U8), ("shifted", U8), ("reserved", U8)]
 
@@ -704,6 +708,10 @@ REQUIRED_SYMBOLS = (
     "va_arm_scalar64_query",
     "va_arm_select_with", "va_arm_audit", "va_arm_sve_fp_controls_query",
     "va_arm_sme_fp_controls_query", "va_arm_streaming_query",
+    "va_x86_inst_pack", "va_x86_shorten", "va_x86_promote", "va_x86_set_relative_ip_width",
+    "va_arm_crypto_at", "va_arm_crypto_from_code", "va_arm_integer_from_code",
+    "va_arm_branch64_from_code", "va_arm_branch64_example", "va_arm_condition",
+    "va_map_offset", "va_stream_map_offset",
 )
 
 
@@ -995,6 +1003,25 @@ def lib() -> C.CDLL:
         fn.restype = I32
     dll.va_arm_streaming_query.argtypes = [P(Instruction), P(U32)]
     dll.va_arm_streaming_query.restype = I32
+    dll.va_x86_inst_pack.argtypes = [P(Instruction), P(X86Inst)]
+    for fn in (dll.va_x86_shorten, dll.va_x86_promote):
+        fn.argtypes = [P(Instruction), P(Instruction)]
+    dll.va_x86_set_relative_ip_width.argtypes = [P(Instruction), U8, P(Instruction)]
+    dll.va_arm_crypto_at.argtypes = [Size, P(ArmCryptoForm)]
+    dll.va_arm_crypto_from_code.argtypes = [U32, P(ArmCryptoForm)]
+    dll.va_arm_integer_from_code.argtypes = [U32, P(ArmIntegerForm)]
+    dll.va_arm_branch64_from_code.argtypes = [U32, P(ArmBranch64Form)]
+    dll.va_arm_branch64_example.argtypes = [U32, P(Instruction)]
+    dll.va_arm_condition.argtypes = [P(Instruction), P(U32)]
+    dll.va_map_offset.argtypes = [P(Mapping), Size, Size, U64, U64, U64, P(U64)]
+    dll.va_stream_map_offset.argtypes = [Profile, Ptr, Size, U64, U64, P(Mapping), Size, Size, U64,
+                                         P(U64)]
+    for fn in (dll.va_x86_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
+               dll.va_x86_set_relative_ip_width, dll.va_arm_crypto_at, dll.va_arm_crypto_from_code,
+               dll.va_arm_integer_from_code, dll.va_arm_branch64_from_code,
+               dll.va_arm_branch64_example, dll.va_arm_condition, dll.va_map_offset,
+               dll.va_stream_map_offset):
+        fn.restype = I32
     dll.va_arm_integer_at.argtypes = [Size, P(ArmIntegerForm)]
     dll.va_arm_integer_at.restype = I32
     dll.va_arm_integer_make.argtypes = [Profile, U64, U32, I32, P(Operand), Size, P(Instruction)]

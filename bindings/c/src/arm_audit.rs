@@ -77,3 +77,11 @@ pub unsafe extern "C" fn va_arm_audit(view: *const Instruction, out: *mut Effect
         Ok(0)
     })
 }
+
+// The decoded modifier names in the header mirror these Rust constants.
+const _: () = {
+    use e::arm::{COPY_UNUSED, INDEXED, LINK, MATRIX, PAGE, POST_INDEX, SCALABLE, WRITEBACK};
+    assert!(WRITEBACK == 1 << 8 && POST_INDEX == 1 << 9 && PAGE == 1 << 11);
+    assert!(SCALABLE == 1 << 14 && LINK == 1 << 15 && INDEXED == 1 << 28);
+    assert!(COPY_UNUSED == 31 << 32 && MATRIX == 1 << 42);
+};

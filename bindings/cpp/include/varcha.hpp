@@ -257,6 +257,10 @@ public:
         return va_arm_fp_controls_query(&value_, nzcv ? static_cast<std::int32_t>(*nzcv)
                                                       : VA_ARM_NZCV_UNKNOWN, &out);
     }
+    // Condition field 0..15 of a conditional A64 instruction.
+    status arm_condition(std::uint32_t &out) const noexcept {
+        return va_arm_condition(&value_, &out);
+    }
     status arm_sve_fp_controls(va_arm_fp_controls &out) const noexcept {
         return va_arm_sve_fp_controls_query(&value_, &out);
     }
@@ -725,6 +729,19 @@ struct result {
 inline status a64_veneer_info(const instruction &branch, std::uint64_t ip,
                               std::uint32_t expansion, va_a64_veneer &out) noexcept {
     return va_a64_veneer_info(&branch.view(), ip, expansion, &out);
+}
+// Translate a boundary of a linear source block through a layout's mappings.
+inline status map_offset(const result &layout, std::size_t block, std::uint64_t old_base,
+                         std::uint64_t new_base, std::uint64_t offset, std::uint64_t &out) noexcept {
+    return va_map_offset(layout.map.data(), layout.map.size(), block, old_base, new_base,
+                         offset, &out);
+}
+// The same for one relocated source stream decoded at ip, including IP wrap.
+inline status stream_map_offset(const result &layout, profile p, const bytes &source,
+                                std::uint64_t ip, std::uint64_t base, std::size_t block,
+                                std::uint64_t offset, std::uint64_t &out) noexcept {
+    return va_stream_map_offset(p, source.data(), source.size(), ip, base, layout.map.data(),
+                                layout.map.size(), block, offset, &out);
 }
 struct page_pair {
     static constexpr va_page_pair label(std::size_t statement, std::uint32_t id,
@@ -1272,6 +1289,15 @@ inline status arm_system64_make(profile p, std::uint32_t code,
 inline status arm_branch64_at(std::size_t index, va_arm_branch64_form &out) noexcept {
     return va_arm_branch64_at(index,&out);
 }
+inline status arm_branch64_from_code(std::uint32_t code, va_arm_branch64_form &out) noexcept {
+    return va_arm_branch64_from_code(code,&out);
+}
+inline status arm_branch64_example(std::uint32_t code, instruction &out) noexcept {
+    instruction staged;
+    auto rc = va_arm_branch64_example(code,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
 inline status arm_branch64_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
                                std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
@@ -1327,6 +1353,15 @@ inline status arm_condition_holds(std::uint32_t condition, std::uint32_t nzcv,
 
 inline status arm_integer_at(std::size_t index, va_arm_integer_form &out) noexcept {
     return va_arm_integer_at(index,&out);
+}
+inline status arm_integer_from_code(std::uint32_t code, va_arm_integer_form &out) noexcept {
+    return va_arm_integer_from_code(code,&out);
+}
+inline status arm_crypto_at(std::size_t index, va_arm_crypto_form &out) noexcept {
+    return va_arm_crypto_at(index,&out);
+}
+inline status arm_crypto_from_code(std::uint32_t code, va_arm_crypto_form &out) noexcept {
+    return va_arm_crypto_from_code(code,&out);
 }
 inline status arm_integer_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
@@ -1702,6 +1737,34 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+}
+// Pack the current fields of a general record. Effects are not kept.
+inline status pack(const instruction &view, x86_inst &out) noexcept {
+    return va_x86_inst_pack(&view.view(), &out);
+}
+namespace detail {
+template<class Change>
+inline status adjust(const instruction &view, instruction &out, Change change) noexcept {
+    // The copy shares the source buffer, which the result keeps as provenance.
+    instruction staged = view;
+    auto rc = change(&view.view(), &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+} // namespace detail
+// Short or near relative branch forms and the RIP or EIP width of a
+// PC-relative operand. VA_UNSUPPORTED means no such form.
+inline status shorten(const instruction &view, instruction &out) noexcept {
+    return detail::adjust(view, out, va_x86_shorten);
+}
+inline status promote(const instruction &view, instruction &out) noexcept {
+    return detail::adjust(view, out, va_x86_promote);
+}
+inline status set_relative_ip_width(const instruction &view, std::uint8_t bits,
+                                    instruction &out) noexcept {
+    return detail::adjust(view, out, [bits](const va_instruction *in, va_instruction *result) {
+        return va_x86_set_relative_ip_width(in, bits, result);
+    });
 }
 // Mnemonic of a form ID with its modifiers. Static text.
 inline status form_name(profile p, std::uint32_t code, std::uint64_t modifiers,

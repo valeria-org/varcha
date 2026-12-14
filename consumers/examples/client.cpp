@@ -142,6 +142,36 @@ static bool check_arm_effects() {
     return i.format(text)==VA_OK && text=="msr s0_1_c4_c4_4, xzr" && i.encode(0,wire)==VA_PROFILE;
 }
 
+static bool check_parity_additions() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    instruction near, short_form, wide;
+    decoder stream(x,{0xe9,0,0,0,0},0x1000);
+    if (stream.next(near) || x86::shorten(near,short_form) || x86::promote(short_form,wide) ||
+        wide.view().code!=near.view().code || x86::promote(near,wide)!=VA_UNSUPPORTED) return false;
+    x86_inst packed{};
+    x86_header h{};
+    if (x86::pack(near,packed) || x86::header(packed,h) || h.code!=near.view().code) return false;
+    x86::assembler code(x);
+    result image;
+    std::uint64_t offset{};
+    if (code.append(item::emit(short_form)) || code.assemble(0x1000,image) ||
+        image.output!=bytes{0xeb,0x03} || map_offset(image,0,0x1000,0x1000,5,offset) || offset!=2 ||
+        stream_map_offset(image,x,{0xe9,0,0,0,0},0x1000,0x1000,0,0,offset) || offset) return false;
+    va_arm_crypto_form crypto{};
+    va_arm_integer_form integer{};
+    va_arm_branch64_form branch{};
+    instruction cond, example;
+    std::uint32_t cc{};
+    decoder arm_stream(a,{0x41,0x00,0x00,0x54});
+    if (arm_stream.next(cond) || cond.arm_condition(cc) || cc!=1 ||
+        arm_branch64_from_code(cond.view().code,branch) || !branch.uses_condition ||
+        arm_branch64_example(cond.view().code,example) || example.view().code!=cond.view().code)
+        return false;
+    return !arm_crypto_from_code(0x4e284800,crypto) && !arm_crypto_at(0,crypto) &&
+           arm_integer_from_code(0x4e284800,integer)==VA_UNSUPPORTED;
+}
+
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -388,6 +418,7 @@ int main(int argc, char **argv) {
         if (!check_packed_records()) return 488;
         if (!check_op_info()) return 489;
         if (!check_arm_effects()) return 490;
+        if (!check_parity_additions()) return 491;
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};

@@ -1412,6 +1412,86 @@ pub unsafe extern "C" fn va_layout_pairs(
     })
 }
 
+impl Mapping {
+    fn import(&self) -> e::Mapping {
+        e::Mapping {
+            block: self.block,
+            index: self.index,
+            ip: self.ip,
+            offset: self.offset,
+            len: self.len,
+            source: (self.source_len != 0).then_some((self.source_ip, self.source_len)),
+            label: (self.has_label != 0).then_some(e::Label(self.label)),
+            widened: self.widened != 0,
+            group_len: self.group_len,
+            group_index: self.group_index,
+            ..e::Mapping::default()
+        }
+    }
+}
+
+unsafe fn mappings(map: *const Mapping, count: usize) -> e::Result<Vec<e::Mapping>> {
+    let rows = unsafe { input(map, count)? };
+    let mut out = Vec::new();
+    out.try_reserve_exact(rows.len())
+        .map_err(|_| e::Error::Scratch(rows.len()))?;
+    out.extend(rows.iter().map(Mapping::import));
+    Ok(out)
+}
+
+/// Translate a code-relative boundary of a linear source block through the
+/// mappings of a layout. Interior offsets return `VA_CONTEXT`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_map_offset(
+    map: *const Mapping,
+    count: usize,
+    block: usize,
+    old_base: u64,
+    new_base: u64,
+    offset: u64,
+    out: *mut u64,
+) -> i32 {
+    if out.is_null() || (count != 0 && map.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let rows = mappings(map, count)?;
+        out.write(e::map_offset(&rows, block, old_base, new_base, offset)?);
+        Ok(0)
+    })
+}
+
+/// The same for one relocated source stream, following the profile's IP
+/// wrap. The block must contain exactly the stream's decoded instructions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_stream_map_offset(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    ip: u64,
+    base: u64,
+    map: *const Mapping,
+    count: usize,
+    block: usize,
+    offset: u64,
+    out: *mut u64,
+) -> i32 {
+    if out.is_null() || (count != 0 && map.is_null()) || (len != 0 && bytes.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let stream = e::CodeBlock {
+            profile: profile.try_into()?,
+            bytes: input(bytes, len)?,
+            ip,
+            base,
+        };
+        let rows = mappings(map, count)?;
+        out.write(stream.map_offset(&rows, block, offset)?);
+        Ok(0)
+    })
+}
+
 #[cfg(test)]
 mod staged_tests {
     use super::*;

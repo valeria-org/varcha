@@ -218,6 +218,45 @@ class Assembly:
                 return record.ip
         raise KeyError(label)
 
+    def _raw_map(self) -> abi.Mapping:
+        rows = (abi.Mapping * len(self.mappings))()
+        for k, m in enumerate(self.mappings):
+            rows[k] = abi.Mapping(m.ip, m.source_ip or 0, m.block, m.index, m.offset, m.length,
+                                  m.source_len if m.source_ip is not None else 0, 0, 0,
+                                  int(m.widened), m.group_len, m.group_index)
+        return rows
+
+    def map_offset(self, block: int, old_base: int, new_base: int, offset: int) -> int:
+        """Translate a boundary of a linear source block to an offset from new_base.
+
+        The exclusive end is valid. Interior offsets raise Status.CONTEXT.
+        """
+        rows = self._raw_map()
+        out = abi.U64()
+        rc = abi.lib().va_map_offset(rows, len(rows), _uint(block, 64), _uint(old_base),
+                                     _uint(new_base), _uint(offset), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
+    def map_stream_offset(self, block: int, profile: Profile, source: Buffer, ip: int, base: int,
+                          offset: int) -> int:
+        """Translate a boundary of one relocated source stream decoded at ip.
+
+        The block must hold exactly the stream's instructions at base. Source
+        IPs follow the profile, including 16- and 32-bit x86 wrap.
+        """
+        data = _freeze(source)
+        buffers = abi.Buffers()
+        rows = self._raw_map()
+        out = abi.U64()
+        rc = abi.lib().va_stream_map_offset(profile._raw(), buffers.address(data), len(data),
+                                            _uint(ip), _uint(base), rows, len(rows),
+                                            _uint(block, 64), _uint(offset), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
     def block_bytes(self, block: int) -> bytes:
         spans = [m for m in self.mappings if m.block == block]
         if not spans:

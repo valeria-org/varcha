@@ -1029,6 +1029,67 @@ class ArmBranch64Form:
         return _arm64_conditional(abi.lib().va_arm_branch64_make, profile, self.code, args,
                                   condition, ip)
 
+    def example(self) -> Instruction:
+        """An editable example at IP zero whose profile enables this form's feature."""
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        rc = abi.lib().va_arm_branch64_example(_uint(self.code, 32), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return Instruction._copy(out, Profile._from_abi(out.profile), Cursor(out.origin.ip))
+
+
+class X86Decoded(IntFlag):
+    """Decoded x86 modifier bits in Instruction.modifiers and X86Inst.modifiers.
+
+    They differ from the X86Modifiers selection flags. SEGMENT holds the
+    segment or hint prefix byte. SCC and DFV hold the CCMP and CTEST source
+    condition plus one and the default flags.
+    """
+    NONE = 0
+    NF = 1
+    NDD = 2
+    REX2 = 4
+    EVEX = 8
+    LOCK = 16
+    ADDRESS_OVERRIDE = 32
+    REL_IP_OVERRIDE = 64
+    SEGMENT = 0xFF00
+    MASK = 7 << 16
+    ZEROING = 1 << 19
+    BROADCAST = 1 << 20
+    ROUNDING = 7 << 21
+    PPX = 1 << 24
+    ZU = 1 << 25
+    SCC = 15 << 28
+    DFV = 15 << 32
+    HINT_F2 = 1 << 36
+    HINT_F3 = 1 << 37
+    HINT_66 = 1 << 38
+    INVALID_ENCODING = 1 << 62
+    INVALID_LOCK = 1 << 63
+
+
+class ArmDecoded(IntFlag):
+    """Decoded A64 modifier bits in Instruction.modifiers.
+
+    The Should-Be-Zero, Should-Be-One and unprivileged bits have their own
+    ARM_* constants.
+    """
+    NONE = 0
+    WRITEBACK = 1 << 8
+    POST_INDEX = 1 << 9
+    PAGE = 1 << 11
+    SCALABLE = 1 << 14
+    LINK = 1 << 15
+    INDEXED = 1 << 28
+    COPY_UNUSED = 31 << 32
+    MATRIX = 1 << 42
+
+
+def _branch64_form(out: abi.ArmBranch64Form) -> ArmBranch64Form:
+    name = C.string_at(out.name.data, out.name.len).decode()
+    return ArmBranch64Form(name, out.code, out.feature, bool(out.uses_condition), out.compare_bits or None)
+
 
 def arm_branch64_forms() -> dict[int, ArmBranch64Form]:
     """Base, HBC and CMPBR branches keyed by stable form ID."""
@@ -1041,10 +1102,73 @@ def arm_branch64_forms() -> dict[int, ArmBranch64Form]:
             return entries
         if rc:
             raise VarchaError(Status(rc))
-        name = C.string_at(out.name.data, out.name.len).decode()
-        entries[out.code] = ArmBranch64Form(name, out.code, out.feature, bool(out.uses_condition),
-                                             out.compare_bits or None)
+        entries[out.code] = _branch64_form(out)
         at += 1
+
+
+def arm_branch64_from_code(code: int) -> ArmBranch64Form | None:
+    """The branch catalog entry of a decoded A64 form ID, or None."""
+    out = abi.ArmBranch64Form()
+    rc = abi.lib().va_arm_branch64_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    return _branch64_form(out)
+
+
+def arm_integer_from_code(code: int) -> ArmIntegerForm | None:
+    """The integer catalog entry of a decoded A64 form ID, or None."""
+    out = abi.ArmIntegerForm()
+    rc = abi.lib().va_arm_integer_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    name = C.string_at(out.name.data, out.name.len).decode()
+    return ArmIntegerForm(name, out.code, out.feature, bool(out.conditional))
+
+
+@dataclass(frozen=True, slots=True)
+class ArmCryptoForm:
+    """A64 crypto or CRC32 operation. feature is the required option bit."""
+    name: str
+    code: int
+    feature: int
+
+    @classmethod
+    def _copy(cls, out: abi.ArmCryptoForm) -> ArmCryptoForm:
+        return cls(C.string_at(out.name.data, out.name.len).decode(), out.code, out.feature)
+
+    def make(self, profile: Profile, *args: Operand, ip: int = 0) -> Instruction:
+        """Assemble with operands in printed order, as arm_crypto_make does."""
+        return arm_crypto_make(profile, self.code, *args, ip=ip)
+
+
+def arm_crypto_forms() -> dict[int, ArmCryptoForm]:
+    """Every A64 crypto and CRC32 operation keyed by form ID."""
+    entries = {}
+    out = abi.ArmCryptoForm()
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_crypto_at(at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        entries[out.code] = ArmCryptoForm._copy(out)
+        at += 1
+
+
+def arm_crypto_from_code(code: int) -> ArmCryptoForm | None:
+    """The crypto or CRC32 operation of a decoded A64 form ID, or None."""
+    out = abi.ArmCryptoForm()
+    rc = abi.lib().va_arm_crypto_from_code(_uint(code, 32), out)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmCryptoForm._copy(out)
 
 
 def arm_compare_branch(profile: Profile, name: str, lhs: int, rhs: Operand, target: int,
@@ -3387,6 +3511,61 @@ class Instruction:
         if status:
             raise VarchaError(Status(status))
         return X86Conditional(out.condition, out.default_flags, bool(out.taken), Effects._copy(out.effects))
+
+    def _x86_adjust(self, call) -> Instruction | None:
+        buffers = abi.Buffers()
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        status = call(self._raw(buffers), out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        # Keep the source span as layout provenance, like any other edit.
+        return self.edit(code=out.code, modifiers=out.modifiers)
+
+    def x86_shorten(self) -> Instruction | None:
+        """The short form of a checked direct JMP, Jcc, JKcc or XBEGIN, or None."""
+        return self._x86_adjust(abi.lib().va_x86_shorten)
+
+    def x86_promote(self) -> Instruction | None:
+        """The near form of a relative Jcc, JMP or XBEGIN, or None."""
+        return self._x86_adjust(abi.lib().va_x86_promote)
+
+    def x86_set_relative_ip_width(self, bits: int) -> Instruction | None:
+        """Switch a PC-relative memory operand between RIP (64) and EIP (32), or None."""
+        width = _uint(bits, 8)
+        return self._x86_adjust(lambda view, out: abi.lib().va_x86_set_relative_ip_width(view, width, out))
+
+    def x86_pack(self) -> X86Inst:
+        """Pack the current fields into a 48-byte record. Effects are not kept."""
+        buffers = abi.Buffers()
+        out = abi.X86Inst()
+        status = abi.lib().va_x86_inst_pack(self._raw(buffers), out)
+        if status:
+            raise VarchaError(Status(status))
+        return X86Inst._copy(out)
+
+    def arm_condition(self) -> int | None:
+        """Condition field 0..15 of a conditional A64 instruction, or None."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_condition", out):
+            return None
+        return out.value
+
+    def arm_integer_form(self) -> ArmIntegerForm | None:
+        """The integer catalog entry of this A64 instruction's form, or None."""
+        return arm_integer_from_code(self.code) if self._is_a64() else None
+
+    def arm_branch64_form(self) -> ArmBranch64Form | None:
+        """The branch catalog entry of this A64 instruction's form, or None."""
+        return arm_branch64_from_code(self.code) if self._is_a64() else None
+
+    def arm_crypto_form(self) -> ArmCryptoForm | None:
+        """The crypto or CRC32 operation of this A64 instruction, or None."""
+        return arm_crypto_from_code(self.code) if self._is_a64() else None
+
+    def _is_a64(self) -> bool:
+        return self.profile.target == Target.ARM and self.profile.mode == 64
 
     def x86_conditional_move(self, rflags: int) -> Effects | None:
         """Refine APX CMOVcc or CFCMOVcc accesses under known input flags."""

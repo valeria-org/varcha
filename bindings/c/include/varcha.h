@@ -293,6 +293,15 @@ int32_t va_x86_reserved_nop(va_profile profile,uint8_t byte,const va_operand *ds
    reserved NOPs. The profile must permit the requested interpretation. */
 int32_t va_x86_select(va_profile profile,va_name name,const va_operand *args,
                       size_t count,uint32_t flags,va_instruction *out);
+/* Choose the short form of a checked direct JMP, Jcc, JKcc or XBEGIN, the
+   near form of a relative branch, or switch a PC-relative memory operand
+   between RIP (64) and zero-extended EIP (32) in long mode. Layout checks
+   the final reach. VA_UNSUPPORTED means no such form, and out is unchanged.
+   The result keeps the input's source span as layout provenance, so query
+   or format it after va_exact. Set both size fields first. */
+int32_t va_x86_shorten(const va_instruction *view,va_instruction *out);
+int32_t va_x86_promote(const va_instruction *view,va_instruction *out);
+int32_t va_x86_set_relative_ip_width(const va_instruction *view,uint8_t bits,va_instruction *out);
 
 enum va_x86_cpu {VA_ARCHITECTURAL,VA_INTEL_13900P,VA_RYZEN_7700X,
                  VA_INTEL_13900E,VA_RYZEN_3900X,VA_XEON_SILVER_4110,
@@ -664,6 +673,11 @@ int32_t va_arm_simd_make(va_profile profile,uint64_t ip,uint32_t code,
                          const va_operand *args,size_t count,va_instruction *out);
 int32_t va_arm_crypto_make(va_profile profile,uint64_t ip,uint32_t code,
                            const va_operand *args,size_t count,va_instruction *out);
+/* A64 crypto and CRC32 catalog. feature is the required option bit. Use
+   the decoded form ID with from_code. Enumeration ends at VA_END. */
+typedef struct { va_name name; uint64_t feature; uint32_t code,reserved; } va_arm_crypto_form;
+int32_t va_arm_crypto_at(size_t index,va_arm_crypto_form *out);
+int32_t va_arm_crypto_from_code(uint32_t code,va_arm_crypto_form *out);
 /* Fixed-width BF16 products and complex arithmetic. Each inputs[k] holds
    masks of the source lanes consumed for result k. Bit j names component j
    of Vd, Vn or Vm. Unused rows are zero. BF16 uses 32-bit Vd and 16-bit Vn
@@ -1036,6 +1050,10 @@ int32_t va_arm_select_with(va_profile profile,uint64_t ip,va_name name,int32_t c
                            const va_operand *args,size_t count,va_arm_addressing addressing,
                            va_instruction *out);
 int32_t va_arm_branch64_at(size_t index,va_arm_branch64_form *out);
+/* Catalog entry of a decoded branch form ID, and an editable example at IP
+   zero whose profile enables the form's feature. Set out->size first. */
+int32_t va_arm_branch64_from_code(uint32_t code,va_arm_branch64_form *out);
+int32_t va_arm_branch64_example(uint32_t code,va_instruction *out);
 int32_t va_arm_branch64_make(va_profile profile,uint64_t ip,uint32_t code,int32_t condition,
                             const va_operand *args,size_t count,va_instruction *out);
 int32_t va_arm_compare_branch(va_profile profile,uint64_t ip,va_name name,uint16_t lhs,
@@ -1088,6 +1106,8 @@ typedef struct {
  uint8_t conditional,reserved[3];
 } va_arm_integer_form;
 int32_t va_arm_integer_at(size_t index,va_arm_integer_form *out);
+/* Catalog entry of a decoded integer form ID. VA_UNSUPPORTED otherwise. */
+int32_t va_arm_integer_from_code(uint32_t code,va_arm_integer_form *out);
 int32_t va_arm_integer_make(va_profile profile,uint64_t ip,uint32_t code,int32_t condition,
                            const va_operand *args,size_t count,va_instruction *out);
 /* Enumerate A64 integer transfer forms as editable examples at IP zero.
@@ -1511,6 +1531,22 @@ typedef struct {
 } va_arm_scalar64_info;
 int32_t va_arm_scalar64_query(const va_instruction *view,int32_t nzcv,va_arm_scalar64_info *out);
 int32_t va_arm_condition_holds(uint32_t condition,uint32_t nzcv,uint8_t *out);
+/* Condition field 0..15 of B.cond, BC.cond, CSEL, CCMP, FCSEL and the other
+   conditional A64 forms. VA_UNSUPPORTED for unconditional instructions. */
+int32_t va_arm_condition(const va_instruction *view,uint32_t *out);
+/* Decoded A64 modifier bits in va_instruction.modifiers. WRITEBACK and
+   POST_INDEX describe base updates, PAGE an ADRP-style page address, LINK a
+   link register write, INDEXED a memory index even for register zero,
+   SCALABLE an SVE form and MATRIX an SME form. COPY_UNUSED keeps ignored
+   DUP and INS bits. The SBZ, SBO and UNPRIVILEGED bits are listed separately. */
+#define VA_ARM_MOD_WRITEBACK (UINT64_C(1) << 8)
+#define VA_ARM_MOD_POST_INDEX (UINT64_C(1) << 9)
+#define VA_ARM_MOD_PAGE (UINT64_C(1) << 11)
+#define VA_ARM_MOD_SCALABLE (UINT64_C(1) << 14)
+#define VA_ARM_MOD_LINK (UINT64_C(1) << 15)
+#define VA_ARM_MOD_INDEXED (UINT64_C(1) << 28)
+#define VA_ARM_MOD_COPY_UNUSED (UINT64_C(31) << 32)
+#define VA_ARM_MOD_MATRIX (UINT64_C(1) << 42)
 /* Per-form coverage of A64 effects, gate B2. coverage[c] and detail[c] use
    va_arm_effect_category indices. NONE means the form has no effect in the
    category. KNOWN names in detail the va_arm_effect_source query that
@@ -1678,6 +1714,36 @@ int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint
 /* Mnemonic of a form ID with its modifiers, as va_x86_inst_mnemonic reports
    it. VA_UNSUPPORTED means the profile has no such form. Static text. */
 int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_name *out);
+/* Pack the edited fields of a general record, keeping its IP and byte length.
+   Effects are not retained. VA_OPERAND means no exact packed form exists. */
+int32_t va_x86_inst_pack(const va_instruction *instruction,va_x86_inst *out);
+/* Decoded x86 modifier bits in va_instruction.modifiers and va_x86_header.
+   They differ from the va_x86_select_flags request bits. SEGMENT holds the
+   segment or hint prefix byte. The EVEX mask register, zeroing, broadcast
+   and rounding fields are also read by va_x86_vector_options_query. SCC is
+   the CCMP and CTEST source condition plus one and DFV their default flags.
+   HINT bits mark 66, F2 and F3 prefixes kept as hints. INVALID_ENCODING
+   marks a recognized form with a reserved field or forbidden combination. */
+#define VA_X86_MOD_NF UINT64_C(1)
+#define VA_X86_MOD_NDD UINT64_C(2)
+#define VA_X86_MOD_REX2 UINT64_C(4)
+#define VA_X86_MOD_EVEX UINT64_C(8)
+#define VA_X86_MOD_LOCK UINT64_C(16)
+#define VA_X86_MOD_ADDRESS_OVERRIDE UINT64_C(32)
+#define VA_X86_MOD_REL_IP_OVERRIDE UINT64_C(64)
+#define VA_X86_MOD_SEGMENT UINT64_C(0xff00)
+#define VA_X86_MOD_MASK (UINT64_C(7) << 16)
+#define VA_X86_MOD_ZEROING (UINT64_C(1) << 19)
+#define VA_X86_MOD_BROADCAST (UINT64_C(1) << 20)
+#define VA_X86_MOD_ROUNDING (UINT64_C(7) << 21)
+#define VA_X86_MOD_PPX (UINT64_C(1) << 24)
+#define VA_X86_MOD_ZU (UINT64_C(1) << 25)
+#define VA_X86_MOD_SCC (UINT64_C(15) << 28)
+#define VA_X86_MOD_DFV (UINT64_C(15) << 32)
+#define VA_X86_MOD_HINT_F2 (UINT64_C(1) << 36)
+#define VA_X86_MOD_HINT_F3 (UINT64_C(1) << 37)
+#define VA_X86_MOD_HINT_66 (UINT64_C(1) << 38)
+#define VA_X86_MOD_INVALID_ENCODING (UINT64_C(1) << 62)
 
 /* Per-form metadata in the style of iced's OpCodeInfo, derived from
    Varcha's own recipes. Queries ignore the profile's CPU features and keep
@@ -1852,6 +1918,19 @@ int32_t va_layout_ex(const va_block *blocks,size_t count,va_mapping *map,size_t 
 int32_t va_layout_pairs(const va_block *blocks,size_t count,va_mapping *map,size_t map_cap,
  uint8_t *out,size_t cap,va_result *result,va_layout_options *options,
  const va_page_pair *pairs,size_t pair_count);
+/* Translate a boundary of a relocated source block to an offset in its
+   output block. Pass the successful mapping prefix and the flattened block
+   index. va_map_offset uses linear source addresses: offset is relative to
+   old_base and the result to new_base. va_stream_map_offset follows one
+   source stream, including 16- and 32-bit x86 IP wrap, and requires that
+   block to hold exactly that stream's decoded instructions at base. The
+   exclusive end is valid. Interior offsets and inconsistent maps return
+   VA_CONTEXT. Only VA_OK writes out. */
+int32_t va_map_offset(const va_mapping *map,size_t count,size_t block,uint64_t old_base,
+                      uint64_t new_base,uint64_t offset,uint64_t *out);
+int32_t va_stream_map_offset(va_profile profile,const uint8_t *bytes,size_t len,uint64_t ip,
+                             uint64_t base,const va_mapping *map,size_t count,size_t block,
+                             uint64_t offset,uint64_t *out);
 #ifdef __cplusplus
 }
 #endif
