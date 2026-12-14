@@ -61,7 +61,7 @@ fn register_name(id: u16) -> String {
     if r.is_st() {
         return format!("st{n}");
     }
-    if r.high_byte() {
+    if r.is_high8() {
         return ["ah", "ch", "dh", "bh"][n].into();
     }
     let bits = r.bits();
@@ -342,7 +342,7 @@ fn check(
         || varcha_x86::has_bnd_prefix(i)
         || i.profile.options & varcha_x86::AMD_BRANCHES != 0
         || matches!(i.mnemonic, "bsf" | "bsr" | "ret" | "pause")
-        || i.profile.extensions_hi & (varcha_x86::NO_PAUSE|varcha_x86::NO_LAHF_SAHF64)!=0
+        || i.profile.extensions_1 & (varcha_x86::NO_PAUSE|varcha_x86::NO_LAHF_SAHF64)!=0
         || matches!(
             i.mnemonic,
             "daa"
@@ -451,7 +451,7 @@ fn check(
             }
             Operand::Mem(m) if kind == "m" => {
                 if (evex
-                    || i.profile.extensions_hi & varcha_x86::KNC != 0
+                    || i.profile.extensions_1 & varcha_x86::KNC != 0
                     || x87
                     || map38
                     || map3a
@@ -521,7 +521,7 @@ fn check(
             return Some("field spans");
         }
     }
-    if i.profile.extensions_hi & varcha_x86::KNC != 0 {
+    if i.profile.extensions_1 & varcha_x86::KNC != 0 {
         return knc::check(i, row, bytes);
     }
     if matches!(
@@ -743,9 +743,9 @@ impl Counts {
             self.options += 1;
             return;
         };
-        let cyrix = p.extensions_hi
+        let cyrix = p.extensions_1
             & (varcha_x86::CYRIX | varcha_x86::CYRIX_DMI | varcha_x86::CYRIX_SMINT_0F7E);
-        let historical = p.extensions_hi & !varcha_x86::SYSTEM_EXTENSIONS;
+        let historical = p.extensions_1 & !varcha_x86::SYSTEM_EXTENSIONS;
         let is_hle = row[1] != "INVALID"
             && attrs
                 .split_ascii_whitespace()
@@ -1078,7 +1078,7 @@ fn x87_effects(root: &std::path::Path, mode: u32) {
         let raw = hex(row[0]);
         let p = Profile::new(Target::X86, mode)
             .with_options(ALL_FEATURES)
-            .with_extensions_hi(if attrs.contains("decopt=OldFpu") {
+            .with_extensions_1(if attrs.contains("decopt=OldFpu") {
                 varcha_x86::OLD_FPU
             } else {
                 0
@@ -1351,7 +1351,7 @@ fn map_effects(root: &std::path::Path, mode: u32, map: u8) {
             let p = Profile::new(Target::X86, mode)
                 .with_options(features)
                 .with_extensions(extensions)
-                .with_extensions_hi(match row[3] {
+                .with_extensions_1(match row[3] {
                     "LKGS" => LKGS,
                     "MOV_TR" => MOV_TR,
                     _ => dialect,
@@ -1372,7 +1372,7 @@ fn map_effects(root: &std::path::Path, mode: u32, map: u8) {
             } else if map == 10 {
                 0
             } else if map == 12 {
-                assert_eq!(historical_op(&i).unwrap().extension(), dialect, "{line}");
+                assert_eq!(historical_op(&i).unwrap().extensions_1(), dialect, "{line}");
                 0
             } else if map == 11 {
                 assert!(is_state(&i), "{line}");
@@ -1441,7 +1441,7 @@ fn map_effects(root: &std::path::Path, mode: u32, map: u8) {
                 "{line}"
             );
             assert!(
-                !decode_fields(i.profile.with_extensions_hi(0), &bytes, 0, true)
+                !decode_fields(i.profile.with_extensions_1(0), &bytes, 0, true)
                     .is_ok_and(|(other, _)| historical_op(&other).is_some() && other.available),
                 "{line}"
             );
@@ -1528,7 +1528,7 @@ fn map_effects(root: &std::path::Path, mode: u32, map: u8) {
         assert!(decode(required).unwrap().available, "{line}");
         if matches!(row[3], "LKGS" | "MOV_TR") {
             assert!(
-                !decode_fields(i.profile.with_extensions_hi(0), &bytes, 0, true)
+                !decode_fields(i.profile.with_extensions_1(0), &bytes, 0, true)
                     .unwrap()
                     .0
                     .available,

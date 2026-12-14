@@ -66,7 +66,7 @@ fn catalog_identity_and_features() {
             q += 1;
             assert_eq!(op.minimum_vl_bits(), 256);
             assert_eq!(op.alternative_extensions(), ext::SVE_PERM256);
-            assert_eq!(meta.feature, SVE | F64MM);
+            assert_eq!(meta.options, SVE | F64MM);
             assert!(!read(A64.with_options(SVE2)));
             assert!(!read(A64.with_extensions(ext::SVE_PERM256)));
             assert!(!read(
@@ -78,9 +78,9 @@ fn catalog_identity_and_features() {
         } else {
             assert_eq!(op.minimum_vl_bits(), 128);
         }
-        if meta.streaming_feature != 0 {
+        if meta.streaming_options != 0 {
             assert!(read(
-                A64.with_options(meta.streaming_feature)
+                A64.with_options(meta.streaming_options)
                     .with_extensions(meta.streaming_extensions)
             ));
         }
@@ -164,7 +164,7 @@ fn address_calculation_only() {
     );
     assert_eq!((info.vector_read, info.vector_written), (0xa000_0000, 8));
     assert_eq!(info.transfer_bytes(512), None);
-    assert_eq!(info.streaming_feature, 0);
+    assert_eq!(info.streaming_options, 0);
     let plain = sve::info(&one(&[0x62, 0xa8, 0xba, 0x04])).unwrap();
     assert_eq!(
         (plain.address_bits, plain.immediate_shift, plain.extend),

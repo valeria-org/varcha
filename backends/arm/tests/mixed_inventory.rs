@@ -185,7 +185,7 @@ fn llvm_mixed_precision_and_table_fields() {
         encode(&i, 4, &mut output).unwrap();
         assert_eq!(output, raw);
         let rebuilt = simd::assemble(
-            A64.with_options(f.feature()),
+            A64.with_options(f.options()),
             8,
             simd::Op::of(&i).unwrap(),
             i.operands(),
@@ -195,7 +195,7 @@ fn llvm_mixed_precision_and_table_fields() {
         assert!(rebuilt.bytes.is_empty());
         encode(&rebuilt, 12, &mut output).unwrap();
         assert_eq!(output, raw);
-        let (source, expected) = assembly.entry(f.feature()).or_default();
+        let (source, expected) = assembly.entry(f.options()).or_default();
         source.push_str(&shown);
         source.push('\n');
         expected.push(*w);

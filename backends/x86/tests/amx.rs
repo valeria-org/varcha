@@ -276,8 +276,12 @@ fn inventory() -> Vec<(AmxOp, Instruction<'static>)> {
                     }
                 }
             }
-            _ if op.name().starts_with("tile") || op.name().starts_with("t2rp") => {
-                let step = if op.name().starts_with("t2rp") { 2 } else { 1 };
+            _ if op.mnemonic().starts_with("tile") || op.mnemonic().starts_with("t2rp") => {
+                let step = if op.mnemonic().starts_with("t2rp") {
+                    2
+                } else {
+                    1
+                };
                 for n in (0..8).step_by(step) {
                     let mut addr = R::gpr(12, 64).unwrap().memory(-137, 0);
                     addr.index = R::gpr(11, 64).unwrap().id();
@@ -333,13 +337,13 @@ fn checked_profiles_and_all_operations() {
             }
             let no = DEFAULT
                 .with_extensions(ALL_EXTENSIONS & !(1 << b))
-                .with_extensions_hi(DEFAULT.extensions_hi & !ACE1);
+                .with_extensions_1(DEFAULT.extensions_1 & !ACE1);
             assert!(!decoded(no, &raw).available);
             assert!(matches!(op.build(no, i.operands()), Err(Error::Profile)));
         }
         #[cfg(feature = "asm")]
         {
-            let name = Mnemonic::named(op.name()).unwrap();
+            let name = Mnemonic::named(op.mnemonic()).unwrap();
             assert_eq!(name, Mnemonic::Amx(op));
             let sel = select(DEFAULT, name, i.operands(), Modifiers::NONE).unwrap();
             assert_eq!(sel.code, i.code);

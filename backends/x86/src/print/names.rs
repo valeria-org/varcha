@@ -78,7 +78,7 @@ const fn spell(id: u16) -> Name {
         Name::numbered(b"ymm", k, b"")
     } else if r.bits() == 512 {
         Name::numbered(b"zmm", k, b"")
-    } else if r.high_byte() {
+    } else if r.is_high8() {
         const HIGH: [&[u8]; 4] = [b"ah", b"ch", b"dh", b"bh"];
         Name::new(HIGH[k as usize])
     } else if k < 8 {

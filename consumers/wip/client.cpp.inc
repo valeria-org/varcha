@@ -37,7 +37,7 @@
         }
         profile mainline{};
         if (arm_cde_at(30,item)!=VA_END || named_profile(VA_ARM,"t32-m",mainline) ||
-            extension_hi_bit(VA_ARM,"cdecp7",mainline.extensions_hi) ||
+            extension_1_bit(VA_ARM,"cdecp7",mainline.extensions_1) ||
             arm_cde_select(VA_ARM_CDE_PAIR,3,true,key)) return 362;
         operand cp{},lo{},rn{},flags{},imm{};
         cp.kind=VA_INDEX; cp.value=7;
@@ -611,7 +611,7 @@
         {
             profile thumb_base{};
             if (named_profile(VA_ARM,"t32-m",thumb_base) ||
-                extension_hi_bit(VA_ARM,"m-baseline",thumb_base.extensions_hi)) return 255;
+                extension_1_bit(VA_ARM,"m-baseline",thumb_base.extensions_1)) return 255;
             n=0;
             while (arm_thumb16_at(thumb_base,n,item)==VA_OK) {
                 if (item.encode(0,code) || code.size()!=2) return 255;
@@ -713,13 +713,13 @@
         instruction item;
         bytes code;
         std::uint64_t bit=0;
-        if (named_profile(VA_ARM,"t32-r",p) || extension_hi_bit(VA_ARM,"r-profile",bit) ||
-            p.extensions_hi!=bit || arm_control32_named(p,"dfb",0,form) || !form.allows_predicate ||
+        if (named_profile(VA_ARM,"t32-r",p) || extension_1_bit(VA_ARM,"r-profile",bit) ||
+            p.extensions_1!=bit || arm_control32_named(p,"dfb",0,form) || !form.allows_predicate ||
             arm_control32_make(p,form.code,{},item,14,{2,8,0,0}) || item.encode(2,code) ||
             code!=bytes{0xbf,0xf3,0x4c,0x8f} || item.arm_r_barrier(2,3,true,effect) ||
             effect.kind!=VA_ARM_R_DFB || effect.scope!=VA_ARM_R_ALL_LEVELS ||
             item.arm_r_barrier(1,0,false,effect) || effect.scope!=VA_ARM_R_SAME_VMID ||
-            extension_hi_bit(VA_ARM,"r-sp-only",bit) || !bit) return 252;
+            extension_1_bit(VA_ARM,"r-sp-only",bit) || !bit) return 252;
     }
     {
         va_arm_control32_form form{},found{};

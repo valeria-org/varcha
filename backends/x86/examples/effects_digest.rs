@@ -58,18 +58,18 @@ impl fmt::Write for Hasher {
 
 /// Profiles by index: 0 is DEFAULT, 1.. are the named processors, and the
 /// dialect profiles of the form walk follow.
-fn profile(index: usize, mode: u32) -> Option<(String, varcha_core::Profile, CpuProfile)> {
+fn profile(index: usize, mode: u32) -> Option<(String, varcha_core::Profile, CpuModel)> {
     if index == 0 {
         let mut p = DEFAULT;
         p.mode = mode;
-        return Some(("default".into(), p, CpuProfile::Architectural));
+        return Some(("default".into(), p, CpuModel::Architectural));
     }
     let cpu = PROCESSORS.get(index - 1)?;
     Some((cpu.name.into(), cpu.profile(mode).ok()?, cpu.flags))
 }
 
 /// Every query result for one instruction, in a fixed order.
-fn results(i: &Instruction<'_>, cpu: CpuProfile, w: &mut dyn fmt::Write) -> fmt::Result {
+fn results(i: &Instruction<'_>, cpu: CpuModel, w: &mut dyn fmt::Write) -> fmt::Result {
     writeln!(w, "instruction {i:?}")?;
     for cl in [
         None,
@@ -116,7 +116,7 @@ fn results(i: &Instruction<'_>, cpu: CpuProfile, w: &mut dyn fmt::Write) -> fmt:
     Ok(())
 }
 
-fn digest(i: &Instruction<'_>, cpu: CpuProfile) -> u64 {
+fn digest(i: &Instruction<'_>, cpu: CpuModel) -> u64 {
     let mut h = Hasher(0xcbf2_9ce4_8422_2325);
     results(i, cpu, &mut h).expect("hash writer");
     h.0
@@ -281,7 +281,7 @@ fn walk(
 fn dialects(mode: u32) -> Vec<(&'static str, varcha_core::Profile)> {
     let mut base = DEFAULT;
     base.mode = mode;
-    let hi = |p: varcha_core::Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+    let hi = |p: varcha_core::Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
     let mut out = vec![
         ("default", base),
         ("mpx", hi(base, MPX)),
@@ -335,7 +335,7 @@ fn walk_forms(source: u8, mode: u32, out: &mut Vec<(Key, u64)>, packed: &mut Pac
                     Ok(i) => {
                         let label = || format!("form {code:#x} mode {mode} dialect {d} shape {s}");
                         check_packed(&i, &label, packed);
-                        digest(&i, CpuProfile::Architectural)
+                        digest(&i, CpuModel::Architectural)
                     }
                     Err(_) => 0,
                 };
@@ -527,7 +527,7 @@ fn show(args: &[String]) {
                 OperandShape::Register
             };
             match representative(p, ip as u32, shape) {
-                Ok(i) => results(&i, CpuProfile::Architectural, &mut text).unwrap(),
+                Ok(i) => results(&i, CpuModel::Architectural, &mut text).unwrap(),
                 Err(e) => text = format!("{e:?}"),
             }
         }

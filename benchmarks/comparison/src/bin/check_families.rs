@@ -125,7 +125,7 @@ fn profile(family: Family, mode: u32, options: u32) -> Profile {
     }
     let mut p = DEFAULT;
     p.mode = mode;
-    let mut hi = p.extensions_hi;
+    let mut hi = p.extensions_1;
     if family == Mpx || options & D::MPX != 0 {
         hi |= MPX;
     }
@@ -138,7 +138,7 @@ fn profile(family: Family, mode: u32, options: u32) -> Profile {
     if options & D::CYRIX_SMINT_0F7E != 0 {
         hi |= CYRIX_SMINT_0F7E;
     }
-    p.with_extensions_hi(hi)
+    p.with_extensions_1(hi)
 }
 
 /// The Varcha profiles whose forms make up a family in one mode, with the

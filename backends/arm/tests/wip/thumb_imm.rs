@@ -42,9 +42,9 @@ fn every_modified_immediate_and_carry() {
         assert_eq!(i.operands(), [Reg(2), Imm(v.into())]);
         assert_eq!(Op::of(&i), Some(Movs));
         let fx = i.effects;
-        assert_eq!((fx.read, fx.written, fx.reads, fx.writes), (0, N | Z, 0, 1));
-        assert_eq!(fx.set, if bits >= 1024 && v >> 31 != 0 { C } else { 0 });
-        assert_eq!(fx.cleared, if bits >= 1024 && v >> 31 == 0 { C } else { 0 });
+        assert_eq!((fx.read, fx.written, fx.reads, fx.writes), (0, NF | ZF, 0, 1));
+        assert_eq!(fx.set, if bits >= 1024 && v >> 31 != 0 { CF } else { 0 });
+        assert_eq!(fx.cleared, if bits >= 1024 && v >> 31 == 0 { CF } else { 0 });
         assert_eq!(
             read(THUMB.with_options(M_PROFILE), &raw).is_err(),
             matches!(bits, 256 | 512 | 768)
@@ -97,7 +97,7 @@ fn all_form_keys_with_it_and_both_byte_orders() {
             assert_eq!(Op::of(&i), Some(op));
             assert_eq!(i.mnemonic, name);
             let carry = matches!(op, Adc | Adcs | Sbc | Sbcs);
-            assert_eq!(i.effects.read, if carry { C | Z } else { Z });
+            assert_eq!(i.effects.read, if carry { CF | ZF } else { ZF });
             let arith = matches!(op, Adds | Subs | Adcs | Sbcs | Rsbs | Cmn | Cmp);
             let logic = matches!(
                 op,
@@ -108,12 +108,12 @@ fn all_form_keys_with_it_and_both_byte_orders() {
                 if arith {
                     NZCV
                 } else if logic {
-                    N | Z
+                    NF | ZF
                 } else {
                     0
                 }
             );
-            assert_eq!(i.effects.cleared, if logic { C } else { 0 });
+            assert_eq!(i.effects.cleared, if logic { CF } else { 0 });
             assert_eq!(
                 i.effects.reads,
                 if test || op == Movt {

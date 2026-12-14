@@ -20,7 +20,7 @@ class ProfileCheck(unittest.TestCase):
             replace(x86, mode=24),
             replace(x86, extensions_2=1 << 4),  # POP CS in long mode
             replace(arm, mode=32),
-            replace(arm, extensions_hi=1),
+            replace(arm, extensions_1=1),
             replace(arm, options=options["no-fp"] | options["fp16"]),
         ]:
             for get in (profile.validate, lambda: Decoder(profile, b""),

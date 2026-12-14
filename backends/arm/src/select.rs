@@ -245,16 +245,16 @@ pub fn select_with(
             }
         })))?;
     }
-    for f in ordered::forms().filter(|f| f.writeback() && is(f.name())) {
+    for f in ordered::forms().filter(|f| f.writeback() && is(f.mnemonic())) {
         consider(keep(f.assemble(p, ip, args)))?;
     }
-    for f in lsui::forms().filter(|f| f.writeback() && is(f.name())) {
+    for f in lsui::forms().filter(|f| f.writeback() && is(f.mnemonic())) {
         consider(keep(f.assemble(p, ip, args)))?;
     }
-    for f in pauth::forms().filter(|f| f.writeback() && is(f.name())) {
+    for f in pauth::forms().filter(|f| f.writeback() && is(f.mnemonic())) {
         consider(keep(f.assemble(p, ip, args)))?;
     }
-    for op in mte::forms().filter(|op| is(op.name())) {
+    for op in mte::forms().filter(|op| is(op.mnemonic())) {
         consider(keep(op.assemble(p, ip, args)))?;
     }
     matched.ok_or(error)
@@ -327,10 +327,10 @@ fn canonical(
         }
         Ok(())
     };
-    for form in branch64::forms().filter(|f| is(f.name())) {
+    for form in branch64::forms().filter(|f| is(f.mnemonic())) {
         consider(form.assemble(p, ip, args, cc))?;
     }
-    for form in integer::forms().filter(|f| is(f.name())) {
+    for form in integer::forms().filter(|f| is(f.mnemonic())) {
         consider(form.assemble(p, ip, args, cc))?;
     }
     if simd::scalar::recognizes(name) {

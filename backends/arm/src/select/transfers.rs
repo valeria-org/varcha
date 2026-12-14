@@ -44,7 +44,7 @@ pub(super) fn candidates(
             }
             // Writeback changes the base as well as accessing memory.
             // Never infer it from a displacement supplied to a plain mnemonic.
-            for f in ordered::forms().filter(|f| !f.writeback() && is(f.name())) {
+            for f in ordered::forms().filter(|f| !f.writeback() && is(f.mnemonic())) {
                 offer(f.assemble(p, ip, args))?;
             }
         }
@@ -52,7 +52,7 @@ pub(super) fn candidates(
         _ => return Ok(()),
     }
     for f in lsui::forms().filter(|f| !f.writeback()) {
-        if is(f.name()) {
+        if is(f.mnemonic()) {
             offer(f.assemble(p, ip, args))?;
         } else if lsui::store_name(f).is_some_and(is) {
             offer(store_operands(args, f.element_bits()).and_then(|ops| f.assemble(p, ip, &ops)))?;

@@ -11,7 +11,7 @@ The [mstate module](src/mstate.rs) covers seven instructions in Arm DDI0553B.v. 
 
 ## Configuration
 
-Use Thumb with `M_PROFILE`. An FP bank means `M_FP`, `M_FP64` or integer `MVE`. These transfers do not require MVE floating arithmetic. MVE implies Armv8.1-M Mainline. Without MVE, set `mve::MAIN` in `extensions_hi` for Armv8.1-M. The key is `v8.1m`. The independent Security Extension bit is `mstate::SECURITY` in `extensions_hi`, exposed as `m-security`. It selects the architecture extension. A decoder cannot infer the current security state, privilege, CP10 permission, active FP context, stack limit or pending lazy preservation.
+Use Thumb with `M_PROFILE`. An FP bank means `M_FP`, `M_FP64` or integer `MVE`. These transfers do not require MVE floating arithmetic. MVE implies Armv8.1-M Mainline. Without MVE, set `mve::MAIN` in `extensions_1` for Armv8.1-M. The key is `v8.1m`. The independent Security Extension bit is `mstate::SECURITY` in `extensions_1`, exposed as `m-security`. It selects the architecture extension. A decoder cannot infer the current security state, privilege, CP10 permission, active FP context, stack limit or pending lazy preservation.
 
 | Selector | Rust register | Requirements and effects |
 |---|---|---|
@@ -40,7 +40,7 @@ Lazy transfers require Security. T1 uses the Armv8-M Mainline encoding and T2 ad
 use varcha_arm::{mstate::{Address, Register, SECURITY}, THUMB, M_PROFILE, MVE};
 use varcha_core::{Memory, Operand::Mem, State};
 
-let profile = THUMB.with_options(M_PROFILE | MVE).with_extensions_hi(SECURITY);
+let profile = THUMB.with_options(M_PROFILE | MVE).with_extensions_1(SECURITY);
 let r = Register::FpcxtS;
 let op = r.memory(false, Address::Pre, true);
 let address = Mem(Memory { base: 13, width: 32, displacement: -4, ..Default::default() });

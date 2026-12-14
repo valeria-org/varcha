@@ -38,7 +38,7 @@ pub enum MsrOp {
 
 impl MsrOp {
     /// Canonical mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Self::Urdmsr => "urdmsr",
             Self::Uwrmsr => "uwrmsr",
@@ -52,9 +52,9 @@ impl MsrOp {
         matches!(self, Self::Rdmsr | Self::Wrmsrns)
     }
 
-    /// Required bit in `Profile::extensions_hi`: [`MSR_IMM`] for the ring-zero forms and
+    /// Required bit in `Profile::extensions_1`: [`MSR_IMM`] for the ring-zero forms and
     /// [`USER_MSR`] otherwise.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions_1(self) -> u64 {
         if self.requires_ring0() {
             MSR_IMM
         } else {
@@ -121,7 +121,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
     if size != 8 || subop != 0 {
         return Err(Error::Operand);
     }
-    let name = kind(op, g).ok_or(Error::Operand)?.name();
+    let name = kind(op, g).ok_or(Error::Operand)?.mnemonic();
     // Intel APX §§6.69–6.70 and XED both put the data register in
     // ModRM.r/m, including URDMSR. LLVM MC 21 swaps that one register pair.
     let address = if op == REG {

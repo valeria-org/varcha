@@ -213,9 +213,9 @@ fn profile_gates_and_late_addresses() {
         ..auto
     };
     let y_args = [y(2), y(3), y(4)];
-    let avx = DEFAULT.with_extensions_hi(0).with_options(AVX);
+    let avx = DEFAULT.with_extensions_1(0).with_options(AVX);
     let avx512 = DEFAULT
-        .with_extensions_hi(0)
+        .with_extensions_1(0)
         .with_options(AVX512F | AVX512VL);
     assert_eq!(select_vector(avx, add, &y_args, ev), Err(Error::Profile));
     assert_eq!(
@@ -236,7 +236,7 @@ fn profile_gates_and_late_addresses() {
     );
     assert_eq!(
         select_vector(
-            DEFAULT.with_extensions_hi(0).with_options(AVX512F),
+            DEFAULT.with_extensions_1(0).with_options(AVX512F),
             add,
             &y_args,
             auto
@@ -245,7 +245,7 @@ fn profile_gates_and_late_addresses() {
     );
     assert!(
         select_vector(
-            DEFAULT.with_extensions_hi(0).with_options(AVX512F),
+            DEFAULT.with_extensions_1(0).with_options(AVX512F),
             add,
             &[z(2), z(3), z(4)],
             auto
@@ -270,7 +270,7 @@ fn profile_gates_and_late_addresses() {
         bytes(&select_vector(DEFAULT, bsr, &[], auto).unwrap()),
         fixture::hex("c4e2fb49c0")
     );
-    assert!(select_vector(DEFAULT.with_extensions_hi(0), bsr, &[], auto).is_err());
+    assert!(select_vector(DEFAULT.with_extensions_1(0), bsr, &[], auto).is_err());
     assert!(select_vector(DEFAULT, bsr, &[], ev).is_err());
     let promoted = Operand::Mem(Memory {
         base: R::gpr(24, 64).unwrap().id(),

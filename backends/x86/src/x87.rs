@@ -15,7 +15,7 @@ fn historical(op: u16, g: u8, rm: u8) -> bool {
 }
 
 pub(super) fn missing(p: Profile, f: Form) -> bool {
-    (p.mode == 64 || p.extensions_hi & OLD_FPU == 0) && historical(f.op, f.g, f.subop)
+    (p.mode == 64 || p.extensions_1 & OLD_FPU == 0) && historical(f.op, f.g, f.subop)
 }
 
 pub(super) fn invalid_mode(i: &Instruction<'_>) -> bool {

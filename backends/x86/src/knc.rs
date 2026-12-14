@@ -11,7 +11,7 @@ pub const KNC: u64 = 1 << 28;
 pub const KNIGHTS_CORNER: Profile = Profile::new(Target::X86, 64)
     .with_options(CX8 | CX16)
     .with_extensions(FXSR | CLFSH | MSR)
-    .with_extensions_hi(KNC);
+    .with_extensions_1(KNC);
 
 const BASE: u16 = 0xd00;
 pub(super) const SSS: u64 = 7 << 40;
@@ -60,7 +60,7 @@ struct Recipe {
 
 // Form.g holds pp, W and the VEX class bit. In the subopcode field
 // store the map directly except where ModRM.reg or E selects a variant.
-fn map(byte: u8, g: u8, sub: u8) -> u8 {
+const fn map(byte: u8, g: u8, sub: u8) -> u8 {
     match (byte, g & 3) {
         (0x18, 0) | (0xae, 2 | 3) | (0x29, 2 | 3) => 1,
         (0x72, 1) if sub != 0 => 1,
@@ -171,7 +171,7 @@ impl KncForm {
         self.g & 8 == 0
     }
     /// The opcode map number of the form.
-    pub fn opcode_map(self) -> u8 {
+    pub const fn opcode_map(self) -> u8 {
         map(self.byte, self.g, self.sub)
     }
     /// 0 = none, 1 = 66, 2 = F3, 3 = F2.
@@ -371,7 +371,7 @@ pub(super) fn memory_size(f: Form, mods: u64) -> u8 {
 }
 
 pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
-    if p.mode != 64 || p.extensions_hi & KNC == 0 {
+    if p.mode != 64 || p.extensions_1 & KNC == 0 {
         return Err(Error::Profile);
     }
     let allowed = if f.g & 8 == 0 { MASK | MODS } else { 0 };

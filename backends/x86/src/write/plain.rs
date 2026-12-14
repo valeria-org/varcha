@@ -519,7 +519,7 @@ pub(super) fn serves(p: &Profile) -> bool {
     *p == DEFAULT
         || check(*p).is_ok()
             && p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
-            && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
+            && p.extensions_1 & (KNC | cyrix::EXTENSIONS) == 0
 }
 
 /// Encode a plain form exactly as the checked encoder would into `b`, or
@@ -575,7 +575,7 @@ fn encode_with<R: Record>(i: &R, p: &Profile, ip: u64, b: &mut Bytes) -> Option<
         || mode == 64 && flags & INVALID64 != 0
         || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
         || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
-        || flags & WIDE_NOP != 0 && p.extensions_hi & FORCE_RESERVED_NOP != 0
+        || flags & WIDE_NOP != 0 && p.extensions_1 & FORCE_RESERVED_NOP != 0
     {
         return None;
     }
@@ -764,7 +764,7 @@ fn vector<R: Record>(i: &R, p: &Profile, ip: u64, e: &Entry, b: &mut Bytes) -> O
     );
     let mods = i.modifiers();
     // Historical profiles assign 0F 10 to 0F 13 to UMOV.
-    if tag != forms::size_tag(16) || mods & LOCK != 0 || p.extensions_hi & HISTORICAL != 0 {
+    if tag != forms::size_tag(16) || mods & LOCK != 0 || p.extensions_1 & HISTORICAL != 0 {
         return None;
     }
     let mode = p.mode;
@@ -978,7 +978,7 @@ mod tests {
     fn default_profile_is_served() {
         assert!(check(DEFAULT).is_ok());
         assert_eq!(DEFAULT.extensions_2 & (EARLY_16 | GENERATIONS), 0);
-        assert_eq!(DEFAULT.extensions_hi & (KNC | cyrix::EXTENSIONS), 0);
+        assert_eq!(DEFAULT.extensions_1 & (KNC | cyrix::EXTENSIONS), 0);
     }
 
     #[test]
@@ -1148,8 +1148,8 @@ mod tests {
             DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
             DEFAULT.with_options(ALL_FEATURES | AMD_BRANCHES),
             Profile::new(Target::X86, 64).with_options(NO_CMOV),
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | HISTORICAL | MPX),
-            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP),
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | HISTORICAL | MPX),
+            DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP),
             Profile::new(Target::X86, 16).with_extensions_2(EARLY_16),
         ];
         let (mut direct, mut accepted, mut packed) = (0, 0, 0);

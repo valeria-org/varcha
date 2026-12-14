@@ -139,12 +139,12 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         set(i, code, name, &[g(d), g(n), g(m)], 6, 1);
     }
     if matches!(op, Adc | Adcs | Sbc | Sbcs) {
-        i.effects.read |= C;
+        i.effects.read |= CF;
     }
     let s = w & (1 << 20) != 0;
     let logical = w & (1 << 24) == 0;
     if s {
-        i.effects.written = if logical { N | Z } else { NZCV };
+        i.effects.written = if logical { NF | ZF } else { NZCV };
     }
     data::shift(i, amount << 7 | kind << 5, s && logical);
     Ok(())

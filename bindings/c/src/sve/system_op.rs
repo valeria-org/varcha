@@ -14,7 +14,7 @@ pub struct Form {
 impl From<Operation> for Form {
     fn from(op: Operation) -> Self {
         Self {
-            name: op.name().into(),
+            name: op.mnemonic().into(),
             option: op.option().into(),
             code: op.code(),
             arguments: op.arguments() as u8,

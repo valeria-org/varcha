@@ -188,11 +188,11 @@ fn check(cases: &[(u32, &str)]) {
 fn access_and_condition_metadata() {
     let i = read(&[0x27, 0xb4, 0x62, 0x1e]);
     assert_eq!(condition(&i), Some(11));
-    assert_eq!((i.effects.read, i.effects.written), (N | V, NZCV));
+    assert_eq!((i.effects.read, i.effects.written), (NF | VF, NZCV));
     assert_eq!((i.effects.reads, i.effects.writes), (3, 0));
     let i = read(&[0x62, 0x0c, 0x24, 0x1e]);
     assert_eq!(condition(&i), Some(0));
-    assert_eq!((i.effects.read, i.effects.written), (Z, 0));
+    assert_eq!((i.effects.read, i.effects.written), (ZF, 0));
     let i = read(&[0x20, 0xcc, 0x22, 0x4e]);
     assert_eq!((i.effects.reads, i.effects.writes), (7, 1));
     assert_eq!(i.operands[0], Reg(FpView::V4S.reg(0).unwrap()));

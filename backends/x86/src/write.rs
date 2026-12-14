@@ -100,7 +100,7 @@ static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
             || r.is_tmm()
             || r.is_bnd())
         {
-            let field = if r.high_byte() {
+            let field = if r.is_high8() {
                 r.index() + 4
             } else {
                 r.index()
@@ -108,7 +108,7 @@ static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
             table[id] = GENERAL
                 | r.bits() as u32
                 | (field as u32) << FIELD_SHIFT
-                | if r.high_byte() {
+                | if r.is_high8() {
                     HIGH_BYTE
                 } else if r.bits() == 8 && r.index() >= 4 {
                     LOW_BYTE
@@ -502,7 +502,7 @@ impl Parts {
         // The KNC decoder owns every C4/C5/62 prefix. Even a synthetic
         // profile enabling modern extensions must keep that dialect.
         // Native KNC forms returned above. XOP uses a distinct 8F prefix.
-        if p.extensions_hi & KNC != 0 && (mods & EVEX != 0 || vex && !xop) {
+        if p.extensions_1 & KNC != 0 && (mods & EVEX != 0 || vex && !xop) {
             return Err(Error::Profile);
         }
         if f.is_evex_vector() || tile && mods & EVEX != 0 {
@@ -1038,7 +1038,7 @@ fn general(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if f.op == forms::XCHG_ACC
         && i.modifiers & HINT_F3 != 0
         && parts.base & 7 == 0
-        && i.profile.extensions_hi & NO_PAUSE == 0
+        && i.profile.extensions_1 & NO_PAUSE == 0
     {
         return Err(Error::Operand);
     }
@@ -1081,7 +1081,7 @@ fn general(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     {
         return Err(Error::Profile);
     }
-    if i.profile.extensions_hi & cyrix::EXTENSIONS != 0
+    if i.profile.extensions_1 & cyrix::EXTENSIONS != 0
         && f.op != cyrix::OP
         && cyrix::shadows(i.profile, b.slice())
     {
@@ -1380,7 +1380,7 @@ mod tests {
             {
                 return Err(Error::Operand);
             }
-            if r.high_byte() {
+            if r.is_high8() {
                 p.high_byte = true;
                 return Ok(r.index() + 4);
             }

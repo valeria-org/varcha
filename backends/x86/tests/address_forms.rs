@@ -5,7 +5,7 @@ use varcha_x86::{Register as R, *};
 fn read(mode: u32, bytes: &[u8]) -> Instruction<'_> {
     let p = Profile {
         mode,
-        extensions_hi: DEFAULT.extensions_hi | MPX,
+        extensions_1: DEFAULT.extensions_1 | MPX,
         ..DEFAULT
     };
     let (i, _) = decode_fields(p, bytes, 0x1000, true).unwrap();

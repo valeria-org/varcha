@@ -1,5 +1,5 @@
 use varcha_x86::{
-    cpuid::{self, Register::*},
+    cpuid::{self, CpuidRegister::*},
     *,
 };
 
@@ -62,7 +62,7 @@ fn vendor_selection_does_not_change_the_decoded_operation() {
             assert!(cpuid::requirements_for(&i, vendor).is_none());
         }
     }
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP);
     let (nop, _) = decode_fields(p, &[0x0f, 0x0d, 8], 0, true).unwrap();
     assert_eq!(nop.mnemonic, "reservednop");
     assert!(cpuid::requirements_for(&nop, Vendor::Amd).is_none());

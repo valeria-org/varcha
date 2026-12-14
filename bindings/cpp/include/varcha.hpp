@@ -158,8 +158,8 @@ inline status feature_bit(decltype(&va_option_at) query, va_target target,
 inline status extension_bit(va_target target, std::string_view key, std::uint64_t &out) noexcept {
     return detail::feature_bit(va_extension_at, target, key, out);
 }
-inline status extension_hi_bit(va_target target, std::string_view key, std::uint64_t &out) noexcept {
-    return detail::feature_bit(va_extension_hi_at, target, key, out);
+inline status extension_1_bit(va_target target, std::string_view key, std::uint64_t &out) noexcept {
+    return detail::feature_bit(va_extension_1_at, target, key, out);
 }
 inline status extension_2_bit(va_target target, std::string_view key, std::uint64_t &out) noexcept {
     return detail::feature_bit(va_extension_2_at, target, key, out);
@@ -1010,7 +1010,7 @@ private:
         const auto &p = s.insn.view().profile;
         if (p.reserved || p.target != profile_.target || p.mode != profile_.mode ||
             p.options != profile_.options || p.extensions != profile_.extensions ||
-            p.extensions_hi != profile_.extensions_hi ||
+            p.extensions_1 != profile_.extensions_1 ||
             p.extensions_2 != profile_.extensions_2) return VA_PROFILE;
         auto rc = s.insn.exact(s.insn);
         return rc == VA_OK ? append(std::move(s)) : rc;

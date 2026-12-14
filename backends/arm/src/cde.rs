@@ -4,7 +4,7 @@
 use super::*;
 use Operand::Index;
 
-/// Coprocessors 0 through 7 in Profile::extensions_hi.
+/// Coprocessors 0 through 7 in Profile::extensions_1.
 pub const MASK: u64 = 0xff00;
 /// Zero for numbers outside the CDE range.
 pub const fn extension(cp: u8) -> u64 {
@@ -113,7 +113,7 @@ impl Op {
         let Index(cp @ 0..=7) = i.operands[0] else {
             return None;
         };
-        if i.profile.extensions_hi & extension(cp as u8) == 0 {
+        if i.profile.extensions_1 & extension(cp as u8) == 0 {
             return None;
         }
         Self::from_code(i.code)
@@ -278,7 +278,7 @@ impl Op {
         let Index(cp @ 0..=7) = i.operands[0] else {
             return Err(Error::Operand);
         };
-        if i.profile.extensions_hi & extension(cp as u8) == 0 || !self.enabled(i.profile) {
+        if i.profile.extensions_1 & extension(cp as u8) == 0 || !self.enabled(i.profile) {
             return Err(Error::Profile);
         }
         let args = i.operands();
@@ -353,7 +353,7 @@ impl Op {
         };
         let p = THUMB
             .with_options(M_PROFILE | extra)
-            .with_extensions_hi(extension(0));
+            .with_extensions_1(extension(0));
         let mut args = [
             Index(0),
             Reg(base),
@@ -372,7 +372,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<bool> {
     // Unselected coprocessors keep the original architectural decode.
     if w & 0xec00_0800 != 0xec00_0000
         || w >> 24 & 3 == 3
-        || i.profile.extensions_hi & extension((w >> 8 & 7) as u8) == 0
+        || i.profile.extensions_1 & extension((w >> 8 & 7) as u8) == 0
     {
         return Ok(false);
     }

@@ -508,7 +508,7 @@ fn baseline_vs_optional_apx_and_inherited_features() {
             // alternative AVX10 path is checked in tests/cpuid.rs.
             let p = DEFAULT
                 .with_options(options)
-                .with_extensions_hi(DEFAULT.extensions_hi & !AVX10);
+                .with_extensions_1(DEFAULT.extensions_1 & !AVX10);
             let (i, _) = decode_fields(p, b, 0, true).unwrap();
             assert_eq!(i.code, expected.code);
             assert_eq!(i.available, enabled, "{} opts={options:#x}", i.mnemonic);

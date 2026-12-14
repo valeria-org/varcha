@@ -2,9 +2,9 @@
 
 Use `Target.X86` for x86 in 16-, 32- or 64-bit mode, or `Target.ARM` for A64. These targets keep ABI IDs 1 and 2. A wheel includes the same native engine as the C and C++ packages. Python 3.10 or later with ctypes can use the installed package without Cargo, external Python packages or a separate native installation.
 
-This preview uses [ABI 5](../README.md). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–4. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version.
+This preview uses [ABI 6](../README.md). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–5. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version.
 
-An older ABI 5 library may lack newer functions such as `va_exact`, `va_arm_select` or `va_x86_scan_fields`. The loader raises `ImportError` with the library path and the missing names. An explicit `VARCHA_LIBRARY` override takes precedence over the bundled library. If it fails, update it or unset it to use the wheel's library. Keep the native library and Python package from the same build.
+A library from an earlier ABI 6 build may lack functions added later. The loader raises `ImportError` with the library path and the missing names. An explicit `VARCHA_LIBRARY` override takes precedence over the bundled library. If it fails, update it or unset it to use the wheel's library. Keep the native library and Python package from the same build.
 
 The [isolated wheel check](../../tools/check_wheel.py) runs the binding suite and stream comparisons under a second interpreter, including the embeddable Windows distribution. From the repository root, run `python -I -B tools/check_wheel.py dist/varcha-0.1.0-py3-none-win_amd64.whl --python path/to/python.exe`.
 
@@ -161,15 +161,15 @@ assert fsw.if_complete == X87Condition.C0 | X87Condition.C3 | X87Condition.C1
 
 `Instruction.x87_condition()` returns the [status-word masks](../../backends/x86/INSTRUCTION-INFO.md#x87-status-word-conditions) or `None` for unrelated and unclassified operations. `if_complete` selects the results usable only when the output C2 is clear. `written` includes variable outputs that can depend on rounding or a stack fault. Fixed clears are listed in `cleared`.
 
-For a historical opcode map, add the relevant bit from `profile_extensions_hi` before reading the stream. In the Cyrix SMM dialect the first two bytes below form a complete instruction. The generic profile uses the same bytes to enter the three-byte opcode map.
+For a historical opcode map, add the relevant bit from `profile_extensions_1` before reading the stream. In the Cyrix SMM dialect the first two bytes below form a complete instruction. The generic profile uses the same bytes to enter the three-byte opcode map.
 
 ```python
 from dataclasses import replace
-from varcha import Profile, Target, decode, profile_extensions_hi, x86_select
+from varcha import Profile, Target, decode, profile_extensions_1, x86_select
 
 p = Profile.named(Target.X86, "x86-32")
-bits = profile_extensions_hi(Target.X86)
-p = replace(p, extensions_hi=p.extensions_hi | bits["cyrix-smm"])
+bits = profile_extensions_1(Target.X86)
+p = replace(p, extensions_1=p.extensions_1 | bits["cyrix-smm"])
 i = decode(p, bytes.fromhex("0f3890"))
 assert i.replay() == bytes.fromhex("0f38")
 assert x86_select("smint", profile=p).encode() == i.replay()
@@ -179,9 +179,9 @@ The [Knights Corner API](../../backends/x86/KNC.md) has its own form catalog for
 
 Use `x86_segment(index)` with indices 0 through 5 for ES, CS, SS, DS, FS and GS. `Instruction.x86_details().immediate2` is the second immediate span of ENTER. `Instruction.x86_string_info(count, rflags=0)` reports the signed index step and iteration bounds. Bounds are unknown for F2 on a non-comparison. `X86Modifiers.REP`, `REPNE` and `ADDRESS_OVERRIDE` select string prefixes. `BND`, `HINT_TAKEN`, `HINT_NOT_TAKEN` and `NOTRACK` select supported branch prefixes. `BRANCH16`, `BRANCH32` and `BRANCH64` select the control transfer width independently of `NEAR`. Use `OPERAND_OVERRIDE` on memory descriptor operations. See [the selection rules](../../backends/x86/SCALAR-SELECT.md#branch-and-address-controls).
 
-`Profile(target, mode, options=0, extensions=0, extensions_hi=0, extensions_2=0)` has four
+`Profile(target, mode, options=0, extensions=0, extensions_1=0, extensions_2=0)` has four
 independent unsigned 64-bit masks. Discover each with `profile_options(target)`,
-`profile_extensions(target)`, `profile_extensions_hi(target)` and `profile_extensions_2(target)`.
+`profile_extensions(target)`, `profile_extensions_1(target)` and `profile_extensions_2(target)`.
 Each dictionary supplies bits for its own word. A custom profile may leave
 new extension words at zero even if a named preset enables additional features.
 Use `dataclasses.replace` to retain the other words when editing one mask.
@@ -190,11 +190,11 @@ Unknown bits in any extension word produce `VarchaError(Status.PROFILE)`.
 
 ```python
 from dataclasses import replace
-from varcha import Profile, Target, decode, profile_extensions, profile_extensions_hi
+from varcha import Profile, Target, decode, profile_extensions, profile_extensions_1
 
 ace2 = profile_extensions(Target.X86)["padlock-ace2"]
-lkgs = profile_extensions_hi(Target.X86)["lkgs"]
-p = replace(Profile.default(Target.X86), extensions=ace2, extensions_hi=lkgs)
+lkgs = profile_extensions_1(Target.X86)["lkgs"]
+p = replace(Profile.default(Target.X86), extensions=ace2, extensions_1=lkgs)
 ctr = decode(p, bytes.fromhex("f3 0f a7 d8"))
 assert ctr.available and ctr.x86_padlock_info().extension == 1 << 16
 ```
@@ -409,14 +409,14 @@ assert edited.arm_saturation().fpsr_may_set == ArmFpsr.QC
 
 ## A64 mixed precision and packed lookups
 
-Use `arm_mixed_forms()` for all 107 fixed IDs, `ArmMixedForm.from_code(code)` for a known ID or `select` with the destination and first source views. Use `Profile(Target.ARM, 64, form.feature, extensions=form.extensions)` for the minimum A64 profile. For FDOT and FMLAL by element pass `indexed=True`. A table lookup takes a segment in its register fields.
+Use `arm_mixed_forms()` for all 107 fixed IDs, `ArmMixedForm.from_code(code)` for a known ID or `select` with the destination and first source views. Use `Profile(Target.ARM, 64, form.options, extensions=form.extensions)` for the minimum A64 profile. For FDOT and FMLAL by element pass `indexed=True`. A table lookup takes a segment in its register fields.
 
 ```python
 from varcha import (ArmFpView as F, ArmMixedForm, ArmMixedOperation as Op,
                     ArmMixedRegisters as R, Profile, Target, arm_fp_identify, decode)
 
 form = ArmMixedForm.select(Op.LUTI4, F.V8H, F.V8H)
-p = Profile(Target.ARM, 64, form.feature)
+p = Profile(Target.ARM, 64, form.options)
 item = form.assemble(p, R.lookup(5, first=31, indices=16, segment=3), ip=0x1000)
 assert item.format() == "luti4 v5.8h, {v31.8h, v0.8h}, v16[3]"
 assert item.arm_vector_effects().vector_read == 0x80010001
@@ -640,7 +640,7 @@ A direct branch or call can target the prologue. A transfer into the main stage 
 import varcha as v
 
 form = v.arm_mte_select(v.ArmMteOperation.STGP, v.ArmMteAddress.PRE_INDEX)
-p = v.Profile(v.Target.ARM, 64, form.feature)
+p = v.Profile(v.Target.ARM, 64, form.options)
 i = form.make(p, v.Operand.reg(32), v.Operand.reg(33), form.memory(64, 32))
 assert i.format() == "stgp x0, x1, [sp, #32]!"
 assert i.encode().hex() == "e0078169"
@@ -720,7 +720,7 @@ assert i.arm_sve_info().vector_read == 0xc0000080
 assert i.encode() == bytes.fromhex("dfcf3f64")
 ```
 
-Use the `feature` and `extensions` masks together, or select `streaming_feature` and `streaming_extensions` when the former is nonzero. These describe processor capabilities independently of the current thread's streaming state.
+Use the `options` and `extensions` masks together, or select `streaming_options` and `streaming_extensions` when the former is nonzero. These describe processor capabilities independently of the current thread's streaming state.
 
 ### SVE integer multiply, widening and narrowing
 
@@ -788,7 +788,7 @@ assert info.vector_written == 0xc0000003
 assert (info.transfer_bytes, info.byte_offset) == (192, -1536)
 ```
 
-For a prefetch, supply the four-bit hint in place of a data register. Whole-register LDR and STR take `None` for the governing predicate. `ArmSveInfo.prefetch` is absent on data transfers and `replicate_bytes` gives the fixed source size for a replicating load. The profile requirements are `feature` with `extensions` or, where provided, `streaming_feature` with `streaming_extensions`. See [memory tests](tests/test_sve_memory.py) for vector indices, fixed displacements and unavailable forms.
+For a prefetch, supply the four-bit hint in place of a data register. Whole-register LDR and STR take `None` for the governing predicate. `ArmSveInfo.prefetch` is absent on data transfers and `replicate_bytes` gives the fixed source size for a replicating load. The profile requirements are `options` with `extensions` or, where provided, `streaming_options` with `streaming_extensions`. See [memory tests](tests/test_sve_memory.py) for vector indices, fixed displacements and unavailable forms.
 
 ## A64 system operations
 
@@ -1124,7 +1124,7 @@ on a disabled profile raises `VarchaError` with `Status.PROFILE`.
 
 ### ZA outer products
 
-`arm_sme_outer_forms()` returns the 185 fixed IDs keyed to descriptors, including 36 predicated forms, 136 quarter-tile forms and 13 sparse forms. Use `arm_sme_outer_from_code` for one ID or `instruction.arm_sme_outer_form()` for an existing instruction. A non-outer-product instruction returns `None`. The descriptor and `arm_sme_info()` both report the minimum `feature` mask in the profile's options word and the additional `extensions` mask in its extensions word.
+`arm_sme_outer_forms()` returns the 185 fixed IDs keyed to descriptors, including 36 predicated forms, 136 quarter-tile forms and 13 sparse forms. Use `arm_sme_outer_from_code` for one ID or `instruction.arm_sme_outer_form()` for an existing instruction. A non-outer-product instruction returns `None`. The descriptor and `arm_sme_info()` both report the minimum `options` mask in the profile's options word and the additional `extensions` mask in its extensions word.
 
 ```python
 from dataclasses import replace
@@ -1185,7 +1185,7 @@ debug register operands. Use width 32 in 16- and 32-bit profiles. Indices
 0 through 15 at width 32 and 0 through 31 at width 64 include reserved fields. The decoder
 marks a reserved CR1 operand unavailable, and checked assembly rejects it.
 
-`x86_tr(index)` accepts test-register fields 0 through 7. To assemble TR3 through TR7, select a 16- or 32-bit profile with `profile_extensions_hi(Target.X86)["mov-tr"]` set in `extensions_hi`.
+`x86_tr(index)` accepts test-register fields 0 through 7. To assemble TR3 through TR7, select a 16- or 32-bit profile with `profile_extensions_1(Target.X86)["mov-tr"]` set in `extensions_1`.
 
 ```python
 from varcha import Target, decode, x86_cr, x86_dr, x86_gpr, x86_select

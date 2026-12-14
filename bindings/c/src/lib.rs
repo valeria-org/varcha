@@ -30,7 +30,7 @@ pub struct Profile {
     mode: u32,
     options: u64,
     extensions: u64,
-    extensions_hi: u64,
+    extensions_1: u64,
     extensions_2: u64,
 }
 #[repr(C)]
@@ -248,7 +248,7 @@ impl TryFrom<Profile> for e::Profile {
         let p = Self::new(target, v.mode)
             .with_options(v.options)
             .with_extensions(v.extensions)
-            .with_extensions_hi(v.extensions_hi)
+            .with_extensions_1(v.extensions_1)
             .with_extensions_2(v.extensions_2);
         e::check_profile(p)?;
         Ok(p)
@@ -262,7 +262,7 @@ impl From<e::Profile> for Profile {
             mode: p.mode,
             options: p.options,
             extensions: p.extensions,
-            extensions_hi: p.extensions_hi,
+            extensions_1: p.extensions_1,
             extensions_2: p.extensions_2,
         }
     }
@@ -493,7 +493,7 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> e::Result<&'a mut [u8]> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_version() -> u32 {
-    5
+    6
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_instruction_size() -> usize {
@@ -556,13 +556,13 @@ pub unsafe extern "C" fn va_extension_at(
     unsafe { feature_at(e::profile_extensions, target, index, name, bit) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn va_extension_hi_at(
+pub unsafe extern "C" fn va_extension_1_at(
     target: u16,
     index: usize,
     name: *mut Name,
     bit: *mut u64,
 ) -> i32 {
-    unsafe { feature_at(e::profile_extensions_hi, target, index, name, bit) }
+    unsafe { feature_at(e::profile_extensions_1, target, index, name, bit) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_extension_2_at(

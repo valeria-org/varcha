@@ -36,7 +36,7 @@ class ControlAndAddressing(unittest.TestCase):
         return (O.imm({"hint": 8, "hint.w": 8, "cps": 19}.get(f.name, 1)),)
 
     def test_control_catalog(self):
-        for profile, count in [(self.a, 29), (self.t, 41), (replace(self.m, extensions_hi=14), 35)]:
+        for profile, count in [(self.a, 29), (self.t, 41), (replace(self.m, extensions_1=14), 35)]:
             for big in (0, 1):
                 p = replace(profile, options=profile.options | big)
                 forms = v.arm_control32_forms(p)
@@ -71,8 +71,8 @@ class ControlAndAddressing(unittest.TestCase):
                                 f.make(p, *args, **pred)
 
     def test_mainline_availability(self):
-        opts = v.profile_extensions_hi(v.Target.ARM)
-        full = replace(self.m, extensions_hi=opts["v8.1m"] | opts["m-security"] | opts["m-pacbti"])
+        opts = v.profile_extensions_1(v.Target.ARM)
+        full = replace(self.m, extensions_1=opts["v8.1m"] | opts["m-security"] | opts["m-pacbti"])
         for word in ("aff31d80", "aff30f80", "7fe97fe9"):
             raw = bytes.fromhex(word)
             inactive = v.decode(self.m, raw)

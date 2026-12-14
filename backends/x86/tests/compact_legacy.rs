@@ -12,7 +12,7 @@ fn historical_map_precedes_packed_sse() {
         let p = Profile::new(Target::X86, mode);
         let modern = CompactDecoder::new(p).unwrap();
         for dialect in [UMOV, HISTORICAL] {
-            let old = CompactDecoder::new(p.with_extensions_hi(dialect)).unwrap();
+            let old = CompactDecoder::new(p.with_extensions_1(dialect)).unwrap();
             for byte in 0x10..=0x13 {
                 let b = [0x0f, byte, 0xce];
                 let v = old.decode(&b, 0, true).unwrap();
@@ -169,7 +169,7 @@ fn x87_environment_size_and_address_size_are_independent() {
         let old = d.decode(&[0xdf, 0xe1], 0, true).unwrap();
         assert_eq!(old.mnemonic(), "fnstdw");
         assert!(!old.is_available());
-        let enabled = CompactDecoder::new(p.with_extensions_hi(p.extensions_hi | OLD_FPU)).unwrap();
+        let enabled = CompactDecoder::new(p.with_extensions_1(p.extensions_1 | OLD_FPU)).unwrap();
         assert!(enabled.summary(old.bytes(), 0, false).unwrap().available);
         let strict = CompactDecoder::new(p.with_options(p.options | STRICT_ENCODING)).unwrap();
         assert_eq!(strict.summary(old.bytes(), 0, true), Err(Error::Invalid));

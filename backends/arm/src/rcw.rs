@@ -246,17 +246,17 @@ impl Form {
         i.available = self.enabled(i.profile) && !regs.constrained(self);
         // MemAtomicRCW returns 1010 on a failed CAS. Otherwise RCWCheck
         // returns 0:hard_failure:!soft_failure:0.
-        i.effects.written = Z;
-        i.effects.cleared = V;
+        i.effects.written = ZF;
+        i.effects.cleared = VF;
         if self.cas() {
-            i.effects.written |= N;
+            i.effects.written |= NF;
         } else {
-            i.effects.cleared |= N;
+            i.effects.cleared |= NF;
         }
         if self.soft {
-            i.effects.written |= C;
+            i.effects.written |= CF;
         } else {
-            i.effects.set = C;
+            i.effects.set = CF;
         }
     }
 

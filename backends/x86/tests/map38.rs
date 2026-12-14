@@ -79,7 +79,7 @@ fn vectors_access_profiles_and_reconstruction() {
         ("660f3837c2", "pcmpgtq", SSE42, 3, 1),
     ] {
         let raw = bytes(hex);
-        let profile = DEFAULT.with_options(features).with_extensions_hi(0);
+        let profile = DEFAULT.with_options(features).with_extensions_1(0);
         let (i, fields) =
             decode_fields(profile, &raw, 0, true).unwrap_or_else(|e| panic!("{hex}: {e:?}"));
         assert_eq!(i.mnemonic, name);

@@ -157,7 +157,7 @@ fn optional_simd_and_scalar() {
             }
         );
         if feature == JSCVT {
-            assert_eq!((i.effects.written, i.effects.cleared), (Z, N | C | V));
+            assert_eq!((i.effects.written, i.effects.cleared), (ZF, NF | CF | VF));
             assert_eq!(simd::effects(&i).unwrap().gpr_written, 1);
         }
     }
@@ -254,7 +254,7 @@ fn registers_system_operations_and_control() {
         }
     }
     let flags = system::Register::new(3, 3, 4, 2, 0).unwrap();
-    assert_eq!(flags, system::FLAGS);
+    assert_eq!(flags, system::NZCV);
     assert_eq!(flags.fields(), [3, 3, 4, 2, 0]);
     assert!(system::Register::new(1, 3, 4, 2, 0).is_err());
     let read = system::transfer(A64, 0, true, flags, 0).unwrap();

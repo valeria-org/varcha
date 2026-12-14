@@ -36,11 +36,11 @@ fn profile(mode: u32, spec: &str) -> Profile {
         match token {
             "default" => {}
             "strict" => p.options |= STRICT_ENCODING,
-            "+mpx" => p.extensions_hi |= MPX,
-            "+force-reserved-nop" => p.extensions_hi |= FORCE_RESERVED_NOP,
-            "+no-pause" => p.extensions_hi |= NO_PAUSE,
-            "+no-wbnoinvd" => p.extensions_hi |= NO_WBNOINVD,
-            "+no-lahf-sahf64" => p.extensions_hi |= NO_LAHF_SAHF64,
+            "+mpx" => p.extensions_1 |= MPX,
+            "+force-reserved-nop" => p.extensions_1 |= FORCE_RESERVED_NOP,
+            "+no-pause" => p.extensions_1 |= NO_PAUSE,
+            "+no-wbnoinvd" => p.extensions_1 |= NO_WBNOINVD,
+            "+no-lahf-sahf64" => p.extensions_1 |= NO_LAHF_SAHF64,
             "+knc" => p = KNIGHTS_CORNER,
             "-bmi1" => p.options &= !BMI1,
             "-lzcnt" => p.options &= !LZCNT,

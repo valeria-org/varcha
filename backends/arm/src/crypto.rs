@@ -32,13 +32,13 @@ pub const SHA1SU0: Op = Op(0x5e00_3000);
 pub const SHA1H: Op = Op(0x5e28_0800);
 /// SHA1SU1: SHA1 schedule update 1. Requires [`crate::SHA1`].
 pub const SHA1SU1: Op = Op(0x5e28_1800);
-/// SHA256H: SHA256 hash update, part 1. Requires [`crate::SHA2`].
+/// SHA256H: SHA256 hash update, part 1. Requires [`crate::SHA256`].
 pub const SHA256H: Op = Op(0x5e00_4000);
-/// SHA256H2: SHA256 hash update, part 2. Requires [`crate::SHA2`].
+/// SHA256H2: SHA256 hash update, part 2. Requires [`crate::SHA256`].
 pub const SHA256H2: Op = Op(0x5e00_5000);
-/// SHA256SU0: SHA256 schedule update 0. Requires [`crate::SHA2`].
+/// SHA256SU0: SHA256 schedule update 0. Requires [`crate::SHA256`].
 pub const SHA256SU0: Op = Op(0x5e28_2800);
-/// SHA256SU1: SHA256 schedule update 1. Requires [`crate::SHA2`].
+/// SHA256SU1: SHA256 schedule update 1. Requires [`crate::SHA256`].
 pub const SHA256SU1: Op = Op(0x5e00_6000);
 /// SHA512H: SHA512 hash update, part 1. Requires [`crate::SHA512`].
 pub const SHA512H: Op = Op(0xce60_8000);
@@ -139,12 +139,12 @@ impl Op {
     }
 
     /// Required feature bit. Polynomial byte multiplies are in base SIMD.
-    pub fn feature(self) -> u64 {
+    pub fn options(self) -> u64 {
         match self {
             AESE | AESD | AESMC | AESIMC => AES,
             PMULL64 | PMULL2 => PMULL,
             SHA1C | SHA1P | SHA1M | SHA1H | SHA1SU0 | SHA1SU1 => SHA1,
-            SHA256H | SHA256H2 | SHA256SU0 | SHA256SU1 => SHA2,
+            SHA256H | SHA256H2 | SHA256SU0 | SHA256SU1 => SHA256,
             SHA512H | SHA512H2 | SHA512SU0 | SHA512SU1 => SHA512,
             EOR3 | BCAX | RAX1 | XAR => SHA3,
             SM3SS1 | SM3TT1A | SM3TT1B | SM3TT2A | SM3TT2B | SM3PARTW1 | SM3PARTW2 => SM3,
@@ -162,7 +162,7 @@ impl Op {
         match p.mode {
             64 => Some(self.0),
             #[cfg(feature = "wip-arm32")]
-            32 | 16 if self.feature() == CRC32 => {
+            32 | 16 if self.options() == CRC32 => {
                 let k = crc_index(self) as u32;
                 if k & 3 == 3 {
                     return None;
@@ -185,7 +185,7 @@ impl Op {
         !matches!(
             self,
             AESMC | AESIMC | PMULL64 | PMULL2 | SHA1H | EOR3 | BCAX | RAX1 | XAR | SM3SS1 | SM4EKEY
-        ) && self.feature() != CRC32
+        ) && self.options() != CRC32
     }
     fn pair(self) -> bool {
         matches!(
@@ -303,19 +303,19 @@ pub fn operation(i: &Instruction<'_>) -> Option<Op> {
 // A64 and Armv8-R preserve disabled crypto and CRC words for inspection.
 // Other profiles keep their original unsupported-instruction policy.
 fn retain_disabled(p: Profile) -> bool {
-    p.mode == 64 || p.extensions_hi & R_PROFILE != 0
+    p.mode == 64 || p.extensions_1 & R_PROFILE != 0
 }
 
 /// The A64 form ID and availability of [decode], without operands.
 pub(crate) fn brief(p: &Profile, w: u32) -> Option<a64::base::Head> {
     let op = lookup64(w)?;
-    let available = p.options & op.feature() != 0;
+    let available = p.options & op.options() != 0;
     Some(a64::base::Head::extended(op.0, 0, available))
 }
 
 pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     let op = lookup(i.profile, w)?;
-    if i.profile.options & op.feature() == 0 {
+    if i.profile.options & op.options() == 0 {
         if !retain_disabled(i.profile) {
             return Some(Err(Error::Unsupported));
         }
@@ -334,7 +334,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
 #[cfg(feature = "wip-arm32")]
 fn decode32(i: &mut Instruction<'_>, w: u32, op: Op) -> Result<()> {
     let code = op.code(i.profile).ok_or(Error::Unsupported)?;
-    if op.feature() == CRC32 {
+    if op.options() == CRC32 {
         let d = w >> if i.profile.mode == 32 { 12 } else { 8 } & 15;
         let n = w >> 16 & 15;
         let m = w & 15;
@@ -392,7 +392,7 @@ pub fn forms() -> impl Iterator<Item = Op> {
 
 impl Op {
     /// Lowercase A64 mnemonic, for example `"sha256h"` or `"crc32cx"`.
-    pub fn name(self) -> &'static str {
+    pub fn mnemonic(self) -> &'static str {
         match vector_shape(self) {
             Some((name, _)) => name,
             None => CRC_NAMES[crc_index(self)],
@@ -492,7 +492,7 @@ pub(crate) fn encode(i: &Instruction<'_>) -> Option<Result<u32>> {
 
 #[cfg(feature = "encode")]
 fn pack(i: &Instruction<'_>, op: Op) -> Result<u32> {
-    if i.profile.options & op.feature() == 0 && retain_disabled(i.profile) {
+    if i.profile.options & op.options() == 0 && retain_disabled(i.profile) {
         return Err(Error::Profile);
     }
     let [a, b, c, d, ..] = i.operands;
@@ -512,7 +512,7 @@ fn pack(i: &Instruction<'_>, op: Op) -> Result<u32> {
     }
     #[cfg(feature = "wip-arm32")]
     {
-        if op.feature() == CRC32 {
+        if op.options() == CRC32 {
             return Ok(i.code
                 | r(a)? << if i.profile.mode == 32 { 12 } else { 8 }
                 | r(b)? << 16

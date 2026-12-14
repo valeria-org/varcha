@@ -147,20 +147,20 @@ fn direct_indirect_and_link() {
 fn carry_logical_and_flag_manipulation() {
     let p = A64.with_options(FLAGM2);
     for (w, r, t, c) in [
-        (0x9a02_0020, C, 0, 0),
-        (0x7a02_0020, C, NZCV, 0),
-        (0xba02_0020, C, NZCV, 0),
-        (0xda02_0020, C, 0, 0),
+        (0x9a02_0020, CF, 0, 0),
+        (0x7a02_0020, CF, NZCV, 0),
+        (0xba02_0020, CF, NZCV, 0),
+        (0xda02_0020, CF, 0, 0),
         (0xab02_0020, 0, NZCV, 0),
         (0xeb02_003f, 0, NZCV, 0),
-        (0xea02_003f, 0, N | Z, C | V),
-        (0xea22_0020, 0, N | Z, C | V),
-        (0xf240_1c20, 0, N | Z, C | V),
-        (0xd500_401f, C, C, 0),
-        (0xd500_403f, C | Z, NZCV, 0),
-        (0xd500_405f, C | Z | V, C | Z, N | V),
-        (0x3a00_080d, 0, N | Z | V, 0),
-        (0x3a00_480d, 0, N | Z | V, 0),
+        (0xea02_003f, 0, NF | ZF, CF | VF),
+        (0xea22_0020, 0, NF | ZF, CF | VF),
+        (0xf240_1c20, 0, NF | ZF, CF | VF),
+        (0xd500_401f, CF, CF, 0),
+        (0xd500_403f, CF | ZF, NZCV, 0),
+        (0xd500_405f, CF | ZF | VF, CF | ZF, NF | VF),
+        (0x3a00_080d, 0, NF | ZF | VF, 0),
+        (0x3a00_480d, 0, NF | ZF | VF, 0),
     ] {
         let f = inspect(p, w).effects;
         assert_eq!((f.read, f.written, f.cleared), (r, t, c), "{w:08x}");

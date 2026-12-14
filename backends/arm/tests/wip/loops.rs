@@ -10,7 +10,7 @@ use varcha_core::{
 };
 
 const P: Profile = THUMB.with_options(M_PROFILE | MVE);
-const BASE: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const BASE: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 const S: State = State { a: 0, b: 0 };
 
 #[test]
@@ -105,7 +105,7 @@ fn execution_paths_and_predicates() {
         );
         let info = loops::info(&i).unwrap();
         assert_eq!(i.effects.written, 0);
-        assert_eq!(i.effects.read, if op == Bfcsel { N | V | Z } else { 0 });
+        assert_eq!(i.effects.read, if op == Bfcsel { NF | VF | ZF } else { 0 });
         assert_eq!(condition(&i), None);
         assert_eq!(
             info.link_bytes,
@@ -157,7 +157,7 @@ fn execution_paths_and_predicates() {
             if op.predicable() {
                 let (j, after) = item.unwrap();
                 assert_eq!(condition(&j), Some(0));
-                assert_eq!(j.effects.read, Z);
+                assert_eq!(j.effects.read, ZF);
                 assert_eq!(after.a, if it == 8 { 0 } else { 24 });
                 assert_eq!(check_move(&j), Err(Error::Context));
             } else {

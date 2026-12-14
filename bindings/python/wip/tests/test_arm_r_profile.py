@@ -8,7 +8,7 @@ import varcha as v
 
 class ArmRProfile(unittest.TestCase):
     def setUp(self):
-        opts = v.profile_extensions_hi(v.Target.ARM)
+        opts = v.profile_extensions_1(v.Target.ARM)
         self.r = opts["r-profile"]
         self.single = opts["r-sp-only"]
         self.a = v.Profile.named(v.Target.ARM, "a32-r")
@@ -22,7 +22,7 @@ class ArmRProfile(unittest.TestCase):
     def test_profiles_and_alias(self):
         for p, count, little, big in [(self.a, 30, "4cf07ff5", "f57ff04c"),
                                       (self.t, 42, "bff34c8f", "f3bf8f4c")]:
-            self.assertEqual((p.extensions_hi, len(v.arm_control32_forms(p))), (self.r, count))
+            self.assertEqual((p.extensions_1, len(v.arm_control32_forms(p))), (self.r, count))
             for order, expected in enumerate([little, big]):
                 q = replace(p, options=order)
                 alias = v.arm_control32_named(q, "DFB")
@@ -50,7 +50,7 @@ class ArmRProfile(unittest.TestCase):
                     self.assertTrue(changed.arm_r_barrier(0, 0, True).reserved_option)
                     self.assertNotEqual(changed.encode(), decoded.replay())
                     self.rejected(v.Status.OPERAND, item.with_operand(0, v.Operand.imm(16)).encode)
-                original = v.decode(replace(q, extensions_hi=0), i.encode())
+                original = v.decode(replace(q, extensions_1=0), i.encode())
                 self.assertEqual(original.format(), "dsb #12")
                 self.rejected(v.Status.PROFILE, original.arm_r_barrier, 2, 0, True)
         pred = v.arm_control32_named(self.t, "dfb").make(self.t, origin=v.Cursor(2, 8))
@@ -85,7 +85,7 @@ class ArmRProfile(unittest.TestCase):
             self.assertFalse(f.available)
             self.rejected(v.Status.PROFILE, f.make, p, *i.operands)
             self.rejected(v.Status.PROFILE, i.encode)
-            self.assertEqual(v.decode(replace(p, extensions_hi=0), data).encode(), data)
+            self.assertEqual(v.decode(replace(p, extensions_1=0), data).encode(), data)
 
     def test_disabled_crc_and_banked_selectors(self):
         for p, crc, sp_hyp in [(self.a, "4c4008e1", "00330fe1"), (self.t, "c8fa8cf4", "eff33083")]:
@@ -106,7 +106,7 @@ class ArmRProfile(unittest.TestCase):
 
     def test_d16_and_reserved_combinations(self):
         for p in (self.a, self.t):
-            sp = replace(p, extensions_hi=self.r | self.single)
+            sp = replace(p, extensions_1=self.r | self.single)
             for word, available in [(0xee310b02, False), (0xee321a03, True),
                                     (0xed91fb03, True), (0xedd10b03, False)]:
                 data = word.to_bytes(4, "little")
@@ -120,6 +120,6 @@ class ArmRProfile(unittest.TestCase):
                     self.assertEqual(i.encode(), data)
                 else:
                     self.rejected(v.Status.PROFILE, i.encode)
-        for bad in [replace(self.a, extensions_hi=self.single),
+        for bad in [replace(self.a, extensions_1=self.single),
                     replace(self.a, mode=64), replace(self.t, options=2)]:
             self.rejected(v.Status.PROFILE, v.decode, bad, bytes(4))

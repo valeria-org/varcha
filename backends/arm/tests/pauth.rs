@@ -25,12 +25,12 @@ fn sample(p: Profile, raw: &[u8; 4], ip: u64) -> Instruction<'_> {
     assert_eq!(s, State::default());
     assert_eq!(i.advance, 4);
     let form = Form::of(&i).unwrap();
-    assert_eq!(form.name(), i.mnemonic);
+    assert_eq!(form.mnemonic(), i.mnemonic);
     assert_eq!(form.arity(), i.operands().len());
     assert_eq!(form.code(), i.code);
     assert_eq!(
         i.available,
-        p.options & PAUTH_LR != 0 || p.options & form.feature() != 0
+        p.options & PAUTH_LR != 0 || p.options & form.options() != 0
     );
     #[cfg(feature = "encode")]
     {
@@ -63,16 +63,16 @@ fn profiles_and_catalog() {
         assert!(keys.insert(f.code()));
         assert_eq!(Form::from_code(f.code()), Some(f));
         assert_eq!(
-            Form::named(&f.name().to_ascii_uppercase(), f.writeback()),
+            Form::named(&f.mnemonic().to_ascii_uppercase(), f.writeback()),
             Some(f)
         );
-        totals[usize::from(f.feature() == PAUTH_LR)] += 1;
+        totals[usize::from(f.options() == PAUTH_LR)] += 1;
         let w = f.code() | if f.is_load() { 1 << 5 } else { 0 };
         for p in [A64, BASE, FULL, A64.with_options(PAUTH | PAUTH_LR)] {
             let b = w.to_le_bytes();
             let i = sample(p, &b, 0);
             assert_eq!(Form::of(&i), Some(f));
-            assert_eq!(info(&i).unwrap().feature, f.feature());
+            assert_eq!(info(&i).unwrap().options, f.options());
             #[cfg(feature = "asm")]
             {
                 let j = f.assemble(p, 0, i.operands());

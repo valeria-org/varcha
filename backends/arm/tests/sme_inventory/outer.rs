@@ -61,8 +61,8 @@ fn verify(w: u32, i: &Instruction<'_>, reference: &str) -> Form {
     let meta = sme::info(i).unwrap();
     registers(reference, meta);
     assert_eq!(
-        (form.feature, form.extensions),
-        (meta.feature, meta.extensions)
+        (form.options, form.extensions),
+        (meta.options, meta.extensions)
     );
     assert_ne!(form.extensions, 0);
     // Reconstruct from the architectural fields, not Varcha's operands.
@@ -88,7 +88,7 @@ fn verify(w: u32, i: &Instruction<'_>, reference: &str) -> Form {
         ),
     };
     let p = A64
-        .with_options(form.feature)
+        .with_options(form.options)
         .with_extensions(form.extensions);
     let built = form
         .assemble(p, 0x1000, (w & 7) as u8, zn, zm, control)
@@ -165,7 +165,7 @@ fn llvm_arm_files_outer() {
                 .0;
             let form = verify(w, &i, inst.take().unwrap());
             assert_eq!(
-                (form.feature, form.extensions),
+                (form.options, form.extensions),
                 (options, extensions),
                 "{w:08x}"
             );

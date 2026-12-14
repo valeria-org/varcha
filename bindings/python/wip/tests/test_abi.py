@@ -6,7 +6,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import Mock, patch
 from varcha import (Decoder, Profile, Status, Target, VarchaError, abi_version,
-                    decode, instruction_size, profile_extensions, profile_extensions_hi,
+                    decode, instruction_size, profile_extensions, profile_extensions_1,
                     profile_extensions_2, presets, x86_select)
 from varcha import _abi as abi
 
@@ -37,27 +37,27 @@ class ProfileAbiTests(unittest.TestCase):
                     decode(replace(p, mode=64), b"\x90")
                 self.assertEqual(err.exception.status, Status.PROFILE)
         self.assertEqual(Profile.named(Target.X86, "x86-16-early").extensions_2, sum(early))
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         self.assertEqual(high["lkgs"], 1)
         self.assertNotIn("lkgs", profile_extensions(Target.X86))
         for target in Target:
             if target != Target.X86:
-                self.assertEqual(profile_extensions_hi(target),
+                self.assertEqual(profile_extensions_1(target),
                                  {"mve-fp": 1, "v8.1m": 2, "m-security": 4, "m-pacbti": 8, "m-baseline": 16,
                                   "r-profile": 32, "r-sp-only": 64,
                                   **{f"cdecp{cp}": 1 << (cp + 8) for cp in range(8)}} if target == Target.ARM else {})
                 self.assertEqual(profile_extensions_2(target), {})
-        self.assertEqual(Profile(Target.X86, 64).extensions_hi, 0)
+        self.assertEqual(Profile(Target.X86, 64).extensions_1, 0)
         for name, preset in presets(Target.X86).items():
             if name == "x86-knc":
-                self.assertEqual(preset.extensions_hi, high["knc"])
+                self.assertEqual(preset.extensions_1, high["knc"])
             else:
-                self.assertEqual(preset.extensions_hi & high["lkgs"], 1)
-                self.assertEqual(preset.extensions_hi & high["knc"], 0)
+                self.assertEqual(preset.extensions_1 & high["lkgs"], 1)
+                self.assertEqual(preset.extensions_1 & high["knc"], 0)
         for lo, hi in ((0, 0), (0, 1), (1, 0), (1, 1)):
-            p = Profile(Target.X86, 64, extensions=lo, extensions_hi=hi)
+            p = Profile(Target.X86, 64, extensions=lo, extensions_1=hi)
             raw = p._raw()
-            self.assertEqual((raw.extensions, raw.extensions_hi), (lo, hi))
+            self.assertEqual((raw.extensions, raw.extensions_1), (lo, hi))
             i = decode(p, b"\x90")
             self.assertEqual(i.profile, p)
             self.assertEqual(i.encode(), b"\x90")
@@ -71,13 +71,13 @@ class ProfileAbiTests(unittest.TestCase):
             with self.assertRaises(OverflowError):
                 decode(replace(p, extensions=value), b"\x90")
             with self.assertRaises(OverflowError):
-                decode(replace(p, extensions_hi=value), b"\x90")
+                decode(replace(p, extensions_1=value), b"\x90")
             with self.assertRaises(OverflowError):
                 decode(replace(p, extensions_2=value), b"\x90")
         for profile in (replace(p, extensions=1 << 63),
                         replace(p, extensions_2=1 << 63),
                         replace(Profile.default(Target.EVM), extensions_2=1),
-                        replace(Profile.default(Target.EVM), extensions_hi=1),
+                        replace(Profile.default(Target.EVM), extensions_1=1),
                         replace(Profile.default(Target.EVM), extensions=1 << 16)):
             with self.assertRaises(VarchaError) as caught:
                 decode(profile, b"\x00")

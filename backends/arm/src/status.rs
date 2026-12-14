@@ -4,9 +4,9 @@
 use super::*;
 mod selector;
 
-/// M-profile Security Extension, in Profile::extensions_hi.
+/// M-profile Security Extension, in Profile::extensions_1.
 pub const SECURITY: u64 = 1 << 2;
-/// Armv8.1-M PACBTI Extension, in Profile::extensions_hi.
+/// Armv8.1-M PACBTI Extension, in Profile::extensions_1.
 pub const PACBTI: u64 = 1 << 3;
 pub use selector::{Action, Op, Register, forms, register_name};
 #[cfg(feature = "format")]

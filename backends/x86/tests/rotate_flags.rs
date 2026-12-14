@@ -1,8 +1,8 @@
 //! Inspect model-specific status without executing any sample.
 use varcha_core::{Instruction, State};
-use varcha_x86::{CpuProfile::*, *};
+use varcha_x86::{CpuModel::*, *};
 
-const MODELS: [CpuProfile; 5] = [
+const MODELS: [CpuModel; 5] = [
     Ryzen3900X,
     Ryzen7700X,
     Intel13900E,

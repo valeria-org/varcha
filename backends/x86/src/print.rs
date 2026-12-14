@@ -1535,7 +1535,7 @@ fn mnemonic<'s, O: Out<'s>>(
         ) = historical_op(i)
         && (fast || op != HistoricalOp::Loadall386)
     {
-        out.raw(op.name());
+        out.raw(op.mnemonic());
     } else if gas && far {
         out.byte(b'l');
         out.raw(i.mnemonic);

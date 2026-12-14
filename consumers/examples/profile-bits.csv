@@ -1,4 +1,4 @@
-bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,a64.options,a64.extensions,a64.extensions_hi,a64.extensions_2
+bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,a64.options,a64.extensions,a64.extensions_1,a64.extensions_2
 0,apx,rtm,lkgs,ace-2,-,wfxt,-,-
 1,bmi1,hle,oss,ace-op-fp16,-,sb,-,-
 2,lzcnt,tbm,pconfig,ace-op-fp32,-,xs,-,-
@@ -9,7 +9,7 @@ bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,a64.options,a6
 7,avx512vl,padlock-rng,skinit,early-ret,aes,ssbs,-,-
 8,avx512bw,padlock-ace,pku,early-mov-imm,pmull,dit,-,-
 9,avx512dq,padlock-phe,rdtscp,early-lock,sha1,nmi,-,-
-10,no-x87,padlock-pmm,monitorx,early-push,sha2,ebep,-,-
+10,no-x87,padlock-pmm,monitorx,early-push,sha256,ebep,-,-
 11,no-sse3,padlock-gmi,clzero,no-80186,sha512,rprfm,-,-
 12,no-cmov,padlock-pmm2,rdpru,no-80286,sha3,the,-,-
 13,ssse3,padlock-phe2,invlpgb,no-80386,sm3,d128,-,-

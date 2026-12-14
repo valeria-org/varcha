@@ -667,9 +667,9 @@ pub const ALL_EXTENSIONS: u64 = RTM
 /// All recognized bits, including alternative decodings that change the
 /// instruction length or interpretation of otherwise illegal prefixes.
 pub const EXTENSION_MASK: u64 = ALL_EXTENSIONS | ALT_MOV_CR8 | SHORT_UD0;
-/// Extended system features occupy Profile::extensions_hi.
+/// Extended system features occupy Profile::extensions_1.
 pub const LKGS: u64 = 1;
-/// The system features of `Profile::extensions_hi`: [`LKGS`], the features of
+/// The system features of `Profile::extensions_1`: [`LKGS`], the features of
 /// the zero-operand 0F 01 forms (see [`Fixed01`]), [`USER_MSR`] and [`MSR_IMM`].
 pub const SYSTEM_EXTENSIONS: u64 = LKGS | fixed01::EXTENSIONS | USER_MSR | MSR_IMM;
 /// AVX10 enabled. Extension-specific switches such as SM4 still apply.
@@ -691,8 +691,8 @@ pub const AVX10_1_AUX: u64 = 1 << 59;
 pub const AVX10_BMM: u64 = 1 << 60;
 /// AVX10 packed ML-DSA butterfly.
 pub const AVX10_BFLY: u64 = 1 << 61;
-/// Features selected by the generic profile in the third option word.
-pub const DEFAULT_EXTENSIONS_HI: u64 = SYSTEM_EXTENSIONS
+/// The `Profile::extensions_1` bits of [`DEFAULT`].
+pub const DEFAULT_EXTENSIONS_1: u64 = SYSTEM_EXTENSIONS
     | AVX10
     | IBHF
     | AVX10_2
@@ -717,8 +717,8 @@ pub const NO_WBNOINVD: u64 = 1 << 49;
 pub const NO_LAHF_SAHF64: u64 = 1 << 50;
 /// LSS, LFS and LGS offset width is limited to 32 bits.
 pub const AMD_SEGMENT_LOAD: u64 = 1 << 51;
-/// Every recognized bit of `Profile::extensions_hi`. All 64 bits are assigned.
-pub const EXTENSION_HI_MASK: u64 = DEFAULT_EXTENSIONS_HI
+/// Every recognized bit of `Profile::extensions_1`. All 64 bits are assigned.
+pub const EXTENSION_1_MASK: u64 = DEFAULT_EXTENSIONS_1
     | AVX10_1_AUX
     | P5_REP
     | OLD_FPU
@@ -732,8 +732,8 @@ pub const EXTENSION_HI_MASK: u64 = DEFAULT_EXTENSIONS_HI
     | NO_WBNOINVD
     | NO_LAHF_SAHF64
     | AMD_SEGMENT_LOAD;
-// All high-word bits are assigned. Restore the unknown-bit test if a bit is retired.
-const _: () = assert!(EXTENSION_HI_MASK == u64::MAX);
+// All `extensions_1` bits are assigned. Restore the unknown-bit test if a bit is retired.
+const _: () = assert!(EXTENSION_1_MASK == u64::MAX);
 /// Additional feature bits in Profile::extensions_2.
 pub const ACE_2: u64 = 1;
 /// Extension bit in `Profile::extensions_2` for the FP16 ACE operation TOP2PHPS,
@@ -787,13 +787,13 @@ pub const GENERATIONS: u64 =
 /// Every recognized bit of `Profile::extensions_2`.
 pub const EXTENSION_2_MASK: u64 = DEFAULT_EXTENSIONS_2 | EARLY_16 | GENERATIONS;
 /// The default profile: 64-bit mode with [`ALL_FEATURES`], [`ALL_EXTENSIONS`],
-/// [`DEFAULT_EXTENSIONS_HI`] and [`DEFAULT_EXTENSIONS_2`]. Alternative
+/// [`DEFAULT_EXTENSIONS_1`] and [`DEFAULT_EXTENSIONS_2`]. Alternative
 /// decodings, opt-in dialects and behaviour options, which lie outside those
 /// sets, stay clear.
 pub const DEFAULT: Profile = Profile::new(Target::X86, 64)
     .with_options(ALL_FEATURES)
     .with_extensions(ALL_EXTENSIONS)
-    .with_extensions_hi(DEFAULT_EXTENSIONS_HI)
+    .with_extensions_1(DEFAULT_EXTENSIONS_1)
     .with_extensions_2(DEFAULT_EXTENSIONS_2);
 
 // Instruction modifiers, in `Instruction::modifiers`.
@@ -834,8 +834,8 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || p.extensions & !EXTENSION_MASK != 0
         || p.extensions_2 & !EXTENSION_2_MASK != 0
         || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
-        || p.extensions_hi & KNC != 0 && p.mode != 64
-        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+        || p.extensions_1 & KNC != 0 && p.mode != 64
+        || p.extensions_1 & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
         || generation::invalid(p)
     {
         Err(Error::Profile)
@@ -1052,6 +1052,18 @@ impl Register {
             Ok(Self(197 + index as u16))
         }
     }
+    /// Whether this is a vector register XMM0 through XMM31.
+    pub const fn is_xmm(self) -> bool {
+        matches!(self.0, 133..=148 | 165..=180)
+    }
+    /// Whether this is a vector register YMM0 through YMM31.
+    pub const fn is_ymm(self) -> bool {
+        matches!(self.0, 149..=164 | 181..=196)
+    }
+    /// Whether this is a vector register ZMM0 through ZMM31.
+    pub const fn is_zmm(self) -> bool {
+        matches!(self.0, 197..=228)
+    }
     /// Explicit mask operands include k0. The optional writemask uses k1–k7.
     pub const fn opmask(index: u8) -> Result<Self> {
         if index >= 8 {
@@ -1125,14 +1137,14 @@ impl Register {
             (self.0 - 197) as u8
         } else if self.0 >= 133 {
             ((self.0 - 133) % 16) as u8 + if self.0 >= 165 { 16 } else { 0 }
-        } else if self.high_byte() {
+        } else if self.is_high8() {
             (self.0 - 129) as u8
         } else {
             ((self.0 - 1) % 32) as u8
         }
     }
     /// Whether this is AH, CH, DH or BH.
-    pub const fn high_byte(self) -> bool {
+    pub const fn is_high8(self) -> bool {
         self.0 >= 129 && self.0 <= 132
     }
     /// A tile has runtime-configured dimensions and reports zero bits.
@@ -1159,7 +1171,7 @@ impl Register {
             256
         } else if self.0 >= 133 {
             128
-        } else if self.high_byte() {
+        } else if self.is_high8() {
             8
         } else {
             8 << ((self.0 - 1) / 32)

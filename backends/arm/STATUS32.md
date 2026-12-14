@@ -19,8 +19,8 @@ use varcha_core::{Operand, State};
 let op = Op::named(A32, Action::Immediate, "apsr_nzcvq").unwrap();
 let i = op.assemble(A32, 0, Condition32::Ne, State::default(),
                     Operand::Imm(0x8000_0000)).unwrap();
-assert_eq!(i.effects.set, varcha_arm::N);
-assert_eq!(i.effects.read, varcha_arm::Z);
+assert_eq!(i.effects.set, varcha_arm::NF);
+assert_eq!(i.effects.read, varcha_arm::ZF);
 ```
 
 A32 accepts the ordinary conditions through AL. Thumb takes AL with the actual condition supplied by the incoming IT state. Move an IT member with its group. A32 register transfers and both Thumb variants exclude R15. Mainline also excludes R13. Both byte orders use the normal instruction-word or Thumb halfword convention.

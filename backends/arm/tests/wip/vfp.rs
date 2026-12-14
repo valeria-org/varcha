@@ -131,10 +131,10 @@ fn arithmetic_and_status() {
             assert_eq!(Op::of(&i), Some(op));
             assert_eq!((i.effects.reads, i.effects.writes), (reads, writes));
             match i.mnemonic {
-                "vselgt" => assert_eq!(i.effects.read, N | V | Z),
+                "vselgt" => assert_eq!(i.effects.read, NF | VF | ZF),
                 "vjcvt" => {
-                    assert_eq!(i.effects.written & vfp::FPSCR_NZCV, Z << 9);
-                    assert_eq!(i.effects.cleared, (N | C | V) << 9);
+                    assert_eq!(i.effects.written & vfp::FPSCR_NZCV, ZF << 9);
+                    assert_eq!(i.effects.cleared, (NF | CF | VF) << 9);
                 }
                 "vcmp" => {
                     assert_eq!(i.effects.written & vfp::FPSCR_NZCV, vfp::FPSCR_NZCV);
@@ -360,7 +360,7 @@ fn assembly_and_immediates() {
     let ops = [Reg(288), Reg(289), Reg(290)];
     let pred = vfp::assemble(A32, 0, Hi, op, &ops).unwrap();
     assert_eq!(condition(&pred), Some(8));
-    assert_eq!(pred.effects.read & NZCV, Z | C);
+    assert_eq!(pred.effects.read & NZCV, ZF | CF);
     let (it, state) = decode(THUMB, &[8, 191], 0, State::default(), true).unwrap();
     let member = vfp::assemble_thumb(THUMB, 2, state, op, &ops).unwrap();
     let mut group = [0; 6];

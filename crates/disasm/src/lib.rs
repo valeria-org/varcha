@@ -174,7 +174,7 @@ pub use records::x86_effects;
 pub use records::{RecordReader, visit_records};
 mod profiles;
 pub use profiles::{
-    named_profile, presets, profile_extensions, profile_extensions_2, profile_extensions_hi,
+    named_profile, presets, profile_extensions, profile_extensions_1, profile_extensions_2,
     profile_options,
 };
 #[cfg(feature = "wip-wasm")]
@@ -247,14 +247,14 @@ pub fn check_extensions(p: Profile) -> Result<()> {
         #[cfg(feature = "x86")]
         Target::X86 => (
             x86::EXTENSION_MASK,
-            x86::EXTENSION_HI_MASK,
+            x86::EXTENSION_1_MASK,
             x86::EXTENSION_2_MASK,
         ),
         #[cfg(feature = "arm")]
-        Target::Arm => (arm::ext::MASK, arm::EXTENSIONS_HI, 0),
+        Target::Arm => (arm::ext::MASK, arm::EXTENSIONS_1, 0),
         _ => (0, 0, 0),
     };
-    if p.extensions & !mask != 0 || p.extensions_hi & !mask_hi != 0 || p.extensions_2 & !mask_2 != 0
+    if p.extensions & !mask != 0 || p.extensions_1 & !mask_hi != 0 || p.extensions_2 & !mask_2 != 0
     {
         Err(Error::Profile)
     } else {

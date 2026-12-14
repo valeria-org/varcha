@@ -57,11 +57,11 @@ fn catalog() {
             (A64, false),
             (i.profile, true),
             (A64.with_extensions(m.extensions), false),
-            (A64.with_options(m.feature), m.extensions == 0),
+            (A64.with_options(m.options), m.extensions == 0),
             (
-                A64.with_options(m.streaming_feature)
+                A64.with_options(m.streaming_options)
                     .with_extensions(m.streaming_extensions),
-                m.streaming_feature != 0,
+                m.streaming_options != 0,
             ),
             (FULL, true),
         ];
@@ -184,7 +184,7 @@ fn narrowed_pairs() {
     assert_eq!(i.operands(), [Reg(100), Reg(96), Imm(2)]);
     assert_eq!((m.vector_read, m.vector_written), (3, 16));
     assert_eq!(
-        (m.extensions, m.streaming_feature, m.streaming_extensions),
+        (m.extensions, m.streaming_options, m.streaming_extensions),
         (ext::SVE2P1, SME2, 0)
     );
     // Reserved bit 5, invalid size for paired shift, invalid hybrid

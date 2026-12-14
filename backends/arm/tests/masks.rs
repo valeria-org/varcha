@@ -56,7 +56,7 @@ fn logical_bitfield_and_extract_words() {
 fn operands_flags_and_reserved_fields() {
     let i = one(&[0xff, 0x1c, 0x78, 0xf2]);
     assert_eq!(i.operands(), &[Reg(XZR), Reg(39), Imm(0xff00)]);
-    assert_eq!((i.effects.written, i.effects.cleared), (N | Z, C | V));
+    assert_eq!((i.effects.written, i.effects.cleared), (NF | ZF, CF | VF));
     let i = one(&[0x41, 0x28, 0x7d, 0xb3]);
     assert_eq!(i.operands(), &[Reg(33), Reg(34), Imm(61), Imm(10)]);
     assert_eq!((i.effects.reads, i.effects.writes), (3, 1));

@@ -89,7 +89,7 @@ fn transfer_state_is_independent_of_stack_address_size() {
 
 #[test]
 fn unavailable_transfers_still_have_nominal_state() {
-    let disabled = DEFAULT.with_options(0).with_extensions_hi(0);
+    let disabled = DEFAULT.with_options(0).with_extensions_1(0);
     for (raw, name) in TRANSFERS {
         let i = decode_fields(disabled, raw, 0, true).unwrap().0;
         assert_eq!(i.mnemonic, name);

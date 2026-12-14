@@ -14,7 +14,7 @@ import re
 from zipfile import ZipFile
 
 from varcha import (Kind, Profile, Status, Target, VarchaError, X86Fault, decode,
-                    profile_extensions_hi, profile_options, x86_vector_info, x86_vector_forms,
+                    profile_extensions_1, profile_options, x86_vector_info, x86_vector_forms,
                     VectorOptions, x86_select_vector, x86_vector_candidates)
 
 
@@ -327,7 +327,7 @@ def check_profiles(pattern, gates, bits, minimal, data, original, profiles, rese
         enabled = sum(bits[name] for name in names)
         for omit in (None, *names):
             hi = enabled if omit is None else enabled & ~bits[omit]
-            alt = decode(replace(minimal, extensions_hi=hi), data)
+            alt = decode(replace(minimal, extensions_1=hi), data)
             require(alt.available == (omit is None and not reserved), (names, omit, alt.available))
             require((alt.code, alt.operands) == (original.code, original.operands), alt)
             if omit is None and not reserved:
@@ -413,7 +413,7 @@ def check(args):
     index, gates = read_xed(args.archive)
     p = Profile.default(Target.X86)
     strict_bit = profile_options(Target.X86)["strict-encoding"]
-    bits = profile_extensions_hi(Target.X86)
+    bits = profile_extensions_1(Target.X86)
     first, hits, profiles, controls = {}, Counter(), Counter(), Counter()
     seen, changes = set(), set()
     catalog = {form.code: form for form in x86_vector_forms()}
@@ -461,7 +461,7 @@ def check(args):
                 check_operands(pattern, data, ins)
                 require(pattern not in first, "reserved literal overlaps published coverage")
                 first[pattern] = src, mode, data.hex()
-                minimal = replace(profile, options=strict_bit, extensions=0, extensions_hi=0)
+                minimal = replace(profile, options=strict_bit, extensions=0, extensions_1=0)
                 check_profiles(pattern, gates, bits, minimal, data, ins, profiles, reserved=True)
                 hits[pattern] += 1
                 controls["reserved b"] += 1
@@ -481,7 +481,7 @@ def check(args):
                 require(pattern not in first, "literal overlaps published coverage")
             if pattern not in first:
                 first[pattern] = src, mode, data.hex()
-                minimal = replace(profile, options=strict_bit, extensions=0, extensions_hi=0)
+                minimal = replace(profile, options=strict_bit, extensions=0, extensions_1=0)
                 check_profiles(pattern, gates, bits, minimal, data, ins, profiles)
             hits[pattern] += 1
         except (ValueError, VarchaError) as error:

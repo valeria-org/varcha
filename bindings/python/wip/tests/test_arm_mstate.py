@@ -8,8 +8,8 @@ import varcha as v
 class TestMstate(unittest.TestCase):
     def setUp(self):
         self.p = v.Profile.named(v.Target.ARM, "t32-mve")
-        self.ext = v.profile_extensions_hi(v.Target.ARM)
-        self.secure = replace(self.p, extensions_hi=self.ext["m-security"])
+        self.ext = v.profile_extensions_1(v.Target.ARM)
+        self.secure = replace(self.p, extensions_1=self.ext["m-security"])
 
     def test_inventory(self):
         forms = v.arm_mstate_examples()
@@ -48,7 +48,7 @@ class TestMstate(unittest.TestCase):
         self.assertEqual((x.memory_read, x.memory_bytes, x.context_dependent), (True, 264, True))
         self.assertEqual(frame.encode(), i.replay())
         no_bank = replace(self.secure, options=self.secure.options & ~v.profile_options(v.Target.ARM)["mve"],
-                          extensions_hi=self.ext["m-security"] | self.ext["v8.1m"])
+                          extensions_1=self.ext["m-security"] | self.ext["v8.1m"])
         x = v.decode(no_bank, frame.encode()).arm_mstate_info()
         self.assertTrue(x.inactive_nop)
         self.assertEqual((x.s_written, x.memory_bytes), (0, 0))

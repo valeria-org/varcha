@@ -15,7 +15,7 @@ use varcha_core::{
 fn profile(big: bool) -> Profile {
     THUMB
         .with_options(M_PROFILE | DSP | if big { BIG_ENDIAN } else { 0 })
-        .with_extensions_hi(mve::MAIN)
+        .with_extensions_1(mve::MAIN)
 }
 fn bytes(w: u32, big: bool) -> [u8; 4] {
     if big {
@@ -130,7 +130,7 @@ fn every_shift_and_edge_register_combination() {
                         assert_eq!(
                             i.effects.read,
                             if matches!(op, 20..=23) || s == 3 {
-                                C
+                                CF
                             } else {
                                 0
                             }
@@ -140,8 +140,8 @@ fn every_shift_and_edge_register_combination() {
                             match (op & 1, op >= 16, s) {
                                 (0, _, _) => 0,
                                 (1, true, _) => NZCV,
-                                (_, false, 0) => N | Z,
-                                _ => N | Z | C,
+                                (_, false, 0) => NF | ZF,
+                                _ => NF | ZF | CF,
                             }
                         );
                         assert_eq!(
@@ -177,7 +177,7 @@ fn checked_sp_edits_and_it() {
     };
     let mut inst = Op::Adds.build(p, 0x1002, state, args).unwrap();
     assert_eq!(text(&inst), "addseq.w sp, sp, r10, lsl #3");
-    assert_eq!(inst.effects.read, Z);
+    assert_eq!(inst.effects.read, ZF);
     assert_eq!(inst.effects.written, NZCV);
     let (it, next) = decode(p, &[8, 0xbf], 0x1000, State::default(), true).unwrap();
     assert_eq!(next, state);
@@ -291,7 +291,7 @@ fn check_media(w: u32, dsp: Option<bool>) -> bool {
     use media::{GE, Q};
     let (reads, writes, flags_in, flags_out) = match w >> 24 {
         0xfa => match (x, y) {
-            (1 | 3 | 5 | 7, 0) => (6, 1, C, N | Z | C),
+            (1 | 3 | 5 | 7, 0) => (6, 1, CF, NF | ZF | CF),
             (0..=5, 8..=11) if w >> 16 & 15 == 15 => (2, 1, 0, 0),
             (9, 8..=11) | (11, 8) => (2, 1, 0, 0),
             (8..=14, 0 | 4) => (6, 1, 0, GE),

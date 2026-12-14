@@ -136,7 +136,7 @@ fn availability_and_rejections() {
     let expected = masked_memory_use(&i, 8).unwrap();
     i.mnemonic = "";
     assert_eq!(masked_memory_use(&i, 8), Ok(expected));
-    let unavailable = DEFAULT.with_extensions_hi(0).with_options(0);
+    let unavailable = DEFAULT.with_extensions_1(0).with_options(0);
     let (disabled, _) = decode_fields(unavailable, &raw, 0, true).unwrap();
     assert!(!disabled.available);
     assert_eq!(masked_memory_use(&disabled, 0), Err(Error::Profile));

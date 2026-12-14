@@ -261,7 +261,7 @@ pub(super) fn unpack(i: &mut Instruction<'_>, w: u32, code: u32, f: Form) -> Res
                 1,
             );
             if !f.fp_math {
-                i.effects.read |= [Z, V, N | V, N | V | Z][(w >> 20 & 3) as usize];
+                i.effects.read |= [ZF, VF, NF | VF, NF | VF | ZF][(w >> 20 & 3) as usize];
             }
         }
         Compare | Zero => {
@@ -299,8 +299,8 @@ pub(super) fn unpack(i: &mut Instruction<'_>, w: u32, code: u32, f: Form) -> Res
         Unary => {
             set(i, code, f.name, &[d, m], 2 | merge, 1);
             if f.op == Op::JAVASCRIPT {
-                i.effects.written |= Z << 9;
-                i.effects.cleared |= (N | C | V) << 9;
+                i.effects.written |= ZF << 9;
+                i.effects.cleared |= (NF | CF | VF) << 9;
             }
         }
         _ => return Err(Error::Invalid),

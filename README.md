@@ -20,13 +20,13 @@ varcha = { path = "../varcha/crates/disasm", features = ["x86", "format", "info"
 ```
 
 ```rust
-use varcha::{Decoder, Display, Syntax, x86};
+use varcha::{Decoder, InstructionText, Syntax, x86};
 
 fn main() -> varcha::Result<()> {
     let code = [0x62, 0xf4, 0xec, 0x14, 1, 0xd8, 0xc3];
     let mut decoder = Decoder::with_ip(x86::DEFAULT, &code, 0x1000)?;
     while let Some(i) = decoder.try_decode()? {
-        println!("{:x}  {}", i.ip, Display(&i, Syntax::Intel));
+        println!("{:x}  {}", i.ip, InstructionText(&i, Syntax::Intel));
     }
     Ok(())
 }
@@ -137,7 +137,7 @@ measurements](benchmarks/native/README.md) for sizing and timing.
 
 Use `presets(target)` to enumerate built-in configurations and `named_profile(target, name)` to select one. `profile_options(target)` returns target-local names and bit values. For example, `named_profile(Target::Arm, "a64-fp16")` selects A64 with half-precision arithmetic. Selecting a mode restricts valid combinations of options. Use `check_profile(profile)` to validate the mode and all feature words before reading input. The [binding guide](bindings/README.md) shows how to discover the same settings in other languages. There are 17 presets, including [`x86-16-early`](backends/x86/EARLY.md), `x86-knc`, `a64-atomics`, `a64-sve2`, `a64-sme2`, [`apple-m1-llvm`](backends/arm/A64-PROFILES.md#apple-m1-compiler-profile) and `apple-m1-max`.
 
-`profile_extensions(target)`, `profile_extensions_hi(target)` and `profile_extensions_2(target)` enumerate three independent 64-bit masks alongside `options`. For x86, use `DEFAULT.with_extensions(DEFAULT.extensions & !x86::HLE)` to clear only the HLE capability. `Profile::new` starts with all four words clear. The built-in architecture presets select their own defaults. [ABI 5](bindings/README.md) keeps the 40-byte profile and removes exports for the disabled targets. Rebuild native clients and install a matching wheel when upgrading.
+`profile_extensions(target)`, `profile_extensions_1(target)` and `profile_extensions_2(target)` enumerate three independent 64-bit masks alongside `options`. For x86, use `DEFAULT.with_extensions(DEFAULT.extensions & !x86::HLE)` to clear only the HLE capability. `Profile::new` starts with all four words clear. The built-in architecture presets select their own defaults. [ABI 5](bindings/README.md) keeps the 40-byte profile and removes exports for the disabled targets. Rebuild native clients and install a matching wheel when upgrading.
 
 - `Decoder` selects a backend once. `try_decode` retains its position on failure. Strict iteration reports a single `Fault` with offset and address. `seek` checks boundaries by scanning from the beginning. Use `checkpoint_at` for a standalone check and a diagnostic on failure. See the [seek measurements](benchmarks/seek/README.md). Use `step` and pass the previous `State` for partial input. Resupply the unconsumed suffix on `NeedMore`.
 - `Decoded` retains the encoded span, location and pre-instruction state. `replay` copies the untouched span at the original IP. `edit` produces a separate instruction for encoding. Re-decode after editing to refresh flow, effects, names and encoded field offsets. `snapshot` detaches the bytes, profile and checkpoint without allocating. Use `try_snapshot` on a `Decoder` or `CompactStream` to retain the next span directly. A `Snapshot` can replay bytes immediately. Its `view` method decodes them again. See the [retention measurements](benchmarks/snapshots/README.md).

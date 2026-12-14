@@ -28,7 +28,7 @@ def profile():
     options = v.profile_options(v.Target.ARM)
     names = """sve2 sme2 f32mm f64mm sme-b16b16 sme-f16f16 sve-b16b16 sve-bfscale bf16
                faminmax fp8 fp8dot2 fp8dot4 fp8fma f8f16mm f8f32mm cpa fp16 i8mm
-               aes pmull sha1 sha2 sha512 sha3 sm3 sm4 sme-f64f64 sme-i16i64 lut
+               aes pmull sha1 sha256 sha512 sha3 sm3 sm4 sme-f64f64 sme-i16i64 lut
                fcma rdm dotprod fhm"""
     bits = 0
     ext = 0

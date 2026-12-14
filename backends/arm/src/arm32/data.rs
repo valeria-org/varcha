@@ -297,12 +297,12 @@ pub(super) fn shift(i: &mut Instruction<'_>, w: u32, logical_flags: bool) {
     i.operands[k + 1] = if by_reg {
         i.effects.reads |= 1 << (k + 1);
         if logical_flags {
-            i.effects.read |= C
+            i.effects.read |= CF
         }
         g(w >> 8)
     } else {
         if kind == 3 && amount == 0 {
-            i.effects.read |= C
+            i.effects.read |= CF
         }
         Imm(if amount == 0 && matches!(kind, 1 | 2) {
             32
@@ -311,7 +311,7 @@ pub(super) fn shift(i: &mut Instruction<'_>, w: u32, logical_flags: bool) {
         })
     };
     if logical_flags {
-        i.effects.written |= C
+        i.effects.written |= CF
     }
 }
 
@@ -431,15 +431,15 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32) -> Result<()> {
         );
     }
     if matches!(op, 5..=7) {
-        i.effects.read |= C
+        i.effects.read |= CF
     }
     if s {
-        i.effects.written = if logical { N | Z } else { NZCV };
+        i.effects.written = if logical { NF | ZF } else { NZCV };
         if logical && immediate && w & 0xf00 != 0 {
             if value >> 31 != 0 {
-                i.effects.set = C
+                i.effects.set = CF
             } else {
-                i.effects.cleared = C
+                i.effects.cleared = CF
             }
         }
     }

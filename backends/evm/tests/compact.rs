@@ -15,7 +15,7 @@ fn compact_contract() {
         Profile::new(Target::Evm, FORKS.len() as u32),
         Profile::new(Target::X86, 0),
         DEFAULT.with_extensions(1),
-        DEFAULT.with_extensions_hi(1),
+        DEFAULT.with_extensions_1(1),
         DEFAULT.with_extensions_2(1),
         DEFAULT.with_options(1),
     ] {
