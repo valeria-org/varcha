@@ -6,6 +6,8 @@ The SDK supports AMD64 (including 32- and 16-bit x86) and ARM64. Select `VA_X86`
 
 **Rebuild native clients and reinstall the matching wheel when upgrading from ABI 1–4.** ABI 5 removes the disabled targets’ exports. The two active target IDs and the 40-byte profile introduced with ABI 4 retain their values and layout. Before passing any records, check `va_version() == VA_ABI_VERSION` and `va_instruction_size() == sizeof(va_instruction)` in C or call `varcha::compatible_abi()` in C++17. Replace an older prebuilt library and its headers together, even within ABI 5. The C++17 helper `varcha::runtime_abi()` reports `version` and `instruction_size`. It leaves the size at zero when the version differs. Its `compatible()` method checks these two values only. A missing imported function can cause a link or load failure before the program runs.
 
+The [parity table](PARITY.md) records which Rust capabilities each language exposes and which stay Rust-only.
+
 On first native use, Python also checks for every export required by the wheel. The [build-host check](../tools/check_package_docs.py) compares both archived headers and the Python binding files with the current sources. These checks cannot identify a change in behavior that leaves the ABI and exports unchanged.
 
 The [offline Rust and C declaration check](../tools/check_rust_abi.py) compares the exported signatures, pointer types, array lengths and ordered fields of the enabled Rust C modules with the public header. It recognizes the two borrowed span names that share a representation. It also checks that mutations such as reordered fields and a missing `repr(C)` are rejected. The compiler and installed-client tests below check the actual builds.
