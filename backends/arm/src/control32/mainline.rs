@@ -64,17 +64,17 @@ pub(super) fn conditional(k: u32) -> bool {
 }
 pub(super) fn enabled(p: Profile, k: u32) -> bool {
     match k {
-        BXNS | BLXNS | TTA | TTAT => p.extensions_hi & status::SECURITY != 0,
-        CLRM => p.extensions_hi & mve::MAIN != 0 || p.options & MVE != 0,
-        AUTG | PACG | BXAUT => p.extensions_hi & status::PACBTI != 0,
+        BXNS | BLXNS | TTA | TTAT => p.extensions_1 & status::SECURITY != 0,
+        CLRM => p.extensions_1 & mve::MAIN != 0 || p.options & MVE != 0,
+        AUTG | PACG | BXAUT => p.extensions_1 & status::PACBTI != 0,
         _ => true,
     }
 }
 pub(super) fn no_effect(p: Profile, k: u32) -> bool {
     match k {
-        ESB => p.extensions_hi & mve::MAIN == 0 && p.options & MVE == 0,
-        SG => p.extensions_hi & status::SECURITY == 0,
-        AUT | PAC | PACBTI | BTI => p.extensions_hi & status::PACBTI == 0,
+        ESB => p.extensions_1 & mve::MAIN == 0 && p.options & MVE == 0,
+        SG => p.extensions_1 & status::SECURITY == 0,
+        AUT | PAC | PACBTI | BTI => p.extensions_1 & status::PACBTI == 0,
         _ => false,
     }
 }

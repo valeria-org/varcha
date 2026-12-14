@@ -56,7 +56,7 @@ fn verify(w: u32, i: &Instruction<'_>) {
     assert_eq!(sme::info(&disabled), Some(meta));
     assert_eq!(encode(&disabled, 0, &mut []), Err(Error::Profile));
     let allowed = decode(
-        A64.with_options(meta.feature),
+        A64.with_options(meta.options),
         &bytes,
         0,
         State::default(),
@@ -146,7 +146,7 @@ fn llvm_arm_files_sme() {
                 if i.modifiers & MATRIX != 0 {
                     verify(w, &i);
                     codes
-                        .entry(sme::info(&i).unwrap().feature)
+                        .entry(sme::info(&i).unwrap().options)
                         .or_default()
                         .insert(i.code);
                 } else if i.mnemonic == "movprfx" {
@@ -301,7 +301,7 @@ fn decisions(
                 let i = i.filter(|i| {
                     if !i.available {
                         let m = sme::info(i).unwrap();
-                        assert_ne!(m.extensions | (m.feature & !profile.options), 0);
+                        assert_ne!(m.extensions | (m.options & !profile.options), 0);
                         assert_eq!(encode(i, 0, &mut []), Err(Error::Profile));
                         newer += 1;
                     }
@@ -411,7 +411,7 @@ fn samples() -> BTreeSet<u32> {
         let bytes = word.to_le_bytes();
         let i = decode(FULL, &bytes, 0, State::default(), true).unwrap().0;
         names.insert(i.mnemonic);
-        *features.entry(sme::info(&i).unwrap().feature).or_default() += 1;
+        *features.entry(sme::info(&i).unwrap().options).or_default() += 1;
         // Discover the fields independently by toggling one bit at a time
         // and requiring the identity to stay fixed.
         let mut mask = 0;

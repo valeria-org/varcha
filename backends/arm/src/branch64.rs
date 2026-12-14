@@ -104,7 +104,7 @@ impl Form {
     }
     /// Required bit in `Profile::options`: [`crate::HBC`] for BC.cond, [`crate::CMPBR`] for
     /// the compare-and-branch forms, otherwise zero.
-    pub const fn feature(self) -> u64 {
+    pub const fn options(self) -> u64 {
         if self.0 == 0x5400_0010 {
             HBC
         } else if self.0 & 0x7e00_0000 == 0x7400_0000 {
@@ -119,7 +119,7 @@ impl Form {
     }
     /// Width of the values compared by the CMPBR instructions.
     pub const fn compare_bits(self) -> Option<u8> {
-        if self.feature() != CMPBR {
+        if self.options() != CMPBR {
             return Option::None;
         }
         Some(if self.0 >> 31 != 0 {
@@ -134,7 +134,7 @@ impl Form {
     }
     /// Lowercase mnemonic, for example `"cbz"` or `"cbhge"`. B.cond is spelled `"b"` and
     /// BC.cond `"bc"`; the condition is separate.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self.0 {
             0x1400_0000 | 0x5400_0000 => "b",
             0x9400_0000 => "bl",
@@ -172,7 +172,7 @@ impl Form {
         cc: Option<u8>,
     ) -> Result<Instruction<'static>> {
         validate(p, ip)?;
-        if p.mode != 64 || self.feature() & !p.options != 0 {
+        if p.mode != 64 || self.options() & !p.options != 0 {
             return Err(Error::Profile);
         }
         if self.uses_condition() != cc.is_some()
@@ -182,7 +182,7 @@ impl Form {
         {
             return Err(Error::Operand);
         }
-        let mut i = Instruction::new(p, ip, &[], self.0, self.name());
+        let mut i = Instruction::new(p, ip, &[], self.0, self.mnemonic());
         i.operands[..args.len()].copy_from_slice(args);
         if let Some(c) = cc {
             pred(&mut i, c.into());
@@ -203,10 +203,10 @@ impl Form {
         let w = self.0
             | match self.0 {
                 0xd61f_0000 | 0xd63f_0000 | 0xd65f_0000 => 30 << 5,
-                _ if self.feature() == CMPBR => 2 << 16 | 1,
+                _ if self.options() == CMPBR => 2 << 16 | 1,
                 _ => 0,
             };
-        let mut i = Instruction::new(A64.with_options(self.feature()), 0, &[], 0, "");
+        let mut i = Instruction::new(A64.with_options(self.options()), 0, &[], 0, "");
         a64::decode(&mut i, w)?;
         i.advance = 4;
         Ok(i)
@@ -301,7 +301,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     set(
         i,
         form.0,
-        form.name(),
+        form.mnemonic(),
         &[lhs, rhs, target],
         if immediate { 1 } else { 3 },
         0,
@@ -314,7 +314,7 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
 #[cfg(feature = "encode")]
 pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Result<u32> {
     let f = Form::of(i).ok_or(Error::Operand)?;
-    if !i.available || i.profile.options & f.feature() == 0 {
+    if !i.available || i.profile.options & f.options() == 0 {
         return Err(Error::Profile);
     }
     let [a, b, c, ..] = i.operands;

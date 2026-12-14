@@ -24,7 +24,7 @@ fn profiles_match_the_reviewed_inventory() {
         assert_eq!(u64::from(profile.mode), number(2), "{name}");
         assert_eq!(profile.options, number(3), "{name}");
         assert_eq!(profile.extensions, number(4), "{name}");
-        assert_eq!(profile.extensions_hi, number(5), "{name}");
+        assert_eq!(profile.extensions_1, number(5), "{name}");
         assert_eq!(profile.extensions_2, number(6), "{name}");
         assert!(number(7) > 0 && number(8) >= number(7));
         assert!(number(9) > 0 && number(9) <= number(8));
@@ -44,8 +44,8 @@ fn public_feature_names_match_the_sdk_ledger() {
     assert_eq!(
         lines.next(),
         Some(concat!(
-            "bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,",
-            "a64.options,a64.extensions,a64.extensions_hi,a64.extensions_2"
+            "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,",
+            "a64.options,a64.extensions,a64.extensions_1,a64.extensions_2"
         ))
     );
     let rows: Vec<_> = lines
@@ -59,14 +59,14 @@ fn public_feature_names_match_the_sdk_ledger() {
         .collect();
     assert_eq!(rows.len(), 64);
 
-    let words = |p: Profile| [p.options, p.extensions, p.extensions_hi, p.extensions_2];
+    let words = |p: Profile| [p.options, p.extensions, p.extensions_1, p.extensions_2];
     for (target, column, total, outside) in [(Target::X86, 1, 207, 42), (Target::Arm, 5, 113, 76)] {
         let mut names = BTreeSet::new();
         let mut unselected = 0;
         for (index, entries) in [
             profile_options(target),
             profile_extensions(target),
-            profile_extensions_hi(target),
+            profile_extensions_1(target),
             profile_extensions_2(target),
         ]
         .iter()
@@ -96,7 +96,7 @@ fn public_feature_names_match_the_sdk_ledger() {
                     let word = [
                         &mut bad.options,
                         &mut bad.extensions,
-                        &mut bad.extensions_hi,
+                        &mut bad.extensions_1,
                         &mut bad.extensions_2,
                     ];
                     *word[index] |= mask;

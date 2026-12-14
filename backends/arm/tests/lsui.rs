@@ -36,7 +36,7 @@ fn catalog_and_profiles() {
         assert!(ids.insert(i.code));
         assert_eq!(i.code, f.code());
         assert_eq!(Form::of(&i), Some(f));
-        assert_eq!(i.mnemonic, f.name());
+        assert_eq!(i.mnemonic, f.mnemonic());
         assert!(i.available && i.bytes.is_empty());
         assert_eq!(i.advance, 4);
         assert!(atomic::form(&i).is_none());

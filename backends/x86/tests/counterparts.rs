@@ -69,7 +69,7 @@ fn legacy_and_vex_use_only_their_own_features() {
             .step_by(2)
             .map(|p| u8::from_str_radix(&hex[p..p + 2], 16).unwrap())
             .collect();
-        let p = DEFAULT.with_extensions_hi(0).with_options(required);
+        let p = DEFAULT.with_extensions_1(0).with_options(required);
         let i = read(p, &raw);
         assert!(i.available);
         assert_eq!(i.mnemonic, name);
@@ -90,7 +90,7 @@ fn legacy_and_vex_use_only_their_own_features() {
         );
         let disabled = read(
             DEFAULT
-                .with_extensions_hi(0)
+                .with_extensions_1(0)
                 .with_options(ALL_FEATURES & !required),
             &raw,
         );

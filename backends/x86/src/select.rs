@@ -678,41 +678,45 @@ pub fn mnemonics() -> impl Iterator<Item = (&'static str, Mnemonic)> {
         .chain(
             KeyLockerOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), KeyLocker(op))),
+                .map(|op| (op.mnemonic(), KeyLocker(op))),
         )
         .chain(
             StateOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), StateForm(op))),
+                .map(|op| (op.mnemonic(), StateForm(op))),
         )
         .chain(
             Fixed01::ALL
                 .into_iter()
                 .filter(|op| *op != Fixed01::VmgexitF2)
-                .map(|op| (op.name(), Fixed(op))),
+                .map(|op| (op.mnemonic(), Fixed(op))),
         )
-        .chain(MpxOp::ALL.into_iter().map(|op| (op.name(), Mpx(op))))
+        .chain(MpxOp::ALL.into_iter().map(|op| (op.mnemonic(), Mpx(op))))
         .chain(
             HistoricalOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), Historical(op))),
+                .map(|op| (op.mnemonic(), Historical(op))),
         )
         .chain(StringOp::ALL.into_iter().flat_map(|op| {
             [8, 16, 32, 64]
                 .into_iter()
                 .filter_map(move |bits| op.name(bits).map(|name| (name, StringForm(op, bits))))
         }))
-        .chain(AmxOp::ALL.into_iter().map(|op| (op.name(), Amx(op))))
-        .chain(SystemOp::ALL.into_iter().map(|op| (op.name(), System(op))))
+        .chain(AmxOp::ALL.into_iter().map(|op| (op.mnemonic(), Amx(op))))
+        .chain(
+            SystemOp::ALL
+                .into_iter()
+                .map(|op| (op.mnemonic(), System(op))),
+        )
         .chain(
             DescriptorOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), Descriptor(op))),
+                .map(|op| (op.mnemonic(), Descriptor(op))),
         )
         .chain(MaskOp::ALL.into_iter().flat_map(|op| {
             [8, 16, 32, 64]
                 .into_iter()
-                .filter_map(move |bits| op.name(bits).map(|name| (name, Mask(op, bits))))
+                .filter_map(move |bits| op.mnemonic(bits).map(|name| (name, Mask(op, bits))))
         }))
         .chain(X87Op::ALL.into_iter().map(|(op, name)| (name, X87(op))))
         // These display names have several distinct forms with identical
@@ -1121,7 +1125,7 @@ fn size(o: Operand<'_>) -> Result<u8> {
     }
 }
 fn is_acc(o: Operand<'_>) -> bool {
-    gpr(o).is_ok_and(|r| r.index() == 0 && !r.high_byte())
+    gpr(o).is_ok_and(|r| r.index() == 0 && !r.is_high8())
 }
 
 // Both register fields denote word selectors. Accept the decoded dword
@@ -1604,7 +1608,7 @@ fn select_any(
             return Err(Error::Operand);
         }
         let kind = if kind == CyrixOp::Smint
-            && p.extensions_hi & (CYRIX_SMM | CYRIX_SMINT_0F7E) == CYRIX_SMINT_0F7E
+            && p.extensions_1 & (CYRIX_SMM | CYRIX_SMINT_0F7E) == CYRIX_SMINT_0F7E
         {
             CyrixOp::Smint0f7e
         } else {
@@ -1634,7 +1638,7 @@ fn select_any(
     }
     if matches!(op, D3Now(_) | Femms) {
         return match (op, flags) {
-            (D3Now(D3NowOp::Pmulhrw), Modifiers::NONE) if p.extensions_hi & CYRIX_EMMI != 0 => {
+            (D3Now(D3NowOp::Pmulhrw), Modifiers::NONE) if p.extensions_1 & CYRIX_EMMI != 0 => {
                 CyrixOp::Pmulhrw.build(p, args)
             }
             (D3Now(kind), Modifiers::NONE) => kind.build(p, args),
@@ -1769,7 +1773,7 @@ fn select_any(
             HINT_F2
         };
         match forms::key(i.code) {
-            0x90 if prefix == HINT_F2 || p.extensions_hi & NO_PAUSE != 0 => {}
+            0x90 if prefix == HINT_F2 || p.extensions_1 & NO_PAUSE != 0 => {}
             forms::XCHG_ACC => {}
             _ => return Err(Error::Operand),
         }

@@ -17,7 +17,7 @@ class AtomicCatalog(unittest.TestCase):
                 selectors.add(fields)
                 self.assertEqual(code, v.arm_atomic_select(*fields))
                 self.assertFalse(example.bytes or info.constrained)
-                self.assertEqual(info.feature, example.profile.options)
+                self.assertEqual(info.options, example.profile.options)
                 i = v.arm_atomic_make(example.profile, code, *example.operands, ip=0x100)
                 self.assertFalse(i.bytes)
                 self.assertEqual(i.origin.ip, 0x100)
@@ -27,7 +27,7 @@ class AtomicCatalog(unittest.TestCase):
                 self.assertEqual((j.code, j.operands, j.arm_atomic_info()),
                                  (code, example.operands, info))
                 self.assertEqual(i.arm_load_info(), j.arm_load_info())
-                if info.feature:
+                if info.options:
                     p = v.Profile.named(v.Target.ARM, "a64")
                     self.assertFalse(v.decode(p, raw).available)
                     with self.assertRaises(v.VarchaError) as err:

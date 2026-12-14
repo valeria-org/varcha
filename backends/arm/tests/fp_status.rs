@@ -42,12 +42,12 @@ fn status_by_form_and_profile() {
         for p in [A64.with_options(feature), A64, A64.with_options(NO_FP)] {
             let i = decode(p, &bytes, 0, State::default(), true).unwrap().0;
             let expected = Status {
-                feature,
+                options: feature,
                 available: p.options == feature,
                 fpcr_read: if read {
                     FpcrRead::Always
                 } else {
-                    FpcrRead::None
+                    FpcrRead::Never
                 },
                 fpsr_may_set: flags,
                 merge_operand: merge,
@@ -89,7 +89,7 @@ fn conditional_compare_only_executes_on_pass() {
                     if yes {
                         FpcrRead::Always
                     } else {
-                        FpcrRead::None
+                        FpcrRead::Never
                     }
                 );
                 assert_eq!(resolved.fpsr_may_set, if yes { IOC | IDC } else { 0 });

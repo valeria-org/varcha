@@ -155,7 +155,7 @@ fn specialized_calls_account_for_skipped_words_after_the_cache() {
 #[test]
 fn reject_unassigned_profile_extension_words() {
     for valid in [PY311, PY311_ADAPTIVE, PY312, PY312_ADAPTIVE] {
-        for invalid in [valid.with_extensions(1), valid.with_extensions_hi(1 << 63)] {
+        for invalid in [valid.with_extensions(1), valid.with_extensions_1(1 << 63)] {
             assert_eq!(name_for(invalid, 9), None);
             assert_eq!(baseline_opcode(invalid, 9), None);
             assert_eq!(cache_layout(invalid, 9), None);

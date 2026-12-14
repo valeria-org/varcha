@@ -47,8 +47,8 @@ class ExtraSelections(unittest.TestCase):
     def test_opcode_qualified_selectors(self):
         names = v.x86_mnemonics()
         p = v.Profile.default(v.Target.X86)
-        hi = v.profile_extensions_hi(v.Target.X86)
-        forced = replace(p, extensions_hi=p.extensions_hi | hi["force-reserved-nop"])
+        hi = v.profile_extensions_1(v.Target.X86)
+        forced = replace(p, extensions_1=p.extensions_1 | hi["force-reserved-nop"])
         flags = v.X86Modifiers
         eax, ebx = v.x86_gpr(0, 32), v.x86_gpr(3, 32)
         for byte in (0x0d, *range(0x18, 0x20)):
@@ -62,7 +62,7 @@ class ExtraSelections(unittest.TestCase):
         op = v.x86_select("reservednop_0f1c", v.Memory(base=v.x86_gpr(0).value, width=32),
                           eax, flags=flags.FS | flags.REPNE)
         self.assertEqual(op.encode().hex(), "64f20f1c00")
-        legacy = replace(p, mode=32, extensions_hi=hi["cyrix-fpu"])
+        legacy = replace(p, mode=32, extensions_1=hi["cyrix-fpu"])
         for code in ("d9d7", "d9e2", "d9e7", "ded8", "deda", "dedc", "dedd", "dede"):
             name = f"undoc_{code}"
             self.assertIn(name, names)
@@ -109,8 +109,8 @@ class ExtraSelections(unittest.TestCase):
         self.assertEqual(v.x86_select("aad", profile=p).encode(), bytes.fromhex("d5 0a"))
         self.assertEqual(v.x86_select("int", 3).encode(), bytes.fromhex("cd 03"))
         self.assertEqual(v.x86_select("int3").encode(), bytes.fromhex("cc"))
-        hi = v.profile_extensions_hi(v.Target.X86)
-        old = replace(p, extensions_hi=p.extensions_hi | hi["old-fpu"])
+        hi = v.profile_extensions_1(v.Target.X86)
+        old = replace(p, extensions_1=p.extensions_1 | hi["old-fpu"])
         self.assertEqual(v.x86_select("fnstdw", profile=old).encode(), bytes.fromhex("df e1"))
         with self.assertRaises(v.VarchaError) as err:
             v.x86_select("fnstdw", profile=p)

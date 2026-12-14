@@ -145,7 +145,7 @@ fn supported_words_rebuild() {
                     if !meta.constrained {
                         let p = p
                             .with_options(p.options | M_FP | FP16)
-                            .with_extensions_hi(mve::FLOAT);
+                            .with_extensions_1(mve::FLOAT);
                         let enabled = decode(p, &bytes, i.ip, State::default(), true).unwrap().0;
                         assert!(enabled.available);
                         assert_eq!(encode(&enabled, i.ip, &mut raw), Ok(4));
@@ -189,8 +189,8 @@ fn supported_words_rebuild() {
                         assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                         assert_eq!(raw, [0; 4]);
                     }
-                    let enabled = p.with_extensions_hi(
-                        p.extensions_hi | mve::MAIN | status::SECURITY | status::PACBTI,
+                    let enabled = p.with_extensions_1(
+                        p.extensions_1 | mve::MAIN | status::SECURITY | status::PACBTI,
                     );
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
@@ -218,8 +218,8 @@ fn supported_words_rebuild() {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
                     let enabled = p
-                        .with_options(p.options | form.option())
-                        .with_extensions(p.extensions | form.extension());
+                        .with_options(p.options | form.options())
+                        .with_extensions(p.extensions | form.extensions());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -242,14 +242,14 @@ fn supported_words_rebuild() {
                     candidate
                 } else if !i.available
                     && let Some(feature) = integer::Form::of(&i)
-                        .map(|form| form.feature())
-                        .or_else(|| pauth::Form::of(&i).map(|form| form.feature()))
-                        .or_else(|| branch64::Form::of(&i).map(|form| form.feature()))
-                        .or_else(|| simd::mixed::Form::of(&i).map(|form| form.feature()))
+                        .map(|form| form.options())
+                        .or_else(|| pauth::Form::of(&i).map(|form| form.options()))
+                        .or_else(|| branch64::Form::of(&i).map(|form| form.options()))
+                        .or_else(|| simd::mixed::Form::of(&i).map(|form| form.options()))
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
-                    let extension = simd::mixed::Form::of(&i).map_or(0, |f| f.extension());
+                    let extension = simd::mixed::Form::of(&i).map_or(0, |f| f.extensions());
                     assert_ne!(feature | extension, 0);
                     let enabled = p
                         .with_options(p.options | feature)
@@ -273,7 +273,7 @@ fn supported_words_rebuild() {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
                     let enabled = p
-                        .with_options(p.options | meta.feature)
+                        .with_options(p.options | meta.options)
                         .with_extensions(p.extensions | meta.extensions);
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
@@ -287,7 +287,7 @@ fn supported_words_rebuild() {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
                     let enabled = p
-                        .with_options(p.options | meta.feature)
+                        .with_options(p.options | meta.options)
                         .with_extensions(p.extensions | meta.extensions);
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
@@ -300,8 +300,8 @@ fn supported_words_rebuild() {
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     let enabled = p
-                        .with_options(p.options | info.form.option())
-                        .with_extensions(p.extensions | info.form.extension());
+                        .with_options(p.options | info.form.options())
+                        .with_extensions(p.extensions | info.form.extensions());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -318,7 +318,7 @@ fn supported_words_rebuild() {
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
-                    let enabled = p.with_options(p.options | info.op.feature());
+                    let enabled = p.with_options(p.options | info.op.options());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -337,7 +337,7 @@ fn supported_words_rebuild() {
                     && let Some(meta) = atomic::info(&i)
                 {
                     let m_pair = p.options & M_PROFILE != 0 && meta.elements == 2;
-                    let error = if meta.feature != 0 || m_pair {
+                    let error = if meta.options != 0 || m_pair {
                         Error::Profile
                     } else {
                         Error::Operand
@@ -346,7 +346,7 @@ fn supported_words_rebuild() {
                     let enabled = if m_pair {
                         p.with_options(p.options & !(M_PROFILE | MVE))
                     } else {
-                        p.with_options(p.options | meta.feature)
+                        p.with_options(p.options | meta.options)
                     };
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
@@ -369,9 +369,9 @@ fn supported_words_rebuild() {
                 } else if !i.available
                     && let Some(op) = load::Op::of(&i)
                 {
-                    assert_ne!(op.extension(), 0);
+                    assert_ne!(op.extensions(), 0);
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
-                    let enabled = p.with_extensions(p.extensions | op.extension());
+                    let enabled = p.with_extensions(p.extensions | op.extensions());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -407,7 +407,7 @@ fn supported_words_rebuild() {
                     && let Some(meta) = ordered::info(&i)
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
-                    let enabled = p.with_extensions(p.extensions | meta.form.extension());
+                    let enabled = p.with_extensions(p.extensions | meta.form.extensions());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -444,7 +444,7 @@ fn supported_words_rebuild() {
                     candidate
                 } else if !i.available
                     && p.mode == 64
-                    && crypto::operation(&i).is_some_and(|op| op.feature() == CRC32)
+                    && crypto::operation(&i).is_some_and(|op| op.options() == CRC32)
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
@@ -539,7 +539,7 @@ fn arm64_register_classes_and_memory() {
     }
     let i = one(A64, &[0x40, 0, 0, 0x54]);
     assert_eq!(i.operands[0], Target(0x1008));
-    assert_eq!(i.effects.read, Z);
+    assert_eq!(i.effects.read, ZF);
 }
 #[test]
 fn sve_register_group() {

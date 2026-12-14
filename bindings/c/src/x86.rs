@@ -1,5 +1,5 @@
 use super::*;
-use e::x86::{CpuProfile, FlagInputs, Guard, decode_fields, flags_for, flags_with};
+use e::x86::{CpuModel, FlagInputs, Guard, decode_fields, flags_for, flags_with};
 mod address;
 mod audit;
 mod builders;
@@ -38,13 +38,13 @@ pub unsafe extern "C" fn va_x86_processor_at_mode(
             return Ok(16);
         };
         let flags = match cpu.flags {
-            CpuProfile::Architectural => 0,
-            CpuProfile::Intel13900P => 1,
-            CpuProfile::Ryzen7700X => 2,
-            CpuProfile::Intel13900E => 3,
-            CpuProfile::Ryzen3900X => 4,
-            CpuProfile::XeonSilver4110 => 5,
-            CpuProfile::Intel9600KFHypervisor => 6,
+            CpuModel::Architectural => 0,
+            CpuModel::Intel13900P => 1,
+            CpuModel::Ryzen7700X => 2,
+            CpuModel::Intel13900E => 3,
+            CpuModel::Ryzen3900X => 4,
+            CpuModel::XeonSilver4110 => 5,
+            CpuModel::Intel9600KFHypervisor => 6,
         };
         let vendor = match cpu.vendor {
             e::x86::Vendor::Intel => "Intel",
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn va_x86_padlock_query_for(
         let i = (*view).original()?;
         let f = e::x86::padlock_info_for(&i, model).ok_or(e::Error::Unsupported)?;
         out.write(PadLockInfo {
-            extension: f.op.extension(),
+            extension: f.op.extensions(),
             operation: f.op as u8,
             repeat: f.repeat as u8,
             address_bits: f.address_bits,
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn va_x86_d3now_query(view: *const Instruction, out: *mut 
         let i = (*view).original()?;
         let op = e::x86::d3now_op(&i).ok_or(e::Error::Unsupported)?;
         out.write(D3NowInfo {
-            extension: op.extension(),
+            extension: op.extensions(),
             selector: e::x86::D3NowOp::ALL[op as usize].1,
             reserved: 0,
         });
@@ -682,15 +682,15 @@ pub unsafe extern "C" fn va_x87_stack(view: *const Instruction, out: *mut u32) -
     })
 }
 
-fn selection(cpu: u32, cl: i32) -> Option<(CpuProfile, Option<u8>)> {
+fn selection(cpu: u32, cl: i32) -> Option<(CpuModel, Option<u8>)> {
     let profile = match cpu {
-        0 => CpuProfile::Architectural,
-        1 => CpuProfile::Intel13900P,
-        2 => CpuProfile::Ryzen7700X,
-        3 => CpuProfile::Intel13900E,
-        4 => CpuProfile::Ryzen3900X,
-        5 => CpuProfile::XeonSilver4110,
-        6 => CpuProfile::Intel9600KFHypervisor,
+        0 => CpuModel::Architectural,
+        1 => CpuModel::Intel13900P,
+        2 => CpuModel::Ryzen7700X,
+        3 => CpuModel::Intel13900E,
+        4 => CpuModel::Ryzen3900X,
+        5 => CpuModel::XeonSilver4110,
+        6 => CpuModel::Intel9600KFHypervisor,
         _ => return None,
     };
     Some((

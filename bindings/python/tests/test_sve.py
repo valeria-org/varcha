@@ -17,7 +17,7 @@ class Scalable(unittest.TestCase):
         self.assertFalse(basic.available)
         m = basic.arm_sve_info()
         self.assertEqual(m.element_bits, (64, 32, 32, 0))
-        self.assertEqual(m.feature, profile_options(Target.ARM)["sve2"])
+        self.assertEqual(m.options, profile_options(Target.ARM)["sve2"])
         self.assertEqual(m.vector_written, 1 << 31)
         self.assertEqual(m.vector_read, 12)
         self.assertEqual(m.address, ArmSveAddress.NONE)
@@ -51,8 +51,8 @@ class Scalable(unittest.TestCase):
             self.assertEqual(disabled.code, op)
             self.assertEqual(disabled.replay(), word)
             info = disabled.arm_sve_info()
-            self.assertEqual((info.feature, info.extensions), (self.base.options, 0))
-            self.assertEqual((info.streaming_feature, info.streaming_extensions),
+            self.assertEqual((info.options, info.extensions), (self.base.options, 0))
+            self.assertEqual((info.streaming_options, info.streaming_extensions),
                              (sme2.options, bit))
             with self.assertRaises(VarchaError) as err:
                 arm_sve_make(sme2, op, arm_z(31), arm_z(1))
@@ -67,7 +67,7 @@ class Scalable(unittest.TestCase):
             word = bytes.fromhex(raw)
             i = decode(self.full, word)
             self.assertFalse(i.available)
-            self.assertEqual(i.arm_sve_info().feature, opts["sve"] | opts[feature])
+            self.assertEqual(i.arm_sve_info().options, opts["sve"] | opts[feature])
             p = replace(self.full, options=opts["sve2"] | opts[feature])
             self.assertEqual(arm_sve_make(p, i.code, *i.operands).encode(), word)
         i = decode(self.base, bytes.fromhex("207c8264"))

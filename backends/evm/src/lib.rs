@@ -48,7 +48,7 @@ pub const DEFAULT: Profile = Osaka.profile();
 pub fn fork(p: Profile) -> Result<Fork> {
     if p.target != Target::Evm
         || p.extensions != 0
-        || p.extensions_hi != 0
+        || p.extensions_1 != 0
         || p.extensions_2 != 0
         || p.options != 0
     {

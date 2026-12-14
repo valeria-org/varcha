@@ -168,7 +168,7 @@ impl Form {
         if p.options & NO_FP != 0 {
             return false;
         }
-        if p.extensions_hi & R_SP_ONLY != 0 {
+        if p.extensions_1 & R_SP_ONLY != 0 {
             // DDI0568A.b D1.3, Table D1-2. Doubleword transfers remain
             // available without double-precision arithmetic.
             return self.feature == 0
@@ -207,7 +207,7 @@ impl Form {
     }
     fn bank_available(self, i: &Instruction<'_>) -> bool {
         self.enabled(i.profile)
-            && (i.profile.options & M_PROFILE == 0 && i.profile.extensions_hi & R_SP_ONLY == 0
+            && (i.profile.options & M_PROFILE == 0 && i.profile.extensions_1 & R_SP_ONLY == 0
                 || (!i
                     .operands()
                     .iter()

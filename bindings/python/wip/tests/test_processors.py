@@ -6,7 +6,7 @@ import unittest
 from varcha import (Decoder, Profile, Status, Target, VarchaError, X86CPU, X86Fault, X86Hint,
                     X86Hle, X86Lock, X86Modifiers, decode, profile_options, x86_gpr,
                     Operand, X86StringOp, X86Repeat, profile_extensions, x86_processors,
-                    x86_cr, x86_dr, x86_tr, x86_bnd, profile_extensions_hi, x86_segment, x86_select,
+                    x86_cr, x86_dr, x86_tr, x86_bnd, profile_extensions_1, x86_segment, x86_select,
                     x86_mm, X86PadLockOp, X86PadLockModel)
 
 

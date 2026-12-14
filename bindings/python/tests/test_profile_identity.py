@@ -16,7 +16,7 @@ class ProfileIdentityTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[3] / "consumers/examples/profile-bits.csv"
         with path.open(encoding="ascii", newline="") as stream:
             header, *rows = csv.reader(stream)
-        words = ("options", "extensions", "extensions_hi", "extensions_2")
+        words = ("options", "extensions", "extensions_1", "extensions_2")
         self.assertEqual(header, ["bit"] + [f"{t}.{w}" for t in ("x86", "a64") for w in words])
         self.assertEqual([r[0] for r in rows], list(map(str, range(64))))
         self.assertTrue(all(len(r) == len(header) for r in rows))

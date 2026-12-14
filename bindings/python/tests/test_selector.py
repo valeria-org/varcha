@@ -2,21 +2,21 @@ from dataclasses import replace
 import unittest
 
 from varcha import (BranchPolicy, FieldKind, Memory, Operand, Profile, Status, Target, VarchaError,
-                    Syntax, X86Assembler, X86Modifiers, decode, profile_extensions_hi, x86_gpr, x86_high8, x86_mnemonics, x86_select)
+                    Syntax, X86Assembler, X86Modifiers, decode, profile_extensions_1, x86_gpr, x86_high8, x86_mnemonics, x86_select)
 
 
 class ScalarSelector(unittest.TestCase):
     def test_primary_nop_and_exchange_prefixes(self):
         for mode in (16, 32, 64):
             p = Profile.named(Target.X86, f"x86-{mode}")
-            old = replace(p, extensions_hi=p.extensions_hi | profile_extensions_hi(Target.X86)["no-pause"])
+            old = replace(p, extensions_1=p.extensions_1 | profile_extensions_1(Target.X86)["no-pause"])
             self.assertEqual(x86_select("nop", profile=p, flags=X86Modifiers.REPNE).encode(), b"\xf2\x90")
             self.assertEqual(x86_select("nop", profile=old, flags=X86Modifiers.REP).encode(), b"\xf3\x90")
             with self.assertRaises(VarchaError) as alias:
                 x86_select("nop", profile=p, flags=X86Modifiers.REP)
             self.assertEqual(alias.exception.status, Status.OPERAND)
         p = Profile.named(Target.X86, "x86-64")
-        old = replace(p, extensions_hi=p.extensions_hi | profile_extensions_hi(Target.X86)["no-pause"])
+        old = replace(p, extensions_1=p.extensions_1 | profile_extensions_1(Target.X86)["no-pause"])
         r8d, eax = x86_gpr(8, 32), x86_gpr(0, 32)
         raw = bytes.fromhex("f34790")
         self.assertEqual(decode(p, raw).mnemonic, "pause")

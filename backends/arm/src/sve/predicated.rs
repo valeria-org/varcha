@@ -134,7 +134,7 @@ impl Arithmetic {
         self.op
     }
     /// Canonical lowercase mnemonic, for example `"asr"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// Element width of the destination in bits: 8, 16, 32 or 64.

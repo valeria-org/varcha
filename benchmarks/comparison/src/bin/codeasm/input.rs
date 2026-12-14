@@ -153,7 +153,7 @@ pub(super) fn profile(mode: u32, flags: &str) -> (Profile, u32) {
         }
         v => panic!("option {v}"),
     };
-    (p.with_extensions_hi(p.extensions_hi | hi), option)
+    (p.with_extensions_1(p.extensions_1 | hi), option)
 }
 
 fn spelling<'a>(method: &'a str, mode: u32, args: &[Operand<'_>]) -> &'a str {
@@ -187,7 +187,7 @@ impl Row<'_> {
     ) -> Result<Instruction<'static>> {
         let (mut p, _) = profile(self.mode, self.flags);
         if self.expected.is_empty() && self.method.starts_with("bnd") {
-            p.extensions_hi |= MPX;
+            p.extensions_1 |= MPX;
         }
         let mut mnemonic = spelling(self.method, self.mode, args);
         let waiting;

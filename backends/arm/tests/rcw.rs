@@ -166,10 +166,10 @@ fn inventory_profiles_and_flags() {
                     assert_eq!((e.read, e.undefined), (0, 0));
                     // MemAtomicRCW and RCWCheck, normal completion.
                     let (written, cleared, set) = match (operation == CompareSwap, soft) {
-                        (true, false) => (N | Z, V, C),
-                        (true, true) => (N | Z | C, V, 0),
-                        (false, false) => (Z, N | V, C),
-                        (false, true) => (Z | C, N | V, 0),
+                        (true, false) => (NF | ZF, VF, CF),
+                        (true, true) => (NF | ZF | CF, VF, 0),
+                        (false, false) => (ZF, NF | VF, CF),
+                        (false, true) => (ZF | CF, NF | VF, 0),
                     };
                     assert_eq!((e.written, e.cleared, e.set), (written, cleared, set));
                     assert_eq!(written | cleared | set, NZCV);

@@ -1,6 +1,6 @@
 # Historical x87 coprocessor instructions
 
-The `old-fpu` extension (`OLD_FPU`, bit 25 of `Profile::extensions_hi`) selects
+The `old-fpu` extension (`OLD_FPU`, bit 25 of `Profile::extensions_1`) selects
 three historical encodings in 16- and 32-bit code. It groups operations from
 two different coprocessors. Enabling it makes no claim that any one device
 implements all three.
@@ -34,7 +34,7 @@ requires an available form.
 use varcha_core::{Profile, Target};
 use varcha_x86::{OLD_FPU, Register, X87Op, encode, x87};
 
-let profile = Profile::new(Target::X86, 32).with_extensions_hi(OLD_FPU);
+let profile = Profile::new(Target::X86, 32).with_extensions_1(OLD_FPU);
 let store = x87(profile, X87Op::Fnstdw, &[Register::AX.into()]).unwrap();
 let mut bytes = [0; 2];
 assert_eq!(encode(&store, 0, &mut bytes), Ok(2));

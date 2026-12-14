@@ -315,7 +315,7 @@ fn lookup(p: Profile, code: u32) -> Option<&'static str> {
 fn check(p: Profile) -> Result<()> {
     if p.target == Target::Cil
         && p.extensions == 0
-        && p.extensions_hi == 0
+        && p.extensions_1 == 0
         && p.extensions_2 == 0
         && matches!(
             p.mode,

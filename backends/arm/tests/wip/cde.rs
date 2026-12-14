@@ -9,10 +9,10 @@ use varcha_core::{
     Profile, State,
 };
 
-const P: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(cde::MASK);
+const P: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(cde::MASK);
 const V: Profile = THUMB
     .with_options(M_PROFILE | MVE)
-    .with_extensions_hi(cde::MASK);
+    .with_extensions_1(cde::MASK);
 const IT: State = State { a: 0x18, b: 0 };
 const VPT: State = State { a: 0, b: 8 };
 
@@ -50,20 +50,20 @@ fn catalog_and_profile() {
     assert_eq!(keys.len(), 30);
     for p in [A32, A64, THUMB] {
         assert_eq!(
-            check_profile(p.with_extensions_hi(cde::extension(1))),
+            check_profile(p.with_extensions_1(cde::extension(1))),
             Err(Error::Profile)
         );
     }
     assert_eq!(
-        check_profile(P.with_extensions_hi(1 << 16)),
+        check_profile(P.with_extensions_1(1 << 16)),
         Err(Error::Profile)
     );
     assert_eq!(check_profile(P), Ok(()));
     // A configured p0 must leave the other seven coprocessors untouched.
     let bytes = [0x3f, 0xee, 0xbf, 0x33];
-    let without = P.with_extensions_hi(0);
+    let without = P.with_extensions_1(0);
     for cp in 0..8 {
-        let p = P.with_extensions_hi(cde::extension(cp));
+        let p = P.with_extensions_1(cde::extension(cp));
         let raw = decode(p, &bytes, 0, State::default(), true);
         if cp == 3 {
             let i = raw.unwrap().0;
@@ -87,7 +87,7 @@ fn catalog_and_profile() {
         let raw = w.rotate_left(16).to_le_bytes();
         let i = decode(V, &raw, 0, State::default(), true).unwrap().0;
         assert!(cde::info(&i).is_none());
-        let ordinary = decode(V.with_extensions_hi(0), &raw, 0, State::default(), true)
+        let ordinary = decode(V.with_extensions_1(0), &raw, 0, State::default(), true)
             .unwrap()
             .0;
         assert_eq!(
@@ -134,7 +134,7 @@ fn rf_and_rfd() {
     assert_eq!((i.effects.read, i.effects.written), (NZCV, NZCV));
     let b = [0x00, 0xfe, 0x00, 0x00];
     let i = decode(P, &b, 0, IT, true).unwrap().0;
-    assert_eq!((i.effects.read, i.effects.written), (Z, 0));
+    assert_eq!((i.effects.read, i.effects.written), (ZF, 0));
     assert_eq!(decode(V, &b, 0, VPT, true), Err(Error::Context));
 }
 

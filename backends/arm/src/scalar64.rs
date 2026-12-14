@@ -84,10 +84,10 @@ pub const fn condition_holds(cond: u8, nzcv: u8) -> Option<bool> {
     if cond >= 16 || nzcv >= 16 {
         return None;
     }
-    let n = nzcv & N as u8 != 0;
-    let z = nzcv & Z as u8 != 0;
-    let c = nzcv & C as u8 != 0;
-    let v = nzcv & V as u8 != 0;
+    let n = nzcv & NF as u8 != 0;
+    let z = nzcv & ZF as u8 != 0;
+    let c = nzcv & CF as u8 != 0;
+    let v = nzcv & VF as u8 != 0;
     let yes = match cond >> 1 {
         0 => z,
         1 => c,
@@ -169,7 +169,7 @@ fn analyze(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Info> {
     } else if let Some(form) = system::Form::of(i) {
         gpr_slots = form.gpr_slots()?;
         false
-    } else if crypto::operation(i)?.feature() == CRC32 {
+    } else if crypto::operation(i)?.options() == CRC32 {
         false
     } else {
         return None;

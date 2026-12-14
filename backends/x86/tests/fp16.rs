@@ -34,7 +34,7 @@ fn vectors_grouping_and_availability() {
         ("62f54e0811d3", "vmovsh", FP, 6, 1),
     ] {
         let raw = bytes(hex);
-        let p = DEFAULT.with_options(features).with_extensions_hi(0);
+        let p = DEFAULT.with_options(features).with_extensions_1(0);
         let (i, f) = decode_fields(p, &raw, 0, true).unwrap();
         assert_eq!(i.mnemonic, name);
         assert!(i.available);

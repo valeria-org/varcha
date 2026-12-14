@@ -22,7 +22,7 @@ fn raw(p: Profile, word: u32) -> [u8; 4] {
 #[test]
 fn words_effects_and_truncation() {
     for (p, w, name, inputs, outputs, flags_in, flags_out) in [
-        (A32, 0x11031052, "qadd", 6, 1, Q | Z, Q),
+        (A32, 0x11031052, "qadd", 6, 1, Q | ZF, Q),
         (A32, 0xe108bae9, "smlatt", 14, 1, Q, Q),
         (A32, 0xe6a61052, "ssat", 4, 1, Q, Q),
         (A32, 0xe7432534, "smlaldx", 15, 3, 0, 0),
@@ -36,7 +36,7 @@ fn words_effects_and_truncation() {
         (THUMB, 0xf3220106, "ssat16", 4, 1, Q, Q),
         (THUMB, 0xfbc423d5, "smlaldx", 15, 3, 0, 0),
         (THUMB, 0xf36f21d7, "bfc", 1, 1, 0, 0),
-        (THUMB, 0xfa12f103, "lsls", 6, 1, C, N | Z | C),
+        (THUMB, 0xfa12f103, "lsls", 6, 1, CF, NF | ZF | CF),
         (THUMB, 0xf30211c6, "ssat", 4, 1, Q, Q),
         (THUMB, 0xfb224803, "smlad", 14, 1, Q, Q),
         (THUMB, 0xfb22f803, "smuad", 6, 1, Q, Q),
@@ -159,7 +159,7 @@ fn edits_conditions_and_groups() {
     let sat = Op::named("ssat").unwrap();
     let args = Saturate(1, 7, 2, Shift32::Asr, 32);
     let mut i = sat.assemble(A32, 0, Al, args).unwrap();
-    assert_eq!(recondition(&i, Hi).unwrap().effects.read, Q | Z | C);
+    assert_eq!(recondition(&i, Hi).unwrap().effects.read, Q | ZF | CF);
     assert_eq!(sat.assemble(THUMB, 0, Al, args), Err(Error::Range));
     assert_eq!(sat.assemble(A64, 0, Al, args), Err(Error::Profile));
     assert_eq!(
@@ -213,7 +213,7 @@ fn edits_conditions_and_groups() {
         .in_it(THUMB, 2, first, Binary(1, 2, 3))
         .unwrap();
     assert_eq!(condition(&add), Some(0));
-    assert_eq!(add.effects.read, Z);
+    assert_eq!(add.effects.read, ZF);
     assert_eq!(encode(&add, 2, &mut bytes), Ok(4));
     let second = decode(THUMB, &bytes, 2, first, true).unwrap().1;
     let select = Op::named("sel")
@@ -221,7 +221,7 @@ fn edits_conditions_and_groups() {
         .in_it(THUMB, 6, second, Binary(1, 2, 3))
         .unwrap();
     assert_eq!(condition(&select), Some(1));
-    assert_eq!(select.effects.read, Z | GE);
+    assert_eq!(select.effects.read, ZF | GE);
     let mut moved = [0; 10];
     assert_eq!(encode_group(&[it, add, select], 0x40, &mut moved), Ok(10));
     assert_eq!(

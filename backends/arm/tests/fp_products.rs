@@ -48,7 +48,7 @@ fn bf16_products_and_status() {
         );
         assert_eq!(s.registers.vector_read, 7);
         assert!(s.status.available);
-        assert_eq!(s.status.feature, BF16);
+        assert_eq!(s.status.options, BF16);
         assert_eq!(s.status.fpcr_read, FpcrRead::Always);
         assert_eq!(
             s.status.fpsr_may_set,
@@ -79,7 +79,7 @@ fn rotation_and_half_profile_gates() {
     let bytes = 0x6f82_7820u32.to_le_bytes(); // FCMLA V0.4S, V1.4S, V2.S[1], #270
     let mut i = decode(FULL, &bytes, 0, State::default(), true).unwrap().0;
     let s = simd::fp_complex(&i).unwrap();
-    assert_eq!(s.status.feature, FCMA);
+    assert_eq!(s.status.options, FCMA);
     assert_eq!(s.status.fpsr_may_set, 157);
     assert_eq!(
         (s.indexed_lane, s.rotation, s.element_bits),
@@ -133,7 +133,7 @@ fn rotation_and_half_profile_gates() {
         let mut i = decode(p, &bytes, 0, State::default(), true).unwrap().0;
         let s = simd::fp_complex(&i).unwrap();
         assert_eq!(s.status.available, p == FULL);
-        assert_eq!(s.status.feature, FCMA | FP16);
+        assert_eq!(s.status.options, FCMA | FP16);
         assert_eq!(s.status.fpsr_may_set, 29);
         assert_eq!(
             s.inputs[2],
@@ -294,7 +294,7 @@ fn llvm_arm23_a64_profiles_bf16_complex() {
             assert_eq!(
                 status,
                 simd::scalar::Status {
-                    feature,
+                    options: feature,
                     available: enabled,
                     fpcr_read: FpcrRead::Always,
                     fpsr_may_set: flags as u8,

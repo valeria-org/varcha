@@ -1221,10 +1221,10 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==5 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==6 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
-          offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_hi)==24 &&
+          offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&
           offsetof(va_profile,extensions_2)==32);
     CHECK(offsetof(va_x86_padlock_info,operation)==8 && offsetof(va_x86_d3now_info,selector)==8);
     /* The additional byte fits the original record's trailing padding. */
@@ -2099,7 +2099,7 @@ int main(int argc, char **argv) {
         va_arm_fp_status fpstate={0};
         CHECK(sizeof(fpstate)==16 &&
               va_arm_fp_status_query(&made,VA_ARM_NZCV_UNKNOWN,&fpstate)==VA_OK &&
-              fpstate.available && !fpstate.feature && fpstate.fpcr_read==VA_ARM_FPCR_CONDITIONAL &&
+              fpstate.available && !fpstate.options && fpstate.fpcr_read==VA_ARM_FPCR_CONDITIONAL &&
               fpstate.fpsr_may_set==(VA_ARM_FPSR_IOC|VA_ARM_FPSR_IDC) &&
               fpstate.merge_operand==UINT8_MAX && !fpstate.reserved[3]);
         CHECK(va_arm_fp_status_query(&made,0,&fpstate)==VA_OK &&
@@ -2166,7 +2166,7 @@ int main(int argc, char **argv) {
         CHECK(sizeof(sat)==40 && offsetof(va_arm_saturation,fpsr_may_set)==24 &&
               VA_ARM_FPSR_QC==(UINT32_C(1)<<27));
         CHECK(va_step(base,rdm,4,1,&at,&made,&n)==VA_OK && !made.available &&
-              va_arm_saturation_query(&made,&sat)==VA_OK && !sat.available && sat.feature &&
+              va_arm_saturation_query(&made,&sat)==VA_OK && !sat.available && sat.options &&
               sat.fpsr_may_set==VA_ARM_FPSR_QC && sat.indexed_lane==3 && sat.accumulator);
         CHECK(va_arm_saturation_make(base,0,made.code,made.operands,4,&i)==VA_PROFILE);
         CHECK(va_step(base,nop,4,1,&at,&made,&n)==VA_OK &&
@@ -2178,7 +2178,7 @@ int main(int argc, char **argv) {
         args[3].value=7;
         CHECK(va_arm_saturation_make(base,4,0x4f403000,args,4,&made)==VA_OK &&
               !made.len && va_arm_saturation_query(&made,&sat)==VA_OK &&
-              sat.available && !sat.feature && sat.lanes==4 && sat.source_bits==16 &&
+              sat.available && !sat.options && sat.lanes==4 && sat.source_bits==16 &&
               sat.result_bits==32 && sat.source_start==4 && !sat.result_start &&
               sat.indexed_lane==7 && sat.accumulator && sat.registers.vector_read==7 &&
               sat.registers.vector_written==1 && !sat.reserved &&
@@ -2212,11 +2212,11 @@ int main(int argc, char **argv) {
               offsetof(va_arm_fp_controls,available)==24);
         CHECK(va_step(base,convert,4,1,&at,&item,&n)==VA_OK &&
               va_arm_fp_controls_query(&item,VA_ARM_NZCV_UNKNOWN,&controls)==VA_OK &&
-              !controls.available && controls.feature && !controls.extension &&
+              !controls.available && controls.options && !controls.extensions &&
               controls.fpcr_read==VA_ARM_FPCR_ALWAYS && controls.fpsr_known &&
               controls.fpsr_may_set==VA_ARM_FPSR_IOC && controls.merge_operand==UINT8_MAX &&
               controls.fpmr_read==(VA_ARM_FPMR_F8S2|VA_ARM_FPMR_LSCALE2));
-        base.options|=controls.feature;
+        base.options|=controls.options;
         CHECK(va_arm_simd_make(base,0,item.code,item.operands,2,&built)==VA_OK &&
               va_arm_fp_controls_query(&built,0,&controls)==VA_OK && controls.available &&
               !controls.reserved[2]);
@@ -2226,15 +2226,15 @@ int main(int argc, char **argv) {
               va_arm_fp_controls_query(&built,0,NULL)==VA_ARGUMENT && controls.available);
         CHECK(va_step(base,matrix,4,1,&at,&item,&n)==VA_OK &&
               va_arm_fp_controls_query(&item,0,&controls)==VA_OK &&
-              !controls.available && !controls.feature && controls.extension &&
+              !controls.available && !controls.options && controls.extensions &&
               controls.fpsr_known && !controls.fpmr_read &&
               controls.fpsr_may_set==(VA_ARM_FPSR_IOC|VA_ARM_FPSR_OFC|VA_ARM_FPSR_UFC|VA_ARM_FPSR_IXC));
-        base.extensions|=controls.extension;
+        base.extensions|=controls.extensions;
         CHECK(va_arm_simd_make(base,0,item.code,item.operands,3,&built)==VA_OK &&
               va_arm_fp_controls_query(&built,0,&controls)==VA_OK && controls.available &&
-              controls.fpsr_known && controls.fpsr_may_set==0x1d && controls.extension);
+              controls.fpsr_known && controls.fpsr_may_set==0x1d && controls.extensions);
         CHECK(va_step(base,nop,4,1,&at,&item,&n)==VA_OK &&
-              va_arm_fp_controls_query(&item,0,&controls)==VA_UNSUPPORTED && controls.extension);
+              va_arm_fp_controls_query(&item,0,&controls)==VA_UNSUPPORTED && controls.extensions);
     }
     {
         const uint8_t dot[]={0x20,0xf0,0x62,0x0f};
@@ -2250,7 +2250,7 @@ int main(int argc, char **argv) {
               offsetof(va_arm_fp_bf16,inputs)==36 && offsetof(va_arm_fp_complex,inputs)==40);
         CHECK(va_step(base,dot,4,1,&at,&made,&n)==VA_OK && !made.available &&
               va_arm_fp_bf16_query(&made,&bf)==VA_OK && !bf.status.available &&
-              bf.status.feature && !bf.status.fpsr_may_set && bf.operation==VA_ARM_BF16_DOT &&
+              bf.status.options && !bf.status.fpsr_may_set && bf.operation==VA_ARM_BF16_DOT &&
               bf.result_lanes==2 && bf.indexed_lane==1 && bf.registers.vector_read==7 &&
               bf.inputs[0].vd==1 && bf.inputs[0].vn==3 && bf.inputs[0].vm==12 &&
               bf.inputs[1].vn==12 && bf.inputs[1].vm==12 && !bf.inputs[2].vd && !bf.reserved);
@@ -2258,12 +2258,12 @@ int main(int argc, char **argv) {
               va_arm_simd_make(base,0,made.code,made.operands,4,&built)==VA_PROFILE);
         CHECK(va_step(base,complex_op,4,1,&at,&made,&n)==VA_OK &&
               va_arm_fp_complex_query(&made,&fc)==VA_OK && !fc.status.available &&
-              fc.status.feature && fc.status.fpsr_may_set==157 && fc.accumulator &&
+              fc.status.options && fc.status.fpsr_may_set==157 && fc.accumulator &&
               fc.rotation==270 && fc.indexed_lane==1 && fc.result_lanes==4 &&
               fc.inputs[3].vd==8 && fc.inputs[3].vn==8 && fc.inputs[3].vm==4 &&
               !fc.inputs[4].vd && !fc.reserved[1] &&
               va_arm_fp_bf16_query(&made,&bf)==VA_UNSUPPORTED && bf.indexed_lane==1);
-        base.options|=fc.status.feature;
+        base.options|=fc.status.options;
         CHECK(va_arm_simd_make(base,0,made.code,made.operands,5,&built)==VA_OK &&
               va_arm_fp_complex_query(&built,&fc)==VA_OK && fc.status.available);
         built.operands[4].value=45;
@@ -2286,7 +2286,7 @@ int main(int argc, char **argv) {
         CHECK(sizeof(fp)==40 && offsetof(va_arm_fp_arithmetic,layout)==32);
         CHECK(va_step(base,product,4,1,&at,&made,&n)==VA_OK && !made.available &&
               va_arm_fp_arithmetic_query(&made,&fp)==VA_OK && !fp.status.available &&
-              fp.status.feature && fp.status.fpsr_may_set==29 && fp.accumulator &&
+              fp.status.options && fp.status.fpsr_may_set==29 && fp.accumulator &&
               fp.status.merge_operand==0 && fp.indexed_lane==7 && fp.registers.vector_read==7);
         CHECK(va_step(base,convert,4,1,&at,&made,&n)==VA_OK &&
               va_arm_fp_arithmetic_query(&made,&fp)==VA_UNSUPPORTED && fp.indexed_lane==7);
@@ -2295,7 +2295,7 @@ int main(int argc, char **argv) {
               va_arm_fp_register(VA_ARM_FP_S,2,&args[2])==VA_OK);
         CHECK(va_arm_simd_make(base,0,0x5e20e400,args,3,&made)==VA_OK &&
               !made.len && va_arm_fp_arithmetic_query(&made,&fp)==VA_OK &&
-              fp.status.available && !fp.status.feature && fp.status.fpcr_read==VA_ARM_FPCR_ALWAYS &&
+              fp.status.available && !fp.status.options && fp.status.fpcr_read==VA_ARM_FPCR_ALWAYS &&
               fp.status.merge_operand==2 && fp.layout==VA_ARM_FP_ELEMENTWISE &&
               fp.source_lanes==1 && fp.result_lanes==1 && fp.element_bits==32 &&
               fp.registers.vector_read==6 && fp.registers.vector_written==1 &&
@@ -2320,7 +2320,7 @@ int main(int argc, char **argv) {
         CHECK(sizeof(fp)==48 && offsetof(va_arm_fp_conversion,rounding)==32);
         CHECK(va_step(base,product,4,1,&at,&made,&n)==VA_OK && !made.available &&
               va_arm_fp_conversion_query(&made,&fp)==VA_OK && !fp.status.available &&
-              fp.status.feature && fp.status.fpsr_may_set==157 && fp.accumulator &&
+              fp.status.options && fp.status.fpsr_may_set==157 && fp.accumulator &&
               fp.source_start==4 && fp.indexed_lane==7 && fp.registers.vector_read==7);
         CHECK(va_arm_fp_conversion_make(base,0,made.code,made.operands,4,&i)==VA_PROFILE);
         CHECK(va_step(base,nop,4,1,&at,&made,&n)==VA_OK &&
@@ -2329,7 +2329,7 @@ int main(int argc, char **argv) {
               va_arm_fp_register(VA_ARM_FP_D,1,&args[1])==VA_OK);
         CHECK(va_arm_fp_conversion_make(base,4,0x7e616800,args,2,&made)==VA_OK &&
               !made.len && va_arm_fp_conversion_query(&made,&fp)==VA_OK &&
-              fp.status.available && !fp.status.feature && fp.status.fpcr_read==VA_ARM_FPCR_ALWAYS &&
+              fp.status.available && !fp.status.options && fp.status.fpcr_read==VA_ARM_FPCR_ALWAYS &&
               fp.status.merge_operand==0 && fp.rounding==VA_ARM_FP_ROUND_ODD &&
               fp.lanes==1 && fp.source_bits==64 && fp.result_bits==32 && !fp.accumulator &&
               fp.registers.vector_read==2 && fp.registers.vector_written==1 &&
@@ -2417,8 +2417,8 @@ int main(int argc, char **argv) {
             CHECK(f.name.len && !f.reserved[0] && !f.reserved[1]);
             CHECK(va_arm_mixed_select(f.operation,f.dst,f.src,f.shape==VA_ARM_MIXED_INDEXED,
                                       &check)==VA_OK && check.code==f.code);
-            CHECK(va_arm_mixed_from_code(f.code,&check)==VA_OK && check.feature==f.feature);
-            p.options=f.feature;
+            CHECK(va_arm_mixed_from_code(f.code,&check)==VA_OK && check.options==f.options);
+            p.options=f.options;
             CHECK(va_arm_mixed_extensions(f.code,&p.extensions)==VA_OK);
             va_arm_mixed_registers regs={f.shape,31,30,0,0,{0}};
             CHECK(va_arm_mixed_assemble(p,4,f.code,regs,&made)==VA_OK);
@@ -2439,7 +2439,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_mixed_select(VA_ARM_MIXED_LUTI4,VA_ARM_FP_V8H,VA_ARM_FP_V8H,0,&f)==VA_OK);
         CHECK(f.table_count==2 && f.segments==4 && !f.uses_fpcr && !f.uses_fpmr);
         va_arm_mixed_registers fields={VA_ARM_MIXED_LOOKUP,5,31,16,3,{0}};
-        p.options=f.feature;
+        p.options=f.options;
         CHECK(va_arm_mixed_assemble(p,0,f.code,fields,&made)==VA_OK);
         CHECK(va_encode(&made,4,out,sizeof(out),&n)==VA_OK && !memcmp(out,"\xe5\x73\x50\x4e",4));
         CHECK(va_arm_vector_effects(&made,&arm_detail)==VA_OK &&
@@ -2471,12 +2471,12 @@ int main(int argc, char **argv) {
         while (va_x86_processor_at(models,&cpu)==VA_OK) {
             va_x86_processor legacy={0};
             CHECK(cpu.profile.target==VA_X86 && cpu.profile.mode==64 && cpu.name.len);
-            CHECK(cpu.profile.extensions && cpu.profile.extensions_hi);
+            CHECK(cpu.profile.extensions && cpu.profile.extensions_1);
             CHECK(va_x86_processor_at_mode(models,16,&legacy)==VA_OK);
             CHECK(legacy.profile.mode==16 && legacy.flags==cpu.flags &&
                   legacy.profile.options==cpu.profile.options &&
                   legacy.profile.extensions!=cpu.profile.extensions &&
-                  legacy.profile.extensions_hi==cpu.profile.extensions_hi);
+                  legacy.profile.extensions_1==cpu.profile.extensions_1);
             CHECK(va_x86_processor_at_mode(models,8,&legacy)==VA_PROFILE && legacy.profile.mode==16);
             if (cpu.archive.len) CHECK(cpu.flags==VA_ARCHITECTURAL);
             ++models;
@@ -2599,13 +2599,13 @@ int main(int argc, char **argv) {
         CHECK(va_default(VA_ARM,&p)==VA_OK);
         CHECK(va_step(p,raw,sizeof(raw),1,&at,&i,&n)==VA_OK && !i.available);
         CHECK(va_arm_mte_query(&i,&info)==VA_OK && info.form.operation==VA_ARM_MTE_STGP &&
-              info.form.address==VA_ARM_MTE_PRE_INDEX && info.form.feature &&
+              info.form.address==VA_ARM_MTE_PRE_INDEX && info.form.options &&
               info.gpr_read==0x80000003 && info.gpr_written==0x80000000 &&
               info.tags==VA_ARM_MTE_TAG_STORE_ADDRESS && info.block==VA_ARM_MTE_BLOCK_ONE &&
               info.data_write==VA_ARM_MTE_DATA_PAIR && info.granules==1 && info.written_bytes==16);
         CHECK(va_arm_mte_resolve(&i,0,NULL,&transfer)==VA_PROFILE);
         CHECK(va_arm_mte_select(VA_ARM_MTE_STGP,VA_ARM_MTE_PRE_INDEX,&f)==VA_OK &&
-              f.code==i.code && f.feature==info.form.feature);
+              f.code==i.code && f.options==info.form.options);
         CHECK(va_arm_mte_from_code(i.code,&f)==VA_OK && f.operation==VA_ARM_MTE_STGP);
         args[0].kind=args[1].kind=VA_REG;
         args[0].value=32;
@@ -2613,7 +2613,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_mte_memory(f.code,64,32,&args[2])==VA_OK && args[2].width==64);
         CHECK(va_arm_mte_memory(f.code,64,31,&args[2])==VA_ALIGNMENT && args[2].displacement==32);
         CHECK(va_arm_mte_make(p,0,f.code,args,3,&i)==VA_PROFILE && i.len==4);
-        p.options|=f.feature;
+        p.options|=f.options;
         CHECK(va_arm_mte_make(p,0,f.code,args,3,&i)==VA_OK && !i.len);
         CHECK(va_arm_mte_resolve(&i,0x1000,NULL,&transfer)==VA_OK &&
               transfer.address==0x1020 && transfer.writeback_reg==64 &&
@@ -2672,22 +2672,22 @@ int main(int argc, char **argv) {
         for (k=0;k<51;++k) {
             CHECK(va_arm_pauth_at(k,&form)==VA_OK && form.name.len);
             CHECK(va_arm_pauth_from_code(form.code,&by_code)==VA_OK &&
-                  by_code.feature==form.feature && by_code.arity==form.arity);
+                  by_code.options==form.options && by_code.arity==form.arity);
             CHECK(va_arm_pauth_named(form.name,form.writeback,&by_code)==VA_OK &&
                   by_code.code==form.code);
             CHECK(va_arm_pauth_example(form.code,&i)==VA_OK && !i.len && i.available);
-            CHECK(va_arm_pauth_query(&i,&info)==VA_OK && info.feature==form.feature);
+            CHECK(va_arm_pauth_query(&i,&info)==VA_OK && info.options==form.options);
             CHECK(va_encode(&i,i.origin.ip,out,sizeof(out),&n)==VA_OK && n==4);
         }
         CHECK(va_arm_pauth_at(k,&form)==VA_END && va_arm_pauth_at(0,NULL)==VA_ARGUMENT);
         CHECK(va_arm_pauth_from_code(0,&form)==VA_UNSUPPORTED);
         CHECK(va_arm_pauth_named(label,2,&form)==VA_OPERAND);
         CHECK(va_arm_pauth_named(label,0,&form)==VA_OK && form.arity==1 && form.has_label &&
-              form.feature==(UINT64_C(1)<<63));
+              form.options==(UINT64_C(1)<<63));
         target.kind=VA_TARGET;
         target.value=0x1000;
         CHECK(va_arm_pauth_make(p,0x1004,form.code,&target,1,&i)==VA_PROFILE);
-        p.options=form.feature;
+        p.options=form.options;
         CHECK(va_arm_pauth_make(p,0x1004,form.code,&target,1,&i)==VA_OK);
         CHECK(va_arm_pauth_query(&i,&info)==VA_OK && info.pc_read &&
               info.gpr_read==UINT32_C(0xc0000000) && !info.gpr_written);
@@ -2735,8 +2735,8 @@ int main(int argc, char **argv) {
         do {
             CHECK(va_arm_branch64_at(pos++,&branch)==VA_OK);
         } while (branch.code!=0xf5000000);
-        CHECK(branch.compare_bits==64 && branch.feature && !branch.uses_condition);
-        p.options|=branch.feature;
+        CHECK(branch.compare_bits==64 && branch.options && !branch.uses_condition);
+        p.options|=branch.options;
         threshold.kind=VA_IMM;
         threshold.value=64;
         CHECK(va_arm_compare_branch(p,0,cbge,32,threshold,8,&i)==VA_OK);
@@ -2749,7 +2749,7 @@ int main(int argc, char **argv) {
         do {
             CHECK(va_arm_integer_at(k++,&f)==VA_OK);
         } while (f.code!=0);
-        CHECK(!f.conditional && !f.feature && f.name.len==3 && !memcmp(f.name.data,"udf",3));
+        CHECK(!f.conditional && !f.options && f.name.len==3 && !memcmp(f.name.data,"udf",3));
         imm.kind=VA_IMM;
         imm.value=0x4567;
         CHECK(va_arm_integer_make(p,0,0,-1,&imm,1,&i)==VA_OK && !i.len);
@@ -3006,7 +3006,7 @@ int main(int argc, char **argv) {
                 while (count<5 && example.operands[count].kind!=VA_NONE) ++count;
                 CHECK(va_arm_atomic_make(example.profile,0x400,selected,example.operands,
                       count,&i)==VA_OK && i.origin.ip==0x400 && !i.len);
-                CHECK(va_arm_atomic_query(&i,&info)==VA_OK && info.feature==example.profile.options);
+                CHECK(va_arm_atomic_query(&i,&info)==VA_OK && info.options==example.profile.options);
                 CHECK(va_encode(&i,0x800,out,sizeof(out),&n)==VA_OK && n==4);
             }
             CHECK(va_arm_atomic_at(k,&example)==VA_END);
@@ -3078,7 +3078,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_sme_tile(15,&tile)==VA_OK && tile.kind==VA_REG && tile.value==687);
         CHECK(va_arm_sme_tile(16,&tile)==VA_OPERAND && tile.value==687);
         CHECK(va_arm_sme_transition(&i,0,&change)==VA_CONTEXT);
-        p.options=m.feature;
+        p.options=m.options;
         CHECK(va_arm_sme_make(p,0,VA_SME_SMSTART,&state,1,&i)==VA_OK);
         CHECK(va_arm_sme_transition(&i,0,&change)==VA_OK && change.reset_sve &&
               change.zero_za && !change.invalidate_za && change.state==3);
@@ -3100,7 +3100,7 @@ int main(int argc, char **argv) {
         p.extensions=UINT64_C(1)<<18;
         CHECK(va_arm_sme_make(p,0,0xc1a51c08,operands,3,&i)==VA_OK);
         CHECK(va_arm_sme_query_ex(&i,128,&details)==VA_OK &&
-              details.info.feature==p.options && details.extensions==p.extensions &&
+              details.info.options==p.options && details.extensions==p.extensions &&
               details.info.state_required==3 && details.info.vector_read==0xf0000000u);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK &&
               n==4 && !memcmp(out,expected,4));
@@ -3120,7 +3120,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_sme_minimum_svl(&i,&minimum)==VA_OK && minimum==256);
         CHECK(va_arm_sme_minimum_svl(NULL,&minimum)==VA_ARGUMENT && minimum==256);
         CHECK(va_arm_sme_minimum_svl(&i,NULL)==VA_ARGUMENT);
-        p.options=details.info.feature;
+        p.options=details.info.options;
         p.extensions=details.extensions;
         CHECK(va_arm_sve_register(28,0,&operands[0])==VA_OK);
         CHECK(va_arm_sme_tile(7,&operands[1])==VA_OK);
@@ -3206,7 +3206,7 @@ int main(int argc, char **argv) {
         args[4].kind=VA_IMM; args[4].value=2;
         CHECK(va_arm_sve_register(22,0,args+2)==VA_OK && va_arm_sve_register(15,0,args+3)==VA_OK);
         CHECK(va_arm_sme_make(p,0,f.code,args,5,&i)==VA_PROFILE && !i.available);
-        p.options=details.info.feature; p.extensions=details.extensions;
+        p.options=details.info.options; p.extensions=details.extensions;
         CHECK(va_arm_sme_make(p,0,f.code,args,5,&i)==VA_OK && !i.len);
         CHECK(va_arm_sme_array_query(&i,&found)==VA_OK && found.code==f.code);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,word,4));
@@ -3277,13 +3277,13 @@ int main(int argc, char **argv) {
         CHECK(va_step(p,raw,4,1,&at,&i,&n)==VA_OK && !i.available);
         CHECK(va_arm_sme_outer_query(&i,&f)==VA_OK && f.code==0x80100200 &&
               f.layout==VA_SME_OUTER_QUARTER && f.left_count==2 && f.right_count==2);
-        CHECK(va_arm_sme_query_ex(&i,0,&details)==VA_OK && details.info.feature==f.feature &&
+        CHECK(va_arm_sme_query_ex(&i,0,&details)==VA_OK && details.info.options==f.options &&
               details.extensions==f.extensions && f.extensions==(UINT64_C(1)<<16) &&
               details.info.vector_read==0xc000c000u && details.info.za_written==0x8888);
         CHECK(va_arm_sme_query(&i,0,&old)==VA_OK && old.za_written==details.info.za_written);
         CHECK(va_arm_sme_query_ex(&i,384,&details)==VA_OPERAND && details.info.za_written==0x8888);
         CHECK(va_arm_sme_outer_make(p,0,f.code,args,&i)==VA_PROFILE && !i.available);
-        p.options=f.feature;
+        p.options=f.options;
         p.extensions=f.extensions;
         CHECK(va_arm_sme_outer_make(p,4096,f.code,args,&i)==VA_OK && i.origin.ip==4096);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,raw,4));
@@ -3299,7 +3299,7 @@ int main(int argc, char **argv) {
             start.layout=f.layout;
             if (f.layout==VA_SME_OUTER_QUARTER) start.zm=16;
             if (f.layout==VA_SME_OUTER_SPARSE) start.zk=20;
-            p.options=f.feature;
+            p.options=f.options;
             p.extensions=f.extensions;
             CHECK(va_arm_sme_outer_make(p,0,f.code,start,&i)==VA_OK);
             CHECK(va_arm_sme_outer_query(&i,&found)==VA_OK && found.code==f.code);
@@ -3321,7 +3321,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_sve_fp_query(&i,&f)==VA_OK && f.code==0x6420c000 && f.reads_fpmr &&
               f.fields[3]==VA_SVE_FP_LANE && f.lanes==16 && f.reads==7 && f.writes==1);
         CHECK(va_arm_sve_fp_make(p,0,f.code,args,4,&i)==VA_PROFILE && !i.available);
-        p.options=f.feature;
+        p.options=f.options;
         CHECK(va_arm_sve_fp_make(p,4096,f.code,args,4,&i)==VA_OK && i.origin.ip==4096);
         CHECK(va_arm_sve_query(&i,0,&info)==VA_OK && info.vector_read==0xc0000080u);
         CHECK(va_arm_sve_fp_make(p,0,f.code,bad,4,&i)==VA_RANGE && i.origin.ip==4096);
@@ -3386,7 +3386,7 @@ int main(int argc, char **argv) {
         size_t k;
         CHECK(parity_profile(VA_ARM,"a64-sme2",&p)==VA_OK);
         CHECK(va_step(p,raw,sizeof(raw),1,&at,&i,&n)==VA_OK && !i.available);
-        CHECK(va_arm_sve_query_ex(&i,0,&detail)==VA_OK && detail.streaming_feature==p.options);
+        CHECK(va_arm_sve_query_ex(&i,0,&detail)==VA_OK && detail.streaming_options==p.options);
         for (k=0;;++k) {
             CHECK(va_extension_at(VA_ARM,k,&name,&bit)==VA_OK);
             if (name.len==10 && !memcmp(name.data,"ssve-fexpa",10)) break;
@@ -3450,7 +3450,7 @@ int main(int argc, char **argv) {
               va_arm_movprfx_encode_pair(&prefix,&cpy,buf,8,&n)==VA_CONTEXT && !n &&
               !memcmp(buf,sentinel,8));
         CHECK(va_arm_sve_fp_from_code(0x650a3c00,&fp)==VA_OK);
-        p.options|=fp.feature;
+        p.options|=fp.options;
         CHECK(va_step(p,convert,sizeof(convert),1,&at,&i,&n)==VA_OK && i.available);
         CHECK(va_arm_movprfx_make(p,0x108,plain,4,7,&prefix)==VA_OK);
         CHECK(va_arm_movprfx_query(&prefix,&i,&info)==VA_OK &&
@@ -3533,7 +3533,7 @@ int main(int argc, char **argv) {
         CHECK(parity_profile(VA_ARM,"a64-sve2",&p)==VA_OK);
         CHECK(va_step(p,raw,4,1,&at,&i,&n)==VA_OK && !i.available);
         CHECK(va_arm_sve_query_ex(&i,384,&detail)==VA_OK && detail.extensions &&
-              detail.streaming_feature && detail.streaming_extensions && detail.info.memory_bits==128 &&
+              detail.streaming_options && detail.streaming_extensions && detail.info.memory_bits==128 &&
               detail.info.byte_offset==-1536 && detail.info.transfer_bytes==192 &&
               detail.prefetch==VA_SVE_NOT_PREFETCH && !detail.replicate_bytes);
         va_name unary={(const uint8_t *)"fabs",4};
@@ -3576,7 +3576,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_sve_make(p,0,code,operands,4,&i)==VA_OK &&
               va_arm_sve_query_ex(&i,0,&detail)==VA_OK &&
               detail.info.vector_read==0x8002 && detail.info.vector_written==1 &&
-              detail.streaming_feature!=0);
+              detail.streaming_options!=0);
         CHECK(va_encode(&i,8,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x20\xc8\xff\x44",4));
         operands[3].value=4;
         CHECK(va_arm_sve_make(p,0,code,operands,4,&i)==VA_RANGE && i.code==code);
@@ -3645,12 +3645,12 @@ int main(int argc, char **argv) {
         va_arm_atomic_info info={0};
         CHECK(va_default(VA_ARM,&p)==VA_OK);
         CHECK(va_step(p,caspal,sizeof(caspal),1,&at,&i,&n)==VA_OK && !i.available);
-        CHECK(va_arm_atomic_query(&i,&info)==VA_OK && info.feature &&
+        CHECK(va_arm_atomic_query(&i,&info)==VA_OK && info.options &&
               info.operation==VA_ARM_ATOMIC_COMPARE_SWAP && info.order==VA_ARM_ACQ_REL &&
               info.effective_order==VA_ARM_ACQ_REL && info.conditional_write &&
               !info.constrained && info.elements==2 && info.element_bits==64);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_PROFILE);
-        p.options|=info.feature;
+        p.options|=info.options;
         memset(&at,0,sizeof(at));
         CHECK(va_step(p,caspal,sizeof(caspal),1,&at,&i,&n)==VA_OK && i.available);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==sizeof(caspal) &&
@@ -3786,10 +3786,10 @@ int main(int argc, char **argv) {
         const uint8_t begin[]={0x66,0xc7,0xf8,0x10,0};
         const uint8_t test[]={0x0f,0x01,0xd6};
         uint64_t bit=0,rtm=0,hle=0,ace2=0,lkgs=0;
-        CHECK(va_extension_hi_at(VA_X86,0,NULL,&bit)==VA_ARGUMENT);
-        CHECK(va_extension_hi_at(VA_X86,0,&entry,NULL)==VA_ARGUMENT);
+        CHECK(va_extension_1_at(VA_X86,0,NULL,&bit)==VA_ARGUMENT);
+        CHECK(va_extension_1_at(VA_X86,0,&entry,NULL)==VA_ARGUMENT);
         for (size_t index=0;;++index) {
-            int32_t rc=va_extension_hi_at(VA_X86,index,&entry,&bit);
+            int32_t rc=va_extension_1_at(VA_X86,index,&entry,&bit);
             if (rc==VA_END) break;
             CHECK(rc==VA_OK && bit && !(bit&(bit-1)));
             if (entry.len==4 && !memcmp(entry.data,"lkgs",4)) lkgs=bit;
@@ -3808,7 +3808,7 @@ int main(int argc, char **argv) {
         CHECK(ace2==(UINT64_C(1)<<16) && p.reserved==0);
         CHECK((p.extensions&(rtm|hle|ace2))==(rtm|hle|ace2));
         va_cursor empty={0};
-        CHECK(lkgs==1 && (p.extensions_hi&lkgs));
+        CHECK(lkgs==1 && (p.extensions_1&lkgs));
         uint64_t ace_v2=0;
         for(size_t j=0;va_extension_2_at(VA_X86,j,&entry,&bit)==VA_OK;++j)
             if(entry.len==5 && !memcmp(entry.data,"ace-2",5)) ace_v2=bit;
@@ -3816,7 +3816,7 @@ int main(int argc, char **argv) {
         p.extensions_2=UINT64_C(1)<<63;
         CHECK(va_step(p,test,sizeof(test),1,&empty,&i,&n)==VA_PROFILE && empty.position==0);
         p.extensions_2=ace_v2;
-        p.extensions_hi=lkgs;
+        p.extensions_1=lkgs;
         p.reserved=1;
         CHECK(va_step(p,test,sizeof(test),1,&empty,&i,&n)==VA_PROFILE && empty.position==0);
         p.reserved=0;
@@ -3826,7 +3826,7 @@ int main(int argc, char **argv) {
         va_x86_padlock_info feature={0};
         p.extensions=ace2;
         CHECK(va_step(p,ctr,sizeof(ctr),1,&empty,&i,&n)==VA_OK && i.available);
-        CHECK(i.profile.extensions_hi==lkgs && i.profile.extensions_2==ace_v2);
+        CHECK(i.profile.extensions_1==lkgs && i.profile.extensions_2==ace_v2);
         CHECK(va_x86_padlock_query(&i,&feature)==VA_OK && feature.extension==ace2);
         i.profile.reserved=1;
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_PROFILE);
@@ -3835,10 +3835,10 @@ int main(int argc, char **argv) {
             va_cursor at={0};
             at.ip=UINT64_C(0x10000fff0);
             p.extensions=profiles[k];
-            p.extensions_hi=k%2 ? lkgs : 0;
+            p.extensions_1=k%2 ? lkgs : 0;
             CHECK(va_step(p,begin,sizeof(begin),1,&at,&i,&n)==VA_OK);
             CHECK(i.profile.reserved==0 && i.profile.extensions==p.extensions && !strcmp(i.mnemonic,"xbegin"));
-            CHECK(i.profile.extensions_hi==p.extensions_hi);
+            CHECK(i.profile.extensions_1==p.extensions_1);
             CHECK(i.flow==VA_CONDITIONAL && i.operands[0].kind==VA_TARGET &&
                   i.operands[0].value==UINT64_C(0x100010005));
             CHECK(i.available==!!(p.extensions&rtm));
@@ -3995,13 +3995,13 @@ int main(int argc, char **argv) {
             CHECK(va_x86_select(p,wide,args,2,0,&made)==VA_UNSUPPORTED);
             CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\xf3\x0f\x1f\xd8",4));
             legacy.mode=32;
-            legacy.extensions_hi=UINT64_C(1)<<44;
+            legacy.extensions_1=UINT64_C(1)<<44;
             CHECK(va_x86_select(legacy,cyrix,NULL,0,0,&made)==VA_OK);
             cyrix.len=5;
             CHECK(va_x86_select(legacy,cyrix,NULL,0,0,&made)==VA_UNSUPPORTED);
             CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==2 && !memcmp(out,"\xde\xda",2));
         }
-        p.extensions_hi |= UINT64_C(1)<<47;
+        p.extensions_1 |= UINT64_C(1)<<47;
         CHECK(va_x86_reserved_nop(p,0x1f,&dst,&src,&made)==VA_OK);
         CHECK(va_x86_reserved_nop(p,0x17,&dst,&src,&made)==VA_OPERAND);
         CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==3 && !memcmp(out,"\x0f\x1f\xd8",3));

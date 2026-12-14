@@ -6,7 +6,7 @@ The [implementation](src/cpuid/vector.rs) uses the same form selectors as the de
 
 ## Profile behavior
 
-An `AVX10` profile enables the converged AVX-512 families and VEX mask operations, including the AVX-512 part of promoted KMOV. GFNI, VAES, VPCLMULQDQ and APX remain separately selectable. AVX512ER, AVX512PF, 4VNNIW, 4FMAPS and VP2INTERSECT have no such alternative. See [Intel's AVX10 enumeration](https://cdrdv2-public.intel.com/855340/361050-004-intel-avx10.2-spec.pdf#page=20). When testing older feature combinations in isolation, start from `Profile::new` or explicitly remove `AVX10` from `extensions_hi`. The generic profile keeps it enabled.
+An `AVX10` profile enables the converged AVX-512 families and VEX mask operations, including the AVX-512 part of promoted KMOV. GFNI, VAES, VPCLMULQDQ and APX remain separately selectable. AVX512ER, AVX512PF, 4VNNIW, 4FMAPS and VP2INTERSECT have no such alternative. See [Intel's AVX10 enumeration](https://cdrdv2-public.intel.com/855340/361050-004-intel-avx10.2-spec.pdf#page=20). When testing older feature combinations in isolation, start from `Profile::new` or explicitly remove `AVX10` from `extensions_1`. The generic profile keeps it enabled.
 
 The [AVX10 additions](AVX-CENSUS.md) have separate controls. For example, a subset of version 2 permits AVX10_V1_AUX as an independent alternative. BMM and VPMLDSABFLYDQ require both the AVX10 enable bit and the corresponding subleaf feature. AMX row operations shared with ACE accept either AMX_AVX512 or ACE with the required version. The direct columns include mirrored AMX fields when the pinned descriptions supply them. Newer proposals in these files may differ from shipped silicon.
 

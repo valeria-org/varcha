@@ -130,7 +130,7 @@ fn component_availability_and_nominal_uses() {
             let p = Profile::new(Target::X86, mode)
                 .with_options(options)
                 .with_extensions(ext | feature)
-                .with_extensions_hi(hi);
+                .with_extensions_1(hi);
             for (mr, mem) in [(0x20, ReadWrite), (0x28, Read)] {
                 let raw = [0x0f, 0xae, mr];
                 let (mut i, _) = decode_fields(p, &raw, 0, true).unwrap();

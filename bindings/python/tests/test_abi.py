@@ -7,18 +7,18 @@ import unittest
 from unittest.mock import Mock, patch
 
 from varcha import (Decoder, Profile, Status, Target, VarchaError, abi_version,
-                    decode, instruction_size, profile_extensions, profile_extensions_hi,
+                    decode, instruction_size, profile_extensions, profile_extensions_1,
                     profile_extensions_2, presets, x86_select)
 from varcha import _abi as abi
 
 
 class ProfileAbiTests(unittest.TestCase):
     def test_native_layout_and_version(self):
-        self.assertEqual(abi_version(), 5)
+        self.assertEqual(abi_version(), 6)
         self.assertEqual(instruction_size(), C.sizeof(abi.Instruction))
         self.assertEqual(C.sizeof(abi.Profile), 40)
         self.assertEqual([getattr(abi.Profile, key).offset for key in
-                          ("target", "reserved", "mode", "options", "extensions", "extensions_hi",
+                          ("target", "reserved", "mode", "options", "extensions", "extensions_1",
                            "extensions_2")], [0, 2, 4, 8, 16, 24, 32])
         self.assertEqual(abi.X86D3NowInfo.selector.offset, 8)
         self.assertEqual(abi.X86PadLockInfo.operation.offset, 8)
@@ -27,16 +27,16 @@ class ProfileAbiTests(unittest.TestCase):
             self.assertEqual(abi.lib().va_default(target, raw), Status.OK)
             self.assertEqual(raw.reserved, 0)
             self.assertEqual(raw.extensions, Profile.default(target).extensions)
-            self.assertEqual(raw.extensions_hi, Profile.default(target).extensions_hi)
+            self.assertEqual(raw.extensions_1, Profile.default(target).extensions_1)
             self.assertEqual(raw.extensions_2, Profile.default(target).extensions_2)
 
     def test_reject_stale_abi_before_calling_any_other_function(self):
-        # Earlier releases had different profile layouts or exported target sets.
-        for version in (1, 2, 3, 4):
+        # Earlier releases had different profile layouts, exported target sets or names.
+        for version in (1, 2, 3, 4, 5):
             stale = Mock()
             stale.va_version.return_value = version
             with patch.object(abi.C, "CDLL", return_value=stale):
-                with self.assertRaisesRegex(ImportError, f"Expected 5, got {version}"):
+                with self.assertRaisesRegex(ImportError, f"Expected 6, got {version}"):
                     abi.lib.__wrapped__()  # fresh load without changing the cache
             stale.va_instruction_size.assert_not_called()
             stale.va_default.assert_not_called()
@@ -60,7 +60,7 @@ class ProfileAbiTests(unittest.TestCase):
                 size.assert_not_called()
 
     def test_incomplete_matching_version_reports_override(self):
-        # An older ABI 5 preview can have the correct instruction layout.
+        # An older ABI 6 preview can have the correct instruction layout.
         dll = SimpleNamespace(**dict.fromkeys(abi.REQUIRED_SYMBOLS, object()))
         dll.va_version = Mock(return_value=abi.ABI_VERSION)
         dll.va_instruction_size = Mock(return_value=C.sizeof(abi.Instruction))
@@ -70,7 +70,7 @@ class ProfileAbiTests(unittest.TestCase):
             with patch.object(abi.C, "CDLL", return_value=dll):
                 with self.assertRaises(ImportError) as caught:
                     abi.lib.__wrapped__()
-        for part in ("ABI 5", path, "va_exact", "va_check_item", "va_arm_select",
+        for part in ("ABI 6", path, "va_exact", "va_check_item", "va_arm_select",
                      "va_x86_scan_fields", "VARCHA_LIBRARY"):
             self.assertIn(part, str(caught.exception))
         dll.va_instruction_size.assert_not_called()
@@ -129,22 +129,22 @@ class ProfileAbiTests(unittest.TestCase):
                     decode(replace(p, mode=64), b"\x90")
                 self.assertEqual(err.exception.status, Status.PROFILE)
         self.assertEqual(Profile.named(Target.X86, "x86-16-early").extensions_2, sum(early))
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         self.assertEqual(high["lkgs"], 1)
         self.assertNotIn("lkgs", profile_extensions(Target.X86))
-        self.assertEqual(profile_extensions_hi(Target.ARM), {})
+        self.assertEqual(profile_extensions_1(Target.ARM), {})
         self.assertEqual(profile_extensions_2(Target.ARM), {})
-        self.assertEqual(Profile(Target.X86, 64).extensions_hi, 0)
+        self.assertEqual(Profile(Target.X86, 64).extensions_1, 0)
         for name, preset in presets(Target.X86).items():
             if name == "x86-knc":
-                self.assertEqual(preset.extensions_hi, high["knc"])
+                self.assertEqual(preset.extensions_1, high["knc"])
             else:
-                self.assertEqual(preset.extensions_hi & high["lkgs"], 1)
-                self.assertEqual(preset.extensions_hi & high["knc"], 0)
+                self.assertEqual(preset.extensions_1 & high["lkgs"], 1)
+                self.assertEqual(preset.extensions_1 & high["knc"], 0)
         for lo, hi in ((0, 0), (0, 1), (1, 0), (1, 1)):
-            p = Profile(Target.X86, 64, extensions=lo, extensions_hi=hi)
+            p = Profile(Target.X86, 64, extensions=lo, extensions_1=hi)
             raw = p._raw()
-            self.assertEqual((raw.extensions, raw.extensions_hi), (lo, hi))
+            self.assertEqual((raw.extensions, raw.extensions_1), (lo, hi))
             i = decode(p, b"\x90")
             self.assertEqual(i.profile, p)
             self.assertEqual(i.encode(), b"\x90")
@@ -182,13 +182,13 @@ class ProfileAbiTests(unittest.TestCase):
             with self.assertRaises(OverflowError):
                 decode(replace(p, extensions=value), b"\x90")
             with self.assertRaises(OverflowError):
-                decode(replace(p, extensions_hi=value), b"\x90")
+                decode(replace(p, extensions_1=value), b"\x90")
             with self.assertRaises(OverflowError):
                 decode(replace(p, extensions_2=value), b"\x90")
         for profile in (replace(p, extensions=1 << 63),
                         replace(p, extensions_2=1 << 63),
                         replace(Profile.default(Target.ARM), extensions_2=1),
-                        replace(Profile.default(Target.ARM), extensions_hi=1),
+                        replace(Profile.default(Target.ARM), extensions_1=1),
                         replace(Profile.default(Target.ARM), extensions=1 << 63)):
             with self.assertRaises(VarchaError) as caught:
                 decode(profile, b"\x00")

@@ -48,7 +48,7 @@ class FpConversion(unittest.TestCase):
         required = self.features["fhm"]
         s = item.arm_fp_conversion()
         self.assertFalse(s.status.available)
-        self.assertEqual(s.status.feature, required)
+        self.assertEqual(s.status.options, required)
         self.assertEqual(s.status.fpsr_may_set, S.IOC | S.IDC | S.OFC | S.UFC | S.IXC)
         self.assertTrue(s.accumulator)
         self.assertEqual((s.indexed_lane, s.source_start, s.registers.vector_read), (7, 4, 7))
@@ -66,7 +66,7 @@ class FpConversion(unittest.TestCase):
         odd = v.decode(self.base, bytes.fromhex("2068617e")).arm_fp_conversion()
         self.assertEqual((odd.rounding, odd.status.merge_operand), (R.ODD, 0))
         ranged = v.decode(self.base, bytes.fromhex("20e8212e")).arm_fp_conversion()
-        self.assertEqual((ranged.integer_limit, ranged.status.feature), (32, self.features["frintts"]))
+        self.assertEqual((ranged.integer_limit, ranged.status.options), (32, self.features["frintts"]))
 
     def test_rejections(self):
         item = v.decode(self.base, bytes.fromhex("2078214e"))

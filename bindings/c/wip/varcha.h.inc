@@ -1044,7 +1044,7 @@ int32_t va_arm_predicate_with_state(const va_instruction *view,uint64_t it,uint6
 /* One complete IT, VPT or VPST group with 1..4 members. No partial writes. */
 int32_t va_arm_predicate_encode_group(const va_instruction *views,size_t count,uint64_t ip,
                                       uint8_t *out,size_t cap,size_t *needed);
-/* CDEv1 uses profile.extensions_hi bits 8..15 for p0..p7. The operands
+/* CDEv1 uses profile.extensions_1 bits 8..15 for p0..p7. The operands
  * are index(cp), destination, class_id-1 register sources and imm(selector).
  * A pair destination encodes the low register only. Its high register is
  * implicit in the GPR masks. The S masks track S0..S31, including D/Q aliases. */

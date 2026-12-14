@@ -10,7 +10,7 @@ const LIBLISA: &str = "backends/x86/FLAGS.md";
 /// libLISA profiles refer to its QEMU/KVM observer, with no stepping or
 /// microcode guarantee. See backends/x86/FLAGS.md for the evidence limits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CpuProfile {
+pub enum CpuModel {
     /// No model. Queries return the architectural rule and no observation.
     Architectural,
     /// libLISA's Intel Core i9-13900 P-core target (`i9-13900-p.json`).
@@ -70,7 +70,7 @@ pub struct OverflowXor {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Refinement {
     /// The model the observation belongs to.
-    pub profile: CpuProfile,
+    pub profile: CpuModel,
     /// When the observation applies.
     pub guard: Guard,
     /// Undefined flags observed as set, at RFLAGS bit positions.
@@ -178,16 +178,16 @@ impl Refinement {
     fn product(&mut self, inputs: FlagInputs) {
         self.source = PRODUCT_SOURCE;
         match self.profile {
-            CpuProfile::Ryzen3900X | CpuProfile::Ryzen7700X => {
+            CpuModel::Ryzen3900X | CpuModel::Ryzen7700X => {
                 self.preserve(SF | ZF | AF | PF, inputs);
             }
-            CpuProfile::Intel13900P
-            | CpuProfile::Intel13900E
-            | CpuProfile::XeonSilver4110
-            | CpuProfile::Intel9600KFHypervisor => {
+            CpuModel::Intel13900P
+            | CpuModel::Intel13900E
+            | CpuModel::XeonSilver4110
+            | CpuModel::Intel9600KFHypervisor => {
                 let derived = SF
                     | PF
-                    | if self.profile == CpuProfile::Intel13900E {
+                    | if self.profile == CpuModel::Intel13900E {
                         ZF
                     } else {
                         0
@@ -210,7 +210,7 @@ impl Refinement {
                     self.from_product = derived;
                 }
             }
-            CpuProfile::Architectural => (),
+            CpuModel::Architectural => (),
         }
     }
 }
@@ -401,13 +401,13 @@ fn direct_memory(
 // Double-shift OF depends on the sign change at either the first
 // or final one-bit step. Return separate masks for the two inputs.
 fn double_shift_masks(
-    profile: CpuProfile,
+    profile: CpuModel,
     op: u16,
     width: u8,
     count: u8,
     direct_memory: bool,
 ) -> Option<(u64, u64)> {
-    use CpuProfile::*;
+    use CpuModel::*;
     if count < 2 || count >= width {
         return None;
     }
@@ -444,7 +444,7 @@ fn double_shift_masks(
 /// evidence. See `backends/x86/FLAGS.md`.
 pub fn double_shift_overflow(
     i: &Instruction<'_>,
-    profile: CpuProfile,
+    profile: CpuModel,
     destination: u64,
     source: u64,
 ) -> Option<bool> {
@@ -458,7 +458,7 @@ pub fn double_shift_overflow(
 /// for SHLD by CL, defined or preserved OF, inconsistent or uncovered inputs.
 pub fn double_shift_overflow_cl(
     i: &Instruction<'_>,
-    profile: CpuProfile,
+    profile: CpuModel,
     destination: u64,
     source: u64,
     cl: u8,
@@ -468,7 +468,7 @@ pub fn double_shift_overflow_cl(
 
 fn double_overflow(
     i: &Instruction<'_>,
-    profile: CpuProfile,
+    profile: CpuModel,
     destination: u64,
     source: u64,
     cl: Option<u8>,
@@ -494,8 +494,8 @@ fn double_overflow(
             if rule.width == 32
                 && d != 1
                 && s != 1
-                && (profile == CpuProfile::Ryzen3900X
-                    || profile == CpuProfile::Intel13900P && (d >= 8 || s >= 8))
+                && (profile == CpuModel::Ryzen3900X
+                    || profile == CpuModel::Intel13900P && (d >= 8 || s >= 8))
             {
                 return None;
             }
@@ -582,8 +582,8 @@ fn double_address(i: &Instruction<'_>, src: u8, width: u8) -> Option<DoubleAddre
 
 // A CL shift can have a separate row for an ECX/RCX input, a REX prefix,
 // an address form or a self-shift. Require all overlapping computations.
-fn shrd_cl(profile: CpuProfile, addr: DoubleAddress, src: u8, width: u8) -> bool {
-    use CpuProfile::*;
+fn shrd_cl(profile: CpuModel, addr: DoubleAddress, src: u8, width: u8) -> bool {
+    use CpuModel::*;
     match addr {
         DoubleAddress::Register(d) => match profile {
             Ryzen3900X => width == 64 || d == 1 || src == 1 || d < 8 && src < 8,
@@ -629,7 +629,7 @@ fn double_observation(
     rule: &mut Refinement,
     ryzen: bool,
 ) -> Option<()> {
-    use CpuProfile::*;
+    use CpuModel::*;
     let op = forms::key(i.code);
     let w = rule.width;
     if !matches!(w, 32 | 64) || (i.code >> 10) & 15 != u32::from(forms::NONE) {
@@ -699,8 +699,8 @@ fn archive(i: &Instruction<'_>, inputs: FlagInputs, rule: &mut Refinement) -> Op
         return None;
     }
     let ryzen = match rule.profile {
-        CpuProfile::Ryzen3900X | CpuProfile::Ryzen7700X => true,
-        CpuProfile::Intel13900P | CpuProfile::Intel13900E | CpuProfile::XeonSilver4110 => false,
+        CpuModel::Ryzen3900X | CpuModel::Ryzen7700X => true,
+        CpuModel::Intel13900P | CpuModel::Intel13900E | CpuModel::XeonSilver4110 => false,
         _ => return None,
     };
     let w = rule.width;
@@ -760,7 +760,7 @@ fn archive(i: &Instruction<'_>, inputs: FlagInputs, rule: &mut Refinement) -> Op
             rule.preserve(OF | SF | AF | PF, inputs);
         }
         ((0x1bc, forms::NONE, "bsf") | (0x1bd, forms::NONE, "bsr"), [_, _])
-            if w != 8 && rule.profile == CpuProfile::Ryzen3900X =>
+            if w != 8 && rule.profile == CpuModel::Ryzen3900X =>
         {
             rule.preserve(STATUS & !ZF, inputs);
         }
@@ -774,7 +774,7 @@ fn archive(i: &Instruction<'_>, inputs: FlagInputs, rule: &mut Refinement) -> Op
                 let dst = register_with_high_byte(rm, w)?;
                 if dst == 0
                     || w != 8 && dst == 2
-                    || rule.profile == CpuProfile::Ryzen7700X && w == 64 && group == 6
+                    || rule.profile == CpuModel::Ryzen7700X && w == 64 && group == 6
                 {
                     return None;
                 }
@@ -809,7 +809,7 @@ fn archive(i: &Instruction<'_>, inputs: FlagInputs, rule: &mut Refinement) -> Op
             | (0x84 | 0x85, forms::NONE, "test"),
             [_, _],
         ) if memory && (op & 1 == 0) == (w == 8) => {
-            if rule.profile == CpuProfile::Ryzen7700X && w == 64 && op == 0x09 {
+            if rule.profile == CpuModel::Ryzen7700X && w == 64 && op == 0x09 {
                 return None;
             }
             rule.cleared = AF;
@@ -827,12 +827,12 @@ fn register_shift(i: &Instruction<'_>, group: u32, rule: &Refinement) -> Option<
     let dst = register_with_high_byte(i.operands[0], w)?;
     if i.operands[1] == Register::CL.operand() {
         let gap = match rule.profile {
-            CpuProfile::Ryzen7700X => match w {
+            CpuModel::Ryzen7700X => match w {
                 32 => group == 5 && dst == 1 || group == 7 && dst >= 8,
                 64 => group == 7 || dst == 1,
                 _ => false,
             },
-            CpuProfile::XeonSilver4110 => match w {
+            CpuModel::XeonSilver4110 => match w {
                 // AL..BL lack a computation for SHL and its alias.
                 // The separate high-byte rows do have one.
                 8 => matches!(group, 4 | 6) && matches!(i.operands[0], Operand::Reg(1..=4)),
@@ -857,12 +857,12 @@ fn memory_shift(i: &Instruction<'_>, m: Memory, group: u32, rule: &Refinement) -
     if direct && count == Register::CL.operand() {
         let extended = register(Operand::Reg(m.base), 64)? >= 8;
         let gap = match rule.profile {
-            CpuProfile::Ryzen7700X => match rule.width {
+            CpuModel::Ryzen7700X => match rule.width {
                 8 => group == 7 && !extended || group == 5 && extended,
                 64 => matches!(group, 4 | 6),
                 _ => false,
             },
-            CpuProfile::XeonSilver4110 => match rule.width {
+            CpuModel::XeonSilver4110 => match rule.width {
                 8 => group != 7 && extended,
                 32 => matches!(group, 4 | 6) || group == 7 && !extended || group == 5 && extended,
                 64 => group != 5,
@@ -908,7 +908,7 @@ fn shift_overflow(
     let alias = cl.filter(|_| register(i.operands[0], rule.width) == Some(1));
     let first = matches!(
         rule.profile,
-        CpuProfile::Intel13900P | CpuProfile::XeonSilver4110
+        CpuModel::Intel13900P | CpuModel::XeonSilver4110
     );
     // The final step beyond the width has two zero inputs. At exactly
     // eight shifts the last outgoing bit is still data-dependent.
@@ -953,7 +953,7 @@ fn rotate(
     inputs: FlagInputs,
 ) -> Option<()> {
     let w = rule.width;
-    if i.modifiers != 0 || rule.profile == CpuProfile::Intel9600KFHypervisor {
+    if i.modifiers != 0 || rule.profile == CpuModel::Intel9600KFHypervisor {
         return None;
     }
     let variable = i.operands[1] == Register::CL.operand();
@@ -963,7 +963,7 @@ fn rotate(
             // The 7700X row for RCR m32,CL with extended bases lacks
             // an OF computation. Its low-base counterpart is complete.
             if variable
-                && rule.profile == CpuProfile::Ryzen7700X
+                && rule.profile == CpuModel::Ryzen7700X
                 && group == 3
                 && w == 32
                 && direct_base(m, 32)? >= 8
@@ -988,8 +988,8 @@ fn rotate(
     if variable && dst.is_some() {
         // Missing RCX rows and the incomplete RCR r64,CL row on the
         // 7700X must remain distinct. RCR RCX,CL has a complete row.
-        if rule.profile == CpuProfile::Ryzen7700X && w == 64 && (dst == Some(1)) != (group == 3)
-            || rule.profile == CpuProfile::Intel13900E
+        if rule.profile == CpuModel::Ryzen7700X && w == 64 && (dst == Some(1)) != (group == 3)
+            || rule.profile == CpuModel::Intel13900E
                 && group == 3
                 && w == 8
                 && matches!(low, Some(0..=3))
@@ -1001,7 +1001,7 @@ fn rotate(
     let through_carry = group >= 2;
     let first = matches!(
         rule.profile,
-        CpuProfile::Intel13900P | CpuProfile::XeonSilver4110
+        CpuModel::Intel13900P | CpuModel::XeonSilver4110
     );
     if first && !through_carry && !variable && dst.is_some() {
         // Only register ROL/ROR immediates preserve OF in these models.
@@ -1040,11 +1040,11 @@ fn rotate(
 
 fn observation(
     i: &Instruction<'_>,
-    profile: CpuProfile,
+    profile: CpuModel,
     inputs: FlagInputs,
     undefined: u32,
 ) -> Option<Refinement> {
-    if profile == CpuProfile::Architectural
+    if profile == CpuModel::Architectural
         || !i.available
         || i.profile.target != Target::X86
         || i.profile.mode != 64
@@ -1053,7 +1053,7 @@ fn observation(
     {
         return None;
     }
-    let local = profile == CpuProfile::Intel9600KFHypervisor;
+    let local = profile == CpuModel::Intel9600KFHypervisor;
     let covered = if local {
         local_sample(i)
     } else {
@@ -1108,7 +1108,7 @@ fn observation(
                     mask: if w == 64 { 63 } else { 31 },
                 };
             }
-            if matches!(profile, CpuProfile::Ryzen3900X | CpuProfile::Ryzen7700X) {
+            if matches!(profile, CpuModel::Ryzen3900X | CpuModel::Ryzen7700X) {
                 rule.set = AF;
             } else {
                 rule.cleared = AF;
@@ -1153,7 +1153,7 @@ fn observation(
             "and" | "or" | "xor" | "test",
             [a @ Operand::Reg(_), b @ Operand::Reg(_)],
         ) if rm(a, w) && rm(b, w) => {
-            if profile == CpuProfile::Ryzen7700X && w == 64 && op == 0x0b {
+            if profile == CpuModel::Ryzen7700X && w == 64 && op == 0x0b {
                 return None;
             }
             let (rm, reg) = if matches!(op, 0x0a | 0x0b | 0x22 | 0x23 | 0x32 | 0x33) {
@@ -1190,7 +1190,7 @@ fn observation(
 
 /// Return the architecture and, separately, any measured rule for this model
 /// and form. Concrete inputs never change the architectural undefined mask.
-pub fn flags_with(i: &Instruction<'_>, profile: CpuProfile, inputs: FlagInputs) -> ProfiledFlags {
+pub fn flags_with(i: &Instruction<'_>, profile: CpuModel, inputs: FlagInputs) -> ProfiledFlags {
     let architectural = flags(i, inputs.cl);
     ProfiledFlags {
         architectural,
@@ -1199,7 +1199,7 @@ pub fn flags_with(i: &Instruction<'_>, profile: CpuProfile, inputs: FlagInputs) 
 }
 
 /// A missing CL keeps the shift guard. A masked zero count has no observation.
-pub fn flags_for(i: &Instruction<'_>, profile: CpuProfile, cl: Option<u8>) -> ProfiledFlags {
+pub fn flags_for(i: &Instruction<'_>, profile: CpuModel, cl: Option<u8>) -> ProfiledFlags {
     flags_with(
         i,
         profile,

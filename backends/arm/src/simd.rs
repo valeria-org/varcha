@@ -171,7 +171,7 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     effects(i)?;
     // FEAT_FPRCVT conversions between SIMD&FP registers of different widths
     // share the scalar FP encoding class but not its streaming legality.
-    if scalar::status(i).is_some_and(|s| s.feature & FPRCVT != 0) {
+    if scalar::status(i).is_some_and(|s| s.options & FPRCVT != 0) {
         return None;
     }
     if scalar::info(i).is_some() || a64::fp_transfer(i) && !a64::fp_structure(i.code) {

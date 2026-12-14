@@ -11,7 +11,7 @@ use varcha_arm::{
 };
 use varcha_core::{Flow, Instruction, Profile, State};
 
-const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 const SIZES: [u32; 8] = [0, 1, 2, 3, 4, 5, 17, 19];
 const IP: u64 = 0x2000;
 fn bytes(w: u32, big: bool) -> [u8; 4] {

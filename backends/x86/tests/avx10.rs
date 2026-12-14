@@ -98,7 +98,7 @@ fn assignments_and_dependencies() {
         } else {
             base.with_options(MOVRS)
         };
-        let p = ext.with_extensions_hi(AVX10);
+        let p = ext.with_extensions_1(AVX10);
         let (i, _) = decode_fields(p, raw, 0, true).unwrap();
         assert_eq!(
             (i.mnemonic, i.bytes, i.available, width(&i)),
@@ -116,7 +116,7 @@ fn assignments_and_dependencies() {
         }
         #[cfg(feature = "encode")]
         rebuilt(&i);
-        for off in [ext, base.with_extensions_hi(AVX10)] {
+        for off in [ext, base.with_extensions_1(AVX10)] {
             let (j, _) = decode_fields(off, raw, 0, true).unwrap();
             assert!(!j.available);
             assert_eq!(j.code, i.code);

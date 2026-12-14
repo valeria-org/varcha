@@ -315,7 +315,7 @@ impl Display for FixedName {
         const SEGMENT: [&str; 6] = ["ES", "CS", "SS", "DS", "FS", "GS"];
         let index = usize::from(r.index() & 7);
         match RegisterClass::of(r) {
-            Some(RegisterClass::Gpr8) if r.high_byte() => {
+            Some(RegisterClass::Gpr8) if r.is_high8() => {
                 write!(f, "{}H", &BYTE[index][..1])
             }
             Some(RegisterClass::Gpr8) => f.write_str(BYTE[index]),

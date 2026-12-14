@@ -374,7 +374,7 @@ impl Kind {
             }
             Transfer => load::brief_name(w),
             FpTransfer => transfer::name(w),
-            Integer => integer::selected(w).name(),
+            Integer => integer::selected(w).mnemonic(),
             FpScalar => float::name(w),
             Simd => simd::name(w),
             Scalable => crate::sve::name(w),
@@ -485,8 +485,8 @@ impl Head {
             Add | Shift => {
                 let logical = kind == Shift && w >> 24 & 1 == 0;
                 if logical && op == 3 {
-                    i.effects.written = N | Z;
-                    i.effects.cleared = C | V;
+                    i.effects.written = NF | ZF;
+                    i.effects.cleared = CF | VF;
                 } else if !logical && op & 1 != 0 {
                     i.effects.written = NZCV;
                 }
@@ -494,8 +494,8 @@ impl Head {
             }
             Mask => {
                 if op == 3 {
-                    i.effects.written = N | Z;
-                    i.effects.cleared = C | V;
+                    i.effects.written = NF | ZF;
+                    i.effects.cleared = CF | VF;
                 }
                 (2, 1)
             }
@@ -504,7 +504,7 @@ impl Head {
             Move => (u8::from(op == 3), 1),
             Triple => {
                 if w >> 21 & 7 == 0 {
-                    i.effects.read = C;
+                    i.effects.read = CF;
                     if op & 1 != 0 {
                         i.effects.written = NZCV
                     }

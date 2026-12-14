@@ -317,7 +317,7 @@ pub(crate) fn variants(base: Instruction<'static>) -> Vec<Instruction<'static>> 
 pub(crate) fn dialects(mode: u32) -> Vec<Profile> {
     let mut base = DEFAULT;
     base.mode = mode;
-    let hi = |p: Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+    let hi = |p: Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
     let mut out = std::vec![
         base,
         hi(base, MPX),

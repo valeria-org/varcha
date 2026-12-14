@@ -9,9 +9,9 @@ from varcha import _abi
 
 class CdeTests(unittest.TestCase):
     def setUp(self):
-        self.features = v.profile_extensions_hi(v.Target.ARM)
+        self.features = v.profile_extensions_1(v.Target.ARM)
         self.p = replace(v.Profile.named(v.Target.ARM, "t32-mve"),
-                         extensions_hi=self.features["cdecp0"] | self.features["cdecp7"])
+                         extensions_1=self.features["cdecp0"] | self.features["cdecp7"])
 
     def test_examples(self):
         self.assertEqual(ctypes.sizeof(_abi.ArmCdeInfo), 24)
@@ -73,7 +73,7 @@ class CdeTests(unittest.TestCase):
         self.assertEqual((f.mask_before, f.mask_after), (8, 0))
         self.assertEqual((f.s_read, f.s_written), (0xf000, 0xf000))
         self.assertEqual(i.arm_vector_effects().vector_read, 0xc0)
-        base = replace(v.Profile.named(v.Target.ARM, "t32-m"), extensions_hi=self.features["cdecp0"])
+        base = replace(v.Profile.named(v.Target.ARM, "t32-m"), extensions_1=self.features["cdecp0"])
         self.assertFalse(v.decode(base, i.encode()).available)
         with self.assertRaises(v.VarchaError) as err:
             v.arm_cde_make(base, code, *args)
@@ -82,9 +82,9 @@ class CdeTests(unittest.TestCase):
             v.arm_cde_make(self.p, code, *args, origin=v.Cursor(a=8))
         self.assertEqual(err.exception.status, v.Status.CONTEXT)
         for cp in range(8):
-            p = replace(base, extensions_hi=self.features[f"cdecp{cp}"])
+            p = replace(base, extensions_1=self.features[f"cdecp{cp}"])
             raw = bytes([0, 0xee, 0, cp])
             self.assertEqual(v.decode(p, raw).arm_cde_info().coprocessor, cp)
-            plain = v.decode(replace(p, extensions_hi=0), raw)
+            plain = v.decode(replace(p, extensions_1=0), raw)
             self.assertIsNone(plain.arm_cde_info())
             self.assertEqual(plain.arm_mcp_info().kind, v.ArmMcpKind.CDP)

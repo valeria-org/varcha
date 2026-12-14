@@ -44,7 +44,7 @@ fn both_directions_and_features() {
         seen.insert(bytes[..n].to_vec());
         assert!(
             f.build(
-                DEFAULT.with_extensions_hi(AVX10),
+                DEFAULT.with_extensions_1(AVX10),
                 &args,
                 EvexOptions::default()
             )

@@ -101,7 +101,7 @@ Use the preset `apple-m1-llvm` in any SDK or `varcha_arm::APPLE_M1_LLVM` in Rust
 | Group | Enabled in addition to A64 |
 |---|---|
 | Floating point and SIMD | FP16, RDM, DOTPROD, FCMA, FHM, JSCVT, FRINTTS |
-| Crypto and checksums | AES, PMULL, SHA1, SHA2, SHA512, SHA3, CRC32 |
+| Crypto and checksums | AES, PMULL, SHA1, SHA256, SHA512, SHA3, CRC32 |
 | Integer and memory | FLAGM, FLAGM2, PAUTH, LSE, LOR, LRCPC, LRCPC2 |
 | System extensions | SB, UAO, PAN, SSBS, DIT |
 

@@ -8,7 +8,7 @@ use varcha_core::{
 const P: Profile = THUMB.with_options(M_PROFILE | MVE);
 const FULL: Profile = THUMB
     .with_options(M_PROFILE | MVE | M_FP | FP16)
-    .with_extensions_hi(mve::FLOAT);
+    .with_extensions_1(mve::FLOAT);
 fn raw(p: Profile, w: u32) -> [u8; 4] {
     if p.options & BIG_ENDIAN != 0 {
         w.to_be_bytes()
@@ -142,7 +142,7 @@ fn predicate_distinctions() {
     }
     for w in [0xee731f60, 0xff160d58, 0xfe310f08] {
         let b = raw(FULL, w);
-        for p in [P, FULL.with_extensions_hi(0), FULL] {
+        for p in [P, FULL.with_extensions_1(0), FULL] {
             let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
             assert_eq!(i.available, p == FULL);
             assert!(mve::info(&i).unwrap().floating_point);
@@ -152,7 +152,7 @@ fn predicate_distinctions() {
             }
         }
     }
-    assert!(check_profile(P.with_extensions_hi(mve::FLOAT)).is_err());
+    assert!(check_profile(P.with_extensions_1(mve::FLOAT)).is_err());
     for w in [0xfe030f4d, 0xf00de801] {
         let b = raw(P, w);
         let i = decode(P, &b, 0, State::default(), true).unwrap().0;
@@ -200,9 +200,9 @@ fn masks_and_operand_edits() {
 
 #[test]
 fn core_register_ownership() {
-    let main = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+    let main = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
     assert_eq!(
-        check_profile(THUMB.with_extensions_hi(mve::MAIN)),
+        check_profile(THUMB.with_extensions_1(mve::MAIN)),
         Err(Error::Profile)
     );
     let names = [
@@ -223,7 +223,7 @@ fn core_register_ownership() {
             assert_eq!(i.available, p == P);
             assert_eq!(
                 i.effects.read,
-                Z | if shift == "uqrshll" { media::Q } else { 0 }
+                ZF | if shift == "uqrshll" { media::Q } else { 0 }
             );
             let x = mve::info(&i).unwrap();
             assert_eq!(x.gpr_written, 2 | if shift == "asrl" { 1 } else { 1 << 14 });
@@ -240,7 +240,7 @@ fn core_register_ownership() {
         let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
         assert_eq!(i.mnemonic, "csel");
         assert_eq!(i.operands(), [Reg(0), Reg(mve::ZR), Reg(0), Imm(3)]);
-        assert_eq!((i.effects.read, i.effects.reads), (C, 4));
+        assert_eq!((i.effects.read, i.effects.reads), (CF, 4));
         assert_eq!(decode(p, &b, 0, it, true), Err(Error::Context));
     }
     for w in [
@@ -328,7 +328,7 @@ fn vector_carry_status_and_rotations() {
         let b = raw(P, w);
         let x = decode(P, &b, 0, State::default(), true).unwrap().0;
         let y = decode(P, &b, 0, State { a: 0, b: 8 }, true).unwrap().0;
-        let c = C << 9;
+        let c = CF << 9;
         let all = vfp::FPSCR_NZCV;
         assert_eq!(x.effects.cleared, all & !c);
         assert_eq!(x.effects.written, c);

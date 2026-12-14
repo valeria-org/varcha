@@ -51,7 +51,7 @@ class TestMve(unittest.TestCase):
         flags = v.profile_options(v.Target.ARM)
         p = replace(self.p, options=self.p.options | flags["m-fp"] | flags["fp16"])
         self.assertFalse(v.decode(p, data).available)
-        p = replace(p, extensions_hi=v.profile_extensions_hi(v.Target.ARM)["mve-fp"])
+        p = replace(p, extensions_1=v.profile_extensions_1(v.Target.ARM)["mve-fp"])
         self.assertEqual(v.decode(p, data).encode(), data)
         i = v.decode(self.p, bytes.fromhex("03fe4d0f"))
         self.assertFalse(i.available)
@@ -61,7 +61,7 @@ class TestMve(unittest.TestCase):
 
     def test_selects_and_core_shifts(self):
         main = replace(self.p, options=self.p.options & ~v.profile_options(v.Target.ARM)["mve"],
-                       extensions_hi=v.profile_extensions_hi(v.Target.ARM)["v8.1m"])
+                       extensions_1=v.profile_extensions_1(v.Target.ARM)["v8.1m"])
         select = v.decode(main, bytes.fromhex("5fea3080"))
         self.assertEqual(select.format(), "csel r0, zr, r0, lo")
         self.assertEqual(select.arm_mve_info().gpr_read, 1)

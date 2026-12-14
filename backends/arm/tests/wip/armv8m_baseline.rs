@@ -4,11 +4,11 @@ use varcha_core::{Error, Profile, State};
 
 const BASE: Profile = THUMB
     .with_options(M_PROFILE)
-    .with_extensions_hi(thumb16::BASELINE);
-const SECURE: Profile = BASE.with_extensions_hi(thumb16::BASELINE | status::SECURITY);
+    .with_extensions_1(thumb16::BASELINE);
+const SECURE: Profile = BASE.with_extensions_1(thumb16::BASELINE | status::SECURITY);
 const MAIN: Profile = THUMB
     .with_options(M_PROFILE)
-    .with_extensions_hi(mve::MAIN | status::SECURITY);
+    .with_extensions_1(mve::MAIN | status::SECURITY);
 
 // LLVM MC 21.1.0, thumbv8m.base +8msecext. UDF.W uses thumbv8.1m.main
 // for the assembler cross-check (DDI0553B.v C2.4.259 T2 also permits Baseline).

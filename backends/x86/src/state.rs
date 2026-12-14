@@ -160,7 +160,7 @@ impl StateOp {
     }
 
     /// Canonical mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.recipe().0
     }
 
@@ -303,7 +303,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
         g,
         size,
         subop,
-        name: kind.name(),
+        name: kind.mnemonic(),
         slots: [Slot::Rm(size), Slot::Empty, Slot::Empty],
     })
 }

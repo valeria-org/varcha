@@ -13,7 +13,7 @@ fn profiles_and_transfer_widths() {
     for f in forms() {
         let i = f.example();
         assert!(ids.insert(i.code));
-        assert_eq!(i.mnemonic, f.name());
+        assert_eq!(i.mnemonic, f.mnemonic());
         assert_eq!(Form::of(&i), Some(f));
         assert!(i.available && i.bytes.is_empty());
         let meta = info(&i).unwrap();
@@ -21,7 +21,7 @@ fn profiles_and_transfer_widths() {
         assert_eq!(meta.elements, if f.pair() { 2 } else { 1 });
         assert_eq!(
             meta.order,
-            if f.name() == "ldap" {
+            if f.mnemonic() == "ldap" {
                 Order::Acquire
             } else if f.load() {
                 Order::AcquirePc
@@ -165,7 +165,7 @@ fn checked_registers_offsets_and_lanes() {
     assert_eq!(a.assemble(P, 0, &ops[..4]), Err(Error::Operand));
     for f in forms() {
         let mut i = f.example();
-        let Mem(ref mut m) = i.operands[if f.pair() || f.name().ends_with('1') {
+        let Mem(ref mut m) = i.operands[if f.pair() || f.mnemonic().ends_with('1') {
             2
         } else {
             1

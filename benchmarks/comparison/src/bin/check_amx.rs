@@ -30,7 +30,7 @@ impl Sweep {
         // Test the legacy AMX gates independently of the alternative ACE1 path.
         let p = DEFAULT
             .with_options(ALL_FEATURES | STRICT_ENCODING)
-            .with_extensions_hi(0)
+            .with_extensions_1(0)
             .with_extensions_2(0);
         let mut decoder = Decoder::new(64, raw, 0);
         let d = decoder.decode();

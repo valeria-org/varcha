@@ -141,7 +141,7 @@ fn non_temporal_and_contiguous() {
     assert_eq!(f.address, Address::VectorScalar);
     assert!(f.non_temporal);
     assert!(!f.first_fault && !f.ffr_read && !f.ffr_written);
-    assert_eq!(f.feature, SVE2);
+    assert_eq!(f.options, SVE2);
     assert_eq!(f.gpr_read, 16);
     assert_eq!(f.vector_read, 8);
     let disabled = decode(A64.with_options(SVE), nt.bytes, 0, State::default(), true)
@@ -158,7 +158,7 @@ fn non_temporal_and_contiguous() {
     assert_eq!(f.vector_read, 1 << 31 | 1);
     let cont = sve::info(&one(&[0x00, 0xe0, 0x00, 0xa4])).unwrap();
     assert!(cont.non_temporal);
-    assert_eq!(cont.feature, SVE);
+    assert_eq!(cont.options, SVE);
     assert_eq!(cont.address_bits, 0);
     assert_eq!(cont.transfer_bytes(512), cont.footprint(512));
     assert_eq!(cont.footprint(512), Some(64));

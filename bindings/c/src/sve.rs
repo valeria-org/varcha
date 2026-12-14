@@ -425,7 +425,7 @@ pub unsafe extern "C" fn va_arm_load_address(
 #[repr(C)]
 pub struct IntegerForm {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     conditional: u8,
     reserved: [u8; 3],
@@ -434,8 +434,8 @@ pub struct IntegerForm {
 impl From<e::arm::integer::Form> for IntegerForm {
     fn from(f: e::arm::integer::Form) -> Self {
         Self {
-            name: f.name().into(),
-            feature: f.feature(),
+            name: f.mnemonic().into(),
+            options: f.options(),
             code: f.code(),
             conditional: f.conditional() as u8,
             reserved: [0; 3],
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn va_arm_integer_from_code(code: u32, out: *mut IntegerFo
 #[repr(C)]
 pub struct CryptoForm {
     name: Name,
-    feature: u64,
+    options: u64,
     code: u32,
     reserved: u32,
 }
@@ -482,8 +482,8 @@ pub struct CryptoForm {
 impl From<e::arm::crypto::Op> for CryptoForm {
     fn from(op: e::arm::crypto::Op) -> Self {
         Self {
-            name: op.name().into(),
-            feature: op.feature(),
+            name: op.mnemonic().into(),
+            options: op.options(),
             code: op.code(e::arm::A64).unwrap_or_default(),
             reserved: 0,
         }
