@@ -650,33 +650,51 @@ fn prepare_in<'a>(
     redirects: bool,
 ) -> Result<Instruction<'a>> {
     let mut i = s.instruction().ok_or(Error::Invalid)?;
+    prepare_edit(engine, &s, &mut i, m, map, options, sorted, redirects)?;
+    Ok(i)
+}
+
+/// [prepare_in] on `i`, a copy of the instruction of `s`, in place. The
+/// passes edit one scratch copy, so the 300-byte record is not moved again
+/// through results and wrappers.
+#[allow(clippy::too_many_arguments)]
+fn prepare_edit<'a>(
+    engine: &impl Engine,
+    s: &Statement<'a>,
+    i: &mut Instruction<'a>,
+    m: Mapping,
+    map: &[Mapping],
+    options: Options<'_>,
+    sorted: Option<usize>,
+    redirects: bool,
+) -> Result<()> {
     if m.source.is_some() && m.group_len == 0 {
-        engine.moving(&i)?;
+        engine.moving(i)?;
     }
     if options.branches.relax() && m.group_len == 0 {
-        engine.shorten(&mut i);
+        engine.shorten(i);
     }
-    if m.widened && !promote(engine, &mut i, options.branches) {
+    if m.widened && !promote(engine, i, options.branches) {
         return Err(Error::Range);
     }
     // A narrow address space wraps. Its labels and moved targets take the
     // address after the wrap, as a branch's own IP arithmetic does.
     let mask = i.profile.next_ip(u64::MAX, 0);
-    if let Statement::Reference(_, index, label) = s {
+    if let &Statement::Reference(_, index, label) = s {
         let address = label_address(map, options.symbols, label, mask)?;
         let slot = i.operands.get_mut(index).ok_or(Error::Operand)?;
         match slot {
             Operand::Target(t) => *t = address,
             Operand::Mem(mem) if mem.target.is_some() => mem.target = Some(address),
-            _ => engine.bind_address(&mut i, index, address)?,
+            _ => engine.bind_address(i, index, address)?,
         }
     } else if m.source.is_some() {
         // An address materialized by ADR(P) or a PC-relative data load can
         // coincide with moved code by accident. Only explicit labels may
         // redirect that data, unless the engine lets PC-relative targets or
         // absolute data addresses follow moved instruction starts.
-        let control = engine.control_target(&i);
-        let data = engine.follows_data(&i);
+        let control = engine.control_target(i);
+        let data = engine.follows_data(i);
         for operand in &mut i.operands {
             match operand {
                 Operand::Target(target) if control => *target = moved(map, *target, sorted, mask)?,
@@ -688,10 +706,10 @@ fn prepare_in<'a>(
             }
         }
         if redirects {
-            follow_addresses(engine, &mut i, map, sorted, mask)?
+            follow_addresses(engine, i, map, sorted, mask)?
         }
     }
-    Ok(i)
+    Ok(())
 }
 
 /// Redirect the absolute data addresses of a moved instruction that the
@@ -718,59 +736,66 @@ fn follow_addresses(
     Ok(())
 }
 
-/// A prepared instruction: the stored statement when the pass changes
-/// nothing, or an edited copy. It lives only for one statement of a pass.
-#[allow(clippy::large_enum_variant)]
-enum Prepared<'s, 'a> {
-    Stored(&'s Instruction<'a>),
-    Edited(Instruction<'a>),
-}
-impl<'a> core::ops::Deref for Prepared<'_, 'a> {
-    type Target = Instruction<'a>;
-    fn deref(&self) -> &Instruction<'a> {
-        match self {
-            Self::Stored(i) => i,
-            Self::Edited(i) => i,
-        }
-    }
-}
-
-/// As [prepare_in], without copying an instruction the pass leaves
-/// unchanged. With `redirects`, a moved statement with an absolute data
-/// address the engine redirects is edited too. The check stays out of
-/// [prepared], which every statement of every pass calls.
-#[inline(always)]
-fn prepared_with<'s, 'a>(
+/// [prepare_edit] on a copy of the instruction of `s` in `scratch`, which
+/// the passes reuse for every edited statement.
+#[allow(clippy::too_many_arguments)]
+fn edited<'r, 'a>(
     engine: &impl Engine,
-    s: &'s Statement<'a>,
+    s: &Statement<'a>,
+    stored: &Instruction<'a>,
+    scratch: &'r mut Option<Instruction<'a>>,
     m: Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
     redirects: bool,
-) -> Result<Prepared<'s, 'a>> {
-    if redirects
-        && m.source.is_some()
-        && matches!(s, Statement::Instruction(i) if follows_address(engine, i))
-    {
-        return prepare_in(engine, *s, m, map, options, sorted, true).map(Prepared::Edited);
-    }
-    prepared(engine, s, m, map, options, sorted)
+) -> Result<&'r Instruction<'a>> {
+    let i = scratch.insert(*stored);
+    prepare_edit(engine, s, i, m, map, options, sorted, redirects)?;
+    Ok(i)
 }
 
-/// As [prepare_in] for a statement whose absolute data addresses do not move.
-fn prepared<'s, 'a>(
+/// As [prepare_in], without copying an instruction the pass leaves
+/// unchanged: the stored instruction, or the edited copy in `scratch`.
+/// With `redirects`, a moved statement with an absolute data address the
+/// engine redirects is edited too. The check stays out of [prepared],
+/// which every statement of every pass calls.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn prepared_with<'r, 'a>(
     engine: &impl Engine,
-    s: &'s Statement<'a>,
+    s: &'r Statement<'a>,
+    scratch: &'r mut Option<Instruction<'a>>,
     m: Mapping,
     map: &[Mapping],
     options: Options<'_>,
     sorted: Option<usize>,
-) -> Result<Prepared<'s, 'a>> {
+    redirects: bool,
+) -> Result<&'r Instruction<'a>> {
+    if redirects
+        && m.source.is_some()
+        && let Statement::Instruction(i) = s
+        && follows_address(engine, i)
+    {
+        return edited(engine, s, i, scratch, m, map, options, sorted, true);
+    }
+    prepared(engine, s, scratch, m, map, options, sorted)
+}
+
+/// As [prepare_in] for a statement whose absolute data addresses do not move.
+fn prepared<'r, 'a>(
+    engine: &impl Engine,
+    s: &'r Statement<'a>,
+    scratch: &'r mut Option<Instruction<'a>>,
+    m: Mapping,
+    map: &[Mapping],
+    options: Options<'_>,
+    sorted: Option<usize>,
+) -> Result<&'r Instruction<'a>> {
     let stored = match s {
         Statement::Instruction(i) => i,
-        Statement::Reference(..) => {
-            return prepare_in(engine, *s, m, map, options, sorted, false).map(Prepared::Edited);
+        Statement::Reference(i, ..) => {
+            return edited(engine, s, i, scratch, m, map, options, sorted, false);
         }
         _ => return Err(Error::Invalid),
     };
@@ -791,12 +816,12 @@ fn prepared<'s, 'a>(
             // copies the instruction.
             && (engine.control_target(stored) || engine.follows_data(stored))
     {
-        return prepare_in(engine, *s, m, map, options, sorted, false).map(Prepared::Edited);
+        return edited(engine, s, stored, scratch, m, map, options, sorted, false);
     }
     if m.source.is_some() && m.group_len == 0 {
         engine.moving(stored)?;
     }
-    Ok(Prepared::Stored(stored))
+    Ok(stored)
 }
 
 fn overlaps(a: u64, alen: usize, b: u64, blen: usize) -> bool {
@@ -1160,6 +1185,7 @@ pub fn layout_with(
         let mut changed = false;
         let mut pending = None;
         let mut candidate = None;
+        let mut scratch = None;
         for (n, s) in items(blocks) {
             if map[n].group_len != 0 {
                 if map[n].group_index == 0 {
@@ -1184,6 +1210,7 @@ pub fn layout_with(
             let i = prepared_with(
                 engine,
                 s,
+                &mut scratch,
                 map[n],
                 map,
                 options,
@@ -1191,11 +1218,11 @@ pub fn layout_with(
                 redirects,
             )
             .map_err(|e| problem(n, e))?;
-            let len = match emit_statement(engine, &i, map[n], map, &mut []) {
+            let len = match emit_statement(engine, i, map[n], map, &mut []) {
                 Err(Error::Capacity(len)) if len > 0 => len,
                 Err(reason @ (Error::Range | Error::Alignment)) => {
                     pending.get_or_insert(problem(n, reason));
-                    if (reason == Error::Range || engine.widens_alignment(&i))
+                    if (reason == Error::Range || engine.widens_alignment(i))
                         && options.branches != BranchPolicy::Exact
                         && candidate.is_none()
                     {
@@ -1285,6 +1312,7 @@ pub fn layout_with(
         if size > out.len() {
             return Err(problem(count, Error::Capacity(size)));
         }
+        let mut scratch = None;
         for (n, s) in items(blocks) {
             let m = map[n];
             if m.group_len != 0 {
@@ -1299,11 +1327,19 @@ pub fn layout_with(
                 Statement::Align { fill, .. } => dst.fill(*fill),
                 Statement::Bind(_) => (),
                 _ => {
-                    let i =
-                        prepared_with(engine, s, m, map, options, sorted.then_some(n), redirects)
-                            .map_err(|e| problem(n, e))?;
+                    let i = prepared_with(
+                        engine,
+                        s,
+                        &mut scratch,
+                        m,
+                        map,
+                        options,
+                        sorted.then_some(n),
+                        redirects,
+                    )
+                    .map_err(|e| problem(n, e))?;
                     let written =
-                        emit_statement(engine, &i, m, map, dst).map_err(|e| problem(n, e))?;
+                        emit_statement(engine, i, m, map, dst).map_err(|e| problem(n, e))?;
                     if written != m.len {
                         return Err(problem(n, Error::Invalid));
                     }

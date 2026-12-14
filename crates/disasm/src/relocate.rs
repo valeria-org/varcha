@@ -71,9 +71,15 @@ impl<'a> CodeBlock<'a> {
 
     /// Decode an x86 stream through packed records for relocation. Layout
     /// never reads effects, so each statement is the full decoder's record
-    /// without them. `count` numbers the statements for failures.
+    /// without them: `each` receives the record and the bytes from its
+    /// start, for `Inst::to_instruction`, which the caller expands where
+    /// the statement belongs. `count` numbers the statements for failures.
     #[cfg(feature = "x86")]
-    fn decode_x86(&self, mut keep: impl FnMut(Instruction<'a>), count: &mut usize) -> Outcome<()> {
+    fn decode_x86(
+        &self,
+        mut each: impl FnMut(usize, &x86::Inst, &'a [u8]),
+        count: &mut usize,
+    ) -> Outcome<()> {
         // Validate exactly as the general stream decoder does.
         self.decoder().map_err(|f| Failure {
             statement: *count,
@@ -91,7 +97,7 @@ impl<'a> CodeBlock<'a> {
                 reason,
             })?;
             let len = record.len();
-            keep(record.to_instruction(self.profile, rest));
+            each(*count, &record, rest);
             at += len;
             ip = self.profile.next_ip(ip, len as u64);
             *count += 1
@@ -131,17 +137,22 @@ impl<'a> CodeBlock<'a> {
             false
         };
         if packed {
+            // Each record is expanded straight into its slot: a copy of
+            // the 300-byte statement from the stack cost as much as the
+            // expansion.
             #[cfg(feature = "x86")]
-            {
-                let mut n = 0;
-                self.decode_x86(
-                    |i| {
-                        keep(n, i, slots);
-                        n += 1
-                    },
-                    &mut count,
-                )?
-            }
+            self.decode_x86(
+                |n, record, rest| {
+                    if let Some(slot) = slots.get_mut(n) {
+                        let i = expand(record, self.profile, rest, slot);
+                        // Every instruction of one stream has the same profile.
+                        if rejected.is_none() && layout::rejects(Some(i.profile), i, options) {
+                            rejected = Some(n);
+                        }
+                    }
+                },
+                &mut count,
+            )?
         } else {
             for result in self.decoder()? {
                 let i = result.map_err(|f| Failure {
@@ -165,6 +176,38 @@ impl<'a> CodeBlock<'a> {
         Ok((block, rejected))
     }
 }
+/// `record.to_instruction(profile, source)`, built in `slot` field by field
+/// as `Inst::to_instruction` builds it. Returning the 300-byte record and
+/// storing it in the slot cost a copy of each statement.
+#[cfg(feature = "x86")]
+#[inline(always)]
+fn expand<'s, 'a>(
+    record: &x86::Inst,
+    profile: Profile,
+    source: &'a [u8],
+    slot: &'s mut Statement<'a>,
+) -> &'s Instruction<'a> {
+    let bytes = &source[..source.len().min(record.len())];
+    let fresh = Instruction::new(
+        profile,
+        record.ip(),
+        bytes,
+        record.code(),
+        record.mnemonic(),
+    );
+    *slot = Statement::Instruction(fresh);
+    let Statement::Instruction(i) = slot else {
+        unreachable!("the slot was just set")
+    };
+    i.advance = record.len() as u64;
+    i.opcode_offset = record.opcode_offset();
+    i.operands = record.operands();
+    i.modifiers = record.modifiers();
+    i.flow = record.flow();
+    i.available = record.is_available();
+    i
+}
+
 /// The sizes of a successful [relocate], [relocate_with] or
 /// [relocate_with_pairs].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +310,14 @@ pub fn relocate_owned_with_pairs(
         #[cfg(feature = "x86")]
         if input.profile.target == Target::X86 {
             let mut count = start;
-            input.decode_x86(|i| data.push(Statement::Instruction(i)), &mut count)?;
+            input.decode_x86(
+                |_, record, rest| {
+                    data.push(Statement::Instruction(
+                        record.to_instruction(input.profile, rest),
+                    ))
+                },
+                &mut count,
+            )?;
             ranges.push((input.base, start..data.len()));
             continue;
         }
