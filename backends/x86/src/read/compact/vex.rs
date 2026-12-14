@@ -382,13 +382,30 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
 }
 
 /// Register ID of a vector register of class 0 (XMM), 1 (YMM) or 2 (ZMM),
-/// as `Register::field`.
+/// as `Register::field`, from `VREGS`.
 #[inline(always)]
 fn vreg(index: u8, class: u16) -> u64 {
-    const BASE: [u16; 4] = [133, 149, 197, 197];
-    let high = if class < 2 { u16::from(index & 16) } else { 0 };
-    u64::from(BASE[usize::from(class & 3)] + u16::from(index) + high)
+    debug_assert!(index < 32);
+    u64::from(VREGS[usize::from(class & 3)][usize::from(index & 31)])
 }
+
+/// Vector register IDs by class and index: the base of the class, and
+/// for XMM and YMM a second step of 16 above index 15.
+const VREGS: &[[u16; 32]; 4] = &{
+    const BASE: [u16; 4] = [133, 149, 197, 197];
+    let mut table = [[0; 32]; 4];
+    let mut class = 0;
+    while class < 4 {
+        let mut index = 0;
+        while index < 32 {
+            let high = if class < 2 { index & 16 } else { 0 };
+            table[class][index] = BASE[class] + (index + high) as u16;
+            index += 1;
+        }
+        class += 1;
+    }
+    table
+};
 
 impl Head {
     #[inline(always)]
@@ -476,21 +493,30 @@ impl Head {
                 size = 4 << ((self.code >> 12) & 1);
             }
             let tuple = if d & COMPRESSED != 0 { size } else { 1 };
-            let a = q.address::<true>(w, offset + 2, mr, u16::from(size) * 8, tuple, next_ip);
+            let a = q.table_address(w, offset + 2, mr, u16::from(size) * 8, tuple, next_ip);
             (0, a.mem, MEM, a.disp, a.pcrel, a.end)
         };
-        // Registers fill slots in operand order. Memory takes none.
-        let next = if kind == KIND_REG { 9 } else { 0 };
+        // Registers fill slots in operand order. Memory takes none. Each
+        // case places its registers with constant shifts.
+        let register = kind == KIND_REG;
         let (regs, kinds, imm) = match d & PATTERN {
             REG_RM => (reg | rm << 9, KIND_REG | kind << 3, 0),
-            RM_REG => (rm | reg << next, kind | KIND_REG << 3, 0),
+            RM_REG => (
+                if register { rm | reg << 9 } else { reg },
+                kind | KIND_REG << 3,
+                0,
+            ),
             REG_SRC_RM => (
                 reg | src << 9 | rm << 18,
                 KIND_REG | KIND_REG << 3 | kind << 6,
                 0,
             ),
             RM_SRC_REG => (
-                rm | src << next | reg << (next + 9),
+                if register {
+                    rm | src << 9 | reg << 18
+                } else {
+                    src | reg << 9
+                },
                 kind | KIND_REG << 3 | KIND_REG << 6,
                 0,
             ),

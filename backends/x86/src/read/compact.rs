@@ -896,7 +896,7 @@ struct Address {
 }
 
 impl Address {
-    #[inline(always)]
+    #[cfg(test)]
     fn new(
         base: u16,
         index: u16,
@@ -1001,7 +1001,7 @@ impl Rex {
         }
         let width = u16::from(SIZES[usize::from(tag) & 15]) * 8;
         let a = if LONG {
-            long_address(w, pos, mr, self.0, width, next_ip)
+            long_address(w, pos, mr, self.0, width, 1, next_ip)
         } else {
             legacy_address(w, pos, mr, width, addr16)
         };
@@ -1016,9 +1016,27 @@ impl Rex {
 }
 
 impl Fields64 {
-    /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
+    /// A memory ModRM.rm of 64-bit addressing from the address tables, as
+    /// `long_address` with these extension bits. `tuple` scales a
     /// compressed disp8.
     #[inline(always)]
+    pub(super) fn table_address(
+        self,
+        w: &[u8; 16],
+        pos: usize,
+        mr: u8,
+        width: u16,
+        tuple: u8,
+        next_ip: u64,
+    ) -> Address {
+        debug_assert!(self.x & !8 == 0 && self.b & !8 == 0);
+        let rex = (self.x >> 2) | (self.b >> 3);
+        long_address(w, pos, mr, rex, width, tuple, next_ip)
+    }
+
+    /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
+    /// compressed disp8.
+    #[cfg(test)]
     fn address<const LONG: bool>(
         self,
         w: &[u8; 16],
@@ -1115,10 +1133,12 @@ fn legacy_address(w: &[u8; 16], mut pos: usize, mr: u8, width: u16, addr16: bool
     }
 }
 
-/// A memory ModRM of 64-bit addressing in a plain long-mode record, from
-/// the `MODRM64` and `SIB64` tables with the REX byte's B and X bits. A
-/// RIP-relative displacement becomes the absolute target after the
-/// instruction. `pos` follows ModRM.
+/// A memory ModRM of 64-bit addressing in a long-mode record, from the
+/// `MODRM64` and `SIB64` tables with the B and X bits of `rex`, a REX
+/// byte or the same two bits of a vector prefix. A RIP-relative
+/// displacement becomes the absolute target after the instruction, and
+/// `tuple` scales a compressed disp8. `pos` follows ModRM.
+#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn long_address(
     w: &[u8; 16],
@@ -1126,6 +1146,7 @@ fn long_address(
     mr: u8,
     rex: u8,
     width: u16,
+    tuple: u8,
     next_ip: u64,
 ) -> Address {
     use crate::inst::words::WIDTH;
@@ -1137,7 +1158,11 @@ fn long_address(
         pos += 1;
     }
     let (disp, len, pcrel) = match e & KIND {
-        DISP8 => (little(w, pos, 1, true), 1, false),
+        DISP8 => (
+            (little(w, pos, 1, true) as i64 * i64::from(tuple)) as u64,
+            1,
+            false,
+        ),
         DISP32 => (little(w, pos, 4, true), 4, false),
         RELATIVE32 => (next_ip.wrapping_add(little(w, pos, 4, true)), 4, true),
         _ => (0, 0, false),
@@ -1888,7 +1913,14 @@ fn address_tables_match_the_address_rules() {
                     b: (rex & 1) << 3,
                 };
                 let a = fields.address::<true>(&w, pos, mr, 64, 1, 0x1234);
-                let t = long_address(&w, pos, mr, rex, 64, 0x1234);
+                let t = long_address(&w, pos, mr, rex, 64, 1, 0x1234);
+                assert_eq!(
+                    (a.mem, a.disp, a.pcrel, a.end),
+                    (t.mem, t.disp, t.pcrel, t.end),
+                    "{mr:02x} {sib:02x} {rex:02x}"
+                );
+                let a = fields.address::<true>(&w, pos, mr, 64, 8, 0x1234);
+                let t = fields.table_address(&w, pos, mr, 64, 8, 0x1234);
                 assert_eq!(
                     (a.mem, a.disp, a.pcrel, a.end),
                     (t.mem, t.disp, t.pcrel, t.end),
