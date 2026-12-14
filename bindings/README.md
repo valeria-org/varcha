@@ -30,7 +30,7 @@ The profile occupies 40 bytes. Use `va_default` or a named preset to initialize 
 
 A record stores its original location, opcode offset, operands and modifiers. For `VA_REG`, `value` carries a target-specific register ID. For `VA_SIGNED` it carries the two's complement bit pattern. `VA_MEM` uses base, index, width, scale and displacement. If `has_target` is set, `value` is the absolute data address. `VA_BYTES` borrows `data` and `len`. `VA_TARGET` carries an absolute address. Operand read and write masks refer to operand indices. Negative stack counts mean unknown.
 
-`va_x86_decode` fills an array of 48-byte `va_x86_inst` packed records. Each record holds every explicit operand and borrows neither the input nor the library state. Copy and store records freely. The layout is private to the library build, so read records with `va_x86_inst_header`, `va_x86_inst_operands` and `va_x86_inst_mnemonic`. For effects, formatting and encoding, `va_x86_inst_expand` produces a full `va_instruction`, optionally borrowing the original bytes. The cursor, stride and partial-result rules match `va_scan`. C++17 offers `decoder::decode_x86` and the `x86::header`, `x86::operands`, `x86::mnemonic` and `x86::expand` helpers. Python offers `Decoder.decode_x86()`, which returns `X86Inst` values. Their `operands`, `mnemonic` and `expand()` call the library on request.
+`va_x86_decode` fills an array of 48-byte `va_x86_inst` packed records. Each record holds every explicit operand and borrows neither the input nor the library state. Copy and store records freely. The layout is private to the library build, so read records with `va_x86_inst_header`, `va_x86_inst_operands` and `va_x86_inst_mnemonic`. For effects, formatting and encoding, `va_x86_inst_expand` produces a full `va_instruction`, optionally borrowing the original bytes. `va_x86_inst_usage(profile, &record, stack_bits, &info, out, capacity, &needed)` reports the uses of a packed record under the rules of `va_x86_usage` without expanding the common integer and SSE move forms. The profile must have the record's mode, and zero stack bits select the code width. C++17 offers `x86::usage(profile, record, info, uses)` and Python `X86Inst.usage(profile)`. The cursor, stride and partial-result rules match `va_scan`. C++17 offers `decoder::decode_x86` and the `x86::header`, `x86::operands`, `x86::mnemonic` and `x86::expand` helpers. Python offers `Decoder.decode_x86()`, which returns `X86Inst` values. Their `operands`, `mnemonic` and `expand()` call the library on request.
 
 `va_arm_decode` fills 32-byte `va_arm_inst` A64 records under the same rules. Read them with `va_arm_inst_header`, which includes the instruction word, `va_arm_inst_operands`, `va_arm_inst_mnemonic` and `va_arm_inst_expand`. The four words come from the library. A forged record returns `VA_INVALID`. C++17 offers `decoder::decode_arm` and the `arm::header`, `arm::operands`, `arm::mnemonic` and `arm::expand` helpers. Python offers `Decoder.decode_arm()` and `ArmInst`.
 
@@ -40,7 +40,7 @@ A record stores its original location, opcode offset, operands and modifiers. Fo
 
 Use [opcode-qualified selectors](../backends/x86/SCALAR-SELECT.md#opcode-qualified-selectors) for ambiguous encodings. For example, `x86::select(p, "reservednop_0f1f", {eax, ebx}, out, VA_X86_REPNE)` requests `F2 0F 1F D8`. The profile must permit that exact assignment. The dedicated `va_x86_reserved_nop` helper continues to require `force-reserved-nop`. Zero-operand `undoc_d9d7` and the seven related selectors use `cyrix-fpu` in legacy modes.
 
-The [alternate group encodings](../backends/x86/SCALAR-SELECT.md#alternate-immediate-and-shift-encodings) include `sal_r6`, `test_r1` and the eight legacy `_82` names. Pass `VA_X86_FULL_IMMEDIATE` to keep a shift count of one as a byte. `VA_X86_EVEX` is a 32-bit unsigned mask requiring EVEX on APX Group 2 rotates and shifts. It can be combined with `VA_X86_FULL_IMMEDIATE`. Other scalar operations reject this flag.
+The [alternate group encodings](../backends/x86/SCALAR-SELECT.md#alternate-immediate-and-shift-encodings) include `sal_r6`, `test_r1` and the eight legacy `_82` names. Pass `VA_X86_FULL_IMMEDIATE` to keep a shift count of one as a byte. `VA_X86_EVEX` is a 32-bit unsigned mask that requires an APX EVEX encoding, like the `{evex}` pseudo prefix. The selector first chooses the ordinary operation, width and direction, then keeps an EVEX form already implied by NF, a new data destination, ZU or extended registers, or rebuilds the same form in the promoted map. For example, `add eax, ebx` with `VA_X86_EVEX` encodes as `62 F4 7C 08 01 D8`. The flag requests neither NF nor a new data destination, and operations without an EVEX form return `VA_OPERAND`.
 
 For [x87 status-word conditions](../backends/x86/INSTRUCTION-INFO.md#x87-status-word-conditions), call `va_x87_condition(&i, &fsw)` or C++17 `i.x87_condition(fsw)` with a `va_x87_condition_info` output. The masks use `VA_X87_C0` through `VA_X87_C3`. `if_complete` identifies results that require a clear output C2. For FPREM1 these are the quotient bits in C0, C3 and C1. `fsw.c1` describes the C1 dependency, including stack faults and rounding. `VA_UNSUPPORTED` leaves the output unchanged.
 
@@ -59,6 +59,8 @@ operand. Strict decoding rejects it, as does checked MOV assembly.
 `va_x86_tr(index, &operand)` and `x86::tr(index, operand)` name the 32-bit test-register fields 0 through 7. The generic profile recognizes [historical transfers](../backends/x86/SYSTEM.md). To assemble TR3 through TR7, select a 16- or 32-bit profile and set the `mov-tr` bit of `extensions_hi`.
 
 Use `va_x86_processor_at_mode(index, mode, &cpu)` or `varcha::x86_processor(name, cpu, mode)` for a [processor baseline](../backends/x86/PROCESSORS.md). The shorter forms default to 64 bits. Repeat the lookup when changing modes to obtain the corresponding feature masks.
+
+The [processor generations](../backends/x86/GENERATIONS.md) before CPUID are `va_x86_generation` values from `VA_X86_GEN_8086` to `VA_X86_GEN_CPUID`, and `VA_X86_GEN_FEATURE` covers every later form. `va_x86_generation_at` names each one with the `extensions_2` bit that excludes its additions and the bits of a processor of that generation. `va_x86_generation_query`, `va_x86_form_generation` and `va_x86_profile_generation` report the generation of an instruction, of a form ID under a profile's mode, and the newest one a profile admits. `va_x86_generation_model_at(index, mode, &model)` enumerates the models from the 8086 to the 80486 with CPUID and their decode profiles. The 8086 to 80286 models are 16-bit only and return `VA_PROFILE` at another mode. C++17 offers `instruction::x86_generation`, `x86_form_generation`, `x86_profile_generation`, `x86_generation_info` and `x86_generation_model(name, model, mode)`. Python offers `Instruction.x86_generation()`, `x86_form_generation`, `x86_profile_generation`, `x86_generations()` and `x86_generation_models(mode)`.
 
 | Width | CR IDs | DR IDs |
 | ---: | --- | --- |
@@ -224,6 +226,8 @@ int32_t status = va_x86_inst_format_with(&rows[0], bytes, rows_len, &o, out, siz
 ```
 
 C++17 offers `x86::format_options(syntax)`, which returns the defaults, `x86::text(std::string_view)` for a borrowed span, `instruction::format_with(text, options)` and `x86::format(inst, text, options_or_syntax, source, len)`. A failed call leaves the text unchanged. Python offers `X86FormatOptions(syntax, **changes)` with the Rust field names, the `X86NumberBase`, `X86Immediates` and `X86MemorySize` enumerations, `Instruction.format_with(options)` and `X86Inst.format(options_or_syntax, data)`. The [C](../consumers/examples/client.c), [C++17](../consumers/examples/client.cpp) and [Python](python/tests/test_x86_format_options.py) tests check that the defaults of every syntax reproduce `va_format` and that packed records list like their general records.
+
+`va_render_with` produces the semantic spans of `va_render` with explicit listing options, as Rust `x86::render_with`. It takes the `va_format_options` of `va_render` for the name table and `VA_TEXT_ONLY`. The listing options replace its syntax, radix and case flags, so the text equals that of `va_format_with`. Other targets return `VA_UNSUPPORTED`. C++17 offers `instruction::render_with(out, listing, names)` and Python `Instruction.render(x86=options)`.
 
 ## x86 data dependencies
 
@@ -397,6 +401,14 @@ The [effect guide](../backends/arm/SCALAR64.md) covers W and X aliases, stack an
 ## A64 explicit addressing
 
 `va_arm_select_with` takes the arguments of `va_arm_select` plus a `va_arm_addressing` value. `VA_ARM_ADDRESS_PRE_INDEX` and `VA_ARM_ADDRESS_POST_INDEX` choose the base-updating form of integer and SIMD&FP single, pair and structure transfers, LRCPC3 and LSUI transfers, LDRAA, LDRAB and the memory tagging stores. `VA_ARM_ADDRESS_INDEX` with `VA_ARM_EXTEND_UXTW`, `LSL`, `SXTW` or `SXTX` and `shifted` chooses a register offset, including an explicit zero shift on a byte transfer. `VA_ARM_ADDRESS_PLAIN` behaves exactly like `va_arm_select`, which never adds writeback. A request that matches two forms returns `VA_CONTEXT`. Unscaled, unprivileged, literal and non-temporal spellings reject the other kinds with `VA_OPERAND`. See [explicit addressing](../backends/arm/TYPED.md#explicit-addressing). C++17 offers `arm::select_with` with `arm::plain()`, `arm::pre_index()`, `arm::post_index()` and `arm::index(extend, shifted)`, and `arm::assembler::emit_with`. Python accepts `addressing=ArmAddressing.pre_index()` and the other constructors in `arm_select` and `ArmAssembler.instruction`.
+
+## A64 selection by element arrangement
+
+A Z, P or ZA register ID carries no element size. `va_arm_select_arranged` selects an SVE or SME form by name, operands and a `va_arm_arrangement`, the [suffixes that assembly writes](../backends/arm/TYPED.md#scalable-arrangements) after each operand. `element_bits` holds one width per operand in bits, zero for none, and `uniform=1` applies `element_bits[0]` to every sized operand. Set a `VA_ARM_ARRANGE_*` bit in `require` for each further constraint: the predicate qualifier, an immediate LSL, register counts and strides, the ZA group and slices, the ZA view width, the slice orientation or the vector-address extend. Zero the fields of absent constraints. Exactly one form must match. `VA_CONTEXT` asks for another constraint, as for `cpy z0.s, p1/m, #5` without the shift. `va_arm_arrangement_query` returns the complete arrangement of a decoded or built form, which selects that form again. `va_arm_scalable_forms` lists the scalable form IDs, or those of one name, sorted by name and then ID. The library builds its index on first use.
+
+C++17 offers `arm::select_arranged`, `arm::elements`, `arm::uniform`, the `with_predicate`, `with_shift`, `with_registers`, `with_group`, `with_za`, `with_orientation` and `with_extend` helpers, `arm::scalable_forms`, `instruction::arm_arrangement` and `arm::assembler::emit_arranged`. Python offers `arm_select_arranged`, `ArmArrangement.elements` and `ArmArrangement.uniform` with the same `with_*` methods, `arm_scalable_forms`, `Instruction.arm_arrangement()` and `ArmAssembler.arranged`.
+
+`arm::assembler::literal(name, rt, label)` and Python `ArmAssembler.literal` load a PC-relative literal at a label: LDR to a W, X or SIMD&FP register, LDRSW to an X register, or PRFM with a hint immediate. Layout checks the 1 MiB range and word alignment. In C, select with a `VA_TARGET` operand and append a `VA_REFERENCE` item for that slot.
 
 ## A64 catalog lookups and conditions
 
@@ -578,6 +590,13 @@ their updated effects. Compare the minimum with the actual SVL independently
 of profile availability and the SVCR transition. The `svl_bits` input of
 `va_arm_sme_query_ex` still scales memory transfers.
 
+`va_arm_sme_accepts_length(&instruction, bits, &accepted)` reports whether a
+form accepts a streaming vector length: a power of two from 128 to 2048
+bits, or any multiple of 128 where SVE2.1 also applies.
+`va_arm_sme_tile_index` returns the tile number of a ZA tile register ID.
+C++17 offers `instruction::arm_sme_accepts_length` and `arm_sme_tile_index`,
+and Python `Instruction.arm_sme_accepts_length()` and `arm_sme_tile_index`.
+
 The [C](../consumers/examples/client.c) and [C++17](../consumers/examples/client.cpp)
 clients construct MOVAZ from the first Z register, tile, W register and first
 slice offset. The C++ client also constructs a vector MOVT. Its operand
@@ -710,9 +729,33 @@ C++17 offers `x86::forms`, `x86::op_info`, `x86::op_info_for`, `instruction::x86
 
 The `VA_X86_MOD_*` and `VA_ARM_MOD_*` constants name the decoded modifier bits of `va_instruction.modifiers`, such as APX NF, NDD, REX2 and EVEX, LOCK, the address and branch-width overrides, the segment byte, the EVEX decorators, and A64 writeback, post-index, link and SVE or SME forms. They differ from the `va_x86_select_flags` request bits. Python names them `X86Decoded` and `ArmDecoded`.
 
+## x86 selection by name and rebuilt records
+
+`va_x86_select_knc(profile, name, args, count, options, &out)` selects a [Knights Corner](../backends/x86/KNC.md) form by its published name, as `va_x86_select_vector` does for the modern catalog. Every form with that name that builds with the operands and MVEX options is a candidate. The shortest encoding wins, then the lower form ID. A direct mask branch takes its short form, which layout may widen. Use `va_x86_knc_make` for the `undoc` selectors. C++17 offers `x86::select_knc` and `x86::assembler::emit_knc`, and Python `x86_select_knc` and `X86Assembler.knc`.
+
+`va_x86_select_query(&view, &name, &flags)` returns the `va_x86_select` name and flags that rebuild a decoded or constructed scalar instruction, as Rust `Mnemonic::of` and `Modifiers::of`. Names shared by several encodings map to their [qualified selectors](../backends/x86/SCALAR-SELECT.md#opcode-qualified-selectors). The flags carry `VA_X86_EVEX` for a promoted APX form, LOCK and HLE hints, BND, repeat prefixes, stack, branch and far widths, the address size, segments and the CCMP or CTEST default flags. Selecting with them reproduces the form ID except where several encodings share the operands. SIMD and Knights Corner forms return `VA_UNSUPPORTED`. C++17 offers `x86::select_query`, and Python `x86_select_query`, which returns the name and `X86Modifiers` or `None`.
+
+## x86 effects coverage, MXCSR and x87 state
+
+`va_x86_audit` reports, per form, which query describes each [effect category](../backends/x86/EFFECTS.md) or why it stays unknown, like `va_arm_audit`. Each `va_x86_coverage` member of `va_x86_effect_audit` has a `VA_X86_COVERAGE_*` kind. A known category names a `va_x86_effect_source` in `detail`, and an unknown one a `va_x86_effect_gap`. Unavailable forms report their nominal effects.
+
+`va_x86_mxcsr_query` reports whether RC selects the rounding and DAZ applies, the `VA_X86_MXCSR_*` exception flags the form can set, and the access of a whole-register transfer such as LDMXCSR. `va_x87_state_query` reports the [control word, tag word and exception status](../backends/x86/EFFECTS.md#x87-state) uses that `va_x87_stack` and `va_x87_condition` leave out. Accesses are `va_x86_access` values, zero for none. A form without such uses returns `VA_UNSUPPORTED`. C++17 offers `instruction::x86_audit`, `x86_mxcsr` and `x87_state`. Python offers `Instruction.x86_audit()`, `x86_mxcsr()` and `x87_state()`.
+
+## x86 operation classifiers and traits
+
+`va_x86_operation(&view, family, &name)` runs one Rust operation classifier. The `va_x86_operation_family` values select [system](../backends/x86/SYSTEM.md), state, descriptor, MSR, MPX, fixed 0F 01, historical, Cyrix, Key Locker and AMX operations. The name is also the operation's scalar selector. `VA_UNSUPPORTED` means the instruction is outside the family.
+
+`va_x86_traits_query` fills a `va_x86_traits`: a direct far pointer, the far offset width, the segment written by a far-pointer load or LKGS, both tiles of an AMX pair load, the operand width, the condition code of Jcc, SETcc and CMOVcc with the RFLAGS it tests, the effective address width and the JMPABS, XBEGIN, XOP, legacy SIMD and AMX flags. The inverse of condition `c` is `c ^ 1`. `va_x86_relative_target_bits` gives the width at which a relative target with a 1-, 2- or 4-byte field wraps. `va_x86_register_query` returns the width, `VA_X86_CLASS_*` class, index and high-byte flag of a register ID.
+
+`va_x86_encode_fields(&view, ip, out, cap, &needed, &fields)` encodes like `va_encode` and describes the new physical fields, including a shrunk displacement, in a `va_x86_field_summary` at position zero. C++17 offers `instruction::x86_operation`, `x86_traits`, `x86_relative_target_bits` and `x86_encode_fields`, `x86::register_info` and `x86::inverse`. Python offers the same `Instruction` methods, `X86OperationFamily`, `X86Traits` and `x86_register_info`.
+
 ## Relocated offsets
 
 After a layout, `va_map_offset(map, count, block, old_base, new_base, offset, &out)` translates a boundary of a linear source block into an offset in its output block. `va_stream_map_offset` does the same for one decoded source stream and follows 16- and 32-bit x86 IP wrap. The exclusive end is valid and interior offsets return `VA_CONTEXT`. C++17 offers `varcha::map_offset` and `varcha::stream_map_offset` on a `result`, and Python `Assembly.map_offset` and `Assembly.map_stream_offset`.
+
+## One-call relocation
+
+`va_relocate` takes `va_code_block` streams, each with a profile, its bytes, their original IP and a new base. It decodes every stream with `CodeBlock::decode_in` and lays out the instructions as `va_layout_pairs` does, with the same options, records, page pairs and outputs. Each mapping keeps the source span of its instruction. All streams use one profile, and a complete A64 MOPS group stays in one stream. Page-pair statements and `result.statement` count decoded instructions across all streams. The map capacity is the instruction count: a short map returns `VA_SCRATCH` with `result.mappings` set, after which `VA_CAPACITY` reports the byte and record counts as for `va_layout_ex`. C++17 `varcha::relocate(streams, result, policy, symbols, pairs)` takes `code_block` values and sizes every buffer. Python `relocate([CodeBlock(profile, data, ip, base)])` returns an `Assembly`.
 
 ## Compact x86 physical fields
 
@@ -783,6 +826,8 @@ Choose the source for relocation before refreshing in place. If an edit grows a 
 Point a `VA_INSTRUCTION` or `VA_REFERENCE` item at the copy to reuse a form at several locations. Point it at the original record to retain source mapping. Call `va_check_item(profile, &item)` before appending to a typed block. A reference slot must name `VA_TARGET` or `VA_MEM` with `has_target` set. A `VA_ALIGN` boundary must be a nonzero power of two. Label resolution and displacement checks still require layout.
 
 C++17 `instruction::exact(out)` stages the result and permits `i.exact(i)`. Both typed assemblers accept `exact(i)` and `reference_exact(i, slot, label)`. Use `append(item::emit(i))` and `reference(i, slot, label)` to retain the source span. Check the returned status before continuing. A failed insertion leaves `size()` and prior items unchanged. The C and C++ examples exercise both paths with a PC-relative load.
+
+C++17 `instruction::replay(ip, out)` copies the original span at its original IP, as Rust `Decoded::replay`. It returns `VA_CONTEXT` without source bytes or at another IP, and it replays the decoded span even after `edit()`. Python `Instruction.replay()` raises for an edited instruction.
 
 ## Layout records
 

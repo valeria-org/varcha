@@ -97,6 +97,34 @@ inline status x86_processor(std::string_view key, va_x86_processor &out, std::ui
 inline status x86_processor(std::string_view key, va_x86_processor &out) noexcept {
     return x86_processor(key, out, 64);
 }
+// A processor model before CPUID by name, with its profile at mode.
+inline status x86_generation_model(std::string_view key, va_x86_generation_model &out,
+                                   std::uint32_t mode = 16) noexcept {
+    va_x86_generation_model found{};
+    for (std::size_t n=0;; ++n) {
+        auto rc = va_x86_generation_model_at(n, mode, &found);
+        if (rc != VA_OK) return rc == VA_END ? VA_PROFILE : rc;
+        if (key == std::string_view(reinterpret_cast<const char *>(found.name.data), found.name.len)) {
+            out = found;
+            return VA_OK;
+        }
+    }
+}
+inline status x86_generation_info(va_x86_generation generation, va_x86_generation_info &out) noexcept {
+    return va_x86_generation_at(generation, &out);
+}
+inline status x86_form_generation(profile p, std::uint32_t code, va_x86_generation &out) noexcept {
+    std::uint32_t g{};
+    auto rc = va_x86_form_generation(p, code, &g);
+    if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+    return rc;
+}
+inline status x86_profile_generation(profile p, va_x86_generation &out) noexcept {
+    std::uint32_t g{};
+    auto rc = va_x86_profile_generation(p, &g);
+    if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+    return rc;
+}
 
 inline status named_profile(va_target target, std::string_view key, profile &out) noexcept {
     va_name name{};
@@ -194,6 +222,8 @@ class instruction {
         if (rc==VA_OK) out.swap(staged);
         return rc;
     }
+    status render_impl(formatted &out, const format_options &options,
+                       const va_x86_format_options *x86) const;
 public:
     instruction() noexcept { value_.size = sizeof(value_); }
     instruction(profile p, std::uint32_t code) noexcept : instruction() {
@@ -288,6 +318,58 @@ public:
     // Which query reports each effect category of the form, or why it is unknown.
     status arm_audit(va_arm_effect_audit &out) const noexcept {
         return va_arm_audit(&value_, &out);
+    }
+    // x86 per-form effects coverage, MXCSR uses and x87 state uses.
+    status x86_audit(va_x86_effect_audit &out) const noexcept {
+        return va_x86_audit(&value_, &out);
+    }
+    status x86_mxcsr(va_x86_mxcsr &out) const noexcept {
+        return va_x86_mxcsr_query(&value_, &out);
+    }
+    status x87_state(va_x87_state &out) const noexcept {
+        return va_x87_state_query(&value_, &out);
+    }
+    // Far pointers, loaded segments, AMX pairs, conditions and widths.
+    status x86_traits(va_x86_traits &out) const noexcept {
+        return va_x86_traits_query(&value_, &out);
+    }
+    // The processor generation that introduced the form and its prefixes.
+    status x86_generation(va_x86_generation &out) const noexcept {
+        std::uint32_t g{};
+        auto rc = va_x86_generation_query(&value_, &g);
+        if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+        return rc;
+    }
+    // The operation name in one classifier family, VA_UNSUPPORTED outside it.
+    status x86_operation(va_x86_operation_family family, std::string_view &name) const noexcept {
+        va_name n{};
+        auto rc = va_x86_operation(&value_, family, &n);
+        if (rc == VA_OK) name = {reinterpret_cast<const char *>(n.data), n.len};
+        return rc;
+    }
+    status x86_relative_target_bits(std::uint8_t field_bytes, std::uint8_t &bits) const noexcept {
+        return va_x86_relative_target_bits(&value_, field_bytes, &bits);
+    }
+    // Encode at ip and describe the new physical fields.
+    status x86_encode_fields(std::uint64_t ip, bytes &out, x86_field_summary &fields) const {
+        std::uint8_t wire[15];
+        std::size_t n{};
+        x86_field_summary staged{};
+        auto rc = va_x86_encode_fields(&value_, ip, wire, sizeof(wire), &n, &staged);
+        if (rc != VA_OK) return rc;
+        out.assign(wire, wire + n);
+        fields = staged;
+        return rc;
+    }
+    // The element arrangement of an SVE or SME form, for arm::select_arranged.
+    status arm_arrangement(va_arm_arrangement &out) const noexcept {
+        return va_arm_arrangement_query(&value_, &out);
+    }
+    status arm_sme_accepts_length(std::uint16_t bits, bool &accepted) const noexcept {
+        std::uint8_t flag{};
+        auto rc = va_arm_sme_accepts_length(&value_, bits, &flag);
+        if (rc == VA_OK) accepted = flag != 0;
+        return rc;
     }
     status arm_fp_status(va_arm_fp_status &out,
                          std::optional<std::uint32_t> nzcv = std::nullopt) const noexcept {
@@ -530,26 +612,21 @@ public:
         return code;
     }
     status render(formatted &out, const format_options &options = {}) const {
-        std::vector<va_address_name> names;
-        names.reserve(options.names.size());
-        for (const auto &entry:options.names) {
-            const auto &name = entry.second.name;
-            names.push_back({entry.first,entry.second.addend,
-                            {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()}});
-        }
-        va_format_options opts{sizeof(va_format_options), static_cast<std::uint32_t>(options.syntax),
-                               static_cast<std::uint32_t>(options.radix),
-                               options.flags,names.data(),names.size()};
-        va_render_counts counts{};
-        auto rc = va_render(&value_,&opts,nullptr,0,nullptr,0,&counts);
-        if (rc != VA_OK && rc != VA_CAPACITY) return rc;
-        formatted staged;
-        staged.text.resize(counts.bytes);
-        staged.tokens.resize(counts.tokens);
-        rc = va_render(&value_,&opts,reinterpret_cast<std::uint8_t *>(staged.text.data()),
-                       staged.text.size(),staged.tokens.data(),staged.tokens.size(),&counts);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return render_impl(out, options, nullptr);
+    }
+    // x86 spans with explicit listing options, as x86::render_with. The
+    // names and VA_TEXT_ONLY come from options. See x86::format_options.
+    status render_with(formatted &out, const va_x86_format_options &x86,
+                       const format_options &options = {}) const {
+        return render_impl(out, options, &x86);
+    }
+    // Copy the original bytes at their original IP, as Rust Decoded::replay.
+    // Without source bytes or at another IP this returns VA_CONTEXT. The
+    // span stays the decoded one after edit(). Use encode for edited fields.
+    status replay(std::uint64_t ip, bytes &out) const {
+        if (!value_.len || !value_.bytes || ip != value_.origin.ip) return VA_CONTEXT;
+        out.assign(value_.bytes, value_.bytes + value_.len);
+        return VA_OK;
     }
     status encode(std::uint64_t ip, std::uint8_t *out,
                   std::size_t capacity, std::size_t &needed) const noexcept {
@@ -565,6 +642,34 @@ public:
 };
 
 // A snapshot of one probe. Only the first evidence_len bytes are significant.
+inline status instruction::render_impl(formatted &out, const format_options &options,
+                                       const va_x86_format_options *x86) const {
+    std::vector<va_address_name> names;
+    names.reserve(options.names.size());
+    for (const auto &entry:options.names) {
+        const auto &name = entry.second.name;
+        names.push_back({entry.first,entry.second.addend,
+                        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()}});
+    }
+    va_format_options opts{sizeof(va_format_options), static_cast<std::uint32_t>(options.syntax),
+                           static_cast<std::uint32_t>(options.radix),
+                           options.flags,names.data(),names.size()};
+    auto run = [&](std::uint8_t *text, std::size_t cap, va_token *tokens, std::size_t room,
+                   va_render_counts &counts) {
+        return x86 ? va_render_with(&value_,&opts,x86,text,cap,tokens,room,&counts)
+                   : va_render(&value_,&opts,text,cap,tokens,room,&counts);
+    };
+    va_render_counts counts{};
+    auto rc = run(nullptr,0,nullptr,0,counts);
+    if (rc != VA_OK && rc != VA_CAPACITY) return rc;
+    formatted staged;
+    staged.text.resize(counts.bytes);
+    staged.tokens.resize(counts.tokens);
+    rc = run(reinterpret_cast<std::uint8_t *>(staged.text.data()),staged.text.size(),
+             staged.tokens.data(),staged.tokens.size(),counts);
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
 struct diagnostic {
     va_cursor at{};
     status result{};
@@ -842,6 +947,49 @@ inline status assemble_with_pairs(const std::vector<block> &blocks, result &out,
     return detail::assemble_impl(blocks, out, policy, symbols, va_layout_pairs,
                                  pairs.data(), pairs.size());
 }
+// A byte stream to relocate: decode data from ip and place it at base.
+struct code_block {
+    varcha::profile profile{};
+    bytes data;
+    std::uint64_t ip = 0, base = 0;
+};
+// Decode every stream and lay it out in one call, as Rust relocate_owned.
+// Page pairs count decoded instructions across all streams.
+inline status relocate(const std::vector<code_block> &streams, result &out,
+                       va_branch_policy policy=VA_WIDEN,
+                       const std::vector<va_symbol> &symbols={},
+                       const std::vector<va_page_pair> &pairs={}) {
+    std::vector<va_code_block> native;
+    native.reserve(streams.size());
+    for (const auto &s : streams)
+        native.push_back({s.profile, s.data.data(), s.data.size(), s.ip, s.base});
+    result staged;
+    va_layout_options opts{};
+    opts.size = sizeof(opts);
+    opts.branches = policy;
+    opts.symbols = symbols.data();
+    opts.symbol_count = symbols.size();
+    status rc = VA_OK;
+    // The mapping count is the instruction count, known after decoding.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        opts.records = staged.records.data();
+        opts.record_capacity = staged.records.size();
+        rc = va_relocate(native.data(), native.size(), staged.map.data(), staged.map.size(),
+                         staged.output.data(), staged.output.size(), &staged.details, &opts,
+                         pairs.data(), pairs.size());
+        if (rc == VA_SCRATCH && staged.details.mappings > staged.map.size()) {
+            staged.map.resize(staged.details.mappings);
+        } else if (rc == VA_CAPACITY) {
+            staged.output.resize(staged.details.size);
+            staged.records.resize(opts.record_count);
+        } else {
+            break;
+        }
+    }
+    if (rc == VA_OK) out = std::move(staged);
+    else out.details = staged.details;
+    return rc;
+}
 namespace detail {
 class block_builder {
 protected:
@@ -1001,6 +1149,99 @@ inline status select_with(profile p, std::string_view mnemonic, std::initializer
     return rc;
 }
 
+// Element arrangements for select_arranged. Start with elements or uniform
+// and add constraints, as the Rust Arrangement builder does.
+using arrangement = va_arm_arrangement;
+inline constexpr arrangement elements(std::uint16_t a, std::uint16_t b = 0, std::uint16_t c = 0,
+                                      std::uint16_t d = 0, std::uint16_t e = 0) noexcept {
+    arrangement out{};
+    out.element_bits[0] = a;
+    out.element_bits[1] = b;
+    out.element_bits[2] = c;
+    out.element_bits[3] = d;
+    out.element_bits[4] = e;
+    return out;
+}
+inline constexpr arrangement uniform(std::uint16_t bits) noexcept {
+    arrangement out{};
+    out.element_bits[0] = bits;
+    out.uniform = 1;
+    return out;
+}
+inline constexpr arrangement with_predicate(arrangement a, va_arm_sve_policy policy) noexcept {
+    a.require |= VA_ARM_ARRANGE_PREDICATE;
+    a.predicate = static_cast<std::uint8_t>(policy);
+    return a;
+}
+inline constexpr arrangement with_shift(arrangement a, std::uint8_t bits) noexcept {
+    a.require |= VA_ARM_ARRANGE_SHIFT;
+    a.shift = bits;
+    return a;
+}
+inline constexpr arrangement with_registers(arrangement a, const std::array<std::uint8_t,5> &registers,
+                                            const std::array<std::uint8_t,5> &stride) noexcept {
+    a.require |= VA_ARM_ARRANGE_REGISTERS;
+    for (std::size_t n = 0; n < 5; ++n) {
+        a.registers[n] = registers[n];
+        a.stride[n] = stride[n];
+    }
+    return a;
+}
+inline constexpr arrangement with_group(arrangement a, std::uint8_t vgx, std::uint8_t slices) noexcept {
+    a.require |= VA_ARM_ARRANGE_GROUP;
+    a.vgx = vgx;
+    a.slices = slices;
+    return a;
+}
+inline constexpr arrangement with_za(arrangement a, std::uint16_t bits) noexcept {
+    a.require |= VA_ARM_ARRANGE_ZA;
+    a.za_bits = bits;
+    return a;
+}
+inline constexpr arrangement with_orientation(arrangement a, va_arm_sme_orientation o) noexcept {
+    a.require |= VA_ARM_ARRANGE_ORIENTATION;
+    a.orientation = static_cast<std::uint8_t>(o);
+    return a;
+}
+inline constexpr arrangement with_extend(arrangement a, va_arm_sve_extend extend,
+                                         std::uint8_t address_bits) noexcept {
+    a.require |= VA_ARM_ARRANGE_EXTEND;
+    a.extend = static_cast<std::uint8_t>(extend);
+    a.address_bits = address_bits;
+    return a;
+}
+// Select an SVE or SME form by name, operands and element arrangement.
+inline status select_arranged(profile p, std::string_view mnemonic,
+                              std::initializer_list<operand> args, const arrangement &shape,
+                              instruction &out, std::uint64_t ip = 0) noexcept {
+    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
+    instruction staged;
+    auto rc = va_arm_select_arranged(p, ip, name, args.begin(), args.size(), &shape,
+                                     &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+namespace detail {
+inline status scalable_forms(const va_name *name, std::vector<std::uint32_t> &out) {
+    std::size_t n{};
+    auto rc = va_arm_scalable_forms(name, nullptr, 0, &n);
+    if (rc != VA_OK && rc != VA_CAPACITY) return rc;
+    std::vector<std::uint32_t> staged(n);
+    rc = va_arm_scalable_forms(name, staged.data(), staged.size(), &n);
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+} // namespace detail
+// Every SVE and SME form ID, sorted by name and then ID.
+inline status scalable_forms(std::vector<std::uint32_t> &out) {
+    return detail::scalable_forms(nullptr, out);
+}
+// The scalable form IDs with a case-insensitive canonical name.
+inline status scalable_forms(std::string_view mnemonic, std::vector<std::uint32_t> &out) {
+    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
+    return detail::scalable_forms(&name, out);
+}
+
 class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
@@ -1015,6 +1256,30 @@ public:
         auto rc = select_with(profile_, mnemonic, args, addressing, i, -1, ip);
         if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
         return rc;
+    }
+    // An SVE or SME form selected by name and element arrangement.
+    status emit_arranged(std::string_view mnemonic, const arrangement &shape,
+                         std::initializer_list<operand> args, std::uint64_t ip = 0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select_arranged(profile_, mnemonic, args, shape, i, ip);
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
+    }
+    // Load a PC-relative literal at a label: LDR to a W, X or SIMD&FP
+    // register, LDRSW to an X register, or PRFM with an immediate hint.
+    // Layout checks the 1 MiB range and word alignment.
+    status literal(std::string_view mnemonic, const operand &rt, std::uint32_t label) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select(profile_, mnemonic, {rt, target(0)}, i);
+        if (rc != VA_OK) return rc;
+        const auto &ops = i.view().operands;
+        for (std::uint32_t n = 0; n < std::size(ops); ++n) {
+            if (ops[n].kind == VA_TARGET || (ops[n].kind == VA_MEM && ops[n].has_target))
+                return reference(std::move(i), n, label);
+        }
+        return VA_OPERAND;
     }
     status emit(std::string_view mnemonic, std::initializer_list<operand> args = {},
                 std::int32_t condition = -1, std::uint64_t ip = 0) {
@@ -1051,6 +1316,10 @@ inline status arm_z(std::uint8_t index, operand &out) noexcept {
 }
 inline status arm_p(std::uint8_t index, operand &out) noexcept {
     return va_arm_sve_register(index,1,&out);
+}
+// The tile number of a ZA tile register ID.
+inline status arm_sme_tile_index(std::uint16_t id, std::uint8_t &index) noexcept {
+    return va_arm_sme_tile_index(id,&index);
 }
 inline status arm_hint_at(std::uint8_t selector, va_arm_hint &out) noexcept {
     return va_arm_hint_at(selector,&out);
@@ -1800,6 +2069,21 @@ inline status expand(const profile &p, const x86_inst &inst, va_instruction &out
     out.size = sizeof(out);
     return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
 }
+// Uses of a packed record, as instruction::x86_usage on its expansion.
+// Zero stack bits select the code width.
+inline status usage(const profile &p, const x86_inst &inst, va_x86_usage_info &info,
+                    std::vector<va_x86_use> &out, std::uint32_t stack_bits = 0) {
+    std::size_t n{};
+    va_x86_usage_info summary{};
+    auto rc = va_x86_inst_usage(p, &inst, stack_bits, &summary, nullptr, 0, &n);
+    if (rc != VA_OK && rc != VA_CAPACITY) return rc;
+    std::vector<va_x86_use> staged(n);
+    rc = va_x86_inst_usage(p, &inst, stack_bits, &summary, staged.data(), staged.size(), &n);
+    if (rc != VA_OK) return rc;
+    out.swap(staged);
+    info = summary;
+    return rc;
+}
 // Listing options with the defaults of a syntax. Change fields before use.
 // String options are borrowed: keep their storage alive while formatting.
 inline va_x86_format_options format_options(va_syntax syntax = VA_DEFAULT) noexcept {
@@ -2041,6 +2325,15 @@ inline status knc_make(profile p, const knc_info &form,
     if (rc == VA_OK) out = std::move(staged);
     return rc;
 }
+// Select a Knights Corner form by published name. The shortest form wins.
+inline status select_knc(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
+                         instruction &out, mvex_options options = {}) noexcept {
+    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
+    instruction staged;
+    auto rc = va_x86_select_knc(p, name, args.begin(), args.size(), options, &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
 inline status segment(std::uint8_t index, operand &out) noexcept {
     return va_x86_segment(index, &out);
 }
@@ -2107,6 +2400,27 @@ inline status select(profile p, std::string_view mnemonic, std::initializer_list
     if (rc == VA_OK) out = std::move(staged);
     return rc;
 }
+// The select name and flags that rebuild a scalar instruction, as Rust
+// Mnemonic::of and Modifiers::of. The name is static.
+inline status select_query(const instruction &view, std::string_view &mnemonic,
+                           std::uint32_t &flags) noexcept {
+    va_name name{};
+    std::uint32_t bits{};
+    auto rc = va_x86_select_query(&view.view(), &name, &bits);
+    if (rc == VA_OK) {
+        mnemonic = {reinterpret_cast<const char *>(name.data), name.len};
+        flags = bits;
+    }
+    return rc;
+}
+// Width, VA_X86_CLASS_* class and index of a register ID.
+inline status register_info(std::uint16_t id, va_x86_register &out) noexcept {
+    return va_x86_register_query(id, &out);
+}
+// The opposite condition code, as Rust Condition::inverse.
+inline constexpr std::uint8_t inverse(std::uint8_t condition) noexcept {
+    return static_cast<std::uint8_t>(condition ^ 1);
+}
 class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
@@ -2126,6 +2440,15 @@ public:
         if (valid_ != VA_OK) return valid_;
         instruction i;
         auto rc = select_vector(profile_, mnemonic, args, i, options);
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
+    }
+    // A Knights Corner form by published name. Use an x86-knc profile.
+    status emit_knc(std::string_view mnemonic, std::initializer_list<operand> args,
+                    mvex_options options={}) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select_knc(profile_, mnemonic, args, i, options);
         if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
         return rc;
     }

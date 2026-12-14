@@ -55,7 +55,7 @@ const UNNAMED: u8 = 255;
 // Instruction modifiers that op_info_for passes to the derivation.
 const QUERY: u64 = e::x86::ADDR_OVERRIDE | e::x86::REL_IP_OVERRIDE;
 
-fn class(c: RegisterClass) -> u8 {
+pub(super) fn class(c: RegisterClass) -> u8 {
     use RegisterClass::*;
     match c {
         Gpr8 => 1,

@@ -49,6 +49,8 @@ struct Request<'a> {
     options: Options,
     text_only: bool,
     names: &'a [(u64, Symbol<'a>)],
+    // Explicit x86 listing options replace the syntax, radix and case.
+    x86: Option<e::x86::FormatOptions<'a>>,
 }
 
 impl Request<'_> {
@@ -87,7 +89,11 @@ impl Request<'_> {
                 Some(&mut observe)
             },
         );
-        e::render(&self.instruction, &mut printer).map_err(|_| e::Error::Unsupported)?;
+        match &self.x86 {
+            Some(f) => e::x86::render_with(&self.instruction, f, &mut printer),
+            None => e::render(&self.instruction, &mut printer),
+        }
+        .map_err(|_| e::Error::Unsupported)?;
         let bytes = match buffer.finish() {
             Err(e::Error::Capacity(n)) => n,
             r => r?.len(),
@@ -103,6 +109,50 @@ impl Request<'_> {
 pub unsafe extern "C" fn va_render(
     view: *const Instruction,
     options: *const FormatOptions,
+    out: *mut u8,
+    cap: usize,
+    tokens: *mut Token,
+    token_capacity: usize,
+    counts: *mut Counts,
+) -> i32 {
+    unsafe {
+        render(
+            view,
+            options,
+            ptr::null(),
+            out,
+            cap,
+            tokens,
+            token_capacity,
+            counts,
+        )
+    }
+}
+
+/// Render an x86 instruction with explicit listing options, as
+/// `x86::render_with`. Names, flags and the size come from `options`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_render_with(
+    view: *const Instruction,
+    options: *const FormatOptions,
+    x86: *const format::X86FormatOptions,
+    out: *mut u8,
+    cap: usize,
+    tokens: *mut Token,
+    token_capacity: usize,
+    counts: *mut Counts,
+) -> i32 {
+    if unsafe { format::options(x86) }.is_none() {
+        return 15;
+    }
+    unsafe { render(view, options, x86, out, cap, tokens, token_capacity, counts) }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn render(
+    view: *const Instruction,
+    options: *const FormatOptions,
+    x86: *const format::X86FormatOptions,
     out: *mut u8,
     cap: usize,
     tokens: *mut Token,
@@ -158,8 +208,22 @@ pub unsafe extern "C" fn va_render(
                 },
             ));
         }
+        let instruction = (*view).printable()?;
+        let x86 = match format::options(x86) {
+            None => None,
+            Some(raw) => {
+                let Some(f) = raw.read()? else {
+                    return Ok(15);
+                };
+                if instruction.profile.target != e::Target::X86 {
+                    return Ok(4);
+                }
+                e::check_extensions(instruction.profile)?;
+                Some(f)
+            }
+        };
         let request = Request {
-            instruction: (*view).printable()?,
+            instruction,
             options: Options {
                 syntax,
                 radix,
@@ -169,6 +233,7 @@ pub unsafe extern "C" fn va_render(
             },
             text_only: opts.flags & 8 != 0,
             names: &names,
+            x86,
         };
         let needed = request.emit(&mut [], |_, _| {})?;
         let short = needed.bytes > cap || needed.tokens > token_capacity;

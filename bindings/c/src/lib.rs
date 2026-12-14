@@ -3,6 +3,7 @@
 // Only active backends are linked into this SDK. Dormant adapters remain
 // outside the module graph. See ../wip for their integration points.
 use engine as e;
+mod arm_arranged;
 mod arm_audit;
 mod arm_fp;
 mod arm_mixed;
@@ -1229,6 +1230,128 @@ pub unsafe extern "C" fn va_layout_pairs(
     pairs: *const PagePair,
     pair_count: usize,
 ) -> i32 {
+    unsafe {
+        layout(
+            Source::Items(blocks, count),
+            map,
+            map_cap,
+            out,
+            cap,
+            result,
+            options,
+            pairs,
+            pair_count,
+        )
+    }
+}
+
+/// One source stream of `va_relocate`: its bytes, original IP and new base.
+#[repr(C)]
+pub struct CodeBlock {
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    ip: u64,
+    base: u64,
+}
+
+/// Decode each stream and lay it out at its new base in one call, as
+/// `relocate_owned_with_pairs` with the records of `va_layout_pairs`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_relocate(
+    blocks: *const CodeBlock,
+    count: usize,
+    map: *mut Mapping,
+    map_cap: usize,
+    out: *mut u8,
+    cap: usize,
+    result: *mut Output,
+    options: *mut Options,
+    pairs: *const PagePair,
+    pair_count: usize,
+) -> i32 {
+    unsafe {
+        layout(
+            Source::Streams(blocks, count),
+            map,
+            map_cap,
+            out,
+            cap,
+            result,
+            options,
+            pairs,
+            pair_count,
+        )
+    }
+}
+
+/// Layout input: caller items, or byte streams decoded by `CodeBlock::decode_in`.
+#[derive(Clone, Copy)]
+enum Source {
+    Items(*const Block, usize),
+    Streams(*const CodeBlock, usize),
+}
+
+/// Decode one stream into the tail of `statements`. Failures count the
+/// decoded instructions of all earlier streams.
+unsafe fn decode_stream<'a>(
+    s: &'a CodeBlock,
+    statements: &mut Vec<e::Statement<'a>>,
+) -> Result<usize, e::Failure> {
+    let fail = |start: usize, reason| e::Failure {
+        statement: start,
+        reason,
+    };
+    let start = statements.len();
+    let stream = e::CodeBlock {
+        profile: s.profile.try_into().map_err(|r| fail(start, r))?,
+        bytes: unsafe { input(s.bytes, s.len) }.map_err(|r| fail(start, r))?,
+        ip: s.ip,
+        base: s.base,
+    };
+    // A64 words give the exact count. For x86 start small: a short slot
+    // array reports the exact count, so memory never exceeds the result.
+    let mut slots = if stream.profile.target == e::Target::Arm {
+        s.len / 4 + 1
+    } else {
+        (s.len / 2 + 1).min(4096)
+    };
+    loop {
+        statements.truncate(start);
+        statements
+            .try_reserve_exact(slots)
+            .map_err(|_| fail(start, e::Error::Scratch(slots)))?;
+        statements.resize(start + slots, e::Statement::Bind(e::Label(0)));
+        match stream.decode_in(&mut statements[start..]) {
+            Ok(block) => {
+                let n = block.statements.len();
+                statements.truncate(start + n);
+                return Ok(n);
+            }
+            Err(e::Failure {
+                reason: e::Error::Scratch(n),
+                ..
+            }) if n > slots => slots = n,
+            Err(f) => {
+                statements.truncate(start);
+                return Err(fail(start + f.statement, f.reason));
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn layout(
+    source: Source,
+    map: *mut Mapping,
+    map_cap: usize,
+    out: *mut u8,
+    cap: usize,
+    result: *mut Output,
+    options: *mut Options,
+    pairs: *const PagePair,
+    pair_count: usize,
+) -> i32 {
     if result.is_null()
         || (!options.is_null() && unsafe { (*options).size } as usize != size_of::<Options>())
     {
@@ -1265,11 +1388,35 @@ pub unsafe extern "C" fn va_layout_pairs(
             symbols: &symbols,
             branches: policy,
         };
-        let blocks = input(blocks, count)?;
-        let total = blocks
-            .iter()
-            .try_fold(0usize, |v, b| v.checked_add(b.count))
-            .ok_or(e::Error::Overflow)?;
+        // Statements in block order and each block's base and range.
+        let mut statements = Vec::new();
+        let mut ranges = Vec::new();
+        let total = match source {
+            Source::Items(blocks, count) => {
+                let blocks = input(blocks, count)?;
+                let total = blocks
+                    .iter()
+                    .try_fold(0usize, |v, b| v.checked_add(b.count))
+                    .ok_or(e::Error::Overflow)?;
+                let mut start = 0;
+                for b in blocks {
+                    ranges.push((b.base, start..start + b.count));
+                    start += b.count;
+                }
+                total
+            }
+            Source::Streams(streams, count) => {
+                for s in input(streams, count)? {
+                    let start = statements.len();
+                    if let Err(f) = decode_stream(s, &mut statements) {
+                        (*result).statement = f.statement;
+                        return Err(f.reason);
+                    }
+                    ranges.push((s.base, start..statements.len()));
+                }
+                statements.len()
+            }
+        };
         (*result).mappings = total;
         if total > map_cap {
             return Ok(9);
@@ -1298,29 +1445,25 @@ pub unsafe extern "C" fn va_layout_pairs(
                 addend: p.addend,
             });
         }
-        let mut statements = Vec::new();
-        statements
-            .try_reserve_exact(total)
-            .map_err(|_| e::Error::Scratch(total))?;
-        for b in blocks {
-            for item in input(b.items, b.count)? {
-                (*result).statement = statements.len();
-                match item.statement() {
-                    Ok(s) => statements.push(s),
-                    Err(rc) => return Ok(rc),
+        if let Source::Items(blocks, count) = source {
+            statements
+                .try_reserve_exact(total)
+                .map_err(|_| e::Error::Scratch(total))?;
+            for b in input(blocks, count)? {
+                for item in input(b.items, b.count)? {
+                    (*result).statement = statements.len();
+                    match item.statement() {
+                        Ok(s) => statements.push(s),
+                        Err(rc) => return Ok(rc),
+                    }
                 }
             }
         }
-        let mut start = 0;
-        let groups: Vec<_> = blocks
-            .iter()
-            .map(|b| {
-                let slice = &statements[start..start + b.count];
-                start += b.count;
-                e::Block {
-                    base: b.base,
-                    statements: slice,
-                }
+        let groups: Vec<_> = ranges
+            .into_iter()
+            .map(|(base, range)| e::Block {
+                base,
+                statements: &statements[range],
             })
             .collect();
         let mut mappings = vec![e::Mapping::default(); total];

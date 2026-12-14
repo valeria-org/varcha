@@ -31,7 +31,10 @@ class X86Modifiers(IntFlag):
     HINT_TAKEN = 1 << 28
     HINT_NOT_TAKEN = 1 << 29
     NOTRACK = 1 << 30
-    # Require EVEX, currently for APX Group 2 rotates and shifts only.
+    # Require an APX EVEX encoding, like the {evex} pseudo prefix. The ordinary
+    # operation, width and direction are chosen first, then promoted. It
+    # requests neither NF nor a new data destination. Operations without an
+    # EVEX form raise Status.OPERAND.
     EVEX = 1 << 31
     ES = 1 << 13
     CS = 1 << 14
@@ -257,6 +260,28 @@ def x86_knc_info(i: Instruction) -> tuple[KncForm, MvexOptions] | None:
         raise VarchaError(Status(rc))
     o = info.options
     return KncForm._copy(info), MvexOptions(o.mask, MvexTransform(o.transform), bool(o.eviction))
+
+
+def x86_select_knc(mnemonic: str, *args: Operand | Memory | int, profile: Profile | None = None,
+                   options: MvexOptions = MvexOptions()) -> Instruction:
+    """Select a Knights Corner form by published name. The shortest encoding wins.
+
+    The default profile is x86-knc. A direct mask branch takes its short form.
+    """
+    if profile is None:
+        profile = Profile.named(Target.X86, "x86-knc")
+    buffers = abi.Buffers()
+    raw = mnemonic.encode("utf-8")
+    if not raw:
+        raise VarchaError(Status.UNSUPPORTED)
+    name = abi.Name(buffers.address(raw), len(raw))
+    operands = (abi.Operand * len(args))(*(_operand(v)._raw(buffers) for v in args))
+    result = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = abi.lib().va_x86_select_knc(profile._raw(), name, operands, len(args), options._raw(),
+                                      result)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(result, profile, Cursor())
 
 
 class EvexRounding(IntEnum):
@@ -581,6 +606,22 @@ def x86_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | 
     return Instruction._copy(result, profile, Cursor())
 
 
+def x86_select_query(i: Instruction) -> tuple[str, X86Modifiers] | None:
+    """The x86_select name and flags that rebuild a scalar instruction, or None.
+
+    SIMD and Knights Corner forms have their own selectors and return None.
+    """
+    buffers = abi.Buffers()
+    name = abi.Name()
+    flags = abi.U32()
+    rc = abi.lib().va_x86_select_query(i._query_source()._raw(buffers), name, flags)
+    if rc == Status.UNSUPPORTED:
+        return None
+    if rc:
+        raise VarchaError(Status(rc))
+    return C.string_at(name.data, name.len).decode(), X86Modifiers(flags.value)
+
+
 def _explicit_form(profile: Profile | None, build, *args) -> Instruction:
     if profile is None:
         profile = Profile.default(Target.X86)
@@ -640,6 +681,14 @@ class X86Assembler(Assembler):
         """Emit one vector instruction in Intel operand order."""
         try:
             self.emit(x86_select_vector(mnemonic, *args, profile=self.profile, options=options))
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+
+    def knc(self, mnemonic: str, *args: Operand | Memory | int,
+            options: MvexOptions = MvexOptions()) -> None:
+        """Emit a Knights Corner form by published name. Use an x86-knc profile."""
+        try:
+            self.emit(x86_select_knc(mnemonic, *args, profile=self.profile, options=options))
         except VarchaError as exc:
             raise VarchaError(exc.status, statement=len(self._items)) from exc
 
