@@ -1071,6 +1071,17 @@ inline status expand(const profile &p, const arm_inst &inst, va_instruction &out
     out.size = sizeof(out);
     return va_arm_inst_expand(p, &inst, source, len, nullptr, &out);
 }
+// Format the record without expanding it. The text matches the listing
+// of the record that expand gives under the same profile.
+inline status format(const profile &p, const arm_inst &inst, std::string &text) {
+    std::size_t n = 0;
+    auto code = va_arm_inst_format(p, &inst, nullptr, 0, &n);
+    if (code != VA_CAPACITY && code != VA_OK) return code;
+    std::string staged(n, '\0');
+    code = va_arm_inst_format(p, &inst, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
+    if (code == VA_OK) text = std::move(staged);
+    return code;
+}
 namespace detail {
 inline constexpr operand value(std::uint8_t kind, std::uint64_t number) noexcept {
     operand op{};

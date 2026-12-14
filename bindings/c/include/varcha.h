@@ -1918,6 +1918,12 @@ int32_t va_arm_inst_mnemonic(const va_arm_inst *inst,va_name *out);
 /* Expand into the general record including effects. Set out->size first. */
 int32_t va_arm_inst_expand(va_profile profile,const va_arm_inst *inst,const uint8_t *bytes,size_t len,
  const va_cursor *origin,va_instruction *out);
+/* Format the record without expanding it, with the (out, cap, needed)
+   protocol of va_format. The text equals va_format on the record that
+   va_arm_inst_expand gives under the same profile, which names system
+   registers. A profile of another target returns VA_PROFILE. */
+int32_t va_arm_inst_format(va_profile profile,const va_arm_inst *inst,uint8_t *out,size_t cap,
+ size_t *needed);
 /* Mnemonic of a form ID with its modifiers, as va_x86_inst_mnemonic reports
    it. VA_UNSUPPORTED means the profile has no such form. Static text. */
 int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_name *out);

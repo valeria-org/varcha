@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards, and the x86 absolute references after that. The C ABI has 301 functions and 119 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards, and the x86 absolute references after that. The C ABI has 302 functions and 119 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -13,7 +13,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Profiles and processors | 10 | 9 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 7 | 0 | 0 | 2 |
 | Records and scans | 10 | 8 | 0 | 0 | 2 |
-| Formatting | 6 | 3 | 0 | 0 | 3 |
+| Formatting | 7 | 4 | 0 | 0 | 3 |
 | Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
 | x86 selection and construction | 13 | 12 | 0 | 0 | 1 |
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
@@ -21,7 +21,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 137 | 124 | 0 | 0 | 13 |
+| Total | 138 | 125 | 0 | 0 | 13 |
+
+The C5 printing round added one row and one export: `arm::format_inst`, bound as `va_arm_inst_format`, `arm::format` and `ArmInst.format`. Before it the table had 137 rows: 124 bound in all three languages and 13 Rust-only, and the C ABI had 301 functions.
 
 A follow-up added four rows for the absolute references that the layout owner added after the closing round: the x86 address fields (`x86::AddressField`, `address_operand`, `set_address`, `address_span`), `Assembler::emit_reference`, references to absolute operands with the data addresses of moved code, and the `Engine` hooks behind them, which stay Rust-only. It added three exports and one record. Before it the table had 133 rows: 121 bound in all three languages and 12 Rust-only.
 
@@ -77,6 +79,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 |---|---|---|---|---|
 | `format`, `format_into`, `format_owned`, `Syntax` | `va_format` | `instruction::format` | `Instruction.format` | |
 | `render`, `render_owned`, `printing::Options`, `Formatted`, tokens and symbols | `va_render` | `instruction::render` | `Instruction.render` | The bindings take a sorted address table. A resolver that picks a name by reference kind is the `Resolver` callback, Rust-only below. On x86 and A64 the kind is a target or memory address, never a switch element, and each token reports its role and operand slot. |
+| `arm::format_inst` | `va_arm_inst_format` | `arm::format` | `ArmInst.format` | Added with the C5 printing round. Lists an owned A64 record without expanding it; the text equals `format` of `Inst::to_instruction` under the same profile. |
 | `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter`, `render_with` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with`, `va_render_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format`, `instruction::render_with` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format`, `Instruction.render(x86=)` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `render_with`, spans with explicit x86 options, was added in the closing round. |
 | `listing::tokens`, `Tokens`, `TokenKind` | – | – | – | Rust-only: lexical tokens are superseded by the semantic `va_token` spans. |
 | `printing::Printer`, `Resolver`, `listing::Display` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |

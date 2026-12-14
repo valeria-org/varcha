@@ -79,7 +79,9 @@ static bool check_packed_records() {
         arm::operands(arows[1],ops)!=1 || ops[0].value!=0x400c || arm::mnemonic(arows[0])!="add")
         return false;
     va_instruction full2{};
-    return !arm::expand(a,arows[0],full2) && std::string_view(full2.mnemonic)=="add";
+    std::string listing;
+    return !arm::expand(a,arows[0],full2) && std::string_view(full2.mnemonic)=="add" &&
+           !arm::format(a,arows[0],listing) && listing=="add x0, x1, #1";
 }
 
 // Listing options for general and packed records.
