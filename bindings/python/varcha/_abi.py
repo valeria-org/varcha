@@ -61,6 +61,14 @@ class X86Processor(C.Structure):
                 ("profile", Profile), ("flags", U32)]
 
 
+class X86GenerationInfo(C.Structure):
+    _fields_ = [("name", Name), ("excluded_by", U64), ("profile_bits", U64)]
+
+
+class X86GenerationModel(C.Structure):
+    _fields_ = [("name", Name), ("profile", Profile), ("generation", U32)]
+
+
 class X86PadLockInfo(C.Structure):
     _fields_ = [("extension", U64), ("operation", U8), ("repeat", U8),
                 ("address_bits", U8), ("known_access", U8), ("gpr_read", U8),
@@ -791,6 +799,8 @@ REQUIRED_SYMBOLS = (
     "va_x86_audit", "va_x86_mxcsr_query", "va_x87_state_query", "va_render_with",
     "va_arm_select_arranged", "va_arm_arrangement_query", "va_arm_scalable_forms",
     "va_arm_sme_accepts_length", "va_arm_sme_tile_index", "va_relocate", "va_x86_inst_usage",
+    "va_x86_generation_at", "va_x86_generation_query", "va_x86_form_generation",
+    "va_x86_profile_generation", "va_x86_generation_model_at",
 )
 
 
@@ -1402,6 +1412,16 @@ def lib() -> C.CDLL:
     dll.va_x86_inst_usage.argtypes = [Profile, P(X86Inst), U32, P(X86UsageInfo), P(X86Use), Size,
                                       P(Size)]
     dll.va_x86_inst_usage.restype = I32
+    dll.va_x86_generation_at.argtypes = [U32, P(X86GenerationInfo)]
+    dll.va_x86_generation_at.restype = I32
+    dll.va_x86_generation_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_x86_generation_query.restype = I32
+    dll.va_x86_form_generation.argtypes = [Profile, U32, P(U32)]
+    dll.va_x86_form_generation.restype = I32
+    dll.va_x86_profile_generation.argtypes = [Profile, P(U32)]
+    dll.va_x86_profile_generation.restype = I32
+    dll.va_x86_generation_model_at.argtypes = [Size, U32, P(X86GenerationModel)]
+    dll.va_x86_generation_model_at.restype = I32
     for fn in (dll.va_default, dll.va_step, dll.va_format, dll.va_encode, dll.va_layout):
         fn.restype = I32
     return dll

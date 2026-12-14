@@ -374,6 +374,28 @@ int32_t va_x86_processor_at(size_t index,va_x86_processor *out);
 /* Recompute mode-dependent features for 16, 32 or 64 bits. The unqualified
    function above is the 64-bit shorthand. */
 int32_t va_x86_processor_at_mode(size_t index,uint32_t mode,va_x86_processor *out);
+/* Processor generations before CPUID, oldest first. FEATURE covers every
+   later form, whose CPUID feature flags the other profile words model.
+   excluded_by is the extensions_2 bit that removes a generation's additions
+   and profile_bits the bits of a processor of that generation. Enumerate
+   va_x86_generation_at from zero to VA_END. */
+enum va_x86_generation {
+ VA_X86_GEN_8086, VA_X86_GEN_80186, VA_X86_GEN_80286, VA_X86_GEN_80386,
+ VA_X86_GEN_80486, VA_X86_GEN_CPUID, VA_X86_GEN_FEATURE
+};
+typedef struct { va_name name; uint64_t excluded_by,profile_bits; } va_x86_generation_info;
+int32_t va_x86_generation_at(uint32_t generation,va_x86_generation_info *out);
+/* The generation of a decoded or constructed instruction, including 80386
+   prefixes and segment registers in 16-bit code, of a form ID under a
+   profile's mode, and the newest generation a profile admits. Long mode is
+   always FEATURE. */
+int32_t va_x86_generation_query(const va_instruction *view,uint32_t *generation);
+int32_t va_x86_form_generation(va_profile profile,uint32_t code,uint32_t *generation);
+int32_t va_x86_profile_generation(va_profile profile,uint32_t *generation);
+/* Models from the 8086 to the 80486 with CPUID and their decode profiles at
+   a mode. The 8086 to 80286 models are 16-bit only. */
+typedef struct { va_name name; va_profile profile; uint32_t generation; } va_x86_generation_model;
+int32_t va_x86_generation_model_at(size_t index,uint32_t mode,va_x86_generation_model *out);
 /* A group is a conjunction. Satisfying any complete group meets the
    reported CPUID fields. OS state, privilege and inherited restrictions
    are separate. Group numbers start at zero and are contiguous.

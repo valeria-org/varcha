@@ -2,6 +2,7 @@ use super::*;
 use e::x86::{CpuProfile, FlagInputs, Guard, decode_fields, flags_for, flags_with};
 mod audit;
 mod builders;
+mod generation;
 mod knc;
 mod opinfo;
 mod relative;

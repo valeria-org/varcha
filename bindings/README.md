@@ -60,6 +60,8 @@ operand. Strict decoding rejects it, as does checked MOV assembly.
 
 Use `va_x86_processor_at_mode(index, mode, &cpu)` or `varcha::x86_processor(name, cpu, mode)` for a [processor baseline](../backends/x86/PROCESSORS.md). The shorter forms default to 64 bits. Repeat the lookup when changing modes to obtain the corresponding feature masks.
 
+The [processor generations](../backends/x86/GENERATIONS.md) before CPUID are `va_x86_generation` values from `VA_X86_GEN_8086` to `VA_X86_GEN_CPUID`, and `VA_X86_GEN_FEATURE` covers every later form. `va_x86_generation_at` names each one with the `extensions_2` bit that excludes its additions and the bits of a processor of that generation. `va_x86_generation_query`, `va_x86_form_generation` and `va_x86_profile_generation` report the generation of an instruction, of a form ID under a profile's mode, and the newest one a profile admits. `va_x86_generation_model_at(index, mode, &model)` enumerates the models from the 8086 to the 80486 with CPUID and their decode profiles. The 8086 to 80286 models are 16-bit only and return `VA_PROFILE` at another mode. C++17 offers `instruction::x86_generation`, `x86_form_generation`, `x86_profile_generation`, `x86_generation_info` and `x86_generation_model(name, model, mode)`. Python offers `Instruction.x86_generation()`, `x86_form_generation`, `x86_profile_generation`, `x86_generations()` and `x86_generation_models(mode)`.
+
 | Width | CR IDs | DR IDs |
 | ---: | --- | --- |
 | 32 | 269–284 | 285–300 |

@@ -358,6 +358,20 @@ static int check_closing_parity() {
     if (source.last_status()!=VA_END || assemble({items},laid) || laid.output!=moved.output ||
         laid.records.size()!=moved.records.size()) return __LINE__;
     if (relocate({{x,{0x90,0xff},0,0}},moved)!=VA_TRUNCATED || moved.details.statement!=1) return __LINE__;
+    // Processor generations before CPUID.
+    va_x86_generation_model m286{};
+    va_x86_generation_info info{};
+    va_x86_generation gen{};
+    instruction lgdt;
+    if (x86_generation_model("intel-80286",m286) || m286.generation!=VA_X86_GEN_80286 ||
+        x86_profile_generation(m286.profile,gen) || gen!=VA_X86_GEN_80286 ||
+        x86_generation_model("intel-8086",m286,32)!=VA_PROFILE ||
+        x86_generation_info(VA_X86_GEN_80386,info) || info.excluded_by!=(1u<<13)) return __LINE__;
+    // LGDT is an 80286 form. A 32-bit address needs the 80386.
+    decoder table(m286.profile,{0x0f,0x01,0x10}), wide(x32,{0x0f,0x01,0x10});
+    if (table.next(lgdt) || lgdt.x86_generation(gen) || gen!=VA_X86_GEN_80286 ||
+        x86_form_generation(m286.profile,lgdt.view().code,gen) || gen!=VA_X86_GEN_80286 ||
+        wide.next(lgdt) || lgdt.x86_generation(gen) || gen!=VA_X86_GEN_80386) return __LINE__;
     // Uses of a packed record equal those of its expansion.
     decoder records(x,{0x50,0xff,0x24,0x8e});
     std::vector<x86_inst> packed;

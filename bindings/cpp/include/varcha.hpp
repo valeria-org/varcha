@@ -97,6 +97,34 @@ inline status x86_processor(std::string_view key, va_x86_processor &out, std::ui
 inline status x86_processor(std::string_view key, va_x86_processor &out) noexcept {
     return x86_processor(key, out, 64);
 }
+// A processor model before CPUID by name, with its profile at mode.
+inline status x86_generation_model(std::string_view key, va_x86_generation_model &out,
+                                   std::uint32_t mode = 16) noexcept {
+    va_x86_generation_model found{};
+    for (std::size_t n=0;; ++n) {
+        auto rc = va_x86_generation_model_at(n, mode, &found);
+        if (rc != VA_OK) return rc == VA_END ? VA_PROFILE : rc;
+        if (key == std::string_view(reinterpret_cast<const char *>(found.name.data), found.name.len)) {
+            out = found;
+            return VA_OK;
+        }
+    }
+}
+inline status x86_generation_info(va_x86_generation generation, va_x86_generation_info &out) noexcept {
+    return va_x86_generation_at(generation, &out);
+}
+inline status x86_form_generation(profile p, std::uint32_t code, va_x86_generation &out) noexcept {
+    std::uint32_t g{};
+    auto rc = va_x86_form_generation(p, code, &g);
+    if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+    return rc;
+}
+inline status x86_profile_generation(profile p, va_x86_generation &out) noexcept {
+    std::uint32_t g{};
+    auto rc = va_x86_profile_generation(p, &g);
+    if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+    return rc;
+}
 
 inline status named_profile(va_target target, std::string_view key, profile &out) noexcept {
     va_name name{};
@@ -304,6 +332,13 @@ public:
     // Far pointers, loaded segments, AMX pairs, conditions and widths.
     status x86_traits(va_x86_traits &out) const noexcept {
         return va_x86_traits_query(&value_, &out);
+    }
+    // The processor generation that introduced the form and its prefixes.
+    status x86_generation(va_x86_generation &out) const noexcept {
+        std::uint32_t g{};
+        auto rc = va_x86_generation_query(&value_, &g);
+        if (rc == VA_OK) out = static_cast<va_x86_generation>(g);
+        return rc;
     }
     // The operation name in one classifier family, VA_UNSUPPORTED outside it.
     status x86_operation(va_x86_operation_family family, std::string_view &name) const noexcept {

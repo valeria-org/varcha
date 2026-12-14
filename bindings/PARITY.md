@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 293 functions and 116 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 298 functions and 118 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -10,7 +10,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 
 | Area | Rows | All three | Partial | Missing | Rust-only |
 |---|---:|---:|---:|---:|---:|
-| Profiles and processors | 8 | 7 | 0 | 0 | 1 |
+| Profiles and processors | 10 | 9 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 7 | 0 | 0 | 2 |
 | Records and scans | 10 | 8 | 0 | 0 | 2 |
 | Formatting | 6 | 3 | 0 | 0 | 3 |
@@ -21,9 +21,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 131 | 119 | 0 | 0 | 12 |
+| Total | 133 | 121 | 0 | 0 | 12 |
 
-The closing round added six rows for Rust APIs that appeared after the first audit: `Mnemonic::of` and `Modifiers::of`, uses of packed x86 records, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
+The closing round added eight rows for Rust APIs that appeared after the first audit: x86 processor generations and their models, `Mnemonic::of` and `Modifiers::of`, uses of packed x86 records, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
 
 ## Profiles and processors
 
@@ -36,6 +36,8 @@ The closing round added six rows for Rust APIs that appeared after the first aud
 | `profile_options`, `profile_extensions`, `_hi`, `_2` and the feature constants | `va_option_at`, `va_extension_at`, `va_extension_hi_at`, `va_extension_2_at` | `option_bit`, `extension_bit`, `extension_hi_bit`, `extension_2_bit` | `profile_options` and the three extension dictionaries | Feature bits are named at run time, not as header constants. |
 | `x86::PROCESSORS`, `processor`, `Processor::profile(mode)` | `va_x86_processor_at_mode` | `x86_processor` | `x86_processors(mode)` | |
 | `x86::PadLockModel::features` | `va_x86_padlock_features` | `x86::padlock_features` | `X86PadLockModel.features` | |
+| `x86::Generation`, `generation`, `form_generation`, `profile_generation`, `NO_80186` to `NO_CPUID_FEATURES` | `va_x86_generation_query`, `va_x86_form_generation`, `va_x86_profile_generation`, `va_x86_generation_at`, `va_extension_2_at` | `instruction::x86_generation`, `x86_form_generation`, `x86_profile_generation`, `x86_generation_info` | `Instruction.x86_generation`, `x86_form_generation`, `x86_profile_generation`, `x86_generations`, `X86Generation` | Added in the closing round. The generation bits are named `no-80186` to `no-cpuid-features` in `extensions_2`. |
+| `x86::GENERATION_MODELS`, `GenerationModel`, `generation_model` | `va_x86_generation_model_at` | `x86_generation_model` | `x86_generation_models(mode)` | Added in the closing round. A model that does not run at the mode returns `VA_PROFILE`. |
 | ABI identity | `va_version`, `va_instruction_size` | `runtime_abi`, `compatible_abi` | `abi_version`, `instruction_size` | The Python loader also checks every export. |
 
 ## Decoding and streams

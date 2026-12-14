@@ -211,6 +211,32 @@ class PackedUsageTests(unittest.TestCase):
         self.assertEqual(caught.exception.status, v.Status.PROFILE)
 
 
+class GenerationTests(unittest.TestCase):
+    def test_generations_and_models(self):
+        names = [g.name for g in v.x86_generations()]
+        self.assertEqual(names, ["8086", "80186", "80286", "80386", "80486", "cpuid", "feature"])
+        bits = v.profile_extensions_2(v.Target.X86)
+        info = v.x86_generations()[v.X86Generation.I80386]
+        self.assertEqual(info.excluded_by, bits["no-80386"])
+        self.assertEqual(info.profile_bits, bits["no-80486"] | bits["no-cpuid"] | bits["no-cpuid-features"])
+        models = v.x86_generation_models(16)
+        self.assertEqual(len(models), 8)
+        self.assertEqual(set(v.x86_generation_models(32)), {"intel-80386", "intel-80486", "intel-80486-cpuid"})
+        m186 = models["intel-80186"]
+        self.assertEqual(v.x86_profile_generation(m186.profile), v.X86Generation.I80186)
+        push = v.decode(m186.profile, bytes.fromhex("6a05"))
+        self.assertTrue(push.available)
+        self.assertEqual(push.x86_generation(), v.X86Generation.I80186)
+        self.assertEqual(v.x86_form_generation(m186.profile, push.code), v.X86Generation.I80186)
+        x = v.Profile.default(v.Target.X86)
+        self.assertEqual(v.x86_profile_generation(x), v.X86Generation.FEATURE)
+        self.assertEqual(v.x86_form_generation(x, push.code), v.X86Generation.FEATURE)
+        lgdt = v.decode(models["intel-80186"].profile, bytes.fromhex("0f0110"))
+        self.assertFalse(lgdt.available)
+        self.assertEqual(lgdt.x86_generation(), v.X86Generation.I80286)
+        self.assertIsNone(v.decode(v.Profile.default(v.Target.ARM), b"\x1f\x20\x03\xd5").x86_generation())
+
+
 class RelocateTests(unittest.TestCase):
     def test_matches_decode_and_assemble(self):
         x = v.Profile.default(v.Target.X86)

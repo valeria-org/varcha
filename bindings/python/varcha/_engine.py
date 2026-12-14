@@ -711,6 +711,90 @@ class X86Processor:
     archive: str | None
 
 
+class X86Generation(IntEnum):
+    """The processor generation that introduced a form, oldest first. FEATURE
+    covers every later form, which CPUID feature flags describe."""
+    I8086 = 0
+    I80186 = 1
+    I80286 = 2
+    I80386 = 3
+    I80486 = 4
+    CPUID = 5
+    FEATURE = 6
+
+
+@dataclass(frozen=True, slots=True)
+class X86GenerationInfo:
+    """excluded_by is the extensions_2 bit that removes the generation's
+    additions, profile_bits the bits of a processor of that generation."""
+    generation: X86Generation
+    name: str
+    excluded_by: int
+    profile_bits: int
+
+
+def x86_generations() -> tuple[X86GenerationInfo, ...]:
+    """Every generation with its name and profile bits."""
+    out: list[X86GenerationInfo] = []
+    info = abi.X86GenerationInfo()
+    while True:
+        rc = abi.lib().va_x86_generation_at(len(out), info)
+        if rc == Status.END:
+            return tuple(out)
+        if rc:
+            raise VarchaError(Status(rc))
+        out.append(X86GenerationInfo(X86Generation(len(out)),
+                                     C.string_at(info.name.data, info.name.len).decode(),
+                                     info.excluded_by, info.profile_bits))
+
+
+def x86_form_generation(profile: Profile, code: int) -> X86Generation:
+    """The generation of a form ID under the profile's mode."""
+    out = abi.U32()
+    rc = abi.lib().va_x86_form_generation(profile._raw(), _uint(code, 32), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return X86Generation(out.value)
+
+
+def x86_profile_generation(profile: Profile) -> X86Generation:
+    """The newest generation a profile admits. FEATURE without generation bits."""
+    out = abi.U32()
+    rc = abi.lib().va_x86_profile_generation(profile._raw(), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return X86Generation(out.value)
+
+
+@dataclass(frozen=True, slots=True)
+class X86GenerationModel:
+    """A processor before CPUID, or the 80486 that added it."""
+    name: str
+    generation: X86Generation
+    profile: Profile
+
+
+def x86_generation_models(mode: int = 16) -> dict[str, X86GenerationModel]:
+    """Models that run at a mode, with their decode profiles. The 8086 to
+    80286 models are 16-bit only."""
+    mode = _uint(mode, 32)
+    entries: dict[str, X86GenerationModel] = {}
+    value = abi.X86GenerationModel()
+    k = 0
+    while True:
+        rc = abi.lib().va_x86_generation_model_at(k, mode, value)
+        k += 1
+        if rc == Status.END:
+            return entries
+        if rc == Status.PROFILE:
+            continue
+        if rc:
+            raise VarchaError(Status(rc))
+        name = _profile_name(value.name, entries, "x86 generation model")
+        entries[name] = X86GenerationModel(name, X86Generation(value.generation),
+                                           Profile._from_abi(value.profile))
+
+
 def _profile_name(field, entries, kind):
     if not field.data or not field.len:
         raise ValueError(f"empty {kind} name")
@@ -4319,6 +4403,13 @@ class Instruction:
         if not self._arm_query("va_x86_traits_query", out):
             return None
         return X86Traits._copy(out)
+
+    def x86_generation(self) -> X86Generation | None:
+        """The processor generation of the form and its prefixes, or None for A64."""
+        out = abi.U32()
+        if not self._arm_query("va_x86_generation_query", out):
+            return None
+        return X86Generation(out.value)
 
     def x86_operation(self, family: X86OperationFamily) -> str | None:
         """The operation name in one classifier family, or None outside it."""

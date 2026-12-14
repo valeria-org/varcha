@@ -725,6 +725,39 @@ static int check_relocate(void) {
     CHECK(!va_relocate(NULL,0,NULL,0,NULL,0,&result,NULL,NULL,0) && !result.size && !result.mappings);
     return 0;
 }
+/* Processor generations before CPUID and their models. */
+static int check_generations(void) {
+    va_x86_generation_info g;
+    va_x86_generation_model m;
+    va_profile x;
+    va_cursor at={0};
+    va_instruction i={0};
+    uint32_t gen=99, k=0;
+    size_t n=0, needed=0;
+    const uint8_t push[]={0x6a,0x05};
+    i.size=sizeof(i);
+    CHECK(!va_default(VA_X86,&x));
+    while (!va_x86_generation_at(k,&g)) ++k;
+    CHECK(k==7 && va_x86_generation_at(7,&g)==VA_END);
+    CHECK(!va_x86_generation_at(VA_X86_GEN_80186,&g) && g.name.len==5 && !memcmp(g.name.data,"80186",5) &&
+          g.excluded_by==(UINT64_C(1)<<11) && (g.profile_bits & g.excluded_by)==0);
+    CHECK(!va_x86_profile_generation(x,&gen) && gen==VA_X86_GEN_FEATURE);
+    for (;; ++n) {
+        CHECK(!va_x86_generation_model_at(n,16,&m));
+        if (m.name.len==11 && !memcmp(m.name.data,"intel-80186",11)) break;
+    }
+    CHECK(m.generation==VA_X86_GEN_80186 && !va_x86_profile_generation(m.profile,&gen) &&
+          gen==VA_X86_GEN_80186);
+    CHECK(!va_step(m.profile,push,2,1,&at,&i,&needed) && i.available &&
+          !va_x86_generation_query(&i,&gen) && gen==VA_X86_GEN_80186);
+    CHECK(!va_x86_form_generation(m.profile,i.code,&gen) && gen==VA_X86_GEN_80186);
+    CHECK(!va_x86_form_generation(x,i.code,&gen) && gen==VA_X86_GEN_FEATURE);
+    /* The 8086 model is 16-bit only. */
+    CHECK(va_x86_generation_model_at(0,32,&m)==VA_PROFILE);
+    while (va_x86_generation_model_at(n,16,&m)==VA_OK) ++n;
+    CHECK(va_x86_generation_model_at(n,16,&m)==VA_END && n==8);
+    return 0;
+}
 /* Uses of packed records equal the uses of their expansions. */
 static int check_packed_usage(void) {
     va_profile x, x32;
@@ -871,6 +904,7 @@ int main(int argc, char **argv) {
     CHECK(!check_arranged());
     CHECK(!check_relocate());
     CHECK(!check_packed_usage());
+    CHECK(!check_generations());
     CHECK(!check_arm_effects());
     CHECK(!check_parity_additions());
     {

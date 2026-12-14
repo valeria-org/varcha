@@ -72,6 +72,8 @@ from ._engine import (
     X86EffectCategory, X86CoverageKind, X86EffectSource, X86EffectGap, X86Coverage, X86EffectAudit,
     X86MxcsrFlag, X86Mxcsr, X87State, X86OperationFamily, X86Traits,
     ArmArrangement, arm_select_arranged, arm_scalable_forms, arm_sme_tile_index,
+    X86Generation, X86GenerationInfo, X86GenerationModel, x86_generations, x86_form_generation,
+    x86_profile_generation, x86_generation_models,
 )
 from ._arm_movprfx import (
     ArmMovprfxKind, ArmMovprfxInfo, ArmMovprfxVerdict, ArmMovprfxViolation,
@@ -208,4 +210,6 @@ __all__ = [
     "X86EffectAudit", "X86MxcsrFlag", "X86Mxcsr", "X87State", "X86OperationFamily", "X86Traits",
     "ArmArrangement", "arm_select_arranged", "arm_scalable_forms", "arm_sme_tile_index",
     "CodeBlock", "relocate",
+    "X86Generation", "X86GenerationInfo", "X86GenerationModel", "x86_generations",
+    "x86_form_generation", "x86_profile_generation", "x86_generation_models",
 ]
