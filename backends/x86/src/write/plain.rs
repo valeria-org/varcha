@@ -2,7 +2,7 @@
 //! and of the legacy SSE forms of map 0F with XMM operands.
 //!
 //! These recipes have no opcode map selector, vector payload or feature
-//! requirement. The table holds the result of the ordinary handwritten
+//! requirement. The table holds the result of the ordinary explicit
 //! rules for each opcode and group or mandatory prefix, evaluated at
 //! compile time: the recipe name and operand layout, the LOCK policy, the
 //! operand size selected by 66h or REX.W in each mode and the memory width.
