@@ -4,6 +4,92 @@ The default listing uses Intel operand order. `Syntax::Fast` uses compact separa
 
 `format` and `render` produce listings. To keep redundant prefixes, ignored fields, branch widths and noncanonical selections, replay unchanged bytes. Use typed construction and encoding for edits. An unencodable structural record can still have a listing. For example, an EVEX zeroing bit with no selected mask remains visible on a recognized vector form. Availability and the invalid-encoding modifier report the conflict.
 
+## Options
+
+`format_with` and `render_with` take a `FormatOptions`. `FormatOptions::new(syntax)` reproduces `format(i, syntax, ..)` exactly, and `FormatOptions::from_printing` reproduces `render` with the shared `printing::Options`. `render_with` keeps the printer's spans, operand slots and resolver and ignores its syntax, radix, case and alias settings. Every field is public, so a variation reads `FormatOptions { use_pseudo_ops: true, ..FormatOptions::new(Syntax::Intel) }`. Option strings are borrowed and nothing allocates.
+
+The table maps each field of iced's `FormatterOptions` (iced 1.21, `fmt_opts.rs`) and `FastFormatterOptions` to Varcha. Defaults are listed for Intel, MASM, NASM, GAS and Fast. Where Varcha's default differs from iced's, Varcha keeps its earlier listing. [The option tests](tests/format_options.rs) fix one listing per field and check that the spans of `render_with` cover the text.
+
+| iced option | Varcha field | Varcha default | iced default | Notes |
+|---|---|---|---|---|
+| `uppercase_prefixes` | `uppercase_prefixes` | off | off | `rep`, `lock`, `data16`, `notrack`, `{evex}` and the other prefix tokens |
+| `uppercase_mnemonics` | `uppercase_mnemonics` | off | off | Also MASM `db` |
+| `uppercase_registers` | `uppercase_registers` | off | off | Includes opmasks, segments and `rip` |
+| `uppercase_keywords` | `uppercase_keywords` | off | off | `ptr` and size names, `bcst`, `far`, `short`, `near`, `rel` |
+| `uppercase_decorators` | `uppercase_decorators` | off | off | `{z}`, rounding, `{1toN}`, MVEX and `{dfv=}` decorators. Opmasks follow registers. |
+| `uppercase_all` | `uppercase_all()` | | off | Sets the five fields above. Numbers keep their spelling. |
+| `first_operand_char_index` | `first_operand_char_index` | 0 | 0 | Column of the first operand, counted from the first prefix |
+| `tab_size` | `tab_size` | 0 | 0 | Tabs instead of spaces for that padding |
+| `space_after_operand_separator` | `space_after_operand_separator` | on, Fast off | off | Also before a trailing rounding decorator |
+| `space_after_memory_bracket` | `space_after_memory_bracket` | off | off | GAS: inside the parentheses |
+| `space_between_memory_add_operators` | `space_between_memory_add_operators` | on, Fast off | off | |
+| `space_between_memory_mul_operators` | `space_between_memory_mul_operators` | off | off | |
+| `scale_before_index` | `scale_before_index` | off | off | |
+| `always_show_scale` | `always_show_scale` | GAS on, others off | off | Without it Intel styles still show `*1` where it separates an index from a base. GAS spells `,1` by default. |
+| `always_show_segment_register` | `always_show_segment_register` | off | off | DS, SS for RSP or RBP bases, ES for string destinations. For reading: assemblers emit the explicit prefix. |
+| `show_zero_displacements` | `show_zero_displacements` | off | off | |
+| `hex_prefix`, `hex_suffix`, `hex_digit_group_size` | `hex: Affixes` | `0x`, MASM and Fast suffix `h`, group 4 | suffix `h` (GAS `0x`), 4 | |
+| `decimal_prefix`, `decimal_suffix`, `decimal_digit_group_size` | `decimal: Affixes` | none, 3 | none, 3 | |
+| `octal_prefix`, `octal_suffix`, `octal_digit_group_size` | `octal: Affixes` | `0`, NASM `0o`, MASM and Fast suffix `o`, 4 | suffix `o` (GAS `0`), 4 | A prefix of `0` adds a leading zero only when needed, as in iced |
+| `binary_prefix`, `binary_suffix`, `binary_digit_group_size` | `binary: Affixes` | `0b`, MASM and Fast suffix `b`, 4 | suffix `b` (GAS `0b`), 4 | |
+| `digit_separator` | `digit_separator` | empty | empty | Grouping only applies with a separator |
+| `leading_zeros` | `leading_zeros` | off | off | Pads to the encoded immediate width, or the operation width for a sign-extended field |
+| `uppercase_hex` | `uppercase_hex` | off, Fast on | on | |
+| `small_hex_numbers_in_decimal` | `small_hex_numbers_in_decimal` | on, Fast off | on | 0 to 9 use the decimal affixes |
+| `add_leading_zero_to_hex_numbers` | `add_leading_zero_to_hex_numbers` | MASM and Fast on | on | Only without a hex prefix |
+| `number_base` | `number_base: NumberBase` | hexadecimal | hexadecimal | Covers immediates, displacements, addresses and symbol addends. MASM `db` bytes keep `0NNh`. |
+| `branch_leading_zeros` | `branch_leading_zeros` | off | on | Pads branch targets to the address width |
+| `signed_immediate_operands` | `immediates: Immediates` | `Natural`, Fast `Unsigned` | off | `Signed` reads every field as two's complement of its encoded width (iced `true`). `Unsigned` masks sign-extended values to the operation width (iced `false`). `Natural` keeps the decoder's distinction. |
+| `signed_memory_displacements` | `signed_memory_displacements` | on | on | Off wraps at the address width |
+| `displacement_leading_zeros` | `displacement_leading_zeros` | off | off | Pads to the encoded displacement width |
+| `memory_size_options` | `memory_size: MemorySize` | `Always`, Fast `Default` | `Default` | See below |
+| `rip_relative_addresses` | `rip_relative_addresses` | Intel, MASM and GAS on, NASM and Fast off | off | NASM shows `rel` with the target when off |
+| `show_branch_size` | `show_branch_size` | off | on | As iced: `short` on 8-bit JMP and Jcc, MASM `near ptr` on wider JMP and Jcc, NASM `near` on wider Jcc. GAS and Fast show none. |
+| `use_pseudo_ops` | `use_pseudo_ops` | off | on | CMPPS/PD/SS/SD, VCMP including PH and SH, PCLMULQDQ, VPCOM, VPCMP and Knights Corner compares, and bare `faddp` and `fxch` style x87 forms. VPCMP immediates 3 and 7 stay numeric because LLVM MC has no alias for them. |
+| `show_symbol_address` | `show_symbol_address` | off | off | `call target (0x1005)` |
+| `gas_naked_registers` | `gas_naked_registers` | off | off | For reading or `.att_syntax noprefix` in GNU as. LLVM MC rejects it. |
+| `gas_show_mnemonic_size_suffix` | `gas_show_mnemonic_size_suffix` | off | off | Adds a suffix to integer operations that GNU as and LLVM accept with one. System, cache and state operations keep their name. |
+| `gas_space_after_memory_operand_comma` | `gas_space_after_memory_operand_comma` | off | off | |
+| `masm_add_ds_prefix32` | `masm_add_ds_prefix32` | off | on | ML 14.51 treats a bracketed constant as memory without `ds:`. ML64 rejects `ds:` in 64-bit code, so the option applies to 16- and 32-bit code only. |
+| `masm_symbol_displ_in_brackets` | `masm_symbol_displ_in_brackets` | on | on | `[sym]` or `sym` |
+| `masm_displ_in_brackets` | `masm_displ_in_brackets` | on | on | `[rcx+10h]` or `10h[rcx]` |
+| `nasm_show_sign_extended_immediate_size` | `nasm_show_sign_extended_immediate_size` | off | off | `or rdx, byte -0x5b` |
+| `prefer_st0` | `prefer_st0` | off, Fast on | off | |
+| `show_useless_prefixes` | `show_useless_prefixes` | off | off | Adds segment and address-size prefixes that reach no operand. Varcha always shows recorded REP, REPNE and other prefixes that change the bytes, so a listing reassembles to the same encoding. |
+| `cc_b` to `cc_g` | `conditions: Conditions` | `b`, `ae`, `e`, `ne`, `be`, `a`, `p`, `np`, `l`, `ge`, `le`, `g` | same | Jcc, SETcc, CMOVcc, LOOPE/LOOPNE, REPE/REPNE, CMPccXADD and the APX conditional forms |
+| Fast `always_show_memory_size` | `memory_size: MemorySize::Always` | | off | |
+| Fast `use_hex_prefix` | `hex: Affixes::new("0x", "", 4)` | | off | |
+| none | `no_aliases` | off | | Varcha's GPR width and Fast predicate aliases |
+| none | `decimal_symbol_addends` | on, Fast off | | Symbol addends in decimal under the hexadecimal base, as `render` always did |
+
+iced's `FormatterOptionsProvider`, a callback that changes options per operand, has no counterpart. Symbol resolution and span classification are the shared `Printer` resolver and token roles, which `render_with` supports with every option.
+
+Memory sizes: `Always` keeps every width except forms whose operation fixes it, such as LEA, descriptor tables, AMX tiles and Key Locker handles. `Default` also omits the width when another explicit register operand has the same width, the form has no other source length and no broadcast applies. Shift and rotate counts in CL, and the sources of CRC32 and PTWRITE, do not count. `Minimal` additionally omits it beside any vector or GPR register of at least 128 bits. `Never` keeps only broadcast keywords. For Fast, `Default` is Fast's compact rule and `Always` shows every width. GAS ignores this setting.
+
+### Option reassembly
+
+[`format_reassemble`](../../benchmarks/c4/src/bin/format_reassemble.rs) lists every distinct non-relative instruction once per option and compares the assembled bytes. Relative branches and RIP-relative operands need a layout and are skipped. An option passes when it reproduces exactly the instructions that the default listing of the same syntax reproduces and introduces no rejection. On the four streams (50,415 distinct instructions) LLVM MC 21.1 and ML64 14.51.36260 gave:
+
+| Option | LLVM MC Intel | LLVM MC AT&T | ML64 |
+|---|---|---|---|
+| Default listing | 50,399 exact, 16 alternative encodings | same | 47,858 exact, 2,550 alternative encodings, 7 rejected |
+| `uppercase_all` | 16 LOCK listings rejected | 16 rejected | pass |
+| Upper-case mnemonics, registers and keywords | 16 LOCK listings rejected | 16 rejected | pass |
+| `uppercase_hex`, `number_base` decimal and octal, `small_hex_numbers_in_decimal` off, `leading_zeros`, all spacing options, `scale_before_index`, `always_show_scale` on and off, `show_zero_displacements`, `memory_size` `Default`, `signed_memory_displacements` off, `immediates` `Signed`, `first_operand_char_index` with and without tabs, `use_pseudo_ops`, `prefer_st0`, alternative `conditions`, `show_useless_prefixes` | pass | pass | pass |
+| `number_base` binary | pass | pass | rejected: ML64 refuses binary literals wider than 32 bits |
+| hex suffix `h` | rejected | rejected | default spelling |
+| `immediates` `Unsigned` | pass | pass | 39 sign-extended immediates become wider encodings |
+| `always_show_segment_register` | 28,882 gain a 3E prefix | 28,882 gain a 3E prefix | rejected in 64-bit code |
+| `gas_naked_registers` | | rejected | |
+| `gas_show_mnemonic_size_suffix`, `gas_space_after_memory_operand_comma` | | pass | |
+| `masm_displ_in_brackets` off | | | pass |
+
+With `--xed`, LLVM MC also assembled the 64,341 further distinct 64-bit XED witness inputs. The default Intel listing reproduced 100,981 of all 114,756 inputs exactly, AT&T 101,225. Every option in the pass rows again matched the default listing, except that `immediates` `Unsigned` widens one Intel `data16 push`. LLVM MC 21 accepts upper-case mnemonics, registers and keywords, but not a mnemonic that follows a prefix (2,960 XED inputs after LOCK, REP, XACQUIRE, `{evex}`, `{nf}` and others), nor any upper-case prefix or decorator such as `{EVEX}`, `{Z}` or `{SAE}` (6,514 more with `uppercase_all`). It also rejects MASM-style number suffixes in Intel syntax. GNU as and NASM were not available for this check, so the GNU-only and NASM-only spellings (`h` suffix in GNU Intel mode, `noprefix` registers, NASM `0o` and `near`) are unverified.
+
+### Comparison with iced's settings
+
+`check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,587 to 12,168 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
+
 ## Text comparison
 
 [check_format](examples/check_format.rs) reads the [iced formatter corpus at eb021de](https://github.com/valeria-org/iced/tree/eb021de2c9296bd3916fbc0645de1882d766aa33/src/UnitTests/Intel/Formatter). It checks 15,189 examples in each of five styles across 16, 32 and 64 bits, including the miscellaneous inputs. Every input must decode to its full span. Both formatting APIs must agree, emit no placeholder and return one mnemonic with contiguous nonempty token spans. The presentation column includes only additional matches after folding ASCII case and whitespace and dropping Varcha register sigils. Differences include alias choice, numeric style, operand widths and decorators. The table measures literal agreement with the selected iced settings. It cannot establish assembler or semantic equivalence.
@@ -110,7 +196,9 @@ Run the comparison from the repository root with a sibling iced checkout. The Py
 
 ```sh
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter
-cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory
+cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter --iced-settings
+cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--xed target/xed-inventory/inputs.tsv]
 cargo test --frozen -p varcha-x86 --all-features --test evex_inventory -- --ignored
 python -m unittest discover -s bindings/python/tests -p test_x86_masm.py
 python tools/check_x86_assembly.py ../iced/src/UnitTests/Intel/Formatter/InstructionInfos64.txt
