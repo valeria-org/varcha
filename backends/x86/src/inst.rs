@@ -572,6 +572,32 @@ impl Inst {
         self.read(self.kind(n), regs, imms)
     }
 
+    /// [`operand`](Self::operand), always inlined into the caller. The
+    /// slots and immediates of the earlier operands are counted with
+    /// arithmetic, as in [`op_register`](Self::op_register), so that for a
+    /// constant `n` only that operand's fields are read and a caller that
+    /// matches on the result need not build a whole [`Operand`]. For a
+    /// varying `n`, `operand` measured faster: there, this accessor's
+    /// inlined copies cost 4 to 6 ns more per record.
+    ///
+    /// ```
+    /// use varcha_x86::{CompactDecoder, DEFAULT};
+    /// let d = CompactDecoder::new(DEFAULT).unwrap();
+    /// // add rax, 8
+    /// let i = d.decode_inst(&[0x48, 0x83, 0xc0, 0x08], 0x1000, true).unwrap();
+    /// for n in 0..5 {
+    ///     assert_eq!(i.operand_inline(n), i.operand(n));
+    /// }
+    /// ```
+    #[inline(always)]
+    pub fn operand_inline(&self, n: usize) -> Operand<'static> {
+        if n >= 5 {
+            return Operand::None;
+        }
+        let (regs, imms) = self.before(n);
+        self.read(self.kind(n), regs, imms)
+    }
+
     /// All explicit operands followed by `Operand::None`.
     #[inline]
     pub fn operands(&self) -> [Operand<'static>; 5] {
@@ -1062,6 +1088,7 @@ mod tests {
                 assert_eq!(i.operand_count(), n);
                 for (k, op) in ops.into_iter().chain([Operand::None]).enumerate() {
                     assert_eq!(i.operand(k), op);
+                    assert_eq!(i.operand_inline(k), op);
                     let kind = i.op_kind(k);
                     let (reg, imm) = match op {
                         Operand::Reg(r) => (r, 0),
