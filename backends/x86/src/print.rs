@@ -225,7 +225,18 @@ fn width_implied(i: &Instruction<'_>, m: &Memory, minimal: bool) -> bool {
     if i.modifiers & BROADCAST != 0 || compact_vector_length(i) {
         return false;
     }
+    // A shift or rotate count in CL says nothing about the data width.
+    // CRC32 and PTWRITE accept several source widths for one register.
+    let name = i.mnemonic.as_bytes();
+    if matches!(name, b"crc32" | b"ptwrite") {
+        return false;
+    }
+    let count = matches!(
+        name,
+        b"rol" | b"ror" | b"rcl" | b"rcr" | b"shl" | b"sal" | b"shr" | b"sar"
+    );
     i.operands().iter().any(|op| match op {
+        Operand::Reg(id) if count && *id == Register::CL.id() => false,
         Operand::Reg(id) => Register::from_id(*id).is_ok_and(|r| {
             !r.is_opmask()
                 && (r.bits() == m.width
@@ -736,7 +747,7 @@ fn memory<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>, m: 
         displacement(out, c, i, m.displacement, term);
     }
     if split_mib && m.index != 0 {
-        out.raw(", ");
+        comma(out, c);
         register(out, c, m.index, false);
     }
     close_bracket(out, c)
@@ -947,6 +958,15 @@ fn separator<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, first: bool, start: u
     }
 }
 
+// A separator that is not the first one before an operand.
+fn comma<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>) {
+    if c.f.space_after_operand_separator {
+        out.raw(", ");
+    } else {
+        out.byte(b',');
+    }
+}
+
 #[inline(never)]
 fn pad<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, start: usize) {
     let column = c.f.first_operand_char_index as usize;
@@ -1010,19 +1030,23 @@ fn immediate<'s, O: Out<'s>>(
     let size = c.size;
     let f = c.f;
     let needs_bits = f.leading_zeros || f.immediates == Immediates::Signed;
-    let bits = if needs_bits {
-        immediate_bits(i, slot, size)
-    } else {
+    let bits = if !needs_bits {
         0
+    } else if matches!(a, Operand::Signed(_)) && (8..=64).contains(&size) {
+        // A sign-extended field is shown at the operation width.
+        u32::from(size)
+    } else {
+        immediate_bits(i, slot, size)
     };
     let pad = Pad::Immediate(bits);
     match a {
-        Operand::Imm(v) if f.immediates == Immediates::Signed && bits < 64 && bits > 0 => {
-            let sign = 1u64 << (bits - 1);
-            if v & sign != 0 && v < sign << 1 {
+        Operand::Imm(v) if f.immediates == Immediates::Signed && (1..=64).contains(&bits) => {
+            // Read the field as a two's-complement value of its width.
+            let shift = 64 - bits;
+            let value = ((v << shift) as i64) >> shift;
+            if value < 0 && v >> (bits - 1) == 1 {
                 out.token(Role::Operator, "-");
-                let magnitude = (sign << 1) - v;
-                return number::number(out, f, Role::Immediate, magnitude, pad);
+                return number::number(out, f, Role::Immediate, value.unsigned_abs(), pad);
             }
             number::number(out, f, Role::Immediate, v, pad)
         }
@@ -1084,8 +1108,9 @@ fn useless_prefixes<'s, O: Out<'s>>(
     {
         prefix(out, segment_name(segment));
     }
-    // An address-size prefix with no address.
+    // An address-size prefix with no address. UMONITOR's register is one.
     if i.modifiers & ADDR_OVERRIDE != 0
+        && i.mnemonic != "umonitor"
         && !memory
         && !implicit
         && !matches!(c.key, 0xe0..=0xe3)
@@ -1602,20 +1627,22 @@ fn operands<'s, O: Out<'s>>(
         None => "",
     };
     let map3a = map3a::contains(key);
-    let before_last = map3a
-        || matches!(
-            i.mnemonic.as_bytes(),
-            b"vcvtsi2sh"
-                | b"vcvtusi2sh"
-                | b"vcvtsi2ss"
-                | b"vcvtsi2sd"
-                | b"vcvtusi2ss"
-                | b"vcvtusi2sd"
-                | b"vcmpps"
-                | b"vcmppd"
-                | b"vcmpss"
-                | b"vcmpsd"
-        );
+    // A pseudo-op drops the immediate, so rounding follows the last operand.
+    let before_last = !alias
+        && (map3a
+            || matches!(
+                i.mnemonic.as_bytes(),
+                b"vcvtsi2sh"
+                    | b"vcvtusi2sh"
+                    | b"vcvtsi2ss"
+                    | b"vcvtsi2sd"
+                    | b"vcvtusi2ss"
+                    | b"vcvtusi2sd"
+                    | b"vcmpps"
+                    | b"vcmppd"
+                    | b"vcmpss"
+                    | b"vcmpsd"
+            ));
     if gas && !rc.is_empty() && !before_last {
         out.byte(b' ');
         out.token(Role::Decorator, rc);
@@ -1636,7 +1663,7 @@ fn operands<'s, O: Out<'s>>(
         {
             out.clear_operand();
             out.token(Role::Decorator, rc);
-            out.raw(", ");
+            comma(out, c);
         }
         out.operand(first_slot + index);
         if push_override && nasm {
@@ -1747,6 +1774,7 @@ fn operands<'s, O: Out<'s>>(
             Operand::Imm(_) | Operand::Signed(_) => {
                 if nasm
                     && f.nasm_show_sign_extended_immediate_size
+                    && !push_override
                     && let Some(kw) = sign_extended_size(i, c, first_slot + index)
                 {
                     out.keyword(kw);
@@ -1846,7 +1874,7 @@ fn operands<'s, O: Out<'s>>(
     }
     if !gas && !attached && !rc.is_empty() && !before_last {
         out.clear_operand();
-        out.raw(", ");
+        comma(out, c);
         out.token(Role::Decorator, rc);
     }
 }

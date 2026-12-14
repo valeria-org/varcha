@@ -55,9 +55,10 @@ pub(super) fn comparison(
         {
             Some(("vpcom", PCOM[imm], &name[5..]))
         }
+        // LLVM MC 21 has no FALSE or TRUE alias for VPCMP. Keep those immediates.
         "vpcmpb" | "vpcmpw" | "vpcmpd" | "vpcmpq" | "vpcmpub" | "vpcmpuw" | "vpcmpud"
         | "vpcmpuq"
-            if imm < 8 =>
+            if imm < 8 && imm & 3 != 3 =>
         {
             Some(("vpcmp", PCMP[imm], &name[5..]))
         }
@@ -150,16 +151,71 @@ pub(super) fn forced_suffix<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &In
             _ => {}
         }
     }
-    let stack = matches!(
-        i.mnemonic,
-        "push" | "pop" | "ret" | "leave" | "enter" | "pushf" | "popf" | "in" | "out"
-    );
-    if (integer || stack)
+    let name = i.mnemonic.as_bytes();
+    // Integer operations whose AT&T spelling takes a width suffix in GNU as
+    // and LLVM MC. System, cache and state operations do not.
+    let listed = matches!(
+        name,
+        b"adcx"
+            | b"adox"
+            | b"andn"
+            | b"bextr"
+            | b"blcfill"
+            | b"blci"
+            | b"blcic"
+            | b"blcmsk"
+            | b"blcs"
+            | b"blsfill"
+            | b"blsi"
+            | b"blsic"
+            | b"blsmsk"
+            | b"blsr"
+            | b"bswap"
+            | b"bt"
+            | b"btc"
+            | b"btr"
+            | b"bts"
+            | b"bzhi"
+            | b"call"
+            | b"cmpxchg"
+            | b"cvtsi2sd"
+            | b"cvtsi2ss"
+            | b"in"
+            | b"jmp"
+            | b"lar"
+            | b"lds"
+            | b"les"
+            | b"lfs"
+            | b"lgs"
+            | b"lss"
+            | b"lsl"
+            | b"leave"
+            | b"lzcnt"
+            | b"movabs"
+            | b"movnti"
+            | b"mulx"
+            | b"nop"
+            | b"out"
+            | b"pdep"
+            | b"pext"
+            | b"popcnt"
+            | b"ret"
+            | b"rorx"
+            | b"sarx"
+            | b"shlx"
+            | b"shrx"
+            | b"t1mskc"
+            | b"tzcnt"
+            | b"tzmsk"
+            | b"xadd"
+    ) || name.starts_with(b"cmov")
+        || name.starts_with(b"set") && name != b"setssbsy";
+    // A data16 or data32 prefix already spells these widths.
+    let stack = matches!(name, b"ret" | b"leave") && (i.profile.mode == 16) == (size == 16);
+    if listed
+        && (integer && !matches!(name, b"ret" | b"leave") || stack)
         && !x87::is_opcode(c.key)
         && !vector::is_vector(c.key)
-        && !strings::opcode(c.key)
-        && c.key != 0xd7
-        && !matches!(i.mnemonic, "cmpxchg8b" | "cmpxchg16b")
     {
         out.raw(suffix(size));
     }

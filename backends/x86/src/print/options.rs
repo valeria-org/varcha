@@ -257,14 +257,16 @@ impl<'a> FormatOptions<'a> {
                 Affixes::new("0x", "", 4)
             },
             decimal: Affixes::new("", "", 3),
+            // C-style prefixes for the GNU and LLVM dialects, NASM's own
+            // prefix and the Microsoft suffixes.
             octal: match syntax {
-                Syntax::Gas => Affixes::new("0", "", 4),
                 Syntax::Nasm => Affixes::new("0o", "", 4),
-                _ => Affixes::new("", "o", 4),
+                Syntax::Masm | Syntax::Fast => Affixes::new("", "o", 4),
+                _ => Affixes::new("0", "", 4),
             },
             binary: match syntax {
-                Syntax::Gas | Syntax::Nasm => Affixes::new("0b", "", 4),
-                _ => Affixes::new("", "b", 4),
+                Syntax::Masm | Syntax::Fast => Affixes::new("", "b", 4),
+                _ => Affixes::new("0b", "", 4),
             },
             digit_separator: "",
             leading_zeros: false,
