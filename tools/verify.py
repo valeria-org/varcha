@@ -25,8 +25,11 @@ def main():
     subprocess.run([sys.executable, ROOT / "tools/coverage.py"], check=True, cwd=ROOT)
     subprocess.run([sys.executable, "-I", "-B", ROOT / "tools/check_rust_abi.py"], check=True, cwd=ROOT)
     with tempfile.TemporaryDirectory(prefix="varcha-check-") as home:
+        # Cargo still reads configuration files in the checkout's parent
+        # directories. Incremental compilation from such a file changes the
+        # generated code and the reported image sizes, so turn it off.
         env = dict(os.environ, CARGO_HOME=home, CARGO_NET_OFFLINE="true", RUSTDOCFLAGS="-D warnings",
-                   CARGO_TARGET_DIR=str(Path(home) / "build"))
+                   CARGO_TARGET_DIR=str(Path(home) / "build"), CARGO_INCREMENTAL="0")
 
         def cargo(*options, capture=False):
             cmd = ["cargo", *options]
