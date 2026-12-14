@@ -170,7 +170,7 @@ class ArmMixedForm:
     """Fixed identity and metadata for a mixed-precision or packed lookup form."""
     name: str
     code: int
-    feature: int
+    options: int
     operation: ArmMixedOperation
     shape: ArmMixedShape
     dst: ArmFpView
@@ -189,7 +189,7 @@ class ArmMixedForm:
         rc = abi.lib().va_arm_mixed_extensions(raw.code, extension)
         if rc:
             raise VarchaError(Status(rc))
-        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.code, raw.feature,
+        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.code, raw.options,
                    ArmMixedOperation(raw.operation), ArmMixedShape(raw.shape),
                    ArmFpView(raw.dst), ArmFpView(raw.src), ArmMixedDestination(raw.destination),
                    bool(raw.uses_fpcr), bool(raw.uses_fpmr), raw.element_bytes,

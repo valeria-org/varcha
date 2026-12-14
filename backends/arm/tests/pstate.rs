@@ -127,7 +127,7 @@ fn pstate_field_matrix() {
             if flags {
                 counts[if sbz { 1 } else { 2 }] += 1;
                 let form = integer::Form::of(&i).unwrap();
-                assert_eq!((form.code(), form.name()), (w & !0xf00, field));
+                assert_eq!((form.code(), form.mnemonic()), (w & !0xf00, field));
                 assert_eq!(integer::Form::from_code(w).is_none(), sbz);
                 assert_eq!(i.mnemonic, field);
                 assert!(i.operands().is_empty());

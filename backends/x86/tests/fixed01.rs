@@ -10,7 +10,7 @@ fn profile(mode: u32) -> Profile {
 fn read(p: Profile, raw: &[u8]) -> Instruction<'_> {
     let (i, f) = decode_fields(p, raw, 0, true).unwrap_or_else(|e| panic!("{e:?} {raw:02x?}"));
     let kind = fixed01_op(&i).unwrap();
-    assert_eq!(i.mnemonic, kind.name());
+    assert_eq!(i.mnemonic, kind.mnemonic());
     assert_eq!(i.bytes, raw);
     assert!(i.operands().is_empty());
     assert_eq!(i.effects, analyze(&i, None));
@@ -409,7 +409,7 @@ fn llvm_fixed01() {
             let i = op.build(DEFAULT).unwrap();
             let mut s = String::new();
             format(&i, syntax, &mut s).unwrap();
-            assert_eq!(s, op.name());
+            assert_eq!(s, op.mnemonic());
             // LLVM 21 spells VMGEXIT and MCOMMIT through their prefixed forms.
             if let Some(alias) = match op {
                 Vmgexit => Some("rep vmmcall"),

@@ -284,7 +284,7 @@ impl Fixed01 {
     ];
 
     /// Canonical mnemonic, without the implicit address-size override.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.recipe().2
     }
 
@@ -598,7 +598,7 @@ pub(super) fn form(g: u8, subop: u8, size: u8, addr: u8) -> Result<Form> {
         g,
         subop,
         size,
-        name: op.name(),
+        name: op.mnemonic(),
         slots: [Slot::Empty; 3],
     })
 }

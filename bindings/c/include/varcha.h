@@ -724,7 +724,7 @@ typedef struct {
 int32_t va_arm_fp_query(const va_instruction *view,int32_t nzcv,va_arm_fp_info *out);
 /* Implicit state assuming execution is permitted. Control dependencies
    and possible sticky flags remain inspectable on unavailable forms.
-   feature is a VA_ARM option bit, zero for base scalar FP. An unresolved
+   options is a VA_ARM option bit, zero for base scalar FP. An unresolved
    predicate includes both paths. fpsr_may_set is an upper bound. An
    existing status bit is never cleared. merge_operand names a zero-based
    input when IsMerging holds, or UINT8_MAX for no FPCR-controlled merge. */
@@ -737,12 +737,12 @@ enum va_arm_fpsr_flag {
  VA_ARM_FPSR_QC=1<<27
 };
 typedef struct {
- uint64_t feature;
+ uint64_t options;
  uint8_t available,fpcr_read,fpsr_may_set,merge_operand,reserved[4];
 } va_arm_fp_status;
 int32_t va_arm_fp_status_query(const va_instruction *view,int32_t nzcv,va_arm_fp_status *out);
 /* Unified scalar and fixed-width FP dependencies. NZCV and merge_operand
-   follow va_arm_fp_status_query. feature and extension are required profile
+   follow va_arm_fp_status_query. options and extensions are required profile
    masks. fpmr_read identifies consulted fields or subfields. Only inspect
    fpsr_may_set if fpsr_known is set. A clear fpsr_known means unresolved. */
 #define VA_ARM_FPMR_F8S1 UINT64_C(7)
@@ -754,7 +754,7 @@ int32_t va_arm_fp_status_query(const va_instruction *view,int32_t nzcv,va_arm_fp
 #define VA_ARM_FPMR_NSCALE (UINT64_C(255) << 24)
 #define VA_ARM_FPMR_LSCALE2 (UINT64_C(63) << 32)
 typedef struct {
- uint64_t feature,extension,fpmr_read;
+ uint64_t options,extensions,fpmr_read;
  uint8_t available,fpcr_read,fpsr_known,fpsr_may_set,merge_operand,reserved[3];
 } va_arm_fp_controls;
 int32_t va_arm_fp_controls_query(const va_instruction *view,int32_t nzcv,va_arm_fp_controls *out);
@@ -780,7 +780,7 @@ int32_t va_arm_streaming_query(const va_instruction *view,uint32_t *out);
    Query original bytes or a checked byte-free template. Construction takes
    a canonical form code and operands in printed order. */
 typedef struct {
- uint64_t feature;
+ uint64_t options;
  va_arm_vector registers;
  uint32_t fpsr_may_set;
  uint8_t source_bits,result_bits,lanes,source_start;
@@ -799,9 +799,9 @@ int32_t va_arm_simd_make(va_profile profile,uint64_t ip,uint32_t code,
                          const va_operand *args,size_t count,va_instruction *out);
 int32_t va_arm_crypto_make(va_profile profile,uint64_t ip,uint32_t code,
                            const va_operand *args,size_t count,va_instruction *out);
-/* A64 crypto and CRC32 catalog. feature is the required option bit. Use
+/* A64 crypto and CRC32 catalog. options is the required option bit. Use
    the decoded form ID with from_code. Enumeration ends at VA_END. */
-typedef struct { va_name name; uint64_t feature; uint32_t code,reserved; } va_arm_crypto_form;
+typedef struct { va_name name; uint64_t options; uint32_t code,reserved; } va_arm_crypto_form;
 int32_t va_arm_crypto_at(size_t index,va_arm_crypto_form *out);
 int32_t va_arm_crypto_from_code(uint32_t code,va_arm_crypto_form *out);
 /* Fixed-width BF16 products and complex arithmetic. Each inputs[k] holds
@@ -890,7 +890,7 @@ enum va_arm_mixed_destination {
    Unused descriptor fields are zero. VA_END terminates enumeration. */
 typedef struct {
  va_name name;
- uint64_t feature;
+ uint64_t options;
  uint32_t code;
  uint8_t operation,shape,dst,src,destination,uses_fpcr,uses_fpmr;
  uint8_t element_bytes,table_count,segments,reserved[2];
@@ -914,7 +914,7 @@ int32_t va_arm_mixed_assemble(va_profile p,uint64_t ip,uint32_t code,
 int32_t va_arm_mixed_make(va_profile p,uint64_t ip,uint32_t code,
                           const va_operand *args,size_t count,va_instruction *out);
 /* Original SVE or SVE2 operation, including unavailable forms. Bit n denotes
-   Zn, Pn or general register n (31 means SP). feature is the option mask.
+   Zn, Pn or general register n (31 means SP). options is the option mask.
    Use va_arm_sve_query_ex for extension bits and the alternative SME path.
    Pass vl_bits=0 for static metadata or a multiple of 128 in [128,2048].
    transfer_bytes counts all lanes before predication or faults. footprint
@@ -933,7 +933,7 @@ enum va_arm_sve_extend {
  VA_SVE_NO_EXTEND=0,VA_SVE_UXTW,VA_SVE_SXTW
 };
 typedef struct {
- uint64_t feature;
+ uint64_t options;
  int64_t byte_offset;
  uint32_t footprint,vector_read,vector_written,gpr_read,gpr_written;
  uint16_t predicate_read,predicate_written,element_bits[4],memory_bits;
@@ -942,8 +942,8 @@ typedef struct {
  uint8_t address_bits,extend,signed_load,non_temporal;
 } va_arm_sve_info;
 int32_t va_arm_sve_query(const va_instruction *view,uint16_t vl_bits,va_arm_sve_info *detail);
-/* The primary route uses info.feature with extensions. If streaming_feature
-   is nonzero, streaming_feature with streaming_extensions also suffices.
+/* The primary route uses info.options with extensions. If streaming_options
+   is nonzero, streaming_options with streaming_extensions also suffices.
    prefetch is the raw four-bit hint or VA_SVE_NOT_PREFETCH. No data bytes
    are transferred by hints. replicate_bytes is the fixed source block
    size, zero on other forms. VL zero queries metadata only. A supplied length must reach
@@ -952,7 +952,7 @@ int32_t va_arm_sve_query(const va_instruction *view,uint16_t vl_bits,va_arm_sve_
 #define VA_SVE_NO_PREDICATE UINT8_MAX
 typedef struct {
  va_arm_sve_info info;
- uint64_t extensions,streaming_feature,streaming_extensions;
+ uint64_t extensions,streaming_options,streaming_extensions;
  uint8_t prefetch,replicate_bytes;
  uint16_t minimum_vl;
  uint8_t reserved[4];
@@ -969,7 +969,7 @@ enum va_arm_sve_fp_field {
 };
 typedef struct {
  va_name name;
- uint64_t feature,extensions,streaming_feature,streaming_extensions;
+ uint64_t options,extensions,streaming_options,streaming_extensions;
  uint32_t code;
  uint16_t element_bits[5];
  uint8_t fields[5],policy,reads,writes,lanes,reads_fpmr;
@@ -1135,7 +1135,7 @@ int32_t va_arm_system_op_make(va_profile profile,uint64_t ip,uint32_t code,uint8
    gives the input width and va_arm_compare_branch accepts alias spellings. */
 typedef struct {
  va_name name;
- uint64_t feature;
+ uint64_t options;
  uint32_t code;
  uint8_t uses_condition,compare_bits,reserved[2];
 } va_arm_branch64_form;
@@ -1230,7 +1230,7 @@ int32_t va_arm_compare_branch(va_profile profile,uint64_t ip,va_name name,uint16
    VA_MEM of width 64. Use X0..X30 = 32..62, XZR = 63 and SP = 64. */
 typedef struct {
  va_name name;
- uint64_t feature;
+ uint64_t options;
  uint32_t code;
  uint8_t arity,is_load,writeback,has_label;
 } va_arm_pauth_form;
@@ -1240,7 +1240,7 @@ typedef struct { va_name name; uint8_t selector,reserved[7]; } va_arm_pauth_hint
    acts as NOP. Dedicated forms describe nominal accesses even when
    the decoded instruction is unavailable on the selected profile. */
 typedef struct {
- uint64_t feature;
+ uint64_t options;
  uint32_t gpr_read,gpr_written,gpr_read_if_pacm;
  uint8_t read_bytes,pc_read,pc_read_if_pacm,pacm_written;
  uint8_t exception_return,inactive_hint,reserved[6];
@@ -1267,7 +1267,7 @@ int32_t va_arm_pauth_query(const va_instruction *view,va_arm_pauth_info *out);
    the destination. Supply explicit zero shifts and expanded mask values. */
 typedef struct {
  va_name name;
- uint64_t feature;
+ uint64_t options;
  uint32_t code;
  uint8_t conditional,reserved[3];
 } va_arm_integer_form;
@@ -1422,7 +1422,7 @@ enum va_arm_mte_data_write {
 #define VA_ARM_MTE_SBZ (UINT64_C(1) << 43)
 typedef struct {
  va_name name;
- uint64_t feature;
+ uint64_t options;
  uint32_t code;
  uint8_t operation,address,reserved[2];
 } va_arm_mte_form;
@@ -1436,7 +1436,7 @@ typedef struct {
  uint8_t tags,block,data_write,reads_exclude,privileged,constrained,granules,written_bytes;
 } va_arm_mte_info;
 /* Set out->size for instruction outputs. The catalog yields editable
-   byte-free examples up to VA_END. feature is the minimum option bit. */
+   byte-free examples up to VA_END. options is the minimum option bit. */
 int32_t va_arm_mte_at(size_t index,va_instruction *out);
 int32_t va_arm_mte_select(uint8_t operation,uint8_t address,va_arm_mte_form *out);
 int32_t va_arm_mte_from_code(uint32_t code,va_arm_mte_form *out);
@@ -1538,7 +1538,7 @@ enum va_arm_sme_register {VA_SME_ZA=688, VA_SME_ZT0=689};
 #define VA_SME_ADDSPL UINT32_C(0x04605800)
 #define VA_SME_RDSVL UINT32_C(0x04bf5800)
 typedef struct {
- uint64_t feature;
+ uint64_t options;
  int64_t byte_offset;
  uint32_t vector_read,vector_written,gpr_read,gpr_written,transfer_bytes;
  uint16_t predicate_read,predicate_written,za_read,za_written;
@@ -1555,7 +1555,7 @@ typedef struct {
 typedef struct { uint8_t state,reset_sve,zero_za,invalidate_za; } va_arm_sme_change;
 int32_t va_arm_sme_query(const va_instruction *view,uint16_t svl_bits,va_arm_sme_info *out);
 /* Preserve the ABI 4 size of va_arm_sme_info. The extended query reports
-   minimum profile.options in info.feature and additional profile.extensions
+   minimum profile.options in info.options and additional profile.extensions
    in extensions. SME2 satisfies SME and SME_F8F16 satisfies SME_F8F32.
    ZA.H FADD/FSUB report the SME2 plus SME_F8F16 route when enabled
    without SME_F16F16. Otherwise they report SME2 with SME_F16F16.
@@ -1610,7 +1610,7 @@ enum va_arm_sme_outer_layout {
 };
 typedef struct {
  va_name name;
- uint64_t feature,extensions;
+ uint64_t options,extensions;
  uint32_t code;
  uint16_t tile_bits,source_bits;
  uint8_t layout,left_count,right_count,reserved[5];
@@ -1779,7 +1779,7 @@ enum va_arm_atomic_order {
 };
 typedef struct {
  uint8_t operation,order,effective_order,element_bits,elements,conditional_write,constrained,reserved;
- uint64_t feature;
+ uint64_t options;
 } va_arm_atomic_info;
 /* Catalog entries are byte-free examples with a sufficient profile. The
    index is build-local. Select by encoded order, memory width per element

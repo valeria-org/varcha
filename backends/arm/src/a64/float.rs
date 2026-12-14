@@ -340,7 +340,7 @@ impl Layout {
                 6 | 7 => "fmov",
                 key => CONVERT[key as usize],
             },
-            Mixed => mixed(w).name(),
+            Mixed => mixed(w).mnemonic(),
             Unary => UNARY[(w >> 15 & 63) as usize],
             Compare => {
                 if w & 16 == 0 {

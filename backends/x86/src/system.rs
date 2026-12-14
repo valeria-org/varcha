@@ -116,7 +116,7 @@ impl SystemOp {
         Ud0,
     ];
     /// Canonical mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Lar => "lar",
             Lsl => "lsl",
@@ -319,7 +319,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
     let name = if reg_move(op) {
         "mov"
     } else {
-        kind(op, g, size).ok_or(Error::Operand)?.name()
+        kind(op, g, size).ok_or(Error::Operand)?.mnemonic()
     };
     Ok(Form {
         op,

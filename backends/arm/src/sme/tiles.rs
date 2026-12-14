@@ -161,7 +161,7 @@ impl Form {
         self.op.code()
     }
     /// Canonical lowercase mnemonic. MOVA forms report `"mov"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// The operation on the tile, slice or array view.

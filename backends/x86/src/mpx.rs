@@ -48,7 +48,7 @@ impl MpxOp {
     /// Every operation, in declaration order.
     pub const ALL: [Self; 7] = [Bndldx, Bndstx, Bndmov, Bndcl, Bndcu, Bndcn, Bndmk];
     /// Canonical mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Bndldx => "bndldx",
             Bndstx => "bndstx",
@@ -162,7 +162,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8, k: MpxOp) -> Result<Form
         size,
         subop,
         slots,
-        name: k.name(),
+        name: k.mnemonic(),
     })
 }
 

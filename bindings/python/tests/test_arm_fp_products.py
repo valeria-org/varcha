@@ -52,7 +52,7 @@ class FpProducts(unittest.TestCase):
         required = self.features["fcma"]
         s = item.arm_fp_complex()
         self.assertFalse(s.status.available)
-        self.assertEqual(s.status.feature, required)
+        self.assertEqual(s.status.options, required)
         self.assertEqual(s.status.fpsr_may_set, S.IOC | S.IDC | S.OFC | S.UFC | S.IXC)
         self.assertTrue(s.accumulator)
         self.assertEqual((s.indexed_lane, s.rotation, s.registers.vector_read), (1, 270, 7))
@@ -69,7 +69,7 @@ class FpProducts(unittest.TestCase):
         self.assertFalse(add.status.available)
         self.assertFalse(add.accumulator)
         self.assertEqual(add.inputs[0], L(0, 1, 2))
-        self.assertEqual(add.status.feature, required | self.features["fp16"])
+        self.assertEqual(add.status.options, required | self.features["fp16"])
 
     def test_rejections(self):
         full = replace(self.base, options=self.features["fcma"] | self.features["bf16"])

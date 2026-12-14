@@ -157,7 +157,7 @@ fn additions(f: Form, version: u8) -> Option<Req> {
 }
 
 fn ace_gates(f: Form, kind: AceOp) -> Req {
-    let extra = match kind.extension_2() {
+    let extra = match kind.extensions_2() {
         ACE_OP_FP16 => bit(0x1d, 2, Eax, 16),
         ACE_OP_FP32 => bit(0x1d, 2, Eax, 17),
         ACE_OP_FP64 => bit(0x1d, 2, Eax, 18),

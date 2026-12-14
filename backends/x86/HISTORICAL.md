@@ -30,7 +30,7 @@ keeps its existing interpretation until a historical dialect selects another.
 
 ## Selection, edits and relocation
 
-The 13 `HistoricalOp` values provide `extension()`, a selector `name()` and,
+The 13 `HistoricalOp` values provide `extensions_1()`, `mnemonic()` and,
 with encoding enabled, `build(profile, bits, modifiers, operands)`. Supply
 zero bits for operandless forms. With assembly enabled use
 `Mnemonic::Historical(kind)` or discover the same selector by name.

@@ -159,7 +159,7 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
             return false;
         }
         if let Some(kind) = msr::kind(f.op, f.g) {
-            return p.extensions_1 & kind.extension() != 0
+            return p.extensions_1 & kind.extensions_1() != 0
             && (i.modifiers & EVEX == 0 || p.options & APX != 0)
             // Knights Corner reinterprets VEX and 62h. A synthetic
             // combined profile can only use legacy F2/F3 0F38 F8.

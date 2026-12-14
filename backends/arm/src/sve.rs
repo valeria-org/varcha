@@ -96,17 +96,17 @@ impl Address {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
     /// Minimum feature mask. SVE2 satisfies SVE. Some SVE forms additionally
-    /// require BF16, FP8 products or matrix options. See [Info::streaming_feature]
+    /// require BF16, FP8 products or matrix options. See [Info::streaming_options]
     /// for the alternative SME route on shared instructions. For the six
     /// quadword permutations see [perm::Perm::alternative_extensions].
-    pub feature: u64,
+    pub options: u64,
     /// Additional minimum mask in Profile::extensions. SVE2.3 and
     /// SVE2.2 also satisfy SVE2.1.
     pub extensions: u64,
     /// Alternative SME or SME2 gate for this form, zero if absent. This
     /// may include a secondary option such as BF16, FAMINMAX or FP8.
     /// This describes instruction availability, not current streaming state.
-    pub streaming_feature: u64,
+    pub streaming_options: u64,
     /// Minimum extension bits on the alternative SME path.
     pub streaming_extensions: u64,
     /// Element widths for vector, predicate and scalar FP operands.
@@ -977,9 +977,9 @@ fn immediate_shift(code: u32) -> u8 {
 pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let f = Op::instruction_form(i)?;
     let mut out = Info {
-        feature: f.feature,
+        options: f.feature,
         extensions: f.extensions,
-        streaming_feature: f.streaming_feature,
+        streaming_options: f.streaming_feature,
         streaming_extensions: f.streaming_extensions,
         immediate_shift: immediate_shift(i.code),
         ffr_read: f.ffr_read,

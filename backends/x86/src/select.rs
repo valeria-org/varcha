@@ -678,41 +678,45 @@ pub fn mnemonics() -> impl Iterator<Item = (&'static str, Mnemonic)> {
         .chain(
             KeyLockerOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), KeyLocker(op))),
+                .map(|op| (op.mnemonic(), KeyLocker(op))),
         )
         .chain(
             StateOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), StateForm(op))),
+                .map(|op| (op.mnemonic(), StateForm(op))),
         )
         .chain(
             Fixed01::ALL
                 .into_iter()
                 .filter(|op| *op != Fixed01::VmgexitF2)
-                .map(|op| (op.name(), Fixed(op))),
+                .map(|op| (op.mnemonic(), Fixed(op))),
         )
-        .chain(MpxOp::ALL.into_iter().map(|op| (op.name(), Mpx(op))))
+        .chain(MpxOp::ALL.into_iter().map(|op| (op.mnemonic(), Mpx(op))))
         .chain(
             HistoricalOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), Historical(op))),
+                .map(|op| (op.mnemonic(), Historical(op))),
         )
         .chain(StringOp::ALL.into_iter().flat_map(|op| {
             [8, 16, 32, 64]
                 .into_iter()
                 .filter_map(move |bits| op.name(bits).map(|name| (name, StringForm(op, bits))))
         }))
-        .chain(AmxOp::ALL.into_iter().map(|op| (op.name(), Amx(op))))
-        .chain(SystemOp::ALL.into_iter().map(|op| (op.name(), System(op))))
+        .chain(AmxOp::ALL.into_iter().map(|op| (op.mnemonic(), Amx(op))))
+        .chain(
+            SystemOp::ALL
+                .into_iter()
+                .map(|op| (op.mnemonic(), System(op))),
+        )
         .chain(
             DescriptorOp::ALL
                 .into_iter()
-                .map(|op| (op.name(), Descriptor(op))),
+                .map(|op| (op.mnemonic(), Descriptor(op))),
         )
         .chain(MaskOp::ALL.into_iter().flat_map(|op| {
             [8, 16, 32, 64]
                 .into_iter()
-                .filter_map(move |bits| op.name(bits).map(|name| (name, Mask(op, bits))))
+                .filter_map(move |bits| op.mnemonic(bits).map(|name| (name, Mask(op, bits))))
         }))
         .chain(X87Op::ALL.into_iter().map(|(op, name)| (name, X87(op))))
         // These display names have several distinct forms with identical

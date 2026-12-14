@@ -1372,7 +1372,7 @@ fn map_effects(root: &std::path::Path, mode: u32, map: u8) {
             } else if map == 10 {
                 0
             } else if map == 12 {
-                assert_eq!(historical_op(&i).unwrap().extension(), dialect, "{line}");
+                assert_eq!(historical_op(&i).unwrap().extensions_1(), dialect, "{line}");
                 0
             } else if map == 11 {
                 assert!(is_state(&i), "{line}");

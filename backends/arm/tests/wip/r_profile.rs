@@ -320,7 +320,7 @@ fn optional_crc_and_crypto_keep_raw_fields() {
                 (j.code, j.operands(), j.effects)
             );
             let op = crypto::operation(&i).unwrap();
-            assert_eq!(op.feature(), feature);
+            assert_eq!(op.options(), feature);
             #[cfg(feature = "asm")]
             {
                 assert_eq!(

@@ -16,7 +16,7 @@ Use `simd::assemble` with `simd::Op::from_code` and operands in printed order. B
 
 ## Controls
 
-`status.feature` gives a mask of extra profile options. BF16 products require `BF16`. Complex arithmetic requires `FCMA` and its H forms also require `FP16`. Use `status.available` before assuming execution.
+`status.options` gives a mask of extra profile options. BF16 products require `BF16`. Complex arithmetic requires `FCMA` and its H forms also require `FP16`. Use `status.available` before assuming execution.
 
 `status.fpsr_may_set` is a union across data and effective controls. Existing flags survive. The [Arm shared pseudocode](https://www.scs.stanford.edu/~zyedidia/arm64/shared_pseudocode.html) specifies `BFDotAdd`, `BFMatMulAddH` and `BFMulAddH` separately.
 

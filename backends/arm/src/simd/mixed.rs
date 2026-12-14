@@ -115,7 +115,7 @@ pub enum Operation {
 
 impl Operation {
     /// Lowercase mnemonic, for example `"fcvtn2"` or `"luti4"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Fcvtns => "fcvtns",
             Fcvtnu => "fcvtnu",
@@ -217,16 +217,16 @@ impl Form {
     pub const fn operation(self) -> Operation {
         self.op
     }
-    /// Lowercase mnemonic, the [`Operation::name`] of [`Form::operation`].
-    pub const fn name(self) -> &'static str {
-        self.op.name()
+    /// Lowercase mnemonic, the [`Operation::mnemonic`] of [`Form::operation`].
+    pub const fn mnemonic(self) -> &'static str {
+        self.op.mnemonic()
     }
     /// Required bit in Profile.options, zero for extension-only forms.
-    pub const fn feature(self) -> u64 {
+    pub const fn options(self) -> u64 {
         self.feature
     }
     /// Required bit in Profile.extensions.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions(self) -> u64 {
         match self.code {
             0x0e80_fc00 | 0x4e80_fc00 | 0x0f40_9000 | 0x4f40_9000 => ext::F16F32DOT,
             0x4ec0_ec00 => ext::F16MM,
@@ -236,10 +236,10 @@ impl Form {
     }
     pub(crate) fn enabled(self, p: Profile) -> bool {
         p.options & self.feature == self.feature
-            && p.extensions & self.extension() == self.extension()
+            && p.extensions & self.extensions() == self.extensions()
     }
     fn indexed_view(self) -> FpView {
-        if self.extension() == ext::F16F32DOT {
+        if self.extensions() == ext::F16F32DOT {
             V8H
         } else {
             V16B
@@ -290,7 +290,7 @@ impl Form {
                 };
                 F8D | OSC | scale
             }
-            Fdot | Fmmla if self.extension() != 0 => 0,
+            Fdot | Fmmla if self.extensions() != 0 => 0,
             Fdot | Fmmla | Fmlalb | Fmlalt | Fmlallbb | Fmlallbt | Fmlalltb | Fmlalltt => {
                 let scale = if matches!(self.dst, V4H | V8H) {
                     15 << 16
@@ -335,7 +335,7 @@ impl Form {
         let n = self.src.op(w >> 5);
         let m = w >> 16 & 31;
         let old = u8::from(self.destination() != Destination::Replace);
-        let name = self.name();
+        let name = self.mnemonic();
         match self.shape {
             Shape::Pair => set(i, self.code, name, &[d, n], 2 | old, 1),
             Shape::Three => set(i, self.code, name, &[d, n, self.src.op(m)], 6 | old, 1),

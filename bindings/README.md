@@ -4,7 +4,7 @@ Use the [C header](c/include/varcha.h) directly or include [varcha.hpp](cpp/incl
 
 The SDK supports AMD64 (including 32- and 16-bit x86) and ARM64. Select `VA_X86` with mode 16, 32 or 64, or `VA_ARM` with mode 64. Use `va_preset_at` to discover the 17 supported configurations. Other target IDs remain reserved.
 
-**Rebuild native clients and reinstall the matching wheel when upgrading from ABI 1–5.** ABI 6 renames the second extension word of `va_profile` from `extensions_hi` to `extensions_1` and its discovery function from `va_extension_hi_at` to `va_extension_1_at`, following the [naming decisions](../API.md#naming-decisions-14-december-2026). ABI 5 removed the disabled targets’ exports. The two active target IDs and the 40-byte profile introduced with ABI 4 retain their values and layout. Before passing any records, check `va_version() == VA_ABI_VERSION` and `va_instruction_size() == sizeof(va_instruction)` in C or call `varcha::compatible_abi()` in C++17. Replace an older prebuilt library and its headers together, even within ABI 6. The C++17 helper `varcha::runtime_abi()` reports `version` and `instruction_size`. It leaves the size at zero when the version differs. Its `compatible()` method checks these two values only. A missing imported function can cause a link or load failure before the program runs.
+**Rebuild native clients and reinstall the matching wheel when upgrading from ABI 1–5.** ABI 6 renames the second extension word of `va_profile` from `extensions_hi` to `extensions_1` and its discovery function from `va_extension_hi_at` to `va_extension_1_at`. In the 16 A64 records that carry them, it renames `feature` to `options`, `streaming_feature` to `streaming_options` and `va_arm_fp_controls.extension` to `extensions`, following the [naming decisions](../API.md#naming-decisions-14-december-2026). ABI 5 removed the disabled targets’ exports. The two active target IDs and the 40-byte profile introduced with ABI 4 retain their values and layout. Before passing any records, check `va_version() == VA_ABI_VERSION` and `va_instruction_size() == sizeof(va_instruction)` in C or call `varcha::compatible_abi()` in C++17. Replace an older prebuilt library and its headers together, even within ABI 6. The C++17 helper `varcha::runtime_abi()` reports `version` and `instruction_size`. It leaves the size at zero when the version differs. Its `compatible()` method checks these two values only. A missing imported function can cause a link or load failure before the program runs.
 
 The [parity table](PARITY.md) records which Rust capabilities each language exposes and which stay Rust-only.
 
@@ -291,7 +291,7 @@ Supply `VA_ARM_NZCV_UNKNOWN` for nominal dependencies. Flags occupy a nibble wit
 
 ## A64 scalar and fixed-width FP controls
 
-`va_arm_fp_controls_query` and `instruction::arm_fp_controls` report [shared FP control dependencies](../backends/arm/FP-CONTROLS.md), using the same incoming NZCV convention as the scalar status query. `feature` and `extension` give required profile masks. `fpmr_read` includes control fields and the applicable scale bits. Test `fpsr_known` before inspecting `fpsr_may_set`. Zero is meaningful when the mask is known. Unavailable forms retain nominal metadata. On errors, outputs are unchanged.
+`va_arm_fp_controls_query` and `instruction::arm_fp_controls` report [shared FP control dependencies](../backends/arm/FP-CONTROLS.md), using the same incoming NZCV convention as the scalar status query. `options` and `extensions` give required profile masks. `fpmr_read` includes control fields and the applicable scale bits. Test `fpsr_known` before inspecting `fpsr_may_set`. Zero is meaningful when the mask is known. Unavailable forms retain nominal metadata. On errors, outputs are unchanged.
 
 ## A64 SIMD BF16 and complex arithmetic
 
@@ -330,7 +330,7 @@ va_arm_mixed_registers regs = {VA_ARM_MIXED_LOOKUP, 5, 31, 16, 3, {0}};
 if (va_default(VA_ARM, &profile) != VA_OK ||
     va_arm_mixed_select(VA_ARM_MIXED_LUTI4, VA_ARM_FP_V8H, VA_ARM_FP_V8H, 0, &form) != VA_OK)
     return 1;
-profile.options |= form.feature;
+profile.options |= form.options;
 if (va_arm_mixed_assemble(profile, 0x1000, form.code, regs, &item) != VA_OK)
     return 1;
 ```
@@ -562,7 +562,7 @@ Use `va_arm_sve_transfer_at` until `VA_END` to enumerate 427 editable templates.
 
 `va_arm_sve_memory` accepts a transfer code, base and index register IDs and displacement. X0–X30 use 32–62, XZR uses 63, SP uses 64 and Z0–Z31 use 96–127. Use index zero for an immediate. Pass the printed multiplier for `VA_SVE_SCALED` and bytes for other modes. `va_arm_sve_transfer_build` accepts the first register number or raw prefetch hint followed by a predicate number 0–7. Use `VA_SVE_NO_PREDICATE` for whole-register LDR and STR. Initialize `out->size` on templates and builds. C++17 exposes the same helpers without the `va_` prefix.
 
-`va_arm_sve_query_ex` and C++17 `instruction::arm_sve_info_ex` keep the ABI 4 result in `info` and add a primary extension mask, two alternative streaming masks, the raw four-bit hint or `VA_SVE_NOT_PREFETCH`, and the fixed replication source size in bytes. A nonzero `streaming_feature` identifies an alternate option mask to pair with `streaming_extensions`. Check the instruction's `available` flag for the selected profile. LD1RO requires at least 256 bits when a length is supplied. See the [Arm guide](../backends/arm/README.md#sve-loads-stores-and-prefetches) for the transfer families.
+`va_arm_sve_query_ex` and C++17 `instruction::arm_sve_info_ex` keep the ABI 4 result in `info` and add a primary extension mask, two alternative streaming masks, the raw four-bit hint or `VA_SVE_NOT_PREFETCH`, and the fixed replication source size in bytes. A nonzero `streaming_options` identifies an alternate option mask to pair with `streaming_extensions`. Check the instruction's `available` flag for the selected profile. LD1RO requires at least 256 bits when a length is supplied. See the [Arm guide](../backends/arm/README.md#sve-loads-stores-and-prefetches) for the transfer families.
 
 ## A64 matrix state
 
@@ -701,7 +701,7 @@ and [C++17](../consumers/examples/client.cpp) clients rebuild every descriptor.
 
 Enumerate the 185 [outer-product forms](../backends/arm/MOP4.md) with `va_arm_sme_outer_at` until `VA_END`. Resolve a fixed ID with `va_arm_sme_outer_from_code` or inspect an instruction with `va_arm_sme_outer_query`. The catalog includes 36 predicated forms, 136 quarter-tile forms and 13 structured sparse forms. The descriptor identifies the element widths and the number of Z registers on each side.
 
-The original ABI 4 `va_arm_sme_info` remains 80 bytes. Use `va_arm_sme_query_ex` to obtain the original fields in `info` and the extra requirement mask in `extensions`. Combine `info.feature` with `profile.options` and `extensions` with `profile.extensions` when constructing a minimum profile. On an existing profile, inspect the decoded `available` flag. SME2 satisfies SME and SME_F8F16 satisfies SME_F8F32. For [ZA.H FADD and FSUB](../backends/arm/SCALABLE-PROFILES.md), SME2 plus `sme-f8f16` is an alternative to SME2 plus `sme-f16f16`. The extended queries report the alternative on profiles with only that route enabled. Discover the extension bits by the names `sme-mop4`, `sme-f8f32`, `sme-f8f16` and `sme-tmop`. A disabled decoded word remains inspectable. Checked construction and encoding require an enabled profile.
+The original ABI 4 `va_arm_sme_info` remains 80 bytes. Use `va_arm_sme_query_ex` to obtain the original fields in `info` and the extra requirement mask in `extensions`. Combine `info.options` with `profile.options` and `extensions` with `profile.extensions` when constructing a minimum profile. On an existing profile, inspect the decoded `available` flag. SME2 satisfies SME and SME_F8F16 satisfies SME_F8F32. For [ZA.H FADD and FSUB](../backends/arm/SCALABLE-PROFILES.md), SME2 plus `sme-f8f16` is an alternative to SME2 plus `sme-f16f16`. The extended queries report the alternative on profiles with only that route enabled. Discover the extension bits by the names `sme-mop4`, `sme-f8f32`, `sme-f8f16` and `sme-tmop`. A disabled decoded word remains inspectable. Checked construction and encoding require an enabled profile.
 
 `va_arm_sme_outer_make` takes a form ID and a `va_arm_sme_outer_args` value. Supply the tile number in `za` and the first Z number of each input in `zn` and `zm`. Use the descriptor's layout and zero all unused fields. Set the output instruction's `size` first.
 

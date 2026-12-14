@@ -27,7 +27,7 @@ class SveFp(unittest.TestCase):
             with self.subTest(code=f"{code:08x}"):
                 self.assertEqual(v.arm_sve_fp_from_code(code), f)
                 raw = code.to_bytes(4, "little")
-                p = replace(self.base, options=f.feature, extensions=f.extensions)
+                p = replace(self.base, options=f.options, extensions=f.extensions)
                 i = v.decode(p, raw)
                 self.assertTrue(i.available)
                 self.assertEqual(i.arm_sve_fp_form(), f)
@@ -49,8 +49,8 @@ class SveFp(unittest.TestCase):
                 self.assertEqual(b.arm_sve_info(), i.arm_sve_info())
                 self.assertEqual((b.operands, b.effects), (i.operands, i.effects))
                 self.assertEqual(v.arm_sve_make(p, code, *i.operands).encode(), raw)
-                if f.streaming_feature:
-                    q = replace(p, options=f.streaming_feature, extensions=f.streaming_extensions)
+                if f.streaming_options:
+                    q = replace(p, options=f.streaming_options, extensions=f.streaming_extensions)
                     self.assertEqual(v.arm_sve_fp_make(q, code, *args).encode(), raw)
         self.rejected(v.Status.UNSUPPORTED, v.arm_sve_fp_from_code, 0x6588a000)
 

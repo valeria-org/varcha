@@ -49,7 +49,7 @@ fn profiles_and_streaming() {
         assert!(!i.available);
         assert_eq!(i.mnemonic, "saddlt");
         let meta = sve::info(&i).unwrap();
-        assert_eq!(meta.feature, SVE2);
+        assert_eq!(meta.options, SVE2);
         assert_eq!(meta.element_bits, [64, 32, 32, 0]);
         assert_eq!(meta.vector_written, 1 << 31);
         assert_eq!(meta.vector_read, 12);
@@ -127,9 +127,9 @@ fn fexpa_streaming_requires_its_own_extension() {
             assert_eq!(sve::Op::of(&i), Some(op));
             assert_eq!(i.operands(), operands);
             let info = sve::info(&i).unwrap();
-            assert_eq!((info.feature, info.extensions), (SVE, 0));
+            assert_eq!((info.options, info.extensions), (SVE, 0));
             assert_eq!(
-                (info.streaming_feature, info.streaming_extensions),
+                (info.streaming_options, info.streaming_extensions),
                 (SME2, ext::SSVE_FEXPA)
             );
             assert_eq!((info.vector_read, info.vector_written), (2, 1 << 31));
@@ -160,7 +160,7 @@ fn fexpa_streaming_requires_its_own_extension() {
         .0;
     assert_eq!(i.mnemonic, "ftssel");
     assert!(!i.available);
-    assert_eq!(sve::info(&i).unwrap().streaming_feature, 0);
+    assert_eq!(sve::info(&i).unwrap().streaming_options, 0);
 }
 
 #[test]

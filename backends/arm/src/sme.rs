@@ -65,7 +65,7 @@ pub struct Info {
     /// SME_B16B16 satisfies SVE_B16B16. ZA.H FADD and FSUB report
     /// SME2 with SME_F8F16 in [Self::extensions] when that route is
     /// active and SME_F16F16 is absent.
-    pub feature: u64,
+    pub options: u64,
     /// Additional requirements in Profile::extensions. SME_F8F16 also
     /// satisfies SME_F8F32. SME2P3 implies SME2P2 and SME2P2 implies
     /// SME2P1. None of these enables the SME2 option on its own.
@@ -191,7 +191,7 @@ impl Info {
     /// vector lengths, including non-power-of-two multiples of 128 bits.
     pub fn accepts_length(self, bits: u16) -> bool {
         (128..=2048).contains(&bits)
-            && if self.feature == SVE2 {
+            && if self.options == SVE2 {
                 bits.is_multiple_of(128)
             } else {
                 bits.is_power_of_two()
@@ -619,7 +619,7 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
         (feature, extensions, f.state)
     };
     let mut out = Info {
-        feature,
+        options: feature,
         extensions,
         state_required,
         ..Info::default()

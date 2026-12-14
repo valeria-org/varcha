@@ -18,9 +18,9 @@ pub struct Form {
 impl From<mops::Form> for Form {
     fn from(f: mops::Form) -> Self {
         Self {
-            name: f.name().into(),
-            option: f.option(),
-            extension: f.extension(),
+            name: f.mnemonic().into(),
+            option: f.options(),
+            extension: f.extensions(),
             code: f.code(),
             operation: f.operation() as u8,
             stage: f.stage() as u8,

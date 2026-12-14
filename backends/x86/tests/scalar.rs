@@ -525,7 +525,8 @@ fn stream_samples_preserve_decoded_forms() {
                     d.lock == LockUse::Forbidden
                         || d.invalid_operand
                         || d.invalid_mode
-                        || historical_op(&i).is_some_and(|k| p.extensions_1 & k.extension() == 0)
+                        || historical_op(&i)
+                            .is_some_and(|k| p.extensions_1 & k.extensions_1() == 0)
                         || i.mnemonic == "movbe"
                             && i.modifiers & HINT_F3 != 0
                             && d.fault == Some(Exception::InvalidOpcode)

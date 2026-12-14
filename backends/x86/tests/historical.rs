@@ -33,7 +33,7 @@ fn fixed_forms_and_long_mode_boundaries() {
         (Pcommit, &[0x66, 0x0f, 0xae, 0xf8], false),
     ] {
         for mode in [16, 32, 64] {
-            let p = profile(mode, op.extension()).with_options(STRICT_ENCODING);
+            let p = profile(mode, op.extensions_1()).with_options(STRICT_ENCODING);
             let result = decode_fields(p, bytes, 0, true);
             if mode == 64 && !matches!(op, Rdudbg | Wrudbg | Pcommit) {
                 assert!(!result.is_ok_and(|(i, _)| historical_op(&i).is_some()));
@@ -131,7 +131,7 @@ fn early_bit_strings_and_compare_exchange() {
         (Cmpxchg486, 0xa7, R::ESI, R::ECX),
     ] {
         let raw = [15, byte, 0xce];
-        let p = profile(32, kind.extension());
+        let p = profile(32, kind.extensions_1());
         let (i, _) = decode_fields(p, &raw, 0, true).unwrap();
         assert_eq!(i.operands(), &[dst.operand(), src.operand()]);
         assert_eq!(
@@ -169,7 +169,7 @@ fn nasm_memory_lock_and_nominal_access() {
         (Ibts, [0xf0, 15, 0xa7, 0x18], false),
         (Umov, [0xf0, 15, 0x11, 0x18], false),
     ] {
-        let p = profile(32, kind.extension());
+        let p = profile(32, kind.extensions_1());
         let (i, _) = decode_fields(p, &bytes, 0, true).unwrap();
         assert_eq!(i.available, valid);
         assert_eq!(i.modifiers & INVALID_LOCK == 0, valid);
@@ -275,7 +275,7 @@ fn exhaustive_modrm_and_operand_size_directions() {
                     (Cmpxchg486, 0xa6, 8, 1),
                     (Cmpxchg486, 0xa7, 0, 1),
                 ] {
-                    let p = profile(mode, kind.extension()).with_options(STRICT_ENCODING);
+                    let p = profile(mode, kind.extensions_1()).with_options(STRICT_ENCODING);
                     for mr in 0..=255 {
                         let mut raw = Vec::new();
                         if os {

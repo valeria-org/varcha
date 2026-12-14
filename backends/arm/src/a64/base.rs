@@ -374,7 +374,7 @@ impl Kind {
             }
             Transfer => load::brief_name(w),
             FpTransfer => transfer::name(w),
-            Integer => integer::selected(w).name(),
+            Integer => integer::selected(w).mnemonic(),
             FpScalar => float::name(w),
             Simd => simd::name(w),
             Scalable => crate::sve::name(w),

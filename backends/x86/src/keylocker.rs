@@ -63,7 +63,7 @@ impl KeyLockerOp {
         Aesdecwide256kl,
     ];
     /// Lowercase assembly mnemonic, such as `"aesenc128kl"`.
-    pub fn name(self) -> &'static str {
+    pub fn mnemonic(self) -> &'static str {
         match self {
             Loadiwkey => "loadiwkey",
             Encodekey128 => "encodekey128",
@@ -176,7 +176,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
         g,
         size,
         subop,
-        name: kind.name(),
+        name: kind.mnemonic(),
         slots,
     })
 }

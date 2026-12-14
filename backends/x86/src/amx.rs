@@ -228,7 +228,7 @@ impl AmxOp {
     }
 
     /// The lowercase mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.spec().0
     }
     /// Required bits of Profile::extensions on the AMX path. ACE1 also
@@ -325,7 +325,7 @@ pub(super) fn form(op: u16, g: u8, size: u8, subop: u8) -> Result<Form> {
         size,
         subop,
         slots,
-        name: kind.name(),
+        name: kind.mnemonic(),
     })
 }
 

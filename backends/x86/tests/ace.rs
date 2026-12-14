@@ -11,7 +11,7 @@ fn profile(high: u64) -> Profile {
 #[cfg(feature = "encode")]
 fn rebuild(i: &Instruction<'_>) {
     let made = if let Some(op) = ace_op(i) {
-        assert_eq!(i.mnemonic, op.name());
+        assert_eq!(i.mnemonic, op.mnemonic());
         op.build(i.profile, i.operands())
     } else {
         match i.mnemonic {
@@ -47,7 +47,7 @@ fn check<'a>(raw: &'a [u8], name: &str) -> Instruction<'a> {
     let read = name.starts_with("tcvt") || name == "tilemovrow" && raw[2] & 0x80 == 0;
     assert_eq!(is_amx(&i), control);
     if !control {
-        assert_eq!(ace_op(&i).unwrap().name(), name);
+        assert_eq!(ace_op(&i).unwrap().mnemonic(), name);
         let (reads, writes) = match name {
             "bsrinit" => (0, 0),
             "bsrmovf" => (6, 1),

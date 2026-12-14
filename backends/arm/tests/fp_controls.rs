@@ -49,7 +49,7 @@ fn scalar_paths_and_fixed_width_families() {
         let bytes = w.to_le_bytes();
         let i = decode(FULL, &bytes, 0, State::default(), true).unwrap().0;
         let s = simd::fp_controls(&i).unwrap();
-        assert_eq!(s.feature, feature);
+        assert_eq!(s.options, feature);
         assert!(s.available);
         assert_eq!(s.fpmr_read, 0);
         assert_eq!(
@@ -105,8 +105,8 @@ fn fpmr_subfields_and_product_exceptions() {
         ] {
             let mut i = decode(p, &raw, 0, State::default(), true).unwrap().0;
             let info = FpControls {
-                feature,
-                extension,
+                options: feature,
+                extensions: extension,
                 available: p == FULL,
                 fpcr_read: FpcrRead::Always,
                 fpmr_read: mask,
@@ -215,8 +215,8 @@ fn llvm_arm23_a64_profiles_mixed_controls() {
             assert_eq!(compact.expand(), i);
             ids.insert(i.code);
             let info = FpControls {
-                feature,
-                extension,
+                options: feature,
+                extensions: extension,
                 available,
                 fpcr_read,
                 fpmr_read,
@@ -262,7 +262,7 @@ fn llvm_arm23_a64_profiles_mixed_controls() {
         }
     }
     let vectors: std::collections::BTreeSet<_> = simd::mixed::forms()
-        .filter(|f| f.feature() != FPRCVT)
+        .filter(|f| f.options() != FPRCVT)
         .map(|f| f.code())
         .collect();
     assert_eq!(vectors.len(), 59);

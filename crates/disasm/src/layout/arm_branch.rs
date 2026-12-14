@@ -38,7 +38,7 @@ fn predicate(i: &Instruction<'_>) -> Option<Predicate> {
         }
         (64, 0x3400_0000 | 0xb400_0000 | 0x3500_0000 | 0xb500_0000) => Some(Predicate::Compare),
         (64, 0x3600_0000 | 0xb600_0000 | 0x3700_0000 | 0xb700_0000) => Some(Predicate::Bit),
-        (64, _) if arm::branch64::Form::of(i)?.feature() == arm::CMPBR => {
+        (64, _) if arm::branch64::Form::of(i)?.options() == arm::CMPBR => {
             Some(Predicate::CompareBranch)
         }
         (16, 0xb100 | 0xb900) => Some(Predicate::ThumbCompare),

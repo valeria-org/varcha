@@ -22,7 +22,7 @@ fn catalog_maps_each_valid_selector_to_one_example() {
         assert_eq!(Form::from_code(code), Some(f));
         assert_eq!(Form::from_code(code | (1 << 5)), None);
         let i = f.example().unwrap();
-        assert_eq!(i.profile, A64.with_options(f.feature()));
+        assert_eq!(i.profile, A64.with_options(f.options()));
         assert!(i.available && i.bytes.is_empty());
         assert_eq!(atomic::form(&i), Some(f));
         assert_eq!(i.code, code);
@@ -46,7 +46,7 @@ fn catalog_maps_each_valid_selector_to_one_example() {
             .0;
         assert_eq!(decoded.operands, i.operands);
         assert_eq!(decoded.effects, i.effects);
-        if f.feature() != 0 {
+        if f.options() != 0 {
             let minimal = decode(A64, &bytes, 0, State::default(), true).unwrap().0;
             assert_eq!(atomic::form(&minimal), Some(f));
             assert!(!minimal.available);

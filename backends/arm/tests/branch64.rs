@@ -44,7 +44,7 @@ fn condition_and_comparison_effects() {
         let b = w.to_le_bytes();
         let (i, _) = decode(P, &b, 0x1000, State::default(), true).unwrap();
         let op = Form::of(&i).unwrap();
-        assert_eq!(op.name(), name);
+        assert_eq!(op.mnemonic(), name);
         assert_eq!(op.compare_bits(), Some(bits));
         assert_eq!(i.operands(), [left, right, Target(target)]);
         assert_eq!(i.flow, Flow::Conditional);

@@ -148,7 +148,7 @@ fn unambiguous_across_catalogs_and_case_insensitive() {
         assert!(VectorMnemonic::named(name).is_err());
         assert!(KncForm::named(name).next().is_none());
         if let Mnemonic::Cyrix(k) = op {
-            assert_eq!(k.name(), "undoc");
+            assert_eq!(k.mnemonic(), "undoc");
             assert!(select(DEFAULT, op, &[], M::NONE).is_err());
             for mode in [16, 32] {
                 let p = Profile { mode, ..DEFAULT }.with_extensions_1(CYRIX_FPU);

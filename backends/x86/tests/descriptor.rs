@@ -39,7 +39,7 @@ fn size_attribute_and_transfer_width_are_independent() {
                     let raw = &bytes[usize::from(prefix == 0)..];
                     let (i, f) = decode_fields(p, raw, 0, true).unwrap();
                     let kind = descriptor_op(&i).unwrap();
-                    assert_eq!(i.mnemonic, kind.name());
+                    assert_eq!(i.mnemonic, kind.mnemonic());
                     assert!(i.available);
                     assert_eq!(f.modrm, Some(raw.len() as u8 - 1));
                     let ring0 = matches!(kind, Lldt | Ltr | Lgdt | Lidt | Lmsw | Invlpg);
@@ -160,7 +160,7 @@ fn llvm_descriptor_forms() {
     use varcha_core::Syntax;
     let mut inputs = Vec::new();
     for kind in DescriptorOp::ALL {
-        let name = kind.name();
+        let name = kind.mnemonic();
         for mem in [
             "[rax]",
             "[r11-128]",

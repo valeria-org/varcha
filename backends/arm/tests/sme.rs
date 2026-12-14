@@ -68,7 +68,7 @@ fn za_half_add_sub_have_two_feature_routes() {
             } else {
                 (primary, 0)
             };
-            assert_eq!((m.feature, m.extensions), route);
+            assert_eq!((m.options, m.extensions), route);
             assert_eq!((m.za_bits, m.vgx), (16, vgx));
             assert_eq!(m.state_required, SM | ZA_ENABLED);
             assert_eq!(m.transition(SM), Err(Error::Context));
@@ -134,7 +134,7 @@ fn profiles_and_revisions() {
         (0xc110_1000, SME2 | SME_F16F16),
     ] {
         let meta = info(w);
-        assert_eq!(meta.feature, feature);
+        assert_eq!(meta.options, feature);
         let bytes = w.to_le_bytes();
         for options in [0, SVE2, SME, SME2, feature, NO_FP, NO_ASIMD] {
             let i = decode(A64.with_options(options), &bytes, 0, State::default(), true)

@@ -130,7 +130,7 @@ fn fixed_historical_encodings_retain_boundaries() {
             #[cfg(feature = "encode")]
             assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
             let (enabled, _) =
-                decode_fields(p.with_extensions_1(kind.extension()), &data, 0, false).unwrap();
+                decode_fields(p.with_extensions_1(kind.extensions_1()), &data, 0, false).unwrap();
             assert_eq!(enabled.available, mode != 64);
             assert_eq!(enabled.code, i.code);
         }

@@ -21,7 +21,7 @@ pub struct Form {
 impl From<Arithmetic> for Form {
     fn from(f: Arithmetic) -> Self {
         Self {
-            name: f.name().into(),
+            name: f.mnemonic().into(),
             code: f.code(),
             za_bits: f.za_bits(),
             source_bits: f.source_bits(),

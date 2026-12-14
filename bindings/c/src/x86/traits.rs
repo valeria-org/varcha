@@ -58,15 +58,15 @@ pub unsafe extern "C" fn va_x86_operation(
     guard(|| unsafe {
         let i = view_of(view)?;
         let text = match family {
-            0 => system_op(&i).map(|o| o.name()),
-            1 => state_op(&i).map(|o| o.name()),
-            2 => descriptor_op(&i).map(|o| o.name()),
-            3 => msr_op(&i).map(|o| o.name()),
-            4 => mpx_op(&i).map(|o| o.name()),
-            5 => fixed01_op(&i).map(|o| o.name()),
-            6 => historical_op(&i).map(|o| o.name()),
-            7 => cyrix_op(&i).map(|o| o.name()),
-            8 => key_locker_op(&i).map(|o| o.name()),
+            0 => system_op(&i).map(|o| o.mnemonic()),
+            1 => state_op(&i).map(|o| o.mnemonic()),
+            2 => descriptor_op(&i).map(|o| o.mnemonic()),
+            3 => msr_op(&i).map(|o| o.mnemonic()),
+            4 => mpx_op(&i).map(|o| o.mnemonic()),
+            5 => fixed01_op(&i).map(|o| o.mnemonic()),
+            6 => historical_op(&i).map(|o| o.mnemonic()),
+            7 => cyrix_op(&i).map(|o| o.mnemonic()),
+            8 => key_locker_op(&i).map(|o| o.mnemonic()),
             // AMX has no public operation classifier. Name the form.
             9 => is_amx(&i)
                 .then(|| e::x86::form_name(i.profile, i.code, i.modifiers))

@@ -36,9 +36,9 @@ pub mod fpmr {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FpControls {
     /// Required extra bits in `Profile.options`.
-    pub feature: u64,
+    pub options: u64,
     /// Required extra bits in `Profile.extensions`.
-    pub extension: u64,
+    pub extensions: u64,
     /// Whether the decoding profile provides the form, including the bits
     /// above.
     pub available: bool,
@@ -58,8 +58,8 @@ pub struct FpControls {
 impl From<Status> for FpControls {
     fn from(s: Status) -> Self {
         Self {
-            feature: s.feature,
-            extension: 0,
+            options: s.options,
+            extensions: 0,
             available: s.available,
             fpcr_read: s.fpcr_read,
             fpmr_read: 0,
@@ -131,8 +131,8 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
                     FpcrRead::None
                 };
                 (
-                    form.feature(),
-                    form.extension(),
+                    form.options(),
+                    form.extensions(),
                     fpcr,
                     form.fpmr_read(),
                     Some(flags),
@@ -148,8 +148,8 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
             }
         };
     Some(FpControls {
-        feature,
-        extension,
+        options: feature,
+        extensions: extension,
         available: i.available
             && i.profile.options & (NO_FP | NO_ASIMD | feature) == feature
             && i.profile.extensions & extension == extension,

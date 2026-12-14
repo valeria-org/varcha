@@ -169,7 +169,7 @@ fn analyze(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Info> {
     } else if let Some(form) = system::Form::of(i) {
         gpr_slots = form.gpr_slots()?;
         false
-    } else if crypto::operation(i)?.feature() == CRC32 {
+    } else if crypto::operation(i)?.options() == CRC32 {
         false
     } else {
         return None;

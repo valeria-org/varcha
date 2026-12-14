@@ -114,12 +114,12 @@ pub fn forms() -> impl Iterator<Item = Form> {
 
 impl Form {
     /// Lowercase mnemonic of the form, for example `"csinc"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// Required bit in `Profile::options`, or zero for a baseline form. [`crate::FLAGM2`]
     /// also satisfies [`crate::FLAGM`].
-    pub const fn feature(self) -> u64 {
+    pub const fn options(self) -> u64 {
         self.feature
     }
     /// The form ID: the word with operand and condition fields cleared.

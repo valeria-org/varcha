@@ -53,7 +53,7 @@ impl Rows {
                 field(row[4], "code=")
                     .unwrap()
                     .to_ascii_lowercase()
-                    .starts_with(op.name())
+                    .starts_with(op.mnemonic())
             );
             self.invalid += 1;
             return false;
@@ -112,7 +112,7 @@ impl Rows {
             assert!(
                 row[1]
                     .to_ascii_lowercase()
-                    .starts_with(mpx_op(&i).unwrap().name())
+                    .starts_with(mpx_op(&i).unwrap().mnemonic())
             );
             let mut effects = Effects::default();
             assert_eq!(i.operands().len(), 2);

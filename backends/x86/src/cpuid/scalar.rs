@@ -13,7 +13,7 @@ const UINTR_BIT: CpuidTest = bit(7, 0, Edx, 5);
 pub(super) fn requirements(i: &Instruction<'_>, f: forms::Form) -> Option<Requirements> {
     let test = match (f.op, f.g) {
         (d3now::FEMMS, _) => bit(EXT, 0, Edx, 31),
-        (d3now::ESCAPE, _) => match d3now_op(i)?.extension() {
+        (d3now::ESCAPE, _) => match d3now_op(i)?.extensions() {
             D3NOW => bit(EXT, 0, Edx, 31),
             D3NOWEXT => bit(EXT, 0, Edx, 30),
             _ => return None, // Cyrix selectors have no established AMD bit.

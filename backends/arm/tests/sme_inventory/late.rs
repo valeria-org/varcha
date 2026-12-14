@@ -112,7 +112,7 @@ fn llvm_sme_extended_decisions() {
     let extra = [0x200, 0x3e0, 0x140, 0x141, 0x180];
     let totals = decisions(EXTENDED, &flags, &[0xc0, 0xc1], &extra, |w, i, line| {
         let meta = sme::info(i).unwrap();
-        if meta.extensions == 0 && meta.feature & (FP8 | FAMINMAX) == 0 {
+        if meta.extensions == 0 && meta.options & (FP8 | FAMINMAX) == 0 {
             return;
         }
         let (id, detail) = check(w, line);
@@ -152,7 +152,7 @@ fn check(w: u32, asm: &str) -> (u32, sme::Info) {
     assert_eq!(compact(&text(&i, true)), compact(asm), "{w:08x}");
     let m = sme::info(&i).unwrap();
     let op = sme::Op::of(&i).unwrap();
-    let minimum = A64.with_options(m.feature).with_extensions(m.extensions);
+    let minimum = A64.with_options(m.options).with_extensions(m.extensions);
     let built = sme::assemble(minimum, 0x2000, op, i.operands())
         .unwrap_or_else(|e| panic!("{w:08x} {asm} {e}"));
     assert_eq!(built.effects, i.effects);

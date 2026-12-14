@@ -20,10 +20,10 @@ fn vectors() -> BTreeSet<u32> {
     // immediate and register forms have independent coverage below.
     for f in forms().take(74) {
         let id = f.code();
-        if f.feature() == CPA {
+        if f.options() == CPA {
             for rd in 0..32 {
                 let regs = rd | ((rd + 1) % 32) << 5 | ((rd + 2) % 32) << 16;
-                let bound = if matches!(f.name(), "addpt" | "subpt") {
+                let bound = if matches!(f.mnemonic(), "addpt" | "subpt") {
                     8
                 } else {
                     32
@@ -36,7 +36,7 @@ fn vectors() -> BTreeSet<u32> {
         }
         for (d, n, m) in [(0, 1, 2), (31, 31, 31), (15, 19, 21), (23, 31, 12)] {
             let regs = d | n << 5 | m << 16;
-            match f.name() {
+            match f.mnemonic() {
                 "udf" => {
                     for imm in [0, 1, 32767, 65535] {
                         words.insert(imm);
@@ -115,7 +115,7 @@ fn verify(w: u32) -> String {
     );
     let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
     let f = Form::of(&i).unwrap();
-    assert_eq!(f.name(), i.mnemonic);
+    assert_eq!(f.mnemonic(), i.mnemonic);
     assert!(i.available);
     let built = f.assemble(p, 4, i.operands(), condition(&i)).unwrap();
     assert_eq!(built.effects, i.effects);
@@ -128,7 +128,7 @@ fn verify(w: u32) -> String {
     assert_eq!(out, b);
     let mut shown = String::new();
     format(&built, Syntax::Default, &mut shown).unwrap();
-    if f.feature() != 0 {
+    if f.options() != 0 {
         let base = A64;
         let (mut original, _) = decode(base, &b, 0, State::default(), true).unwrap();
         assert!(!original.available);
@@ -147,10 +147,10 @@ fn verify(w: u32) -> String {
 #[test]
 fn discovery_and_checks() {
     assert_eq!(forms().map(Form::code).collect::<BTreeSet<_>>().len(), 159);
-    assert_eq!(forms().filter(|x| x.feature() == CPA).count(), 4);
-    assert_eq!(forms().filter(|x| x.feature() == CSSC).count(), 22);
-    assert_eq!(forms().filter(|x| x.feature() == FLAGM).count(), 4);
-    assert_eq!(forms().filter(|x| x.feature() == FLAGM2).count(), 2);
+    assert_eq!(forms().filter(|x| x.options() == CPA).count(), 4);
+    assert_eq!(forms().filter(|x| x.options() == CSSC).count(), 22);
+    assert_eq!(forms().filter(|x| x.options() == FLAGM).count(), 4);
+    assert_eq!(forms().filter(|x| x.options() == FLAGM2).count(), 2);
     assert_eq!(forms().filter(|x| x.conditional()).count(), 16);
     let words = vectors();
     for &w in &words {

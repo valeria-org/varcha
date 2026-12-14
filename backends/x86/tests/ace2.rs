@@ -15,9 +15,9 @@ fn check<'a>(raw: &'a [u8], op: AceOp, gate: u64) -> Instruction<'a> {
     let i = decode_fields(p, raw, 0, true).unwrap().0;
     assert_eq!(
         (i.mnemonic, i.bytes, i.available, ace_op(&i)),
-        (op.name(), raw, true, Some(op))
+        (op.mnemonic(), raw, true, Some(op))
     );
-    assert_eq!(op.extension_2(), gate);
+    assert_eq!(op.extensions_2(), gate);
     assert_eq!(
         i.effects,
         Effects {

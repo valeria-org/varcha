@@ -229,7 +229,7 @@ impl Op {
         } else {
             31 << 5
         };
-        let mut i = Instruction::new(A64.with_extensions(self.extension()), 0, &[], 0, "");
+        let mut i = Instruction::new(A64.with_extensions(self.extensions()), 0, &[], 0, "");
         decode(&mut i, self.0 | fields)?;
         i.advance = 4;
         Ok(i)

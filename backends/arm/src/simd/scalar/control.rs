@@ -41,7 +41,7 @@ pub enum FpcrRead {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Status {
     /// Additional Profile.options bits beyond the form's base FP or SIMD support.
-    pub feature: u64,
+    pub options: u64,
     /// Whether this form is available in the selected decode profile.
     pub available: bool,
     /// Use of FPCR by the operation.
@@ -104,7 +104,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Status> {
     let mixed = mixed::scalar(code).is_some();
     let feature = if mixed { FPRCVT } else { float::feature(code) };
     let mut out = Status {
-        feature,
+        options: feature,
         available: i.available && i.profile.options & (NO_FP | feature) == feature,
         fpcr_read: FpcrRead::Always,
         fpsr_may_set: 0,

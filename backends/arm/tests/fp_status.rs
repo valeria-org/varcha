@@ -42,7 +42,7 @@ fn status_by_form_and_profile() {
         for p in [A64.with_options(feature), A64, A64.with_options(NO_FP)] {
             let i = decode(p, &bytes, 0, State::default(), true).unwrap().0;
             let expected = Status {
-                feature,
+                options: feature,
                 available: p.options == feature,
                 fpcr_read: if read {
                     FpcrRead::Always

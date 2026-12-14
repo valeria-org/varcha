@@ -18,7 +18,7 @@ Use `ace_op` to identify a form and `AceOp::build(profile, operands)` to constru
 
 ## ACE v2 and independent floating-point operations
 
-The [ACE v2 specification](https://x86ecosystem.org/wp-content/uploads/2026/11/ACE_v2_AVX10_3_Specification_public.pdf), §§2.2, 8–10, and [Intel XED](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/ace-2/ace-2-isa.xed.txt) assign 13 encoding patterns to 11 additional operations. All require `ACE1` plus the bit returned by `AceOp::extension_2()` in `Profile::extensions_2`.
+The [ACE v2 specification](https://x86ecosystem.org/wp-content/uploads/2026/11/ACE_v2_AVX10_3_Specification_public.pdf), §§2.2, 8–10, and [Intel XED](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/ace-2/ace-2-isa.xed.txt) assign 13 encoding patterns to 11 additional operations. All require `ACE1` plus the bit returned by `AceOp::extensions_2()` in `Profile::extensions_2`.
 
 | Bit | Feature | Operations |
 |---|---|---|

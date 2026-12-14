@@ -5,7 +5,7 @@ use varcha_core::{Effects, Flow, Instruction, Profile, Target};
 use varcha_x86::*;
 
 pub(super) fn check_width(i: &Instruction<'_>, kind: Fixed01, code: &str) {
-    let stem = kind.name();
+    let stem = kind.mnemonic();
     if kind.address_sized() {
         let bits = match code.to_ascii_lowercase().strip_prefix(stem) {
             Some("w") => 16,

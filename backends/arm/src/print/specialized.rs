@@ -107,13 +107,13 @@ fn system_op<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         && let Some(alias) = system::Operation::of(i)
     {
         use system::Arguments::*;
-        out::text(o, Role::Mnemonic, alias.name())?;
+        out::text(o, Role::Mnemonic, alias.mnemonic())?;
         // GICR takes a destination before the operation keyword.
         if alias.arguments() == Destination {
             let Reg(r) = i.operands[0] else {
                 return Err(core::fmt::Error);
             };
-            if alias.name() == "gcspopm" && r == XZR {
+            if alias.mnemonic() == "gcspopm" && r == XZR {
                 return Ok(());
             }
             o.separator(true)?;

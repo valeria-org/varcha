@@ -99,7 +99,7 @@ fn explicit_msr_forms() {
         assert!(i.available && read(DEFAULT, raw).available);
         assert_eq!(i.modifiers, if apx { EVEX } else { 0 });
         assert_eq!(msr_op(&i), Some(kind));
-        assert_eq!(i.mnemonic, kind.name());
+        assert_eq!(i.mnemonic, kind.mnemonic());
         assert_eq!(i.operands(), operands);
         assert_eq!(width(&i), 64);
         assert!(codes.insert(i.code));

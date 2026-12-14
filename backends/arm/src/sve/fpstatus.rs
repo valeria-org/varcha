@@ -148,8 +148,8 @@ pub fn fp_controls(i: &Instruction<'_>) -> Option<FpControls> {
     let (dst, src) = widths(&info.element_bits)?;
     let (fpcr_read, flags, fpmr_read) = classify(i.mnemonic, dst, src)?;
     Some(FpControls {
-        feature: info.feature,
-        extension: info.extensions,
+        options: info.options,
+        extensions: info.extensions,
         available: i.available,
         fpcr_read,
         fpmr_read,
@@ -172,8 +172,8 @@ pub(crate) fn sme_controls(i: &Instruction<'_>, info: &sme::Info) -> Option<FpCo
     };
     let (fpcr_read, flags, fpmr_read) = classify(i.mnemonic, dst, src)?;
     Some(FpControls {
-        feature: info.feature,
-        extension: info.extensions,
+        options: info.options,
+        extensions: info.extensions,
         available: i.available,
         fpcr_read,
         fpmr_read,

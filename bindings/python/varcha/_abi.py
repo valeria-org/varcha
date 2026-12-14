@@ -245,7 +245,7 @@ class ArmMopsInfo(C.Structure):
 
 
 class ArmMteForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("code", U32),
                 ("operation", U8), ("address", U8), ("reserved", U8 * 2)]
 
 
@@ -304,12 +304,12 @@ class ArmLoadInfo(C.Structure):
 
 
 class ArmBranch64Form(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("code", U32),
                 ("uses_condition", U8), ("compare_bits", U8), ("reserved", U8 * 2)]
 
 
 class ArmPAuthForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("code", U32),
                 ("arity", U8), ("is_load", U8), ("writeback", U8), ("has_label", U8)]
 
 
@@ -318,14 +318,14 @@ class ArmPAuthHint(C.Structure):
 
 
 class ArmPAuthInfo(C.Structure):
-    _fields_ = [("feature", U64), ("gpr_read", U32), ("gpr_written", U32),
+    _fields_ = [("options", U64), ("gpr_read", U32), ("gpr_written", U32),
                 ("gpr_read_if_pacm", U32), ("read_bytes", U8), ("pc_read", U8),
                 ("pc_read_if_pacm", U8), ("pacm_written", U8), ("exception_return", U8),
                 ("inactive_hint", U8), ("reserved", U8 * 6)]
 
 
 class ArmIntegerForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("code", U32),
                 ("conditional", U8), ("reserved", U8 * 3)]
 
 
@@ -334,19 +334,19 @@ class ArmFpRef(C.Structure):
 
 
 class ArmSaturation(C.Structure):
-    _fields_ = [("feature", U64), ("registers", ArmVector), ("fpsr_may_set", U32),
+    _fields_ = [("options", U64), ("registers", ArmVector), ("fpsr_may_set", U32),
                 ("source_bits", U8), ("result_bits", U8), ("lanes", U8), ("source_start", U8),
                 ("result_start", U8), ("indexed_lane", U8), ("accumulator", U8), ("available", U8),
                 ("reserved", U32)]
 
 
 class ArmFpStatus(C.Structure):
-    _fields_ = [("feature", U64), ("available", U8), ("fpcr_read", U8), ("fpsr_may_set", U8),
+    _fields_ = [("options", U64), ("available", U8), ("fpcr_read", U8), ("fpsr_may_set", U8),
                 ("merge_operand", U8), ("reserved", U8 * 4)]
 
 
 class ArmFpControls(C.Structure):
-    _fields_ = [("feature", U64), ("extension", U64), ("fpmr_read", U64),
+    _fields_ = [("options", U64), ("extensions", U64), ("fpmr_read", U64),
                 ("available", U8), ("fpcr_read", U8), ("fpsr_known", U8),
                 ("fpsr_may_set", U8), ("merge_operand", U8), ("reserved", U8 * 3)]
 
@@ -386,7 +386,7 @@ class ArmFpInfo(C.Structure):
 
 
 class ArmMixedForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("code", U32),
                 ("operation", U8), ("shape", U8), ("dst", U8), ("src", U8),
                 ("destination", U8), ("uses_fpcr", U8), ("uses_fpmr", U8),
                 ("element_bytes", U8), ("table_count", U8), ("segments", U8),
@@ -400,7 +400,7 @@ class ArmMixedRegisters(C.Structure):
 
 class ArmSmeInfo(C.Structure):
     _fields_ = [
-        ("feature", U64), ("byte_offset", I64),
+        ("options", U64), ("byte_offset", I64),
         ("vector_read", U32), ("vector_written", U32), ("gpr_read", U32), ("gpr_written", U32),
         ("transfer_bytes", U32), ("predicate_read", U16), ("predicate_written", U16),
         ("za_read", U16), ("za_written", U16), ("element_bits", U16 * 5), ("za_bits", U16),
@@ -422,7 +422,7 @@ class ArmSmeTileForm(C.Structure):
 
 
 class ArmSmeOuterForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("extensions", U64),
+    _fields_ = [("name", Name), ("options", U64), ("extensions", U64),
                 ("code", U32), ("tile_bits", U16), ("source_bits", U16),
                 ("layout", U8), ("left_count", U8), ("right_count", U8), ("reserved", U8 * 5)]
 
@@ -449,8 +449,8 @@ class ArmSmeChange(C.Structure):
 
 
 class ArmSveFpForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("extensions", U64),
-                ("streaming_feature", U64), ("streaming_extensions", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("extensions", U64),
+                ("streaming_options", U64), ("streaming_extensions", U64), ("code", U32),
                 ("element_bits", U16 * 5), ("fields", U8 * 5), ("policy", U8),
                 ("reads", U8), ("writes", U8), ("lanes", U8), ("reads_fpmr", U8)]
 
@@ -465,7 +465,7 @@ class ArmMovprfxInfo(C.Structure):
 
 class ArmSveInfo(C.Structure):
     _fields_ = [
-        ("feature", U64), ("byte_offset", I64), ("footprint", U32),
+        ("options", U64), ("byte_offset", I64), ("footprint", U32),
         ("vector_read", U32), ("vector_written", U32),
         ("gpr_read", U32), ("gpr_written", U32),
         ("predicate_read", U16), ("predicate_written", U16),
@@ -478,7 +478,7 @@ class ArmSveInfo(C.Structure):
 
 
 class ArmSveInfoEx(C.Structure):
-    _fields_ = [("info", ArmSveInfo), ("extensions", U64), ("streaming_feature", U64),
+    _fields_ = [("info", ArmSveInfo), ("extensions", U64), ("streaming_options", U64),
                 ("streaming_extensions", U64), ("prefetch", U8), ("replicate_bytes", U8),
                 ("minimum_vl", U16), ("reserved", U8 * 4)]
 
@@ -512,7 +512,7 @@ class ArmAtomicInfo(C.Structure):
     _fields_ = [(name, U8) for name in (
         "operation", "order", "effective_order", "element_bits", "elements",
         "conditional_write", "constrained", "reserved",
-    )] + [("feature", U64)]
+    )] + [("options", U64)]
 
 
 class ArmAmx(C.Structure):
@@ -571,7 +571,7 @@ class ArmHint(C.Structure):
 
 
 class ArmCryptoForm(C.Structure):
-    _fields_ = [("name", Name), ("feature", U64), ("code", U32), ("reserved", U32)]
+    _fields_ = [("name", Name), ("options", U64), ("code", U32), ("reserved", U32)]
 
 
 class ArmAddressing(C.Structure):

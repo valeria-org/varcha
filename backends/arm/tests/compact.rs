@@ -142,7 +142,7 @@ fn a64_conditional_data() {
                     );
                     let form = integer::Form::of(&i).unwrap();
                     assert!(form.conditional());
-                    assert_eq!((form.name(), form.code()), (name, code));
+                    assert_eq!((form.mnemonic(), form.code()), (name, code));
                     #[cfg(feature = "asm")]
                     {
                         let rebuilt = form.assemble(A64, 4, &ops, Some(cc)).unwrap();
