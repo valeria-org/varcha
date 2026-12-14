@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards. The C ABI has 298 functions and 118 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards, and the x86 absolute references after that. The C ABI has 301 functions and 119 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -15,13 +15,15 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Records and scans | 10 | 8 | 0 | 0 | 2 |
 | Formatting | 6 | 3 | 0 | 0 | 3 |
 | Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
-| x86 selection and construction | 12 | 11 | 0 | 0 | 1 |
+| x86 selection and construction | 13 | 12 | 0 | 0 | 1 |
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
-| Layout and relocation | 11 | 10 | 0 | 0 | 1 |
+| Layout and relocation | 14 | 12 | 0 | 0 | 2 |
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 133 | 121 | 0 | 0 | 12 |
+| Total | 137 | 124 | 0 | 0 | 13 |
+
+A follow-up added four rows for the absolute references that the layout owner added after the closing round: the x86 address fields (`x86::AddressField`, `address_operand`, `set_address`, `address_span`), `Assembler::emit_reference`, references to absolute operands with the data addresses of moved code, and the `Engine` hooks behind them, which stay Rust-only. It added three exports and one record. Before it the table had 133 rows: 121 bound in all three languages and 12 Rust-only.
 
 The closing round added eight rows for Rust APIs that appeared after the first audit: x86 processor generations and their models, `Mnemonic::of` and `Modifiers::of`, uses of packed x86 records, the x86 effects audit, MXCSR uses, A64 selection by arrangement and the scalable form index. Before it the table had 125 rows: 100 bound in all three languages, 8 partly, 5 not at all and 12 Rust-only. The earlier summary counted 124 and 99 because it missed one row of records and scans.
 
@@ -106,6 +108,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | Knights Corner `KncForm`, `MvexOptions`, `select_knc` | `va_x86_knc_at`, `va_x86_knc_query`, `va_x86_knc_make`, `va_x86_select_knc` | `x86::knc_at`, `knc_query`, `knc_make`, `select_knc` | `x86_knc_forms`, `x86_knc_info`, `KncForm.build`, `x86_select_knc` | Selection by published name was added in the closing round. |
 | `Register` constructors, `Register::bits`, `index`, `high_byte`, `is_*`, `RegisterClass::of` | `va_x86_gpr`, `_high8`, `_st`, `_mm`, `_xmm`, `_ymm`, `_zmm`, `_opmask`, `_tmm`, `_cr`, `_dr`, `_tr`, `_bnd`, `_segment`, `_bsr0`, `va_x86_register_query` | same names in `x86::`, `x86::register_info` | `x86_gpr` and the other constructors, `x86_register_info` | The register query was added in the closing round. Each `is_*` predicate is a `VA_X86_CLASS_*` value. |
 | `x86_asm::Assembler`, `emit_vector`, `emit_knc` | `va_item` arrays and `va_check_item` | `x86::assembler`, `emit_vector`, `emit_knc` | `X86Assembler`, `vector`, `knc` | The typed `jcc`, `call`, `sub` and `cmp` helpers are mnemonic calls in C++ and Python. |
+| `x86_asm::Assembler::emit_reference` | `va_x86_select`, then a `VA_REFERENCE` item checked by `va_check_item` | `x86::assembler::emit_reference` | `X86Assembler.emit_reference` | Added in the follow-up. Selects a scalar form by name and binds one operand to a label: a direct target, IP-relative memory or an absolute operand. |
 | `Argument`, `Arguments` | – | – | – | Rust-only: generic argument traits. |
 
 ## x86 per-form metadata
@@ -126,6 +129,8 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | `assemble`, `assemble_with`, `assemble_owned*`, `Options`, `Symbol` | `va_layout`, `va_layout_ex` | `assemble` | `assemble` | |
 | `assemble_with_pairs`, `PagePair`, `PageTarget` | `va_layout_pairs`, `va_page_pair` | `assemble_with_pairs`, `page_pair` | `assemble(pairs=)`, `PagePair` | `PagePair::address` is not bound. |
 | `Block`, `Statement`, `Label`, `Failure` | `va_block`, `va_item`, `va_result.statement` | `block`, `item` | `Block`, `Reference`, `Bind`, `Align`, `Label` | |
+| `Statement::Reference` to an absolute memory address, an address immediate or a far-pointer offset, `FieldKind::Absolute`, and data addresses in [moved code](../backends/x86/BLOCKS.md#data-addresses-in-moved-code) | `VA_REFERENCE` items, `va_check_item`, `VA_FIELD_ABSOLUTE` records, `va_relocate` | `item::reference`, `x86::assembler::reference`, `relocate` | `Reference`, `Assembler.reference`, `Fixup`, `relocate` | Added in the follow-up. The C layout already passed these statements and the moved-code rules through. Python checks reference slots itself and now accepts the operands that `Instruction.x86_address_operand` reports, as Rust's builder does. The C, C++ and Python tests bind each kind in 16-, 32- and 64-bit code (far pointers in 16 and 32) and relocate moved code, including RIP- and EIP-relative targets that follow a moved instruction start. |
+| `x86::AddressField`, `address_operand`, `set_address`, `address_span` | `va_x86_address_operand`, `va_x86_set_address`, `va_x86_address_span`, `va_x86_address`, `VA_X86_ADDRESS_FIELD_*` | `x86::address_operand`, `set_address`, `address_span`, `x86::address_info` | `Instruction.x86_address_operand`, `x86_set_address`, `x86_address_span`, `X86AddressField`, `X86Address` | Added in the follow-up. The queries read the record's current fields, edits included. The span takes the `va_x86_field_summary` of the same encoding, from `va_x86_scan_fields` or `va_x86_encode_fields`. |
 | `BranchPolicy`, `Expansion` | `va_branch_policy`, `va_expansion` | same enums | `BranchPolicy`, `Expansion` | |
 | `Mapping` | `va_mapping` | `mapping` | `Mapping` | `expansion` is reported on each part record (`va_record.expansion`, `Part.expansion`) because `va_mapping` is frozen. |
 | `Record`, `Part`, `Fixup`, `PartKind`, `FieldKind`, `visit_layout*`, `layout_record_count` | `va_layout_options.records`, `va_record` | `result.records` | `Assembly.parts`, `Assembly.fixups` | The visitor closure is replaced by a record array. |
@@ -134,6 +139,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | `map_offset`, `CodeBlock::map_offset` | `va_map_offset`, `va_stream_map_offset` | `map_offset`, `stream_map_offset` | `Assembly.map_offset`, `Assembly.map_stream_offset` | Added in this audit. |
 | `relocate`, `relocate_with`, `relocate_with_pairs`, `relocate_owned*`, `CodeBlock`, `CodeBlock::decode_in` | `va_relocate`, `va_code_block` | `relocate`, `code_block` | `relocate`, `CodeBlock` | Added in the closing round. The library decodes each stream with `CodeBlock::decode_in` and returns the outputs of `va_layout_pairs`. `va_batch` gives the decoded records. |
 | `varcha_layout::Engine`, `prepare`, `layout`, `resolve`, `lookup_label` | – | – | – | Rust-only: engine internals behind `assemble`. |
+| `Engine::moved_address`, `bind_address`, `follows_data` | – | – | – | Rust-only: hooks of the `Engine` trait, which only a custom engine implements and which no binding can supply. The x86 implementations run inside `va_layout_ex` and `va_relocate`. `bind_address` is `x86::set_address`, and `moved_address` is `x86::address_operand` for memory in the code segment. |
 
 ## x86 effects and queries
 
@@ -222,3 +228,4 @@ No capability is partly bound or missing. The bound rows keep these documented d
 1. The bindings name addresses through a sorted table. The `Resolver` callback, which also sees the reference kind, stays Rust-only with the other trait objects.
 2. Typed Rust selectors and helpers (the x86 vector and system enums, the A64 load selectors and the `Gpr`, `Addend` and `Condition` assembler helpers) are mnemonic or form-ID calls in C++ and Python.
 3. `PagePair::address`, `Inst::set_operand`, `InstFormatter`'s per-form cache and `Requirements::evaluate` stay Rust-only, as their rows note.
+4. The layout `Engine` and its hooks, including `moved_address`, `bind_address` and `follows_data`, stay Rust-only. The bindings reach the x86 engine through layout and relocation, and its address rule through the x86 address fields.
