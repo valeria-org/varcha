@@ -503,6 +503,11 @@ fn immediates() {
     check(64, "4881caa5000000", &nasm, "or rdx, dword 0xa5");
     check(64, "81caa5000000", &nasm, "or edx, 0xa5");
     check(64, "666aa5", &nasm, "push word -0x5b");
+    check(64, "6aa5", &nasm, "push byte -0x5b");
+    // NASM rejects `push dword` in 64-bit code.
+    check(64, "685aa51234", &nasm, "push qword 0x3412a55a");
+    check(64, "664f685aa51234", &nasm, "push qword 0x3412a55a");
+    check(32, "685aa51234", &nasm, "push 0x3412a55a");
 }
 
 #[test]

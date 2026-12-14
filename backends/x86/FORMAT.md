@@ -68,29 +68,77 @@ Memory sizes: `Always` keeps every width except forms whose operation fixes it, 
 
 ### Option reassembly
 
-[`format_reassemble`](../../benchmarks/c4/src/bin/format_reassemble.rs) lists every distinct non-relative instruction once per option and compares the assembled bytes. Relative branches and RIP-relative operands need a layout and are skipped. An option passes when it reproduces exactly the instructions that the default listing of the same syntax reproduces and introduces no rejection. On the four streams (50,415 distinct instructions) LLVM MC 21.1, ML64 14.51.36260 and GNU as 2.47.20260726 (the MSYS2 mingw-w64 binutils build used for the [assembly checks](#gas-memory-and-address-widths)) gave:
+[`format_reassemble`](../../benchmarks/c4/src/bin/format_reassemble.rs) lists every distinct non-relative instruction once per option and compares the assembled bytes. Relative branches and RIP-relative operands need a layout and are skipped, except in the [NASM pass](#relative-operands-with-nasm) below. An option passes when it reproduces exactly the instructions that the default listing of the same syntax reproduces and introduces no rejection. On the four streams (50,415 distinct instructions) LLVM MC 21.1, ML64 14.51.36260, GNU as 2.47.20260726 (the MSYS2 mingw-w64 binutils build used for the [assembly checks](#gas-memory-and-address-widths)) and NASM 3.01 gave:
 
-| Option | LLVM MC Intel | LLVM MC AT&T | ML64 | GNU as Intel and AT&T |
-|---|---|---|---|---|
-| Default listing | 50,399 exact, 16 alternative encodings | same | 47,858 exact, 2,550 alternative encodings, 7 rejected | 50,399 exact, 16 alternative encodings |
-| `uppercase_all` | 16 LOCK listings rejected | 16 rejected | pass | pass |
-| Upper-case mnemonics, registers and keywords | 16 LOCK listings rejected | 16 rejected | pass | pass |
-| `uppercase_hex`, `number_base` decimal and octal, `small_hex_numbers_in_decimal` off, `leading_zeros`, all spacing options, `scale_before_index`, `always_show_scale` on and off, `show_zero_displacements`, `memory_size` `Default`, `signed_memory_displacements` off, `immediates` `Signed`, `first_operand_char_index` with and without tabs, `use_pseudo_ops`, `prefer_st0`, alternative `conditions`, `show_useless_prefixes` | pass | pass | pass | pass |
-| `number_base` binary | pass | pass | rejected: ML64 refuses binary literals wider than 32 bits | pass |
-| hex suffix `h` | rejected | rejected | default spelling | rejected in both syntaxes (38,742) |
-| `immediates` `Unsigned` | pass | pass | 39 sign-extended immediates become wider encodings | pass |
-| `always_show_segment_register` | 28,882 gain a 3E prefix | 28,882 gain a 3E prefix | rejected in 64-bit code | pass: GNU as omits the default segment |
-| `gas_naked_registers` | | rejected | | pass with `.att_syntax noprefix` |
-| `gas_show_mnemonic_size_suffix`, `gas_space_after_memory_operand_comma` | | pass | | pass |
-| `masm_displ_in_brackets` off | | | pass | |
+| Option | LLVM MC Intel | LLVM MC AT&T | ML64 | GNU as Intel and AT&T | NASM |
+|---|---|---|---|---|---|
+| Default listing | 50,399 exact, 16 alternative encodings | same | 47,858 exact, 2,550 alternative encodings, 7 rejected | 50,399 exact, 16 alternative encodings | 50,352 exact, 63 alternative encodings |
+| `uppercase_all` | 16 LOCK listings rejected | 16 rejected | pass | pass | pass |
+| Upper-case mnemonics, registers and keywords | 16 LOCK listings rejected | 16 rejected | pass | pass | pass |
+| `uppercase_hex`, `number_base` decimal and octal, `small_hex_numbers_in_decimal` off, `leading_zeros`, all spacing options, `scale_before_index`, `always_show_scale` on and off, `show_zero_displacements`, `memory_size` `Default`, `signed_memory_displacements` off, `immediates` `Signed`, `first_operand_char_index` with and without tabs, `use_pseudo_ops`, `prefer_st0`, alternative `conditions`, `show_useless_prefixes` | pass | pass | pass | pass | pass |
+| `number_base` binary | pass | pass | rejected: ML64 refuses binary literals wider than 32 bits | pass | pass |
+| hex suffix `h` | rejected | rejected | default spelling | rejected in both syntaxes (38,742) | pass |
+| `immediates` `Unsigned` | pass | pass | 39 sign-extended immediates become wider encodings | pass | pass |
+| `always_show_segment_register` | 28,882 gain a 3E prefix | 28,882 gain a 3E prefix | rejected in 64-bit code | pass: GNU as omits the default segment | 28,835 gain a 3E prefix |
+| `gas_naked_registers` | | rejected | | pass with `.att_syntax noprefix` | |
+| `gas_show_mnemonic_size_suffix`, `gas_space_after_memory_operand_comma` | | pass | | pass | |
+| `masm_displ_in_brackets` off | | | pass | | |
+| `nasm_show_sign_extended_immediate_size` | | | | | pass |
+
+NASM's 63 alternative encodings are the 16 of the other assemblers and 47 LEAs with a base-free `[index*2 + disp]`. The 16 are padding NOPs written with a zero displacement or repeated 66 prefixes, two indirect JMPs with an ignored REX.W and one zero disp32. NASM rewrites the LEA address as `[index + index*1 + disp]`, which needs no four-byte displacement. [NASM's manual](https://www.nasm.us/doc/nasm03.html) describes this split under effective addresses, together with the `nosplit` keyword that prevents it. For example, `lea rsi, [nosplit rcx*2 + 2]` gives `48 8D 34 4D 02 00 00 00`. Neither iced nor Varcha writes `nosplit`. The NASM `0o` octal and `h` hexadecimal spellings both pass.
 
 With `--xed`, LLVM MC also assembled the 64,341 further distinct 64-bit XED witness inputs. The default Intel listing reproduced 100,981 of all 114,756 inputs exactly, AT&T 101,283 (101,225 before the AT&T vector-length suffixes of narrowing conversions). Every option in the pass rows again matched the default listing, except that `immediates` `Unsigned` widens one Intel `data16 push`. LLVM MC 21 accepts upper-case mnemonics, registers and keywords, but not a mnemonic that follows a prefix (2,960 XED inputs after LOCK, REP, XACQUIRE, `{evex}`, `{nf}` and others), nor any upper-case prefix or decorator such as `{EVEX}`, `{Z}` or `{SAE}` (6,514 more with `uppercase_all`). It also rejects MASM-style number suffixes in Intel syntax.
 
-With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel syntax and 101,552 in AT&T. It accepts upper-case mnemonics, registers, keywords and prefixes, but rejects upper-case decorators such as `{SAE}` and `{RD-SAE}` (6,700 inputs with `uppercase_all`). Every other pass-row option matched the default listing except: `immediates` `Signed` (2,908 negative imm8 operands such as `palignr mm1, mm5, -0x5b`, rejected in both syntaxes), Intel `signed_memory_displacements` off (64 base-free VSIB displacements above 0x7fffffff), `show_useless_prefixes` (two `es` prefixes before an instruction without memory) and `always_show_segment_register`, which adds a 3E prefix to four EVEX MOVRS inputs. `memory_size` `Default` passes since MOVZX and MOVSX keep their width. GNU as 2.47 rejects the `h` suffix in Intel mode too, so that spelling is for MASM only. Run with `--gnu-as path/to/as --llvm-bin C:/LLVM21/bin`, which reads the labels of the GNU object with `llvm-nm`. NASM is not available on this host, so NASM listings, including `0o` and `near`, remain unverified.
+With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel syntax and 101,552 in AT&T. It accepts upper-case mnemonics, registers, keywords and prefixes, but rejects upper-case decorators such as `{SAE}` and `{RD-SAE}` (6,700 inputs with `uppercase_all`). Every other pass-row option matched the default listing except: `immediates` `Signed` (2,908 negative imm8 operands such as `palignr mm1, mm5, -0x5b`, rejected in both syntaxes), Intel `signed_memory_displacements` off (64 base-free VSIB displacements above 0x7fffffff), `show_useless_prefixes` (two `es` prefixes before an instruction without memory) and `always_show_segment_register`, which adds a 3E prefix to four EVEX MOVRS inputs. `memory_size` `Default` passes since MOVZX and MOVSX keep their width. GNU as 2.47 rejects the `h` suffix in Intel mode too, so that spelling is for MASM only. Run with `--gnu-as path/to/as --llvm-bin C:/LLVM21/bin`, which reads the labels of the GNU object, COFF or ELF, with `llvm-nm`. Off Windows, `llvm-nm` defaults to the one on `PATH`.
+
+On rustbox (Linux 7.0.0 x86-64, 14 December 2026), LLVM MC 21.1.8 and GNU as 2.46 (Ubuntu binutils, ELF objects) reproduced every LLVM MC and GNU as figure in the table and in the two paragraphs above. The XED set now has 114,754 inputs, two fewer than before. The two EVEX.b VCVTTBF162I[U]BS witnesses have decoded as unavailable since the [`reserved-bf16-sae`](AVX-CENSUS.md#gaps-and-source-disagreements) rule, and the tool takes only available inputs. Neither was exact before. Under LLVM MC's upper-case options, that run also counts 191 inputs where an upper-case mnemonic follows `xacquire`, `xrelease` or `addr32`. For these, LLVM MC keeps only the first prefix byte, the same limit as the 2,960 rejections, which the earlier record counted alone.
+
+#### NASM
+
+With `--nasm path/to/nasm`, the tool assembles flat binaries and reads each line's bytes from a table of its labels at the end of the output. NASM reads an unknown name alone on a line as a label and only warns, so the tool passes `-Werror=label-orphan`. NASM 3.01 on rustbox reproduced 98,891 of the 114,754 stream and XED inputs exactly, changed 13,238 and rejected 2,625. Every option matched the default listing except `always_show_segment_register`, where 60,022 inputs gain a 3E prefix, as with LLVM MC. `nasm_show_sign_extended_immediate_size` reproduces 68 more inputs, `show_useless_prefixes` 8 and `memory_size` `Default` one.
+
+The run found three NASM spellings in Varcha and corrected them, matching iced's NASM fixtures. A 64-bit PUSH of a sign-extended imm32 now lists as `push qword` under `nasm_show_sign_extended_immediate_size`, because NASM has no 32-bit PUSH in long mode. A 16-bit IRET outside 16-bit mode lists as `iretw`, because NASM's bare `iret` takes the mode's width, IRETQ in 64-bit code. The 64-bit SYSRET and SYSEXIT list as `o64 sysret` and `o64 sysexit`. See the [option](tests/format_options.rs) and [dialect](tests/dialects.rs) tests.
+
+Of the non-exact inputs, 12,631 are not reproduced by LLVM MC 21.1.8 or GNU as 2.46 either. These are XED witnesses whose redundant prefixes or fields no listing shows, and names that no assembler knows, such as `reservednop` and AVX10.3 conversions newer than all three. They also include `rep` or `a32` before an operation that takes neither, and SAL's /6 alias. The other 3,232 are specific to NASM. They differ when LLVM MC or GNU as reproduces the same input.
+
+| Inputs | NASM result | Reason |
+|---:|---|---|
+| 595 | Shorter or other bytes | The base-free `[index*2]` split above. |
+| 562 | Other encoding | Varcha's Intel and GAS listings mark these `{evex}` or `{vex}` and its NASM listing does not. NASM then picks REX2 for 458 APX-promoted legacy operations and EVEX for 84 VEX forms, and VEX for 20 EVEX KMOV, VSM4KEY4 and VSM4RNDS4 forms. NASM 3.01 accepts both prefixes, so `{evex} add byte [r16 + r31], r17b` gives the original `62 AC 78 08 00 0C 38`. |
+| 363 | Narrower operand | NASM drops a REX.W or EVEX.W that the operation ignores or that only zero-extends a 64-bit destination. This covers MOV from a segment register, CRC32 with a byte source, LAR, LSL, SLDT, STR and W-ignored EVEX forms. For example, `mov rbp, es` gives `8C C5`. |
+| 345 | Longer | NASM writes a four-byte displacement where EVEX disp8×N applies. This affects most AVX512-FP16 operations with a memory operand, VMOVW, VSM4KEY4, VSM4RNDS4, several AVX10.2 scalar forms and EVEX VMOVDDUP. `vmovsh xmm26, word [rax + 2]` gives `62 65 7E 08 10 90 02 00 00 00`. |
+| 203 | Prefix order | NASM writes legacy prefixes in its own order: LOCK before XACQUIRE or XRELEASE, and 66 before REP or REPNE. `xacquire lock add dword [rbx], eax` and `lock xacquire add dword [rbx], eax` both give `F0 F2 01 03`. |
+| 192 | EVEX | NASM selects the AVX10.2 EVEX form of the AVX-VNNI-INT8 and AVX-VNNI-INT16 dot products, where LLVM MC and GNU as select VEX. `{vex} vpdpbuud xmm10, xmm6, xmm3` gives the original `C4 62 48 50 D3`. |
+| 128 | Other operand form | FMA4 and XOP register forms place the two registers through the other VEX.W. |
+| 124 | Other opcode | NASM uses the other register-register direction of the `{nf}` and other ALU forms (68), CFCMOVcc (48) and VMOVQ (2). It also uses the `0F 3A 15` VPEXTRW in place of `C5` (2) and the other VPPERM form (4). |
+| 25 | Operands exchanged | XCHG register order (24) and `fadd st0, st0` as `DC C0` (1), with the same effect. |
+| 15 | Longer | Register moves such as VMOVSS and VMOVUPS keep the load opcode with a three-byte VEX. LLVM MC switches to the store opcode to reach a two-byte VEX. |
+| 31 | Invalid | VRCPPH puts the destination into EVEX.vvvv instead of 1111b: `vrcpph xmm1, xmm2` gives `62 F6 75 08 4C CA`, where GNU as gives `62 F6 7D 08 4C CA`. VMGEXIT assembles as `F2 0F 01 C1`, where AMD and GNU as use `F3 0F 01 D9` (see [fixed selectors](FIXED01.md)). |
+| 4 | Operands reversed | NASM writes UWRMSR with the value register first, as `uwrmsr r17, 2` for `UWRMSR imm32, r64`. The two register forms assemble with the other ModRM assignment, and the two immediate forms are rejected. XED, GNU as and LLVM MC agree with Varcha's order. |
+| 136 | Rejected: unknown name | XOP VPERMIL2PS and VPERMIL2PD (54), AVX10 VBMACOR16X16X16 and VBMACXOR16X16X16 (17), VMOVRSB, W, D and Q (28), VP4DPWSSD and VP4DPWSSDS (12), and PadLock XSHA384, XSHA512, MONTMUL2, XMODEXP and XRNG2 (10). The remaining 15 are RDPRU, INVLPGB, TLBSYNC, MCOMMIT, PSMASH, RMPUPDATE, RMPQUERY, TDCALL, SEAMCALL, SEAMRET, SEAMOPS and FNSETPM, some with `a32` or `fs`. Alone on a line NASM reports, for example, ``label `rdpru' alone on a line without a colon might be in error``. |
+| 120 | Rejected: operands | AVX10.2 VCVTPH2BF8, VCVTPH2HF8 and their saturating forms with a YMM or ZMM source or a broadcast. NASM 3.01 accepts the XMM form only, and `vcvtph2bf8 ymm22, zmm3` is rejected. |
+| 120 | Rejected: operands | AVX512-FP16 conversions that change the element width, VCVT[U]DQ2PH, VCVT[U]QQ2PH, VCVTPD2PH, VCVTPH2UDQ and VCVT[T]PH2[U]QQ, mostly with a wider memory source or a broadcast. Nine VCVTPH2UDQ inputs pass without their memory size keyword. |
+| 92 | Rejected: operands | Other FP16 forms: VRSQRTPH (30), VRSQRTSH, VGETMANTSH and VGETEXPSH in any form, rounding on VMULPH, VCVT2PS2PHX and VCVTUSI2SH, and masking on VCVTSS2SH and VCVTSH2SD. |
+| 53 | Rejected: decorator | Rounding or SAE on scalar conversions to a GPR (VCVT[T]SS2[U]SI and VCVT[T]SD2[U]SI). NASM reports `embedded rounding not possible for 128-bit vectors`. |
+| 77 | Rejected: Varcha spelling | NASM writes the APX ZU forms as `seta{zu}` or `{zu} seta` and `imul{zu}`, where Varcha lists `setzua` and `imulzu` (40). NASM wants the rounding operand last, as in `vcvtsi2sd xmm24, xmm17, rax, {rn-sae}` (27). It names the VMOVW register by its 16-bit name, as in `vmovw xmm10, r11w` (8). It spells the 3DNow! PMULHRW `pmulhrwa` (2), as iced does. Each corrected listing gives the original bytes. |
+| 47 | Rejected: other | V4FMADDSS and V4FNMADDSS (12), NOTRACK (11), APX MOVBE register forms and 32-bit EGPR addresses of ENQCMD[S] and MOVDIR64B (9), SM3 memory forms (6), broadcast on VPOPCNTD and VPOPCNTQ (6), and a memory size keyword on CMPSD and VCMPSS with a predicate (3). NASM has no NOTRACK prefix and reads `notrack` as a label, so `notrack jmp rax` gives `FF E0`. |
+
+Varcha keeps `{evex}` and `{vex}` out of NASM listings and places rounding as LLVM MC and iced do. Changing either is a listing decision left open here. With them, at least 562 and 27 more inputs would reassemble exactly. The other rows are NASM 3.01's own encoding choices or table limits. Byte replay keeps every original encoding.
+
+#### Relative operands with NASM
+
+NASM's flat binary output gives a layout. The style `nasm-relative` places each distinct relative instruction in a 16-byte slot at `0x80000000 + 16k`, the address at which it was decoded and listed. It assembles them with `org 0x80000000` and adds the `show_branch_size`, `branch_leading_zeros` and `rip_relative_addresses` options.
+
+| Input set | Relative instructions | Default listing | `show_branch_size` | `rip_relative_addresses` |
+|---|---:|---|---|---|
+| Streams | 15,128 | 12,993 exact | 14,627 exact, all branches | 501 rejected |
+| Streams and XED | 16,273 | 13,256 exact, 41 rejected | 15,054 exact | 789 more rejected |
+
+Without a size, NASM gives a conditional or unconditional branch to a numeric address its near form. `je short 0x80000026` gives `74 24`, while `je 0x80000026` gives `0F 84 20 00 00 00`. With `show_branch_size`, every stream branch reproduces, `short` and `near` included. A RIP-relative operand never reproduces. NASM encodes `[rel N]` with a numeric `N` as an absolute address and warns ``absolute address can not be RIP-relative``. It makes an address RIP-relative only for a relocatable expression such as a label. NASM has no `rip` register, so `lea r8, [rip]` fails with ``symbol `rip' not defined``. Use `render` with a symbol resolver for NASM output that keeps RIP-relative operands. The other 389 non-exact XED branches carry REX or 66 prefixes that their listing does not show, or REP and REPNE in another order. Five `o16 xbegin` inputs are rejected as unsupported in 64-bit mode.
 
 ### Comparison with iced's settings
 
-`check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,587 to 12,168 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
+`check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,591 to 12,173 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
 
 ## Packed records
 
@@ -105,7 +153,7 @@ With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel s
 | Style | iced setting | Exact | Presentation | Other |
 |---|---|---:|---:|---:|
 | Intel | MemAlways | 7,337 | 3,338 | 4,514 |
-| NASM | MemAlways | 7,587 | 3,505 | 4,097 |
+| NASM | MemAlways | 7,591 | 3,505 | 4,093 |
 | MASM | MemAlways | 7,374 | 4,004 | 3,811 |
 | GAS | ForceSuffix | 679 | 9,454 | 5,056 |
 | Fast | Default | 15,004 | 0 | 185 |
@@ -208,7 +256,7 @@ Run the comparison from the repository root with a sibling iced checkout. The Py
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter --iced-settings
 cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options
-cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--gnu-as path/to/as --llvm-bin C:/LLVM21/bin] [--xed target/xed-inventory/inputs.tsv]
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--gnu-as path/to/as --llvm-bin C:/LLVM21/bin] [--nasm path/to/nasm] [--xed target/xed-inventory/inputs.tsv]
 cargo test --frozen -p varcha-x86 --all-features --test evex_inventory -- --ignored
 python -m unittest discover -s bindings/python/tests -p test_x86_masm.py
 python tools/check_x86_assembly.py ../iced/src/UnitTests/Intel/Formatter/InstructionInfos64.txt

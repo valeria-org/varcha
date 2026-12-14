@@ -1,5 +1,6 @@
 #![cfg(feature = "format")]
 use varcha_core::{
+    Profile,
     Syntax::{self, *},
     printing::{Options, Printer, Radix, Role, Symbol},
 };
@@ -100,4 +101,31 @@ fn branch_hints_and_segment_prefixes() {
     );
     assert_eq!(spelling(&[0x9c], Gas), "pushfq");
     assert_eq!(spelling(&[0x66, 0x9d], Gas), "popfw");
+}
+
+#[test]
+fn nasm_names_iret_and_64_bit_system_returns() {
+    // NASM's bare IRET takes the mode's width, IRETQ in 64-bit code, and
+    // NASM has no SYSRETQ or SYSEXITQ. Spellings as in iced's NASM fixtures.
+    let at = |mode, b: &[u8], s| {
+        let i = decode_fields(Profile { mode, ..DEFAULT }, b, 0x1000, true)
+            .unwrap()
+            .0;
+        let mut out = String::new();
+        format(&i, s, &mut out).unwrap();
+        out
+    };
+    assert_eq!(at(16, &[0xcf], Nasm), "iret");
+    assert_eq!(at(16, &[0x66, 0xcf], Nasm), "iretd");
+    assert_eq!(at(32, &[0x66, 0xcf], Nasm), "iretw");
+    assert_eq!(at(32, &[0xcf], Nasm), "iretd");
+    assert_eq!(at(64, &[0x66, 0xcf], Nasm), "iretw");
+    assert_eq!(at(64, &[0xcf], Nasm), "iretd");
+    assert_eq!(at(64, &[0x48, 0xcf], Nasm), "iretq");
+    assert_eq!(at(64, &[0x66, 0xcf], Intel), "iret");
+    assert_eq!(at(64, &[0x0f, 0x07], Nasm), "sysret");
+    assert_eq!(at(64, &[0x48, 0x0f, 0x07], Nasm), "o64 sysret");
+    assert_eq!(at(64, &[0x48, 0x0f, 0x35], Nasm), "o64 sysexit");
+    assert_eq!(at(64, &[0x48, 0x0f, 0x07], Intel), "sysretq");
+    assert_eq!(at(64, &[0x48, 0x0f, 0x35], Gas), "sysexitq");
 }

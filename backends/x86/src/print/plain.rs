@@ -53,7 +53,9 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0xea, 0xea),   // far JMP
     (0x100, 0x101), // descriptor tables and fixed 0F01 forms
     (0x104, 0x104), // historical
+    (0x107, 0x107), // SYSRET, NASM o64
     (0x118, 0x11f), // hint NOPs and MPX
+    (0x135, 0x135), // SYSEXIT, NASM o64
     (0x136, 0x136), // Cyrix
     (0x1a0, 0x1a1), // PUSH/POP FS
     (0x1a6, 0x1a9), // PadLock, PUSH/POP GS

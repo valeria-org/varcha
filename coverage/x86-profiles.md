@@ -84,6 +84,8 @@ Use `python -I tools/check_haruspex.py path/to/data --all-records` to include ev
 
 Counts include repeated keys, especially WAIT. Unique counts distinguish execution mode within each processor. Nine rows on the 9980XE use compatibility mode and the 32-bit profile. The others use long mode. The preceding hint and LOCK subset overlaps this table.
 
+On 14 December 2026 both passes ran on rustbox (Linux 7.0.0 x86-64, Python 3.14.4, `python -I`), using a wheel built from this tree and installed in a virtual environment. The three archives matched the pinned SHA-256 digests. Every count in both tables was reproduced, as were the 6,490 invalid-labelled and 5,503 unavailable entries below.
+
 * All 1,443,303 positive lengths matched. This includes 6,490 entries marked invalid in the archive. An additional 5,503 entries with a valid label were unavailable on the selected profile. Neither side's static classification establishes instruction retirement.
 * The class comparison normalizes spelling and aliases such as WAIT, condition suffixes, segment and branch names, LOCK and repeat prefixes, and historical x87 names. The dedicated hint comparison above checks the detailed 0F 0D and 0F 18–1F distinctions. F3 0F 09 uses the newer WBNOINVD name where the archive has WBINVD. An archive label of REP on a non-comparison F2 string does not establish a counter effect.
 * For zero-length entries the archive provides no decoded instruction. Varcha recognizes 0F 01 C6 as WRMSRNS and 0F 01 C7 as PBNDKB on all three profiles, plus 66 0F AE F8 as PCOMMIT on the 9750H and 9980XE records. All eight results have `available = false`. See the [fixed selectors](../backends/x86/FIXED01.md) and [state operations](../backends/x86/STATE.md).

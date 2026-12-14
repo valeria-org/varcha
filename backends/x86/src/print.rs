@@ -1317,6 +1317,9 @@ fn sign_extended_size(i: &Instruction<'_>, c: &Ctx<'_, '_>, slot: usize) -> Opti
     Some(match bits {
         8 => "byte ",
         16 => "word ",
+        // NASM reads the size of a PUSH as the operation size and has no
+        // 32-bit PUSH in long mode. As in iced, name the extended width.
+        32 if c.key == 0x68 && c.size == 64 => "qword ",
         32 => "dword ",
         _ => return None,
     })
@@ -1429,6 +1432,11 @@ fn mnemonic<'s, O: Out<'s>>(
     } else if gas && key == 0xcf {
         out.raw("iret");
         out.raw(suffix(size));
+    } else if nasm && key == 0xcf && size == 16 && i.profile.mode != 16 {
+        // NASM's IRET takes the mode's width, IRETQ in 64-bit code.
+        out.raw("iretw");
+    } else if nasm && matches!(i.mnemonic, "sysretq" | "sysexitq") {
+        out.raw(i.mnemonic.trim_end_matches('q'));
     } else if matches!(key, 0x60 | 0x61) && (gas || size == 16 && c.syntax == Syntax::Intel) {
         out.raw(if key == 0x60 { "pusha" } else { "popa" });
         out.raw(suffix(size));
@@ -1631,6 +1639,10 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
     }
     if notrack(i) {
         prefix(out, "notrack");
+    }
+    // NASM spells the 64-bit SYSRET and SYSEXIT with an operand-size prefix.
+    if nasm && matches!(i.mnemonic, "sysretq" | "sysexitq") {
+        prefix(out, "o64");
     }
     if matches!(key, 0xca | 0xcb) && !gas && !fast && size == 16 && i.profile.mode != 16 {
         prefix(out, if nasm { "o16" } else { "data16" });

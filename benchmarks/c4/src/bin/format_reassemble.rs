@@ -1,17 +1,23 @@
 //! Reassemble x86 listings produced with individual formatter options.
 //!
 //! Usage: format_reassemble INPUT_DIR WORK_DIR [--llvm-mc PATH] [--ml64 PATH] [--gnu-as PATH]
-//!        [--llvm-bin DIR] [--limit N] [--only SYNTAX] [--xed INPUTS_TSV]
+//!        [--llvm-bin DIR] [--nasm PATH] [--limit N] [--only SYNTAX] [--xed INPUTS_TSV]
 //!
 //! Every distinct instruction of the four pinned 64-bit streams is listed
 //! once per option set (with `--xed`, also every 64-bit XED witness input
 //! that decodes to its full length), assembled by LLVM MC (Intel and AT&T),
-//! ML64 (MASM) and GNU as (Intel and AT&T, styles `gnu-intel` and
-//! `gnu-gas`), and compared with its original bytes. The labels of the GNU
-//! as object are read with `llvm-nm` from `--llvm-bin`. Instructions with a
-//! relative operand need a layout and are skipped. An option passes when it
-//! reproduces exactly the same instructions as the default listing of the
-//! same syntax and introduces no rejection.
+//! ML64 (MASM), GNU as (Intel and AT&T, styles `gnu-intel` and `gnu-gas`)
+//! and NASM, and compared with its original bytes. The labels of the GNU
+//! as object, COFF or ELF, are read with `llvm-nm` from `--llvm-bin` (by
+//! default `C:/LLVM21/bin` on Windows and `PATH` elsewhere). NASM writes a
+//! flat binary that ends with a table of its line labels. Instructions with
+//! a relative operand need a layout and are skipped. An option passes when
+//! it reproduces exactly the same instructions as the default listing of
+//! the same syntax and introduces no rejection. For NASM the distinct
+//! relative instructions are also listed (style `nasm-relative`): instruction
+//! k is decoded at `RELATIVE_BASE + 16 * k` and assembled in a 16-byte slot
+//! at that address, so branch targets and RIP-relative operands keep their
+//! displacements.
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,9 +96,19 @@ fn options() -> Vec<(&'static str, Edit)> {
             f.gas_space_after_memory_operand_comma = true
         }),
         ("masm_displ_in_brackets=false", |f| f.masm_displ_in_brackets = false),
+        ("nasm_show_sign_extended_immediate_size", |f| {
+            f.nasm_show_sign_extended_immediate_size = true
+        }),
         ("show_useless_prefixes", |f| f.show_useless_prefixes = true),
+        ("show_branch_size", |f| f.show_branch_size = true),
+        ("branch_leading_zeros", |f| f.branch_leading_zeros = true),
+        ("rip_relative_addresses", |f| f.rip_relative_addresses = true),
     ]
 }
+
+// These options only change relative operands, which only `nasm-relative` lists.
+const RELATIVE_OPTIONS: [&str; 3] = ["show_branch_size", "branch_leading_zeros", "rip_relative_addresses"];
+const RELATIVE_BASE: u64 = 0x8000_0000;
 
 // Relative operands depend on the final placement.
 fn relative(i: &Instruction<'_>) -> bool {
@@ -207,10 +223,38 @@ fn ml64(ml: &Path, dir: &Path, lines: &[String]) -> Vec<Option<Vec<u8>>> {
     results
 }
 
+/// The `.text` contents of a GNU as object: COFF from a MinGW build or
+/// ELF64 from a Linux build.
+fn text_section(obj: &[u8]) -> Vec<u8> {
+    let u16_at = |at: usize| u16::from_le_bytes(obj[at..at + 2].try_into().unwrap()) as usize;
+    let u32_at = |at: usize| u32::from_le_bytes(obj[at..at + 4].try_into().unwrap()) as usize;
+    let u64_at = |at: usize| u64::from_le_bytes(obj[at..at + 8].try_into().unwrap()) as usize;
+    if obj.starts_with(b"\x7fELF") {
+        assert_eq!((obj[4], obj[5]), (2, 1), "64-bit little-endian ELF");
+        let (table, size, count, names) = (u64_at(0x28), u16_at(0x3a), u16_at(0x3c), u16_at(0x3e));
+        let header = |k: usize| table + k * size;
+        let strings = u64_at(header(names) + 24);
+        let name = |k: usize| {
+            let start = strings + u32_at(header(k));
+            let end = start + obj[start..].iter().position(|&b| b == 0).unwrap();
+            &obj[start..end]
+        };
+        let k = (0..count).find(|&k| name(k) == b".text").expect("ELF .text section");
+        let (offset, length) = (u64_at(header(k) + 24), u64_at(header(k) + 32));
+        return obj[offset..offset + length].to_vec();
+    }
+    // A COFF object without an optional header: the first section
+    // header follows the 20-byte file header.
+    assert_eq!(&obj[20..25], b".text");
+    let size = u32_at(36);
+    let offset = u32_at(40);
+    obj[offset..offset + size].to_vec()
+}
+
 /// Assemble with GNU as. Each line gets a label, so the bytes of every
 /// instruction come from the symbol table. Lines that GNU as rejects are
 /// dropped and the rest assembled again.
-fn gnu(gas: &Path, tools: &Path, dir: &Path, lines: &[String], att: bool, naked: bool) -> Vec<Option<Vec<u8>>> {
+fn gnu(gas: &Path, nm: &Path, dir: &Path, lines: &[String], att: bool, naked: bool) -> Vec<Option<Vec<u8>>> {
     let mut results = vec![None; lines.len()];
     let mut keep: Vec<usize> = (0..lines.len()).collect();
     let header = if !att {
@@ -256,18 +300,12 @@ fn gnu(gas: &Path, tools: &Path, dir: &Path, lines: &[String], att: bool, naked:
             keep = keep.iter().enumerate().filter(|(k, _)| !bad.contains(k)).map(|(_, &n)| n).collect();
             continue;
         }
-        let nm = Command::new(tools.join("llvm-nm"))
+        let nm = Command::new(nm)
             .current_dir(dir)
             .args(["--defined-only", "gnu.o"])
             .output()
             .expect("llvm-nm");
-        // A COFF object without an optional header: the first section
-        // header follows the 20-byte file header.
-        let obj = fs::read(dir.join("gnu.o")).unwrap();
-        assert_eq!(&obj[20..25], b".text");
-        let size = u32::from_le_bytes(obj[36..40].try_into().unwrap()) as usize;
-        let offset = u32::from_le_bytes(obj[40..44].try_into().unwrap()) as usize;
-        let text = obj[offset..offset + size].to_vec();
+        let text = text_section(&fs::read(dir.join("gnu.o")).unwrap());
         let mut at = std::collections::BTreeMap::new();
         for line in String::from_utf8_lossy(&nm.stdout).lines() {
             let mut parts = line.split_whitespace();
@@ -292,6 +330,126 @@ fn gnu(gas: &Path, tools: &Path, dir: &Path, lines: &[String], att: bool, naked:
     results
 }
 
+/// Assemble with NASM into a flat binary. Each line gets a label and the
+/// file ends with a table of their offsets, so the bytes of every
+/// instruction come from the output itself. Lines that NASM rejects are
+/// dropped and the rest assembled again. NASM reads an unknown name alone
+/// on a line as a label and only warns, so that warning is an error here.
+fn nasm(nasm: &Path, dir: &Path, lines: &[String]) -> Vec<Option<Vec<u8>>> {
+    let mut results = vec![None; lines.len()];
+    let mut keep: Vec<usize> = (0..lines.len()).collect();
+    for _ in 0..8 {
+        // NASM's default is absolute addressing. Relative operands are skipped.
+        let mut source = String::from("bits 64\ndefault abs\n");
+        for &n in &keep {
+            source.push_str(&format!("v{n}:\n{}\n", lines[n]));
+        }
+        source.push_str("vend:\n");
+        for &n in &keep {
+            source.push_str(&format!("dd v{n}\n"));
+        }
+        source.push_str("dd vend\n");
+        fs::write(dir.join("nasm.asm"), source).unwrap();
+        let _ = fs::remove_file(dir.join("nasm.bin"));
+        let run = Command::new(nasm)
+            .current_dir(dir)
+            .args(["-Werror=label-orphan", "-f", "bin", "-o", "nasm.bin", "nasm.asm"])
+            .output()
+            .expect("NASM");
+        if !run.status.success() {
+            let text = String::from_utf8_lossy(&run.stderr).to_string();
+            let mut bad = BTreeSet::new();
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("nasm.asm:")
+                    && rest.contains(": error:")
+                    && let Some(n) = rest.split(':').next().and_then(|n| n.parse::<usize>().ok())
+                    && n >= 4
+                    && (n - 4) % 2 == 0
+                    && (n - 4) / 2 < keep.len()
+                {
+                    bad.insert((n - 4) / 2);
+                }
+            }
+            if bad.is_empty() {
+                panic!("NASM failed: {}", &text[..text.len().min(400)]);
+            }
+            if std::env::var_os("NASM_ERRORS").is_some() {
+                eprintln!("{}", &text[..text.len().min(600)]);
+            }
+            keep = keep.iter().enumerate().filter(|(k, _)| !bad.contains(k)).map(|(_, &n)| n).collect();
+            continue;
+        }
+        let out = fs::read(dir.join("nasm.bin")).unwrap();
+        let table = out.len() - 4 * (keep.len() + 1);
+        let at = |k: usize| u32::from_le_bytes(out[table + 4 * k..table + 4 * k + 4].try_into().unwrap()) as usize;
+        assert_eq!(at(keep.len()), table, "NASM label table");
+        for (k, &n) in keep.iter().enumerate() {
+            results[n] = Some(out[at(k)..at(k + 1)].to_vec());
+        }
+        return results;
+    }
+    results
+}
+
+/// Assemble relative instructions with NASM, line n in the 16-byte slot at
+/// `RELATIVE_BASE + 16 * n`. Lines that NASM rejects are dropped and the
+/// rest assembled again. The other slots stay at their addresses.
+fn nasm_slots(nasm: &Path, dir: &Path, lines: &[String]) -> Vec<Option<Vec<u8>>> {
+    let mut results = vec![None; lines.len()];
+    let mut keep: Vec<usize> = (0..lines.len()).collect();
+    for _ in 0..8 {
+        let mut source = format!("bits 64\ndefault abs\norg {RELATIVE_BASE:#x}\n");
+        for &n in &keep {
+            source.push_str(&format!("times {} - ($ - $$) db 0x90\nv{n}:\n{}\ne{n}:\n", 16 * n, lines[n]));
+        }
+        for &n in &keep {
+            source.push_str(&format!("dd v{n} - $$, e{n} - $$\n"));
+        }
+        fs::write(dir.join("slots.asm"), source).unwrap();
+        let _ = fs::remove_file(dir.join("slots.bin"));
+        let run = Command::new(nasm)
+            .current_dir(dir)
+            .args(["-Werror=label-orphan", "-f", "bin", "-o", "slots.bin", "slots.asm"])
+            .output()
+            .expect("NASM");
+        if !run.status.success() {
+            let text = String::from_utf8_lossy(&run.stderr).to_string();
+            let mut bad = BTreeSet::new();
+            for line in text.lines() {
+                // Line 6 + 4k holds the instruction of kept line k. An
+                // error on the padding of slot k + 1 (line 8 + 4k) means
+                // that the instruction of slot k grew past 16 bytes.
+                if let Some(rest) = line.strip_prefix("slots.asm:")
+                    && rest.contains(": error:")
+                    && let Some(n) = rest.split(':').next().and_then(|n| n.parse::<usize>().ok())
+                    && n >= 6
+                    && matches!((n - 6) % 4, 0 | 2)
+                    && (n - 6) / 4 < keep.len()
+                {
+                    bad.insert((n - 6) / 4);
+                }
+            }
+            if bad.is_empty() {
+                panic!("NASM failed: {}", &text[..text.len().min(400)]);
+            }
+            if std::env::var_os("NASM_ERRORS").is_some() {
+                eprintln!("{}", &text[..text.len().min(600)]);
+            }
+            keep = keep.iter().enumerate().filter(|(k, _)| !bad.contains(k)).map(|(_, &n)| n).collect();
+            continue;
+        }
+        let out = fs::read(dir.join("slots.bin")).unwrap();
+        let table = out.len() - 8 * keep.len();
+        let at = |k: usize| u32::from_le_bytes(out[table + 4 * k..table + 4 * k + 4].try_into().unwrap()) as usize;
+        for (k, &n) in keep.iter().enumerate() {
+            assert_eq!(at(2 * k), 16 * n, "NASM slot address");
+            results[n] = Some(out[at(2 * k)..at(2 * k + 1)].to_vec());
+        }
+        return results;
+    }
+    results
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let inputs = Path::new(&args[1]);
@@ -301,7 +459,11 @@ fn main() {
     let mc = flag("--llvm-mc").unwrap_or_else(|| PathBuf::from("llvm-mc"));
     let ml = flag("--ml64");
     let gas = flag("--gnu-as");
-    let tools = flag("--llvm-bin").unwrap_or_else(|| PathBuf::from("C:/LLVM21/bin"));
+    let nm = flag("--llvm-bin").map_or_else(
+        || PathBuf::from(if cfg!(windows) { "C:/LLVM21/bin/llvm-nm" } else { "llvm-nm" }),
+        |dir| dir.join("llvm-nm"),
+    );
+    let nasm_path = flag("--nasm");
     let limit = flag("--limit").map_or(usize::MAX, |p| p.to_string_lossy().parse().unwrap());
     let only = flag("--only").map(|p| p.to_string_lossy().to_string());
     let names = ["mixed", "backend", "cpp", "holdout"];
@@ -309,6 +471,8 @@ fn main() {
     let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut skipped = 0;
+    let mut relative_seen = BTreeSet::new();
+    let mut relative_raw: Vec<Vec<u8>> = Vec::new();
     for bytes in &data {
         let mut at = 0;
         while at < bytes.len() {
@@ -316,6 +480,9 @@ fn main() {
             at += i.bytes.len();
             if relative(&i) {
                 skipped += 1;
+                if relative_seen.insert(i.bytes.to_vec()) && relative_raw.len() < limit {
+                    relative_raw.push(i.bytes.to_vec());
+                }
             } else if seen.insert(i.bytes.to_vec()) && items.len() < limit {
                 items.push(i);
             }
@@ -337,6 +504,9 @@ fn main() {
         {
             if relative(&i) {
                 skipped += 1;
+                if relative_seen.insert(i.bytes.to_vec()) && relative_raw.len() < limit {
+                    relative_raw.push(i.bytes.to_vec());
+                }
             } else if seen.insert(i.bytes.to_vec()) && items.len() < limit {
                 items.push(i);
             }
@@ -351,6 +521,18 @@ fn main() {
         styles.push(("gnu-intel", Syntax::Intel, false));
         styles.push(("gnu-gas", Syntax::Gas, true));
     }
+    let mut relative_items = Vec::new();
+    if nasm_path.is_some() {
+        styles.push(("nasm", Syntax::Nasm, false));
+        styles.push(("nasm-relative", Syntax::Nasm, false));
+        for (k, raw) in relative_raw.iter().enumerate() {
+            let ip = RELATIVE_BASE + 16 * k as u64;
+            let (i, _) = x86::decode(x86::DEFAULT, raw, ip, State::default(), true).unwrap();
+            assert!(i.bytes.len() == raw.len() && relative(&i));
+            relative_items.push(i);
+        }
+        println!("{} distinct relative instructions for NASM", relative_items.len());
+    }
     println!("syntax,option,exact,changed,rejected,new_changed,new_rejected");
     let mut failures = 0;
     for (label, syntax, att) in styles {
@@ -358,9 +540,14 @@ fn main() {
             continue;
         }
         let mut base: Option<Vec<Option<Vec<u8>>>> = None;
+        let items = if label == "nasm-relative" { &relative_items } else { &items };
         for (name, edit) in options() {
             let att_style = matches!(label, "gas" | "gnu-gas");
-            if !att_style && name.starts_with("gas_") || label != "masm" && name.starts_with("masm_") {
+            if !att_style && name.starts_with("gas_")
+                || label != "masm" && name.starts_with("masm_")
+                || !label.starts_with("nasm") && name.starts_with("nasm_")
+                || label != "nasm-relative" && RELATIVE_OPTIONS.contains(&name)
+            {
                 continue;
             }
             let mut f = FormatOptions::new(syntax);
@@ -380,7 +567,11 @@ fn main() {
             let out = if label == "masm" {
                 ml64(ml.as_deref().unwrap(), &dir, &lines)
             } else if label.starts_with("gnu") {
-                gnu(gas.as_deref().unwrap(), &tools, &dir, &lines, att, name == "gas_naked_registers")
+                gnu(gas.as_deref().unwrap(), &nm, &dir, &lines, att, name == "gas_naked_registers")
+            } else if label == "nasm" {
+                nasm(nasm_path.as_deref().unwrap(), &dir, &lines)
+            } else if label == "nasm-relative" {
+                nasm_slots(nasm_path.as_deref().unwrap(), &dir, &lines)
             } else {
                 llvm(&mc, &dir, &lines, att)
             };
@@ -406,6 +597,9 @@ fn main() {
                             eprintln!("{label} {name}: {} -> {:?} `{}`", hex(items[k].bytes), r.as_deref().map(hex), lines[k]);
                         }
                     }
+                } else if v > 0 && std::env::var_os("ALL_DIFFERENCES").is_some() {
+                    // The default listing's own alternative encodings and rejections.
+                    eprintln!("{label} {name}: {} -> {:?} `{}`", hex(items[k].bytes), r.as_deref().map(hex), lines[k]);
                 }
             }
             println!(
