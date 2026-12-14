@@ -277,6 +277,17 @@ pub(crate) fn select(p: &Profile, w: u32) -> Result<Option<Head>> {
     Ok(Some(h))
 }
 
+/// [select] for an SVE word, which has no common layout: the SVE form of a
+/// word that SME does not claim. Words that SME claims are left to the
+/// extension reader, which tries SME first as the general reader does.
+#[inline(never)]
+pub(crate) fn scalable(p: &Profile, w: u32) -> Result<Option<Head>> {
+    if crate::sme::claims_scalable(w) {
+        return Ok(None);
+    }
+    crate::sve::brief(p, w).map(Some)
+}
+
 impl Kind {
     pub(crate) fn name(self, w: u32) -> &'static str {
         // Use shared storage. On Windows x64, indexing an inline array

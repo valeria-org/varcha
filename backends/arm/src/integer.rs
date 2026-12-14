@@ -67,7 +67,7 @@ impl AddSub {
     }
 }
 
-/// Handwritten form IDs for discovery and typed construction. The pair
+/// Explicit form IDs for discovery and typed construction. The pair
 /// members distinguish 32- and 64-bit registers, including SP versus ZR.
 const IDS: &[u32; 159] = &[
     0, // UDF

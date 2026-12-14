@@ -359,7 +359,7 @@ fn covers(w: u32) -> bool {
     if fp_structure(w) {
         ordered::parse(w).is_none()
     } else {
-        vector_word(w) && crypto::lookup64(w).is_none()
+        vector_word(w) && !(crypto::vector_candidate(w) && crypto::lookup64(w).is_some())
     }
 }
 

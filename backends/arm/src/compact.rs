@@ -106,7 +106,15 @@ impl CompactDecoder {
             let (head, next) = self.legacy(source, w, ip, state)?;
             return Ok((source, head, next));
         }
-        let head = match base::select(&self.profile, w)? {
+        // SVE words skip the common selector, which has no SVE layout.
+        // Choosing the function keeps one call site and no branch in the
+        // inlined reader.
+        let selector: fn(&Profile, u32) -> Result<Option<Head>> = if sve::matches(w) {
+            base::scalable
+        } else {
+            base::select
+        };
+        let head = match selector(&self.profile, w)? {
             Some(h) => h,
             None => self.extended(source, w, ip)?,
         };
@@ -116,11 +124,8 @@ impl CompactDecoder {
 
     #[inline(never)]
     fn extended(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
-        // SVE words that SME does not claim. The recipe's frame stays apart.
-        if sve::matches(w) && !sme::matches(w) {
-            return sve::brief(&self.profile, w);
-        }
-        // SVE, the SME groups (op0 1, op1 0000) and SMSTART and SMSTOP:
+        // The SVE words that SME claims, the SME groups (op0 1, op1 0000)
+        // and SMSTART and SMSTOP: with the SVE words of base::scalable,
         // exactly the words for which sme::matches or sve::matches holds.
         // None of them is an Advanced SIMD word.
         if sve::matches(w) || w & 0x9e00_0000 == 0x8000_0000 || w >> 24 == 0xd5 && sme::matches(w) {
