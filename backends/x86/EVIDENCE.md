@@ -86,6 +86,8 @@ The [immediate double shift comparison](FLAGS.md#immediate-double-shifts) verifi
 
 The [GAS memory tests](FORMAT.md) reassembled 7,236 listings with GNU as, including legacy descriptor, bit-test and absolute address widths.
 
+[Listing options](FORMAT.md#options) map every field of iced's `FormatterOptions`. With iced's fixture settings, 11,965 Intel, 12,168 NASM, 12,868 MASM and 11,886 GAS examples of 15,189 match iced exactly. [Option reassembly](FORMAT.md#option-reassembly) with LLVM MC 21 and ML64 covers 50,415 stream and 64,341 XED instructions per option.
+
 ## Per-form metadata and encoding
 
 [`op_info`](OPINFO.md) derives OpCodeInfo-style metadata for every form ID from Varcha's own recipes, encoder and decoder, and `forms` enumerates the IDs of a profile. The [unit round trip](OPINFO.md#every-form-encodes-and-decodes-back) builds a register and a memory representative of every form of ten dialect profiles, 4,595, 4,594 and 8,213 IDs in 16-, 32- and 64-bit mode, and requires an identical canonical decode. It found two encoder-only IDs, now rejected. Every XED-witnessed ID builds except two structural-only forms. The [iced comparison](OPINFO.md#comparison-with-iced) matched 12,317 of 13,176 mode, code and form pairs in every field, covering 4,915 of 4,936 iced codes. The other 856 pairs differ for 30 reviewed reasons, mostly CPUID columns audited against XED and form-ID granularity. Nothing is open.

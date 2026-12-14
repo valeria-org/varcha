@@ -17,13 +17,68 @@ fn main() {
         Syntax::*,
         printing::{Options, Part, Printer, Role},
     };
-    use varcha_x86::{decode_fields, render};
+    use varcha_x86::{
+        FormatOptions, Immediates, MemorySize, decode_fields, format_with, render_with,
+    };
+    // The settings of iced's own fixture factories (fmt_factory.rs) on top
+    // of FormatterOptions::new, mapped field by field onto Varcha's options.
+    fn iced(syntax: varcha_core::Syntax) -> FormatOptions<'static> {
+        let mut f = FormatOptions::new(syntax);
+        f.uppercase_hex = true;
+        f.small_hex_numbers_in_decimal = true;
+        f.add_leading_zero_to_hex_numbers = true;
+        f.branch_leading_zeros = true;
+        f.signed_memory_displacements = true;
+        f.show_branch_size = true;
+        f.use_pseudo_ops = true;
+        f.space_after_operand_separator = false;
+        f.space_between_memory_add_operators = false;
+        f.memory_size = MemorySize::Default;
+        f.immediates = Immediates::Unsigned;
+        f.rip_relative_addresses = false;
+        f.prefer_st0 = false;
+        f.decimal_symbol_addends = false;
+        f.always_show_scale = false;
+        match syntax {
+            // FastFormatterOptions differ from FormatterOptions. Its
+            // only default that Varcha does not share is pseudo-ops.
+            Fast => {
+                f = FormatOptions::new(Fast);
+                f.use_pseudo_ops = true;
+            }
+            Gas => {
+                f.hex.prefix = "0x";
+                f.hex.suffix = "";
+                f.uppercase_hex = false;
+                f.gas_show_mnemonic_size_suffix = true;
+                f.gas_naked_registers = true;
+                f.immediates = Immediates::Signed;
+                f.space_after_operand_separator = true;
+            }
+            _ => {
+                f.memory_size = MemorySize::Always;
+                f.immediates = Immediates::Signed;
+                f.space_after_operand_separator = true;
+                if syntax == Masm {
+                    f.hex = varcha_x86::Affixes::new("", "h", 4);
+                    f.masm_add_ds_prefix32 = true;
+                } else {
+                    f.hex = varcha_x86::Affixes::new("0x", "", 4);
+                    f.uppercase_hex = false;
+                }
+                f.nasm_show_sign_extended_immediate_size = syntax == Nasm;
+            }
+        }
+        f
+    }
     let path = PathBuf::from(
         env::args_os()
             .nth(1)
             .expect("path to iced/src/UnitTests/Intel/Formatter"),
     );
     let details = env::args().skip(2).any(|s| s == "--details");
+    // Compare with iced's fixture settings instead of Varcha's defaults.
+    let iced_settings = env::args().skip(2).any(|s| s == "--iced-settings");
     fn read(base: &Path, name: String) -> Vec<String> {
         fs::read_to_string(base.join(name))
             .unwrap()
@@ -78,8 +133,14 @@ fn main() {
                 for (k, (syntax, _)) in styles.iter().copied().enumerate() {
                     let mut text = String::new();
                     let mut parts = Vec::<Part>::new();
-                    render(
+                    let settings = if iced_settings {
+                        iced(syntax)
+                    } else {
+                        FormatOptions::new(syntax)
+                    };
+                    render_with(
                         &i,
+                        &settings,
                         &mut Printer::new(
                             &mut text,
                             Options {
@@ -109,7 +170,9 @@ fn main() {
                     }
                     assert_eq!(end, text.len());
                     assert_eq!(mnemonics, 1, "{row} {text}");
-                    if let Some((db, listing)) = text.split_once(" ; ") {
+                    if let Some((db, listing)) = text.split_once(" ; ")
+                        && !iced_settings
+                    {
                         assert_eq!((syntax, mode), (Masm, 64));
                         directives += 1;
                         let source = db.strip_prefix("db ").unwrap();
@@ -131,8 +194,13 @@ fn main() {
                     }
                     assert!(!text.contains('?'), "{row} {text}");
                     let mut plain = String::new();
-                    varcha_x86::format(&i, syntax, &mut plain).unwrap();
+                    format_with(&i, &settings, &mut plain).unwrap();
                     assert_eq!(text, plain, "{row}");
+                    if !iced_settings {
+                        let mut default = String::new();
+                        varcha_x86::format(&i, syntax, &mut default).unwrap();
+                        assert_eq!(text, default, "{row}");
+                    }
                     let reference = &refs[k][n];
                     let result = if &text == reference {
                         0
@@ -167,6 +235,9 @@ fn main() {
         )
     }
     assert_eq!(missed, 0);
+    if iced_settings {
+        return;
+    }
     assert_eq!(directives, 57);
     // Keep discrepancies visible. Matching a different engine's whitespace
     // is a separate question from a listing's meaning.
