@@ -207,6 +207,24 @@ if (branch.render(display, options) == VA_OK) {
 }
 ```
 
+## x86 listing options
+
+`va_x86_format_options` carries every field of the Rust [`x86::FormatOptions`](../backends/x86/FORMAT.md#options). Set `size` to `sizeof(va_x86_format_options)`, fill the defaults of a syntax with `va_x86_format_defaults`, then change fields. Bit n of `flags` is the option `VA_X86_FMT_*` with value `1ull<<n`, in the order of the Rust fields. The nine affix and separator fields are borrowed UTF-8 `va_span` values. The defaults point at static library text. `number_base`, `immediates` and `memory_size` take the `va_x86_number_base`, `va_x86_immediates` and `va_x86_memory_size` values. Each `conditions` byte selects a spelling of b, ae, e, ne, be, a, p, np, l, ge, le and g in that order, where 0 is the default name. Reserved fields are zero. Unknown flag bits, out-of-range values and a different `size` return `VA_ARGUMENT`, and invalid UTF-8 returns `VA_INVALID`. The size field comes first, so a later ABI 5 library can append fields and still accept this size.
+
+`va_format_with` formats an x86 `va_instruction` with the `(out, cap, needed)` protocol of `va_format`. With the defaults of a syntax the text equals that of `va_format`. Other targets return `VA_UNSUPPORTED`. `va_x86_inst_format_with` formats a packed `va_x86_inst` without expanding it. Pass the original bytes, or NULL with length zero for an edited record, as for `va_x86_inst_expand`. The text equals `va_format_with` on the expansion under the default profile of the record's mode. Without bytes, PC-relative operands list like a constructed instruction (`[rel 0x1017]`), and a MASM byte directive becomes `{unsupported}`. Each call rebuilds the record's mnemonic. The Rust `InstFormatter` keeps a per-form cache that the C ABI does not expose.
+
+```c
+va_x86_format_options o = {0};
+o.size = sizeof o;
+va_x86_format_defaults(VA_INTEL, &o);
+o.flags |= VA_X86_FMT_UPPERCASE_MNEMONICS;
+o.number_base = VA_X86_BASE_DECIMAL;
+size_t n;
+int32_t status = va_x86_inst_format_with(&rows[0], bytes, rows_len, &o, out, sizeof out, &n);
+```
+
+C++17 offers `x86::format_options(syntax)`, which returns the defaults, `x86::text(std::string_view)` for a borrowed span, `instruction::format_with(text, options)` and `x86::format(inst, text, options_or_syntax, source, len)`. A failed call leaves the text unchanged. Python offers `X86FormatOptions(syntax, **changes)` with the Rust field names, the `X86NumberBase`, `X86Immediates` and `X86MemorySize` enumerations, `Instruction.format_with(options)` and `X86Inst.format(options_or_syntax, data)`. The [C](../consumers/examples/client.c), [C++17](../consumers/examples/client.cpp) and [Python](python/tests/test_x86_format_options.py) tests check that the defaults of every syntax reproduce `va_format` and that packed records list like their general records.
+
 ## x86 data dependencies
 
 Call `va_x86_usage` with a summary, a null output pointer, capacity zero and a `size_t` count. On `VA_CAPACITY` only the required count is written. Retry with that many `va_x86_use` records. A successful empty query returns a valid summary. The C++17 overload `instruction::x86_usage(info, uses)` handles sizing. The C entry point inspects original bytes or a checked constructed instruction.

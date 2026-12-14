@@ -550,6 +550,20 @@ fn memory_sizes() {
         &size(Intel, MemorySize::Default),
         "movzx eax, byte ptr [rax]",
     );
+    // MOVZX and MOVSX take a byte or word source for one destination.
+    // GNU as rejects `movzx bx, [rax]`.
+    check(
+        64,
+        "660fb718",
+        &size(Intel, MemorySize::Default),
+        "movzx bx, word ptr [rax]",
+    );
+    check(
+        64,
+        "660fbf18",
+        &size(Intel, MemorySize::Minimal),
+        "movsx bx, word ptr [rax]",
+    );
     check(
         64,
         "660f6f00",

@@ -11,13 +11,14 @@ Prepare `target\inputs` as described in [the packed-record benchmark](../inst/RE
 
 | Operation | Varcha | iced |
 |---|---|---|
-| `format-*` | `x86::format` into a reused `String` | The matching formatter into a reused `String` |
+| `format-*` | `x86::format` of the general record into a reused `String` | The matching formatter into a reused `String` |
+| `format-*-inst` | `InstFormatter::format` of the packed `x86::Inst` with its source bytes into a reused `String` | as above |
 | `encode` | `x86::encode` at the original IP | `Encoder::encode` at the original IP, reusing the buffer |
 | `info` | `x86::analyze` plus a full `x86::usage` visit | `InstructionInfoFactory::info`, both use lists, and the read and written flags |
 | `info-inst` | A full `x86::usage_inst` visit on pre-decoded `x86::Inst` records, flags from its summary | As `info` |
 | `relocate` | `relocate` of the whole stream to IP + 16 MiB, caller storage preallocated | `BlockEncoder::encode` of the whole stream to the same address |
 
-The two engines report different information. Varcha's usage also covers implicit stack and segment uses, and its effects keep conditional and undefined flags apart. Treat these figures as costs of the respective public APIs.
+Each formatter, Varcha's `InstFormatter` and iced's, is created once per stream and reused across rounds. The two engines report different information. Varcha's usage also covers implicit stack and segment uses, and its effects keep conditional and undefined flags apart. Treat these figures as costs of the respective public APIs.
 
 ## 14 December 2026
 
@@ -47,6 +48,59 @@ Relocation was quadratic in the statement count. The layout engine compared each
 That is about 1.1–1.4 µs per instruction, against about 0.22–0.26 µs for iced's BlockEncoder. Relocation re-decodes into the general record and re-encodes every instruction, so the remaining cost tracks the decode and encode rows above.
 
 ## Formatting
+
+### Second round: packed records and a minimal Fast path
+
+Median ns per instruction of two paired runs, five rounds of at least 200,000 instructions each, pinned to core 4 at high priority, i5-9600KF, rustc 1.100.1. "Record" formats the general `Instruction`, "packed" the 48-byte `x86::Inst` through a reused `InstFormatter`. Each cell gives Varcha / iced and the ratio, with iced paired separately for each row.
+
+| Stream | Syntax | Record | Packed |
+|---|---|---:|---:|
+| mixed | Intel | 50.6 / 60.2, 0.84 | 60.3 / 60.1, 1.00 |
+| mixed | MASM | 50.8 / 63.6, 0.80 | 60.7 / 62.8, 0.97 |
+| mixed | NASM | 51.2 / 61.1, 0.84 | 60.4 / 60.0, 1.01 |
+| mixed | GAS | 63.6 / 61.5, 1.03 | 70.6 / 61.2, 1.15 |
+| mixed | Fast | 17.5 / 20.9, 0.84 | 21.9 / 20.8, 1.05 |
+| backend | Intel | 68.8 / 77.5, 0.89 | 70.7 / 78.1, 0.91 |
+| backend | MASM | 69.6 / 81.6, 0.85 | 70.8 / 81.3, 0.87 |
+| backend | NASM | 69.5 / 78.6, 0.88 | 70.8 / 78.3, 0.90 |
+| backend | GAS | 79.6 / 77.9, 1.02 | 79.2 / 78.9, 1.00 |
+| backend | Fast | 41.0 / 27.3, 1.50 | 34.8 / 27.3, 1.28 |
+| cpp | Intel | 66.8 / 72.0, 0.93 | 68.1 / 72.2, 0.94 |
+| cpp | MASM | 67.2 / 76.3, 0.88 | 67.9 / 76.4, 0.89 |
+| cpp | NASM | 67.1 / 72.4, 0.93 | 68.5 / 71.8, 0.95 |
+| cpp | GAS | 75.5 / 71.3, 1.06 | 75.1 / 71.2, 1.05 |
+| cpp | Fast | 39.6 / 24.9, 1.59 | 32.4 / 25.1, 1.29 |
+| holdout | Intel | 69.3 / 77.0, 0.90 | 72.0 / 77.2, 0.93 |
+| holdout | MASM | 70.1 / 81.1, 0.87 | 72.0 / 81.8, 0.88 |
+| holdout | NASM | 69.9 / 77.9, 0.90 | 72.5 / 78.2, 0.93 |
+| holdout | GAS | 79.6 / 77.6, 1.03 | 81.2 / 78.8, 1.03 |
+| holdout | Fast | 41.2 / 28.0, 1.47 | 35.4 / 28.0, 1.26 |
+
+Intel, MASM and NASM stay below iced from general records on every stream, and from packed records within 1% on the mixed stream and below iced on the others. Fast from general records moved from 48.6 to 17.5 ns on the mixed stream, below iced. Fast from packed records is 1.05× iced on the mixed stream and 1.26 to 1.29× on the others. GAS is 1.02 to 1.06× iced from general records and 1.00 to 1.15× from packed records. Gate C4 formatting does not pass.
+
+Fast during development, from the C4 harness and, for the third row, an equivalent loop over the same records:
+
+| Step | Record mixed | Record backend | Packed mixed | Packed backend |
+|---|---:|---:|---:|---:|
+| Start of round (`051c23f`) | 48.6 | 72.9 | | |
+| Packed entry point through the plain path, with a line buffer for Fast | 29.1 | 50.6 | 49.0 | 60.3 |
+| Per-form cache of mnemonic and plain-path facts, operands read singly with constant indices | 27.0 | 47.0 | 30.0 | 38.1 |
+| Fast writes compile-time validated pieces to a generic writer, no line buffer | 19.0 | 45.9 | 22.7 | 37.5 |
+| Fast's width rule cached per form, GAS name rules gated on the first letter (final) | 17.5 | 41.0 | 21.9 | 34.8 |
+
+Rejected variants: pieces written with `write_str` called `memcpy` per piece (1 to 2 ns slower), length-dispatched copies of constant size were slower still, and a line buffer with a fixed UTF-8 window lost 7 ns on the mixed stream while gaining nothing on the backend stream. A 4,096-entry form table was 1.3 ns faster than 512 entries on the backend stream. The final 1,024 entries keep the formatter at about 40 KiB.
+
+Costs found in this round, measured in isolation:
+
+* `Inst::mnemonic` rebuilds the name through the form table, 23 ns per call on the mixed stream and 28 on the backend stream. `Inst::operands` materializes five operands in 17 to 20 ns. Reading them one at a time with constant indices takes 6 to 11 ns. `InstFormatter` caches the mnemonic, the plain-path decision and Fast's width rule per form. The streams contain 74 (mixed) to 285 (backend) distinct forms.
+* `core::str::from_utf8` costs about 6 ns on an 11-byte line and about 4 ns on an aligned 16- to 64-byte window. Fast therefore writes validated `&'static str` pieces, such as `,rax` or `,qword ptr [`, a character at a time. The other syntaxes keep their line buffer and check a fixed aligned 64-byte window, whose trailing bytes are zero.
+* The format functions now take any `fmt::Write` writer, so a `String` is written without a trait-object call. Callers passing `&mut dyn Write` are unchanged.
+* Sorting the backend stream by form brings Fast from packed records to 28.1 ns and iced to 23.5. Branch mispredictions therefore cost Varcha about 7 ns and iced about 5 ns on the large streams. Varcha writes pieces of varying length character by character, because safe Rust cannot store a fixed-size block into a `String` and truncate it as iced does through raw pointers. The remaining 5 ns is the per-form lookup and the operand reads through `Inst`'s public accessors.
+* From general records, Fast on the three large streams reads 304-byte records, which costs about 20 ns per instruction before any formatting.
+
+[`format_equal`](src/bin/format_equal.rs) also lists all 494,838 packable records through `format_inst`, a reused `InstFormatter` and two option sets with byte-dependent and optional rules, and compares each text with the general record's. No listing differs. The AT&T vector-length fix for narrowing conversions changed 407 XED witness listings, and the baseline was regenerated after it.
+
+### First round
 
 Medians in ns per instruction, five rounds of at least 200,000 instructions, i5-9600KF, rustc 1.100.1. The development runs used core 4 (`/affinity 0x10`) because other benchmarks occupied core 5 at high priority. The final build pinned to core 5 gave the same figures within 3%.
 
@@ -91,7 +145,7 @@ Two experiments were dropped because they were slower: forcing inlining of the o
 ### Where the time goes
 
 * A `format` call that writes one byte costs 14.5 ns on the mixed stream. The harness itself, a direct `write_str` of the mnemonic into the `String`, costs 6.3 ns. The rest is the buffer, UTF-8 validation and the function frames.
-* On the three large streams the 304-byte `Instruction` records do not fit in the cache. A loop that only reads the code, mnemonic, modifiers and operand count of each record takes 20 ns per instruction there and 0.2 ns on the mixed stream. iced's 40-byte records stay in the L3 cache. Formatting the packed 48-byte `x86::Inst` would remove most of this cost but needs a formatting entry point on that record.
+* On the three large streams the 304-byte `Instruction` records do not fit in the cache. A loop that only reads the code, mnemonic, modifiers and operand count of each record takes 20 ns per instruction there and 0.2 ns on the mixed stream. iced's 40-byte records stay in the L3 cache. The second round added a formatting entry point on the packed 48-byte `x86::Inst` for this reason.
 * With a single repeated instruction (no branch misprediction), Fast takes 34 ns for `mov rax, rbx`, 46 ns for `add rax, 0x10` and 50 ns for `mov rax, [rax]`, against 14, 16 and 21 ns for iced. The remaining gap is instruction count in Varcha's general rule checks, not misprediction.
 
 ### Output equality

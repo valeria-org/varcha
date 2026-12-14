@@ -112,6 +112,88 @@ static int check_packed_records(void) {
     return 0;
 }
 
+/* Listing options: defaults reproduce va_format, edited fields apply, and a
+   packed record lists like its expansion without being expanded. */
+static int check_format_options(void) {
+    va_profile x;
+    CHECK(!va_default(VA_X86,&x));
+    va_cursor at={0};
+    at.ip=0x1000;
+    /* mov rax,[rip+0x10]; sub rsp,0x28; je +2 */
+    const uint8_t input[]={0x48,0x8b,0x05,0x10,0,0,0,0x48,0x83,0xec,0x28,0x74,0x02};
+    va_instruction rows[3];
+    size_t written=0, needed=0, n=0;
+    for (size_t k=0;k<3;k++) rows[k].size=sizeof(rows[k]);
+    CHECK(!va_batch(x,input,sizeof(input),1,&at,rows,sizeof(rows[0]),3,&written,&needed) && written==3);
+    va_x86_format_options o={0};
+    CHECK(va_x86_format_defaults(VA_INTEL,&o)==VA_ARGUMENT);
+    o.size=sizeof(o);
+    CHECK(va_x86_format_defaults(9,&o)==VA_ARGUMENT);
+    uint8_t a[96], b[96];
+    for (uint32_t syntax=VA_DEFAULT; syntax<=VA_FAST; syntax++) {
+        CHECK(!va_x86_format_defaults(syntax,&o) && o.size==sizeof(o) && o.syntax==syntax);
+        for (size_t k=0;k<3;k++) {
+            size_t na=0, nb=0;
+            CHECK(!va_format(&rows[k],syntax,a,sizeof(a),&na));
+            CHECK(!va_format_with(&rows[k],&o,b,sizeof(b),&nb) && na==nb && !memcmp(a,b,na));
+        }
+    }
+    CHECK(!va_x86_format_defaults(VA_MASM,&o));
+    CHECK(o.hex_prefix.len==0 && o.hex_suffix.len==1 && o.hex_suffix.data[0]=='h' && o.hex_group==4 &&
+          (o.flags & VA_X86_FMT_ADD_LEADING_ZERO_TO_HEX_NUMBERS) && o.number_base==VA_X86_BASE_HEX &&
+          o.memory_size==VA_X86_MEM_ALWAYS && o.immediates==VA_X86_IMM_NATURAL);
+    CHECK(!va_x86_format_defaults(VA_INTEL,&o));
+    o.flags|=VA_X86_FMT_UPPERCASE_MNEMONICS|VA_X86_FMT_UPPERCASE_REGISTERS;
+    o.number_base=VA_X86_BASE_DECIMAL;
+    CHECK(va_format_with(&rows[1],&o,b,4,&n)==VA_CAPACITY && n==11);
+    CHECK(!va_format_with(&rows[1],&o,b,sizeof(b),&n) && n==11 && !memcmp(b,"SUB RSP, 40",11));
+    CHECK(!va_x86_format_defaults(VA_INTEL,&o));
+    o.conditions[2]=1;
+    CHECK(!va_format_with(&rows[2],&o,b,sizeof(b),&n) && n==9 && !memcmp(b,"jz 0x100f",9));
+    o.conditions[2]=2;
+    CHECK(va_format_with(&rows[2],&o,b,sizeof(b),&n)==VA_ARGUMENT);
+    o.conditions[2]=0;
+    o.flags|=1ull<<40;
+    CHECK(va_format_with(&rows[2],&o,b,sizeof(b),&n)==VA_ARGUMENT);
+    o.flags&=~(1ull<<40);
+    const uint8_t bad[]={0xff};
+    o.hex_prefix.data=bad;
+    o.hex_prefix.len=1;
+    CHECK(va_format_with(&rows[1],&o,b,sizeof(b),&n)==VA_INVALID);
+    /* Packed records. */
+    va_x86_inst packed[3];
+    at.position=0;
+    at.ip=0x1000;
+    CHECK(!va_x86_decode(x,input,sizeof(input),1,&at,packed,sizeof(packed[0]),3,&written,&needed));
+    CHECK(!va_x86_format_defaults(VA_GAS,&o));
+    size_t offset[]={0,7,11};
+    for (size_t k=0;k<3;k++) {
+        size_t na=0, nb=0;
+        size_t len=k<2?(k?4u:7u):2u;
+        CHECK(!va_format(&rows[k],VA_GAS,a,sizeof(a),&na));
+        CHECK(!va_x86_inst_format_with(&packed[k],input+offset[k],len,&o,b,sizeof(b),&nb) &&
+              na==nb && !memcmp(a,b,na));
+    }
+    CHECK(!va_x86_format_defaults(VA_INTEL,&o));
+    CHECK(!va_x86_inst_format_with(&packed[0],input,7,&o,b,sizeof(b),&n) &&
+          n==31 && !memcmp(b,"mov rax, qword ptr [rip + 0x10]",31));
+    /* Without bytes the record lists like a constructed one. */
+    CHECK(!va_x86_inst_format_with(&packed[0],NULL,0,&o,b,sizeof(b),&n) &&
+          n==31 && !memcmp(b,"mov rax, qword ptr [rel 0x1017]",31));
+    CHECK(va_x86_inst_format_with(&packed[0],input,3,&o,b,sizeof(b),&n)==VA_TRUNCATED);
+    CHECK(va_x86_inst_format_with(&packed[0],input,7,NULL,b,sizeof(b),&n)==VA_ARGUMENT);
+    /* Other targets. */
+    va_profile arm;
+    CHECK(!va_default(VA_ARM,&arm));
+    const uint8_t word[]={0xc0,0x03,0x5f,0xd6};
+    va_instruction r={0};
+    r.size=sizeof(r);
+    va_cursor ac={0};
+    CHECK(!va_step(arm,word,sizeof(word),1,&ac,&r,&needed));
+    CHECK(va_format_with(&r,&o,b,sizeof(b),&n)==VA_UNSUPPORTED);
+    return 0;
+}
+
 /* Per-form metadata: VPDPBUSD zmm0, zmm0, zmm1 and two shape variants. */
 static uint32_t forms[16384];
 static int check_op_info(void) {
@@ -494,6 +576,7 @@ int main(int argc, char **argv) {
     CHECK(!check_detached());
     CHECK(!check_field_scan());
     CHECK(!check_packed_records());
+    CHECK(!check_format_options());
     CHECK(!check_op_info());
     CHECK(!check_arm_effects());
     CHECK(!check_parity_additions());

@@ -28,7 +28,7 @@ pub use vector_form::VectorForm;
 #[cfg(feature = "asm")]
 pub use vector_select::{
     VectorCandidate, VectorIndex, VectorIndexStorage, VectorMnemonic, VectorOptions, VectorPrefix,
-    select_vector,
+    select_knc, select_vector,
 };
 mod avx10_aux;
 pub use avx10_aux::Avx10Aux;
@@ -162,7 +162,8 @@ pub use padlock::{
 pub use print::{
     Affixes, ConditionA, ConditionAe, ConditionB, ConditionBe, ConditionE, ConditionG, ConditionGe,
     ConditionL, ConditionLe, ConditionNe, ConditionNp, ConditionP, Conditions, FormatOptions,
-    Immediates, MemorySize, NumberBase, format, format_with, render, render_with,
+    Immediates, InstFormatter, MemorySize, NumberBase, format, format_inst, format_inst_with,
+    format_with, render, render_with,
 };
 pub use processors::{PROCESSORS, Processor, Vendor, processor};
 pub use read::{

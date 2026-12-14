@@ -67,9 +67,9 @@ fn encode_check(i: &Instruction<'_>, original: &[u8]) -> Result<bool, String> {
 }
 
 /// Rebuild from the mnemonic through the typed selectors. Returns whether
-/// the selected encoding repeats the original bytes. The scalar selector
-/// accepts an explicit EVEX request only for shifts, so a promoted form
-/// without NDD or NF may come back as its shorter legacy encoding.
+/// the selected encoding repeats the original bytes. Scalar requests use
+/// `Mnemonic::of` and `Modifiers::of`, which recover the qualified selector
+/// and the stated options, including an EVEX request.
 fn assemble_check(
     i: &Instruction<'_>,
     original: &[u8],
@@ -80,24 +80,9 @@ fn assemble_check(
     {
         select_vector(i.profile, m, i.operands(), options).map_err(|e| format!("vector {e:?}"))?
     } else {
-        let m = Mnemonic::named(i.mnemonic).map_err(|e| format!("name {e:?}"))?;
-        let mut flags = Modifiers::NONE;
-        if i.modifiers & NF != 0 {
-            flags = flags | Modifiers::NF;
-        }
-        if i.modifiers & ZU != 0 {
-            flags = flags | Modifiers::ZU;
-        }
-        let evex = flags | Modifiers::EVEX;
-        match (i.modifiers & EVEX != 0)
-            .then(|| select(i.profile, m, i.operands(), evex))
-            .and_then(Result::ok)
-        {
-            Some(x) => x,
-            None => {
-                select(i.profile, m, i.operands(), flags).map_err(|e| format!("scalar {e:?}"))?
-            }
-        }
+        let m = Mnemonic::of(i).ok_or("no scalar selector")?;
+        select(i.profile, m, i.operands(), Modifiers::of(i, m))
+            .map_err(|e| format!("scalar {e:?}"))?
     };
     let mut out = [0u8; 15];
     let n = encode(&built, i.ip, &mut out).map_err(|e| format!("encode {e:?}"))?;

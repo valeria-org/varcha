@@ -31,6 +31,8 @@ fn example() -> varcha_core::Result<()> {
 }
 ```
 
+`select_knc(p, name, args, options)` chooses among those encodings by published name, Intel-order operands and `MvexOptions`, as `select_vector` does for the modern catalog. Every form with the name that builds is a candidate, and the shortest encoding wins, then the lower form ID. Operands decide the direction and register class, for example the load and store VMOVAPS or the three KMOV forms. JKZD and JKNZD take the short form, which block layout widens for a distant label. The 38 unpublished `undoc` selectors return `Error::Unsupported`. The facade's `x86::Assembler::emit_knc` emits by name. The [selection tests](tests/knc_select.rs) and the [assembly ledger](CODE-ASM.md#every-form-by-name) cover every named form.
+
 The `encode` feature enables `build`. `KncForm::all` and decoded metadata also work without allocation. `KncForm::from_code` accepts only an exact form ID. For an edit that must retain address or branch hint prefixes, use `exact` on the decoded template.
 
 | Operand | E | SSS interpretation |

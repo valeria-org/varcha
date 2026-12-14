@@ -138,7 +138,8 @@ def check(header, sources):
         record = mapping[module, name]
         for (field, kind), (_, expected) in zip(fields, records[record], strict=True):
             actual = resolve(mapping, module, kind)
-            if record == "va_address_name" and field == "name" and expected == "va_span":
+            # Rust names both borrowed spans `Name`. Their layouts match (above).
+            if expected == "va_span" and actual == "va_name":
                 expected = "va_name"
             require(actual == expected, f"{record}.{field} Rust {actual}, C {expected}")
     exports = set()
