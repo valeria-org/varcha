@@ -9,7 +9,15 @@ python -I -B benchmarks/comparison/prepare_holdout.py target/perf-baseline39 tar
 cargo run --offline --release --manifest-path benchmarks/inst/Cargo.toml -- target/inputs 7 300000
 ```
 
-The arguments are the input folder, rounds and the minimum instructions per sample. Each round rotates and alternates the engine order. The output gives the median, minimum and maximum ns per instruction. `VARCHA_BENCH_EXPERIMENT=1` skips the record equality check for experiments that stub fields. Boundaries are still checked.
+Check equality first, then time:
+
+```powershell
+cargo run --offline --release --manifest-path benchmarks/inst/Cargo.toml --bin check -- target/xed-inventory/inputs.tsv 2000000
+```
+
+`check` compares `decode_inst` with the full decoder for each XED witness at three addresses and for seeded random inputs. It covers eight profiles, including strict, early 16-bit and Knights Corner, under both finality states. It fails on any difference.
+
+The timing arguments are the input folder, rounds and the minimum instructions per sample. Each round rotates and alternates the engine order. The output gives the median, minimum and maximum ns per instruction. `VARCHA_BENCH_EXPERIMENT=1` skips the record equality check for experiments that stub fields. Boundaries are still checked.
 
 | Job | Work per instruction |
 |---|---|

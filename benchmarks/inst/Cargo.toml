@@ -13,6 +13,14 @@ iced = { package = "iced-x86", path = "../../../iced/src/rust/iced-x86", default
 yaxpeax-x86 = { version = "=2.2.1", default-features = false }
 yaxpeax-arch = { version = "=0.3.3", default-features = false }
 
+[[bin]]
+name = "varcha-inst-bench"
+path = "src/main.rs"
+
+[[bin]]
+name = "check"
+path = "src/bin/check.rs"
+
 [profile.release]
 codegen-units = 1
 debug = "line-tables-only"
