@@ -27,9 +27,9 @@ pub(super) fn omit_zero(i: &Instruction<'_>) -> Option<(&'static str, usize)> {
     })
 }
 
-pub(super) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
+pub(super) fn render<O: Out>(i: &Instruction<'_>, group: Group, o: &mut O) -> Option<Fmt> {
     let [a, b, c, d, _] = i.operands;
-    if i.mnemonic == "hint" {
+    if group.system && i.mnemonic == "hint" {
         let (name, suffix) = system::Hint::of(i)?.spelling()?;
         return Some(hint(o, name, suffix));
     }
@@ -55,7 +55,7 @@ pub(super) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
     {
         return Some(two_registers(o, "mov", 0, [rd, rn]));
     }
-    if matches!(i.mnemonic, "movn" | "movz") {
+    if group.immediate && matches!(i.mnemonic, "movn" | "movz") {
         let (Imm(value @ 0..=65535), Imm(shift @ (0 | 16 | 32 | 48))) = (b, c) else {
             return None;
         };
@@ -75,7 +75,8 @@ pub(super) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
         };
         return Some(move_constant(o, rd, constant));
     }
-    let (Reg(rn), Reg(rm)) = (b, c) else {
+    // The remaining aliases are data processing with registers.
+    let (true, Reg(rn), Reg(rm)) = (group.register, b, c) else {
         return None;
     };
     if i.mnemonic == "subps" && rd == XZR {

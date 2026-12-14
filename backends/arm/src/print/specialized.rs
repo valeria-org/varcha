@@ -1,26 +1,30 @@
 use super::*;
 
-pub(super) fn format<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
-    if matches!(i.mnemonic, "dsb" | "dmb" | "isb" | "clrex") {
+pub(super) fn format<O: Out>(i: &Instruction<'_>, group: Group, o: &mut O) -> Option<Fmt> {
+    if (group.system || i.profile.mode != 64)
+        && matches!(i.mnemonic, "dsb" | "dmb" | "isb" | "clrex")
+    {
         return Some(barrier(i, o));
     }
     if i.profile.mode != 64 {
         return None;
     }
-    if matches!(
-        i.mnemonic,
-        "sys"
-            | "sysl"
-            | "mrs"
-            | "msr"
-            | "msrr"
-            | "mrrs"
-            | "sysp"
-            | "tenter"
-            | "texit"
-            | "tchangef"
-            | "tchangeb"
-    ) {
+    if group.system
+        && matches!(
+            i.mnemonic,
+            "sys"
+                | "sysl"
+                | "mrs"
+                | "msr"
+                | "msrr"
+                | "mrrs"
+                | "sysp"
+                | "tenter"
+                | "texit"
+                | "tchangef"
+                | "tchangeb"
+        )
+    {
         return Some(system_op(i, o));
     }
     if i.code & 0xbe00_0000 == 0x0c00_0000 {
@@ -29,7 +33,7 @@ pub(super) fn format<O: Out>(i: &Instruction<'_>, o: &mut O) -> Option<Fmt> {
     if i.code & 0x3b20_0c00 == 0x3820_0800 && i.code != load::Op::RPRFM.code() {
         return Some(offset_register(i.code, i.mnemonic, &i.operands, o));
     }
-    if matches!(i.mnemonic, "tbl" | "tbx" | "luti2" | "luti4") {
+    if group.vector && matches!(i.mnemonic, "tbl" | "tbx" | "luti2" | "luti4") {
         return Some(table(i, o));
     }
     if matches!(i.code >> 24, 0x0f | 0x2f | 0x4f | 0x6f | 0x5f | 0x7f) && i.code & 1024 == 0

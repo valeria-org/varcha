@@ -317,6 +317,37 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     body(i, o)
 }
 
+/// The top-level A64 encoding group of a form ID, bits 28:25. Each
+/// mnemonic-dependent rule of the printer applies to forms of one or two
+/// groups, so the printer skips the comparisons for the other groups.
+#[derive(Clone, Copy)]
+pub(super) struct Group {
+    /// Loads and stores, x1x0.
+    loads: bool,
+    /// Data processing with an immediate, 100x.
+    immediate: bool,
+    /// Branches, exception generation and system instructions, 101x.
+    system: bool,
+    /// Data processing with registers, x101.
+    register: bool,
+    /// Scalar floating point and Advanced SIMD, x111.
+    vector: bool,
+}
+
+impl Group {
+    #[inline]
+    fn of(code: u32) -> Self {
+        let g = code >> 25 & 15;
+        Self {
+            loads: g & 5 == 4,
+            immediate: g & 14 == 8,
+            system: g & 14 == 10,
+            register: g & 7 == 5,
+            vector: g & 7 == 7,
+        }
+    }
+}
+
 // The text of an Arm instruction, after the target check.
 fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     #[cfg(feature = "wip-arm32")]
@@ -336,6 +367,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     }
     let aliases = !o.options().no_aliases;
     let a64 = !cfg!(feature = "wip-arm32") || i.profile.mode == 64;
+    let group = Group::of(i.code);
     let [a, b, c, d, e] = i.operands;
     #[cfg(feature = "wip-arm32")]
     {
@@ -380,7 +412,10 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             return result;
         }
     }
-    if a64 && let Some(form) = mops::Form::of(i) {
+    if a64
+        && group.loads
+        && let Some(form) = mops::Form::of(i)
+    {
         return mops::render(form, i, o);
     }
     if a64 && i.modifiers & MATRIX != 0 {
@@ -391,15 +426,18 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     }
     if a64
         && aliases
-        && let Some(result) = aliases::render(i, o)
+        && let Some(result) = aliases::render(i, group, o)
     {
         return result;
     }
-    if let Some(result) = specialized::format(i, o) {
+    if let Some(result) = specialized::format(i, group, o) {
         return result;
     }
     if a64 {
-        if matches!(i.mnemonic, "ins" | "dup" | "smov" | "umov" | "fmov") && matches!(c, Imm(_)) {
+        if group.vector
+            && matches!(c, Imm(_))
+            && matches!(i.mnemonic, "ins" | "dup" | "smov" | "umov" | "fmov")
+        {
             return copy_lane(i, o);
         }
         if aliases && i.code & 0xbfe0_fc00 == 0x0ea0_1c00 && b == c {
@@ -455,6 +493,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         return out::text(o, Role::Keyword, COND[(cond & 15) as usize]);
     }
     let tail_cond = a64
+        && (group.register || group.vector)
         && matches!(
             i.mnemonic,
             "fcsel" | "fccmp" | "fccmpe" | "ccmp" | "ccmn" | "csel" | "csinc" | "csinv" | "csneg"
@@ -475,7 +514,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     {
         suffix = "w";
     }
-    if a64 && aliases {
+    if a64 && aliases && (group.register || group.vector) {
         name = match name {
             "lslv" => "lsl",
             "lsrv" => "lsr",
@@ -502,6 +541,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     }
     let omitted = if aliases
         && a64
+        && (group.register || group.immediate)
         && let Some((alias, n)) = aliases::omit_zero(i)
     {
         name = alias;
@@ -509,7 +549,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     } else {
         None
     };
-    let store_alias = if aliases && a64 {
+    let store_alias = if aliases && a64 && group.loads {
         atomic::store_alias(i).or_else(|| lsui::store_alias(i))
     } else {
         None
@@ -743,7 +783,7 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             Imm(cc @ 0..=15) if !a64 && n == 3 && i.code == loops::Op::Bfcsel.code() => {
                 out::text(o, Role::Keyword, COND[cc as usize])?;
             }
-            Imm(hint) if a64 && name == "rprfm" => {
+            Imm(hint) if a64 && group.loads && name == "rprfm" => {
                 let keyword = match hint {
                     0 => Some("pldkeep"),
                     1 => Some("pstkeep"),
@@ -758,18 +798,21 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
                     out::unsigned(o, hint)?;
                 }
             }
-            Imm(hint) if a64 && matches!(name, "prfm" | "prfum") => specialized::prefetch(o, hint)?,
+            Imm(hint) if a64 && group.loads && matches!(name, "prfm" | "prfum") => {
+                specialized::prefetch(o, hint)?
+            }
             Imm(mask) if a64 && i.code & 0xbff8_fc00 == 0x2f00_e400 => {
                 o.write_char('#')?;
                 out::hex(o, mask)?
             }
-            Imm(_) if a64 && i.mnemonic == "fmov" => {
+            Imm(_) if a64 && group.vector && i.mnemonic == "fmov" => {
                 let value = fp_immediate(i).ok_or(core::fmt::Error)?;
                 o.write_char('#')?;
                 o.tag(Role::Immediate, format_args!("{value:?}"))?
             }
             Imm(0)
                 if a64
+                    && group.vector
                     && matches!(
                         i.mnemonic,
                         "fcmp" | "fcmpe" | "fcmeq" | "fcmgt" | "fcmge" | "fcmlt" | "fcmle"
