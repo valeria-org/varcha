@@ -1,0 +1,20 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0x1000
+bytes = 66676567366565656526652e650f37
+key = diff.yaxpeax
+signature = getsec/len15/reject
+generator = structured
+case_seed = 0xd263977241c3894a
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 66676567366565656526652e650f37 mode 64 ip 0x1000
+    varcha  len15 "getsec" code 0x12137 mods 0x6520 available true
+    varcha-isa Some(Requirements { tests: [Test { leaf: 1, subleaf: 0, register: Ecx, mask: 64, value: 64, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }], first: 1, second: 1, len: 1 }) avx10 None
+    llvm    len15 "addr32  getsec"
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOpcode
