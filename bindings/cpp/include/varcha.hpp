@@ -257,6 +257,22 @@ public:
         return va_arm_fp_controls_query(&value_, nzcv ? static_cast<std::int32_t>(*nzcv)
                                                       : VA_ARM_NZCV_UNKNOWN, &out);
     }
+    status arm_sve_fp_controls(va_arm_fp_controls &out) const noexcept {
+        return va_arm_sve_fp_controls_query(&value_, &out);
+    }
+    status arm_sme_fp_controls(va_arm_fp_controls &out) const noexcept {
+        return va_arm_sme_fp_controls_query(&value_, &out);
+    }
+    status arm_streaming(va_arm_streaming &out) const noexcept {
+        std::uint32_t legality{};
+        auto rc = va_arm_streaming_query(&value_, &legality);
+        if (rc == VA_OK) out = static_cast<va_arm_streaming>(legality);
+        return rc;
+    }
+    // Which query reports each effect category of the form, or why it is unknown.
+    status arm_audit(va_arm_effect_audit &out) const noexcept {
+        return va_arm_audit(&value_, &out);
+    }
     status arm_fp_status(va_arm_fp_status &out,
                          std::optional<std::uint32_t> nzcv = std::nullopt) const noexcept {
         if (nzcv && *nzcv > 15) return VA_RANGE;
@@ -899,11 +915,38 @@ inline status select(profile p, std::string_view mnemonic, std::initializer_list
     return detail::select_args(p, mnemonic, args.begin(), args.size(), out, condition, ip);
 }
 
+// Explicit transfer addressing for select_with. plain() behaves like select.
+inline constexpr va_arm_addressing plain() noexcept { return {VA_ARM_ADDRESS_PLAIN, 0, 0, 0}; }
+inline constexpr va_arm_addressing pre_index() noexcept { return {VA_ARM_ADDRESS_PRE_INDEX, 0, 0, 0}; }
+inline constexpr va_arm_addressing post_index() noexcept { return {VA_ARM_ADDRESS_POST_INDEX, 0, 0, 0}; }
+inline constexpr va_arm_addressing index(va_arm_index_extend extend, bool shifted) noexcept {
+    return {VA_ARM_ADDRESS_INDEX, static_cast<std::uint8_t>(extend), shifted, 0};
+}
+inline status select_with(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
+                          va_arm_addressing addressing, instruction &out,
+                          std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
+    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
+    instruction staged;
+    auto rc = va_arm_select_with(p, ip, name, condition, args.begin(), args.size(), addressing,
+                                 &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+
 class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
         instruction test;
         valid_ = select(p, "nop", {}, test);
+    }
+    // A transfer with explicit pre-index, post-index or extended index addressing.
+    status emit_with(std::string_view mnemonic, va_arm_addressing addressing,
+                     std::initializer_list<operand> args, std::uint64_t ip = 0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = select_with(profile_, mnemonic, args, addressing, i, -1, ip);
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
     }
     status emit(std::string_view mnemonic, std::initializer_list<operand> args = {},
                 std::int32_t condition = -1, std::uint64_t ip = 0) {

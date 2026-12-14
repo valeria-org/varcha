@@ -3,6 +3,7 @@
 // Only active backends are linked into this SDK. Dormant adapters remain
 // outside the module graph. See ../wip for their integration points.
 use engine as e;
+mod arm_audit;
 mod arm_fp;
 mod arm_mixed;
 mod arm_scalar64;

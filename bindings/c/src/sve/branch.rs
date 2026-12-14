@@ -12,6 +12,89 @@ pub unsafe extern "C" fn va_arm_select(
     count: usize,
     out: *mut Instruction,
 ) -> i32 {
+    unsafe {
+        select(
+            profile,
+            ip,
+            name,
+            condition,
+            args,
+            count,
+            Ok(e::arm::Addressing::Plain),
+            out,
+        )
+    }
+}
+
+/// Base update and index choice for `va_arm_select_with`.
+#[repr(C)]
+pub struct Addressing {
+    kind: u8,
+    extend: u8,
+    shifted: u8,
+    reserved: u8,
+}
+
+impl TryFrom<Addressing> for e::arm::Addressing {
+    type Error = e::Error;
+    fn try_from(a: Addressing) -> e::Result<Self> {
+        use e::arm::load::Extend;
+        Ok(match (a.kind, a.extend, a.shifted, a.reserved) {
+            (0, 0, 0, 0) => Self::Plain,
+            (1, 0, 0, 0) => Self::PreIndex,
+            (2, 0, 0, 0) => Self::PostIndex,
+            (3, extend, shifted @ 0..=1, 0) => Self::Index(
+                match extend {
+                    2 => Extend::Uxtw,
+                    3 => Extend::Lsl,
+                    6 => Extend::Sxtw,
+                    7 => Extend::Sxtx,
+                    _ => return Err(e::Error::Operand),
+                },
+                shifted != 0,
+            ),
+            _ => return Err(e::Error::Operand),
+        })
+    }
+}
+
+/// Select like `va_arm_select` with explicit writeback or index addressing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_select_with(
+    profile: Profile,
+    ip: u64,
+    name: Name,
+    condition: i32,
+    args: *const Operand,
+    count: usize,
+    addressing: Addressing,
+    out: *mut Instruction,
+) -> i32 {
+    unsafe {
+        select(
+            profile,
+            ip,
+            name,
+            condition,
+            args,
+            count,
+            addressing.try_into(),
+            out,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn select(
+    profile: Profile,
+    ip: u64,
+    name: Name,
+    condition: i32,
+    args: *const Operand,
+    count: usize,
+    addressing: e::Result<e::arm::Addressing>,
+    out: *mut Instruction,
+) -> i32 {
     if out.is_null()
         || unsafe { (*out).size } as usize != size_of::<Instruction>()
         || (name.len != 0 && name.data.is_null())
@@ -37,7 +120,14 @@ pub unsafe extern "C" fn va_arm_select(
             }
             *slot = arg.import()?;
         }
-        let i = e::arm::select(profile.try_into()?, ip, text, &operands[..count], cc)?;
+        let i = e::arm::select_with(
+            profile.try_into()?,
+            ip,
+            text,
+            &operands[..count],
+            cc,
+            addressing?,
+        )?;
         out.write(Instruction::export(
             i,
             Cursor {

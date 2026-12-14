@@ -195,6 +195,83 @@ static int check_op_info(void) {
     }
     return 0;
 }
+/* A64 explicit addressing, effects coverage, scalable FP status, streaming
+   legality and the unallocated PSTATE selector form. */
+static int check_arm_effects(void) {
+    va_profile a, x;
+    CHECK(!va_default(VA_ARM,&a) && !va_default(VA_X86,&x));
+    va_cursor at={0};
+    va_instruction i={0}, made={0};
+    uint8_t out[8];
+    size_t n=0;
+    i.size=made.size=sizeof(i);
+    const uint8_t pre[]={0x20,0x0c,0x41,0xf8}, sxtx[]={0x20,0xf8,0x62,0xf8};
+    va_name ldr={(const uint8_t*)"ldr",3};
+    va_arm_addressing mode={VA_ARM_ADDRESS_PRE_INDEX,0,0,0};
+    CHECK(!va_step(a,pre,4,1,&at,&i,&n));
+    CHECK(!va_arm_select_with(a,0,ldr,-1,i.operands,2,mode,&made));
+    CHECK(!va_encode(&made,0,out,sizeof(out),&n) && n==4 && !memcmp(out,pre,4));
+    mode.kind=VA_ARM_ADDRESS_PLAIN;
+    CHECK(!va_arm_select_with(a,0,ldr,-1,i.operands,2,mode,&made));
+    CHECK(!va_encode(&made,0,out,sizeof(out),&n) && n==4 && memcmp(out,pre,4));
+    mode.kind=VA_ARM_ADDRESS_POST_INDEX;
+    mode.reserved=1;
+    made.code=7;
+    CHECK(va_arm_select_with(a,0,ldr,-1,i.operands,2,mode,&made)==VA_OPERAND && made.code==7);
+    mode.reserved=0;
+    CHECK(va_arm_select_with(a,0,ldr,0,i.operands,2,mode,&made)==VA_OPERAND);
+    memset(&at,0,sizeof(at));
+    CHECK(!va_step(a,sxtx,4,1,&at,&i,&n));
+    mode.kind=VA_ARM_ADDRESS_INDEX;
+    mode.extend=VA_ARM_EXTEND_SXTX;
+    mode.shifted=1;
+    CHECK(!va_arm_select_with(a,0,ldr,-1,i.operands,2,mode,&made));
+    CHECK(!va_encode(&made,0,out,sizeof(out),&n) && n==4 && !memcmp(out,sxtx,4));
+    mode.extend=4;
+    CHECK(va_arm_select_with(a,0,ldr,-1,i.operands,2,mode,&made)==VA_OPERAND);
+    {
+        const uint8_t fadd[]={0x00,0xd4,0x20,0x4e}, fmopa[]={0,0,0x80,0x80}, frintp[]={0x00,0xa0,0xc1,0x65};
+        va_arm_effect_audit audit;
+        va_arm_fp_controls fc;
+        uint32_t legality=0;
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,fadd,4,1,&at,&i,&n) && !va_arm_audit(&i,&audit) && audit.complete);
+        CHECK(audit.coverage[VA_ARM_EFFECT_REGISTERS]==VA_ARM_COVERAGE_KNOWN &&
+              audit.detail[VA_ARM_EFFECT_REGISTERS]==VA_ARM_SOURCE_SIMD &&
+              audit.detail[VA_ARM_EFFECT_FP_STATUS]==VA_ARM_SOURCE_FP_CONTROLS &&
+              audit.detail[VA_ARM_EFFECT_MATRIX]==VA_ARM_SOURCE_STREAMING &&
+              audit.coverage[VA_ARM_EFFECT_MEMORY]==VA_ARM_COVERAGE_NONE && !audit.detail[VA_ARM_EFFECT_MEMORY]);
+        CHECK(!va_arm_streaming_query(&i,&legality) && legality==VA_ARM_STREAMING_REQUIRES_FA64);
+        CHECK(va_arm_sve_fp_controls_query(&i,&fc)==VA_UNSUPPORTED);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,fmopa,4,1,&at,&i,&n) && !va_arm_sme_fp_controls_query(&i,&fc));
+        CHECK(fc.fpcr_read==VA_ARM_FPCR_ALWAYS && fc.fpsr_known && fc.merge_operand==UINT8_MAX &&
+              (fc.fpsr_may_set & VA_ARM_FPSR_IOC));
+        CHECK(!va_arm_audit(&i,&audit) && audit.detail[VA_ARM_EFFECT_FP_STATUS]==VA_ARM_SOURCE_SME_FP_CONTROLS);
+        CHECK(va_arm_streaming_query(&i,&legality)==VA_UNSUPPORTED && legality==VA_ARM_STREAMING_REQUIRES_FA64);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,frintp,4,1,&at,&i,&n) && !va_arm_sve_fp_controls_query(&i,&fc));
+        CHECK(fc.fpsr_known && fc.fpsr_may_set==(VA_ARM_FPSR_IOC|VA_ARM_FPSR_IDC));
+        CHECK(va_arm_sme_fp_controls_query(&i,&fc)==VA_UNSUPPORTED);
+    }
+    {
+        const uint8_t hole[]={0x9f,0x44,0x01,0xd5}, nop[]={0x90};
+        va_arm_effect_audit audit;
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,hole,4,1,&at,&i,&n) && i.code==VA_ARM_UNALLOCATED_PSTATE &&
+              !i.available && i.flow==VA_TRAP && i.operands[3].kind==VA_REG);
+        CHECK(va_format(&i,VA_DEFAULT,NULL,0,&n)==VA_CAPACITY && n==21);
+        CHECK(!va_arm_audit(&i,&audit) && !audit.complete &&
+              audit.coverage[VA_ARM_EFFECT_REGISTERS]==VA_ARM_COVERAGE_UNKNOWN &&
+              audit.detail[VA_ARM_EFFECT_REGISTERS]==VA_ARM_GAP_EXCEPTION);
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_PROFILE);
+        i.available=1;
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_INVALID);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(x,nop,1,1,&at,&i,&n) && va_arm_audit(&i,&audit)==VA_UNSUPPORTED);
+    }
+    return 0;
+}
 static int check_detached(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -299,6 +376,7 @@ int main(int argc, char **argv) {
     CHECK(!check_field_scan());
     CHECK(!check_packed_records());
     CHECK(!check_op_info());
+    CHECK(!check_arm_effects());
     {
         const uint8_t code[]={0x90,0xb8,0xaa,0xbb,0xcc,0xdd};
         size_t at=0,needed=0;

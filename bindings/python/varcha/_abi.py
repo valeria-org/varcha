@@ -533,6 +533,14 @@ class X86Header(C.Structure):
     ]
 
 
+class ArmAddressing(C.Structure):
+    _fields_ = [("kind", U8), ("extend", U8), ("shifted", U8), ("reserved", U8)]
+
+
+class ArmEffectAudit(C.Structure):
+    _fields_ = [("coverage", U8 * 6), ("detail", U8 * 6), ("complete", U8), ("reserved", U8 * 3)]
+
+
 class X86OpKind(C.Structure):
     _fields_ = [("reg", U16), ("kind", U8), ("register_class", U8), ("field", U8),
                 ("width", U8), ("reserved", U8 * 2)]
@@ -694,6 +702,8 @@ REQUIRED_SYMBOLS = (
     "va_arm_movprfx_make", "va_arm_movprfx_encode_pair", "va_arm_movprfx_prepend",
     "va_arm_movprfx_query", "va_arm_saturation_make", "va_arm_saturation_query",
     "va_arm_scalar64_query",
+    "va_arm_select_with", "va_arm_audit", "va_arm_sve_fp_controls_query",
+    "va_arm_sme_fp_controls_query", "va_arm_streaming_query",
 )
 
 
@@ -975,6 +985,16 @@ def lib() -> C.CDLL:
     dll.va_arm_hint_make.restype = I32
     dll.va_arm_select.argtypes = [Profile, U64, Name, I32, P(Operand), Size, P(Instruction)]
     dll.va_arm_select.restype = I32
+    dll.va_arm_select_with.argtypes = [Profile, U64, Name, I32, P(Operand), Size, ArmAddressing,
+                                       P(Instruction)]
+    dll.va_arm_select_with.restype = I32
+    dll.va_arm_audit.argtypes = [P(Instruction), P(ArmEffectAudit)]
+    dll.va_arm_audit.restype = I32
+    for fn in (dll.va_arm_sve_fp_controls_query, dll.va_arm_sme_fp_controls_query):
+        fn.argtypes = [P(Instruction), P(ArmFpControls)]
+        fn.restype = I32
+    dll.va_arm_streaming_query.argtypes = [P(Instruction), P(U32)]
+    dll.va_arm_streaming_query.restype = I32
     dll.va_arm_integer_at.argtypes = [Size, P(ArmIntegerForm)]
     dll.va_arm_integer_at.restype = I32
     dll.va_arm_integer_make.argtypes = [Profile, U64, U32, I32, P(Operand), Size, P(Instruction)]

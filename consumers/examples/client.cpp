@@ -106,6 +106,42 @@ static bool check_op_info() {
     return std::find(codes.begin(),codes.end(),info.code)!=codes.end();
 }
 
+static bool check_arm_effects() {
+    profile a{};
+    if (defaults(VA_ARM,a)) return false;
+    instruction i, made;
+    bytes wire;
+    decoder post(a,{0x20,0x04,0x41,0xf8}); // ldr x0, [x1], #16
+    if (post.next(i)) return false;
+    const auto &ops = i.view().operands;
+    if (arm::select_with(a,"ldr",{ops[0],ops[1]},arm::post_index(),made) ||
+        made.encode(0,wire) || wire!=bytes{0x20,0x04,0x41,0xf8}) return false;
+    if (arm::select_with(a,"ldur",{ops[0],ops[1]},arm::pre_index(),made)!=VA_OPERAND ||
+        arm::select_with(a,"ldr",{ops[0],ops[1]},arm::index(VA_ARM_EXTEND_SXTW,false),made)!=VA_OPERAND)
+        return false;
+    arm::assembler code(a);
+    result image;
+    if (code.emit_with("ldr",arm::pre_index(),{ops[0],ops[1]}) || code.assemble(0,image) ||
+        image.output!=bytes{0x20,0x0c,0x41,0xf8}) return false;
+    va_arm_effect_audit audit{};
+    va_arm_streaming legality{};
+    va_arm_fp_controls controls{};
+    decoder fadd(a,{0x00,0xd4,0x20,0x4e});
+    if (fadd.next(i) || i.arm_audit(audit) || !audit.complete ||
+        audit.detail[VA_ARM_EFFECT_FP_STATUS]!=VA_ARM_SOURCE_FP_CONTROLS ||
+        i.arm_streaming(legality) || legality!=VA_ARM_STREAMING_REQUIRES_FA64 ||
+        i.arm_sve_fp_controls(controls)!=VA_UNSUPPORTED) return false;
+    decoder sme(a,{0,0,0x80,0x80}); // fmopa za0.s, p0/m, p0/m, z0.s, z0.s
+    if (sme.next(i) || i.arm_sme_fp_controls(controls) || controls.fpcr_read!=VA_ARM_FPCR_ALWAYS)
+        return false;
+    decoder hole(a,{0x9f,0x44,0x01,0xd5});
+    if (hole.next(i) || i.view().code!=VA_ARM_UNALLOCATED_PSTATE || i.view().available ||
+        i.arm_audit(audit) || audit.coverage[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_COVERAGE_UNKNOWN ||
+        audit.detail[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_GAP_EXCEPTION) return false;
+    std::string text;
+    return i.format(text)==VA_OK && text=="msr s0_1_c4_c4_4, xzr" && i.encode(0,wire)==VA_PROFILE;
+}
+
 static bool check_streaming() {
     profile x{}, a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -351,6 +387,7 @@ int main(int argc, char **argv) {
         if (!check_field_scan()) return 486;
         if (!check_packed_records()) return 488;
         if (!check_op_info()) return 489;
+        if (!check_arm_effects()) return 490;
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);
         std::size_t offset{};

@@ -439,6 +439,24 @@ Pass `Memory` or `Operand.mem(memory)` for loads, stores and prefetches. Use bas
 
 `branch(name, label, *operands)` supplies the final target from a label. For instance, `a.branch("ldr", label, arm_x(0))` binds an LDR literal to data placed at `label`. A failed selection leaves the block unchanged. Native selection errors identify the next statement through `VarchaError.statement`. Layout resolves label addresses, imports and range checks when you call `assemble`. For multiple blocks pass snapshots from `a.block(base)` to `varcha.assemble`. The existing [veneer policies](#a64-branch-veneers) also apply to these blocks.
 
+## A64 explicit addressing and effects coverage
+
+`arm_select` never adds writeback. Pass `addressing=ArmAddressing.pre_index()`, `ArmAddressing.post_index()` or `ArmAddressing.index(ArmExtend.SXTW, shifted=True)` to choose a base-updating or extended-index transfer. `ArmAssembler.instruction` takes the same keyword. A request that matches two forms raises `VarchaError` with `Status.CONTEXT`.
+
+`Instruction.arm_audit()` returns an `ArmEffectAudit` with one `ArmCoverage` per category, naming the `ArmEffectSource` query that reports it or the `ArmEffectGap` that leaves it unknown. See the [effects ledger](../../backends/arm/EFFECTS.md). `arm_sve_fp_controls()` and `arm_sme_fp_controls()` return `ArmFpControls` for scalable floating-point forms, and `arm_streaming()` classifies fixed-width SIMD&FP forms for Streaming SVE mode.
+
+```python
+from varcha import ArmAddressing, ArmEffectSource, ArmStreaming, Memory, Profile, Target, arm_select, arm_x, decode
+
+p = Profile.default(Target.ARM)
+pre = arm_select("ldr", arm_x(0), Memory(base=33, displacement=16, width=64), profile=p,
+                 addressing=ArmAddressing.pre_index())
+assert pre.format() == "ldr x0, [x1, #16]!"
+fadd = decode(p, bytes.fromhex("00d4204e"))
+assert fadd.arm_audit().fp_status.source is ArmEffectSource.FP_CONTROLS
+assert fadd.arm_streaming() is ArmStreaming.REQUIRES_FA64
+```
+
 ## A64 branch veneers
 
 Choose `BranchPolicy.A64_VENEER_IP0` or `A64_VENEER_IP1` only if X16 or

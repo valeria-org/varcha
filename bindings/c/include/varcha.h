@@ -623,6 +623,19 @@ typedef struct {
  uint8_t available,fpcr_read,fpsr_known,fpsr_may_set,merge_operand,reserved[3];
 } va_arm_fp_controls;
 int32_t va_arm_fp_controls_query(const va_instruction *view,int32_t nzcv,va_arm_fp_controls *out);
+/* SVE and SME floating-point forms. Each element follows the scalar or
+   Advanced SIMD operation of the same name. merge_operand is UINT8_MAX.
+   An SME ZA destination uses the accumulator width. VA_UNSUPPORTED covers
+   other forms and the unclassified BF16 and FLOGB groups of the effects
+   ledger (backends/arm/EFFECTS.md). */
+int32_t va_arm_sve_fp_controls_query(const va_instruction *view,va_arm_fp_controls *out);
+int32_t va_arm_sme_fp_controls_query(const va_instruction *view,va_arm_fp_controls *out);
+/* Streaming SVE mode legality of a fixed-width SIMD&FP form, independent of
+   PSTATE.SM and availability. LEGAL covers scalar FP and single or pair
+   SIMD&FP transfers. Other Advanced SIMD requires FEAT_SME_FA64. VA_UNSUPPORTED
+   means another class or an unresolved form such as SMOV, UMOV or FMULX. */
+enum va_arm_streaming { VA_ARM_STREAMING_LEGAL=1, VA_ARM_STREAMING_REQUIRES_FA64=2 };
+int32_t va_arm_streaming_query(const va_instruction *view,uint32_t *out);
 /* Fixed-width A64 SIMD saturation, including scalar forms. fpsr_may_set
    is VA_ARM_FPSR_QC or zero. Prior QC is preserved. Use available before
    assuming execution. Lane ranges start at source_start in operand 1 and
@@ -1002,6 +1015,26 @@ typedef struct {
    Only successful selection changes the initialized destination. */
 int32_t va_arm_select(va_profile profile,uint64_t ip,va_name name,int32_t condition,
                       const va_operand *args,size_t count,va_instruction *out);
+/* Explicit transfer addressing. PRE_INDEX and POST_INDEX choose the base
+   updating form of integer and SIMD&FP single, pair and structure transfers,
+   LRCPC3, LSUI, LDRAA/LDRAB and memory tagging stores. A post-indexed
+   structure takes an immediate equal to the transfer size or an index with
+   scale 1. INDEX selects a register offset with an explicit extend and
+   shifted=1 for a shift by the element size, 0 for none, including an
+   explicit zero shift on byte transfers. Set extend and shifted to zero for
+   the other kinds and reserved to zero. PLAIN matches va_arm_select. A
+   request that matches two forms returns VA_CONTEXT. LDUR, LDTR, literal and
+   non-temporal spellings reject the other kinds with VA_OPERAND. */
+enum va_arm_addressing_kind {
+ VA_ARM_ADDRESS_PLAIN=0, VA_ARM_ADDRESS_PRE_INDEX, VA_ARM_ADDRESS_POST_INDEX, VA_ARM_ADDRESS_INDEX
+};
+enum va_arm_index_extend {
+ VA_ARM_EXTEND_UXTW=2, VA_ARM_EXTEND_LSL=3, VA_ARM_EXTEND_SXTW=6, VA_ARM_EXTEND_SXTX=7
+};
+typedef struct { uint8_t kind,extend,shifted,reserved; } va_arm_addressing;
+int32_t va_arm_select_with(va_profile profile,uint64_t ip,va_name name,int32_t condition,
+                           const va_operand *args,size_t count,va_arm_addressing addressing,
+                           va_instruction *out);
 int32_t va_arm_branch64_at(size_t index,va_arm_branch64_form *out);
 int32_t va_arm_branch64_make(va_profile profile,uint64_t ip,uint32_t code,int32_t condition,
                             const va_operand *args,size_t count,va_instruction *out);
@@ -1478,6 +1511,46 @@ typedef struct {
 } va_arm_scalar64_info;
 int32_t va_arm_scalar64_query(const va_instruction *view,int32_t nzcv,va_arm_scalar64_info *out);
 int32_t va_arm_condition_holds(uint32_t condition,uint32_t nzcv,uint8_t *out);
+/* Per-form coverage of A64 effects, gate B2. coverage[c] and detail[c] use
+   va_arm_effect_category indices. NONE means the form has no effect in the
+   category. KNOWN names in detail the va_arm_effect_source query that
+   reports it, even if empty for a particular instruction. UNKNOWN gives the
+   va_arm_effect_gap reason. detail is zero for NONE. complete is set when no
+   category is UNKNOWN. The answer depends on the form ID alone, including
+   for unavailable instructions. See backends/arm/EFFECTS.md for the ledger. */
+enum va_arm_effect_category {
+ VA_ARM_EFFECT_REGISTERS, VA_ARM_EFFECT_MEMORY, VA_ARM_EFFECT_FLAGS,
+ VA_ARM_EFFECT_FP_STATUS, VA_ARM_EFFECT_PREDICATES, VA_ARM_EFFECT_MATRIX
+};
+enum va_arm_effect_coverage {
+ VA_ARM_COVERAGE_NONE, VA_ARM_COVERAGE_KNOWN, VA_ARM_COVERAGE_UNKNOWN
+};
+/* OPERANDS: operand roles, NZCV fields of va_instruction.effects and fixed
+   system register operands. The others name va_arm_scalar64_query,
+   va_arm_vector_effects, va_arm_fp_controls_query, va_arm_saturation_query,
+   va_arm_streaming_query, va_arm_load_query, va_arm_fpatomic_query,
+   va_arm_mops_query, va_arm_mte_query, va_arm_pauth_query, va_arm_sve_query,
+   va_arm_sme_query, the SVE and SME FP controls queries and va_arm_amx_effects. */
+enum va_arm_effect_source {
+ VA_ARM_SOURCE_OPERANDS=1, VA_ARM_SOURCE_SCALAR64, VA_ARM_SOURCE_SIMD,
+ VA_ARM_SOURCE_FP_CONTROLS, VA_ARM_SOURCE_SATURATION, VA_ARM_SOURCE_STREAMING,
+ VA_ARM_SOURCE_LOAD, VA_ARM_SOURCE_FPATOMIC, VA_ARM_SOURCE_MOPS, VA_ARM_SOURCE_MTE,
+ VA_ARM_SOURCE_PAUTH, VA_ARM_SOURCE_SVE, VA_ARM_SOURCE_SME,
+ VA_ARM_SOURCE_SVE_FP_CONTROLS, VA_ARM_SOURCE_SME_FP_CONTROLS, VA_ARM_SOURCE_APPLE
+};
+enum va_arm_effect_gap {
+ VA_ARM_GAP_EXCEPTION=1, VA_ARM_GAP_SYSTEM_OPERATION, VA_ARM_GAP_HINT,
+ VA_ARM_GAP_SVE_FP_STATUS, VA_ARM_GAP_SME_FP_STATUS, VA_ARM_GAP_STREAMING_LEGALITY,
+ VA_ARM_GAP_VENDOR
+};
+typedef struct { uint8_t coverage[6],detail[6],complete,reserved[3]; } va_arm_effect_audit;
+int32_t va_arm_audit(const va_instruction *view,va_arm_effect_audit *out);
+/* Form ID of an MSR (immediate) word whose op1, op2 and CRm select no PSTATE
+   field. Decoding keeps the word with available=0 and VA_TRAP flow, operands
+   op1, CRm, op2 and XZR, and the generic s0_<op1>_c4_c<CRm>_<op2> spelling.
+   No profile enables it. va_encode and va_exact return VA_PROFILE for the
+   unavailable record and VA_INVALID if available is set. */
+#define VA_ARM_UNALLOCATED_PSTATE UINT32_C(0xd5004000)
 /* Arm ordered and exclusive transfers and A64 atomic read-modify-write.
    Query a decoded instruction (including unavailable forms) or a checked
    construction. Feature

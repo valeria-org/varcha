@@ -10,7 +10,7 @@ from typing import Iterable, Mapping as SymbolTable
 from . import _abi as abi
 from ._engine import (
     Buffer, Instruction, Kind, Memory, Operand, Profile, Status, Target, VarchaError,
-    _freeze, _signed, _uint, arm_select,
+    _freeze, _signed, _uint, arm_select, ArmAddressing,
 )
 
 
@@ -396,16 +396,20 @@ class ArmAssembler(Assembler):
         arm_select("nop", profile=self.profile)
 
     def _select(self, name: str, args: tuple[Operand | Memory | int, ...], condition: int | None,
-                ip: int) -> Instruction:
+                ip: int, addressing: ArmAddressing | None = None) -> Instruction:
         try:
-            return arm_select(name, *args, profile=self.profile, condition=condition, ip=ip)
+            return arm_select(name, *args, profile=self.profile, condition=condition, ip=ip,
+                              addressing=addressing)
         except VarchaError as exc:
             raise VarchaError(exc.status, statement=len(self._items)) from exc
 
     def instruction(self, name: str, *args: Operand | Memory | int, condition: int | None = None,
-                    ip: int = 0) -> None:
-        """Append a selected instruction. Absolute targets are checked at ip."""
-        self.emit(self._select(name, args, condition, ip))
+                    ip: int = 0, addressing: ArmAddressing | None = None) -> None:
+        """Append a selected instruction. Absolute targets are checked at ip.
+
+        Pass addressing for a pre-indexed, post-indexed or extended-index transfer.
+        """
+        self.emit(self._select(name, args, condition, ip, addressing))
 
     def branch(self, name: str, label: Label, *args: Operand | int,
                condition: int | None = None) -> None:

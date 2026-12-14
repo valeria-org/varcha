@@ -813,6 +813,102 @@ class ArmFpControls:
     merge_operand: int | None
 
 
+class ArmStreaming(IntEnum):
+    """Legality of a fixed-width SIMD&FP form in Streaming SVE mode."""
+    LEGAL = 1
+    REQUIRES_FA64 = 2
+
+
+class ArmEffectCategory(IntEnum):
+    REGISTERS = 0
+    MEMORY = 1
+    FLAGS = 2
+    FP_STATUS = 3
+    PREDICATES = 4
+    MATRIX = 5
+
+
+class ArmCoverageKind(IntEnum):
+    NONE = 0
+    KNOWN = 1
+    UNKNOWN = 2
+
+
+class ArmEffectSource(IntEnum):
+    """The query that reports a category. OPERANDS means the instruction's
+    operand roles, NZCV effects and fixed system register operands."""
+    OPERANDS = 1
+    SCALAR64 = 2
+    SIMD = 3
+    FP_CONTROLS = 4
+    SATURATION = 5
+    STREAMING = 6
+    LOAD = 7
+    FPATOMIC = 8
+    MOPS = 9
+    MTE = 10
+    PAUTH = 11
+    SVE = 12
+    SME = 13
+    SVE_FP_CONTROLS = 14
+    SME_FP_CONTROLS = 15
+    APPLE = 16
+
+
+class ArmEffectGap(IntEnum):
+    """Why a category stays unknown. See backends/arm/EFFECTS.md."""
+    EXCEPTION = 1
+    SYSTEM_OPERATION = 2
+    HINT = 3
+    SVE_FP_STATUS = 4
+    SME_FP_STATUS = 5
+    STREAMING_LEGALITY = 6
+    VENDOR = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ArmCoverage:
+    kind: ArmCoverageKind
+    source: ArmEffectSource | None = None
+    gap: ArmEffectGap | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ArmEffectAudit:
+    """Coverage of each effect category for one A64 form."""
+    registers: ArmCoverage
+    memory: ArmCoverage
+    flags: ArmCoverage
+    fp_status: ArmCoverage
+    predicates: ArmCoverage
+    matrix: ArmCoverage
+
+    def get(self, category: ArmEffectCategory) -> ArmCoverage:
+        return getattr(self, ArmEffectCategory(category).name.lower())
+
+    @property
+    def complete(self) -> bool:
+        return all(self.get(c).kind != ArmCoverageKind.UNKNOWN for c in ArmEffectCategory)
+
+    @classmethod
+    def _copy(cls, raw: abi.ArmEffectAudit) -> ArmEffectAudit:
+        def entry(k: int) -> ArmCoverage:
+            kind = ArmCoverageKind(raw.coverage[k])
+            detail = raw.detail[k]
+            if kind == ArmCoverageKind.KNOWN:
+                return ArmCoverage(kind, source=ArmEffectSource(detail))
+            if kind == ArmCoverageKind.UNKNOWN:
+                return ArmCoverage(kind, gap=ArmEffectGap(detail))
+            return ArmCoverage(kind)
+        return cls(*(entry(c) for c in ArmEffectCategory))
+
+
+# Form ID of an MSR (immediate) word with an unallocated PSTATE selector.
+# It decodes as an unavailable trap. Encoding raises Status.PROFILE, or
+# Status.INVALID once the record is marked available.
+ARM_UNALLOCATED_PSTATE = 0xD5004000
+
+
 @dataclass(frozen=True, slots=True)
 class ArmFpLaneInputs:
     """Input masks for one output. Bit j identifies lane j of the named operand."""
@@ -1104,14 +1200,65 @@ def arm_wsp() -> Operand:
     return Operand.reg(65)
 
 
+class ArmAddressingKind(IntEnum):
+    PLAIN = 0
+    PRE_INDEX = 1
+    POST_INDEX = 2
+    INDEX = 3
+
+
+class ArmExtend(IntEnum):
+    """Register index extension, numbered as the A64 option field."""
+    UXTW = 2
+    LSL = 3
+    SXTW = 6
+    SXTX = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ArmAddressing:
+    """Explicit transfer addressing for arm_select.
+
+    PRE_INDEX and POST_INDEX choose the base-updating form. INDEX chooses a
+    register offset with an explicit extend, shifted by the element size if
+    shifted is set. The addressing never comes from the operands.
+    """
+    kind: ArmAddressingKind = ArmAddressingKind.PLAIN
+    extend: ArmExtend | None = None
+    shifted: bool = False
+
+    @classmethod
+    def pre_index(cls) -> ArmAddressing:
+        return cls(ArmAddressingKind.PRE_INDEX)
+
+    @classmethod
+    def post_index(cls) -> ArmAddressing:
+        return cls(ArmAddressingKind.POST_INDEX)
+
+    @classmethod
+    def index(cls, extend: ArmExtend, shifted: bool = False) -> ArmAddressing:
+        return cls(ArmAddressingKind.INDEX, ArmExtend(extend), bool(shifted))
+
+    def _raw(self) -> abi.ArmAddressing:
+        kind = ArmAddressingKind(self.kind)
+        if (kind == ArmAddressingKind.INDEX) != (self.extend is not None) or \
+                (self.shifted and kind != ArmAddressingKind.INDEX):
+            raise VarchaError(Status.OPERAND)
+        extend = 0 if self.extend is None else ArmExtend(self.extend)
+        return abi.ArmAddressing(kind, extend, int(bool(self.shifted)), 0)
+
+
 def arm_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | None = None,
-               condition: int | None = None, ip: int = 0) -> Instruction:
+               condition: int | None = None, ip: int = 0,
+               addressing: ArmAddressing | None = None) -> Instruction:
     """Select a checked A64 instruction by name. Integers are unsigned immediates.
 
     Memory uses raw register numbers, width in bits per element and byte
     displacements. Set scale=1 for an unshifted index (including W0).
     Use Operand.target for absolute addresses. Supply the condition separately
-    for conditional selects, compares, B.cond and BC.cond.
+    for conditional selects, compares, B.cond and BC.cond. Pass addressing
+    for writeback or an explicitly extended index. A request matching two
+    forms raises VarchaError with Status.CONTEXT.
     """
     if not isinstance(mnemonic, str):
         raise TypeError("expected a mnemonic string")
@@ -1123,7 +1270,13 @@ def arm_select(mnemonic: str, *args: Operand | Memory | int, profile: Profile | 
     operands = tuple(a if isinstance(a, Operand) else
                      Operand.mem(a) if isinstance(a, Memory) else Operand.imm(_uint(a))
                      for a in args)
-    return _arm64_conditional(dll.va_arm_select, profile, mnemonic, operands, condition, ip)
+    build = dll.va_arm_select
+    if addressing is not None:
+        raw = addressing._raw()
+
+        def build(p, at, name, cond, ops, count, out):
+            return dll.va_arm_select_with(p, at, name, cond, ops, count, raw, out)
+    return _arm64_conditional(build, profile, mnemonic, operands, condition, ip)
 
 
 def _arm64_conditional(build, profile: Profile, code: int | str, args: tuple[Operand, ...],
@@ -3355,6 +3508,47 @@ class Instruction:
                              ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
                              ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
                              None if out.merge_operand == 255 else out.merge_operand)
+
+    def _arm_query(self, name: str, out: C.Structure | C._SimpleCData) -> bool:
+        source = self._query_source()
+        buffers = abi.Buffers()
+        rc = getattr(abi.lib(), name)(source._raw(buffers), out)
+        if rc == Status.UNSUPPORTED:
+            return False
+        if rc:
+            raise VarchaError(Status(rc))
+        return True
+
+    def _arm_controls(self, name: str) -> ArmFpControls | None:
+        out = abi.ArmFpControls()
+        if not self._arm_query(name, out):
+            return None
+        return ArmFpControls(out.feature, out.extension, bool(out.available),
+                             ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
+                             ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
+                             None if out.merge_operand == 255 else out.merge_operand)
+
+    def arm_sve_fp_controls(self) -> ArmFpControls | None:
+        """FPCR, FPMR and FPSR use of an SVE floating-point form, or None."""
+        return self._arm_controls("va_arm_sve_fp_controls_query")
+
+    def arm_sme_fp_controls(self) -> ArmFpControls | None:
+        """FPCR, FPMR and FPSR use of an SME floating-point form, or None."""
+        return self._arm_controls("va_arm_sme_fp_controls_query")
+
+    def arm_streaming(self) -> ArmStreaming | None:
+        """Streaming SVE mode legality of a fixed-width SIMD&FP form, or None if unresolved."""
+        out = abi.U32()
+        if not self._arm_query("va_arm_streaming_query", out):
+            return None
+        return ArmStreaming(out.value)
+
+    def arm_audit(self) -> ArmEffectAudit | None:
+        """Which query reports each effect category of the A64 form, or None for x86."""
+        out = abi.ArmEffectAudit()
+        if not self._arm_query("va_arm_audit", out):
+            return None
+        return ArmEffectAudit._copy(out)
 
     def arm_fp_status(self, nzcv: int | None = None) -> ArmFpStatus | None:
         """Resolve A64 scalar FPCR use, potential FPSR updates and conditional upper merges."""
