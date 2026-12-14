@@ -507,11 +507,14 @@ impl Record for Inst {
 /// Whether the direct path can serve a profile at all. Dialects which
 /// reassign primary bytes or shadow the result are decided by the general
 /// encoder.
+/// The default profile, which the general record carries on every call,
+/// is compared whole first: a test checks that the rule serves it.
 #[inline(always)]
 pub(super) fn serves(p: &Profile) -> bool {
-    check(*p).is_ok()
-        && p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
-        && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
+    *p == DEFAULT
+        || check(*p).is_ok()
+            && p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
+            && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
 }
 
 /// Encode a plain form exactly as the checked encoder would into `b`, or
@@ -964,6 +967,13 @@ mod tests {
             }
         }
         assert!(checked > 10_000, "{checked}");
+    }
+
+    #[test]
+    fn default_profile_is_served() {
+        assert!(check(DEFAULT).is_ok());
+        assert_eq!(DEFAULT.extensions_2 & (EARLY_16 | GENERATIONS), 0);
+        assert_eq!(DEFAULT.extensions_hi & (KNC | cyrix::EXTENSIONS), 0);
     }
 
     #[test]
