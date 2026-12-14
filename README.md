@@ -1,6 +1,6 @@
 # Varcha benchmark and reference data
 
-This orphan branch holds the inputs that Varcha's benchmarks, equality checks and fuzzer read from `target/`, which git does not track. Varcha is incomplete and unreleased; see `STATUS.md` on `main`. No license has been chosen yet. Everything here is derived data: code compiled from Varcha's own sources, and decoder or assembler output.
+This orphan branch holds the inputs that Varcha's benchmarks, equality checks and fuzzer read from `target/`, which git does not track. Varcha is incomplete and unreleased; see `STATUS.md` on `main`. This data is available under the same [MIT license](https://github.com/valeria-org/varcha/blob/main/LICENSE) as Varcha, copyright (c) 2026 Valeria Research Institute. Everything here is derived data: code compiled from Varcha's own sources, and decoder or assembler output.
 
 Restore it into a checkout of `main`:
 
