@@ -641,8 +641,12 @@ pub(super) use packed::direct;
 
 /// Mnemonic of a validated plain form.
 #[inline]
-fn plain_name(profile: &Profile, code: u32) -> &'static str {
+fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
     let op = forms::key(code);
+    if op == 0xe3 {
+        // JCXZ, JECXZ or JRCXZ by the address size.
+        return crate::inst::form_name(*profile, code, modifiers).expect("validated JCXZ");
+    }
     if matches!(op, 0x40 | 0x48) {
         let size = forms::from_size_tag(((code >> 14) & 15) as u8);
         return forms::form(op, forms::NONE, size, profile.mode as u8, 0, 0)
@@ -1033,7 +1037,7 @@ impl<'a> CompactInstruction<'a> {
     }
 
     fn plain_name(&self) -> &'static str {
-        plain_name(self.profile, self.code)
+        plain_name(self.profile, self.code, self.modifiers)
     }
 
     /// Expanded operand slots in architectural order, padded with `Operand::None`.
