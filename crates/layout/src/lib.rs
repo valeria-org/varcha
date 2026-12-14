@@ -696,6 +696,8 @@ pub fn layout_with(
     // Whether an instruction has a narrower address space than 64 bits.
     // Otherwise no output can wrap and the final wrap check finds nothing.
     let mut narrow = false;
+    // Whether any statement aligns. Otherwise placement reads only the map.
+    let mut aligned = false;
     // Decoded streams list their sources in increasing, disjoint order.
     // While that holds, a new source cannot overlap any earlier one, and
     // target resolution can use a binary search.
@@ -715,7 +717,7 @@ pub fn layout_with(
             Statement::Align { alignment, .. } if !alignment.is_power_of_two() => {
                 return Err(problem(n, Error::Alignment));
             }
-            Statement::Align { .. } => (),
+            Statement::Align { .. } => aligned = true,
             Statement::Data(bytes) => m.len = bytes.len(),
             Statement::Instruction(i) | Statement::Reference(i, ..) => {
                 narrow |= address_mask(s) != Some(u64::MAX);
@@ -808,7 +810,7 @@ pub fn layout_with(
                 let m = &mut map[n];
                 m.ip = ip;
                 m.offset = size;
-                if let Statement::Align { alignment, .. } = s {
+                if aligned && let Statement::Align { alignment, .. } = s {
                     m.len = (ip.wrapping_neg() & (*alignment as u64 - 1)) as usize;
                 }
                 ip = ip
