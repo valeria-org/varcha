@@ -105,6 +105,27 @@ Before timing, Zydis had to decode every saved boundary of the four streams, and
 
 Zydis has no counterpart for the other two gate rows. Its operand actions and flag effects come out of `ZydisDecoderDecodeFull` itself, so instruction information has no separate query to time after decoding. Zydis also has no block relocation. `ZydisEncoderEncodeInstructionAbsolute` re-encodes one instruction at a new address, but it does not lay out a block or adjust branches within one.
 
+### After the fourth round
+
+Three more alternating pairs on core 6 at a one-minute load of about 8, with Zydis as above (`run.py --rerun`) and `varcha-c4` built without incremental compilation from `9be884f`, the merge of the [fourth round](#fourth-round-14-december-2026). Means of the three runs in ns per instruction, and the ranges of the per-run ratios:
+
+| Stream | Row | Varcha / iced / Zydis | Varcha / iced | Varcha / Zydis |
+|---|---|---|---:|---:|
+| mixed | format-intel-inst | 20.7 / 25.6 / 25.2 | 0.78–0.82 | 0.81–0.83 |
+| mixed | format-gas-inst | 21.8 / 25.4 / 23.2 | 0.84–0.88 | 0.93–0.95 |
+| mixed | encode-inst | 9.3 / 11.4 / 48.9 | 0.80–0.83 | 0.19 |
+| backend | format-intel-inst | 31.9 / 40.9 / 34.5 | 0.78 | 0.92–0.93 |
+| backend | format-gas-inst | 32.1 / 42.5 / 34.3 | 0.75–0.76 | 0.94 |
+| backend | encode-inst | 18.6 / 21.9 / 63.8 | 0.84–0.85 | 0.29 |
+| cpp | format-intel-inst | 27.8 / 36.6 / 30.5 | 0.76 | 0.91 |
+| cpp | format-gas-inst | 27.4 / 37.0 / 29.9 | 0.73–0.74 | 0.91–0.92 |
+| cpp | encode-inst | 13.7 / 16.4 / 56.9 | 0.83 | 0.24 |
+| holdout | format-intel-inst | 33.1 / 40.9 / 34.9 | 0.80–0.81 | 0.94–0.95 |
+| holdout | format-gas-inst | 32.9 / 42.6 / 34.6 | 0.77–0.78 | 0.95 |
+| holdout | encode-inst | 18.6 / 22.3 / 66.9 | 0.83 | 0.28 |
+
+All three rows are below Zydis on all four streams, GAS on the mixed stream included (1.14–1.16 before the round). At this lower load Zydis varied less between runs than in the first session.
+
 ## Fourth round, 14 December 2026
 
 This round changes Varcha only; Zydis rows are added separately. At its start the open misses on rustbox were Fast from packed records on the three large streams (1.15–1.25× iced), GAS (1.02–1.06×) and encoding (1.06–1.11×) on the mixed stream, and relocation from bytes on all four streams (1.11–1.75×). On Windows (third round) they were Fast on the large streams (1.09–1.15×), encoding on the C++ and mixed streams (1.07–1.19×) and relocation (1.11–1.27×, except the held-out stream).
