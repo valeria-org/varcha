@@ -274,7 +274,12 @@ fn listing<O: Out>(v: &CompactInstruction<'_>, o: &mut O) -> Fmt {
     match v.kind() {
         Kind::Scalable => sve::listing(w, o),
         Kind::Matrix => sme::listing(w, o),
-        Kind::Extended => body(&v.expand(), o),
+        Kind::Extended => {
+            // The expansion's record, built here rather than returned.
+            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+            a64::extended(&mut i, w).map_err(|_| core::fmt::Error)?;
+            body(&i, o)
+        }
         kind => {
             let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
             Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
@@ -479,7 +484,12 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
             i.mnemonic,
             "fcsel" | "fccmp" | "fccmpe" | "ccmp" | "ccmn" | "csel" | "csinc" | "csinv" | "csneg"
         );
-    let (mut name, mut suffix) = i.mnemonic.split_once('.').unwrap_or((i.mnemonic, ""));
+    // Only A32 and T32 mnemonics carry a dotted suffix.
+    let (mut name, mut suffix) = if a64 {
+        (i.mnemonic, "")
+    } else {
+        i.mnemonic.split_once('.').unwrap_or((i.mnemonic, ""))
+    };
     #[cfg(feature = "wip-arm32")]
     if !a64 && let Some(result) = alias32::render(i, o) {
         return result;
