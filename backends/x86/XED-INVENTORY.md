@@ -78,6 +78,25 @@ The 1,016 differences have independent count assertions. A new difference outsid
 | 21 | MPX keeps a 64-bit address despite 67, including RIP-relative operands. |
 | 4 | BNDSTX groups the index with the memory base. XED prints the index after the bounds register. |
 
+## Operand-level comparison
+
+The [operand client](../../benchmarks/comparison/src/bin/check_xed_operands.rs) reads `witnesses.tsv` and parses XED's Intel listing of every observation into registers, memory operands, immediates, branch targets, far pointers and EVEX and APX decorators. A memory operand has an effective segment, base, index, scale, displacement modulo the address width, size and broadcast count. Varcha's side is built from the decoded record in the same mode, profile and IP, not from its formatter. The broadcast count comes from the form's `op_info`.
+
+```powershell
+cargo run --frozen --release --manifest-path benchmarks/comparison/Cargo.toml --features operands-check --bin check_xed_operands -- target/xed-inventory/witnesses.tsv
+```
+
+| Mode | Observations | All operands equal | Equal after reviewed categories | Unexplained |
+|---|---:|---:|---:|---:|
+| 16 | 29,373 | 27,183 | 2,190 | 0 |
+| 32 | 34,692 | 32,464 | 2,228 | 0 |
+| 64 | 65,797 | 52,139 | 13,658 | 0 |
+| Total | 129,862 | 111,786 | 18,076 | 0 |
+
+The client compared 213,046 registers and 80,181 memory operands with 77,995 bases, 43,286 indexes, 52,068 nonzero displacements, 79,453 sizes, 39,861 effective segments and 5,881 broadcasts. It also compared 18,991 immediates and targets, 16 far pointers, 53,821 writemasks, 14,686 zeroing bits, 3,246 rounding or SAE controls and 1,088 default flag values.
+
+Each remaining difference belongs to one of 21 categories in the [difference ledger](DIFFERENCES.psv). Six are listing conventions with the same meaning, for example the writemask that XED prints as a separate operand of a gather. Six concern implicit operands that one engine lists and the other omits. Nine are reviewed differences of operand model, such as the 16-bit selector register widths, MPX address width and reserved NOP fields. An observation can belong to more than one category. The client fails if a category's count differs from the ledger or if any difference is left unexplained. The [ledger test](tests/differences.rs) decodes every example offline.
+
 ## Outcomes and differences
 
 * **129,853** observations agree on normalized identity and are available. All retain their full input span for replay, and fresh numeric construction produces identical bytes to checked encoding. Of these, 99,270 encode byte-for-byte and 30,583 canonicalize. Preserving explicit NOP widths and placing 67 before the MOVUPD selector affects [ten witnesses](ENCODER.md), seven of which now match their inputs exactly. Changed encodings must re-decode to the same Varcha code, modifiers, mnemonic, operands, effects and flow and remain stable on re-encoding. For PC-relative memory the absolute target controls equality. Of these matching observations, 129,800 also pass strict validation. Strict mode rejects 24 reserved 0F 0D hints in groups 3 through 7 and 29 nonzero-group 0F 1F NOPs. The latter share IFORMs with ordinary group-zero NOPs.

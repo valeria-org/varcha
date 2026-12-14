@@ -667,6 +667,66 @@ struct Counts {
     hle_rows: usize,
     hle_matched: usize,
     reasons: BTreeMap<String, usize>,
+    /// Reviewed differences by DIFFERENCES.psv category.
+    ledger: BTreeMap<&'static str, usize>,
+}
+
+/// The reviewed category of a negative row where iced expects NoMoreBytes
+/// and strict decoding reports Invalid. See backends/x86/DIFFERENCES.psv.
+fn error_category(mode: u32, bytes: &[u8], attrs: &str) -> Option<&'static str> {
+    let prefix = |b: &u8| {
+        matches!(
+            b,
+            0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 | 0x66 | 0x67 | 0xf0 | 0xf2 | 0xf3
+        ) || mode == 64 && (0x40..=0x4f).contains(b)
+    };
+    let n = bytes.iter().take_while(|b| prefix(b)).count();
+    let (prefixes, body) = bytes.split_at(n);
+    Some(match body {
+        [0xdb, 0xe5] | [0xdf, 0xe1] | [0xdf, 0xe2] => "iced-historical-x87-selector",
+        [0x0f, 0x04] | [0x0f, 0x0a] => "iced-historical-0f-selector",
+        [0x9e] | [0x9f] if attrs.contains("NoLahfSahf64") => "iced-lahf-sahf-disabled",
+        [0xb8..=0xbf, ..] => {
+            let wide = prefixes
+                .last()
+                .is_some_and(|b| mode == 64 && b & 0xf8 == 0x48);
+            let imm = if wide {
+                8
+            } else if prefixes.contains(&0x66) != (mode == 16) {
+                2
+            } else {
+                4
+            };
+            if n + 1 + imm <= 15 {
+                return None;
+            }
+            "iced-overlong-mov"
+        }
+        _ => return None,
+    })
+}
+
+/// Compare the reviewed iced categories with backends/x86/DIFFERENCES.psv.
+fn check_ledger(found: &BTreeMap<&'static str, [usize; 3]>) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("DIFFERENCES.psv");
+    let text = fs::read_to_string(path).unwrap();
+    let mut expected = BTreeMap::new();
+    for line in text.lines().skip(1) {
+        let f: Vec<_> = line.split('|').collect();
+        if f[1] != "iced-decoder" {
+            continue;
+        }
+        let c: Vec<usize> = f[3].split('/').map(|n| n.parse().unwrap()).collect();
+        expected.insert(f[0], [c[0], c[1], c[2]]);
+    }
+    for (id, counts) in found {
+        println!("ledger iced-decoder {id} {counts:?}");
+    }
+    let found: BTreeMap<&str, [usize; 3]> = found.iter().map(|(k, v)| (*k, *v)).collect();
+    assert_eq!(
+        found, expected,
+        "iced differences changed; review DIFFERENCES.psv"
+    );
 }
 
 fn historical_options(attrs: &str) -> u64 {
@@ -719,6 +779,7 @@ impl Counts {
                 [0xf2, 15, 0xa6, 0xc0] | [0xf3, 0xf2, 15, 0xa6, 0xc0]
             )
         {
+            *self.ledger.entry("iced-zhaoxin-sm2").or_default() += 1;
             let (i, _) = result.unwrap();
             assert_eq!(i.mnemonic, "sm2");
             assert!(i.available);
@@ -813,6 +874,12 @@ impl Counts {
             }
             (true, Err(e)) => {
                 self.invalid_wrong_error += 1;
+                if expected == Error::Truncated
+                    && e == Error::Invalid
+                    && let Some(id) = error_category(mode, &bytes, attrs)
+                {
+                    *self.ledger.entry(id).or_default() += 1;
+                }
                 format!("invalid {expected:?} vs {e:?}")
             }
             (true, Ok((i, _))) => {
@@ -834,6 +901,10 @@ impl Counts {
                     format!("{kind} {} vs {}", row[2], i.mnemonic)
                 } else if ignored_rc {
                     self.iced_rc_difference += 1;
+                    *self
+                        .ledger
+                        .entry("iced-exact-conversion-rounding")
+                        .or_default() += 1;
                     format!("{} register W0: iced reports RC, Varcha ignores RC", row[2])
                 } else {
                     self.valid += 1;
@@ -1538,6 +1609,7 @@ fn main() {
     let mut forms_simd0f = std::collections::BTreeSet::new();
     let mut forms_state = std::collections::BTreeSet::new();
     let mut forms_fixed01 = std::collections::BTreeSet::new();
+    let mut ledger: BTreeMap<&'static str, [usize; 3]> = BTreeMap::new();
     for (mode, ip) in [(16, 0x7ff0), (32, 0x7fff_fff0), (64, 0x7fff_ffff_ffff_fff0)] {
         let mut counts = Counts::default();
         for stem in ["DecoderTest", "DecoderTestMisc"] {
@@ -1557,6 +1629,15 @@ fn main() {
         forms_simd0f.append(&mut counts.forms_simd0f);
         forms_state.append(&mut counts.forms_state);
         forms_fixed01.append(&mut counts.forms_fixed01);
+        let slot = [16, 32, 64].iter().position(|m| *m == mode).unwrap();
+        if counts.mpx.rex_differences != 0 {
+            counts
+                .ledger
+                .insert("iced-mpx-reserved-bnd", counts.mpx.rex_differences);
+        }
+        for (id, n) in &counts.ledger {
+            ledger.entry(id).or_default()[slot] += n;
+        }
         if mode == 64 && env::args_os().any(|a| a == "--knc-effects") {
             knc_info::compare(&root);
         }
@@ -1639,4 +1720,5 @@ fn main() {
         "Fixed 0F01 distinct form IDs matching decoder rows: {}",
         forms_fixed01.len()
     );
+    check_ledger(&ledger);
 }
