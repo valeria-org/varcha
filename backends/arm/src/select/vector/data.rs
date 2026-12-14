@@ -204,7 +204,7 @@ fn fp(name: &str, d: Shape) -> Option<u32> {
 
 // The selector accepts base-only addresses. A post-index change to a base
 // register always requires an explicit instruction form.
-fn structure(name: &str, d: Shape, args: &[Operand<'_>]) -> Option<u32> {
+pub(in crate::select) fn structure(name: &str, d: Shape, args: &[Operand<'_>]) -> Option<u32> {
     let count = ["ld1r", "ld2r", "ld3r", "ld4r"]
         .iter()
         .position(|&x| x == name);

@@ -8,7 +8,8 @@ mod registers;
 #[cfg(feature = "format")]
 pub(crate) use forms::DSB_NXS;
 pub(crate) use forms::decode as decode_extra;
-pub use forms::{Form, forms};
+pub(crate) use forms::unallocated as unallocated_pstate;
+pub use forms::{Form, UNALLOCATED_PSTATE, forms};
 pub use operation::{Arguments, Operation, operations};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -332,10 +332,16 @@ fn predicates_and_prefix() {
 }
 #[test]
 fn invalid_reserved_fields_and_truncation() {
+    // MSR SVCR with neither SM nor ZA selected has no PSTATE field. Keep the
+    // word structurally, unavailable on every profile.
+    for w in [0xd503_407fu32, 0xd503417f] {
+        let bytes = w.to_le_bytes();
+        let (i, _) = decode(FULL, &bytes, 0, State::default(), true).unwrap();
+        assert_eq!((i.code, i.available), (system::UNALLOCATED_PSTATE, false));
+        assert!(sme::Op::of(&i).is_none() && sme::info(&i).is_none());
+    }
     for w in [
-        0xd503_407fu32,
-        0xd503417f,
-        0x8180_000a,
+        0x8180_000au32,
         0xa0e0_0028, // 0xa0e0_0008 is a valid 64-bit SUMOP4A. Bit 5 is reserved.
         0xe000_0010,
         0xc0c0_0800 | 0x40000,

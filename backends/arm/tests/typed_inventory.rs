@@ -181,11 +181,33 @@ fn inspect_effects(name: &str, i: &Instruction<'_>, counts: &mut [usize; 9]) {
     counts[2] += usize::from(memory);
 }
 
+// MSR (immediate) selectors without a PSTATE field decode structurally,
+// unavailable on every profile. Neither the encoder nor `exact` emits them.
+fn unallocated_pstate(decoder: &CompactDecoder, raw: &[u8; 4]) {
+    let (i, _) = decode(FULL, raw, 0, State::default(), true).unwrap();
+    let (view, _) = decoder.read(raw, 0, State::default(), true).unwrap();
+    assert_eq!(view.expand(), i);
+    assert_eq!(i.code, system::UNALLOCATED_PSTATE, "{raw:02x?}");
+    assert!(!i.available && i.bytes == raw);
+    let mut out = [0xa5; 4];
+    for available in [false, true] {
+        let request = Instruction { available, ..i };
+        assert_eq!(encode(&request, 0, &mut out), Err(Error::Invalid));
+        assert_eq!(out, [0xa5; 4]);
+    }
+    assert_eq!(exact(&i), Err(Error::Profile));
+}
+
 fn samples(script: &str) -> String {
+    // The constructor audit can replay the recorded LLVM 23.1.5 spellings
+    // in tests/a64_inventory/llvm23.psv. The overlap controls need llc.
+    let llc = std::env::var_os("VARCHA_LLVM_ARM23")
+        .or_else(|| script.ends_with("typed.py").then(|| "-".into()))
+        .expect("VARCHA_LLVM_ARM23");
     let data = Command::new("python")
         .args(["-I", "-B", script])
         .arg(std::env::var_os("VARCHA_AARCHMRS").expect("VARCHA_AARCHMRS"))
-        .arg(std::env::var_os("VARCHA_LLVM_ARM23").expect("VARCHA_LLVM_ARM23"))
+        .arg(llc)
         .output()
         .unwrap();
     assert!(
@@ -223,7 +245,7 @@ fn llvm_arm23_a64_profiles_overlap_controls() {
         };
         if reason == "pstate" {
             assert_eq!(control, "-");
-            check_error(&raw, Error::Unsupported);
+            unallocated_pstate(&decoder, &raw);
             totals[0] += 1;
             shared[0] += in_both;
             continue;
@@ -303,7 +325,7 @@ fn llvm_arm23_a64_profiles_overlap_controls() {
 }
 
 #[test]
-#[ignore = "requires AARCHMRS, LLVM MC 21 and LLVM 23"]
+#[ignore = "requires AARCHMRS and LLVM MC 21, optionally LLVM 23 instead of its recorded spellings"]
 fn llvm_arm23_a64_profiles_typed_assembly() {
     let text = samples("tests/a64_inventory/typed.py");
     let mut records = BTreeSet::new();
@@ -328,7 +350,7 @@ fn llvm_arm23_a64_profiles_typed_assembly() {
         let read = decode(FULL, &raw, 0, State::default(), true);
         if canonical == "-" {
             counts[0] += 1;
-            assert_eq!(read, Err(Error::Unsupported));
+            unallocated_pstate(&decoder, &raw);
             continue;
         }
         let (i, _) = read.unwrap();

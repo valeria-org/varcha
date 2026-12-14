@@ -1,7 +1,9 @@
 //! Exhaustive A64 PSTATE selector checks. Only the LLVM cross-check needs
 //! external tools. The decode table here follows MSR (immediate) pseudocode.
 use varcha_arm::*;
-use varcha_core::{Error, Operand::Imm, Profile, State, Summary};
+#[cfg(feature = "encode")]
+use varcha_core::Error;
+use varcha_core::{Operand::Imm, Profile, State, Summary};
 
 const FULL: Profile = A64
     .with_options(FLAGM2 | MTE2 | SME2)
@@ -12,6 +14,52 @@ fn selectors() -> impl Iterator<Item = (u32, u32, u32, u32)> {
         let (op1, op2, crm) = (k >> 7, k >> 4 & 7, k & 15);
         (op1, op2, crm, 0xd500_401f | op1 << 16 | op2 << 5 | crm << 8)
     })
+}
+
+// MSR (immediate) pseudocode ends in UNDEFINED for selectors without a
+// PSTATE field, and Arm's <pstatefield> grammar has no spelling for them.
+// Keep the word structurally with availability clear on every profile.
+type Read<'a> = varcha_core::Result<(varcha_core::Instruction<'a>, State)>;
+fn unallocated(
+    w: u32,
+    full: Read<'_>,
+    short: Read<'_>,
+    scan: varcha_core::Result<(Summary, State)>,
+) {
+    let (i, next) = full.unwrap_or_else(|e| panic!("{w:08x}: {e:?}"));
+    assert_eq!(short, Ok((i, next)), "{w:08x}");
+    assert_eq!(scan, Ok((Summary::from_instruction(&i, 13), next)));
+    assert_eq!((i.code, i.mnemonic), (system::UNALLOCATED_PSTATE, "msr"));
+    assert!(!i.available && system::Form::of(&i).is_none(), "{w:08x}");
+    assert_eq!((i.flow, i.modifiers), (varcha_core::Flow::Trap, 0));
+    assert_eq!(i.effects, varcha_core::Effects::default());
+    let (op1, crm, op2) = (w >> 16 & 7, w >> 8 & 15, w >> 5 & 7);
+    let fields = [op1, crm, op2].map(|f| Imm(f.into()));
+    assert_eq!(i.operands()[..3], fields);
+    assert_eq!(i.operands()[3], varcha_core::Operand::Reg(XZR));
+    assert_eq!(i.operands().len(), 4);
+    #[cfg(feature = "format")]
+    {
+        let mut text = String::new();
+        format(&i, varcha_core::Syntax::Default, &mut text).unwrap();
+        assert_eq!(text, format!("msr s0_{op1}_c4_c{crm}_{op2}, xzr"));
+    }
+    #[cfg(feature = "encode")]
+    {
+        let mut out = [0xa5; 4];
+        let mut changed = i;
+        for available in [false, true] {
+            changed.available = available;
+            assert_eq!(
+                encode(&changed, 4, &mut out),
+                Err(Error::Invalid),
+                "{w:08x}"
+            );
+            assert_eq!(out, [0xa5; 4]);
+        }
+    }
+    #[cfg(feature = "asm")]
+    assert_eq!(exact(&i), Err(Error::Profile));
 }
 
 #[test]
@@ -62,9 +110,7 @@ fn pstate_field_matrix() {
                 (3, 7, _) => ("daifclr", true),
                 _ => {
                     counts[0] += 1;
-                    assert_eq!(full, Err(Error::Unsupported), "{w:08x}");
-                    assert!(matches!(short, Err(Error::Unsupported)));
-                    assert_eq!(scan, Err(Error::Unsupported));
+                    unallocated(w, full, short.map(|(v, s)| (v.expand(), s)), scan);
                     continue;
                 }
             };
@@ -171,16 +217,78 @@ fn llvm_arm23_a64_profiles_pstate() {
         let bytes = w.to_le_bytes();
         let actual = decode(FULL, &bytes, 0, State::default(), true);
         let apple = decode(APPLE_M1_LLVM, &bytes, 0, State::default(), true);
-        if expected == "-" {
-            assert_eq!(actual, Err(Error::Unsupported), "{w:08x}");
-            assert_eq!(apple, Err(Error::Unsupported), "{w:08x}");
+        assert_eq!(apple.unwrap().0.available, enabled == "1", "{w:08x}");
+        let i = actual.unwrap().0;
+        if expected.starts_with("msr s0_") {
             assert_eq!(enabled, "0");
-        } else {
-            assert_eq!(apple.unwrap().0.available, enabled == "1", "{w:08x}");
-            let i = actual.unwrap().0;
-            let mut shown = String::new();
-            format(&i, varcha_core::Syntax::Default, &mut shown).unwrap();
-            assert_eq!(shown, expected, "{w:08x}");
+            assert_eq!(i.code, system::UNALLOCATED_PSTATE, "{w:08x}");
         }
+        let mut shown = String::new();
+        format(&i, varcha_core::Syntax::Default, &mut shown).unwrap();
+        assert_eq!(shown, expected, "{w:08x}");
     }
+}
+
+// LLVM MC 21.1.0 alone suffices for the unallocated selectors. It prints the
+// generic S0_ spelling for exactly these 838 words, including the ten
+// corroborated MSR_SI_pstate inventory witnesses, and re-encodes each word.
+#[cfg(feature = "format")]
+#[test]
+#[ignore = "Requires llvm-mc 21.1.0 on PATH"]
+fn llvm_mc21_unallocated_pstate_spelling() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let input: String = selectors()
+        .map(|(.., w)| {
+            let b = w.to_le_bytes();
+            format!(
+                "[0x{:02x},0x{:02x},0x{:02x},0x{:02x}]\n",
+                b[0], b[1], b[2], b[3]
+            )
+        })
+        .collect();
+    let mut child = Command::new("llvm-mc")
+        .args([
+            "--disassemble",
+            "--show-encoding",
+            "--triple=aarch64",
+            "-mattr=+all",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = text.lines().filter(|l| l.contains("encoding: [")).collect();
+    assert_eq!(lines.len(), 1024);
+    let mut generic = 0;
+    for ((.., w), line) in selectors().zip(lines) {
+        let (asm, encoding) = line.split_once("//").unwrap();
+        let asm = asm.split_whitespace().collect::<Vec<_>>().join(" ");
+        let asm = asm.to_ascii_lowercase();
+        let b = w.to_le_bytes();
+        let (i, _) = decode(FULL, &b, 0, State::default(), true).unwrap();
+        if !asm.starts_with("msr s0_") {
+            assert_ne!(i.code, system::UNALLOCATED_PSTATE, "{w:08x} {asm}");
+            continue;
+        }
+        generic += 1;
+        // The flag operations re-emit a zero CRm. Generic words keep all bits.
+        let expected = format!(
+            "encoding: [0x{:02x},0x{:02x},0x{:02x},0x{:02x}]",
+            b[0], b[1], b[2], b[3]
+        );
+        assert_eq!(encoding.trim(), expected, "{w:08x}");
+        assert_eq!(i.code, system::UNALLOCATED_PSTATE, "{w:08x} {asm}");
+        let mut shown = String::new();
+        format(&i, varcha_core::Syntax::Default, &mut shown).unwrap();
+        assert_eq!(shown, asm, "{w:08x}");
+    }
+    assert_eq!(generic, 838);
 }

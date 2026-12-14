@@ -90,9 +90,24 @@ Single transfers use a register and a memory operand. Pairs use two registers an
 | Nonzero scale | W index with UXTW or X index with LSL. Use one for an unshifted register, including W0, or the element size in bytes for a shifted index. Indexed PRFM uses one or eight. |
 | LDP, STP, LDPSW, LDNP or STNP | Offset pair or non-temporal pair. No writeback. |
 
-Use the [exact form](src/load.rs) for writeback, signed indexes or a byte index with an explicit zero shift. The selection API also accepts RPRFM, LS64 and guarded stack stores. Fixed-width FP transfers use B, H, S, D or Q for singles and S, D or Q for pairs and literals. Profile and overlap checks apply during construction.
+Use [explicit addressing](#explicit-addressing) or the [exact form](src/load.rs) for writeback, signed indexes or a byte index with an explicit zero shift. The selection API also accepts RPRFM, LS64 and guarded stack stores. Fixed-width FP transfers use B, H, S, D or Q for singles and S, D or Q for pairs and literals. Profile and overlap checks apply during construction.
 
 The [tests](tests/load_inventory/selection.rs) reproduce 109 of the 209 integer and hint catalog entries by name. The other entries require explicit control over writeback (36), signed indexes (56) or zero shifts (8). The LLVM comparison assembles 652 independent source lines for integer, FP and prefetch addresses, including literal range limits.
+
+### Explicit addressing
+
+[`select_with`](src/select.rs) takes the same arguments as `select` plus an `Addressing`. `Addressing::Plain` behaves exactly like `select`. `PreIndex` and `PostIndex` choose the base-updating form of integer and SIMD&FP single and pair transfers, SIMD&FP structure transfers, the LRCPC3 and LSUI transfers, LDRAA and LDRAB, and the memory tagging stores. A post-indexed structure takes an immediate equal to the transfer size or an index register with scale 1. `Index(extend, shifted)` chooses a register-offset form with an explicit UXTW, LSL, SXTW or SXTX extend and shift, including an explicit zero shift on byte transfers. The addressing never comes from the operands, so `select` alone still cannot add writeback. LDUR, LDTR, literal and non-temporal spellings reject the other variants with `Error::Operand`. A request matching two forms returns `Error::Context`.
+
+```rust
+use varcha_arm::{A64, Addressing, select_with};
+use varcha_core::{Memory, Operand::{Mem, Reg}};
+let base = Memory { base: 33, displacement: 16, width: 64, ..Memory::default() };
+let pre = select_with(A64, 0, "ldr", &[Reg(32), Mem(base)], None, Addressing::PreIndex)?;
+assert_eq!(pre.code, 0xf840_0c00); // LDR X0, [X1, #16]!
+# Ok::<(), varcha_core::Error>(())
+```
+
+The [offline inventory test](tests/select_addressing.rs) gives each enabled input the addressing implied by its decoded writeback and index fields. 22,931 inputs now reconstruct by name, including all 2,108 fixed-width inputs that previously needed an explicit form: 1,088 post-indexed structures, 942 other writebacks and 78 index encodings. The 93 ambiguous requests still return `Context`. Only the 23,169 SVE and SME inputs need an exact form, because a register ID does not name the element arrangement. Every one of them returns `Operand` or `Unsupported` rather than a different instruction.
 
 ### Ordered and atomic transfers
 
@@ -168,7 +183,7 @@ The [offline tests](tests/integer.rs) cover all 65,536 combinations of the eight
 
 The [AARCHMRS reader](../../tools/check_aarchmrs.py) selects corroborated words using Arm's [2026-03_rel build 751 bit diagrams](INVENTORY.md), LLVM MC 21.1.0 and LLVM 23.1.5. The constructor audit uses the profile with the non-Apple extensions enabled and FP and Advanced SIMD available. It derives expected input bytes and accepted mnemonic roots from the external references. The constructors then consume decoded operands. This tests reconstruction across the public APIs. It does not independently establish every operand meaning, alias choice, hardware effect or possible register combination.
 
-The [Rust audit](tests/typed_inventory.rs) covers 46,379 distinct corroborated words. It excludes ten unassigned PSTATE selectors and 176 unavailable words from construction. All 4,349 Arm records have an enabled witness. The sample spans 7,058 form IDs including 159 scalar integer IDs with 1,750 words. Across the 46,193 enabled words, the test compares full and compact decoding, checked encoding of the original, assembly without source bytes, dependencies, flow and final bytes.
+The [Rust audit](tests/typed_inventory.rs) covers 46,379 distinct corroborated words. It excludes the 186 [unavailable words](INVENTORY.md#reviewed-unavailable-inputs) from construction: 176 constrained transfers and ten unallocated PSTATE selectors. Each must refuse `exact` and checked encoding. All 4,349 Arm records have an enabled witness. The sample spans 7,058 form IDs including 159 scalar integer IDs with 1,750 words. Across the 46,193 enabled words, the test compares full and compact decoding, checked encoding of the original, assembly without source bytes, dependencies, flow and final bytes.
 
 - 46,157 byte-free instructions encode to the original word.
 - 24 scalar and 12 SVE logical immediates have ignored high rotation bits. LLVM MC separately disassembles and reassembles all 128 sampled logical-mask words. These 36 changes must match its preferred encodings exactly.
@@ -185,7 +200,7 @@ The SDK audit also classifies each enabled word by what its canonical operands c
 
 The 2,108 fixed-width cases include 1,088 post-indexed structures, 942 other writebacks and 78 index encodings. Reusing the decoded operands alone can silently lose writeback or sign extension. Use `exact` when preserving a decoded instruction. The audit also tries mnemonic selection for all 23,169 scalable words requiring an exact form. Each must return `Operand` or `Unsupported`. A successful selection would require reviewing whether the operands identify a unique form.
 
-Set `VARCHA_AARCHMRS` to the pinned `Instructions.json` and `VARCHA_LLVM_ARM23` to `llc` from LLVM 23.1.5, with `llvm-objdump` alongside it. Put Python and LLVM MC 21.1.0 on PATH. The Rust probe needs the source tree, including the inventory reader and Python types. The SDK invocation requires a matching installed wheel or source bindings with `VARCHA_LIBRARY` pointing at a matching native build. Run from the repository root.
+Set `VARCHA_AARCHMRS` to the pinned `Instructions.json` and `VARCHA_LLVM_ARM23` to `llc` from LLVM 23.1.5, with `llvm-objdump` alongside it. Put Python and LLVM MC 21.1.0 on PATH. The Rust probe needs the source tree, including the inventory reader and Python types. Without `VARCHA_LLVM_ARM23` the constructor audit replays the [recorded LLVM 23 spellings](INVENTORY.md#offline-reproduction) for 493 words. The overlap controls still need `llc`. The SDK invocation requires a matching installed wheel or source bindings with `VARCHA_LIBRARY` pointing at a matching native build. Run from the repository root.
 
 ```sh
 cargo test --frozen -p varcha-arm --features asm --test typed_inventory -- --ignored

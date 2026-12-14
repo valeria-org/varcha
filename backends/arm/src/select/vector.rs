@@ -161,6 +161,18 @@ fn lowercase<'a>(name: &str, lower: &'a mut [u8; 10]) -> Option<&'a str> {
 
 // A bad operand class or arity may prevent routing to a SIMD constructor.
 // Only after other families decline the name, distinguish it from a typo.
+/// Offset form ID of an LD1–LD4, LD1R–LD4R or ST1–ST4 structure transfer,
+/// selected from the first register view and list length. The caller sets
+/// the post-index bit.
+pub(super) fn structure(name: &str, args: &[Operand<'_>]) -> Option<u32> {
+    let mut lower = [0; 10];
+    let key = lowercase(name, &mut lower)?;
+    let [d, Imm(_), Mem(_), ..] = args else {
+        return None;
+    };
+    data::structure(key, Shape::new(view(*d)?), args)
+}
+
 pub(super) fn known(name: &str) -> bool {
     let mut lower = [0; 10];
     let Some(key) = lowercase(name, &mut lower) else {

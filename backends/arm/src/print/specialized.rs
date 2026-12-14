@@ -144,6 +144,25 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         return Ok(());
     }
     o.tag(Role::Mnemonic, i.mnemonic)?;
+    if i.code == system::UNALLOCATED_PSTATE {
+        // Arm has no <pstatefield> spelling. Use the generic selector syntax.
+        let [
+            Imm(op1 @ 0..=7),
+            Imm(crm @ 0..=15),
+            Imm(op2 @ 0..=7),
+            Reg(XZR),
+            _,
+        ] = i.operands
+        else {
+            return Err(core::fmt::Error);
+        };
+        o.separator(true)?;
+        o.operand(0);
+        o.tag(Role::Register, format_args!("s0_{op1}_c4_c{crm}_{op2}"))?;
+        o.separator(false)?;
+        o.operand(3);
+        return reg(o, XZR, true);
+    }
     let sysl = i.mnemonic == "sysl";
     let nb = system::Form::of(i).and_then(system::Form::nb_index);
     for (n, &arg) in i.operands().iter().enumerate() {

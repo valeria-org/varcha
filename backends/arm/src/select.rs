@@ -147,6 +147,103 @@ pub fn select(
     }
 }
 
+/// Base update and index variant requested from [select_with].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Addressing {
+    /// The forms [select] chooses: no writeback, and UXTW or LSL indexes.
+    Plain,
+    /// Pre-indexed: add the displacement to the base, access, write back.
+    PreIndex,
+    /// Post-indexed: access at the base, then add the immediate or index
+    /// register to the base. Structure transfers use a [Memory] index with
+    /// scale 1 for a register increment.
+    PostIndex,
+    /// Register index with an explicit extend and shift choice. This covers
+    /// SXTW and SXTX indexes and an explicit zero shift on byte transfers.
+    Index(load::Extend, bool),
+}
+
+/// Select by mnemonic like [select], with explicit addressing for transfers.
+/// [Addressing::Plain] is identical to [select]. The other variants consider
+/// integer and SIMD&FP single and pair transfers, SIMD&FP structures and the
+/// ordered, LSUI, pointer authentication and memory tagging transfers that
+/// update their base. A request that matches two forms returns
+/// `Error::Context`. The addressing never comes from the operands, so a
+/// plain mnemonic cannot silently gain writeback.
+pub fn select_with(
+    p: Profile,
+    ip: u64,
+    name: &str,
+    args: &[Operand<'_>],
+    cc: Option<u8>,
+    addressing: Addressing,
+) -> Result<Instruction<'static>> {
+    if addressing == Addressing::Plain {
+        return select(p, ip, name, args, cc);
+    }
+    check(p, ip, args, cc)?;
+    let is = |s: &str| name.eq_ignore_ascii_case(s);
+    let mut matched = None;
+    let mut error = Error::Unsupported;
+    let mut consider = |candidate: Result<Instruction<'static>>| -> Result<()> {
+        match candidate {
+            Ok(i) => {
+                if matched.replace(i).is_some() {
+                    return Err(Error::Context);
+                }
+            }
+            Err(Error::Profile) => error = Error::Profile,
+            Err(e @ (Error::Range | Error::Alignment)) if error != Error::Profile => error = e,
+            Err(_) if error == Error::Unsupported => error = Error::Operand,
+            Err(_) => {}
+        }
+        Ok(())
+    };
+    if let Some(result) = load::by_name_with(p, ip, name, args, cc, addressing) {
+        consider(result)?;
+    }
+    let (Addressing::PreIndex | Addressing::PostIndex) = addressing else {
+        return matched.ok_or(error);
+    };
+    let post = addressing == Addressing::PostIndex;
+    // Every candidate must update its base in the requested order.
+    let keep = |result: Result<Instruction<'static>>| {
+        result.and_then(|i| {
+            if i.modifiers & WRITEBACK != 0 && (i.modifiers & POST_INDEX != 0) == post {
+                Ok(i)
+            } else {
+                Err(Error::Operand)
+            }
+        })
+    };
+    if cc.is_some() {
+        return Err(Error::Operand);
+    }
+    if post && let Some(code) = vector::structure(name, args) {
+        let result = simd::assemble(p, ip, simd::Op::from_code(code | 1 << 23), args);
+        consider(keep(result.and_then(|i| {
+            if is(i.mnemonic) {
+                Ok(i)
+            } else {
+                Err(Error::Operand)
+            }
+        })))?;
+    }
+    for f in ordered::forms().filter(|f| f.writeback() && is(f.name())) {
+        consider(keep(f.assemble(p, ip, args)))?;
+    }
+    for f in lsui::forms().filter(|f| f.writeback() && is(f.name())) {
+        consider(keep(f.assemble(p, ip, args)))?;
+    }
+    for f in pauth::forms().filter(|f| f.writeback() && is(f.name())) {
+        consider(keep(f.assemble(p, ip, args)))?;
+    }
+    for op in mte::forms().filter(|op| is(op.name())) {
+        consider(keep(op.assemble(p, ip, args)))?;
+    }
+    matched.ok_or(error)
+}
+
 fn canonical(
     p: Profile,
     ip: u64,

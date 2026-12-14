@@ -67,9 +67,10 @@ def main(source, compiler):
             assert text == flag_forms[w & ~sbz] and canonical == w & ~sbz
         else:
             assert canonical == w
+        # Varcha keeps the unallocated selectors structurally with the same
+        # generic spelling and clears availability.
         if text.startswith("msr s0_"):
             generic.add(w)
-            text = "-"
         named = not apple[w].startswith("msr s0_")
         if named:
             assert text == apple[w]

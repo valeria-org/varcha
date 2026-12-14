@@ -140,6 +140,73 @@ pub fn effects(i: &Instruction<'_>) -> Option<Effects> {
     found.then_some(e)
 }
 
+/// Legality of a fixed-width SIMD&FP instruction in Streaming SVE mode.
+/// Independent of the current PSTATE.SM and of profile availability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Streaming {
+    /// Legal in Streaming SVE mode. Scalar floating point and single or
+    /// pair SIMD&FP loads and stores check only that FP is enabled.
+    Legal,
+    /// Advanced SIMD. Illegal in Streaming SVE mode unless FEAT_SME_FA64
+    /// is implemented and enabled.
+    RequiresFa64,
+}
+
+/// Classify an A64 scalar FP or fixed-width SIMD instruction for Streaming
+/// SVE mode. Returns None for other instructions and where legality stays
+/// unresolved: SMOV, UMOV, the scalar Advanced SIMD conversions, FMULX
+/// and reciprocal estimates and steps, which some SME versions permit, the
+/// FEAT_FPRCVT conversions and the SIMD&FP forms of the LSFE, LRCPC3 and
+/// LSUI transfers.
+pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
+    if i.profile.target != Target::Arm || i.profile.mode != 64 {
+        return None;
+    }
+    effects(i)?;
+    // FEAT_FPRCVT conversions between SIMD&FP registers of different widths
+    // share the scalar FP encoding class but not its streaming legality.
+    if scalar::status(i).is_some_and(|s| s.feature & FPRCVT != 0) {
+        return None;
+    }
+    if scalar::info(i).is_some() || a64::fp_transfer(i) && !a64::fp_structure(i.code) {
+        return Some(Streaming::Legal);
+    }
+    if fpatomic::Form::of(i).is_some()
+        || lsui::Form::of(i).is_some()
+        || ordered::Form::of(i).is_some()
+        || matches!(i.mnemonic, "smov" | "umov")
+    {
+        return None;
+    }
+    let scalar_simd = matches!(i.code >> 24, 0x5e | 0x5f | 0x7e | 0x7f);
+    if scalar_simd
+        && matches!(
+            i.mnemonic,
+            "fmulx"
+                | "frecps"
+                | "frsqrts"
+                | "frecpe"
+                | "frsqrte"
+                | "frecpx"
+                | "fcvtas"
+                | "fcvtau"
+                | "fcvtms"
+                | "fcvtmu"
+                | "fcvtns"
+                | "fcvtnu"
+                | "fcvtps"
+                | "fcvtpu"
+                | "fcvtzs"
+                | "fcvtzu"
+                | "scvtf"
+                | "ucvtf"
+        )
+    {
+        return None;
+    }
+    Some(Streaming::RequiresFa64)
+}
+
 /// A checked FP register operand.
 pub fn reg(view: FpView, n: u8) -> Result<Operand<'static>> {
     Ok(Reg(view.reg(n)?))
