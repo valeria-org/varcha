@@ -356,12 +356,13 @@ impl Inst {
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
         // Plain primary and 0F forms without variant bits take their name
-        // straight from the recipe. Everything else rebuilds the form.
+        // straight from the recipe. Everything else rebuilds the form. Of
+        // the recipes, only JCXZ is named by the address size.
         let op = crate::forms::key(self.code);
         if self.code >> 18 == 0
             && op < 0x200
             && !matches!(op, 0x40 | 0x48 | 0xe0..=0xe3)
-            && self.modifiers & (crate::PPX | crate::ZU | crate::ADDR_OVERRIDE) == 0
+            && self.modifiers & (crate::PPX | crate::ZU) == 0
             && let Some((name, _)) =
                 crate::forms::plain::recipe(op, ((self.code >> 10) & 15) as u8, 0)
         {
@@ -949,6 +950,41 @@ mod tests {
     #[test]
     fn size() {
         assert_eq!(core::mem::size_of::<Inst>(), 48);
+    }
+
+    // An address-size override names the same plain recipes, except JCXZ,
+    // which `mnemonic` leaves to the form rules.
+    #[test]
+    fn plain_names_ignore_the_address_override() {
+        let mut checked = 0;
+        for op in 0..0x200u16 {
+            let groups: &[u8] = if crate::forms::grouped(op) {
+                &[0, 1, 2, 3, 4, 5, 6, 7]
+            } else {
+                &[crate::forms::NONE]
+            };
+            for &g in groups {
+                let Some((name, _)) = crate::forms::plain::recipe(op, g, 0) else {
+                    continue;
+                };
+                for size in [1, 2, 4, 8] {
+                    for addr in [16, 32, 64] {
+                        for mods in [crate::ADDR_OVERRIDE, crate::ADDR_OVERRIDE | crate::LOCK] {
+                            let code = crate::forms::form_id(op, g, size, 0, mods);
+                            let Ok(f) = crate::forms::form(op, g, size, addr, mods, 0) else {
+                                continue;
+                            };
+                            if f.id(mods) != code {
+                                continue;
+                            }
+                            assert!(f.name == name || op == 0xe3, "{op:03x} {g} {size} {addr}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 5000, "{checked}");
     }
 
     // The vector shortcut names exactly the forms `forms::form` names.
