@@ -64,6 +64,8 @@ def check(cfg, source, base):
         (cfg.archive, "examples/profile-bits.csv", lambda _: None, "unexpected SDK contents"),
         (cfg.archive, "lib/libvarcha.so",
          lambda b: b[:18] + struct.pack("<H", other.machine) + b[20:], "wrong ELF target"),
+        (cfg.archive, "lib/libvarcha.so",
+         lambda b: b.replace(b"\0libc.so.6\0", b"\0libq.so.6\0"), "unexpected dynamic dependency"),
         (cfg.archive, "lib/libvarcha.a", lambda b: b[3:], "invalid static archive"),
         (cfg.archive, linux.EVIDENCE[0], lambda b: b + b"x", "stale flag evidence"),
         (cfg.wheel, "varcha/libvarcha.so", lambda b: b + b"x", "different libraries"),
