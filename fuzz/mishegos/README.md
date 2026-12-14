@@ -1,6 +1,6 @@
 # mishegos workers and triage
 
-[mishegos](https://github.com/trailofbits/mishegos) is Trail of Bits' differential fuzzer for x86-64 decoders. It feeds the same inputs to every worker library and records each verdict. This directory adds Varcha as a worker. With the triage in the fuzz workspace, it compares Varcha's x86-64 decoder with every mishegos worker. The recorded campaign is in [RESULTS.md](../RESULTS.md#mishegos-campaign), and the categories are in [README.md](../README.md#mishegos-workers).
+[mishegos](https://github.com/trailofbits/mishegos) is Trail of Bits' differential fuzzer for x86-64 decoders. It feeds the same inputs to every worker library and records each verdict. This directory adds Varcha as a worker. With the triage in the fuzz workspace, it compares Varcha's x86-64 decoder with every mishegos worker. The recorded campaign is in [RESULTS.md](../RESULTS.md#mishegos-campaign-x86-64), and the categories are in [README.md](../README.md#mishegos-workers).
 
 No mishegos file is copied here. The worker includes `worker.h` and `mish_common.h` from a mishegos checkout. mishegos itself and its workers are built in that checkout as its README describes.
 
@@ -46,4 +46,4 @@ The command exits with status 1 if a disagreement or fuzzer finding is unexplain
 
 ## Worker versions
 
-The recorded campaign used the mishegos checkout at commit 3880fcb with the workers listed in [RESULTS.md](../RESULTS.md#mishegos-campaign). The mishegos XED worker selects chip ALL, which keeps MPX and the short UD0. The fuzzer's XED removes both (README, check 6). Every difference this causes has its own category.
+The recorded campaign used the mishegos checkout at commit 3880fcb with the workers listed in [RESULTS.md](../RESULTS.md#mishegos-campaign-x86-64). The mishegos XED worker selects chip ALL, which keeps MPX and the short UD0. The fuzzer's XED removes both (README, check 6). Every difference this causes has its own category.

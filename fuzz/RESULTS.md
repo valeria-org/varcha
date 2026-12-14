@@ -4,6 +4,168 @@ Recorded campaign of 14 December 2026, run with `fuzz/campaign.sh 10 8 20261214`
 
 CPU time is measured, not wall time multiplied by threads. It is the sum of worker-thread time (`GetThreadTimes`) and the llvm-mc child processes (`GetProcessTimes`). Time spent waiting for llvm-mc to start is not counted.
 
+## mishegos campaign (x86-64)
+
+Run on 14 December 2026 with [mishegos](https://github.com/trailofbits/mishegos) (Trail of Bits, Apache-2.0) at commit 3880fcb, all 11 of its workers and the two Varcha workers of [mishegos/](mishegos/README.md). The host was an Intel Core Ultra 7 265 (20 cores) under Linux 7.0, with rustc 1.100.1. Each of mishegos's three mutation modes ran 100 million x86-64 inputs: `sliding` (15-byte windows slid over a random candidate of up to 28 bytes with four legacy prefixes), `havoc` (1–15 random bytes) and `structured` (0–4 prefixes, an optional REX, a random opcode with its escape, VEX, XOP or EVEX bytes, ModRM, SIB and up to five tail bytes, at most 15 bytes). Every process ran with `taskset -c 8-19`, on the efficiency cores. Cores 0–7 were kept free for benchmarks, and other users' long-running jobs shared cores 8–19. The Varcha workers were built from the product code of `c66cde7` with debug assertions and overflow checks (harness commit `8f0272d`). The sliding run used that commit. Its workers then waited after the filter had finished, because the run had started under `nohup` with SIGHUP ignored, and they were stopped by hand. Commit `9c7295c` restores SIGHUP for the havoc and structured runs, so their workers stop on their own. Idle workers use no CPU time, so the measurement is the same.
+
+| Worker | Library | Configuration in the mishegos worker |
+|---|---|---|
+| bfd | GNU binutils 2.46 libopcodes (Ubuntu 2.46-3ubuntu2.1) | x86-64, `intel-mnemonic` |
+| capstone | Capstone 6.0.0-Alpha11 (b2bf632) | `CS_MODE_64` |
+| dynamorio | DynamoRIO 0a268b3f | `decode` with the global context, Intel syntax |
+| fadec | fadec c9f78f5 | 64-bit mode |
+| xed | Intel XED v2026.11.29 (65b44ab), mbuild v2025.11.23 | `LONG_64`, chip ALL |
+| zydis | Zydis b4ebc9a | `LONG_64`, Intel formatter |
+| bddisasm | bddisasm v3.1.2 (8d4420c) | `ND_CODE_64` |
+| iced | iced-x86 1.22.0 (cae65b1) | `DecoderOptions::NONE` |
+| yaxpeax | yaxpeax-x86 2.2.1 with yaxpeax-arch 0.3.3 | `long_mode`, default decoder |
+| ghidra | Ghidra SLEIGH 8da16ded5, built with lifting-bits/sleigh 878b58f | `x86-64.sla` |
+| llvm | LLVM 21.1.8 (Ubuntu 1:21.1.8-6ubuntu1) | LLVM-C disassembler, `x86_64-linux-gnu` |
+| varcha | Varcha `c66cde7`, C ABI 5 | default x86-64 profile |
+| varcha-strict | the same | default x86-64 profile with `strict-encoding` |
+
+[campaign.py](mishegos/campaign.py) ran each mode as `mishegos -m MODE -s 0 | mishegos-filter | zstd` and reaped every process. CPU time is the user and system time of mishegos and all its workers from `wait4`, with the filter and zstd counted separately. Triage ran `varcha-fuzz mishegos` with 12 threads under the same pinning, with the final harness of commit `eeb2a0a`. It ran the fuzzer's single-input checks at IP 0 on every divergent record, against iced 1.22.0, yaxpeax-x86 2.2.1, LLVM 21.1.8 (`/usr/lib/llvm-21`) and the XED v2026.11.29 kit in `target/xed-linux`. "Divergent" counts the inputs on which some worker disagrees with the `varcha` worker. "Records" counts them once per distinct set of verdicts. Triage CPU time is the threads' CPU time plus the llvm-mc children.
+
+| Mode | Inputs | Divergent | Records | mishegos wall seconds | mishegos and workers CPU-hours | Filter and zstd CPU-hours | Triage CPU-hours | Unexplained at the time | Unexplained now |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sliding | 100,000,000 | 24,371,124 | 24,371,124 | 241.8 | 0.210 | 0.033 | 0.277 | 0 | 0 |
+| havoc | 100,000,000 | 22,751,203 | 14,217,649 | 192.1 | 0.182 | 0.027 | 0.141 | 0 | 0 |
+| structured | 100,000,000 | 25,659,397 | 24,735,122 | 290.5 | 0.196 | 0.030 | 0.184 | 2 | 0 |
+| **Total** | **300,000,000** | **72,781,724** | **63,323,895** | **724.4** | **0.588** | **0.090** | **0.602** | **2** | **0** |
+
+The campaign used 1.28 CPU-hours. A first triage with the harness of `9c7295c`, before the classifier change below, used another 0.61 CPU-hours. No worker crashed (`S_CRASH`) in any mode, and neither Varcha worker printed a panic. The default worker's verdict equalled the fuzzer's own Varcha verdict on every record.
+
+### Workers against Varcha
+
+Counts over all 300 million inputs. Two rejections (`S_FAILURE` or `S_PARTIAL`) agree, as in the fuzzer. A record counts as often as it occurred. For every worker, the classified disagreements equal the filter's count.
+
+| Worker | Agree, same length | Agree, both reject | Disagree | Varcha accepts, worker rejects | Varcha rejects, worker accepts | Different length | Classified | Unexplained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bfd | 137,802,465 | 121,369,230 | 40,828,305 | 13,082,236 | 26,162,555 | 1,583,514 | 40,828,305 | 0 |
+| capstone | 126,422,826 | 145,598,060 | 27,979,114 | 25,939,507 | 1,933,725 | 105,882 | 27,979,114 | 0 |
+| dynamorio | 126,249,858 | 128,421,467 | 45,328,675 | 26,218,310 | 19,110,318 | 47 | 45,328,675 | 0 |
+| fadec | 126,840,385 | 147,531,706 | 25,627,909 | 25,627,830 | 79 | 0 | 25,627,909 | 0 |
+| xed | 127,300,658 | 147,516,573 | 25,182,769 | 25,117,654 | 15,212 | 49,903 | 25,182,769 | 0 |
+| zydis | 126,721,234 | 147,528,164 | 25,750,602 | 25,746,981 | 3,621 | 0 | 25,750,602 | 0 |
+| bddisasm | 127,349,138 | 147,508,026 | 25,142,836 | 25,119,077 | 23,759 | 0 | 25,142,836 | 0 |
+| iced | 126,395,875 | 147,531,785 | 26,072,340 | 26,072,340 | 0 | 0 | 26,072,340 | 0 |
+| yaxpeax | 126,011,748 | 147,300,834 | 26,687,418 | 26,456,467 | 230,951 | 0 | 26,687,418 | 0 |
+| ghidra | 125,440,829 | 129,762,525 | 44,796,646 | 26,768,284 | 17,769,260 | 259,102 | 44,796,646 | 0 |
+| llvm | 129,867,268 | 129,323,181 | 40,809,551 | 15,404,043 | 18,208,604 | 7,196,904 | 40,809,551 | 0 |
+| varcha-strict | 127,010,200 | 147,531,785 | 25,458,015 | 25,458,015 | 0 | 0 | 25,458,015 | 0 |
+
+`varcha-strict` never accepts an input that the default rejects and never gives another length. It rejects 25,074,879 structural records and 383,136 reserved hints (`reservednop`, and PREFETCH and PREFETCHW on their reserved ModRM.reg values) of the default decoding, as the strict-mode documentation describes. Wherever the mishegos iced, LLVM or yaxpeax worker disagreed with Varcha, the fuzzer's own oracle gave the same verdict. Where the mishegos XED worker disagreed with Varcha and with the fuzzer's XED, the cause was its chip ALL configuration: MPX in 0F 1A and 0F 1B, and the short UD0.
+
+### Categories
+
+Occurrences per worker, summed over the three modes. The categories are defined in [README.md](README.md#mishegos-workers). `fuzzer.*` is the fuzzer's own category for that oracle and `same-as-ORACLE.*` the fuzzer's category for an oracle with the worker's verdict.
+
+| Category | bfd | capstone | dynamorio | fadec | xed | zydis | bddisasm | iced | yaxpeax | ghidra | llvm | strict |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `accepts-i64-opcode` |  |  |  |  |  |  |  |  |  | 3,661 |  |  |
+| `amd-rel16-branch` | 37,316 |  |  |  |  |  |  |  |  |  |  |  |
+| `bfd-data-directive` | 11,000,276 |  |  |  |  |  |  |  |  |  |  |  |
+| `fuzzer.llvm-accepts-rex2-reserved-opcode` |  |  |  |  |  |  |  |  |  |  | 76,445 |  |
+| `fuzzer.llvm-accepts-rex2-vendor-opcode` |  |  |  |  |  |  |  |  |  |  | 1,151 |  |
+| `fuzzer.llvm-amd-rel16-branch` |  |  |  |  |  |  |  |  |  |  | 154,029 |  |
+| `fuzzer.llvm-apx-evex-short-modrm` |  |  |  |  |  |  |  |  |  |  | 12,951 |  |
+| `fuzzer.llvm-apx-length.iced-base-form-agrees` |  |  |  |  |  |  |  |  |  |  | 1 |  |
+| `fuzzer.llvm-apx-sib-base101` |  |  |  |  |  |  |  |  |  |  | 1,481 |  |
+| `fuzzer.llvm-ignores-field.evex-aaa` |  |  |  |  |  |  |  |  |  |  | 2,531 |  |
+| `fuzzer.llvm-ignores-field.evex-ll` |  |  |  |  |  |  |  |  |  |  | 18,928 |  |
+| `fuzzer.llvm-ignores-field.evex-pp` |  |  |  |  |  |  |  |  |  |  | 602 |  |
+| `fuzzer.llvm-ignores-field.evex-r4` |  |  |  |  |  |  |  |  |  |  | 634 |  |
+| `fuzzer.llvm-ignores-field.evex-u` |  |  |  |  |  |  |  |  |  |  | 8,863 |  |
+| `fuzzer.llvm-ignores-field.evex-z` |  |  |  |  |  |  |  |  |  |  | 351 |  |
+| `fuzzer.llvm-ignores-field.mandatory-prefix` |  |  |  |  |  |  |  |  |  |  | 1,923,944 |  |
+| `fuzzer.llvm-ignores-field.modrm-reg` |  |  |  |  |  |  |  |  |  |  | 974 |  |
+| `fuzzer.llvm-ignores-field.prefix-and-fields` |  |  |  |  |  |  |  |  |  |  | 138,766 |  |
+| `fuzzer.llvm-ignores-field.rex-before-escape` |  |  |  |  |  |  |  |  |  |  | 25,694 |  |
+| `fuzzer.llvm-ignores-field.several` |  |  |  |  |  |  |  |  |  |  | 217,390 |  |
+| `fuzzer.llvm-lacks-apx-evex-form` |  |  |  |  |  |  |  |  |  |  | 207 |  |
+| `fuzzer.llvm-lacks-rex2-form` |  |  |  |  |  |  |  |  |  |  | 7,927 |  |
+| `fuzzer.llvm-length.iced-agrees` |  |  |  |  |  |  |  |  |  |  | 28 |  |
+| `fuzzer.llvm-only-accepts` |  |  |  |  |  |  |  |  |  |  | 29,282 |  |
+| `fuzzer.llvm-only-accepts.xed-agrees` |  |  |  |  |  |  |  |  |  |  | 1 |  |
+| `fuzzer.llvm-prefix-token` |  |  |  |  |  |  |  |  |  |  | 21,274,528 |  |
+| `fuzzer.llvm-rejects-variant.operand-size-prefix` |  |  |  |  |  |  |  |  |  |  | 54,647 |  |
+| `fuzzer.llvm-rejects-variant.sal-alias` |  |  |  |  |  |  |  |  |  |  | 329,668 |  |
+| `fuzzer.llvm-rejects-variant.test-alias` |  |  |  |  |  |  |  |  |  |  | 176,339 |  |
+| `fuzzer.llvm-rejects-variant.w1-on-w-ignored-form` |  |  |  |  |  |  |  |  |  |  | 349 |  |
+| `fuzzer.llvm-rejects.iced-agrees` |  |  |  |  |  |  |  |  |  |  | 1,343,597 |  |
+| `fuzzer.newer-than-oracles.ace` |  |  |  |  |  |  |  | 2 | 2 |  | 2 |  |
+| `fuzzer.newer-than-oracles.avx10-bmm-bfly` |  |  |  |  |  |  |  | 10 | 10 |  | 10 |  |
+| `fuzzer.newer-than-oracles.avx10.3` |  |  |  |  |  |  |  | 2,860 | 2,860 |  | 2,860 |  |
+| `fuzzer.oracle-lacks-apx` |  |  |  |  |  |  |  | 334,900 | 334,900 |  |  |  |
+| `fuzzer.oracle-lacks-isa` |  |  |  |  |  |  |  | 53,873 | 57,080 |  |  |  |
+| `fuzzer.prefix-before-vector-escape` |  |  |  |  |  |  |  |  | 228,515 |  | 1,516,934 |  |
+| `fuzzer.structural.i64-opcode` |  |  |  |  | 10,581,541 |  |  | 10,581,541 | 10,581,541 |  | 10,567,737 |  |
+| `fuzzer.structural.iced-nic-length` |  |  |  |  | 11,782,069 |  |  | 11,782,069 | 11,797,023 |  | 235,038 |  |
+| `fuzzer.structural.invalid-lock` |  |  |  |  | 1,088,551 |  |  | 1,088,551 | 1,088,551 |  | 504,419 |  |
+| `fuzzer.structural.reserved-encoding` |  |  |  |  | 857,158 |  |  | 857,159 | 837,775 |  | 824,364 |  |
+| `fuzzer.structural.unavailable` |  |  |  |  | 749,944 |  |  | 750,161 | 750,161 |  | 735,665 |  |
+| `fuzzer.udb` |  |  |  |  |  |  |  | 621,214 | 621,214 |  | 621,214 |  |
+| `fuzzer.xed-accepts-rex2-vendor-opcode` |  |  |  |  | 991 |  |  |  |  |  |  |  |
+| `fuzzer.xed-ignores-prefix-on-rdpru` |  |  |  |  | 80 |  |  |  |  |  |  |  |
+| `fuzzer.xed-lacks-withdrawn-amx` |  |  |  |  | 12 |  |  |  |  |  |  |  |
+| `fuzzer.xed-lacks-zhaoxin-selector` |  |  |  |  | 2,374 |  |  |  |  |  |  |  |
+| `fuzzer.xed-padlock-exact-selector` |  |  |  |  | 3,793 |  |  |  |  |  |  |  |
+| `fuzzer.xed-rex2-udb` |  |  |  |  | 896 |  |  |  |  |  |  |  |
+| `fuzzer.yaxpeax-ignores-field.mandatory-prefix` |  |  |  |  |  |  |  |  | 261 |  |  |  |
+| `fuzzer.yaxpeax-only-accepts` |  |  |  |  |  |  |  |  | 2,175 |  |  |  |
+| `fuzzer.yaxpeax-rejects.iced-agrees` |  |  |  |  |  |  |  |  | 385,350 |  |  |  |
+| `majority-strict.xed-iced.worker-accepts` | 278 |  |  |  |  |  |  |  |  | 58 |  |  |
+| `majority.iced-llvm.worker-accepts` | 892 |  |  |  |  |  | 896 |  |  | 47 |  |  |
+| `majority.iced-llvm.worker-rejects` |  |  | 48 | 48 |  | 48 | 48 |  |  | 48 |  |  |
+| `majority.xed-iced.worker-accepts` | 2,045,523 | 1,933,725 | 2,607,926 |  |  | 2,550 | 21,827 |  |  | 1,503,416 |  |  |
+| `majority.xed-iced.worker-length` | 152,968 | 105,882 | 27 |  |  |  |  |  |  | 226,104 |  |  |
+| `majority.xed-iced.worker-rejects` | 1,246,027 | 383,595 | 297,472 | 176,462 |  | 738 | 534 |  |  | 1,607,055 |  |  |
+| `majority.xed-llvm.worker-length` |  |  |  |  |  |  |  |  |  | 16,629 |  |  |
+| `majority.xed-llvm.worker-rejects` | 7,309 | 377,827 | 377,827 | 373,186 |  | 4,640 | 3 |  |  | 356,561 |  |  |
+| `mpx-space` | 52,356 | 71,663 | 73,842 | 1,514 |  | 52,212 | 52,212 |  |  | 39,684 |  |  |
+| `prefix-token` | 13,114,828 |  |  |  |  |  |  |  |  |  |  |  |
+| `reads-past-input` |  |  | 16,489,895 |  |  |  |  |  |  | 16,254,335 |  |  |
+| `same-as-iced.newer-than-oracles.ace` | 2 | 2 | 2 | 2 |  | 2 | 2 |  |  | 2 |  |  |
+| `same-as-iced.newer-than-oracles.avx10-bmm-bfly` | 4 | 10 | 10 | 10 |  | 10 | 10 |  |  | 10 |  |  |
+| `same-as-iced.newer-than-oracles.avx10.3` | 1,499 | 2,860 | 2,860 | 2,860 |  | 2,162 | 2,860 |  |  | 2,860 |  |  |
+| `same-as-iced.oracle-lacks-apx` | 312 | 8,530 | 8,530 | 8,530 |  |  |  |  |  | 8,115 |  |  |
+| `same-as-iced.oracle-lacks-isa` |  | 850 | 850 |  |  | 850 |  |  |  |  |  |  |
+| `same-as-iced.udb` | 6,089 | 621,214 | 621,214 |  |  | 621,214 |  |  |  | 585,838 |  |  |
+| `same-as-xed.xed-accepts-rex2-vendor-opcode` | 988 |  |  |  |  | 991 | 988 |  |  |  |  |  |
+| `same-as-xed.xed-ignores-prefix-on-rdpru` | 48 |  |  | 79 |  | 80 | 48 |  |  | 47 |  |  |
+| `same-as-xed.xed-lacks-withdrawn-amx` |  | 12 | 12 | 10 |  | 12 |  |  |  | 12 |  |  |
+| `same-as-xed.xed-lacks-zhaoxin-selector` | 1,451 | 2,334 | 2,374 | 2,374 |  | 2,374 | 2,374 |  |  | 2,374 |  |  |
+| `same-as-xed.xed-padlock-exact-selector` | 3,741 | 3,741 | 3,745 | 3,745 |  | 3,745 | 3,745 |  |  | 3,745 |  |  |
+| `sixteen-bit-address-in-64-bit-mode` |  |  |  |  |  |  |  |  |  | 416 |  |  |
+| `strict.reserved-hint` |  |  |  |  |  |  |  |  |  |  |  | 383,136 |
+| `strict.structural` |  |  |  |  |  |  |  |  |  |  |  | 25,074,879 |
+| `structural.i64-opcode` | 10,581,541 | 10,581,541 | 10,581,541 | 10,581,541 |  | 10,581,541 | 10,581,541 |  |  | 9,964,692 |  |  |
+| `structural.iced-nic-length` | 224,802 | 11,206,139 | 11,655,545 | 11,781,713 |  | 11,781,809 | 11,782,069 |  |  | 11,582,630 |  |  |
+| `structural.invalid-lock` | 988,410 | 1,088,551 | 1,088,551 | 1,088,551 |  | 1,088,551 | 1,088,551 |  |  | 1,087,070 |  |  |
+| `structural.reserved-encoding` | 841,996 | 845,408 | 845,406 | 857,123 |  | 857,157 | 857,158 |  |  | 805,326 |  |  |
+| `structural.unavailable` | 519,649 | 745,230 | 670,998 | 750,161 |  | 749,916 | 747,970 |  |  | 745,911 |  |  |
+| `xed-chip-all-mpx` |  |  |  |  | 52,212 |  |  |  |  |  |  |  |
+| `xed-chip-all-ud0-short` |  |  |  |  | 63,148 |  |  |  |  |  |  |  |
+| **Total** | **40,828,305** | **27,979,114** | **45,328,675** | **25,627,909** | **25,182,769** | **25,750,602** | **25,142,836** | **26,072,340** | **26,687,418** | **44,796,646** | **40,809,551** | **25,458,015** |
+
+The majority categories (`majority.*` and `majority-strict.*`) cover 13.8 million occurrences, all from workers outside the fuzzer. Their reviewed samples are summarized in [README.md](README.md#mishegos-workers): prefixes before VEX, XOP and EVEX accepted, reserved x87 aliases rejected, prefix runs and FWAIT printed or merged as instructions, AMD's rel16, Knights Corner operations in VEX space (Zydis) and 16-bit addressing in 64-bit code (Ghidra). Every category was checked by its predicate on every record, and the 12 samples per category and worker that triage keeps were read again for this record.
+
+### Fuzzer checks on the divergent records
+
+Each of the 63,323,895 records also went through the fuzzer's other checks. No panic, API inconsistency, encoding failure or stream failure occurred. Varcha accepted 29,401,277 records, and replay and snapshot views held for all of them. 24,127,340 were structural records, and the encoder refused every one. All 5,272,901 other records encoded to an equivalent instruction (1,755,862 byte-identical), and construction from form ID, modifiers and operands gave the same bytes. XED accepted 5,283,237 of them with Varcha's length. Availability and normalized identity matched, apart from one reviewed availability row (`reserved-bf16-sae`) and 39 RMPQUERY identities (`rmpquery-amd-assignment`). The operands were equal for 4,959,375, and ledger conventions of [DIFFERENCES.psv](../backends/x86/DIFFERENCES.psv) explained the other 323,862. All 2,178,811 Intel and 2,178,811 AT&T listings that LLVM could also decode reassembled with identical bytes, identical re-read text or a reviewed equivalence or LLVM limitation. One record in 16 was also checked as a stream: 3,957,746 sequences at 44,176,579 split points, without a failure.
+
+### Exploration runs
+
+Exploratory runs with the same workers came first: a 15-second sliding trial (3,866,624 inputs) and 10 million inputs of each mode, then 10 million havoc inputs to test the record weights. These about 44 million inputs took 0.087 CPU-hours in mishegos and its workers, measured for the 40 million that ran through `campaign.py`. Their review gave the worker categories of [README.md](README.md#mishegos-workers). It also gave the opcode test for MPX and the short UD0 in REX2 map 1, and restricted D5 in `accepts-i64-opcode` to listings that name AAD, because bfd and bddisasm read REX2 there. bfd's lone `rex2` was added to `prefix-token`, and the structural rule no longer needs XED to reject. The trial found one fuzzer gap. LLVM reads `F2 F0 0F 78` with a memory operand as `lock repne vmread`, while Varcha, iced and XED read F2 0F 78 as INSERTQ and need its two immediates. Removing either prefix alone did not give LLVM's reading, so `llvm-ignores-field` now also removes the mandatory prefixes together with LOCK (`several`, commit `8f0272d`).
+
+### Unexplained at the time
+
+The structured run left 2 unexplained records, both LLVM differences of one kind: `66 36 3E 4A 8F 0A 78 10 0A 44 BD` (XOP BEXTR) and `66 64 46 8F 4A 60 12 49 C7 BA AF` (XOP LWPVAL). The 66 and REX prefixes before the XOP escape cause #UD, and Varcha rejects. iced and XED need the four-byte immediate of the XOP form, which the input does not contain, and yaxpeax rejects. LLVM applies 66 to the immediate and reads 11 bytes. `llvm-only-accepts` required iced to reject. Commit `eeb2a0a` lets iced need more input as well, and the final triage leaves no unexplained difference. The reproducer replays as passing and was not added to `regressions/`.
+
+### Result
+
+The campaign found no product defect, so there is no product fix, form ID or ledger change. All 72,781,724 disagreements between a worker and Varcha fall into a reviewed category, with 0 unexplained. All 74 reproducers in `regressions/` replay as passing with the final harness on Linux.
+
 ## XED campaign (x86)
 
 Run on 14 December 2026 with `fuzz/campaign-xed.sh 10 8 20261216` and the harness of commit `c0a3a18`. XED was enabled in every x86 mode, with 10 minutes per x86-64 generator and 8 minutes per x86-32 and x86-16 generator and two worker threads each. The oracle is Intel XED v2026.11.29, the kit built from source for the [XED inventory](../backends/x86/XED-INVENTORY.md) (`target/wip-x86scope27/xed/obj/wkit/bin/xed.dll`), configured as described in [README.md](README.md#checks). All checks of the earlier campaigns also ran, including the llvm-mc listing round trips (`--asm-batch 30000 --stream-every 8`). The runs were pinned with `start /affinity 0x05` to cores 0 and 2 at normal priority. Other jobs held cores 1, 3 and 4, and one below-normal job with affinity 0x31 also used core 0. The toolchain was rustc 1.100.1 with iced-x86 1.22.0, yaxpeax-x86 2.2.1 and LLVM 21.1.0. Summaries are in [campaign/xed/](campaign/xed/).
