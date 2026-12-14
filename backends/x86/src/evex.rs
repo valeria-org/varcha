@@ -4,17 +4,28 @@ use forms::{Form, Slot};
 
 /// Writemask selector k1–k7 in bits 16–18. Zero selects unmasked execution.
 pub const MASK: u64 = 7 << 16;
+/// Zeroing masking (EVEX.z) in bit 19: masked-off elements are cleared
+/// rather than merged.
 pub const ZEROING: u64 = 1 << 19;
+/// Embedded broadcast (EVEX.b with a memory operand) in bit 20.
 pub const BROADCAST: u64 = 1 << 20;
+/// Embedded rounding or SAE in bits 21–23: a [`Rounding`] value, zero for
+/// none.
 pub const ROUNDING: u64 = 7 << 21;
 pub(super) const DECORATORS: u64 = MASK | ZEROING | BROADCAST | ROUNDING;
 
+/// Embedded rounding control of an EVEX register form, the value stored in
+/// [`ROUNDING`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Rounding {
+    /// Round to nearest even (`{rn-sae}`).
     Nearest = 1,
+    /// Round toward negative infinity (`{rd-sae}`).
     Down = 2,
+    /// Round toward positive infinity (`{ru-sae}`).
     Up = 3,
+    /// Round toward zero (`{rz-sae}`).
     TowardZero = 4,
     /// Suppress all floating-point exceptions without changing rounding.
     Sae = 5,
@@ -23,12 +34,19 @@ pub enum Rounding {
 /// EVEX mask and register/memory decorators. Embedded rounding implies SAE.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct EvexOptions {
+    /// Writemask register k1 to k7, or zero for none.
     pub mask: u8,
+    /// Zeroing instead of merging masking. Requires a mask.
     pub zeroing: bool,
+    /// Embedded broadcast of the memory operand.
     pub broadcast: bool,
+    /// Embedded rounding or SAE of a register form.
     pub rounding: Option<Rounding>,
 }
 impl EvexOptions {
+    /// The decoder modifiers for these decorators, including [`EVEX`].
+    /// Returns [`Error::Operand`] for a mask above 7, zeroing without a
+    /// mask, or broadcast together with rounding.
     pub fn modifiers(self) -> Result<u64> {
         if self.mask > 7
             || (self.mask == 0 && self.zeroing)
