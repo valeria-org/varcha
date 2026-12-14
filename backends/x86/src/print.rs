@@ -205,6 +205,25 @@ fn needs_vector_length(i: &Instruction<'_>) -> bool {
     }
 }
 
+// AT&T has no size keyword, so the VL suffix must select the memory
+// source wherever the destination does not. FP16 and BF16 to FP8 halve
+// the width, so only a ZMM source has a YMM result. FP32 to FP8 and
+// FP16 or BF16 to FP4 or INT4 quarter it, and VFPCLASSBF16 writes a mask,
+// so every length has the same destination. LLVM MC 21 spells the AVX10.2
+// forms with these suffixes, as for VCVTPD2PS.
+fn gas_vector_length(i: &Instruction<'_>) -> bool {
+    needs_vector_length(i)
+        || match i.mnemonic.as_bytes() {
+            b"vcvtph2bf8" | b"vcvtph2bf8s" | b"vcvtph2hf8" | b"vcvtph2hf8s" | b"vcvtbf162bf8"
+            | b"vcvtbf162bf8s" | b"vcvtbf162hf8" | b"vcvtbf162hf8s" | b"vcvtbf162uf8"
+            | b"vcvtbf162uf8s" => width(i) < 512,
+            b"vcvtps2bf8" | b"vcvtps2bf8s" | b"vcvtps2hf8" | b"vcvtps2hf8s" | b"vcvtrops2hf8"
+            | b"vcvtrops2hf8s" | b"vcvtph2bf4s" | b"vcvtph2sns" | b"vcvtph2uns"
+            | b"vcvtbf162bf4s" | b"vcvtbf162sns" | b"vcvtbf162uns" | b"vfpclassbf16" => true,
+            _ => false,
+        }
+}
+
 // For AVX10.2/3 single-source conversions to FP8, only the ZMM input
 // has a YMM result. FP4/INT4 always writes XMM for a single source.
 // Paired and biased inputs have another full-width register in the text.
@@ -1282,7 +1301,7 @@ fn gas_suffix<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>)
     }
     // A mask or narrow vector destination can leave the vector length
     // ambiguous. A broadcast already names VL.
-    if needs_vector_length(i)
+    if gas_vector_length(i)
         && matches!(i.operands[1], Operand::Mem(_))
         && i.modifiers & BROADCAST == 0
     {
