@@ -1,0 +1,20 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0xffffffffffffffe2
+bytes = 3662e4001cd1b500000000
+key = diff.llvm
+signature = sal/len11/reject
+generator = structured
+case_seed = 0x4c0ada1f908ee55a
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 3662e4001cd1b500000000 mode 64 ip 0xffffffffffffffe2
+    varcha  len11 "{nf} sal r15d, dword ptr ss:[rbp], 1" code 0x2d18d1 mods 0x360b available true
+    varcha-isa Some(Requirements { tests: [Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 41, subleaf: 0, register: Ebx, mask: 1, value: 1, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }], first: 2, second: 2, len: 2 }) avx10 None
+    llvm    reject ""
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOpcode

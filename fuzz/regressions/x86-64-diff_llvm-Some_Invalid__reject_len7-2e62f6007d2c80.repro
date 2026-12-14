@@ -1,0 +1,19 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0x1000
+bytes = 2e62f6007d2c80
+key = diff.llvm
+signature = Some(Invalid)/reject/len7
+generator = structured
+case_seed = 0x15518de2c5b93906
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 2e62f6007d2c80 mode 64 ip 0x1000
+    varcha  Some(Invalid)
+    llvm    len7 "vscalefbf16 zmm0 {k5}, zmm15, word ptr cs:[rax]{1to32}"
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOpcode

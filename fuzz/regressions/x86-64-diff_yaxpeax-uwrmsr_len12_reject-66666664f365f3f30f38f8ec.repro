@@ -1,0 +1,20 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0xfffffffffffffffc
+bytes = 66666664f365f3f30f38f8ec
+key = diff.yaxpeax
+signature = uwrmsr/len12/reject
+generator = structured
+case_seed = 0xcb8bdc76c683029e
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 66666664f365f3f30f38f8ec mode 64 ip 0xfffffffffffffffc
+    varcha  len12 "uwrmsr rbp, rsp" code 0x400208fa mods 0x6500 available true
+    varcha-isa Some(Requirements { tests: [Test { leaf: 7, subleaf: 1, register: Edx, mask: 32768, value: 32768, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }], first: 1, second: 1, len: 1 }) avx10 None
+    llvm    reject ""
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOperand

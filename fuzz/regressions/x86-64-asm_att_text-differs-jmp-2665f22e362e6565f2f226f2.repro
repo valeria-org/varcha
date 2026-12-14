@@ -1,0 +1,19 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = asm
+family = x86
+mode = 64
+ip = 0x1000
+bytes = 2665f22e362e6565f2f226f2f2eb76
+syntax = att
+key = asm.att.text-differs
+signature = jmp
+generator = structured
+case_seed = 0xf1c4792b0f57ffe7
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 2665f22e362e6565f2f226f2f2eb76 mode 64 syntax att
+    listing  "repne jmp fz145+133"
+    llvm-mc  f2e97f000000
+    re-read  Some("bnd jmp fz145+133") (bnd jmp 0x1085 [code 0x120e9 mods 0x1000000000 avail true len 6])
+    seed 0xf1c4792b0f57ffe7 gen structured

@@ -1,0 +1,19 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0xfffffffffffffff4
+bytes = 660f01fd
+key = diff.yaxpeax
+signature = Some(Invalid)/reject/len4
+generator = structured
+case_seed = 0x90acd53f67232a2a
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 660f01fd mode 64 ip 0xfffffffffffffff4
+    varcha  Some(Invalid)
+    llvm    len4 "rdpru"
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax len4 rdpru ecx

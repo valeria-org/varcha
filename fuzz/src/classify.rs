@@ -293,6 +293,24 @@ fn apx_sib_base101(bytes: &[u8], mode: u32) -> bool {
     b4 && modrm >> 6 == 0 && modrm & 7 == 4 && sib & 7 == 5
 }
 
+/// Index of the ModRM byte for legacy (0F, 0F38, 0F3A), REX2, VEX, XOP and
+/// EVEX encodings, if the escape structure is complete.
+fn modrm_index(bytes: &[u8], mode: u32) -> Option<usize> {
+    let at = after_prefixes(bytes, mode);
+    let i = match *bytes.get(at)? {
+        0x0f => match *bytes.get(at + 1)? {
+            0x38 | 0x3a => at + 3,
+            _ => at + 2,
+        },
+        0xd5 if mode == 64 => at + 3,
+        0xc5 if mode == 64 || bytes.get(at + 1).is_some_and(|b| b >> 6 == 3) => at + 3,
+        0xc4 | 0x8f if mode == 64 || bytes.get(at + 1).is_some_and(|b| b >> 6 == 3) => at + 4,
+        0x62 if mode == 64 || bytes.get(at + 1).is_some_and(|b| b >> 6 == 3) => at + 5,
+        _ => at + 1,
+    };
+    (i < bytes.len()).then_some(i)
+}
+
 /// Field edits that make an LLVM-only encoding acceptable to Varcha
 /// without changing its opcode, ModRM or operands' layout. Returns the
 /// edited field when Varcha then decodes `len - removed` bytes. For
@@ -313,6 +331,7 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
     if f.mode == 64 {
         edits.push(("rex", strip(&[0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f])));
     }
+    let modrm = modrm_index(f.bytes, f.mode);
     let mut field = |name: &'static str, index: usize, and: u8, or: u8| {
         if let Some(&b) = f.bytes.get(index) {
             let mut v = f.bytes.to_vec();
@@ -322,6 +341,10 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
             }
         }
     };
+    // A group opcode whose ModRM.reg must be zero (for example EXTRQ /0).
+    if let Some(m) = modrm {
+        field("modrm.reg", m, !0x38, 0);
+    }
     match f.bytes.get(at) {
         // REX2.R4/X4/B4 select registers 16-31, which legacy SSE/MMX and
         // some operands cannot name.
@@ -633,7 +656,13 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                 });
             }
             match oracle_name {
-                "iced" | "yaxpeax" if apx && (llvm_same || rex2_base_confirmed(f, vlen) || evex_base_confirmed(f, vlen)) => {
+                "iced" | "yaxpeax"
+                    if apx
+                        && (llvm_same
+                            || rex2_base_confirmed(f, vlen)
+                            || evex_base_confirmed(f, vlen)
+                            || apx_sib_base101(f.bytes, f.mode) && f.llvm == Verdict::Len(vlen.saturating_sub(4))) =>
+                {
                     Some("oracle-lacks-apx")
                 }
                 "iced" | "yaxpeax" if !known_to_iced && llvm_same => Some("oracle-lacks-isa"),
@@ -719,6 +748,7 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                         "evex.pp" => "llvm-ignores-field.evex-pp",
                         "evex.r4" => "llvm-ignores-field.evex-r4",
                         "rex2.r4" | "rex2.x4" | "rex2.b4" => "llvm-ignores-field.rex2-extension",
+                        "modrm.reg" => "llvm-ignores-field.modrm-reg",
                         _ => "llvm-ignores-field.several",
                     });
                 }
@@ -799,12 +829,14 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
 const A64_NEW_MNEMONICS: &[&str] = &[
     "addqp", "addsubp", "subp", "luti6", "setgop", "setgom", "setgoe", "setgopn", "setgomn",
     "setgoen", "setgopt", "setgomt", "setgoet", "setgoptn", "setgomtn", "setgoetn", "tchangeb",
-    "tchangef", "ldap", "ldapp", "stlp", "stlpp",
+    "tchangef", "ldap", "ldapp", "stlp", "stlpp", "scvtflt", "ucvtflt", "fcvtzsn", "fcvtzun", "tenter",
+    "texit",
 ];
 /// Existing mnemonics whose new forms (form ID) LLVM 21 lacks: FP16
 /// widening FDOT and FMMLA (half-precision SIMD), and SVE forms added
 /// after LLVM 21 (SABAL/UABAL, 16-bit SDOT/UDOT, two-register narrowing
-/// shifts to halfwords, UCVTF from bytes).
+/// shifts to halfwords and bytes, SCVTF/UCVTF from bytes, non-widening
+/// BFMMLA).
 const A64_NEW_FORMS: &[(&str, u32)] = &[
     ("fdot", 0x4e80fc00),
     ("fdot", 0x0e80fc00),
@@ -827,6 +859,15 @@ const A64_NEW_FORMS: &[(&str, u32)] = &[
     ("sqshrun", 0x45b02000),
     ("uqshrn", 0x45b01000),
     ("ucvtf", 0x654c3400),
+    ("scvtf", 0x654c3000),
+    ("scvtf", 0x658c3000),
+    ("scvtf", 0x65cc3000),
+    ("bfmmla", 0x64e0e000),
+    ("sqshrn", 0x45a80000),
+    ("sqrshrn", 0x45a82800),
+    ("uqshrn", 0x45a81000),
+    ("sqshrun", 0x45a82000),
+    ("sqrshrun", 0x45a80800),
 ];
 
 pub fn a64_newer_than_llvm21(i: &Instruction<'_>) -> bool {
@@ -880,8 +921,10 @@ pub fn encode_refusal(ctx: &Ctx, i: &Instruction<'_>, e: Error) -> Option<&'stat
             varcha::Operand::Target(t) => Some(*t),
             _ => None,
         })?;
+        // The IP wraps at the branch width (16 bits for a 66-prefixed short
+        // branch in 32-bit code, REL_IP_OVERRIDE), not always the mode width.
         let wrap = |x: u64| -> i64 {
-            match ctx.mode {
+            match x86::branch_bits(i.profile, 1, i.modifiers) {
                 16 => x as u16 as i16 as i64,
                 32 => x as u32 as i32 as i64,
                 _ => x as i64,
@@ -924,7 +967,7 @@ pub fn asm_difference(
 ) -> Option<&'static str> {
     if ctx.family == Family::X86 {
         let words: Vec<&str> = listing.split(' ').collect();
-        let branch = |w: &str| w.starts_with('j') || w.starts_with("loop") || w == "call";
+        let branch = |w: &str| w.starts_with('j') || w.starts_with("loop") || w == "call" || w == "xbegin";
         let without = |t: &str, w: &str| t.split(' ').filter(|x| *x != w).collect::<Vec<_>>().join(" ");
         let has_branch = words.iter().any(|w| branch(w));
         if let Some(r) = reread {
@@ -1080,8 +1123,8 @@ pub fn asm_rejection(
             if message.contains("invalid instruction mnemonic 'reservednop'") {
                 return Some("reservednop-mnemonic");
             }
-            if message.contains("too large for field of 1 byte") {
-                return Some("rel8-target-unreachable-without-redundant-prefixes");
+            if message.contains("too large for field of 1 byte") || message.contains("too large for field of 2 bytes") {
+                return Some("rel-target-unreachable-without-redundant-prefixes");
             }
             // Far pointers and far indirect operands: Varcha's Intel listing
             // uses the `far` keyword (as MASM does); LLVM's Intel parser has
@@ -1096,15 +1139,29 @@ pub fn asm_rejection(
             // LLVM's parser accepts a `data16`/`data32` pseudo prefix only
             // directly before a mnemonic, not followed by another prefix keyword.
             let words: Vec<&str> = listing.split(' ').collect();
+            let prefix_word = |w: &str| {
+                matches!(
+                    w,
+                    "rep" | "repne" | "repe" | "lock" | "addr16" | "addr32" | "bnd" | "xacquire" | "xrelease"
+                        | "notrack" | "cs" | "ds" | "es" | "ss" | "fs" | "gs" | "data16" | "data32"
+                )
+            };
             if words.windows(2).any(|w| {
-                matches!(w[0], "data16" | "data32")
-                    && matches!(w[1], "rep" | "repne" | "repe" | "lock" | "addr16" | "addr32" | "bnd" | "xacquire" | "xrelease")
+                prefix_word(w[0]) && prefix_word(w[1]) && (matches!(w[0], "data16" | "data32") || matches!(w[1], "data16" | "data32"))
             }) {
                 return Some("llvm-size-prefix-keyword-sequence");
             }
             None
         }
         Family::A64 => {
+            // A SYS alias (for example the GICv5 `gic` operations) that LLVM
+            // 21 does not know; its own listing is the generic `sys`.
+            if message.contains("unrecognized instruction mnemonic") {
+                let own = ctx.llvm.decode(original, 0).map(|x| x.1).unwrap_or_default();
+                if own.starts_with("sys") {
+                    return Some("sys-alias-unknown-to-llvm21");
+                }
+            }
             // A system register name that LLVM 21 does not know; LLVM's own
             // listing of the word uses the generic S<op0>_<op1>_C<n>_C<m>_<op2>.
             if message.contains("system register") || message.contains("expected") && listing.contains("_el") {

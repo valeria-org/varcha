@@ -41,12 +41,22 @@ pub fn listing(ctx: &Ctx, i: &Instruction<'_>, syntax: Syntax, index: usize) -> 
     let len = i.bytes.len() as u64;
     // JMPABS carries an absolute 64-bit address; keep it numeric.
     let absolute = ctx.family == Family::X86 && x86::is_jmpabs(i);
+    // The relative field's width decides where the target wraps (for
+    // example 32 bits for `data32 jcc` in 16-bit code).
+    let width = if ctx.family == Family::X86 {
+        x86::decode_fields(i.profile, i.bytes, i.ip, true)
+            .ok()
+            .and_then(|(_, f)| f.immediate.or(f.displacement))
+            .map_or(mode, |span| u32::from(x86::relative_target_bits(i, span.len)))
+    } else {
+        64
+    };
     let mut resolve = |r: Reference| match (ctx.family, r.kind) {
         (Family::X86, ReferenceKind::Target) if !absolute => Some(Symbol {
             name: label.as_str(),
             // The encoded displacement plus the instruction length, so the
             // label expression reproduces the original relative field.
-            addend: distance(mode, ip.wrapping_add(len), r.address) + len as i64,
+            addend: distance(width, ip.wrapping_add(len), r.address) + len as i64,
         }),
         _ => None,
     };

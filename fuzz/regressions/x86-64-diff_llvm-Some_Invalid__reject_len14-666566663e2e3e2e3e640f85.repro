@@ -1,0 +1,19 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0x1000
+bytes = 666566663e2e3e2e3e640f850000
+key = diff.llvm
+signature = Some(Invalid)/reject/len14
+generator = structured
+case_seed = 0xa85d78dd1d1a53d4
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 666566663e2e3e2e3e640f850000 mode 64 ip 0x1000
+    varcha  Some(Invalid)
+    llvm    len14 "jne 0"
+    iced    short NoMoreBytes
+    iced-nic short NoMoreBytes
+    yaxpeax short exhausted input

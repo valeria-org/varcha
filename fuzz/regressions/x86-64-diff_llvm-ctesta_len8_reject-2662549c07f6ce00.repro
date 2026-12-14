@@ -1,0 +1,20 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = x86
+mode = 64
+ip = 0x1c97941ca1d43e19
+bytes = 2662549c07f6ce00
+key = diff.llvm
+signature = ctesta/len8/reject
+generator = structured
+case_seed = 0x4b4d5d5ae9c9d8c
+campaign_seed = 0x135295e
+status = open
+evidence:
+  bytes 2662549c07f6ce00 mode 64 ip 0x1c97941ca1d43e19
+    varcha  len8 "ctesta {dfv=zf,cf} r14b, 0" code 0x3a044f6 mods 0x370002608 available true
+    varcha-isa Some(Requirements { tests: [Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 41, subleaf: 0, register: Ebx, mask: 1, value: 1, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }, Test { leaf: 7, subleaf: 1, register: Edx, mask: 2097152, value: 2097152, at_least: false }], first: 2, second: 2, len: 2 }) avx10 None
+    llvm    reject ""
+    iced    reject InvalidInstruction
+    iced-nic reject InvalidInstruction
+    yaxpeax reject InvalidOpcode
