@@ -111,6 +111,11 @@ path = "src/bin/check_evex0f.rs"
 required-features = ["map38-check"]
 
 [[bin]]
+name = "check_families"
+path = "src/bin/check_families.rs"
+required-features = ["generation-check"]
+
+[[bin]]
 name = "check_generations"
 path = "src/bin/check_generations.rs"
 required-features = ["generation-check"]

@@ -48,6 +48,8 @@ The C ABI exposes `va_x86_mm`, `va_x86_d3now_query`, `va_x86_padlock_features` a
 
 ## Checks
 
+The [second inventory](FAMILIES.md) covers all 25 3DNow! and 48 PadLock and GMI codes in iced, the Varcha forms in the other direction and the XED 3DNOW and VIA_PADLOCK witnesses. 3DNow! agrees throughout. PadLock differs only in six operation names, iced's MONTMUL address sizes and SM2, which iced lacks.
+
 ```sh
 cargo test --frozen -p varcha-x86 --all-features --test vendor -- --include-ignored --nocapture
 cargo run --frozen -p varcha-x86 --all-features --example check_decoder -- ../iced/src/UnitTests/Intel/Decoder --vendor-effects

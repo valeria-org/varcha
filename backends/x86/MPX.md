@@ -34,6 +34,8 @@ These are 16 distinct form IDs across both bound widths. Register-only BNDLDX, B
 
 ## Checks
 
+The [second inventory](FAMILIES.md) covers all 14 iced MPX codes, the 16 Varcha forms and 176 XED witnesses without a difference.
+
 Run from the Varcha root with the [pinned iced fixture tree](https://github.com/valeria-org/iced/tree/eb021de2c9296bd3916fbc0645de1882d766aa33/src/UnitTests/Intel) alongside the workspace.
 
 ```text
