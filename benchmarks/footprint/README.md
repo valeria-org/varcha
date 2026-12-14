@@ -88,3 +88,67 @@ Caveat: the figures count bytes the call writes. Windows probes the pages of a f
 | Both families, everything | 908,576 | 317,040 | 1,225,616 |
 
 The freestanding AArch64 link that [`tools/verify.py`](../../tools/verify.py) builds took 1,378,256 bytes at the baseline commit. The x86-64 freestanding target is not installed on this host.
+
+## rustbox, 14 December 2026
+
+Linux 7.0.0 on an Intel Core Ultra 7 265, rustc 1.100.1, commit `a43b44a`, release builds with `codegen-units = 1` and `CARGO_INCREMENTAL=0` (the host's user-level Cargo configuration enables incremental compilation, which changes the generated code), linked by clang with mold.
+
+```sh
+CARGO_INCREMENTAL=0 cargo run --release --offline --manifest-path benchmarks/footprint/Cargo.toml --features stack --bin varcha-footprint -- target/inputs
+CARGO_INCREMENTAL=0 python3 tools/footprint.py
+```
+
+Record sizes are the same as on Windows.
+
+### Peak stack per call
+
+The harness first measured nothing here: `scan` read the painted region through a frame as large as the region, and on x86-64 Linux the stack probes of such a frame store to every page, overwriting the pattern before it was read. `paint` now records where its array lies and `scan` reads that region from a small frame. Linux probes count as writes, so the Windows caveat about probed but unwritten pages does not apply to these figures.
+
+Bytes below the caller's frame, beyond an empty call (0 bytes). A known 10,000-byte frame measures 10016.
+
+| Entry point | Peak bytes | Calls | Reached by |
+|---|---:|---:|---|
+| `arm::CompactDecoder::decode_inst` | 1312 | 88281 | smlall (c1000000) |
+| `arm::CompactDecoder::read` | 1296 | 88281 | smlall (c1000000) |
+| `arm::Inst::to_instruction` | 2848 | 88281 | smlall (c1000000) |
+| `arm::audit::audit` | 1776 | 88281 | smlall (c1000000) |
+| `arm::decode` | 2368 | 88281 | smlall (c1000000) |
+| `arm::encode` | 2432 | 88281 | smlall (c1000000) |
+| `format_into (A64)` | 3480 | 88281 | fcpy (0550c000) |
+| `format_into (Fast)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `format_into (GAS)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `format_into (Intel)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `x86::CompactDecoder::decode` | 1712 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::CompactDecoder::decode_inst` | 2656 | 91027 | 16-bit fiadd (de07) |
+| `x86::CompactDecoder::summary` | 1920 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::Inst::mnemonic` | 592 | 91027 | 16-bit pshufb (0f3800ca) |
+| `x86::Inst::to_instruction` | 1008 | 91027 | 16-bit pshufb (0f3800ca) |
+| `x86::analyze (effects)` | 512 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::decode` | 2992 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::encode` | 1408 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::op_info_for` | 7808 | 91027 | 64-bit vprefetchnta (c5f81803) |
+
+| Relocation of a whole stream | Peak bytes | Instructions |
+|---|---:|---:|
+| `relocate_owned` (mixed) | 5048 | 282 |
+| `relocate_owned` (backend) | 5048 | 103117 |
+| `relocate_owned` (cpp) | 5048 | 79790 |
+| `relocate_owned` (holdout) | 5048 | 120891 |
+
+The System V calling convention needs smaller frames than Windows x64, which reserves shadow space and saves more registers: every entry point peaks lower than in the Windows table. `x86::op_info_for` is again the deepest, at 7.6 KiB. Every decode, format, encode and effects call stays under 3.5 KiB, and whole-stream relocation peaks at 4.9 KiB.
+
+### Code size
+
+ELF images keep read-only data in `.rodata` and, for constant tables holding addresses in a position-independent executable, `.data.rel.ro`; the table counts both. The baseline probe holds 246,931 bytes of code and 23,492 of read-only data.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 278,784 | 275,296 | 554,080 |
+| x86 decode, format | 430,080 | 289,136 | 719,216 |
+| x86 decode, format, encode, info, relocate | 556,224 | 354,552 | 910,776 |
+| A64 decode | 174,784 | 47,536 | 222,320 |
+| A64 decode, format | 273,600 | 108,408 | 382,008 |
+| A64 decode, format, encode, info, relocate | 401,568 | 113,360 | 514,928 |
+| Both families, everything | 933,584 | 464,504 | 1,398,088 |
+
+The x86 rows grew since the Windows table, which was measured at `8c71db5`. Built here at that commit, the x86 decode probe adds 261,504 bytes of code and 147,216 of `.rodata` to the baseline, close to the Windows 266,560 and 164,088. At `a43b44a` it adds 278,784 and 264,312: the decode rounds since then added about 117 KB of tables. The freestanding links of [`tools/verify.py`](../../tools/verify.py) took 1,944,192 bytes for `aarch64-unknown-none` and 1,812,800 for `x86_64-unknown-none` at `a43b44a`.

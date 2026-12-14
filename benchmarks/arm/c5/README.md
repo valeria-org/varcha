@@ -77,6 +77,32 @@ target\release\sweep.exe --threads 3                                         # e
 target\release\sweep.exe --mask 0a000000 --value 08000000 --profiles full    # loads and stores
 ```
 
+## rustbox, 14 December 2026
+
+The second host: Intel Core Ultra 7 265 under Linux 7.0.0, rustc 1.100.1, commit `a43b44a`, built with `CARGO_INCREMENTAL=0` (see the [packed-record benchmark](../../inst/README.md#rustbox-14-december-2026) for the host and why). LLVM-C is the distribution's 21.1.8 (`/usr/lib/llvm-21/lib/libLLVM.so.21.1`, the default on Linux since `a43b44a`), fARM64 is `../fARM64` with `full`. Capstone was not run. Pinned to performance core 3 at nice −20, seven rounds of at least 300,000 words, three runs alternated with the other suites while another user's CI builds kept the one-minute load average at 40–55. Cells are medians of the three runs' medians in ns per word; ratios are the per-run ranges.
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=target/bench-ni cargo build --release --offline --manifest-path benchmarks/arm/c5/Cargo.toml
+sudo nice -n -20 sudo -u "$USER" taskset -c 3 target/bench-ni/release/c5 target/a64-oracle/a64 7 300000
+```
+
+| Stream | compact | record | farm | print | farm+print | llvm | compact/farm | record/farm | print/llvm | print/farm+print |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| backend | 9.66 | 9.63 | 14.93 | 103.26 | 65.67 | 238.79 | 0.64–0.65 | 0.63–0.65 | 0.43–0.44 | 1.51–1.58 |
+| isolated | 9.45 | 9.35 | 14.75 | 103.37 | 65.69 | 238.72 | 0.64–0.64 | 0.63–0.64 | 0.43–0.43 | 1.57–1.58 |
+| mixed | 3.61 | 3.59 | 7.53 | 104.31 | 65.04 | 244.73 | 0.48–0.48 | 0.47–0.48 | 0.42–0.43 | 1.60–1.61 |
+| simd | 4.29 | 4.25 | 7.76 | 113.21 | 60.15 | 245.85 | 0.55–0.56 | 0.55–0.55 | 0.46–0.46 | 1.88–1.89 |
+| sve | 5.45 | 5.45 | 8.10 | 132.90 | 71.03 | 254.51 | 0.66–0.69 | 0.66–0.69 | 0.52–0.53 | 1.86–1.91 |
+| sme | 8.98 | 9.05 | 9.65 | 150.97 | 61.15 | 267.46 | 0.92–0.93 | 0.92–1.04 | 0.56–0.58 | 2.46–2.54 |
+| inv-base | 24.50 | 24.43 | 32.64 | 201.83 | 126.40 | 357.68 | 0.75–0.75 | 0.75–0.75 | 0.56–0.57 | 1.60–1.60 |
+| inv-simd | 28.41 | 28.41 | 34.71 | 175.65 | 111.67 | 333.95 | 0.82–0.82 | 0.82–0.82 | 0.52–0.53 | 1.52–1.58 |
+| inv-sve | 36.46 | 36.46 | 41.54 | 297.75 | 165.47 | 433.57 | 0.87–0.88 | 0.88–0.88 | 0.68–0.70 | 1.79–1.83 |
+| inv-sme | 43.27 | 43.35 | 47.80 | 334.70 | 204.53 | 548.08 | 0.90–0.91 | 0.90–0.91 | 0.61–0.62 | 1.63–1.66 |
+
+The six fixed streams reproduced their manifest digests. The four inventory streams kept the same words: LLVM 21.1.8 rejects the same 488 candidates as 21.1.0 (122, 48, 261 and 57), fARM64 the same 30 and 22, and Varcha none. The [oracle](#equality-oracle) reproduced `3630bebc…` over 5,910,594 cases with 0 differences on this host. Compact decoding stays below fARM64 on all ten streams (0.47–0.93); the SME stream has the smallest margin. The owned record measured 0.94, 1.04 and 0.92 times fARM64 on that stream, so one run in three misses there. Printing stays below LLVM on all ten (0.42–0.70).
+
+fARM64's own decoding and printing (`farm+print`) is faster than Varcha's `print` on every stream: 1.51–2.54 times here, and 1.56–2.18 times in the Windows printing table below. The gate asks for formatting at or below LLVM, Capstone and fARM64; its reading so far compared printing with LLVM only. The two jobs differ: `print` also expands the 304-byte `Instruction` with effects, and the texts follow different conventions.
+
 ## Results, 14 December 2026, third round
 
 Intel Core i5-9600KF, Windows x64, rustc 1.100.1, release profile with one codegen unit. Each run ran at high priority, pinned to core 1 (`start /high /affinity 0x02`). Other owners' builds kept the other cores busy, and a 2^32 sweep ran at below-normal priority on cores 0, 4 and 5. Six runs alternated the builds as base, new, new, base, base, new. Each run had seven rotating rounds and at least 300,000 words per sample. Cells are medians of the 21 samples of each build, in ns per word. [Raw samples](results/round-3/) · [second round](results/round-2/) · [first round](results/) · [summary script](summarize.py)

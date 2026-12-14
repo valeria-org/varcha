@@ -37,6 +37,43 @@ Varcha has no relocation entry point that takes pre-decoded records: `relocate` 
 
 **Decision, 14 December 2026.** The user left the choice of the iced side to the maintainers. Gate C4 uses `relocate-bytes`. Timing iced's block encoder alone would compare a bytes-to-bytes call with half of a task, and adding a Varcha entry point that relocates pre-decoded records only to match iced's shape would add API surface no caller has asked for. The `relocate` row keeps showing the stricter comparison.
 
+## rustbox, 14 December 2026
+
+The second host: Intel Core Ultra 7 265 under Linux 7.0.0, rustc 1.100.1, commit `a43b44a`, built with `CARGO_INCREMENTAL=0` (see the [packed-record benchmark](../inst/README.md#rustbox-14-december-2026) for why, and for the host). Pinned to performance core 3 at nice −20 with `taskset`, five rounds of at least 200,000 instructions, three runs alternated with the other suites while another user's CI builds kept the one-minute load average at 40–55. Cells give Varcha / iced in ns per instruction (medians of the three runs) and the range of the per-run ratios.
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=target/bench-ni cargo build --release --offline --manifest-path benchmarks/c4/Cargo.toml
+sudo nice -n -20 sudo -u "$USER" taskset -c 3 target/bench-ni/release/varcha-c4 target/inputs 5 200000
+```
+
+The gate rows, on packed records:
+
+| Row | mixed | backend | cpp | holdout |
+|---|---|---|---|---|
+| format-intel-inst | 26.4 / 32.9, 0.80 | 40.8 / 52.0, 0.78 | 35.7 / 46.8, 0.76–0.77 | 41.6 / 52.0, 0.80–0.81 |
+| format-masm-inst | 26.8 / 34.7, 0.77–0.79 | 41.1 / 55.5, 0.74–0.75 | 36.1 / 50.2, 0.71–0.72 | 42.4 / 55.9, 0.75–0.76 |
+| format-nasm-inst | 26.4 / 32.5, 0.81–0.82 | 40.6 / 52.5, 0.76–0.78 | 35.5 / 47.3, 0.75–0.76 | 42.0 / 53.1, 0.79 |
+| format-gas-inst | 33.6 / 31.9, 1.02–1.06 | 45.1 / 54.0, 0.83–0.84 | 39.5 / 46.9, 0.83–0.84 | 45.9 / 54.2, 0.84–0.85 |
+| format-fast-inst | 10.3 / 10.9, 0.93–0.99 | 24.2 / 19.5, 1.24–1.25 | 18.5 / 16.0, 1.15–1.16 | 24.2 / 19.9, 1.21–1.22 |
+| encode-inst | 15.4 / 14.4, 1.06–1.11 | 25.8 / 28.3, 0.91–0.93 | 20.8 / 21.0, 0.98–0.99 | 25.8 / 28.6, 0.90–0.91 |
+| info-inst | 10.2 / 11.0, 0.90–0.93 | 18.3 / 18.4, 0.98–1.00 | 14.6 / 15.9, 0.89–0.94 | 17.5 / 18.9, 0.91–0.94 |
+| relocate-bytes | 101.5 / 77.1, 1.32 | 274.1 / 179.6, 1.41–1.54 | 231.9 / 147.4, 1.51–1.75 | 205.5 / 179.3, 1.11–1.23 |
+
+On this host the packed rows pass for Intel, MASM and NASM formatting and for instruction information on all four streams, and for encoding on the three large streams. They miss for Fast formatting on the three large streams (1.15–1.25), for GAS formatting (1.02–1.06) and encoding (1.06–1.11) on the mixed stream, and for relocation on all four (1.11–1.75). The relocation ratios moved most between runs: the C++ stream measured 1.57, 1.51 and 1.75 in the three runs.
+
+The rows on general records, same runs:
+
+| Row | mixed | backend | cpp | holdout |
+|---|---|---|---|---|
+| format-intel | 27.2 / 32.8, 0.83 | 46.6 / 52.0, 0.87–0.91 | 39.6 / 46.8, 0.81–0.86 | 45.4 / 52.0, 0.86–0.91 |
+| format-masm | 27.3 / 34.5, 0.77–0.80 | 46.6 / 56.1, 0.82–0.85 | 40.1 / 50.1, 0.76–0.84 | 46.0 / 56.3, 0.80–0.85 |
+| format-nasm | 27.5 / 32.2, 0.85–0.87 | 45.5 / 53.2, 0.84–0.87 | 39.6 / 46.8, 0.81–0.85 | 45.4 / 53.5, 0.84–0.88 |
+| format-gas | 34.9 / 31.9, 1.07–1.10 | 50.1 / 54.3, 0.91–0.95 | 44.1 / 47.4, 0.90–0.97 | 50.1 / 54.3, 0.91–0.94 |
+| format-fast | 9.4 / 11.2, 0.83–0.84 | 33.2 / 19.5, 1.67–1.75 | 27.9 / 15.9, 1.56–2.00 | 32.5 / 20.0, 1.52–1.76 |
+| encode | 18.3 / 14.5, 1.26–1.28 | 37.9 / 28.3, 1.20–1.37 | 30.1 / 21.0, 1.35–1.78 | 36.5 / 28.6, 1.23–1.69 |
+| info | 30.9 / 11.1, 2.67–2.82 | 38.5 / 18.4, 2.04–2.12 | 37.9 / 15.9, 2.38–2.40 | 38.5 / 18.8, 2.02–2.05 |
+| relocate | 101.9 / 63.6, 1.60–1.62 | 269.4 / 161.9, 1.63–1.76 | 224.2 / 130.3, 1.70–2.05 | 205.4 / 162.5, 1.26–1.42 |
+
 ## Third round, 14 December 2026
 
 The second formatting round left Fast at 1.05–1.40× iced and GAS at 0.97–1.16×. Encoding was 1.40–1.52× and relocation 1.06–1.36×. A sampling profiler found the costs this time. It was a local scratch tool, not part of the repository: a thread that suspends the timed thread every millisecond, records its instruction pointer and maps the samples to inlined source lines with `llvm-symbolizer`. [`c4-probe`](src/bin/c4-probe.rs) times the pieces: `touch`, `mnemonic` and operand reads alone; single instructions of each operand shape repeated without misprediction (`single-fast`, `single-gas`, `single-intel`); and, with `VARCHA_PROBE_SORTED=1`, the backend stream sorted by form.

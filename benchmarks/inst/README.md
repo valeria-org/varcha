@@ -46,6 +46,48 @@ Since the fifth round, the gate jobs `summary`, `inst-next` and `iced` run in on
 
 [`src/bin/shapes.rs`](src/bin/shapes.rs) times `inst-next`, `summary` and `iced` on one repeated instruction per hexadecimal argument, or on a saved stream with `@FILE` or its first bytes with `@FILE:BYTES`: `shapes MODE HEX...`. Under a debugger it also counts instructions (see the fifth round).
 
+## rustbox, 14 December 2026
+
+The second host, used for the same-host gates since 14 December: an Intel Core Ultra 7 265 (Arrow Lake, family 6 model 198 stepping 2, microcode `0x11b`) under Linux 7.0.0 (Ubuntu), rustc 1.100.1, commit `a43b44a`. Release builds with one codegen unit and `CARGO_INCREMENTAL=0`, linked by clang with mold. The host's user-level Cargo configuration enables incremental compilation, which applies to release builds of path crates. In a paired check that made Varcha's loops up to 1.65 times slower (compiler32 `inst-next` 6.3 against 3.8 ns) and left iced unchanged, so every rustbox figure comes from a non-incremental build:
+
+```sh
+CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=target/bench-ni cargo build --release --offline --manifest-path benchmarks/inst/Cargo.toml
+sudo nice -n -20 sudo -u "$USER" taskset -c 3 target/bench-ni/release/varcha-inst-bench target/inputs 5 300000 target/inputs-vector target/inputs-legacy
+```
+
+Each run was pinned to performance core 3 (a Lion Cove core; logical processors 0–7 are performance cores and 8–19 efficiency cores) at nice −20. The host is shared: another user's CI builds and a fuzz campaign on the efficiency cores kept the one-minute load average at 40–55 during every run. Three runs, alternated with the C4, C5 and C interface runs. Each cell is the median of the three runs' medians in ns per instruction. The gate columns give the range of the three per-run ratios: C1 is `inst-next` over the faster of iced and yaxpeax, C2 `inst-next` over iced and C3 `summary` over iced.
+
+| Stream | iced | yaxpeax | inst-next | summary | compact | inst | full | iced+ops | inst+access | inst+kinds | stream | C1 | C2 | C3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 5.86 | 6.44 | 7.52 | 6.83 | 7.06 | 8.96 | 80.31 | 6.73 | 11.44 | 9.71 | 7.37 | 1.20–1.30 | 1.20–1.30 | 1.09–1.17 |
+| backend | 15.04 | 17.19 | 15.03 | 10.00 | 10.61 | 16.18 | 88.17 | 15.86 | 20.08 | 17.86 | 15.17 | 0.99–1.01 | 0.99–1.01 | 0.66–0.69 |
+| cpp | 9.35 | 10.60 | 10.69 | 8.52 | 8.57 | 12.01 | 83.56 | 10.48 | 15.20 | 13.25 | 10.74 | 1.13–1.15 | 1.13–1.15 | 0.90–0.92 |
+| holdout | 15.10 | 17.25 | 14.84 | 9.74 | 9.99 | 16.01 | 87.73 | 15.90 | 20.06 | 17.72 | 14.99 | 0.97–0.99 | 0.97–0.99 | 0.64–0.65 |
+| sse | 8.92 | 8.70 | 9.22 | 8.01 | 11.06 | 9.98 | 93.85 | 9.59 | 13.36 | 11.60 | 8.76 | 1.06–1.07 | 1.01–1.04 | 0.89–0.90 |
+| avx | 7.75 | 9.65 | 9.42 | 8.28 | 12.20 | 9.93 | 105.10 | 9.41 | 14.51 | 12.09 | 9.36 | 1.19–1.24 | 1.19–1.24 | 1.04–1.07 |
+| evex | 7.97 | 14.43 | 10.15 | 9.04 | 17.05 | 10.75 | 111.47 | 9.58 | 15.21 | 12.74 | 10.09 | 1.25–1.28 | 1.25–1.28 | 1.11–1.14 |
+| address16 | 7.42 | 8.69 | 6.43 | 4.64 | 5.51 | 8.08 | 95.48 | 11.27 | 12.26 | 9.66 | 6.49 | 0.81–0.87 | 0.81–0.87 | 0.59–0.63 |
+| arithmetic16 | 8.77 | 9.48 | 7.66 | 6.68 | 6.75 | 9.95 | 95.73 | 10.92 | 12.96 | 10.49 | 7.47 | 0.86–0.88 | 0.86–0.88 | 0.75–0.76 |
+| branch16 | 7.11 | 8.65 | 6.20 | 5.29 | 6.29 | 8.38 | 90.99 | 7.48 | 8.95 | 7.86 | 6.41 | 0.86–0.91 | 0.86–0.91 | 0.73–0.78 |
+| compiler16 | 6.81 | 7.41 | 6.80 | 5.37 | 6.40 | 9.17 | 92.34 | 8.39 | 11.25 | 9.63 | 6.95 | 1.00 | 1.00 | 0.79 |
+| address32 | 6.72 | 7.11 | 5.88 | 3.98 | 5.34 | 8.25 | 95.61 | 10.60 | 11.52 | 9.07 | 6.13 | 0.83–0.89 | 0.80–0.89 | 0.54–0.60 |
+| arithmetic32 | 8.73 | 8.76 | 7.74 | 6.76 | 6.93 | 9.91 | 95.05 | 10.95 | 13.11 | 10.66 | 7.54 | 0.88–0.89 | 0.88–0.89 | 0.77 |
+| branch32 | 6.98 | 7.66 | 6.51 | 5.43 | 6.38 | 8.38 | 90.92 | 7.27 | 8.97 | 7.81 | 6.31 | 0.91–0.94 | 0.91–0.94 | 0.76–0.79 |
+| compiler32 | 4.96 | 6.50 | 4.86 | 3.39 | 5.18 | 6.91 | 90.02 | 6.21 | 8.99 | 7.39 | 5.97 | 0.94–0.99 | 0.94–0.99 | 0.65–0.70 |
+
+On this host C1 misses on five streams that it passes or nearly passes on the i5-9600KF: mixed (1.20–1.30), cpp (1.13–1.15), sse (1.06–1.07), avx (1.19–1.24) and evex (1.25–1.28). backend straddles 1.00 and compiler16 sits at 1.00. Seven 16- and 32-bit streams and holdout pass. C2 misses on evex and, in two of three runs, mixed. C3 misses on mixed (1.09–1.17), cpp, sse, avx and evex (0.89–1.14). The engines moved differently between the hosts: iced decodes the mixed stream in 5.86 ns here against 8.50 on the i5-9600KF and the avx stream in 7.75 against 13.23, while Varcha's `inst-next` takes 7.52 against 9.04 and 9.42 against 13.62. Against the fifth round's figures, iced gained more than Varcha on the long-mode and vector streams, most on mixed (0.69 of its Windows time against Varcha's 0.83) and avx and evex (0.58–0.59 against 0.68–0.69), while Varcha gained more on five of the eight 16- and 32-bit streams. The backend and held-out streams, mostly plain long-mode records, stay at parity. Executed-instruction counts (`perf stat -e instructions`) separate work from microarchitecture on this host, as `cdb wt` did on Windows.
+
+The C interface (`c_bench.c`, built with clang 21 against the non-incremental `libvarcha.so`, same runs and core):
+
+| Stream | Rust `inst` | C batch | C batch with header and operands | C batch / Rust `inst` |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 8.96 | 8.22 | 21.29 | 0.92–0.96 |
+| Rust backend | 16.18 | 17.24 | 34.65 | 1.06–1.08 |
+| C++ client | 12.01 | 12.46 | 28.19 | 1.03–1.04 |
+| Held-out Rust | 16.01 | 17.07 | 34.49 | 1.06–1.10 |
+
+The first C++ client run was disturbed (its samples spread from 12.25 to 29.25 ns), so that row gives the two other runs. The C batch stays within 10% of the Rust loop, inside gate C6's 15%.
+
 ## 14 December 2026
 
 Windows x64, Intel Core i5-9600KF, rustc 1.100.1, one codegen unit, seven rounds. The process ran at high priority, pinned to one core with `start /high /affinity 0x20`. Other build jobs ran on the remaining cores. Within each cell, the spread between minimum and maximum stayed within about 2%.

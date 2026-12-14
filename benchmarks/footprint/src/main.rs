@@ -7,16 +7,22 @@
 //! representatives in both operand shapes for each mode and dialect, A64
 //! representative words), random A64 words and the first instructions of
 //! the pinned x86 streams. Reading the painted region back is the only
-//! unsafe code; it reads memory that the call may have left uninitialized,
-//! which is the point of the measurement.
+//! unsafe code; it reads stack memory below the current frame that the call
+//! may have overwritten, which is the point of the measurement.
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::hint::black_box;
-use std::mem::{MaybeUninit, size_of};
+use std::mem::size_of;
 use varcha::*;
 
 const PATTERN: u64 = 0xa5c3_5a3c_96e1_1e69;
 const PAINT: usize = 64 * 1024;
 const BIG: usize = 4 * 1024 * 1024;
+
+thread_local! {
+    /// Lowest address of the region `paint` filled in this thread.
+    static REGION: Cell<usize> = const { Cell::new(0) };
+}
 
 #[inline(never)]
 fn paint<const N: usize>() {
@@ -24,17 +30,21 @@ fn paint<const N: usize>() {
     for x in b.iter_mut() {
         *x = black_box(PATTERN);
     }
+    REGION.with(|r| r.set(b.as_ptr() as usize));
     black_box(&mut b);
 }
 
+/// Reads the painted region back from a small frame. A frame as large as
+/// the region would itself overwrite it on targets whose stack probes store
+/// to each page, such as x86-64 Linux, where Windows' `__chkstk` only reads.
 #[inline(never)]
 fn scan<const N: usize>() -> usize {
-    let b = MaybeUninit::<[u64; N]>::uninit();
-    let p = b.as_ptr() as *const u64;
+    let p = REGION.with(Cell::get) as *const u64;
     let mut k = 0;
-    // SAFETY: the pointer covers this frame's own array. The words may be
-    // uninitialized from the language's point of view; the tool reads them
-    // only to compare against the pattern written by `paint`.
+    // SAFETY: `paint` filled these N words of this thread's stack, which
+    // stays mapped, and nothing has freed them. They lie below the current
+    // frame, which is small; the tool reads them only to compare against the
+    // pattern written by `paint`.
     while k < N && unsafe { p.add(k).read_volatile() } == PATTERN {
         k += 1;
     }

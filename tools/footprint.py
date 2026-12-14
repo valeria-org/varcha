@@ -42,7 +42,7 @@ def sections(llvm: Path, exe: Path) -> dict:
                          check=True, capture_output=True, text=True).stdout
     sizes = {}
     for line in out.splitlines():
-        m = re.match(r"^(\.\w+)\s+(\d+)\s", line)
+        m = re.match(r"^(\.[\w.]+)\s+(\d+)\s", line)
         if m:
             sizes[m.group(1)] = int(m.group(2))
     return sizes
