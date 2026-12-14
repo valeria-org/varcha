@@ -318,6 +318,8 @@ pub(super) fn validate(f: Form, p: Profile, mods: u64) -> Result<()> {
         || p.mode != 64 && (f.size == 8 || mods & REX2 != 0)
         || mods & REX2 != 0
             && (apx::reserved_rex2(f.op) || matches!(f.op, 0x120 | 0x122) && f.g == 1)
+        // The reader gives the long-mode LOCK alternate the REX.R form ID.
+        || matches!(f.op, 0x120 | 0x122) && f.g == 1 && p.mode == 64
     {
         return Err(Error::Invalid);
     }

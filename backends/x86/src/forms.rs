@@ -770,7 +770,8 @@ impl Form {
         {
             return Err(Error::Invalid);
         }
-        if mods & REX2 != 0 && (p.mode != 64 || apx::reserved_rex2(self.op)) {
+        // The reader keeps F3 90 with REX2 outside PAUSE, so never emit it.
+        if mods & REX2 != 0 && (p.mode != 64 || apx::reserved_rex2(self.op) || self.op == PAUSE) {
             return Err(Error::Invalid);
         }
         let compare = conditional::applies(self.op, self.g, mods);

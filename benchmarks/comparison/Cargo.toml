@@ -18,6 +18,7 @@ xop-check = ["map38-check", "iced/encoder"]
 knc-check = ["xop-check", "iced/mvex"]
 codeasm-check = ["knc-check", "varcha/asm", "iced/op_code_info"]
 truncation-check = ["varcha/encode"]
+opinfo-check = ["codeasm-check"]
 yaxpeax = ["dep:yaxpeax-x86", "dep:yaxpeax-arch"]
 
 [[bin]]
@@ -29,6 +30,11 @@ required-features = ["relax-check"]
 name = "check_codeasm"
 path = "src/bin/check_codeasm.rs"
 required-features = ["codeasm-check"]
+
+[[bin]]
+name = "check_opinfo"
+path = "src/bin/check_opinfo.rs"
+required-features = ["opinfo-check"]
 
 [[bin]]
 name = "check_prefixes"

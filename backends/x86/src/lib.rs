@@ -81,6 +81,14 @@ mod mmx;
 mod mpx;
 mod msr;
 pub use msr::{MSR_IMM, MsrOp, USER_MSR, msr_op};
+#[cfg(feature = "encode")]
+mod opinfo;
+#[cfg(feature = "encode")]
+pub use opinfo::{
+    Encoding, Field, Forms, InstructionString, MandatoryPrefix, OpCodeString, OpFlags, OpInfo,
+    OpcodeMap, OperandKind, OperandShape, RegisterClass, VectorLength, WBit, forms, op_info,
+    op_info_for, representative,
+};
 mod opmask;
 mod padlock;
 #[cfg(feature = "format")]

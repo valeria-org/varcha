@@ -14,8 +14,8 @@ pub const KNIGHTS_CORNER: Profile = Profile::new(Target::X86, 64)
     .with_extensions_hi(KNC);
 
 const BASE: u16 = 0xd00;
-const SSS: u64 = 7 << 40;
-const E: u64 = 1 << 43;
+pub(super) const SSS: u64 = 7 << 40;
+pub(super) const E: u64 = 1 << 43;
 pub(super) const BAD_FIELD: u64 = 1 << 44;
 pub(super) const MODS: u64 = SSS | E;
 
