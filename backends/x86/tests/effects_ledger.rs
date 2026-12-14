@@ -131,7 +131,7 @@ fn every_form_has_effects_or_an_explicit_unknown() {
     }
     eprintln!("{forms} forms, {complete} complete, [none, known, unknown] {totals:?}");
     eprintln!("gaps {gaps:?}");
-    assert_eq!(forms, 17_402);
+    assert_eq!(forms, 17_410);
 }
 
 #[test]

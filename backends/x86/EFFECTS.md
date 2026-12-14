@@ -26,16 +26,16 @@ Release gate A3 requires register, memory, stack, flag and x87/MXCSR effects for
 
 ## Totals
 
-The ledger lists 17,402 form IDs: 4,595, 4,594 and 8,213 in 16-, 32- and 64-bit mode, the union of the ten dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 15,966 forms have no unknown category.
+The ledger lists 17,410 form IDs: 4,595, 4,594 and 8,221 in 16-, 32- and 64-bit mode, the union of the ten dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 15,966 forms have no unknown category.
 
 | Category | None | Known | Unknown |
 |---|---:|---:|---:|
-| Registers | 674 | 16,375 | 353 |
-| Memory | 2,529 | 14,380 | 493 |
-| Stack | 17,082 | 185 | 135 |
-| Flags | 13,738 | 3,540 | 124 |
-| x87 | 16,267 | 1,109 | 26 |
-| MXCSR | 13,612 | 2,960 | 830 |
+| Registers | 674 | 16,383 | 353 |
+| Memory | 2,529 | 14,380 | 501 |
+| Stack | 17,090 | 185 | 135 |
+| Flags | 13,746 | 3,540 | 124 |
+| x87 | 16,275 | 1,109 | 26 |
+| MXCSR | 13,620 | 2,960 | 830 |
 
 ## Explicit unknowns
 
@@ -53,7 +53,7 @@ Counts are forms over all three modes. A form can have several unknown categorie
 | `enclave` | 24 | registers, memory, flags, stack | SGX ENCLS, ENCLU and ENCLV, PCONFIG, GETSEC and SKINIT leaf functions. |
 | `xstate` | 24 | registers | The XSAVE family: XCR0, IA32_XSS and EDX:EAX select components. `usage` lists every possible register conditionally. |
 | `shadow-stack` | 22 | registers, memory | SETSSBSY, CLRSSBSY, SAVEPREVSSP, RSTORSSP and INCSSP: the SSP and shadow-stack tokens. |
-| `tile` | 18 | memory | TILELOADD, TILESTORED and the transposed loads: rows follow the tile configuration and stride. |
+| `tile` | 26 | memory | TILELOADD, TILESTORED, the transposed loads and their APX-promoted forms: rows follow the tile configuration and stride. |
 | `snp` | 16 | memory | PSMASH, PVALIDATE, RMPADJUST, RMPUPDATE and RMPQUERY: RMP entries. |
 | `knc` | 16 | memory | Knights Corner VLOADUNPACK and VPACKSTORE halves crossing a 64-byte line. |
 | `interrupt` | 14 | registers, memory, stack, flags | INT n, INT3, INTO and INT1: gate type, stack switch and the flags the delivery clears. |

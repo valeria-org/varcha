@@ -394,27 +394,28 @@ const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
 };
 
 /// The effects of fast entry `e` on a packed record with `n` operands,
-/// at most three. `flow`, `pair`, operands 0 and 1, and `last`, the last
-/// operand, are read only for the rules that test them. Equals
-/// `fast::effects` on the expanded record.
+/// at most three. `flow`, `pair`, whether operands 0 and 1 are registers
+/// and the same register, and `last`, the last operand, are read only for
+/// the rules that test them. Equals `fast::effects` on the expanded record.
 #[inline(always)]
 pub(crate) fn effects<'a>(
     e: u8,
     code: u32,
     n: usize,
     flow: impl FnOnce() -> Flow,
-    pair: impl FnOnce() -> (Operand<'a>, Operand<'a>),
+    pair: impl FnOnce() -> (bool, bool),
     last: impl FnOnce() -> Option<Operand<'a>>,
     cl: Option<u8>,
 ) -> Effects {
     let mut id = (e & ID) as usize;
     let fix = RULES[id].fix;
     if fix == FIX_EQUAL || fix == FIX_REGISTERS {
-        let alternative = match pair() {
-            (Operand::Reg(a), Operand::Reg(b)) => fix == FIX_REGISTERS || a == b,
-            _ => false,
-        };
-        id += usize::from(alternative);
+        let (registers, equal) = pair();
+        id += usize::from(if fix == FIX_REGISTERS {
+            registers
+        } else {
+            equal
+        });
     }
     let t = &EFFECTS[id][n & 3];
     if fix == FIX_SHIFT {
@@ -483,22 +484,22 @@ pub fn analyze_inst(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
     // The templates hold up to three operands.
     let n = i.operand_count();
     if e == 0 || n > 3 {
-        return expanded(i, profile, cl);
+        return expanded(i, &profile, cl);
     }
-    effects(
-        e,
-        code,
-        n,
-        || i.flow(),
-        || (i.operand(0), i.operand(1)),
-        || last(i, n),
-        cl,
-    )
+    effects(e, code, n, || i.flow(), || registers(i), || last(i, n), cl)
+}
+
+/// Whether operands 0 and 1 are registers, and whether they are the same
+/// register, as `Operand::Reg` compares them.
+#[inline(always)]
+pub(crate) fn registers(i: &Inst) -> (bool, bool) {
+    let both = i.op_kind(0) == OpKind::Register && i.op_kind(1) == OpKind::Register;
+    (both, both && i.op_register(0) == i.op_register(1))
 }
 
 #[inline(never)]
-fn expanded(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
-    analyze(&i.to_instruction(profile, &[]), cl)
+fn expanded(i: &Inst, profile: &Profile, cl: Option<u8>) -> Effects {
+    analyze(&i.to_instruction(*profile, &[]), cl)
 }
 
 #[cfg(test)]

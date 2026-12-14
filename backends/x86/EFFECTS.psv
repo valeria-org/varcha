@@ -16576,9 +16576,17 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 64|c00185c6|knc|vgatherpf0hintdps|usage|-|-|-|-|-
 64|c00195c6|knc|vgatherpf0hintdpd|usage|-|-|-|-|-
 64|c0200049|default|ldtilecfg|usage|usage|-|-|-|-
+64|c020006e|default|t2rpntlvwz0|usage|?tile|-|-|-|-
+64|c020006f|default|t2rpntlvwz0t1|usage|?tile|-|-|-|-
+64|c02000f8|default|t2rpntlvwz0rs|usage|?tile|-|-|-|-
+64|c02000f9|default|t2rpntlvwz0rst1|usage|?tile|-|-|-|-
 64|c0200449|default|sttilecfg|usage|usage|-|-|-|-
 64|c020044a|default|tileloaddrst1|usage|?tile|-|-|-|-
 64|c020044b|default|tileloaddt1|usage|?tile|-|-|-|-
+64|c020046e|default|t2rpntlvwz1|usage|?tile|-|-|-|-
+64|c020046f|default|t2rpntlvwz1t1|usage|?tile|-|-|-|-
+64|c02004f8|default|t2rpntlvwz1rs|usage|?tile|-|-|-|-
+64|c02004f9|default|t2rpntlvwz1rst1|usage|?tile|-|-|-|-
 64|c020084b|default|tilestored|usage|?tile|-|-|-|-
 64|c0200c4a|default|tileloaddrs|usage|?tile|-|-|-|-
 64|c0200c4b|default|tileloadd|usage|?tile|-|-|-|-

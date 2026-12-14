@@ -36,24 +36,34 @@ pub fn usage_inst_with_stack(
     let code = i.code();
     let modifiers = i.modifiers();
     let e = rules::select(code, modifiers);
-    // The templates hold up to three operands.
+    // The templates hold up to three operands. A second memory operand,
+    // which only an edited record of these forms can hold, takes the
+    // general visit.
     let n = i.operand_count();
-    if e & USAGE == 0 || n > 3 {
-        return expanded(i, profile, stack_bits, &mut visit);
+    let kinds = [i.op_kind(0), i.op_kind(1), i.op_kind(2)];
+    if e & USAGE == 0 || n > 3 || kinds.contains(&OpKind::StringMemory) {
+        return expanded(i, &profile, stack_bits, &mut visit);
     }
     check(profile)?;
     if !matches!((profile.mode, stack_bits), (16 | 32, 16 | 32) | (64, 64)) {
         return Err(Error::Profile);
     }
-    // Operands past the count are `Operand::None` and have no uses.
-    let o0 = if n > 0 { i.operand(0) } else { Operand::None };
-    let o1 = if n > 1 { i.operand(1) } else { Operand::None };
-    let effects = rules::effects(
+    // Scalars, so that the summary is not assembled from a stored copy.
+    let Effects {
+        read,
+        written,
+        cleared,
+        set,
+        undefined,
+        reads,
+        writes,
+        ..
+    } = rules::effects(
         e,
         code,
         n,
         || i.flow(),
-        || (o0, o1),
+        || rules::registers(i),
         || rules::last(i, n),
         None,
     );
@@ -71,22 +81,15 @@ pub fn usage_inst_with_stack(
         },
     };
     let width = width_of(code);
-    let (reads, writes) = (effects.reads, effects.writes);
-    let mut sp = false;
-    if n > 0 {
-        sp = u.operand(0, o0, reads, writes, width)?;
-        if n > 1 {
-            sp |= u.operand(1, o1, reads, writes, width)?;
-            if n > 2 {
-                sp |= u.operand(2, i.operand(2), reads, writes, width)?;
-            }
-        }
-    }
+    // Operands past the count have no kind and no uses.
+    let mut sp = u.operand(i, 0, kinds[0], reads, writes, width)?;
+    sp |= u.operand(i, 1, kinds[1], reads, writes, width)?;
+    sp |= u.operand(i, 2, kinds[2], reads, writes, width)?;
     let mut stack_delta = Some(0);
     if sp {
         let pointer = R::gpr(4, stack_bits as u16)?;
         let g = ((code >> 10) & 15) as u8;
-        let ops = [o0, o1, i.operand(2)];
+        let ops = [i.operand(0), i.operand(1), i.operand(2)];
         stack_delta = explicit_delta(&ops[..n], code, g, stack_bits as u16, pointer);
         if stack_delta.is_none() {
             u.unknown |= UNKNOWN_STACK;
@@ -94,14 +97,24 @@ pub fn usage_inst_with_stack(
     }
     let rule = rules::rule_of(e);
     if rule.stack != STACK_NONE {
-        let bytes = u.stack(rule.stack == STACK_PUSH, &o0, width)?;
+        let bytes = u.stack(rule.stack == STACK_PUSH, i, width)?;
         stack_delta = stack_delta.map(|_| bytes);
     }
     if rule.implicit != IMPLICIT_NONE {
         u.implicit(rule.implicit, width)?;
     }
     Ok(UsageSummary {
-        effects,
+        effects: Effects {
+            read,
+            written,
+            cleared,
+            set,
+            undefined,
+            reads,
+            writes,
+            pop: None,
+            push: None,
+        },
         stack_delta,
         unknown: u.unknown,
     })
@@ -110,11 +123,11 @@ pub fn usage_inst_with_stack(
 #[inline(never)]
 fn expanded(
     i: &Inst,
-    profile: Profile,
+    profile: &Profile,
     stack_bits: u32,
     visit: &mut dyn FnMut(Usage),
 ) -> Result<UsageSummary> {
-    usage_with_stack(&i.to_instruction(profile, &[]), stack_bits, visit)
+    usage_with_stack(&i.to_instruction(*profile, &[]), stack_bits, visit)
 }
 
 /// `Register::index` with the general-purpose registers, IDs 1 to 128,
@@ -213,12 +226,16 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
     #[inline(always)]
     fn operand(
         &mut self,
+        i: &Inst,
         n: u8,
-        operand: Operand<'static>,
+        kind: OpKind,
         reads: u8,
         writes: u8,
         width: u16,
     ) -> Result<bool> {
+        if !matches!(kind, OpKind::Register | OpKind::Memory) {
+            return Ok(false);
+        }
         let write = writes & (1 << n) != 0;
         let mut access = Access::from_masks(reads & (1 << n) != 0, write);
         // CMOV r32 clears the high half even on a failed condition.
@@ -229,12 +246,22 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
         {
             access = Some(ConditionalWrite);
         }
-        match (operand, access) {
-            (Operand::Reg(id), Some(a)) => {
+        match (kind, access) {
+            (OpKind::Register, Some(a)) => {
+                let id = i.op_register(usize::from(n));
                 self.reg(R::from_id(id)?, a, UseRole::Operand, Some(n));
                 Ok(write && matches!(id, 5 | 37 | 69 | 101))
             }
-            (Operand::Mem(m), a) => {
+            (OpKind::Memory, a) => {
+                // The packed memory operand, as `Inst::operand` builds it.
+                let m = Memory {
+                    base: i.memory_base(),
+                    index: i.memory_index(),
+                    scale: i.memory_scale(),
+                    displacement: i.memory_displacement(),
+                    width: i.memory_width(),
+                    target: i.memory_target(),
+                };
                 self.address(m, a.unwrap_or(Address), n, width)?;
                 Ok(false)
             }
@@ -343,7 +370,7 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
 
     /// The push or pop of the rule. Returns the stack adjustment.
     #[inline(always)]
-    fn stack(&mut self, push: bool, first: &Operand<'static>, size: u16) -> Result<i64> {
+    fn stack(&mut self, push: bool, i: &Inst, size: u16) -> Result<i64> {
         let sp = R::gpr(4, self.stack_bits)?;
         // Rel32 CALL still pushes a 64-bit return address in long mode.
         let width = if self.op == 0xe8 && self.mode == 64 && size == 32 {
@@ -364,7 +391,7 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
             vsib_bits: 0,
         });
         let immediate = if self.op == 0xc2 {
-            let Operand::Imm(v) = *first else {
+            let Operand::Imm(v) = i.operand(0) else {
                 return Err(Error::Operand);
             };
             i64::from(u16::try_from(v).map_err(|_| Error::Operand)?)
