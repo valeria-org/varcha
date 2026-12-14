@@ -170,19 +170,22 @@ impl CompactDecoder {
                         usize::from(h.len),
                     ));
                 }
-                // Map 0F vector heads in this frame, so that their records
-                // are packed in registers and their lengths do not return
+                // Vector heads in this frame, so that their records are
+                // packed in registers and their lengths do not return
                 // through memory.
-                if vector_lead(w.bytes())
-                    && let Some(h) = self.vector(w.bytes())
-                {
-                    return Ok((h.fill(w.bytes(), ip), h.len()));
+                if vector_lead(w.bytes()) {
+                    if let Some(h) = self.vector(w.bytes()) {
+                        return Ok((h.fill(w.bytes(), ip), h.len()));
+                    }
+                    if let Some(h) = self.maps(w.bytes()) {
+                        return Ok((h.fill(w.bytes(), ip), h.len()));
+                    }
                 }
             } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
             }
         }
-        let inst = self.extended_inst(bytes, ip, final_input)?;
+        let inst = self.other_inst(bytes, ip, final_input)?;
         Ok((inst, inst.len()))
     }
 
@@ -208,25 +211,10 @@ impl CompactDecoder {
         maps::recognize(p, bytes.first_chunk()?)
     }
 
-    // The same readers as `decode` and `extended` after the plain and map
-    // 0F vector heads, which `decode_inst_len` reads in its own frame, each
-    // filling the record directly. Only the general reader's result is
-    // packed afterwards. The map 0F38 and 0F3A vector heads stay in this
-    // small frame; the other readers have their own.
-    #[inline(never)]
-    fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        // The result returns through memory like every other one here.
-        if self.profile.mode == 64
-            && let Some(w) = bytes.first_chunk()
-            && vector_lead(w)
-            && let Some(h) = self.maps(bytes)
-        {
-            return Ok(h.fill(w, ip));
-        }
-        self.other_inst(bytes, ip, final_input)
-    }
-
-    // Records outside the plain and vector heads.
+    // Records outside the plain and vector heads, which `decode_inst_len`
+    // reads in its own frame: the same readers as `decode` and `extended`,
+    // each filling the record directly. Only the general reader's result
+    // is packed afterwards.
     #[inline(never)]
     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
@@ -473,12 +461,16 @@ impl CompactDecoder {
         if let Some(h) = index::plain_full(p, bytes, final_input)? {
             return Ok(h.summary(p, ip, position));
         }
-        // Map 0F vector heads inline, as in `decode_inst_len`.
+        // Vector heads inline, as in `decode_inst_len`.
         if let Some(w) = bytes.first_chunk()
             && vector_lead(w)
-            && let Some(h) = self.vector(w)
         {
-            return Ok(h.summary(ip, position));
+            if let Some(h) = self.vector(w) {
+                return Ok(h.summary(ip, position));
+            }
+            if let Some(h) = self.maps(w) {
+                return Ok(h.summary(ip, position));
+            }
         }
         let mut error = Error::Invalid;
         self.long_brief(bytes, ip, position, final_input, &mut error)
@@ -511,8 +503,8 @@ impl CompactDecoder {
         Brief::of(self.other_summary(bytes, ip, position, final_input), error)
     }
 
-    // Complete long-mode windows outside the plain index and the map 0F
-    // vector heads, which `summary_at` reads inline.
+    // Complete long-mode windows outside the plain index and the vector
+    // heads, which `summary_at` reads inline.
     #[inline(always)]
     fn long_summary(
         &self,
@@ -522,11 +514,6 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<Summary> {
         if let Some(w) = bytes.first_chunk() {
-            if vector_lead(w)
-                && let Some(h) = self.maps(bytes)
-            {
-                return Ok(h.summary(ip, position));
-            }
             // As in `other_inst`.
             if w[0] == 0x66 && matches!(w[1], 0x66 | 0x2e | 0x0f) || w[0] == 0x2e {
                 if let Some((h, _, _)) = index::alignment_full(&self.profile, w) {
