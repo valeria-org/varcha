@@ -62,9 +62,32 @@ The table maps each field of iced's `FormatterOptions` (iced 1.21, `fmt_opts.rs`
 | none | `no_aliases` | off | | Varcha's GPR width and Fast predicate aliases |
 | none | `decimal_symbol_addends` | on, Fast off | | Symbol addends in decimal under the hexadecimal base, as `render` always did |
 
-iced's `FormatterOptionsProvider`, a callback that changes options per operand, has no counterpart. Symbol resolution and span classification are the shared `Printer` resolver and token roles, which `render_with` supports with every option.
+`format_with_provider` and `render_with_provider` are the counterpart of iced's `FormatterOptionsProvider`, a callback that changes options per operand. See [per-operand options](#per-operand-options). Symbol resolution and span classification are the shared `Printer` resolver and token roles, which `render_with` supports with every option.
 
 Memory sizes: `Always` keeps every width except forms whose operation fixes it, such as LEA, descriptor tables, AMX tiles and Key Locker handles. `Default` also omits the width when another explicit register operand has the same width, the form has no other source length and no broadcast applies. Shift and rotate counts in CL, and the sources of CRC32, PTWRITE, MOVZX and MOVSX, do not count. GNU as rejects `movzx bx, [rax]`, which could read a byte or a word. `Minimal` additionally omits it beside any vector or GPR register of at least 128 bits. `Never` keeps only broadcast keywords. For Fast, `Default` is Fast's compact rule and `Always` shows every width. GAS ignores this setting.
+
+### Per-operand options
+
+`format_with_provider(i, f, provider, out)` and `render_with_provider(i, f, provider, printer)` list `i` with the options `f` and ask an `OperandOptionsProvider` for the options of each operand that is not a register, just before the operand is written. The provider receives the record, the operand's slot in `i.operands()` and an `OperandOptions` that starts from `f`. The slot is the one that tokens report, also where GAS reverses the operands. Changes apply to that operand only. Any closure `FnMut(&Instruction, usize, &mut OperandOptions)` is a provider. Both functions take a `&mut dyn OperandOptionsProvider`, allocate nothing and need no `std`. A packed record lists through `Inst::to_instruction`. The bindings have no counterpart, as for the other Rust callbacks (see [PARITY.md](../../bindings/PARITY.md#formatting)).
+
+| iced 1.21 | `OperandOptions` field | Notes |
+|---|---|---|
+| `NumberFormattingOptions::number_base` | `number_base` | |
+| `prefix`, `suffix`, `digit_group_size` | `hex`, `decimal`, `octal`, `binary` | iced carries the affixes of the selected base only, so an iced provider that changes the base must set them too. Varcha keeps the affixes of every base. |
+| `digit_separator`, `uppercase_hex`, `small_hex_numbers_in_decimal`, `add_leading_zero_to_hex_numbers` | same names | |
+| `leading_zeros` | `leading_zeros` for immediates, `branch_leading_zeros` for branch targets | iced fills its one field from either option by operand kind. |
+| `signed_number` | `immediates` for immediates, `signed_memory_displacements` for displacements | `immediates` also offers `Natural`. |
+| `displacement_leading_zeros` | `displacement_leading_zeros` | |
+| `FormatterOperandOptions::memory_size_options` | `memory_size` | |
+| `FormatterOperandOptions::branch_size` | `show_branch_size` | iced writes the branch size before it asks the provider, so a change has no effect there. Varcha applies it. |
+| `FormatterOperandOptions::rip_relative_addresses` | `rip_relative_addresses` | iced's formatters read the global option. Varcha applies the operand's. |
+| none | `decimal_symbol_addends` | Varcha's own option |
+
+Fast takes a provider as well. Varcha's Fast is a syntax of the same listing body, through which every non-default Fast option already lists, and number options apply to its operands as to the others. A listing with a provider never takes the minimal Fast path that [gate C4](../../benchmarks/c4/README.md) times. iced's `FastFormatter` has no provider because it is a separate formatter with few options, so Fast has no iced reference here.
+
+The provider costs nothing when it is not used. The listing body takes the hook as a type parameter, and the existing entry points pass a unit type whose hook is the constant `false`, which the compiler removes. The two provider functions write through a sink type of their own, so their copy of the body shares no generic function with the existing paths, and they take a trait object rather than a type parameter, so that no private function becomes reachable from other crates. A first build without these two measures changed how the compiler inlined the default paths, and the C4 formatting jobs ran 149,000 to 283,000 fewer instructions. In the final layout the C4 benchmark binary, built with `CARGO_INCREMENTAL=0`, has the same text size as the build without the provider, and 1,837 of its 1,838 functions have the same machine code. The exception, `sign_extended_size`, which only `nasm_show_sign_extended_immediate_size` reaches, assigns two registers in another order and executes as many instructions. `perf stat -e cpu_core/instructions/u` on performance core 7 counted each of the ten formatting jobs (`format-*` and `format-*-inst`, one round of at least 200,000 instructions per stream) three times per build. The medians of the two builds differ by -548 to +1,970 user-mode instructions out of 1.3 to 2.6 billion, within the spread of repeated runs of one build (up to 2,689), and both match the build before the NASM changes of this round to the same noise.
+
+[The provider tests](tests/format_provider.rs) check in all six syntaxes that a provider that changes nothing lists as `format_with`, that a change to every operand lists as the same global option, for each of the 25 changes of every field, and that a change to one slot leaves the other operands alone. [`format_provider`](../../benchmarks/c4/src/bin/format_provider.rs) compares with iced's providers. It takes 131,320 instructions that both engines decode in full: 10,999 rows of iced's formatter fixtures without decoder options in 16, 32 and 64 bits, 65,543 distinct stream instructions and the 64-bit XED inputs. Varcha starts from the settings that `check_format --iced-settings` maps and iced from its fixture factories. Fifteen cases change one option each: every base, the hexadecimal suffix with and without the leading zero, digit separators, the hexadecimal case, small numbers in hexadecimal, leading zeros on and off, unsigned numbers, displacement leading zeros and three memory size settings. Each applies to every operand and to slots 0 to 3 in Intel, MASM, NASM and GAS. Where both engines agree on the default and on the global listing of a case, they agree on all 33,212,725 provider listings, 4,538,593 of which differ from the default listing. In all five syntaxes and for three more cases that iced does not apply per operand (branch size, RIP-relative addresses and `Immediates::Natural`), a provider that changes nothing reproduces `format_with`, a change to every operand reproduces the global option, and on an instruction with one operand that is not a register, a change to its slot gives the global listing and a change to any other slot the default one.
 
 ### Option reassembly
 
@@ -256,7 +279,8 @@ Run the comparison from the repository root with a sibling iced checkout. The Py
 ```sh
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter --iced-settings
-cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options
+cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options --test format_provider
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_provider -- target/inputs ../iced/src/UnitTests/Intel/Formatter [--xed target/xed-inventory/inputs.tsv]
 cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--gnu-as path/to/as --llvm-bin C:/LLVM21/bin] [--nasm path/to/nasm] [--xed target/xed-inventory/inputs.tsv]
 cargo test --frozen -p varcha-x86 --all-features --test evex_inventory -- --ignored
 python -m unittest discover -s bindings/python/tests -p test_x86_masm.py

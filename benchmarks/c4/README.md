@@ -533,7 +533,11 @@ target\c4-bench\release\format_equal.exe target\inputs target\xed-inventory\inpu
 target\c4-bench\release\format_equal.exe target\inputs target\xed-inventory\inputs.tsv target\fmt-new target\fmt-base
 ```
 
-[`format_reassemble`](src/bin/format_reassemble.rs) assembles option listings with LLVM MC and ML64. See [the x86 formatting guide](../../backends/x86/FORMAT.md#options). [`fmt_probe`](src/bin/fmt_probe.rs) prints every style for hexadecimal inputs.
+[`format_reassemble`](src/bin/format_reassemble.rs) assembles option listings with LLVM MC, ML64, GNU as and NASM. See [the x86 formatting guide](../../backends/x86/FORMAT.md#options). [`format_provider`](src/bin/format_provider.rs) compares per-operand options with iced's `FormatterOptionsProvider` on iced's formatter fixtures, the streams and optionally the XED inputs, and exits with an error on any difference. See [per-operand options](../../backends/x86/FORMAT.md#per-operand-options). [`fmt_probe`](src/bin/fmt_probe.rs) prints every style for hexadecimal inputs.
+
+```sh
+target/c4-bench/release/format_provider target/inputs ../iced/src/UnitTests/Intel/Formatter --xed target/xed-inventory/inputs.tsv
+```
 
 ## Instruction information
 

@@ -3,7 +3,7 @@
 //! of `FormatOptions::new` reproduce the plain `format` text of each
 //! syntax. See FORMAT.md for the mapping and the assembler checks.
 use varcha_core::{
-    Syntax,
+    Instruction, Syntax,
     printing::{Options, Radix},
 };
 
@@ -415,5 +415,140 @@ impl<'a> FormatOptions<'a> {
             }
         }
         f
+    }
+}
+
+/// The options of one operand, which an [`OperandOptionsProvider`] can
+/// change before the operand is written.
+///
+/// Each field has the name and meaning of the [`FormatOptions`] field it
+/// starts from. They are the per-operand options of iced's
+/// `FormatterOptionsProvider`: its `NumberFormattingOptions` and the
+/// memory-size, branch-size and RIP-relative choices of its
+/// `FormatterOperandOptions`. Where iced has one prefix and suffix for the
+/// selected base, this struct keeps the affixes of every base, so a
+/// changed `number_base` takes its own spelling. Where iced has one
+/// `leading_zeros` and one `signed_number`, the struct keeps the fields
+/// for immediates, branch targets and displacements apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperandOptions<'a> {
+    /// Base of the operand's numbers.
+    pub number_base: NumberBase,
+    /// Hexadecimal spelling.
+    pub hex: Affixes<'a>,
+    /// Decimal spelling.
+    pub decimal: Affixes<'a>,
+    /// Octal spelling.
+    pub octal: Affixes<'a>,
+    /// Binary spelling.
+    pub binary: Affixes<'a>,
+    /// Text inserted between digit groups. Empty disables grouping.
+    pub digit_separator: &'a str,
+    /// Upper-case hexadecimal digits.
+    pub uppercase_hex: bool,
+    /// Values from 0 to 9 use decimal when the base is hexadecimal.
+    pub small_hex_numbers_in_decimal: bool,
+    /// Prefix a zero when a hexadecimal number has no prefix and starts with a letter.
+    pub add_leading_zero_to_hex_numbers: bool,
+    /// Pad an immediate to its encoded width.
+    pub leading_zeros: bool,
+    /// Pad a branch target to the address width.
+    pub branch_leading_zeros: bool,
+    /// Sign of an immediate.
+    pub immediates: Immediates,
+    /// A negative displacement uses a minus sign. Otherwise it wraps at the address width.
+    pub signed_memory_displacements: bool,
+    /// Pad a displacement to its encoded width.
+    pub displacement_leading_zeros: bool,
+    /// Varcha: a symbol addend uses decimal under the hexadecimal base.
+    pub decimal_symbol_addends: bool,
+    /// When to spell the width of a memory operand.
+    pub memory_size: MemorySize,
+    /// Show `rip + displacement` instead of the target address.
+    pub rip_relative_addresses: bool,
+    /// Show `short` or `near` on a relative branch.
+    pub show_branch_size: bool,
+}
+
+impl<'a> OperandOptions<'a> {
+    /// The operand options that a listing with options `f` starts from.
+    pub const fn of(f: &FormatOptions<'a>) -> Self {
+        Self {
+            number_base: f.number_base,
+            hex: f.hex,
+            decimal: f.decimal,
+            octal: f.octal,
+            binary: f.binary,
+            digit_separator: f.digit_separator,
+            uppercase_hex: f.uppercase_hex,
+            small_hex_numbers_in_decimal: f.small_hex_numbers_in_decimal,
+            add_leading_zero_to_hex_numbers: f.add_leading_zero_to_hex_numbers,
+            leading_zeros: f.leading_zeros,
+            branch_leading_zeros: f.branch_leading_zeros,
+            immediates: f.immediates,
+            signed_memory_displacements: f.signed_memory_displacements,
+            displacement_leading_zeros: f.displacement_leading_zeros,
+            decimal_symbol_addends: f.decimal_symbol_addends,
+            memory_size: f.memory_size,
+            rip_relative_addresses: f.rip_relative_addresses,
+            show_branch_size: f.show_branch_size,
+        }
+    }
+
+    /// `f` with its per-operand fields replaced by these.
+    pub const fn apply_to(&self, mut f: FormatOptions<'a>) -> FormatOptions<'a> {
+        f.number_base = self.number_base;
+        f.hex = self.hex;
+        f.decimal = self.decimal;
+        f.octal = self.octal;
+        f.binary = self.binary;
+        f.digit_separator = self.digit_separator;
+        f.uppercase_hex = self.uppercase_hex;
+        f.small_hex_numbers_in_decimal = self.small_hex_numbers_in_decimal;
+        f.add_leading_zero_to_hex_numbers = self.add_leading_zero_to_hex_numbers;
+        f.leading_zeros = self.leading_zeros;
+        f.branch_leading_zeros = self.branch_leading_zeros;
+        f.immediates = self.immediates;
+        f.signed_memory_displacements = self.signed_memory_displacements;
+        f.displacement_leading_zeros = self.displacement_leading_zeros;
+        f.decimal_symbol_addends = self.decimal_symbol_addends;
+        f.memory_size = self.memory_size;
+        f.rip_relative_addresses = self.rip_relative_addresses;
+        f.show_branch_size = self.show_branch_size;
+        f
+    }
+}
+
+/// Changes the options of single operands, as iced's
+/// `FormatterOptionsProvider` does. See
+/// [`format_with_provider`](super::format_with_provider).
+///
+/// Closures that take `(&Instruction, usize, &mut OperandOptions)`
+/// implement it.
+pub trait OperandOptionsProvider<'a> {
+    /// Called once for each operand of `i` that is not a register, before
+    /// the listing writes it. `operand` is the slot in `i.operands()`,
+    /// which every syntax reports, even where it reorders operands.
+    /// `options` starts from the listing's options, and changes apply to
+    /// this operand only.
+    fn operand_options(
+        &mut self,
+        i: &Instruction<'_>,
+        operand: usize,
+        options: &mut OperandOptions<'a>,
+    );
+}
+
+impl<'a, F> OperandOptionsProvider<'a> for F
+where
+    F: FnMut(&Instruction<'_>, usize, &mut OperandOptions<'a>),
+{
+    fn operand_options(
+        &mut self,
+        i: &Instruction<'_>,
+        operand: usize,
+        options: &mut OperandOptions<'a>,
+    ) {
+        self(i, operand, options)
     }
 }
