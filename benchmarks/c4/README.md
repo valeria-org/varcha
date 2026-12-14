@@ -35,6 +35,8 @@ iced's formatters, encoder and instruction information take `iced::Instruction`,
 
 Varcha has no relocation entry point that takes pre-decoded records: `relocate` takes bytes and decodes them itself, and the layout engine works on general records. iced's `BlockEncoder` cannot start from bytes. The like-for-like task is therefore bytes in, relocated bytes out, with each engine's decoder in the timed call. The `relocate` row, which leaves iced's decoding untimed, stays in every table. Both rows share the same Varcha call.
 
+**Decision, 14 December 2026.** The user left the choice of the iced side to the maintainers. Gate C4 uses `relocate-bytes`. Timing iced's block encoder alone would compare a bytes-to-bytes call with half of a task, and adding a Varcha entry point that relocates pre-decoded records only to match iced's shape would add API surface no caller has asked for. The `relocate` row keeps showing the stricter comparison.
+
 ## Third round, 14 December 2026
 
 The second formatting round left Fast at 1.05–1.40× iced and GAS at 0.97–1.16×. Encoding was 1.40–1.52× and relocation 1.06–1.36×. A sampling profiler found the costs this time. It was a local scratch tool, not part of the repository: a thread that suspends the timed thread every millisecond, records its instruction pointer and maps the samples to inlined source lines with `llvm-symbolizer`. [`c4-probe`](src/bin/c4-probe.rs) times the pieces: `touch`, `mnemonic` and operand reads alone; single instructions of each operand shape repeated without misprediction (`single-fast`, `single-gas`, `single-intel`); and, with `VARCHA_PROBE_SORTED=1`, the backend stream sorted by form.
