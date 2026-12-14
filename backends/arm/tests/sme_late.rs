@@ -1,4 +1,4 @@
-//! Handwritten MC examples checked independently of the optional LLVM sweeps.
+//! Explicit MC examples checked independently of the optional LLVM sweeps.
 #[cfg(not(feature = "wip-arm32"))]
 include!("common/rejected_profiles.rs");
 
