@@ -33,6 +33,22 @@ const MEM: u32 = 5;
 const INDEX: u32 = 6;
 const MEM2: u32 = 7;
 
+/// Operand kinds and field positions for readers that assemble the packed
+/// words directly. Operand `n` has its kind at bit `3 * n` of `meta`.
+pub(crate) mod words {
+    pub(crate) const REG: u32 = super::REG;
+    pub(crate) const IMM: u32 = super::IMM;
+    pub(crate) const SIGNED: u32 = super::SIGNED;
+    pub(crate) const TARGET: u32 = super::TARGET;
+    pub(crate) const MEM: u32 = super::MEM;
+    pub(crate) const PCREL: u32 = super::PCREL;
+    /// Shifts of the base, index, log2 scale and memory width in `regs`.
+    pub(crate) const BASE: u32 = super::SLOT_BITS * super::BASE_SLOT;
+    pub(crate) const INDEX: u32 = super::SLOT_BITS * super::INDEX_SLOT;
+    pub(crate) const SCALE: u32 = super::SCALE_SHIFT;
+    pub(crate) const WIDTH: u32 = super::WIDTH_SHIFT;
+}
+
 const KIND_MASK: u32 = 7;
 const LEN_SHIFT: u32 = 15;
 const OFFSET_SHIFT: u32 = 19;
@@ -300,7 +316,7 @@ impl Inst {
         n
     }
 
-    fn memory(&self, next_ip: u64) -> Memory {
+    fn address(&self, next_ip: u64) -> Memory {
         let target = self.meta & PCREL != 0;
         Memory {
             base: self.slot(BASE_SLOT),
@@ -317,14 +333,25 @@ impl Inst {
         }
     }
 
-    /// Explicit operand `n`, or `Operand::None` past the last one.
+    /// Explicit operand `n`, or `Operand::None` past the last one. Reads
+    /// only that operand's fields.
     #[inline]
     pub fn operand(&self, n: usize) -> Operand<'static> {
-        if n < 5 {
-            self.operands()[n]
-        } else {
-            Operand::None
+        if n >= 5 {
+            return Operand::None;
         }
+        // Registers fill slots in operand order, and a second immediate
+        // follows the first.
+        let mut regs = 0;
+        let mut imms = 0;
+        for k in 0..n {
+            match self.kind(k) {
+                REG | INDEX | MEM2 => regs += 1,
+                IMM | SIGNED => imms += 1,
+                _ => {}
+            }
+        }
+        self.read(self.kind(n), regs, imms)
     }
 
     /// All explicit operands followed by `Operand::None`.
@@ -363,10 +390,10 @@ impl Inst {
                     }
                 }
                 TARGET => Operand::Target(self.disp),
-                MEM => Operand::Mem(self.memory(next_ip)),
+                MEM => Operand::Mem(self.address(next_ip)),
                 _ => {
                     regs += 1;
-                    let mut m = self.memory(next_ip);
+                    let mut m = self.address(next_ip);
                     m.base = self.slot(regs - 1);
                     m.index = 0;
                     m.displacement = 0;
@@ -376,6 +403,52 @@ impl Inst {
             };
         }
         out
+    }
+
+    /// The memory operand, if any. A string instruction's second memory
+    /// operand is `operand(1)`.
+    #[inline]
+    pub fn memory(&self) -> Option<Memory> {
+        (0..5)
+            .map(|n| self.kind(n))
+            .take_while(|k| *k != NONE)
+            .any(|k| k == MEM)
+            .then(|| self.address(self.next_ip()))
+    }
+
+    /// An operand of `kind`, after `regs` register slots and `imms`
+    /// immediates of earlier operands.
+    #[inline(always)]
+    fn read(&self, kind: u32, regs: u32, imms: u32) -> Operand<'static> {
+        match kind {
+            NONE => Operand::None,
+            REG => Operand::Reg(self.slot(regs)),
+            INDEX => Operand::Index(u32::from(self.slot(regs))),
+            IMM | SIGNED => {
+                let v = if imms != 0 {
+                    self.imm >> 32
+                } else if self.meta & IMM2 != 0 {
+                    self.imm & u64::from(u32::MAX)
+                } else {
+                    self.imm
+                };
+                if kind == IMM {
+                    Operand::Imm(v)
+                } else {
+                    Operand::Signed(v as i64)
+                }
+            }
+            TARGET => Operand::Target(self.disp),
+            MEM => Operand::Mem(self.address(self.next_ip())),
+            _ => {
+                let mut m = self.address(self.next_ip());
+                m.base = self.slot(regs);
+                m.index = 0;
+                m.displacement = 0;
+                m.target = None;
+                Operand::Mem(m)
+            }
+        }
     }
 
     /// Address following the encoding.
@@ -478,6 +551,21 @@ impl Packer {
         }
     }
 
+    /// A packer holding complete register, kind, displacement and
+    /// immediate words.
+    #[inline(always)]
+    pub(crate) const fn words(regs: u64, meta: u32, disp: u64, imm: u64) -> Self {
+        Self {
+            regs,
+            meta,
+            disp,
+            imm,
+            n: 0,
+            nreg: 0,
+            nimm: 0,
+        }
+    }
+
     #[inline(always)]
     fn kind(&mut self, k: u32) {
         self.meta |= k << (3 * self.n);
@@ -503,28 +591,12 @@ impl Packer {
         self.kind(if signed { SIGNED } else { IMM });
     }
 
+    /// A memory operand from its packed base, index, scale and width
+    /// bits. `disp` is the displacement, or the absolute target when
+    /// `pcrel` is set.
     #[inline(always)]
-    pub(crate) fn target(&mut self, t: u64) {
-        self.disp = t;
-        self.kind(TARGET);
-    }
-
-    /// `scale_log2` is 0 through 3. `disp` is the displacement, or the
-    /// absolute target when `pcrel` is set.
-    #[inline(always)]
-    pub(crate) fn mem(
-        &mut self,
-        base: u16,
-        index: u16,
-        scale_log2: u8,
-        disp: u64,
-        width: u16,
-        pcrel: bool,
-    ) {
-        self.regs |= u64::from(base) << (SLOT_BITS * BASE_SLOT)
-            | u64::from(index) << (SLOT_BITS * INDEX_SLOT)
-            | u64::from(scale_log2) << SCALE_SHIFT
-            | u64::from(width) << WIDTH_SHIFT;
+    pub(crate) fn mem_words(&mut self, mem: u64, disp: u64, pcrel: bool) {
+        self.regs |= mem;
         self.disp = disp;
         if pcrel {
             self.meta |= PCREL;

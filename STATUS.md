@@ -29,9 +29,9 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 
 | Gate | Requirement | Status | Current | Gap |
 |---|---|---|---|---|
-| C1 | x86 decode with all operands readable at or below iced and yaxpeax on every stream | Open | Compact record without operands 11.5–19.0 against iced 10.9–16.8 | Operand access is not in the measured loop. Vector and 16/32-bit streams trail iced. |
+| C1 | x86 decode with all operands readable at or below iced and yaxpeax on every stream | Open | [Packed record](benchmarks/inst/README.md#standing-after-this-work) through the `decode_inst_next` cursor: long mode 12.4–19.2 against iced 8.8–15.7, 16/32-bit 13.3–17.1 against 7.7–11.4, vector 29.9–59.0 against 12.8–14.0 | Long mode 1.14–1.41×, 16/32-bit 1.30–1.87× and vector 2.3–4.2× the faster engine. Vector recognition alone exceeds iced's whole decode. Reading operands as `Operand` values adds about 10 ns. |
 | C2 | Full editable x86 record at most 1.25× iced | Open | 85–93 | About 6–8× iced. The shared `Instruction` is 304 bytes and computes effects eagerly. |
-| C3 | Length scan at most 0.8× iced | Open | Summary 10.8–16.2 | About 1.0× iced. |
+| C3 | Length scan at most 0.8× iced | Open | [Summary](benchmarks/inst/README.md#standing-after-this-work) 9.0–27.8 | Held-out passes at 0.73× and backend measured 0.80–0.82×. Mixed and C++ are 0.94–1.05×, 16/32-bit 1.05–1.66× and vector 1.15–1.98×. |
 | C4 | Formatting, encoding, relocation and instruction info at or below iced and Zydis | Open | [C4 benchmark](benchmarks/c4/README.md) | Against iced: formatting 2.3–3.2× slower, fast formatting 7–9×, encoding 6.6–8.7×, instruction info about 5.7×, relocation about 5× after the quadratic layout fix. Zydis is not available on this host. |
 | C5 | A64 decode and formatting at or below LLVM, Capstone and fARM64 on every stream | Partial | [A64 native](benchmarks/arm/native/README.md) | Compact 14.2 against fARM64 20.2. LLVM leads the SIMD stream. |
 | C6 | C/C++ batch within 15% of Rust; C decode plus details at or below Zydis | Partial | [packed records](benchmarks/inst/README.md#c-interface) | `va_x86_decode` matches the Rust packed loop within measurement spread. C decode with header and operands takes 47.7–60.9 ns. Zydis took 51–58 on an earlier run. A same-host comparison needs the Zydis archives. |

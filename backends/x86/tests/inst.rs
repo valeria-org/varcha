@@ -24,6 +24,11 @@ fn compare(decoder: &CompactDecoder, stream: &[u8], ip: u64, last: bool) -> bool
                 let expected = i.operands.get(n).copied().unwrap_or(Operand::None);
                 assert_eq!(inst.operand(n), expected, "{stream:02x?} operand {n}");
             }
+            let memory = i.operands().iter().find_map(|o| match o {
+                Operand::Mem(m) => Some(*m),
+                _ => None,
+            });
+            assert_eq!(inst.memory(), memory, "{stream:02x?}");
             let view = decoder.decode(stream, ip, last).unwrap();
             assert_eq!(view.inst(), Ok(inst));
             true
@@ -145,4 +150,52 @@ fn edited_records_encode() {
     let back = decoder.decode_inst(&out[..n], 0x4000, true).unwrap();
     assert_eq!(back.operands(), inst.operands());
     assert_eq!(back.code(), inst.code());
+}
+
+#[test]
+fn cursor_advances_by_each_record() {
+    // Plain, prefixed, vector and general-reader forms, ending in a cut.
+    let stream: &[u8] = &[
+        0x48, 0x8b, 0x44, 0x24, 0x20, // mov rax, [rsp + 0x20]
+        0xf0, 0x01, 0x08, // lock add [rax], ecx
+        0xc5, 0xf8, 0x58, 0xc1, // vaddps xmm0, xmm0, xmm1
+        0x0f, 0xa2, // cpuid
+        0xe8, 0x00, 0x00, 0x00, 0x00, // call
+        0x66, 0x90, // xchg ax, ax
+        0x48, 0x8b, // cut
+    ];
+    for mode in [16, 32, 64] {
+        let p = Profile { mode, ..DEFAULT };
+        let decoder = CompactDecoder::new(p).unwrap();
+        let top = match mode {
+            16 => 0xffff,
+            32 => 0xffff_ffff,
+            _ => u64::MAX,
+        };
+        for last in [true, false] {
+            let (mut position, mut ip) = (0, top - 6);
+            loop {
+                let (at, at_ip) = (position, ip);
+                let expected = decoder.decode_inst(&stream[at..], at_ip, last);
+                let got = decoder.decode_inst_next(stream, &mut position, &mut ip, last);
+                assert_eq!(got, expected, "mode {mode} at {at}");
+                match got {
+                    Ok(inst) => {
+                        assert_eq!(position, at + inst.len());
+                        assert_eq!(ip, p.next_ip(at_ip, inst.len() as u64));
+                    }
+                    Err(_) => {
+                        assert_eq!((position, ip), (at, at_ip));
+                        break;
+                    }
+                }
+            }
+        }
+        let mut past = stream.len() + 1;
+        let mut ip = 0;
+        assert_eq!(
+            decoder.decode_inst_next(stream, &mut past, &mut ip, true),
+            Err(Error::Range)
+        );
+    }
 }

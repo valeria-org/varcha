@@ -95,7 +95,9 @@ const fn packed(raw: u16) -> Entry {
     }
 }
 
-static CACHE: [Entry; CAPACITY] = {
+// Constant rather than static tables: inlined readers in other crates
+// address a promoted copy directly instead of through an import slot.
+const CACHE: &[Entry; CAPACITY] = &{
     let mut keys = [MISS; CAPACITY];
     let mut base = PRIMARY;
     let mut raw = 0;
@@ -125,7 +127,7 @@ static CACHE: [Entry; CAPACITY] = {
 
 // Includes ModRM itself, an optional SIB and any displacement known
 // from ModRM alone. Only mod=00 with a SIB can add a further disp32.
-pub(super) static ADDRESS: [u8; 256] = {
+pub(super) const ADDRESS: &[u8; 256] = &{
     let mut table = [1; 256];
     let mut i = 0;
     while i < 0xc0 {
@@ -136,12 +138,96 @@ pub(super) static ADDRESS: [u8; 256] = {
     table
 };
 
+/// Up to sixteen input bytes. Every read masks its position, so no read
+/// needs a bounds check. A complete window (`FULL`) has at least sixteen
+/// bytes, which covers the longest instruction, and no read from it can be
+/// truncated. A short window copies its input into zero padding and checks
+/// the real length before reporting a field.
+#[derive(Clone, Copy)]
+pub(in crate::read) struct Window<'a, const FULL: bool> {
+    bytes: &'a [u8; 16],
+    len: usize,
+    last: bool,
+}
+
+impl<'a> Window<'a, true> {
+    #[inline(always)]
+    pub(in crate::read) const fn full(bytes: &'a [u8; 16], last: bool) -> Self {
+        Self {
+            bytes,
+            len: 16,
+            last,
+        }
+    }
+}
+
+impl<'a> Window<'a, false> {
+    /// Copy at most sixteen bytes of `bytes` into `buffer`.
+    #[inline(always)]
+    pub(in crate::read) fn short(buffer: &'a mut [u8; 16], bytes: &[u8], last: bool) -> Self {
+        let len = bytes.len().min(16);
+        buffer[..len].copy_from_slice(&bytes[..len]);
+        Self {
+            bytes: buffer,
+            len,
+            last,
+        }
+    }
+}
+
+impl<'a, const FULL: bool> Window<'a, FULL> {
+    #[inline(always)]
+    pub(in crate::read) const fn bytes(self) -> &'a [u8; 16] {
+        self.bytes
+    }
+    /// The byte at `i`, or zero past the end of a short input.
+    #[inline(always)]
+    pub(in crate::read) const fn at(self, i: usize) -> u8 {
+        self.bytes[i & 15]
+    }
+    #[inline(always)]
+    pub(in crate::read) const fn has(self, i: usize) -> bool {
+        FULL || i < self.len
+    }
+    #[inline(always)]
+    pub(in crate::read) fn get(self, i: usize) -> Option<u8> {
+        if self.has(i) { Some(self.at(i)) } else { None }
+    }
+    #[inline(always)]
+    pub(in crate::read) fn next(self, i: usize) -> Result<u8> {
+        if self.has(i) {
+            Ok(self.at(i))
+        } else {
+            Err(self.missing())
+        }
+    }
+    #[inline(always)]
+    const fn missing(self) -> Error {
+        if self.last {
+            Error::Truncated
+        } else {
+            Error::NeedMore(1)
+        }
+    }
+    /// As `varcha_core::require` for the first `end` bytes.
+    #[inline(always)]
+    pub(in crate::read) fn require(self, end: usize) -> Result<()> {
+        if FULL || end <= self.len {
+            Ok(())
+        } else if self.last {
+            Err(Error::Truncated)
+        } else {
+            Err(Error::NeedMore(end - self.len))
+        }
+    }
+}
+
 #[inline]
 fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
     let op = forms::key(key);
     let g = ((key >> 10) & 15) as u8;
     op < 0x200
-        && matches!(layout.slots(4)[0], Slot::Rm(_))
+        && layout.rm_first()
         && mr.is_some_and(|mr| *mr < 0xc0)
         && recipe(op, g, 0).is_some_and(|(name, _)| forms::lockable(name))
 }
@@ -197,7 +283,8 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     }
     let source = &bytes[1..];
     let strict = p.options & STRICT_ENCODING != 0;
-    let mut h = match recognize(p, source, last, |h, _, _| h) {
+    let mut buffer = [0; 16];
+    let mut h = match recognize(p, Window::short(&mut buffer, source, last), |h, _, _| h) {
         Ok(Some(h)) => h,
         // A strict reader can reject the prefix before reading all
         // operands. Preserve the general reader's error precedence.
@@ -214,19 +301,10 @@ pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<
     Ok(Some(h))
 }
 
-#[inline]
-fn next(bytes: &[u8], at: usize, last: bool) -> Result<u8> {
-    bytes.get(at).copied().ok_or(if last {
-        Error::Truncated
-    } else {
-        Error::NeedMore(1)
-    })
-}
-
 /// Return None only when the general reader must make the decision. For
 /// fully determined layouts, report an incomplete field at the first
 /// missing component, even if a later immediate is also absent.
-#[inline(always)]
+#[inline]
 pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
     if p.mode != 64 {
         return legacy::plain(p, bytes, last);
@@ -234,46 +312,67 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize(p, bytes, last, |h, _, _| h)
+    match bytes.first_chunk() {
+        Some(w) => recognize(p, Window::full(w, last), |h, _, _| h),
+        None => recognize(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
+    }
+}
+
+/// `plain` for 16- and 32-bit modes only.
+#[inline]
+pub(in crate::read) fn legacy_plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    debug_assert_ne!(p.mode, 64);
+    legacy::plain(p, bytes, last)
+}
+
+/// `plain` for a complete long-mode window. Returns None for other modes
+/// and shorter inputs, which the caller must pass to `plain` on a separate
+/// out-of-line path. Merging the two results would force this head through
+/// memory along with the out-of-line one.
+#[inline(always)]
+pub(in crate::read) fn plain_full(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    match bytes.first_chunk() {
+        Some(w) if p.mode == 64 => plain_with(p, Window::full(w, last), |h, _, _| h),
+        _ => Ok(None),
+    }
 }
 
 /// Long-mode plain recognition with a caller-selected result. The caller
-/// checks the mode. `finish` receives the head, the REX byte or zero and
-/// the ModRM byte or zero, so one-pass readers need not read them again.
+/// checks the mode. `finish` receives the head, the window, the REX byte or
+/// zero and the ModRM byte or zero, so one-pass readers need not read them
+/// again.
 #[inline(always)]
-pub(in crate::read) fn plain_with<T>(
+pub(in crate::read) fn plain_with<T, const FULL: bool>(
     p: &Profile,
-    bytes: &[u8],
-    last: bool,
+    w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
     debug_assert_eq!(p.mode, 64);
     if p.extensions_hi & KNC != 0 {
         return Ok(None);
     }
-    recognize(p, bytes, last, finish)
+    recognize(p, w, finish)
 }
 
 #[inline(always)]
-fn recognize<T>(
+fn recognize<T, const FULL: bool>(
     p: &Profile,
-    bytes: &[u8],
-    last: bool,
+    w: Window<'_, FULL>,
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
-    let first = next(bytes, 0, last)?;
+    let first = w.next(0)?;
     let os = first == 0x66;
     let mut at = usize::from(os);
-    let b = if os { next(bytes, at, last)? } else { first };
+    let b = if os { w.next(at)? } else { first };
     let rex = if b & 0xf0 == 0x40 { b } else { 0 };
     at += usize::from(rex != 0);
-    let primary = next(bytes, at, last)?;
+    let primary = w.next(at)?;
     let raw = if primary == 0x0f {
         if os {
             return Ok(None);
         }
         at += 1;
-        0x100 | usize::from(next(bytes, at, last)?)
+        0x100 | usize::from(w.next(at)?)
     } else {
         usize::from(primary)
     };
@@ -288,7 +387,7 @@ fn recognize<T>(
         if e.key == 0 {
             return Ok(None);
         }
-        let g = (next(bytes, end, last)? >> 3) & 7;
+        let g = (w.next(end)? >> 3) & 7;
         e = &CACHE[usize::from(e.key) + usize::from(g)];
     }
     let Some(layout) = e.layout else {
@@ -304,30 +403,27 @@ fn recognize<T>(
     // A missing ModRM contributes one required byte via ADDRESS[0].
     // Group forms already asked for a real ModRM above. The incomplete
     // path below handles missing SIBs before any displacement or tail.
-    let mr = bytes.get(end).copied().unwrap_or_default();
+    // Zero padding reads as a ModRM of zero and a SIB without a base.
+    let mr = w.at(end);
     if (raw == 0x8d) & (mr >= 0xc0) {
         return Ok(None);
     }
-    let no_base = mr & 0xc7 == 4 && bytes.get(end + 1).is_some_and(|sib| sib & 7 == 5);
+    let no_base = mr & 0xc7 == 4 && w.at(end + 1) & 7 == 5;
     let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
     end += if layout.modrm() { len } else { 0 };
     let variant = if rex & 8 != 0 { 1 } else { usize::from(os) * 2 };
     let width = e.widths[variant];
     let full = end + width.tail();
-    if full > bytes.len() {
-        if layout.modrm() && bytes.len() == at + 2 {
-            let mr = bytes[at + 1];
+    if !FULL && !w.has(full - 1) {
+        if layout.modrm() && !w.has(at + 2) && w.has(at + 1) {
+            let mr = w.at(at + 1);
             if mr & 7 == 4 && mr < 0xc0 {
                 // A missing SIB precedes even a fixed disp8 or disp32.
-                return Err(if last {
-                    Error::Truncated
-                } else {
-                    Error::NeedMore(1)
-                });
+                return Err(w.missing());
             }
         }
-        varcha_core::require(bytes, end, last)?;
-        varcha_core::require(bytes, full, last)?;
+        w.require(end)?;
+        w.require(full)?;
     }
     debug_assert!(full <= 15);
     let head = Head {
