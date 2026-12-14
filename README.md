@@ -1,6 +1,10 @@
 # Varcha
 
-A handwritten, multi-architecture Rust instruction toolkit. **Development preview.** API and form IDs are provisional. Read [coverage and limitations](STATUS.md) before selecting a backend.
+A handwritten, multi-architecture Rust instruction toolkit.
+
+> **Incomplete, work in progress.** Varcha has not been released. Several release gates are still open, among them decode speed against iced and yaxpeax, formatting and encoding speed, A64 decode speed and fuzzing against XED, and the Rust API is not frozen yet. [STATUS.md](STATUS.md) lists every gate with its status and evidence. No license has been chosen yet.
+
+Read [coverage and limitations](STATUS.md) before selecting a backend.
 
 Decode, examine, print, assemble and move instructions with one library. Choose [x86](backends/x86/README.md) for AMD64 and 16- or 32-bit code, [Arm](backends/arm/README.md) for AArch64, or both. The engine has no third-party dependencies, build scripts, instruction generators or required allocator. The Rust [facade](crates/disasm/) uses `#![no_std]`. It defaults to no enabled targets. Each backend is an independent first-party path crate. See the [backend contract](CONTRACT.md) for implementation rules.
 
