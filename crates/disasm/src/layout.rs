@@ -239,6 +239,11 @@ impl varcha_layout::Engine for Driver<'_> {
                 )
             })
     }
+    fn follows_data(&self, i: &Instruction<'_>) -> bool {
+        // RIP- and EIP-relative targets follow a moved instruction start,
+        // as in iced's block encoder.
+        i.profile.target == Target::X86
+    }
     #[cfg(feature = "x86")]
     fn moved_address(&self, i: &Instruction<'_>, operand: usize) -> Option<u64> {
         x86_moved_address(i, operand)

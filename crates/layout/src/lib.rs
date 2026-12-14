@@ -220,12 +220,18 @@ pub trait Engine {
     fn control_target(&self, i: &Instruction<'_>) -> bool {
         matches!(i.flow, Flow::Branch | Flow::Conditional | Flow::Call)
     }
+    /// Whether the PC-relative memory targets of a moved instruction follow
+    /// moved code: a target at a moved instruction start follows that
+    /// instruction and any other target stays, including one inside a
+    /// moved instruction. False keeps every PC-relative data target.
+    fn follows_data(&self, _i: &Instruction<'_>) -> bool {
+        false
+    }
     /// The absolute data address in memory operand `operand` of a moved
-    /// instruction, when relocation redirects it as it does a control
-    /// target: an address naming a moved instruction start follows that
-    /// instruction, one inside a moved instruction fails with `Context`
-    /// and any other stays. `None` keeps the operand as it is. Layout asks
-    /// only about memory without base, index or PC-relative target.
+    /// instruction, when relocation redirects it as [Engine::follows_data]
+    /// describes for PC-relative targets. `None` keeps the operand as it
+    /// is. Layout asks only about memory without base, index or
+    /// PC-relative target.
     fn moved_address(&self, _i: &Instruction<'_>, _operand: usize) -> Option<u64> {
         None
     }
@@ -350,20 +356,31 @@ fn floor(map: &[Mapping], target: u64, hint: usize) -> Option<usize> {
 /// appear in map order with increasing, disjoint addresses, which permits
 /// a search near the given hint. Entries without a source are skipped.
 fn resolve_in(map: &[Mapping], target: u64, sorted: Option<usize>) -> Result<u64> {
-    search(map, target, sorted, target, |_, point| point.ip)
+    search::<_, true>(map, target, sorted, target, |_, point| point.ip)
 }
 
 /// The search of [resolve_in]: `found` maps the entry whose source starts
 /// at `target`, and `outside` is the result when no source contains it.
-/// Inlined so that each use keeps the shape of a direct search.
+/// A `STRICT` search reports a target inside a moved instruction, or at a
+/// group member after the first, with `Context`, as a control transfer
+/// there cannot be preserved. Otherwise such a target is left outside, as
+/// data that stays at its old address. Inlined so that each use keeps the
+/// shape of a direct search.
 #[inline(always)]
-fn search<T>(
+fn search<T, const STRICT: bool>(
     map: &[Mapping],
     target: u64,
     sorted: Option<usize>,
     outside: T,
     found: impl Fn(usize, &Mapping) -> T,
 ) -> Result<T> {
+    let inside = |outside| {
+        if STRICT {
+            Err(Error::Context)
+        } else {
+            Ok(outside)
+        }
+    };
     if let Some(hint) = sorted {
         let Some(k) = floor(map, target, hint) else {
             return Ok(outside);
@@ -372,13 +389,13 @@ fn search<T>(
         let (old, len) = point.source.unwrap_or_default();
         if target == old {
             return if point.group_index != 0 {
-                Err(Error::Context)
+                inside(outside)
             } else {
                 Ok(found(k, &point))
             };
         }
         return if target - old < len as u64 {
-            Err(Error::Context)
+            inside(outside)
         } else {
             Ok(outside)
         };
@@ -387,12 +404,12 @@ fn search<T>(
         if let Some((old, len)) = point.source {
             if target == old {
                 if point.group_index != 0 {
-                    return Err(Error::Context);
+                    return inside(outside);
                 }
                 return Ok(found(k, point));
             }
             if target > old && target - old < len as u64 {
-                return Err(Error::Context);
+                return inside(outside);
             }
         }
     }
@@ -425,21 +442,38 @@ fn label_address(map: &[Mapping], symbols: &[Symbol], label: Label, mask: u64) -
     }
 }
 
-/// The new address of an address that relocation redirects.
+/// The new address of a control target that relocation redirects.
 fn moved(map: &[Mapping], target: u64, sorted: Option<usize>, mask: u64) -> Result<u64> {
     let new = resolve_in(map, target, sorted)?;
     if new <= mask {
         return Ok(new);
     }
-    beyond(map, target, sorted, mask)
+    beyond::<true>(map, target, sorted, mask)
+}
+
+/// The new address of a data address that relocation redirects: the moved
+/// place of the instruction starting there, or the address itself. Out of
+/// line, so that the branch path of [prepare_in] stays small.
+#[inline(never)]
+fn moved_data(map: &[Mapping], target: u64, sorted: Option<usize>, mask: u64) -> Result<u64> {
+    let new = search::<_, false>(map, target, sorted, target, |_, point| point.ip)?;
+    if new <= mask {
+        return Ok(new);
+    }
+    beyond::<false>(map, target, sorted, mask)
 }
 
 /// As [moved] for a narrow layout whose new address lies past the end of
 /// its address space: wrapped or lifted, as [wrapped] decides.
 #[cold]
 #[inline(never)]
-fn beyond(map: &[Mapping], target: u64, sorted: Option<usize>, mask: u64) -> Result<u64> {
-    search(map, target, sorted, target, |k, _| wrapped(map, k, mask))
+fn beyond<const STRICT: bool>(
+    map: &[Mapping],
+    target: u64,
+    sorted: Option<usize>,
+    mask: u64,
+) -> Result<u64> {
+    search::<_, STRICT>(map, target, sorted, target, |k, _| wrapped(map, k, mask))
 }
 
 /// Whether the engine redirects an absolute data address of moved `i`.
@@ -528,13 +562,18 @@ fn prepare_in<'a>(
     } else if m.source.is_some() {
         // An address materialized by ADR(P) or a PC-relative data load can
         // coincide with moved code by accident. Only explicit labels may
-        // redirect that data. The engine names any absolute data address
-        // that follows moved code.
-        if engine.control_target(&i) {
-            for operand in &mut i.operands {
-                if let Operand::Target(target) = operand {
-                    *target = moved(map, *target, sorted, mask)?
-                }
+        // redirect that data, unless the engine lets PC-relative targets or
+        // absolute data addresses follow moved instruction starts.
+        let control = engine.control_target(&i);
+        let data = engine.follows_data(&i);
+        for operand in &mut i.operands {
+            match operand {
+                Operand::Target(target) if control => *target = moved(map, *target, sorted, mask)?,
+                Operand::Mem(Memory {
+                    target: Some(target),
+                    ..
+                }) if data => *target = moved_data(map, *target, sorted, mask)?,
+                _ => (),
             }
         }
         if redirects {
@@ -559,7 +598,7 @@ fn follow_addresses(
             continue;
         }
         if let Some(address) = engine.moved_address(i, k) {
-            let new = moved(map, address, sorted, mask)?;
+            let new = moved_data(map, address, sorted, mask)?;
             if new != address {
                 engine.bind_address(i, k, new)?
             }
@@ -627,11 +666,19 @@ fn prepared<'s, 'a>(
     if options.branches.relax() && m.group_len == 0
         || m.widened
         || m.source.is_some()
-            && stored
-                .operands
-                .iter()
-                .any(|op| matches!(op, Operand::Target(_)))
-            && engine.control_target(stored)
+            && stored.operands.iter().any(|op| {
+                matches!(
+                    op,
+                    Operand::Target(_)
+                        | Operand::Mem(Memory {
+                            target: Some(_),
+                            ..
+                        })
+                )
+            })
+            // Without a moving operand of the kind found, prepare_in only
+            // copies the instruction.
+            && (engine.control_target(stored) || engine.follows_data(stored))
     {
         return prepare_in(engine, *s, m, map, options, sorted, false).map(Prepared::Edited);
     }
@@ -943,16 +990,16 @@ pub fn layout_with(
         {
             return Err(problem(owner.max(n), Error::Overlap));
         }
-        // As in prepare(), only implicit control targets and the absolute
-        // data addresses the engine redirects are translated. Other data
-        // references and explicit labels can legitimately name low addresses.
+        // As in prepare(), only implicit control targets must name an
+        // instruction start. Data that names the low bytes stays there, and
+        // explicit labels can legitimately name low addresses.
         for (n, s) in items(blocks) {
             if let Statement::Instruction(i) = s
                 && map[n].source.is_some()
-                && i.operands().iter().enumerate().any(|(k, op)| match op {
-                    Operand::Target(t) => *t < end && engine.control_target(i),
-                    _ => absolute_memory(op) && engine.moved_address(i, k).is_some_and(|a| a < end),
-                })
+                && engine.control_target(i)
+                && i.operands()
+                    .iter()
+                    .any(|op| matches!(op, Operand::Target(t) if *t < end))
             {
                 return Err(problem(n, Error::Context));
             }
