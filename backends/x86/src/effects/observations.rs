@@ -11,26 +11,40 @@ const LIBLISA: &str = "backends/x86/FLAGS.md";
 /// microcode guarantee. See backends/x86/FLAGS.md for the evidence limits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CpuProfile {
+    /// No model. Queries return the architectural rule and no observation.
     Architectural,
+    /// libLISA's Intel Core i9-13900 P-core target (`i9-13900-p.json`).
     Intel13900P,
+    /// libLISA's AMD Ryzen 7 7700X target (`amd-7700x.json`).
     Ryzen7700X,
+    /// libLISA's Intel Core i9-13900 E-core target (`i9-13900-e.json`).
     Intel13900E,
+    /// libLISA's AMD Ryzen 9 3900X target (`amd-3900x.json`).
     Ryzen3900X,
+    /// libLISA's Intel Xeon Silver 4110 target (`intel-xeon-silver-4110.json`).
     XeonSilver4110,
     /// Local 000906EC measurement with CPUID hypervisor bit set. Only the
     /// eight operand selections in coverage/x86-9600kf.md are modeled.
     Intel9600KFHypervisor,
 }
 
+/// The condition under which a [`Refinement`] applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Guard {
+    /// The refinement applies whenever the instruction executes successfully.
     Always,
-    NonzeroCl { mask: u8 },
+    /// The refinement applies only when the CL count, masked with `mask`, is
+    /// nonzero. Used when the query had no CL value.
+    NonzeroCl {
+        /// Mask applied to CL before the test.
+        mask: u8,
+    },
 }
 
 /// Optional concrete values. Missing inputs retain the corresponding symbolic rule.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FlagInputs {
+    /// Value of CL for shifts and rotates by CL.
     pub cl: Option<u8>,
     /// Incoming RFLAGS at architectural bit positions.
     pub prior: Option<u32>,
@@ -43,8 +57,11 @@ pub struct FlagInputs {
 /// For memory supply the little-endian value at the effective address.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OverflowXor {
+    /// Bits of operand zero that take part in the XOR.
     pub operand_mask: u64,
+    /// Whether the incoming CF takes part in the XOR.
     pub carry: bool,
+    /// The constant term: invert the result.
     pub invert: bool,
 }
 
@@ -52,9 +69,13 @@ pub struct OverflowXor {
 /// These apply only under the guard. Other unspecified bits remain unknown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Refinement {
+    /// The model the observation belongs to.
     pub profile: CpuProfile,
+    /// When the observation applies.
     pub guard: Guard,
+    /// Undefined flags observed as set, at RFLAGS bit positions.
     pub set: u32,
+    /// Undefined flags observed as cleared, at RFLAGS bit positions.
     pub cleared: u32,
     /// Use the corresponding incoming flag.
     pub from_prior: u32,
@@ -70,14 +91,19 @@ pub struct Refinement {
     /// a measured byte shift by eight. Zero means no such dependency.
     /// Use `with_operand` to resolve this independently of incoming CF.
     pub carry_operand_mask: u8,
+    /// Operand width of the observed form, in bits.
     pub width: u8,
     /// URL or path within the source archive describing the observation.
     pub source: &'static str,
 }
 
+/// The architectural flag effects and any model-specific refinement, as returned by
+/// [`flags_with`] and [`flags_for`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProfiledFlags {
+    /// The architectural rule, as [`flags`] returns it.
     pub architectural: FlagInfo,
+    /// A measured rule for undefined flags of this model and form, if one exists.
     pub observation: Option<Refinement>,
 }
 

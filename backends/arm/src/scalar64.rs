@@ -13,11 +13,14 @@ use varcha_core::Effects;
 /// complete LS64 register lists and registers hidden by RET or CMP.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
+    /// Registers read as 32-bit W views.
     pub w_read: u32,
+    /// Registers read as 64-bit X views.
     pub x_read: u32,
     /// Writing a W register also clears the upper half of the X register.
     /// The same rule applies to WSP and SP.
     pub w_written: u32,
+    /// Registers written as 64-bit X views, excluding the implicit link register.
     pub x_written: u32,
     /// The implicit X30 value for BL and BLR, including address wraparound.
     pub link: Option<u64>,
@@ -51,10 +54,12 @@ impl Info {
         Some(())
     }
 
+    /// Physical registers read through either view.
     pub const fn gpr_read(&self) -> u32 {
         self.w_read | self.x_read
     }
 
+    /// The implicit X30 write of BL and BLR, as a mask (bit 30), or zero.
     pub const fn implicit_x_written(&self) -> u32 {
         if self.link.is_some() { 1 << 30 } else { 0 }
     }

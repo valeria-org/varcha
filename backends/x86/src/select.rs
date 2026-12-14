@@ -4,64 +4,121 @@ use super::*;
 use construct::{Immediate, make};
 use forms::NONE;
 
+/// A scalar operation for [`select`]. Each variant names one instruction or one
+/// family of forms. Wrapped values choose the family member, the condition or
+/// the width. [`Mnemonic::named`] finds a variant from its name and
+/// [`mnemonics`] lists the canonical names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mnemonic {
     /// x87 stack, memory, control and WAIT operations.
     X87(X87Op),
+    /// AAD: ASCII adjust AX before division. The optional immediate is the number base.
     Aad,
+    /// AAM: ASCII adjust AX after multiplication. The optional immediate is the number base.
     Aam,
+    /// ARPL: adjust the requested privilege level of a segment selector.
     Arpl,
+    /// CLI: clear the interrupt flag.
     Cli,
+    /// CPUID: processor identification.
     Cpuid,
+    /// HLT: halt the processor.
     Hlt,
+    /// HRESET: history reset, with its immediate selecting the reset components.
     Hreset,
+    /// INT imm8: software interrupt with an explicit vector.
     Int,
+    /// INT3: the one-byte breakpoint (CC).
     Int3,
+    /// LDS: load a far pointer into DS and a general register.
     Lds,
+    /// LES: load a far pointer into ES and a general register.
     Les,
+    /// LFENCE: load fence.
     Lfence,
+    /// MFENCE: memory fence.
     Mfence,
+    /// MOVNTI: non-temporal store of a general register.
     Movnti,
+    /// RDTSC: read the time-stamp counter.
     Rdtsc,
+    /// SFENCE: store fence.
     Sfence,
+    /// STI: set the interrupt flag.
     Sti,
+    /// Cyrix dialect operations. See [`CyrixOp`].
     Cyrix(CyrixOp),
+    /// AMD 3DNow! and Cyrix reciprocal operations. See [`D3NowOp`].
     D3Now(D3NowOp),
+    /// FEMMS: fast exit from the MMX state (3DNow!).
     Femms,
+    /// VIA PadLock and Zhaoxin GMI operations. See [`PadLockOp`].
     PadLock(PadLockOp),
+    /// Intel Key Locker operations. See [`KeyLockerOp`].
     KeyLocker(KeyLockerOp),
+    /// Legacy 0F system instructions. See [`SystemOp`].
     System(SystemOp),
+    /// URDMSR: user-mode read of a model-specific register (USER_MSR).
     Urdmsr,
+    /// UWRMSR: user-mode write of a model-specific register (USER_MSR).
     Uwrmsr,
+    /// Selector, descriptor-table and machine status word forms. See [`DescriptorOp`].
     Descriptor(DescriptorOp),
+    /// Processor state, cache and random-number forms of 0F AE and 0F C7. See [`StateOp`].
     StateForm(StateOp),
+    /// Intel MPX bound operations. See [`MpxOp`].
     Mpx(MpxOp),
+    /// Opt-in historical interpretations of legacy opcodes. See [`HistoricalOp`].
     Historical(HistoricalOp),
     /// Alias requiring exactly one of LOADALL286 and LOADALL386.
     Loadall,
+    /// Zero-operand 0F 01 operations with fixed selector bytes. See [`Fixed01`].
     Fixed(Fixed01),
+    /// ENTER: create a stack frame. Takes the frame size and the nesting level.
     Enter,
+    /// XBEGIN: begin an RTM transaction with a fallback target.
     Xbegin,
+    /// XABORT: abort an RTM transaction with an 8-bit status code.
     Xabort,
+    /// XEND: commit an RTM transaction.
     Xend,
+    /// XTEST: test whether a transaction or HLE region is active.
     Xtest,
+    /// DAA: decimal adjust AL after addition.
     Daa,
+    /// DAS: decimal adjust AL after subtraction.
     Das,
+    /// AAA: ASCII adjust AL after addition.
     Aaa,
+    /// AAS: ASCII adjust AL after subtraction.
     Aas,
+    /// PUSHA: push all 16-bit general registers.
     Pusha,
+    /// PUSHAD: push all 32-bit general registers.
     Pushad,
+    /// POPA: pop all 16-bit general registers.
     Popa,
+    /// POPAD: pop all 32-bit general registers.
     Popad,
+    /// BOUND: check an array index against bounds in memory.
     Bound,
+    /// RETF: far return, optionally releasing an immediate number of stack bytes.
     Retf,
+    /// INTO: interrupt on overflow.
     Into,
+    /// IRET: interrupt return with the 16-bit operand size.
     Iret,
+    /// IRETD: interrupt return with the 32-bit operand size.
     Iretd,
+    /// IRETQ: interrupt return with the 64-bit operand size.
     Iretq,
+    /// XLATB: table lookup of AL through rBX.
     Xlatb,
+    /// IN: read from an I/O port.
     In,
+    /// OUT: write to an I/O port.
     Out,
+    /// INT1: the one-byte debug trap (F1), also called ICEBP.
     Int1,
     /// String operation and element width in bits.
     StringForm(StringOp, u8),
@@ -77,158 +134,306 @@ pub enum Mnemonic {
     SalR6,
     /// Group 3 TEST immediate with ModRM.reg = 1, including on the accumulator.
     TestR1,
+    /// ADD: integer addition.
     Add,
+    /// OR: bitwise inclusive or.
     Or,
+    /// ADC: addition with carry.
     Adc,
+    /// SBB: subtraction with borrow.
     Sbb,
+    /// AND: bitwise and.
     And,
+    /// SUB: integer subtraction.
     Sub,
+    /// XOR: bitwise exclusive or.
     Xor,
+    /// CMP: compare by subtraction, writing only the flags.
     Cmp,
+    /// MOV: move between registers, memory and immediates, including the segment,
+    /// control, debug and test register forms.
     Mov,
+    /// MOVSX: move with sign extension.
     Movsx,
+    /// MOVZX: move with zero extension.
     Movzx,
+    /// MOVSXD: move a doubleword with sign extension.
     Movsxd,
+    /// LEA: load an effective address.
     Lea,
+    /// TEST: bitwise and, writing only the flags.
     Test,
+    /// XCHG: exchange two operands.
     Xchg,
+    /// XADD: exchange and add.
     Xadd,
+    /// CMPXCHG: compare with the accumulator and exchange.
     Cmpxchg,
+    /// CMPXCHG8B: compare and exchange 8 bytes in memory (CX8).
     Cmpxchg8b,
+    /// CMPXCHG16B: compare and exchange 16 bytes in memory (CX16, 64-bit mode).
     Cmpxchg16b,
+    /// SALC: set AL from the carry flag (opcode D6).
     Salc,
+    /// UDB: the undefined-instruction spelling of opcode D6, which SALC shares.
     Udb,
+    /// INC: increment by one.
     Inc,
+    /// DEC: decrement by one.
     Dec,
+    /// NOT: one's complement negation.
     Not,
+    /// NEG: two's complement negation.
     Neg,
+    /// MUL: unsigned multiplication.
     Mul,
+    /// IMUL: signed multiplication, in its one-, two- and three-operand forms.
     Imul,
+    /// IMULZU: APX immediate IMUL that zeroes the upper bits of the destination register.
     Imulzu,
+    /// SHLD: double-precision shift left.
     Shld,
+    /// SHRD: double-precision shift right.
     Shrd,
+    /// ADCX: unsigned addition with carry, using only CF (ADX).
     Adcx,
+    /// ADOX: unsigned addition with carry, using OF as the carry (ADX).
     Adox,
+    /// ANDN: bitwise and with the first source inverted (BMI1).
     Andn,
+    /// BEXTR: bit field extract (BMI1). TBM immediate BEXTR has its own XOP selector.
     Bextr,
+    /// BLSI: extract the lowest set bit (BMI1).
     Blsi,
+    /// BLSMSK: mask up to the lowest set bit (BMI1).
     Blsmsk,
+    /// BLSR: reset the lowest set bit (BMI1).
     Blsr,
+    /// BZHI: zero the high bits from a bit index (BMI2).
     Bzhi,
+    /// MULX: unsigned multiplication without affecting flags (BMI2).
     Mulx,
+    /// PDEP: parallel bit deposit (BMI2).
     Pdep,
+    /// PEXT: parallel bit extract (BMI2).
     Pext,
+    /// RORX: rotate right by an immediate without affecting flags (BMI2).
     Rorx,
+    /// SARX: arithmetic shift right without affecting flags (BMI2).
     Sarx,
+    /// SHLX: logical shift left without affecting flags (BMI2).
     Shlx,
+    /// SHRX: logical shift right without affecting flags (BMI2).
     Shrx,
+    /// KMOVB: move an 8-bit opmask.
     Kmovb,
+    /// KMOVW: move a 16-bit opmask.
     Kmovw,
+    /// KMOVD: move a 32-bit opmask.
     Kmovd,
+    /// KMOVQ: move a 64-bit opmask.
     Kmovq,
+    /// MOVBE: move with byte swap.
     Movbe,
+    /// CRC32: accumulate a CRC-32C checksum (SSE4.2).
     Crc32,
+    /// MOVRS: load with a read-shared hint.
     Movrs,
+    /// MOVDIRI: direct store of a doubleword or quadword.
     Movdiri,
+    /// AADD: atomic add to memory (RAO-INT).
     Aadd,
+    /// AAND: atomic and to memory (RAO-INT).
     Aand,
+    /// AXOR: atomic exclusive or to memory (RAO-INT).
     Axor,
+    /// AOR: atomic or to memory (RAO-INT).
     Aor,
+    /// MOVDIR64B: direct store of 64 bytes.
     Movdir64b,
+    /// ENQCMD: enqueue a command (user mode).
     Enqcmd,
+    /// ENQCMDS: enqueue a command (supervisor mode).
     Enqcmds,
+    /// INVPCID: invalidate process-context identifier mappings.
     Invpcid,
+    /// INVEPT: invalidate EPT-derived translations (VMX).
     Invept,
+    /// INVVPID: invalidate translations by VPID (VMX).
     Invvpid,
+    /// WRSSD: write a doubleword to the shadow stack (CET).
     Wrssd,
+    /// WRSSQ: write a quadword to the shadow stack (CET).
     Wrssq,
+    /// WRUSSD: write a doubleword to the user shadow stack (CET).
     Wrussd,
+    /// WRUSSQ: write a quadword to the user shadow stack (CET).
     Wrussq,
+    /// DIV: unsigned division.
     Div,
+    /// IDIV: signed division.
     Idiv,
+    /// ROL: rotate left.
     Rol,
+    /// ROR: rotate right.
     Ror,
+    /// RCL: rotate left through carry.
     Rcl,
+    /// RCR: rotate right through carry.
     Rcr,
+    /// SHL: shift left. The name `sal` also selects it.
     Shl,
+    /// SHR: logical shift right.
     Shr,
+    /// SAR: arithmetic shift right.
     Sar,
+    /// BT: bit test.
     Bt,
+    /// BTS: bit test and set.
     Bts,
+    /// BTR: bit test and reset.
     Btr,
+    /// BTC: bit test and complement.
     Btc,
+    /// BSF: bit scan forward.
     Bsf,
+    /// BSR: bit scan reverse.
     Bsr,
+    /// BSWAP: byte swap a register.
     Bswap,
+    /// POPCNT: population count.
     Popcnt,
+    /// TZCNT: count trailing zero bits (BMI1).
     Tzcnt,
+    /// LZCNT: count leading zero bits.
     Lzcnt,
+    /// PUSH: push a register, memory operand, immediate or segment register.
     Push,
+    /// POP: pop into a register, memory operand or segment register.
     Pop,
+    /// PUSHP: APX PUSH of a register with the balanced push/pop hint.
     Pushp,
+    /// POPP: APX POP of a register with the balanced push/pop hint.
     Popp,
+    /// PUSH2: APX push of two registers.
     Push2,
+    /// POP2: APX pop of two registers.
     Pop2,
+    /// PUSH2P: APX PUSH2 with the balanced push/pop hint.
     Push2p,
+    /// POP2P: APX POP2 with the balanced push/pop hint.
     Pop2p,
+    /// NOP: no operation, including the multi-byte 0F 1F form.
     Nop,
     /// Two-field 0F hint selected by its second opcode byte. The profile
     /// must leave this spelling reserved or explicitly force historical NOPs.
     ReservedNop(u8),
+    /// PREFETCH: the AMD 3DNow! prefetch, 0F 0D /0.
     Prefetch,
+    /// PREFETCHW: prefetch with intent to write, 0F 0D /1.
     Prefetchw,
+    /// PREFETCHWT1: prefetch with intent to write into the T1 level, 0F 0D /2.
     Prefetchwt1,
+    /// PREFETCHNTA: non-temporal prefetch, 0F 18 /0.
     Prefetchnta,
+    /// PREFETCHT0: prefetch into all cache levels, 0F 18 /1.
     Prefetcht0,
+    /// PREFETCHT1: prefetch into level 2 and higher, 0F 18 /2.
     Prefetcht1,
+    /// PREFETCHT2: prefetch into level 3 and higher, 0F 18 /3.
     Prefetcht2,
+    /// PREFETCHRST2: prefetch with a read-shared hint, 0F 18 /4.
     Prefetchrst2,
+    /// IBHF: indirect branch history fence, in the F3 REX.W 0F 1E F8 hint slot
+    /// selected by the [`IBHF`](crate::IBHF) profile bit.
     Ibhf,
+    /// PREFETCHIT0: instruction prefetch into all levels (PREFETCHI).
     Prefetchit0,
+    /// PREFETCHIT1: instruction prefetch into level 2 and higher (PREFETCHI).
     Prefetchit1,
+    /// CLDEMOTE: demote a cache line toward a more distant level.
     Cldemote,
+    /// RDSSPD: read the 32-bit shadow stack pointer (CET).
     Rdsspd,
+    /// RDSSPQ: read the 64-bit shadow stack pointer (CET).
     Rdsspq,
+    /// ENDBR32: end-branch marker for 32-bit indirect branch tracking (CET).
     Endbr32,
+    /// ENDBR64: end-branch marker for 64-bit indirect branch tracking (CET).
     Endbr64,
+    /// PAUSE: spin-loop hint (F3 90).
     Pause,
+    /// RET: near return, optionally releasing an immediate number of stack bytes.
     Ret,
+    /// LEAVE: release a stack frame created by ENTER.
     Leave,
+    /// JMP: near jump to a target, register or memory operand.
     Jmp,
     /// Far JMP. Use one packed immediate or a full-width memory pointer.
     JmpFar,
+    /// JMPABS: APX jump to a 64-bit absolute address.
     Jmpabs,
+    /// CALL: near call to a target, register or memory operand.
     Call,
     /// Far CALL. Use one packed immediate or a full-width memory pointer.
     CallFar,
+    /// LOOP: decrement the count register and jump if it is not zero.
     Loop,
+    /// LOOPE: LOOP that also requires ZF = 1. The name `loopz` also selects it.
     Loope,
+    /// LOOPNE: LOOP that also requires ZF = 0. The name `loopnz` also selects it.
     Loopne,
+    /// JCXZ: jump if CX is zero.
     Jcxz,
+    /// JECXZ: jump if ECX is zero.
     Jecxz,
+    /// JRCXZ: jump if RCX is zero.
     Jrcxz,
+    /// CLC: clear the carry flag.
     Clc,
+    /// STC: set the carry flag.
     Stc,
+    /// CMC: complement the carry flag.
     Cmc,
+    /// CLD: clear the direction flag.
     Cld,
+    /// STD: set the direction flag.
     Std,
+    /// LAHF: load the low status flags into AH.
     Lahf,
+    /// SAHF: store AH into the low status flags.
     Sahf,
+    /// PUSHF: push the flags register.
     Pushf,
+    /// POPF: pop the flags register.
     Popf,
+    /// CBW: sign-extend AL into AX.
     Cbw,
+    /// CWDE: sign-extend AX into EAX.
     Cwde,
+    /// CDQE: sign-extend EAX into RAX.
     Cdqe,
+    /// CWD: sign-extend AX into DX:AX.
     Cwd,
+    /// CDQ: sign-extend EAX into EDX:EAX.
     Cdq,
+    /// CQO: sign-extend RAX into RDX:RAX.
     Cqo,
+    /// Jcc: conditional jump on the given condition.
     Jcc(Condition),
+    /// SETcc: set a byte to one if the condition holds, zero otherwise.
     Setcc(Condition),
+    /// SETZUcc: APX SETcc that zeroes the upper bits of the destination register.
     Setzucc(Condition),
+    /// CMOVcc: conditional move.
     Cmovcc(Condition),
+    /// CFCMOVcc: APX conditional move that suppresses faults when the condition is false.
     Cfcmovcc(Condition),
+    /// CMPccXADD: compare with memory and add when the condition holds (CMPCCXADD).
     Cmpccxadd(Condition),
+    /// CCMPscc: APX conditional compare on a source condition.
     Ccmp(SourceCondition),
+    /// CTESTscc: APX conditional test on a source condition.
     Ctest(SourceCondition),
 }
 
@@ -634,6 +839,11 @@ impl Mnemonic {
             (other, ..) => other,
         })
     }
+    /// The selector for a name, compared without regard to ASCII case. Every
+    /// name listed by [`mnemonics`] is accepted, as are the condition synonyms
+    /// of Jcc, SETcc, CMOVcc and CMPccXADD (for example `jz` or `setnae`),
+    /// `loopz`, `loopnz`, `sal`, `fwait`, `loadall`, `pmulhrw_cyrix` and
+    /// `smint_0f7e`. Returns `Error::Unsupported` for any other name.
     pub fn named(text: &str) -> Result<Self> {
         if let Some(alias) = alias_condition(text) {
             return Ok(alias);
@@ -670,9 +880,11 @@ impl Mnemonic {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Modifiers(u32);
 impl Modifiers {
+    /// No options.
     pub const NONE: Self = Self(0);
     /// APX suppression of status-flag updates.
     pub const NF: Self = Self(1);
+    /// Emit the LOCK prefix. The form and operands must permit it.
     pub const LOCK: Self = Self(2);
     /// Prefer the full operand immediate over sign-extended short forms.
     /// On Group 2 rotates and shifts, emit the count byte even for count 1.
@@ -727,11 +939,16 @@ impl Modifiers {
     /// One segment override on memory, including string sources and XLAT. These flags
     /// exclude branch hints and the NOTRACK interpretation of DS.
     pub const ES: Self = Self(1 << 13);
+    /// CS segment override (2Eh) on memory.
     pub const CS: Self = Self(1 << 14);
+    /// SS segment override (36h) on memory.
     pub const SS: Self = Self(1 << 15);
     // Bit 16 belongs to the CCMP/CTEST default CF.
+    /// DS segment override (3Eh) on memory.
     pub const DS: Self = Self(1 << 17);
+    /// FS segment override (64h) on memory.
     pub const FS: Self = Self(1 << 18);
+    /// GS segment override (65h) on memory.
     pub const GS: Self = Self(1 << 19);
     /// Stack operand size for PUSH/POP, PUSHF/POPF and ENTER/LEAVE.
     /// This does not select the stack address size. A register or explicit
@@ -753,6 +970,10 @@ impl Modifiers {
         }
         Ok(Self(flags << 16))
     }
+    /// Options from their raw bits, as returned by [`Modifiers::bits`]. Returns
+    /// `Error::Operand` if more than one branch width, more than one segment
+    /// override or branch hint, or more than one stack width is set. Whether
+    /// each option applies to an operation is checked by [`select`].
     pub const fn from_bits(bits: u32) -> Result<Self> {
         // All 32 bits now have assignments. The selector checks whether
         // each requested option applies to the operation and its operands.
@@ -765,6 +986,7 @@ impl Modifiers {
             Err(Error::Operand)
         }
     }
+    /// The raw option bits. [`Modifiers::from_bits`] accepts them back.
     pub const fn bits(self) -> u32 {
         self.0
     }

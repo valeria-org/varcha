@@ -23,13 +23,21 @@ pub(super) fn contains(op: u16) -> bool {
 /// [`Fixed01::Wrmsrns`] for the older implicit forms.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MsrOp {
+    /// URDMSR: user-mode read of the MSR whose address is in a register or a 32-bit
+    /// immediate. Needs [`USER_MSR`].
     Urdmsr,
+    /// UWRMSR: user-mode write of the MSR whose address is in a register or a 32-bit
+    /// immediate. Needs [`USER_MSR`].
     Uwrmsr,
+    /// RDMSR with a 32-bit immediate MSR address and an explicit destination. Needs
+    /// [`MSR_IMM`].
     Rdmsr,
+    /// WRMSRNS with a 32-bit immediate MSR address and an explicit source. Needs [`MSR_IMM`].
     Wrmsrns,
 }
 
 impl MsrOp {
+    /// Canonical mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Urdmsr => "urdmsr",
@@ -39,10 +47,13 @@ impl MsrOp {
         }
     }
 
+    /// Whether the operation requires ring zero: true for RDMSR and WRMSRNS.
     pub const fn requires_ring0(self) -> bool {
         matches!(self, Self::Rdmsr | Self::Wrmsrns)
     }
 
+    /// Required bit in `Profile::extensions_hi`: [`MSR_IMM`] for the ring-zero forms and
+    /// [`USER_MSR`] otherwise.
     pub const fn extension(self) -> u64 {
         if self.requires_ring0() {
             MSR_IMM

@@ -140,21 +140,27 @@ pub(super) fn identify(w: u32) -> Option<Form> {
 }
 
 impl Form {
+    /// The form ID: the fixed encoding bits with operand fields cleared.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Lowercase mnemonic, for example `"autiasppc"` or `"ldraa"`.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Required bit in `Profile::options`: [`crate::PAUTH_LR`] for the FEAT_PAuth_LR forms,
+    /// otherwise [`crate::PAUTH`].
     pub const fn feature(self) -> u64 {
         match self.shape {
             SignPc | Triple | AuthReg | AuthLabel | ReturnReg | ReturnLabel => PAUTH_LR,
             _ => PAUTH,
         }
     }
+    /// Whether the form is LDRAA or LDRAB.
     pub const fn is_load(self) -> bool {
         matches!(self.shape, Load)
     }
+    /// Whether the form is the pre-indexed writeback variant of LDRAA or LDRAB.
     pub const fn writeback(self) -> bool {
         self.is_load() && self.code & 0x800 != 0
     }
@@ -162,6 +168,7 @@ impl Form {
     pub const fn has_label(self) -> bool {
         matches!(self.shape, AuthLabel | ReturnLabel)
     }
+    /// Number of explicit operands.
     pub const fn arity(self) -> usize {
         match self.shape {
             SignPc | Triple | Return | Exception => 0,
@@ -170,9 +177,12 @@ impl Form {
             Generic => 3,
         }
     }
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         identify(code).filter(|f| f.code == code)
     }
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;

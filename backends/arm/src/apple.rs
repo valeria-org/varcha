@@ -20,29 +20,53 @@ pub(crate) const fn matches(w: u32) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum AmxOp {
+    /// AMXLDX: load the X bank from memory.
     Ldx = 0,
+    /// AMXLDY: load the Y bank from memory.
     Ldy = 1,
+    /// AMXSTX: store the X bank to memory.
     Stx = 2,
+    /// AMXSTY: store the Y bank to memory.
     Sty = 3,
+    /// AMXLDZ: load a Z bank row from memory.
     Ldz = 4,
+    /// AMXSTZ: store a Z bank row to memory.
     Stz = 5,
+    /// AMXLDZI: load one half of an interleaved Z row pair.
     Ldzi = 6,
+    /// AMXSTZI: store one half of an interleaved Z row pair.
     Stzi = 7,
+    /// AMXEXTRX: move data from Y or Z into X or Y.
     Extrx = 8,
+    /// AMXEXTRY: move data from X or Z into X or Y.
     Extry = 9,
+    /// AMXFMA64: 64-bit floating-point multiply-add into Z.
     Fma64 = 10,
+    /// AMXFMS64: 64-bit floating-point multiply-subtract into Z.
     Fms64 = 11,
+    /// AMXFMA32: 32-bit floating-point multiply-add into Z.
     Fma32 = 12,
+    /// AMXFMS32: 32-bit floating-point multiply-subtract into Z.
     Fms32 = 13,
+    /// AMXMAC16: 16-bit integer multiply-accumulate into Z.
     Mac16 = 14,
+    /// AMXFMA16: 16-bit floating-point multiply-add into Z.
     Fma16 = 15,
+    /// AMXFMS16: 16-bit floating-point multiply-subtract into Z.
     Fms16 = 16,
+    /// AMXSET: immediate 0 of selector 17. Initializes all three banks. Has no register operand.
     Set = 17,
+    /// AMXVECINT: integer vector multiply-accumulate into Z.
     VecInt = 18,
+    /// AMXVECFP: floating-point vector multiply-accumulate into Z.
     VecFp = 19,
+    /// AMXMATINT: integer matrix (outer product) accumulate into Z.
     MatInt = 20,
+    /// AMXMATFP: floating-point matrix (outer product) accumulate into Z.
     MatFp = 21,
+    /// AMXGENLUT: table lookup or index generation over X and Y.
     GenLut = 22,
+    /// AMXCLR: immediate 1 of selector 17. Invalidates all three banks. Has no register operand.
     Clr = 23,
 }
 use AmxOp::*;
@@ -94,13 +118,17 @@ fn from_word(word: u32) -> Option<AmxOp> {
 
 /// Matrix bank masks, distinct from A64 X registers and NZCV.
 pub const BANK_X: u8 = 1;
+/// The Y bank bit in [`AmxEffects`] masks and [`Transfer::bank`].
 pub const BANK_Y: u8 = 2;
+/// The Z bank bit in [`AmxEffects`] masks and [`Transfer::bank`].
 pub const BANK_Z: u8 = 4;
 
 /// Direction of a memory transfer from the coprocessor's perspective.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
+    /// The coprocessor reads memory into a bank.
     Load,
+    /// The coprocessor writes a bank to memory.
     Store,
 }
 
@@ -109,18 +137,26 @@ pub enum Access {
 /// Set initializes all three banks and Clr invalidates them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AmxEffects {
+    /// Banks that supply input data, as a mask of [`BANK_X`], [`BANK_Y`] and [`BANK_Z`].
     pub reads: u8,
+    /// Banks that may be written, as a bank mask.
     pub writes: u8,
+    /// Banks whose contents become undefined, as a bank mask. Only Clr sets this.
     pub undefined: u8,
+    /// The memory direction of the eight load and store forms, or None.
     pub memory: Option<Access>,
 }
 
 /// A packed M1 AMX memory descriptor, decoded without accessing memory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Transfer {
+    /// Direction of the transfer.
     pub access: Access,
+    /// Byte address: the low 56 bits of the descriptor, preserved even when misaligned.
     pub address: u64,
+    /// Transfer size in bytes: 64, or 128 for a non-interleaved pair (descriptor bit 62).
     pub bytes: u8,
+    /// The single bank mask accessed by the transfer.
     pub bank: u8,
     /// First row, or the even row of an interleaved Z pair.
     pub first: u8,
@@ -140,10 +176,12 @@ impl AmxOp {
         }
     }
 
+    /// Lowercase vendor mnemonic, for example `"amxldx"`.
     pub const fn mnemonic(self) -> &'static str {
         FORMS[self as usize].1
     }
 
+    /// Whether the form carries an X register operand. False only for Set and Clr.
     pub const fn has_register(self) -> bool {
         !matches!(self, Set | Clr)
     }

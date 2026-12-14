@@ -3,47 +3,93 @@ use super::*;
 use FpView::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// An A64 crypto or CRC32 operation. The wrapped value is the A64 form ID: the fixed
+/// encoding bits with every register and immediate field zero.
 pub struct Op(u32);
+/// AESE: AES single round encryption. Requires [`crate::AES`].
 pub const AESE: Op = Op(0x4e28_4800);
+/// AESD: AES single round decryption. Requires [`crate::AES`].
 pub const AESD: Op = Op(0x4e28_5800);
+/// AESMC: AES mix columns. Requires [`crate::AES`].
 pub const AESMC: Op = Op(0x4e28_6800);
+/// AESIMC: AES inverse mix columns. Requires [`crate::AES`].
 pub const AESIMC: Op = Op(0x4e28_7800);
+/// PMULL with `1Q, 1D, 1D` operands: 64-bit polynomial multiply of the lower doublewords.
+/// Requires [`crate::PMULL`].
 pub const PMULL64: Op = Op(0x0ee0_e000);
+/// PMULL2 with `1Q, 2D, 2D` operands: 64-bit polynomial multiply of the upper doublewords.
+/// Requires [`crate::PMULL`].
 pub const PMULL2: Op = Op(0x4ee0_e000);
+/// SHA1C: SHA1 hash update, choose function. Requires [`crate::SHA1`].
 pub const SHA1C: Op = Op(0x5e00_0000);
+/// SHA1P: SHA1 hash update, parity function. Requires [`crate::SHA1`].
 pub const SHA1P: Op = Op(0x5e00_1000);
+/// SHA1M: SHA1 hash update, majority function. Requires [`crate::SHA1`].
 pub const SHA1M: Op = Op(0x5e00_2000);
+/// SHA1SU0: SHA1 schedule update 0. Requires [`crate::SHA1`].
 pub const SHA1SU0: Op = Op(0x5e00_3000);
+/// SHA1H: SHA1 fixed rotate. Requires [`crate::SHA1`].
 pub const SHA1H: Op = Op(0x5e28_0800);
+/// SHA1SU1: SHA1 schedule update 1. Requires [`crate::SHA1`].
 pub const SHA1SU1: Op = Op(0x5e28_1800);
+/// SHA256H: SHA256 hash update, part 1. Requires [`crate::SHA2`].
 pub const SHA256H: Op = Op(0x5e00_4000);
+/// SHA256H2: SHA256 hash update, part 2. Requires [`crate::SHA2`].
 pub const SHA256H2: Op = Op(0x5e00_5000);
+/// SHA256SU0: SHA256 schedule update 0. Requires [`crate::SHA2`].
 pub const SHA256SU0: Op = Op(0x5e28_2800);
+/// SHA256SU1: SHA256 schedule update 1. Requires [`crate::SHA2`].
 pub const SHA256SU1: Op = Op(0x5e00_6000);
+/// SHA512H: SHA512 hash update, part 1. Requires [`crate::SHA512`].
 pub const SHA512H: Op = Op(0xce60_8000);
+/// SHA512H2: SHA512 hash update, part 2. Requires [`crate::SHA512`].
 pub const SHA512H2: Op = Op(0xce60_8400);
+/// SHA512SU0: SHA512 schedule update 0. Requires [`crate::SHA512`].
 pub const SHA512SU0: Op = Op(0xcec0_8000);
+/// SHA512SU1: SHA512 schedule update 1. Requires [`crate::SHA512`].
 pub const SHA512SU1: Op = Op(0xce60_8800);
+/// EOR3: three-way exclusive OR of 16B vectors. Requires [`crate::SHA3`].
 pub const EOR3: Op = Op(0xce00_0000);
+/// BCAX: bit clear and exclusive OR of 16B vectors. Requires [`crate::SHA3`].
 pub const BCAX: Op = Op(0xce20_0000);
+/// RAX1: rotate and exclusive OR of 2D vectors. Requires [`crate::SHA3`].
 pub const RAX1: Op = Op(0xce60_8c00);
+/// XAR: exclusive OR and rotate of 2D vectors by a six-bit immediate.
+/// Requires [`crate::SHA3`].
 pub const XAR: Op = Op(0xce80_0000);
+/// SM3SS1: SM3 SS1 computation. Requires [`crate::SM3`].
 pub const SM3SS1: Op = Op(0xce40_0000);
+/// SM3TT1A: SM3 TT1A with a two-bit lane index. Requires [`crate::SM3`].
 pub const SM3TT1A: Op = Op(0xce40_8000);
+/// SM3TT1B: SM3 TT1B with a two-bit lane index. Requires [`crate::SM3`].
 pub const SM3TT1B: Op = Op(0xce40_8400);
+/// SM3TT2A: SM3 TT2A with a two-bit lane index. Requires [`crate::SM3`].
 pub const SM3TT2A: Op = Op(0xce40_8800);
+/// SM3TT2B: SM3 TT2B with a two-bit lane index. Requires [`crate::SM3`].
 pub const SM3TT2B: Op = Op(0xce40_8c00);
+/// SM3PARTW1: SM3 message expansion, part 1. Requires [`crate::SM3`].
 pub const SM3PARTW1: Op = Op(0xce60_c000);
+/// SM3PARTW2: SM3 message expansion, part 2. Requires [`crate::SM3`].
 pub const SM3PARTW2: Op = Op(0xce60_c400);
+/// SM4E: SM4 encryption rounds. Requires [`crate::SM4`].
 pub const SM4E: Op = Op(0xcec0_8400);
+/// SM4EKEY: SM4 key schedule. Requires [`crate::SM4`].
 pub const SM4EKEY: Op = Op(0xce60_c800);
+/// CRC32B: CRC-32 of a byte into a 32-bit accumulator. Requires [`crate::CRC32`].
 pub const CRC32B: Op = Op(0x1ac0_4000);
+/// CRC32H: CRC-32 of a halfword. Requires [`crate::CRC32`].
 pub const CRC32H: Op = Op(0x1ac0_4400);
+/// CRC32W: CRC-32 of a word. Requires [`crate::CRC32`].
 pub const CRC32W: Op = Op(0x1ac0_4800);
+/// CRC32X: CRC-32 of a doubleword from an X register. Requires [`crate::CRC32`].
 pub const CRC32X: Op = Op(0x9ac0_4c00);
+/// CRC32CB: CRC-32C (Castagnoli) of a byte. Requires [`crate::CRC32`].
 pub const CRC32CB: Op = Op(0x1ac0_5000);
+/// CRC32CH: CRC-32C of a halfword. Requires [`crate::CRC32`].
 pub const CRC32CH: Op = Op(0x1ac0_5400);
+/// CRC32CW: CRC-32C of a word. Requires [`crate::CRC32`].
 pub const CRC32CW: Op = Op(0x1ac0_5800);
+/// CRC32CX: CRC-32C of a doubleword from an X register. Requires [`crate::CRC32`].
 pub const CRC32CX: Op = Op(0x9ac0_5c00);
 
 const CRC: [Op; 8] = [
@@ -327,6 +373,7 @@ pub fn forms() -> impl Iterator<Item = Op> {
 }
 
 impl Op {
+    /// Lowercase A64 mnemonic, for example `"sha256h"` or `"crc32cx"`.
     pub fn name(self) -> &'static str {
         match vector_shape(self) {
             Some((name, _)) => name,

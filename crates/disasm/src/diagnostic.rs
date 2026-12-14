@@ -5,7 +5,10 @@ use super::*;
 /// The evidence has no recovery or skip semantics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Diagnostic<'a> {
+    /// The error and the checkpoint of the instruction that failed.
     pub fault: Fault,
+    /// A prefix of the remaining input that reproduces the error. Empty for
+    /// profile and alignment errors.
     pub evidence: &'a [u8],
 }
 

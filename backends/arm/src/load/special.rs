@@ -2,11 +2,20 @@
 use super::*;
 
 impl Op {
+    /// LD64B: single-copy atomic 64-byte load into eight consecutive X registers
+    /// (FEAT_LS64).
     pub const LD64B: Self = Self(0xf83f_d000);
+    /// ST64B: single-copy atomic 64-byte store from eight consecutive X registers
+    /// (FEAT_LS64).
     pub const ST64B: Self = Self(0xf83f_9000);
+    /// ST64BV: 64-byte store with a status result (FEAT_LS64_V).
     pub const ST64BV: Self = Self(0xf820_b000);
+    /// ST64BV0: 64-byte store with a status result, inserting ACCDATA_EL1 into the first
+    /// doubleword (FEAT_LS64_ACCDATA).
     pub const ST64BV0: Self = Self(0xf820_a000);
+    /// GCSSTR: store to the Guarded Control Stack (FEAT_GCS).
     pub const GCSSTR: Self = Self(0xd91f_0c00);
+    /// GCSSTTR: unprivileged store to the Guarded Control Stack (FEAT_GCS).
     pub const GCSSTTR: Self = Self(0xd91f_1c00);
 
     /// Minimum extension required to encode this operation. RPRFM is legal
@@ -28,6 +37,7 @@ impl Op {
             Self::LD64B | Self::ST64B | Self::ST64BV | Self::ST64BV0
         )
     }
+    /// Whether the form has a status register (Xs) as its first operand: ST64BV and ST64BV0.
     pub const fn status(self) -> bool {
         matches!(self, Self::ST64BV | Self::ST64BV0)
     }

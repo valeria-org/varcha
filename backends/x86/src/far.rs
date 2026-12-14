@@ -12,6 +12,7 @@ pub struct FarPointer {
 }
 
 impl FarPointer {
+    /// A pointer with a 16-bit offset (ptr16:16).
     pub const fn new16(selector: u16, offset: u16) -> Self {
         Self {
             selector,
@@ -20,6 +21,7 @@ impl FarPointer {
         }
     }
 
+    /// A pointer with a 32-bit offset (ptr16:32).
     pub const fn new32(selector: u16, offset: u32) -> Self {
         Self {
             selector,
@@ -28,14 +30,17 @@ impl FarPointer {
         }
     }
 
+    /// The 16-bit code segment selector.
     pub const fn selector(self) -> u16 {
         self.selector
     }
 
+    /// The offset within the segment, zero-extended to 32 bits.
     pub const fn offset(self) -> u32 {
         self.offset
     }
 
+    /// Width of the encoded offset in bits: 16 or 32.
     pub const fn offset_bits(self) -> u8 {
         self.offset_bits
     }

@@ -274,18 +274,26 @@ pub struct X87Condition {
     pub read: u16,
     /// Possible data- or exception-dependent outputs, excluding `cleared`.
     pub written: u16,
+    /// Bits the instruction always clears.
     pub cleared: u16,
+    /// Bits left undefined by the instruction.
     pub undefined: u16,
     /// Subset of `written` meaningful only on completion (output C2 clear).
     pub if_complete: u16,
+    /// What determines C1 when it is in `written`.
     pub c1: X87C1Source,
 }
 
 impl X87Condition {
+    /// Condition code C0, bit 8 of the x87 status word.
     pub const C0: u16 = 1 << 8;
+    /// Condition code C1, bit 9 of the x87 status word.
     pub const C1: u16 = 1 << 9;
+    /// Condition code C2, bit 10 of the x87 status word.
     pub const C2: u16 = 1 << 10;
+    /// Condition code C3, bit 14 of the x87 status word.
     pub const C3: u16 = 1 << 14;
+    /// All four condition-code bits: C0, C1, C2 and C3.
     pub const ALL: u16 = Self::C0 | Self::C1 | Self::C2 | Self::C3;
 }
 
@@ -377,14 +385,24 @@ pub fn x87_condition(i: &Instruction<'_>) -> Option<X87Condition> {
 /// Tag changes such as FFREE and exceptions are outside this model.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum X87StackEffect {
+    /// TOP is not changed.
     Unchanged,
+    /// One value is pushed: TOP is decremented before the load.
     Push,
+    /// FPTAN and FSINCOS push a second result, except for an out-of-range
+    /// argument, which leaves TOP unchanged.
     ConditionalPush,
+    /// One value is popped after the operation.
     Pop,
+    /// Two values are popped (FCOMPP and FUCOMPP).
     PopTwice,
+    /// FINCSTP adds one to TOP without changing tags.
     IncrementTop,
+    /// FDECSTP subtracts one from TOP without changing tags.
     DecrementTop,
+    /// FNINIT and FNSAVE reinitialize the FPU, which sets TOP to zero.
     Reset,
+    /// FRSTOR and FLDENV load TOP from the saved environment.
     Restore,
 }
 
@@ -444,103 +462,195 @@ fn stack_movement(name: &str) -> X87StackEffect {
 #[repr(u16)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum X87Op {
+    /// WAIT (9B): check for pending unmasked x87 exceptions.
     Wait = 0x9b00,
+    /// FADD: add ST(i) or a 32/64-bit real in memory to the destination.
     Fadd = 0xd8c0,
+    /// FMUL: multiply the destination by ST(i) or a 32/64-bit real in memory.
     Fmul = 0xd8c8,
+    /// FCOM: compare ST(0) with ST(i) or a 32/64-bit real in memory.
     Fcom = 0xd8d0,
+    /// FCOMP: compare like FCOM, then pop.
     Fcomp = 0xd8d8,
+    /// FSUB: subtract the source from the destination.
     Fsub = 0xd8e0,
+    /// FSUBR: subtract the destination from the source (reverse subtract).
     Fsubr = 0xd8e8,
+    /// FDIV: divide the destination by the source.
     Fdiv = 0xd8f0,
+    /// FDIVR: divide the source by the destination (reverse divide).
     Fdivr = 0xd8f8,
+    /// FLDENV: load the x87 environment from memory (14 or 28 bytes).
     Fldenv = 0xd920,
+    /// FLDCW: load the x87 control word from a 16-bit memory operand.
     Fldcw = 0xd928,
+    /// FNSTENV: store the x87 environment without checking for exceptions.
     Fnstenv = 0xd930,
+    /// FNSTCW: store the x87 control word without checking for exceptions.
     Fnstcw = 0xd938,
+    /// FLD: push ST(i) or a 32-, 64- or 80-bit real from memory.
     Fld = 0xd9c0,
+    /// FXCH: exchange ST(0) with ST(i).
     Fxch = 0xd9c8,
+    /// FNOP: x87 no operation (D9 D0).
     Fnop = 0xd9d0,
+    /// FSTPNCE: the undocumented D9 D8+i alias of FSTP ST(i).
     Fstpnce = 0xd9d8,
+    /// FCHS: negate ST(0).
     Fchs = 0xd9e0,
+    /// FABS: replace ST(0) with its absolute value.
     Fabs = 0xd9e1,
+    /// FTST: compare ST(0) with 0.0.
     Ftst = 0xd9e4,
+    /// FXAM: classify the value in ST(0).
     Fxam = 0xd9e5,
+    /// FLD1: push +1.0.
     Fld1 = 0xd9e8,
+    /// FLDL2T: push log2(10).
     Fldl2t = 0xd9e9,
+    /// FLDL2E: push log2(e).
     Fldl2e = 0xd9ea,
+    /// FLDPI: push pi.
     Fldpi = 0xd9eb,
+    /// FLDLG2: push log10(2).
     Fldlg2 = 0xd9ec,
+    /// FLDLN2: push ln(2).
     Fldln2 = 0xd9ed,
+    /// FLDZ: push +0.0.
     Fldz = 0xd9ee,
+    /// F2XM1: replace ST(0) with 2^ST(0) - 1.
     F2xm1 = 0xd9f0,
+    /// FYL2X: compute ST(1) * log2(ST(0)), store it in ST(1) and pop.
     Fyl2x = 0xd9f1,
+    /// FPTAN: partial tangent of ST(0), then push 1.0.
     Fptan = 0xd9f2,
+    /// FPATAN: partial arctangent of ST(1) / ST(0), store it in ST(1) and pop.
     Fpatan = 0xd9f3,
+    /// FXTRACT: split ST(0) into exponent and significand, pushing the significand.
     Fxtract = 0xd9f4,
+    /// FPREM1: IEEE partial remainder of ST(0) / ST(1).
     Fprem1 = 0xd9f5,
+    /// FDECSTP: decrement the TOP field of the status word.
     Fdecstp = 0xd9f6,
+    /// FINCSTP: increment the TOP field of the status word.
     Fincstp = 0xd9f7,
+    /// FPREM: partial remainder of ST(0) / ST(1) with truncating quotient.
     Fprem = 0xd9f8,
+    /// FYL2XP1: compute ST(1) * log2(ST(0) + 1), store it in ST(1) and pop.
     Fyl2xp1 = 0xd9f9,
+    /// FSQRT: square root of ST(0).
     Fsqrt = 0xd9fa,
+    /// FSINCOS: replace ST(0) with its sine, then push its cosine.
     Fsincos = 0xd9fb,
+    /// FRNDINT: round ST(0) to an integer using the current rounding mode.
     Frndint = 0xd9fc,
+    /// FSCALE: scale ST(0) by 2 to the power of the truncated ST(1).
     Fscale = 0xd9fd,
+    /// FSIN: sine of ST(0).
     Fsin = 0xd9fe,
+    /// FCOS: cosine of ST(0).
     Fcos = 0xd9ff,
+    /// FIADD: add a 16- or 32-bit integer in memory to ST(0).
     Fiadd = 0xda00,
+    /// FIMUL: multiply ST(0) by a 16- or 32-bit integer in memory.
     Fimul = 0xda08,
+    /// FICOM: compare ST(0) with a 16- or 32-bit integer in memory.
     Ficom = 0xda10,
+    /// FICOMP: compare like FICOM, then pop.
     Ficomp = 0xda18,
+    /// FISUB: subtract a 16- or 32-bit integer in memory from ST(0).
     Fisub = 0xda20,
+    /// FISUBR: subtract ST(0) from a 16- or 32-bit integer in memory.
     Fisubr = 0xda28,
+    /// FIDIV: divide ST(0) by a 16- or 32-bit integer in memory.
     Fidiv = 0xda30,
+    /// FIDIVR: divide a 16- or 32-bit integer in memory by ST(0).
     Fidivr = 0xda38,
+    /// FCMOVB: move ST(i) to ST(0) if below (CF = 1).
     Fcmovb = 0xdac0,
+    /// FCMOVE: move ST(i) to ST(0) if equal (ZF = 1).
     Fcmove = 0xdac8,
+    /// FCMOVBE: move ST(i) to ST(0) if below or equal (CF = 1 or ZF = 1).
     Fcmovbe = 0xdad0,
+    /// FCMOVU: move ST(i) to ST(0) if unordered (PF = 1).
     Fcmovu = 0xdad8,
+    /// FUCOMPP: unordered compare of ST(0) with ST(1), then pop twice.
     Fucompp = 0xdae9,
+    /// FILD: push a 16-, 32- or 64-bit integer from memory.
     Fild = 0xdb00,
+    /// FISTTP: store ST(0) as an integer with truncation, then pop (SSE3).
     Fisttp = 0xdb08,
+    /// FIST: store ST(0) as a 16- or 32-bit integer.
     Fist = 0xdb10,
+    /// FISTP: store ST(0) as a 16-, 32- or 64-bit integer, then pop.
     Fistp = 0xdb18,
+    /// FCMOVNB: move ST(i) to ST(0) if not below (CF = 0).
     Fcmovnb = 0xdbc0,
+    /// FCMOVNE: move ST(i) to ST(0) if not equal (ZF = 0).
     Fcmovne = 0xdbc8,
+    /// FCMOVNBE: move ST(i) to ST(0) if not below or equal (CF = 0 and ZF = 0).
     Fcmovnbe = 0xdbd0,
+    /// FCMOVNU: move ST(i) to ST(0) if not unordered (PF = 0).
     Fcmovnu = 0xdbd8,
+    /// FNENI: the 8087 enable-interrupts control (DB E0).
     Fneni = 0xdbe0,
+    /// FNDISI: the 8087 disable-interrupts control (DB E1).
     Fndisi = 0xdbe1,
+    /// FNCLEX: clear exception flags without checking for exceptions.
     Fnclex = 0xdbe2,
+    /// FNINIT: initialize the FPU without checking for exceptions.
     Fninit = 0xdbe3,
+    /// FNSETPM: the 80287 set-protected-mode control (DB E4).
     Fnsetpm = 0xdbe4,
     /// Reset the coprocessor's protected-mode indication on the 287XL.
     Frstpm = 0xdbe5,
+    /// FUCOMI: unordered compare of ST(0) with ST(i), setting ZF, PF and CF.
     Fucomi = 0xdbe8,
+    /// FCOMI: compare ST(0) with ST(i), setting ZF, PF and CF.
     Fcomi = 0xdbf0,
+    /// FRSTOR: restore the x87 state from memory (94 or 108 bytes).
     Frstor = 0xdd20,
+    /// FNSAVE: store the x87 state without checking for exceptions, then initialize.
     Fnsave = 0xdd30,
+    /// FFREE: tag ST(i) as empty.
     Ffree = 0xddc0,
+    /// FST: store ST(0) to ST(i) or a 32/64-bit real in memory.
     Fst = 0xddd0,
+    /// FSTP: store like FST, also to an 80-bit real in memory, then pop.
     Fstp = 0xddd8,
+    /// FUCOM: unordered compare of ST(0) with ST(i).
     Fucom = 0xdde0,
+    /// FUCOMP: unordered compare like FUCOM, then pop.
     Fucomp = 0xdde8,
+    /// FADDP: add ST(0) to ST(i), then pop.
     Faddp = 0xdec0,
+    /// FMULP: multiply ST(i) by ST(0), then pop.
     Fmulp = 0xdec8,
+    /// FCOMPP: compare ST(0) with ST(1), then pop twice.
     Fcompp = 0xded9,
+    /// FSUBRP: store ST(0) - ST(i) in ST(i), then pop (DE E0+i).
     Fsubrp = 0xdee0,
+    /// FSUBP: store ST(i) - ST(0) in ST(i), then pop (DE E8+i).
     Fsubp = 0xdee8,
+    /// FDIVRP: store ST(0) / ST(i) in ST(i), then pop (DE F0+i).
     Fdivrp = 0xdef0,
+    /// FDIVP: store ST(i) / ST(0) in ST(i), then pop (DE F8+i).
     Fdivp = 0xdef8,
+    /// FBLD: push an 80-bit packed BCD value from memory.
     Fbld = 0xdf20,
+    /// FBSTP: store ST(0) as 80-bit packed BCD, then pop.
     Fbstp = 0xdf30,
+    /// FFREEP: tag ST(i) as empty, then pop.
     Ffreep = 0xdfc0,
+    /// FNSTSW: store the status word in AX or memory without checking for exceptions.
     Fnstsw = 0xdfe0,
     /// Store the 387SL device word in AX.
     Fnstdw = 0xdfe1,
     /// Store the 387SL signature in AX.
     Fnstsg = 0xdfe2,
+    /// FUCOMIP: unordered compare like FUCOMI, then pop.
     Fucomip = 0xdfe8,
+    /// FCOMIP: compare like FCOMI, then pop.
     Fcomip = 0xdff0,
 }
 

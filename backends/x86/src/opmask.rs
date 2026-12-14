@@ -9,19 +9,31 @@ use forms::{Form, Slot};
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MaskOp {
+    /// KAND (VEX.0F 41): bitwise AND of two masks.
     And = 0x41,
+    /// KANDN (VEX.0F 42): bitwise AND of the inverted first source with the second.
     AndNot = 0x42,
+    /// KNOT (VEX.0F 44): bitwise NOT of a mask.
     Not = 0x44,
+    /// KOR (VEX.0F 45): bitwise OR of two masks.
     Or = 0x45,
+    /// KXNOR (VEX.0F 46): bitwise XNOR of two masks.
     Xnor = 0x46,
+    /// KXOR (VEX.0F 47): bitwise XOR of two masks.
     Xor = 0x47,
+    /// KADD (VEX.0F 4A): add two masks.
     Add = 0x4a,
+    /// KUNPCK (VEX.0F 4B): concatenate the low halves of two masks. There is no 8-bit
+    /// form.
     Unpack = 0x4b,
+    /// KORTEST (VEX.0F 98): OR two masks and set ZF and CF from the result.
     OrTest = 0x98,
+    /// KTEST (VEX.0F 99): AND and AND-NOT tests of two masks, setting ZF and CF.
     Test = 0x99,
 }
 
 impl MaskOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 10] = [
         Self::And,
         Self::AndNot,

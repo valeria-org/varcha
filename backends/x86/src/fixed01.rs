@@ -5,28 +5,53 @@ use forms::{Form, Slot};
 
 /// Supplementary system features in Profile::extensions_hi.
 pub const OSS: u64 = 1 << 1;
+/// Enables PCONFIG (0F 01 C5).
 pub const PCONFIG: u64 = 1 << 2;
+/// Enables MONITOR and MWAIT (0F 01 C8 and C9).
 pub const MONITOR: u64 = 1 << 3;
+/// Supervisor-mode access prevention: enables CLAC and STAC (0F 01 CA and CB).
 pub const SMAP: u64 = 1 << 4;
+/// Enables the SGX leaf instructions ENCLS and ENCLU (0F 01 CF and D7).
 pub const SGX1: u64 = 1 << 5;
+/// AMD secure virtual machine: enables VMRUN, VMMCALL, VMLOAD, VMSAVE, CLGI,
+/// INVLPGA, STGI and SKINIT. Without [`SEV_ES`], F2 and F3 before VMMCALL are
+/// ignored prefixes.
 pub const SVM: u64 = 1 << 6;
+/// Enables STGI and SKINIT (0F 01 DC and DE) without the rest of [`SVM`].
 pub const SKINIT: u64 = 1 << 7;
+/// Protection keys: enables RDPKRU and WRPKRU (0F 01 EE and EF).
 pub const PKU: u64 = 1 << 8;
+/// Enables RDTSCP (0F 01 F9).
 pub const RDTSCP: u64 = 1 << 9;
+/// Enables AMD MONITORX and MWAITX (0F 01 FA and FB).
 pub const MONITORX: u64 = 1 << 10;
+/// Enables AMD CLZERO (0F 01 FC).
 pub const CLZERO: u64 = 1 << 11;
+/// Enables AMD RDPRU (0F 01 FD).
 pub const RDPRU: u64 = 1 << 12;
+/// Enables AMD INVLPGB and TLBSYNC (0F 01 FE and FF).
 pub const INVLPGB: u64 = 1 << 13;
+/// AMD SEV-ES: enables VMGEXIT, F3 or F2 0F 01 D9.
 pub const SEV_ES: u64 = 1 << 14;
+/// AMD SEV-SNP: enables RMPUPDATE, RMPADJUST, PVALIDATE and PSMASH.
 pub const SEV_SNP: u64 = 1 << 15;
+/// Enables AMD RMPQUERY (F3 0F 01 FD).
 pub const RMPQUERY: u64 = 1 << 16;
+/// Enables AMD MCOMMIT (F3 0F 01 FA).
 pub const MCOMMIT: u64 = 1 << 17;
+/// Flexible return and event delivery: enables ERETS and ERETU (F2 and F3 0F 01 CA).
 pub const FRED: u64 = 1 << 18;
+/// Enables RDMSRLIST and WRMSRLIST (F2 and F3 0F 01 C6).
 pub const MSRLIST: u64 = 1 << 19;
+/// Enables WRMSRNS (0F 01 C6).
 pub const WRMSRNS: u64 = 1 << 20;
+/// Total storage encryption: enables PBNDKB (0F 01 C7).
 pub const TSE: u64 = 1 << 21;
+/// Trust domain extensions: enables TDCALL, SEAMRET, SEAMOPS and SEAMCALL.
 pub const TDX: u64 = 1 << 22;
+/// Enables SERIALIZE (0F 01 E8).
 pub const SERIALIZE: u64 = 1 << 23;
+/// TSX suspend load address tracking: enables XSUSLDTRK and XRESLDTRK.
 pub const TSXLDTRK: u64 = 1 << 24;
 pub(super) const EXTENSIONS: u64 = OSS
     | PCONFIG
@@ -56,8 +81,11 @@ pub(super) const EXTENSIONS: u64 = OSS
 /// User-interrupt state is distinct from RFLAGS.IF.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UifAccess {
+    /// TESTUI reads UIF.
     Read,
+    /// UIRET and STUI set UIF.
     Set,
+    /// CLUI clears UIF.
     Clear,
 }
 
@@ -66,70 +94,132 @@ pub enum UifAccess {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Fixed01 {
+    /// ENCLV (0F 01 C0): SGX virtualization leaf functions.
     Enclv,
+    /// VMCALL (0F 01 C1): call to the VM monitor.
     Vmcall,
+    /// VMLAUNCH (0F 01 C2): launch the virtual machine of the current VMCS.
     Vmlaunch,
+    /// VMRESUME (0F 01 C3): resume the virtual machine of the current VMCS.
     Vmresume,
+    /// VMXOFF (0F 01 C4): leave VMX operation.
     Vmxoff,
+    /// PCONFIG (0F 01 C5): platform configuration.
     Pconfig,
+    /// WRMSRNS (0F 01 C6): non-serializing write to the MSR selected by ECX.
     Wrmsrns,
+    /// RDMSRLIST (F2 0F 01 C6): read a list of MSRs.
     Rdmsrlist,
+    /// WRMSRLIST (F3 0F 01 C6): write a list of MSRs.
     Wrmsrlist,
+    /// PBNDKB (0F 01 C7): platform bind key to block.
     Pbndkb,
+    /// MONITOR (0F 01 C8): arm address monitoring at the implicit rAX address.
     Monitor,
+    /// MWAIT (0F 01 C9): wait for a monitored store or an event.
     Mwait,
+    /// CLAC (0F 01 CA): clear RFLAGS.AC.
     Clac,
+    /// ERETS (F2 0F 01 CA): FRED return to supervisor mode.
     Erets,
+    /// ERETU (F3 0F 01 CA): FRED return to user mode.
     Eretu,
+    /// STAC (0F 01 CB): set RFLAGS.AC.
     Stac,
+    /// TDCALL (66 0F 01 CC): call from a trust domain to the TDX module.
     Tdcall,
+    /// SEAMRET (66 0F 01 CD): return from the TDX module to the VMM.
     Seamret,
+    /// SEAMOPS (66 0F 01 CE): TDX module operations.
     Seamops,
+    /// ENCLS (0F 01 CF): SGX supervisor leaf functions.
     Encls,
+    /// SEAMCALL (66 0F 01 CF): call from the VMM to the TDX module.
     Seamcall,
+    /// XGETBV (0F 01 D0): read the extended control register selected by ECX.
     Xgetbv,
+    /// XSETBV (0F 01 D1): write the extended control register selected by ECX.
     Xsetbv,
+    /// VMFUNC (0F 01 D4): invoke the VM function selected by EAX.
     Vmfunc,
+    /// ENCLU (0F 01 D7): SGX user leaf functions.
     Enclu,
+    /// VMRUN (0F 01 D8): run the guest whose VMCB address is in rAX.
     Vmrun,
+    /// VMMCALL (0F 01 D9): call to the VM monitor.
     Vmmcall,
+    /// VMGEXIT (F3 0F 01 D9): SEV-ES guest exit to the hypervisor.
     Vmgexit,
+    /// VMGEXIT with the alternative F2 prefix (F2 0F 01 D9).
     VmgexitF2,
+    /// VMLOAD (0F 01 DA): load guest state from the VMCB at rAX.
     Vmload,
+    /// VMSAVE (0F 01 DB): save guest state to the VMCB at rAX.
     Vmsave,
+    /// STGI (0F 01 DC): set the global interrupt flag.
     Stgi,
+    /// CLGI (0F 01 DD): clear the global interrupt flag.
     Clgi,
+    /// SKINIT (0F 01 DE): secure init and jump with attestation.
     Skinit,
+    /// INVLPGA (0F 01 DF): invalidate a TLB entry in a specified ASID.
     Invlpga,
+    /// SERIALIZE (0F 01 E8): serialize instruction execution.
     Serialize,
+    /// XSUSLDTRK (F2 0F 01 E8): suspend tracking load addresses.
     Xsusldtrk,
+    /// SETSSBSY (F3 0F 01 E8): mark the shadow stack pointed to by IA32_PL0_SSP busy.
     Setssbsy,
+    /// XRESLDTRK (F2 0F 01 E9): resume tracking load addresses.
     Xresldtrk,
+    /// SAVEPREVSSP (F3 0F 01 EA): save the previous shadow stack pointer.
     Saveprevssp,
+    /// UIRET (F3 0F 01 EC): return from a user interrupt handler.
     Uiret,
+    /// TESTUI (F3 0F 01 ED): copy the user interrupt flag to CF.
     Testui,
+    /// RDPKRU (0F 01 EE): read PKRU into EAX.
     Rdpkru,
+    /// CLUI (F3 0F 01 EE): clear the user interrupt flag.
     Clui,
+    /// WRPKRU (0F 01 EF): write EAX to PKRU.
     Wrpkru,
+    /// STUI (F3 0F 01 EF): set the user interrupt flag.
     Stui,
+    /// SWAPGS (0F 01 F8): exchange the GS base with IA32_KERNEL_GS_BASE.
     Swapgs,
+    /// RDTSCP (0F 01 F9): read the time-stamp counter and IA32_TSC_AUX.
     Rdtscp,
+    /// MONITORX (0F 01 FA): AMD address monitoring at the implicit rAX address.
     Monitorx,
+    /// MCOMMIT (F3 0F 01 FA): AMD commit stores to memory.
     Mcommit,
+    /// MWAITX (0F 01 FB): AMD wait with an optional timeout.
     Mwaitx,
+    /// CLZERO (0F 01 FC): AMD zero the cache line at the implicit rAX address.
     Clzero,
+    /// RDPRU (0F 01 FD): AMD read the processor register selected by ECX.
     Rdpru,
+    /// RMPQUERY (F3 0F 01 FD): AMD query an RMP entry.
     Rmpquery,
+    /// INVLPGB (0F 01 FE): AMD broadcast TLB invalidation.
     Invlpgb,
+    /// RMPUPDATE (F2 0F 01 FE): AMD update an RMP entry.
     Rmpupdate,
+    /// RMPADJUST (F3 0F 01 FE): AMD adjust RMP permissions.
     Rmpadjust,
+    /// TLBSYNC (0F 01 FF): AMD wait for broadcast TLB invalidations to complete.
     Tlbsync,
+    /// PVALIDATE (F2 0F 01 FF): AMD validate or rescind a guest page.
     Pvalidate,
+    /// PSMASH (F3 0F 01 FF): AMD split a 2 MB page entry in the RMP.
     Psmash,
 }
 use Fixed01::*;
 
 impl Fixed01 {
+    /// Every operation in discriminant order, so `Fixed01::ALL[op as usize] == op`.
+    /// An entry does not imply availability on a profile.
     pub const ALL: [Self; 60] = [
         Enclv,
         Vmcall,

@@ -9,13 +9,19 @@ use Operation::*;
 use Precision::*;
 pub use atomic::Order;
 
+/// The floating-point read-modify-write applied to memory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Operation {
+    /// Addition: LDFADD and STFADD, or LDBFADD and STBFADD for BF16.
     Add,
+    /// Maximum: LDFMAX and STFMAX families.
     Max,
+    /// Minimum: LDFMIN and STFMIN families.
     Min,
+    /// Maximum number (IEEE maxNum): LDFMAXNM and STFMAXNM families.
     MaxNum,
+    /// Minimum number (IEEE minNum): LDFMINNM and STFMINNM families.
     MinNum,
 }
 
@@ -23,13 +29,18 @@ pub enum Operation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Precision {
+    /// BFloat16, using the H register view.
     Bf16,
+    /// IEEE half precision, using the H register view.
     F16,
+    /// Single precision, using the S register view.
     F32,
+    /// Double precision, using the D register view.
     F64,
 }
 
 impl Precision {
+    /// The scalar register view of the data register: H, S or D.
     pub const fn view(self) -> FpView {
         match self {
             Bf16 | F16 => FpView::H,
@@ -38,6 +49,7 @@ impl Precision {
         }
     }
 
+    /// Element width in bits: 16, 32 or 64.
     pub const fn bits(self) -> u16 {
         match self {
             Bf16 | F16 => 16,
@@ -51,15 +63,22 @@ impl Precision {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Access {
+    /// Returning load with no ordering (no suffix).
     Load,
+    /// Returning load with acquire ordering (A suffix).
     LoadAcquire,
+    /// Returning load with release ordering (L suffix).
     LoadRelease,
+    /// Returning load with acquire and release ordering (AL suffix).
     LoadAcqRel,
+    /// Non-returning store with no ordering. Encodes Rt as 31.
     Store,
+    /// Non-returning store with release ordering (L suffix). Encodes Rt as 31.
     StoreRelease,
 }
 
 impl Access {
+    /// The memory ordering of this access class.
     pub const fn order(self) -> Order {
         match self {
             Load | Store => Order::Relaxed,
@@ -69,15 +88,20 @@ impl Access {
         }
     }
 
+    /// Whether the old memory value is returned in Vt. False for the two store classes.
     pub const fn returns_old(self) -> bool {
         !matches!(self, Store | StoreRelease)
     }
 }
 
+/// One of the 120 FEAT_LSFE forms. Use [`Form::code`] for its form ID.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Form {
+    /// The arithmetic operation.
     pub operation: Operation,
+    /// The element precision.
     pub precision: Precision,
+    /// The return-value and ordering choice.
     pub access: Access,
 }
 
@@ -85,13 +109,17 @@ pub struct Form {
 /// The GPR mask uses bit 31 for SP. SIMD register masks include V31.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// The form.
     pub form: Form,
     /// Required bits of Profile::extensions.
     pub extensions: u64,
+    /// Base register read, as a one-bit mask with SP in bit 31.
     pub gpr_read: u32,
+    /// Vector register supplying the operand (Vs), as a one-bit mask.
     pub v_read: u32,
     /// The scalar write also clears the upper bits of Vt.
     pub v_written: u32,
+    /// Memory element width in bits.
     pub element_bits: u16,
     /// Non-SP base requests tag checking, subject to runtime controls.
     pub tagchecked: bool,
@@ -175,10 +203,13 @@ impl Form {
         CLASS | (self.precision as u32) << 30 | op << 12 | access
     }
 
+    /// Resolve an exact form ID returned by [`Form::code`], or None.
     pub fn from_code(code: u32) -> Option<Self> {
         parse(code).filter(|form| form.code() == code)
     }
 
+    /// The form of a decoded or constructed A64 instruction, or None for other targets, modes
+    /// and words.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;
@@ -186,6 +217,7 @@ impl Form {
         Self::from_code(i.code)
     }
 
+    /// Lowercase mnemonic, for example `"ldfaddal"` or `"stbfmaxl"`.
     pub const fn mnemonic(self) -> &'static str {
         let names = match (self.operation, self.precision) {
             (Add, Bf16) => [

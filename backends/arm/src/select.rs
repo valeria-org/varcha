@@ -126,6 +126,20 @@ fn branch(
 /// family constructor directly.
 /// In particular, a five-operand 32-bit add or subtract can match both
 /// shifted and extended register forms. Such requests return `Error::Context`.
+///
+/// # Examples
+///
+/// ```
+/// use varcha_arm::{A64, encode, select};
+/// use varcha_core::Operand::{Imm, Reg};
+///
+/// // ADD X0, X1, #16. X registers have IDs 32 to 62.
+/// let add = select(A64, 0x1000, "add", &[Reg(32), Reg(33), Imm(16)], None)?;
+/// let mut out = [0u8; 4];
+/// encode(&add, 0x1000, &mut out)?;
+/// assert_eq!(out, [0x20, 0x40, 0x00, 0x91]);
+/// # Ok::<(), varcha_core::Error>(())
+/// ```
 pub fn select(
     p: Profile,
     ip: u64,

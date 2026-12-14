@@ -2,39 +2,71 @@
 //! operand kinds, feature requirements and decorators before returning.
 use super::*;
 
+/// The vector prefix family requested from a typed constructor such as
+/// [`Simd38::build`] or [`crate::Simd3a::build`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VectorEncoding {
+    /// Legacy SSE encoding with a mandatory prefix and no VEX or EVEX prefix.
     Legacy,
+    /// VEX encoding.
     Vex,
+    /// EVEX encoding with the given mask, zeroing, broadcast and rounding
+    /// decorators. Invalid decorators make the constructor return
+    /// `Error::Operand` (see [`EvexOptions::modifiers`]).
     Evex(EvexOptions),
 }
 
+/// Operand order of a fused multiply-add, named by the Intel 132, 213 and
+/// 231 mnemonic suffixes. Operands are numbered in Intel order: 1 is the
+/// destination, 2 the VEX.vvvv source and 3 the register or memory source.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FmaOrder {
+    /// Multiply operands 1 and 3, then add operand 2 (opcodes 0F38 9x).
     Order132,
+    /// Multiply operands 2 and 1, then add operand 3 (opcodes 0F38 Ax).
     Order213,
+    /// Multiply operands 2 and 3, then add operand 1 (opcodes 0F38 Bx).
     Order231,
 }
+/// The add or subtract step of a fused multiply-add.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FmaOp {
+    /// VFMADD: add to the product.
     Add,
+    /// VFMSUB: subtract from the product.
     Sub,
+    /// VFNMADD: add to the negated product.
     NegAdd,
+    /// VFNMSUB: subtract from the negated product.
     NegSub,
+    /// VFMADDSUB: alternately subtract (even elements) and add (odd elements).
+    /// Packed shapes only; a scalar shape returns `Error::Operand`.
     AddSub,
+    /// VFMSUBADD: alternately add (even elements) and subtract (odd elements).
+    /// Packed shapes only; a scalar shape returns `Error::Operand`.
     SubAdd,
 }
+/// Element type and packing of a floating-point vector operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloatShape {
+    /// Packed single precision (PS), encoded with W0.
     Ps,
+    /// Packed double precision (PD), encoded with W1.
     Pd,
+    /// Scalar single precision (SS), encoded with W0.
     Ss,
+    /// Scalar double precision (SD), encoded with W1.
     Sd,
 }
+/// A VEX or EVEX fused multiply-add from map 0F38, such as VFMADD231PS.
+/// Build it with [`Fma::build`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fma {
+    /// The add or subtract step.
     pub op: FmaOp,
+    /// Which operands are multiplied and which is added.
     pub order: FmaOrder,
+    /// Element type and packing. Double precision sets W1.
     pub shape: FloatShape,
 }
 
@@ -81,23 +113,36 @@ impl Fma {
 }
 
 /// Width pairs for zero/sign extension or reversed for narrowing.
+/// The discriminant is added to the base opcode, so the pairs follow the
+/// opcode order of PMOVSX, PMOVZX and the EVEX narrowing moves. Narrowing
+/// reads the pair in reverse: `ByteWord` narrows words to bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum WidthPair {
+    /// Bytes and words (BW, or WB when narrowing). Opcode offset 0.
     ByteWord,
+    /// Bytes and dwords (BD, or DB when narrowing). Opcode offset 1.
     ByteDword,
+    /// Bytes and qwords (BQ, or QB when narrowing). Opcode offset 2.
     ByteQword,
+    /// Words and dwords (WD, or DW when narrowing). Opcode offset 3.
     WordDword,
+    /// Words and qwords (WQ, or QW when narrowing). Opcode offset 4.
     WordQword,
+    /// Dwords and qwords (DQ, or QD when narrowing). Opcode offset 5.
     DwordQword,
 }
 
 /// Element granularity for the writemask on a vector read-shared load.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Vmovrs {
+    /// VMOVRSB: byte elements.
     Byte,
+    /// VMOVRSW: word elements.
     Word,
+    /// VMOVRSD: dword elements.
     Dword,
+    /// VMOVRSQ: qword elements.
     Qword,
 }
 
@@ -130,233 +175,557 @@ impl Vmovrs {
 /// 0F38 operations shared by one or more vector encodings. Choose the prefix
 /// family independently. For example, Pshufb can request either PSHUFB or
 /// VPSHUFB. Mask registers are explicit operands, separate from a writemask.
+/// Each variant names its mandatory prefix, 0F38 opcode byte and, where fixed,
+/// its W bit. A variant requested in an encoding it is restricted from (for
+/// example "legacy only") makes [`Simd38::build`] return `Error::Operand`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Simd38 {
+    /// SHA1NEXTE (NP 0F38 C8, legacy only): SHA-1 state variable E after four rounds.
     Sha1nexte,
+    /// SHA1MSG1 (NP 0F38 C9, legacy only): intermediate SHA-1 message schedule step.
     Sha1msg1,
+    /// SHA1MSG2 (NP 0F38 CA, legacy only): final SHA-1 message schedule step.
     Sha1msg2,
+    /// SHA256RNDS2 (NP 0F38 CB, legacy only): two SHA-256 rounds, with the message
+    /// and round constants in the implicit XMM0.
     Sha256rnds2,
+    /// SHA256MSG1 (NP 0F38 CC, legacy only): intermediate SHA-256 message schedule step.
     Sha256msg1,
+    /// SHA256MSG2 (NP 0F38 CD, legacy only): final SHA-256 message schedule step.
     Sha256msg2,
+    /// VSHA512RNDS2 (VEX F2 0F38 CB, VEX only): two SHA-512 rounds.
     Sha512rnds2,
+    /// VSHA512MSG1 (VEX F2 0F38 CC, VEX only): intermediate SHA-512 message schedule step.
     Sha512msg1,
+    /// VSHA512MSG2 (VEX F2 0F38 CD, VEX only): final SHA-512 message schedule step.
     Sha512msg2,
+    /// GF2P8MULB or VGF2P8MULB (66 0F38 CF, legacy or VEX): multiply bytes in GF(2^8).
+    /// Build the EVEX form with [`crate::Evex38`].
     Gf2p8mulb,
+    /// AESIMC or VAESIMC (66 0F38 DB, legacy or VEX): AES InvMixColumns of a round key.
     Aesimc,
+    /// AESENC or VAESENC (66 0F38 DC, legacy or VEX): one AES encryption round.
+    /// Build the EVEX form with [`crate::Evex38`].
     Aesenc,
+    /// AESENCLAST or VAESENCLAST (66 0F38 DD, legacy or VEX): the last AES encryption round.
     Aesenclast,
+    /// AESDEC or VAESDEC (66 0F38 DE, legacy or VEX): one AES decryption round.
     Aesdec,
+    /// AESDECLAST or VAESDECLAST (66 0F38 DF, legacy or VEX): the last AES decryption round.
     Aesdeclast,
+    /// VSM3MSG1 (VEX NP 0F38 DA, VEX only): initial SM3 message schedule step.
     Sm3msg1,
+    /// VSM3MSG2 (VEX 66 0F38 DA, VEX only): final SM3 message schedule step.
     Sm3msg2,
+    /// VSM4KEY4 (F3 0F38 DA, VEX or EVEX): four rounds of SM4 key expansion.
     Sm4key4,
+    /// VSM4RNDS4 (F2 0F38 DA, VEX or EVEX): four SM4 encryption rounds.
     Sm4rnds4,
+    /// VPDPBUUD (NP 0F38 50, VEX or EVEX): unsigned bytes times unsigned bytes,
+    /// summed into dword accumulators.
     Pdpbuud,
+    /// VPDPBUUDS (NP 0F38 51, VEX or EVEX): as [`Simd38::Pdpbuud`] with saturation.
     Pdpbuuds,
+    /// VPDPBSUD (F3 0F38 50, VEX or EVEX): signed bytes times unsigned bytes,
+    /// summed into dword accumulators.
     Pdpbsud,
+    /// VPDPBSUDS (F3 0F38 51, VEX or EVEX): as [`Simd38::Pdpbsud`] with saturation.
     Pdpbsuds,
+    /// VPDPBSSD (F2 0F38 50, VEX or EVEX): signed bytes times signed bytes,
+    /// summed into dword accumulators.
     Pdpbssd,
+    /// VPDPBSSDS (F2 0F38 51, VEX or EVEX): as [`Simd38::Pdpbssd`] with saturation.
     Pdpbssds,
+    /// VPDPWUUD (NP 0F38 D2, VEX or EVEX): unsigned words times unsigned words,
+    /// summed into dword accumulators.
     Pdpwuud,
+    /// VPDPWUUDS (NP 0F38 D3, VEX or EVEX): as [`Simd38::Pdpwuud`] with saturation.
     Pdpwuuds,
+    /// VPDPWUSD (66 0F38 D2, VEX or EVEX): unsigned words times signed words,
+    /// summed into dword accumulators.
     Pdpwusd,
+    /// VPDPWUSDS (66 0F38 D3, VEX or EVEX): as [`Simd38::Pdpwusd`] with saturation.
     Pdpwusds,
+    /// VPDPWSUD (F3 0F38 D2, VEX or EVEX): signed words times unsigned words,
+    /// summed into dword accumulators.
     Pdpwsud,
+    /// VPDPWSUDS (F3 0F38 D3, VEX or EVEX): as [`Simd38::Pdpwsud`] with saturation.
     Pdpwsuds,
+    /// VCVTNEOPH2PS (VEX NP 0F38 B0, VEX only): convert the odd FP16 elements to FP32.
     Cvtneoph2ps,
+    /// VCVTNEEPH2PS (VEX 66 0F38 B0, VEX only): convert the even FP16 elements to FP32.
     Cvtneeph2ps,
+    /// VCVTNEEBF162PS (VEX F3 0F38 B0, VEX only): convert the even BF16 elements to FP32.
     Cvtneebf162ps,
+    /// VCVTNEOBF162PS (VEX F2 0F38 B0, VEX only): convert the odd BF16 elements to FP32.
     Cvtneobf162ps,
+    /// VBCSTNESH2PS (VEX 66 0F38 B1, VEX only): broadcast one FP16 value as FP32.
     Bcstnesh2ps,
+    /// VBCSTNEBF162PS (VEX F3 0F38 B1, VEX only): broadcast one BF16 value as FP32.
     Bcstnebf162ps,
+    /// VPGATHERDD (VEX 66 0F38 90 W0, VEX only): gather dwords with dword indexes
+    /// under a vector mask.
     Pgatherdd,
+    /// VPGATHERDQ (VEX 66 0F38 90 W1, VEX only): gather qwords with dword indexes.
     Pgatherdq,
+    /// VPGATHERQD (VEX 66 0F38 91 W0, VEX only): gather dwords with qword indexes.
     Pgatherqd,
+    /// VPGATHERQQ (VEX 66 0F38 91 W1, VEX only): gather qwords with qword indexes.
     Pgatherqq,
+    /// VGATHERDPS (VEX 66 0F38 92 W0, VEX only): gather single-precision values with
+    /// dword indexes.
     Gatherdps,
+    /// VGATHERDPD (VEX 66 0F38 92 W1, VEX only): gather double-precision values with
+    /// dword indexes.
     Gatherdpd,
+    /// VGATHERQPS (VEX 66 0F38 93 W0, VEX only): gather single-precision values with
+    /// qword indexes.
     Gatherqps,
+    /// VGATHERQPD (VEX 66 0F38 93 W1, VEX only): gather double-precision values with
+    /// qword indexes.
     Gatherqpd,
+    /// PBLENDVB (66 0F38 10, legacy only): blend bytes selected by the sign bits of
+    /// the implicit XMM0.
     Pblendvb,
+    /// BLENDVPS (66 0F38 14, legacy only): blend single-precision values selected by
+    /// the sign bits of the implicit XMM0.
     Blendvps,
+    /// BLENDVPD (66 0F38 15, legacy only): blend double-precision values selected by
+    /// the sign bits of the implicit XMM0.
     Blendvpd,
+    /// PSHUFB or VPSHUFB (66 0F38 00): shuffle bytes by the indexes in the second source.
     Pshufb,
+    /// PHADDW or VPHADDW (66 0F38 01): add horizontally adjacent words.
     Phaddw,
+    /// PHADDD or VPHADDD (66 0F38 02): add horizontally adjacent dwords.
     Phaddd,
+    /// PHADDSW or VPHADDSW (66 0F38 03): add adjacent words with signed saturation.
     Phaddsw,
+    /// PMADDUBSW or VPMADDUBSW (66 0F38 04): multiply unsigned by signed bytes and add
+    /// adjacent products into words with signed saturation.
     Pmaddubsw,
+    /// PHSUBW or VPHSUBW (66 0F38 05): subtract horizontally adjacent words.
     Phsubw,
+    /// PHSUBD or VPHSUBD (66 0F38 06): subtract horizontally adjacent dwords.
     Phsubd,
+    /// PHSUBSW or VPHSUBSW (66 0F38 07): subtract adjacent words with signed saturation.
     Phsubsw,
+    /// PSIGNB or VPSIGNB (66 0F38 08): negate, keep or zero bytes by the sign of the
+    /// second source.
     Psignb,
+    /// PSIGNW or VPSIGNW (66 0F38 09): negate, keep or zero words by the sign of the
+    /// second source.
     Psignw,
+    /// PSIGND or VPSIGND (66 0F38 0A): negate, keep or zero dwords by the sign of the
+    /// second source.
     Psignd,
+    /// PMULHRSW or VPMULHRSW (66 0F38 0B): multiply signed words and keep the rounded,
+    /// scaled high halves.
     Pmulhrsw,
+    /// VPERMILPS (66 0F38 0C): permute single-precision values within 128-bit lanes by
+    /// variable controls.
     Permilps,
+    /// VPERMILPD (66 0F38 0D, W1 under EVEX): permute double-precision values within
+    /// 128-bit lanes by variable controls.
     Permilpd,
+    /// VTESTPS (66 0F38 0E): set ZF and CF from the sign bits of the AND and ANDN of
+    /// single-precision values.
     Testps,
+    /// VTESTPD (66 0F38 0F): set ZF and CF from the sign bits of the AND and ANDN of
+    /// double-precision values.
     Testpd,
+    /// VPSRLVW (66 0F38 10 W1): shift words right logically by per-element counts.
     Psrlvw,
+    /// VPSRAVW (66 0F38 11 W1): shift words right arithmetically by per-element counts.
     Psravw,
+    /// VPSLLVW (66 0F38 12 W1): shift words left by per-element counts.
     Psllvw,
+    /// VCVTPH2PS (66 0F38 13): convert FP16 values to single precision.
     Cvtph2ps,
+    /// VPRORVD (66 0F38 14 W0): rotate dwords right by per-element counts. The legacy
+    /// encoding returns `Error::Operand`.
     Prorvd,
+    /// VPRORVQ (66 0F38 14 W1): rotate qwords right by per-element counts.
     Prorvq,
+    /// VPROLVD (66 0F38 15 W0): rotate dwords left by per-element counts. The legacy
+    /// encoding returns `Error::Operand`.
     Prolvd,
+    /// VPROLVQ (66 0F38 15 W1): rotate qwords left by per-element counts.
     Prolvq,
+    /// VPERMPS (66 0F38 16 W0): permute single-precision values across the vector by
+    /// variable indexes.
     Permps,
+    /// VPERMPD (66 0F38 16 W1): permute double-precision values across the vector by
+    /// variable indexes.
     Permpd,
+    /// PTEST or VPTEST (66 0F38 17): set ZF and CF from the AND and ANDN of the sources.
     Ptest,
+    /// PABSB or VPABSB (66 0F38 1C): absolute values of signed bytes.
     Pabsb,
+    /// PABSW or VPABSW (66 0F38 1D): absolute values of signed words.
     Pabsw,
+    /// PABSD or VPABSD (66 0F38 1E): absolute values of signed dwords.
     Pabsd,
+    /// VPABSQ (66 0F38 1F W1): absolute values of signed qwords.
     Pabsq,
+    /// PMOVSX or VPMOVSX (66 0F38 20 plus the pair's offset): sign-extend packed
+    /// elements from the narrower to the wider width of the pair.
     Pmovsx(WidthPair),
+    /// PMOVZX or VPMOVZX (66 0F38 30 plus the pair's offset): zero-extend packed
+    /// elements from the narrower to the wider width of the pair.
     Pmovzx(WidthPair),
+    /// VPMOVUS (F3 0F38 10 plus the pair's offset): narrow with unsigned saturation,
+    /// for example VPMOVUSWB for [`WidthPair::ByteWord`].
     Pmovus(WidthPair),
+    /// VPMOVS (F3 0F38 20 plus the pair's offset): narrow with signed saturation,
+    /// for example VPMOVSWB for [`WidthPair::ByteWord`].
     Pmovs(WidthPair),
+    /// VPMOV (F3 0F38 30 plus the pair's offset): narrow by truncation, for example
+    /// VPMOVWB for [`WidthPair::ByteWord`].
     Pmov(WidthPair),
+    /// VPTESTMB (66 0F38 26 W0): set a mask bit where the AND of two bytes is nonzero.
     Ptestmb,
+    /// VPTESTMW (66 0F38 26 W1): set a mask bit where the AND of two words is nonzero.
     Ptestmw,
+    /// VPTESTMD (66 0F38 27 W0): set a mask bit where the AND of two dwords is nonzero.
     Ptestmd,
+    /// VPTESTMQ (66 0F38 27 W1): set a mask bit where the AND of two qwords is nonzero.
     Ptestmq,
+    /// VPTESTNMB (F3 0F38 26 W0): set a mask bit where the AND of two bytes is zero.
     Ptestnmb,
+    /// VPTESTNMW (F3 0F38 26 W1): set a mask bit where the AND of two words is zero.
     Ptestnmw,
+    /// VPTESTNMD (F3 0F38 27 W0): set a mask bit where the AND of two dwords is zero.
     Ptestnmd,
+    /// VPTESTNMQ (F3 0F38 27 W1): set a mask bit where the AND of two qwords is zero.
     Ptestnmq,
+    /// PMULDQ or VPMULDQ (66 0F38 28, W1 under EVEX): multiply the low signed dword of
+    /// each qword into a qword product.
     Pmuldq,
+    /// PCMPEQQ or VPCMPEQQ (66 0F38 29, W1 under EVEX): compare qwords for equality.
     Pcmpeqq,
+    /// MOVNTDQA or VMOVNTDQA (66 0F38 2A): non-temporal hinted aligned vector load.
     Movntdqa,
+    /// PACKUSDW or VPACKUSDW (66 0F38 2B): pack signed dwords into words with unsigned
+    /// saturation.
     Packusdw,
+    /// VSCALEFPS (66 0F38 2C W0, EVEX only): scale single-precision values by powers of
+    /// two taken from the second source.
     Scalefps,
+    /// VSCALEFPD (66 0F38 2C W1, EVEX only): scale double-precision values by powers of
+    /// two taken from the second source.
     Scalefpd,
+    /// VSCALEFSS (66 0F38 2D W0, EVEX only): scalar single-precision form of
+    /// [`Simd38::Scalefps`].
     Scalefss,
+    /// VSCALEFSD (66 0F38 2D W1, EVEX only): scalar double-precision form of
+    /// [`Simd38::Scalefpd`].
     Scalefsd,
+    /// VPMOVM2B (F3 0F38 28 W0): set each byte to all ones or zero from a mask bit.
     Pmovm2b,
+    /// VPMOVM2W (F3 0F38 28 W1): set each word to all ones or zero from a mask bit.
     Pmovm2w,
+    /// VPMOVM2D (F3 0F38 38 W0): set each dword to all ones or zero from a mask bit.
     Pmovm2d,
+    /// VPMOVM2Q (F3 0F38 38 W1): set each qword to all ones or zero from a mask bit.
     Pmovm2q,
+    /// VPMOVB2M (F3 0F38 29 W0): copy the sign bit of each byte into a mask register.
     Pmovb2m,
+    /// VPMOVW2M (F3 0F38 29 W1): copy the sign bit of each word into a mask register.
     Pmovw2m,
+    /// VPMOVD2M (F3 0F38 39 W0): copy the sign bit of each dword into a mask register.
     Pmovd2m,
+    /// VPMOVQ2M (F3 0F38 39 W1): copy the sign bit of each qword into a mask register.
     Pmovq2m,
+    /// VPBROADCASTMB2Q (F3 0F38 2A W1): broadcast the low byte of a mask register to
+    /// every qword.
     Pbroadcastmb2q,
+    /// VPBROADCASTMW2D (F3 0F38 3A W0): broadcast the low word of a mask register to
+    /// every dword.
     Pbroadcastmw2d,
+    /// VPERMD (66 0F38 36 W0): permute dwords across the vector by variable indexes.
     Permd,
+    /// VPERMQ (66 0F38 36 W1): permute qwords across the vector by variable indexes.
     Permq,
+    /// PCMPGTQ or VPCMPGTQ (66 0F38 37, W1 under EVEX): compare signed qwords for
+    /// greater than.
     Pcmpgtq,
+    /// PMINSB or VPMINSB (66 0F38 38): minimum of signed bytes.
     Pminsb,
+    /// PMINSD or VPMINSD (66 0F38 39 W0): minimum of signed dwords.
     Pminsd,
+    /// VPMINSQ (66 0F38 39 W1, EVEX only): minimum of signed qwords.
     Pminsq,
+    /// PMINUW or VPMINUW (66 0F38 3A): minimum of unsigned words.
     Pminuw,
+    /// PMINUD or VPMINUD (66 0F38 3B W0): minimum of unsigned dwords.
     Pminud,
+    /// VPMINUQ (66 0F38 3B W1, EVEX only): minimum of unsigned qwords.
     Pminuq,
+    /// PMAXSB or VPMAXSB (66 0F38 3C): maximum of signed bytes.
     Pmaxsb,
+    /// PMAXSD or VPMAXSD (66 0F38 3D W0): maximum of signed dwords.
     Pmaxsd,
+    /// VPMAXSQ (66 0F38 3D W1, EVEX only): maximum of signed qwords.
     Pmaxsq,
+    /// PMAXUW or VPMAXUW (66 0F38 3E): maximum of unsigned words.
     Pmaxuw,
+    /// PMAXUD or VPMAXUD (66 0F38 3F W0): maximum of unsigned dwords.
     Pmaxud,
+    /// VPMAXUQ (66 0F38 3F W1, EVEX only): maximum of unsigned qwords.
     Pmaxuq,
+    /// PMULLD or VPMULLD (66 0F38 40 W0): multiply dwords and keep the low halves.
     Pmulld,
+    /// VPMULLQ (66 0F38 40 W1, EVEX only): multiply qwords and keep the low halves.
     Pmullq,
+    /// PHMINPOSUW or VPHMINPOSUW (66 0F38 41): the minimum unsigned word and its index.
     Phminposuw,
+    /// VGETEXPPS (66 0F38 42 W0): exponents of single-precision values, as floating
+    /// point.
     Getexpps,
+    /// VGETEXPPD (66 0F38 42 W1): exponents of double-precision values, as floating
+    /// point.
     Getexppd,
+    /// VGETEXPSS (66 0F38 43 W0): scalar single-precision form of [`Simd38::Getexpps`].
     Getexpss,
+    /// VGETEXPSD (66 0F38 43 W1): scalar double-precision form of [`Simd38::Getexppd`].
     Getexpsd,
+    /// VPLZCNTD (66 0F38 44 W0): count the leading zero bits of each dword.
     Plzcntd,
+    /// VPLZCNTQ (66 0F38 44 W1): count the leading zero bits of each qword.
     Plzcntq,
+    /// VPSRLVD (66 0F38 45 W0): shift dwords right logically by per-element counts.
     Psrlvd,
+    /// VPSRLVQ (66 0F38 45 W1): shift qwords right logically by per-element counts.
     Psrlvq,
+    /// VPSRAVD (66 0F38 46 W0): shift dwords right arithmetically by per-element counts.
     Psravd,
+    /// VPSRAVQ (66 0F38 46 W1): shift qwords right arithmetically by per-element counts.
     Psravq,
+    /// VPSLLVD (66 0F38 47 W0): shift dwords left by per-element counts.
     Psllvd,
+    /// VPSLLVQ (66 0F38 47 W1): shift qwords left by per-element counts.
     Psllvq,
+    /// VRCP14PS (66 0F38 4C W0): approximate single-precision reciprocals
+    /// (relative error below 2^-14).
     Rcp14ps,
+    /// VRCP14PD (66 0F38 4C W1): approximate double-precision reciprocals.
     Rcp14pd,
+    /// VRCP14SS (66 0F38 4D W0): scalar single-precision form of [`Simd38::Rcp14ps`].
     Rcp14ss,
+    /// VRCP14SD (66 0F38 4D W1): scalar double-precision form of [`Simd38::Rcp14pd`].
     Rcp14sd,
+    /// VRSQRT14PS (66 0F38 4E W0): approximate single-precision reciprocal square roots
+    /// (relative error below 2^-14).
     Rsqrt14ps,
+    /// VRSQRT14PD (66 0F38 4E W1): approximate double-precision reciprocal square roots.
     Rsqrt14pd,
+    /// VRSQRT14SS (66 0F38 4F W0): scalar single-precision form of
+    /// [`Simd38::Rsqrt14ps`].
     Rsqrt14ss,
+    /// VRSQRT14SD (66 0F38 4F W1): scalar double-precision form of
+    /// [`Simd38::Rsqrt14pd`].
     Rsqrt14sd,
+    /// VPDPBUSD (66 0F38 50): unsigned bytes times signed bytes, summed into dword
+    /// accumulators.
     Pdpbusd,
+    /// VPDPBUSDS (66 0F38 51): as [`Simd38::Pdpbusd`] with signed saturation.
     Pdpbusds,
+    /// VPDPWSSD (66 0F38 52): signed words times signed words, summed into dword
+    /// accumulators.
     Pdpwssd,
+    /// VPDPWSSDS (66 0F38 53): as [`Simd38::Pdpwssd`] with signed saturation.
     Pdpwssds,
+    /// VDPBF16PS (F3 0F38 52): BF16 pair products summed into single-precision
+    /// accumulators.
     Dpbf16ps,
+    /// VDPPHPS (NP 0F38 52, EVEX only): FP16 pair products summed into single-precision
+    /// accumulators.
     Dpphps,
+    /// VPOPCNTB (66 0F38 54 W0): count the set bits of each byte.
     Popcntb,
+    /// VPOPCNTW (66 0F38 54 W1): count the set bits of each word.
     Popcntw,
+    /// VPOPCNTD (66 0F38 55 W0): count the set bits of each dword.
     Popcntd,
+    /// VPOPCNTQ (66 0F38 55 W1): count the set bits of each qword.
     Popcntq,
+    /// VPEXPANDB (66 0F38 62 W0): expand contiguous bytes into the mask-selected
+    /// elements.
     Pexpandb,
+    /// VPEXPANDW (66 0F38 62 W1): expand contiguous words into the mask-selected
+    /// elements.
     Pexpandw,
+    /// VPCOMPRESSB (66 0F38 63 W0): pack the mask-selected bytes contiguously.
     Pcompressb,
+    /// VPCOMPRESSW (66 0F38 63 W1): pack the mask-selected words contiguously.
     Pcompressw,
+    /// VPBLENDMD (66 0F38 64 W0): blend dwords by the writemask.
     Pblendmd,
+    /// VPBLENDMQ (66 0F38 64 W1): blend qwords by the writemask.
     Pblendmq,
+    /// VBLENDMPS (66 0F38 65 W0): blend single-precision values by the writemask.
     Blendmps,
+    /// VBLENDMPD (66 0F38 65 W1): blend double-precision values by the writemask.
     Blendmpd,
+    /// VPBLENDMB (66 0F38 66 W0): blend bytes by the writemask.
     Pblendmb,
+    /// VPBLENDMW (66 0F38 66 W1): blend words by the writemask.
     Pblendmw,
+    /// VPSHLDVW (66 0F38 70 W1): concatenate word pairs and shift left by per-element
+    /// counts.
     Pshldvw,
+    /// VPSHLDVD (66 0F38 71 W0): concatenate dword pairs and shift left by per-element
+    /// counts.
     Pshldvd,
+    /// VPSHLDVQ (66 0F38 71 W1): concatenate qword pairs and shift left by per-element
+    /// counts.
     Pshldvq,
+    /// VPSHRDVW (66 0F38 72 W1): concatenate word pairs and shift right by per-element
+    /// counts.
     Pshrdvw,
+    /// VPSHRDVD (66 0F38 73 W0): concatenate dword pairs and shift right by per-element
+    /// counts.
     Pshrdvd,
+    /// VPSHRDVQ (66 0F38 73 W1): concatenate qword pairs and shift right by per-element
+    /// counts.
     Pshrdvq,
+    /// VCVTNEPS2BF16 (F3 0F38 72): convert single-precision values to BF16.
     Cvtneps2bf16,
+    /// VCVTNE2PS2BF16 (F2 0F38 72): convert two single-precision sources to one BF16
+    /// vector.
     Cvtne2ps2bf16,
+    /// VPERMI2B (66 0F38 75 W0): select bytes from two tables, overwriting the index
+    /// operand.
     Permi2b,
+    /// VPERMI2W (66 0F38 75 W1): select words from two tables, overwriting the index
+    /// operand.
     Permi2w,
+    /// VPERMI2D (66 0F38 76 W0): select dwords from two tables, overwriting the index
+    /// operand.
     Permi2d,
+    /// VPERMI2Q (66 0F38 76 W1): select qwords from two tables, overwriting the index
+    /// operand.
     Permi2q,
+    /// VPERMI2PS (66 0F38 77 W0): select single-precision values from two tables,
+    /// overwriting the index operand.
     Permi2ps,
+    /// VPERMI2PD (66 0F38 77 W1): select double-precision values from two tables,
+    /// overwriting the index operand.
     Permi2pd,
+    /// VPERMT2B (66 0F38 7D W0): select bytes from two tables, overwriting the first
+    /// table.
     Permt2b,
+    /// VPERMT2W (66 0F38 7D W1): select words from two tables, overwriting the first
+    /// table.
     Permt2w,
+    /// VPERMT2D (66 0F38 7E W0): select dwords from two tables, overwriting the first
+    /// table.
     Permt2d,
+    /// VPERMT2Q (66 0F38 7E W1): select qwords from two tables, overwriting the first
+    /// table.
     Permt2q,
+    /// VPERMT2PS (66 0F38 7F W0): select single-precision values from two tables,
+    /// overwriting the first table.
     Permt2ps,
+    /// VPERMT2PD (66 0F38 7F W1): select double-precision values from two tables,
+    /// overwriting the first table.
     Permt2pd,
+    /// VPMULTISHIFTQB (66 0F38 83 W1): select unaligned bytes from each qword by
+    /// per-byte bit offsets.
     Pmultishiftqb,
+    /// VEXPANDPS (66 0F38 88 W0): expand contiguous single-precision values into the
+    /// mask-selected elements.
     Expandps,
+    /// VEXPANDPD (66 0F38 88 W1): expand contiguous double-precision values into the
+    /// mask-selected elements.
     Expandpd,
+    /// VPEXPANDD (66 0F38 89 W0): expand contiguous dwords into the mask-selected
+    /// elements.
     Pexpandd,
+    /// VPEXPANDQ (66 0F38 89 W1): expand contiguous qwords into the mask-selected
+    /// elements.
     Pexpandq,
+    /// VCOMPRESSPS (66 0F38 8A W0): pack the mask-selected single-precision values
+    /// contiguously.
     Compressps,
+    /// VCOMPRESSPD (66 0F38 8A W1): pack the mask-selected double-precision values
+    /// contiguously.
     Compresspd,
+    /// VPCOMPRESSD (66 0F38 8B W0): pack the mask-selected dwords contiguously.
     Pcompressd,
+    /// VPCOMPRESSQ (66 0F38 8B W1): pack the mask-selected qwords contiguously.
     Pcompressq,
+    /// VPERMB (66 0F38 8D W0): permute bytes across the vector by variable indexes.
     Permb,
+    /// VPERMW (66 0F38 8D W1): permute words across the vector by variable indexes.
     Permw,
+    /// VPSHUFBITQMB (66 0F38 8F): select bits of each qword into a mask register.
     Pshufbitqmb,
+    /// VPMADD52LUQ (66 0F38 B4 W1): multiply 52-bit unsigned integers and add the low
+    /// 52 bits of each product to a qword.
     Pmadd52luq,
+    /// VPMADD52HUQ (66 0F38 B5 W1): multiply 52-bit unsigned integers and add the high
+    /// 52 bits of each product to a qword.
     Pmadd52huq,
+    /// VPCONFLICTD (66 0F38 C4 W0): for each dword, a bit mask of the earlier elements
+    /// equal to it.
     Pconflictd,
+    /// VPCONFLICTQ (66 0F38 C4 W1): for each qword, a bit mask of the earlier elements
+    /// equal to it.
     Pconflictq,
+    /// VBROADCASTSS (66 0F38 18): broadcast one single-precision value.
     Broadcastss,
+    /// VBROADCASTSD (66 0F38 19, W1 under EVEX): broadcast one double-precision value.
     Broadcastsd,
+    /// VBROADCASTF128 (66 0F38 1A, not EVEX): broadcast 128 bits of floating-point data.
     Broadcastf128,
+    /// VBROADCASTI128 (66 0F38 5A, not EVEX): broadcast 128 bits of integer data.
     Broadcasti128,
+    /// VBROADCASTF32X2 (66 0F38 19 W0, EVEX only): broadcast two single-precision values.
     Broadcastf32x2,
+    /// VBROADCASTF32X4 (66 0F38 1A W0, EVEX only): broadcast four single-precision
+    /// values.
     Broadcastf32x4,
+    /// VBROADCASTF32X8 (66 0F38 1B W0): broadcast eight single-precision values.
     Broadcastf32x8,
+    /// VBROADCASTF64X2 (66 0F38 1A W1, EVEX only): broadcast two double-precision values.
     Broadcastf64x2,
+    /// VBROADCASTF64X4 (66 0F38 1B W1): broadcast four double-precision values.
     Broadcastf64x4,
+    /// VBROADCASTI32X2 (66 0F38 59 W0, EVEX only): broadcast two dwords.
     Broadcasti32x2,
+    /// VBROADCASTI32X4 (66 0F38 5A W0, EVEX only): broadcast four dwords.
     Broadcasti32x4,
+    /// VBROADCASTI32X8 (66 0F38 5B W0): broadcast eight dwords.
     Broadcasti32x8,
+    /// VBROADCASTI64X2 (66 0F38 5A W1, EVEX only): broadcast two qwords.
     Broadcasti64x2,
+    /// VBROADCASTI64X4 (66 0F38 5B W1): broadcast four qwords.
     Broadcasti64x4,
+    /// VPBROADCASTB (66 0F38 78, or 7A for a general-purpose register source):
+    /// broadcast one byte.
     Pbroadcastb,
+    /// VPBROADCASTW (66 0F38 79, or 7B for a general-purpose register source):
+    /// broadcast one word.
     Pbroadcastw,
+    /// VPBROADCASTD (66 0F38 58, or 7C for a general-purpose register source):
+    /// broadcast one dword.
     Pbroadcastd,
+    /// VPBROADCASTQ (66 0F38 59, or 7C for a general-purpose register source; W1
+    /// under EVEX): broadcast one qword.
     Pbroadcastq,
+    /// VMASKMOVPS (66 0F38 2C load or 2E store, not EVEX): masked single-precision move.
+    /// A memory first operand selects the store.
     Maskmovps,
+    /// VMASKMOVPD (66 0F38 2D load or 2F store, not EVEX): masked double-precision move.
+    /// A memory first operand selects the store.
     Maskmovpd,
+    /// VPMASKMOVD (66 0F38 8C load or 8E store, W0): masked dword move. A memory first
+    /// operand selects the store.
     Pmaskmovd,
+    /// VPMASKMOVQ (66 0F38 8C load or 8E store, W1): masked qword move. A memory first
+    /// operand selects the store.
     Pmaskmovq,
 }
 impl Simd38 {

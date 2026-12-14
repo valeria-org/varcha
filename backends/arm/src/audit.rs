@@ -31,6 +31,7 @@ pub enum Category {
 }
 
 impl Category {
+    /// Every category, in declaration order.
     pub const ALL: [Self; 6] = [
         Self::Registers,
         Self::Memory,
@@ -166,15 +167,22 @@ pub enum Coverage {
 /// Coverage of each effect category for one A64 form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Audit {
+    /// Coverage of [`Category::Registers`].
     pub registers: Coverage,
+    /// Coverage of [`Category::Memory`].
     pub memory: Coverage,
+    /// Coverage of [`Category::Flags`].
     pub flags: Coverage,
+    /// Coverage of [`Category::FpStatus`].
     pub fp_status: Coverage,
+    /// Coverage of [`Category::Predicates`].
     pub predicates: Coverage,
+    /// Coverage of [`Category::Matrix`].
     pub matrix: Coverage,
 }
 
 impl Audit {
+    /// The coverage of one category.
     pub const fn get(&self, category: Category) -> Coverage {
         match category {
             Category::Registers => self.registers,

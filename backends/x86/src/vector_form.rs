@@ -66,9 +66,12 @@ impl VectorForm {
         (form.code == code).then_some(form)
     }
 
+    /// The selector of an x86 instruction's form, or `None` for other targets and
+    /// for forms outside this catalog.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         (i.profile.target == Target::X86).then(|| Self::from_code(i.code))?
     }
+    /// The VEX or EVEX opcode map number: 1, 2, 3, 5 or 6.
     pub fn opcode_map(self) -> u8 {
         match forms::key(self.code) >> 8 {
             3 => 1,
@@ -78,18 +81,23 @@ impl VectorForm {
             _ => 6,
         }
     }
+    /// The opcode byte within its map.
     pub const fn opcode(self) -> u8 {
         self.code as u8
     }
+    /// The `pp` field: 0 for no prefix, 1 for 66, 2 for F3 and 3 for F2.
     pub const fn pp(self) -> u8 {
         ((self.code >> 10) & 3) as u8
     }
+    /// The W bit recorded in the form ID.
     pub const fn w(self) -> bool {
         self.code & (4 << 10) != 0
     }
+    /// The form ID.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Mnemonic of the form.
     pub const fn mnemonic(self) -> &'static str {
         self.name
     }

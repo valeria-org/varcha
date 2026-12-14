@@ -10,17 +10,23 @@ pub use knc::select_knc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VectorPrefix {
+    /// Any prefix family that the operands and options allow. The default.
     #[default]
     Auto,
+    /// Legacy encodings without a VEX, EVEX or XOP prefix.
     Legacy,
+    /// VEX encodings.
     Vex,
+    /// EVEX encodings.
     Evex,
+    /// AMD XOP encodings.
     Xop,
 }
 
 /// Constraints on a single emission. Defaults infer everything from operands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VectorOptions {
+    /// Prefix family to use.
     pub prefix: VectorPrefix,
     /// Vector or mask width in bits, or zero to infer. In particular a
     /// narrowing conversion with broadcast may need an explicit width.
@@ -175,9 +181,11 @@ impl VectorCandidate {
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Mnemonic of the candidate.
     pub const fn mnemonic(self) -> &'static str {
         self.name
     }
+    /// Prefix family of the candidate's form.
     pub fn prefix(self) -> VectorPrefix {
         prefix(self.code)
     }
@@ -344,6 +352,7 @@ impl VectorMnemonic {
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// The forms that share this mnemonic, in ascending form ID order.
     pub fn candidates(&self) -> impl ExactSizeIterator<Item = VectorCandidate> {
         self.codes[..usize::from(self.count)]
             .iter()

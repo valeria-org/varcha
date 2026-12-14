@@ -7,8 +7,10 @@ use super::*;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum NativeDecoder {
+    /// The x86 compact decoder.
     #[cfg(feature = "x86")]
     X86(x86::CompactDecoder),
+    /// The A64 compact decoder.
     #[cfg(feature = "arm")]
     Arm(arm::CompactDecoder),
 }
@@ -19,14 +21,21 @@ pub enum NativeDecoder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NativeView<'a> {
+    /// An x86 compact view.
     #[cfg(feature = "x86")]
     X86(x86::CompactInstruction<'a>),
+    /// An A64 compact view.
     #[cfg(feature = "arm")]
     Arm(arm::CompactInstruction<'a>),
 }
 
 impl NativeDecoder {
     /// Validate the complete profile, even when no input is available.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] for a target that is not enabled and
+    /// the backend's profile errors, such as [`Error::Profile`], otherwise.
     pub fn new(profile: Profile) -> Result<Self> {
         match profile.target {
             #[cfg(feature = "x86")]
@@ -37,6 +46,7 @@ impl NativeDecoder {
         }
     }
 
+    /// The validated profile.
     pub const fn profile(&self) -> Profile {
         match self {
             #[cfg(feature = "x86")]
@@ -123,30 +133,39 @@ macro_rules! project {
 }
 
 impl<'a> NativeView<'a> {
+    /// The decoder's profile.
     pub const fn profile(&self) -> &'a Profile {
         project!(self, profile())
     }
+    /// The encoded bytes, borrowed from the input.
     pub const fn bytes(&self) -> &'a [u8] {
         project!(self, bytes())
     }
+    /// Address of the instruction.
     pub const fn ip(&self) -> u64 {
         project!(self, ip())
     }
+    /// Length of the encoding in bytes.
     pub const fn len(&self) -> usize {
         project!(self, len())
     }
+    /// Whether the encoding is empty. Decoded views never are.
     pub const fn is_empty(&self) -> bool {
         project!(self, is_empty())
     }
+    /// Form ID.
     pub const fn code(&self) -> u32 {
         project!(self, code())
     }
+    /// Structural control flow.
     pub const fn flow(&self) -> Flow {
         project!(self, flow())
     }
+    /// Whether the form is available on the decoder's profile.
     pub const fn is_available(&self) -> bool {
         project!(self, is_available())
     }
+    /// Target-specific modifier bits.
     pub const fn modifiers(&self) -> u64 {
         project!(self, modifiers())
     }
@@ -159,12 +178,15 @@ impl<'a> NativeView<'a> {
             Self::Arm(_) => 0,
         }
     }
+    /// Mnemonic of the form.
     pub fn mnemonic(&self) -> &'static str {
         project!(self, mnemonic())
     }
+    /// Explicit operand slots, padded with [`Operand::None`].
     pub fn operands(&self) -> [Operand<'a>; 5] {
         project!(self, operands())
     }
+    /// The [`Summary`] of this view, found at `position` in the input.
     #[inline]
     pub fn summary(&self, position: usize) -> Summary {
         project!(self, summary(position))
@@ -184,6 +206,7 @@ impl<'a> NativeView<'a> {
         Ok(Snapshot::capture(*self.profile(), at, self.bytes()))
     }
 
+    /// The complete, editable [`Instruction`], including its ordinary effects.
     pub fn expand(&self) -> Instruction<'a> {
         project!(self, expand())
     }

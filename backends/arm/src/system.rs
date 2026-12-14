@@ -12,6 +12,9 @@ pub(crate) use forms::unallocated as unallocated_pstate;
 pub use forms::{Form, UNALLOCATED_PSTATE, forms};
 pub use operation::{Arguments, Operation, operations};
 
+/// An A64 system register selector for MRS, MSR, MRRS and MSRR. The ID packs
+/// op0:op1:CRn:CRm:op2 into 16 bits, so op0 occupies bits 15:14 and every valid ID
+/// is at least 0x8000.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Register(u16);
 impl Register {
@@ -28,12 +31,15 @@ impl Register {
                 | u16::from(op2),
         ))
     }
+    /// The packed op0:op1:CRn:CRm:op2 selector.
     pub const fn id(self) -> u16 {
         self.0
     }
+    /// Wrap a packed selector. Returns None below 0x8000, where op0 would be 0 or 1.
     pub const fn from_id(id: u16) -> Option<Self> {
         if id >= 0x8000 { Some(Self(id)) } else { None }
     }
+    /// The five fields in order: op0, op1, CRn, CRm and op2.
     pub const fn fields(self) -> [u8; 5] {
         [
             (self.0 >> 14) as u8,
@@ -91,11 +97,17 @@ impl Register {
         registers::pair(self.0)
     }
 }
+/// NZCV, the condition flags (S3_3_C4_C2_0).
 pub const FLAGS: Register = Register(0xda10);
+/// RNDR, a random number (FEAT_RNG). Named only for reads.
 pub const RNDR: Register = Register(0xd920);
+/// RNDRRS, a reseeded random number (FEAT_RNG). Named only for reads.
 pub const RNDRRS: Register = Register(0xd921);
+/// FPCR, the floating-point control register.
 pub const FPCR: Register = Register(0xda20);
+/// FPSR, the floating-point status register.
 pub const FPSR: Register = Register(0xda21);
+/// TPIDR_EL0, the EL0 read/write software thread ID register.
 pub const TPIDR_EL0: Register = Register(0xde82);
 
 const MRS: u32 = 0xd530_0000;
@@ -113,10 +125,13 @@ const HINT_ID: u32 = HINT - 1;
 pub struct Hint(u8);
 
 impl Hint {
+    /// A hint selector from the seven-bit CRm:op2 immediate. Returns None above 127.
     pub fn from_immediate(n: u8) -> Option<Self> {
         (n < 128).then_some(Self(n))
     }
 
+    /// The hint of a decoded or constructed A64 HINT-space instruction, or None for other
+    /// instructions, targets and modes.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 64 {
             return None;
@@ -130,6 +145,7 @@ impl Hint {
         }
     }
 
+    /// The seven-bit CRm:op2 immediate.
     pub const fn immediate(self) -> u8 {
         self.0
     }
@@ -178,6 +194,9 @@ impl Hint {
         })
     }
 
+    /// Construct the HINT instruction at `ip`. Returns the [`check_profile`] errors for an
+    /// invalid profile, `Error::Alignment` for an IP that is not a multiple
+    /// of 4 and `Error::Profile` outside A64.
     #[cfg(feature = "asm")]
     pub fn assemble(self, p: Profile, ip: u64) -> Result<Instruction<'static>> {
         validate(p, ip)?;
@@ -365,10 +384,14 @@ pub(crate) fn encode64(i: &Instruction<'_>) -> Result<u32> {
     Ok(i.code | word)
 }
 
+/// The barrier instruction built by [`barrier`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Barrier {
+    /// DMB, data memory barrier.
     DataMemory,
+    /// DSB, data synchronization barrier.
     DataSynchronization,
+    /// ISB, instruction synchronization barrier.
     InstructionSynchronization,
 }
 
