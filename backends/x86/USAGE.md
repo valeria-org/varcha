@@ -231,7 +231,11 @@ The [fixture comparison](examples/check_info/usage.rs) applies six count values 
 | 16 | `UNKNOWN_WIDTH` | A data width is variable or uncertain |
 | 32 | `INVALID_USAGE` | Structural or unavailable record. Any reported uses are nominal |
 
-The x87 register numbers are relative to TOP on entry. Use `x87_stack` for pushes, pops, rotations and possible TOP changes. Use [`x87_condition`](INSTRUCTION-INFO.md#x87-status-word-conditions) for x87 C0 through C3. x87 tag state, MXCSR and other control words are separate from RFLAGS. For state-dependent vendor instructions consult `padlock_info_for`, `cyrix_effects`, `ace_mxcsr` and `bsr_access`. The latter identifies the exact high, low or grouped BSR access.
+The x87 register numbers are relative to TOP on entry. Use `x87_stack` for pushes, pops, rotations and possible TOP changes. Use [`x87_condition`](INSTRUCTION-INFO.md#x87-status-word-conditions) for x87 C0 through C3. The x87 control word, tag word and exception status are reported by [`x87_state`](EFFECTS.md#x87-state) and MXCSR by [`mxcsr`](EFFECTS.md#mxcsr). Both are separate from RFLAGS. For state-dependent vendor instructions consult `padlock_info_for`, `cyrix_effects`, `ace_mxcsr` and `bsr_access`. The latter identifies the exact high, low or grouped BSR access. [EFFECTS.md](EFFECTS.md) lists, for every form ID, which query covers each category and the documented reason for every remaining unknown bit.
+
+## Cost
+
+`analyze` and `usage` select the rule of the most common forms with one table lookup on the opcode key: the primary ALU, MOV, LEA, TEST, INC and DEC, IMUL, groups 1 to 5, shifts, Jcc, CMOVcc, SETcc, PUSH, POP, CALL and RET, and the legacy MOVUPS, MOVAPS, MOVSS, MOVSD and XORPS families. For these forms `usage` skips the recipe lookup and the family checks and calls the visitor directly, without dynamic dispatch. APX, EVEX, VEX, writemasks, far CALL and JMP and every other form take the general rules, which remain the reference. Unit tests compare both paths on every representative of these forms in all dialect profiles with operand, prefix, count and stack-width variants, and the [effects digest](examples/effects_digest.rs) compares each change with the previous build over the pinned streams and the XED witness inputs in all three modes and the named processor profiles. The [C4 info row](../../benchmarks/c4/README.md#instruction-information) fell from 122–141 to 47–61 ns per instruction.
 
 ## XSAVE register state
 
