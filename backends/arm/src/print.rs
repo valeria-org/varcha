@@ -13,6 +13,9 @@ pub(super) const COND: [&str; 16] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
 ];
 pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
+    if a64 && let Some(r) = o.register(n) {
+        return r;
+    }
     #[cfg(feature = "wip-arm32")]
     let aliases = !o.options().no_aliases;
     o.group(Role::Register, |o| {
@@ -909,4 +912,41 @@ fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
         o.write_str(COND[cond as usize])?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Buf([u8; 32], usize);
+    impl Write for Buf {
+        fn write_str(&mut self, s: &str) -> Fmt {
+            let end = self.1 + s.len();
+            self.0
+                .get_mut(self.1..end)
+                .ok_or(core::fmt::Error)?
+                .copy_from_slice(s.as_bytes());
+            self.1 = end;
+            Ok(())
+        }
+    }
+
+    // The plain line's register table spells every ID as the printer does.
+    #[test]
+    fn register_names_follow_the_printer() {
+        for id in 0..800u16 {
+            let mut spelled = Buf([0; 32], 0);
+            let r = reg(
+                &mut Printer::plain(&mut spelled, varcha_core::Syntax::Default),
+                id,
+                true,
+            );
+            let mut plain = Buf([0; 32], 0);
+            let mut text = out::Text::new(&mut plain);
+            let rt = reg(&mut text, id, true);
+            let rt = text.finish(rt);
+            assert_eq!(rt, r, "{id}");
+            assert_eq!(&plain.0[..plain.1], &spelled.0[..spelled.1], "{id}");
+        }
+    }
 }

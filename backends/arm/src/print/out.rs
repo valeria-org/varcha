@@ -82,6 +82,13 @@ pub(crate) trait Out: Piece {
     fn tag(&mut self, role: Role, value: impl Display) -> Fmt;
     /// As `Printer::address`, through [`number`] when unresolved.
     fn address(&mut self, address: u64, kind: ReferenceKind) -> Fmt;
+    /// A64 register `id` as one token, or `None` to spell it piece by
+    /// piece in a group.
+    #[inline]
+    fn register(&mut self, id: u16) -> Option<Fmt> {
+        let _ = id;
+        None
+    }
     /// The decimal digits of `n` as one token.
     #[inline]
     fn decimal(&mut self, role: Role, n: u64) -> Fmt {
@@ -481,6 +488,61 @@ impl Piece for Text<'_> {
     }
 }
 
+/// The names of the A64 registers by ID, padded to eight bytes, and their
+/// lengths, zero for IDs that are not A64 registers. Built from the same
+/// spellings as `reg`; a unit test compares the two for every ID.
+const REGISTERS: ([[u8; 8]; 672], [u8; 672]) = {
+    let mut names = [[0u8; 8]; 672];
+    let mut lens = [0u8; 672];
+    let mut id = 0;
+    while id < 672 {
+        let name = &mut names[id];
+        let (bank, k, view) = match id {
+            0..=30 => (b'w', id, 0),
+            32..=62 => (b'x', id - 32, 0),
+            96..=127 => (b'z', id - 96, 0),
+            128..=143 => (b'p', id - 128, 0),
+            192.. => (FP_TEXT[(id - 192) / 32].0, (id - 192) % 32, (id - 192) / 32),
+            _ => (0, 0, 0),
+        };
+        let fixed: &[u8] = match id {
+            31 => b"wzr",
+            63 => b"xzr",
+            64 => b"sp",
+            65 => b"wsp",
+            _ => b"",
+        };
+        let mut len = 0;
+        if !fixed.is_empty() {
+            while len < fixed.len() {
+                name[len] = fixed[len];
+                len += 1;
+            }
+        } else if bank != 0 {
+            name[0] = bank;
+            len = 1;
+            if k >= 10 {
+                name[len] = b'0' + (k / 10) as u8;
+                len += 1;
+            }
+            name[len] = b'0' + (k % 10) as u8;
+            len += 1;
+            if id >= 192 {
+                let (_, tail, n) = FP_TEXT[view];
+                let mut j = 0;
+                while j < n as usize {
+                    name[len] = tail[j];
+                    len += 1;
+                    j += 1;
+                }
+            }
+        }
+        lens[id] = len as u8;
+        id += 1;
+    }
+    (names, lens)
+};
+
 impl Text<'_> {
     #[cold]
     fn spill_fp(&mut self, view: FpView, k: u8) -> Fmt {
@@ -519,6 +581,15 @@ impl Out for Text<'_> {
     #[inline]
     fn address(&mut self, address: u64, _: ReferenceKind) -> Fmt {
         self.hexadecimal(Role::Address, address)
+    }
+    #[inline(always)]
+    fn register(&mut self, id: u16) -> Option<Fmt> {
+        let len = usize::from(*REGISTERS.1.get(usize::from(id))?);
+        let at = self.len;
+        let dst = self.buf.0.get_mut(at..at + 8).filter(|_| len != 0)?;
+        dst.copy_from_slice(&REGISTERS.0[usize::from(id)]);
+        self.len = at + len;
+        Some(Ok(()))
     }
     #[inline]
     fn decimal(&mut self, _: Role, n: u64) -> Fmt {
