@@ -1,14 +1,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! Caller-owned block layout. Maps double as scratch storage.
 use varcha_core::*;
 
+/// A symbolic address, identified by number. Its address is the place of
+/// the [Statement::Bind] for it or the address of its [Symbol].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Label(pub u32);
 /// A label whose value is supplied by the linker instead of a Bind statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Symbol {
+    /// The label this symbol defines. No Bind statement may also define it.
     pub label: Label,
+    /// The label's absolute address, used as given.
     pub address: u64,
 }
 
@@ -64,21 +69,35 @@ impl BranchPolicy {
         }
     }
 }
+/// Settings for [layout_with]. The default widens branches and imports no
+/// symbols.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options<'a> {
+    /// The changes layout may make to a direct branch that is out of range.
     pub branches: BranchPolicy,
+    /// Labels with external addresses. Layout rejects a label that appears
+    /// twice with `Overlap`.
     pub symbols: &'a [Symbol],
 }
+/// The sequence that layout emits in place of an instruction whose own
+/// forms cannot reach its target, as recorded in [Mapping::expansion].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Expansion {
+    /// No expansion. The instruction is emitted in its own form.
     #[default]
     None,
     /// Original predicate, direct skip on fallthrough and direct transfer.
     CountedDirect,
+    /// As CountedDirect, with an indirect transfer through an inline address.
     CountedIndirect,
+    /// An indirect jump through an inline address.
     JumpIndirect,
+    /// An indirect call through an inline address. The return address is a
+    /// direct skip over the inline address.
     CallIndirect,
+    /// An inverted conditional skip followed by an indirect jump through an
+    /// inline address.
     ConditionalIndirect,
     /// An inverted conditional skip followed by a direct, unconditional branch.
     ConditionalDirect,
@@ -101,15 +120,40 @@ impl Expansion {
         }
     }
 }
+/// One item of a [Block]. Each statement owns one map entry, and failures
+/// name it by its flat index across all blocks.
 #[derive(Clone, Copy, Debug)]
 pub enum Statement<'a> {
+    /// An instruction. With nonempty `bytes` it is a source instruction: its
+    /// mapping records the original span, a control target at a moved
+    /// instruction start follows that instruction, and a control target
+    /// inside a moved instruction fails with `Context`. The engine decides
+    /// which data addresses follow, as [Engine::follows_data] and
+    /// [Engine::moved_address] describe. A constructed instruction keeps
+    /// its operands.
     Instruction(Instruction<'a>),
+    /// An instruction whose operand at the given index takes the address of
+    /// the label: a direct target, a PC-relative memory target or another
+    /// absolute address that [Engine::bind_address] stores. Other operands
+    /// keep their values, even for a source instruction.
     Reference(Instruction<'a>, usize, Label),
+    /// Defines the label at the address of the next byte. Emits nothing.
     Bind(Label),
+    /// Raw bytes, emitted unchanged.
     Data(&'a [u8]),
-    Align { alignment: u32, fill: u8 },
+    /// Padding up to the next output address that is a multiple of
+    /// `alignment`.
+    Align {
+        /// The alignment in bytes. Layout rejects a value that is not a
+        /// power of two with `Alignment`.
+        alignment: u32,
+        /// The value of every padding byte.
+        fill: u8,
+    },
 }
 impl<'a> Statement<'a> {
+    /// The instruction of an Instruction or Reference statement, or `None`
+    /// for other statements.
     pub fn instruction(self) -> Option<Instruction<'a>> {
         match self {
             Self::Instruction(i) | Self::Reference(i, ..) => Some(i),
@@ -124,29 +168,59 @@ fn stored<'s, 'a>(s: &'s Statement<'a>) -> Option<&'s Instruction<'a>> {
         _ => None,
     }
 }
+/// Statements placed contiguously from one output address. Layout packs
+/// the blocks of one call into the output in slice order.
 #[derive(Clone, Copy)]
 pub struct Block<'a> {
+    /// Output address of the first statement.
     pub base: u64,
+    /// The statements, in output order.
     pub statements: &'a [Statement<'a>],
 }
+/// The placement of one statement. Layout fills one entry per statement in
+/// flat statement order, so a flat index selects a statement's entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mapping {
+    /// Index of the statement's block in the slice of blocks.
     pub block: usize,
+    /// Index of the statement within its block.
     pub index: usize,
+    /// Output address of the statement's first byte: the block base plus
+    /// the lengths of the statements before it in its block. Not reduced to
+    /// a narrow address space.
     pub ip: u64,
+    /// Byte offset of the statement in the packed output.
     pub offset: usize,
+    /// Number of output bytes. Zero for a Bind and for an Align that needs
+    /// no padding.
     pub len: usize,
+    /// The original address and byte length of an instruction with source
+    /// bytes. `None` for constructed instructions and other statements.
     pub source: Option<(u64, usize)>,
+    /// The label that a Bind statement defines. `None` for other statements.
     pub label: Option<Label>,
+    /// Whether layout replaced the instruction with the wider form of
+    /// [Engine::promote], or of [Engine::promote_relaxed] under a relaxing
+    /// policy. An expansion can follow a widening.
     pub widened: bool,
+    /// The sequence emitted in place of the instruction, if any.
     pub expansion: Expansion,
     /// Zero for standalone instructions. Groups include the leader at index 0.
     pub group_len: u8,
+    /// Position within the statement's group. Zero for the leader and for
+    /// standalone statements.
     pub group_index: u8,
 }
+/// A layout error and the statement it concerns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Failure {
+    /// Flat index of the statement, counting every statement of every block
+    /// in order, including labels, data and alignment. Layout reports the
+    /// statement count for a short output, and zero for errors that concern
+    /// the whole layout: a statement count overflow, a short map, a
+    /// duplicate symbol, or sizes that do not settle.
     pub statement: usize,
+    /// The error.
     pub reason: Error,
 }
 impl core::fmt::Display for Failure {
@@ -155,11 +229,22 @@ impl core::fmt::Display for Failure {
     }
 }
 impl core::error::Error for Failure {}
+/// The result of a layout operation, with [Failure] as the error.
 pub type Outcome<T> = core::result::Result<T, Failure>;
 fn problem(statement: usize, reason: Error) -> Failure {
     Failure { statement, reason }
 }
+/// The target-specific encoder that [layout_with] drives to size, widen,
+/// expand and emit each instruction. Only [Engine::encode] and
+/// [Engine::promote] are required. The other defaults shorten nothing,
+/// expand nothing, form no groups and accept every move.
 pub trait Engine {
+    /// Encode `i` at output address `ip` into `output` and return the number
+    /// of bytes written. With an empty `output`, report `Capacity` with the
+    /// exact, nonzero length instead, which layout uses to size the
+    /// statement. `Range`, or `Alignment` where [Engine::widens_alignment]
+    /// allows, lets layout widen or expand the statement. `map` is the
+    /// placement of the current pass.
     fn encode(
         &self,
         i: &Instruction<'_>,
@@ -172,6 +257,13 @@ pub trait Engine {
     fn shorten(&self, _i: &mut Instruction<'_>) -> bool {
         false
     }
+    /// Replace `i` with a wider form of the same instruction, such as a
+    /// longer displacement, and return whether one exists. Layout asks when
+    /// a statement that is neither widened nor expanded reports `Range`, or
+    /// `Alignment` where [Engine::widens_alignment] allows, except under
+    /// [BranchPolicy::Exact]. Relaxing policies ask [Engine::promote_relaxed]
+    /// instead. Layout then applies the edit again to the stored statement
+    /// in later passes, so the edit must be deterministic.
     fn promote(&self, i: &mut Instruction<'_>) -> bool;
     /// Additional reach alternatives permitted only in relaxing layouts.
     fn promote_relaxed(&self, i: &mut Instruction<'_>) -> bool {
@@ -182,6 +274,11 @@ pub trait Engine {
     fn widens_alignment(&self, _i: &Instruction<'_>) -> bool {
         false
     }
+    /// The next expansion for `i`, which fails as [Engine::promote]
+    /// describes and is already widened or expanded or cannot be widened.
+    /// `previous` is its current expansion. `policy` is the layout's policy
+    /// with each relaxing variant replaced by the policy it relaxes. Return
+    /// `None` when no further expansion is permitted.
     fn expansion(
         &self,
         _i: &Instruction<'_>,
@@ -190,6 +287,10 @@ pub trait Engine {
     ) -> Option<Expansion> {
         None
     }
+    /// Encode `i` as the sequence `kind` at output address `ip` into `out`
+    /// and return the number of bytes written. As for [Engine::encode], an
+    /// empty `out` reports `Capacity` with the exact length. The default
+    /// reports `Unsupported`.
     fn expand(
         &self,
         _i: &Instruction<'_>,
@@ -203,6 +304,10 @@ pub trait Engine {
     fn initial_size(&self, i: &Instruction<'_>) -> Option<usize> {
         usize::try_from(i.advance).ok()
     }
+    /// Check that a standalone instruction with source bytes can be placed
+    /// at a new address, and report an error such as `Context` for one that
+    /// cannot move. Layout can ask several times for one statement, whether
+    /// or not its address changes, and never asks for group members.
     fn moving(&self, _i: &Instruction<'_>) -> Result<()> {
         Ok(())
     }
@@ -260,6 +365,12 @@ pub trait Engine {
     fn implicit_groups(&self) -> bool {
         true
     }
+    /// Encode a whole group, leader first, at the leader's output address
+    /// `ip` into `out` and return the number of bytes written. Members keep
+    /// their initial sizes, so the width must equal their sum, and an empty
+    /// `out` reports `Capacity` with that width. Layout reports any other
+    /// width as `Context`. Called by the default [Engine::encode_group_at].
+    /// The default reports `Context`.
     fn encode_group(&self, _group: &[Instruction<'_>], _ip: u64, _out: &mut [u8]) -> Result<usize> {
         Err(Error::Context)
     }
@@ -877,6 +988,13 @@ fn emit_group(
     }
 }
 
+/// As [layout], with the branch policy and external symbols of `options`.
+/// Places the statements of `blocks` in order, fills one entry of `map` per
+/// statement and writes the packed bytes to the start of `out`, returning
+/// their number. A short map fails with `Scratch` and a short output with
+/// `Capacity`, each holding the required count. After `Capacity` the map
+/// holds the final placement. A layout whose sizes do not settle within
+/// the pass limit fails with `Range`.
 pub fn layout_with(
     engine: &impl Engine,
     blocks: &[Block<'_>],
@@ -1204,6 +1322,7 @@ pub struct Assembler<'buf, 'a> {
     labels: u32,
 }
 impl<'buf, 'a> Assembler<'buf, 'a> {
+    /// An empty builder over `slots` that numbers labels from zero.
     pub fn new(slots: &'buf mut [Statement<'a>]) -> Self {
         Self::with_label_base(slots, 0)
     }
@@ -1215,11 +1334,16 @@ impl<'buf, 'a> Assembler<'buf, 'a> {
             labels: first,
         }
     }
+    /// Allocate the next label number. Fails with `Overflow` instead of
+    /// issuing `u32::MAX`.
     pub fn label(&mut self) -> Result<Label> {
         let l = Label(self.labels);
         self.labels = self.labels.checked_add(1).ok_or(Error::Overflow)?;
         Ok(l)
     }
+    /// Append a statement. Fails with `Scratch`, holding the required slot
+    /// count, when every slot is in use. Statements are checked by layout,
+    /// not here.
     pub fn push(&mut self, s: Statement<'a>) -> Result<()> {
         *self
             .slots
@@ -1228,21 +1352,27 @@ impl<'buf, 'a> Assembler<'buf, 'a> {
         self.len += 1;
         Ok(())
     }
+    /// Append [Statement::Instruction] for `i`.
     pub fn emit(&mut self, i: Instruction<'a>) -> Result<()> {
         self.push(Statement::Instruction(i))
     }
+    /// Append [Statement::Reference], binding operand `operand` of `i` to `l`.
     pub fn reference(&mut self, i: Instruction<'a>, operand: usize, l: Label) -> Result<()> {
         self.push(Statement::Reference(i, operand, l))
     }
+    /// Append [Statement::Bind], defining `l` at the current position.
     pub fn bind(&mut self, l: Label) -> Result<()> {
         self.push(Statement::Bind(l))
     }
+    /// Append [Statement::Data] with `data`.
     pub fn data(&mut self, data: &'a [u8]) -> Result<()> {
         self.push(Statement::Data(data))
     }
+    /// Append [Statement::Align]. Layout checks the alignment.
     pub fn align(&mut self, alignment: u32, fill: u8) -> Result<()> {
         self.push(Statement::Align { alignment, fill })
     }
+    /// The statements appended so far, as one block at output address `base`.
     pub fn block(&self, base: u64) -> Block<'_> {
         Block {
             base,
@@ -1266,9 +1396,11 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
-        let mut map = [Mapping::default(); 40];
-        for _ in 0..3000 {
-            let len = (next() % 41) as usize;
+        let mut map = [Mapping::default(); 400];
+        for round in 0..3000 {
+            // Most maps are short. Some are long enough for wide probes, and
+            // some have large gaps between sources.
+            let len = (next() % if round % 8 == 0 { 401 } else { 41 }) as usize;
             let mut ip = next() % 8;
             for m in &mut map[..len] {
                 *m = Mapping::default();
@@ -1276,14 +1408,18 @@ mod tests {
                     let size = 1 + (next() % 5) as usize;
                     m.source = Some((ip, size));
                     ip += size as u64 + next() % 3;
+                    if next() % 32 == 0 {
+                        ip += next() % 5000;
+                    }
                 }
             }
             let map = &map[..len];
-            for target in 0..ip + 3 {
+            let far: [u64; 16] = core::array::from_fn(|_| next() % (ip + 3));
+            for target in (0..(ip + 3).min(400)).chain(far) {
                 let expected = map
                     .iter()
                     .rposition(|m| m.source.is_some_and(|(s, _)| s <= target));
-                for hint in 0..=len + 1 {
+                for hint in (0..=len + 1).step_by(if len > 40 { 5 } else { 1 }) {
                     assert_eq!(
                         floor(map, target, hint),
                         expected,

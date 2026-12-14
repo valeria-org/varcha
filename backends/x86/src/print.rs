@@ -442,9 +442,9 @@ fn width_implied<'a, V: View<'a>>(i: &V, m: &Memory, minimal: bool) -> bool {
         name,
         b"rol" | b"ror" | b"rcl" | b"rcr" | b"shl" | b"sal" | b"shr" | b"sar"
     );
-    i.ops().iter().any(|op| match op {
-        Operand::Reg(id) if count && *id == Register::CL.id() => false,
-        Operand::Reg(id) => Register::from_id(*id).is_ok_and(|r| {
+    (0..i.count()).any(|k| match i.operand(k) {
+        Operand::Reg(id) if count && id == Register::CL.id() => false,
+        Operand::Reg(id) => Register::from_id(id).is_ok_and(|r| {
             !r.is_opmask()
                 && (r.bits() == m.width
                     || minimal && r.bits() >= 128 && !r.is_bnd() && r.id() != Register::BSR0.id())
@@ -538,19 +538,30 @@ fn size_keyword<'s, O: Out<'s>>(
     m: &Memory,
     bcst: bool,
 ) {
+    size_keyword_mm(out, c, || ops.iter().copied().any(is_mm), m, bcst)
+}
+
+fn is_mm(o: Operand<'_>) -> bool {
+    matches!(o, Operand::Reg(id) if Register::from_id(id).is_ok_and(Register::is_mm))
+}
+
+/// `size_keyword` with the MASM test for an MMX register operand, which
+/// runs only for a 64-bit MASM operand.
+#[inline]
+fn size_keyword_mm<'s, O: Out<'s>>(
+    out: &mut O,
+    c: &Ctx<'_, '_>,
+    mm: impl FnOnce() -> bool,
+    m: &Memory,
+    bcst: bool,
+) {
     let nasm = c.nasm;
     out.keyword(match m.width {
         8 => "byte",
         16 => "word",
         32 => "dword",
         48 => "fword",
-        64 if c.masm
-            && ops.iter().any(|o| {
-                matches!(o,Operand::Reg(id) if Register::from_id(*id).is_ok_and(Register::is_mm))
-            }) =>
-        {
-            "mmword"
-        }
+        64 if c.masm && mm() => "mmword",
         64 => "qword",
         80 if nasm => "tword",
         80 => "tbyte",
@@ -574,13 +585,7 @@ fn size_keyword<'s, O: Out<'s>>(
 /// An unprefixed memory operand without an instruction-relative target.
 /// The plain path guarantees no segment, broadcast or address form.
 #[inline]
-fn memory_plain<'s, 'a, O: Out<'s>, V: View<'a>>(
-    out: &mut O,
-    c: &Ctx<'_, '_>,
-    i: &V,
-    ops: &[Operand<'_>],
-    m: Memory,
-) {
+fn memory_plain<'s, 'a, O: Out<'s>, V: View<'a>>(out: &mut O, c: &Ctx<'_, '_>, i: &V, m: Memory) {
     let f = c.f;
     if m.target.is_some()
         || f.always_show_segment_register
@@ -623,7 +628,13 @@ fn memory_plain<'s, 'a, O: Out<'s>, V: View<'a>>(
         return;
     }
     if m.width != 0 && show_size(c, i, &m, false) {
-        size_keyword(out, c, ops, &m, false);
+        size_keyword_mm(
+            out,
+            c,
+            || (0..i.count()).any(|k| is_mm(i.operand(k))),
+            &m,
+            false,
+        );
     }
     open_bracket(out, c);
     let mut term = m.base != 0;
@@ -1545,8 +1556,8 @@ fn gas_suffix<'s, 'a, O: Out<'s>, V: View<'a>>(out: &mut O, c: &Ctx<'_, '_>, i: 
         out.raw(suffix(size));
     }
     if gas_sized(name.as_bytes()) {
-        let selector =
-            matches!(key, 0x8c | 0x8e) && i.ops().iter().any(|a| matches!(a, Operand::Mem(_)));
+        let selector = matches!(key, 0x8c | 0x8e)
+            && (0..i.count()).any(|k| matches!(i.operand(k), Operand::Mem(_)));
         out.raw(suffix(if selector { 16 } else { size }));
     }
     if c.f.gas_show_mnemonic_size_suffix && out.column() == before {

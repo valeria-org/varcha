@@ -147,20 +147,10 @@ pub(super) fn plain<'s, 'a, O: Out<'s>, V: View<'a>>(
     let Some((key, size, group)) = i.eligible() else {
         return false;
     };
-    let ops = i.ops();
-    if !ops.iter().all(|o| {
-        matches!(
-            o,
-            Operand::Reg(_)
-                | Operand::Mem(_)
-                | Operand::Imm(_)
-                | Operand::Signed(_)
-                | Operand::Target(_)
-        )
-    }) || !simple(f)
-    {
+    if !i.plain_operands() || !simple(f) {
         return false;
     }
+    let count = i.count();
     let syntax = f.syntax;
     let c = Ctx {
         f,
@@ -198,38 +188,54 @@ pub(super) fn plain<'s, 'a, O: Out<'s>, V: View<'a>>(
     out.close();
     let alias = !c.fast && !f.no_aliases;
     let branch = c.gas && matches!(mnemonic.as_bytes(), b"jmp" | b"call");
-    for k in 0..ops.len() {
-        let index = if c.gas { ops.len() - 1 - k } else { k };
-        let a = ops[index];
+    for k in 0..count {
+        let index = if c.gas { count - 1 - k } else { k };
         separator(out, &c, k == 0, start);
-        out.operand(index);
-        if c.gas && matches!(a, Operand::Imm(_) | Operand::Signed(_)) {
-            out.byte(b'$');
-        }
-        if branch && !matches!(a, Operand::Target(_)) {
-            out.byte(b'*');
-        }
-        match a {
-            Operand::Reg(mut id) => {
-                if alias && (97..=128).contains(&id) && dword_alias(mnemonic) {
-                    match Register::from_id(id).and_then(|r| Register::gpr(r.index(), 32)) {
-                        Ok(r) => id = r.id(),
-                        Err(_) => out.fail(),
-                    }
-                }
-                register(out, &c, id, c.gas)
-            }
-            Operand::Mem(m) => memory_plain(out, &c, i, &ops, m),
-            Operand::Target(v) => {
-                let pad = Pad::Branch(u32::from(view_address_bits(i)).max(16));
-                if let Some(s) = out.resolve(ReferenceKind::Target, v) {
-                    symbol(out, &c, s, v, pad)
-                } else {
-                    number::number(out, f, Role::Address, v, pad)
-                }
-            }
-            _ => immediate(out, &c, i, index, a),
-        }
+        operand(out, &c, i, index, alias, branch, mnemonic);
     }
     true
+}
+
+/// One operand of a plain listing. Out of line: inlined into the operand
+/// loop, the option reads of every operand kind were hoisted in front of
+/// the loop and paid for by every instruction.
+#[inline(never)]
+fn operand<'s, 'a, O: Out<'s>, V: View<'a>>(
+    out: &mut O,
+    c: &Ctx<'_, '_>,
+    i: &V,
+    index: usize,
+    alias: bool,
+    branch: bool,
+    mnemonic: &str,
+) {
+    let a = i.operand(index);
+    out.operand(index);
+    if c.gas && matches!(a, Operand::Imm(_) | Operand::Signed(_)) {
+        out.byte(b'$');
+    }
+    if branch && !matches!(a, Operand::Target(_)) {
+        out.byte(b'*');
+    }
+    match a {
+        Operand::Reg(mut id) => {
+            if alias && (97..=128).contains(&id) && dword_alias(mnemonic) {
+                match Register::from_id(id).and_then(|r| Register::gpr(r.index(), 32)) {
+                    Ok(r) => id = r.id(),
+                    Err(_) => out.fail(),
+                }
+            }
+            register(out, c, id, c.gas)
+        }
+        Operand::Mem(m) => memory_plain(out, c, i, m),
+        Operand::Target(v) => {
+            let pad = Pad::Branch(u32::from(view_address_bits(i)).max(16));
+            if let Some(s) = out.resolve(ReferenceKind::Target, v) {
+                symbol(out, c, s, v, pad)
+            } else {
+                number::number(out, c.f, Role::Address, v, pad)
+            }
+        }
+        _ => immediate(out, c, i, index, a),
+    }
 }

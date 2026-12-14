@@ -2,7 +2,7 @@
 //! and of the legacy SSE forms of map 0F with XMM operands.
 //!
 //! These recipes have no opcode map selector, vector payload or feature
-//! requirement. The table holds the result of the ordinary handwritten
+//! requirement. The table holds the result of the ordinary explicit
 //! rules for each opcode and group or mandatory prefix, evaluated at
 //! compile time: the recipe name and operand layout, the LOCK policy, the
 //! operand size selected by 66h or REX.W in each mode and the memory width.
@@ -366,52 +366,172 @@ fn rm(parts: &mut Parts, a: Operand<'_>, n: u8, bits: u8, mode: u32) -> Option<(
     Some(())
 }
 
-/// Encode a plain form exactly as the checked encoder would, or return
-/// `None` to defer to it. The caller commits the bytes to its output.
+/// What the direct path reads from a record: the general `Instruction`
+/// or a packed `Inst` with its encoding profile.
+pub(super) trait Record {
+    fn code(&self) -> u32;
+    fn modifiers(&self) -> u64;
+    fn available(&self) -> bool;
+    /// Explicit operand `n`, below 5.
+    fn operand(&self, n: usize) -> Operand<'_>;
+    /// Whether an operand follows the first `count`.
+    fn more(&self, count: usize) -> bool;
+    /// Whether the mnemonic is empty or names the entry. `recipe` tells
+    /// that the entry's name is the plain recipe of the record's key.
+    fn named(&self, name: &str, recipe: bool) -> bool;
+}
+
+impl Record for Instruction<'_> {
+    #[inline(always)]
+    fn code(&self) -> u32 {
+        self.code
+    }
+    #[inline(always)]
+    fn modifiers(&self) -> u64 {
+        self.modifiers
+    }
+    #[inline(always)]
+    fn available(&self) -> bool {
+        self.available
+    }
+    #[inline(always)]
+    fn operand(&self, n: usize) -> Operand<'_> {
+        self.operands[n]
+    }
+    #[inline(always)]
+    fn more(&self, count: usize) -> bool {
+        self.operands[count..]
+            .iter()
+            .any(|a| !matches!(a, Operand::None))
+    }
+    #[inline(always)]
+    fn named(&self, name: &str, _: bool) -> bool {
+        self.mnemonic.is_empty() || same_name(self.mnemonic, name)
+    }
+}
+
+impl Record for Inst {
+    #[inline(always)]
+    fn code(&self) -> u32 {
+        Inst::code(self)
+    }
+    #[inline(always)]
+    fn modifiers(&self) -> u64 {
+        Inst::modifiers(self)
+    }
+    #[inline(always)]
+    fn available(&self) -> bool {
+        self.is_available()
+    }
+    /// As `Inst::operand`, from the scalar accessors.
+    #[inline(always)]
+    fn operand(&self, n: usize) -> Operand<'_> {
+        match self.op_kind(n) {
+            OpKind::None => Operand::None,
+            OpKind::Register => Operand::Reg(self.op_register(n)),
+            OpKind::Index => Operand::Index(u32::from(self.op_register(n))),
+            OpKind::Immediate => Operand::Imm(self.op_immediate(n)),
+            OpKind::SignedImmediate => Operand::Signed(self.op_immediate(n) as i64),
+            OpKind::Target => Operand::Target(self.branch_target().unwrap_or_default()),
+            OpKind::Memory => Operand::Mem(Memory {
+                base: self.memory_base(),
+                index: self.memory_index(),
+                scale: self.memory_scale(),
+                displacement: self.memory_displacement(),
+                width: self.memory_width(),
+                target: self.memory_target(),
+            }),
+            OpKind::StringMemory => Operand::Mem(Memory {
+                base: self.op_register(n),
+                index: 0,
+                scale: self.memory_scale(),
+                displacement: 0,
+                width: self.memory_width(),
+                target: None,
+            }),
+        }
+    }
+    #[inline(always)]
+    fn more(&self, count: usize) -> bool {
+        self.operand_count() > count
+    }
+    /// A packed record's mnemonic is rebuilt from its form ID. Where
+    /// `Inst::mnemonic` takes the name from the plain recipe of the key,
+    /// it is the entry's name, which comes from the same recipe.
+    #[inline(always)]
+    fn named(&self, name: &str, recipe: bool) -> bool {
+        let op = forms::key(self.code());
+        if recipe && !matches!(op, 0x40 | 0x48 | 0xe0..=0xe3) {
+            return true;
+        }
+        let mnemonic = self.mnemonic();
+        mnemonic.is_empty() || same_name(mnemonic, name)
+    }
+}
+
+/// Whether the direct path can serve a profile at all. Dialects which
+/// reassign primary bytes or shadow the result are decided by the general
+/// encoder.
+#[inline(always)]
+pub(super) fn serves(p: &Profile) -> bool {
+    check(*p).is_ok()
+        && p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
+        && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
+}
+
+/// Encode a plain form exactly as the checked encoder would into `b`, or
+/// return `None` to defer to it. The caller commits the bytes to its output.
+/// The bytes live in the caller's frame: returning them by value cost a
+/// copy that waited for their byte stores.
 /// Out of line, so that a call to the general encoder does not also
 /// carry this frame.
 #[inline(never)]
-pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
-    let code = i.code;
-    let mods = i.modifiers;
-    // Form IDs carrying APX, PPX, condition or sub-operation bits, keys
-    // outside the two maps and other modifiers are not plain.
-    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available {
+pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+    if !serves(&i.profile) {
         return None;
     }
-    let p = &i.profile;
-    // Dialects which reassign primary bytes or shadow the result are
-    // decided by the general encoder.
-    if check(*p).is_err()
-        || p.extensions_2 & (EARLY_16 | GENERATIONS) != 0
-        || p.extensions_hi & (KNC | cyrix::EXTENSIONS) != 0
-    {
+    encode_with(i, &i.profile, ip, b)
+}
+
+/// [`encode`] for a packed record under a profile that [`serves`] accepts.
+#[inline(never)]
+pub(super) fn encode_inst(i: &Inst, p: &Profile, ip: u64, b: &mut Bytes) -> Option<()> {
+    encode_with(i, p, ip, b)
+}
+
+#[inline(always)]
+fn encode_with<R: Record>(i: &R, p: &Profile, ip: u64, b: &mut Bytes) -> Option<()> {
+    let code = i.code();
+    let mods = i.modifiers();
+    // Form IDs carrying APX, PPX, condition or sub-operation bits, keys
+    // outside the two maps and other modifiers are not plain.
+    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
         return None;
     }
     let op = forms::key(code);
     let g = ((code >> 10) & 15) as u8;
     let size = ((code >> 14) & 15) as u8;
     let e = lookup(op, g)?;
-    if !i.mnemonic.is_empty() && !same_name(i.mnemonic, e.name) {
+    if !i.named(e.name, e.flags & VECTOR == 0) {
         return None;
     }
     if e.flags & VECTOR != 0 {
-        return vector(i, ip, e, op, g, size);
+        return vector(i, p, ip, e, b);
     }
     if !matches!(size, 1 | 2 | 4 | 8) {
         return None;
     }
     let mode = p.mode;
     let flags = e.flags;
-    let ops = &i.operands;
+    let ops = |n| i.operand(n);
     let lock = mods & LOCK != 0;
     // Form validation, availability and memory checks of the general
     // encoder which apply to the plain forms.
-    if lock && (flags & LOCKABLE == 0 || !matches!(ops[0], Operand::Mem(_)))
+    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
         || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
         || mode == 64 && flags & INVALID64 != 0
         || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
-        || flags & ADDRESS != 0 && !matches!(ops[1], Operand::Mem(_))
+        || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
         || flags & WIDE_NOP != 0 && p.extensions_hi & FORCE_RESERVED_NOP != 0
     {
         return None;
@@ -446,36 +566,36 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     let count = match e.layout {
         Layout::Empty => 0,
         Layout::Embedded => {
-            parts.base = parts.register(ops[0], size).ok()?;
+            parts.base = parts.register(ops(0), size).ok()?;
             1
         }
         Layout::EmbeddedImm => {
-            parts.base = parts.register(ops[0], size).ok()?;
-            imm = unsigned(ops[1], size)?;
+            parts.base = parts.register(ops(0), size).ok()?;
+            imm = unsigned(ops(1), size)?;
             2
         }
         Layout::AccImm => {
             // AL, AX, EAX or RAX, as Register::field(0, size, false).
-            if !matches!(ops[0], Operand::Reg(id) if id == accumulator(size)) {
+            if !matches!(ops(0), Operand::Reg(id) if id == accumulator(size)) {
                 return None;
             }
-            imm = immediate(ops[1], size)?;
+            imm = immediate(ops(1), size)?;
             2
         }
         Layout::Immediate => {
-            imm = immediate(ops[0], size)?;
+            imm = immediate(ops(0), size)?;
             1
         }
         Layout::SignedByte => {
-            imm = signed(ops[0], 1)?;
+            imm = signed(ops(0), 1)?;
             1
         }
         Layout::UnsignedWord => {
-            imm = unsigned(ops[0], 2)?;
+            imm = unsigned(ops(0), 2)?;
             1
         }
         Layout::Relative => {
-            let Operand::Target(t) = ops[0] else {
+            let Operand::Target(t) = ops(0) else {
                 return None;
             };
             branch = Some(t);
@@ -483,50 +603,50 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
             1
         }
         Layout::Rm => {
-            rm(&mut parts, ops[0], size, bits, mode)?;
+            rm(&mut parts, ops(0), size, bits, mode)?;
             1
         }
         Layout::RmReg => {
-            rm(&mut parts, ops[0], size, bits, mode)?;
-            parts.reg = parts.register(ops[1], size).ok()?;
+            rm(&mut parts, ops(0), size, bits, mode)?;
+            parts.reg = parts.register(ops(1), size).ok()?;
             2
         }
         Layout::RegRm | Layout::RegRmByte | Layout::RegRmWord | Layout::RegRmDword => {
-            parts.reg = parts.register(ops[0], size).ok()?;
+            parts.reg = parts.register(ops(0), size).ok()?;
             let n = match e.layout {
                 Layout::RegRmByte => 1,
                 Layout::RegRmWord => 2,
                 Layout::RegRmDword => size.min(4),
                 _ => size,
             };
-            rm(&mut parts, ops[1], n, bits, mode)?;
+            rm(&mut parts, ops(1), n, bits, mode)?;
             2
         }
         Layout::RegRmImm | Layout::RegRmSigned => {
-            parts.reg = parts.register(ops[0], size).ok()?;
-            rm(&mut parts, ops[1], size, bits, mode)?;
+            parts.reg = parts.register(ops(0), size).ok()?;
+            rm(&mut parts, ops(1), size, bits, mode)?;
             imm = if e.layout == Layout::RegRmImm {
-                immediate(ops[2], size)?
+                immediate(ops(2), size)?
             } else {
-                signed(ops[2], 1)?
+                signed(ops(2), 1)?
             };
             3
         }
         Layout::RmImm | Layout::RmSigned | Layout::RmByte => {
-            rm(&mut parts, ops[0], size, bits, mode)?;
+            rm(&mut parts, ops(0), size, bits, mode)?;
             imm = match e.layout {
-                Layout::RmImm => immediate(ops[1], size)?,
-                Layout::RmSigned => signed(ops[1], 1)?,
-                _ => unsigned(ops[1], 1)?,
+                Layout::RmImm => immediate(ops(1), size)?,
+                Layout::RmSigned => signed(ops(1), 1)?,
+                _ => unsigned(ops(1), 1)?,
             };
             2
         }
         Layout::RmOne | Layout::RmCl => {
-            rm(&mut parts, ops[0], size, bits, mode)?;
+            rm(&mut parts, ops(0), size, bits, mode)?;
             let fixed = if e.layout == Layout::RmOne {
-                matches!(ops[1], Operand::Imm(1))
+                matches!(ops(1), Operand::Imm(1))
             } else {
-                matches!(ops[1], Operand::Reg(id) if id == Register::CL.id())
+                matches!(ops(1), Operand::Reg(id) if id == Register::CL.id())
             };
             if !fixed {
                 return None;
@@ -534,7 +654,7 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
             2
         }
     };
-    if ops[count..].iter().any(|a| !matches!(a, Operand::None)) {
+    if i.more(count) {
         return None;
     }
     let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
@@ -549,7 +669,6 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     // Write each optional byte and advance past it only when present.
     // At most nine bytes precede the displacement, and the buffer has
     // room for a full eight-byte store after the last of them.
-    let mut b = Bytes::default();
     let buf = &mut b.buf;
     let mut at = 0;
     buf[at] = 0xf0;
@@ -588,22 +707,27 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
         return None;
     }
     b.len = at;
-    Some(b)
+    Some(())
 }
 
 /// Legacy SSE with XMM operands. The form group is the mandatory prefix,
 /// which follows any 67h. LOCK is invalid on these forms.
 #[inline(never)]
-fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> Option<Bytes> {
-    let p = &i.profile;
-    let mods = i.modifiers;
+fn vector<R: Record>(i: &R, p: &Profile, ip: u64, e: &Entry, b: &mut Bytes) -> Option<()> {
+    let code = i.code();
+    let (op, g, tag) = (
+        forms::key(code),
+        ((code >> 10) & 15) as u8,
+        ((code >> 14) & 15) as u8,
+    );
+    let mods = i.modifiers();
     // Historical profiles assign 0F 10 to 0F 13 to UMOV.
     if tag != forms::size_tag(16) || mods & LOCK != 0 || p.extensions_hi & HISTORICAL != 0 {
         return None;
     }
     let mode = p.mode;
     let bits = address_bits(*p, mods);
-    let ops = &i.operands;
+    let ops = |n| i.operand(n);
     let mut parts = Parts::default();
     let rm = |parts: &mut Parts, a: Operand<'_>| -> Option<()> {
         match a {
@@ -621,22 +745,22 @@ fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> O
     let mut imm = (0u64, 0u8);
     let count = match e.layout {
         Layout::RmReg => {
-            rm(&mut parts, ops[0])?;
-            parts.reg = parts.register(ops[1], 16).ok()?;
+            rm(&mut parts, ops(0))?;
+            parts.reg = parts.register(ops(1), 16).ok()?;
             2
         }
         _ => {
-            parts.reg = parts.register(ops[0], 16).ok()?;
-            rm(&mut parts, ops[1])?;
+            parts.reg = parts.register(ops(0), 16).ok()?;
+            rm(&mut parts, ops(1))?;
             if e.layout == Layout::RegRmImm {
-                imm = unsigned(ops[2], 1)?;
+                imm = unsigned(ops(2), 1)?;
                 3
             } else {
                 2
             }
         }
     };
-    if ops[count..].iter().any(|a| !matches!(a, Operand::None)) {
+    if i.more(count) {
         return None;
     }
     let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
@@ -648,7 +772,6 @@ fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> O
     if ext && mode != 64 || (r | x | base) >= 16 {
         return None;
     }
-    let mut b = Bytes::default();
     let buf = &mut b.buf;
     let mut at = 0;
     buf[at] = seg;
@@ -677,7 +800,7 @@ fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> O
         return None;
     }
     b.len = at;
-    Some(b)
+    Some(())
 }
 
 #[cfg(test)]
@@ -819,6 +942,31 @@ mod tests {
         }
     }
 
+    /// The packed record's scalar reads give `Inst::operand`.
+    #[test]
+    fn packed_operands_match() {
+        let code: &[&[u8]] = &[
+            &[0x48, 0x01, 0xc1],
+            &[0x4a, 0x8b, 0x44, 0x8c, 0x80],
+            &[0x48, 0x83, 0xc0, 0xf0],
+            &[0xe8, 0x10, 0x00, 0x00, 0x00],
+            &[0x48, 0x8d, 0x05, 0x10, 0x00, 0x00, 0x00],
+            &[0x48, 0xa5],
+            &[0xc8, 0x10, 0x00, 0x01],
+            &[0xf3, 0x0f, 0x10, 0x05, 0x00, 0x01, 0x00, 0x00],
+            &[0xc3],
+        ];
+        let d = CompactDecoder::new(DEFAULT).unwrap();
+        for bytes in code {
+            let inst = d.decode_inst(bytes, 0x1000, true).unwrap();
+            for n in 0..5 {
+                assert_eq!(Record::operand(&inst, n), inst.operand(n), "{bytes:x?} {n}");
+            }
+            let count = inst.operand_count();
+            assert!((0..5).all(|c| Record::more(&inst, c) == (c < count)));
+        }
+    }
+
     #[test]
     fn accumulator_matches_field() {
         for size in [1, 2, 4, 8] {
@@ -924,7 +1072,7 @@ mod tests {
             DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP),
             Profile::new(Target::X86, 16).with_extensions_2(EARLY_16),
         ];
-        let (mut direct, mut accepted) = (0, 0);
+        let (mut direct, mut accepted, mut packed) = (0, 0, 0);
         for (key, &n) in SLOTS.iter().enumerate() {
             let n = usize::from(n);
             if n == 0 {
@@ -1023,10 +1171,27 @@ mod tests {
                     assert_eq!(x, y, "{i:?}");
                     assert_eq!(a, b, "{i:?}");
                 }
-                direct += usize::from(encode(&i, ip).is_some());
+                direct += usize::from(encode(&i, ip, &mut Bytes::default()).is_some());
                 accepted += usize::from(general(&i, ip, &mut [0; 15]).is_ok());
+                // A packed copy encodes as its expansion does, under the
+                // record's own profile and under the other profiles.
+                if let Ok(inst) = Inst::from_instruction(&i) {
+                    let q = r.pick(&profiles);
+                    for profile in [p, q] {
+                        for cap in [15, 0] {
+                            let (mut a, mut b) = ([0xccu8; 15], [0xccu8; 15]);
+                            let x = super::super::encode_inst(&inst, profile, ip, &mut a[..cap]);
+                            let expanded = inst.to_instruction(profile, &[]);
+                            let y = super::super::encode(&expanded, ip, &mut b[..cap]);
+                            assert_eq!(x, y, "{inst:?} {profile:?}");
+                            assert_eq!(a, b, "{inst:?} {profile:?}");
+                        }
+                    }
+                    packed += 1;
+                }
             }
         }
+        assert!(packed * 4 > direct, "{packed} packed of {direct} direct");
         // Profiles, modifiers and edits outside the direct path account
         // for most of the remaining accepted records.
         assert!(

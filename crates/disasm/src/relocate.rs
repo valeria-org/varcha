@@ -4,9 +4,13 @@ use super::*;
 /// verified instruction boundary. Keep each complete A64 MOPS group together.
 #[derive(Clone, Copy, Debug)]
 pub struct CodeBlock<'a> {
+    /// Profile of every instruction in the stream.
     pub profile: Profile,
+    /// The source bytes: complete instructions, decoded in order.
     pub bytes: &'a [u8],
+    /// Original address of the first byte.
     pub ip: u64,
+    /// Output address of the first byte of the relocated block.
     pub base: u64,
 }
 impl<'a> CodeBlock<'a> {
@@ -161,9 +165,14 @@ impl<'a> CodeBlock<'a> {
         Ok((block, rejected))
     }
 }
+/// The sizes of a successful [relocate], [relocate_with] or
+/// [relocate_with_pairs].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Relocated {
+    /// Number of bytes written to the start of the output.
     pub bytes: usize,
+    /// Number of decoded instructions, which is also the number of slots
+    /// and map entries used.
     pub instructions: usize,
 }
 /// Convert a single stream without a heap. For multiple caller-owned streams
@@ -179,6 +188,7 @@ pub fn relocate<'a>(
 ) -> Outcome<Relocated> {
     relocate_with(input, slots, map, out, Options::default())
 }
+/// As [relocate], with the branch policy and external symbols of `options`.
 pub fn relocate_with<'a>(
     input: CodeBlock<'a>,
     slots: &mut [Statement<'a>],
@@ -222,12 +232,17 @@ pub fn relocate_with_pairs<'a>(
         instructions: b.statements.len(),
     })
 }
+/// Relocate several streams into allocated output, as
+/// [relocate_owned_with] with default options.
 #[cfg(feature = "alloc")]
 pub fn relocate_owned(
     inputs: &[CodeBlock<'_>],
 ) -> Outcome<(alloc::vec::Vec<u8>, alloc::vec::Vec<Mapping>)> {
     relocate_owned_with(inputs, Options::default())
 }
+/// As [relocate_owned_with_pairs], without page pairs. Each stream becomes
+/// one block at its base. Returns the packed output and one mapping per
+/// decoded instruction.
 #[cfg(feature = "alloc")]
 pub fn relocate_owned_with(
     inputs: &[CodeBlock<'_>],

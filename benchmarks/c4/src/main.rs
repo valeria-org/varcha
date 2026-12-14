@@ -23,6 +23,8 @@ struct Scratch<'a> {
     slots: Vec<Statement<'a>>,
     map: Vec<Mapping>,
     out: Vec<u8>,
+    /// iced's records for `relocate-bytes`, decoded in every call.
+    decoded: Vec<iced::Instruction>,
 }
 
 struct Stream<'a> {
@@ -58,6 +60,7 @@ fn load<'a>(name: &str, bytes: &'a [u8]) -> Stream<'a> {
         slots: vec![Statement::Data(&[]); n],
         map: vec![Mapping::default(); 2 * n],
         out: vec![0u8; 3 * bytes.len()],
+        decoded: Vec::with_capacity(n),
     });
     Stream { name: name.into(), bytes, v, p, i, scratch }
 }
@@ -168,6 +171,17 @@ fn v_encode(s: &Stream<'_>) -> u64 {
     }
     sum
 }
+/// Packed records through one `InstEncoder` per call, as iced's encoder
+/// takes its own 40-byte records.
+fn p_encode(s: &Stream<'_>) -> u64 {
+    let e = x86::InstEncoder::new(x86::DEFAULT).expect("profile");
+    let mut buf = [0u8; 15];
+    let mut sum = 0u64;
+    for p in &s.p {
+        sum = sum.wrapping_add(e.encode(p, p.ip(), &mut buf).expect("varcha encode") as u64);
+    }
+    sum
+}
 fn i_encode(s: &Stream<'_>) -> u64 {
     let mut e = Encoder::new(64);
     let mut sum = 0u64;
@@ -231,6 +245,21 @@ fn i_relocate(s: &Stream<'_>) -> u64 {
     r.code_buffer.len() as u64
 }
 
+/// iced from the same bytes as Varcha: decode the stream into reused
+/// storage, then `BlockEncoder::encode`.
+fn i_relocate_bytes(s: &Stream<'_>) -> u64 {
+    let scratch = &mut *s.scratch.borrow_mut();
+    let v = &mut scratch.decoded;
+    v.clear();
+    let mut d = iced::Decoder::with_ip(64, s.bytes, IP, iced::DecoderOptions::NONE);
+    while d.can_decode() {
+        v.push(d.decode());
+    }
+    let block = InstructionBlock::new(v, MOVED);
+    let r = BlockEncoder::encode(64, block, BlockEncoderOptions::NONE).expect("iced relocate");
+    r.code_buffer.len() as u64
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::Path::new(&args[1]);
@@ -240,11 +269,13 @@ fn main() {
     let names = ["mixed", "backend", "cpp", "holdout"];
     let data: Vec<_> = names.iter().map(|n| std::fs::read(dir.join(format!("{n}.bin"))).unwrap()).collect();
     let streams: Vec<_> = names.iter().zip(&data).map(|(n, b)| load(n, b)).collect();
-    let pairs: [(&str, Job, Job); 4] = [
+    let pairs: [(&str, Job, Job); 6] = [
         ("encode", v_encode, i_encode),
+        ("encode-inst", p_encode, i_encode),
         ("info", v_info, i_info),
         ("info-inst", p_info, i_info),
         ("relocate", v_relocate, i_relocate),
+        ("relocate-bytes", v_relocate, i_relocate_bytes),
     ];
     // VARCHA_C4_ONLY=encode,relocate restricts the run to the named operations.
     let only_env = std::env::var("VARCHA_C4_ONLY").ok();

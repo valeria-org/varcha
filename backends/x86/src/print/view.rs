@@ -2,9 +2,9 @@
 //! directly. A packed record supplies its fields through the public
 //! accessors and expands into a general record only for the rare rules
 //! that inspect one.
-use super::super::{DEFAULT, Inst};
+use super::super::{DEFAULT, Inst, OpKind};
 use core::ops::Deref;
-use varcha_core::{Instruction, Operand, Profile, Target};
+use varcha_core::{Instruction, Memory, Operand, Profile, Target};
 
 pub(super) trait View<'a> {
     /// The explicit operands, read once.
@@ -32,6 +32,49 @@ pub(super) trait View<'a> {
         Self: Sized,
     {
         super::plain::eligible(self)
+    }
+    /// Whether every operand is a register, memory, an immediate or a
+    /// target, as the plain path requires.
+    #[inline(always)]
+    fn plain_operands(&self) -> bool
+    where
+        Self: Sized,
+    {
+        self.ops().iter().all(|o| {
+            matches!(
+                o,
+                Operand::Reg(_)
+                    | Operand::Mem(_)
+                    | Operand::Imm(_)
+                    | Operand::Signed(_)
+                    | Operand::Target(_)
+            )
+        })
+    }
+    /// Whether every operand is a register, memory with a one-digit
+    /// scale, an immediate or a target, as the Fast path requires.
+    #[inline(always)]
+    fn fast_operands(&self) -> bool
+    where
+        Self: Sized,
+    {
+        let count = self.count();
+        let listed = |o: Operand<'_>| match o {
+            Operand::Reg(_) | Operand::Imm(_) | Operand::Signed(_) | Operand::Target(_) => true,
+            // A scale is one decimal digit on every decoded record.
+            Operand::Mem(m) => m.scale < 10,
+            _ => false,
+        };
+        // Constant operand indices keep packed reads short.
+        count < 1
+            || listed(self.operand(0))
+                && (count < 2
+                    || listed(self.operand(1))
+                        && (count < 3
+                            || listed(self.operand(2))
+                                && (count < 4
+                                    || listed(self.operand(3))
+                                        && (count < 5 || listed(self.operand(4))))))
     }
     /// Fast syntax keeps the memory width of this plain instruction.
     #[inline(always)]
@@ -159,6 +202,39 @@ fn expand<'a>(inst: &Inst, source: &'a [u8], name: &'static str) -> Instruction<
     i
 }
 
+/// `Inst::operand` from the scalar accessors, which inline into the
+/// listing paths. `Inst::operand` itself stays out of line there, walks
+/// the earlier kinds with a branch each and returns through memory.
+#[inline(always)]
+pub(super) fn operand<'a>(inst: &Inst, n: usize) -> Operand<'a> {
+    match inst.op_kind(n) {
+        OpKind::None => Operand::None,
+        OpKind::Register => Operand::Reg(inst.op_register(n)),
+        OpKind::Index => Operand::Index(u32::from(inst.op_register(n))),
+        OpKind::Immediate => Operand::Imm(inst.op_immediate(n)),
+        OpKind::SignedImmediate => Operand::Signed(inst.op_immediate(n) as i64),
+        // A target kind always has its target.
+        OpKind::Target => Operand::Target(inst.branch_target().unwrap_or_default()),
+        OpKind::Memory => Operand::Mem(Memory {
+            base: inst.memory_base(),
+            index: inst.memory_index(),
+            scale: inst.memory_scale(),
+            displacement: inst.memory_displacement(),
+            width: inst.memory_width(),
+            target: inst.memory_target(),
+        }),
+        // The second string operand shares the first one's scale and width.
+        OpKind::StringMemory => Operand::Mem(Memory {
+            base: inst.op_register(n),
+            index: 0,
+            scale: inst.memory_scale(),
+            displacement: 0,
+            width: inst.memory_width(),
+            target: None,
+        }),
+    }
+}
+
 /// Operands read from a packed record.
 pub(super) struct Loaded<'a> {
     slots: [Operand<'a>; 5],
@@ -204,7 +280,7 @@ impl<'a> View<'a> for Packed<'_, 'a> {
     }
     #[inline(always)]
     fn operand(&self, n: usize) -> Operand<'a> {
-        self.inst.operand(n)
+        operand(self.inst, n)
     }
     #[inline(always)]
     fn count(&self) -> usize {
@@ -217,19 +293,19 @@ impl<'a> View<'a> for Packed<'_, 'a> {
         let len = self.count();
         let mut slots = [Operand::None; 5];
         if len > 0 {
-            slots[0] = self.inst.operand(0);
+            slots[0] = operand(self.inst, 0);
         }
         if len > 1 {
-            slots[1] = self.inst.operand(1);
+            slots[1] = operand(self.inst, 1);
         }
         if len > 2 {
-            slots[2] = self.inst.operand(2);
+            slots[2] = operand(self.inst, 2);
         }
         if len > 3 {
-            slots[3] = self.inst.operand(3);
+            slots[3] = operand(self.inst, 3);
         }
         if len > 4 {
-            slots[4] = self.inst.operand(4);
+            slots[4] = operand(self.inst, 4);
         }
         Loaded { slots, len }
     }
@@ -240,6 +316,18 @@ impl<'a> View<'a> for Packed<'_, 'a> {
     #[inline(always)]
     fn fast_width(&self, _: u16) -> bool {
         self.form.fast_width
+    }
+    /// Only an index operand is not listed: packed memory scales are 1,
+    /// 2, 4 or 8. One test of all five kinds, without a branch per operand.
+    #[inline(always)]
+    fn fast_operands(&self) -> bool {
+        let k = |n| self.inst.op_kind(n) == OpKind::Index;
+        !(k(0) | k(1) | k(2) | k(3) | k(4))
+    }
+    /// As `fast_operands`: the second string operand is memory.
+    #[inline(always)]
+    fn plain_operands(&self) -> bool {
+        self.fast_operands()
     }
 }
 
@@ -298,4 +386,38 @@ fn miss(e: &mut Entry, inst: &Inst) {
         modifiers: inst.modifiers(),
         form: Form::of(inst),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CompactDecoder;
+
+    /// The scalar reads give `Inst::operand` for every operand shape.
+    #[test]
+    fn scalar_operands_match() {
+        let code: &[&[u8]] = &[
+            &[0x48, 0x01, 0xc1],
+            &[0x48, 0x8b, 0x44, 0x24, 0x20],
+            &[0x4a, 0x8b, 0x44, 0x8c, 0x80],
+            &[0x48, 0x83, 0xc0, 0xf0],
+            &[0x6a, 0xff],
+            &[0xe8, 0x10, 0x00, 0x00, 0x00],
+            &[0x48, 0x8d, 0x05, 0x10, 0x00, 0x00, 0x00],
+            &[0xa4],
+            &[0x48, 0xa5],
+            &[0xc8, 0x10, 0x00, 0x01],
+            &[0xc5, 0xf8, 0x58, 0xc1],
+            &[0xf3, 0x0f, 0x10, 0x05, 0x00, 0x01, 0x00, 0x00],
+            &[0x66, 0x0f, 0x3a, 0x0f, 0xc1, 0x08],
+            &[0xc3],
+        ];
+        let d = CompactDecoder::new(DEFAULT).unwrap();
+        for bytes in code {
+            let inst = d.decode_inst(bytes, 0x1000, true).unwrap();
+            for n in 0..6 {
+                assert_eq!(operand(&inst, n), inst.operand(n), "{bytes:x?} {n}");
+            }
+        }
+    }
 }
