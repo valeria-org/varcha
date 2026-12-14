@@ -402,6 +402,13 @@ fn neutralized(f: &Facts<'_>, len: usize, apx: bool) -> Option<&'static str> {
     edits.push(("mandatory-prefix", strip(&[0xf2, 0xf3])));
     edits.push(("mandatory-prefix", strip(&[0xf2, 0xf3, 0x66])));
     edits.push(("lock", strip(&[0xf0])));
+    // LLVM also ignores a mandatory prefix together with LOCK, for
+    // example reading F2 F0 0F 78 as VMREAD where F2 0F 78 is INSERTQ.
+    edits.push(("mandatory-prefix-and-lock", strip(&[0xf2, 0xf3, 0xf0])));
+    edits.push((
+        "mandatory-prefix-and-lock",
+        strip(&[0xf2, 0xf3, 0x66, 0xf0]),
+    ));
     if f.mode == 64 {
         edits.push((
             "rex",
