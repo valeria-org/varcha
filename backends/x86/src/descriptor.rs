@@ -4,30 +4,50 @@
 use super::*;
 use forms::{Form, Slot};
 
+/// Memory and register forms of 0F 00 /0–/6 and 0F 01 /0–/7: descriptor tables,
+/// selectors, the machine status word, RSTORSSP and INVLPG.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DescriptorOp {
+    /// SLDT (0F 00 /0): store the LDTR selector.
     Sldt,
+    /// STR (0F 00 /1): store the task register selector.
     Str,
+    /// LLDT (0F 00 /2): load the LDTR from a selector.
     Lldt,
+    /// LTR (0F 00 /3): load the task register from a selector.
     Ltr,
+    /// VERR (0F 00 /4): verify that a segment is readable.
     Verr,
+    /// VERW (0F 00 /5): verify that a segment is writable.
     Verw,
+    /// LKGS (F2 0F 00 /6): load a GS selector, writing its descriptor base to the kernel GS
+    /// base.
     Lkgs,
+    /// SGDT (0F 01 /0): store the GDTR.
     Sgdt,
+    /// SIDT (0F 01 /1): store the IDTR.
     Sidt,
+    /// LGDT (0F 01 /2): load the GDTR.
     Lgdt,
+    /// LIDT (0F 01 /3): load the IDTR.
     Lidt,
+    /// SMSW (0F 01 /4): store the machine status word.
     Smsw,
+    /// RSTORSSP (F3 0F 01 /5): restore the shadow stack pointer from a 64-bit token.
     Rstorssp,
+    /// LMSW (0F 01 /6): load the machine status word.
     Lmsw,
+    /// INVLPG (0F 01 /7): invalidate the TLB entries for a page.
     Invlpg,
 }
 use DescriptorOp::*;
 impl DescriptorOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 15] = [
         Sldt, Str, Lldt, Ltr, Verr, Verw, Lkgs, Sgdt, Sidt, Lgdt, Lidt, Smsw, Rstorssp, Lmsw,
         Invlpg,
     ];
+    /// Canonical mnemonic.
     pub fn name(self) -> &'static str {
         match self {
             Sldt => "sldt",
@@ -47,6 +67,8 @@ impl DescriptorOp {
             Invlpg => "invlpg",
         }
     }
+    /// Whether the operation always requires ring zero: LLDT, LTR, LKGS, LGDT, LIDT, LMSW
+    /// and INVLPG.
     pub fn requires_ring0(self) -> bool {
         matches!(self, Lldt | Ltr | Lkgs | Lgdt | Lidt | Lmsw | Invlpg)
     }
@@ -56,6 +78,9 @@ impl DescriptorOp {
         matches!(self, Lldt | Ltr | Verr | Verw | Lkgs)
     }
     #[cfg(feature = "encode")]
+    /// Build a checked instruction with its single operand. A register operand sets the
+    /// operand width. Failures come from the shared form checks, for example
+    /// `Error::Operand` for an operand that does not fit the form.
     pub fn build(self, p: Profile, operand: Operand<'_>) -> Result<Instruction<'static>> {
         self.build_with_size(p, operand, false)
     }
@@ -100,6 +125,8 @@ pub(super) fn contains(op: u16, g: u8, subop: u8) -> bool {
 pub(super) fn kind(op: u16, g: u8) -> DescriptorOp {
     DescriptorOp::ALL[usize::from(g) + if op == 0x101 { 7 } else { 0 }]
 }
+/// Classify an x86 form ID as a [`DescriptorOp`], independent of availability. Returns
+/// `None` for other targets and forms.
 pub fn descriptor_op(i: &Instruction<'_>) -> Option<DescriptorOp> {
     let op = forms::key(i.code);
     let g = ((i.code >> 10) & 15) as u8;

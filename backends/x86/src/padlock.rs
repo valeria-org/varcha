@@ -6,30 +6,54 @@ pub(super) fn opcode(op: u16) -> bool {
     matches!(op, 0x1a6 | 0x1a7)
 }
 
+/// VIA PadLock and Zhaoxin GMI operations. Discriminants 0 to 7 select 0F A6 with
+/// ModRM C0 to F8 and 8 to 15 select 0F A7 with ModRM C0 to F8. SM2 is F2 0F A6 C0.
+/// Every other operation except XSTORE requires an F3 prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PadLockOp {
+    /// MONTMUL (F3 0F A6 C0): Montgomery multiplication. Needs [`PADLOCK_PMM`] and 32-bit
+    /// addresses.
     Montmul,
+    /// XSHA1 (F3 0F A6 C8): SHA-1 hash. Needs [`PADLOCK_PHE`].
     Xsha1,
+    /// XSHA256 (F3 0F A6 D0): SHA-256 hash. Needs [`PADLOCK_PHE`].
     Xsha256,
+    /// XSHA384 (F3 0F A6 D8): SHA-384 hash. Needs [`PADLOCK_PHE2`].
     Xsha384,
+    /// XSHA512 (F3 0F A6 E0): SHA-512 hash. Needs [`PADLOCK_PHE2`].
     Xsha512,
+    /// GMI SM3 (F3 0F A6 E8): SM3 hash. Needs [`PADLOCK_GMI`].
     Sm3,
+    /// MONTMUL2 (F3 0F A6 F0): second-generation Montgomery multiplication. Needs
+    /// [`PADLOCK_PMM2`].
     Montmul2,
+    /// XMODEXP (F3 0F A6 F8): modular exponentiation. Needs [`PADLOCK_PMM2`].
     Xmodexp,
+    /// XSTORE (0F A7 C0): store random bytes from the PadLock RNG. Needs [`PADLOCK_RNG`].
     Xstore,
+    /// XCRYPTECB (F3 0F A7 C8): AES in ECB mode. Needs [`PADLOCK_ACE`].
     Xcryptecb,
+    /// XCRYPTCBC (F3 0F A7 D0): AES in CBC mode. Needs [`PADLOCK_ACE`].
     Xcryptcbc,
+    /// XCRYPTCTR (F3 0F A7 D8): AES in CTR mode. Needs [`PADLOCK_ACE2`].
     Xcryptctr,
+    /// XCRYPTCFB (F3 0F A7 E0): AES in CFB mode. Needs [`PADLOCK_ACE`].
     Xcryptcfb,
+    /// XCRYPTOFB (F3 0F A7 E8): AES in OFB mode. Needs [`PADLOCK_ACE`].
     Xcryptofb,
+    /// GMI SM4 (F3 0F A7 F0): SM4 block cipher. Needs [`PADLOCK_GMI`].
     Sm4,
+    /// XRNG2 (F3 0F A7 F8): second-generation random number generator. Needs
+    /// [`PADLOCK_RNG2`].
     Xrng2,
+    /// GMI SM2 (F2 0F A6 C0): SM2 public-key operations. Needs [`GMI_SM2`].
     Sm2,
 }
 use PadLockOp::*;
 
 impl PadLockOp {
+    /// Every operation with its canonical mnemonic, in discriminant order.
     pub const ALL: [(Self, &'static str); 17] = [
         (Montmul, "montmul"),
         (Xsha1, "xsha1"),
@@ -50,6 +74,7 @@ impl PadLockOp {
         (Sm2, "sm2"),
     ];
 
+    /// Required bit in `Profile::extensions`.
     pub fn extension(self) -> u64 {
         match self {
             Montmul => PADLOCK_PMM,
@@ -170,15 +195,22 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
 /// reached indirectly through pointer tables. No byte counts are implied.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PadLockAccess {
+    /// General register families read.
     pub gpr_read: u8,
+    /// General register families written.
     pub gpr_written: u8,
+    /// Pointer registers whose ES-relative memory is read.
     pub memory_read: u8,
+    /// Pointer registers whose ES-relative memory is written.
     pub memory_written: u8,
 }
 
+/// A decoded PadLock or GMI operation with its prefix and register effects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PadLockInfo {
+    /// The operation.
     pub op: PadLockOp,
+    /// Effective address width in bits of the pointer registers.
     pub address_bits: u8,
     /// F2 on XSTORE has been seen to repeat on the KX-6580.
     pub repeat: Repeat,
@@ -190,8 +222,11 @@ pub struct PadLockInfo {
 /// differences between VIA PadLock 1.66 and the Zhaoxin references.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PadLockModel {
+    /// The union of the VIA and Zhaoxin effects.
     Union,
+    /// The VIA PadLock 1.66 effects. Zhaoxin-only operations report no access.
     Via,
+    /// The Zhaoxin references.
     Zhaoxin,
 }
 
@@ -199,6 +234,7 @@ pub enum PadLockModel {
 /// The masks use Varcha extension bits. No instruction is executed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PadLockFeatures {
+    /// Features reported as present.
     pub present: u64,
     /// Only includes features reported as both present and enabled.
     /// Other execution state such as CR4 remains external.
@@ -244,10 +280,14 @@ impl PadLockModel {
     }
 }
 
+/// Describe a PadLock or GMI form with the union of the published register effects. The
+/// same as [`padlock_info_for`] with [`PadLockModel::Union`].
 pub fn padlock_info(i: &Instruction<'_>) -> Option<PadLockInfo> {
     padlock_info_for(i, PadLockModel::Union)
 }
 
+/// Describe a PadLock or GMI form with the register effects of `model`. Returns `None`
+/// for other targets and forms, independent of availability.
 pub fn padlock_info_for(i: &Instruction<'_>, model: PadLockModel) -> Option<PadLockInfo> {
     if i.profile.target != Target::X86 {
         return None;

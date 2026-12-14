@@ -27,6 +27,7 @@ pub enum Category {
 }
 
 impl Category {
+    /// Every category, in ledger column order.
     pub const ALL: [Self; 6] = [
         Self::Registers,
         Self::Memory,
@@ -35,6 +36,7 @@ impl Category {
         Self::X87,
         Self::Mxcsr,
     ];
+    /// Lower-case name of the category, as used in EFFECTS.psv.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Registers => "registers",
@@ -61,6 +63,7 @@ pub enum Source {
 }
 
 impl Source {
+    /// Lower-case name of the source, as used in EFFECTS.psv.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Usage => "usage",
@@ -126,6 +129,7 @@ pub enum Gap {
 }
 
 impl Gap {
+    /// Every gap, including `Unclassified`.
     pub const ALL: [Self; 23] = [
         Self::Interrupt,
         Self::FarTransfer,
@@ -151,6 +155,7 @@ impl Gap {
         Self::MxcsrClass,
         Self::Unclassified,
     ];
+    /// Lower-case, hyphenated name of the gap, as used in EFFECTS.psv.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Interrupt => "interrupt",
@@ -180,6 +185,7 @@ impl Gap {
     }
 }
 
+/// How one effect category of a form is covered.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Coverage {
     /// The instruction has no effect in this category.
@@ -201,17 +207,25 @@ impl Coverage {
     }
 }
 
+/// Coverage of every effect category for one instruction, as [`audit()`] returns it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Audit {
+    /// Coverage of [`Category::Registers`].
     pub registers: Coverage,
+    /// Coverage of [`Category::Memory`].
     pub memory: Coverage,
+    /// Coverage of [`Category::Stack`].
     pub stack: Coverage,
+    /// Coverage of [`Category::Flags`].
     pub flags: Coverage,
+    /// Coverage of [`Category::X87`].
     pub x87: Coverage,
+    /// Coverage of [`Category::Mxcsr`].
     pub mxcsr: Coverage,
 }
 
 impl Audit {
+    /// The coverage of one category.
     pub const fn get(&self, c: Category) -> Coverage {
         match c {
             Category::Registers => self.registers,
@@ -228,6 +242,7 @@ impl Audit {
             .iter()
             .all(|&c| !matches!(self.get(c), Coverage::Unknown(_)))
     }
+    /// Combine two audits category by category with [`Coverage::union`].
     pub fn union(self, o: Self) -> Self {
         Self {
             registers: self.registers.union(o.registers),

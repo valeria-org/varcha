@@ -4,117 +4,286 @@ use super::*;
 
 /// Operations with the trailing byte on map 0F3A. The encoding selects a
 /// legacy or V-prefixed mnemonic only where both have the same meaning.
+/// Each variant names its mandatory prefix, 0F3A opcode byte and, where fixed,
+/// its W bit. A variant requested in an encoding it is restricted from (for
+/// example "EVEX only") makes [`Simd3a::build`] return `Error::Operand`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Simd3a {
+    /// VPERMQ (66 0F3A 00 W1): permute qwords within each 256-bit group by the
+    /// immediate.
     Permq,
+    /// VPERMPD (66 0F3A 01 W1): permute double-precision values within each 256-bit
+    /// group by the immediate.
     Permpd,
+    /// VPBLENDD (66 0F3A 02): blend dwords selected by the immediate.
     Pblendd,
+    /// VALIGND (66 0F3A 03 W0): shift the concatenated sources right by whole dwords.
     Alignd,
+    /// VALIGNQ (66 0F3A 03 W1): shift the concatenated sources right by whole qwords.
     Alignq,
+    /// VPERMILPS (66 0F3A 04): permute single-precision values within 128-bit lanes by
+    /// the immediate.
     Permilps,
+    /// VPERMILPD (66 0F3A 05, W1 under EVEX): permute double-precision values within
+    /// 128-bit lanes by the immediate.
     Permilpd,
+    /// VPERM2F128 (66 0F3A 06): select 128-bit floating-point lanes from two sources.
     Perm2f128,
+    /// ROUNDPS, ROUNDPD, ROUNDSS or ROUNDSD and their VEX forms (66 0F3A 08 to 0B, not
+    /// EVEX): round to an integral value by the immediate's rounding control.
     Round(FloatShape),
+    /// VRNDSCALEPS, PD, SS or SD (66 0F3A 08 to 0B, EVEX only; W1 for double
+    /// precision): round to the number of fraction bits given by the immediate.
     Rndscale(FloatShape),
+    /// VRNDSCALEPH (NP 0F3A 08): FP16 form of [`Simd3a::Rndscale`].
     Rndscaleph,
+    /// VRNDSCALESH (NP 0F3A 0A): scalar FP16 form of [`Simd3a::Rndscale`].
     Rndscalesh,
+    /// BLENDPS or VBLENDPS (66 0F3A 0C): blend single-precision values selected by the
+    /// immediate.
     Blendps,
+    /// BLENDPD or VBLENDPD (66 0F3A 0D): blend double-precision values selected by the
+    /// immediate.
     Blendpd,
+    /// PBLENDW or VPBLENDW (66 0F3A 0E): blend words selected by the immediate.
     Pblendw,
+    /// PALIGNR or VPALIGNR (66 0F3A 0F; no prefix for the 64-bit MMX form): shift the
+    /// concatenated sources right by the immediate byte count.
     Palignr,
+    /// PEXTRB or VPEXTRB (66 0F3A 14): extract a byte. A 64-bit register destination
+    /// sets W1.
     Pextrb,
+    /// PEXTRW or VPEXTRW (66 0F3A 15): extract a word. A 64-bit register destination
+    /// sets W1.
     Pextrw,
+    /// PEXTRD or VPEXTRD (66 0F3A 16 W0): extract a dword.
     Pextrd,
+    /// PEXTRQ or VPEXTRQ (66 0F3A 16 W1): extract a qword.
     Pextrq,
+    /// EXTRACTPS or VEXTRACTPS (66 0F3A 17): extract one single-precision value. A
+    /// 64-bit register destination sets W1.
     Extractps,
+    /// VINSERTF128 (66 0F3A 18, VEX only): insert 128 bits of floating-point data.
     Insertf128,
+    /// VEXTRACTF128 (66 0F3A 19, VEX only): extract 128 bits of floating-point data.
     Extractf128,
+    /// VINSERTF32X4 (66 0F3A 18 W0, EVEX only): insert four single-precision values.
     Insertf32x4,
+    /// VINSERTF64X2 (66 0F3A 18 W1, EVEX only): insert two double-precision values.
     Insertf64x2,
+    /// VINSERTF32X8 (66 0F3A 1A W0): insert eight single-precision values.
     Insertf32x8,
+    /// VINSERTF64X4 (66 0F3A 1A W1): insert four double-precision values.
     Insertf64x4,
+    /// VEXTRACTF32X4 (66 0F3A 19 W0, EVEX only): extract four single-precision values.
     Extractf32x4,
+    /// VEXTRACTF64X2 (66 0F3A 19 W1, EVEX only): extract two double-precision values.
     Extractf64x2,
+    /// VEXTRACTF32X8 (66 0F3A 1B W0): extract eight single-precision values.
     Extractf32x8,
+    /// VEXTRACTF64X4 (66 0F3A 1B W1): extract four double-precision values.
     Extractf64x4,
+    /// VCVTPS2PH (66 0F3A 1D): convert single-precision values to FP16 with the
+    /// immediate's rounding control.
     Cvtps2ph,
+    /// VPCMPUD (66 0F3A 1E W0): compare unsigned dwords by the immediate predicate into
+    /// a mask register.
     Pcmpud,
+    /// VPCMPUQ (66 0F3A 1E W1): compare unsigned qwords by the immediate predicate into
+    /// a mask register.
     Pcmpuq,
+    /// VPCMPD (66 0F3A 1F W0): compare signed dwords by the immediate predicate into a
+    /// mask register.
     Pcmpd,
+    /// VPCMPQ (66 0F3A 1F W1): compare signed qwords by the immediate predicate into a
+    /// mask register.
     Pcmpq,
+    /// PINSRB or VPINSRB (66 0F3A 20): insert a byte. A 64-bit register source sets W1.
     Pinsrb,
+    /// INSERTPS or VINSERTPS (66 0F3A 21): insert one single-precision value and zero
+    /// the elements the immediate selects.
     Insertps,
+    /// PINSRD or VPINSRD (66 0F3A 22 W0): insert a dword.
     Pinsrd,
+    /// PINSRQ or VPINSRQ (66 0F3A 22 W1): insert a qword.
     Pinsrq,
+    /// VSHUFF32X4 (66 0F3A 23 W0): shuffle 128-bit groups of single-precision values.
     Shuff32x4,
+    /// VSHUFF64X2 (66 0F3A 23 W1): shuffle 128-bit groups of double-precision values.
     Shuff64x2,
+    /// VPTERNLOGD (66 0F3A 25 W0): bitwise ternary logic on dwords, with the immediate
+    /// as the truth table.
     Pternlogd,
+    /// VPTERNLOGQ (66 0F3A 25 W1): bitwise ternary logic on qwords, with the immediate
+    /// as the truth table.
     Pternlogq,
+    /// VGETMANTPS, PD, SS or SD (66 0F3A 26 packed or 27 scalar; W1 for double
+    /// precision): extract normalized mantissas.
     Getmant(FloatShape),
+    /// VGETMANTPH (NP 0F3A 26): FP16 form of [`Simd3a::Getmant`].
     Getmantph,
+    /// VGETMANTSH (NP 0F3A 27): scalar FP16 form of [`Simd3a::Getmant`].
     Getmantsh,
+    /// KSHIFTRB, W, D or Q (VEX 66 0F3A 30 or 31, VEX only): shift a mask register
+    /// right. The width in bits selects the suffix.
     Kshiftr,
+    /// KSHIFTLB, W, D or Q (VEX 66 0F3A 32 or 33, VEX only): shift a mask register
+    /// left. The width in bits selects the suffix.
     Kshiftl,
+    /// VINSERTI128 (66 0F3A 38, VEX only): insert 128 bits of integer data.
     Inserti128,
+    /// VEXTRACTI128 (66 0F3A 39, VEX only): extract 128 bits of integer data.
     Extracti128,
+    /// VINSERTI32X4 (66 0F3A 38 W0, EVEX only): insert four dwords.
     Inserti32x4,
+    /// VINSERTI64X2 (66 0F3A 38 W1, EVEX only): insert two qwords.
     Inserti64x2,
+    /// VINSERTI32X8 (66 0F3A 3A W0): insert eight dwords.
     Inserti32x8,
+    /// VINSERTI64X4 (66 0F3A 3A W1): insert four qwords.
     Inserti64x4,
+    /// VEXTRACTI32X4 (66 0F3A 39 W0, EVEX only): extract four dwords.
     Extracti32x4,
+    /// VEXTRACTI64X2 (66 0F3A 39 W1, EVEX only): extract two qwords.
     Extracti64x2,
+    /// VEXTRACTI32X8 (66 0F3A 3B W0): extract eight dwords.
     Extracti32x8,
+    /// VEXTRACTI64X4 (66 0F3A 3B W1): extract four qwords.
     Extracti64x4,
+    /// VPCMPUB (66 0F3A 3E W0): compare unsigned bytes by the immediate predicate into
+    /// a mask register.
     Pcmpub,
+    /// VPCMPUW (66 0F3A 3E W1): compare unsigned words by the immediate predicate into
+    /// a mask register.
     Pcmpuw,
+    /// VPCMPB (66 0F3A 3F W0): compare signed bytes by the immediate predicate into a
+    /// mask register.
     Pcmpb,
+    /// VPCMPW (66 0F3A 3F W1): compare signed words by the immediate predicate into a
+    /// mask register.
     Pcmpw,
+    /// DPPS or VDPPS (66 0F3A 40): single-precision dot product under the immediate's
+    /// input and output masks.
     Dpps,
+    /// DPPD or VDPPD (66 0F3A 41): double-precision dot product under the immediate's
+    /// input and output masks.
     Dppd,
+    /// MPSADBW or VMPSADBW (66 0F3A 42; F3 under EVEX): multiple sums of absolute byte
+    /// differences.
     Mpsadbw,
+    /// VDBPSADBW (66 0F3A 42, EVEX only): double-block sums of absolute byte
+    /// differences.
     Dbpsadbw,
+    /// VSHUFI32X4 (66 0F3A 43 W0): shuffle 128-bit groups of dwords.
     Shufi32x4,
+    /// VSHUFI64X2 (66 0F3A 43 W1): shuffle 128-bit groups of qwords.
     Shufi64x2,
+    /// PCLMULQDQ or VPCLMULQDQ (66 0F3A 44): carry-less multiply of the qwords the
+    /// immediate selects.
     Pclmulqdq,
+    /// VPERM2I128 (66 0F3A 46): select 128-bit integer lanes from two sources.
     Perm2i128,
+    /// VPERMIL2PS (66 0F3A 48): AMD two-source single-precision permute with a
+    /// register selector. A memory fourth operand sets W1.
     Permil2ps,
+    /// VPERMIL2PD (66 0F3A 49): AMD two-source double-precision permute with a
+    /// register selector. A memory fourth operand sets W1.
     Permil2pd,
+    /// VBLENDVPS (66 0F3A 4A): blend single-precision values by the sign bits of a
+    /// register selector.
     Blendvps,
+    /// VBLENDVPD (66 0F3A 4B): blend double-precision values by the sign bits of a
+    /// register selector.
     Blendvpd,
+    /// VPBLENDVB (66 0F3A 4C): blend bytes by the sign bits of a register selector.
     Pblendvb,
+    /// VRANGEPS, PD, SS or SD (66 0F3A 50 packed or 51 scalar; W1 for double
+    /// precision): range restriction selected by the immediate.
     Range(FloatShape),
+    /// VMINMAXPS, PD, SS or SD (66 0F3A 52 packed or 53 scalar, EVEX only; W1 for
+    /// double precision): IEEE 754-2019 minimum or maximum selected by the immediate.
     Minmax(FloatShape),
+    /// VMINMAXPH (NP 0F3A 52, EVEX only): FP16 form of [`Simd3a::Minmax`].
     Minmaxph,
+    /// VMINMAXSH (NP 0F3A 53, EVEX only): scalar FP16 form of [`Simd3a::Minmax`].
     Minmaxsh,
+    /// VMINMAXBF16 (F2 0F3A 52, EVEX only): BF16 form of [`Simd3a::Minmax`].
     Minmaxbf16,
+    /// VFIXUPIMMPS, PD, SS or SD (66 0F3A 54 packed or 55 scalar; W1 for double
+    /// precision): fix up special values by a table and the immediate.
     Fixupimm(FloatShape),
+    /// VREDUCEPS, PD, SS or SD (66 0F3A 56 packed or 57 scalar; W1 for double
+    /// precision): subtract the value rounded to the immediate's fraction bits.
     Reduce(FloatShape),
+    /// VREDUCEPH (NP 0F3A 56): FP16 form of [`Simd3a::Reduce`].
     Reduceph,
+    /// VREDUCESH (NP 0F3A 57): scalar FP16 form of [`Simd3a::Reduce`].
     Reducesh,
+    /// AMD FMA4 VFMADD, VFMSUB, VFNMADD, VFNMSUB, VFMADDSUB or VFMSUBADD (66 0F3A 5C to
+    /// 7F). W1 unless the third operand is memory. A scalar shape with
+    /// [`FmaOp::AddSub`] or [`FmaOp::SubAdd`] returns `Error::Operand`.
     Fma4(FmaOp, FloatShape),
+    /// PCMPESTRM or VPCMPESTRM (66 0F3A 60 W0): explicit-length string compare,
+    /// returning a mask in XMM0.
     Pcmpestrm,
+    /// PCMPESTRM or VPCMPESTRM with W1 (66 0F3A 60): 64-bit RAX and RDX lengths.
     Pcmpestrm64,
+    /// PCMPESTRI or VPCMPESTRI (66 0F3A 61 W0): explicit-length string compare,
+    /// returning an index in ECX.
     Pcmpestri,
+    /// PCMPESTRI or VPCMPESTRI with W1 (66 0F3A 61): 64-bit RAX and RDX lengths.
     Pcmpestri64,
+    /// PCMPISTRM or VPCMPISTRM (66 0F3A 62): implicit-length string compare, returning
+    /// a mask in XMM0.
     Pcmpistrm,
+    /// PCMPISTRI or VPCMPISTRI (66 0F3A 63): implicit-length string compare, returning
+    /// an index in ECX.
     Pcmpistri,
+    /// VFPCLASSPS, PD, SS or SD (66 0F3A 66 packed or 67 scalar; W1 for double
+    /// precision): test for the value classes the immediate selects, into a mask.
     Fpclass(FloatShape),
+    /// VFPCLASSPH (NP 0F3A 66): FP16 form of [`Simd3a::Fpclass`].
     Fpclassph,
+    /// VFPCLASSSH (NP 0F3A 67): scalar FP16 form of [`Simd3a::Fpclass`].
     Fpclasssh,
+    /// VPSHLDW (66 0F3A 70 W1): concatenate word pairs and shift left by the immediate.
     Pshldw,
+    /// VPSHLDD (66 0F3A 71 W0): concatenate dword pairs and shift left by the immediate.
     Pshldd,
+    /// VPSHLDQ (66 0F3A 71 W1): concatenate qword pairs and shift left by the immediate.
     Pshldq,
+    /// VPSHRDW (66 0F3A 72 W1): concatenate word pairs and shift right by the immediate.
     Pshrdw,
+    /// VPSHRDD (66 0F3A 73 W0): concatenate dword pairs and shift right by the
+    /// immediate.
     Pshrdd,
+    /// VPSHRDQ (66 0F3A 73 W1): concatenate qword pairs and shift right by the
+    /// immediate.
     Pshrdq,
+    /// VCMPPH (NP 0F3A C2): compare FP16 values by the immediate predicate into a mask.
     Cmpph,
+    /// VCMPSH (F3 0F3A C2): compare scalar FP16 values by the immediate predicate into
+    /// a mask.
     Cmpsh,
+    /// SHA1RNDS4 (NP 0F3A CC): four SHA-1 rounds with the function the immediate
+    /// selects.
     Sha1rnds4,
+    /// GF2P8AFFINEQB or VGF2P8AFFINEQB (66 0F3A CE; W1 except legacy): affine
+    /// transformation of bytes in GF(2^8).
     Gf2p8affineqb,
+    /// GF2P8AFFINEINVQB or VGF2P8AFFINEINVQB (66 0F3A CF; W1 except legacy): affine
+    /// transformation of the GF(2^8) inverses of bytes.
     Gf2p8affineinvqb,
+    /// VSM3RNDS2 (66 0F3A DE): two SM3 compression rounds.
     Sm3rnds2,
+    /// AESKEYGENASSIST or VAESKEYGENASSIST (66 0F3A DF): AES round key generation
+    /// assist with the immediate round constant.
     Aeskeygenassist,
+    /// HRESET (F3 0F3A F0, legacy only): processor history reset for the components
+    /// selected in EAX. Build it with width 8.
     Hreset,
+    /// RORX (VEX F2 0F3A F0, VEX only): rotate right by the immediate without
+    /// affecting flags. Width 64 sets W1.
     Rorx,
 }
 

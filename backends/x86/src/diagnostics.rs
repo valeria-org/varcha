@@ -4,8 +4,12 @@ use super::*;
 /// This does not describe the implicit locking of a memory XCHG.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LockUse {
+    /// The instruction has no explicit LOCK prefix.
     Absent,
+    /// LOCK is present and the decoder found no rule that forbids it.
     Allowed,
+    /// LOCK is present on a form or operand combination that forbids it.
+    /// [`diagnostics`] then reports `Exception::InvalidOpcode`.
     Forbidden,
 }
 
@@ -13,7 +17,9 @@ pub enum LockUse {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Exception {
+    /// Invalid opcode (#UD), vector 6.
     InvalidOpcode = 6,
+    /// General protection (#GP), vector 13.
     GeneralProtection = 13,
 }
 
@@ -22,8 +28,11 @@ pub enum Exception {
 /// not decide whether execution succeeds or which hardware fault wins.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Diagnostics {
+    /// Whether an explicit LOCK prefix is present and permitted.
     pub lock: LockUse,
+    /// The classification of a 0F 0D or 0F 18–1F hint form, as [`hint_status`] returns it.
     pub hint: Option<HintStatus>,
+    /// The HLE hint in effect, as [`hle`] returns it.
     pub hle: Option<Hle>,
     /// A known invalid operand, including a reserved segment field.
     pub invalid_operand: bool,
@@ -31,6 +40,7 @@ pub struct Diagnostics {
     pub invalid_mode: bool,
     /// True for a known CPL0 requirement. False makes no privilege guarantee.
     pub requires_ring0: bool,
+    /// The exception a covered rule identifies for this instruction and CPL, if any.
     pub fault: Option<Exception>,
 }
 
@@ -38,11 +48,16 @@ pub struct Diagnostics {
 /// protected or 64-bit execution. RootCompatibility includes virtual-8086.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VmxState {
+    /// The VMX state is not known. The default.
     #[default]
     Unknown,
+    /// Outside VMX operation.
     Outside,
+    /// VMX root operation in native protected or 64-bit execution.
     Root,
+    /// VMX non-root operation.
     NonRoot,
+    /// VMX root operation in compatibility mode or virtual-8086 mode.
     RootCompatibility,
 }
 

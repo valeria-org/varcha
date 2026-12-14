@@ -4,55 +4,85 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Swizzle {
+    /// No permutation (SSS = 0). Printed without a decorator.
     Dcba,
+    /// Swap adjacent elements, `{cdab}`.
     Cdab,
+    /// Swap adjacent pairs, `{badc}`.
     Badc,
+    /// The `{dacb}` permutation.
     Dacb,
+    /// Broadcast element a, `{aaaa}`.
     Aaaa,
+    /// Broadcast element b, `{bbbb}`.
     Bbbb,
+    /// Broadcast element c, `{cccc}`.
     Cccc,
+    /// Broadcast element d, `{dddd}`.
     Dddd,
 }
 /// MVEX transform on a memory operand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Conversion {
+    /// No conversion (SSS = 0). Printed without a decorator.
     Identity,
+    /// Broadcast one element, `{1to16}` or `{1to8}` for 64-bit elements.
     BroadcastOne,
+    /// Broadcast four elements, `{4to16}` or `{4to8}` for 64-bit elements.
     BroadcastFour,
+    /// 16-bit floating-point memory elements, `{float16}`.
     Float16,
+    /// Unsigned byte memory elements, `{uint8}`.
     Uint8,
+    /// Signed byte memory elements, `{sint8}`.
     Sint8,
+    /// Unsigned word memory elements, `{uint16}`.
     Uint16,
+    /// Signed word memory elements, `{sint16}`.
     Sint16,
 }
 /// The exception bit is independent of the rounding mode on Knights Corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum MvexRounding {
+    /// Round to nearest even, `{rn}`.
     Nearest,
+    /// Round toward negative infinity, `{rd}`.
     Down,
+    /// Round toward positive infinity, `{ru}`.
     Up,
+    /// Round toward zero, `{rz}`.
     TowardZero,
 }
 
+/// The operation selected by the MVEX SSS field, which depends on the operand kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MvexTransform {
+    /// No transform (SSS = 0). The default.
     #[default]
     Identity,
+    /// A conversion or broadcast of the memory operand.
     Memory(Conversion),
+    /// A swizzle of the register source.
     Register(Swizzle),
+    /// Register form with the E bit set: embedded rounding and exception control.
     Control {
+        /// Rounding mode, on forms that accept a rounding override.
         rounding: Option<MvexRounding>,
+        /// Suppress all exceptions.
         sae: bool,
     },
 }
 
+/// The MVEX decorators of one instruction: writemask, eviction hint and transform.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MvexOptions {
     /// 0 is unmasked. Vector memory operations with VSIB require k1..k7.
     pub mask: u8,
+    /// The E bit on a memory operand: the eviction hint, printed `{eh}`.
     pub eviction: bool,
+    /// The SSS transform.
     pub transform: MvexTransform,
 }
 

@@ -17,6 +17,8 @@ impl Register {
         }
     }
 
+    /// Whether this is a bounds register BND0–BND15, including the non-architectural
+    /// BND4–BND15.
     pub const fn is_bnd(self) -> bool {
         matches!(self.0, 341..=356)
     }
@@ -25,18 +27,27 @@ impl Register {
 /// MPX instruction family. BNDMOV has separate load and store form IDs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MpxOp {
+    /// BNDLDX (0F 1A, no prefix): load bounds from the bound table entry for a pointer.
     Bndldx,
+    /// BNDSTX (0F 1B, no prefix): store bounds to the bound table entry for a pointer.
     Bndstx,
+    /// BNDMOV (66 0F 1A/1B): move bounds between bounds registers and memory.
     Bndmov,
+    /// BNDCL (F3 0F 1A): check an address against the lower bound.
     Bndcl,
+    /// BNDCU (F2 0F 1A): check an address against the upper bound in ones' complement.
     Bndcu,
+    /// BNDCN (F2 0F 1B): check an address against the upper bound, not complemented.
     Bndcn,
+    /// BNDMK (F3 0F 1B): make bounds from a memory address expression.
     Bndmk,
 }
 use MpxOp::*;
 
 impl MpxOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 7] = [Bndldx, Bndstx, Bndmov, Bndcl, Bndcu, Bndcn, Bndmk];
+    /// Canonical mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Bndldx => "bndldx",

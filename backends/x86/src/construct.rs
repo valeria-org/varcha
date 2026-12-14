@@ -2,16 +2,27 @@
 use super::*;
 use forms::{NONE, form};
 
+/// The eight classic integer ALU operations, for [`alu`]. The discriminant is
+/// the ModRM.reg group of opcodes 80, 81 and 83, and the primary opcode
+/// divided by eight for the register and memory forms.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Alu {
+    /// ADD: integer addition.
     Add,
+    /// OR: bitwise inclusive OR.
     Or,
+    /// ADC: addition with the carry flag.
     Adc,
+    /// SBB: subtraction with borrow (the carry flag).
     Sbb,
+    /// AND: bitwise AND.
     And,
+    /// SUB: integer subtraction.
     Sub,
+    /// XOR: bitwise exclusive OR.
     Xor,
+    /// CMP: subtraction that only updates the flags.
     Cmp,
 }
 
@@ -321,6 +332,9 @@ pub fn ctest(
     };
     make(p, op + u16::from(size != 1), g, size, mods, &[left, right])
 }
+/// `ADD dst, src` between two registers: shorthand for [`alu`] with
+/// [`Alu::Add`], no new destination and no NF, so it returns the same errors.
+/// An invalid profile returns `Error::Profile`.
 pub fn add(p: Profile, dst: Register, src: Register) -> Result<Instruction<'static>> {
     alu(p, Alu::Add, None, dst.into(), src.into(), false)
 }
@@ -385,6 +399,15 @@ pub fn pop_flags(p: Profile, bits: u8) -> Result<Instruction<'static>> {
     stack_flags(p, 0x9d, bits)
 }
 
+/// `MOV dst, src` in Intel operand order, choosing the encoding from the operands.
+/// A control, debug or test register on either side selects the 0F 20 to 0F 26
+/// transfers, and a segment register selects 8C or 8E. In 16- and 64-bit mode a
+/// displacement-only address that does not fit the ModRM displacement, moved to
+/// or from the accumulator, uses the moffs form of [`mov_moffs`]. Otherwise a
+/// register or memory source selects 88 to 8B, and an immediate selects B0/B8
+/// for a register destination or C6/C7 for memory. The operand width comes from
+/// the destination. Unsupported operand kinds, including a segment transfer
+/// with a memory operand other than 16 bits, return `Error::Operand`.
 pub fn mov(p: Profile, dst: Operand<'_>, src: Operand<'_>) -> Result<Instruction<'static>> {
     for (arg, base) in [(dst, 0x122), (src, 0x120)] {
         if let Operand::Reg(id) = arg
@@ -453,6 +476,8 @@ pub fn mov(p: Profile, dst: Operand<'_>, src: Operand<'_>) -> Result<Instruction
     };
     make(p, op, g, s, 0, &[dst, src])
 }
+/// `LEA dst, [mem]` (opcode 8D). The memory width is replaced by the destination
+/// width in bits, and the operand size follows the destination register.
 pub fn lea(p: Profile, dst: Register, mut mem: Memory) -> Result<Instruction<'static>> {
     mem.width = dst.bits();
     make(
@@ -507,6 +532,7 @@ pub(super) fn reserved_nop_with(
     )
 }
 
+/// The one-byte `NOP` (opcode 90).
 pub fn nop(p: Profile) -> Result<Instruction<'static>> {
     make(p, 0x90, NONE, 1, 0, &[])
 }
@@ -522,12 +548,17 @@ pub fn retf(p: Profile, bits: u8, release: Option<u16>) -> Result<Instruction<'s
     }
 }
 
+/// Near `RET` without an immediate (opcode C3), with the mode's operand width.
 pub fn ret(p: Profile) -> Result<Instruction<'static>> {
     make(p, 0xc3, NONE, (p.mode / 8) as u8, 0, &[])
 }
+/// Short `JMP rel8` (opcode EB) to an absolute target address. Reach is checked
+/// only when encoding at the final address; [`promote`] selects the long form.
 pub fn jump(p: Profile, target: u64) -> Result<Instruction<'static>> {
     make(p, 0xeb, NONE, 1, 0, &[Operand::Target(target)])
 }
+/// Near `CALL` (opcode E8) to an absolute target address, with a rel16 field in
+/// 16-bit mode and rel32 otherwise.
 pub fn call(p: Profile, target: u64) -> Result<Instruction<'static>> {
     make(
         p,
@@ -538,6 +569,9 @@ pub fn call(p: Profile, target: u64) -> Result<Instruction<'static>> {
         &[Operand::Target(target)],
     )
 }
+/// Short `Jcc rel8` (opcode 70 plus the condition) to an absolute target address.
+/// Reach is checked only when encoding at the final address; [`promote`] selects
+/// the long 0F 8x form.
 pub fn jcc(p: Profile, cc: Condition, target: u64) -> Result<Instruction<'static>> {
     make(p, 0x70 + cc as u16, NONE, 1, 0, &[Operand::Target(target)])
 }
@@ -731,30 +765,55 @@ pub fn promote(i: &mut Instruction<'_>) -> bool {
 /// Explicit packed map-0F constructor. The mandatory prefix selects the data type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Packed {
+    /// ADDPS (NP 0F 58): add packed single-precision values.
     AddPs,
+    /// ADDPD (66 0F 58): add packed double-precision values.
     AddPd,
+    /// SUBPS (NP 0F 5C): subtract packed single-precision values.
     SubPs,
+    /// SUBPD (66 0F 5C): subtract packed double-precision values.
     SubPd,
+    /// XORPS (NP 0F 57): bitwise XOR of packed single-precision values.
     XorPs,
+    /// XORPD (66 0F 57): bitwise XOR of packed double-precision values.
     XorPd,
+    /// PXOR (66 0F EF): bitwise XOR of integer vectors.
     Pxor,
+    /// PADDB (66 0F FC): add packed bytes.
     Paddb,
+    /// PADDW (66 0F FD): add packed words.
     Paddw,
+    /// PADDD (66 0F FE): add packed dwords.
     Paddd,
+    /// PADDQ (66 0F D4): add packed qwords.
     Paddq,
+    /// PADDUSB (66 0F DC): add packed unsigned bytes with saturation.
     Paddusb,
+    /// PADDUSW (66 0F DD): add packed unsigned words with saturation.
     Paddusw,
+    /// PMADDWD (66 0F F5): multiply signed words and add adjacent products into dwords.
     Pmaddwd,
+    /// PSLLW (66 0F F1): shift words left by the count in the second source.
     Psllw,
+    /// PSLLD (66 0F F2): shift dwords left by the count in the second source.
     Pslld,
+    /// PSLLQ (66 0F F3): shift qwords left by the count in the second source.
     Psllq,
+    /// MULPS (NP 0F 59): multiply packed single-precision values.
     MulPs,
+    /// MULPD (66 0F 59): multiply packed double-precision values.
     MulPd,
+    /// DIVPS (NP 0F 5E): divide packed single-precision values.
     DivPs,
+    /// DIVPD (66 0F 5E): divide packed double-precision values.
     DivPd,
+    /// MAXPS (NP 0F 5F): maximum of packed single-precision values.
     MaxPs,
+    /// MAXPD (66 0F 5F): maximum of packed double-precision values.
     MaxPd,
+    /// MINPS (NP 0F 5D): minimum of packed single-precision values.
     MinPs,
+    /// MINPD (66 0F 5D): minimum of packed double-precision values.
     MinPd,
 }
 fn packed_opcode(op: Packed) -> (u16, u8) {
@@ -787,6 +846,10 @@ fn packed_opcode(op: Packed) -> (u16, u8) {
         MinPd => (0x5d, 1),
     }
 }
+/// Build a [`Packed`] operation in Intel operand order. Without `src1` the legacy
+/// two-operand SSE form is selected (`op dst, src2`); with `src1` the VEX
+/// three-operand form (`vop dst, src1, src2`). The vector length is the width of
+/// `dst`. Use [`evex_packed`] for EVEX.
 pub fn packed(
     p: Profile,
     op: Packed,
@@ -823,19 +886,33 @@ pub fn evex_packed(
     )
 }
 
+/// EVEX vector moves for [`evex_move`]. Each loads with the first opcode and
+/// stores with the second.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvexMove {
+    /// VMOVUPS (NP 0F 10/11 W0): unaligned single-precision move.
     MovUps,
+    /// VMOVUPD (66 0F 10/11 W1): unaligned double-precision move.
     MovUpd,
+    /// VMOVAPS (NP 0F 28/29 W0): aligned single-precision move.
     MovAps,
+    /// VMOVAPD (66 0F 28/29 W1): aligned double-precision move.
     MovApd,
+    /// VMOVDQA32 (66 0F 6F/7F W0): aligned integer move with dword mask granularity.
     MovDqa32,
+    /// VMOVDQA64 (66 0F 6F/7F W1): aligned integer move with qword mask granularity.
     MovDqa64,
+    /// VMOVDQU8 (F2 0F 6F/7F W0): unaligned integer move with byte mask granularity.
     MovDqu8,
+    /// VMOVDQU16 (F2 0F 6F/7F W1): unaligned integer move with word mask granularity.
     MovDqu16,
+    /// VMOVDQU32 (F3 0F 6F/7F W0): unaligned integer move with dword mask granularity.
     MovDqu32,
+    /// VMOVDQU64 (F3 0F 6F/7F W1): unaligned integer move with qword mask granularity.
     MovDqu64,
+    /// VMOVSS (F3 0F 10/11 W0): scalar single-precision move.
     MovSs,
+    /// VMOVSD (F2 0F 10/11 W1): scalar double-precision move.
     MovSd,
 }
 /// A memory destination selects the store encoding. Other forms use the load opcode.
@@ -883,13 +960,23 @@ pub fn evex_move(
 /// EVEX integer comparisons produce mask registers. Inactive result bits are zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EvexCompare {
+    /// VPCMPEQB (66 0F 74): compare bytes for equality.
     Eq8,
+    /// VPCMPEQW (66 0F 75): compare words for equality.
     Eq16,
+    /// VPCMPEQD (66 0F 76): compare dwords for equality.
     Eq32,
+    /// VPCMPGTB (66 0F 64): compare signed bytes for greater than.
     Gt8,
+    /// VPCMPGTW (66 0F 65): compare signed words for greater than.
     Gt16,
+    /// VPCMPGTD (66 0F 66): compare signed dwords for greater than.
     Gt32,
 }
+/// Build an [`EvexCompare`] as `vpcmp k, src1, src2` in Intel order. `dst` is the
+/// mask register that receives the result, and the vector length is the width
+/// of `src1`. Invalid `options` return `Error::Operand` (see
+/// [`EvexOptions::modifiers`]).
 pub fn evex_compare(
     p: Profile,
     op: EvexCompare,
@@ -916,25 +1003,46 @@ pub fn evex_compare(
         &[dst.into(), src1.into(), src2],
     )
 }
+/// Scalar floating-point operations on map 0F for [`scalar_fp`] and
+/// [`evex_scalar_fp`]. Single precision uses the F3 prefix and double precision
+/// F2.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScalarFp {
+    /// ADDSS (F3 0F 58): add scalar single-precision values.
     AddSs,
+    /// ADDSD (F2 0F 58): add scalar double-precision values.
     AddSd,
+    /// SUBSS (F3 0F 5C): subtract scalar single-precision values.
     SubSs,
+    /// SUBSD (F2 0F 5C): subtract scalar double-precision values.
     SubSd,
+    /// MULSS (F3 0F 59): multiply scalar single-precision values.
     MulSs,
+    /// MULSD (F2 0F 59): multiply scalar double-precision values.
     MulSd,
+    /// DIVSS (F3 0F 5E): divide scalar single-precision values.
     DivSs,
+    /// DIVSD (F2 0F 5E): divide scalar double-precision values.
     DivSd,
+    /// MINSS (F3 0F 5D): minimum of scalar single-precision values.
     MinSs,
+    /// MINSD (F2 0F 5D): minimum of scalar double-precision values.
     MinSd,
+    /// MAXSS (F3 0F 5F): maximum of scalar single-precision values.
     MaxSs,
+    /// MAXSD (F2 0F 5F): maximum of scalar double-precision values.
     MaxSd,
+    /// SQRTSS (F3 0F 51): scalar single-precision square root.
     SqrtSs,
+    /// SQRTSD (F2 0F 51): scalar double-precision square root.
     SqrtSd,
+    /// RSQRTSS (F3 0F 52): approximate scalar single-precision reciprocal square root.
     RsqrtSs,
+    /// RCPSS (F3 0F 53): approximate scalar single-precision reciprocal.
     RcpSs,
+    /// MOVSS (F3 0F 10): scalar single-precision move.
     MovSs,
+    /// MOVSD (F2 0F 10): scalar double-precision move.
     MovSd,
 }
 fn scalar_opcode(op: ScalarFp) -> (u16, u8) {
@@ -961,6 +1069,9 @@ fn scalar_opcode(op: ScalarFp) -> (u16, u8) {
     };
     (b, pp)
 }
+/// Build the EVEX form of a [`ScalarFp`] operation, `vop dst, src1, src2` in Intel
+/// order, on XMM registers. Double precision sets W1. Invalid `options` return
+/// `Error::Operand` (see [`EvexOptions::modifiers`]).
 pub fn evex_scalar_fp(
     p: Profile,
     op: ScalarFp,
@@ -994,6 +1105,8 @@ pub fn scalar_fp(
         make(p, 0x200 | b, pp, 16, 0, &[dst.into(), src2])
     }
 }
+/// `CMOVcc dst, src` (opcode 0F 40 plus the condition). The operand size is the
+/// width of `dst`; `src` is a register or memory operand.
 pub fn cmov(
     p: Profile,
     cc: Condition,
@@ -1009,15 +1122,23 @@ pub fn cmov(
         &[dst.into(), src],
     )
 }
+/// `SETcc dst` (opcode 0F 90 plus the condition) with a byte register or byte
+/// memory destination.
 pub fn setcc(p: Profile, cc: Condition, dst: Operand<'_>) -> Result<Instruction<'static>> {
     make(p, 0x190 + cc as u16, NONE, 1, 0, &[dst])
 }
+/// `PUSH src` of a general-purpose register (opcode 50 plus the register), with
+/// the register's width as the operand size. A segment register is pushed
+/// through [`segment_stack`] with the mode's operand width.
 pub fn push(p: Profile, src: Register) -> Result<Instruction<'static>> {
     if src.is_segment() {
         return segment_stack(p, src, false, p.mode as u8);
     }
     make(p, 0x50, NONE, (src.bits() / 8) as u8, 0, &[src.into()])
 }
+/// `POP dst` into a general-purpose register (opcode 58 plus the register), with
+/// the register's width as the operand size. A segment register is popped
+/// through [`segment_stack`] with the mode's operand width.
 pub fn pop(p: Profile, dst: Register) -> Result<Instruction<'static>> {
     if dst.is_segment() {
         return segment_stack(p, dst, true, p.mode as u8);

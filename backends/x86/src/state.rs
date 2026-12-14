@@ -19,48 +19,93 @@ const RF2: u8 = REG | F2;
 /// wait controls, virtualization and user interrupts in the two groups.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StateOp {
+    /// FXSAVE (0F AE /0): save x87, MMX and SSE state to a 512-byte area.
     Fxsave,
+    /// FXSAVE64 (REX.W 0F AE /0): FXSAVE with the 64-bit area layout.
     Fxsave64,
+    /// FXRSTOR (0F AE /1): restore x87, MMX and SSE state from a 512-byte area.
     Fxrstor,
+    /// FXRSTOR64 (REX.W 0F AE /1): FXRSTOR with the 64-bit area layout.
     Fxrstor64,
+    /// XSAVE (0F AE /4): save the processor state components selected by EDX:EAX and XCR0.
     Xsave,
+    /// XSAVE64 (REX.W 0F AE /4): XSAVE with the 64-bit layout.
     Xsave64,
+    /// XRSTOR (0F AE /5): restore the selected processor state components.
     Xrstor,
+    /// XRSTOR64 (REX.W 0F AE /5): XRSTOR with the 64-bit layout.
     Xrstor64,
+    /// XSAVEOPT (0F AE /6): XSAVE that may skip unmodified state components.
     Xsaveopt,
+    /// XSAVEOPT64 (REX.W 0F AE /6): XSAVEOPT with the 64-bit layout.
     Xsaveopt64,
+    /// XSAVEC (0F C7 /4): XSAVE in the compacted format.
     Xsavec,
+    /// XSAVEC64 (REX.W 0F C7 /4): XSAVEC with the 64-bit layout.
     Xsavec64,
+    /// XSAVES (0F C7 /5): supervisor XSAVE in the compacted format.
     Xsaves,
+    /// XSAVES64 (REX.W 0F C7 /5): XSAVES with the 64-bit layout.
     Xsaves64,
+    /// XRSTORS (0F C7 /3): supervisor restore from the compacted format.
     Xrstors,
+    /// XRSTORS64 (REX.W 0F C7 /3): XRSTORS with the 64-bit layout.
     Xrstors64,
+    /// CLFLUSH (0F AE /7): flush the cache line containing a byte in memory.
     Clflush,
+    /// CLFLUSHOPT (66 0F AE /7): optimized, weakly ordered cache line flush.
     Clflushopt,
+    /// CLWB (66 0F AE /6): write back a cache line, which may stay cached.
     Clwb,
+    /// CLRSSBSY (F3 0F AE /6): clear the busy flag of a supervisor shadow stack token.
     Clrssbsy,
+    /// RDFSBASE (F3 0F AE /0, register): read the FS base into a 32- or 64-bit register.
     Rdfsbase,
+    /// RDGSBASE (F3 0F AE /1, register): read the GS base into a 32- or 64-bit register.
     Rdgsbase,
+    /// WRFSBASE (F3 0F AE /2, register): write the FS base from a 32- or 64-bit register.
     Wrfsbase,
+    /// WRGSBASE (F3 0F AE /3, register): write the GS base from a 32- or 64-bit register.
     Wrgsbase,
+    /// INCSSPD (F3 0F AE /5, register): increment the shadow stack pointer by 4 times
+    /// the low byte of r32.
     Incsspd,
+    /// INCSSPQ (F3 REX.W 0F AE /5, register): increment the shadow stack pointer by 8
+    /// times the low byte of r64.
     Incsspq,
+    /// PTWRITE (F3 0F AE /4): write a 32- or 64-bit register or memory value to the
+    /// processor trace.
     Ptwrite,
+    /// UMONITOR (F3 0F AE /6, register): arm user-level address monitoring at the register's
+    /// address. The register width selects the address size.
     Umonitor,
+    /// UMWAIT (F2 0F AE /6, register): user-level wait for a monitored store, with a TSC
+    /// deadline in EDX:EAX.
     Umwait,
+    /// TPAUSE (66 0F AE /6, register): timed pause until the TSC deadline in EDX:EAX.
     Tpause,
+    /// RDRAND (0F C7 /6, register): read a hardware random number into a 16-, 32- or 64-bit
+    /// register.
     Rdrand,
+    /// RDSEED (0F C7 /7, register): read a random seed into a 16-, 32- or 64-bit register.
     Rdseed,
+    /// RDPID (F3 0F C7 /7, register): read IA32_TSC_AUX into a register.
     Rdpid,
+    /// SENDUIPI (F3 0F C7 /6, register): send a user interprocessor interrupt.
     Senduipi,
+    /// VMPTRLD (0F C7 /6): load the current VMCS pointer from a 64-bit memory operand.
     Vmptrld,
+    /// VMPTRST (0F C7 /7): store the current VMCS pointer to a 64-bit memory operand.
     Vmptrst,
+    /// VMCLEAR (66 0F C7 /6): clear the VMCS at the 64-bit physical address in memory.
     Vmclear,
+    /// VMXON (F3 0F C7 /6): enter VMX operation with the region at the 64-bit address in memory.
     Vmxon,
 }
 use StateOp::*;
 
 impl StateOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 38] = [
         Fxsave, Fxsave64, Fxrstor, Fxrstor64, Xsave, Xsave64, Xrstor, Xrstor64, Xsaveopt,
         Xsaveopt64, Xsavec, Xsavec64, Xsaves, Xsaves64, Xrstors, Xrstors64, Clflush, Clflushopt,
@@ -114,6 +159,7 @@ impl StateOp {
         }
     }
 
+    /// Canonical mnemonic.
     pub const fn name(self) -> &'static str {
         self.recipe().0
     }
@@ -196,6 +242,7 @@ pub fn state_op(i: &Instruction<'_>) -> Option<StateOp> {
         forms::from_size_tag(((i.code >> 14) & 15) as u8),
     )
 }
+/// Whether [`state_op`] classifies the instruction.
 pub fn is_state(i: &Instruction<'_>) -> bool {
     state_op(i).is_some()
 }

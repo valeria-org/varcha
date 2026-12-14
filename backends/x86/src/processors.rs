@@ -2,9 +2,13 @@
 //! feature masks, host CPUID, or instruction bytes. See PROCESSORS.md.
 use super::*;
 
+/// Processor vendor. It selects the vendor-specific system-call features of legacy
+/// modes in [`Processor::profile`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Vendor {
+    /// Intel.
     Intel,
+    /// AMD.
     Amd,
 }
 
@@ -13,13 +17,17 @@ pub enum Vendor {
 /// It makes no guarantees about CPUID exposure, OS state, or execution.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Processor {
+    /// Lower-case model name, as accepted by [`processor`].
     pub name: &'static str,
+    /// Vendor of the processor.
     pub vendor: Vendor,
+    /// Feature bits for `Profile::options`.
     pub options: u64,
     /// Low extension word in 64-bit mode. Use `profile` for legacy modes.
     pub extensions: u64,
     /// High extension word, independent of the low word and the flag model.
     pub extensions_hi: u64,
+    /// The flag model used for observation queries such as [`flags_for`].
     pub flags: CpuProfile,
     /// Optional external reference for offline comparison only.
     pub archive: Option<&'static str>,
@@ -196,6 +204,8 @@ pub const PROCESSORS: &[Processor] = &[
     },
 ];
 
+/// The entry of [`PROCESSORS`] with exactly this name. Returns `Error::Profile` for
+/// an unknown name.
 pub fn processor(name: &str) -> Result<Processor> {
     PROCESSORS
         .iter()
@@ -210,7 +220,9 @@ pub fn processor(name: &str) -> Result<Processor> {
 /// forms structurally. See GENERATIONS.md.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GenerationModel {
+    /// Lower-case model name, as accepted by [`generation_model`].
     pub name: &'static str,
+    /// The processor generation of the model.
     pub generation: Generation,
 }
 
@@ -259,6 +271,8 @@ pub const GENERATION_MODELS: &[GenerationModel] = &[
     model("intel-80486-cpuid", Generation::Cpuid),
 ];
 
+/// The entry of [`GENERATION_MODELS`] with exactly this name. Returns
+/// `Error::Profile` for an unknown name.
 pub fn generation_model(name: &str) -> Result<GenerationModel> {
     GENERATION_MODELS
         .iter()

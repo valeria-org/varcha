@@ -25,13 +25,21 @@ fn mvex_stream_high(name: &str) -> Option<bool> {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Access {
+    /// Always read.
     Read = 1,
+    /// Always written.
     Write,
+    /// Always read and written.
     ReadWrite,
+    /// Read only on some paths.
     ConditionalRead,
+    /// Written only on some paths.
     ConditionalWrite,
+    /// Always read, and written only on some paths.
     ReadConditionalWrite,
+    /// Read and written only on some paths.
     ConditionalReadWrite,
+    /// An address expression without a data access, as for LEA or a multi-byte NOP.
     Address,
 }
 
@@ -39,45 +47,68 @@ pub enum Access {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UseRole {
+    /// An explicit operand, or the memory location an explicit memory operand names.
     Operand = 0,
+    /// The base register of a memory address.
     AddressBase,
+    /// The index register of a memory address.
     AddressIndex,
+    /// The segment register of a memory access. In 64-bit mode only FS and GS
+    /// are reported as register uses.
     Segment,
+    /// The EVEX or MVEX writemask register.
     Mask,
+    /// A register or memory location the form uses without an operand slot.
     Implicit,
+    /// The stack pointer, frame pointer or a stack memory slot.
     Stack,
+    /// A register, count or element of a string operation.
     String,
 }
 
+/// One register used by an instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegisterUse {
     /// Register spelling/width used as input or as the low portion of the result.
     pub register: Register,
+    /// How the register is accessed.
     pub access: Access,
+    /// Why the instruction uses the register.
     pub role: UseRole,
+    /// Zero-based index of the explicit operand that gives rise to this use, if any.
     pub operand: Option<u8>,
     /// Full architectural destination when this write clears upper bits.
     /// For a conditional write this applies only on the written path.
     pub zero_extends_to: Option<Register>,
 }
 
+/// One memory location or address expression used by an instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoryUse {
     /// Before-instruction address expression, or a single element of a
     /// repeated operation. Width is in bits. Zero means no fixed width.
     pub memory: Memory,
+    /// How the memory is accessed.
     pub access: Access,
+    /// Why the instruction uses the memory.
     pub role: UseRole,
+    /// Zero-based index of the explicit operand that gives rise to this use, if any.
     pub operand: Option<u8>,
+    /// Segment register of the access, including the default segment. `None` where
+    /// no segment applies, as for LEA, the MPX bound checks and inert NOP forms.
     pub segment: Option<Register>,
+    /// Effective address width in bits (16, 32 or 64) at which the address wraps.
     pub address_bits: u8,
     /// Per-lane VSIB index width, or zero for an ordinary address.
     pub vsib_bits: u8,
 }
 
+/// One use reported by [usage] and the related queries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
+    /// A register use.
     Register(RegisterUse),
+    /// A memory use or address expression.
     Memory(MemoryUse),
 }
 
@@ -94,6 +125,7 @@ pub const UNKNOWN_WIDTH: u32 = 16;
 /// This form is unavailable or structurally invalid. Uses are nominal.
 pub const INVALID_USAGE: u32 = 32;
 
+/// What a usage query returns after visiting every use.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UsageSummary {
     /// Architectural flags and explicit operand masks, recomputed from the instruction.

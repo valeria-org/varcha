@@ -7,34 +7,64 @@ pub(super) const FEMMS: u16 = 0x10e;
 pub(super) const ESCAPE: u16 = 0x10f;
 const UNKNOWN: u8 = 0x7f;
 
+/// AMD 3DNow! operations, encoded as 0F 0F /r with a trailing selector byte. Each
+/// operation takes a destination MM register and an MM register or 64-bit memory source.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum D3NowOp {
+    /// PI2FW (0F 0F /r 0C): convert packed 16-bit integers to single precision. Extended 3DNow!.
     Pi2fw,
+    /// PI2FD (0F 0F /r 0D): convert packed 32-bit integers to single precision.
     Pi2fd,
+    /// PF2IW (0F 0F /r 1C): convert packed single precision to 16-bit integers. Extended
+    /// 3DNow!.
     Pf2iw,
+    /// PF2ID (0F 0F /r 1D): convert packed single precision to 32-bit integers.
     Pf2id,
+    /// PFRCPV (0F 0F /r 86): Cyrix packed reciprocal approximation. Needs [`CYRIX_D3NOW`].
     Pfrcpv,
+    /// PFRSQRTV (0F 0F /r 87): Cyrix packed reciprocal square root approximation. Needs
+    /// [`CYRIX_D3NOW`].
     Pfrsqrtv,
+    /// PFNACC (0F 0F /r 8A): packed negative accumulate. Extended 3DNow!.
     Pfnacc,
+    /// PFPNACC (0F 0F /r 8E): packed mixed positive-negative accumulate. Extended 3DNow!.
     Pfpnacc,
+    /// PFCMPGE (0F 0F /r 90): packed compare greater than or equal.
     Pfcmpge,
+    /// PFMIN (0F 0F /r 94): packed minimum.
     Pfmin,
+    /// PFRCP (0F 0F /r 96): scalar reciprocal approximation.
     Pfrcp,
+    /// PFRSQRT (0F 0F /r 97): scalar reciprocal square root approximation.
     Pfrsqrt,
+    /// PFSUB (0F 0F /r 9A): packed subtract.
     Pfsub,
+    /// PFADD (0F 0F /r 9E): packed add.
     Pfadd,
+    /// PFCMPGT (0F 0F /r A0): packed compare greater than.
     Pfcmpgt,
+    /// PFMAX (0F 0F /r A4): packed maximum.
     Pfmax,
+    /// PFRCPIT1 (0F 0F /r A6): first reciprocal refinement step.
     Pfrcpit1,
+    /// PFRSQIT1 (0F 0F /r A7): first reciprocal square root refinement step.
     Pfrsqit1,
+    /// PFSUBR (0F 0F /r AA): packed reverse subtract.
     Pfsubr,
+    /// PFACC (0F 0F /r AE): packed accumulate.
     Pfacc,
+    /// PFCMPEQ (0F 0F /r B0): packed compare equal.
     Pfcmpeq,
+    /// PFMUL (0F 0F /r B4): packed multiply.
     Pfmul,
+    /// PFRCPIT2 (0F 0F /r B6): second reciprocal or reciprocal square root refinement step.
     Pfrcpit2,
+    /// PMULHRW (0F 0F /r B7): packed 16-bit multiply, high result rounded.
     Pmulhrw,
+    /// PSWAPD (0F 0F /r BB): swap the two 32-bit halves. Extended 3DNow!.
     Pswapd,
+    /// PAVGUSB (0F 0F /r BF): packed unsigned byte average.
     Pavgusb,
 }
 use D3NowOp::*;
@@ -69,6 +99,7 @@ impl D3NowOp {
         (Pswapd, 0xbb, "pswapd"),
         (Pavgusb, 0xbf, "pavgusb"),
     ];
+    /// Required bit in `Profile::extensions`: [`D3NOW`], [`D3NOWEXT`] or [`CYRIX_D3NOW`].
     pub fn extension(self) -> u64 {
         match self {
             Pi2fw | Pf2iw | Pfnacc | Pfpnacc | Pswapd => D3NOWEXT,

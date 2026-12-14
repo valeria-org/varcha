@@ -35,25 +35,42 @@ pub const HISTORICAL: u64 = XBTS
     | ALTINST
     | CL1INVMB;
 
+/// Operations of the opt-in historical dialects. Each needs its bit in
+/// `Profile::extensions_hi`, given by [`HistoricalOp::extension`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoricalOp {
+    /// XBTS (0F A6): early 386 extract bit string. Needs [`XBTS`].
     Xbts,
+    /// IBTS (0F A7): early 386 insert bit string. Needs [`XBTS`].
     Ibts,
+    /// Early 486 CMPXCHG at 0F A6 and A7. Needs [`CMPXCHG486A`] without [`XBTS`].
     Cmpxchg486,
+    /// UMOV (0F 10–13): user-mode move in either direction. Needs [`UMOV`].
     Umov,
+    /// JMPE (0F B8 or 0F 00 /6): direct or indirect IA-32 to IA-64 transition. Needs
+    /// [`JMPE`].
     Jmpe,
+    /// STOREALL (0F 04): 286 store of all processor state. Needs [`LOADALL286`].
     Storeall,
+    /// LOADALL (0F 05): 286 load of all processor state. Needs [`LOADALL286`].
     Loadall286,
+    /// LOADALL (0F 07): 386 load of all processor state. Needs [`LOADALL386`].
     Loadall386,
+    /// CL1INVMB (0F 0A): Intel SCC message-buffer invalidation. Needs [`CL1INVMB`].
     Cl1invmb,
+    /// ALTINST (0F 3F): VIA alternate instruction set transition. Needs [`ALTINST`].
     Altinst,
+    /// RD UDBG (0F 0E), spelled `rdudbg`. Needs [`UDBG`].
     Rdudbg,
+    /// WR UDBG (0F 0F), spelled `wrudbg`. Needs [`UDBG`].
     Wrudbg,
+    /// PCOMMIT (66 0F AE F8): Intel's withdrawn persistent commit. Needs [`PCOMMIT`].
     Pcommit,
 }
 use HistoricalOp::*;
 
 impl HistoricalOp {
+    /// Every operation, in declaration order.
     pub const ALL: [Self; 13] = [
         Xbts, Ibts, Cmpxchg486, Umov, Jmpe, Storeall, Loadall286, Loadall386, Cl1invmb, Altinst,
         Rdudbg, Wrudbg, Pcommit,

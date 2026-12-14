@@ -127,6 +127,8 @@ impl KncForm {
         }
         .id(0)
     }
+    /// The selector for a Knights Corner form ID. `None` for IDs outside Knights
+    /// Corner, unassigned fields and non-canonical IDs.
     pub fn from_code(code: u32) -> Option<Self> {
         let op = forms::key(code);
         if !contains(op) {
@@ -152,18 +154,23 @@ impl KncForm {
             f.recipe().map(|_| f)
         })
     }
+    /// The forms whose mnemonic equals `name`, compared without regard to ASCII case.
     pub fn named(name: &str) -> impl Iterator<Item = Self> + '_ {
         Self::all().filter(move |f| f.mnemonic().eq_ignore_ascii_case(name))
     }
+    /// Mnemonic of the form. Unpublished experimental selectors are spelled `undoc`.
     pub fn mnemonic(self) -> &'static str {
         self.recipe().unwrap().name
     }
+    /// The opcode byte within its map.
     pub const fn opcode(self) -> u8 {
         self.byte
     }
+    /// Whether the form uses the MVEX prefix. Otherwise it uses VEX.
     pub const fn is_mvex(self) -> bool {
         self.g & 8 == 0
     }
+    /// The opcode map number of the form.
     pub fn opcode_map(self) -> u8 {
         map(self.byte, self.g, self.sub)
     }
@@ -171,6 +178,7 @@ impl KncForm {
     pub const fn pp(self) -> u8 {
         self.g & 3
     }
+    /// The W bit of the form.
     pub const fn w(self) -> bool {
         self.g & 4 != 0
     }
@@ -178,6 +186,8 @@ impl KncForm {
     pub(crate) fn wide_element(self) -> bool {
         self.w() && !matches!(self.byte, 0x94 | 0xce)
     }
+    /// The ModRM.reg opcode extension of a grouped form, or `None` if the opcode has
+    /// no group.
     pub fn group(self) -> Option<u8> {
         grouped(self.byte, self.g, self.opcode_map()).then_some(self.sub)
     }
@@ -211,6 +221,8 @@ impl KncForm {
                 0x90 | 0x92 | 0xa0 | 0xa2 | 0xb0 | 0xb2 | 0xc0 | 0xc6
             )
     }
+    /// Whether the form requires a writemask: the vector-indexed (VSIB) memory
+    /// forms, and map 2 opcodes CC and CD (VADDSETSPS and VPADDSETSD).
     pub fn requires_mask(self) -> bool {
         self.vsib() || self.opcode_map() == 2 && matches!(self.byte, 0xcc | 0xcd)
     }
@@ -251,6 +263,8 @@ fn selector(f: Form) -> KncForm {
         sub: f.subop,
     }
 }
+/// The Knights Corner selector of an instruction. `None` for other targets, for
+/// forms outside Knights Corner, and when a nonempty mnemonic differs from the form's.
 pub fn knc_form(i: &Instruction<'_>) -> Option<KncForm> {
     if i.profile.target != Target::X86 {
         return None;

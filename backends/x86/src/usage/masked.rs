@@ -10,6 +10,7 @@ pub use mvex::{MvexMemoryContext, mvex_masked_memory_use};
 /// checks, retry state, bus transactions or the order of scattered writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MaskedMemoryUse {
+    /// The nominal memory use, as [usage] reports it.
     pub memory: MemoryUse,
     /// Size of one memory element, in bits.
     pub element_bits: u8,
