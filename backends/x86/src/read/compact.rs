@@ -289,26 +289,24 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<Summary> {
-        if let Some(h) = self.window_head(bytes, final_input)? {
-            return Ok(h.summary(&self.profile, ip, position));
-        }
-        self.other_summary(bytes, ip, position, final_input)
-    }
-
-    /// The plain head of a complete window in any mode. Both readers are
-    /// inline, so the head stays in registers.
-    #[inline(always)]
-    fn window_head(&self, bytes: &[u8], final_input: bool) -> Result<Option<Head>> {
+        // Each mode returns its own head: merging the two inline readers'
+        // heads measurably slowed the long-mode scan.
         let p = &self.profile;
-        let Some(w) = bytes.first_chunk() else {
-            return Ok(None);
-        };
-        let w = Window::full(w, final_input);
-        if p.mode == 64 {
-            index::plain_with(p, w, |h, _, _| h)
-        } else {
-            index::legacy::recognize(p, w)
+        if p.mode != 64 {
+            if let Some(w) = bytes.first_chunk()
+                && let Some(h) = index::legacy::recognize(p, Window::full(w, final_input))?
+            {
+                return Ok(h.summary(p, ip, position));
+            }
+            return self.other_summary(bytes, ip, position, final_input);
         }
+        if bytes.len() < 16 {
+            return self.other_summary(bytes, ip, position, final_input);
+        }
+        if let Some(h) = index::plain_full(p, bytes, final_input)? {
+            return Ok(h.summary(p, ip, position));
+        }
+        self.extended_summary(bytes, ip, position, final_input)
     }
 
     // Short inputs and every form outside the plain window readers.

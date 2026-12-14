@@ -29,13 +29,13 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 
 | Gate | Requirement | Status | Current | Gap |
 |---|---|---|---|---|
-| C1 | x86 decode with all operands readable at or below iced and yaxpeax on every stream | Open | Compact record without operands 11.5–19.0 against iced 10.9–16.8 | Operand access is not in the measured loop. Vector and 16/32-bit streams trail iced. |
+| C1 | x86 decode with all operands readable at or below iced and yaxpeax on every stream | Open | [Packed record](benchmarks/inst/README.md#standing-after-this-work) through the `decode_inst_next` cursor: long mode 12.0–18.7 against iced 8.9–15.5, 16/32-bit 13.6–17.7 against 7.5–11.4, vector 29.6–60.4 against 12.4–14.0 | Long mode 1.14–1.36×, 16/32-bit 1.38–1.91× and vector 2.4–4.3× the faster engine. Vector recognition alone exceeds iced's whole decode. Operand values cost a further 10 ns. |
 | C2 | Full editable x86 record at most 1.25× iced | Open | 85–93 | About 6–8× iced. The shared `Instruction` is 304 bytes and computes effects eagerly. |
-| C3 | Length scan at most 0.8× iced | Open | Summary 10.8–16.2 | About 1.0× iced. |
+| C3 | Length scan at most 0.8× iced | Open | [Summary](benchmarks/inst/README.md#standing-after-this-work) 9.3–30.1 | Held-out passes at 0.76× and backend measured 0.80–0.82×. Mixed and C++ are 0.97–1.05×, 16/32-bit 1.08–1.70× and vector 1.27–2.14×. |
 | C4 | Formatting, encoding, relocation and instruction info at or below iced and Zydis | Open | [Zydis comparison](benchmarks/zydis/README.md) | Not measured against the iced formatter, encoder, BlockEncoder or InstructionInfoFactory. |
 | C5 | A64 decode and formatting at or below LLVM, Capstone and fARM64 on every stream | Partial | [A64 native](benchmarks/arm/native/README.md) | Compact 14.2 against fARM64 20.2. LLVM leads the SIMD stream. |
 | C6 | C/C++ batch within 15% of Rust; C decode plus details at or below Zydis | Open | [SDK fields](benchmarks/comparison/sdk-fields/README.md) | C decode plus details 257–288 against Zydis 51–58. |
-| C7 | x86 record at most 48 bytes (aim 32–40), A64 at most 40 bytes | Partial | [compact](benchmarks/comparison/COMPACT.md) | Compact views meet this. The editable x86 record is 304 bytes. |
+| C7 | x86 record at most 48 bytes (aim 32–40), A64 at most 40 bytes | Partial | [compact](benchmarks/comparison/COMPACT.md), [packed record](benchmarks/inst/README.md) | The packed editable `x86::Inst` holds every explicit operand in 48 bytes, above the 32–40 aim. The shared `Instruction` is 304 bytes. The A64 record is not measured here. |
 
 ## Robustness, API and documentation
 
