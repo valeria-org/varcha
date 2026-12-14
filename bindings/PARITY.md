@@ -82,7 +82,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | `arm::format_inst` | `va_arm_inst_format` | `arm::format` | `ArmInst.format` | Added with the C5 printing round. Lists an owned A64 record without expanding it; the text equals `format` of `Inst::to_instruction` under the same profile. |
 | `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter`, `render_with` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with`, `va_render_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format`, `instruction::render_with` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format`, `Instruction.render(x86=)` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `render_with`, spans with explicit x86 options, was added in the closing round. |
 | `listing::tokens`, `Tokens`, `TokenKind` | – | – | – | Rust-only: lexical tokens are superseded by the semantic `va_token` spans. |
-| `printing::Printer`, `Resolver`, `listing::Display` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |
+| `printing::Printer`, `Resolver`, `listing::InstructionText` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |
 | `listing::write_listing`, `with_symbols` | – | – | – | Rust-only: `std::io::Write` and closures. `va_render` covers the output. |
 
 ## Encoding and exact construction
