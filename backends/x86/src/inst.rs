@@ -316,7 +316,7 @@ impl Inst {
         n
     }
 
-    fn memory(&self, next_ip: u64) -> Memory {
+    fn address(&self, next_ip: u64) -> Memory {
         let target = self.meta & PCREL != 0;
         Memory {
             base: self.slot(BASE_SLOT),
@@ -333,14 +333,25 @@ impl Inst {
         }
     }
 
-    /// Explicit operand `n`, or `Operand::None` past the last one.
+    /// Explicit operand `n`, or `Operand::None` past the last one. Reads
+    /// only that operand's fields.
     #[inline]
     pub fn operand(&self, n: usize) -> Operand<'static> {
-        if n < 5 {
-            self.operands()[n]
-        } else {
-            Operand::None
+        if n >= 5 {
+            return Operand::None;
         }
+        // Registers fill slots in operand order, and a second immediate
+        // follows the first.
+        let mut regs = 0;
+        let mut imms = 0;
+        for k in 0..n {
+            match self.kind(k) {
+                REG | INDEX | MEM2 => regs += 1,
+                IMM | SIGNED => imms += 1,
+                _ => {}
+            }
+        }
+        self.read(self.kind(n), regs, imms)
     }
 
     /// All explicit operands followed by `Operand::None`.
@@ -379,10 +390,10 @@ impl Inst {
                     }
                 }
                 TARGET => Operand::Target(self.disp),
-                MEM => Operand::Mem(self.memory(next_ip)),
+                MEM => Operand::Mem(self.address(next_ip)),
                 _ => {
                     regs += 1;
-                    let mut m = self.memory(next_ip);
+                    let mut m = self.address(next_ip);
                     m.base = self.slot(regs - 1);
                     m.index = 0;
                     m.displacement = 0;
@@ -392,6 +403,52 @@ impl Inst {
             };
         }
         out
+    }
+
+    /// The memory operand, if any. A string instruction's second memory
+    /// operand is `operand(1)`.
+    #[inline]
+    pub fn memory(&self) -> Option<Memory> {
+        (0..5)
+            .map(|n| self.kind(n))
+            .take_while(|k| *k != NONE)
+            .any(|k| k == MEM)
+            .then(|| self.address(self.next_ip()))
+    }
+
+    /// An operand of `kind`, after `regs` register slots and `imms`
+    /// immediates of earlier operands.
+    #[inline(always)]
+    fn read(&self, kind: u32, regs: u32, imms: u32) -> Operand<'static> {
+        match kind {
+            NONE => Operand::None,
+            REG => Operand::Reg(self.slot(regs)),
+            INDEX => Operand::Index(u32::from(self.slot(regs))),
+            IMM | SIGNED => {
+                let v = if imms != 0 {
+                    self.imm >> 32
+                } else if self.meta & IMM2 != 0 {
+                    self.imm & u64::from(u32::MAX)
+                } else {
+                    self.imm
+                };
+                if kind == IMM {
+                    Operand::Imm(v)
+                } else {
+                    Operand::Signed(v as i64)
+                }
+            }
+            TARGET => Operand::Target(self.disp),
+            MEM => Operand::Mem(self.address(self.next_ip())),
+            _ => {
+                let mut m = self.address(self.next_ip());
+                m.base = self.slot(regs);
+                m.index = 0;
+                m.displacement = 0;
+                m.target = None;
+                Operand::Mem(m)
+            }
+        }
     }
 
     /// Address following the encoding.

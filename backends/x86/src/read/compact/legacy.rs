@@ -92,6 +92,27 @@ pub(in crate::read::compact) fn with<R>(
     }
 }
 
+// Form IDs of one-byte INC and DEC by operand size, 16 or 32 bits. The
+// registers come from the opcode, as for any embedded layout.
+const INC_DEC: [[u32; 2]; 2] = {
+    const fn code(byte: u16, size: u8) -> u32 {
+        let op = forms::canonical(byte, 0);
+        forms::form_key(op, forms::NONE) | forms::size_bits(forms::size_tag(size))
+    }
+    // The 16-bit mode without an override gives the narrow width.
+    assert!(forms::integer_size(16, 0x40, forms::NONE, false, false) == 2);
+    assert!(forms::integer_size(32, 0x48, forms::NONE, false, false) == 4);
+    [
+        [code(0x40, 2), code(0x40, 4)],
+        [code(0x48, 2), code(0x48, 4)],
+    ]
+};
+const INC_DEC_FLOW: Flow = forms::basic_flow(0x40, forms::NONE, 0);
+const _: () = assert!(matches!(
+    forms::basic_flow(0x48, forms::NONE, 0),
+    INC_DEC_FLOW
+));
+
 /// Whether the profile can use the plain legacy reader at all.
 #[inline(always)]
 pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
@@ -115,13 +136,11 @@ pub(in crate::read::compact) fn recognize<const FULL: bool>(
         if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
             return Ok(None);
         }
-        let op = forms::canonical(u16::from(byte), 0);
-        let size = forms::integer_size(p.mode, op, forms::NONE, os, false);
         return Ok(Some(Head {
-            code: forms::form_key(op, forms::NONE) | forms::size_bits(forms::size_tag(size)),
+            code: INC_DEC[usize::from(byte & 8 != 0)][usize::from(wide)],
             len: at as u8 + 1,
             offset: at as u8,
-            flow: forms::basic_flow(op, forms::NONE, 0),
+            flow: INC_DEC_FLOW,
             layout: Layout::Embedded,
             modifiers,
         }));
@@ -169,7 +188,7 @@ pub(in crate::read::compact) fn recognize<const FULL: bool>(
     if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
         if modifiers & LOCK != 0 {
             if e.prefixes & LOCKABLE == 0
-                || !matches!(layout.slots(4)[0], Slot::Rm(_))
+                || !layout.rm_first()
                 || !w.get(end).is_some_and(|mr| mr < 0xc0)
                 || modifiers & (HINT_F2 | HINT_F3) != 0 && e.prefixes & HLE == 0
             {

@@ -399,8 +399,12 @@ pub(super) fn inst(profile: &Profile, bytes: &[u8], ip: u64) -> Option<Inst> {
     };
     let f = match selected {
         Some(f) => f,
-        None => selected_form(&view).ok()?,
+        None => validated_form(&view).ok()?,
     };
+    debug_assert!({
+        let key = |f: forms::Form| (f.op, f.g, f.subop, f.size, f.name, f.slots);
+        validated_form(&view).ok().map(key) == selected_form(&view).ok().map(key)
+    });
     debug_assert_eq!(
         crate::inst::form_name(*profile, view.code, view.modifiers),
         Some(f.name)
@@ -418,7 +422,12 @@ pub(super) fn inst(profile: &Profile, bytes: &[u8], ip: u64) -> Option<Inst> {
 pub(super) fn view_inst(view: &CompactInstruction<'_>, cache: Cached) -> Inst {
     let mut buffer = [0; 16];
     let w = Window::short(&mut buffer, view.bytes, true).bytes();
-    fill(view, cache, form(view), w)
+    fill(
+        view,
+        cache,
+        validated_form(view).expect("validated vector form"),
+        w,
+    )
 }
 
 // As `parts`, packing each operand as it is read. `w` holds the
@@ -483,6 +492,24 @@ fn fill(view: &CompactInstruction<'_>, cache: Cached, f: forms::Form, w: &[u8; 1
 // selector group, including scalar moves, and the effective vector size.
 pub(super) fn form(view: &CompactInstruction<'_>) -> forms::Form {
     selected_form(view).expect("validated vector form")
+}
+
+/// `selected_form` for a view from `read`. Its map 0F recognizer has
+/// already applied the scalar width rule of `vector::form_0f`, so the
+/// shared recipe gives the same form directly.
+#[inline]
+fn validated_form(view: &CompactInstruction<'_>) -> Result<forms::Form> {
+    let code = view.code;
+    let group = ((code >> 10) & 15) as u8;
+    let size = forms::from_size_tag(((code >> 14) & 15) as u8);
+    let key = forms::key(code);
+    if key >= map38::VEX {
+        map38::broadcast_form(key, group, size)
+    } else if simd0f::contains(key, group, size) {
+        simd0f::form(key, group, size, ((code >> 27) & 7) as u8)
+    } else {
+        vector::recipe_0f(key, group, size, key >= 0x300)
+    }
 }
 
 fn selected_form(view: &CompactInstruction<'_>) -> Result<forms::Form> {

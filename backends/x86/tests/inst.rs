@@ -24,6 +24,11 @@ fn compare(decoder: &CompactDecoder, stream: &[u8], ip: u64, last: bool) -> bool
                 let expected = i.operands.get(n).copied().unwrap_or(Operand::None);
                 assert_eq!(inst.operand(n), expected, "{stream:02x?} operand {n}");
             }
+            let memory = i.operands().iter().find_map(|o| match o {
+                Operand::Mem(m) => Some(*m),
+                _ => None,
+            });
+            assert_eq!(inst.memory(), memory, "{stream:02x?}");
             let view = decoder.decode(stream, ip, last).unwrap();
             assert_eq!(view.inst(), Ok(inst));
             true

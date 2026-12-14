@@ -227,7 +227,7 @@ fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
     let op = forms::key(key);
     let g = ((key >> 10) & 15) as u8;
     op < 0x200
-        && matches!(layout.slots(4)[0], Slot::Rm(_))
+        && layout.rm_first()
         && mr.is_some_and(|mr| *mr < 0xc0)
         && recipe(op, g, 0).is_some_and(|(name, _)| forms::lockable(name))
 }
