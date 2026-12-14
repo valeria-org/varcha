@@ -46,7 +46,7 @@ fn compressed(disp: i64, tuple: u8) -> Option<i64> {
     let divisor = i64::from(tuple);
     (disp % divisor == 0 && fits(disp / divisor, 1)).then(|| disp / divisor)
 }
-#[inline]
+#[inline(always)]
 fn delta(target: u64, next: u64, bits: u8, n: u8) -> Result<i64> {
     if target != wrap(target, bits) {
         return Err(Error::Range);
@@ -134,6 +134,16 @@ impl Parts {
         self.high_byte |= e & HIGH_BYTE != 0;
         self.low_byte |= e & LOW_BYTE != 0;
         Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+    }
+    /// `register` for an address register of `n` bytes, two or more,
+    /// which is never a byte register and so sets no byte flag.
+    #[inline(always)]
+    fn address(id: u16, n: u8) -> Option<u8> {
+        let e = REGISTERS.get(usize::from(id)).copied().unwrap_or(0);
+        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+            return None;
+        }
+        Some((e >> FIELD_SHIFT) as u8 & 0x3f)
     }
     // Scale only disp8. Wider displacements and PC-relative fields carry byte offsets.
     fn displacement(&mut self, force: bool, n: u8, tuple: u8) -> Result<()> {
@@ -252,11 +262,12 @@ impl Parts {
             self.disp_len = 4;
             return Some(());
         }
+        // Addresses here are 32 or 64 bits wide.
         if m.base != 0 {
-            self.base = self.register(Operand::Reg(m.base), bits / 8).ok()?
+            self.base = Self::address(m.base, bits / 8)?
         }
         if m.index != 0 {
-            self.index = self.register(Operand::Reg(m.index), bits / 8).ok()?
+            self.index = Self::address(m.index, bits / 8)?
         }
         if self.index == 4 {
             return None;
@@ -670,10 +681,12 @@ fn commit(b: &Bytes, out: &mut [u8]) -> Result<usize> {
     } else if n >= 4 {
         dst[..4].copy_from_slice(&src[..4]);
         dst[n - 4..].copy_from_slice(&src[n - 4..n]);
-    } else {
-        for (d, s) in dst.iter_mut().zip(src) {
-            *d = *s;
-        }
+    } else if n > 0 {
+        // One to three bytes: first, middle and last, which overlap. A
+        // loop here became a call to `memcpy`.
+        dst[0] = src[0];
+        dst[n / 2] = src[n / 2];
+        dst[n - 1] = src[n - 1];
     }
     Ok(n)
 }

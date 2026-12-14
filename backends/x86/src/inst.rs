@@ -512,7 +512,7 @@ impl Inst {
     /// Displacement of the memory operand as in [`Memory::displacement`].
     /// A PC-relative operand reports its distance from the next
     /// instruction; [`Inst::memory_target`] gives the address.
-    #[inline]
+    #[inline(always)]
     pub const fn memory_displacement(&self) -> i64 {
         if !self.has_memory() {
             0

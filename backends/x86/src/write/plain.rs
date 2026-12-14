@@ -22,9 +22,10 @@ struct Entry {
     flags: u16,
     /// SSE memory operand width in bytes.
     memory: u8,
-    /// Operand size by mode (16, 32, 64) and selector (none, 66h, REX.W)
-    /// without `AMD_BRANCHES`, as `forms::profile_size` computes it.
-    sizes: [[u8; 3]; 3],
+    /// By mode (16, 32, 64), the selector (none, 66h, REX.W) that gives
+    /// each operand size without `AMD_BRANCHES`, from the sizes that
+    /// `forms::profile_size` computes: see [`select`].
+    select: [u8; 3],
 }
 
 /// `forms::lockable` holds for the name.
@@ -46,6 +47,10 @@ const VECTOR: u16 = 128;
 /// The wide NOP of the hint space, which a forced reserved-NOP profile
 /// reads as a reserved NOP instead.
 const WIDE_NOP: u16 = 256;
+/// A packed record of this entry's key is named by the entry: `Inst::
+/// mnemonic` gives the entry's name in every mode and with every modifier
+/// the direct path accepts. Its name needs no comparison.
+const NAMED: u16 = 512;
 
 const MISS: Option<Entry> = None;
 const PRIMARY: usize = 0x200;
@@ -80,6 +85,29 @@ const fn flag(set: bool, bit: u16) -> u16 {
     if set { bit } else { 0 }
 }
 
+/// The selector that gives each operand size 1, 2, 4 and 8, two bits per
+/// size in that order: 1 for none, 2 for 66h, 3 for REX.W, 0 when none
+/// does. The first selector producing the size wins, as in Parts::prefix.
+const fn select(sizes: [u8; 3]) -> u8 {
+    let mut out = 0;
+    let mut k = 0;
+    while k < 4 {
+        let size = 1 << k;
+        let selector = if sizes[0] == size {
+            1
+        } else if sizes[1] == size {
+            2
+        } else if sizes[2] == size {
+            3
+        } else {
+            0
+        };
+        out |= selector << (2 * k);
+        k += 1;
+    }
+    out
+}
+
 /// The plain opcodes `forms::invalid_mode` reserves in long mode.
 const fn invalid64(op: u16) -> bool {
     matches!(op, 0x82)
@@ -87,31 +115,33 @@ const fn invalid64(op: u16) -> bool {
 
 const fn entry(op: u16, g: u8) -> Option<Entry> {
     // UD2 belongs to the system family, which `forms::form` reaches before
-    // the plain recipes. The hint space builds the wide NOP from the same
-    // plain layout, and validates it with the profile check below.
-    // JCXZ, JECXZ and JRCXZ share opcode E3 and take their name from the
-    // address size, which the single recipe name cannot express.
-    if op == 0x10b || op == 0xe3 {
+    // the plain recipes, with the same name, layout and size. The hint
+    // space builds the wide NOP from the same plain layout, and validates
+    // it with the profile check below. JCXZ, JECXZ and JRCXZ share opcode
+    // E3 and take their name from the address size, which the single
+    // recipe name cannot express.
+    if op == 0xe3 {
         return None;
     }
     let Some((name, layout)) = recipe(op, g, 0) else {
         return None;
     };
     let modes = [16, 32, 64];
-    let mut sizes = [[0; 3]; 3];
+    let mut selectors = [0; 3];
     let mut m = 0;
     while m < 3 {
-        sizes[m] = [
+        selectors[m] = select([
             size(modes[m], op, g, false, false),
             size(modes[m], op, g, true, false),
             size(modes[m], op, g, false, true),
-        ];
+        ]);
         m += 1;
     }
     Some(Entry {
         name,
         layout,
         memory: 0,
+        select: selectors,
         flags: flag(forms::lockable(name), LOCKABLE)
             | flag(invalid64(op), INVALID64)
             | flag(op == 0x63, LONG_ONLY)
@@ -119,8 +149,10 @@ const fn entry(op: u16, g: u8) -> Option<Entry> {
             | flag(op == 0x8d, ADDRESS)
             | flag(op >= 0x100, ESCAPE)
             | flag(forms::embedded(op), EMBEDDED)
-            | flag(op == 0x11f, WIDE_NOP),
-        sizes,
+            | flag(op == 0x11f, WIDE_NOP)
+            // As `Inst::mnemonic`, which takes these names from the
+            // recipe except where the mode or address size selects them.
+            | flag(!matches!(op, 0x40 | 0x48 | 0xe0..=0xe3), NAMED),
     })
 }
 
@@ -155,12 +187,14 @@ const fn vector_entry(b: u8, pp: u8) -> Option<Entry> {
         [Slot::Reg(16), Slot::Rm(16), Slot::Unsigned(1)] => Layout::RegRmImm,
         _ => return None,
     };
+    // `Inst::mnemonic` names these forms by their key alone; the tests
+    // check that the name is the recipe's.
     Some(Entry {
         name: f.name,
         layout,
-        flags: VECTOR | ESCAPE,
+        flags: VECTOR | ESCAPE | NAMED,
         memory: vector_memory(b, pp),
-        sizes: [[16; 3]; 3],
+        select: [0; 3],
     })
 }
 
@@ -239,7 +273,7 @@ static ENTRIES: [Entry; COUNT] = {
         layout: Layout::Empty,
         flags: 0,
         memory: 0,
-        sizes: [[0; 3]; 3],
+        select: [0; 3],
     }; COUNT];
     let mut n = 0;
     let mut k = 0;
@@ -376,9 +410,9 @@ pub(super) trait Record {
     fn operand(&self, n: usize) -> Operand<'_>;
     /// Whether an operand follows the first `count`.
     fn more(&self, count: usize) -> bool;
-    /// Whether the mnemonic is empty or names the entry. `recipe` tells
-    /// that the entry's name is the plain recipe of the record's key.
-    fn named(&self, name: &str, recipe: bool) -> bool;
+    /// Whether the mnemonic is empty or names the entry. `packed` tells
+    /// that a packed record of the key is always named by the entry.
+    fn named(&self, name: &str, packed: bool) -> bool;
 }
 
 impl Record for Instruction<'_> {
@@ -451,17 +485,18 @@ impl Record for Inst {
             }),
         }
     }
+    /// Kinds are contiguous, so the kind after the first `count` tells.
     #[inline(always)]
     fn more(&self, count: usize) -> bool {
-        self.operand_count() > count
+        self.op_kind(count) != OpKind::None
     }
-    /// A packed record's mnemonic is rebuilt from its form ID. Where
-    /// `Inst::mnemonic` takes the name from the plain recipe of the key,
-    /// it is the entry's name, which comes from the same recipe.
+    /// A packed record's mnemonic is rebuilt from its form ID. Where the
+    /// entry is `NAMED`, that name is the entry's: for plain forms both
+    /// come from the plain recipe of the key, and for SSE forms the tests
+    /// compare them.
     #[inline(always)]
-    fn named(&self, name: &str, recipe: bool) -> bool {
-        let op = forms::key(self.code());
-        if recipe && !matches!(op, 0x40 | 0x48 | 0xe0..=0xe3) {
+    fn named(&self, name: &str, packed: bool) -> bool {
+        if packed {
             return true;
         }
         let mnemonic = self.mnemonic();
@@ -512,7 +547,7 @@ fn encode_with<R: Record>(i: &R, p: &Profile, ip: u64, b: &mut Bytes) -> Option<
     let g = ((code >> 10) & 15) as u8;
     let size = ((code >> 14) & 15) as u8;
     let e = lookup(op, g)?;
-    if !i.named(e.name, e.flags & VECTOR == 0) {
+    if !i.named(e.name, e.flags & NAMED != 0) {
         return None;
     }
     if e.flags & VECTOR != 0 {
@@ -538,12 +573,11 @@ fn encode_with<R: Record>(i: &R, p: &Profile, ip: u64, b: &mut Bytes) -> Option<
     }
     let (os, w) = if p.options & AMD_BRANCHES == 0 {
         // The first selector producing the size wins, as in Parts::prefix.
-        let sizes = e.sizes[(mode / 32) as usize];
-        let [none, os, w] = sizes.map(|s| s == size);
-        if !(none | os | w) {
+        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+        if selector == 0 {
             return None;
         }
-        (!none & os, !none & !os & w)
+        (selector == 2, selector == 3)
     } else {
         let width = |os, w| forms::profile_size(*p, op, g, os, w);
         if width(false, false) == size {
@@ -819,16 +853,9 @@ mod tests {
                 assert_eq!(e.flags & VECTOR, 0);
                 for (m, mode) in [16u32, 32, 64].into_iter().enumerate() {
                     let p = Profile::new(Target::X86, mode);
-                    for (k, (os, w)) in [(false, false), (true, false), (false, true)]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        assert_eq!(
-                            e.sizes[m][k],
-                            forms::profile_size(p, op, g, os, w),
-                            "{op:#x}/{g} mode {mode}"
-                        );
-                    }
+                    let sizes = [(false, false), (true, false), (false, true)]
+                        .map(|(os, w)| forms::profile_size(p, op, g, os, w));
+                    assert_eq!(e.select[m], select(sizes), "{op:#x}/{g} mode {mode}");
                     assert_eq!(
                         e.flags & INVALID64 != 0 && mode == 64,
                         forms::invalid_mode(p, op),
@@ -836,7 +863,7 @@ mod tests {
                     );
                     // The sizes this mode selects. The hint space accepts
                     // only these for the wide NOP.
-                    for size in [1, 2, 4, 8].into_iter().filter(|s| e.sizes[m].contains(s)) {
+                    for size in [1, 2, 4, 8].into_iter().filter(|s| sizes.contains(s)) {
                         for slot in e.layout.slots(size) {
                             if let Slot::Rm(n) = slot {
                                 let f = forms::form(op, g, size, 64, 0, 0).unwrap();
@@ -873,7 +900,7 @@ mod tests {
                 let Some(e) = lookup(op, g) else {
                     continue;
                 };
-                assert_eq!(e.flags, VECTOR | ESCAPE);
+                assert_eq!(e.flags, VECTOR | ESCAPE | NAMED);
                 let slots = match e.layout {
                     Layout::RegRm => [Slot::Reg(16), Slot::Rm(16), Slot::Empty],
                     Layout::RmReg => [Slot::Rm(16), Slot::Reg(16), Slot::Empty],
@@ -899,6 +926,44 @@ mod tests {
             }
         }
         assert!(checked > 100);
+    }
+
+    /// A packed record of a `NAMED` entry's key gives the entry's name in
+    /// every mode and with every modifier the direct path accepts, so the
+    /// direct path need not compare the rebuilt mnemonic.
+    #[test]
+    fn named_entries_name_packed_records() {
+        let mut checked = 0;
+        for op in 0..0x300u16 {
+            for g in 0..=forms::NONE {
+                let Some(e) = lookup(op, g) else {
+                    continue;
+                };
+                if e.flags & NAMED == 0 {
+                    continue;
+                }
+                for mode in [16, 32, 64] {
+                    let p = Profile::new(Target::X86, mode);
+                    for size in [1, 2, 4, 8, 16] {
+                        let code = forms::form_key(op, g) | forms::size_bits(forms::size_tag(size));
+                        // Only valid form IDs pack.
+                        let Some(name) = form_name(p, code, 0) else {
+                            continue;
+                        };
+                        let i = Instruction::new(p, 0x1000, &[], code, name);
+                        let mut inst = Inst::from_instruction(&i).unwrap();
+                        for mods in [0, LOCK, ADDR_OVERRIDE, LOCK | ADDR_OVERRIDE] {
+                            for seg in [0, 0x26, 0x2e, 0x36, 0x3e, 0x64, 0x65] {
+                                inst.set_modifiers(mods | seg << 8);
+                                assert_eq!(inst.mnemonic(), e.name, "{op:#x}/{g} {size} {mode}");
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
     }
 
     #[test]
