@@ -117,6 +117,13 @@ impl<'a> Statement<'a> {
         }
     }
 }
+/// The instruction of a statement, without copying it.
+fn stored<'s, 'a>(s: &'s Statement<'a>) -> Option<&'s Instruction<'a>> {
+    match s {
+        Statement::Instruction(i) | Statement::Reference(i, ..) => Some(i),
+        _ => None,
+    }
+}
 #[derive(Clone, Copy)]
 pub struct Block<'a> {
     pub base: u64,
@@ -213,10 +220,22 @@ pub trait Engine {
     fn control_target(&self, i: &Instruction<'_>) -> bool {
         matches!(i.flow, Flow::Branch | Flow::Conditional | Flow::Call)
     }
+    /// True when neither the encoding of `i` nor its success can depend on
+    /// its address or on other statements. After a pass in which every
+    /// statement encoded, layout keeps the size of such an instruction
+    /// without encoding it again until the final emission.
+    fn position_independent(&self, _i: &Instruction<'_>) -> bool {
+        false
+    }
     /// Return zero for standalone instructions, or the number of fixed-width
     /// members (including the leader) that must be emitted together.
     fn group_len(&self, _i: &Instruction<'_>, _tail: &[Statement<'_>]) -> Result<usize> {
         Ok(0)
+    }
+    /// False when `group_len` returns zero for every statement of the
+    /// current layout. Layout then does not ask for each instruction.
+    fn implicit_groups(&self) -> bool {
+        true
     }
     fn encode_group(&self, _group: &[Instruction<'_>], _ip: u64, _out: &mut [u8]) -> Result<usize> {
         Err(Error::Context)
@@ -246,29 +265,76 @@ pub trait Engine {
 }
 /// Remap only instruction starts. Reject a jump into the middle of moved code.
 pub fn resolve(map: &[Mapping], target: u64) -> Result<u64> {
-    resolve_in(map, target, false)
+    resolve_in(map, target, None)
 }
 
-/// As [resolve]. When `sorted` is set, the caller guarantees that source
-/// spans appear in map order with increasing, disjoint addresses, which
-/// permits a binary search. Entries without a source are skipped.
-fn resolve_in(map: &[Mapping], target: u64, sorted: bool) -> Result<u64> {
-    if sorted {
-        let (mut lo, mut hi, mut best) = (0, map.len(), None);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let Some(k) = (mid..hi).find(|&k| map[k].source.is_some()) else {
-                hi = mid;
-                continue;
-            };
-            let (old, _) = map[k].source.unwrap_or_default();
-            if old <= target {
-                best = Some(k);
-                lo = k + 1;
-            } else {
-                hi = mid;
+/// The source address of the first entry at or after `k` that has one.
+fn source_from(map: &[Mapping], k: usize, end: usize) -> Option<(usize, u64)> {
+    (k..end).find_map(|j| map[j].source.map(|(ip, _)| (j, ip)))
+}
+
+/// The last entry whose source starts at or below `target`, for sources in
+/// increasing map order. Probe outward from `hint` in growing steps, as
+/// branch targets usually lie near the branch, then search the bracket.
+fn floor(map: &[Mapping], target: u64, hint: usize) -> Option<usize> {
+    // Every sourced entry below lo starts at or below target, every one at
+    // or above hi starts above it, and best is the last such entry below lo.
+    let (mut lo, mut hi, mut best) = (0, map.len(), None);
+    let h = hint.min(map.len());
+    match source_from(map, h, map.len()) {
+        Some((k, ip)) if ip <= target => {
+            (lo, best) = (k + 1, Some(k));
+            let mut step = 1;
+            while let Some(p) = lo.checked_add(step - 1).filter(|&p| p < hi) {
+                match source_from(map, p, hi) {
+                    None => break,
+                    Some((j, ip)) if ip <= target => (lo, best) = (j + 1, Some(j)),
+                    Some(_) => {
+                        hi = p;
+                        break;
+                    }
+                }
+                step *= 2;
             }
         }
+        // The entries from h are all above target or have no source.
+        _ => {
+            hi = h;
+            let mut step = 1;
+            while let Some(p) = hi.checked_sub(step) {
+                match source_from(map, p, hi) {
+                    Some((j, ip)) if ip <= target => {
+                        (lo, best) = (j + 1, Some(j));
+                        break;
+                    }
+                    _ => hi = p,
+                }
+                step *= 2;
+            }
+        }
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let Some((k, old)) = source_from(map, mid, hi) else {
+            hi = mid;
+            continue;
+        };
+        if old <= target {
+            best = Some(k);
+            lo = k + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    best
+}
+
+/// As [resolve]. With `sorted`, the caller guarantees that source spans
+/// appear in map order with increasing, disjoint addresses, which permits
+/// a search near the given hint. Entries without a source are skipped.
+fn resolve_in(map: &[Mapping], target: u64, sorted: Option<usize>) -> Result<u64> {
+    if let Some(hint) = sorted {
+        let best = floor(map, target, hint);
         let Some(point) = best.map(|k| map[k]) else {
             return Ok(target);
         };
@@ -327,17 +393,17 @@ pub fn prepare<'a>(
     map: &[Mapping],
     options: Options<'_>,
 ) -> Result<Instruction<'a>> {
-    prepare_in(engine, s, m, map, options, false)
+    prepare_in(engine, s, m, map, options, None)
 }
 
-/// As [prepare], with the sorted-source guarantee of [resolve_in].
+/// As [prepare], with the sorted-source guarantee and search hint of [resolve_in].
 fn prepare_in<'a>(
     engine: &impl Engine,
     s: Statement<'a>,
     m: Mapping,
     map: &[Mapping],
     options: Options<'_>,
-    sorted: bool,
+    sorted: Option<usize>,
 ) -> Result<Instruction<'a>> {
     let mut i = s.instruction().ok_or(Error::Invalid)?;
     if m.source.is_some() && m.group_len == 0 {
@@ -367,6 +433,56 @@ fn prepare_in<'a>(
         }
     }
     Ok(i)
+}
+
+/// A prepared instruction: the stored statement when the pass changes
+/// nothing, or an edited copy. It lives only for one statement of a pass.
+#[allow(clippy::large_enum_variant)]
+enum Prepared<'s, 'a> {
+    Stored(&'s Instruction<'a>),
+    Edited(Instruction<'a>),
+}
+impl<'a> core::ops::Deref for Prepared<'_, 'a> {
+    type Target = Instruction<'a>;
+    fn deref(&self) -> &Instruction<'a> {
+        match self {
+            Self::Stored(i) => i,
+            Self::Edited(i) => i,
+        }
+    }
+}
+
+/// As [prepare_in], without copying an instruction the pass leaves unchanged.
+fn prepared<'s, 'a>(
+    engine: &impl Engine,
+    s: &'s Statement<'a>,
+    m: Mapping,
+    map: &[Mapping],
+    options: Options<'_>,
+    sorted: Option<usize>,
+) -> Result<Prepared<'s, 'a>> {
+    let stored = match s {
+        Statement::Instruction(i) => i,
+        Statement::Reference(..) => {
+            return prepare_in(engine, *s, m, map, options, sorted).map(Prepared::Edited);
+        }
+        _ => return Err(Error::Invalid),
+    };
+    if options.branches.relax() && m.group_len == 0
+        || m.widened
+        || m.source.is_some()
+            && stored
+                .operands
+                .iter()
+                .any(|op| matches!(op, Operand::Target(_)))
+            && engine.control_target(stored)
+    {
+        return prepare_in(engine, *s, m, map, options, sorted).map(Prepared::Edited);
+    }
+    if m.source.is_some() && m.group_len == 0 {
+        engine.moving(stored)?;
+    }
+    Ok(Prepared::Stored(stored))
 }
 
 fn overlaps(a: u64, alen: usize, b: u64, blen: usize) -> bool {
@@ -417,11 +533,8 @@ fn wrapped_outputs<'a>(
     })
 }
 
-fn items<'a>(blocks: &'a [Block<'a>]) -> impl Iterator<Item = (usize, Statement<'a>)> {
-    blocks
-        .iter()
-        .flat_map(|b| b.statements.iter().copied())
-        .enumerate()
+fn items<'s, 'a>(blocks: &'s [Block<'a>]) -> impl Iterator<Item = (usize, &'s Statement<'a>)> {
+    blocks.iter().flat_map(|b| b.statements.iter()).enumerate()
 }
 /// No bytes are emitted until all constraints and output capacity are checked.
 /// The engine must return Capacity(exact_length) for valid requests with empty output.
@@ -451,18 +564,19 @@ fn emit_statement(
 const MAX_GROUP: usize = 5;
 
 fn mark_groups(engine: &impl Engine, blocks: &[Block<'_>], map: &mut [Mapping]) -> Outcome<bool> {
+    let implicit = engine.implicit_groups();
     let mut start = 0;
     for (block, b) in blocks.iter().enumerate() {
         for (index, s) in b.statements.iter().enumerate() {
             let n = start + index;
             map[n].block = block;
             map[n].index = index;
-            if map[n].group_index != 0 {
+            if !implicit || map[n].group_index != 0 {
                 continue;
             }
-            let Some(i) = s.instruction() else { continue };
+            let Some(i) = stored(s) else { continue };
             let len = engine
-                .group_len(&i, &b.statements[index + 1..])
+                .group_len(i, &b.statements[index + 1..])
                 .map_err(|e| problem(n, e))?;
             if len == 0 {
                 continue;
@@ -471,7 +585,7 @@ fn mark_groups(engine: &impl Engine, blocks: &[Block<'_>], map: &mut [Mapping]) 
                 return Err(problem(n, Error::Context));
             }
             for (j, m) in map[n..n + len].iter_mut().enumerate() {
-                if b.statements[index + j].instruction().is_none() {
+                if stored(&b.statements[index + j]).is_none() {
                     return Err(problem(n + j, Error::Context));
                 }
                 m.group_len = len as u8;
@@ -526,8 +640,15 @@ fn emit_group(
         .instruction()
         .ok_or(problem(n, Error::Context))?; MAX_GROUP];
     for (j, s) in statements.iter().enumerate() {
-        group[j] = prepare_in(engine, *s, map[n + j], map, options, sorted)
-            .map_err(|e| problem(n + j, e))?;
+        group[j] = prepare_in(
+            engine,
+            *s,
+            map[n + j],
+            map,
+            options,
+            sorted.then_some(n + j),
+        )
+        .map_err(|e| problem(n + j, e))?;
     }
     let end = map[n + len - 1];
     let width = end.offset + end.len - head.offset;
@@ -572,6 +693,11 @@ pub fn layout_with(
         }
     }
     let mut wrapped = None;
+    // Whether an instruction has a narrower address space than 64 bits.
+    // Otherwise no output can wrap and the final wrap check finds nothing.
+    let mut narrow = false;
+    // Whether any statement aligns. Otherwise placement reads only the map.
+    let mut aligned = false;
     // Decoded streams list their sources in increasing, disjoint order.
     // While that holds, a new source cannot overlap any earlier one, and
     // target resolution can use a binary search.
@@ -580,7 +706,7 @@ pub fn layout_with(
     for (n, s) in items(blocks) {
         let mut m = Mapping::default();
         match s {
-            Statement::Bind(label) => {
+            &Statement::Bind(label) => {
                 if map[..n].iter().any(|e| e.label == Some(label))
                     || options.symbols.iter().any(|e| e.label == label)
                 {
@@ -591,15 +717,22 @@ pub fn layout_with(
             Statement::Align { alignment, .. } if !alignment.is_power_of_two() => {
                 return Err(problem(n, Error::Alignment));
             }
-            Statement::Align { .. } => (),
+            Statement::Align { .. } => aligned = true,
             Statement::Data(bytes) => m.len = bytes.len(),
             Statement::Instruction(i) | Statement::Reference(i, ..) => {
-                let mut initial = i;
-                let shortened = options.branches.relax() && engine.shorten(&mut initial);
+                narrow |= address_mask(s) != Some(u64::MAX);
+                // Only a relaxing layout estimates from a shortened copy.
+                let mut initial = None;
+                let mut shortened = false;
+                if options.branches.relax() {
+                    let mut short = *i;
+                    shortened = engine.shorten(&mut short);
+                    initial = Some(short);
+                }
                 let estimate = shortened || i.bytes.is_empty();
                 if estimate {
                     m.len = engine
-                        .initial_size(&initial)
+                        .initial_size(initial.as_ref().unwrap_or(i))
                         .ok_or(problem(n, Error::Overflow))?;
                 }
                 if !i.bytes.is_empty() {
@@ -647,7 +780,7 @@ pub fn layout_with(
         for (n, s) in items(blocks) {
             if let Statement::Instruction(i) = s
                 && map[n].source.is_some()
-                && engine.control_target(&i)
+                && engine.control_target(i)
                 && i.operands()
                     .iter()
                     .any(|op| matches!(op, Operand::Target(t) if *t < end))
@@ -657,6 +790,15 @@ pub fn layout_with(
         }
     }
     let explicit_groups = mark_groups(engine, blocks, map)?;
+    // Set after a pass in which every statement encoded. The size of a
+    // position-independent instruction then stays as that pass found it.
+    let mut settled = false;
+    let reusable = |s: &Statement<'_>, m: Mapping| {
+        matches!(s, Statement::Instruction(i) if engine.position_independent(i))
+            && m.expansion == Expansion::None
+            && !m.widened
+            && !options.branches.relax()
+    };
     // A branch can widen once, then expand. Recompute sizes and alignment
     // before promotion so an unsettled preceding statement cannot force it.
     for _ in 0..count.saturating_mul(8).saturating_add(4) {
@@ -668,7 +810,7 @@ pub fn layout_with(
                 let m = &mut map[n];
                 m.ip = ip;
                 m.offset = size;
-                if let Statement::Align { alignment, .. } = s {
+                if aligned && let Statement::Align { alignment, .. } = s {
                     m.len = (ip.wrapping_neg() & (*alignment as u64 - 1)) as usize;
                 }
                 ip = ip
@@ -699,11 +841,11 @@ pub fn layout_with(
                 }
                 continue;
             }
-            if s.instruction().is_none() {
+            if stored(s).is_none() || settled && reusable(s, map[n]) {
                 continue;
             }
-            let mut i =
-                prepare_in(engine, s, map[n], map, options, sorted).map_err(|e| problem(n, e))?;
+            let i = prepared(engine, s, map[n], map, options, sorted.then_some(n))
+                .map_err(|e| problem(n, e))?;
             let len = match emit_statement(engine, &i, map[n], map, &mut []) {
                 Err(Error::Capacity(len)) if len > 0 => len,
                 Err(reason @ (Error::Range | Error::Alignment)) => {
@@ -712,6 +854,7 @@ pub fn layout_with(
                         && options.branches != BranchPolicy::Exact
                         && candidate.is_none()
                     {
+                        let mut i = *i;
                         let mut point = map[n];
                         if !point.widened
                             && point.expansion == Expansion::None
@@ -739,6 +882,7 @@ pub fn layout_with(
             }
         }
         if changed {
+            settled = pending.is_none();
             continue;
         }
         if let Some((n, point)) = candidate {
@@ -780,7 +924,8 @@ pub fn layout_with(
         }
         // Check the finalized widths, including promoted or expanded forms.
         // A single statement may be wider than its entire address space.
-        for (n, lo, len) in wrapped_outputs(blocks, map) {
+        let checked = if narrow { blocks } else { &[] };
+        for (n, lo, len) in wrapped_outputs(checked, map) {
             if let Some(other) = map.iter().position(|m| overlaps(lo, len, m.ip, m.len)) {
                 return Err(problem(n.max(other), Error::Overlap));
             }
@@ -806,10 +951,10 @@ pub fn layout_with(
             let dst = &mut out[m.offset..m.offset + m.len];
             match s {
                 Statement::Data(data) => dst.copy_from_slice(data),
-                Statement::Align { fill, .. } => dst.fill(fill),
+                Statement::Align { fill, .. } => dst.fill(*fill),
                 Statement::Bind(_) => (),
                 _ => {
-                    let i = prepare_in(engine, s, m, map, options, sorted)
+                    let i = prepared(engine, s, m, map, options, sorted.then_some(n))
                         .map_err(|e| problem(n, e))?;
                     let written =
                         emit_statement(engine, &i, m, map, dst).map_err(|e| problem(n, e))?;
@@ -874,6 +1019,50 @@ impl<'buf, 'a> Assembler<'buf, 'a> {
         Block {
             base,
             statements: &self.slots[..self.len],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hinted search finds the last sourced entry at or below the
+    /// target from every hint, with and without entries lacking a source.
+    #[test]
+    fn floor_matches_linear_search() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut map = [Mapping::default(); 40];
+        for _ in 0..3000 {
+            let len = (next() % 41) as usize;
+            let mut ip = next() % 8;
+            for m in &mut map[..len] {
+                *m = Mapping::default();
+                if next() % 4 != 0 {
+                    let size = 1 + (next() % 5) as usize;
+                    m.source = Some((ip, size));
+                    ip += size as u64 + next() % 3;
+                }
+            }
+            let map = &map[..len];
+            for target in 0..ip + 3 {
+                let expected = map
+                    .iter()
+                    .rposition(|m| m.source.is_some_and(|(s, _)| s <= target));
+                for hint in 0..=len + 1 {
+                    assert_eq!(
+                        floor(map, target, hint),
+                        expected,
+                        "{map:?} {target} {hint}"
+                    );
+                }
+            }
         }
     }
 }

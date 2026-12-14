@@ -62,13 +62,31 @@ impl<'a> CodeBlock<'a> {
     where
         'a: 'b,
     {
+        Ok(self.decode_checked(slots, Options::default())?.0)
+    }
+
+    /// As [Self::decode_in]. Also return the first statement that the layout
+    /// statement check rejects under `options`, while it is still in cache.
+    fn decode_checked<'b>(
+        &self,
+        slots: &'b mut [Statement<'a>],
+        options: Options<'_>,
+    ) -> Outcome<(Block<'b>, Option<usize>)>
+    where
+        'a: 'b,
+    {
         let mut count = 0;
+        let mut rejected = None;
         for result in self.decoder()? {
             let i = result.map_err(|f| Failure {
                 statement: count,
                 reason: f.error,
             })?;
             if let Some(slot) = slots.get_mut(count) {
+                // Every instruction of one stream has the same profile.
+                if rejected.is_none() && layout::rejects(Some(i.profile), &i, options) {
+                    rejected = Some(count);
+                }
                 *slot = Statement::Instruction(i.edit())
             }
             count += 1
@@ -79,10 +97,11 @@ impl<'a> CodeBlock<'a> {
                 reason: Error::Scratch(count),
             });
         }
-        Ok(Block {
+        let block = Block {
             base: self.base,
             statements: &slots[..count],
-        })
+        };
+        Ok((block, rejected))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,8 +139,24 @@ pub fn relocate_with_pairs<'a>(
     options: Options<'_>,
     pairs: &[PagePair],
 ) -> Outcome<Relocated> {
-    let b = input.decode_in(slots)?;
-    let bytes = assemble_with_pairs(&[b], map, out, options, pairs)?;
+    let (b, rejected) = input.decode_checked(slots, options)?;
+    // The checks of assemble_with_pairs, in its order, with the statement
+    // check already made during decoding.
+    #[cfg(not(feature = "arm"))]
+    if let Some(pair) = pairs.first() {
+        return Err(Failure {
+            statement: pair.statement,
+            reason: Error::Profile,
+        });
+    }
+    if let Some(statement) = rejected {
+        return Err(Failure {
+            statement,
+            reason: Error::Profile,
+        });
+    }
+    let profile = (!b.statements.is_empty()).then_some(input.profile);
+    let bytes = layout::assemble_checked(&[b], map, out, options, pairs, profile)?;
     Ok(Relocated {
         bytes,
         instructions: b.statements.len(),
@@ -202,4 +237,93 @@ pub fn map_offset(
     end.ok_or(Error::Context)?
         .checked_sub(new_base)
         .ok_or(Error::Range)
+}
+
+#[cfg(all(test, feature = "x86"))]
+mod tests {
+    use super::*;
+
+    /// The general path: decode into the slots, then the checked assembler.
+    fn reference<'a>(
+        input: CodeBlock<'a>,
+        slots: &mut [Statement<'a>],
+        map: &mut [Mapping],
+        out: &mut [u8],
+        options: Options<'_>,
+        pairs: &[PagePair],
+    ) -> Outcome<Relocated> {
+        let b = input.decode_in(slots)?;
+        let bytes = assemble_with_pairs(&[b], map, out, options, pairs)?;
+        Ok(Relocated {
+            bytes,
+            instructions: b.statements.len(),
+        })
+    }
+
+    /// Relocation checks statements while decoding, with the same result,
+    /// output, map and error precedence as the general path.
+    #[test]
+    fn decoding_check_matches_assembler_check() {
+        // A short jump, an AVX add, which needs a feature, and a return.
+        let code: &[u8] = &[0xeb, 0x04, 0xc5, 0xf8, 0x58, 0xc1, 0xc3];
+        let profiles = [
+            x86::DEFAULT,
+            x86::DEFAULT.with_options(0),
+            Profile::new(Target::X86, 32),
+        ];
+        let pairs = [PagePair::absolute(1, 0x1000, 0)];
+        for profile in profiles {
+            for branches in [
+                BranchPolicy::Widen,
+                BranchPolicy::Exact,
+                BranchPolicy::A64VeneerIp0,
+            ] {
+                for pairs in [&[][..], &pairs[..]] {
+                    for slots in [1, 3, 4] {
+                        for base in [0x2000, 0x1000_0000] {
+                            let input = CodeBlock {
+                                profile,
+                                bytes: code,
+                                ip: 0x1000,
+                                base,
+                            };
+                            let options = Options {
+                                branches,
+                                symbols: &[],
+                            };
+                            let mut a = (
+                                [Statement::Data(&[]); 4],
+                                [Mapping::default(); 4],
+                                [0u8; 32],
+                            );
+                            let mut b = (
+                                [Statement::Data(&[]); 4],
+                                [Mapping::default(); 4],
+                                [0u8; 32],
+                            );
+                            let x = relocate_with_pairs(
+                                input,
+                                &mut a.0[..slots],
+                                &mut a.1,
+                                &mut a.2,
+                                options,
+                                pairs,
+                            );
+                            let y = reference(
+                                input,
+                                &mut b.0[..slots],
+                                &mut b.1,
+                                &mut b.2,
+                                options,
+                                pairs,
+                            );
+                            assert_eq!(x, y, "{profile:?} {branches:?} {pairs:?} {slots}");
+                            assert_eq!(a.1, b.1);
+                            assert_eq!(a.2, b.2);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
