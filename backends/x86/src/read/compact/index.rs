@@ -318,6 +318,13 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
     }
 }
 
+/// `plain` for 16- and 32-bit modes only.
+#[inline]
+pub(in crate::read) fn legacy_plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    debug_assert_ne!(p.mode, 64);
+    legacy::plain(p, bytes, last)
+}
+
 /// `plain` for a complete long-mode window. Returns None for other modes
 /// and shorter inputs, which the caller must pass to `plain` on a separate
 /// out-of-line path. Merging the two results would force this head through

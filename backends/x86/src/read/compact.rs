@@ -589,7 +589,7 @@ impl Head {
 mod index;
 mod packed;
 use index::Window;
-pub(super) use index::{plain, plain_full, special};
+pub(super) use index::{legacy_plain, plain, plain_full, special};
 pub(super) use packed::direct;
 
 /// Mnemonic of a validated plain form.
