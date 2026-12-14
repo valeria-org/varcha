@@ -177,6 +177,7 @@ enum Class {
     Dr,
     Tr,
     Bnd,
+    Bsr,
     Other,
 }
 
@@ -216,7 +217,8 @@ impl Loc {
             Self::Dr(_) => Class::Dr,
             Self::Tr(_) => Class::Tr,
             Self::Bnd(_) => Class::Bnd,
-            Self::Bsr | Self::Other(_) => Class::Other,
+            Self::Bsr => Class::Bsr,
+            Self::Other(_) => Class::Other,
         }
     }
 
@@ -255,6 +257,7 @@ fn class_name(c: Class) -> &'static str {
         Class::Dr => "debug",
         Class::Tr => "test",
         Class::Bnd => "bounds",
+        Class::Bsr => "BSR",
         Class::Other => "other",
     }
 }
@@ -337,6 +340,10 @@ fn fixed(name: &str) -> XReg {
         if let Some(n) = numbered(name, prefix) {
             return XReg::Loc(make(n), None);
         }
+    }
+    // The ACE block-scale register, Varcha's `Register::BSR0`.
+    if name == "BSR0" {
+        return XReg::Loc(Loc::Bsr, None);
     }
     if let Some(n) = SEGMENTS.iter().position(|&s| s == name) {
         return XReg::Loc(Loc::Seg(n as u8), Some(16));
@@ -1781,9 +1788,10 @@ impl std::ops::AddAssign for Totals {
     }
 }
 
-/// Reviewed judgement for each class seen with XED v2025.06.08 and the
-/// inventory witnesses. "Varcha" or "XED" names the side that matches the
-/// cited rule. "Design" marks a deliberate modelling difference.
+/// Reviewed judgement for each class seen with XED v2025.06.08, the pinned
+/// v2026.11.29 (65b44abb) and the inventory witnesses. "Varcha" or "XED"
+/// names the side that matches the cited rule. "Design" marks a deliberate
+/// modelling difference.
 const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Flags,
@@ -1993,8 +2001,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Registers,
         "implicit vector: Varcha only",
         "Varcha more complete: V4FMADD*/V4FNMADD*/VP4DPWSSD* read a block of four registers (SDM), \
-      VZEROALL/VZEROUPPER write all vector registers, FXSAVE/XSAVE/XRSTOR list the vector image \
-      that XED leaves to attributes.",
+      TOP1PD reads the odd register of its even-aligned source pair (ACE v2; XED marks \
+      MULTISOURCE2 and lists only the base), VZEROALL/VZEROUPPER write all vector registers, \
+      FXSAVE/XSAVE/XRSTOR list the vector image that XED leaves to attributes.",
     ),
     (
         Aspect::Registers,
@@ -2155,7 +2164,17 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand vector: XED rw / Varcha w",
-        "Design: zero idiom on identical XMM registers.",
+        "Design: zero idiom on identical XMM registers. VPMLDSABFLYDQ: Varcha right as an \
+      immediate refinement. With imm8[3:2] = 2 or 3 both butterfly inputs come from the second \
+      source and the old destination is not read (Intel 319433-063 pp. 85-87, AVX10-MATRIX.md). \
+      Every witness has the GNU fixture's imm8 0x7B (pair selection 2); XED's rw is per form.",
+    ),
+    (
+        Aspect::Registers,
+        "implicit BSR: Varcha only",
+        "Varcha right: BSRINIT initializes the ACE block-scale register BSR0 (ACE v1, bsr_access \
+      Initialize). XED's BSRINIT record declares no operands. The other BSR0 reads and writes \
+      (BSRMOVF/H/L, TOP4MX*, TOP8FMX*) agree.",
     ),
     (
         Aspect::Registers,
@@ -2375,16 +2394,20 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Mxcsr,
         "uses: XED MXCSR / Varcha explicit unknown (audit)",
-        "Known gap, not a mismatch: the FP8/FP6/FP4 conversions, VCVT[T]{PS,PH}2I[U]BS, VFRCZ*, \
-      VEXP2*, VRCP28*/VRSQRT28* are unclassified (EFFECTS.md mxcsr-class) and audit() says so. \
-      LLVM 21 disagrees with XED on the FP8 and IBS forms and VFRCZ, and neither gives the \
-      AVX-512ER exception set.",
+        "Known gap, not a mismatch: VCVT[T]{PS,PH}2I[U]BS, VFRCZ*, VEXP2*, VRCP28*/VRSQRT28* are \
+      unclassified (EFFECTS.md mxcsr-class) and audit() says so. LLVM 21 reports no exception \
+      for the IBS forms (MXCSR only with embedded rounding) and no MXCSR for VFRCZ, and neither \
+      reference gives the AVX-512ER exception set. XED 2025.06.08 also listed the AVX10.2 FP8 \
+      conversions here; 65b44abb drops their MXCSR attribute.",
     ),
     (
         Aspect::Mxcsr,
         "uses: XED none / Varcha explicit unknown (audit)",
-        "None expected since VCVT[T]BF162I[U]BS and VDPPHPS are classified as no MXCSR use (XED \
-      and LLVM 21 agree).",
+        "Known gap, not a mismatch: XED 65b44abb gives the AVX10.3 and AVX10_V2_AUX FP8, FP6 \
+      and FP4 conversions no MXCSR attribute, but LLVM 21 lacks them, so they stay unclassified \
+      (EFFECTS.md mxcsr-class) and audit() says so. XED's exception classes are not uniform \
+      either: E2 for VCVT{BF8,HF8}2BF16, E7NM for the FP6 forms, E4 or E4NF for the rest. The \
+      AVX10.2 FP8 conversions, where 65b44abb and LLVM 21 agree, report no MXCSR use.",
     ),
     (
         Aspect::Mxcsr,
@@ -2400,7 +2423,8 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
       SIMD floating-point exceptions) and need no RC; integer-source conversions with EVEX \
       embedded rounding take RC from the instruction and suppress exceptions (SDM EVEX.RC). \
       VFPCLASS*: the SDM lists no SIMD floating-point exceptions, but LLVM 21 lists MXCSR as a \
-      use (DAZ) like XED; uncertain.",
+      use (DAZ) like XED; uncertain. With the 2025.06.08 datafiles the AVX10.2 FP8 conversions \
+      fall here too: that release lists MXCSR, which LLVM 21 and the pinned 65b44abb do not.",
     ),
     (
         Aspect::Mxcsr,
@@ -2608,6 +2632,7 @@ struct QueryTotals {
     mx_both: usize,
     mx_neither: usize,
     mx_unknown: usize,
+    mx_unknown_none: usize,
     mx_xed_only: usize,
     mx_varcha_only: usize,
     image: usize,
@@ -2627,6 +2652,7 @@ impl std::ops::AddAssign for QueryTotals {
         self.mx_both += o.mx_both;
         self.mx_neither += o.mx_neither;
         self.mx_unknown += o.mx_unknown;
+        self.mx_unknown_none += o.mx_unknown_none;
         self.mx_xed_only += o.mx_xed_only;
         self.mx_varcha_only += o.mx_varcha_only;
         self.image += o.image;
@@ -2653,9 +2679,10 @@ fn query_report(
     let _ = writeln!(
         out,
         "| mode | compared | XED uses | Varcha uses | both | neither | XED only, Varcha unknown \
-         (audit) | XED only, Varcha none | Varcha only | image compared | image agree |"
+         (audit) | XED none, Varcha unknown (audit) | XED only, Varcha none | Varcha only | image \
+         compared | image agree |"
     );
-    let _ = writeln!(out, "|{}", "---|".repeat(11));
+    let _ = writeln!(out, "|{}", "---|".repeat(12));
     let mut sum = QueryTotals::default();
     let rows: Vec<(String, QueryTotals)> = MODES
         .iter()
@@ -2667,13 +2694,14 @@ fn query_report(
     for (mode, t) in rows.iter().chain([("all".to_string(), sum)].iter()) {
         let _ = writeln!(
             out,
-            "| {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             t.compared,
             t.mx_xed,
             t.mx_varcha,
             t.mx_both,
             t.mx_neither,
             t.mx_unknown,
+            t.mx_unknown_none,
             t.mx_xed_only,
             t.mx_varcha_only,
             t.image,
@@ -2976,8 +3004,9 @@ fn main() {
         q.mx_xed += usize::from(mx.xed);
         q.mx_varcha += usize::from(mx.varcha);
         q.mx_both += usize::from(mx.xed && mx.varcha);
-        q.mx_neither += usize::from(!mx.xed && !mx.varcha);
+        q.mx_neither += usize::from(!mx.xed && !mx.varcha && !mx.unknown);
         q.mx_unknown += usize::from(mx.xed && !mx.varcha && mx.unknown);
+        q.mx_unknown_none += usize::from(!mx.xed && !mx.varcha && mx.unknown);
         q.mx_xed_only += usize::from(mx.xed && !mx.varcha && !mx.unknown);
         q.mx_varcha_only += usize::from(!mx.xed && mx.varcha);
         q.image += usize::from(mx.image.is_some());
