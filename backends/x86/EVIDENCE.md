@@ -88,7 +88,7 @@ The [immediate double shift comparison](FLAGS.md#immediate-double-shifts) verifi
 
 The [GAS memory tests](FORMAT.md) reassembled 7,236 listings with GNU as, including legacy descriptor, bit-test and absolute address widths.
 
-[Listing options](FORMAT.md#options) map every field of iced's `FormatterOptions`. With iced's fixture settings, 11,965 Intel, 12,168 NASM, 12,868 MASM and 11,886 GAS examples of 15,189 match iced exactly. [Option reassembly](FORMAT.md#option-reassembly) with LLVM MC 21 and ML64 covers 50,415 stream and 64,341 XED instructions per option.
+[Listing options](FORMAT.md#options) map every field of iced's `FormatterOptions`. With iced's fixture settings, 11,965 Intel, 12,173 NASM, 12,868 MASM and 11,886 GAS examples of 15,189 match iced exactly. [Option reassembly](FORMAT.md#option-reassembly) with LLVM MC 21, ML64, GNU as and NASM 3.01 covers 50,415 stream and 64,341 XED instructions per option, 64,339 since the two reserved BF16 SAE witnesses became unavailable.
 
 ## Per-form metadata and encoding
 

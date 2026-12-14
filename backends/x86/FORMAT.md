@@ -90,7 +90,7 @@ With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel s
 
 ### Comparison with iced's settings
 
-`check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,587 to 12,168 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
+`check_format --iced-settings` maps the settings of iced's own fixture factories onto these fields and compares the same 15,189 examples per style. The exact matches rise from 7,337 to 11,965 for Intel, from 7,591 to 12,173 for NASM, from 7,374 to 12,868 for MASM and from 679 to 11,886 for GAS. Fast stays at 15,004. The remaining differences are not options. They include decorator placement on rounding forms, MVEX decorator order, iced's `hint-taken` and `,pt` branch hints, Varcha's `{vex}` and `{evex}` prefixes, register width aliases, iced's `movabs` for immediates and a few rows of iced's miscellaneous fixtures, which use other settings.
 
 ## Packed records
 
@@ -105,7 +105,7 @@ With `--xed`, GNU as reproduced 101,353 of the 114,756 inputs exactly in Intel s
 | Style | iced setting | Exact | Presentation | Other |
 |---|---|---:|---:|---:|
 | Intel | MemAlways | 7,337 | 3,338 | 4,514 |
-| NASM | MemAlways | 7,587 | 3,505 | 4,097 |
+| NASM | MemAlways | 7,591 | 3,505 | 4,093 |
 | MASM | MemAlways | 7,374 | 4,004 | 3,811 |
 | GAS | ForceSuffix | 679 | 9,454 | 5,056 |
 | Fast | Default | 15,004 | 0 | 185 |
