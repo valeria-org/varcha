@@ -381,6 +381,7 @@ impl Inst {
 
     /// The five operand kind fields, three bits each from operand zero,
     /// which name one operand shape per value.
+    #[cfg(feature = "format")]
     #[inline(always)]
     pub(crate) const fn kinds(&self) -> u32 {
         self.meta & 0x7fff
@@ -388,12 +389,14 @@ impl Inst {
 
     /// Register slot `n`, for a reader that knows the operand shape:
     /// register operands fill the slots in order.
+    #[cfg(feature = "format")]
     #[inline(always)]
     pub(crate) const fn register_slot(&self, n: u32) -> u16 {
         self.slot(n)
     }
 
     /// The first immediate, for a reader that knows there is one.
+    #[cfg(feature = "format")]
     #[inline(always)]
     pub(crate) const fn first_immediate(&self) -> u64 {
         self.immediate_at(0)
