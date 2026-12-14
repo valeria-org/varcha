@@ -146,6 +146,58 @@ const DESCRIPTORS: &[u16; 1 << 14] = &{
     table
 };
 
+// EVEX map 0F length and group rules by opcode byte, pp and W, as
+// `evex::length` and `evex::group`: the decorator exception class in bits
+// 0 and 1, scalar width in bit 2, a COMX form requiring LL=0 in bit 3 and
+// the low group bits in bits 4 to 6.
+const EVEX_RULES: &[u8; 2048] = &{
+    let mut table = [0; 2048];
+    let mut i = 0;
+    while i < 2048 {
+        let (b, pp, w) = ((i >> 3) as u8, ((i >> 1) & 3) as u8, i & 1 != 0);
+        let class = match evex::exceptions(b, pp, w) {
+            evex::Exceptions::None => 0,
+            evex::Exceptions::IgnoreAt512 => 1,
+            evex::Exceptions::Sae => 2,
+            evex::Exceptions::Round => 3,
+        };
+        table[i] = class
+            | (vector::scalar_0f(b, pp) as u8) << 2
+            | ((matches!(b, 0x2e | 0x2f) && pp >= 2) as u8) << 3
+            | (evex::group(b, pp, w) & 7) << 4;
+        i += 1;
+    }
+    table
+};
+
+/// `evex::length` from a rule of `EVEX_RULES`. `None` for its errors.
+#[inline(always)]
+fn evex_length(rule: u8, p2: u8, register: bool, modifiers: &mut u64) -> Option<u8> {
+    let ll = (p2 >> 5) & 3;
+    let scalar = rule & 4 != 0;
+    if rule & 8 != 0 && ll != 0 {
+        return None;
+    }
+    if p2 & 0x10 != 0 {
+        if register {
+            let code = match rule & 3 {
+                0 => return None,
+                // XED fixes the vector length of this alternate encoding.
+                1 => return Some(64),
+                2 => 5,
+                _ => ll + 1,
+            };
+            *modifiers |= u64::from(code) << 21;
+            return Some(if scalar { 16 } else { 64 });
+        }
+        *modifiers |= BROADCAST;
+    }
+    if ll == 3 {
+        return None;
+    }
+    Some(if scalar { 16 } else { 16 << ll })
+}
+
 /// A recognized vector form with its prefix fields.
 #[derive(Clone, Copy)]
 pub(super) struct Head {
@@ -290,14 +342,15 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
     let dst = (!payload >> 3) & 15 | ((!p2 & 8) << 1);
     let wide = payload & 0x80 != 0;
     let pp = payload & 3;
-    let size = evex::length(byte, pp, wide, p2, register, &mut modifiers).ok()?;
+    let rule = EVEX_RULES[usize::from(byte) << 3 | usize::from(pp) << 1 | usize::from(wide)];
+    let size = evex_length(rule, p2, register, &mut modifiers)?;
     let g = if matches!(byte, 0x10 | 0x11) && pp >= 2 && !register {
         if wide != (pp == 3) {
             return None;
         }
         pp | 4
     } else {
-        evex::group(byte, pp, wide)
+        8 | (rule >> 4) & 7
     };
     let descriptor = DESCRIPTORS[index(byte, g, usize::from(size >> 5))];
     if descriptor == 0
@@ -526,6 +579,29 @@ mod tests {
             }
         }
         assert_eq!(count, 778);
+    }
+
+    #[test]
+    fn evex_rules_match_length_and_group() {
+        for b in 0..=u8::MAX {
+            for pp in 0..4 {
+                for w in [false, true] {
+                    let rule =
+                        EVEX_RULES[usize::from(b) << 3 | usize::from(pp) << 1 | usize::from(w)];
+                    assert_eq!(8 | (rule >> 4) & 7, evex::group(b, pp, w));
+                    for p2 in 0..=u8::MAX {
+                        for register in [false, true] {
+                            let (mut a, mut c) = (EVEX, EVEX);
+                            let want = evex::length(b, pp, w, p2, register, &mut a).ok();
+                            assert_eq!(evex_length(rule, p2, register, &mut c), want);
+                            if want.is_some() {
+                                assert_eq!(a, c, "{b:02x} {pp} {w} {p2:02x} {register}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Every head equals the packed recognizer's view and record. Inputs
