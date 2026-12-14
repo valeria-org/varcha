@@ -164,11 +164,14 @@ fn main() {
         ("relocate", v_relocate, i_relocate),
         ("relocate", v_relocate, i_relocate),
     ];
+    // VARCHA_C4_ONLY=encode,relocate restricts the run to the named operations.
+    let only = std::env::var("VARCHA_C4_ONLY").ok();
+    let selected = |name: &str| only.as_deref().is_none_or(|o| o.split(',').any(|x| x == name));
     println!("stream,operation,varcha_ns,iced_ns,ratio");
     for s in &streams {
         let n = s.v.len();
         let reps = target.div_ceil(n).max(1);
-        for (name, v, i) in pairs.iter().take(8) {
+        for (name, v, i) in pairs.iter().take(8).filter(|p| selected(p.0)) {
             let mut samples = [Vec::new(), Vec::new()];
             for r in 0..rounds {
                 for k in 0..2 {
