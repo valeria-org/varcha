@@ -101,7 +101,7 @@ pub struct Op(u32);
 #[cfg(feature = "asm")]
 mod selection;
 #[cfg(feature = "asm")]
-pub(crate) use selection::by_name;
+pub(crate) use selection::{by_name, by_name_with};
 
 const SINGLES: [Single; 14] = {
     use Single::*;

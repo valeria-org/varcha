@@ -90,9 +90,24 @@ Single transfers use a register and a memory operand. Pairs use two registers an
 | Nonzero scale | W index with UXTW or X index with LSL. Use one for an unshifted register, including W0, or the element size in bytes for a shifted index. Indexed PRFM uses one or eight. |
 | LDP, STP, LDPSW, LDNP or STNP | Offset pair or non-temporal pair. No writeback. |
 
-Use the [exact form](src/load.rs) for writeback, signed indexes or a byte index with an explicit zero shift. The selection API also accepts RPRFM, LS64 and guarded stack stores. Fixed-width FP transfers use B, H, S, D or Q for singles and S, D or Q for pairs and literals. Profile and overlap checks apply during construction.
+Use [explicit addressing](#explicit-addressing) or the [exact form](src/load.rs) for writeback, signed indexes or a byte index with an explicit zero shift. The selection API also accepts RPRFM, LS64 and guarded stack stores. Fixed-width FP transfers use B, H, S, D or Q for singles and S, D or Q for pairs and literals. Profile and overlap checks apply during construction.
 
 The [tests](tests/load_inventory/selection.rs) reproduce 109 of the 209 integer and hint catalog entries by name. The other entries require explicit control over writeback (36), signed indexes (56) or zero shifts (8). The LLVM comparison assembles 652 independent source lines for integer, FP and prefetch addresses, including literal range limits.
+
+### Explicit addressing
+
+[`select_with`](src/select.rs) takes the same arguments as `select` plus an `Addressing`. `Addressing::Plain` behaves exactly like `select`. `PreIndex` and `PostIndex` choose the base-updating form of integer and SIMD&FP single and pair transfers, SIMD&FP structure transfers, the LRCPC3 and LSUI transfers, LDRAA and LDRAB, and the memory tagging stores. A post-indexed structure takes an immediate equal to the transfer size or an index register with scale 1. `Index(extend, shifted)` chooses a register-offset form with an explicit UXTW, LSL, SXTW or SXTX extend and shift, including an explicit zero shift on byte transfers. The addressing never comes from the operands, so `select` alone still cannot add writeback. LDUR, LDTR, literal and non-temporal spellings reject the other variants with `Error::Operand`. A request matching two forms returns `Error::Context`.
+
+```rust
+use varcha_arm::{A64, Addressing, select_with};
+use varcha_core::{Memory, Operand::{Mem, Reg}};
+let base = Memory { base: 33, displacement: 16, width: 64, ..Memory::default() };
+let pre = select_with(A64, 0, "ldr", &[Reg(32), Mem(base)], None, Addressing::PreIndex)?;
+assert_eq!(pre.code, 0xf840_0c00); // LDR X0, [X1, #16]!
+# Ok::<(), varcha_core::Error>(())
+```
+
+The [offline inventory test](tests/select_addressing.rs) gives each enabled input the addressing implied by its decoded writeback and index fields. 22,931 inputs now reconstruct by name, including all 2,108 fixed-width inputs that previously needed an explicit form: 1,088 post-indexed structures, 942 other writebacks and 78 index encodings. The 93 ambiguous requests still return `Context`. Only the 23,169 SVE and SME inputs need an exact form, because a register ID does not name the element arrangement. Every one of them returns `Operand` or `Unsupported` rather than a different instruction.
 
 ### Ordered and atomic transfers
 

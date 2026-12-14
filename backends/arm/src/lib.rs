@@ -10,7 +10,7 @@ mod a64;
 mod select;
 pub use a64::float::{FpView, fp_immediate, fp_register};
 #[cfg(feature = "asm")]
-pub use select::select;
+pub use select::{Addressing, select, select_with};
 pub mod apple;
 pub mod audit;
 #[cfg(feature = "wip-arm32")]
