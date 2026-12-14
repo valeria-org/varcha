@@ -471,6 +471,14 @@ impl Head {
             && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
     }
 
+    /// `available` where `LONG` states whether the mode is 64.
+    #[inline(always)]
+    fn available_in<const LONG: bool>(self, p: &Profile) -> bool {
+        self.modifiers & INVALID_LOCK == 0
+            && (!LONG || self.code & 0x3ff != 0x82)
+            && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
+    }
+
     /// One-pass packing for validated plain layouts in any mode. Reads the
     /// same fields as `plain_parts` without the general cursor. Each layout
     /// has straight-line operand code after a single dispatch.
@@ -667,8 +675,8 @@ impl Head {
             len,
             offset,
             self.flow,
-            self.available(profile),
-            profile.mode,
+            self.available_in::<LONG>(profile),
+            if LONG { 64 } else { profile.mode },
         )
     }
 

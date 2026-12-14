@@ -213,7 +213,7 @@ fn head<const FULL: bool>(
             return Ok(None);
         }
         let g = (w.next(end)? >> 3) & 7;
-        index = usize::from(e.key) + usize::from(g);
+        index = (usize::from(e.key) + usize::from(g)) & (CAPACITY - 1);
         e = &CACHE[index];
     }
     let Some(layout) = e.layout else {

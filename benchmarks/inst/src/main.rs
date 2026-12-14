@@ -234,6 +234,18 @@ fn inst_kinds(s: &Stream) -> u64 {
     sum
 }
 
+// The cursor, then the mnemonic of every record.
+fn inst_name(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    while at < s.bytes.len() {
+        let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
+        sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()) ^ v.mnemonic().len() as u64);
+        black_box(&v);
+    }
+    sum
+}
+
 fn inst_operands(s: &Stream) -> u64 {
     let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
@@ -390,7 +402,8 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 16] = [
+    let jobs: [(&str, Job); 17] = [
+        ("inst+name", inst_name),
         ("inst-widths", inst_widths),
         ("stream", stream_records),
         ("visit", visit),

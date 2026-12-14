@@ -43,7 +43,9 @@ const MISS: Entry = Entry {
     prefixes: 0,
 };
 const PRIMARY: usize = 0x200;
-const CAPACITY: usize = PRIMARY + 20 * 8;
+// A power of two, so that a masked group index needs no bounds check.
+const CAPACITY: usize = 1024;
+const _: () = assert!(PRIMARY + 20 * 8 <= CAPACITY);
 
 const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
     // A branch with an override can depend on AMD_BRANCHES. It goes to
@@ -451,7 +453,7 @@ fn recognize<T, const FULL: bool>(
             return Ok(None);
         }
         let g = (w.next(end)? >> 3) & 7;
-        e = &CACHE[usize::from(e.key) + usize::from(g)];
+        e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
         return Ok(None);

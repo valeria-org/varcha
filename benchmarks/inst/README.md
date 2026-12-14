@@ -34,6 +34,7 @@ The timing arguments are the input folder, rounds and the minimum instructions p
 | `inst-next` | Packed record through the `decode_inst_next` cursor, which advances the position and IP itself |
 | `inst+access` | As `iced+ops`: the cursor, each `Inst::operand`, then `Inst::memory` |
 | `inst+kinds` | As `iced+ops` with the scalar accessors: the cursor, each `op_kind` and `op_register`, then the memory base, index and displacement and the immediate |
+| `inst+name` | The cursor, then `Inst::mnemonic` |
 | `stream`, `visit` | The facade record cursor `CompactStream::try_record`, and `visit_records` |
 | `inst-widths` | As `inst`, advancing by the saved widths to remove the loop-carried length dependency |
 | `summary-widths`, `compact-widths` | As `summary` and `compact`, advancing by the saved widths |
@@ -381,6 +382,27 @@ The plain cache takes `98` and `99` (CBW, CWDE, CDQE, CWD, CDQ, CQO) with an emp
 
 The other streams moved within ±0.35 ns. On a stream of one repeated `F0 FF 4E 08`, the record went from 34.5 to 29.9 ns and the summary from 28.0 to 25.8 ns; a repeated `66 0F 1F 44 00 00` stayed at about 30 and 23 ns, against 10 to 11 ns for iced. The alignment and LOCK heads still cost two to three plain records each, about 0.7 ns per instruction in cpp. Moving them ahead of the vector heads in `extended_inst` and `long_summary` brought the repeated NOP to 23.8 and 17.5 ns but made sse, avx and evex 0.6 to 1.5 ns slower per record and 1.5 to 2.3 ns per summary; it was reverted.
 
+### 16. Mode-specific availability, masked groups, and faster `operands` and `mnemonic`
+
+The fill computes availability and the mode bits with the mode as a constant, and the plain cache grows to 1,024 entries so that a group index is masked instead of bounds-checked. Paired on branch-aligned builds, `inst-next` moved by −0.04 to −0.73 ns on fourteen streams and +0.14 on arithmetic32 (mixed 12.25 → 11.74, cpp 14.29 → 14.00, address16 15.80 → 15.07); on ordinary builds by −0.6 to −1.0 ns in long mode and −0.5 to +0.4 ns in the 16/32-bit modes, layout included.
+
+`Inst::operands` dispatches once on all five kind fields for the common shapes (registers, one memory operand and at most one immediate) and walks the kinds only for the rest, instead of a jump table per operand. `Inst::mnemonic` names map 0F vector forms from `vector::form_0f` directly when the rebuilt ID matches; a test checks it against `forms::form` for every key, group, size and modifier set. The new `inst+name` job times the cursor and `mnemonic`. Paired:
+
+| Stream | inst+ops | inst+name |
+|---|---:|---:|
+| mixed | 24.41 → 20.49 | 15.64 → 14.92 |
+| backend | 30.20 → 24.43 | 21.15 → 21.22 |
+| cpp | 26.48 → 21.80 | 20.48 → 18.53 |
+| holdout | 29.62 → 24.68 | |
+| sse | 27.28 → 22.09 | 37.37 → 26.69 |
+| avx | 30.07 → 26.23 | 42.50 → 31.64 |
+| evex | 31.30 → 26.52 | 45.67 → 35.10 |
+| address16 | 27.14 → 23.32 | |
+| compiler16 | 25.26 → 21.57 | |
+| compiler32 | 21.79 → 18.96 | 16.14 → 15.45 |
+
+`operands` itself fell from 11 to 12 ns per record to 6 to 8 ns. The `inst-next` loop is byte-identical before and after the `operands` change, yet it measured +0.3 to +0.9 ns slower on the long-mode streams in the same ordinary pairing and +0.25 to +0.5 ns with aligned branches: placement alone moves the loop by that much. Maps 0F38 and 0F3A and the other extended forms still rebuild their name through `form_name`, 10 to 18 ns per vector record. The loops are 21,013 (`inst-next`), 20,689 (`inst`) and 4,074 (`summary`) bytes with frames of 392, 376 and 296 bytes.
+
 ### Tried and rejected in the third round
 
 | Change | Result |
@@ -389,4 +411,5 @@ The other streams moved within ±0.35 ns. On a stream of one repeated `F0 FF 4E 
 | The record's length, offset, flow, mode and availability bits computed before the long-mode operand dispatch, so that one word stays live across it | 0.7 to 1.5 ns slower on every stream; the frame grew from 328 to 392 bytes |
 | Long-mode recognition in two copies, with and without 66, meeting before the fill | Scalar long-mode streams 0.7 to 1.6 ns slower per record and 0.2 to 0.8 ns per summary; vector streams 0.2 to 0.3 ns faster |
 | A branch-free IP wrap for all three modes | Long mode up to 0.4 ns slower than one predicted branch for mode 64, legacy the same |
+| Mode-specific availability in the summaries as well | Within ±0.1 ns on every stream |
 | Alignment and LOCK heads ahead of the vector heads | See step 15: vector streams 0.6 to 2.3 ns slower |
