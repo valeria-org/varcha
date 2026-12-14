@@ -50,7 +50,6 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 
 ## Waiting on the user
 
-- License and publication policy.
 - A second machine for processor flag measurements.
 - Any macOS target.
 - The pinned Zydis 4.1.1 and Zycore-C 1.5.2 source archives (downloads) for same-host Zydis comparisons in C4 and C6.

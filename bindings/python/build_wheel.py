@@ -54,8 +54,11 @@ def write_wheel(out: Path, library: Path, library_name: str, platform: str) -> P
         "Metadata-Version: 2.1\nName: varcha\n"
         f"Version: {version}\n"
         "Summary: Varcha x86 and A64 instruction toolkit\n"
+        "License: MIT\n"
+        "Classifier: License :: OSI Approved :: MIT License\n"
         "Requires-Python: >=3.10\n\n"
     ).encode()
+    files[f"{metadata}/LICENSE"] = (workspace / "LICENSE").read_bytes()
     files[f"{metadata}/WHEEL"] = (
         "Wheel-Version: 1.0\nGenerator: varcha-stdlib\n"
         f"Root-Is-Purelib: false\nTag: {tag}\n"
