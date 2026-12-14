@@ -1,15 +1,20 @@
 use super::*;
 use forms::{Form, Slot};
+mod plain;
 
 /// Only the completed, checked encoding is committed to caller storage.
+/// The buffer leaves room for whole eight-byte stores past the last byte.
 #[derive(Default)]
 struct Bytes {
-    buf: [u8; 15],
+    buf: [u8; 24],
     len: usize,
 }
 impl Bytes {
     fn byte(&mut self, v: u8) -> Result<()> {
-        *self.buf.get_mut(self.len).ok_or(Error::Invalid)? = v;
+        if self.len >= 15 {
+            return Err(Error::Invalid);
+        }
+        self.buf[self.len] = v;
         self.len += 1;
         Ok(())
     }
@@ -26,6 +31,20 @@ impl Bytes {
 fn fits(value: i64, n: u8) -> bool {
     let k = 64 - n * 8;
     (value << k) >> k == value
+}
+/// The disp8 value of a displacement compressed by `tuple`, if it has one.
+/// Tuples are powers of two, which avoids a division per memory operand.
+#[inline(always)]
+fn compressed(disp: i64, tuple: u8) -> Option<i64> {
+    if tuple.is_power_of_two() {
+        if disp & (i64::from(tuple) - 1) != 0 {
+            return None;
+        }
+        let d = disp >> tuple.trailing_zeros();
+        return fits(d, 1).then_some(d);
+    }
+    let divisor = i64::from(tuple);
+    (disp % divisor == 0 && fits(disp / divisor, 1)).then(|| disp / divisor)
 }
 fn delta(target: u64, next: u64, bits: u8, n: u8) -> Result<i64> {
     if target != wrap(target, bits) {
@@ -59,39 +78,68 @@ struct Parts {
     disp_len: u8,
     pc: Option<u64>,
 }
-impl Parts {
-    fn register(&mut self, arg: Operand<'_>, n: u8) -> Result<u8> {
-        let Operand::Reg(id) = arg else {
-            return Err(Error::Operand);
-        };
-        let r = Register::from_id(id)?;
-        if r.segment_field()
+/// Register operands a general, vector or address field can hold, by ID:
+/// the width in bits, the encoded field and whether it is AH–BH or an
+/// SPL–DIL style low byte. Zero marks IDs these fields never encode:
+/// segment, system, x87, opmask, MMX, tile and bound registers.
+const FIELD_SHIFT: u32 = 16;
+const HIGH_BYTE: u32 = 1 << 22;
+const LOW_BYTE: u32 = 1 << 23;
+const GENERAL: u32 = 1 << 24;
+static REGISTERS: [u32; Register::BSR0.id() as usize + 1] = {
+    let mut table = [0; Register::BSR0.id() as usize + 1];
+    let mut id = 1;
+    while id < table.len() {
+        let r = Register(id as u16);
+        if !(r.segment_field()
             || r.is_system()
             || r.is_st()
             || r.is_opmask()
             || r.is_mm()
             || r.is_tmm()
-            || r.is_bnd()
-            || r.bits() != n as u16 * 8
+            || r.is_bnd())
         {
+            let field = if r.high_byte() {
+                r.index() + 4
+            } else {
+                r.index()
+            };
+            table[id] = GENERAL
+                | r.bits() as u32
+                | (field as u32) << FIELD_SHIFT
+                | if r.high_byte() {
+                    HIGH_BYTE
+                } else if r.bits() == 8 && r.index() >= 4 {
+                    LOW_BYTE
+                } else {
+                    0
+                };
+        }
+        id += 1;
+    }
+    table
+};
+
+impl Parts {
+    #[inline]
+    fn register(&mut self, arg: Operand<'_>, n: u8) -> Result<u8> {
+        let Operand::Reg(id) = arg else {
+            return Err(Error::Operand);
+        };
+        let e = REGISTERS.get(usize::from(id)).copied().unwrap_or(0);
+        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
             return Err(Error::Operand);
         }
-        if r.high_byte() {
-            self.high_byte = true;
-            return Ok(r.index() + 4);
-        }
-        if n == 1 && r.index() >= 4 {
-            self.low_byte = true
-        }
-        Ok(r.index())
+        self.high_byte |= e & HIGH_BYTE != 0;
+        self.low_byte |= e & LOW_BYTE != 0;
+        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
     }
     // Scale only disp8. Wider displacements and PC-relative fields carry byte offsets.
     fn displacement(&mut self, force: bool, n: u8, tuple: u8) -> Result<()> {
-        let divisor = i64::from(tuple);
         if self.disp == 0 && !force {
             self.disp_len = 0
-        } else if self.disp % divisor == 0 && fits(self.disp / divisor, 1) {
-            self.disp /= divisor;
+        } else if let Some(d) = compressed(self.disp, tuple) {
+            self.disp = d;
             self.disp_len = 1
         } else if fits(self.disp, n) {
             self.disp_len = n
@@ -528,6 +576,14 @@ fn mod_bits(n: u8) -> u8 {
 }
 
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
+    if let Some(b) = plain::encode(i, ip) {
+        return varcha_core::emit(out, b.slice());
+    }
+    general(i, ip, out)
+}
+
+/// The checked encoder for every form. It owns validation and error precedence.
+fn general(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let f = forms::checked_form(i)?;
     let bits = address_bits(i.profile, i.modifiers);
     let mut parts = Parts::default();
@@ -867,4 +923,77 @@ pub fn encode_fields(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<(us
     }
     varcha_core::emit(out, &scratch[..n])?;
     Ok((n, fields))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Compressed displacements match the division they replace.
+    #[test]
+    fn compressed_displacement() {
+        let check = |disp: i64| {
+            for tuple in 1..=255u8 {
+                let divisor = i64::from(tuple);
+                let expected =
+                    (disp % divisor == 0 && fits(disp / divisor, 1)).then(|| disp / divisor);
+                assert_eq!(compressed(disp, tuple), expected, "{disp} {tuple}");
+            }
+        };
+        for disp in [i64::MIN, i64::MAX, i64::MIN + 1] {
+            check(disp);
+        }
+        for k in 0..64 {
+            for d in -2..=2 {
+                check((1i64 << k).wrapping_add(d));
+                check((-1i64 << k).wrapping_add(d));
+            }
+        }
+        for disp in -2000..2000 {
+            check(disp);
+        }
+    }
+
+    /// The register table reproduces the original class and width checks.
+    #[test]
+    fn register_table() {
+        fn original(p: &mut Parts, arg: Operand<'_>, n: u8) -> Result<u8> {
+            let Operand::Reg(id) = arg else {
+                return Err(Error::Operand);
+            };
+            let r = Register::from_id(id)?;
+            if r.segment_field()
+                || r.is_system()
+                || r.is_st()
+                || r.is_opmask()
+                || r.is_mm()
+                || r.is_tmm()
+                || r.is_bnd()
+                || r.bits() != n as u16 * 8
+            {
+                return Err(Error::Operand);
+            }
+            if r.high_byte() {
+                p.high_byte = true;
+                return Ok(r.index() + 4);
+            }
+            if n == 1 && r.index() >= 4 {
+                p.low_byte = true
+            }
+            Ok(r.index())
+        }
+        for id in 0..=u16::MAX {
+            for n in [0, 1, 2, 4, 8, 10, 16, 32, 64, 128, 255] {
+                let (mut a, mut b) = (Parts::default(), Parts::default());
+                let x = original(&mut a, Operand::Reg(id), n);
+                let y = b.register(Operand::Reg(id), n);
+                assert_eq!(x, y, "{id} {n}");
+                assert_eq!(
+                    (a.high_byte, a.low_byte),
+                    (b.high_byte, b.low_byte),
+                    "{id} {n}"
+                );
+            }
+        }
+    }
 }
