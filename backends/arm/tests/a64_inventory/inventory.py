@@ -7,6 +7,11 @@ Requires the pinned AARCHMRS Instructions.json and llvm-mc 21.1.0 on PATH.
 No Varcha binary participates in selecting the words.
 
 Prints one line per input in inventory order: word, Arm record, LLVM spellings.
+
+With --saved, read a saved list instead, such as the equality oracle's
+inventory.txt: one input per line, the word first and the Arm record last.
+The list must reproduce the order digest below. Then neither the AARCHMRS
+file nor LLVM is needed, and the LLVM spellings column is empty.
 """
 import argparse
 import hashlib
@@ -18,7 +23,6 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "bindings/python")]
-import check_aarchmrs as arm  # noqa: E402
 
 # Digest of the "word record" lines below. It pins the order, membership
 # and first corroborating record of all 46,379 inputs independently of Varcha.
@@ -42,6 +46,7 @@ def words(source, llvm23=None):
 
 def load(source, llvm23=None):
     """Return the corroborated inputs and the Arm records in inventory order."""
+    import check_aarchmrs as arm
     assert "LLVM version 21.1.0" in subprocess.check_output(["llvm-mc", "--version"], text=True)
     raw = Path(source).read_bytes()
     assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == arm.DIGEST
@@ -65,12 +70,26 @@ def load(source, llvm23=None):
     return chosen, rows
 
 
+def saved(path):
+    """The inputs of a saved list that reproduces the order digest."""
+    chosen, order = {}, hashlib.sha256()
+    for line in Path(path).read_text(encoding="ascii").splitlines():
+        fields = line.split()
+        word, name = int(fields[0], 16), fields[-1]
+        order.update(f"{word:08x} {name}\n".encode())
+        chosen[word.to_bytes(4, "little")] = (name, set())
+    assert len(chosen) == 46379 and order.hexdigest() == ORDER
+    return chosen
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("aarchmrs", type=Path)
+    parser.add_argument("aarchmrs", type=Path, nargs="?")
     parser.add_argument("--llvm23-bin", type=Path)
+    parser.add_argument("--saved", type=Path)
     args = parser.parse_args()
-    for raw, (name, llvm) in words(args.aarchmrs, args.llvm23_bin).items():
+    chosen = saved(args.saved) if args.saved else words(args.aarchmrs, args.llvm23_bin)
+    for raw, (name, llvm) in chosen.items():
         print(f"{int.from_bytes(raw, 'little'):08x} {name} {','.join(sorted(llvm))}")
 
 

@@ -151,19 +151,27 @@ pub fn effects(i: &Instruction<'_>) -> Option<Effects> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Streaming {
     /// Legal in Streaming SVE mode. Scalar floating point and single or
-    /// pair SIMD&FP loads and stores check only that FP is enabled.
+    /// pair SIMD&FP loads and stores check only that FP is enabled. So do
+    /// SMOV and UMOV from lane 0, scalar FMULX, FRECPS and FRSQRTS, and
+    /// scalar FRECPE, FRSQRTE and FRECPX.
     Legal,
     /// Advanced SIMD. Illegal in Streaming SVE mode unless FEAT_SME_FA64
     /// is implemented and enabled.
     RequiresFa64,
+    /// Scalar Advanced SIMD SCVTF, UCVTF, FCVTZS and FCVTZU between
+    /// integer and floating-point values of one width. Illegal in Streaming
+    /// SVE mode unless FEAT_SME_FA64 is enabled or FEAT_SME2p2 is
+    /// implemented.
+    RequiresFa64OrSme2p2,
 }
 
 /// Classify an A64 scalar FP or fixed-width SIMD instruction for Streaming
-/// SVE mode. Returns None for other instructions and where legality stays
-/// unresolved: SMOV, UMOV, the scalar Advanced SIMD conversions, FMULX
-/// and reciprocal estimates and steps, which some SME versions permit, the
-/// FEAT_FPRCVT conversions and the SIMD&FP forms of the LSFE, LRCPC3 and
-/// LSUI transfers.
+/// SVE mode. SMOV and UMOV are legal from lane 0 only. Returns None for
+/// other instructions and where legality stays unresolved because the
+/// references disagree or none on the checking host implements the form:
+/// FJCVTZS, scalar Advanced SIMD FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS,
+/// FCVTNU, FCVTPS and FCVTPU, the FEAT_FPRCVT conversions and the SIMD&FP
+/// forms of the LSFE, LRCPC3 and LSUI transfers.
 pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     if i.profile.target != Target::Arm || i.profile.mode != 64 {
         return None;
@@ -171,7 +179,8 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     effects(i)?;
     // FEAT_FPRCVT conversions between SIMD&FP registers of different widths
     // share the scalar FP encoding class but not its streaming legality.
-    if scalar::status(i).is_some_and(|s| s.feature & FPRCVT != 0) {
+    // QEMU traps FJCVTZS in Streaming SVE mode and LLVM permits it.
+    if scalar::status(i).is_some_and(|s| s.feature & FPRCVT != 0) || i.code == FJCVTZS {
         return None;
     }
     if scalar::info(i).is_some() || a64::fp_transfer(i) && !a64::fp_structure(i.code) {
@@ -180,38 +189,37 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     if fpatomic::Form::of(i).is_some()
         || lsui::Form::of(i).is_some()
         || ordered::Form::of(i).is_some()
-        || matches!(i.mnemonic, "smov" | "umov")
     {
         return None;
     }
-    let scalar_simd = matches!(i.code >> 24, 0x5e | 0x5f | 0x7e | 0x7f);
-    if scalar_simd
-        && matches!(
-            i.mnemonic,
-            "fmulx"
-                | "frecps"
-                | "frsqrts"
-                | "frecpe"
-                | "frsqrte"
-                | "frecpx"
-                | "fcvtas"
-                | "fcvtau"
-                | "fcvtms"
-                | "fcvtmu"
-                | "fcvtns"
-                | "fcvtnu"
-                | "fcvtps"
-                | "fcvtpu"
-                | "fcvtzs"
-                | "fcvtzu"
-                | "scvtf"
-                | "ucvtf"
-        )
-    {
-        return None;
+    if matches!(i.mnemonic, "smov" | "umov") {
+        return Some(if i.operands[2] == Imm(0) {
+            Streaming::Legal
+        } else {
+            Streaming::RequiresFa64
+        });
+    }
+    // Scalar three-same and two-register miscellaneous classes. The by-element
+    // and shift-by-immediate classes, including FMULX by element and the
+    // fixed-point conversions, need FA64 like other Advanced SIMD.
+    if matches!(i.code >> 24, 0x5e | 0x7e) {
+        match i.mnemonic {
+            "fmulx" | "frecps" | "frsqrts" | "frecpe" | "frsqrte" | "frecpx" => {
+                return Some(Streaming::Legal);
+            }
+            "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu" => {
+                return Some(Streaming::RequiresFa64OrSme2p2);
+            }
+            "fcvtas" | "fcvtau" | "fcvtms" | "fcvtmu" | "fcvtns" | "fcvtnu" | "fcvtps"
+            | "fcvtpu" => return None,
+            _ => {}
+        }
     }
     Some(Streaming::RequiresFa64)
 }
+
+/// FJCVTZS Wd, Dn.
+const FJCVTZS: u32 = 0x1e7e_0000;
 
 /// A checked FP register operand.
 pub fn reg(view: FpView, n: u8) -> Result<Operand<'static>> {

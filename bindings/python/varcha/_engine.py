@@ -1023,6 +1023,7 @@ class ArmStreaming(IntEnum):
     """Legality of a fixed-width SIMD&FP form in Streaming SVE mode."""
     LEGAL = 1
     REQUIRES_FA64 = 2
+    REQUIRES_FA64_OR_SME2P2 = 3
 
 
 class ArmEffectCategory(IntEnum):
