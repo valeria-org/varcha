@@ -50,12 +50,23 @@ const ADDRESS16: &[u8; 256] = &{
 
 // The low half sets the current prefix, the high half clears earlier
 // members of the same group. F2 and F3 occupy two private bits until
-// the last selector is known. A zero entry terminates the prefix run.
+// the last selector is known. An entry without prefix bits terminates
+// the prefix run. `SPECIAL` marks the opcode bytes that `head` reads
+// apart, so that an ordinary byte costs one test of its entry.
 const OS: u32 = 4;
 const REPEAT: u32 = 3;
+const SPECIAL: u32 = 1 << 20;
 const _: () = assert!(HINT_F3 == HINT_F2 << 1);
 const PREFIX: &[u32; 256] = &{
     let mut table = [0; 256];
+    let mut b = 0x40;
+    while b < 0x50 {
+        table[b] = SPECIAL;
+        b += 1;
+    }
+    table[0x63] = SPECIAL;
+    table[0x0f] = SPECIAL;
+    table[0x82] = SPECIAL;
     table[0x66] = OS;
     table[0x67] = ADDR_OVERRIDE as u32;
     table[0xf0] = LOCK as u32;
@@ -142,12 +153,12 @@ pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
     }
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
-    if prefix == 0 {
+    if prefix & !SPECIAL == 0 {
         return Ok(head(p, w, 0, first, false, 0)?.map(&finish));
     }
     // One prefix, the next most common case.
     let second = w.next(1)?;
-    if PREFIX[usize::from(second)] == 0 {
+    if PREFIX[usize::from(second)] & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
         return Ok(head(p, w, 1, second, os, modifiers)?.map(&finish));
     }
@@ -171,11 +182,11 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
     }
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
-    if prefix == 0 {
+    if prefix & !SPECIAL == 0 {
         return head(p, w, 0, first, false, 0);
     }
     let second = w.next(1)?;
-    let (at, byte, os, modifiers) = if PREFIX[usize::from(second)] == 0 {
+    let (at, byte, os, modifiers) = if PREFIX[usize::from(second)] & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
         (1, second, os, modifiers)
     } else {
@@ -199,8 +210,9 @@ fn head<const FULL: bool>(
     mut modifiers: u64,
 ) -> Result<Option<Head>> {
     let wide = (p.mode == 32) ^ os;
+    let special = PREFIX[usize::from(byte)] & SPECIAL != 0;
     // 40..4f are the one-byte INC/DEC forms here, never a REX prefix.
-    if byte & 0xf0 == 0x40 {
+    if special && byte & 0xf0 == 0x40 {
         if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
             return Ok(None);
         }
@@ -214,10 +226,18 @@ fn head<const FULL: bool>(
             _abi: 0,
         }));
     }
+    // The cache index of the first entry, which is the opcode's own but
+    // for 82.
+    let mut first = usize::from(byte);
     let raw = match byte {
+        _ if !special => usize::from(byte),
         // 63 is ARPL, never MOVSXD. Other opcode-selecting prefixes and
         // maps require the full reader's operand-dependent validation.
         0x63 => return Ok(None),
+        0x82 => {
+            first = LEGACY_82;
+            0x82
+        }
         0x0f => {
             // Historical map assignments precede SSE. In particular 0F 10
             // and 0F 11 can select UMOV with 8-, 16- or 32-bit operands.
@@ -233,12 +253,13 @@ fn head<const FULL: bool>(
             if os && (entry.layout.is_none() || entry.key & 0x3ff >= 0x200) {
                 return Ok(None);
             }
+            first = raw;
             raw
         }
         _ => usize::from(byte),
     };
     let mut end = at + 1;
-    let mut index = raw;
+    let mut index = first;
     let mut e = &CACHE[index];
     if e.layout.is_none() {
         if e.key == 0 || !w.has(end) && modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
@@ -305,13 +326,13 @@ fn head<const FULL: bool>(
 fn selectors<const FULL: bool>(w: Window<'_, FULL>) -> Result<Option<(usize, u8, bool, u64)>> {
     let mut at = 0;
     let mut byte = w.next(at)?;
-    if PREFIX[usize::from(byte)] == 0 {
+    if PREFIX[usize::from(byte)] & !SPECIAL == 0 {
         return Ok(Some((0, byte, false, 0)));
     }
     let mut flags = 0u32;
     loop {
         let prefix = PREFIX[usize::from(byte)];
-        if prefix == 0 {
+        if prefix & !SPECIAL == 0 {
             break;
         }
         if at == 3 {
