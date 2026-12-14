@@ -164,7 +164,7 @@ impl Form {
         self.pair && !self.cas()
     }
 
-    pub(super) fn decode(self, i: &mut Instruction<'_>, word: u32) -> Result<()> {
+    fn registers(self, word: u32) -> Result<Registers> {
         let lo = (word & 31) as u8;
         let hi = ((word >> 16) & 31) as u8;
         let (first, second) = if self.reversed() { (lo, hi) } else { (hi, lo) };
@@ -176,8 +176,19 @@ impl Form {
         if !regs.valid(self) {
             return Err(Error::Invalid);
         }
-        self.populate(i, regs);
+        Ok(regs)
+    }
+
+    pub(super) fn decode(self, i: &mut Instruction<'_>, word: u32) -> Result<()> {
+        self.populate(i, self.registers(word)?);
         Ok(())
+    }
+
+    /// The form ID and availability of [Form::decode], without operands.
+    pub(super) fn head(self, p: &Profile, word: u32) -> Result<a64::base::Head> {
+        let regs = self.registers(word)?;
+        let available = self.enabled(*p) && !regs.constrained(self);
+        Ok(a64::base::Head::extended(self.code(), 0, available))
     }
 
     fn populate(self, i: &mut Instruction<'_>, regs: Registers) {

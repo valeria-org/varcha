@@ -129,11 +129,11 @@ impl Form {
             return None;
         }
         let head = a64::base::select(&A64, code).ok()??;
-        if head.code != code {
+        if head.code() != code {
             return None;
         }
         Some(Self {
-            name: head.kind.name(code),
+            name: head.kind().name(code),
             code,
             shape: Base,
             feature: 0,
@@ -233,14 +233,14 @@ fn describe(w: u32) -> Option<Form> {
         (Extend, 0xffe0_0000, name, 0)
     } else if let Some(h) = a64::base::conditional_data(w) {
         return Some(Form {
-            name: h.kind.name(w),
+            name: h.kind().name(w),
             feature: 0,
-            shape: if h.kind == a64::base::Kind::Select {
+            shape: if h.kind() == a64::base::Kind::Select {
                 Select
             } else {
                 Compare
             },
-            code: h.code,
+            code: h.code(),
         });
     } else if w & 0xbfe0_e000 == 0x9a00_2000 {
         (
@@ -320,17 +320,18 @@ impl Form {
             Base | Select | Compare => unreachable!("common integer layout"),
             _ => 0,
         };
-        Ok(a64::base::Head {
-            code: self.code,
+        let flow = if self.shape == Trap {
+            Flow::Trap
+        } else {
+            Flow::Next
+        };
+        Ok(a64::base::Head::of(
+            a64::base::Kind::Integer,
+            self.code,
             modifiers,
-            flow: if self.shape == Trap {
-                Flow::Trap
-            } else {
-                Flow::Next
-            },
-            kind: a64::base::Kind::Integer,
-            available: modifiers == 0 && self.enabled(p),
-        })
+            flow,
+            modifiers == 0 && self.enabled(p),
+        ))
     }
 
     pub(super) fn write_operands(self, w: u32, out: &mut [Operand<'_>; 5]) {

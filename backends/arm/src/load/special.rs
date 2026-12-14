@@ -42,6 +42,24 @@ impl Op {
         p.extensions & any != 0
     }
 
+    /// The form ID, modifiers and availability of [Op::special_decode].
+    pub(in crate::load) fn special_head(self, p: &Profile, w: u32) -> Result<a64::base::Head> {
+        let t = w & 31;
+        if self.ls64() && (t > 22 || t & 1 != 0) {
+            return Err(Error::Invalid);
+        }
+        let modifiers = if self == Self::GCSSTTR {
+            UNPRIVILEGED
+        } else {
+            0
+        };
+        Ok(a64::base::Head::extended(
+            self.code(),
+            modifiers,
+            self.enabled(*p),
+        ))
+    }
+
     pub(in crate::load) fn special_decode(self, i: &mut Instruction<'_>, w: u32) -> Result<()> {
         let name = match self {
             Self::LD64B => "ld64b",

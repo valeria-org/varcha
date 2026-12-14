@@ -611,6 +611,36 @@ pub(crate) fn matches(w: u32) -> bool {
         || w & 0xff20_0c00 == 0x1920_0000
 }
 
+/// The form ID, modifiers and availability of [decode] for an A64 word
+/// that [matches], without operands. The register conditions are those of
+/// the decoded operands in [properties].
+pub(crate) fn brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
+    let f = Form::parse(word).ok_or(Error::Unsupported)?;
+    let code = f.code()?;
+    let pair = f.size.pair();
+    let rs = word >> 16 & 31;
+    let rt = word & 31;
+    let constrained = match f.operation {
+        CompareSwap if pair && (rs | rt) & 1 != 0 => return Err(Error::Invalid),
+        LoadExclusive if pair => rt == word >> 10 & 31,
+        StoreExclusive => {
+            let n = word >> 5 & 31;
+            rs == rt || pair && rs == word >> 10 & 31 || n != 31 && rs == n
+        }
+        Load | Store | LoadExclusive | LoadUnscaled | StoreUnscaled | LoadSignedWord
+        | LoadSignedDouble | CompareSwap => false,
+        _ if pair && (rt == 31 || rs == 31) => return Err(Error::Invalid),
+        Swap | Set | Clear if pair => rt == rs,
+        _ => false,
+    };
+    let sbo = word & code != code;
+    Ok(a64::base::Head::extended(
+        code,
+        if sbo { ATOMIC_SBO } else { 0 },
+        f.enabled(*p) && !constrained && !sbo,
+    ))
+}
+
 pub(crate) fn decode(i: &mut Instruction<'_>, word: u32) -> Result<()> {
     let f = Form::parse(word).ok_or(Error::Unsupported)?;
     let code = f.code()?;

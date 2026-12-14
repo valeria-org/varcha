@@ -436,12 +436,29 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
 pub(super) fn decode(i: &mut Instruction<'_>, word: u32) -> Option<Result<()>> {
     Some(select(word)?.map(|f| {
         f.apply(i, Registers::from_word(f, word));
-        // AARCHMRS memset_go marks every Rs bit with should_be_mask.
-        // This is a two-operand form even with noncanonical Rs.
-        if f.operation == SetTags && word >> 16 & 31 != 31 {
+        if sbo(f, word) {
             i.modifiers |= MOPS_SBO;
             i.available = false;
         }
+    }))
+}
+
+// AARCHMRS memset_go marks every Rs bit with should_be_mask.
+// This is a two-operand form even with noncanonical Rs.
+fn sbo(f: Form, word: u32) -> bool {
+    f.operation == SetTags && word >> 16 & 31 != 31
+}
+
+/// The form ID, modifiers and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, word: u32) -> Option<Result<a64::base::Head>> {
+    Some(select(word)?.map(|f| {
+        let head = if sbo(f, word) {
+            (WRITEBACK | MOPS_SBO, false)
+        } else {
+            let available = f.enabled(*p) && !Registers::from_word(f, word).constrained(f);
+            (WRITEBACK, available)
+        };
+        a64::base::Head::extended(f.code(), head.0, head.1)
     }))
 }
 

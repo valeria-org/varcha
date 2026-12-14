@@ -745,13 +745,13 @@ pub(crate) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
         perm::expanded(w)?;
     }
     let f = recipe(w).ok_or(Error::Unsupported)?;
-    Ok(a64::base::Head {
-        code: w & !f.mask(),
-        modifiers: f.modifiers(),
-        flow: Flow::Next,
-        kind: a64::base::Kind::Scalable,
-        available: f.enabled(*p),
-    })
+    Ok(a64::base::Head::of(
+        a64::base::Kind::Scalable,
+        w & !f.mask(),
+        f.modifiers(),
+        Flow::Next,
+        f.enabled(*p),
+    ))
 }
 
 #[inline(never)]

@@ -472,13 +472,13 @@ pub(crate) fn brief(p: &Profile, w: u32) -> Result<Option<a64::base::Head>> {
     if matches!(f.kind, Kind::State(_)) && f.args[0].get(w) == Imm(0) {
         return Ok(None);
     }
-    Ok(Some(a64::base::Head {
-        code: w & !f.mask(),
-        modifiers: f.modifiers(),
-        flow: Flow::Next,
-        kind: a64::base::Kind::Matrix,
-        available: f.enabled(*p),
-    }))
+    Ok(Some(a64::base::Head::of(
+        a64::base::Kind::Matrix,
+        w & !f.mask(),
+        f.modifiers(),
+        Flow::Next,
+        f.enabled(*p),
+    )))
 }
 
 #[inline(never)]

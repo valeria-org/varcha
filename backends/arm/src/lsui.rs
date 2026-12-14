@@ -4,6 +4,7 @@
 use super::*;
 use Operation::*;
 use Order::*;
+use a64::base::Head;
 pub use atomic::{Operation, Order, Size};
 pub use load::PairAddress;
 
@@ -123,6 +124,11 @@ fn select(word: u32) -> Option<Result<Form>> {
 
 pub(super) fn decode(i: &mut Instruction<'_>, word: u32) -> Option<Result<()>> {
     Some(select(word)?.and_then(|form| form.decode(i, word)))
+}
+
+/// The form ID, modifiers and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, word: u32) -> Option<Result<Head>> {
+    Some(select(word)?.and_then(|form| form.head(p, word)))
 }
 
 impl Form {
@@ -320,6 +326,25 @@ impl Form {
         i
     }
 
+    // CASPT takes even register pairs.
+    fn head(self, p: &Profile, w: u32) -> Result<Head> {
+        if self.operation == CompareSwap && self.elements() == 2 && (w >> 16 | w) & 1 != 0 {
+            return Err(Error::Invalid);
+        }
+        let mut modifiers = UNPRIVILEGED;
+        if self.writeback() {
+            modifiers |= WRITEBACK;
+            if self.pair_address() == Some(PairAddress::PostIndex) {
+                modifiers |= POST_INDEX;
+            }
+        }
+        if matches!(self.operation, LoadExclusive | StoreExclusive) && w & self.code != self.code {
+            modifiers |= ATOMIC_SBO;
+        }
+        let available = self.enabled(*p) && !self.constrained(w);
+        Ok(Head::extended(self.code, modifiers, available))
+    }
+
     fn decode(self, i: &mut Instruction<'_>, w: u32) -> Result<()> {
         let t = w & 31;
         let s = w >> 16 & 31;
@@ -338,17 +363,9 @@ impl Form {
             0
         };
         let mem = Mem(memory(base, displacement, width.into()));
-        i.available = self.enabled(i.profile) && !self.constrained(w);
-        i.modifiers |= UNPRIVILEGED;
-        if self.writeback() {
-            i.modifiers |= WRITEBACK;
-            if self.pair_address() == Some(PairAddress::PostIndex) {
-                i.modifiers |= POST_INDEX;
-            }
-        }
-        if matches!(self.operation, LoadExclusive | StoreExclusive) && w & self.code != self.code {
-            i.modifiers |= ATOMIC_SBO;
-        }
+        let head = self.head(&i.profile, w)?;
+        i.available = head.available();
+        i.modifiers |= head.modifiers;
         let name = self.name();
         match self.operation {
             Load | Store => {
@@ -376,9 +393,6 @@ impl Form {
                 5,
             ),
             CompareSwap if self.elements() == 2 => {
-                if (s | t) & 1 != 0 {
-                    return Err(Error::Invalid);
-                }
                 set(
                     i,
                     self.code,

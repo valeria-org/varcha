@@ -7,6 +7,7 @@ mod operation;
 mod registers;
 #[cfg(feature = "format")]
 pub(crate) use forms::DSB_NXS;
+pub(crate) use forms::brief as brief_extra;
 pub(crate) use forms::decode as decode_extra;
 pub(crate) use forms::unallocated as unallocated_pstate;
 pub use forms::{Form, UNALLOCATED_PSTATE, forms};
@@ -250,6 +251,28 @@ pub(crate) fn encode32(i: &Instruction<'_>) -> Option<Result<u32>> {
     } else {
         Err(Error::Operand)
     })
+}
+
+/// The form ID and flow of [decode64], without operands. These forms are
+/// always available.
+pub(crate) fn brief64(w: u32) -> Option<a64::base::Head> {
+    let group = w & 0xfff0_0000;
+    let (code, flow) = if matches!(group, MRS | MSR) {
+        (group, Flow::Next)
+    } else if matches!(w & 0xfff8_0000, SYS | SYSL) {
+        (w & 0xfff8_0000, Flow::Next)
+    } else if w & 0xffff_f01f == HINT && w >> 5 & 127 >= 6 {
+        (HINT_ID, Flow::Next)
+    } else if matches!(w, ERET | DRPS) {
+        (w, Flow::Return)
+    } else if matches!(w & 0xffe0_001f, 0xd4a0_0001..=0xd4a0_0003) {
+        (w & 0xffe0_001f, Flow::Trap)
+    } else if matches!(w & !0xf00, CLREX | DSB | DMB | ISB) {
+        (w & !0xf00, Flow::Next)
+    } else {
+        return None;
+    };
+    Some(a64::base::Head::extended(code, 0, true).with_flow(flow))
 }
 
 pub(crate) fn decode64(i: &mut Instruction<'_>, w: u32) -> bool {

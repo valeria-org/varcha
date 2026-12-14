@@ -264,6 +264,13 @@ pub fn compare(
     Form(base | cc << 21).assemble(p, ip, &args, Option::None)
 }
 
+/// The form ID, flow and availability of [decode], without operands.
+pub(super) fn brief(p: &Profile, w: u32) -> Result<a64::base::Head> {
+    let form = cmp(w).ok_or(Error::Invalid)?;
+    let available = p.options & CMPBR != 0;
+    Ok(a64::base::Head::extended(form.0, 0, available).with_flow(Flow::Conditional))
+}
+
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let form = cmp(w).ok_or(Error::Invalid)?;
     let x = w >> 31 != 0;

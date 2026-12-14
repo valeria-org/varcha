@@ -365,6 +365,13 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
     })
 }
 
+/// The form ID and availability of [decode] for a word that [matches].
+pub(super) fn brief(p: &Profile, word: u32) -> Result<a64::base::Head> {
+    let f = parse(word).ok_or(Error::Invalid)?;
+    let available = p.extensions & ext::LSFE != 0;
+    Ok(a64::base::Head::extended(f.code(), 0, available))
+}
+
 pub(super) fn decode(i: &mut Instruction<'_>, word: u32) -> Result<()> {
     let f = parse(word).ok_or(Error::Invalid)?;
     f.populate(

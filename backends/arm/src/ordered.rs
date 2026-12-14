@@ -2,6 +2,7 @@
 //! and FEAT_LSCP 64-bit pairs.
 //! Older no-writeback and integer unscaled instructions use [atomic].
 use super::*;
+use a64::base::Head;
 use atomic::Order;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -177,6 +178,25 @@ impl Form {
         i.advance = 4;
         i
     }
+    /// The form ID, modifiers and availability of [Form::decode].
+    pub(super) fn head(self, p: &Profile, w: u32) -> Head {
+        let mut modifiers = 0;
+        if self.writeback() {
+            modifiers |= WRITEBACK;
+            if self.load() {
+                modifiers |= POST_INDEX;
+            }
+        }
+        let mut available = self.enabled(*p);
+        if matches!(self.kind, Kind::Pair | Kind::Single) {
+            let x = self.scale() == 3;
+            let base = a64::gp(w >> 5 & 31, true, true);
+            let t = a64::gp(w & 31, x, false);
+            let t2 = a64::gp(w >> 16 & 31, x, false);
+            available &= !self.constrained(base, t, t2);
+        }
+        Head::extended(self.code, modifiers, available)
+    }
     pub(super) fn decode(self, i: &mut Instruction<'_>, w: u32) {
         let base = a64::gp(w >> 5 & 31, true, true);
         let load = self.load();
@@ -187,19 +207,14 @@ impl Form {
             self.displacement()
         };
         let mem = Mem(memory(base, disp, 8 << scale));
-        i.available = self.enabled(i.profile);
-        if self.writeback() {
-            i.modifiers |= WRITEBACK;
-            if load {
-                i.modifiers |= POST_INDEX;
-            }
-        }
+        let head = self.head(&i.profile, w);
+        i.available = head.available();
+        i.modifiers |= head.modifiers;
         let name = self.name();
         match self.kind {
             Kind::Pair | Kind::Single => {
                 let t = a64::gp(w & 31, scale == 3, false);
                 let t2 = a64::gp(w >> 16 & 31, scale == 3, false);
-                i.available &= !self.constrained(base, t, t2);
                 if self.pair() {
                     let (reads, writes) = if load { (4, 3) } else { (3, 4) };
                     set(i, self.code, name, &[Reg(t), Reg(t2), mem], reads, writes);
