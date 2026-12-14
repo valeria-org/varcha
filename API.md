@@ -1,0 +1,56 @@
+# Public API map and freeze plan
+
+This page tracks gate E1 in the [release ledger](STATUS.md). It records the shape of the Rust API, the decisions already taken, and the changes required before the 0.1 interface can be frozen. The [backend contract](CONTRACT.md) governs backend behaviour. The [binding guide](bindings/README.md) covers C, C++17 and Python.
+
+## Layers
+
+| Layer | Crate | Contents |
+|---|---|---|
+| Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, the generic `Instruction` and the printing contract |
+| Backends | `varcha-x86`, `varcha-arm` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
+| Layout | `varcha-layout` | Statements, labels, mappings and block layout shared by both families |
+| Facade | `varcha` | Feature selection, runtime dispatch, streams, cursors, snapshots, layout and relocation |
+| C ABI | `varcha-c` | The only crate allowed to use `unsafe` |
+
+## Instruction representations
+
+| Representation | Size on x64 | Owns its data | Operands | Effects | Use |
+|---|---:|---|---|---|---|
+| `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86_effects` | Default x86 record. Store, edit and stream it. |
+| `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
+| `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word | Through `expand` | Scanning |
+| `Instruction` | 304 bytes | Borrows its source bytes | Expanded | Stored in the record | Interchange for encoding, formatting and layout |
+
+The packed record has no profile and no source bytes. Its mode is stored in two bits and its mnemonic is rebuilt from the form ID on request. Converting to `Instruction` and back is lossless, which the equality check verifies over 24.6 million decodes.
+
+## Streams
+
+| API | Yields | Dispatch |
+|---|---|---|
+| `Decoder`, `visit`, `step` | `Decoded` wrapping `Instruction` | Function pointer chosen once |
+| `CompactStream`, `visit_compact` | Compact views | Monomorphized per reader |
+| `visit_records` with `RecordReader` | Packed records | Monomorphized per reader |
+| `visit_summaries` | `Summary` | Compact reader when available |
+| `NativeDecoder` | `NativeView` enum | Once per chunk |
+
+All stream functions share one cursor contract. The first byte of the input corresponds to `cursor.position`. A failure leaves the cursor on the first unaccepted instruction, and `NeedMore` reports the bytes still required.
+
+## Decisions taken
+
+1. **Per-target packed records.** Records live in the backend crates and stay target-specific. Shared code reaches them through `RecordReader`. A union record sized for every target is not used.
+2. **Derived data on request.** The packed record computes its mnemonic, effects and expanded form when asked.
+3. **Lossless conversion.** Packing refuses any instruction it cannot reproduce exactly, with `Error::Operand`.
+4. **Opaque C records.** The C ABI treats `va_x86_inst` as opaque 48 bytes and reads it through accessors, so the packing can change without breaking C callers.
+
+## Required before freezing
+
+| Item | Status |
+|---|---|
+| `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Open. Waits for the A64 owner's branch. |
+| Remove eager effects from the generic `Instruction`. Replace the `effects` field with an `effects(&Instruction)` query per target and in the facade, and update the C record and bindings | Open. Touches both backends, the C ABI and Python. Do it after the A64 branch merges. |
+| `NativeRecord`, a runtime-dispatched owned record over both families | Open |
+| A cursor-owning record stream, so the next read does not wait on the record's length field | Open. Under evaluation by the x86 decode performance owner. |
+| Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Open |
+| Review names across the stream APIs (`visit`, `visit_compact`, `visit_records`, `visit_summaries`, `CompactStream`) and remove redundant entry points | Open |
+| Decide whether the inactive `wip-*` match arms in shared files stay. [WIP.md](WIP.md) currently keeps them as inert integration points. | Open |
+| A semver and form-ID stability policy. Form IDs are append-only today. | Open |

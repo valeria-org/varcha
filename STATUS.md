@@ -43,7 +43,7 @@ Same host, matched runs, pinned and held-out streams. Current figures are from t
 |---|---|---|---|---|
 | D1 | External differential fuzzer for both families with round trips, no panics, recorded CPU-hours | Open | | No fuzzing harness exists. |
 | D2 | Streaming at every split; malformed and truncated inputs | Partial | [stream splits](coverage/PRESETS.md#streaming-at-every-split), [truncation](benchmarks/comparison/TRUNCATION.md) | Needs a re-run on the current tree. |
-| E1 | Frozen 0.1 Rust API without performance-limiting shapes; rustdoc and examples | Open | [contract](CONTRACT.md) | The shared record shape blocks C2. The API must be revised before it is frozen. |
+| E1 | Frozen 0.1 Rust API without performance-limiting shapes; rustdoc and examples | Open | [API map](API.md), [contract](CONTRACT.md) | Packed x86 records and record streams are in place. Before the freeze, the API map lists the remaining changes: an owned A64 record, effects on request in the generic record, runtime record dispatch, complete rustdoc and a stability policy. |
 | E2 | C, C++17 and Python parity with versioned, ABI-checked headers | Partial | [parity matrix](consumers/examples/parity.psv), [bindings](bindings/README.md) | Packed x86 records are available in all three languages. The ABI check covers 238 functions and 99 records. Target-specific constructors, fixups and metadata are incomplete, and A64 has no packed record yet. |
 | E3 | Clean SDKs and wheels for Windows x64 and Linux x86-64/AArch64; offline build; freestanding links | Partial | [validation record](coverage/EVIDENCE.md#validation-record) | Passed on the previous tree. Needs a re-run after each API change. |
 | F1 | One-page ledger with detailed evidence in backend docs | Pass | This page | |
