@@ -1,0 +1,263 @@
+//! SIMD floating-point control and status (MXCSR) uses. See EFFECTS.md.
+use super::*;
+
+/// Invalid operation. MXCSR flag bits 0–5, masks at bits 7–12.
+pub const MXCSR_IE: u8 = 1;
+/// Denormal operand.
+pub const MXCSR_DE: u8 = 2;
+/// Divide by zero.
+pub const MXCSR_ZE: u8 = 4;
+/// Overflow.
+pub const MXCSR_OE: u8 = 8;
+/// Underflow. FTZ applies to an operation that can underflow.
+pub const MXCSR_UE: u8 = 16;
+/// Precision (inexact result).
+pub const MXCSR_PE: u8 = 32;
+
+const ARITH: u8 = MXCSR_IE | MXCSR_DE | MXCSR_OE | MXCSR_UE | MXCSR_PE;
+
+/// MXCSR uses of one SSE, AVX or AVX-512 floating-point form on
+/// successful execution, from the Intel SDM's per-instruction "SIMD
+/// Floating-Point Exceptions" and MXCSR descriptions. Each possible
+/// exception reads its mask bit and sets its sticky flag when masked. An
+/// unmasked one raises #XM instead.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Mxcsr {
+    /// RC selects the rounding. False for truncation, embedded rounding
+    /// and an immediate that overrides it.
+    pub rounding: bool,
+    /// DAZ applies to floating-point inputs.
+    pub daz: bool,
+    /// Exception flags the operation can set. `MXCSR_UE` implies that FTZ
+    /// applies. Zero with suppress-all-exceptions or embedded rounding.
+    pub exceptions: u8,
+    /// A transfer of the whole register: `Read` for STMXCSR and FXSAVE,
+    /// `Write` for LDMXCSR and FXRSTOR, conditional for the XSAVE family,
+    /// whose state mask selects MXCSR with the SSE or AVX component.
+    pub image: Option<Access>,
+}
+
+/// Operation classes of the classifier, keyed by the name without its
+/// `v` prefix and element suffix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Class {
+    /// Result rounded to the element type: IE, DE, OE, UE, PE and RC.
+    Arith,
+    Divide,
+    Sqrt,
+    /// MIN, MAX, RANGE and comparisons: IE and DE, no rounding.
+    Compare,
+    /// ROUND, RNDSCALE, REDUCE: IE and PE, RC when imm8 bit 2 is set,
+    /// no PE when imm8 bit 3 is set.
+    Round,
+    /// GETEXP and GETMANT: IE and DE.
+    Extract,
+    /// FIXUPIMM: IE and ZE.
+    Fixup,
+    /// RCP14, RSQRT14: DAZ only.
+    Approximate,
+}
+
+fn class(stem: &str) -> Option<Class> {
+    use Class::*;
+    Some(match stem {
+        "add" | "sub" | "mul" | "addsub" | "hadd" | "hsub" | "dp" | "scalef" | "4fmadd"
+        | "4fnmadd" | "fmaddc" | "fcmaddc" | "fmulc" | "fcmulc" => Arith,
+        "div" => Divide,
+        "sqrt" => Sqrt,
+        "min" | "max" | "minmax" | "range" | "cmp" | "comi" | "ucomi" | "comx" | "ucomx" => Compare,
+        "round" | "rndscale" | "reduce" => Round,
+        "getexp" | "getmant" => Extract,
+        "fixupimm" => Fixup,
+        "rcp14" | "rsqrt14" => Approximate,
+        _ if stem.starts_with("fmadd")
+            || stem.starts_with("fmsub")
+            || stem.starts_with("fnmadd")
+            || stem.starts_with("fnmsub") =>
+        {
+            Arith
+        }
+        _ => return None,
+    })
+}
+
+const FLOATS: [&str; 6] = ["ps", "pd", "ss", "sd", "ph", "sh"];
+const INTEGERS: [&str; 10] = ["dq", "qq", "udq", "uqq", "si", "usi", "pi", "w", "uw", "i"];
+
+fn float(t: &str) -> bool {
+    FLOATS.contains(&t.strip_suffix('x').unwrap_or(t))
+}
+fn wide(t: &str) -> u8 {
+    match t.strip_suffix('x').unwrap_or(t) {
+        "pd" | "sd" => 3,
+        "ps" | "ss" => 2,
+        _ => 1,
+    }
+}
+
+/// Families whose MXCSR behaviour this query does not classify. The audit
+/// reports them as an explicit unknown. See EFFECTS.md.
+pub(crate) fn unclassified(name: &str) -> bool {
+    let s = name.strip_prefix('v').unwrap_or(name);
+    let Some(rest) = s.strip_prefix("cvt") else {
+        return matches!(s, "dpphps" | "frczps" | "frczpd" | "frczss" | "frczsd")
+            || s.starts_with("exp2")
+            || s.starts_with("rcp28")
+            || s.starts_with("rsqrt28");
+    };
+    // FP8, FP6 and FP4 conversions and the AVX10.2 saturating integer
+    // conversions (destinations ending in `s`, IBS and IUBS).
+    [
+        "bf8", "hf8", "bf6", "hf6", "bf4", "uf8", "sns", "uns", "ibs",
+    ]
+    .iter()
+    .any(|t| rest.contains(t))
+        || rest
+            .split_once('2')
+            .is_some_and(|(_, d)| d.len() > 2 && d.ends_with('s') && !float(d))
+}
+
+// Conversions: `cvt[t][2]SRC2DST`, with the BIAS, NE and RO prefixes.
+fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
+    let (truncating, rest) = match rest.strip_prefix('t') {
+        Some(r) if r.contains('2') => (true, r),
+        _ => (false, rest),
+    };
+    let rest = rest.strip_prefix('2').unwrap_or(rest);
+    let (src, dst) = rest.split_once('2')?;
+    let src = src.strip_prefix('2').unwrap_or(src);
+    let integer = |t: &str| INTEGERS.contains(&t);
+    let m = |exceptions, rounding| {
+        Some(Mxcsr {
+            rounding,
+            daz: float(src),
+            exceptions,
+            image: None,
+        })
+    };
+    match (float(src), float(dst)) {
+        // Narrowing rounds and can overflow, underflow or lose precision.
+        (true, true) if wide(src) > wide(dst) => m(ARITH, true),
+        (true, true) => m(MXCSR_IE | MXCSR_DE, false),
+        (true, false) if integer(dst) => m(MXCSR_IE | MXCSR_PE, !truncating),
+        (false, true) if integer(src) => {
+            // A 32-bit integer always fits a double.
+            let exact = wide(dst) == 3
+                && (matches!(src, "dq" | "udq" | "pi") || source_bits(i) == Some(32));
+            if exact { None } else { m(MXCSR_PE, true) }
+        }
+        _ => None,
+    }
+}
+
+// Width of the integer source of CVTSI2SD and CVTUSI2SD.
+fn source_bits(i: &Instruction<'_>) -> Option<u16> {
+    match *i.operands().last()? {
+        Operand::Reg(id) => Some(Register::from_id(id).ok()?.bits()),
+        Operand::Mem(m) => Some(m.width),
+        _ => None,
+    }
+}
+
+fn immediate(i: &Instruction<'_>) -> Option<u64> {
+    i.operands().iter().rev().find_map(|o| match *o {
+        Operand::Imm(v) => Some(v),
+        _ => None,
+    })
+}
+
+fn form_name(i: &Instruction<'_>) -> Option<&'static str> {
+    forms::form(
+        forms::key(i.code),
+        ((i.code >> 10) & 15) as u8,
+        forms::from_size_tag(((i.code >> 14) & 15) as u8),
+        address_bits(i.profile, i.modifiers),
+        i.modifiers,
+        ((i.code >> 27) & 7) as u8,
+    )
+    .ok()
+    .map(|f| f.name)
+}
+
+/// MXCSR uses of a recognized form, or `None` for a form that neither
+/// reads nor writes MXCSR. Forms listed as unclassified in EFFECTS.md also
+/// return `None`; `audit` reports them as unknown.
+pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
+    if i.profile.target != Target::X86 {
+        return None;
+    }
+    let op = forms::key(i.code);
+    let name = form_name(i)?;
+    let image = |a| {
+        Some(Mxcsr {
+            image: Some(a),
+            ..Mxcsr::default()
+        })
+    };
+    match name {
+        "ldmxcsr" | "vldmxcsr" | "fxrstor" | "fxrstor64" => return image(Access::Write),
+        "stmxcsr" | "vstmxcsr" | "fxsave" | "fxsave64" => return image(Access::Read),
+        _ if state_op(i).is_some() => {
+            return match name.strip_prefix('x') {
+                Some(s) if s.starts_with("save") => image(Access::ConditionalRead),
+                Some(s) if s.starts_with("rstor") => image(Access::ConditionalWrite),
+                _ => None,
+            };
+        }
+        _ => {}
+    }
+    if let Some(a) = ace_mxcsr(i) {
+        return Some(Mxcsr {
+            rounding: a.read & 0x6000 != 0,
+            daz: a.read & 0x40 != 0,
+            exceptions: (a.written & 0x3f) as u8,
+            image: None,
+        });
+    }
+    // Vector maps only: the string CMPSD and MOVSD share names.
+    if op < 0x200 || unclassified(name) {
+        return None;
+    }
+    let s = name.strip_prefix('v').unwrap_or(name);
+    let mut m = if let Some(rest) = s.strip_prefix("cvt") {
+        conversion(rest, i)?
+    } else {
+        let (stem, _) = FLOATS
+            .iter()
+            .find_map(|t| s.strip_suffix(t).map(|stem| (stem, *t)))?;
+        let c = class(stem)?;
+        let (exceptions, rounding) = match c {
+            Class::Arith => (ARITH, true),
+            Class::Divide => (ARITH | MXCSR_ZE, true),
+            Class::Sqrt => (MXCSR_IE | MXCSR_DE | MXCSR_PE, true),
+            Class::Compare | Class::Extract => (MXCSR_IE | MXCSR_DE, false),
+            Class::Fixup => (MXCSR_IE | MXCSR_ZE, false),
+            Class::Approximate => (0, false),
+            Class::Round => {
+                let imm = immediate(i).unwrap_or(0);
+                let pe = if imm & 8 != 0 { 0 } else { MXCSR_PE };
+                (MXCSR_IE | pe, imm & 4 != 0)
+            }
+        };
+        Mxcsr {
+            rounding,
+            daz: true,
+            exceptions,
+            image: None,
+        }
+    };
+    if name.ends_with("ps2ph") {
+        // VCVTPS2PH takes RC from MXCSR only when imm8 bit 2 is set.
+        m.rounding = immediate(i).is_some_and(|v| v & 4 != 0);
+    }
+    // EVEX embedded rounding implies SAE. Plain SAE keeps the rounding.
+    match ((i.modifiers & ROUNDING) >> 21, i.modifiers & EVEX != 0) {
+        (1..=4, true) => {
+            m.rounding = false;
+            m.exceptions = 0;
+        }
+        (5, true) => m.exceptions = 0,
+        _ => {}
+    }
+    Some(m)
+}

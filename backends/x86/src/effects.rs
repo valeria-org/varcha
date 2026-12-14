@@ -576,6 +576,11 @@ pub fn condition(i: &Instruction<'_>) -> Option<Condition> {
         _ => None,
     }
 }
+pub mod audit;
 pub(super) mod fast;
+mod mxcsr;
 mod observations;
+mod x87state;
+pub use mxcsr::*;
 pub use observations::*;
+pub use x87state::*;
