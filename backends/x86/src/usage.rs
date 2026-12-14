@@ -2,6 +2,7 @@
 use super::*;
 mod address;
 pub use address::virtual_address;
+mod fast;
 mod implicit;
 mod masked;
 pub use masked::{MaskedMemoryUse, MvexMemoryContext, masked_memory_use, mvex_masked_memory_use};
@@ -121,7 +122,11 @@ pub fn usage_with_stack(
     stack_bits: u32,
     mut visit: impl FnMut(Usage),
 ) -> Result<UsageSummary> {
-    visit_uses(i, stack_bits, None, &mut visit)
+    prologue(i, stack_bits)?;
+    if let Some(summary) = fast::usage(i, stack_bits, &mut visit) {
+        return summary;
+    }
+    visit_uses(i, stack_bits, None, true, &mut visit)
 }
 
 /// As [usage_with_stack], with a known initial REP count. Supply the raw
@@ -139,33 +144,73 @@ pub fn usage_with_repeat(
     count: u64,
     mut visit: impl FnMut(Usage),
 ) -> Result<UsageSummary> {
-    visit_uses(i, stack_bits, Some(count), &mut visit)
+    // The fast forms are not string operations, so the count is unused.
+    prologue(i, stack_bits)?;
+    if let Some(summary) = fast::usage(i, stack_bits, &mut visit) {
+        return summary;
+    }
+    visit_uses(i, stack_bits, Some(count), true, &mut visit)
 }
 
-fn visit_uses(
-    i: &Instruction<'_>,
-    stack_bits: u32,
-    repeat_count: Option<u64>,
-    visit: &mut dyn FnMut(Usage),
-) -> Result<UsageSummary> {
+fn prologue(i: &Instruction<'_>, stack_bits: u32) -> Result<()> {
     check(i.profile)?;
     if !matches!((i.profile.mode, stack_bits), (16 | 32, 16 | 32) | (64, 64)) {
         return Err(Error::Profile);
     }
+    Ok(())
+}
+
+// Whether an explicit operand writes SPL, SP, ESP or RSP.
+fn writes_stack_pointer(i: &Instruction<'_>, writes: u8) -> bool {
+    i.operands()
+        .iter()
+        .enumerate()
+        .any(|(n, o)| writes & (1 << n) != 0 && matches!(o, Operand::Reg(5 | 37 | 69 | 101)))
+}
+
+/// `allow_fast` selects the direct rules of `effects::fast` where they
+/// apply. The tests compare both paths.
+pub(crate) fn visit_uses(
+    i: &Instruction<'_>,
+    stack_bits: u32,
+    repeat_count: Option<u64>,
+    allow_fast: bool,
+    visit: &mut dyn FnMut(Usage),
+) -> Result<UsageSummary> {
+    prologue(i, stack_bits)?;
     let op = forms::key(i.code);
     let g = ((i.code >> 10) & 15) as u8;
     let bits = address_bits(i.profile, i.modifiers);
+    let recipe = || {
+        forms::form(
+            op,
+            g,
+            (width(i) / 8) as u8,
+            bits,
+            i.modifiers,
+            ((i.code >> 27) & 7) as u8,
+        )
+    };
+    let fast = if allow_fast {
+        effects::fast::recipe(i)
+    } else {
+        effects::fast::Kind::None
+    };
     // C bindings and callers rebuilding from a code may leave mnemonic
     // empty. Resolve it from the form, never from a cached display string.
-    let name = forms::form(
-        op,
-        g,
-        (width(i) / 8) as u8,
-        bits,
-        i.modifiers,
-        ((i.code >> 27) & 7) as u8,
-    )?
-    .name;
+    // The fast forms always have a recipe and no name the rules test,
+    // except where an explicit stack pointer write needs the operation.
+    let (name, effects) = if fast == effects::fast::Kind::None {
+        (recipe()?.name, None)
+    } else {
+        let e = effects::fast::effects(i, fast, None);
+        let name = if writes_stack_pointer(i, e.writes) {
+            recipe()?.name
+        } else {
+            ""
+        };
+        (name, Some(e))
+    };
     let mut resolved;
     let i = if i.mnemonic.is_empty() {
         resolved = *i;
@@ -174,13 +219,14 @@ fn visit_uses(
     } else {
         i
     };
-    let effects = analyze(i, None);
+    let effects = effects.unwrap_or_else(|| analyze(i, None));
     let mut u = Uses {
         visit,
         i,
         op,
         g,
         name,
+        fast: fast != effects::fast::Kind::None,
         bits,
         stack_bits: stack_bits as u16,
         summary: UsageSummary {
@@ -203,6 +249,8 @@ struct Uses<'a> {
     op: u16,
     g: u8,
     name: &'static str,
+    /// A form of `effects::fast`, which has no family-specific implicit uses.
+    fast: bool,
     bits: u8,
     stack_bits: u16,
     summary: UsageSummary,

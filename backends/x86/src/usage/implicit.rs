@@ -32,40 +32,44 @@ impl Uses<'_> {
         let a = |n| R::gpr(n, size);
         let bits = self.bits;
         let addr = |n| R::gpr(n, bits.into());
-        if let Some(info) = padlock_info(i) {
-            return self.padlock(info);
-        }
-        if let Some(op) = historical_op(i) {
-            return self.historical(op);
-        }
-        if self.op == cyrix::OP {
-            return self.cyrix();
-        }
-        if let Some(s) = loaded_segment(i) {
-            self.implicit_reg(s, Write);
-        }
-        if let Some(k) = legacy38_implicit(i) {
-            if k.reads_eax {
-                self.implicit_reg(R::EAX, Read);
+        // None of the family queries below applies to a fast form.
+        if !self.fast {
+            if let Some(info) = padlock_info(i) {
+                return self.padlock(info);
             }
-            for j in 0..8 {
-                if let Some(access) =
-                    Access::from_masks(k.xmm_reads & (1 << j) != 0, k.xmm_writes & (1 << j) != 0)
-                {
-                    self.implicit_reg(R::xmm(j)?, access);
+            if let Some(op) = historical_op(i) {
+                return self.historical(op);
+            }
+            if self.op == cyrix::OP {
+                return self.cyrix();
+            }
+            if let Some(s) = loaded_segment(i) {
+                self.implicit_reg(s, Write);
+            }
+            if let Some(k) = legacy38_implicit(i) {
+                if k.reads_eax {
+                    self.implicit_reg(R::EAX, Read);
+                }
+                for j in 0..8 {
+                    if let Some(access) = Access::from_masks(
+                        k.xmm_reads & (1 << j) != 0,
+                        k.xmm_writes & (1 << j) != 0,
+                    ) {
+                        self.implicit_reg(R::xmm(j)?, access);
+                    }
                 }
             }
-        }
-        match bsr_access(i) {
-            Some(BsrAccess::ReadGroups { .. }) => self.implicit_reg(R::BSR0, Read),
-            Some(BsrAccess::Initialize) => self.implicit_reg(R::BSR0, Write),
-            _ => {}
-        }
-        if let Some([_, high]) = ace_source_pair(i) {
-            self.implicit_reg(high, Read);
-        }
-        if let Some([_, high]) = amx_destination_pair(i) {
-            self.implicit_reg(high, Write);
+            match bsr_access(i) {
+                Some(BsrAccess::ReadGroups { .. }) => self.implicit_reg(R::BSR0, Read),
+                Some(BsrAccess::Initialize) => self.implicit_reg(R::BSR0, Write),
+                _ => {}
+            }
+            if let Some([_, high]) = ace_source_pair(i) {
+                self.implicit_reg(high, Read);
+            }
+            if let Some([_, high]) = amx_destination_pair(i) {
+                self.implicit_reg(high, Write);
+            }
         }
         match (self.op, self.g) {
             (0x27 | 0x2f, _) => self.implicit_reg(R::AL, ReadWrite),
@@ -138,6 +142,8 @@ impl Uses<'_> {
             (0x100..=0x109 | 0x120..=0x126 | 0x130..=0x137 | 0x1ae | 0x1c7 | 0x1aa, _) => {
                 self.system()?
             }
+            // extended() matches only names and opcodes outside the fast forms.
+            _ if self.fast => {}
             _ => self.extended()?,
         }
         Ok(())
