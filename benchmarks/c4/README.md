@@ -265,6 +265,23 @@ Checks:
 
 Merging this branch with the second decode round exposed a bug: round 2 had added opcode E3 to the plain recipes under the single name `jrcxz`, and the direct encoding table assumes a recipe name holds in every address size. The direct path then encoded `jrcxz` in 32-bit mode, where the general encoder refuses it. The unit tests of the direct table caught it after the merge. E3 now takes the general path (`b93e1e0`). `encode_digest` gives identical lines and summaries before the encoder change (`364c24f`) and after it with this fix.
 
+### Absolute relocation kinds
+
+The layout now binds labels to absolute memory addresses, address immediates and far pointer offsets, reduces labels and moved targets past a 16- or 32-bit IP wrap, and redirects absolute data addresses in moved code (see [BLOCKS.md](../../backends/x86/BLOCKS.md#absolute-addresses-in-moved-code)). None of the four streams has a flat absolute data address: the C++ stream's one displacement-only operand uses FS or GS. The passes therefore keep their previous shape. While layout reads the statements to build the source map, it notes whether any moved statement has a memory operand without base, index or IP-relative target, and asks the engine about that statement only. Only a layout that has one checks moved statements for redirection in every pass and re-encodes them after the sizes settle.
+
+Pinned to core 4 (`/affinity 0x10`) at high priority, `VARCHA_C4_ONLY=relocate,encode`, five rounds of at least 200,000 instructions, three alternating runs each of `main` (`b5cd06d`) and this change merged into it. Medians in ns per instruction, Varcha / iced. Other builds shared the machine, so single runs vary by up to 15%.
+
+| Stream | relocate before | relocate after | encode before | encode after |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 188.3 / 145.2 | 187.8 / 139.9 | 39.5 / 27.4 | 39.0 / 27.0 |
+| Rust backend | 339.4 / 254.7 | 341.7 / 252.8 | 53.1 / 35.8 | 52.3 / 35.9 |
+| C++ client | 293.0 / 217.7 | 291.8 / 217.4 | 47.9 / 31.0 | 48.1 / 30.7 |
+| Held-out Rust | 269.2 / 250.9 | 261.6 / 243.9 | 51.7 / 36.6 | 52.6 / 36.9 |
+
+A layout-only loop, which lays out the decoded statements of each stream again and again and keeps the fastest run, resolves smaller differences. On the cache-resident mixed stream layout costs 127.3 ns per statement on `main` and 129–131 ns for this change before the merge, 134 ns after it with the same layout code. The larger streams stay within 1–4%: 277.6 against 279.3 ns (backend), 229.9 against 234.5 (C++) and 206.1 against 214.4 (held-out). Function sizes did not change with the merge, so the remaining spread on the mixed stream follows code placement.
+
+Checks: `relocate_digest` gives the same 12 digests as `main` (`b5cd06d`) and as the commit before the change, and `encode_digest` gives identical lines and summaries.
+
 ### Tried and not kept
 
 * **Exact replay of unchanged instructions.** Re-encoding is canonical and changes 211 instructions of the backend stream and 931 of the C++ stream, some at equal length, for example by reordering prefixes. Replay would need the sizing pass's comparison to reach emission, and the public `Mapping` has no field for it.
@@ -274,3 +291,4 @@ Merging this branch with the second decode round exposed a bug: round 2 had adde
 * **Pointer comparison of mnemonics:** never true, as noted above.
 * **Inlining the direct path into `encode`:** the same speed and a 360-byte frame under every fallback.
 * **A runtime cache of recipes or mnemonic pointers:** it would add mutable global state to the encoder.
+* **Absolute relocation kinds, measured on a layout-only loop over the mixed stream** (base 127–128 ns per statement): checking every moved statement for an absolute operand in `prepared`, 139; a single fused operand scan, 139; returning a map index from the target search instead of the address, 138; forcing the hinted search inline into both of its callers, 137; specializing the whole layout on a constant redirect flag, 136; a runtime flag tested inside `prepared`, 133. The kept version tests the flag before calling `prepared`, which stays as it was, at 129–131. A second pass over all statements to confirm candidates cost 20 ns per statement on the C++ stream and was replaced by asking the engine only about the candidate statement.

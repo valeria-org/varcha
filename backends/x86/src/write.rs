@@ -1003,6 +1003,162 @@ pub fn encode_fields(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<(us
     Ok((n, fields))
 }
 
+/// How an operand holds an absolute address that block layout can bind to
+/// a label. Direct and IP-relative targets use `Operand::Target` and
+/// `Memory::target` instead.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AddressField {
+    /// A memory operand without base, index or IP-relative target: a ModRM
+    /// disp16 or disp32 address or the moffs of an accumulator MOV.
+    Memory,
+    /// An immediate, zero- or sign-extended to the operand size.
+    Immediate,
+    /// The offset of a direct far JMP or CALL pointer. The selector stays.
+    FarOffset,
+}
+
+/// The slot that operand `operand` fills, in the encoder's assignment, and
+/// whether an earlier slot of the form takes the first immediate field.
+fn operand_slot(f: Form, i: &Instruction<'_>, operand: usize) -> Option<(Slot, bool)> {
+    let mut later = false;
+    for (count, slot) in (usize::from(i.modifiers & NDD != 0)..).zip(f.slots) {
+        if slot == Slot::Empty {
+            break;
+        }
+        let index = if count == 2 && map3a::swap(f) {
+            3
+        } else {
+            count
+        };
+        if index == operand {
+            return Some((slot, later));
+        }
+        later |= matches!(
+            slot,
+            Slot::Unsigned(_)
+                | Slot::Signed(_)
+                | Slot::Relative(_)
+                | Slot::AbsoluteTarget
+                | Slot::FarPointer
+        );
+    }
+    None
+}
+
+/// The low `bits` bits of `x`.
+fn low(x: u64, bits: u32) -> u64 {
+    if bits >= 64 { x } else { x & ((1 << bits) - 1) }
+}
+
+/// The kind and the address of an operand that holds an absolute address:
+/// a memory address reduced to the address size, an immediate as the
+/// operand-size value it supplies, or a far pointer offset. An immediate
+/// must fill an immediate field of a checked form. The trailing control
+/// byte of 0F 3A, XOP, 3DNow! and Knights Corner forms and the implicit
+/// count of a shift by one do not. `None` for every other operand,
+/// including direct and IP-relative targets.
+pub fn address_operand(i: &Instruction<'_>, operand: usize) -> Option<(AddressField, u64)> {
+    let a = *i.operands.get(operand)?;
+    match a {
+        Operand::Mem(m) => (m.base == 0 && m.index == 0 && m.target.is_none()).then(|| {
+            let bits = address_bits(i.profile, i.modifiers);
+            (AddressField::Memory, wrap(m.displacement as u64, bits))
+        }),
+        Operand::Imm(_) | Operand::Signed(_) => {
+            let f = forms::checked_form(i).ok()?;
+            let (slot, _) = operand_slot(f, i, operand)?;
+            let value = match (slot, a) {
+                (Slot::Unsigned(_), Operand::Imm(x)) => x,
+                (Slot::Unsigned(n), Operand::Signed(x)) => low(x as u64, u32::from(n) * 8),
+                (Slot::Signed(_), Operand::Signed(x)) => low(x as u64, u32::from(f.size) * 8),
+                (Slot::Signed(_), Operand::Imm(x)) => low(x, u32::from(f.size) * 8),
+                (Slot::FarPointer, _) => {
+                    let pointer = FarPointer::unpack(a, width(i)).ok()?;
+                    return Some((AddressField::FarOffset, u64::from(pointer.offset())));
+                }
+                _ => return None,
+            };
+            Some((AddressField::Immediate, value))
+        }
+        _ => None,
+    }
+}
+
+/// Store `address` in an operand that [address_operand] accepts. Reports
+/// `Operand` for any other operand and `Range` when the field cannot hold
+/// the address: a memory address beyond the address size, an immediate
+/// beyond its zero- or sign-extended field, or a far offset beyond its 16
+/// or 32 bits. A sign-extended immediate receives the address as the
+/// operand-size value, so `0xffff_ff80` fits a byte of a 32-bit operation.
+/// A 64-bit ModRM address must sign-extend from 32 bits. The encoder
+/// checks the rest of the instruction. A far pointer keeps its selector.
+pub fn set_address(i: &mut Instruction<'_>, operand: usize, address: u64) -> Result<()> {
+    let a = *i.operands.get(operand).ok_or(Error::Operand)?;
+    let value = match a {
+        Operand::Mem(mut m) if m.base == 0 && m.index == 0 && m.target.is_none() => {
+            if wrap(address, address_bits(i.profile, i.modifiers)) != address {
+                return Err(Error::Range);
+            }
+            m.displacement = address as i64;
+            Operand::Mem(m)
+        }
+        Operand::Imm(_) | Operand::Signed(_) => {
+            let f = forms::checked_form(i)?;
+            match operand_slot(f, i, operand).ok_or(Error::Operand)?.0 {
+                Slot::Unsigned(n) => {
+                    if low(address, u32::from(n) * 8) != address {
+                        return Err(Error::Range);
+                    }
+                    Operand::Imm(address)
+                }
+                Slot::Signed(n) => {
+                    let bits = (u32::from(f.size) * 8).clamp(8, 64);
+                    if low(address, bits) != address {
+                        return Err(Error::Range);
+                    }
+                    let shift = 64 - bits;
+                    let value = ((address << shift) as i64) >> shift;
+                    if !fits(value, n) {
+                        return Err(Error::Range);
+                    }
+                    Operand::Signed(value)
+                }
+                Slot::FarPointer => {
+                    let pointer = FarPointer::unpack(a, width(i))?;
+                    if low(address, u32::from(pointer.offset_bits())) != address {
+                        return Err(Error::Range);
+                    }
+                    if pointer.offset_bits() == 16 {
+                        FarPointer::new16(pointer.selector(), address as u16).operand()
+                    } else {
+                        FarPointer::new32(pointer.selector(), address as u32).operand()
+                    }
+                }
+                _ => return Err(Error::Operand),
+            }
+        }
+        _ => return Err(Error::Operand),
+    };
+    i.operands[operand] = value;
+    Ok(())
+}
+
+/// The encoded field of an operand that [address_operand] accepts, from the
+/// fields that [decode_fields] reports for the same instruction. A far
+/// pointer's field covers its offset only.
+pub fn address_span(i: &Instruction<'_>, fields: &Fields, operand: usize) -> Option<Span> {
+    if address_operand(i, operand)?.0 == AddressField::Memory {
+        return fields.displacement;
+    }
+    let f = forms::checked_form(i).ok()?;
+    let (_, later) = operand_slot(f, i, operand)?;
+    if later {
+        fields.immediate2
+    } else {
+        fields.immediate
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -151,16 +151,25 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
         i: &crate::Instruction<'_>,
         operand: usize,
     ) -> Outcome<()> {
-        if matches!(
-            i.operands().get(operand),
-            Some(
-                Operand::Target(_)
-                    | Operand::Mem(Memory {
-                        target: Some(_),
-                        ..
-                    })
+        let absolute = match i.profile.target {
+            // An absolute memory address, an address immediate or a far
+            // pointer offset takes the label's address in its own field.
+            #[cfg(feature = "x86")]
+            crate::Target::X86 => crate::x86::address_operand(i, operand).is_some(),
+            _ => false,
+        };
+        if absolute
+            || matches!(
+                i.operands().get(operand),
+                Some(
+                    Operand::Target(_)
+                        | Operand::Mem(Memory {
+                            target: Some(_),
+                            ..
+                        })
+                )
             )
-        ) {
+        {
             Ok(())
         } else {
             Err(self.error(Error::Operand))

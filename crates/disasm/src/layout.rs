@@ -226,6 +226,7 @@ impl varcha_layout::Engine for Driver<'_> {
     fn position_independent(&self, i: &Instruction<'_>) -> bool {
         // An x86 encoding uses its address only for relative branch and
         // IP-relative memory fields, both of which carry an absolute target.
+        // Layout itself keeps re-encoding a moved absolute data address.
         i.profile.target == Target::X86
             && !i.operands.iter().any(|op| {
                 matches!(
@@ -237,6 +238,20 @@ impl varcha_layout::Engine for Driver<'_> {
                         })
                 )
             })
+    }
+    #[cfg(feature = "x86")]
+    fn moved_address(&self, i: &Instruction<'_>, operand: usize) -> Option<u64> {
+        x86_moved_address(i, operand)
+    }
+    fn bind_address(&self, i: &mut Instruction<'_>, operand: usize, address: u64) -> Result<()> {
+        match i.profile.target {
+            #[cfg(feature = "x86")]
+            Target::X86 => x86::set_address(i, operand, address),
+            _ => {
+                let _ = (operand, address);
+                Err(Error::Operand)
+            }
+        }
     }
     fn control_target(&self, i: &Instruction<'_>) -> bool {
         // Target is also used for materialized data addresses. Keep those
@@ -333,6 +348,31 @@ impl varcha_layout::Engine for Driver<'_> {
         }
     }
 }
+/// The absolute address of an x86 memory operand that relocation
+/// redirects, as [varcha_layout::Engine::moved_address] describes.
+#[cfg(feature = "x86")]
+fn x86_moved_address(i: &Instruction<'_>, operand: usize) -> Option<u64> {
+    // Only an address in the code's own segment names moved code. In
+    // 32- and 64-bit code CS, DS, ES and SS share base zero (the flat
+    // model, architectural in long mode), while FS and GS have their
+    // own bases. 16-bit code uses separate segments, so only an
+    // explicit CS override addresses the code.
+    let Operand::Mem(m) = i.operands[operand] else {
+        return None;
+    };
+    if i.profile.target != Target::X86 || m.base != 0 || m.index != 0 || m.target.is_some() {
+        return None;
+    }
+    let segment = (i.modifiers & x86::SEGMENT_MASK) >> 8;
+    let code = if i.profile.mode == 16 {
+        segment == 0x2e
+    } else {
+        !matches!(segment, 0x64 | 0x65)
+    };
+    code.then(|| x86::address_operand(i, operand).map(|(_, address)| address))
+        .flatten()
+}
+
 /// Lay out the blocks in slice order. On success each statement owns one map
 /// entry, including zero-length labels. Output contains no gaps between blocks.
 /// For explicit A64 page associations use [assemble_with_pairs].

@@ -173,7 +173,14 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         let owned = x86::exact(i, i.operands()).map_err(|e| self.error(e))?;
         self.append(Statement::Instruction(owned))
     }
-    /// Associate a direct transfer or a PC-relative memory operand with a label.
+    /// Associate an operand with a label: a direct transfer, a PC-relative
+    /// memory operand, or an absolute address that [`x86::address_operand`]
+    /// accepts. Those are an absolute memory operand (ModRM disp16 or
+    /// disp32 without base or index, or an accumulator moffs), an
+    /// immediate field (`mov eax, offset label`, `push offset label`) and
+    /// the offset of a direct far pointer, whose selector stays. The label's
+    /// address replaces the operand's value. Layout reports `Range` when
+    /// the field cannot hold it.
     pub fn reference(&mut self, i: &Instruction<'_>, operand: usize, label: Label) -> Outcome<()> {
         if i.profile != self.profile {
             return Err(self.error(Error::Profile));
@@ -181,6 +188,23 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         let owned = x86::exact(i, i.operands()).map_err(|e| self.error(e))?;
         self.check_reference(&owned, operand)?;
         self.append(Statement::Reference(owned, operand, label))
+    }
+    /// Select a scalar form by name as [Self::emit], then bind operand
+    /// `operand` to `label` as [Self::reference]. The placeholder value
+    /// selects the form, so request `Modifiers::FULL_IMMEDIATE` for an
+    /// address immediate that a short sign-extended form cannot hold.
+    pub fn emit_reference(
+        &mut self,
+        op: Mnemonic,
+        args: impl Arguments,
+        flags: Modifiers,
+        operand: usize,
+        label: Label,
+    ) -> Outcome<()> {
+        let i = args
+            .select(self.profile, op, flags)
+            .map_err(|e| self.error(e))?;
+        self.reference(&i, operand, label)
     }
     pub fn branch(&mut self, op: Mnemonic, label: Label, flags: Modifiers) -> Outcome<()> {
         let i = x86::select(self.profile, op, &[Operand::Target(0)], flags)
