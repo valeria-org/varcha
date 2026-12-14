@@ -66,7 +66,9 @@ impl<'a> CodeBlock<'a> {
     where
         'a: 'b,
     {
-        Ok(self.decode_checked(slots, Options::default(), true)?.0)
+        Ok(self
+            .decode_checked(slots, Options::default(), true, |_| ())?
+            .0)
     }
 
     /// Decode an x86 stream through packed records for relocation. Layout
@@ -108,12 +110,14 @@ impl<'a> CodeBlock<'a> {
     /// As [Self::decode_in]. Also return the first statement that the layout
     /// statement check rejects under `options`, while it is still in cache.
     /// Unless `complete`, x86 statements omit effects, which layout never
-    /// reads.
+    /// reads. `each` receives every statement stored in a slot, in order,
+    /// while it is in cache.
     fn decode_checked<'b>(
         &self,
         slots: &'b mut [Statement<'a>],
         options: Options<'_>,
         complete: bool,
+        mut each: impl FnMut(&Statement<'a>),
     ) -> Outcome<(Block<'b>, Option<usize>)>
     where
         'a: 'b,
@@ -126,7 +130,8 @@ impl<'a> CodeBlock<'a> {
                 if rejected.is_none() && layout::rejects(Some(i.profile), &i, options) {
                     rejected = Some(count);
                 }
-                *slot = Statement::Instruction(i)
+                *slot = Statement::Instruction(i);
+                each(slot)
             }
         };
         #[cfg(feature = "x86")]
@@ -149,6 +154,7 @@ impl<'a> CodeBlock<'a> {
                         if rejected.is_none() && layout::rejects(Some(i.profile), i, options) {
                             rejected = Some(n);
                         }
+                        each(slot)
                     }
                 },
                 &mut count,
@@ -225,10 +231,13 @@ pub struct Relocated {
 /// [CodeBlock::decode_in] for complete records.
 ///
 /// Each map entry also holds the [Scratch] storage of its instruction. An
-/// x86 instruction without relative targets is encoded once, while its map
-/// entry is built. One with a relative branch or IP-relative operand is
+/// x86 instruction's entry is built as soon as the instruction is decoded,
+/// while it is in cache. An instruction without relative targets is
+/// encoded then, once. One with a relative branch or IP-relative operand is
 /// encoded in the first sizing pass and again only when a later pass
 /// changes the distance to its target. The output copies those encodings.
+/// A failed layout may use the map as scratch, and so may a failure in
+/// decoding here. After `Capacity` the map holds the final placement.
 pub fn relocate<'a>(
     input: CodeBlock<'a>,
     slots: &mut [Statement<'a>],
@@ -258,9 +267,35 @@ pub fn relocate_with_pairs<'a>(
     options: Options<'_>,
     pairs: &[PagePair],
 ) -> Outcome<Relocated> {
-    let (b, rejected) = input.decode_checked(slots, options, false)?;
-    // The checks of assemble_with_pairs, in its order, with the statement
-    // check already made during decoding.
+    // An x86 statement's map entry is built as soon as the statement is
+    // decoded, while it is in cache, which spares layout a second pass
+    // over the slots.
+    #[cfg(feature = "x86")]
+    if input.profile.target == Target::X86 {
+        let (mut built, engine) = layout::builder(pairs, input.profile, options);
+        let (b, rejected) =
+            input.decode_checked(slots, options, false, |s| built.push(&engine, s, map))?;
+        precede(pairs, rejected)?;
+        let profile = (!b.statements.is_empty()).then_some(input.profile);
+        let bytes = layout::assemble_built(&[b], map, out, options, pairs, profile, built)?;
+        return Ok(Relocated {
+            bytes,
+            instructions: b.statements.len(),
+        });
+    }
+    let (b, rejected) = input.decode_checked(slots, options, false, |_| ())?;
+    precede(pairs, rejected)?;
+    let profile = (!b.statements.is_empty()).then_some(input.profile);
+    let bytes = layout::assemble_checked(&[b], map, out, options, pairs, profile)?;
+    Ok(Relocated {
+        bytes,
+        instructions: b.statements.len(),
+    })
+}
+
+/// The checks of assemble_with_pairs, in its order, with the statement
+/// check already made during decoding.
+fn precede(pairs: &[PagePair], rejected: Option<usize>) -> Outcome<()> {
     #[cfg(not(feature = "arm"))]
     if let Some(pair) = pairs.first() {
         return Err(Failure {
@@ -268,18 +303,14 @@ pub fn relocate_with_pairs<'a>(
             reason: Error::Profile,
         });
     }
+    let _ = pairs;
     if let Some(statement) = rejected {
         return Err(Failure {
             statement,
             reason: Error::Profile,
         });
     }
-    let profile = (!b.statements.is_empty()).then_some(input.profile);
-    let bytes = layout::assemble_checked(&[b], map, out, options, pairs, profile)?;
-    Ok(Relocated {
-        bytes,
-        instructions: b.statements.len(),
-    })
+    Ok(())
 }
 /// Relocate several streams into allocated output, as
 /// [relocate_owned_with] with default options.
@@ -457,7 +488,12 @@ mod tests {
                                 pairs,
                             );
                             assert_eq!(x, y, "{profile:?} {branches:?} {pairs:?} {slots}");
-                            assert_eq!(a.1, b.1);
+                            // Relocation builds the map while it decodes, so
+                            // a failure before layout leaves it unspecified.
+                            if !matches!(y, Err(f) if matches!(f.reason, Error::Profile | Error::Scratch(_)))
+                            {
+                                assert_eq!(a.1, b.1);
+                            }
                             assert_eq!(a.2, b.2);
                         }
                     }

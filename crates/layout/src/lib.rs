@@ -1149,6 +1149,86 @@ pub fn layout_with(
     out: &mut [u8],
     options: Options<'_>,
 ) -> Outcome<usize> {
+    let map = entries(blocks, map, options)?;
+    let mut initial = Initial::new(options);
+    for (n, s) in items(blocks) {
+        initial.add(engine, n, s, map)?;
+    }
+    settle(engine, blocks, map, out, options, initial)
+}
+
+/// Builds the map of [layout_built] while the caller produces the
+/// statements one at a time, so that layout reads each statement while it
+/// is still in cache. The facade's relocation decodes each instruction
+/// into its slot and pushes it at once. Not part of the public API.
+#[doc(hidden)]
+pub struct Builder<'o> {
+    initial: Initial<'o>,
+    /// The number of statements pushed.
+    count: usize,
+    /// The first failure, which layout reports after its own checks.
+    failure: Option<Failure>,
+}
+
+impl<'o> Builder<'o> {
+    /// A builder for a layout with `options`.
+    pub fn new(options: Options<'o>) -> Self {
+        Self {
+            initial: Initial::new(options),
+            count: 0,
+            failure: None,
+        }
+    }
+
+    /// Build the entry of the next statement in `map`, as [layout_with]
+    /// does. `s` must be the next statement of the blocks that
+    /// [layout_built] receives, and `map` the same map each time.
+    #[inline(always)]
+    pub fn push(&mut self, engine: &impl Engine, s: &Statement<'_>, map: &mut [Mapping]) {
+        let n = self.count;
+        self.count += 1;
+        // A short map fails in layout_built, before any statement does.
+        if self.failure.is_none()
+            && n < map.len()
+            && let Err(f) = self.initial.add(engine, n, s, map)
+        {
+            self.failure = Some(f)
+        }
+    }
+}
+
+/// [layout_with] on blocks whose statements `built` received in order,
+/// with the options it was made with, and the map it filled. The result,
+/// failures included, is that of [layout_with]. Not part of the public
+/// API.
+#[doc(hidden)]
+pub fn layout_built(
+    engine: &impl Engine,
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    built: Builder<'_>,
+) -> Outcome<usize> {
+    let options = built.initial.options;
+    let map = entries(blocks, map, options)?;
+    if built.count != map.len() {
+        // Not every statement was pushed: build the map here.
+        return layout_with(engine, blocks, map, out, options);
+    }
+    if let Some(f) = built.failure {
+        return Err(f);
+    }
+    settle(engine, blocks, map, out, options, built.initial)
+}
+
+/// The map entries of the statements of `blocks`, after the checks that
+/// precede building them: the statement count, the map length and unique
+/// symbols.
+fn entries<'m>(
+    blocks: &[Block<'_>],
+    map: &'m mut [Mapping],
+    options: Options<'_>,
+) -> Outcome<&'m mut [Mapping]> {
     let count = blocks
         .iter()
         .try_fold(0usize, |n, b| n.checked_add(b.statements.len()))
@@ -1161,22 +1241,54 @@ pub fn layout_with(
             return Err(problem(0, Error::Overlap));
         }
     }
-    let mut wrapped = None;
-    // Whether an instruction has a narrower address space than 64 bits.
-    // Otherwise no output can wrap and the final wrap check finds nothing.
-    let mut narrow = false;
-    // Whether any statement aligns. Otherwise placement reads only the map.
-    let mut aligned = false;
-    // Decoded streams list their sources in increasing, disjoint order.
-    // While that holds, a new source cannot overlap any earlier one, and
-    // target resolution can use a binary search.
-    let mut sorted = true;
-    let mut source_end = 0u64;
-    // Whether a moved statement has an absolute data address the engine
-    // redirects. Otherwise passes look for control targets only.
-    let mut redirects = false;
-    let relax = options.branches.relax();
-    for (n, s) in items(blocks) {
+    Ok(map)
+}
+
+/// What layout learns while it builds the map, one statement at a time.
+struct Initial<'o> {
+    options: Options<'o>,
+    /// The statement whose narrow source wraps, and the end of its low tail.
+    wrapped: Option<(usize, u64)>,
+    /// Whether an instruction has a narrower address space than 64 bits.
+    /// Otherwise no output can wrap and the final wrap check finds nothing.
+    narrow: bool,
+    /// Whether any statement aligns. Otherwise placement reads only the map.
+    aligned: bool,
+    /// Decoded streams list their sources in increasing, disjoint order.
+    /// While that holds, a new source cannot overlap any earlier one, and
+    /// target resolution can use a binary search.
+    sorted: bool,
+    source_end: u64,
+    /// Whether a moved statement has an absolute data address the engine
+    /// redirects. Otherwise passes look for control targets only.
+    redirects: bool,
+}
+
+impl<'o> Initial<'o> {
+    fn new(options: Options<'o>) -> Self {
+        Self {
+            options,
+            wrapped: None,
+            narrow: false,
+            aligned: false,
+            sorted: true,
+            source_end: 0,
+            redirects: false,
+        }
+    }
+
+    /// Build the entry of statement `n`, `s`, after those of the
+    /// statements before it.
+    #[inline(always)]
+    fn add(
+        &mut self,
+        engine: &impl Engine,
+        n: usize,
+        s: &Statement<'_>,
+        map: &mut [Mapping],
+    ) -> Outcome<()> {
+        let options = self.options;
+        let relax = options.branches.relax();
         let mut m = Mapping::default();
         // Whether the engine redirects an absolute data address of this
         // moved statement.
@@ -1193,11 +1305,11 @@ pub fn layout_with(
             Statement::Align { alignment, .. } if !alignment.is_power_of_two() => {
                 return Err(problem(n, Error::Alignment));
             }
-            Statement::Align { .. } => aligned = true,
+            Statement::Align { .. } => self.aligned = true,
             Statement::Data(bytes) => m.len = bytes.len(),
             Statement::Instruction(i) | Statement::Reference(i, ..) => {
                 let wide = address_mask(s) == Some(u64::MAX);
-                narrow |= !wide;
+                self.narrow |= !wide;
                 // One scan finds absolute data addresses and moving targets.
                 let (mut absolute, mut targets) = (false, 0);
                 for op in &i.operands {
@@ -1229,13 +1341,13 @@ pub fn layout_with(
                     // Record the low tail [0, end) missing from the linear map.
                     let end = i.profile.next_ip(i.ip, original as u64);
                     if end != 0 && end < i.ip && i.profile.next_ip(i.ip, 0) == i.ip {
-                        if wrapped.is_some() {
+                        if self.wrapped.is_some() {
                             return Err(problem(n, Error::Overlap));
                         }
-                        wrapped = Some((n, end));
+                        self.wrapped = Some((n, end));
                     }
-                    let after = i.ip >= source_end;
-                    if !(sorted && after)
+                    let after = i.ip >= self.source_end;
+                    if !(self.sorted && after)
                         && map[..n].iter().any(|e| {
                             e.source
                                 .is_some_and(|(ip, len)| overlaps(i.ip, original, ip, len))
@@ -1243,8 +1355,8 @@ pub fn layout_with(
                     {
                         return Err(problem(n, Error::Overlap));
                     }
-                    sorted &= after && original != 0;
-                    source_end = source_end.max(i.ip + original as u64);
+                    self.sorted &= after && original != 0;
+                    self.source_end = self.source_end.max(i.ip + original as u64);
                     m.source = Some((i.ip, original));
                     if absolute {
                         // A redirected absolute address can follow another
@@ -1252,7 +1364,7 @@ pub fn layout_with(
                         // statement's final place.
                         follows =
                             matches!(s, Statement::Instruction(_)) && follows_address(engine, i);
-                        redirects |= follows;
+                        self.redirects |= follows;
                     }
                 }
                 m.scratch.flags = Scratch::INSTRUCTION;
@@ -1289,7 +1401,30 @@ pub fn layout_with(
             }
         }
         map[n] = m;
+        Ok(())
     }
+}
+
+/// [layout_with] after it has built the map: the wrap checks, the groups,
+/// the sizing passes, the final checks and the emission.
+fn settle(
+    engine: &impl Engine,
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    initial: Initial<'_>,
+) -> Outcome<usize> {
+    let count = map.len();
+    let Initial {
+        wrapped,
+        narrow,
+        aligned,
+        sorted,
+        redirects,
+        ..
+    } = initial;
+    let relax = options.branches.relax();
     if let Some((owner, end)) = wrapped {
         if let Some(n) = map
             .iter()
@@ -1823,6 +1958,18 @@ mod tests {
             });
             assert_eq!(ra, rb, "round {round}");
             assert_eq!(outs[0], outs[1], "round {round}");
+            // The same layout with the map built while the statements are
+            // pushed one at a time.
+            let (mut map, mut out) = ([Mapping::default(); 64], [0xccu8; 2048]);
+            let engine = Mock { hooks: true };
+            let mut built = Builder::new(options);
+            for s in &slots[..used] {
+                built.push(&engine, s, &mut map);
+            }
+            let rc = layout_built(&engine, &blocks, &mut map, &mut out, built);
+            assert_eq!(ra, rc, "round {round}");
+            assert_eq!(outs[0], out, "round {round}");
+            assert_eq!(maps[0][..used], map[..used], "round {round}");
             if let Ok(size) = ra {
                 outcomes[0] += 1;
                 assert_eq!(maps[0][..used], maps[1][..used], "round {round}");
