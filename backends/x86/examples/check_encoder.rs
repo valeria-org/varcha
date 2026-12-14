@@ -8,6 +8,9 @@ mod fixture;
 #[path = "check_encoder/inventory.rs"]
 mod inventory;
 #[cfg(feature = "encode")]
+#[path = "check_encoder/refusal.rs"]
+mod refusal;
+#[cfg(feature = "encode")]
 #[path = "check_encoder/roundtrip.rs"]
 mod roundtrip;
 
@@ -35,6 +38,7 @@ fn main() {
     let mut emitted = BTreeSet::new();
     let mut totals = BTreeMap::new();
     let mut reasons = BTreeMap::new();
+    let mut refusals = BTreeMap::new();
     for (mode, origin) in [(16, 0x7ff0), (32, 0x7fff_fff0), (64, 0x7fff_ffff_ffff_fff0)] {
         let mut counts = BTreeMap::new();
         for stem in ["DecoderTest", "DecoderTestMisc", "MemoryTest"] {
@@ -136,6 +140,11 @@ fn main() {
                         count("invalid-changed");
                     }
                     *reasons.entry(report.kind).or_insert(0usize) += 1;
+                    let why = refusal::classify(&i, expected);
+                    *refusals.entry((report.kind, why)).or_insert(0usize) += 1;
+                    if details {
+                        println!("{label} {code} refusal {} {why}", report.kind);
+                    }
                     report
                 };
                 if details && (result.kind != "equal" || result.knc) {
@@ -175,6 +184,35 @@ fn main() {
         );
     }
     println!("All modes: {totals:?}\nRefused: {reasons:?}");
+    for ((kind, why), n) in &refusals {
+        println!("refusal\t{kind}\t{why}\t{n}");
+    }
+    // Every refused input has one structural reason. See ENCODER.md.
+    assert_eq!(
+        refusals,
+        BTreeMap::from([
+            (("invalid-amx", "amx-tile-overlap"), 32),
+            (("invalid-evex", "evex-destination-overlap"), 192),
+            (("invalid-evex", "evex-zeroing-memory-destination"), 351),
+            (("invalid-lock", "lock-control-register"), 62),
+            (("invalid-lock", "lock-register-destination"), 9),
+            (("invalid-montmul", "montmul-address-size"), 28),
+            (("invalid-mpx", "mpx-16-bit-address"), 16),
+            (("invalid-mpx", "mpx-rip-relative"), 6),
+            (("invalid-mvex", "mvex-reserved-conversion"), 1164),
+            (("invalid-mvex", "mvex-reserved-swizzle"), 70),
+            (("invalid-register", "reserved-control-register"), 80),
+            (("invalid-register", "reserved-debug-register"), 24),
+            (("invalid-register", "reserved-segment-register"), 7),
+            (("project-amx", "amx-missing-sib"), 3),
+            (("project-amx", "amx-register-extension"), 28),
+            (("project-bnd", "mpx-bound-register"), 12),
+            (("project-cr8", "lock-control-register"), 2),
+            (("project-evex", "evex-reserved-length"), 438),
+            (("project-mvex", "mvex-reserved-rounding"), 161),
+            (("project-ptwrite", "ptwrite-operand-size"), 8),
+        ])
+    );
     assert_eq!(
         totals,
         BTreeMap::from([

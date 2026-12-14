@@ -52,6 +52,39 @@ Among 2,697 eligible rows using `NoInvalidCheck`, four already pass normal const
 
 For **652** entries the test explicitly removes an invalid encoding marker for a reserved field, drops an invalid LOCK from an AMD CR8 transfer, clears reserved MVEX controls or masks off the extra BND register extension as iced did. The new forms must pass ordinary construction and match every expected byte. These comparisons do not increase the count of encodable original inputs. Of the **2,041** still-unavailable outputs, 1,911 keep the source bytes. The other 130 change an MVEX hint (70), a control or debug register prefix (32), a MONTMUL spelling (25) or a prohibited MPX RIP-relative form (3). The checker verifies the exact byte changes and rejects the resulting encodings as well.
 
+### Why each input is refused
+
+The [classifier](examples/check_encoder/refusal.rs) assigns every refused input one structural reason and the checker asserts the counts. Where a one-field repair exists, the repaired bytes must decode as an available instruction. Each rule is an architectural fault or a reserved encoding, so Varcha's checked encoder must refuse it. The original bytes remain available only through exact replay of the decoded record. No refusal called for an encoder change.
+
+| Reason | Still unavailable | Available after an explicit change | Rule |
+| --- | ---: | ---: | --- |
+| MVEX reserved conversion on memory | 1,164 | 0 | SSS selects a conversion or broadcast the form does not list. Clearing SSS gives a valid form. See [KNC.md](KNC.md). |
+| MVEX reserved swizzle on a register | 70 | 0 | As above for the register swizzle table. |
+| MVEX ignored rounding selector | 0 | 161 | EH=1 on a register form without rounding control keeps SSS bits the reference clears. |
+| EVEX zeroing with a memory destination | 351 | 0 | Stores, down-converting moves, compress and extract. EVEX.z must be 0 for a memory destination (#UD). |
+| EVEX destination equal to a source | 192 | 0 | Complex FP16 multiply and multiply-add raise #UD if the destination equals either source. |
+| EVEX reserved vector length | 0 | 438 | EVEX.L'L = 3 without rounding control on scalar forms. |
+| AMX tile operands not distinct | 32 | 0 | The tile operations require three different tiles (#UD). |
+| AMX tile register extension | 0 | 28 | R, X, B or vvvv select a tile above tmm7. |
+| AMX memory without SIB | 0 | 3 | Tile loads and stores require a SIB byte. |
+| LOCK on MOV CR without the AMD alternative | 62 | 2 | #UD. The two available cases drop LOCK under the AMD CR8 profile. |
+| LOCK with a register destination | 9 | 0 | #UD. |
+| Reserved control register | 80 | 0 | CR1, CR5–CR7 and CR9–CR15 raise #UD. |
+| Reserved debug register | 24 | 0 | DR8–DR15 raise #UD. |
+| Reserved segment register field | 7 | 0 | MOV to CS or to segment field 6 or 7. |
+| MPX with 16-bit addressing | 16 | 0 | BND operations raise #UD with 16-bit addressing. |
+| MPX RIP-relative BNDLDX or BNDSTX | 6 | 0 | Three keep the source bytes. Three are the 67h variants described above. |
+| MPX bounds register above BND3 | 0 | 12 | The reference masks the register extension. |
+| MONTMUL address size | 28 | 0 | Varcha requires 32-bit addressing, see [VENDOR.md](VENDOR.md). |
+| PTWRITE with 66 | 0 | 8 | The operand-size prefix is reserved. |
+| Total | 2,041 | 652 | |
+
+The 70 builds with another valid choice are also reviewed. In 48 the reference keeps an EVEX.b with no effect on an exact conversion, and in 22 Varcha keeps an explicit 67 that the record requests. Building the same instructions without that modifier gives the reference bytes.
+
+## Every form
+
+The [per-form round trip](OPINFO.md#every-form-encodes-and-decodes-back) builds every form ID of ten dialect profiles in all three modes with a register and a memory operand shape: 4,595, 4,594 and 8,213 IDs and 8,121, 8,120 and 14,485 shapes. Each must encode, decode to the same instruction and be canonical: dropping any legacy prefix or REX byte must change the decoded instruction, and a three-byte VEX prefix appears only when the two-byte form cannot express it. All pass. The test found two encoder-only IDs, PAUSE with REX2 and the long-mode LOCK form of MOV CR8, which validation now rejects. Against the decoder, every XED-witnessed form ID builds except MONTMUL with 16-bit addressing and RMPQUERY outside long mode, which exist only structurally.
+
 The **27 excluded rows** include eight VEX/EVEX gathers with missing VSIB addressing and 19 MVEX cases with a missing mandatory mask. They have separate structural and checked-refusal assertions. The 3,743 negative decoder rows belong to the decoder comparison.
 
 ## Code inventory
