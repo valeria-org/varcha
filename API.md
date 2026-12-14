@@ -50,7 +50,7 @@ All stream functions share one cursor contract. The first byte of the input corr
 | Remove eager effects from the generic `Instruction`. Replace the `effects` field with an `effects(&Instruction)` query per target and in the facade, and update the C record and bindings | Open. Touches both backends, the C ABI and Python. Do it after the A64 branch merges. |
 | `NativeRecord`, a runtime-dispatched owned record over both families | Open |
 | A cursor-owning record stream, so the next read does not wait on the record's length field | Open. Under evaluation by the x86 decode performance owner. |
-| Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Open |
+| Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Open. On 14 December the `missing_docs` lint reported 2,289 items in `varcha-x86`, 826 in `varcha-arm`, 191 in `varcha`, 162 in `varcha-core` and 56 in `varcha-layout`. Schedule this after the feature and performance owners finish, since it touches every file. Prune items that should not be public first. |
 | Review names across the stream APIs (`visit`, `visit_compact`, `visit_records`, `visit_summaries`, `CompactStream`) and remove redundant entry points | Open |
 | Decide whether the inactive `wip-*` match arms in shared files stay. [WIP.md](WIP.md) currently keeps them as inert integration points. | Open |
 | A semver and form-ID stability policy. Form IDs are append-only today. | Open |
