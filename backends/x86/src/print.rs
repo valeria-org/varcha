@@ -191,6 +191,10 @@ fn address_size_hidden(operand: &Operand<'_>) -> bool {
 // A broadcast specifies only the scalar width. A mask destination or a
 // narrowing conversion may leave two or three possible source lengths.
 fn needs_vector_length(i: &Instruction<'_>) -> bool {
+    // Every listed conversion is a VEX or EVEX form.
+    if !i.mnemonic.starts_with('v') {
+        return false;
+    }
     match i.mnemonic.as_bytes() {
         b"vfpclassph" | b"vfpclassps" | b"vfpclasspd" | b"vcvtpd2ph" | b"vcvtqq2ph"
         | b"vcvtuqq2ph" => true,
@@ -1233,6 +1237,31 @@ fn mnemonic<'s, O: Out<'s>>(
     out.close();
 }
 
+// Operations whose AT&T mnemonic always carries the data width. The
+// first byte selects a short list, so a lookup costs a few comparisons.
+fn gas_sized(name: &[u8]) -> bool {
+    match name {
+        [b'a', ..] => matches!(name, b"add" | b"adc" | b"and" | b"adcx" | b"adox"),
+        [b'b', ..] => matches!(name, b"bsf" | b"bsr"),
+        [b'c', ..] => matches!(name, b"cmp"),
+        [b'd', ..] => matches!(name, b"div" | b"dec"),
+        [b'i', ..] => matches!(name, b"imul" | b"imulzu" | b"idiv" | b"inc"),
+        [b'l', ..] => matches!(name, b"lea"),
+        [b'm', ..] => matches!(name, b"mov" | b"mul" | b"movbe" | b"movrs"),
+        [b'n', ..] => matches!(name, b"neg" | b"not"),
+        [b'o', ..] => matches!(name, b"or"),
+        [b'p', ..] => matches!(name, b"push" | b"pop"),
+        [b'r', ..] => matches!(name, b"rol" | b"ror" | b"rcl" | b"rcr"),
+        [b's', ..] => matches!(
+            name,
+            b"sub" | b"sbb" | b"shl" | b"sal" | b"shr" | b"sar" | b"shld" | b"shrd"
+        ),
+        [b't', ..] => matches!(name, b"test"),
+        [b'x', ..] => matches!(name, b"xor" | b"xchg"),
+        _ => false,
+    }
+}
+
 fn gas_suffix<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>) {
     let (key, size, group) = (c.key, c.size, c.group);
     let before = out.column();
@@ -1291,48 +1320,7 @@ fn gas_suffix<'s, O: Out<'s>>(out: &mut O, c: &Ctx<'_, '_>, i: &Instruction<'_>)
     if apx::move_cc(key, group) {
         out.raw(suffix(width(i)));
     }
-    if matches!(
-        i.mnemonic.as_bytes(),
-        b"add"
-            | b"adc"
-            | b"and"
-            | b"or"
-            | b"sub"
-            | b"sbb"
-            | b"xor"
-            | b"cmp"
-            | b"test"
-            | b"lea"
-            | b"mov"
-            | b"xchg"
-            | b"push"
-            | b"pop"
-            | b"shl"
-            | b"sal"
-            | b"shr"
-            | b"sar"
-            | b"rol"
-            | b"ror"
-            | b"rcl"
-            | b"rcr"
-            | b"neg"
-            | b"not"
-            | b"mul"
-            | b"imul"
-            | b"imulzu"
-            | b"shld"
-            | b"shrd"
-            | b"adcx"
-            | b"adox"
-            | b"movbe"
-            | b"movrs"
-            | b"div"
-            | b"idiv"
-            | b"inc"
-            | b"dec"
-            | b"bsf"
-            | b"bsr"
-    ) {
+    if gas_sized(i.mnemonic.as_bytes()) {
         let selector =
             matches!(key, 0x8c | 0x8e) && i.operands().iter().any(|a| matches!(a, Operand::Mem(_)));
         out.raw(suffix(if selector { 16 } else { width(i) }));
