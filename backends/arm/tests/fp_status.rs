@@ -47,7 +47,7 @@ fn status_by_form_and_profile() {
                 fpcr_read: if read {
                     FpcrRead::Always
                 } else {
-                    FpcrRead::None
+                    FpcrRead::Never
                 },
                 fpsr_may_set: flags,
                 merge_operand: merge,
@@ -89,7 +89,7 @@ fn conditional_compare_only_executes_on_pass() {
                     if yes {
                         FpcrRead::Always
                     } else {
-                        FpcrRead::None
+                        FpcrRead::Never
                     }
                 );
                 assert_eq!(resolved.fpsr_may_set, if yes { IOC | IDC } else { 0 });

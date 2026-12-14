@@ -49,7 +49,7 @@ const fn from_integer(dst: u16, src: u16, signed: bool) -> u8 {
 /// FPCR use, possible FPSR exceptions and FPMR fields for an operation with
 /// destination and source element widths in bits.
 pub(crate) fn classify(name: &str, dst: u16, src: u16) -> Option<(FpcrRead, u8, u64)> {
-    use FpcrRead::{Always, None as Never};
+    use FpcrRead::{Always, Never};
     let fp8 = src == 8 || dst == 8;
     let e = dst;
     let flags = match name {

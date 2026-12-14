@@ -103,7 +103,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
             // Vector FMOV copies the expanded immediate without conversion.
             (0x0f00_f400 | 0x4f00_f400 | 0x6f00_f400 | 0x0f00_fc00 | 0x4f00_fc00, _) => {
                 let feature = if i.code & 0x800 != 0 { FP16 } else { 0 };
-                (feature, 0, FpcrRead::None, 0, Some(0))
+                (feature, 0, FpcrRead::Never, 0, Some(0))
             }
             (_, Some(form)) => {
                 let arithmetic = input_flags(form.views().0.element_bits() == 16) | OFC | UFC | IXC;
@@ -128,7 +128,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
                 let fpcr = if form.uses_fpcr() {
                     FpcrRead::Always
                 } else {
-                    FpcrRead::None
+                    FpcrRead::Never
                 };
                 (
                     form.options(),

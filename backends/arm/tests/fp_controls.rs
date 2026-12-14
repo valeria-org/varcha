@@ -57,7 +57,7 @@ fn scalar_paths_and_fixed_width_families() {
             if read {
                 FpcrRead::Always
             } else {
-                FpcrRead::None
+                FpcrRead::Never
             }
         );
         assert_eq!(s.fpsr_may_set, Some(flags));
@@ -193,7 +193,7 @@ fn llvm_arm23_a64_profiles_mixed_controls() {
         let fpcr_read = if fields.next().unwrap() == "1" {
             FpcrRead::Always
         } else {
-            FpcrRead::None
+            FpcrRead::Never
         };
         let fpmr_read = fields.next().unwrap().parse().unwrap();
         let fpsr_may_set = Some(fields.next().unwrap().parse::<u8>().unwrap());
