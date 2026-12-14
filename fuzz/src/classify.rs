@@ -70,10 +70,8 @@ pub fn evidence(f: &Facts<'_>) -> String {
             f.iced_nic.map_or("-".into(), |v| v.tag()),
             oracle::iced_text(bits, f.bytes, f.ip, oracle::ICED_NO_INVALID_CHECK)
         );
-        if f.mode == 64 {
-            let (v, t) = oracle::yaxpeax(64, f.bytes);
-            s += &format!("  yaxpeax {} {}\n", v.tag(), t);
-        }
+        let (v, t) = oracle::yaxpeax(f.mode, f.bytes);
+        s += &format!("  yaxpeax {} {}\n", v.tag(), t);
     }
     s
 }
@@ -467,10 +465,13 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
             if x86::ace_op(i).is_some() && f.llvm != Verdict::Len(vlen) && iced != Verdict::Len(vlen) {
                 return Some("newer-than-oracles.ace");
             }
-            let dialect = oracle::ICED_DIALECTS
-                .iter()
-                .find(|(_, opt)| oracle::iced(f.mode, f.bytes, f.ip, *opt) == Verdict::Len(vlen));
-            if oracle_name != "iced" && dialect.is_some() {
+            // The option must yield the same length and the same mnemonic,
+            // so a different instruction of equal length does not qualify.
+            let dialect = oracle::ICED_DIALECTS.iter().find(|(_, opt)| {
+                oracle::iced(f.mode, f.bytes, f.ip, *opt) == Verdict::Len(vlen)
+                    && oracle::iced_mnemonic(f.mode, f.bytes, f.ip, *opt).as_deref() == Some(i.mnemonic)
+            });
+            if oracle_name != "iced" && dialect.is_some() && iced != Verdict::Len(vlen) {
                 return Some(if oracle_name == "llvm" {
                     "llvm-rejects.iced-dialect-option-agrees"
                 } else {
@@ -509,7 +510,7 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                 "llvm" if apx && evex_base_confirmed(f, vlen) => Some("llvm-lacks-apx-evex-form"),
                 "llvm" if iced == Verdict::Len(vlen) => Some("llvm-rejects.iced-agrees"),
                 "yaxpeax" if iced == Verdict::Len(vlen) => Some("yaxpeax-rejects.iced-agrees"),
-                "iced" if llvm_same && f.yaxpeax.is_none_or(|y| y == Verdict::Len(vlen)) => {
+                "iced" if llvm_same && f.yaxpeax == Some(Verdict::Len(vlen)) => {
                     Some("iced-rejects.others-agree")
                 }
                 _ => None,
@@ -536,13 +537,14 @@ fn x86_difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
                 {
                     return Some("llvm-accepts-rex2-reserved-opcode");
                 }
-                // PadLock (0F A6/A7, VIA/Zhaoxin) and FEMMS (0F 0E, AMD 3DNow!)
-                // have no APX definition; Varcha
+                // PadLock (0F A6/A7, VIA/Zhaoxin), FEMMS (0F 0E, AMD 3DNow!) and
+                // SSE4a EXTRQ/INSERTQ (66/F2 0F 78/79, AMD) have no APX definition; Varcha
                 // rejects REX2 there and accepts the REX form, as iced does.
                 if f.bytes.get(at) == Some(&0xd5)
                     && let (Some(&p), Some(&op)) = (f.bytes.get(at + 1), f.bytes.get(at + 2))
                     && p & 0x80 != 0
-                    && matches!(op, 0xa6 | 0xa7 | 0x0e)
+                    && (matches!(op, 0xa6 | 0xa7 | 0x0e)
+                        || matches!(op, 0x78 | 0x79) && f.bytes[..at].iter().any(|&b| b == 0x66 || b == 0xf2))
                 {
                     return Some("llvm-accepts-rex2-vendor-opcode");
                 }

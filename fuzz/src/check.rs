@@ -775,13 +775,13 @@ fn differential(
         Family::X86 => {
             facts.iced = Some(oracle::iced(ctx.mode, bytes, ip, oracle::ICED_DEFAULT));
             facts.iced_nic = Some(oracle::iced(ctx.mode, bytes, ip, oracle::ICED_NO_INVALID_CHECK));
-            if ctx.mode == 64 {
-                facts.yaxpeax = Some(oracle::yaxpeax(64, bytes).0);
-            }
+            // yaxpeax votes in every mode but is compared (and its own
+            // differences classified) only in 64-bit mode.
+            facts.yaxpeax = Some(oracle::yaxpeax(ctx.mode, bytes).0);
             compare(&facts, "iced", facts.iced.unwrap(), s);
             compare(&facts, "llvm", llvm_v, s);
-            if let Some(y) = facts.yaxpeax {
-                compare(&facts, "yaxpeax", y, s);
+            if ctx.mode == 64 {
+                compare(&facts, "yaxpeax", facts.yaxpeax.unwrap(), s);
             }
         }
         Family::A64 => {

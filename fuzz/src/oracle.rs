@@ -41,6 +41,13 @@ pub fn iced(bitness: u32, bytes: &[u8], ip: u64, options: u32) -> Verdict {
     }
 }
 
+/// iced's lower-case mnemonic for an accepted first instruction.
+pub fn iced_mnemonic(bitness: u32, bytes: &[u8], ip: u64, options: u32) -> Option<String> {
+    let mut d = Decoder::with_ip(bitness, bytes, ip, options);
+    let i = d.decode();
+    (d.last_error() == DecoderError::None).then(|| format!("{:?}", i.mnemonic()).to_ascii_lowercase())
+}
+
 pub fn iced_text(bitness: u32, bytes: &[u8], ip: u64, options: u32) -> String {
     let mut d = Decoder::with_ip(bitness, bytes, ip, options);
     let i = d.decode();
