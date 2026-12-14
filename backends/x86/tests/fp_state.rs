@@ -182,6 +182,174 @@ fn classes_from_independent_references() {
     }
     let sat = a(&[0x62, 0xf5, 0x7c, 0x48, 0x6d, 0xd3]);
     assert_eq!(sat.mxcsr, Coverage::Known(Source::Mxcsr));
+    // VCVT[T]{PS,PH}2I[U]BS saturate to bytes: XED 65b44abb (MXCSR, E2)
+    // and bddisasm (IE and PE) report exceptions, and LLVM 21 gives MXCSR
+    // to their embedded-rounding and SAE records.
+    let to_int = |rounding| {
+        Some(Mxcsr {
+            rounding,
+            daz: true,
+            exceptions: MXCSR_IE | MXCSR_PE,
+            image: None,
+        })
+    };
+    let ibs = witness("vcvtph2ibs", &[0x62, 0xa5, 0x7c, 0x48, 0x69, 0xf7]);
+    assert_eq!(mxcsr(&ibs), to_int(true));
+    assert_eq!(audit(&ibs).unwrap().mxcsr, Coverage::Known(Source::Mxcsr));
+    assert_eq!(m(&[0x62, 0xf5, 0x7d, 0x48, 0x69, 0xd3]), to_int(true));
+    assert_eq!(m(&[0x62, 0xf5, 0x7d, 0x48, 0x68, 0xd3]), to_int(false));
+    // VCVTPS2IUBS {rz-sae} and VCVTTPH2IUBS {sae} raise nothing.
+    for b in [
+        &[0x62, 0xf5, 0x7d, 0x78, 0x6b, 0xd3][..],
+        &[0x62, 0xf5, 0x7c, 0x18, 0x6a, 0xd3],
+    ] {
+        let v = m(b).unwrap();
+        assert_eq!(
+            (v.rounding, v.daz, v.exceptions),
+            (false, true, 0),
+            "{b:02x?}"
+        );
+    }
+}
+
+#[test]
+fn classes_from_bddisasm() {
+    let cvt = |rounding, daz, exceptions| {
+        Some(Mxcsr {
+            rounding,
+            daz,
+            exceptions,
+            image: None,
+        })
+    };
+    // Integers wider than a signed word can exceed 65504: VCVTDQ2PH,
+    // VCVTUW2PH, VCVTSI2SH from EAX and VCVTUSI2SH from RAX overflow, and
+    // VCVTW2PH only rounds.
+    let half = cvt(true, false, MXCSR_OE | MXCSR_PE);
+    assert_eq!(m(&[0x62, 0xf5, 0x7c, 0x48, 0x5b, 0xd3]), half);
+    assert_eq!(m(&[0x62, 0xf5, 0x7f, 0x48, 0x7d, 0xd3]), half);
+    assert_eq!(m(&[0x62, 0xf5, 0x66, 0x08, 0x2a, 0xd0]), half);
+    assert_eq!(m(&[0x62, 0xf5, 0xe6, 0x08, 0x7b, 0xd0]), half);
+    assert_eq!(
+        m(&[0x62, 0xf5, 0x7e, 0x48, 0x7d, 0xd3]),
+        cvt(true, false, MXCSR_PE)
+    );
+    // VRNDSCALEPH and VRNDSCALESH can produce 2^-15, below the smallest
+    // half-precision normal. VRNDSCALEPS and VREDUCEPH cannot underflow.
+    let round = |exceptions| cvt(false, true, exceptions);
+    assert_eq!(
+        m(&[0x62, 0xf3, 0x7c, 0x48, 0x08, 0xd3, 0xf0]),
+        round(MXCSR_IE | MXCSR_UE | MXCSR_PE)
+    );
+    assert_eq!(
+        m(&[0x62, 0xf3, 0x64, 0x08, 0x0a, 0xd4, 0xf0]),
+        round(MXCSR_IE | MXCSR_UE | MXCSR_PE)
+    );
+    assert_eq!(
+        m(&[0x62, 0xf3, 0x7d, 0x48, 0x08, 0xd3, 0xf0]),
+        round(MXCSR_IE | MXCSR_PE)
+    );
+    assert_eq!(
+        m(&[0x62, 0xf3, 0x7c, 0x48, 0x56, 0xd3, 0x01]),
+        round(MXCSR_IE | MXCSR_PE)
+    );
+    // The EVEX VCVTPH2PS raises only IE and ignores DAZ like the F16C form
+    // measured below, and with SAE it consults nothing. VCVTPH2PSX keeps
+    // the widening class.
+    assert_eq!(
+        m(&[0x62, 0xf2, 0x7d, 0x48, 0x13, 0xd3]),
+        cvt(false, false, MXCSR_IE)
+    );
+    assert_eq!(m(&[0x62, 0xf2, 0x7d, 0x18, 0x13, 0xd3]), None);
+    assert_eq!(
+        m(&[0x62, 0xf6, 0x7d, 0x48, 0x13, 0xd3]),
+        cvt(false, true, MXCSR_IE | MXCSR_DE)
+    );
+}
+
+/// Form name, bytes, exceptions set, and whether RC, DAZ and FTZ change
+/// the result or the flags.
+type Measured = (&'static str, &'static [u8], u8, bool, bool, bool);
+
+/// MXCSR use measured with tools/check_mxcsr.rs on the P-cores and E-cores
+/// of an Intel Core Ultra 7 265 (coverage/x86-ultra7-265.md): the union of
+/// the flags set with every exception masked, and whether the result or
+/// the flags depend on RC, DAZ and FTZ.
+#[rustfmt::skip]
+const MEASURED: [Measured; 49] = {
+    const IE: u8 = MXCSR_IE;
+    const DE: u8 = MXCSR_DE;
+    const ZE: u8 = MXCSR_ZE;
+    const PE: u8 = MXCSR_PE;
+    [
+        ("addps", &[0x0f, 0x58, 0xc1], ARITH, true, true, true),
+        ("mulps", &[0x0f, 0x59, 0xc1], ARITH, true, true, true),
+        ("divps", &[0x0f, 0x5e, 0xc1], ARITH | ZE, true, true, true),
+        ("sqrtps", &[0x0f, 0x51, 0xc1], IE | DE | PE, true, true, false),
+        ("minps", &[0x0f, 0x5d, 0xc1], IE | DE, false, true, false),
+        ("cmpps", &[0x0f, 0xc2, 0xc1, 0x01], IE | DE, false, true, false),
+        ("rcpps", &[0x0f, 0x53, 0xc1], 0, false, false, false),
+        ("rsqrtps", &[0x0f, 0x52, 0xc1], 0, false, false, false),
+        ("cvtps2dq", &[0x66, 0x0f, 0x5b, 0xc1], IE | PE, true, true, false),
+        ("cvttps2dq", &[0xf3, 0x0f, 0x5b, 0xc1], IE | PE, false, true, false),
+        ("cvtdq2ps", &[0x0f, 0x5b, 0xc1], PE, true, false, false),
+        ("cvtps2pd", &[0x0f, 0x5a, 0xc1], IE | DE, false, true, false),
+        ("addpd", &[0x66, 0x0f, 0x58, 0xc1], ARITH, true, true, true),
+        ("divsd", &[0xf2, 0x0f, 0x5e, 0xc1], ARITH | ZE, true, true, true),
+        ("sqrtsd", &[0xf2, 0x0f, 0x51, 0xc1], IE | DE | PE, true, true, false),
+        ("maxsd", &[0xf2, 0x0f, 0x5f, 0xc1], IE | DE, false, true, false),
+        ("cvtpd2ps", &[0x66, 0x0f, 0x5a, 0xc1], ARITH, true, true, true),
+        ("cvtsd2ss", &[0xf2, 0x0f, 0x5a, 0xc1], ARITH, true, true, true),
+        ("cvtss2sd", &[0xf3, 0x0f, 0x5a, 0xc1], IE | DE, false, true, false),
+        ("cvtpd2dq", &[0xf2, 0x0f, 0xe6, 0xc1], IE | PE, true, true, false),
+        ("cvttpd2dq", &[0x66, 0x0f, 0xe6, 0xc1], IE | PE, false, true, false),
+        ("cvtdq2pd", &[0xf3, 0x0f, 0xe6, 0xc1], 0, false, false, false),
+        ("comiss", &[0x0f, 0x2f, 0xc1], IE | DE, false, true, false),
+        ("ucomiss", &[0x0f, 0x2e, 0xc1], IE | DE, false, true, false),
+        ("comisd", &[0x66, 0x0f, 0x2f, 0xc1], IE | DE, false, true, false),
+        ("cvtsi2sd", &[0xf2, 0x0f, 0x2a, 0xc0], 0, false, false, false),
+        ("cvtsi2sd", &[0xf2, 0x48, 0x0f, 0x2a, 0xc0], PE, true, false, false),
+        ("cvtsi2ss", &[0xf3, 0x0f, 0x2a, 0xc0], PE, true, false, false),
+        ("cvtsi2ss", &[0xf3, 0x48, 0x0f, 0x2a, 0xc0], PE, true, false, false),
+        ("cvtpi2pd", &[0x66, 0x0f, 0x2a, 0xc0], 0, false, false, false),
+        ("cvtpi2ps", &[0x0f, 0x2a, 0xc0], PE, true, false, false),
+        ("haddps", &[0xf2, 0x0f, 0x7c, 0xc1], ARITH, true, true, true),
+        ("addsubpd", &[0x66, 0x0f, 0xd0, 0xc1], ARITH, true, true, true),
+        ("roundps", &[0x66, 0x0f, 0x3a, 0x08, 0xc1, 0x04], IE | PE, true, true, false),
+        ("roundps", &[0x66, 0x0f, 0x3a, 0x08, 0xc1, 0x01], IE | PE, false, true, false),
+        ("roundps", &[0x66, 0x0f, 0x3a, 0x08, 0xc1, 0x0c], IE, true, true, false),
+        ("roundsd", &[0x66, 0x0f, 0x3a, 0x0b, 0xc1, 0x04], IE | PE, true, true, false),
+        ("dpps", &[0x66, 0x0f, 0x3a, 0x40, 0xc1, 0xf1], ARITH, true, true, true),
+        ("vfmadd231ps", &[0xc4, 0xe2, 0x71, 0xb8, 0xc1], ARITH, true, true, true),
+        ("vfmadd231sd", &[0xc4, 0xe2, 0xf1, 0xb9, 0xc1], ARITH, true, true, true),
+        ("vcvtph2ps", &[0xc4, 0xe2, 0x79, 0x13, 0xc1], IE, false, false, false),
+        ("vcvtps2ph", &[0xc4, 0xe3, 0x79, 0x1d, 0xc8, 0x00], ARITH, false, true, false),
+        ("vcvtps2ph", &[0xc4, 0xe3, 0x79, 0x1d, 0xc8, 0x04], ARITH, true, true, false),
+        ("vcvtneps2bf16", &[0xc4, 0xe2, 0x7a, 0x72, 0xc1], 0, false, false, false),
+        ("vcvtneeph2ps", &[0xc4, 0xe2, 0x79, 0xb0, 0x00], 0, false, false, false),
+        ("vcvtneoph2ps", &[0xc4, 0xe2, 0x78, 0xb0, 0x00], 0, false, false, false),
+        ("vbcstnesh2ps", &[0xc4, 0xe2, 0x79, 0xb1, 0x00], 0, false, false, false),
+        ("vcvtneebf162ps", &[0xc4, 0xe2, 0x7a, 0xb0, 0x00], 0, false, false, false),
+        ("vbcstnebf162ps", &[0xc4, 0xe2, 0x7a, 0xb1, 0x00], 0, false, false, false),
+    ]
+};
+
+#[test]
+fn measured_mxcsr() {
+    for (name, bytes, exceptions, rounding, daz, ftz) in MEASURED {
+        let i = witness(name, bytes);
+        let expected = (exceptions != 0 || rounding || daz).then_some(Mxcsr {
+            rounding,
+            daz,
+            exceptions,
+            image: None,
+        });
+        assert_eq!(mxcsr(&i), expected, "{name} {bytes:02x?}");
+        // FTZ applies exactly where UE can be set, except that VCVTPS2PH
+        // ignores FTZ (EFFECTS.md).
+        let ue = exceptions & MXCSR_UE != 0;
+        assert_eq!(ftz, ue && name != "vcvtps2ph", "{name} {bytes:02x?}");
+    }
 }
 
 /// Witnesses of the XED 65b44abb inventory, with the name of their form.
@@ -219,14 +387,13 @@ fn fp8_conversions_with_the_pinned_xed() {
         assert_eq!(a.mxcsr, Coverage::None, "{name}");
         assert!(a.complete(), "{name}");
     }
-    // Only XED has the AVX10.3 and AVX10_V2_AUX conversions. XED and
-    // LLVM 21 disagree on IBS and VFRCZ, and neither gives the AVX-512ER
-    // exception set.
-    let gap: [(&str, &[u8]); 6] = [
+    // Only XED has the AVX10.3 and AVX10_V2_AUX conversions. Only XED
+    // gives VFRCZ an MXCSR use, and only bddisasm the AVX-512ER exception
+    // set, without RC or DAZ.
+    let gap: [(&str, &[u8]); 5] = [
         ("vcvtbf162bf8", &[0x62, 0x02, 0xfe, 0x48, 0x74, 0xf5]),
         ("vcvtps2bf8", &[0x62, 0xf5, 0x7e, 0x48, 0x39, 0xc1]),
         ("vcvtbf82ps", &[0x62, 0xf5, 0xfc, 0x48, 0x36, 0xc1]),
-        ("vcvtph2ibs", &[0x62, 0xa5, 0x7c, 0x48, 0x69, 0xf7]),
         ("vfrczps", &[0x8f, 0xe9, 0x78, 0x80, 0xc1]),
         ("vrcp28ps", &[0x62, 0xf2, 0x7d, 0x4b, 0xca, 0xd3]),
     ];
