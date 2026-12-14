@@ -2394,18 +2394,20 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Mxcsr,
         "uses: XED MXCSR / Varcha explicit unknown (audit)",
-        "Known gap, not a mismatch: VCVT[T]{PS,PH}2I[U]BS, VFRCZ*, VEXP2*, VRCP28*/VRSQRT28* are \
-      unclassified (EFFECTS.md mxcsr-class) and audit() says so. LLVM 21 reports no exception \
-      for the IBS forms (MXCSR only with embedded rounding) and no MXCSR for VFRCZ, and neither \
-      reference gives the AVX-512ER exception set. XED 2025.06.08 also listed the AVX10.2 FP8 \
-      conversions here; 65b44abb drops their MXCSR attribute.",
+        "Known gap, not a mismatch: VFRCZ*, VEXP2*, VRCP28*/VRSQRT28* are unclassified \
+      (EFFECTS.md mxcsr-class) and audit() says so. LLVM 21's XOP records and bddisasm's XOP \
+      table annotate no floating-point form, so only XED gives VFRCZ an MXCSR use. LLVM 21 and \
+      XED agree that AVX-512ER raises exceptions; only bddisasm gives the set and no reference \
+      gives RC or DAZ. The IBS conversions VCVT[T]{PS,PH}2I[U]BS left this class: XED and \
+      bddisasm agree on IE and PE. XED 2025.06.08 also listed the AVX10.2 FP8 conversions \
+      here; 65b44abb drops their MXCSR attribute.",
     ),
     (
         Aspect::Mxcsr,
         "uses: XED none / Varcha explicit unknown (audit)",
         "Known gap, not a mismatch: XED 65b44abb gives the AVX10.3 and AVX10_V2_AUX FP8, FP6 \
-      and FP4 conversions no MXCSR attribute, but LLVM 21 lacks them, so they stay unclassified \
-      (EFFECTS.md mxcsr-class) and audit() says so. XED's exception classes are not uniform \
+      and FP4 conversions no MXCSR attribute, but LLVM 21 and bddisasm 3.1.2 lack them, so they \
+      stay unclassified (EFFECTS.md mxcsr-class) and audit() says so. XED's exception classes are not uniform \
       either: E2 for VCVT{BF8,HF8}2BF16, E7NM for the FP6 forms, E4 or E4NF for the rest. The \
       AVX10.2 FP8 conversions, where 65b44abb and LLVM 21 agree, report no MXCSR use.",
     ),
@@ -2420,9 +2422,12 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
         Aspect::Mxcsr,
         "uses: XED MXCSR / Varcha none",
         "Varcha right: (V)CVTSI2SD from a 32-bit integer and CVTPI2PD are exact (SDM CVTPI2PD: no \
-      SIMD floating-point exceptions) and need no RC; integer-source conversions with EVEX \
+      SIMD floating-point exceptions) and need no RC. Both set no flag and depend on no MXCSR \
+      field on the Core Ultra 7 265 (tools/check_mxcsr.rs); integer-source conversions with EVEX \
       embedded rounding take RC from the instruction and suppress exceptions (SDM EVEX.RC). \
-      VFPCLASS*: the SDM lists no SIMD floating-point exceptions, but LLVM 21 lists MXCSR as a \
+      The EVEX VCVTPH2PS with SAE raises nothing and, like the F16C form measured on the Core \
+      Ultra 7 265, ignores DAZ (bddisasm: IE only), so it consults no MXCSR field. VFPCLASS*: \
+      the SDM and bddisasm list no SIMD floating-point exceptions, but LLVM 21 lists MXCSR as a \
       use (DAZ) like XED; uncertain. With the 2025.06.08 datafiles the AVX10.2 FP8 conversions \
       fall here too: that release lists MXCSR, which LLVM 21 and the pinned 65b44abb do not.",
     ),
