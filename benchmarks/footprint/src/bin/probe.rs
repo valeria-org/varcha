@@ -94,6 +94,9 @@ fn a64(bytes: &[u8]) -> u64 {
         {
             let mut text = [0u8; 256];
             acc += format_into(&i, Syntax::Default, &mut text).map_or(0, |s| s.len() as u64);
+            let mut sink = Buffer::new(&mut text);
+            let _ = arm::format_inst(&record, p, &mut sink);
+            acc += sink.finish().map_or(0, |s| s.len() as u64);
         }
         #[cfg(feature = "encode")]
         {
