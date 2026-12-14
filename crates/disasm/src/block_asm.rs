@@ -55,12 +55,18 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
             next_label,
         })
     }
+    /// A builder for `profile` over caller-owned `slots`, numbering labels
+    /// from zero. Fails with `Profile` unless the profile's target has the
+    /// numeric ID `ISA`, and with the error of [`check_profile`] for a
+    /// profile that it rejects.
     pub fn with_storage(
         profile: Profile,
         slots: &'buf mut [Statement<'data>],
     ) -> crate::Result<Self> {
         Self::with_label_base(profile, slots, 0)
     }
+    /// As [Self::with_storage], numbering labels from `first`. Choose
+    /// disjoint label ranges when building several blocks.
     pub fn with_label_base(
         profile: Profile,
         slots: &'buf mut [Statement<'data>],
@@ -68,12 +74,16 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
     ) -> crate::Result<Self> {
         Self::start(profile, Storage::Fixed(slots), first)
     }
+    /// The profile of the builder. Every appended instruction must use it.
     pub const fn profile(&self) -> Profile {
         self.profile
     }
+    /// The number of statements appended so far, which is also the flat
+    /// index of the next statement.
     pub const fn len(&self) -> usize {
         self.count
     }
+    /// Whether no statement has been appended.
     pub const fn is_empty(&self) -> bool {
         self.count == 0
     }
@@ -107,6 +117,8 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
         self.count = next;
         Ok(())
     }
+    /// Allocate the next label number. Fails with `Overflow` instead of
+    /// issuing `u32::MAX`.
     pub fn label(&mut self) -> Outcome<Label> {
         let id = self.next_label;
         self.next_label = id
@@ -114,12 +126,19 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
             .ok_or_else(|| self.error(Error::Overflow))?;
         Ok(Label(id))
     }
+    /// Append a Bind statement that defines `label` at the current position.
+    /// Layout rejects a second definition with `Overlap`.
     pub fn bind(&mut self, label: Label) -> Outcome<()> {
         self.append(Statement::Bind(label))
     }
+    /// Append padding with `fill` up to the next output address that is a
+    /// multiple of `alignment`. Fails with `Alignment` unless `alignment` is
+    /// a power of two.
     pub fn align(&mut self, alignment: u32, fill: u8) -> Outcome<()> {
         self.push(Statement::Align { alignment, fill })
     }
+    /// Append raw bytes, emitted unchanged. They stay borrowed until
+    /// assembly.
     pub fn data(&mut self, data: &'data [u8]) -> Outcome<()> {
         self.append(Statement::Data(data))
     }
@@ -175,6 +194,7 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
             Err(self.error(Error::Operand))
         }
     }
+    /// The statements appended so far, as one block at output address `base`.
     pub fn block(&self, base: u64) -> Block<'_> {
         let statements = match &self.storage {
             Storage::Fixed(slots) => &slots[..self.count],
@@ -193,10 +213,14 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
     ) -> Outcome<usize> {
         assemble_with(&[self.block(base)], map, out, options)
     }
+    /// Lay out the statements at `base` with default options into allocated
+    /// output, and collect the map and the records of the result.
     #[cfg(feature = "alloc")]
     pub fn assemble(&self, base: u64) -> Outcome<Assembled> {
         self.assemble_with(base, Options::default())
     }
+    /// As [Self::assemble], with the branch policy and external symbols of
+    /// `options`.
     #[cfg(feature = "alloc")]
     pub fn assemble_with(&self, base: u64, options: Options<'_>) -> Outcome<Assembled> {
         let blocks = [self.block(base)];
@@ -212,11 +236,18 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
     }
 }
 
+/// An allocated layout of one builder's statements, from
+/// [Builder::assemble] or [Builder::assemble_with].
 #[cfg(feature = "alloc")]
 #[derive(Debug, Clone)]
 pub struct Assembled {
+    /// Output address of the first byte.
     pub base: u64,
+    /// The packed output.
     pub bytes: alloc::vec::Vec<u8>,
+    /// One mapping per statement, in statement order.
     pub map: alloc::vec::Vec<Mapping>,
+    /// The parts and fixups of the output, as [`crate::visit_layout`]
+    /// reports them.
     pub records: alloc::vec::Vec<crate::Record>,
 }

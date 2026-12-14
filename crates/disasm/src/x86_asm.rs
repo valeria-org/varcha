@@ -9,6 +9,8 @@ use crate::{Error, Instruction, Label, Memory, Operand, Outcome, Profile, Statem
 /// sign extension where a shorter equivalent encoding exists. Use
 /// `Operand::Target` to distinguish absolute destinations from immediates.
 pub trait Argument {
+    /// The operand for this value: a register, a memory operand, a signed
+    /// or unsigned immediate, or the operand itself.
     fn into_operand(self) -> Operand<'static>;
 }
 impl Argument for Operand<'static> {
@@ -50,6 +52,8 @@ impl Argument for u64 {
 /// Tuple or slice accepted by `Assembler::emit`. Native x86 instructions
 /// retain no references to these arguments.
 pub trait Arguments {
+    /// Select a scalar form of `op` for these operands on profile `p` with
+    /// `flags`, as [`x86::select`].
     fn select(
         self,
         p: Profile,
@@ -136,6 +140,8 @@ impl<const N: usize> Arguments for [Operand<'_>; N] {
 pub type Assembler<'buf, 'data> = crate::block_asm::Builder<'buf, 'data, { Target::X86 as u16 }>;
 
 impl<'buf, 'data> Assembler<'buf, 'data> {
+    /// Select a scalar form of `op` for `args` with `flags`, as
+    /// [`x86::select`], and append it as [Self::exact] does.
     pub fn emit(&mut self, op: Mnemonic, args: impl Arguments, flags: Modifiers) -> Outcome<()> {
         let i = args
             .select(self.profile, op, flags)
@@ -206,20 +212,27 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .map_err(|e| self.error(e))?;
         self.reference(&i, operand, label)
     }
+    /// Append the direct transfer `op` to `label`, selected with `flags` for
+    /// a placeholder target of zero. Layout computes the displacement and
+    /// widens a short form as the branch policy permits.
     pub fn branch(&mut self, op: Mnemonic, label: Label, flags: Modifiers) -> Outcome<()> {
         let i = x86::select(self.profile, op, &[Operand::Target(0)], flags)
             .map_err(|e| self.error(e))?;
         self.reference(&i, 0, label)
     }
+    /// Append Jcc with condition `cc` to `label`, as [Self::branch].
     pub fn jcc(&mut self, cc: Condition, label: Label) -> Outcome<()> {
         self.branch(Mnemonic::Jcc(cc), label, Modifiers::NONE)
     }
+    /// Append JZ (JE) to `label`.
     pub fn jz(&mut self, label: Label) -> Outcome<()> {
         self.jcc(Condition::E, label)
     }
+    /// Append JNZ (JNE) to `label`.
     pub fn jnz(&mut self, label: Label) -> Outcome<()> {
         self.jcc(Condition::Ne, label)
     }
+    /// Append JMP to `label`, as [Self::branch].
     pub fn jmp(&mut self, label: Label) -> Outcome<()> {
         self.branch(Mnemonic::Jmp, label, Modifiers::NONE)
     }
@@ -228,24 +241,31 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         let i = x86::jmpabs(self.profile, 0).map_err(|e| self.error(e))?;
         self.reference(&i, 0, label)
     }
+    /// Append CALL to `label`, as [Self::branch].
     pub fn call(&mut self, label: Label) -> Outcome<()> {
         self.branch(Mnemonic::Call, label, Modifiers::NONE)
     }
+    /// Append MOV `dst`, `src`.
     pub fn mov(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
         self.emit(Mnemonic::Mov, (dst, src), Modifiers::NONE)
     }
+    /// Append ADD `dst`, `src`.
     pub fn add(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
         self.emit(Mnemonic::Add, (dst, src), Modifiers::NONE)
     }
+    /// Append SUB `dst`, `src`.
     pub fn sub(&mut self, dst: impl Argument, src: impl Argument) -> Outcome<()> {
         self.emit(Mnemonic::Sub, (dst, src), Modifiers::NONE)
     }
+    /// Append CMP `a`, `b`.
     pub fn cmp(&mut self, a: impl Argument, b: impl Argument) -> Outcome<()> {
         self.emit(Mnemonic::Cmp, (a, b), Modifiers::NONE)
     }
+    /// Append RET.
     pub fn ret(&mut self) -> Outcome<()> {
         self.emit(Mnemonic::Ret, (), Modifiers::NONE)
     }
+    /// Append NOP.
     pub fn nop(&mut self) -> Outcome<()> {
         self.emit(Mnemonic::Nop, (), Modifiers::NONE)
     }
