@@ -48,12 +48,18 @@ Same host, matched runs, pinned and held-out streams, in ns per instruction or w
 | E3 | Clean SDKs and wheels for Windows x64 and Linux x86-64/AArch64; offline build; freestanding links | Partial | [validation record](coverage/EVIDENCE.md#validation-record), [rustbox Linux run](coverage/EVIDENCE.md#gnulinux-packages-on-rustbox) | Linux on this tree: the x86-64 SDK and wheel pass offline, including both clients and 433 installed-wheel Python tests. The AArch64 SDK and wheel are cross-built with GNU GCC 15. Their library and static archive checks pass, and the C example passes with both libraries under QEMU. Both freestanding consumers link. The AArch64 C++17 client needs `g++-aarch64-linux-gnu` (a download), and the AArch64 wheel test needs an AArch64 Python or machine. Windows packaging needs a re-run on Windows on this tree. |
 | F1 | One-page ledger with detailed evidence in backend docs | Pass | This page | |
 
+## Decided on 14 December 2026
+
+The user gave Claude a free hand on the open design questions and asked that each decision and its reason be recorded here.
+
+- **C5:** formatting is read from `record+print`, which decodes into the owned record and lists it, as fARM64's `farm+print` does with its record. `print`, which also builds the expanded record with effects, stays reported.
+- **E1:** the [naming proposal](API.md#naming-proposal-awaiting-approval) is accepted as recommended: rename or change A1, A4, B1, C3, D1, D4, D5, D7, D8, E1, E2, E3, F1, F2 and F3, and keep A2, A3, C1, C2, D3, D6 and D9. D2 and D10 break no caller and land with the renames. Group G is reviewed in the same round: a name that shadows a prelude item or collides under the documented glob imports changes before the freeze, and a name that a module qualifies stays. A4 and F2 rename C names, so the ABI moves to 6 with the C++ header and the Python package. Nothing is published, so ABI 6 costs nothing outside this repository, and the compiler checks every rename.
+- **A4:** NASM listings print `{evex}` and `{vex}` where the Intel and GAS listings print them, and place the rounding decorator where NASM 3.01 reassembles the instruction exactly. The gate asks for listings that reassemble; where iced's NASM fixtures and reassembly disagree, reassembly decides, and the fixture comparison records the difference as a class.
+- **C4:** relocation gets per-statement storage before the 0.1 freeze, so each instruction is encoded once. It changes `Mapping` or the layout slots, which is cheapest while E1 is not frozen.
+
 ## Waiting on the user
 
 - Any macOS target.
-- **E1:** approval of the [naming proposal](API.md#naming-proposal-awaiting-approval), per group. Nothing is renamed until then.
-- **A4:** whether NASM listings print `{evex}` and `{vex}` as the Intel and GAS listings do, and put the rounding decorator last after GPR sources. Both change NASM output beyond iced's fixtures.
-- **C4:** whether to give relocation per-statement storage, an API change to `Mapping` or the layout slots, so each instruction is encoded once. Relocation from bytes still misses on three streams without it.
 - **E3:** `g++-aarch64-linux-gnu` (a download) for the AArch64 C++17 client, and an AArch64 Python or machine for the AArch64 wheel test.
 - **A1:** the LLVM MC test trees `llvm/test/MC/X86` and `llvm/test/MC/Disassembler/X86` at `a8d64261` (a download, not yet approved), which the XED inventory re-run reads. On rustbox the XED `65b44abb` sources, the gas i386 tests at `3e4ea664`, the Haruspex archives and the `llvmorg-21.1.0` sources are now present.
 - **Windows host:** a same-host Zydis run for C4 and C6 (the pinned 4.1.1 archives or the Zydis 5 checkout used on rustbox), the `x86_64-unknown-none` target for the x86-64 freestanding link, and re-measurement of every performance gate after the rustbox rounds (the sixth decode round, the fourth C4 round and the C5 printing round, which needs a `record+print` run).
