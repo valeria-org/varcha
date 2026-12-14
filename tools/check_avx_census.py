@@ -45,7 +45,10 @@ EXTRA = {
     "62f57f1868d3": "vcvttbf162ibs zmm2,zmm3",
     "62f57f186ad3": "vcvttbf162iubs zmm2,zmm3",
 }
-CANONICAL = {"62f57f1868d3": "62f57f4868d3", "62f57f186ad3": "62f57f486ad3"}
+# XED declares EVEX.b on these register forms with a fixed 512-bit length.
+# Intel 361050-004 ch. 12 gives the truncating BF16 conversions no SAE and
+# LLVM rejects them. Varcha keeps a structural, unavailable record.
+RESERVED = {"62f57f1868d3", "62f57f186ad3"}
 
 # LLVM's disassembler expectations disagree with XED and Intel 361050-004,
 # ch. 13. Check the precise upstream wording and the architectural result.
@@ -238,12 +241,24 @@ def check_positive(profile, ordinary, data, asm):
     require(ins.replay() == data, "exact replay")
     require(decode(ordinary, data + b"\x90") == replace(ins, profile=ordinary),
             "strict and default records differ")
-    expected = CANONICAL.get(data.hex(), data.hex())
-    require(ins.encode().hex() == expected, "canonical encoding")
+    require(ins.encode().hex() == data.hex(), "canonical encoding")
     if data.hex() in COPY:
         source, corrected = COPY[data.hex()]
         require(normalized(source, data) == normalized(asm, data), asm)
         asm = corrected
+    actual = ins.format()
+    require(normalized(actual, data) == normalized(asm, data), (actual, asm))
+    return ins
+
+
+def check_reserved(profile, ordinary, data, asm):
+    expect_error(Status.INVALID, decode, profile, data)
+    ins = decode(ordinary, data)
+    require(not ins.available and ins.len == ins.advance == len(data), "reserved EVEX.b record")
+    diagnostic = ins.x86_diagnostics()
+    require(diagnostic.invalid_operand and diagnostic.fault == X86Fault.INVALID_OPCODE, diagnostic)
+    require(ins.replay() == data, "exact replay")
+    expect_error(Status.PROFILE, ins.encode)
     actual = ins.format()
     require(normalized(actual, data) == normalized(asm, data), (actual, asm))
     return ins
@@ -302,16 +317,20 @@ def check_operands(pattern, data, ins):
             and not (effects.read | effects.set | effects.undefined_flags), effects)
 
 
-def check_profiles(pattern, gates, bits, minimal, data, original, profiles):
+def check_profiles(pattern, gates, bits, minimal, data, original, profiles, reserved=False):
+    # A reserved record is checked under the same profiles without strict
+    # decoding. It stays unavailable even with every required bit.
+    if reserved:
+        minimal = replace(minimal, options=0)
     expect_error(Status.TRUNCATED, decode, minimal, data[:-1])
     for names in gates[pattern.label]:
         enabled = sum(bits[name] for name in names)
         for omit in (None, *names):
             hi = enabled if omit is None else enabled & ~bits[omit]
             alt = decode(replace(minimal, extensions_hi=hi), data)
-            require(alt.available == (omit is None), (names, omit, alt.available))
+            require(alt.available == (omit is None and not reserved), (names, omit, alt.available))
             require((alt.code, alt.operands) == (original.code, original.operands), alt)
-            if omit is None:
+            if omit is None and not reserved:
                 require(alt.encode() == original.encode(), "minimal profile encoding")
             else:
                 expect_error(Status.PROFILE, alt.encode)
@@ -437,6 +456,16 @@ def check(args):
             pattern = candidates[0]
             require((mode, data) not in seen, "duplicate input")
             seen.add((mode, data))
+            if data.hex() in RESERVED:
+                ins = check_reserved(profile, ordinary, data, asm)
+                check_operands(pattern, data, ins)
+                require(pattern not in first, "reserved literal overlaps published coverage")
+                first[pattern] = src, mode, data.hex()
+                minimal = replace(profile, options=strict_bit, extensions=0, extensions_hi=0)
+                check_profiles(pattern, gates, bits, minimal, data, ins, profiles, reserved=True)
+                hits[pattern] += 1
+                controls["reserved b"] += 1
+                continue
             ins = check_positive(profile, ordinary, data, asm)
             check_operands(pattern, data, ins)
             info = x86_vector_info(ins)
@@ -463,7 +492,7 @@ def check(args):
         require(not matches(index, 64, data), ("negative matched XED", hx))
         expect_error(Status.INVALID, decode, replace(p, mode=64, options=p.options | strict_bit),
                      data)
-    require(controls == {"COPY": 44, "VEX": 80, "U=0": 8}, controls)
+    require(controls == {"COPY": 44, "VEX": 80, "U=0": 8, "reserved b": 2}, controls)
     require(changes == set(COPY), changes)
     missing = [pat.source for values in index.values() for pat in values if pat not in hits]
     require(not missing, ("uncovered XED patterns", missing))
@@ -483,7 +512,8 @@ def check(args):
         literals = sum(first[pat][0].startswith("literal/") for pat in subset)
         print(f"{group:15s} {total-literals:3}/{total:<3} {sum(hits[t] for t in subset):11}"
               f" {literals:8} {profiles[group, True]:7} {profiles[group, False]:8}")
-    print("925/925 XED patterns, 5920 published inputs + 14 supplemental literals")
+    print("925/925 XED patterns, 5920 published inputs + 14 supplemental literals,"
+          " 2 of them reserved EVEX.b records")
     print(f"{len(checked_forms)} typed catalog forms verified against the selected XED groups")
     other = extra_catalog(args, catalog, vector_choices)
     require(len(catalog) == 504 and checked_forms.isdisjoint(other)

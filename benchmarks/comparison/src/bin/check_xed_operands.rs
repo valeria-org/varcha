@@ -44,6 +44,27 @@ fn profile(mode: u32, name: &str) -> Profile {
     p
 }
 
+/// Reviewed reasons why a record that XED decodes is unavailable in Varcha.
+fn unavailable_category(
+    i: &varcha::Instruction<'_>,
+    form: &str,
+    bytes: &[u8],
+) -> Option<&'static str> {
+    let mode = i.profile.mode;
+    if form == "REP_MONTMUL" && address_bits(i.profile, i.modifiers) == 16 {
+        return Some("montmul-16bit-address");
+    }
+    if form == "RDPRU" && mode != 64 && i.mnemonic == "rmpquery" {
+        return Some("rmpquery-legacy-mode");
+    }
+    let evex = bytes.iter().position(|&b| b == 0x62)?;
+    let (p2, modrm) = (*bytes.get(evex + 3)?, *bytes.get(evex + 5)?);
+    if form.starts_with("VCVTTBF162I") && p2 & 0x10 != 0 && modrm >= 0xc0 {
+        return Some("reserved-bf16-sae");
+    }
+    None
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = args.get(1).expect("pass witnesses.tsv");
@@ -84,6 +105,30 @@ fn main() {
             f[c_code].parse::<u32>().unwrap(),
             "form ID changed: {line}"
         );
+        // XED decodes every witness. A Varcha record that is unavailable for
+        // execution must be one of the reviewed availability differences.
+        if !i.available {
+            match unavailable_category(&i, f[c_form], &bytes) {
+                Some(id) => {
+                    if !tally.0.contains_key(id) {
+                        let mut text = String::new();
+                        varcha::x86::format(&i, varcha::Syntax::Intel, &mut text).unwrap();
+                        examples.push(format!(
+                            "{id}|{mode}|{}|{}|{text}|{}",
+                            f[c_profile], f[c_input], f[c_intel]
+                        ));
+                    }
+                    tally.add(id, mode);
+                }
+                None => {
+                    let e = unexplained
+                        .entry(format!("unavailable {}", f[c_form]))
+                        .or_insert((0, String::new()));
+                    e.0 += 1;
+                    e.1 = format!("{mode} {}", f[c_input]);
+                }
+            }
+        }
         let v = varcha_text(&i);
         let parsed = parse(f[c_intel], Flavor::Xed);
         let mut x = parsed.clone().unwrap_or_default();

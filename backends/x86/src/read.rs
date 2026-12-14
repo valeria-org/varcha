@@ -618,6 +618,12 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
         }
         if map56::contains(op) {
             p.pp = map56::group(op, p.pp, p.w, register, mode);
+            if map56::reserved_sae(op, p.pp, p2, register) {
+                if profile.options & STRICT_ENCODING != 0 {
+                    return Err(Error::Invalid);
+                }
+                p.invalid_encoding = true;
+            }
             p.vector_size = map56::length(op, p.pp, p2, register, &mut p.mods)?;
             return Ok((p, op));
         }

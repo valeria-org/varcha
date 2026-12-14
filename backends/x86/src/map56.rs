@@ -77,6 +77,15 @@ fn exceptions(op: u16, g: u8) -> Exceptions {
     }
 }
 
+/// EVEX.b on the register form of VCVTTBF162IBS and VCVTTBF162IUBS. XED's
+/// pinned patterns admit it and fix the length at 512 bits, but Intel
+/// 361050-004 chapter 12 gives these conversions no rounding or SAE, and
+/// LLVM rejects it, as for VCVTBF162IBS. The reader keeps the structural
+/// ZMM record unavailable and strict decoding rejects it.
+pub(super) fn reserved_sae(op: u16, g: u8, p2: u8, register: bool) -> bool {
+    register && p2 & 0x10 != 0 && matches!(op, 0xe68 | 0xe6a) && g == 3
+}
+
 pub(super) fn length(op: u16, g: u8, p2: u8, register: bool, mods: &mut u64) -> Result<u8> {
     let ll = (p2 >> 5) & 3;
     if matches!(op, 0xe2e | 0xe2f) && g == 2 && ll != 0 {
@@ -85,7 +94,7 @@ pub(super) fn length(op: u16, g: u8, p2: u8, register: bool, mods: &mut u64) -> 
     if p2 & 0x10 != 0 {
         if register {
             // XED fixes the truncating BF16 register form at 512 bits
-            // for b=1 without exposing rounding or SAE.
+            // for b=1 without exposing rounding or SAE. See reserved_sae.
             if matches!(op, 0xe68 | 0xe6a) && g == 3 {
                 return Ok(64);
             }

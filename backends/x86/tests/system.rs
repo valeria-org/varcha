@@ -399,5 +399,22 @@ fn getsec_rejects_operand_size_prefix() {
             assert_eq!(encode(&plain, 0, &mut out), Ok(2));
             assert_eq!(out[..2], [0x0f, 0x37]);
         }
+        // Reproducers from fuzz/regressions/x86-*-diff_iced-getsec*: further
+        // segment and 67 prefixes and, in long mode, REX and REX.W (GETSECQ).
+        let mut cases = vec![
+            &[0x66, 0x65, 0x0f, 0x37][..],
+            &[0x26, 0x66, 0x26, 0x0f, 0x37],
+        ];
+        if mode == 64 {
+            cases.extend([&[0x66, 0x41, 0x0f, 0x37][..], &[0x66, 0x4a, 0x0f, 0x37]]);
+        }
+        for raw in cases {
+            let (i, _) = decode_fields(p, raw, 0, true).unwrap();
+            assert!(
+                i.mnemonic.starts_with("getsec") && !i.available,
+                "{raw:02x?}"
+            );
+            assert!(decode_fields(strict, raw, 0, true).is_err(), "{raw:02x?}");
+        }
     }
 }

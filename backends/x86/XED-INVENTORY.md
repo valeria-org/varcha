@@ -4,9 +4,9 @@ Every one of **24,277 mode and IFORM pairs** in the [pinned Intel XED kit](https
 
 | Machine mode | ICLASS labels | IFORMs | Strict IFORMs | XED table slots | Slots with an available match | Observations |
 |---|---:|---:|---:|---:|---:|---:|
-| Legacy 16 | 1,837 | 7,575 | 7,570 | 8,053 | 8,052 | 29,373 |
-| Legacy 32 | 1,837 | 7,575 | 7,570 | 8,053 | 8,052 | 34,692 |
-| Long 64 | 2,017 | 9,127 | 9,122 | 10,836 | 10,836 | 65,797 |
+| Legacy 16 | 1,837 | 7,575 | 7,570 | 8,053 | 8,050 | 29,373 |
+| Legacy 32 | 1,837 | 7,575 | 7,570 | 8,053 | 8,050 | 34,692 |
+| Long 64 | 2,017 | 9,127 | 9,122 | 10,836 | 10,834 | 65,797 |
 
 | IFORM breakdown | Legacy 16 | Legacy 32 | Long 64 |
 |---|---:|---:|---:|
@@ -62,7 +62,7 @@ The comparison starts at IP 4096 with the default x86 profile in the correspondi
 
 ### Register names and order
 
-Of the 129,853 matching observations, 91,011 display a general register or IP in at least one rendering. The checker compares their spelling and order together with the vector, MMX, tile, bounds and mask registers, including address registers. It finds **89,995** direct matches. The [assembler width policy](FORMAT.md#register-widths) accounts for 162 of these matches. The remaining 38,842 observations display no GPR or IP. This check compares text and leaves immediates, segment names, control registers and physical dependencies to separate tests.
+Of the 129,847 matching observations, 91,011 display a general register or IP in at least one rendering. The checker compares their spelling and order together with the vector, MMX, tile, bounds and mask registers, including address registers. It finds **89,995** direct matches. The [assembler width policy](FORMAT.md#register-widths) accounts for 162 of these matches. The remaining 38,836 observations display no GPR or IP. This check compares text and leaves immediates, segment names, control registers and physical dependencies to separate tests.
 
 The 1,016 differences have independent count assertions. A new difference outside these categories fails the check.
 
@@ -95,14 +95,17 @@ cargo run --frozen --release --manifest-path benchmarks/comparison/Cargo.toml --
 
 The client compared 213,046 registers and 80,181 memory operands with 77,995 bases, 43,286 indexes, 52,068 nonzero displacements, 79,453 sizes, 39,861 effective segments and 5,881 broadcasts. It also compared 18,991 immediates and targets, 16 far pointers, 53,821 writemasks, 14,686 zeroing bits, 3,246 rounding or SAE controls and 1,088 default flag values.
 
-Each remaining difference belongs to one of 21 categories in the [difference ledger](DIFFERENCES.psv). Six are listing conventions with the same meaning, for example the writemask that XED prints as a separate operand of a gather. Six concern implicit operands that one engine lists and the other omits. Nine are reviewed differences of operand model, such as the 16-bit selector register widths, MPX address width and reserved NOP fields. An observation can belong to more than one category. The client fails if a category's count differs from the ledger or if any difference is left unexplained. The [ledger test](tests/differences.rs) decodes every example offline.
+Each remaining difference belongs to one of 21 categories in the [difference ledger](DIFFERENCES.psv). Six are listing conventions with the same meaning, for example the writemask that XED prints as a separate operand of a gather. Six concern implicit operands that one engine lists and the other omits. Nine are reviewed differences of operand model, such as the 16-bit selector register widths, MPX address width and reserved NOP fields. An observation can belong to more than one category. The client also requires every Varcha record that is unavailable for execution to fall in one of three availability categories: MONTMUL with 16-bit addressing (4 observations), RMPQUERY in the legacy modes (2) and EVEX.b on the truncating BF16 register forms (6). It fails if a category's count differs from the ledger or if any difference is left unexplained. The [ledger test](tests/differences.rs) decodes every example offline.
 
 ## Outcomes and differences
 
-* **129,853** observations agree on normalized identity and are available. All retain their full input span for replay, and fresh numeric construction produces identical bytes to checked encoding. Of these, 99,270 encode byte-for-byte and 30,583 canonicalize. Preserving explicit NOP widths and placing 67 before the MOVUPD selector affects [ten witnesses](ENCODER.md), seven of which now match their inputs exactly. Changed encodings must re-decode to the same Varcha code, modifiers, mnemonic, operands, effects and flow and remain stable on re-encoding. For PC-relative memory the absolute target controls equality. Of these matching observations, 129,800 also pass strict validation. Strict mode rejects 24 reserved 0F 0D hints in groups 3 through 7 and 29 nonzero-group 0F 1F NOPs. The latter share IFORMs with ordinary group-zero NOPs.
+* **129,847** observations agree on normalized identity and are available. All retain their full input span for replay, and fresh numeric construction produces identical bytes to checked encoding. Of these, 99,270 encode byte-for-byte and 30,577 canonicalize. Preserving explicit NOP widths and placing 67 before the MOVUPD selector affects [ten witnesses](ENCODER.md), seven of which now match their inputs exactly. Changed encodings must re-decode to the same Varcha code, modifiers, mnemonic, operands, effects and flow and remain stable on re-encoding. For PC-relative memory the absolute target controls equality. Of these matching observations, 129,794 also pass strict validation. Strict mode rejects 24 reserved 0F 0D hints in groups 3 through 7 and 29 nonzero-group 0F 1F NOPs. The latter share IFORMs with ordinary group-zero NOPs.
 * **Four** [MONTMUL](VENDOR.md) examples use 16-bit addressing. They cover slot 2058 in both legacy modes. Varcha exposes a structural instruction with replay, refuses checked emission and rejects it in strict mode. The same IFORM has an available witness using 32-bit addressing in each mode.
 * **Four** observations of F3 0F 01 FD, including a redundant REX example, map to RDPRU in XED. Varcha follows the [AMD RMPQUERY assignment](https://www.scs.stanford.edu/~zyedidia/docs/x86/amd-manual-v3.pdf#page=482), decoding two in long mode and preserving two legacy examples as unavailable with an invalid-mode fault. Strict decoding rejects the legacy pair. Plain RDPRU is covered in all three modes.
-* **One** older no-pause interpretation of F3 47 90 is a NOP in XED. Varcha preserves REX.B as XCHG R8D, EAX on this profile. Both engines have a PAUSE interpretation under modern profiles. None of these nine differences supplies a positive IFORM match.
+* **One** older no-pause interpretation of F3 47 90 is a NOP in XED. Varcha preserves REX.B as XCHG R8D, EAX on this profile. Both engines have a PAUSE interpretation under modern profiles.
+* **Six** observations set EVEX.b on the register form of VCVTTBF162IBS or VCVTTBF162IUBS, one of each in every mode. XED's pattern admits them with a fixed 512-bit length. Intel gives these conversions no SAE and LLVM rejects them, so Varcha keeps unavailable structural records and strict decoding rejects them. The same IFORMs have available witnesses without EVEX.b.
+
+None of these fifteen differences supplies a positive IFORM match. The [operand client](#operand-level-comparison) checks the unavailable records against three reviewed availability categories of the [ledger](DIFFERENCES.psv).
 
 XED re-decodes canonical bytes under the original chip selection. For **24,270** mode and IFORM pairs a canonical witness preserves the exact XED IFORM. Four long-mode [(V)PCMPISTRI](https://www.felixcloutier.com/x86/pcmpistri) pairs normalize W to zero, with the same XED mnemonic and operands. Three 16-bit [MPX register checks](MPX.md) omit 67, which the Intel SDM volume 1 appendix E says register forms ignore. XED requires that prefix for these register checks. The checker records both outcomes explicitly. Other spelling changes are limited to redundant size prefixes, 32 legacy VPERMIL2 raw immediates with an ignored high register bit, and 21 MPX overrides for which Varcha preserves the architectural 64-bit address. Original replay is independently checked in each case.
 
