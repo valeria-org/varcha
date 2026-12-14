@@ -38,6 +38,41 @@ A [shared regression matrix](../consumers/examples/parity.psv) covers 507 cases 
 
 **ABI 5 requires matching native clients and wheels.** Rebuild and reinstall when upgrading from ABI 1–4. Removing the WIP exports changes the interface. The 40-byte profile still carries `options`, `extensions`, `extensions_hi` and `extensions_2`.
 
+### GNU/Linux packages on rustbox
+
+On 14 December 2026 the [Linux packages](../cmake/LINUX.md) were rebuilt on rustbox at `5dd9fa2` plus the packaging changes described here. The host runs Ubuntu 26.04 on x86-64 (Linux 7.0, Intel Core Ultra 7 265, glibc 2.43) with rustc and Cargo 1.100.1, GCC 15.2, GNU ld 2.46, `aarch64-linux-gnu-gcc` 15.2 with the Ubuntu arm64 glibc 2.43 cross libraries, CMake 4.2.3, Ninja 1.13.2, Python 3.14.4 and QEMU 10.2.1 in user mode. The commands below ran on the efficiency cores. Both Cargo builds used `--frozen` and `CARGO_INCREMENTAL=0`, without rustflags from Cargo configuration files.
+
+| Command | Result |
+|---|---|
+| `python3 -B tools/package_linux.py` | Pass. The x86-64 shared C and static C++17 clients passed. The wheel, installed into an isolated environment, passed 433 Python tests. The ABI check covered 301 functions, 119 records and 919 fields. The stream comparison checked 34,854 instructions across 28 configurations |
+| `python3 -I -B tools/package_linux.py --check dist/linux` | Pass, with the same results from the copied artifacts |
+| `python3 -B tools/package_linux.py --cross-gnu` | Pass for what the host can run. The AArch64 SDK and wheel were cross-built. The C example, linked once to the shared and once to the static library, passed under `qemu-aarch64 -L /usr/aarch64-linux-gnu` |
+| `python3 -I -B tools/check_linux_packages.py` | Pass. Each SDK rejected all 21 negative controls |
+
+| Artifact | Bytes | SHA-256 |
+|---|---|---|
+| `dist/linux/varcha-0.1.0-x64-linux-gnu.zip` | 10,200,143 | `aacda4443b9eb801f400d4dd8b16b87669f15f08d9a044682dadaf6377d8c2c1` |
+| `dist/linux/varcha-0.1.0-py3-none-linux_x86_64.whl` | 1,593,426 | `0bb1317a15a86751e35e56c3065c68c5be0caa73c0308c6a36e6f896f7da609a` |
+| `dist/linux-arm64/varcha-0.1.0-arm64-linux-gnu.zip` | 10,014,015 | `8745ee5edbcc45d711d323a6728351164854f809e1aed638aa2a44b3264c175b` |
+| `dist/linux-arm64/varcha-0.1.0-py3-none-linux_aarch64.whl` | 1,577,806 | `974891940cce89906ec77d3a72137ca19fbf141c663d78997f9ba6fe1c1009d8` |
+
+Three problems were fixed before these results.
+
+- The package check omitted `LICENSE`, which CMake has installed in the SDK since the license was added. Every Linux build stopped at "unexpected SDK contents".
+- Ubuntu's Python has no `ensurepip` without `python3-venv`. The script now creates the environment without pip and installs the wheel with the interpreter's own pip through `pip --python`.
+- The user Cargo configuration on this host enables incremental builds, wraps rustc with sccache and links x86-64 through clang and mold. Incremental release builds slow the decoder. The mold link also made the x86-64 library require `GLIBC_2.39`. The script now sets `CARGO_INCREMENTAL=0` and ignores configuration rustflags unless `RUSTFLAGS` is set. The configured clang linker driver still applies.
+
+Both shared libraries depend only on `libc.so.6` and `libgcc_s.so.1`, plus the loader on x86-64. Their newest required glibc version is 2.34. The script now checks the dependencies and reports that version. The AArch64 `libvarcha.so` is an AArch64 ELF64 shared object. All 493 members of `libvarcha.a` are AArch64 relocatable objects. The cross-configured C consumer found the extracted SDK through `find_package(Varcha CONFIG REQUIRED)`. Under QEMU each AArch64 C executable checked 507 parity rows and 512 profile bit positions. With `LD_DEBUG=libs`, the shared client loaded `libvarcha.so` from the extracted SDK. The AArch64 wheel carries the `py3-none-linux_aarch64` tag, a valid `RECORD`, no Python dependencies and the SDK's library. Its binding sources match the checkout.
+
+The freestanding consumer, built as in `tools/verify.py` with an empty Cargo home, linked for both bare-metal targets with `CARGO_INCREMENTAL=0`: 1,841,560 bytes for `aarch64-unknown-none` and 1,712,184 bytes for `x86_64-unknown-none`. `tools/verify.py` does not override the host's incremental setting. With it, the images measured 1,945,392 and 1,812,880 bytes.
+
+Still to run:
+
+- The AArch64 C++17 client. The host has `aarch64-linux-gnu-gcc` but not `aarch64-linux-gnu-g++` or the arm64 libstdc++ headers, so `--cross-gnu` built only the C example. Installing `g++-aarch64-linux-gnu` (a download) lets it build and run the shipped examples project.
+- The AArch64 wheel at run time. Installing it, the Python tests, the ABI check and the stream comparison need Python on AArch64. Run `python3 -I tools/package_linux.py --check dist/linux-arm64` on an AArch64 GNU/Linux machine. That also runs both clients natively.
+- A run on a glibc older than 2.43. The libraries require 2.34, but no older runtime was tested.
+- The Windows SDK and wheel, on the Windows machine.
+
 ## Release work recorded by the earlier run
 
 1. **Inventory and correctness.** Pin an independent form inventory for each promised profile and fill in valid, invalid, unavailable and incomplete cases. Preserve reviewed ID mappings across releases. Broaden differential checks, including independent assembly and invalid inputs. Resolve known differences explicitly.

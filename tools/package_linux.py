@@ -3,6 +3,7 @@ import argparse
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 import hashlib
+import importlib.util
 import os
 from pathlib import Path
 import platform
@@ -21,7 +22,7 @@ VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8-sig"))["
 EVIDENCE = ("coverage/x86-9600kf.md", "coverage/x86-9600kf.csv", "coverage/x86-ultra7-265.md",
             "coverage/x86-ultra7-265.csv", "backends/x86/FLAGS.md",
             "tools/check_flags.rs", "backends/x86/tests/observations.rs")
-SDK_FILES = (*EVIDENCE, "README.md", "lib/libvarcha.so", "lib/libvarcha.a",
+SDK_FILES = (*EVIDENCE, "README.md", "LICENSE", "lib/libvarcha.so", "lib/libvarcha.a",
              "lib/cmake/Varcha/VarchaConfig.cmake", "include/varcha.h", "include/varcha.hpp",
              "examples/client.c", "examples/client.cpp", "examples/CMakeLists.txt",
              "examples/parity.h", "examples/parity.psv", "examples/profile-bits.csv")
@@ -33,6 +34,7 @@ class LinuxTarget:
     label: str
     machine: int
     folder: str
+    loader: str
 
     @property
     def triple(self):
@@ -56,9 +58,12 @@ class LinuxTarget:
 
 
 TARGETS = {
-    "x86_64": LinuxTarget("x86_64", "x64", 62, "linux"),
-    "aarch64": LinuxTarget("aarch64", "arm64", 183, "linux-arm64"),
+    "x86_64": LinuxTarget("x86_64", "x64", 62, "linux", "ld-linux-x86-64.so.2"),
+    "aarch64": LinuxTarget("aarch64", "arm64", 183, "linux-arm64", "ld-linux-aarch64.so.1"),
 }
+# glibc and the GCC unwinder. CMake lists the same libraries for the static archive.
+RUNTIME = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libutil.so.1",
+           "libgcc_s.so.1"}
 
 
 def require(ok, reason):
@@ -75,6 +80,41 @@ def elf(cfg, data, kind, name):
     require(data[:6] == b"\x7fELF\x02\x01" and len(data) >= 64, f"{name} must be 64-bit little-endian ELF")
     obj, machine = struct.unpack_from("<HH", data, 16)
     require(machine == cfg.machine and obj in kind, f"wrong ELF target in {name}")
+
+
+def dynamic(cfg, data):
+    """Return the libraries and the newest glibc version that the loader requires."""
+    shoff, = struct.unpack_from("<Q", data, 40)
+    size, count = struct.unpack_from("<HH", data, 58)
+    sections = [struct.unpack_from("<IIQQQQII", data, shoff + i * size) for i in range(count)]
+
+    def string(link, offset):
+        start = sections[link][4] + offset
+        return data[start:data.index(b"\0", start)].decode("ascii")
+
+    needed, glibc = [], ()
+    for _, kind, _, _, offset, length, link, _ in sections:
+        if kind == 6:  # SHT_DYNAMIC
+            needed += [string(link, value) for tag, value in
+                       struct.iter_unpack("<qQ", data[offset:offset + length]) if tag == 1]
+        elif kind == 0x6FFFFFFE:  # SHT_GNU_verneed
+            entry = offset
+            while True:
+                _, versions, _, aux, following = struct.unpack_from("<HHIII", data, entry)
+                for _ in range(versions):
+                    _, flags, _, name, step = struct.unpack_from("<IHHII", data, entry + aux)
+                    version = string(link, name)
+                    # A version used only by weak references does not prevent loading.
+                    if version.startswith("GLIBC_2.") and not flags & 2:
+                        glibc = max(glibc, tuple(int(part) for part in version[6:].split(".")))
+                    aux += step
+                if not following:
+                    break
+                entry += following
+    unexpected = sorted(set(needed) - RUNTIME - {cfg.loader})
+    require(not unexpected and "libc.so.6" in needed,
+            f"unexpected dynamic dependency {', '.join(unexpected) or 'set without libc.so.6'}")
+    return needed, ".".join(map(str, glibc))
 
 
 def static_archive(cfg, data):
@@ -108,6 +148,7 @@ def inspect(cfg, directory, base):
     prefix = base / "consumer" / cfg.sdk
     lib = (prefix / "lib/libvarcha.so").read_bytes()
     elf(cfg, lib, (3,), "libvarcha.so")
+    dynamic(cfg, lib)
     static_archive(cfg, (prefix / "lib/libvarcha.a").read_bytes())
     with zipfile.ZipFile(directory / cfg.wheel) as wheel:
         require(len(wheel.namelist()) == len(set(wheel.namelist())), "duplicate wheel file")
@@ -169,6 +210,31 @@ set(CMAKE_CXX_COMPILER "{zig.as_posix()}" c++ -target {target})
     return [f"-DCMAKE_TOOLCHAIN_FILE={toolchain}"]
 
 
+def gnu_tools(cfg, base, env):
+    """Use ARCH-linux-gnu-gcc and g++. Run the clients under qemu-ARCH when installed."""
+    gcc, gxx = (shutil.which(f"{cfg.arch}-linux-gnu-{name}") for name in ("gcc", "g++"))
+    require(gcc, f"--cross-gnu requires {cfg.arch}-linux-gnu-gcc")
+    env.setdefault(f"CARGO_TARGET_{cfg.triple.upper().replace('-', '_')}_LINKER", gcc)
+    emulator = []
+    if cfg.arch != platform.machine():
+        qemu = shutil.which(f"qemu-{cfg.arch}")
+        # Debian and Ubuntu install the target loader and libraries here.
+        root = Path(env.get("QEMU_LD_PREFIX") or f"/usr/{cfg.arch}-linux-gnu")
+        if qemu and (root / "lib" / cfg.loader).is_file():
+            emulator = [qemu, "-L", root]
+    toolchain = base / "linux.cmake"
+    command = " ".join(f'"{Path(part).as_posix()}"' for part in emulator)
+    toolchain.write_text(f"""
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR {cfg.arch})
+set(CMAKE_C_COMPILER "{gcc}")
+{f'set(CMAKE_CXX_COMPILER "{gxx}")' if gxx else ""}
+{f"set(CMAKE_CROSSCOMPILING_EMULATOR {command})" if emulator else ""}
+""", encoding="utf-8")
+    execute = bool(emulator) or cfg.arch == platform.machine()
+    return [f"-DCMAKE_TOOLCHAIN_FILE={toolchain}"], execute, bool(gxx)
+
+
 def build(cfg, base, run):
     run("cargo", "build", "--frozen", "--release", "-p", "varcha-c", "--target", cfg.triple,
         "--target-dir", ROOT / "target")
@@ -197,21 +263,47 @@ def build(cfg, base, run):
     prefix.rename(base / "original")
 
 
-def clients(cfg, prefix, base, run, toolchain):
+def clients(cfg, prefix, base, run, toolchain, execute, cxx=True):
     build = base / "clients"
-    run("cmake", "-S", prefix / "examples", "-B", build, "-G", "Ninja",
+    source = prefix / "examples"
+    names = ("c_client", "cpp_client")
+    if not cxx:
+        # Without a C++ cross compiler, link the C example to both libraries.
+        source = base / "c-clients"
+        source.mkdir()
+        examples = (prefix / "examples").as_posix()
+        (source / "CMakeLists.txt").write_text(f"""cmake_minimum_required(VERSION 3.20)
+project(VarchaCConsumer LANGUAGES C)
+find_package(Varcha CONFIG REQUIRED)
+enable_testing()
+foreach(library IN ITEMS varcha static)
+  add_executable(c_${{library}} "{examples}/client.c")
+  target_link_libraries(c_${{library}} PRIVATE Varcha::${{library}})
+  add_test(NAME ${{library}}_c COMMAND c_${{library}} "{examples}/parity.psv" "{examples}/profile-bits.csv")
+endforeach()
+""", encoding="utf-8")
+        names = ("c_varcha", "c_static")
+    run("cmake", "-S", source, "-B", build, "-G", "Ninja",
         f"-DVarcha_DIR={prefix / 'lib/cmake/Varcha'}", *toolchain, cwd=base)
     run("cmake", "--build", build, cwd=base)
-    for client in ("c_client", "cpp_client"):
+    for client in names:
         elf(cfg, (build / client).read_bytes(), (2, 3), client)
-    if not toolchain:
+    if execute:
+        # A cross toolchain file supplies CMAKE_CROSSCOMPILING_EMULATOR.
         run("ctest", "--test-dir", build, "--output-on-failure", cwd=base)
 
 
 def python_consumer(cfg, directory, base, prefix, run):
-    run(sys.executable, "-I", "-m", "venv", base / "venv", cwd=base)
     py = base / "venv/bin/python"
-    run(py, "-I", "-m", "pip", "install", "--no-index", "--no-deps", directory / cfg.wheel, cwd=base)
+    if importlib.util.find_spec("ensurepip"):
+        run(sys.executable, "-I", "-m", "venv", base / "venv", cwd=base)
+        pip = (py, "-I", "-m", "pip")
+    else:
+        # Debian and Ubuntu ship ensurepip separately in python3-venv. Install
+        # into an environment without pip using this interpreter's pip 22.3+.
+        run(sys.executable, "-I", "-m", "venv", "--without-pip", base / "venv", cwd=base)
+        pip = (sys.executable, "-E", "-P", "-m", "pip", "--python", py)
+    run(*pip, "install", "--no-index", "--no-deps", directory / cfg.wheel, cwd=base)
     run(py, "-I", "-c", """import sys
 from pathlib import Path
 from varcha import _abi
@@ -227,23 +319,39 @@ print('Installed ABI', _abi.lib().va_version())""", cwd=base)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=TARGETS,
-                        help="Linux host CPU for the SDK and wheel. Defaults to native or x86_64 with --zig.")
+                        help="Linux CPU for the SDK and wheel. Defaults to native, x86_64 with --zig"
+                             " or the other supported CPU with --cross-gnu.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--zig", type=Path, help="cross-link with this Zig executable, then check on Linux separately")
+    mode.add_argument("--cross-gnu", action="store_true",
+                      help="cross-build with ARCH-linux-gnu-gcc and g++ on GNU/Linux, then run the C and C++17"
+                           " clients under qemu-ARCH if installed")
     mode.add_argument("--check", type=Path, help="test an existing SDK and wheel directory on Linux without Cargo")
     args = parser.parse_args()
-    arch = args.arch or ("x86_64" if args.zig else platform.machine())
+    host = platform.machine()
+    if args.arch or args.zig:
+        arch = args.arch or "x86_64"
+    else:
+        arch = {"x86_64": "aarch64", "aarch64": "x86_64"}.get(host) if args.cross_gnu else host
     if arch not in TARGETS:
-        parser.error("run on GNU/Linux x86_64 or aarch64, or cross-link with --zig")
+        parser.error("run on GNU/Linux x86_64 or aarch64, or select --arch with --cross-gnu or --zig")
     cfg = TARGETS[arch]
-    if not args.zig:
-        require(sys.platform == "linux" and platform.machine() == cfg.arch and
+    if args.cross_gnu:
+        require(sys.platform == "linux" and os.confstr("CS_GNU_LIBC_VERSION"), "--cross-gnu runs on GNU/Linux")
+    elif not args.zig:
+        require(sys.platform == "linux" and host == cfg.arch and
                 sysconfig.get_platform() == f"linux-{cfg.arch}" and os.confstr("CS_GNU_LIBC_VERSION"),
-                f"run on GNU/Linux {cfg.arch} or supply --zig for cross-link checks")
+                f"run on GNU/Linux {cfg.arch} or supply --cross-gnu or --zig for cross builds")
     env = os.environ.copy()
     for key in ("VARCHA_LIBRARY", "PYTHONPATH", "PYTHONHOME", "CARGO_TARGET_DIR",
                 "LD_LIBRARY_PATH", "CMAKE_PREFIX_PATH", "Varcha_DIR"):
         env.pop(key, None)
+    # Keep rustflags from Cargo configuration files, such as a local linker or
+    # target CPU, out of release libraries. RUSTFLAGS still applies when set.
+    env.setdefault("RUSTFLAGS", "")
+    # Incremental compilation, even when a configuration file enables it for
+    # release builds, splits code generation and slows the shipped decoder.
+    env["CARGO_INCREMENTAL"] = "0"
 
     def run(*cmd, cwd=ROOT):
         print("+", *cmd, flush=True)
@@ -254,14 +362,20 @@ def main():
         parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="varcha-linux-", dir=parent) as tmp:
         base = Path(tmp)
-        toolchain = cross_tools(cfg, args.zig.resolve(strict=True), base, env) if args.zig else []
+        toolchain, execute, cxx = [], True, True
+        if args.zig:
+            toolchain, execute = cross_tools(cfg, args.zig.resolve(strict=True), base, env), False
+        elif args.cross_gnu:
+            toolchain, execute, cxx = gnu_tools(cfg, base, env)
         if not args.check:
             build(cfg, base, run)
             run(sys.executable, "-I", "-B", ROOT / "tools/check_package_docs.py",
                 "--bindings", base / cfg.archive, base / cfg.wheel, cwd=base)
         source = args.check.resolve(strict=True) if args.check else base
         prefix = inspect(cfg, source, base)
-        clients(cfg, prefix, base, run, toolchain)
+        needed, glibc = dynamic(cfg, (prefix / "lib/libvarcha.so").read_bytes())
+        print(f"libvarcha.so for {cfg.arch} needs {', '.join(needed)}, glibc {glibc} or newer", flush=True)
+        clients(cfg, prefix, base, run, toolchain, execute, cxx)
         if not toolchain:
             python_consumer(cfg, source, base, prefix, run)
         if not args.check:
@@ -271,8 +385,11 @@ def main():
                 shutil.copyfile(source / name, dist / name)
         print(checksums(cfg, source), end="")
         if toolchain:
-            print("Cross-link checks passed. Run python3 tools/package_linux.py"
-                  f" --check dist/{cfg.folder} on GNU/Linux {cfg.arch}.")
+            if not cxx:
+                print(f"The C++17 client was not built. {cfg.arch}-linux-gnu-g++ is missing.")
+            print("Cross-built clients passed." if execute else "Cross-link checks passed.",
+                  f"Test the wheel with python3 tools/package_linux.py --check dist/{cfg.folder}"
+                  f" on GNU/Linux {cfg.arch}.")
         else:
             print("Linux SDK and installed wheel tests passed.")
 
