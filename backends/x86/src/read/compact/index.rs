@@ -566,8 +566,11 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     let os = OS;
     let mut at = usize::from(os);
     let b = if os { w.next(at)? } else { first };
-    let rex = if b & 0xf0 == 0x40 { b } else { 0 };
-    at += usize::from(rex != 0);
+    // The opcode's position follows the REX test itself, not the REX
+    // value: the next instruction waits on this chain.
+    let is_rex = b & 0xf0 == 0x40;
+    let rex = if is_rex { b } else { 0 };
+    at += usize::from(is_rex);
     let primary = w.next(at)?;
     let raw = if primary == 0x0f {
         if os {
