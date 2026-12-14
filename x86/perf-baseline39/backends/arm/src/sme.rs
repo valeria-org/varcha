@@ -1,0 +1,603 @@
+//! Scalable Matrix Extension. An instruction profile describes the available
+//! encodings. Streaming mode and ZA are runtime properties of the executing
+//! thread. Use [info] and [Info::transition] to reason about them separately.
+use super::*;
+use Operand::Signed;
+mod array;
+mod fields;
+mod lookup;
+mod matrix;
+pub mod outer;
+#[cfg(feature = "format")]
+mod text;
+mod vector;
+use fields::{Arg, Arg::*, Field};
+#[cfg(feature = "format")]
+pub(super) use text::render;
+
+/// Whole matrix storage. Numbered tile IDs are distinct from this ID.
+pub const ZA: u16 = 688;
+/// SME2 512-bit lookup table register.
+pub const ZT0: u16 = 689;
+/// SVCR.SM, the streaming-mode bit.
+pub const SM: u8 = 1;
+/// SVCR.ZA, the matrix-enable bit.
+pub const ZA_ENABLED: u8 = 2;
+const BOTH: u8 = SM | ZA_ENABLED;
+const FIRST_TILE: u16 = 672;
+
+/// The form determines the element view and limits the usable tile numbers.
+pub fn tile(index: u8) -> Result<Operand<'static>> {
+    if index >= 16 {
+        return Err(Error::Operand);
+    }
+    Ok(Reg(FIRST_TILE + u16::from(index)))
+}
+
+pub fn tile_index(id: u16) -> Option<u8> {
+    (FIRST_TILE..ZA)
+        .contains(&id)
+        .then(|| (id - FIRST_TILE) as u8)
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Orientation {
+    #[default]
+    None,
+    Horizontal,
+    Vertical,
+}
+
+/// Register effects describe the operands of the current form. Conditional
+/// register resets on a change of state are reported by [Info::transition].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    /// Minimum profile options for this form. SME2 satisfies SME and
+    /// SME_B16B16 satisfies SVE_B16B16.
+    pub feature: u64,
+    /// Additional requirements in Profile::extensions. SME_F8F16 also
+    /// satisfies SME_F8F32. SME2P3 implies SME2P2 and SME2P2 implies
+    /// SME2P1. None of these enables the SME2 option on its own.
+    pub extensions: u64,
+    pub element_bits: [u16; 5],
+    /// Count of consecutive or strided Z registers at each operand.
+    pub registers: [u8; 5],
+    pub stride: [u8; 5],
+    pub vector_read: u32,
+    pub vector_written: u32,
+    /// Bit 31 represents SP. The zero register has no backing bit.
+    pub gpr_read: u32,
+    pub gpr_written: u32,
+    /// PN8 through PN15 alias the corresponding P registers.
+    pub predicate_read: u16,
+    pub predicate_written: u16,
+    /// One bit per alias tile ZA0.Q through ZA15.Q. Access to an
+    /// unknown slice may touch any part of the indicated tiles.
+    pub za_read: u16,
+    pub za_written: u16,
+    pub zt0_read: bool,
+    pub zt0_written: bool,
+    /// Required SVCR bits, checked separately from profile availability.
+    pub state_required: u8,
+    /// Bits assigned by an immediate SMSTART or SMSTOP.
+    pub state_written: u8,
+    pub state_value: u8,
+    pub orientation: Orientation,
+    /// Element view of the tile or array, zero if untyped.
+    pub za_bits: u16,
+    /// Number of slices in the explicit index range, per group.
+    pub za_slices: u8,
+    /// Explicit VGx2 or VGx4 grouping of an array operand. Otherwise zero.
+    pub vgx: u8,
+    /// Transfer element size. Zero for untyped scalable rows, 512 for ZT0.
+    pub memory_bits: u16,
+    pub memory_vectors: u8,
+    /// The memory displacement is a multiplier of SVL in bytes.
+    pub scaled: bool,
+    pub non_temporal: bool,
+}
+
+/// Effects of a successful transition under a supplied incoming SVCR.
+/// A change of SM zeroes Z, P and FFR and resets FP status. Enabling ZA zeroes matrix state,
+/// disabling it leaves that state arbitrary. ZT0 participates on SME2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Transition {
+    pub state: u8,
+    pub reset_sve: bool,
+    pub zero_za: bool,
+    pub invalidate_za: bool,
+}
+impl Info {
+    /// Minimum streaming vector length for these operand shapes. In
+    /// particular, a four-slice doubleword tile move needs at least 256
+    /// bits. SVL is independent of the static profile and SVCR bits.
+    pub fn minimum_svl(self) -> u16 {
+        if self.orientation != Orientation::None && self.za_bits == 64 && self.za_slices == 4 {
+            256
+        } else {
+            128
+        }
+    }
+
+    /// Check the two modeled SVCR bits. Privilege, access traps, exceptions,
+    /// data-dependent writes to SVCR and control flow are outside this helper.
+    pub fn transition(self, incoming: u8) -> Result<Transition> {
+        if incoming & !BOTH != 0 || incoming & self.state_required != self.state_required {
+            return Err(Error::Context);
+        }
+        let state = (incoming & !self.state_written) | self.state_value;
+        let changed = incoming ^ state;
+        Ok(Transition {
+            state,
+            reset_sve: changed & SM != 0,
+            zero_za: changed & state & ZA_ENABLED != 0,
+            invalidate_za: changed & incoming & ZA_ENABLED != 0,
+        })
+    }
+    /// An instruction with an active SVE2.1 path can also use ordinary
+    /// vector lengths, including non-power-of-two multiples of 128 bits.
+    pub fn accepts_length(self, bits: u16) -> bool {
+        (128..=2048).contains(&bits)
+            && if self.feature == SVE2 {
+                bits.is_multiple_of(128)
+            } else {
+                bits.is_power_of_two()
+            }
+    }
+    fn length_bytes(self, bits: u16) -> Option<u32> {
+        self.accepts_length(bits).then_some(u32::from(bits) / 8)
+    }
+    /// Maximum contiguous footprint in bytes before predicate filtering.
+    /// ZT0 has fixed size. Scalable forms require a supported SVL in bits.
+    pub fn transfer_bytes(self, svl_bits: u16) -> Option<u32> {
+        if self.memory_bits == 512 {
+            return Some(64);
+        }
+        if self.memory_vectors == 0 {
+            return None;
+        }
+        Some(self.length_bytes(svl_bits)? * u32::from(self.memory_vectors))
+    }
+    pub fn byte_offset(self, svl_bits: u16, multiplier: i64) -> Option<i64> {
+        if !self.scaled {
+            return None;
+        }
+        multiplier.checked_mul(i64::from(self.length_bytes(svl_bits)?))
+    }
+}
+
+/// A fixed encoding with variable operands cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Op(u32);
+impl Op {
+    pub const fn from_code(code: u32) -> Self {
+        Self(code)
+    }
+    pub const fn code(self) -> u32 {
+        self.0
+    }
+    pub const SMSTART: Self = Self(0xd503_417f);
+    pub const SMSTOP: Self = Self(0xd503_407f);
+    pub const ZERO: Self = Self(0xc008_0000);
+    pub const ZERO_ZT0: Self = Self(0xc048_0001);
+    pub const ADDSVL: Self = Self(0x0420_5800);
+    pub const ADDSPL: Self = Self(0x0460_5800);
+    pub const RDSVL: Self = Self(0x04bf_5800);
+    fn form(self) -> Option<Form> {
+        let f = recipe(self.0)?;
+        (self.0 & f.mask() == 0).then_some(f)
+    }
+    pub fn of(i: &Instruction<'_>) -> Option<Self> {
+        Self::instruction_form(i)?;
+        Some(Self(i.code))
+    }
+    fn instruction_form(i: &Instruction<'_>) -> Option<Form> {
+        if i.profile.target != Target::Arm || i.profile.mode != 64 || i.modifiers & MATRIX == 0 {
+            return None;
+        }
+        Self(i.code).form()
+    }
+}
+
+/// Construct from explicit operands. A tile slice uses three operands
+/// (tile, W register, first index). Array arithmetic uses an implicit ZA,
+/// then W register, first index, source registers and an optional lane.
+#[cfg(feature = "asm")]
+pub fn assemble(
+    p: Profile,
+    ip: u64,
+    op: Op,
+    operands: &[Operand<'_>],
+) -> Result<Instruction<'static>> {
+    validate(p, ip)?;
+    if p.mode != 64 {
+        return Err(Error::Profile);
+    }
+    if operands.len() > 5 || operands.contains(&Operand::None) {
+        return Err(Error::Operand);
+    }
+    let mut i = Instruction::new(p, ip, &[], op.0, "");
+    i.operands[..operands.len()].copy_from_slice(operands);
+    i.modifiers = op.form().ok_or(Error::Unsupported)?.modifiers();
+    let w = encode(&i)?;
+    let mut built = Instruction::new(p, ip, &[], 0, "");
+    decode(&mut built, w)?;
+    if i.code != built.code || i.operands != built.operands || i.modifiers != built.modifiers {
+        return Err(Error::Operand);
+    }
+    built.advance = 4;
+    Ok(built)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Simple,
+    State(bool),
+    Zero,
+    Tile,
+    Slice {
+        vertical: bool,
+        count: u8,
+    },
+    Row,
+    MoveTable,
+    MoveTableVector,
+    Lookup,
+    SelectPredicate,
+    Array {
+        at: u8,
+        size: u8,
+        count: u8,
+        vgx: u8,
+        read: bool,
+        write: bool,
+    },
+}
+#[derive(Clone, Copy)]
+struct Form {
+    name: &'static str,
+    feature: u64,
+    extensions: u64,
+    args: [Arg; 5],
+    reads: u8,
+    writes: u8,
+    kind: Kind,
+    state: u8,
+    shared_sve2p1: bool,
+}
+fn form(name: &'static str, feature: u64, args: [Arg; 5], reads: u8, writes: u8) -> Form {
+    Form {
+        name,
+        feature,
+        extensions: 0,
+        args,
+        reads,
+        writes,
+        kind: Kind::Simple,
+        state: SM,
+        shared_sve2p1: false,
+    }
+}
+impl Form {
+    fn requiring(mut self, extensions: u64) -> Self {
+        self.extensions = extensions;
+        self
+    }
+    fn read_mask(&self, operands: &[Operand<'_>]) -> u8 {
+        // MOVT ZT0[off, mul vl], Zn zero-fills on the initial update.
+        // Later updates merge with the previous table for short SVLs.
+        if self.kind == Kind::MoveTableVector && operands[1] != Imm(0) {
+            self.reads | 1
+        } else {
+            self.reads
+        }
+    }
+    fn shape(mut self, kind: Kind, state: u8) -> Self {
+        self.kind = kind;
+        self.state = state;
+        self
+    }
+    fn mask(&self) -> u32 {
+        self.args.iter().fold(0, |mask, arg| mask | arg.mask())
+    }
+    // Both checked writing and metadata queries can receive edited
+    // instructions. Shared fields must name the same register, and an
+    // offset or lane must fit its shape even if the form is disabled.
+    fn checked_word(&self, i: &Instruction<'_>) -> Result<u32> {
+        if i.modifiers != self.modifiers() {
+            return Err(Error::Operand);
+        }
+        let mut w = i.code;
+        for (a, o) in self.args.iter().zip(i.operands) {
+            w |= a.put(o)?;
+        }
+        if self.args.map(|a| a.get(w)) != i.operands
+            || matches!(self.kind, Kind::State(_)) && i.operands[0] == Imm(0)
+        {
+            return Err(Error::Operand);
+        }
+        Ok(w)
+    }
+    fn modifiers(&self) -> u64 {
+        MATRIX
+            | if self
+                .args
+                .iter()
+                .any(|a| matches!(a, Address(fields::Address::Index(..))))
+            {
+                INDEXED
+            } else {
+                0
+            }
+    }
+    fn non_streaming(&self, p: Profile) -> bool {
+        self.shared_sve2p1
+            && p.options & SVE2 != 0
+            && p.extensions & (ext::SVE2P1 | ext::SVE2P2 | ext::SVE2P3) != 0
+    }
+    fn enabled(&self, p: Profile) -> bool {
+        if self.non_streaming(p) {
+            return true;
+        }
+        let enabled = p.options
+            | if p.options & SME2 != 0 { SME } else { 0 }
+            | if p.options & SME_B16B16 != 0 {
+                SVE_B16B16
+            } else {
+                0
+            };
+        let extensions = p.extensions
+            | if p.extensions & ext::SME2P3 != 0 {
+                ext::SME2P2 | ext::SME2P1
+            } else if p.extensions & (ext::SME2P2 | ext::SSVE_BITPERM | ext::SSVE_AES) != 0 {
+                ext::SME2P1
+            } else {
+                0
+            }
+            | if p.extensions & ext::SME_F8F16 != 0 {
+                ext::SME_F8F32
+            } else {
+                0
+            };
+        enabled & self.feature == self.feature && extensions & self.extensions == self.extensions
+    }
+}
+const B: u8 = 0;
+const H: u8 = 1;
+const S: u8 = 2;
+const D: u8 = 3;
+const Q: u8 = 4;
+const WHOLE: u8 = 5;
+fn bits(size: u8) -> u16 {
+    if size == WHOLE { 0 } else { 8 << size }
+}
+
+pub(super) fn matches(w: u32) -> bool {
+    matches!(
+        w >> 24,
+        0x80 | 0x81 | 0xa0 | 0xa1 | 0xc0 | 0xc1 | 0xe0 | 0xe1
+    ) || matches!(w >> 24, 0x04 | 0x05 | 0x25 | 0x44 | 0xd5) && matrix::extra(w).is_some()
+}
+fn recipe(w: u32) -> Option<Form> {
+    let mut f = match w >> 24 {
+        0xa0 | 0xa1 if w & (1 << 23) == 0 => vector::memory(w),
+        0x80 | 0x81 | 0xa0 | 0xa1 => outer::recipe(w),
+        0xe0 | 0xe1 => matrix::transfer(w),
+        0xc0 => matrix::movement(w),
+        0xc1 => array::lookup(w).or_else(|| vector::lookup(w)),
+        _ => matrix::extra(w),
+    }?;
+    // Only the contiguous multi-vector transfers are shared. Strided
+    // transfers (0xa1), ZA and grouped arithmetic still require SME.
+    f.shared_sve2p1 = matches!(w >> 24, 0x05 | 0x25 | 0x44) || w & 0xff80_0000 == 0xa000_0000;
+    Some(f)
+}
+pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
+    let f = recipe(w).ok_or(Error::Unsupported)?;
+    let args = f.args.map(|a| a.get(w));
+    if matches!(f.kind, Kind::State(_)) && args[0] == Imm(0) {
+        return Err(Error::Unsupported);
+    }
+    i.available = f.enabled(i.profile);
+    i.modifiers = f.modifiers();
+    set(
+        i,
+        w & !f.mask(),
+        f.name,
+        &args,
+        f.read_mask(&args),
+        f.writes,
+    );
+    if f.name.starts_with("while") {
+        i.effects.written = N | Z | C;
+        i.effects.cleared = V;
+    }
+    Ok(())
+}
+#[cfg(feature = "encode")]
+pub(super) fn encode(i: &Instruction<'_>) -> Result<u32> {
+    let f = Op(i.code).form().ok_or(Error::Unsupported)?;
+    if !i.available || !f.enabled(i.profile) {
+        return Err(Error::Profile);
+    }
+    f.checked_word(i)
+}
+
+fn gpr(r: u16) -> Option<u32> {
+    Some(match r {
+        0..=30 | 32..=62 => 1 << (r & 31),
+        SP => 1 << 31,
+        XZR => 0,
+        _ => return None,
+    })
+}
+/// Recover scalable effects for SME forms even if disabled in this profile.
+/// The masks describe potential accesses. They do not model inactive lanes,
+/// FP status, traps or individual bytes. Array operations indexed by W8..W11
+/// conservatively access the entire matrix. For partial writes, unchanged
+/// bytes alone do not count as reads. MOVT with a nonzero vector offset
+/// explicitly merges ZT0. Invalid operand edits yield no metadata.
+pub fn info(i: &Instruction<'_>) -> Option<Info> {
+    use fields::Address as Addr;
+    let f = Op::instruction_form(i)?;
+    f.checked_word(i).ok()?;
+    let mut out = Info {
+        feature: if f.non_streaming(i.profile) {
+            SVE2
+        } else {
+            f.feature
+        },
+        extensions: if f.non_streaming(i.profile) {
+            ext::SVE2P1
+        } else {
+            f.extensions
+        },
+        state_required: if f.non_streaming(i.profile) {
+            0
+        } else {
+            f.state
+        },
+        ..Info::default()
+    };
+    match f.kind {
+        Kind::State(start) => {
+            let Imm(mask @ 1..=3) = i.operands[0] else {
+                return None;
+            };
+            out.state_written = mask as u8;
+            if start {
+                out.state_value = mask as u8
+            }
+        }
+        Kind::Zero => {
+            if let Imm(mask @ 0..=255) = i.operands[0] {
+                out.za_written = mask as u16 * 0x101
+            }
+        }
+        Kind::Slice {
+            vertical, count, ..
+        } => {
+            out.orientation = if vertical {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            };
+            out.za_slices = count;
+        }
+        Kind::Row => {
+            out.orientation = Orientation::Horizontal;
+            out.za_slices = 1;
+        }
+        Kind::Array {
+            size,
+            count,
+            vgx,
+            read,
+            write,
+            ..
+        } => {
+            out.za_slices = count;
+            out.za_bits = bits(size);
+            out.vgx = vgx;
+            if read {
+                out.za_read = u16::MAX
+            }
+            if write {
+                out.za_written = u16::MAX
+            }
+        }
+        _ => {}
+    }
+    let reads = f.read_mask(&i.operands);
+    for (n, (a, o)) in f.args.into_iter().zip(i.operands).enumerate() {
+        let read = reads & (1 << n) != 0;
+        let write = f.writes & (1 << n) != 0;
+        let mut zm = 0u32;
+        let mut pm = 0u16;
+        let mut xm = 0u32;
+        let mut za = 0u16;
+        match (a, o) {
+            (Fixed(ZA), Reg(ZA)) => za = u16::MAX,
+            (Fixed(ZT0), Reg(ZT0)) => {
+                out.zt0_read = read;
+                out.zt0_written = write;
+            }
+            (Tile(_, s), Reg(id)) => {
+                let t = tile_index(id)?;
+                if t >= 1 << s {
+                    return None;
+                }
+                za = [0xffff, 0x5555, 0x1111, 0x0101, 1][s as usize] << t;
+                out.za_bits = bits(s);
+                out.element_bits[n] = bits(s);
+            }
+            (
+                Vect {
+                    size,
+                    count,
+                    stride,
+                    bank,
+                    mask,
+                    ..
+                },
+                Reg(r @ 96..=127),
+            ) => {
+                bank.pack((r - 96) as u8, mask)?;
+                out.element_bits[n] = bits(size);
+                out.registers[n] = count;
+                out.stride[n] = stride;
+                for k in 0..count {
+                    zm |= 1u32 << ((r as u8 - 96 + stride * k) & 31);
+                }
+            }
+            (P(_, kind), Reg(r @ 128..=143)) => {
+                pm = 1 << (r - 128);
+                use fields::Pred::*;
+                if let Typed(s) | Pair(s) | WrappingPair(s) | CounterSized(s, _) = kind {
+                    out.element_bits[n] = bits(s)
+                }
+                if matches!(kind, Pair(_) | WrappingPair(_)) {
+                    pm |= pm.rotate_left(1)
+                }
+            }
+            (X(..) | W(..), Reg(r)) => xm = gpr(r)?,
+            (Address(addr), Mem(m)) => {
+                out.gpr_read |= gpr(m.base)?;
+                out.non_temporal = f.name.starts_with("ldnt") || f.name.starts_with("stnt");
+                match addr {
+                    Addr::Fixed => out.memory_bits = 512,
+                    Addr::Row => {
+                        out.memory_vectors = 1;
+                        out.scaled = true;
+                    }
+                    Addr::Index(s, count) | Addr::Scaled(s, count) => {
+                        out.memory_vectors = count;
+                        out.memory_bits = bits(s);
+                        out.scaled = matches!(addr, Addr::Scaled(..));
+                        if !out.scaled {
+                            out.gpr_read |= gpr(m.index)?;
+                        }
+                    }
+                }
+            }
+            (End, Operand::None)
+            | (Signed6, Signed(_))
+            | (Shift(..) | Number(..) | Length(_), Imm(_)) => {}
+            _ => return None,
+        }
+        if read {
+            out.vector_read |= zm;
+            out.predicate_read |= pm;
+            out.gpr_read |= xm;
+            out.za_read |= za;
+        }
+        if write {
+            out.vector_written |= zm;
+            out.predicate_written |= pm;
+            out.gpr_written |= xm;
+            out.za_written |= za;
+        }
+    }
+    Some(out)
+}

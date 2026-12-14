@@ -1,0 +1,40 @@
+[package]
+name = "varcha"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+all = ["targets", "format", "info", "asm", "relocate"]
+targets = ["x86","arm","mips","power","evm","lua","cpython","wasm","cil"]
+x86 = ["dep:x86"]
+arm = ["dep:arm"]
+mips = ["dep:mips"]
+power = ["dep:power"]
+evm = ["dep:evm"]
+lua = ["dep:lua"]
+cpython = ["dep:cpython"]
+wasm = ["dep:wasm"]
+cil = ["dep:cil"]
+format = ["varcha-core/format","x86?/format","arm?/format","mips?/format","power?/format","evm?/format","lua?/format","cpython?/format","wasm?/format","cil?/format"]
+info = ["x86?/info","arm?/info","mips?/info","power?/info","evm?/info","lua?/info","cpython?/info","wasm?/info","cil?/info"]
+encode = ["x86?/encode","arm?/encode","mips?/encode","power?/encode","evm?/encode","lua?/encode","cpython?/encode","wasm?/encode","cil?/encode"]
+layout = ["dep:varcha-layout", "encode"]
+asm = ["layout","x86?/asm","arm?/asm","mips?/asm","power?/asm","evm?/asm","lua?/asm","cpython?/asm","wasm?/asm","cil?/asm"]
+relocate = ["layout","x86?/relocate","arm?/relocate","mips?/relocate","power?/relocate","evm?/relocate","lua?/relocate","cpython?/relocate","wasm?/relocate","cil?/relocate"]
+alloc = []
+std = ["alloc"]
+
+[dependencies]
+varcha-core.workspace = true
+varcha-layout = { workspace = true, optional = true }
+x86 = { package="varcha-x86", path="../../backends/x86", optional=true }
+arm = { package="varcha-arm", path="../../backends/arm", optional=true }
+mips = { package="varcha-mips", path="../../backends/mips", optional=true }
+power = { package="varcha-power", path="../../backends/power", optional=true }
+evm = { package="varcha-evm", path="../../backends/evm", optional=true }
+lua = { package="varcha-lua", path="../../backends/lua", optional=true }
+cpython = { package="varcha-cpython", path="../../backends/cpython", optional=true }
+wasm = { package="varcha-wasm", path="../../backends/wasm", optional=true }
+cil = { package="varcha-cil", path="../../backends/cil", optional=true }

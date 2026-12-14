@@ -1,0 +1,81 @@
+key,value
+mode,time
+os,Windows-10-10.0.26300-SP0
+cpu,Intel(R) Core(TM) i5-9600KF CPU @ 3.70GHz
+processor_identifier,"Intel64 Family 6 Model 158 Stepping 12, GenuineIntel"
+rustc,rustc 1.100.1 (20ddd0171 2026-11-25)
+capstone.BUILD_SHARED_LIBS:BOOL,ON
+capstone.CAPSTONE_ARCHITECTURE_DEFAULT:BOOL,OFF
+capstone.CAPSTONE_ARM64_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_ARM_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_BPF_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_BUILD_CSTEST:BOOL,OFF
+capstone.CAPSTONE_BUILD_CSTOOL:BOOL,OFF
+capstone.CAPSTONE_BUILD_DIET:BOOL,OFF
+capstone.CAPSTONE_BUILD_MACOS_THIN:BOOL,OFF
+capstone.CAPSTONE_BUILD_TESTS:BOOL,OFF
+capstone.CAPSTONE_DEBUG:BOOL,OFF
+capstone.CAPSTONE_EVM_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_INSTALL:BOOL,OFF
+capstone.CAPSTONE_M680X_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_M68K_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_MIPS_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_MOS65XX_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_OSXKERNEL_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_PPC_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_RISCV_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_SH_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_SPARC_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_SYSZ_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_TMS320C64X_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_TRICORE_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_USE_DEFAULT_ALLOC:BOOL,ON
+capstone.CAPSTONE_WASM_SUPPORT:BOOL,OFF
+capstone.CAPSTONE_X86_ATT_DISABLE:BOOL,OFF
+capstone.CAPSTONE_X86_REDUCE:BOOL,OFF
+capstone.CAPSTONE_X86_SUPPORT:BOOL,ON
+capstone.CAPSTONE_XCORE_SUPPORT:BOOL,OFF
+capstone.CMAKE_BUILD_TYPE:STRING,Release
+capstone.CMAKE_C_COMPILER:FILEPATH,C:/LLVM21/bin/clang-cl.exe
+capstone.CMAKE_C_FLAGS_RELEASE:STRING,/O2 /Ob2 /DNDEBUG
+zydis.CMAKE_BUILD_TYPE:STRING,Release
+zydis.CMAKE_C_COMPILER:FILEPATH,C:/LLVM21/bin/clang-cl.exe
+zydis.CMAKE_C_FLAGS_RELEASE:STRING,/O2 /Ob2 /DNDEBUG
+zydis.ZYCORE_BUILD_EXAMPLES:BOOL,OFF
+zydis.ZYCORE_BUILD_SHARED_LIB:BOOL,OFF
+zydis.ZYCORE_BUILD_TESTS:BOOL,OFF
+zydis.ZYDIS_BUILD_DOXYGEN:BOOL,OFF
+zydis.ZYDIS_BUILD_EXAMPLES:BOOL,OFF
+zydis.ZYDIS_BUILD_MAN:BOOL,OFF
+zydis.ZYDIS_BUILD_SHARED_LIB:BOOL,ON
+zydis.ZYDIS_BUILD_TESTS:BOOL,OFF
+zydis.ZYDIS_BUILD_TOOLS:BOOL,OFF
+zydis.ZYDIS_FEATURE_AVX512:BOOL,ON
+zydis.ZYDIS_FEATURE_DECODER:BOOL,ON
+zydis.ZYDIS_FEATURE_ENCODER:BOOL,ON
+zydis.ZYDIS_FEATURE_FORMATTER:BOOL,ON
+zydis.ZYDIS_FEATURE_KNC:BOOL,ON
+zydis.ZYDIS_FEATURE_SEGMENT:BOOL,ON
+zydis.ZYDIS_FUZZ_AFL_FAST:BOOL,OFF
+zydis.ZYDIS_LIBFUZZER:BOOL,OFF
+zydis.ZYDIS_MINIMAL_MODE:BOOL,OFF
+python,"3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]"
+capstone.rev,022575848782a4801fd150fdbc927effcbca0864
+zydis.rev,a2278f1d254e492f6a6b39f6cb5d1f5d515659dc
+zydis/dependencies/zycore.rev,0b2432ced0884fd152b471d97ecf0258ff4d859f
+iced.rev,eb021de2c9296bd3916fbc0645de1882d766aa33
+compiler,clang version 21.1.0
+compile_command,{llvm}\bin\clang++.exe -O3 -std=c++17 -Wall -Wextra -Werror -I {root}\bindings\c\include -isystem {work}\ext\capstone\include -isystem {work}\ext\zydis\include -isystem {work}\ext\zydis\dependencies\zycore\include -isystem {llvm}\include {root}\benchmarks\x86-native\main.cpp {work}\build\capstone\capstone.lib {work}\build\zydis\Zydis.lib {llvm}\lib\LLVM-C.lib {root}\target\release\varcha.dll.lib -o {out}\compare.exe
+sha256:{root}\target\release\varcha.dll,a62da4fa2a0fe5e9f9dcced31d96096ed8a8eb8c9af768884a8b3305fd6234ff
+sha256:{llvm}\bin\LLVM-C.dll,9ab3481cbf0a5d4f36a91574ab44ecf7f75e82a60b862d79ccee7c6b423c5c45
+sha256:{work}\build\capstone\capstone.dll,89f19155548c416da9f5e0ea873784dd2aa20a751753e26de27a2e1fa8beea54
+sha256:{work}\build\zydis\Zydis.dll,1845187799f6536f5bbd3a1d3e57b9eb2349020ff094218ebbb071e1b8162e2a
+sha256:{out}\compare.exe,4fffa7d1c535029de5f5e1652583a5e834757e1d575e89d56e0b84a99881bec7
+sha256:{out}\inputs.txt,e86458b6e8c88429459b45f8b78b0d082bc86da59d81f6a29c45c879f0b26c71
+sha256:{root}\benchmarks\x86-native\main.cpp,967912408271ab283bc06840672f6a700f2e8fc2d26542d1e11f083a59b27de3
+sha256:{root}\benchmarks\x86-native\run.py,19c73b471aecbcc70d443e128d3d516197883807f9852999fdd88cdf20061b6c
+sha256:{root}\bindings\c\include\varcha.h,7b6a06b0d36bc43d2a55ad6dc86592892dd156c318ab4b8eb99e103802465979
+sha256:{root}\benchmarks\x86-release.csv,fc9276b07a96d53f8669ea2bd054fc69b26ad2c540b36f4d98d59f10ac061017
+sha256:{work}\build\capstone\CMakeCache.txt,2dfcf9dade491377e54521cf78e7ea15f64c41220beec39958a214344e36cbaa
+sha256:{work}\build\zydis\CMakeCache.txt,7cc847984a40efdd0a05cb1e2cf51560c8a897dabcb9fdb0dcda105f96fc1a16
+sha256:{out}\differences.csv,3378e4a8790894a299942e656be05ae26c9e0530fe3ff8f2b8bcc3bfeba36207

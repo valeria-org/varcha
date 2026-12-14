@@ -1,0 +1,271 @@
+use super::*;
+use crate::print::reg;
+use core::fmt::{self, Write};
+use fields::{Address as Addr, Pred};
+use varcha_core::printing::{Printer, Role};
+
+fn suffix(size: u8) -> &'static str {
+    [".b", ".h", ".s", ".d", ".q", ""][size as usize]
+}
+fn tile(o: &mut Printer<'_, '_>, id: u16, size: u8, orient: &str) -> fmt::Result {
+    let n = tile_index(id).ok_or(fmt::Error)?;
+    o.tag(
+        Role::Register,
+        format_args!("za{n}{orient}{}", suffix(size)),
+    )
+}
+fn zero(o: &mut Printer<'_, '_>, a: Operand<'_>) -> fmt::Result {
+    o.write_char('{')?;
+    match a {
+        Reg(ZT0) => o.tag(Role::Register, format_args!("zt0"))?,
+        Imm(255) => o.tag(Role::Register, format_args!("za"))?,
+        Imm(mask @ 0..=254) => {
+            let s = if mask == 0x55 || mask == 0xaa {
+                H
+            } else if mask >> 4 == mask & 15 {
+                S
+            } else {
+                D
+            };
+            let mut first = true;
+            for k in 0..(1 << s) {
+                if mask & (1 << k) != 0 {
+                    if !first {
+                        o.write_str(", ")?
+                    }
+                    tile(o, FIRST_TILE + k, s, "")?;
+                    first = false;
+                }
+            }
+        }
+        _ => return Err(fmt::Error),
+    }
+    o.write_char('}')
+}
+
+fn list(o: &mut Printer<'_, '_>, id: u16, size: u8, count: u8, stride: u8) -> fmt::Result {
+    if !(96..128).contains(&id) {
+        return Err(fmt::Error);
+    }
+    let start = id as u8 - 96;
+    let z = |o: &mut Printer<'_, '_>, k: u8| {
+        let n = (start + k * stride) & 31;
+        o.tag(Role::Register, format_args!("z{n}{}", suffix(size)))
+    };
+    if count == 1 {
+        return z(o, 0);
+    }
+    o.write_char('{')?;
+    z(o, 0)?;
+    if count >= 3 && stride == 1 && start <= 32 - count {
+        o.write_str(" - ")?;
+        z(o, count - 1)?;
+    } else {
+        for k in 1..count {
+            o.write_str(", ")?;
+            z(o, k)?;
+        }
+    }
+    o.write_char('}')
+}
+
+fn address(o: &mut Printer<'_, '_>, m: Memory, addr: Addr) -> fmt::Result {
+    o.write_char('[')?;
+    reg(o, m.base, true)?;
+    if let Addr::Index(s, count) = addr {
+        if m.index != XZR || count != 1 {
+            o.write_str(", ")?;
+            reg(o, m.index, true)?;
+            if s != 0 {
+                o.write_str(", lsl #")?;
+                o.unsigned(s.into())?;
+            }
+        }
+    } else if m.displacement != 0 {
+        o.write_str(", #")?;
+        o.signed(Role::Displacement, m.displacement, false)?;
+        o.write_str(", mul vl")?;
+    }
+    o.write_char(']')
+}
+
+fn slice(
+    o: &mut Printer<'_, '_>,
+    i: &Instruction<'_>,
+    at: usize,
+    count: u8,
+    vgx: u8,
+) -> fmt::Result {
+    let (Reg(w), Imm(k)) = (i.operands[at], i.operands[at + 1]) else {
+        return Err(fmt::Error);
+    };
+    o.write_char('[')?;
+    o.operand(at);
+    reg(o, w, true)?;
+    o.write_str(", ")?;
+    o.operand(at + 1);
+    o.unsigned(k)?;
+    if count > 1 {
+        o.write_char(':')?;
+        o.unsigned(k.checked_add(u64::from(count) - 1).ok_or(fmt::Error)?)?;
+    }
+    if vgx != 0 {
+        write!(o, ", vgx{vgx}")?
+    }
+    o.write_char(']')
+}
+
+pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
+    let f = Op(i.code).form().ok_or(fmt::Error)?;
+    let name = if o.options.no_aliases {
+        match f.kind {
+            Kind::State(_) => "msr",
+            _ if f.name == "mov" => "mova",
+            _ => f.name,
+        }
+    } else {
+        f.name
+    };
+    o.tag(Role::Mnemonic, format_args!("{name}"))?;
+    let mut n = 0;
+    while n < 5 && !matches!(f.args[n], End) {
+        if let Kind::State(start) = f.kind {
+            let Imm(mask @ 1..=3) = i.operands[0] else {
+                return Err(fmt::Error);
+            };
+            if o.options.no_aliases {
+                o.separator(true)?;
+                o.operand(n);
+                let r = ["svcrsm", "svcrza", "svcrsmza"][mask as usize - 1];
+                o.tag(Role::Register, format_args!("{r}"))?;
+                o.write_str(", #")?;
+                return o.unsigned(start.into());
+            }
+            if mask != 3 {
+                o.separator(true)?;
+                o.operand(n);
+                o.write_str(if mask == 1 { "sm" } else { "za" })?;
+            }
+            return Ok(());
+        }
+        o.separator(n == 0)?;
+        o.operand(n);
+        if f.kind == Kind::Zero {
+            return zero(o, i.operands[n]);
+        }
+        if let Kind::Array {
+            at,
+            size,
+            count,
+            vgx,
+            ..
+        } = f.kind
+            && n == at as usize
+        {
+            o.tag(Role::Register, format_args!("za{}", suffix(size)))?;
+            slice(o, i, n, count, vgx)?;
+            n += 2;
+            continue;
+        }
+        match (f.args[n], i.operands[n]) {
+            (Fixed(ZA), Reg(ZA)) => {
+                o.tag(Role::Register, format_args!("za"))?;
+                slice(o, i, n + 1, 1, 0)?;
+                n += 2;
+            }
+            (Fixed(ZT0), Reg(ZT0)) => o.tag(Role::Register, format_args!("zt0"))?,
+            (X(..) | W(..), Reg(r)) => reg(o, r, true)?,
+            (P(_, Pred::Pair(s) | Pred::WrappingPair(s)), Reg(r @ 128..=143)) => {
+                o.write_char('{')?;
+                o.tag(Role::Register, format_args!("p{}{}", r - 128, suffix(s)))?;
+                o.write_str(", ")?;
+                o.tag(
+                    Role::Register,
+                    format_args!("p{}{}", (r - 127) & 15, suffix(s)),
+                )?;
+                o.write_char('}')?;
+            }
+            (P(_, p), Reg(r @ 128..=143)) => {
+                let counter = matches!(
+                    p,
+                    Pred::Counter | Pred::CounterZero | Pred::CounterSized(..)
+                );
+                let name = if counter { "pn" } else { "p" };
+                let s = if let Pred::Typed(s) | Pred::CounterSized(s, _) = p {
+                    suffix(s)
+                } else {
+                    ""
+                };
+                o.tag(Role::Register, format_args!("{name}{}{s}", r - 128))?;
+                match p {
+                    Pred::Merge => o.write_str("/m")?,
+                    Pred::Zero | Pred::CounterZero => o.write_str("/z")?,
+                    Pred::Typed(_) if f.kind == Kind::SelectPredicate => {
+                        slice(o, i, n + 1, 1, 0)?;
+                        n += 2;
+                    }
+                    _ => {}
+                }
+            }
+            (Tile(_, s), Reg(id)) => {
+                if let Kind::Slice {
+                    vertical, count, ..
+                } = f.kind
+                {
+                    let memory = !matches!(f.name, "mov" | "movaz");
+                    if memory {
+                        o.write_char('{')?
+                    }
+                    tile(o, id, s, if vertical { "v" } else { "h" })?;
+                    slice(o, i, n + 1, count, 0)?;
+                    if memory {
+                        o.write_char('}')?
+                    }
+                    n += 2;
+                } else {
+                    tile(o, id, s, "")?
+                }
+            }
+            (
+                Vect {
+                    size,
+                    count,
+                    stride,
+                    ..
+                },
+                Reg(id),
+            ) => list(o, id, size, count, stride)?,
+            (Address(addr), Mem(m)) => address(o, m, addr)?,
+            (Signed6, Signed(v)) => {
+                o.write_char('#')?;
+                o.signed(Role::Immediate, v, false)?
+            }
+            (Shift(..), Imm(v)) => {
+                o.write_char('#')?;
+                o.unsigned(v)?
+            }
+            (Length(_), Imm(v)) => {
+                o.write_str("vlx")?;
+                o.unsigned(v)?
+            }
+            _ => return Err(fmt::Error),
+        }
+        n += 1;
+        if n < 5 && matches!(f.args[n], Number(..)) {
+            let Imm(v) = i.operands[n] else {
+                return Err(fmt::Error);
+            };
+            if f.kind != Kind::MoveTableVector || v != 0 {
+                o.operand(n);
+                o.write_char('[')?;
+                o.unsigned(v)?;
+                if f.kind == Kind::MoveTableVector {
+                    o.write_str(", mul vl")?;
+                }
+                o.write_char(']')?;
+            }
+            n += 1;
+        }
+    }
+    Ok(())
+}
