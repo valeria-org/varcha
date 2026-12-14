@@ -202,6 +202,18 @@ impl Arg {
         }
     }
     pub fn get(self, w: u32) -> Operand<'static> {
+        self.value(w)
+    }
+    /// [`Self::get`] written to `out`. The printer writes each operand in
+    /// place: a value returned through a temporary would be read back in
+    /// wide pieces that do not forward from the callee's stores.
+    #[cfg(feature = "format")]
+    #[inline(never)]
+    pub(crate) fn write(self, w: u32, out: &mut Operand<'_>) {
+        *out = self.value(w);
+    }
+    #[inline(always)]
+    fn value(self, w: u32) -> Operand<'static> {
         match self {
             End => Operand::None,
             Fixed(r) => Reg(r),

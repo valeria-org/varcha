@@ -5150,6 +5150,22 @@ class ArmInst:
         c = out.origin
         return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
 
+    def format(self, profile: Target | Profile) -> str:
+        """List the record without expanding it. The text equals that of
+        ``expand(profile)``, whose profile names system registers."""
+        p = _profile(profile)
+        native = self._native()
+        fn = abi.lib().va_arm_inst_format
+        needed = abi.Size()
+        out = C.create_string_buffer(96)
+        status = fn(p._raw(), native, out, len(out), needed)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(needed.value)
+            status = fn(p._raw(), native, out, len(out), needed)
+        if status:
+            raise VarchaError(Status(status), needed=needed.value)
+        return out.raw[:needed.value].decode("utf-8")
+
 
 @dataclass(frozen=True, slots=True)
 class X86Inst:

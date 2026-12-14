@@ -1,9 +1,9 @@
 use super::*;
-use crate::print::{out, reg};
+use crate::print::{out, out::Out, out::Piece, reg};
 use core::fmt::{self, Write};
-use varcha_core::printing::{Printer, Role};
+use varcha_core::printing::Role;
 
-fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
+fn register<O: Out>(o: &mut O, id: u16, s: u8) -> fmt::Result {
     if s == WHOLE {
         return reg(o, id, true);
     }
@@ -13,15 +13,19 @@ fn register(o: &mut Printer<'_, '_>, id: u16, s: u8) -> fmt::Result {
         _ => return Err(fmt::Error),
     };
     let suffix = (&["b", "h", "s", "d", "q"])[usize::from(s)];
+    let dotted = (&[".b", ".h", ".s", ".d", ".q"])[usize::from(s)];
+    if let Some(r) = o.register_with(id, dotted) {
+        return r;
+    }
     o.group(Role::Register, |o| {
         o.write_char(bank)?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_char('.')?;
         o.write_str(suffix)
     })
 }
 
-fn list(o: &mut Printer<'_, '_>, id: u16, s: u8, n: u8) -> fmt::Result {
+fn list<O: Out>(o: &mut O, id: u16, s: u8, n: u8) -> fmt::Result {
     if !(96..128).contains(&id) {
         return Err(fmt::Error);
     }
@@ -39,7 +43,7 @@ fn list(o: &mut Printer<'_, '_>, id: u16, s: u8, n: u8) -> fmt::Result {
     o.write_char('}')
 }
 
-fn address(o: &mut Printer<'_, '_>, m: Memory, addr: transfer::Access) -> fmt::Result {
+fn address<O: Out>(o: &mut O, m: Memory, addr: transfer::Access) -> fmt::Result {
     o.write_char('[')?;
     reg(o, m.base, true)?;
     if addr.indexed() && m.index != XZR {
@@ -59,7 +63,7 @@ fn address(o: &mut Printer<'_, '_>, m: Memory, addr: transfer::Access) -> fmt::R
     o.write_char(']')
 }
 
-fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> fmt::Result {
+fn vector_address<O: Out>(o: &mut O, m: Memory, addr: gather::Access) -> fmt::Result {
     o.write_char('[')?;
     match addr.address {
         VectorAddress::Offset { extend, scaled } => {
@@ -95,16 +99,16 @@ fn vector_address(o: &mut Printer<'_, '_>, m: Memory, addr: gather::Access) -> f
     o.write_char(']')
 }
 
-fn pattern(o: &mut Printer<'_, '_>, n: u64) -> fmt::Result {
+fn pattern<O: Out>(o: &mut O, n: u64) -> fmt::Result {
     match n {
         0 => o.write_str("pow2"),
         1..=8 => {
             o.write_str("vl")?;
-            o.write_str(out::decimal(n, &mut [0; 20]))
+            o.digits(n)
         }
         9..=13 => {
             o.write_str("vl")?;
-            o.write_str(out::decimal(1 << (n - 5), &mut [0; 20]))
+            o.digits(1 << (n - 5))
         }
         29 => o.write_str("mul4"),
         30 => o.write_str("mul3"),
@@ -116,9 +120,9 @@ fn pattern(o: &mut Printer<'_, '_>, n: u64) -> fmt::Result {
     }
 }
 
-fn adr(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
-    let size = if i.code >> 22 & 3 == 2 { 2 } else { 3 };
-    let [Reg(d), Reg(n), Reg(m), Imm(shift @ 0..=3), Operand::None] = i.operands else {
+fn adr<O: Out>(code: u32, ops: &[Operand<'_>; 5], o: &mut O) -> fmt::Result {
+    let size = if code >> 22 & 3 == 2 { 2 } else { 3 };
+    let [Reg(d), Reg(n), Reg(m), Imm(shift @ 0..=3), Operand::None] = *ops else {
         return Err(fmt::Error);
     };
     o.separator(true)?;
@@ -131,7 +135,7 @@ fn adr(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
     o.separator(false)?;
     o.operand(2);
     register(o, m, size)?;
-    match perm::extend(i.code) {
+    match perm::extend(code) {
         Extend::Sxtw => o.write_str(", sxtw")?,
         Extend::Uxtw => o.write_str(", uxtw")?,
         Extend::None if shift != 0 => o.write_str(", lsl")?,
@@ -153,10 +157,38 @@ fn move_mask(size: u8, value: u64) -> bool {
     !(i8::try_from(signed).is_ok() || signed & 255 == 0 && i8::try_from(signed >> 8).is_ok())
 }
 
-pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Result {
+pub(crate) fn render<O: Out>(i: &Instruction<'_>, o: &mut O) -> fmt::Result {
     let f = Op(i.code).form().ok_or(fmt::Error)?;
-    let [a, b, c, d, _] = i.operands;
-    let aliases = !o.options.no_aliases;
+    form_text(&f, i.code, &i.operands, o)
+}
+
+/// The text of an SVE word that a reader selected, from one recipe and
+/// without the effects of the expansion. Equals [render] of the
+/// expansion.
+pub(crate) fn listing<O: Out>(w: u32, o: &mut O) -> fmt::Result {
+    // Read the form where the recipe wrote it. Moving it out of the
+    // option copies it in pieces that do not forward from its stores.
+    let found = recipe(w);
+    let Some(f) = &found else {
+        return Err(fmt::Error);
+    };
+    // Each operand is written in place and read by reference: a copy of
+    // the array would read the fields back in wide pieces that do not
+    // forward from their stores.
+    let mut ops = [Operand::None; 5];
+    for (slot, a) in ops.iter_mut().zip(&f.args) {
+        // An absent argument is Operand::None already.
+        if !matches!(a, End) {
+            a.write(w, slot);
+        }
+    }
+    form_text(f, w & !f.mask(), &ops, o)
+}
+
+// The text of a form ID with its operands.
+fn form_text<O: Out>(f: &Form, code: u32, ops: &[Operand<'_>; 5], o: &mut O) -> fmt::Result {
+    let (a, b, c, d) = (&ops[0], &ops[1], &ops[2], &ops[3]);
+    let aliases = !o.options().no_aliases;
     let mut name = f.name;
     let mut skip = 0;
     let mut merge = false;
@@ -164,7 +196,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
         let mov = if f.flags { "movs" } else { "mov" };
         match name {
             "dup" | "cpy" => name = mov,
-            "dupm" if matches!((f.args[1], b), (PermImm(perm::Immediate::Mask(s)), Imm(v)) if move_mask(s, v)) => {
+            "dupm" if matches!((f.args[1], b), (PermImm(perm::Immediate::Mask(s)), &Imm(v)) if move_mask(s, v)) => {
                 name = mov
             }
             "fdup" | "fcpy" => name = "fmov",
@@ -173,7 +205,7 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 skip = 8;
                 merge = true
             }
-            "orr" if b == c && d == Operand::None => {
+            "orr" if b == c && *d == Operand::None => {
                 name = mov;
                 skip = 4
             }
@@ -193,46 +225,47 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
         }
     }
     out::text(o, Role::Mnemonic, name)?;
-    if perm::is_adr(i.code) {
-        return adr(i, o);
+    if perm::is_adr(code) {
+        return adr(code, ops, o);
     }
     let mut first = true;
-    let shifted = immediate_shift(i.code) != 0;
-    for (n, (arg, value)) in f.args.iter().zip(i.operands).enumerate() {
-        if skip & 1 << n != 0
-            || matches!(
-                arg,
-                List(_)
-                    | End
-                    | Index(_)
-                    | PermImm(perm::Immediate::Lane(..) | perm::Immediate::Portion(_))
-            )
-        {
+    let shifted = immediate_shift(code) != 0;
+    for (n, (arg, value)) in f.args.iter().zip(ops).enumerate() {
+        if skip & 1 << n != 0 {
             continue;
         }
-        if aliases
-            && (matches!((arg, value), (Multiplier, Imm(1)))
-                || matches!((arg, value), (Pattern, Imm(31)))
-                    && matches!(i.operands[n + 1], Operand::None | Imm(1)))
-        {
-            continue;
-        }
-        if let (Part(_), Imm(index)) = (*arg, value) {
-            o.operand(n);
-            o.write_char('[')?;
-            out::unsigned(o, index)?;
-            o.write_char(']')?;
-            continue;
+        // One dispatch on the argument for the operands that print no
+        // separator: omitted ones and a segment index.
+        match *arg {
+            List(_)
+            | End
+            | Index(_)
+            | PermImm(perm::Immediate::Lane(..) | perm::Immediate::Portion(_)) => continue,
+            Multiplier if aliases && *value == Imm(1) => continue,
+            Pattern
+                if aliases && *value == Imm(31) && matches!(ops[n + 1], Operand::None | Imm(1)) =>
+            {
+                continue;
+            }
+            Part(_) => {
+                if let &Imm(index) = value {
+                    o.operand(n);
+                    o.write_char('[')?;
+                    out::unsigned(o, index)?;
+                    o.write_char(']')?;
+                    continue;
+                }
+            }
+            _ => (),
         }
         o.separator(first)?;
         first = false;
         o.operand(n);
         match (*arg, value) {
-            (Block(s, len) | Table(s, len), Reg(id)) => list(o, id, s, len)?,
-            (Pair(s), Reg(id @ 96..=126)) if id & 1 == 0 => list(o, id, s, 2)?,
-            (VecReg(s, _), Reg(id))
-                if matches!(f.args.get(n + 1), Some(List(_)))
-                    || s != WHOLE && i.code >> 31 != 0 =>
+            (Block(s, len) | Table(s, len), &Reg(id)) => list(o, id, s, len)?,
+            (Pair(s), &Reg(id @ 96..=126)) if id & 1 == 0 => list(o, id, s, 2)?,
+            (VecReg(s, _), &Reg(id))
+                if matches!(f.args.get(n + 1), Some(List(_))) || s != WHOLE && code >> 31 != 0 =>
             {
                 let count = match f.args.get(n + 1) {
                     Some(List(count)) => *count,
@@ -240,11 +273,11 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 };
                 list(o, id, s, count)?;
             }
-            (VecReg(s, _), Reg(id))
+            (VecReg(s, _), &Reg(id))
                 if n == 1 && matches!(f.args[2], PermImm(perm::Immediate::Lane(..)))
                     || s == WHOLE && matches!(f.args[2], PermImm(perm::Immediate::Portion(_))) =>
             {
-                let Imm(index) = c else {
+                let &Imm(index) = c else {
                     return Err(fmt::Error);
                 };
                 if f.name == "dup" && aliases && index == 0 {
@@ -264,10 +297,10 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     }
                 }
             }
-            (VecReg(s, _) | PredReg(s, _), Reg(id)) => register(o, id, s)?,
-            (Indexed(s, _), Reg(id)) => {
+            (VecReg(s, _) | PredReg(s, _), &Reg(id)) => register(o, id, s)?,
+            (Indexed(s, _), &Reg(id)) => {
                 register(o, id, s)?;
-                let Some(&Imm(lane)) = i.operands.get(n + 1) else {
+                let Some(&Imm(lane)) = ops.get(n + 1) else {
                     return Err(fmt::Error);
                 };
                 o.operand(n + 1);
@@ -275,8 +308,8 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 out::unsigned(o, lane)?;
                 o.write_char(']')?;
             }
-            (Float(_, kind), Imm(_)) => {
-                let value = fp_immediate(i).ok_or(fmt::Error)?;
+            (Float(_, kind), &Imm(_)) => {
+                let value = float::value(f, ops).ok_or(fmt::Error)?;
                 o.write_char('#')?;
                 if matches!(kind, float::Constant::Move) {
                     o.tag(Role::Immediate, format_args!("{value:.8}"))?;
@@ -284,8 +317,8 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     o.tag(Role::Immediate, format_args!("{value:.1}"))?;
                 }
             }
-            (Gpr(..) | Scalar(..) | Vector128(_), Reg(id)) => reg(o, id, true)?,
-            (Pg(policy, ..), Reg(id)) => {
+            (Gpr(..) | Scalar(..) | Vector128(_), &Reg(id)) => reg(o, id, true)?,
+            (Pg(policy, ..), &Reg(id)) => {
                 reg(o, id, true)?;
                 match policy {
                     _ if merge => o.write_str("/m")?,
@@ -294,8 +327,8 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     _ => (),
                 }
             }
-            (Addressing(addr), Mem(m)) => address(o, m, addr)?,
-            (Prefetch, Imm(k @ 0..=15)) => {
+            (Addressing(addr), &Mem(m)) => address(o, m, addr)?,
+            (Prefetch, &Imm(k @ 0..=15)) => {
                 let name = (&[
                     "pldl1keep",
                     "pldl1strm",
@@ -321,13 +354,13 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                     out::unsigned(o, k)?;
                 }
             }
-            (Indirect(addr), Mem(m)) => vector_address(o, m, addr)?,
-            (Pattern, Imm(k)) => pattern(o, k)?,
-            (Multiplier, Imm(k)) => {
+            (Indirect(addr), &Mem(m)) => vector_address(o, m, addr)?,
+            (Pattern, &Imm(k)) => pattern(o, k)?,
+            (Multiplier, &Imm(k)) => {
                 o.write_str("mul #")?;
                 out::unsigned(o, k)?;
             }
-            (PermImm(perm::Immediate::Mask(_)), Imm(v)) => {
+            (PermImm(perm::Immediate::Mask(_)), &Imm(v)) => {
                 o.write_char('#')?;
                 out::hex(o, v)?;
             }
@@ -340,8 +373,8 @@ pub(crate) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> fmt::Resul
                 | PermImm(perm::Immediate::Extract),
                 Imm(_),
             )
-            | (SImm(..), Signed(_)) => {
-                let k = match value {
+            | (SImm(..), &Signed(_)) => {
+                let k = match *value {
                     Imm(k) => k as i64,
                     Signed(k) => k,
                     _ => return Err(fmt::Error),

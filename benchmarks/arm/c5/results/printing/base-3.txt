@@ -1,0 +1,75 @@
+# label=c5p-final-a3 core=5 start=2026-12-14T19:09:51+01:00 load_before=6.97 9.56 19.79 9/1699 2791796 waited=0s
+# mhz_core=2492917
+# cmd=env VARCHA_C5_JOBS=compact,record,print,record+print,farm,farm+print,llvm ./c5-base target/a64-oracle/a64 7 300000
+backend: 147934 words, SHA-256 9da1295e0df51baa67bdc52086c2decf7407855a91bbbbda6bd36137f383542e, all engines accept every word, Varcha text equals LLVM's on 113907
+isolated: 90536 words, SHA-256 5d1076add62a75e681a8d5697bc3c0b98c1a2e0effa6bd68a65b915ed3ce803c, all engines accept every word, Varcha text equals LLVM's on 70522
+mixed: 454 words, SHA-256 3de8cf3e67e7164133a42d05841728a9c2c904dd31085c9c00721557b279ce77, all engines accept every word, Varcha text equals LLVM's on 389
+simd: 290 words, SHA-256 62422ec9d27ad7a6f9d4db7114243df89e0dec19ce27a596ad3d988c673c6d79, all engines accept every word, Varcha text equals LLVM's on 249
+sve: 888 words, SHA-256 10dae91cb7a9944f8a170f88502a9a0b6cc346cab5c47a5ca97213e05d4d98a4, all engines accept every word, Varcha text equals LLVM's on 687
+sme: 260 words, SHA-256 1fb527c1f5b1de7e7a8bf7d1ec6e4ae411e3a2377f1e6840ba779a67947cf858, all engines accept every word, Varcha text equals LLVM's on 200
+inv-base: 13098 words, SHA-256 0231fcceeca69358ef1ece2a7113d8b641fa0f8a56615c9200e7ff639eea069d, all engines accept every word (candidates rejected by Varcha 0, fARM64 30, LLVM 122), Varcha text equals LLVM's on 9988
+inv-simd: 8647 words, SHA-256 384c802be521d630a2852ca92ed0592a796c7e3e624623bc9722b878554a009d, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 48), Varcha text equals LLVM's on 8427
+inv-sve: 14485 words, SHA-256 f12fe34208953a1419a551a6f2e0ce8d76645c725157ff331f4b70cfcb37b576, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 261), Varcha text equals LLVM's on 10295
+inv-sme: 9611 words, SHA-256 d6e5abe8d876c0deb96085cfe6de14dbff750bb1da0695c9b246984498fd57e5, all engines accept every word (candidates rejected by Varcha 0, fARM64 22, LLVM 57), Varcha text equals LLVM's on 1768
+stream,engine,median_ns,min_ns,max_ns
+backend,compact,7.63,7.60,7.68
+backend,record,7.45,7.42,7.99
+backend,print,80.92,80.63,81.02
+backend,farm,11.72,11.70,11.95
+backend,farm+print,51.72,51.31,52.22
+backend,llvm,187.21,186.73,187.72
+isolated,compact,7.41,7.39,7.45
+isolated,record,7.28,7.22,7.35
+isolated,print,80.55,80.40,80.84
+isolated,farm,11.53,11.43,11.79
+isolated,farm+print,51.38,51.32,51.54
+isolated,llvm,186.88,186.80,186.93
+mixed,compact,3.54,2.98,3.98
+mixed,record,3.44,2.86,3.79
+mixed,print,98.69,81.76,103.80
+mixed,farm,7.30,6.38,7.63
+mixed,farm+print,61.87,51.81,64.51
+mixed,llvm,227.59,191.80,236.96
+simd,compact,4.33,3.62,5.05
+simd,record,4.14,3.53,4.91
+simd,print,105.41,90.62,118.02
+simd,farm,7.10,6.26,7.47
+simd,farm+print,57.38,48.37,58.75
+simd,llvm,234.33,195.24,331.12
+sve,compact,4.80,4.46,4.86
+sve,record,4.73,4.46,4.77
+sve,print,113.56,104.87,114.92
+sve,farm,6.85,6.47,7.21
+sve,farm+print,60.48,56.53,61.79
+sve,llvm,216.17,208.97,220.99
+sme,compact,7.48,7.36,7.88
+sme,record,7.30,7.21,7.74
+sme,print,122.65,120.53,128.73
+sme,farm,8.15,7.77,8.21
+sme,farm+print,49.76,48.54,51.48
+sme,llvm,219.03,215.83,226.27
+inv-base,compact,19.70,19.30,20.16
+inv-base,record,19.64,19.23,20.03
+inv-base,print,163.17,157.72,164.61
+inv-base,farm,26.58,25.71,26.86
+inv-base,farm+print,101.24,98.95,103.13
+inv-base,llvm,288.04,281.84,290.09
+inv-simd,compact,22.48,22.40,22.80
+inv-simd,record,22.43,22.15,22.52
+inv-simd,print,137.63,136.56,139.06
+inv-simd,farm,27.41,26.99,28.94
+inv-simd,farm+print,87.20,86.53,94.16
+inv-simd,llvm,263.18,259.72,268.01
+inv-sve,compact,28.33,28.29,28.48
+inv-sve,record,28.53,28.42,28.59
+inv-sve,print,230.68,230.21,232.13
+inv-sve,farm,32.70,32.52,32.89
+inv-sve,farm+print,129.42,129.09,129.79
+inv-sve,llvm,338.61,337.73,341.39
+inv-sme,compact,33.97,33.88,34.03
+inv-sme,record,33.86,33.81,33.91
+inv-sme,print,259.66,258.26,260.18
+inv-sme,farm,37.28,37.20,37.34
+inv-sme,farm+print,157.97,157.66,158.30
+inv-sme,llvm,427.81,427.31,428.28
+# end=2026-12-14T19:10:04+01:00 rc=0 load_after=7.57 9.61 19.69 6/1717 2792994

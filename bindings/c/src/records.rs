@@ -220,7 +220,7 @@ pub struct ArmInst {
 }
 
 impl ArmInst {
-    fn get(&self) -> e::Result<e::arm::Inst> {
+    pub(super) fn get(&self) -> e::Result<e::arm::Inst> {
         e::arm::Inst::from_bits(self.bits).ok_or(e::Error::Invalid)
     }
 }

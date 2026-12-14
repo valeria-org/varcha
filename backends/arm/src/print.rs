@@ -1,23 +1,28 @@
 use super::*;
 use core::fmt::{Result as Fmt, Write};
+use out::{Out, Piece};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
 mod alias32;
 mod aliases;
+mod layout;
 pub(crate) mod out;
 mod specialized;
 pub(super) const COND: [&str; 16] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
 ];
-pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
+pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
+    if a64 && let Some(r) = o.register(n) {
+        return r;
+    }
     #[cfg(feature = "wip-arm32")]
-    let aliases = !o.options.no_aliases;
+    let aliases = !o.options().no_aliases;
     o.group(Role::Register, |o| {
         if a64 {
-            let numbered = |o: &mut dyn Write, bank: &str, k: u16| {
+            let numbered = |o: &mut O::Group, bank: &str, k: u16| {
                 o.write_str(bank)?;
-                out::digits(o, k.into())
+                o.digits(k.into())
             };
             match n {
                 0..=30 => numbered(o, "w", n),
@@ -30,26 +35,7 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
                 128..=143 => numbered(o, "p", n - 128),
                 _ => {
                     let (view, k) = fp_register(n).ok_or(core::fmt::Error)?;
-                    let letter = match view.element_bits() {
-                        8 => 'b',
-                        16 => 'h',
-                        32 => 's',
-                        64 => 'd',
-                        _ => 'q',
-                    };
-                    if matches!(
-                        view,
-                        FpView::B | FpView::H | FpView::S | FpView::D | FpView::Q
-                    ) {
-                        o.write_char(letter)?;
-                        out::digits(o, k.into())
-                    } else {
-                        o.write_char('v')?;
-                        out::digits(o, k.into())?;
-                        o.write_char('.')?;
-                        out::digits(o, view.lanes().into())?;
-                        o.write_char(letter)
-                    }
+                    o.fp(view, k)
                 }
             }
         } else {
@@ -71,22 +57,24 @@ pub(super) fn reg(o: &mut Printer<'_, '_>, n: u16, a64: bool) -> Fmt {
         }
     })
 }
-fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
-    let [Reg(d), Reg(n), Imm(mask), ..] = i.operands else {
+// Logical immediates from the form ID, mnemonic and operands, which the
+// layout printer passes without a record.
+fn logical<O: Out>(code: u32, mnemonic: &str, ops: &[Operand<'_>; 5], o: &mut O) -> Fmt {
+    let [Reg(d), Reg(n), Imm(mask), ..] = *ops else {
         return Err(core::fmt::Error);
     };
-    let wide = i.code >> 31 != 0;
+    let wide = code >> 31 != 0;
     let zr = if wide { XZR } else { WZR };
     let width_mask = if wide { u64::MAX } else { u32::MAX as u64 };
     // An ORR from the zero register is printed as MOV unless MOVZ or MOVN
     // can express the value in one aligned halfword.
-    if !o.options.no_aliases && i.mnemonic == "ands" && d == zr {
+    if !o.options().no_aliases && mnemonic == "ands" && d == zr {
         out::text(o, Role::Mnemonic, "tst")?;
         o.write_char(' ')?;
         o.operand(1);
         reg(o, n, true)?;
-    } else if !o.options.no_aliases
-        && i.mnemonic == "orr"
+    } else if !o.options().no_aliases
+        && mnemonic == "orr"
         && n == zr
         && integer::wide_halfword(mask).is_none()
         && integer::wide_halfword(!mask & width_mask).is_none()
@@ -96,7 +84,7 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         o.operand(0);
         reg(o, d, true)?;
     } else {
-        out::text(o, Role::Mnemonic, i.mnemonic)?;
+        out::text(o, Role::Mnemonic, mnemonic)?;
         o.write_char(' ')?;
         o.operand(0);
         reg(o, d, true)?;
@@ -110,15 +98,16 @@ fn logical(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     out::hex(o, mask)
 }
 
-fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
-    let [Reg(d), Reg(n), Imm(r), Imm(s), _] = i.operands else {
+// Bitfield aliases from the form ID and operands, as for logical.
+fn bitfield<O: Out>(code: u32, ops: &[Operand<'_>; 5], o: &mut O) -> Fmt {
+    let [Reg(d), Reg(n), Imm(r), Imm(s), _] = *ops else {
         return Err(core::fmt::Error);
     };
-    let width = if i.code >> 31 != 0 { 64 } else { 32 };
+    let width = if code >> 31 != 0 { 64 } else { 32 };
     if r >= width || s >= width {
         return Err(core::fmt::Error);
     }
-    let kind = (i.code >> 29 & 3) as usize;
+    let kind = (code >> 29 & 3) as usize;
     let left = s < r;
     let name = match (kind, r, s) {
         (0, _, _) if s + 1 == width => "asr",
@@ -161,7 +150,7 @@ fn bitfield(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     Ok(())
 }
 
-fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
+fn lane<O: Out>(o: &mut O, id: u16, k: u64, index_slot: usize) -> Fmt {
     let (view, n) = fp_register(id).ok_or(core::fmt::Error)?;
     let size = match view.element_bits() {
         8 => 'b',
@@ -172,7 +161,7 @@ fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
     };
     o.group(Role::Register, |o| {
         o.write_char('v')?;
-        out::digits(o, n.into())?;
+        o.digits(n.into())?;
         o.write_char('.')?;
         o.write_char(size)
     })?;
@@ -182,12 +171,12 @@ fn lane(o: &mut Printer<'_, '_>, id: u16, k: u64, index_slot: usize) -> Fmt {
     o.write_char(']')
 }
 
-fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn copy_lane<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(n), Imm(k), other, _] = i.operands else {
         return Err(core::fmt::Error);
     };
     let insertion = i.mnemonic == "ins" || i.mnemonic == "fmov" && fp_register(d).is_some();
-    let name = if o.options.no_aliases {
+    let name = if o.options().no_aliases {
         i.mnemonic
     } else {
         match i.mnemonic {
@@ -216,7 +205,7 @@ fn copy_lane(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
 }
 
-fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'_, '_>) -> Fmt {
+fn shift32<O: Out>(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut O) -> Fmt {
     if kind == Operand::None {
         return Ok(());
     }
@@ -248,8 +237,67 @@ fn shift32(kind: Operand<'_>, value: Operand<'_>, slot: usize, o: &mut Printer<'
 /// one assembly syntax, so `syntax` does not change the text. Errors as
 /// [`render`].
 pub fn format(i: &Instruction<'_>, syntax: varcha_core::Syntax, o: &mut dyn Write) -> Fmt {
-    render(i, &mut Printer::plain(o, syntax))
+    #[cfg(feature = "wip-arm32")]
+    if i.profile.mode != 64 {
+        return render(i, &mut Printer::plain(o, syntax));
+    }
+    let _ = syntax;
+    if i.profile.target != Target::Arm || i.profile.mode != 64 {
+        return Err(core::fmt::Error);
+    }
+    let mut text = out::Text::new(o);
+    let r = body(i, &mut text);
+    text.finish(r)
 }
+/// Write the listing of an owned A64 record with default options, without
+/// expanding it to the general record. `profile` names system registers,
+/// as for [`Inst::to_instruction`]. The text and result equal those of
+/// [`format`] for `inst.to_instruction(profile, source)` with any source.
+/// A profile of another target or mode returns an error.
+pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
+    if profile.target != Target::Arm || profile.mode != 64 {
+        return Err(core::fmt::Error);
+    }
+    inst.with_view(&profile, |v| {
+        let mut text = out::Text::new(out);
+        let w = v.a64_word();
+        let r = match layout::common(v.kind(), w, v.ip(), v.modifiers(), &mut text) {
+            Some(r) => r,
+            None => listing(v, &mut text),
+        };
+        text.finish(r)
+    })
+}
+
+/// The text of a view, from its layout without the expansion's effects
+/// where the layout allows.
+fn listing(v: &CompactInstruction<'_>, o: &mut out::Text<'_>) -> Fmt {
+    use a64::base::{Head, Kind};
+    let w = v.a64_word();
+    match v.kind() {
+        Kind::Scalable => sve::listing(w, o),
+        Kind::Matrix => sme::listing(w, o),
+        Kind::Extended => {
+            // The expansion's record, built here rather than returned.
+            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+            a64::extended(&mut i, w).map_err(|_| core::fmt::Error)?;
+            body(&i, o)
+        }
+        kind => {
+            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+            Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
+                .fill(&mut i, w)
+                .map_err(|_| core::fmt::Error)?;
+            if matches!(kind, Kind::Simd | Kind::FpScalar)
+                && let Some(r) = layout::vector(&i, o)
+            {
+                return r;
+            }
+            body(&i, o)
+        }
+    }
+}
+
 /// Render through a printer with the shared options. Spans, operand slots
 /// and symbol resolution follow the printing contract. Radix, case and
 /// alias options apply; the syntax option applies only to x86. Returns an
@@ -260,6 +308,42 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         return Err(core::fmt::Error);
     }
     o.begin(i.profile.target);
+    body(i, o)
+}
+
+/// The top-level A64 encoding group of a form ID, bits 28:25. Each
+/// mnemonic-dependent rule of the printer applies to forms of one or two
+/// groups, so the printer skips the comparisons for the other groups.
+#[derive(Clone, Copy)]
+pub(super) struct Group {
+    /// Loads and stores, x1x0.
+    loads: bool,
+    /// Data processing with an immediate, 100x.
+    immediate: bool,
+    /// Branches, exception generation and system instructions, 101x.
+    system: bool,
+    /// Data processing with registers, x101.
+    register: bool,
+    /// Scalar floating point and Advanced SIMD, x111.
+    vector: bool,
+}
+
+impl Group {
+    #[inline]
+    fn of(code: u32) -> Self {
+        let g = code >> 25 & 15;
+        Self {
+            loads: g & 5 == 4,
+            immediate: g & 14 == 8,
+            system: g & 14 == 10,
+            register: g & 7 == 5,
+            vector: g & 7 == 7,
+        }
+    }
+}
+
+// The text of an Arm instruction, after the target check.
+fn body<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     #[cfg(feature = "wip-arm32")]
     {
         if let Some(op) = mstate::Op::of(i) {
@@ -275,9 +359,12 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             return mve::render(i, op, o);
         }
     }
-    let aliases = !o.options.no_aliases;
+    let aliases = !o.options().no_aliases;
     let a64 = !cfg!(feature = "wip-arm32") || i.profile.mode == 64;
-    let [a, b, c, d, e] = i.operands;
+    let group = Group::of(i.code);
+    // By reference: a copy would read the operands back in wide pieces
+    // that do not forward from the decoder's stores.
+    let [a, b, c, d, e] = &i.operands;
     #[cfg(feature = "wip-arm32")]
     {
         if matches!(
@@ -321,7 +408,10 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             return result;
         }
     }
-    if a64 && let Some(form) = mops::Form::of(i) {
+    if a64
+        && group.loads
+        && let Some(form) = mops::Form::of(i)
+    {
         return mops::render(form, i, o);
     }
     if a64 && i.modifiers & MATRIX != 0 {
@@ -332,19 +422,22 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     if a64
         && aliases
-        && let Some(result) = aliases::render(i, o)
+        && let Some(result) = aliases::render(i, group, o)
     {
         return result;
     }
-    if let Some(result) = specialized::format(i, o) {
+    if let Some(result) = specialized::format(i, group, o) {
         return result;
     }
     if a64 {
-        if matches!(i.mnemonic, "ins" | "dup" | "smov" | "umov" | "fmov") && matches!(c, Imm(_)) {
+        if group.vector
+            && matches!(c, Imm(_))
+            && matches!(i.mnemonic, "ins" | "dup" | "smov" | "umov" | "fmov")
+        {
             return copy_lane(i, o);
         }
         if aliases && i.code & 0xbfe0_fc00 == 0x0ea0_1c00 && b == c {
-            let (Reg(rd), Reg(rn)) = (a, b) else {
+            let (&Reg(rd), &Reg(rn)) = (a, b) else {
                 return Err(core::fmt::Error);
             };
             out::text(o, Role::Mnemonic, "mov")?;
@@ -356,10 +449,10 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             return reg(o, rn, true);
         }
         match i.code & 0x1f800000 {
-            0x12000000 => return logical(i, o),
-            0x13000000 if aliases => return bitfield(i, o),
+            0x12000000 => return logical(i.code, i.mnemonic, &i.operands, o),
+            0x13000000 if aliases => return bitfield(i.code, &i.operands, o),
             0x13800000 if aliases && matches!(i.code, 0x1380_0000 | 0x93c0_0000) && b == c => {
-                let (Reg(rd), Reg(rn), Imm(lsb)) = (a, b, d) else {
+                let (&Reg(rd), &Reg(rn), &Imm(lsb)) = (a, b, d) else {
                     return Err(core::fmt::Error);
                 };
                 out::text(o, Role::Mnemonic, "ror")?;
@@ -379,7 +472,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     #[cfg(feature = "wip-arm32")]
     if i.profile.mode == 16 && i.code == 0xbf01 {
-        let (Imm(cond), Imm(mask)) = (a, b) else {
+        let (&Imm(cond), &Imm(mask)) = (a, b) else {
             return Err(core::fmt::Error);
         };
         o.group(Role::Mnemonic, |o| {
@@ -396,11 +489,17 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         return out::text(o, Role::Keyword, COND[(cond & 15) as usize]);
     }
     let tail_cond = a64
+        && (group.register || group.vector)
         && matches!(
             i.mnemonic,
             "fcsel" | "fccmp" | "fccmpe" | "ccmp" | "ccmn" | "csel" | "csinc" | "csinv" | "csneg"
         );
-    let (mut name, mut suffix) = i.mnemonic.split_once('.').unwrap_or((i.mnemonic, ""));
+    // Only A32 and T32 mnemonics carry a dotted suffix.
+    let (mut name, mut suffix) = if a64 {
+        (i.mnemonic, "")
+    } else {
+        i.mnemonic.split_once('.').unwrap_or((i.mnemonic, ""))
+    };
     #[cfg(feature = "wip-arm32")]
     if !a64 && let Some(result) = alias32::render(i, o) {
         return result;
@@ -411,12 +510,12 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     if i.profile.mode == 16
         && i.code == 0xfb00_f000
         && i.modifiers & IN_IT != 0
-        && let (Reg(rd @ 0..=7), Reg(rn @ 0..=7), Reg(rm @ 0..=7)) = (a, b, c)
+        && let (&Reg(rd @ 0..=7), &Reg(rn @ 0..=7), &Reg(rm @ 0..=7)) = (a, b, c)
         && (rd == rm || rd == rn)
     {
         suffix = "w";
     }
-    if a64 && aliases {
+    if a64 && aliases && (group.register || group.vector) {
         name = match name {
             "lslv" => "lsl",
             "lsrv" => "lsr",
@@ -443,6 +542,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     let omitted = if aliases
         && a64
+        && (group.register || group.immediate)
         && let Some((alias, n)) = aliases::omit_zero(i)
     {
         name = alias;
@@ -450,7 +550,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     } else {
         None
     };
-    let store_alias = if aliases && a64 {
+    let store_alias = if aliases && a64 && group.loads {
         atomic::store_alias(i).or_else(|| lsui::store_alias(i))
     } else {
         None
@@ -463,10 +563,10 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             || i.profile.mode == 16 && i.code & 0xfe00_0000 == 0xea00_0000);
     let shift_alias = aliases && shifted && matches!(name, "mov" | "movs") && matches!(c, Imm(_));
     if shift_alias {
-        let Imm(kind) = c else {
+        let &Imm(kind) = c else {
             return Err(core::fmt::Error);
         };
-        let op = if kind == 3 && d == Imm(0) {
+        let op = if kind == 3 && *d == Imm(0) {
             4
         } else {
             kind as usize
@@ -515,7 +615,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         o.separator(true)?;
         return out::text(o, Role::Keyword, "csync");
     }
-    if aliases && a64 && i.code == 0xd65f0000 && a == Reg(62) {
+    if aliases && a64 && i.code == 0xd65f0000 && *a == Reg(62) {
         return Ok(());
     }
     if explicit_stack {
@@ -536,7 +636,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                 }
                 o.write_str(", ")?;
                 o.operand(3);
-                match d {
+                match *d {
                     Imm(v) => {
                         o.write_char('#')?;
                         out::unsigned(o, v)
@@ -550,8 +650,8 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             break;
         }
         if !a64 && n == 3 && matches!(name, "ssat" | "usat") {
-            if (d, e) != (Imm(0), Imm(0)) {
-                shift32(d, e, n, o)?;
+            if (*d, *e) != (Imm(0), Imm(0)) {
+                shift32(*d, *e, n, o)?;
             }
             break;
         }
@@ -581,7 +681,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             break;
         }
         if a64 && n == 2 && i.code & 0x9ff8_0400 == 0x0f00_0400 {
-            let Imm(shift) = c else {
+            let &Imm(shift) = c else {
                 return Err(core::fmt::Error);
             };
             if shift != 0 {
@@ -598,7 +698,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             break;
         }
         if a64 && n == 3 && i.code & 0x1fe0_0000 == 0x0b20_0000 {
-            let (Imm(option), Imm(shift)) = (d, e) else {
+            let (&Imm(option), &Imm(shift)) = (d, e) else {
                 return Err(core::fmt::Error);
             };
             let stack_lsl = aliases
@@ -623,7 +723,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             break;
         }
         if a64 && n == 3 && matches!(d, Imm(_)) && matches!(e, Imm(_)) {
-            let (Imm(kind), Imm(shift)) = (d, e) else {
+            let (&Imm(kind), &Imm(shift)) = (d, e) else {
                 return Err(core::fmt::Error);
             };
             if kind != 0 || shift != 0 {
@@ -684,7 +784,7 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             Imm(cc @ 0..=15) if !a64 && n == 3 && i.code == loops::Op::Bfcsel.code() => {
                 out::text(o, Role::Keyword, COND[cc as usize])?;
             }
-            Imm(hint) if a64 && name == "rprfm" => {
+            Imm(hint) if a64 && group.loads && name == "rprfm" => {
                 let keyword = match hint {
                     0 => Some("pldkeep"),
                     1 => Some("pstkeep"),
@@ -692,25 +792,28 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
                     5 => Some("pststrm"),
                     _ => None,
                 };
-                if let Some(word) = keyword.filter(|_| !o.options.no_aliases) {
+                if let Some(word) = keyword.filter(|_| !o.options().no_aliases) {
                     out::text(o, Role::Keyword, word)?;
                 } else {
                     o.write_char('#')?;
                     out::unsigned(o, hint)?;
                 }
             }
-            Imm(hint) if a64 && matches!(name, "prfm" | "prfum") => specialized::prefetch(o, hint)?,
+            Imm(hint) if a64 && group.loads && matches!(name, "prfm" | "prfum") => {
+                specialized::prefetch(o, hint)?
+            }
             Imm(mask) if a64 && i.code & 0xbff8_fc00 == 0x2f00_e400 => {
                 o.write_char('#')?;
                 out::hex(o, mask)?
             }
-            Imm(_) if a64 && i.mnemonic == "fmov" => {
+            Imm(_) if a64 && group.vector && i.mnemonic == "fmov" => {
                 let value = fp_immediate(i).ok_or(core::fmt::Error)?;
                 o.write_char('#')?;
                 o.tag(Role::Immediate, format_args!("{value:?}"))?
             }
             Imm(0)
                 if a64
+                    && group.vector
                     && matches!(
                         i.mnemonic,
                         "fcmp" | "fcmpe" | "fcmeq" | "fcmgt" | "fcmge" | "fcmlt" | "fcmle"
@@ -809,4 +912,41 @@ pub fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         o.write_str(COND[cond as usize])?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Buf([u8; 32], usize);
+    impl Write for Buf {
+        fn write_str(&mut self, s: &str) -> Fmt {
+            let end = self.1 + s.len();
+            self.0
+                .get_mut(self.1..end)
+                .ok_or(core::fmt::Error)?
+                .copy_from_slice(s.as_bytes());
+            self.1 = end;
+            Ok(())
+        }
+    }
+
+    // The plain line's register table spells every ID as the printer does.
+    #[test]
+    fn register_names_follow_the_printer() {
+        for id in 0..800u16 {
+            let mut spelled = Buf([0; 32], 0);
+            let r = reg(
+                &mut Printer::plain(&mut spelled, varcha_core::Syntax::Default),
+                id,
+                true,
+            );
+            let mut plain = Buf([0; 32], 0);
+            let mut text = out::Text::new(&mut plain);
+            let rt = reg(&mut text, id, true);
+            let rt = text.finish(rt);
+            assert_eq!(rt, r, "{id}");
+            assert_eq!(&plain.0[..plain.1], &spelled.0[..spelled.1], "{id}");
+        }
+    }
 }

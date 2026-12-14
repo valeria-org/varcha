@@ -748,12 +748,11 @@ pub(super) fn encode_group(group: &[Instruction<'_>], ip: u64, out: &mut [u8]) -
 }
 
 #[cfg(feature = "format")]
-pub(super) fn render(
+pub(super) fn render<O: crate::print::out::Out>(
     f: Form,
     i: &Instruction<'_>,
-    o: &mut varcha_core::printing::Printer<'_, '_>,
+    o: &mut O,
 ) -> core::fmt::Result {
-    use core::fmt::Write;
     use varcha_core::printing::Role;
     f.registers(i).map_err(|_| core::fmt::Error)?;
     crate::print::out::text(o, Role::Mnemonic, f.name())?;

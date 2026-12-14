@@ -25,7 +25,7 @@ mod text;
 mod transfer;
 pub mod unary;
 #[cfg(feature = "format")]
-pub(super) use text::render;
+pub(super) use text::{listing, render};
 
 /// Policy for inactive lanes under the governing predicate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -510,6 +510,29 @@ impl Arg {
         ((1 << width) - 1) << pos
     }
     fn get(self, w: u32) -> Operand<'static> {
+        self.value(w)
+    }
+    /// [`Self::get`] written to `out`. The printer writes each operand in
+    /// place: a value returned through a temporary would be read back in
+    /// wide pieces that do not forward from the callee's stores.
+    /// The registers inline, as [`Self::value`] computes them.
+    #[cfg(feature = "format")]
+    #[inline(always)]
+    fn write(self, w: u32, out: &mut Operand<'_>) {
+        *out = match self {
+            VecReg(_, pos) => Reg(96 + (w >> pos & 31) as u16),
+            PredReg(_, pos) => Reg(128 + (w >> pos & 15) as u16),
+            Gpr(x, sp, pos) => Reg(a64::gp(w >> pos & 31, x, sp)),
+            _ => return self.write_value(w, out),
+        };
+    }
+    #[cfg(feature = "format")]
+    #[inline(never)]
+    fn write_value(self, w: u32, out: &mut Operand<'_>) {
+        *out = self.value(w);
+    }
+    #[inline(always)]
+    fn value(self, w: u32) -> Operand<'static> {
         let (pos, width) = self.field();
         let k = (w & self.mask()) >> pos;
         match self {

@@ -714,7 +714,7 @@ REQUIRED_SYMBOLS = (
     "va_layout", "va_layout_ex", "va_diagnose", "va_seek", "va_step", "va_batch", "va_scan", "va_x86_scan_fields",
     "va_x86_decode", "va_x86_inst_header", "va_x86_inst_operands", "va_x86_inst_mnemonic",
     "va_x86_inst_expand", "va_x86_form_name", "va_arm_decode", "va_arm_inst_header",
-    "va_arm_inst_operands", "va_arm_inst_mnemonic", "va_arm_inst_expand",
+    "va_arm_inst_operands", "va_arm_inst_mnemonic", "va_arm_inst_expand", "va_arm_inst_format",
     "va_x86_forms", "va_x86_op_info_from_code", "va_x86_op_info_for", "va_x86_op_code_string",
     "va_x86_instruction_string", "va_x86_op_cpuid", "va_x86_representative",
     "va_format", "va_encode", "va_x86_details", "va_x86_conditional", "va_x86_observe",
@@ -1345,6 +1345,8 @@ def lib() -> C.CDLL:
     dll.va_arm_inst_mnemonic.restype = I32
     dll.va_arm_inst_expand.argtypes = [Profile, P(ArmInst), Ptr, Size, P(Cursor), P(Instruction)]
     dll.va_arm_inst_expand.restype = I32
+    dll.va_arm_inst_format.argtypes = [Profile, P(ArmInst), Ptr, Size, P(Size)]
+    dll.va_arm_inst_format.restype = I32
     dll.va_x86_form_name.argtypes = [Profile, U32, U64, P(Name)]
     dll.va_x86_forms.argtypes = [Profile, P(U32), Size, P(Size)]
     dll.va_x86_op_info_from_code.argtypes = [Profile, U32, P(X86OpInfo)]

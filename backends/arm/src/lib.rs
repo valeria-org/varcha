@@ -104,7 +104,7 @@ pub use arm32::{prefetch, thumb_imm, thumb_mem, thumb_shift};
 #[cfg(feature = "format")]
 mod print;
 #[cfg(feature = "format")]
-pub use print::{format, render};
+pub use print::{format, format_inst, render};
 
 // Shared renderers still recognize the reserved modifier and profile bits.
 #[cfg(feature = "wip-arm32")]

@@ -106,6 +106,22 @@ static int check_packed_records(void) {
     CHECK(!va_arm_inst_expand(arm,&arows[0],words,4,NULL,&full) && full.len==4 && full.bytes==words &&
           !strcmp(full.mnemonic,"add"));
     CHECK(va_arm_inst_expand(x,&arows[0],NULL,0,NULL,&full)==VA_PROFILE);
+    /* Listing without expansion: the text of va_format on the expansion. */
+    for (size_t k=0;k<2;k++) {
+        uint8_t a[64],b[64];
+        size_t na=0,nb=0;
+        full.size=sizeof(full);
+        CHECK(!va_arm_inst_expand(arm,&arows[k],NULL,0,NULL,&full) &&
+              !va_format(&full,VA_DEFAULT,a,sizeof(a),&na));
+        CHECK(!va_arm_inst_format(arm,&arows[k],b,sizeof(b),&nb) && nb==na && !memcmp(a,b,na));
+    }
+    {
+        uint8_t b[4];
+        size_t nb=0;
+        CHECK(va_arm_inst_format(arm,&arows[0],b,sizeof(b),&nb)==VA_CAPACITY && nb==14);
+        CHECK(va_arm_inst_format(x,&arows[0],b,sizeof(b),&nb)==VA_PROFILE);
+        CHECK(va_arm_inst_format(arm,NULL,b,sizeof(b),&nb)==VA_ARGUMENT);
+    }
     va_arm_inst forged=arows[0];
     forged.bits[3]|=0xff;
     CHECK(va_arm_inst_header(&forged,&ah)==VA_INVALID);

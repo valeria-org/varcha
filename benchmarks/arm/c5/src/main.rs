@@ -13,7 +13,7 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use varcha_a64_c5::{BASE, FULL, Stream, capstone::Capstone, llvm::Disasm, load, sha256};
-use varcha_arm::{CompactDecoder, decode, format};
+use varcha_arm::{CompactDecoder, decode, format, format_inst};
 use varcha_core::{State, Syntax};
 
 use fARM64::Formatter as _;
@@ -83,6 +83,10 @@ fn check(s: &Stream, cx: &Ctx<'_>) {
         format(&expanded, Syntax::Default, &mut text)
             .unwrap_or_else(|_| panic!("{} format", ctx()));
         assert!(!text.is_empty(), "{}", ctx());
+        // The owned record prints the same text without the expansion.
+        let mut owned = String::new();
+        format_inst(&inst, FULL, &mut owned).unwrap_or_else(|_| panic!("{} format_inst", ctx()));
+        assert_eq!(owned, text, "{}", ctx());
         fd.decode_into(&mut fi);
         assert!(!fi.is_invalid() && fi.len() == 4, "fARM64 {}", ctx());
         assert_eq!(fd.position(), at + 4, "fARM64 {}", ctx());
@@ -207,6 +211,21 @@ fn print(s: &Stream, _: &Ctx<'_>, text: &mut String) -> u64 {
     sum
 }
 
+// Decode the owned record and print it without the expansion.
+fn record_print(s: &Stream, _: &Ctx<'_>, text: &mut String) -> u64 {
+    let d = CompactDecoder::new(FULL).unwrap();
+    let (b, mut at, mut sum) = (&s.bytes[..], 0usize, 0u64);
+    while at < b.len() {
+        let i = d.decode_inst(&b[at..], BASE + at as u64, true).unwrap();
+        text.clear();
+        format_inst(&i, FULL, text).unwrap();
+        at += i.len();
+        sum = sum.wrapping_add(at as u64 ^ text.len() as u64 ^ u64::from(text.as_bytes()[0]));
+        black_box(&text);
+    }
+    sum
+}
+
 fn farm(s: &Stream, _: &Ctx<'_>, _: &mut String) -> u64 {
     let mut d = fARM64::Decoder::new(&s.bytes, BASE, fARM64::DecoderOptions::NONE);
     let mut i = fARM64::Instruction::default();
@@ -269,13 +288,14 @@ fn capstone_detail(s: &Stream, cx: &Ctx<'_>, _: &mut String) -> u64 {
     capstone_job(s, &cx.capstone.as_ref().unwrap()[1])
 }
 
-const JOBS: [(&str, Job); 11] = [
+const JOBS: [(&str, Job); 12] = [
     ("compact", compact),
     ("record", record),
     ("compact+ops", compact_operands),
     ("record+ops", record_operands),
     ("expand", expand),
     ("print", print),
+    ("record+print", record_print),
     ("farm", farm),
     ("farm+print", farm_print),
     ("llvm", llvm),

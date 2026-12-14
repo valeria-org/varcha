@@ -1,35 +1,39 @@
 use super::*;
 
-pub(super) fn format(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt> {
-    if matches!(i.mnemonic, "dsb" | "dmb" | "isb" | "clrex") {
+pub(super) fn format<O: Out>(i: &Instruction<'_>, group: Group, o: &mut O) -> Option<Fmt> {
+    if (group.system || i.profile.mode != 64)
+        && matches!(i.mnemonic, "dsb" | "dmb" | "isb" | "clrex")
+    {
         return Some(barrier(i, o));
     }
     if i.profile.mode != 64 {
         return None;
     }
-    if matches!(
-        i.mnemonic,
-        "sys"
-            | "sysl"
-            | "mrs"
-            | "msr"
-            | "msrr"
-            | "mrrs"
-            | "sysp"
-            | "tenter"
-            | "texit"
-            | "tchangef"
-            | "tchangeb"
-    ) {
+    if group.system
+        && matches!(
+            i.mnemonic,
+            "sys"
+                | "sysl"
+                | "mrs"
+                | "msr"
+                | "msrr"
+                | "mrrs"
+                | "sysp"
+                | "tenter"
+                | "texit"
+                | "tchangef"
+                | "tchangeb"
+        )
+    {
         return Some(system_op(i, o));
     }
     if i.code & 0xbe00_0000 == 0x0c00_0000 {
         return Some(structure(i, o));
     }
     if i.code & 0x3b20_0c00 == 0x3820_0800 && i.code != load::Op::RPRFM.code() {
-        return Some(offset_register(i, o));
+        return Some(offset_register(i.code, i.mnemonic, &i.operands, o));
     }
-    if matches!(i.mnemonic, "tbl" | "tbx" | "luti2" | "luti4") {
+    if group.vector && matches!(i.mnemonic, "tbl" | "tbx" | "luti2" | "luti4") {
         return Some(table(i, o));
     }
     if matches!(i.code >> 24, 0x0f | 0x2f | 0x4f | 0x6f | 0x5f | 0x7f) && i.code & 1024 == 0
@@ -39,7 +43,7 @@ pub(super) fn format(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt
     }
     None
 }
-fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn barrier<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     if i.code == system::DSB_NXS {
         let name = match i.operands[0] {
             Imm(2) => "oshnxs",
@@ -54,11 +58,11 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
         return out::text(o, Role::Keyword, name);
     }
     let suffix = condition(i).map_or("", |cond| COND[cond as usize]);
-    if !o.options.no_aliases && i.mnemonic == "dsb" && i.profile.extensions_hi & R_PROFILE != 0 {
+    if !o.options().no_aliases && i.mnemonic == "dsb" && i.profile.extensions_hi & R_PROFILE != 0 {
         if i.operands[0] == Imm(12) {
             return o.tag(Role::Mnemonic, format_args!("dfb{suffix}"));
         }
-    } else if !o.options.no_aliases && i.mnemonic == "dsb" && suffix.is_empty() {
+    } else if !o.options().no_aliases && i.mnemonic == "dsb" && suffix.is_empty() {
         match i.operands[0] {
             Imm(0) => return out::text(o, Role::Mnemonic, "ssbb"),
             Imm(4) => return out::text(o, Role::Mnemonic, "pssbb"),
@@ -71,7 +75,7 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     })?;
     let Imm(v) = i.operands[0] else { return Ok(()) };
     let full = matches!(i.mnemonic, "isb" | "clrex");
-    if full && v == 15 && !o.options.no_aliases {
+    if full && v == 15 && !o.options().no_aliases {
         return Ok(());
     }
     o.separator(true)?;
@@ -79,7 +83,7 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     // M-profile has no narrower shareability domains. Keep reserved
     // options numeric instead of borrowing the A-profile domain names.
     let numeric = i.profile.options & M_PROFILE != 0 && i.profile.mode == 16 && v != 15;
-    let name = if full || numeric || o.options.no_aliases {
+    let name = if full || numeric || o.options().no_aliases {
         ""
     } else {
         [
@@ -98,8 +102,8 @@ fn barrier(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
 }
 
-fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
-    if !o.options.no_aliases
+fn system_op<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
+    if !o.options().no_aliases
         && let Some(alias) = system::Operation::of(i)
     {
         use system::Arguments::*;
@@ -189,7 +193,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
             Reg(id @ 0x8000..=0xffff) => {
                 let sys = system::Register::from_id(id).ok_or(core::fmt::Error)?;
                 let name = match i.mnemonic {
-                    _ if o.options.no_aliases => None,
+                    _ if o.options().no_aliases => None,
                     "msrr" | "mrrs" => sys.pair_name(),
                     _ => sys.name_for(i.profile, i.mnemonic == "mrs"),
                 };
@@ -235,7 +239,7 @@ fn system_op(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     Ok(())
 }
-fn structure(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn structure<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(first), Imm(count), Mem(m), lane, _] = i.operands else {
         return Err(core::fmt::Error);
     };
@@ -265,7 +269,7 @@ fn structure(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     }
     Ok(())
 }
-pub(super) fn prefetch(o: &mut Printer<'_, '_>, hint: u64) -> Fmt {
+pub(super) fn prefetch<O: Out>(o: &mut O, hint: u64) -> Fmt {
     // Keep implementation-specific and optional system-cache hints numeric.
     let names = [
         "pldl1keep",
@@ -291,7 +295,7 @@ pub(super) fn prefetch(o: &mut Printer<'_, '_>, hint: u64) -> Fmt {
         "pstl3keep",
         "pstl3strm",
     ];
-    if !o.options.no_aliases && hint < names.len() as u64 && !names[hint as usize].is_empty() {
+    if !o.options().no_aliases && hint < names.len() as u64 && !names[hint as usize].is_empty() {
         out::text(o, Role::Keyword, names[hint as usize])
     } else {
         o.write_char('#')?;
@@ -299,16 +303,23 @@ pub(super) fn prefetch(o: &mut Printer<'_, '_>, hint: u64) -> Fmt {
     }
 }
 
-fn offset_register(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
-    let [d, Mem(m), ..] = i.operands else {
+// Register-offset transfers from the form ID, mnemonic and operands, which
+// the layout printer passes without a record.
+pub(super) fn offset_register<O: Out>(
+    code: u32,
+    mnemonic: &str,
+    ops: &[Operand<'_>; 5],
+    o: &mut O,
+) -> Fmt {
+    let [d, Mem(m), ..] = *ops else {
         return Err(core::fmt::Error);
     };
-    out::text(o, Role::Mnemonic, i.mnemonic)?;
+    out::text(o, Role::Mnemonic, mnemonic)?;
     o.separator(true)?;
     o.operand(0);
     match d {
         Reg(r) => reg(o, r, true)?,
-        Imm(hint) if i.mnemonic == "prfm" => prefetch(o, hint)?,
+        Imm(hint) if mnemonic == "prfm" => prefetch(o, hint)?,
         _ => return Err(core::fmt::Error),
     }
     o.separator(false)?;
@@ -317,14 +328,14 @@ fn offset_register(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     reg(o, m.base, true)?;
     o.write_str(", ")?;
     reg(o, m.index, true)?;
-    let extend = match i.code >> 13 & 7 {
+    let extend = match code >> 13 & 7 {
         2 => "uxtw",
         3 => "lsl",
         6 => "sxtw",
         7 => "sxtx",
         _ => return Err(core::fmt::Error),
     };
-    let shift = i.code & 1 << 12 != 0;
+    let shift = code & 1 << 12 != 0;
     if shift || extend != "lsl" {
         o.write_str(", ")?;
         out::text(o, Role::Keyword, extend)?;
@@ -340,7 +351,7 @@ fn offset_register(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     o.write_char(']')
 }
 
-fn table(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn table<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(first), Imm(count), Reg(m), part] = i.operands else {
         return Err(core::fmt::Error);
     };
@@ -367,7 +378,7 @@ fn table(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     reg(o, m, true)
 }
 
-fn list(o: &mut Printer<'_, '_>, first: u16, count: u64, single: bool) -> Fmt {
+fn list<O: Out>(o: &mut O, first: u16, count: u64, single: bool) -> Fmt {
     let (view, n) = fp_register(first).ok_or(core::fmt::Error)?;
     if !(1..=4).contains(&count) {
         return Err(core::fmt::Error);
@@ -388,7 +399,7 @@ fn list(o: &mut Printer<'_, '_>, first: u16, count: u64, single: bool) -> Fmt {
             };
             o.group(Role::Register, |o| {
                 o.write_char('v')?;
-                out::digits(o, index.into())?;
+                o.digits(index.into())?;
                 o.write_char('.')?;
                 o.write_str(size)
             })?;
@@ -399,7 +410,7 @@ fn list(o: &mut Printer<'_, '_>, first: u16, count: u64, single: bool) -> Fmt {
     o.write_char('}')
 }
 
-fn indexed(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
+fn indexed<O: Out>(i: &Instruction<'_>, o: &mut O) -> Fmt {
     let [Reg(d), Reg(n), Reg(m), Imm(k), angle] = i.operands else {
         return Err(core::fmt::Error);
     };
@@ -428,7 +439,7 @@ fn indexed(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
     };
     o.group(Role::Register, |o| {
         o.write_char('v')?;
-        out::digits(o, index.into())?;
+        o.digits(index.into())?;
         o.write_char('.')?;
         o.write_str(shape)
     })?;
@@ -446,9 +457,9 @@ fn indexed(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
 }
 
 // A register spelled as a letter and a decimal number.
-fn numbered(o: &mut Printer<'_, '_>, bank: char, n: u64) -> Fmt {
+fn numbered<O: Out>(o: &mut O, bank: char, n: u64) -> Fmt {
     o.group(Role::Register, |o| {
         o.write_char(bank)?;
-        out::digits(o, n)
+        o.digits(n)
     })
 }
