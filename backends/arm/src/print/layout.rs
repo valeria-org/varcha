@@ -314,14 +314,16 @@ fn transfer(name: &str, w: u32, modifiers: u64, ops: &[Operand<'_>; 5], o: &mut 
 
 /// Scalar FP and Advanced SIMD forms that the general printer spells as
 /// their mnemonic and operands: registers, and immediates in decimal.
-/// `None` for the classes and mnemonics with their own spelling there:
-/// lengthening shifts by zero, elements by index, vector ORR, modified
+/// `None` for structure transfers and for the classes and mnemonics with
+/// their own spelling there: lengthening shifts by zero, elements by index, vector ORR, modified
 /// immediates, the 64-bit MOVI mask, table lookups, lane copies and FMOV,
 /// NOT, conditional selects and compares, compares with zero and trailing
 /// shifts.
 pub(super) fn vector(i: &Instruction<'_>, o: &mut Text<'_>) -> Option<Fmt> {
     let code = i.code;
-    if code & 0x9f80_fc00 == 0x0f00_a400
+    // Structure loads and stores, with a memory operand, first.
+    if code & 0xbe00_0000 == 0x0c00_0000
+        || code & 0x9f80_fc00 == 0x0f00_a400
         || matches!(code >> 24, 0x0f | 0x2f | 0x4f | 0x6f | 0x5f | 0x7f) && code & 1024 == 0
         || code & 0xffe0_f000 == 0xce40_8000
         || code & 0xbfe0_fc00 == 0x0ea0_1c00
