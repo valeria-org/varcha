@@ -18,7 +18,7 @@ import varcha as v
 # Also work in isolated Python mode with an installed wheel.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_xed_inventory as inventory
-from check_xed_inventory import IP, logical, require
+from check_xed_inventory import IP, RESERVED_SAE_WITNESSES, check_reserved_sae, logical, require
 
 sys.path.pop(0)
 
@@ -88,6 +88,7 @@ def check(path):
     catalog = {c.code: c for c in candidates}
     require(len(catalog) == len(candidates) == 3614, "vector catalog size")
     codes = set()
+    reserved = set()
     counts = {m: Counter() for m in inventory.MODES}
     wall, cpu = perf_counter(), process_time()
     for index, row in enumerate(witnesses(path), 1):
@@ -107,6 +108,14 @@ def check(path):
                 canonical = bytes.fromhex(row["canonical"])
                 require(item.encode(IP) == canonical, "canonical bytes")
                 count["canonical"] += 1
+            elif (mode, row["iform"], row["input"]) in RESERVED_SAE_WITNESSES:
+                # Reviewed reserved-bf16-sae record (AVX-CENSUS.md): a catalog
+                # form whose EVEX.b register bytes have no canonical encoding.
+                require(item.code in catalog, "reserved-bf16-sae form")
+                check_reserved_sae(p, data)
+                reserved.add((mode, row["iform"], row["input"]))
+                count["reserved"] += 1
+                continue
             else:
                 require(not item.available and item.code not in catalog, "missing canonical form")
                 try:
@@ -127,14 +136,17 @@ def check(path):
             raise ValueError(f"{mode}-bit {row['iform']} {row['input']} -> {error}") from error
 
     total = sum(counts.values(), Counter())
-    require(total == Counter(replayed=129862, canonical=129856, selected=93527,
-                             width=581, changed=4609, shorter=3359), total)
+    require(reserved == RESERVED_SAE_WITNESSES, ("reserved-bf16-sae witnesses", sorted(reserved)))
+    # The six reserved records left the canonical and selected counts.
+    require(total == Counter(replayed=129862, canonical=129850, selected=93521,
+                             width=581, changed=4609, shorter=3359, reserved=6), total)
     require(codes == catalog.keys(), ("untested vector IDs", catalog.keys() - codes))
     print("mode  replayed canonical selected width changed shorter")
     for mode, count in [*counts.items(), ("all", total)]:
         print(f"{mode:>4} {count['replayed']:9} {count['canonical']:9} {count['selected']:8}"
               f" {count['width']:5} {count['changed']:7} {count['shorter']:7}")
     print(f"{len(codes)} distinct vector form IDs checked")
+    print(f"{len(reserved)} reserved-bf16-sae witnesses unavailable without a canonical encoding")
     print(f"{perf_counter() - wall:.1f} s elapsed, {process_time() - cpu:.1f} s CPU")
 
 

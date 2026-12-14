@@ -23,7 +23,7 @@ The [checker](../../tools/check_vector_cpuid.py) selects 156 ISA sets from the [
 | 64 | 41,908 |
 | Total | 86,201 |
 
-85,567 expressions match XED directly. In the remaining 634 cases the expected column follows these Intel instruction tables. The checker pins the original records and witnesses before applying the corrections.
+85,561 expressions match XED directly. In 634 cases the expected column follows these Intel instruction tables. The checker pins the original records and witnesses before applying the corrections. The six reviewed [`reserved-bf16-sae`](AVX-CENSUS.md#gaps-and-source-disagreements) witnesses are the EVEX.b register forms of VCVTTBF162IBS and VCVTTBF162IUBS, one per mode. They are unavailable records with an invalid-operand #UD diagnostic and report no CPUID requirement. For exactly those six, the checker verifies that outcome, strict rejection and refused encoding instead of an expression, and it fails if one is missing. They stay in the witness counts above. Before the rule they were among the direct matches, then 85,567. The available witnesses of the same IFORMs keep the comparison.
 
 | Encoding | Cases | Direct feature tests |
 |---|---:|---|
