@@ -85,14 +85,35 @@ impl CompactDecoder {
         self.extended_inst(bytes, ip, final_input)
     }
 
+    // The same readers as `decode` and `extended`, each filling the record
+    // directly. Only the general reader's result is packed afterwards.
     #[inline(never)]
     fn extended_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        let p = &self.profile;
         if bytes.len() < 16
-            && let Some(h) = plain(&self.profile, bytes, final_input)?
+            && let Some(h) = plain(p, bytes, final_input)?
         {
-            return Ok(h.inst(&self.profile, bytes, ip));
+            return Ok(h.inst(p, bytes, ip));
         }
-        self.extended(bytes, ip, final_input)?.inst()
+        if let Some(h) = self.prefixed(bytes, final_input)? {
+            return Ok(h.inst(p, bytes, ip));
+        }
+        if p.mode == 64 {
+            if let Some(i) = packed::inst(p, bytes, ip) {
+                return Ok(i);
+            }
+        } else if let Some(view) = index::legacy::floating(p, bytes, ip) {
+            return view.inst();
+        }
+        self.general_inst(bytes, ip, final_input)
+    }
+
+    // Decode once with the general reader and pack the result.
+    #[inline(never)]
+    fn general_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        let mut slot = None;
+        let (i, _) = decode_inner(self.profile, bytes, ip, final_input, &mut slot)?;
+        Inst::from_instruction(i)
     }
 
     /// Recognize exactly one instruction. Truncation and structural
@@ -545,6 +566,23 @@ impl Fields64 {
         if !LONG && addr16 {
             return address16(out, w, pos, mr, width);
         }
+        self.address::<LONG>(out, w, pos, mr, width, 1, next_ip);
+    }
+
+    /// A memory ModRM.rm of 32- or 64-bit addressing. `tuple` scales a
+    /// compressed disp8.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    fn address<const LONG: bool>(
+        self,
+        out: &mut Packer,
+        w: &[u8; 16],
+        pos: &mut usize,
+        mr: u8,
+        width: u16,
+        tuple: u8,
+        next_ip: u64,
+    ) {
         // Register IDs of the address width: 64-bit in long mode, else 32-bit.
         let gpr = if LONG { 97 } else { 65 };
         let kind = mr >> 6;
@@ -569,7 +607,7 @@ impl Fields64 {
         let disp = match kind {
             1 => {
                 *pos += 1;
-                w[(*pos - 1) & 15] as i8 as i64
+                w[(*pos - 1) & 15] as i8 as i64 * i64::from(tuple)
             }
             2 => {
                 *pos += 4;
@@ -894,6 +932,9 @@ impl<'a> CompactInstruction<'a> {
                 modifiers: self.modifiers,
             };
             return Ok(head.inst(self.profile, self.bytes, self.ip));
+        }
+        if let Plan::Packed(cache) = self.plan {
+            return Ok(packed::view_inst(self, cache));
         }
         self.packed_inst()
     }

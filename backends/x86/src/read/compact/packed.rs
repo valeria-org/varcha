@@ -388,6 +388,95 @@ pub(in super::super) fn direct<'a>(
     parts(&view, cache, f, &mut i.operands).ok()
 }
 
+/// One-pass packed record for a recognized vector form. A miss leaves the
+/// decision to the general reader, as in `read`.
+#[inline(never)]
+pub(super) fn inst(profile: &Profile, bytes: &[u8], ip: u64) -> Option<Inst> {
+    let mut selected = None;
+    let view = recognize(profile, bytes, ip, Some(&mut selected))?;
+    let Plan::Packed(cache) = view.plan else {
+        return None;
+    };
+    let f = match selected {
+        Some(f) => f,
+        None => selected_form(&view).ok()?,
+    };
+    debug_assert_eq!(
+        crate::inst::form_name(*profile, view.code, view.modifiers),
+        Some(f.name)
+    );
+    let mut buffer = [0; 16];
+    let w = match bytes.first_chunk() {
+        Some(w) => w,
+        None => Window::short(&mut buffer, bytes, true).bytes(),
+    };
+    Some(fill(&view, cache, f, w))
+}
+
+/// The packed record of a view from `read`.
+#[inline(never)]
+pub(super) fn view_inst(view: &CompactInstruction<'_>, cache: Cached) -> Inst {
+    let mut buffer = [0; 16];
+    let w = Window::short(&mut buffer, view.bytes, true).bytes();
+    fill(view, cache, form(view), w)
+}
+
+// As `parts`, packing each operand as it is read. `w` holds the
+// instruction from its first byte.
+#[inline(always)]
+fn fill(view: &CompactInstruction<'_>, cache: Cached, f: forms::Form, w: &[u8; 16]) -> Inst {
+    let p = cache.prefix();
+    let offset = usize::from(cache.offset());
+    let len = view.len();
+    let next_ip = view.ip.wrapping_add(len as u64);
+    let mut out = Packer::new();
+    // VZEROUPPER and VZEROALL have no ModRM or operands.
+    if f.slots[0] != Slot::Empty {
+        let mr = w[(offset + 1) & 15];
+        let mut pos = offset + 2;
+        let q = Fields64 {
+            ext: p.ext,
+            r: p.r,
+            x: p.x,
+            b: p.b,
+        };
+        for slot in f.slots {
+            match slot {
+                Slot::Empty => break,
+                Slot::Reg(n) => out.reg(Register::field(((mr >> 3) & 7) + p.r, n, p.ext).0),
+                Slot::VSource => {
+                    out.reg(Register::field(p.dst, map38::source_size(f), true).0);
+                }
+                Slot::Rm(n) if mr >= 0xc0 => {
+                    out.reg(Register::field((mr & 7) + p.b, n, p.ext).0);
+                }
+                Slot::Rm(n) => {
+                    let size = f.memory_size(n, view.modifiers);
+                    let width = f.memory_bits(size);
+                    let tuple = f.disp8_scale(size);
+                    q.address::<true>(&mut out, w, &mut pos, mr, width, tuple, next_ip);
+                }
+                Slot::Unsigned(n) => {
+                    out.imm(little(w, pos, n, false), false);
+                    pos += usize::from(n);
+                }
+                _ => unreachable!("non-packed slot"),
+            }
+        }
+        debug_assert_eq!(pos, len);
+    }
+    out.finish(
+        view.ip,
+        view.code,
+        view.modifiers,
+        len,
+        offset,
+        Flow::Next,
+        view.available,
+        64,
+    )
+}
+
 // This form was already validated by read(). Its key retains the mandatory
 // selector group, including scalar moves, and the effective vector size.
 pub(super) fn form(view: &CompactInstruction<'_>) -> forms::Form {
