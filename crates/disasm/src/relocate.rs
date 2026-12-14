@@ -62,19 +62,21 @@ impl<'a> CodeBlock<'a> {
     where
         'a: 'b,
     {
-        Ok(self.decode_checked(slots, Options::default())?.0)
+        Ok(self.decode_checked(slots, Options::default(), true)?.0)
     }
 
-    /// Decode an x86 stream through packed records. Layout never reads
-    /// effects, so each statement is the full decoder's record without them.
+    /// Decode an x86 stream through packed records for relocation. Layout
+    /// never reads effects, so each statement is the full decoder's record
+    /// without them. `count` numbers the statements for failures.
     #[cfg(feature = "x86")]
-    fn decode_x86(
-        &self,
-        mut keep: impl FnMut(usize, Instruction<'a>),
-        count: &mut usize,
-    ) -> Outcome<()> {
+    fn decode_x86(&self, mut keep: impl FnMut(Instruction<'a>), count: &mut usize) -> Outcome<()> {
+        // Validate exactly as the general stream decoder does.
+        self.decoder().map_err(|f| Failure {
+            statement: *count,
+            reason: f.reason,
+        })?;
         let d = x86::CompactDecoder::new(self.profile).map_err(|reason| Failure {
-            statement: 0,
+            statement: *count,
             reason,
         })?;
         let (mut at, mut ip) = (0, self.ip);
@@ -85,7 +87,7 @@ impl<'a> CodeBlock<'a> {
                 reason,
             })?;
             let len = record.len();
-            keep(*count, record.to_instruction(self.profile, rest));
+            keep(record.to_instruction(self.profile, rest));
             at += len;
             ip = self.profile.next_ip(ip, len as u64);
             *count += 1
@@ -95,10 +97,13 @@ impl<'a> CodeBlock<'a> {
 
     /// As [Self::decode_in]. Also return the first statement that the layout
     /// statement check rejects under `options`, while it is still in cache.
+    /// Unless `complete`, x86 statements omit effects, which layout never
+    /// reads.
     fn decode_checked<'b>(
         &self,
         slots: &'b mut [Statement<'a>],
         options: Options<'_>,
+        complete: bool,
     ) -> Outcome<(Block<'b>, Option<usize>)>
     where
         'a: 'b,
@@ -115,12 +120,24 @@ impl<'a> CodeBlock<'a> {
             }
         };
         #[cfg(feature = "x86")]
-        let packed = self.profile.target == Target::X86;
+        let packed = !complete && self.profile.target == Target::X86;
         #[cfg(not(feature = "x86"))]
-        let packed = false;
+        let packed = {
+            let _ = complete;
+            false
+        };
         if packed {
             #[cfg(feature = "x86")]
-            self.decode_x86(|n, i| keep(n, i, slots), &mut count)?;
+            {
+                let mut n = 0;
+                self.decode_x86(
+                    |i| {
+                        keep(n, i, slots);
+                        n += 1
+                    },
+                    &mut count,
+                )?
+            }
         } else {
             for result in self.decoder()? {
                 let i = result.map_err(|f| Failure {
@@ -151,6 +168,9 @@ pub struct Relocated {
 }
 /// Convert a single stream without a heap. For multiple caller-owned streams
 /// use CodeBlock::decode_in for each and pass the resulting blocks to assemble.
+/// The slots are scratch storage: afterwards they hold the decoded
+/// statements, whose x86 effects are not computed. Use
+/// [CodeBlock::decode_in] for complete records.
 pub fn relocate<'a>(
     input: CodeBlock<'a>,
     slots: &mut [Statement<'a>],
@@ -179,7 +199,7 @@ pub fn relocate_with_pairs<'a>(
     options: Options<'_>,
     pairs: &[PagePair],
 ) -> Outcome<Relocated> {
-    let (b, rejected) = input.decode_checked(slots, options)?;
+    let (b, rejected) = input.decode_checked(slots, options, false)?;
     // The checks of assemble_with_pairs, in its order, with the statement
     // check already made during decoding.
     #[cfg(not(feature = "arm"))]
@@ -228,6 +248,14 @@ pub fn relocate_owned_with_pairs(
     let mut ranges = alloc::vec::Vec::new();
     for input in inputs {
         let start = data.len();
+        // The statements stay internal, so x86 skips effects as above.
+        #[cfg(feature = "x86")]
+        if input.profile.target == Target::X86 {
+            let mut count = start;
+            input.decode_x86(|i| data.push(Statement::Instruction(i)), &mut count)?;
+            ranges.push((input.base, start..data.len()));
+            continue;
+        }
         let d = input.decoder().map_err(|f| Failure {
             statement: start,
             reason: f.reason,

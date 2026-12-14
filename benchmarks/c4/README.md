@@ -163,11 +163,32 @@ Encoding reads the 304-byte record: on these streams that alone costs 15–18 ns
 
 For the held-out stream, relocation spends about 95 ns decoding into statements, 23 on the source map, 5 on group fields, 12 per pass placing statements, 84 in its single sizing pass and 90 emitting. The Rust backend and C++ client streams need a second sizing pass, which re-encodes only the 16–25% of instructions with relative operands but still reads every statement. Of the decoding, 30–40 ns is the eager effects analysis of the general record, and the stream decoder with its 320-byte statement writes adds about 15 over a plain `x86::decode` loop.
 
+### Relocation through packed records
+
+Measured after the merge, on core 2 (`/affinity 0x04`), with five rounds of at least 200,000 instructions. `relocate`, `relocate_with`, `relocate_with_pairs` and `relocate_owned` now decode x86 input with `CompactDecoder::decode_inst` and expand each record with `Inst::to_instruction`, which computes no effects. Layout never reads effects. `CodeBlock::decode_in` still returns complete records, and the `relocate` documentation states that its scratch statements carry no x86 effects. `Inst::mnemonic` now takes the name of plain primary and 0F forms straight from the recipe, at about 1 ns instead of 17. Forms named by address size (LOOP and JCXZ, opcodes E0–E3), address-size overrides, PPX and ZU still rebuild the form.
+
+| Stream | relocate before | relocate after | iced | after / iced | encode | iced |
+|---|---:|---:|---:|---:|---:|---:|
+| Mixed Rust | 221 | 182 | 130 | 1.40 | 39.8 | 26.7 |
+| Rust backend | 361 | 326 | 228 | 1.43 | 54.8 | 36.6 |
+| C++ client | 320 | 283 | 199 | 1.42 | 46.9 | 30.9 |
+| Held-out Rust | 303 | 262 | 250 | 1.05 | 51.2 | 36.6 |
+
+Decoding one instruction into the general record took 74–80 ns through `x86::decode` with effects. Through `decode_inst` and `to_instruction` it took 61–65 ns before the mnemonic change and 44–48 ns after.
+
+Checks:
+
+* `relocate_digest` output is identical for all 12 placements.
+* The packed-record check matches all 24,598,228 decodes, including the rebuilt mnemonic.
+* [`relocate_records`](../../crates/disasm/tests/relocate_records.rs) generates 24 random x86 streams in each mode and relocates each one, plus two truncated copies of it, to one of three kinds of destination. `relocate` and `relocate_owned` must give the same bytes, mappings and failures as `decode_in` followed by `assemble`. The scratch statements must equal `decode_in`'s apart from their effects, and `decode_in`'s effects must equal `x86::decode`'s. 51 of the 216 cases relocate successfully, and the rest fail with `Range` or `Truncated`. Two mutations fail the test: `decode_in` without effects, and a shifted failure index.
+
+Merging this branch with the second decode round exposed a bug: round 2 had added opcode E3 to the plain recipes under the single name `jrcxz`, and the direct encoding table assumes a recipe name holds in every address size. The direct path then encoded `jrcxz` in 32-bit mode, where the general encoder refuses it. The unit tests of the direct table caught it after the merge. E3 now takes the general path (`b93e1e0`). `encode_digest` gives identical lines and summaries before the encoder change (`364c24f`) and after it with this fix.
+
 ### Tried and not kept
 
 * **Exact replay of unchanged instructions.** Re-encoding is canonical and changes 211 instructions of the backend stream and 931 of the C++ stream, some at equal length, for example by reordering prefixes. Replay would need the sizing pass's comparison to reach emission, and the public `Mapping` has no field for it.
 * **Writing output during the final sizing pass** to skip the emission encode. A later check can still fail, and layout promises no bytes before all checks pass.
-* **Decoding relocation input into `x86::Inst`.** The caller's slots must hold the decoded statements afterwards, for example for `visit_layout`, and a packed record converts back without effects, so it saves nothing while slots keep the general record.
+* **Decoding relocation input into `x86::Inst`.** The caller's slots must hold the decoded statements afterwards, for example for `visit_layout`, and a packed record converts back without effects, so it saves nothing while slots keep the general record. The [follow-up](#relocation-through-packed-records) keeps this path for `relocate`, whose slots are scratch storage, and keeps complete records for `decode_in`: skipping the effects is itself the saving.
 * **Decoding with one copy per record** in relocation: no measurable change.
 * **Pointer comparison of mnemonics:** never true, as noted above.
 * **Inlining the direct path into `encode`:** the same speed and a 360-byte frame under every fallback.
