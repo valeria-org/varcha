@@ -404,16 +404,16 @@ pub(in crate::read) fn special_with(
         return Ok(alignment(p, bytes));
     }
     let source = &bytes[1..];
+    if let Some(w) = source.first_chunk() {
+        return lock_full(p, w, last);
+    }
     let strict = p.options & STRICT_ENCODING != 0;
-    // Sixteen or more bytes read the same as a padded copy of sixteen.
-    let found = match source.first_chunk() {
-        Some(w) => recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr)),
-        None => recognize_any(
-            p,
-            Window::short(&mut [0; 16], source, last),
-            |h, rex, mr| (h, rex, mr),
-        ),
-    };
+    // Fewer bytes read the same as a padded copy of sixteen.
+    let found = recognize_any(
+        p,
+        Window::short(&mut [0; 16], source, last),
+        |h, rex, mr| (h, rex, mr),
+    );
     let (mut h, rex, mr) = match found {
         Ok(Some(found)) => found,
         // A strict reader can reject the prefix before reading all
@@ -424,6 +424,32 @@ pub(in crate::read) fn special_with(
     };
     let allowed = memory_lock(h.code, h.layout, source.get(h.offset as usize + 1));
     if strict && !allowed {
+        return Err(Error::Invalid);
+    }
+    h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
+    h.offset += 1;
+    h.len += 1;
+    Ok(Some((h, rex, mr)))
+}
+
+/// The LOCK head of `special_with` in long mode outside Knights Corner,
+/// for the complete window `w` after F0. The head, the REX byte or zero
+/// and the byte after the opcode.
+#[inline(always)]
+pub(in crate::read) fn lock_full(
+    p: &Profile,
+    w: &[u8; 16],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    debug_assert!(p.mode == 64 && p.extensions_hi & KNC == 0);
+    // A complete window has no incomplete field, so no error to order.
+    let Some((mut h, rex, mr)) =
+        recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))?
+    else {
+        return Ok(None);
+    };
+    let allowed = memory_lock(h.code, h.layout, w.get(h.offset as usize + 1));
+    if p.options & STRICT_ENCODING != 0 && !allowed {
         return Err(Error::Invalid);
     }
     h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };

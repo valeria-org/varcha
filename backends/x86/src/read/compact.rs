@@ -250,7 +250,16 @@ impl CompactDecoder {
             {
                 return Ok(h.fill::<true>(p, w, ip, rex, mr));
             }
-            if let Some((h, rex, mr)) = self.prefixed_with(bytes, final_input)? {
+            // LOCK heads with a complete window after F0, in this frame.
+            if p.mode == 64
+                && p.extensions_hi & KNC == 0
+                && w[0] == 0xf0
+                && let Some(source) = bytes[1..].first_chunk()
+            {
+                if let Some((h, rex, mr)) = index::lock_full(p, source, final_input)? {
+                    return Ok(h.fill::<true>(p, w, ip, rex, mr));
+                }
+            } else if let Some((h, rex, mr)) = self.prefixed_with(bytes, final_input)? {
                 return Ok(h.fill::<true>(p, w, ip, rex, mr));
             }
         } else {
