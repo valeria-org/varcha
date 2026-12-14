@@ -246,6 +246,46 @@ pub trait Engine {
 }
 /// Remap only instruction starts. Reject a jump into the middle of moved code.
 pub fn resolve(map: &[Mapping], target: u64) -> Result<u64> {
+    resolve_in(map, target, false)
+}
+
+/// As [resolve]. When `sorted` is set, the caller guarantees that source
+/// spans appear in map order with increasing, disjoint addresses, which
+/// permits a binary search. Entries without a source are skipped.
+fn resolve_in(map: &[Mapping], target: u64, sorted: bool) -> Result<u64> {
+    if sorted {
+        let (mut lo, mut hi, mut best) = (0, map.len(), None);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let Some(k) = (mid..hi).find(|&k| map[k].source.is_some()) else {
+                hi = mid;
+                continue;
+            };
+            let (old, _) = map[k].source.unwrap_or_default();
+            if old <= target {
+                best = Some(k);
+                lo = k + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let Some(point) = best.map(|k| map[k]) else {
+            return Ok(target);
+        };
+        let (old, len) = point.source.unwrap_or_default();
+        if target == old {
+            return if point.group_index != 0 {
+                Err(Error::Context)
+            } else {
+                Ok(point.ip)
+            };
+        }
+        return if target - old < len as u64 {
+            Err(Error::Context)
+        } else {
+            Ok(target)
+        };
+    }
     for point in map {
         if let Some((old, len)) = point.source {
             if target == old {
@@ -287,6 +327,18 @@ pub fn prepare<'a>(
     map: &[Mapping],
     options: Options<'_>,
 ) -> Result<Instruction<'a>> {
+    prepare_in(engine, s, m, map, options, false)
+}
+
+/// As [prepare], with the sorted-source guarantee of [resolve_in].
+fn prepare_in<'a>(
+    engine: &impl Engine,
+    s: Statement<'a>,
+    m: Mapping,
+    map: &[Mapping],
+    options: Options<'_>,
+    sorted: bool,
+) -> Result<Instruction<'a>> {
     let mut i = s.instruction().ok_or(Error::Invalid)?;
     if m.source.is_some() && m.group_len == 0 {
         engine.moving(&i)?;
@@ -310,7 +362,7 @@ pub fn prepare<'a>(
         // moved code by accident. Only explicit labels may redirect that data.
         for operand in &mut i.operands {
             if let Operand::Target(target) = operand {
-                *target = resolve(map, *target)?
+                *target = resolve_in(map, *target, sorted)?
             }
         }
     }
@@ -464,6 +516,7 @@ fn emit_group(
     n: usize,
     map: &[Mapping],
     options: Options<'_>,
+    sorted: bool,
     out: &mut [u8],
 ) -> Outcome<usize> {
     let head = map[n];
@@ -473,7 +526,8 @@ fn emit_group(
         .instruction()
         .ok_or(problem(n, Error::Context))?; MAX_GROUP];
     for (j, s) in statements.iter().enumerate() {
-        group[j] = prepare(engine, *s, map[n + j], map, options).map_err(|e| problem(n + j, e))?;
+        group[j] = prepare_in(engine, *s, map[n + j], map, options, sorted)
+            .map_err(|e| problem(n + j, e))?;
     }
     let end = map[n + len - 1];
     let width = end.offset + end.len - head.offset;
@@ -518,6 +572,11 @@ pub fn layout_with(
         }
     }
     let mut wrapped = None;
+    // Decoded streams list their sources in increasing, disjoint order.
+    // While that holds, a new source cannot overlap any earlier one, and
+    // target resolution can use a binary search.
+    let mut sorted = true;
+    let mut source_end = 0u64;
     for (n, s) in items(blocks) {
         let mut m = Mapping::default();
         match s {
@@ -559,12 +618,17 @@ pub fn layout_with(
                         }
                         wrapped = Some((n, end));
                     }
-                    if map[..n].iter().any(|e| {
-                        e.source
-                            .is_some_and(|(ip, len)| overlaps(i.ip, original, ip, len))
-                    }) {
+                    let after = i.ip >= source_end;
+                    if !(sorted && after)
+                        && map[..n].iter().any(|e| {
+                            e.source
+                                .is_some_and(|(ip, len)| overlaps(i.ip, original, ip, len))
+                        })
+                    {
                         return Err(problem(n, Error::Overlap));
                     }
+                    sorted &= after && original != 0;
+                    source_end = source_end.max(i.ip + original as u64);
                     m.source = Some((i.ip, original));
                 }
             }
@@ -620,7 +684,7 @@ pub fn layout_with(
         for (n, s) in items(blocks) {
             if map[n].group_len != 0 {
                 if map[n].group_index == 0 {
-                    match emit_group(engine, blocks, n, map, options, &mut []) {
+                    match emit_group(engine, blocks, n, map, options, sorted, &mut []) {
                         Ok(_) => (),
                         // A signed addend on a forward label can underflow
                         // until an earlier branch reaches its final width.
@@ -638,7 +702,8 @@ pub fn layout_with(
             if s.instruction().is_none() {
                 continue;
             }
-            let mut i = prepare(engine, s, map[n], map, options).map_err(|e| problem(n, e))?;
+            let mut i =
+                prepare_in(engine, s, map[n], map, options, sorted).map_err(|e| problem(n, e))?;
             let len = match emit_statement(engine, &i, map[n], map, &mut []) {
                 Err(Error::Capacity(len)) if len > 0 => len,
                 Err(reason @ (Error::Range | Error::Alignment)) => {
@@ -683,12 +748,34 @@ pub fn layout_with(
         if let Some(e) = pending {
             return Err(e);
         }
-        for (n, m) in map.iter().enumerate() {
-            if map[..n]
+        // Each block's entries are contiguous from its base, so entries of
+        // two blocks overlap exactly when the nonempty block spans do. Only
+        // then search for the first overlapping statement to report.
+        let mut start = 0;
+        let mut spans_overlap = false;
+        for (k, b) in blocks.iter().enumerate() {
+            let size_k: usize = map[start..start + b.statements.len()]
                 .iter()
-                .any(|other| other.block != m.block && overlaps(m.ip, m.len, other.ip, other.len))
-            {
-                return Err(problem(n, Error::Overlap));
+                .map(|m| m.len)
+                .sum();
+            let mut other_start = 0;
+            for o in &blocks[..k] {
+                let size_o: usize = map[other_start..other_start + o.statements.len()]
+                    .iter()
+                    .map(|m| m.len)
+                    .sum();
+                spans_overlap |= overlaps(b.base, size_k, o.base, size_o);
+                other_start += o.statements.len();
+            }
+            start += b.statements.len();
+        }
+        if spans_overlap {
+            for (n, m) in map.iter().enumerate() {
+                if map[..n].iter().any(|other| {
+                    other.block != m.block && overlaps(m.ip, m.len, other.ip, other.len)
+                }) {
+                    return Err(problem(n, Error::Overlap));
+                }
             }
         }
         // Check the finalized widths, including promoted or expanded forms.
@@ -712,7 +799,7 @@ pub fn layout_with(
             let m = map[n];
             if m.group_len != 0 {
                 if m.group_index == 0 {
-                    emit_group(engine, blocks, n, map, options, out)?;
+                    emit_group(engine, blocks, n, map, options, sorted, out)?;
                 }
                 continue;
             }
@@ -722,7 +809,8 @@ pub fn layout_with(
                 Statement::Align { fill, .. } => dst.fill(fill),
                 Statement::Bind(_) => (),
                 _ => {
-                    let i = prepare(engine, s, m, map, options).map_err(|e| problem(n, e))?;
+                    let i = prepare_in(engine, s, m, map, options, sorted)
+                        .map_err(|e| problem(n, e))?;
                     let written =
                         emit_statement(engine, &i, m, map, dst).map_err(|e| problem(n, e))?;
                     if written != m.len {

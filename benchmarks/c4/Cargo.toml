@@ -11,6 +11,14 @@ publish = false
 varcha = { path = "../../crates/disasm", features = ["x86", "format", "encode", "info", "relocate", "alloc"] }
 iced = { package = "iced-x86", path = "../../../iced/src/rust/iced-x86", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "instr_info", "intel", "masm", "nasm", "gas", "fast_fmt"] }
 
+[[bin]]
+name = "varcha-c4"
+path = "src/main.rs"
+
+[[bin]]
+name = "relocate_digest"
+path = "src/bin/relocate_digest.rs"
+
 [profile.release]
 codegen-units = 1
 debug = "line-tables-only"
