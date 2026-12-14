@@ -1396,9 +1396,11 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
-        let mut map = [Mapping::default(); 40];
-        for _ in 0..3000 {
-            let len = (next() % 41) as usize;
+        let mut map = [Mapping::default(); 400];
+        for round in 0..3000 {
+            // Most maps are short. Some are long enough for wide probes, and
+            // some have large gaps between sources.
+            let len = (next() % if round % 8 == 0 { 401 } else { 41 }) as usize;
             let mut ip = next() % 8;
             for m in &mut map[..len] {
                 *m = Mapping::default();
@@ -1406,14 +1408,18 @@ mod tests {
                     let size = 1 + (next() % 5) as usize;
                     m.source = Some((ip, size));
                     ip += size as u64 + next() % 3;
+                    if next() % 32 == 0 {
+                        ip += next() % 5000;
+                    }
                 }
             }
             let map = &map[..len];
-            for target in 0..ip + 3 {
+            let far: [u64; 16] = core::array::from_fn(|_| next() % (ip + 3));
+            for target in (0..(ip + 3).min(400)).chain(far) {
                 let expected = map
                     .iter()
                     .rposition(|m| m.source.is_some_and(|(s, _)| s <= target));
-                for hint in 0..=len + 1 {
+                for hint in (0..=len + 1).step_by(if len > 40 { 5 } else { 1 }) {
                     assert_eq!(
                         floor(map, target, hint),
                         expected,
