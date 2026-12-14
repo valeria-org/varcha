@@ -137,8 +137,40 @@ fn compact(s: &Stream) -> u64 {
     sum
 }
 
-fn summary(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+// The gate jobs `summary`, `inst-next` and `iced` run in one function per
+// mode, with the mode as a constant, as a decoder for a known mode would.
+// Their loops then share no frame or register allocation across modes, so a
+// change to one mode's code does not move another mode's timing.
+macro_rules! per_mode {
+    ($name:ident, $body:ident) => {
+        fn $name(s: &Stream) -> u64 {
+            #[inline(never)]
+            fn long(s: &Stream) -> u64 {
+                $body(s, 64)
+            }
+            #[inline(never)]
+            fn protected(s: &Stream) -> u64 {
+                $body(s, 32)
+            }
+            #[inline(never)]
+            fn real(s: &Stream) -> u64 {
+                $body(s, 16)
+            }
+            match s.bits {
+                16 => real(s),
+                32 => protected(s),
+                _ => long(s),
+            }
+        }
+    };
+}
+per_mode!(summary, summary_in);
+per_mode!(inst_next, inst_next_in);
+per_mode!(iced, iced_in);
+
+#[inline(always)]
+fn summary_in(s: &Stream, bits: u32) -> u64 {
+    let d = x86::CompactDecoder::new(profile(bits)).unwrap();
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
         let v = d.summary_at(&s.bytes[at..], ip, at, true).unwrap();
@@ -166,8 +198,9 @@ fn inst(s: &Stream) -> u64 {
 }
 
 // The cursor form: the decoder advances the position and IP itself.
-fn inst_next(s: &Stream) -> u64 {
-    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+#[inline(always)]
+fn inst_next_in(s: &Stream, bits: u32) -> u64 {
+    let d = x86::CompactDecoder::new(profile(bits)).unwrap();
     let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
     while at < s.bytes.len() {
         let v = d.decode_inst_next(&s.bytes, &mut at, &mut ip, true).unwrap();
@@ -316,8 +349,9 @@ fn full(s: &Stream) -> u64 {
     sum
 }
 
-fn iced(s: &Stream) -> u64 {
-    let mut d = iced::Decoder::with_ip(s.bits, &s.bytes, ip(s), iced::DecoderOptions::NONE);
+#[inline(always)]
+fn iced_in(s: &Stream, bits: u32) -> u64 {
+    let mut d = iced::Decoder::with_ip(bits, &s.bytes, ip(s), iced::DecoderOptions::NONE);
     let mut i = iced::Instruction::default();
     let mut sum = 0u64;
     while d.can_decode() {
