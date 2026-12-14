@@ -44,6 +44,8 @@ pub use compact::{CompactReader, CompactStream, CompactView, visit_compact};
 #[cfg(any(feature = "x86", feature = "arm"))]
 pub use native::{NativeDecoder, NativeView};
 mod records;
+#[cfg(any(feature = "x86", feature = "arm"))]
+pub use records::NativeRecord;
 #[cfg(feature = "x86")]
 pub use records::x86_effects;
 pub use records::{RecordReader, visit_records};

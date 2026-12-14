@@ -92,6 +92,129 @@ impl RecordReader for arm::CompactDecoder {
     }
 }
 
+/// An owned record from a [`NativeDecoder`]. Match the variant for
+/// target-specific fields. Both variants are plain values.
+#[cfg(any(feature = "x86", feature = "arm"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NativeRecord {
+    #[cfg(feature = "x86")]
+    X86(x86::Inst),
+    #[cfg(feature = "arm")]
+    Arm(arm::Inst),
+}
+
+#[cfg(any(feature = "x86", feature = "arm"))]
+impl NativeRecord {
+    pub fn ip(&self) -> u64 {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.ip(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.ip(),
+        }
+    }
+    pub fn len(&self) -> usize {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.len(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn code(&self) -> u32 {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.code(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.code(),
+        }
+    }
+    pub fn modifiers(&self) -> u64 {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.modifiers(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.modifiers(),
+        }
+    }
+    pub fn flow(&self) -> Flow {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.flow(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.flow(),
+        }
+    }
+    pub fn is_available(&self) -> bool {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.is_available(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.is_available(),
+        }
+    }
+    pub fn mnemonic(&self) -> &'static str {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.mnemonic(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.mnemonic(),
+        }
+    }
+    pub fn operands(&self) -> [Operand<'static>; 5] {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.operands(),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.operands(),
+        }
+    }
+    /// The general record under `profile`. `source` supplies the original
+    /// bytes, or an empty slice for an edited record. x86 records leave the
+    /// effects empty; use [`x86_effects`] for them.
+    pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.to_instruction(profile, source),
+        }
+    }
+}
+
+#[cfg(any(feature = "x86", feature = "arm"))]
+impl RecordReader for NativeDecoder {
+    type Record = NativeRecord;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(NativeRecord, usize, u64, State)> {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::X86(r), n, a, s)),
+            #[cfg(feature = "arm")]
+            Self::Arm(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Arm(r), n, a, s)),
+        }
+    }
+}
+
 /// Effects of a packed x86 record, computed on request. `cl` supplies a
 /// known shift or rotate count. The profile must match the record's mode.
 #[cfg(feature = "x86")]

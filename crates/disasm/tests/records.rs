@@ -137,3 +137,40 @@ fn a64_records_match_compact_streams_at_every_split() {
         }
     }
 }
+
+#[cfg(all(feature = "x86", feature = "arm"))]
+#[test]
+fn native_records_dispatch_once_per_profile() {
+    let x = NativeDecoder::new(x86::DEFAULT).unwrap();
+    let a = NativeDecoder::new(arm::A64).unwrap();
+    let mut at = Checkpoint::default();
+    let mut seen = Vec::new();
+    visit_records(
+        &x,
+        &[0x48, 0x89, 0xd8, 0xc3],
+        &mut at,
+        true,
+        usize::MAX,
+        |_, r| {
+            seen.push((r.mnemonic(), r.len()));
+            assert!(matches!(r, NativeRecord::X86(_)));
+            Ok(())
+        },
+    )
+    .unwrap();
+    let mut at = Checkpoint::default();
+    visit_records(
+        &a,
+        &0xd65f_03c0u32.to_le_bytes(),
+        &mut at,
+        true,
+        usize::MAX,
+        |_, r| {
+            seen.push((r.mnemonic(), r.len()));
+            assert_eq!(r.to_instruction(arm::A64, &[]).mnemonic, "ret");
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, [("mov", 3), ("ret", 1), ("ret", 4)]);
+}
