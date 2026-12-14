@@ -1,10 +1,11 @@
-//! Direct encoding of the plain integer forms of the primary and 0F maps.
+//! Direct encoding of the plain integer forms of the primary and 0F maps
+//! and of the legacy SSE forms of map 0F with XMM operands.
 //!
-//! These recipes have no mandatory prefix, opcode map selector, vector
-//! payload or feature requirement. The table holds the result of the
-//! ordinary handwritten rules for each opcode and group, evaluated at
-//! compile time: the recipe name and layout, the LOCK policy and the
-//! operand size selected by 66h or REX.W in each mode.
+//! These recipes have no opcode map selector, vector payload or feature
+//! requirement. The table holds the result of the ordinary handwritten
+//! rules for each opcode and group or mandatory prefix, evaluated at
+//! compile time: the recipe name and operand layout, the LOCK policy, the
+//! operand size selected by 66h or REX.W in each mode and the memory width.
 //!
 //! [`encode`] accepts only records the checked encoder would also accept
 //! and produces the same bytes. Anything else, including every error,
@@ -16,8 +17,11 @@ use forms::plain::{Layout, recipe};
 #[derive(Clone, Copy)]
 struct Entry {
     name: &'static str,
+    /// For SSE: RegRm loads, RmReg stores and RegRmImm takes an imm8.
     layout: Layout,
     flags: u8,
+    /// SSE memory operand width in bytes.
+    memory: u8,
     /// Operand size by mode (16, 32, 64) and selector (none, 66h, REX.W)
     /// without `AMD_BRANCHES`, as `forms::profile_size` computes it.
     sizes: [[u8; 3]; 3],
@@ -37,6 +41,8 @@ const ADDRESS: u8 = 16;
 const ESCAPE: u8 = 32;
 /// The low opcode bits hold a register.
 const EMBEDDED: u8 = 64;
+/// A legacy SSE recipe. Its group is the mandatory prefix.
+const VECTOR: u8 = 128;
 
 const MISS: Option<Entry> = None;
 const PRIMARY: usize = 0x200;
@@ -51,6 +57,8 @@ const GROUPS: usize = {
     n
 };
 const CAPACITY: usize = PRIMARY + GROUPS * 8;
+/// Legacy SSE keys follow, by opcode byte and mandatory prefix.
+const KEYS: usize = CAPACITY + 256 * 4;
 
 const fn size(mode: u32, op: u16, g: u8, os: bool, w: bool) -> u8 {
     match forms::branch_size(&Profile::new(Target::X86, mode), op, g, os, w) {
@@ -91,6 +99,7 @@ const fn entry(op: u16, g: u8) -> Option<Entry> {
     Some(Entry {
         name,
         layout,
+        memory: 0,
         flags: flag(forms::lockable(name), LOCKABLE)
             | flag(invalid64(op), INVALID64)
             | flag(op == 0x63, LONG_ONLY)
@@ -102,8 +111,48 @@ const fn entry(op: u16, g: u8) -> Option<Entry> {
     })
 }
 
+/// `Form::memory_size` of a legacy SSE recipe with XMM registers: half
+/// the register for the widening conversions, a scalar for the scalar forms.
+const fn vector_memory(b: u8, pp: u8) -> u8 {
+    if matches!((b, pp), (0x5a, 0) | (0xe6, 2)) {
+        8
+    } else if matches!(b, 0x2e | 0x2f)
+        || pp >= 2 && matches!(b, 0x10 | 0x11 | 0x51..=0x53 | 0x58..=0x5a | 0x5c..=0x5f)
+    {
+        if pp & 1 == 0 { 4 } else { 8 }
+    } else {
+        16
+    }
+}
+
+/// The legacy SSE recipe for opcode byte `b` and mandatory prefix `pp`,
+/// if it takes an XMM register and an XMM register or memory operand,
+/// optionally followed by an imm8. Other 0F forms reach `simd0f`.
+const fn vector_entry(b: u8, pp: u8) -> Option<Entry> {
+    // The routing test checks that `forms::form` reaches the same recipe.
+    if !vector::opcode(b) {
+        return None;
+    }
+    let Ok(f) = vector::basic_recipe(0x200 | b as u16, pp, 16, false) else {
+        return None;
+    };
+    let layout = match f.slots {
+        [Slot::Reg(16), Slot::Rm(16), Slot::Empty] => Layout::RegRm,
+        [Slot::Rm(16), Slot::Reg(16), Slot::Empty] => Layout::RmReg,
+        [Slot::Reg(16), Slot::Rm(16), Slot::Unsigned(1)] => Layout::RegRmImm,
+        _ => return None,
+    };
+    Some(Entry {
+        name: f.name,
+        layout,
+        flags: VECTOR | ESCAPE,
+        memory: vector_memory(b, pp),
+        sizes: [[16; 3]; 3],
+    })
+}
+
 /// Opcode keys below PRIMARY. A grouped key holds the index of its first
-/// group entry, plus GROUPED. Zero marks a key without a plain recipe.
+/// group entry, plus GROUPED.
 const GROUPED: u16 = 0x8000;
 static INDEX: [u16; PRIMARY] = {
     let mut index = [0; PRIMARY];
@@ -122,8 +171,10 @@ static INDEX: [u16; PRIMARY] = {
     index
 };
 
-static ENTRIES: [Option<Entry>; CAPACITY] = {
-    let mut entries = [MISS; CAPACITY];
+/// Every key's entry. Only the dense tables below reach the binary.
+#[allow(clippy::large_const_arrays)]
+const ALL: [Option<Entry>; KEYS] = {
+    let mut entries = [MISS; KEYS];
     let mut op = 0;
     while op < PRIMARY {
         let k = INDEX[op];
@@ -139,24 +190,78 @@ static ENTRIES: [Option<Entry>; CAPACITY] = {
         }
         op += 1;
     }
+    let mut key = 0;
+    while key < 256 * 4 {
+        entries[CAPACITY + key] = vector_entry((key >> 2) as u8, (key & 3) as u8);
+        key += 1;
+    }
+    entries
+};
+const COUNT: usize = {
+    let mut n = 0;
+    let mut k = 0;
+    while k < KEYS {
+        n += ALL[k].is_some() as usize;
+        k += 1;
+    }
+    n
+};
+/// One plus the position in ENTRIES of each key's entry, or zero.
+static SLOTS: [u16; KEYS] = {
+    let mut slots = [0; KEYS];
+    let mut n = 0;
+    let mut k = 0;
+    while k < KEYS {
+        if ALL[k].is_some() {
+            n += 1;
+            slots[k] = n;
+        }
+        k += 1;
+    }
+    slots
+};
+static ENTRIES: [Entry; COUNT] = {
+    let mut entries = [Entry {
+        name: "",
+        layout: Layout::Empty,
+        flags: 0,
+        memory: 0,
+        sizes: [[0; 3]; 3],
+    }; COUNT];
+    let mut n = 0;
+    let mut k = 0;
+    while k < KEYS {
+        if let Some(e) = ALL[k] {
+            entries[n] = e;
+            n += 1;
+        }
+        k += 1;
+    }
     entries
 };
 
 #[inline(always)]
 fn lookup(op: u16, g: u8) -> Option<&'static Entry> {
-    let k = *INDEX.get(usize::from(op))?;
-    let n = if k & GROUPED != 0 {
-        if g >= 8 {
-            return None;
+    let key = if let Some(&k) = INDEX.get(usize::from(op)) {
+        if k & GROUPED != 0 {
+            if g >= 8 {
+                return None;
+            }
+            usize::from(k & !GROUPED) + usize::from(g)
+        } else {
+            if g != forms::NONE {
+                return None;
+            }
+            usize::from(k)
         }
-        usize::from(k & !GROUPED) + usize::from(g)
     } else {
-        if g != forms::NONE {
+        if op >= 0x300 || g >= 4 {
             return None;
         }
-        usize::from(k)
+        CAPACITY + (usize::from(op & 0xff) << 2 | usize::from(g))
     };
-    ENTRIES[n].as_ref()
+    let n = usize::from(SLOTS[key]);
+    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
 }
 
 /// Modifiers this path encodes. Everything else uses the general encoder.
@@ -238,14 +343,17 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     let g = ((code >> 10) & 15) as u8;
     let size = ((code >> 14) & 15) as u8;
     let e = lookup(op, g)?;
-    if !matches!(size, 1 | 2 | 4 | 8) {
-        return None;
-    }
     let name = i.mnemonic;
     if !name.is_empty()
         && !(core::ptr::eq(name.as_ptr(), e.name.as_ptr()) && name.len() == e.name.len())
         && name != e.name
     {
+        return None;
+    }
+    if e.flags & VECTOR != 0 {
+        return vector(i, ip, e, op, g, size);
+    }
+    if !matches!(size, 1 | 2 | 4 | 8) {
         return None;
     }
     let mode = p.mode;
@@ -438,19 +546,109 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64) -> Option<Bytes> {
     Some(b)
 }
 
+/// Legacy SSE with XMM operands. The form group is the mandatory prefix,
+/// which follows any 67h. LOCK is invalid on these forms.
+#[inline(never)]
+fn vector(i: &Instruction<'_>, ip: u64, e: &Entry, op: u16, g: u8, tag: u8) -> Option<Bytes> {
+    let p = &i.profile;
+    let mods = i.modifiers;
+    // Historical profiles assign 0F 10 to 0F 13 to UMOV.
+    if tag != forms::size_tag(16) || mods & LOCK != 0 || p.extensions_hi & HISTORICAL != 0 {
+        return None;
+    }
+    let mode = p.mode;
+    let bits = address_bits(*p, mods);
+    let ops = &i.operands;
+    let mut parts = Parts::default();
+    let rm = |parts: &mut Parts, a: Operand<'_>| -> Option<()> {
+        match a {
+            Operand::Reg(_) => {
+                parts.base = parts.register(a, 16).ok()?;
+                parts.modrm = 0xc0 | (parts.base & 7);
+            }
+            Operand::Mem(m) if m.width == u16::from(e.memory) * 8 => {
+                parts.memory(m, bits, mode, 1, 0, false).ok()?
+            }
+            _ => return None,
+        }
+        Some(())
+    };
+    let mut imm = (0u64, 0u8);
+    let count = match e.layout {
+        Layout::RmReg => {
+            rm(&mut parts, ops[0])?;
+            parts.reg = parts.register(ops[1], 16).ok()?;
+            2
+        }
+        _ => {
+            parts.reg = parts.register(ops[0], 16).ok()?;
+            rm(&mut parts, ops[1])?;
+            if e.layout == Layout::RegRmImm {
+                imm = unsigned(ops[2], 1)?;
+                3
+            } else {
+                2
+            }
+        }
+    };
+    if ops[count..].iter().any(|a| *a != Operand::None) {
+        return None;
+    }
+    let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
+    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+        return None;
+    }
+    let (r, x, base) = (parts.reg, parts.index, parts.base);
+    let ext = (r | x | base) >= 8;
+    if ext && mode != 64 || (r | x | base) >= 16 {
+        return None;
+    }
+    let mut b = Bytes::default();
+    let buf = &mut b.buf;
+    let mut at = 0;
+    buf[at] = seg;
+    at += usize::from(seg != 0);
+    buf[at] = 0x67;
+    at += usize::from(mods & ADDR_OVERRIDE != 0);
+    buf[at] = [0, 0x66, 0xf3, 0xf2][usize::from(g & 3)];
+    at += usize::from(g != 0);
+    buf[at] = 0x40 | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+    at += usize::from(ext);
+    buf[at] = 0x0f;
+    buf[at + 1] = op as u8;
+    buf[at + 2] = parts.modrm | ((r & 7) << 3);
+    at += 3;
+    buf[at] = parts.sib.unwrap_or(0);
+    at += usize::from(parts.sib.is_some());
+    if let Some(target) = parts.pc {
+        let next = ip.wrapping_add(at as u64 + u64::from(parts.disp_len) + u64::from(imm.1));
+        parts.disp = delta(target, next, bits, 4).ok()?
+    }
+    buf[at..at + 8].copy_from_slice(&(parts.disp as u64).to_le_bytes());
+    at += usize::from(parts.disp_len);
+    buf[at] = imm.0 as u8;
+    at += usize::from(imm.1);
+    if at > 15 {
+        return None;
+    }
+    b.len = at;
+    Some(b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The table reproduces the general form, size and flow rules.
+    /// The integer table reproduces the general form, size and memory rules.
     #[test]
-    fn table_matches_forms() {
+    fn integer_table_matches_forms() {
         let mut checked = 0;
         for op in 0..PRIMARY as u16 {
             for g in 0..=forms::NONE {
                 let Some(e) = lookup(op, g) else {
                     continue;
                 };
+                assert_eq!(e.flags & VECTOR, 0);
                 for (m, mode) in [16u32, 32, 64].into_iter().enumerate() {
                     let p = Profile::new(Target::X86, mode);
                     for (k, (os, w)) in [(false, false), (true, false), (false, true)]
@@ -469,7 +667,7 @@ mod tests {
                         "{op:#x}"
                     );
                     for size in [1, 2, 4, 8] {
-                        for (n, slot) in e.layout.slots(size).into_iter().enumerate() {
+                        for slot in e.layout.slots(size) {
                             if let Slot::Rm(n) = slot {
                                 let f = forms::form(op, g, size, 64, 0, 0).unwrap();
                                 for mods in [0, LOCK, ADDR_OVERRIDE, SEGMENT_MASK] {
@@ -477,7 +675,6 @@ mod tests {
                                     assert_eq!(f.disp8_scale(n), 1);
                                 }
                             }
-                            let _ = n;
                         }
                         for addr in [16, 32, 64] {
                             let f = forms::form(op, g, size, addr, 0, 0).unwrap();
@@ -485,9 +682,7 @@ mod tests {
                             assert!(f.slots == e.layout.slots(size), "{op:#x}/{g}");
                             assert_eq!(f.subop, 0);
                             assert_eq!(f.modrm(), e.layout.modrm(), "{op:#x}/{g}");
-                            assert_eq!(f.memory_size(size, 0), size, "{op:#x}/{g}");
                             assert_eq!(f.memory_bits(size), u16::from(size) * 8);
-                            assert_eq!(f.disp8_scale(size), 1);
                             assert!(!f.is_evex_vector());
                             checked += 1;
                         }
@@ -496,5 +691,259 @@ mod tests {
             }
         }
         assert!(checked > 0);
+    }
+
+    /// The SSE entries reach the same recipe and memory width as the
+    /// general rules, and no family rule of the general encoder applies.
+    #[test]
+    fn vector_table_matches_forms() {
+        let mut checked = 0;
+        for op in 0x200..0x300u16 {
+            for g in 0..4 {
+                let Some(e) = lookup(op, g) else {
+                    continue;
+                };
+                assert_eq!(e.flags, VECTOR | ESCAPE);
+                let slots = match e.layout {
+                    Layout::RegRm => [Slot::Reg(16), Slot::Rm(16), Slot::Empty],
+                    Layout::RmReg => [Slot::Rm(16), Slot::Reg(16), Slot::Empty],
+                    _ => [Slot::Reg(16), Slot::Rm(16), Slot::Unsigned(1)],
+                };
+                for addr in [16, 32, 64] {
+                    let f = forms::form(op, g, 16, addr, 0, 0).unwrap();
+                    assert_eq!(f.name, e.name, "{op:#x}/{g}");
+                    assert!(f.slots == slots, "{op:#x}/{g}");
+                    assert_eq!(f.subop, 0);
+                    assert!(f.modrm());
+                    for mods in [0, ADDR_OVERRIDE, SEGMENT_MASK] {
+                        assert_eq!(f.memory_size(16, mods), e.memory, "{op:#x}/{g}");
+                    }
+                    assert_eq!(f.memory_bits(e.memory), u16::from(e.memory) * 8);
+                    assert_eq!(f.disp8_scale(e.memory), 1);
+                    assert_eq!(knc::index_size(f), 0);
+                    assert!(!f.is_evex_vector() && !simd0f::applies(f));
+                    assert!(vector::is_vector(op) && !vector::vex(op));
+                    assert!(!mmx::shift(op) && !forms::embedded(op));
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 100);
+    }
+
+    /// xorshift64.
+    struct Random(u64);
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+            items[self.next() as usize % items.len()]
+        }
+    }
+
+    fn register(r: &mut Random, bytes: u8) -> u16 {
+        let index = (r.next() % 16) as u8;
+        match bytes {
+            16 => Register::xmm(index).unwrap().id(),
+            1 if r.next().is_multiple_of(8) => Register::high8(index & 3).unwrap().id(),
+            _ => Register::gpr(index, u16::from(bytes.max(1)) * 8).map_or(1, |r| r.id()),
+        }
+    }
+
+    fn memory(r: &mut Random, width: u16, bits: u8) -> Operand<'static> {
+        let addr = r.pick(&[bits, bits, bits, bits, bits, bits, 16, 32, 64]);
+        let base = if r.next().is_multiple_of(6) {
+            0
+        } else {
+            register(r, addr / 8)
+        };
+        let index = if r.next().is_multiple_of(3) {
+            register(r, addr / 8)
+        } else {
+            0
+        };
+        Operand::Mem(Memory {
+            base,
+            index,
+            scale: r.pick(&[0, 1, 1, 1, 2, 4, 8, 3]),
+            displacement: r.pick(&[
+                0,
+                1,
+                -1,
+                0x7f,
+                -0x80,
+                0x80,
+                0x1234,
+                -0x8000_0000,
+                0x1_0000_0000,
+            ]),
+            width: r.pick(&[width, width, width, width, width, width / 2, 0]),
+            target: if r.next().is_multiple_of(8) {
+                Some(r.next() & 0xffff_ffff)
+            } else {
+                None
+            },
+        })
+    }
+
+    fn immediate(r: &mut Random) -> Operand<'static> {
+        let v = r.pick(&[
+            0u64,
+            1,
+            0x7f,
+            0x80,
+            0xff,
+            0x100,
+            0x7fff,
+            0xffff,
+            0x8000_0000,
+            u64::MAX,
+        ]);
+        if r.next().is_multiple_of(2) {
+            Operand::Imm(v)
+        } else {
+            Operand::Signed(v as i64)
+        }
+    }
+
+    /// Records shaped after each table entry, then randomly edited, encode
+    /// identically through the public encoder and the general one alone.
+    #[test]
+    fn direct_path_matches_general_encoder() {
+        let mut r = Random(0x9e37_79b9_7f4a_7c15);
+        let profiles = [
+            DEFAULT,
+            DEFAULT,
+            DEFAULT,
+            Profile::new(Target::X86, 32).with_options(ALL_FEATURES & !APX),
+            Profile::new(Target::X86, 32).with_options(ALL_FEATURES & !APX),
+            Profile::new(Target::X86, 16).with_options(ALL_FEATURES & !APX),
+            DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
+            DEFAULT.with_options(ALL_FEATURES | AMD_BRANCHES),
+            Profile::new(Target::X86, 64).with_options(NO_CMOV),
+            DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | HISTORICAL | MPX),
+            Profile::new(Target::X86, 16).with_extensions_2(EARLY_16),
+        ];
+        let (mut direct, mut accepted) = (0, 0);
+        for (key, &n) in SLOTS.iter().enumerate() {
+            let n = usize::from(n);
+            if n == 0 {
+                continue;
+            }
+            let e = &ENTRIES[n - 1];
+            let (op, g) = if key >= CAPACITY {
+                (
+                    0x200 | ((key - CAPACITY) >> 2) as u16,
+                    ((key - CAPACITY) & 3) as u8,
+                )
+            } else {
+                (0..PRIMARY as u16)
+                    .flat_map(|op| (0..=forms::NONE).map(move |g| (op, g)))
+                    .find(|&(op, g)| lookup(op, g).is_some_and(|x| core::ptr::eq(x, e)))
+                    .unwrap()
+            };
+            for _ in 0..400 {
+                let p = r.pick(&profiles);
+                let size = if e.flags & VECTOR != 0 {
+                    16
+                } else {
+                    r.pick(&[1, 2, 4, 8])
+                };
+                let slots = if e.flags & VECTOR != 0 {
+                    match e.layout {
+                        Layout::RegRm => [Slot::Reg(16), Slot::Rm(16), Slot::Empty],
+                        Layout::RmReg => [Slot::Rm(16), Slot::Reg(16), Slot::Empty],
+                        _ => [Slot::Reg(16), Slot::Rm(16), Slot::Unsigned(1)],
+                    }
+                } else {
+                    e.layout.slots(size)
+                };
+                let mut mods = r.pick(&[
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    LOCK,
+                    ADDR_OVERRIDE,
+                    0x2e00,
+                    0x6400,
+                    0x1200,
+                    REX2,
+                ]);
+                if r.next().is_multiple_of(8) {
+                    mods |= r.pick(&[LOCK, ADDR_OVERRIDE, 0x3e00, HINT_F3, REL_IP_OVERRIDE]);
+                }
+                let bits = address_bits(p, mods);
+                let code = forms::form_key(op, g) | forms::size_bits(forms::size_tag(size));
+                let mut i = Instruction::new(p, r.next() & 0xffff_ffff, &[], code, e.name);
+                i.modifiers = mods;
+                i.available = true;
+                for (k, slot) in slots.into_iter().enumerate() {
+                    i.operands[k] = match slot {
+                        Slot::Reg(_) | Slot::Embedded => {
+                            Operand::Reg(register(&mut r, n_or(slot, size)))
+                        }
+                        Slot::Rm(n) if r.next().is_multiple_of(2) => {
+                            Operand::Reg(register(&mut r, n))
+                        }
+                        Slot::Rm(n) => {
+                            let width = if e.flags & VECTOR != 0 { e.memory } else { n };
+                            memory(&mut r, u16::from(width) * 8, bits)
+                        }
+                        Slot::Fixed(reg) => reg.operand(),
+                        Slot::One => Operand::Imm(1),
+                        Slot::Relative(_) => {
+                            Operand::Target(i.ip.wrapping_add(r.pick(&[2, 0x80, 0x7fff_0000])))
+                        }
+                        Slot::Empty => break,
+                        _ => immediate(&mut r),
+                    };
+                }
+                match r.next() % 16 {
+                    0 => i.operands[(r.next() % 5) as usize] = immediate(&mut r),
+                    1 => {
+                        i.operands[(r.next() % 5) as usize] = Operand::Reg((r.next() % 400) as u16)
+                    }
+                    2 => i.mnemonic = r.pick(&["", "add", "movaps"]),
+                    3 => i.code ^= 1 << (r.next() % 32),
+                    4 => i.available = false,
+                    _ => {}
+                }
+                let ip = if r.next().is_multiple_of(4) {
+                    r.next()
+                } else {
+                    i.ip
+                };
+                for cap in [15, 0] {
+                    let (mut a, mut b) = ([0xccu8; 15], [0xccu8; 15]);
+                    let x = super::super::encode(&i, ip, &mut a[..cap]);
+                    let y = general(&i, ip, &mut b[..cap]);
+                    assert_eq!(x, y, "{i:?}");
+                    assert_eq!(a, b, "{i:?}");
+                }
+                direct += usize::from(encode(&i, ip).is_some());
+                accepted += usize::from(general(&i, ip, &mut [0; 15]).is_ok());
+            }
+        }
+        // Profiles, modifiers and edits outside the direct path account
+        // for most of the remaining accepted records.
+        assert!(
+            direct * 2 > accepted,
+            "{direct} direct of {accepted} accepted"
+        );
+    }
+
+    fn n_or(slot: Slot, size: u8) -> u8 {
+        match slot {
+            Slot::Reg(n) => n,
+            Slot::Embedded => size,
+            _ => 0,
+        }
     }
 }
