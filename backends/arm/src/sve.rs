@@ -515,9 +515,20 @@ impl Arg {
     /// [`Self::get`] written to `out`. The printer writes each operand in
     /// place: a value returned through a temporary would be read back in
     /// wide pieces that do not forward from the callee's stores.
+    /// The registers inline, as [`Self::value`] computes them.
+    #[cfg(feature = "format")]
+    #[inline(always)]
+    fn write(self, w: u32, out: &mut Operand<'_>) {
+        *out = match self {
+            VecReg(_, pos) => Reg(96 + (w >> pos & 31) as u16),
+            PredReg(_, pos) => Reg(128 + (w >> pos & 15) as u16),
+            Gpr(x, sp, pos) => Reg(a64::gp(w >> pos & 31, x, sp)),
+            _ => return self.write_value(w, out),
+        };
+    }
     #[cfg(feature = "format")]
     #[inline(never)]
-    fn write(self, w: u32, out: &mut Operand<'_>) {
+    fn write_value(self, w: u32, out: &mut Operand<'_>) {
         *out = self.value(w);
     }
     #[inline(always)]

@@ -143,7 +143,10 @@ pub(crate) fn listing<O: Out>(w: u32, o: &mut O) -> fmt::Result {
     // forward from their stores.
     let mut ops = [Operand::None; 5];
     for (slot, a) in ops.iter_mut().zip(&f.args) {
-        a.write(w, slot);
+        // An absent argument is Operand::None already.
+        if !matches!(a, End) {
+            a.write(w, slot);
+        }
     }
     form_text(f, &ops, o)
 }

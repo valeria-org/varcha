@@ -173,7 +173,10 @@ pub(crate) fn listing<O: Out>(w: u32, o: &mut O) -> fmt::Result {
     // forward from their stores.
     let mut ops = [Operand::None; 5];
     for (slot, a) in ops.iter_mut().zip(&f.args) {
-        a.write(w, slot);
+        // An absent argument is Operand::None already.
+        if !matches!(a, End) {
+            a.write(w, slot);
+        }
     }
     form_text(f, w & !f.mask(), &ops, o)
 }
@@ -224,30 +227,32 @@ fn form_text<O: Out>(f: &Form, code: u32, ops: &[Operand<'_>; 5], o: &mut O) -> 
     let mut first = true;
     let shifted = immediate_shift(code) != 0;
     for (n, (arg, value)) in f.args.iter().zip(ops).enumerate() {
-        if skip & 1 << n != 0
-            || matches!(
-                arg,
-                List(_)
-                    | End
-                    | Index(_)
-                    | PermImm(perm::Immediate::Lane(..) | perm::Immediate::Portion(_))
-            )
-        {
+        if skip & 1 << n != 0 {
             continue;
         }
-        if aliases
-            && (matches!((arg, value), (Multiplier, Imm(1)))
-                || matches!((arg, value), (Pattern, Imm(31)))
-                    && matches!(ops[n + 1], Operand::None | Imm(1)))
-        {
-            continue;
-        }
-        if let (Part(_), &Imm(index)) = (*arg, value) {
-            o.operand(n);
-            o.write_char('[')?;
-            out::unsigned(o, index)?;
-            o.write_char(']')?;
-            continue;
+        // One dispatch on the argument for the operands that print no
+        // separator: omitted ones and a segment index.
+        match *arg {
+            List(_)
+            | End
+            | Index(_)
+            | PermImm(perm::Immediate::Lane(..) | perm::Immediate::Portion(_)) => continue,
+            Multiplier if aliases && *value == Imm(1) => continue,
+            Pattern
+                if aliases && *value == Imm(31) && matches!(ops[n + 1], Operand::None | Imm(1)) =>
+            {
+                continue;
+            }
+            Part(_) => {
+                if let &Imm(index) = value {
+                    o.operand(n);
+                    o.write_char('[')?;
+                    out::unsigned(o, index)?;
+                    o.write_char(']')?;
+                    continue;
+                }
+            }
+            _ => (),
         }
         o.separator(first)?;
         first = false;
