@@ -208,7 +208,7 @@ Run the comparison from the repository root with a sibling iced checkout. The Py
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter
 cargo run --frozen -p varcha-x86 --all-features --example check_format -- ../iced/src/UnitTests/Intel/Formatter --iced-settings
 cargo test --frozen -p varcha-x86 --features format,encode --test masm --test assembly_widths --test gas_memory --test format_options
-cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--xed target/xed-inventory/inputs.tsv]
+cargo run --offline --release --manifest-path benchmarks/c4/Cargo.toml --bin format_reassemble -- target/inputs target/reassemble --llvm-mc llvm-mc --ml64 path/to/ml64.exe [--gnu-as path/to/as --llvm-bin C:/LLVM21/bin] [--xed target/xed-inventory/inputs.tsv]
 cargo test --frozen -p varcha-x86 --all-features --test evex_inventory -- --ignored
 python -m unittest discover -s bindings/python/tests -p test_x86_masm.py
 python tools/check_x86_assembly.py ../iced/src/UnitTests/Intel/Formatter/InstructionInfos64.txt
