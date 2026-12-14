@@ -50,6 +50,11 @@ pub(super) struct Head {
     flow: Flow,
     layout: Layout,
     modifiers: u64,
+    /// Keeps the head above 16 bytes. rustc returns smaller aggregates
+    /// packed into integers, and the inline readers then merged their
+    /// heads as packed words and spilled them; a larger head returns
+    /// through memory, which the optimizer splits into separate values.
+    _abi: u8,
 }
 
 impl CompactDecoder {
@@ -1340,6 +1345,7 @@ impl<'a> CompactInstruction<'a> {
                 flow,
                 layout,
                 modifiers: self.modifiers,
+                _abi: 0,
             };
             return Ok(head.inst(self.profile, self.bytes, self.ip));
         }

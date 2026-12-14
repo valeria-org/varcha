@@ -181,6 +181,7 @@ fn head<const FULL: bool>(
             flow: INC_DEC_FLOW,
             layout: Layout::Embedded,
             modifiers,
+            _abi: 0,
         }));
     }
     let raw = match byte {
@@ -266,6 +267,7 @@ fn head<const FULL: bool>(
         flow: e.flow,
         layout,
         modifiers,
+        _abi: 0,
     }))
 }
 

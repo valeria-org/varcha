@@ -276,6 +276,7 @@ fn alignment(p: &Profile, bytes: &[u8]) -> Option<(Head, u8, u8)> {
         flow: forms::basic_flow(op, g, 0),
         layout: forms::plain::WIDE_NOP.1,
         modifiers,
+        _abi: 0,
     };
     Some((head, 0, *mr))
 }
@@ -362,6 +363,7 @@ pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8
         flow: Flow::Next,
         layout: Layout::RegRm,
         modifiers: 0,
+        _abi: 0,
     };
     Some((head, rex, mr))
 }
@@ -498,6 +500,7 @@ fn recognize<T, const FULL: bool>(
         flow: e.flow,
         layout,
         modifiers: 0,
+        _abi: 0,
     };
     Ok(Some(finish(head, rex, if layout.modrm() { mr } else { 0 })))
 }
