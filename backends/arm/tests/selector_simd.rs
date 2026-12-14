@@ -62,6 +62,29 @@ fn copies_and_modified_immediates() {
     }
     let args = [r(V2S, 1), Imm(0x12), Imm(8)];
     assert_eq!(select(A64, 0, "movi", &args, None), Err(Error::Context));
+    // One immediate above 255 is the shifted value. MSL shifts in ones.
+    for (name, args, expected) in [
+        ("movi", &[r(V2S, 1), Imm(0x1200)][..], 0x0f00_2641u32),
+        ("movi", &[r(V2S, 1), Imm(0x12ff)], 0x0f00_c641),
+        ("movi", &[r(V4S, 1), Imm(0x12_ffff)], 0x4f00_d641),
+        ("mvni", &[r(V4S, 1), Imm(0x1200_0000)], 0x6f00_6641),
+        ("mvni", &[r(V2S, 1), Imm(0x12ff)], 0x2f00_c641),
+        ("movi", &[r(V8H, 1), Imm(0x1200)], 0x4f00_a641),
+        ("orr", &[r(V4S, 1), Imm(0x1_0000)], 0x4f00_5421),
+    ] {
+        word(name, args, expected)
+    }
+    for (name, args) in [
+        ("movi", &[r(V2S, 1), Imm(0x1201)][..]),
+        ("movi", &[r(V8H, 1), Imm(0x12ff)]),
+        ("orr", &[r(V4S, 1), Imm(0x1ff)]),
+    ] {
+        assert_eq!(
+            select(A64, 0, name, args, None),
+            Err(Error::Range),
+            "{name}"
+        );
+    }
     for (code, expected) in [(0x0f00_0400, 0x0f00_2641u32), (0x0f00_c400, 0x0f00_c641)] {
         let i = simd::assemble(A64, 0, simd::Op::from_code(code), &args).unwrap();
         let mut out = [0; 4];

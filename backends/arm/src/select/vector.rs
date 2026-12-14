@@ -48,6 +48,27 @@ fn make(
     }
 }
 
+/// The byte, LSL or MSL amount and MSL choice that give a shifted
+/// immediate, for 32-bit (`word`) or 16-bit elements. MSL shifts in ones
+/// and applies only to MOVI and MVNI on 32-bit elements. At most one
+/// encoding gives a value above 255: LSL leaves the low byte clear and MSL
+/// sets it.
+fn shifted(value: u64, word: bool, msl: bool) -> Option<(u64, u64, bool)> {
+    let amounts: &[u64] = if word { &[8, 16, 24] } else { &[8] };
+    for &s in amounts {
+        if value >> s <= 255 && value & ((1 << s) - 1) == 0 {
+            return Some((value >> s, s, false));
+        }
+    }
+    for s in [8, 16] {
+        let ones = (1 << s) - 1;
+        if word && msl && value >> s <= 255 && value & ones == ones {
+            return Some((value >> s, s, true));
+        }
+    }
+    None
+}
+
 fn modified(
     p: Profile,
     ip: u64,
@@ -77,6 +98,13 @@ fn modified(
             let op = u32::from(matches!(name, "mvni" | "bic")) << 29;
             let logical = matches!(name, "orr" | "bic");
             let code = 0x0f00_0400 | q | op | mode | (u32::from(logical) << 12);
+            // A single immediate above 255 is the shifted value, before the
+            // inversion of MVNI and BIC. It identifies one LSL or MSL form.
+            if let ([], Imm(v @ 256..)) = (rest, value) {
+                let (byte, shift, msl) = shifted(*v, mode == 0, !logical).ok_or(Error::Range)?;
+                let code = if msl { code | 0xc000 } else { code };
+                return make(p, ip, name, code, &[*d, Imm(byte), Imm(shift)]);
+            }
             let shift = match rest {
                 [] => 0,
                 [Imm(n)] => *n,

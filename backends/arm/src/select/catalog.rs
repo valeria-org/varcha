@@ -46,6 +46,15 @@ pub(super) fn candidates(
     {
         return offer(crypto::assemble(p, ip, op, args));
     }
+    // Arm's immediate spelling of DSB nXS: #16, #20, #24 or #28 names the
+    // OSH, NSH, ISH or SY barrier with nXS. No ordinary DSB option is that
+    // large, so the request names one form.
+    if is("dsb")
+        && let [Imm(n @ (16 | 20 | 24 | 28))] = args
+        && let Some(form) = system::Form::from_code(system::DSB_NXS)
+    {
+        return offer(form.assemble(p, ip, &[Imm(n - 14)]));
+    }
     let mut known = false;
     let mut tried = false;
     for form in system::forms().filter(|f| is(f.name())) {
