@@ -1983,6 +1983,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 16|08006101|default|vmcall|?vm-transfer|?vm-transfer|?vm-transfer|?vm-transfer|-|-
 16|08006104|historical|umov|usage|usage|-|-|-|-
 16|08007101|default|skinit|?enclave|?enclave|?enclave|?enclave|-|-
+16|08007504|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 16|08007901|default|mcommit|-|-|-|flags|-|-
 16|08007d01|default|tlbsync|-|-|-|-|-|-
 16|08009d04|historical|umov|usage|usage|-|-|-|-
@@ -1991,6 +1992,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 16|0800ad04|historical|xbts|usage|?historical|-|-|-|-
 16|0800b0df|default|fnstdw|usage|-|-|-|?historical|-
 16|0800b104|historical|ibts|usage|?historical|-|-|-|-
+16|0800b904|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 16|0800c212|default|movhlps|usage|-|-|-|-|-
 16|0800c216|default|movlhps|usage|-|-|-|-|-
 16|0800c312|default|vmovhlps|usage|-|-|-|-|-
@@ -2001,6 +2003,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 16|08012d01|default|vmrun|?vm-transfer|?vm-transfer|?vm-transfer|flags|-|-
 16|08012d04|historical|xbts|usage|?historical|-|-|-|-
 16|08013104|historical|ibts|usage|?historical|-|-|-|-
+16|08013904|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 16|0802010f|default|pfrcpit1|usage|usage|-|-|x87|-
 16|0802050f|default|pfrsqit1|usage|usage|-|-|x87|-
 16|0802090f|default|pfsubr|usage|usage|-|-|x87|-
@@ -6577,6 +6580,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 32|08006101|default|vmcall|?vm-transfer|?vm-transfer|?vm-transfer|?vm-transfer|-|-
 32|08006104|historical|umov|usage|usage|-|-|-|-
 32|08007101|default|skinit|?enclave|?enclave|?enclave|?enclave|-|-
+32|08007504|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 32|08007901|default|mcommit|-|-|-|flags|-|-
 32|08007d01|default|tlbsync|-|-|-|-|-|-
 32|08009d04|historical|umov|usage|usage|-|-|-|-
@@ -6585,6 +6589,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 32|0800ad04|historical|xbts|usage|?historical|-|-|-|-
 32|0800b0df|default|fnstdw|usage|-|-|-|?historical|-
 32|0800b104|historical|ibts|usage|?historical|-|-|-|-
+32|0800b904|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 32|0800c212|default|movhlps|usage|-|-|-|-|-
 32|0800c216|default|movlhps|usage|-|-|-|-|-
 32|0800c312|default|vmovhlps|usage|-|-|-|-|-
@@ -6595,6 +6600,7 @@ mode|form|dialect|mnemonic|registers|memory|stack|flags|x87|mxcsr
 32|08012d01|default|vmrun|?vm-transfer|?vm-transfer|?vm-transfer|flags|-|-
 32|08012d04|historical|xbts|usage|?historical|-|-|-|-
 32|08013104|historical|ibts|usage|?historical|-|-|-|-
+32|08013904|cmpxchg486a|cmpxchg|usage|usage|-|flags|-|-
 32|0802010f|default|pfrcpit1|usage|usage|-|-|x87|-
 32|0802050f|default|pfrsqit1|usage|usage|-|-|x87|-
 32|0802090f|default|pfsubr|usage|usage|-|-|x87|-

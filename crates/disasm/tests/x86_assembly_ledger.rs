@@ -59,6 +59,8 @@ fn dialects(mode: u32) -> Vec<(&'static str, Profile)> {
     if mode == 64 {
         out.push(("knc", KNIGHTS_CORNER));
     }
+    // Early 486 CMPXCHG; HISTORICAL selects XBTS for the same opcodes.
+    out.push(("cmpxchg486a", hi(base, CMPXCHG486A)));
     out
 }
 
@@ -664,7 +666,7 @@ fn every_form_is_selected_or_explained_and_assembles() {
     // equivalent instruction, and these the identical form.
     eprintln!("rebuilt [other form, same form] {rebuilt:?}");
     let forms: usize = totals.values().sum();
-    assert_eq!(forms, 17_410);
+    assert_eq!(forms, 17_416);
 }
 
 #[test]

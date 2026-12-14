@@ -26,16 +26,16 @@ Release gate A3 requires register, memory, stack, flag and x87/MXCSR effects for
 
 ## Totals
 
-The ledger lists 17,410 form IDs: 4,595, 4,594 and 8,221 in 16-, 32- and 64-bit mode, the union of the ten dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,099 forms have no unknown category.
+The ledger lists 17,416 form IDs: 4,598, 4,597 and 8,221 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,105 forms have no unknown category.
 
 | Category | None | Known | Unknown |
 |---|---:|---:|---:|
-| Registers | 674 | 16,383 | 353 |
-| Memory | 2,529 | 14,380 | 501 |
-| Stack | 17,090 | 185 | 135 |
-| Flags | 13,746 | 3,570 | 94 |
-| x87 | 16,275 | 1,109 | 26 |
-| MXCSR | 13,665 | 3,048 | 697 |
+| Registers | 674 | 16,389 | 353 |
+| Memory | 2,529 | 14,386 | 501 |
+| Stack | 17,096 | 185 | 135 |
+| Flags | 13,746 | 3,576 | 94 |
+| x87 | 16,281 | 1,109 | 26 |
+| MXCSR | 13,671 | 3,048 | 697 |
 
 ## Explicit unknowns
 

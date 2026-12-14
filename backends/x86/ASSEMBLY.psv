@@ -1983,6 +1983,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 16|08006101|default|vmcall|scalar|reg|vmcall|-
 16|08006104|historical|umov|scalar|mem|umov|-
 16|08007101|default|skinit|scalar|reg|skinit|-
+16|08007504|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 16|08007901|default|mcommit|scalar|reg|mcommit|-
 16|08007d01|default|tlbsync|scalar|reg|tlbsync|-
 16|08009d04|historical|umov|scalar|reg|umov|-
@@ -1991,6 +1992,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 16|0800ad04|historical|xbts|scalar|reg|xbts|-
 16|0800b0df|default|fnstdw|scalar|reg|fnstdw|-
 16|0800b104|historical|ibts|scalar|reg|ibts|-
+16|0800b904|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 16|0800c212|default|movhlps|vector|reg|movhlps|-
 16|0800c216|default|movlhps|vector|reg|movlhps|-
 16|0800c312|default|vmovhlps|vector|reg|vmovhlps|-
@@ -2001,6 +2003,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 16|08012d01|default|vmrun|scalar|reg|vmrun|-
 16|08012d04|historical|xbts|scalar|reg|xbts|-
 16|08013104|historical|ibts|scalar|reg|ibts|-
+16|08013904|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 16|0802010f|default|pfrcpit1|scalar|reg|pfrcpit1|-
 16|0802050f|default|pfrsqit1|scalar|reg|pfrsqit1|-
 16|0802090f|default|pfsubr|scalar|reg|pfsubr|-
@@ -6577,6 +6580,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 32|08006101|default|vmcall|scalar|reg|vmcall|-
 32|08006104|historical|umov|scalar|mem|umov|-
 32|08007101|default|skinit|scalar|reg|skinit|-
+32|08007504|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 32|08007901|default|mcommit|scalar|reg|mcommit|-
 32|08007d01|default|tlbsync|scalar|reg|tlbsync|-
 32|08009d04|historical|umov|scalar|reg|umov|-
@@ -6585,6 +6589,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 32|0800ad04|historical|xbts|scalar|reg|xbts|-
 32|0800b0df|default|fnstdw|scalar|reg|fnstdw|-
 32|0800b104|historical|ibts|scalar|reg|ibts|-
+32|0800b904|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 32|0800c212|default|movhlps|vector|reg|movhlps|-
 32|0800c216|default|movlhps|vector|reg|movlhps|-
 32|0800c312|default|vmovhlps|vector|reg|vmovhlps|-
@@ -6595,6 +6600,7 @@ mode|form|dialect|mnemonic|route|shape|selector|request
 32|08012d01|default|vmrun|scalar|reg|vmrun|-
 32|08012d04|historical|xbts|scalar|reg|xbts|-
 32|08013104|historical|ibts|scalar|reg|ibts|-
+32|08013904|cmpxchg486a|cmpxchg|scalar|reg|cmpxchg486|-
 32|0802010f|default|pfrcpit1|scalar|reg|pfrcpit1|-
 32|0802050f|default|pfrsqit1|scalar|reg|pfrsqit1|-
 32|0802090f|default|pfsubr|scalar|reg|pfsubr|-

@@ -98,4 +98,4 @@ The pinned input has no APX rows. [Separate regression tests](tests/info.rs) com
 
 ## Per-form coverage
 
-The comparison above covers the instructions of the iced fixtures. [EFFECTS.md](EFFECTS.md) covers every form ID: its ledger states which query reports the registers, memory, stack, flags, x87 state and MXCSR of each of the 17,402 forms in the three modes, or the documented reason they stay unknown. It also compares every form representative with iced's `InstructionInfoFactory` and every XED witness with the XED datafile declarations, including the new `mxcsr` and `x87_state` queries.
+The comparison above covers the instructions of the iced fixtures. [EFFECTS.md](EFFECTS.md) covers every form ID: its ledger states which query reports the registers, memory, stack, flags, x87 state and MXCSR of each of the 17,416 forms in the three modes, or the documented reason they stay unknown. It also compares every form representative with iced's `InstructionInfoFactory` and every XED witness with the XED datafile declarations, including the new `mxcsr` and `x87_state` queries.

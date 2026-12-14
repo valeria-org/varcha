@@ -78,7 +78,7 @@ The iced values come from the [pinned fork's `CpuidFeature`](https://github.com/
 
 ## Forms per generation
 
-The generic profile and the union over the ten dialect profiles of [OPINFO.md](OPINFO.md#every-form-encodes-and-decodes-back). In 32-bit code short branches, JECXZ and LOOP move to the 80386. A model excludes every later row. For example, the 80286 model reports 4,175 of the 4,598 16-bit forms as unavailable.
+The generic profile and the union over the eleven dialect profiles of [OPINFO.md](OPINFO.md#every-form-encodes-and-decodes-back). In 32-bit code short branches, JECXZ and LOOP move to the 80386. A model excludes every later row. For example, the 80286 model reports 4,175 of the 4,598 16-bit forms as unavailable.
 
 | Generation | 16-bit generic | 16-bit union | 32-bit generic | 32-bit union |
 |---|---:|---:|---:|---:|
