@@ -263,7 +263,10 @@ pub use simd38::{FloatShape, Fma, FmaOp, FmaOrder, Simd38, VectorEncoding, Vmovr
 pub use strings::string;
 pub use strings::{Repeat, StringInfo, StringOp, string_info};
 #[cfg(feature = "encode")]
-pub use write::{AddressField, address_operand, address_span, encode, encode_fields, set_address};
+pub use write::{
+    AddressField, InstEncoder, address_operand, address_span, encode, encode_fields, encode_inst,
+    set_address,
+};
 pub use x87::{X87C1Source, X87Condition, X87StackEffect, x87_condition, x87_stack};
 #[cfg(feature = "encode")]
 pub use x87::{X87Op, x87};
