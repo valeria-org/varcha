@@ -1873,24 +1873,27 @@ fn operands<'s, O: Out<'s>>(
     // A pseudo-op drops the immediate, so rounding follows the last operand.
     // NASM 3.01 reads the rounding of VCVTSI2SS, VCVTSI2SD and VCVTSI2SH
     // only after the GPR source, and that of VCVTUSI2SS and VCVTUSI2SD
-    // only before it. It accepts both places on VCVTUSI2SH.
+    // only before it. It accepts both places on VCVTUSI2SH. The NASM test
+    // runs only for these names, so other listings execute as before.
     let before_last = !alias
         && (map3a
             || matches!(
                 i.mnemonic.as_bytes(),
-                b"vcvtusi2sh"
+                b"vcvtsi2sh"
+                    | b"vcvtusi2sh"
+                    | b"vcvtsi2ss"
+                    | b"vcvtsi2sd"
                     | b"vcvtusi2ss"
                     | b"vcvtusi2sd"
                     | b"vcmpps"
                     | b"vcmppd"
                     | b"vcmpss"
                     | b"vcmpsd"
-            )
-            || !nasm
+            ) && !(nasm
                 && matches!(
                     i.mnemonic.as_bytes(),
                     b"vcvtsi2sh" | b"vcvtsi2ss" | b"vcvtsi2sd"
-                ));
+                )));
     if gas && !rc.is_empty() && !before_last {
         out.byte(b' ');
         out.token(Role::Decorator, rc);
