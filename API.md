@@ -42,13 +42,14 @@ All stream functions share one cursor contract. The first byte of the input corr
 2. **Derived data on request.** The packed record computes its mnemonic, effects and expanded form when asked.
 3. **Lossless conversion.** Packing refuses any instruction it cannot reproduce exactly, with `Error::Operand`.
 4. **Opaque C records.** The C ABI treats `va_x86_inst` as opaque 48 bytes and reads it through accessors, so the packing can change without breaking C callers.
+5. **`Instruction` stays complete.** The generic record keeps its eager effects. It is the interchange form for encoding, formatting and layout, and the full answer for callers who want everything. Code that streams many instructions should read records (`x86::Inst`, `arm::Inst`, `NativeRecord`) and ask for effects only where it needs them.
 
 ## Required before freezing
 
 | Item | Status |
 |---|---|
 | `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Done. Across all 12 presets and 3,000,000 random words, 14,513,460 records matched their compact views and 21,486,540 errors matched. |
-| Remove eager effects from the generic `Instruction`. Replace the `effects` field with an `effects(&Instruction)` query per target and in the facade, and update the C record and bindings | Open. Touches both backends, the C ABI and Python. Do it after the A64 branch merges. |
+| Eager effects in the generic `Instruction` | Decided on 14 December: kept. `Instruction` stays the complete expanded form, effects included. Fast paths use the owned records, which compute effects on request, so removing the field would break about 186 call sites and the C record without speeding up any measured path. Internal consumers that never read effects skip them: x86 relocation decodes through `x86::Inst` and expands without effects, which took relocation decoding from about 78 to 45 ns per instruction. |
 | `NativeRecord`, a runtime-dispatched owned record over both families | Done. `NativeDecoder` implements `RecordReader`. |
 | A cursor-owning record stream, so the next read does not wait on the record's length field | Done. `x86::CompactDecoder::decode_inst_next` and `CompactStream::try_record`. The facade's `record_at` takes the length from the cursor. |
 | Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Open. On 14 December the `missing_docs` lint reported 2,289 items in `varcha-x86`, 826 in `varcha-arm`, 191 in `varcha`, 162 in `varcha-core` and 56 in `varcha-layout`. Schedule this after the feature and performance owners finish, since it touches every file. Prune items that should not be public first. |
