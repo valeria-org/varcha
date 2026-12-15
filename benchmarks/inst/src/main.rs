@@ -326,6 +326,27 @@ fn inst_operands(s: &Stream) -> u64 {
     sum
 }
 
+// Records at the positions the length scan gives, a batch of lengths at a
+// time: no record waits on the one before it, as in `inst-widths`, but the
+// lengths are measured, not saved.
+fn inst_scan(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let mut out = [0u8; 1024];
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    let mut next = 0usize;
+    while next < s.bytes.len() {
+        let n = d.scan_lengths(&s.bytes, &mut next, true, &mut out).unwrap();
+        for &w in &out[..n] {
+            let v = d.decode_inst(&s.bytes[at..], ip, true).unwrap();
+            sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+            black_box(&v);
+            at += usize::from(w);
+            ip += u64::from(w);
+        }
+    }
+    sum
+}
+
 // Advances by the saved widths, which removes the loop-carried
 // dependency on the record's length field.
 fn inst_widths(s: &Stream) -> u64 {
@@ -469,8 +490,9 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 18] = [
+    let jobs: [(&str, Job); 19] = [
         ("lengths", lengths),
+        ("inst-scan", inst_scan),
         ("inst+name", inst_name),
         ("inst-widths", inst_widths),
         ("stream", stream_records),
