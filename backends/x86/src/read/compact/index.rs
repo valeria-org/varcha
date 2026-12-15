@@ -175,6 +175,17 @@ const _: () = {
     assert!(CACHE[0x66].key == 0 && CACHE[0x66].layout.is_none());
 };
 
+// VEX and EVEX leads find no plain head in long mode, so that the plain
+// head may leave at once for them (`VECTOR` in `LEADS`).
+const _: () = {
+    let mut b = 0;
+    while b < 3 {
+        let e = CACHE[[0x62, 0xc4, 0xc5][b]];
+        assert!(e.key == 0 && e.layout.is_none());
+        b += 1;
+    }
+};
+
 // Includes ModRM itself, an optional SIB and any displacement known
 // from ModRM alone. Only mod=00 with a SIB can add a further disp32.
 pub(super) const ADDRESS: &[u8; 256] = &{
@@ -590,16 +601,24 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     recognize::<_, FULL, false>(p, w, finish)
 }
 
-/// By a first byte: the byte if it is a REX prefix, or zero.
-const REX_BYTES: &[u8; 256] = &{
+/// By a first byte: the byte if it is a REX prefix, `VECTOR` for a VEX
+/// or EVEX lead, or zero. The plain head takes its REX byte and its test
+/// for the vector leads from the same entry.
+const LEADS: &[u8; 256] = &{
     let mut t = [0; 256];
     let mut b = 0x40;
     while b < 0x50 {
         t[b] = b as u8;
         b += 1;
     }
+    t[0x62] = VECTOR;
+    t[0xc4] = VECTOR;
+    t[0xc5] = VECTOR;
     t
 };
+/// A VEX or EVEX lead in `LEADS`. Its cache entry is a miss, so that a
+/// plain head never takes it for a REX byte.
+const VECTOR: u8 = 0x80;
 
 /// `recognize` without an operand-size override in a complete window,
 /// which no field can be missing from. The opcode and the bytes after it
@@ -614,15 +633,20 @@ fn recognize_full<T>(
     w: &[u8; 16],
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
+    // The REX byte from a table: a select between the byte and zero
+    // became a branch on the REX test, which the large streams mispredict.
+    // A VEX or EVEX lead leaves before the words are read, so that the
+    // vector heads after it read their bytes themselves rather than take
+    // them from the words, which kept them across the vector readers.
+    let b0 = w[0];
+    let rex = LEADS[usize::from(b0)];
+    if rex & VECTOR != 0 {
+        return Ok(None);
+    }
     let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
     let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
-    let b0 = w0 as u8;
     let is_rex = b0 & 0xf0 == 0x40;
     let x = core::hint::select_unpredictable(is_rex, w1, w0);
-    // The REX byte from a table and REX.W by a compare: a select between
-    // the byte and zero became a branch on the REX test, which the large
-    // streams mispredict.
-    let rex = REX_BYTES[usize::from(b0)];
     let wide = usize::from(rex >> 3 & 1);
     let mut at = usize::from(is_rex);
     // The opcode in the low byte, then ModRM.
