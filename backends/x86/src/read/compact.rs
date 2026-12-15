@@ -481,6 +481,204 @@ impl CompactDecoder {
             .summary(ip, position, error)
     }
 
+    /// Measure consecutive instructions from `*position` in `bytes`,
+    /// writing each length to `lengths` and advancing `position` past it.
+    /// Each length and error is that of [`summary_at`](Self::summary_at)
+    /// at the same position. The scan stops when `lengths` is full, at the
+    /// end of `bytes`, or before an instruction that fails. Returns the
+    /// number of lengths written. If the first instruction fails, returns
+    /// its error and leaves `position` unchanged; a later failure ends the
+    /// scan there, and the next call reports it. At the end of `bytes`, or
+    /// with an empty `lengths`, returns zero.
+    ///
+    /// The scan measures instructions ahead of the current one, so that
+    /// each length does not wait on the one before it: give it room for
+    /// hundreds of lengths. Lengths do not depend on the address, so the
+    /// scan takes none.
+    ///
+    /// ```
+    /// use varcha_x86::{CompactDecoder, DEFAULT};
+    /// let decoder = CompactDecoder::new(DEFAULT).unwrap();
+    /// let code = [0x48, 0x8b, 0x44, 0x24, 0x20, 0x90, 0xc3, 0x0f, 0x0b];
+    /// let (mut position, mut lengths) = (0, [0; 8]);
+    /// let n = decoder.scan_lengths(&code, &mut position, true, &mut lengths).unwrap();
+    /// assert_eq!((&lengths[..n], position), (&[5, 1, 1, 2][..], 9));
+    /// assert_eq!(decoder.scan_lengths(&code, &mut position, true, &mut lengths), Ok(0));
+    /// ```
+    #[inline]
+    pub fn scan_lengths(
+        &self,
+        bytes: &[u8],
+        position: &mut usize,
+        final_input: bool,
+        lengths: &mut [u8],
+    ) -> Result<usize> {
+        let start = *position;
+        if start > bytes.len() {
+            return Err(Error::Range);
+        }
+        let (count, end, error) = match self.profile.mode {
+            64 if self.profile.extensions_1 & (KNC | FORCE_RESERVED_NOP) == 0 => {
+                self.scan_long(bytes, start, final_input, lengths)
+            }
+            32 => self.scan_legacy::<32>(bytes, start, final_input, lengths),
+            16 => self.scan_legacy::<16>(bytes, start, final_input, lengths),
+            _ => self.scan_serial(bytes, start, final_input, lengths),
+        };
+        *position = end;
+        match error {
+            Some(e) if count == 0 => Err(e),
+            _ => Ok(count),
+        }
+    }
+
+    /// The long-mode length scan for a profile that neither is Knights
+    /// Corner nor forces reserved NOPs: two chains of the plain table.
+    #[inline(never)]
+    fn scan_long(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        final_input: bool,
+        out: &mut [u8],
+    ) -> (usize, usize, Option<Error>) {
+        index::lengths::scan_chains(
+            bytes,
+            start,
+            out,
+            // The plain table, then the map 0F, 0F38 and 0F3A vector heads,
+            // in the order of `summary_at`.
+            |w| match index::lengths::long_head(w) {
+                0 if vector_lead(w) => self.vector_len(w),
+                len => len,
+            },
+            // In a zero-padded copy of a short input the plain table alone,
+            // whose lengths stand there; see `long_head`.
+            index::lengths::long_head,
+            index::lengths::UNMEASURED,
+            // The heads outside the table as `summary_at` reads them:
+            // vector heads inline, others through the summary reader.
+            |q| {
+                let rest = &bytes[q..];
+                if let Some(w) = rest.first_chunk()
+                    && vector_lead(w)
+                {
+                    if let Some(h) = self.vector(w) {
+                        return Ok(h.len());
+                    }
+                    if let Some(h) = self.maps(w) {
+                        return Ok(h.len());
+                    }
+                }
+                self.exact_len(rest, final_input)
+            },
+            |q, dst| self.run_summaries(bytes, q, final_input, dst),
+        )
+    }
+
+    /// The length of the vector head in a complete long-mode window, as
+    /// `summary_at` reads it, or zero. Out of line, so that the plain heads'
+    /// loop keeps its registers.
+    #[inline(never)]
+    fn vector_len(&self, w: &[u8; 16]) -> usize {
+        if let Some(h) = self.vector(w) {
+            return h.len();
+        }
+        match self.maps(w) {
+            Some(h) => h.len(),
+            None => 0,
+        }
+    }
+
+    /// The 16- or 32-bit length scan, with the mode `MODE` as a constant:
+    /// two chains of the plain legacy reader.
+    #[inline(never)]
+    fn scan_legacy<const MODE: u32>(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        final_input: bool,
+        out: &mut [u8],
+    ) -> (usize, usize, Option<Error>) {
+        debug_assert_eq!(self.profile.mode, MODE);
+        let d = Self {
+            profile: Profile {
+                mode: MODE,
+                ..self.profile
+            },
+        };
+        let p = &d.profile;
+        index::lengths::scan_chains(
+            bytes,
+            start,
+            out,
+            // The legacy reader's lengths are those of `summary_at` where it
+            // finds a head; its errors and misses go to the summary reader.
+            |w| match index::legacy::recognize_with(p, Window::full(w, true), |h| {
+                usize::from(h.len)
+            }) {
+                Ok(Some(len)) => len,
+                _ => 0,
+            },
+            |_| 0,
+            &[0; 256],
+            |q| d.exact_len(&bytes[q..], final_input),
+            |q, dst| d.run_summaries(bytes, q, final_input, dst),
+        )
+    }
+
+    /// The length scan for other profiles: one summary per length.
+    #[inline(never)]
+    fn scan_serial(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        final_input: bool,
+        out: &mut [u8],
+    ) -> (usize, usize, Option<Error>) {
+        let (count, error) = self.run_summaries(bytes, start, final_input, out);
+        let end = start
+            + out[..count]
+                .iter()
+                .map(|&len| usize::from(len))
+                .sum::<usize>();
+        (count, end, error)
+    }
+
+    /// The lengths of `summary_at` from `at` into `out`, as many as fit or
+    /// up to the end of `bytes`, and the error after them, if any. Out of
+    /// line, so that its loop has registers of its own.
+    #[inline(never)]
+    fn run_summaries(
+        &self,
+        bytes: &[u8],
+        mut at: usize,
+        final_input: bool,
+        out: &mut [u8],
+    ) -> (usize, Option<Error>) {
+        for (k, slot) in out.iter_mut().enumerate() {
+            if at >= bytes.len() {
+                return (k, None);
+            }
+            match self.summary_at(&bytes[at..], 0, at, final_input) {
+                Ok(s) => {
+                    *slot = s.len as u8;
+                    at += s.len;
+                }
+                Err(e) => return (k, Some(e)),
+            }
+        }
+        (out.len(), None)
+    }
+
+    /// The length of the instruction at the start of `bytes`, as
+    /// `summary_at`, for the heads the length scan's head readers cannot
+    /// measure.
+    #[inline(never)]
+    fn exact_len(&self, bytes: &[u8], final_input: bool) -> Result<usize> {
+        Ok(self.summary_at(bytes, 0, 0, final_input)?.len)
+    }
+
     /// `long_summary` as a `Brief`, with any error in `error`.
     #[inline(never)]
     fn long_brief(

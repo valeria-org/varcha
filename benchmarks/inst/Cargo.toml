@@ -32,3 +32,7 @@ path = "src/bin/profile.rs"
 [[bin]]
 name = "shapes"
 path = "src/bin/shapes.rs"
+
+[[bin]]
+name = "lengths"
+path = "src/bin/lengths.rs"
