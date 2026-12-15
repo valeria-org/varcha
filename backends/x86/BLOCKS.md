@@ -153,10 +153,12 @@ python tools/check_x86_blocks.py ../iced/src/rust/iced-x86/src/block_enc/tests
 
 | Test group | Declarations | Result |
 |---|---:|---|
-| Matching layouts | 116 | Identical output bytes and instruction offsets. The one fixture with four memory references into the moved block uses explicit labels. |
+| Matching layouts | 116 | Identical output bytes and instruction offsets. The one fixture with four memory references into the moved block, `ip_rel_fwd_bwd`, matches both without labels, by the [moved-code rule](#data-addresses-in-moved-code), and with explicit labels. |
 | Pointer placement | 7 | All 47 indirect transfers select the same targets. iced uses an aligned pool. Varcha places a pointer after each transfer, with the corresponding skip on a conditional fallthrough or a call return. |
 | Truncated IP | 4 | `Range` after the reference bytes resolve to the wrong address under the chosen IP width. |
 | API behavior | 10 | Empty blocks, default policy, result metadata, invalid modes, data and constructed PC-relative memory. |
+
+**15 December 2026.** The checker failed on `ip_rel_64.ip_rel_fwd_bwd` from `cf7952d` on. That commit made an IP-relative target that names a moved instruction start follow the instruction. The checker still required the fixups of the unlabelled layout to keep the original targets 0x8028 and 0x8000. They now name the moved instructions at base + 0x26 and base (0x8000000000000026 and 0x8000000000000000), the addresses in iced's expected output for this fixture. That output is reproduced byte for byte, so this was a stale expectation and not a product bug. Built at `cf7952d~1` the old checker passes, and built at `cf7952d` it fails. The checker now requires the new targets and iced's bytes for the unlabelled layout, and keeps the labelled check. Its totals are unchanged.
 
 The 127 data fixtures contain 2,224 input instructions. Across the 123 successful layouts the checker verifies 2,092 source mappings, 2,240 emitted parts, 1,045 relative address fields and 47 absolute pointer fields. For the 24 direct sequences and 47 indirect ones, iced marks the original offset with `u32::MAX`. Varcha preserves every part and address field. For all 2,259 immediate and displacement fields the checker verifies span bounds by decoding the final instruction. That last check is internal consistency. The independent expected bytes, offsets and pool addresses come from the fixtures.
 

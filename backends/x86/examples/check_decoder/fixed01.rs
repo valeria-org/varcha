@@ -70,6 +70,7 @@ pub(super) fn compare(root: &Path, mode: u32) {
         .join(format!("InstructionInfoTest_{mode}.txt"));
     let mut matched = 0;
     let mut flow_differences = 0;
+    let mut vm_entries = 0;
     for line in fs::read_to_string(path)
         .unwrap()
         .lines()
@@ -131,6 +132,40 @@ pub(super) fn compare(root: &Path, mode: u32) {
             undefined: flags("fu="),
             ..Default::default()
         };
+        // flags/vm-entry in the iced effects client (check_effects.rs).
+        // SDM Vol. 3C 27.3.2.3: VM entry loads RFLAGS from the guest-state
+        // area, and VMfail writes CF or ZF. AMD APM Vol. 2 15.5.1: VMRUN
+        // saves the host RFLAGS and loads the guest RFLAGS from the VMCB.
+        // iced lists the VMfail constants or a read of the host flags.
+        let tracked = STATUS | IF | DF | AC;
+        let expected = match kind {
+            Fixed01::Vmlaunch | Fixed01::Vmresume => {
+                let vmfail = Effects {
+                    written: CF | ZF,
+                    cleared: STATUS & !(CF | ZF),
+                    ..Default::default()
+                };
+                assert_eq!(expected, vmfail, "{line}");
+                vm_entries += 1;
+                Effects {
+                    written: tracked,
+                    ..Default::default()
+                }
+            }
+            Fixed01::Vmrun => {
+                let host = Effects {
+                    read: tracked,
+                    ..Default::default()
+                };
+                assert_eq!(expected, host, "{line}");
+                vm_entries += 1;
+                Effects {
+                    written: tracked,
+                    ..host
+                }
+            }
+            _ => expected,
+        };
         assert_eq!(i.effects, expected, "{line}");
         let uif = attrs.split_ascii_whitespace().find_map(|s| match s {
             "fs=u" => Some(UifAccess::Set),
@@ -159,14 +194,14 @@ pub(super) fn compare(root: &Path, mode: u32) {
         matched += 1;
     }
     println!(
-        "  Fixed 0F01 instruction-info: {matched} effects matched, {flow_differences} flow differences"
+        "  Fixed 0F01 instruction-info: {matched} effects matched, {vm_entries} after the reviewed VM entry flags, {flow_differences} flow differences"
     );
     assert_eq!(
-        matched,
+        (matched, vm_entries),
         match mode {
-            16 => 30,
-            32 => 48,
-            _ => 87,
+            16 => (30, 2),
+            32 => (48, 4),
+            _ => (87, 4),
         }
     );
 }
