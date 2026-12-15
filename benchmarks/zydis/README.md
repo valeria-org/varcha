@@ -177,3 +177,60 @@ python3 -I -B benchmarks/zydis/run.py $TREES --c4 --amd64 target/inputs --out ta
 taskset -c 6 python3 -I -B benchmarks/zydis/run.py --rerun --out target/zydis-rustbox-c6 --rounds 16
 taskset -c 6 python3 -I -B benchmarks/zydis/run.py --rerun --out target/zydis-rustbox-c4 --rounds 16
 ```
+
+## rustbox, current main, 15 December 2026
+
+On 15 December 2026 the user decided that rustbox alone decides the performance gates; the Windows figures stay as history. Gate C6 passed on rustbox on 14 December, on trees older than current `main`. Since then the seventh, eighth and ninth x86 decode rounds, the E1 renames and the second B2/B3 round have changed product code. This section repeats both halves of C6 on `28e66ec`, current `main`: the C batch against the Rust packed loop, and C decoding with header and operands against Zydis. Nothing in the product changed for it. The [C4 rows against Zydis](../c4/README.md#zydis-on-current-main) were re-run in the same session.
+
+All runs were pinned to performance core 6 at nice -20, through the host's runner, which waits for a one-minute load below 80. The load was 2.3–2.7 during these runs, against 35–59 on 14 December. Zydis's stage times are 0.75–0.81 of their 14 December values, and so are those of Varcha's operands and expanded record (0.76–0.81), so the times below are not comparable with the earlier tables. Varcha's summary and compact view, which the decode rounds changed, take 0.57–0.91 of their earlier times. [Raw output](rustbox/main-28e66ec/) holds the Zydis medians and samples of both runs, the C batch figures of each run (`c-batch.csv`) and the load of every run (`runs.csv`).
+
+### C batch against the Rust packed loop
+
+`libvarcha.so` was built with `CARGO_INCREMENTAL=0` (`cargo build --release -p varcha-c`) from `28e66ec`, and [c_bench.c](../inst/c_bench.c) was compiled against it with clang 21.1.8 at `-O2`. The Rust packed loop is the `inst` job of the [packed-record benchmark](../inst/README.md), built with `CARGO_INCREMENTAL=0`. There were three rotations: the packed-record benchmark (five rounds of at least 300,000 instructions, all streams), then `c_bench` (seven rounds of at least 300,000) on the four compiler streams and on the three vector streams. `c_bench` decodes with the default 64-bit profile, so the 16- and 32-bit streams are not among its inputs. Medians of the three runs in ns per instruction, and the range of the per-run ratios:
+
+| Stream | Rust `inst` | C batch | C batch with header and operands | C batch / Rust `inst` |
+|---|---:|---:|---:|---:|
+| Mixed Rust | 6.37 | 5.75 | 15.59 | 0.89–0.91 |
+| Rust backend | 11.76 | 12.30 | 25.63 | 1.04–1.05 |
+| C++ client | 8.46 | 8.69 | 20.96 | 1.03 |
+| Held-out Rust | 11.60 | 12.17 | 25.72 | 1.05–1.06 |
+| SSE | 6.78 | 6.54 | 16.94 | 0.96–0.97 |
+| AVX | 6.73 | 7.15 | 17.88 | 0.99–1.07 |
+| EVEX | 7.28 | 7.54 | 18.35 | 1.02–1.06 |
+
+The C batch is 0.89–1.06 times the Rust packed loop on all seven streams, within gate C6's 15%. On 14 December it was 0.92–1.10 on the four compiler streams.
+
+### C decoding with details against Zydis 5
+
+[run.py](run.py) built the decoder comparison again from this tree into `target/zydis-main-c6`. It used the same Zydis 5.0.0 development checkout `b4ebc9a` with Zycore-C `75a36c4`, both unmodified, and Varcha's crates at `28e66ec` ([build.csv](rustbox/main-28e66ec/build.csv)). The 16- and 32-bit streams were regenerated from the pinned iced tests. All 17 streams passed the gate before timing, with an audit identical to that of 14 December ([checks.csv](rustbox/checks.csv)), checksums included. Two runs of 16 rounds followed, agreeing within 4.5% in every cell. C decoding with header and operands, from the runs above, against Zydis decoding with visible operands and full decoding: means of the two Zydis runs with their range, and ratio ranges over every pair of a C run and a Zydis run:
+
+| Stream | C batch with header and operands | Zydis visible | Zydis full | C / visible | C / full |
+|---|---:|---:|---:|---:|---:|
+| Mixed Rust | 15.59 | 40.39 (40.36–40.43) | 50.35 (49.94–50.76) | 0.38–0.39 | 0.30–0.31 |
+| Rust backend | 25.63 | 50.94 (50.89–50.99) | 58.09 (58.04–58.13) | 0.50–0.51 | 0.44 |
+| C++ client | 20.96 | 44.20 (44.09–44.32) | 53.13 (53.06–53.20) | 0.47–0.48 | 0.39–0.40 |
+| Held-out Rust | 25.72 | 51.14 (51.10–51.17) | 58.21 (58.12–58.30) | 0.50–0.51 | 0.44–0.45 |
+| SSE | 16.94 | 46.64 (46.54–46.75) | 53.38 (53.27–53.48) | 0.35–0.37 | 0.31–0.32 |
+| AVX | 17.88 | 47.92 (47.68–48.16) | 54.42 (54.26–54.58) | 0.36–0.38 | 0.32–0.34 |
+| EVEX | 18.35 | 52.62 (52.36–52.88) | 59.61 (59.42–59.79) | 0.34–0.36 | 0.30–0.32 |
+
+C decoding with header and operands takes 15.6–25.7 ns on the four compiler streams and 16.9–18.4 ns on the vector streams. That is 0.34–0.51 times Zydis's decoding with visible operands and 0.30–0.45 times its full decoding on all seven streams.
+
+The Rust stages of run 1, in the layout of the earlier table. The [complete table](rustbox/main-28e66ec/medians-r1.csv) covers all 17 streams, and so does [run 2](rustbox/main-28e66ec/medians-r2.csv):
+
+| Stream | Summary / minimal | Compact / context | Operands / visible | Expanded / full |
+|---|---:|---:|---:|---:|
+| Rust backend | 9.37 / 32.56 | 7.89 / 35.56 | 26.89 / 50.99 | 57.46 / 58.04 |
+| C++ | 6.72 / 27.78 | 6.32 / 29.92 | 24.32 / 44.32 | 53.51 / 53.20 |
+| Rust holdout | 9.19 / 32.41 | 7.41 / 35.73 | 26.44 / 51.17 | 57.08 / 58.30 |
+| SSE | 5.05 / 27.80 | 7.98 / 30.52 | 27.93 / 46.75 | 61.26 / 53.48 |
+| AVX | 4.63 / 28.80 | 9.00 / 31.52 | 33.69 / 47.68 | 69.26 / 54.26 |
+| EVEX | 5.15 / 30.55 | 12.55 / 33.25 | 42.26 / 52.88 | 74.17 / 59.42 |
+| 16-bit compiler | 4.44 / 21.69 | 4.61 / 24.05 | 24.21 / 38.90 | 60.60 / 48.17 |
+| 16-bit floating point | 9.31 / 21.05 | 11.54 / 23.36 | 46.94 / 36.92 | 69.68 / 47.65 |
+| 32-bit compiler | 2.76 / 19.22 | 4.07 / 21.58 | 21.72 / 33.20 | 58.26 / 40.71 |
+| 32-bit floating point | 7.56 / 18.90 | 9.83 / 21.49 | 41.01 / 32.06 | 65.96 / 41.67 |
+
+The stage comparison has the same exceptions as on 14 December. Varcha's compact view plus operands is slower than Zydis's visible operands on the 16- and 32-bit floating-point streams: 46.94 against 36.92 and 41.01 against 32.06 ns. The 304-byte expanded record is level with Zydis's full decoding on the three large compiler streams (53.51–57.46 against 53.20–58.30 ns) and slower on the vector and legacy streams. None of these is a C row.
+
+**C6 holds on rustbox at `28e66ec`.** The C batch is within 15% of the Rust packed loop (0.89–1.06×), and C decoding with header and operands is below Zydis's visible operands (0.34–0.51×) and full decoding (0.30–0.45×) on every stream it reads.

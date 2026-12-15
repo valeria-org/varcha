@@ -273,9 +273,8 @@ fn capstone_job(s: &Stream, c: &RefCell<Capstone>) -> u64 {
     while at < b.len() {
         let n = c.next(&b[at..], BASE + at as u64);
         at += if n == 0 { 4 } else { n };
-        let i = c.insn();
-        sum = sum.wrapping_add(at as u64 ^ u64::from(i.id) ^ u64::from(i.mnemonic[0]));
-        black_box(i);
+        let (id, first) = black_box(c.key());
+        sum = sum.wrapping_add(at as u64 ^ u64::from(id) ^ u64::from(first));
     }
     sum
 }

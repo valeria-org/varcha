@@ -1,0 +1,13 @@
+stream,operation,varcha_ns,iced_ns,ratio
+mixed,format-intel-inst,20.83,25.63,0.81
+mixed,format-gas-inst,21.82,24.87,0.88
+mixed,encode-inst,9.19,11.25,0.82
+backend,format-intel-inst,31.62,41.41,0.76
+backend,format-gas-inst,31.72,42.41,0.75
+backend,encode-inst,18.68,22.12,0.84
+cpp,format-intel-inst,27.81,37.29,0.75
+cpp,format-gas-inst,27.28,37.23,0.73
+cpp,encode-inst,13.77,16.47,0.84
+holdout,format-intel-inst,32.73,41.45,0.79
+holdout,format-gas-inst,32.53,42.74,0.76
+holdout,encode-inst,18.66,22.52,0.83
