@@ -1,0 +1,85 @@
+# label=c5-a3 core=6 start=2026-12-15T14:49:42+01:00 load_before=3.52 5.30 4.41 3/1680 1077124 waited=0s
+# mhz_core=800000
+# cmd=env VARCHA_C5_JOBS=compact,record,print,record+print,farm,farm+print,llvm bench/c5-main-5ef5964 target/a64-oracle/a64 7 300000
+backend: 147934 words, SHA-256 9da1295e0df51baa67bdc52086c2decf7407855a91bbbbda6bd36137f383542e, all engines accept every word, Varcha text equals LLVM's on 113907
+isolated: 90536 words, SHA-256 5d1076add62a75e681a8d5697bc3c0b98c1a2e0effa6bd68a65b915ed3ce803c, all engines accept every word, Varcha text equals LLVM's on 70522
+mixed: 454 words, SHA-256 3de8cf3e67e7164133a42d05841728a9c2c904dd31085c9c00721557b279ce77, all engines accept every word, Varcha text equals LLVM's on 389
+simd: 290 words, SHA-256 62422ec9d27ad7a6f9d4db7114243df89e0dec19ce27a596ad3d988c673c6d79, all engines accept every word, Varcha text equals LLVM's on 249
+sve: 888 words, SHA-256 10dae91cb7a9944f8a170f88502a9a0b6cc346cab5c47a5ca97213e05d4d98a4, all engines accept every word, Varcha text equals LLVM's on 687
+sme: 260 words, SHA-256 1fb527c1f5b1de7e7a8bf7d1ec6e4ae411e3a2377f1e6840ba779a67947cf858, all engines accept every word, Varcha text equals LLVM's on 200
+inv-base: 13098 words, SHA-256 0231fcceeca69358ef1ece2a7113d8b641fa0f8a56615c9200e7ff639eea069d, all engines accept every word (candidates rejected by Varcha 0, fARM64 30, LLVM 122), Varcha text equals LLVM's on 9988
+inv-simd: 8647 words, SHA-256 384c802be521d630a2852ca92ed0592a796c7e3e624623bc9722b878554a009d, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 48), Varcha text equals LLVM's on 8427
+inv-sve: 14485 words, SHA-256 f12fe34208953a1419a551a6f2e0ce8d76645c725157ff331f4b70cfcb37b576, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 261), Varcha text equals LLVM's on 10295
+inv-sme: 9611 words, SHA-256 d6e5abe8d876c0deb96085cfe6de14dbff750bb1da0695c9b246984498fd57e5, all engines accept every word (candidates rejected by Varcha 0, fARM64 22, LLVM 57), Varcha text equals LLVM's on 1768
+stream,engine,median_ns,min_ns,max_ns
+backend,compact,7.40,7.37,7.52
+backend,record,7.27,7.19,7.40
+backend,print,46.13,46.04,46.82
+backend,record+print,28.32,28.19,28.44
+backend,farm,11.34,11.27,11.37
+backend,farm+print,50.28,49.78,50.49
+backend,llvm,181.66,181.07,181.86
+isolated,compact,7.19,7.16,7.28
+isolated,record,7.08,6.99,7.12
+isolated,print,45.84,45.62,46.19
+isolated,record+print,28.10,27.90,28.55
+isolated,farm,11.16,11.06,11.41
+isolated,farm+print,49.89,49.77,50.08
+isolated,llvm,181.34,181.05,185.36
+mixed,compact,2.92,2.89,2.97
+mixed,record,2.77,2.72,2.80
+mixed,print,43.15,42.87,43.28
+mixed,record+print,22.88,22.78,23.16
+mixed,farm,5.67,5.65,5.71
+mixed,farm+print,49.17,48.92,49.69
+mixed,llvm,185.56,184.84,185.82
+simd,compact,3.41,3.38,3.48
+simd,record,3.35,3.32,3.39
+simd,print,44.13,44.04,45.38
+simd,record+print,26.18,25.81,26.82
+simd,farm,5.81,5.76,6.01
+simd,farm+print,45.69,45.23,47.13
+simd,llvm,187.27,186.68,188.75
+sve,compact,4.30,4.25,4.43
+sve,record,4.22,4.15,4.35
+sve,print,61.02,60.38,62.44
+sve,record+print,32.21,31.79,33.13
+sve,farm,6.11,6.01,6.31
+sve,farm+print,54.62,53.65,55.47
+sve,llvm,193.87,192.17,195.13
+sme,compact,6.95,6.87,7.07
+sme,record,6.85,6.76,6.98
+sme,print,75.41,75.14,76.90
+sme,record+print,39.54,39.34,39.59
+sme,farm,7.34,7.28,7.47
+sme,farm+print,46.22,45.75,46.86
+sme,llvm,203.89,202.84,204.77
+inv-base,compact,18.65,18.63,18.80
+inv-base,record,18.62,18.59,18.66
+inv-base,print,84.56,84.16,85.01
+inv-base,record+print,76.07,75.50,76.22
+inv-base,farm,24.61,24.52,24.78
+inv-base,farm+print,94.53,94.04,95.37
+inv-base,llvm,269.99,269.29,271.17
+inv-simd,compact,21.69,21.61,21.84
+inv-simd,record,21.76,21.70,21.93
+inv-simd,print,71.38,71.20,71.66
+inv-simd,record+print,60.64,60.27,61.15
+inv-simd,farm,26.15,26.13,26.21
+inv-simd,farm+print,83.83,83.41,84.56
+inv-simd,llvm,252.31,251.81,252.58
+inv-sve,compact,27.20,27.08,27.65
+inv-sve,record,27.30,27.23,27.38
+inv-sve,print,150.37,149.97,152.04
+inv-sve,record+print,82.94,82.67,83.19
+inv-sve,farm,31.63,31.47,31.73
+inv-sve,farm+print,125.88,124.93,126.07
+inv-sve,llvm,328.13,327.07,329.44
+inv-sme,compact,32.94,32.74,33.90
+inv-sme,record,33.00,32.89,55.98
+inv-sme,print,164.15,163.63,202.10
+inv-sme,record+print,98.86,98.68,101.43
+inv-sme,farm,36.24,36.20,37.12
+inv-sme,farm+print,153.09,152.91,156.65
+inv-sme,llvm,415.27,414.11,421.94
+# end=2026-12-15T14:49:53+01:00 rc=0 load_after=3.36 5.20 4.39 2/1679 1077288
