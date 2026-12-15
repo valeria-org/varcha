@@ -60,18 +60,19 @@ pub(super) struct Head {
 }
 
 /// A long-mode plain head with its REX and ModRM bytes for the record
-/// fill. The byte fields share a word with the form ID, the layout that
-/// measured fastest for the fill, while summaries keep `Head`.
+/// fill, while summaries keep `Head`. Each byte field takes a word: beside
+/// the form ID, the compiler packed the fields of a head that chooses its
+/// bytes from words into one word and took them apart again.
 #[derive(Clone, Copy)]
 struct Plain {
     modifiers: u64,
     code: u32,
-    len: u8,
-    offset: u8,
+    len: usize,
+    offset: usize,
     flow: Flow,
     layout: Layout,
-    rex: u8,
-    mr: u8,
+    rex: u64,
+    mr: u64,
 }
 
 impl CompactDecoder {
@@ -149,25 +150,25 @@ impl CompactDecoder {
                 if let Some(f) = index::plain_with(p, w, |h, rex, mr| Plain {
                     modifiers: h.modifiers,
                     code: h.code,
-                    len: h.len,
-                    offset: h.offset,
+                    len: usize::from(h.len),
+                    offset: usize::from(h.offset),
                     flow: h.flow,
                     layout: h.layout,
-                    rex,
-                    mr,
+                    rex: u64::from(rex),
+                    mr: u64::from(mr),
                 })? {
                     let h = Head {
                         code: f.code,
-                        len: f.len,
-                        offset: f.offset,
+                        len: f.len as u8,
+                        offset: f.offset as u8,
                         flow: f.flow,
                         layout: f.layout,
                         modifiers: f.modifiers,
                         _abi: 0,
                     };
                     return Ok((
-                        h.fill::<true>(p, w.bytes(), ip, f.rex, f.mr),
-                        usize::from(h.len),
+                        h.fill::<true>(p, w.bytes(), ip, f.rex as u8, f.mr as u8),
+                        f.len,
                     ));
                 }
                 // Vector heads in this frame, so that their records are

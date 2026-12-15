@@ -584,7 +584,93 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     if p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
+    if FULL {
+        return recognize_full(p, w.bytes(), finish);
+    }
     recognize::<_, FULL, false>(p, w, finish)
+}
+
+/// By a first byte: the byte if it is a REX prefix, or zero.
+const REX_BYTES: &[u8; 256] = &{
+    let mut t = [0; 256];
+    let mut b = 0x40;
+    while b < 0x50 {
+        t[b] = b as u8;
+        b += 1;
+    }
+    t
+};
+
+/// `recognize` without an operand-size override in a complete window,
+/// which no field can be missing from. The opcode and the bytes after it
+/// are chosen by the REX test between the window's first word and the
+/// same word from its second byte, not read at the position the test
+/// gives: the next instruction's start waits on this chain, and a select
+/// is shorter than a dependent read. The escape stays a branch, off the
+/// chain where it predicts.
+#[inline(always)]
+fn recognize_full<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
+    let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
+    let b0 = w0 as u8;
+    let is_rex = b0 & 0xf0 == 0x40;
+    let x = core::hint::select_unpredictable(is_rex, w1, w0);
+    // The REX byte from a table and REX.W by a compare: a select between
+    // the byte and zero became a branch on the REX test, which the large
+    // streams mispredict.
+    let rex = REX_BYTES[usize::from(b0)];
+    let wide = usize::from(rex >> 3 & 1);
+    let mut at = usize::from(is_rex);
+    // The opcode in the low byte, then ModRM.
+    let mut y = x;
+    let mut raw = usize::from(x as u8);
+    if raw == 0x0f {
+        // Off the plain heads' path, so that the compiler keeps the branch.
+        core::hint::cold_path();
+        at += 1;
+        y = x >> 8;
+        raw = 0x100 | usize::from(y as u8);
+    }
+    let mr = (y >> 8) as u8;
+    let mut e = &CACHE[raw];
+    if e.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(e.key) <= WIDE_NOP
+            && (e.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
+        return Ok(None);
+    }
+    // A read of the SIB byte rather than a shift keeps this a branch,
+    // which the fill's own SIB test follows.
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    let width = e.widths[wide];
+    // A select, not a branch: the large streams mispredict the layout.
+    let full = at + 1 + width.tail() + core::hint::select_unpredictable(layout.modrm(), len, 0);
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr)))
 }
 
 /// `recognize` with or without a leading operand-size override.
@@ -690,6 +776,72 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         _abi: 0,
     };
     Ok(Some(finish(head, rex, mr)))
+}
+
+// The full-window head reads what `recognize` reads, for every opcode and
+// ModRM byte after each kind of lead, under the profiles that change it.
+#[cfg(test)]
+#[test]
+fn full_heads_match_recognize() {
+    let profiles = [
+        DEFAULT,
+        DEFAULT.with_extensions_1(FORCE_RESERVED_NOP),
+        DEFAULT.with_options(NO_CMOV),
+    ];
+    let leads: [&[u8]; 8] = [
+        &[],
+        &[0x40],
+        &[0x41],
+        &[0x44],
+        &[0x48],
+        &[0x4c],
+        &[0x4f],
+        &[0x66],
+    ];
+    let key = |h: Head, rex: u8, mr: u8| {
+        (
+            h.code,
+            h.len,
+            h.offset,
+            h.flow,
+            h.layout,
+            h.modifiers,
+            rex,
+            mr,
+        )
+    };
+    let mut checked = 0;
+    for p in profiles {
+        for lead in leads {
+            for escape in [false, true] {
+                for op in 0..=255u8 {
+                    for mr in 0..=255u8 {
+                        for sib in [0x00, 0x25, 0xe5] {
+                            let mut w = [0x90; 16];
+                            let mut n = 0;
+                            for &b in lead {
+                                w[n] = b;
+                                n += 1;
+                            }
+                            if escape {
+                                w[n] = 0x0f;
+                                n += 1;
+                            }
+                            w[n] = op;
+                            w[n + 1] = mr;
+                            w[n + 2] = sib;
+                            w[n + 3] = 0x7f;
+                            let want = recognize::<_, true, false>(&p, Window::full(&w, true), key);
+                            let got = recognize_full(&p, &w, key);
+                            assert!(want == got, "{w:02x?}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 8 * 2 * 256 * 256 * 3);
 }
 
 // The lockable bits name the same forms as the recipes, for every key the
