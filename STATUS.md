@@ -69,9 +69,9 @@ The user gave Claude a free hand on the open design questions and asked that eac
 ## Waiting on the user
 
 - Any macOS target.
-- **E3:** `g++-aarch64-linux-gnu` (a download) for the AArch64 C++17 client, and an AArch64 Python or machine for the AArch64 wheel test.
+- **E3:** `g++-aarch64-linux-gnu` for the AArch64 C++17 client: three Ubuntu 26.04 packages, 18.2 MB to download and 80 MB installed, the rest of the cross toolchain being present. An AArch64 Python or machine for the AArch64 wheel test: for example the python-build-standalone CPython 3.14.11 AArch64 build (28.3 MB), run under the QEMU 10.2.1 and arm64 glibc already on rustbox. Both are downloads, not yet approved.
 - **A3 (optional, not blocking):** Intel's AVX10.3 and auxiliary-conversion specifications, the Xeon Phi and Knights Corner references and AMD's APM Vol. 4 (downloads) would settle the 508 MXCSR forms that stay documented unknowns.
-- **A1:** the LLVM MC test trees `llvm/test/MC/X86` and `llvm/test/MC/Disassembler/X86` at `a8d64261` (a download, not yet approved), which the XED inventory re-run reads. On rustbox the XED `65b44abb` sources, the gas i386 tests at `3e4ea664`, the Haruspex archives and the `llvmorg-21.1.0` sources are now present.
+- **A1:** the LLVM MC test trees `llvm/test/MC/X86` and `llvm/test/MC/Disassembler/X86` at `a8d64261` (856 files, 18.6 MB, by a shallow sparse fetch of that one commit; a download, not yet approved), which the XED inventory re-run reads. On rustbox the XED `65b44abb` sources, the gas i386 tests at `3e4ea664`, the Haruspex archives and the `llvmorg-21.1.0` sources are now present.
 - **Windows host (E3 only):** the Windows x64 SDK and wheel build and test on the current tree, including the package-docs fix, and again on the final tree; the `x86_64-unknown-none` target for the x86-64 freestanding link there. No Windows speed runs are needed: rustbox decides the performance gates.
 
 ## Validation baseline
