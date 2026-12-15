@@ -40,35 +40,43 @@ A [shared regression matrix](../consumers/examples/parity.psv) covers 507 cases 
 
 ### GNU/Linux packages on rustbox
 
-On 14 December 2026 the [Linux packages](../cmake/LINUX.md) were rebuilt on rustbox at `5dd9fa2` plus the packaging changes described here. The host runs Ubuntu 26.04 on x86-64 (Linux 7.0, Intel Core Ultra 7 265, glibc 2.43) with rustc and Cargo 1.100.1, GCC 15.2, GNU ld 2.46, `aarch64-linux-gnu-gcc` 15.2 with the Ubuntu arm64 glibc 2.43 cross libraries, CMake 4.2.3, Ninja 1.13.2, Python 3.14.4 and QEMU 10.2.1 in user mode. The commands below ran on the efficiency cores. Both Cargo builds used `--frozen` and `CARGO_INCREMENTAL=0`, without rustflags from Cargo configuration files.
+On 15 December 2026 the [Linux packages](../cmake/LINUX.md) were rebuilt on rustbox from the frozen 0.1 tree: `cb78719`, the API freeze at `5905e5a`, plus `5c57eff`, which changes only links in a shipped evidence page (see below). The host is the same as for the first rustbox run on 14 December at `5dd9fa2`: Ubuntu 26.04 on x86-64 (Linux 7.0, Intel Core Ultra 7 265, glibc 2.43) with rustc and Cargo 1.100.1, GCC 15.2, GNU ld 2.46, `aarch64-linux-gnu-gcc` 15.2 with the Ubuntu arm64 glibc 2.43 cross libraries, CMake 4.2.3, Ninja 1.13.2, Python 3.14.4 and QEMU 10.2.1 in user mode. The commands below ran on the efficiency cores. Both Cargo builds used `--frozen` and `CARGO_INCREMENTAL=0`, without rustflags from Cargo configuration files.
 
 | Command | Result |
 |---|---|
-| `python3 -B tools/package_linux.py` | Pass. The x86-64 shared C and static C++17 clients passed. The wheel, installed into an isolated environment, passed 433 Python tests. The ABI check covered 301 functions, 119 records and 919 fields. The stream comparison checked 34,854 instructions across 28 configurations |
+| `python3 -B tools/package_linux.py` | Pass. The x86-64 shared C and static C++17 clients passed. The wheel, installed into an isolated environment, passed 435 Python tests. The ABI check covered 302 functions, 119 records and 920 fields. The stream comparison checked 34,854 instructions across 28 configurations, 31,502 x86 field records and the diagnostics of 1,830 x86 and 2,118 A64 failures |
 | `python3 -I -B tools/package_linux.py --check dist/linux` | Pass, with the same results from the copied artifacts |
 | `python3 -B tools/package_linux.py --cross-gnu` | Pass for what the host can run. The AArch64 SDK and wheel were cross-built. The C example, linked once to the shared and once to the static library, passed under `qemu-aarch64 -L /usr/aarch64-linux-gnu` |
 | `python3 -I -B tools/check_linux_packages.py` | Pass. Each SDK rejected all 21 negative controls |
 
 | Artifact | Bytes | SHA-256 |
 |---|---|---|
-| `dist/linux/varcha-0.1.0-x64-linux-gnu.zip` | 10,200,143 | `aacda4443b9eb801f400d4dd8b16b87669f15f08d9a044682dadaf6377d8c2c1` |
-| `dist/linux/varcha-0.1.0-py3-none-linux_x86_64.whl` | 1,593,426 | `0bb1317a15a86751e35e56c3065c68c5be0caa73c0308c6a36e6f896f7da609a` |
-| `dist/linux-arm64/varcha-0.1.0-arm64-linux-gnu.zip` | 10,014,015 | `8745ee5edbcc45d711d323a6728351164854f809e1aed638aa2a44b3264c175b` |
-| `dist/linux-arm64/varcha-0.1.0-py3-none-linux_aarch64.whl` | 1,577,806 | `974891940cce89906ec77d3a72137ca19fbf141c663d78997f9ba6fe1c1009d8` |
+| `dist/linux/varcha-0.1.0-x64-linux-gnu.zip` | 10,469,271 | `d1d7656d328cc3e0ea538b4cbd540b58fa08a62fe4c52bdca597b2d3332f34d8` |
+| `dist/linux/varcha-0.1.0-py3-none-linux_x86_64.whl` | 1,665,523 | `86345d8905395d2dab484042f21b282aea4b1765dc045d31afed39f130672156` |
+| `dist/linux-arm64/varcha-0.1.0-arm64-linux-gnu.zip` | 10,281,801 | `2a357a3a1ab0cb9582c100d3c95d6ef2080397141660bc804f1f9a49bba5ae11` |
+| `dist/linux-arm64/varcha-0.1.0-py3-none-linux_aarch64.whl` | 1,651,770 | `d59caff084d1433bb2de4f8523db9dbe7c6668c5ae68745cf201649f8ab8ef70` |
 
-Three problems were fixed before these results.
+Both shared libraries depend only on `libc.so.6` and `libgcc_s.so.1`, plus the loader on x86-64. Their newest required glibc version is 2.34. The AArch64 `libvarcha.so` is an AArch64 ELF64 shared object. All 494 members of `libvarcha.a` are AArch64 relocatable objects. The cross-configured C consumer found the extracted SDK through `find_package(Varcha CONFIG REQUIRED)`. Under QEMU each AArch64 C executable checked 507 parity rows and 512 profile bit positions. With `LD_DEBUG=libs`, the shared client loaded `libvarcha.so` from the extracted SDK. The AArch64 wheel carries the `py3-none-linux_aarch64` tag, a valid `RECORD`, no Python dependencies and the SDK's library. Its binding sources match the checkout.
+
+`tools/verify.py`, which builds with an empty Cargo home and without incremental compilation, linked the freestanding consumer at 1,895,768 bytes for `aarch64-unknown-none` and 1,760,200 bytes for `x86_64-unknown-none`. At `5dd9fa2` it measured 1,841,560 and 1,712,184 bytes.
+
+What changed since the run at `5dd9fa2`:
+
+- **A packaging regression, fixed in `5c57eff`.** At `cb78719` both builds stopped in `tools/check_package_docs.py` with "unresolved local file links". `e510211` (A3, merged at `053dc81`) linked the shipped `coverage/x86-ultra7-265.md` to `tools/check_mxcsr.rs`, `backends/x86/tests/fp_state.rs` and `backends/x86/EFFECTS.md`. No SDK or wheel contains these files. The Linux record was last made at `5dd9fa2`, before that merge. `5c57eff` names the three by their source-archive paths, as `backends/x86/FLAGS.md` does for its unshipped tests. The SDK and wheel contents are unchanged. The Windows build runs the same check, so it needs `5c57eff` too.
+- Python tests, 433 to 435: `ed2836c` (the C5 printing round's `va_arm_inst_format`) and `84dac55` (B3, A64 literal loads beyond 1 MiB) each add one.
+- ABI check, 301 to 302 functions: `va_arm_inst_format` (`ed2836c`). 919 to 920 fields: the `ftz` byte of `va_x86_mxcsr` (`d279058`). The E1 renames of ABI 6 changed names, not counts. The stream comparison's figures did not move.
+- The SDK ZIPs grew by 269,128 bytes (x86-64) and 267,786 bytes (AArch64), the wheels by 72,097 and 73,964. The libraries carry the code of the rounds merged since. The [footprint record](../benchmarks/footprint/README.md#rustbox-frozen-01-tree-15-december-2026) attributes the growth by round.
+- The static archive holds 494 objects instead of 493. The toolchain and `Cargo.lock` are unchanged, so the extra object is one more code-generation unit of a Varcha crate; rustc sets their number from the crate's size.
+
+Three problems were fixed before the first run.
 
 - The package check omitted `LICENSE`, which CMake has installed in the SDK since the license was added. Every Linux build stopped at "unexpected SDK contents".
 - Ubuntu's Python has no `ensurepip` without `python3-venv`. The script now creates the environment without pip and installs the wheel with the interpreter's own pip through `pip --python`.
 - The user Cargo configuration on this host enables incremental builds, wraps rustc with sccache and links x86-64 through clang and mold. Incremental release builds slow the decoder. The mold link also made the x86-64 library require `GLIBC_2.39`. The script now sets `CARGO_INCREMENTAL=0` and ignores configuration rustflags unless `RUSTFLAGS` is set. The configured clang linker driver still applies.
 
-Both shared libraries depend only on `libc.so.6` and `libgcc_s.so.1`, plus the loader on x86-64. Their newest required glibc version is 2.34. The script now checks the dependencies and reports that version. The AArch64 `libvarcha.so` is an AArch64 ELF64 shared object. All 493 members of `libvarcha.a` are AArch64 relocatable objects. The cross-configured C consumer found the extracted SDK through `find_package(Varcha CONFIG REQUIRED)`. Under QEMU each AArch64 C executable checked 507 parity rows and 512 profile bit positions. With `LD_DEBUG=libs`, the shared client loaded `libvarcha.so` from the extracted SDK. The AArch64 wheel carries the `py3-none-linux_aarch64` tag, a valid `RECORD`, no Python dependencies and the SDK's library. Its binding sources match the checkout.
+Still to run. The first two need software this host lacks, `g++-aarch64-linux-gnu` and an AArch64 Python. Installing either is a download that has not been approved, so both stay blocked here.
 
-The freestanding consumer, built as in `tools/verify.py` with an empty Cargo home, linked for both bare-metal targets with `CARGO_INCREMENTAL=0`: 1,841,560 bytes for `aarch64-unknown-none` and 1,712,184 bytes for `x86_64-unknown-none`. `tools/verify.py` does not override the host's incremental setting. With it, the images measured 1,945,392 and 1,812,880 bytes.
-
-Still to run:
-
-- The AArch64 C++17 client. The host has `aarch64-linux-gnu-gcc` but not `aarch64-linux-gnu-g++` or the arm64 libstdc++ headers, so `--cross-gnu` built only the C example. Installing `g++-aarch64-linux-gnu` (a download) lets it build and run the shipped examples project.
+- The AArch64 C++17 client. The host has `aarch64-linux-gnu-gcc` but not `aarch64-linux-gnu-g++` or the arm64 libstdc++ headers, so `--cross-gnu` built only the C example. Installing `g++-aarch64-linux-gnu` lets it build and run the shipped examples project.
 - The AArch64 wheel at run time. Installing it, the Python tests, the ABI check and the stream comparison need Python on AArch64. Run `python3 -I tools/package_linux.py --check dist/linux-arm64` on an AArch64 GNU/Linux machine. That also runs both clients natively.
 - A run on a glibc older than 2.43. The libraries require 2.34, but no older runtime was tested.
 - The Windows SDK and wheel, on the Windows machine.
