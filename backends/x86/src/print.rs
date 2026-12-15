@@ -24,9 +24,9 @@ use number::Pad;
 pub use options::{
     Affixes, ConditionA, ConditionAe, ConditionB, ConditionBe, ConditionE, ConditionG, ConditionGe,
     ConditionL, ConditionLe, ConditionNe, ConditionNp, ConditionP, Conditions, FormatOptions,
-    Immediates, MemorySize, NumberBase,
+    Immediates, MemorySize, NumberBase, OperandOptions, OperandOptionsProvider,
 };
-use out::{Case, Out, Text, Tokens};
+use out::{Case, Out, Scoped, Text, Tokens};
 use view::{Form, Names, Packed, View};
 
 static DEFAULTS: [FormatOptions<'static>; 6] = [
@@ -273,7 +273,7 @@ fn packed<W: Write + ?Sized>(
 fn packed_buffered(v: &Packed<'_, '_>, f: &FormatOptions<'_>, out: &mut dyn Write) -> fmt::Result {
     let mut text = Text::new(out, case(f));
     if !plain::plain(v, f, &mut text) {
-        v.with_record(|i| general(i, f, &mut text))
+        v.with_record(|i| general(i, f, &mut text, Listing))
     }
     text.finish()
 }
@@ -310,6 +310,124 @@ pub fn render_with(
     let result = tokens.finish();
     out.options = saved;
     result
+}
+
+/// Format with explicit options, asking `provider` for the options of
+/// each operand that is not a register.
+///
+/// This is the counterpart of iced's `FormatterOptionsProvider`. With a
+/// provider that changes nothing, the text equals that of [`format_with`]
+/// in every syntax, Fast included. The provider changes the fields of
+/// [`OperandOptions`] for one operand at a time. A packed record lists
+/// through [`Inst::to_instruction`]. Nothing allocates, and
+/// [`format_with`] and the other listing paths run the same instructions
+/// as before providers existed.
+///
+/// ```
+/// use varcha_core::{Instruction, Syntax};
+/// use varcha_x86::{DEFAULT, FormatOptions, NumberBase, OperandOptions};
+/// use varcha_x86::{decode_fields, format_with_provider};
+///
+/// // mov dword ptr [rax + 0x10], 0x64: the immediate in decimal.
+/// let (i, _) = decode_fields(DEFAULT, &[0xc7, 0x40, 0x10, 0x64, 0, 0, 0], 0x1000, true)?;
+/// let mut decimal = |_: &Instruction<'_>, operand: usize, o: &mut OperandOptions<'_>| {
+///     if operand == 1 {
+///         o.number_base = NumberBase::Decimal;
+///     }
+/// };
+/// let mut text = String::new();
+/// format_with_provider(&i, &FormatOptions::new(Syntax::Intel), &mut decimal, &mut text)?;
+/// assert_eq!(text, "mov dword ptr [rax + 0x10], 100");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn format_with_provider<'a, W: Write + ?Sized>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'a>,
+    provider: &mut dyn OperandOptionsProvider<'a>,
+    out: &mut W,
+) -> fmt::Result {
+    provided(i, f, provider, &mut Dyn(out))
+}
+
+// The provider paths list into `Scoped` sinks, so that their copies of
+// the listing body share no generic function with the default paths: a
+// second caller would change how the compiler inlines those. They take a
+// trait object and no type parameter, so that no private function of
+// this module becomes reachable from other crates.
+#[inline(never)]
+fn provided<'a>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'a>,
+    provider: &mut dyn OperandOptionsProvider<'a>,
+    out: &mut dyn Write,
+) -> fmt::Result {
+    let mut text = Scoped(Text::new(out, case(f)));
+    general(i, f, &mut text, Provided(provider));
+    text.0.finish()
+}
+
+/// [`render_with`] with a provider of per-operand options, as in
+/// [`format_with_provider`]. Spans, operand slots and the printer's
+/// resolver behave as in `render_with`.
+pub fn render_with_provider<'a>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'a>,
+    provider: &mut dyn OperandOptionsProvider<'a>,
+    out: &mut Printer<'_, '_>,
+) -> fmt::Result {
+    out.begin(i.profile.target);
+    let saved = out.options;
+    out.options.uppercase_mnemonics = false;
+    out.options.uppercase_registers = false;
+    let mut tokens = Scoped(Tokens::new(out, case(f)));
+    general(i, f, &mut tokens, Provided(provider));
+    let result = tokens.0.finish();
+    out.options = saved;
+    result
+}
+
+/// Where `operands` takes the options of one operand from. `Listing`
+/// keeps the listing's options and compiles to nothing, so the listing
+/// paths run the same instructions as without providers.
+trait Hook<'a> {
+    const ACTIVE: bool;
+    fn options(
+        &mut self,
+        i: &Instruction<'_>,
+        operand: usize,
+        f: &FormatOptions<'a>,
+    ) -> FormatOptions<'a>;
+}
+
+struct Listing;
+
+impl<'a> Hook<'a> for Listing {
+    const ACTIVE: bool = false;
+    #[inline(always)]
+    fn options(
+        &mut self,
+        _: &Instruction<'_>,
+        _: usize,
+        f: &FormatOptions<'a>,
+    ) -> FormatOptions<'a> {
+        *f
+    }
+}
+
+struct Provided<'p, 'a>(&'p mut dyn OperandOptionsProvider<'a>);
+
+impl<'a> Hook<'a> for Provided<'_, 'a> {
+    const ACTIVE: bool = true;
+    fn options(
+        &mut self,
+        i: &Instruction<'_>,
+        operand: usize,
+        f: &FormatOptions<'a>,
+    ) -> FormatOptions<'a> {
+        let mut o = OperandOptions::of(f);
+        self.0.operand_options(i, operand, &mut o);
+        o.apply_to(*f)
+    }
 }
 
 fn case(f: &FormatOptions<'_>) -> Case {
@@ -1641,12 +1759,17 @@ fn gas_suffix<'s, 'a, O: Out<'s>, V: View<'a>>(out: &mut O, c: &Ctx<'_, '_>, i: 
 
 fn body<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut O) {
     if !plain::plain(i, f, out) {
-        general(i, f, out)
+        general(i, f, out, Listing)
     }
 }
 
 #[inline(never)]
-fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut O) {
+fn general<'s, 'a, O: Out<'s>, H: Hook<'a>>(
+    i: &Instruction<'_>,
+    f: &FormatOptions<'a>,
+    out: &mut O,
+    hook: H,
+) {
     let syntax = f.syntax;
     let start = out.column();
     let c = Ctx {
@@ -1706,9 +1829,23 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
     if notrack(i) {
         prefix(out, "notrack");
     }
-    // NASM spells the 64-bit SYSRET and SYSEXIT with an operand-size prefix.
-    if nasm && matches!(i.mnemonic, "sysretq" | "sysexitq") {
-        prefix(out, "o64");
+    if nasm {
+        match (key, group) {
+            // NASM spells the 64-bit SYSRET and SYSEXIT with an
+            // operand-size prefix.
+            (0x107 | 0x135, _) if matches!(i.mnemonic, "sysretq" | "sysexitq") => {
+                prefix(out, "o64")
+            }
+            // NASM 3.01 picks the AVX10.2 EVEX form of the AVX-VNNI-INT8
+            // and AVX-VNNI-INT16 dot products, where LLVM MC and GNU as keep
+            // VEX. AVX-VNNI's own forms take `{vex}` below in every syntax
+            // that assembles. Testing the key here, only in NASM listings,
+            // leaves the other listings' instructions as they were.
+            (0x750 | 0x751, 0 | 2 | 3) | (0x7d2 | 0x7d3, _) if i.modifiers & EVEX == 0 => {
+                prefix(out, "{vex}")
+            }
+            _ => {}
+        }
     }
     if matches!(key, 0xca | 0xcb) && !gas && !fast && size == 16 && i.profile.mode != 16 {
         prefix(out, if nasm { "o16" } else { "data16" });
@@ -1793,15 +1930,17 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
     if i.modifiers & NF != 0 {
         prefix(out, "{nf}");
     }
-    // LLVM defaults to EVEX for these overloaded packed operations.
-    // A VEX encoding has different CPUID requirements.
+    // LLVM and NASM 3.01 default to EVEX for these overloaded packed
+    // operations. A VEX encoding has different CPUID requirements.
     if matches!(
         (key, group),
         (0x750..=0x753, 1) | (0x772, 2) | (0x7b4..=0x7b5, 5)
-    ) && matches!(syntax, Syntax::Intel | Syntax::Gas)
+    ) && matches!(syntax, Syntax::Intel | Syntax::Gas | Syntax::Nasm)
     {
         prefix(out, "{vex}");
     }
+    // EVEX forms that an assembler would otherwise give REX2 or VEX.
+    // LLVM MC, GNU as and NASM 3.01 accept the prefix.
     if i.modifiers & (EVEX | NF | NDD | ZU) == EVEX
         && (!vector::is_vector(key)
             || size < 512
@@ -1811,7 +1950,7 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
         && !forms::stack_pair(key, group, i.modifiers)
         && !apx::move_cc(key, group)
         && !conditional::applies(key, group, i.modifiers)
-        && matches!(syntax, Syntax::Intel | Syntax::Gas)
+        && matches!(syntax, Syntax::Intel | Syntax::Gas | Syntax::Nasm)
     {
         prefix(out, "{evex}");
     }
@@ -1869,13 +2008,14 @@ fn general<'s, O: Out<'s>>(i: &Instruction<'_>, f: &FormatOptions<'_>, out: &mut
         far,
         attached,
         start,
+        hook,
     );
 }
 
 #[allow(clippy::too_many_arguments)]
-fn operands<'s, O: Out<'s>>(
+fn operands<'s, 'a, O: Out<'s>, H: Hook<'a>>(
     out: &mut O,
-    c: &Ctx<'_, '_>,
+    c: &Ctx<'_, 'a>,
     i: &Instruction<'_>,
     alias: bool,
     push_override: bool,
@@ -1884,11 +2024,11 @@ fn operands<'s, O: Out<'s>>(
     far: bool,
     attached: bool,
     start: usize,
+    mut hook: H,
 ) {
     let (gas, fast, nasm) = (c.gas, c.fast, c.nasm);
     let (key, size) = (c.key, c.size);
     let syntax = c.syntax;
-    let f = c.f;
     let mut ops = i.operands();
     if alias {
         ops = &ops[..ops.len() - 1];
@@ -1935,6 +2075,10 @@ fn operands<'s, O: Out<'s>>(
     };
     let map3a = map3a::contains(key);
     // A pseudo-op drops the immediate, so rounding follows the last operand.
+    // NASM 3.01 reads the rounding of VCVTSI2SS, VCVTSI2SD and VCVTSI2SH
+    // only after the GPR source, and that of VCVTUSI2SS and VCVTUSI2SD
+    // only before it. It accepts both places on VCVTUSI2SH. The NASM test
+    // runs only for these names, so other listings execute as before.
     let before_last = !alias
         && (map3a
             || matches!(
@@ -1949,7 +2093,11 @@ fn operands<'s, O: Out<'s>>(
                     | b"vcmppd"
                     | b"vcmpss"
                     | b"vcmpsd"
-            ));
+            ) && !(nasm
+                && matches!(
+                    i.mnemonic.as_bytes(),
+                    b"vcvtsi2sh" | b"vcvtsi2ss" | b"vcvtsi2sd"
+                )));
     if gas && !rc.is_empty() && !before_last {
         out.byte(b' ');
         out.token(Role::Decorator, rc);
@@ -1973,6 +2121,17 @@ fn operands<'s, O: Out<'s>>(
             comma(out, c);
         }
         out.operand(first_slot + index);
+        // A provider's options apply from here to the end of the operand.
+        let own;
+        let scoped;
+        let c = if H::ACTIVE && !matches!(a, Operand::Reg(_)) {
+            own = hook.options(i, first_slot + index, c.f);
+            scoped = Ctx { f: &own, ..*c };
+            &scoped
+        } else {
+            c
+        };
+        let f = c.f;
         if push_override && nasm {
             out.token(Role::Keyword, if size == 16 { "word" } else { "dword" });
             out.byte(b' ');

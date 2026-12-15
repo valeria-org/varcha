@@ -13,7 +13,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | Profiles and processors | 10 | 9 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 7 | 0 | 0 | 2 |
 | Records and scans | 10 | 8 | 0 | 0 | 2 |
-| Formatting | 7 | 4 | 0 | 0 | 3 |
+| Formatting | 8 | 4 | 0 | 0 | 4 |
 | Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
 | x86 selection and construction | 13 | 12 | 0 | 0 | 1 |
 | x86 per-form metadata | 6 | 6 | 0 | 0 | 0 |
@@ -21,7 +21,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 138 | 125 | 0 | 0 | 13 |
+| Total | 139 | 125 | 0 | 0 | 14 |
+
+The A4 round added one Rust-only row: the x86 per-operand options provider, `OperandOptionsProvider` with `format_with_provider` and `render_with_provider`. It added no export. Before it the table had 138 rows: 125 bound in all three languages and 13 Rust-only.
 
 On 15 December 2026 the B2 and B3 round added enumeration values only: `VA_A64_LITERAL_PAGE`, `VA_A64_LITERAL_IP0`, `VA_A64_LITERAL_IP1` and `VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2`, with their Python members. The function, record and field counts are unchanged. `va_arm_select_with` and `va_arm_select_arranged`, which the B3 row of the release ledger still listed as missing, have been bound in all three languages since the closing round.
 
@@ -82,7 +84,8 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | `format`, `format_into`, `format_owned`, `Syntax` | `va_format` | `instruction::format` | `Instruction.format` | |
 | `render`, `render_owned`, `printing::Options`, `Formatted`, tokens and symbols | `va_render` | `instruction::render` | `Instruction.render` | The bindings take a sorted address table. A resolver that picks a name by reference kind is the `Resolver` callback, Rust-only below. On x86 and A64 the kind is a target or memory address, never a switch element, and each token reports its role and operand slot. |
 | `arm::format_inst` | `va_arm_inst_format` | `arm::format` | `ArmInst.format` | Added with the C5 printing round. Lists an owned A64 record without expanding it; the text equals `format` of `Inst::to_instruction` under the same profile. |
-| `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter`, `render_with` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with`, `va_render_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format`, `instruction::render_with` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format`, `Instruction.render(x86=)` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `InstFormatter::format_bytes`, added in the fifth C4 round, is its form for a caller byte buffer, which `va_x86_inst_format_with` already writes through the `(out, cap, needed)` protocol. `render_with`, spans with explicit x86 options, was added in the closing round. |
+| `x86::FormatOptions` and its enumerations, `format_with`, `format_inst`, `format_inst_with`, `InstFormatter`, `render_with` | `va_x86_format_options`, `va_x86_format_defaults`, `va_format_with`, `va_x86_inst_format_with`, `va_render_with` | `x86::format_options`, `x86::text`, `instruction::format_with`, `x86::format`, `instruction::render_with` | `X86FormatOptions`, `X86NumberBase`, `X86Immediates`, `X86MemorySize`, `Instruction.format_with`, `X86Inst.format`, `Instruction.render(x86=)` | Added with the second formatter round. The options struct is versioned by its leading size. `InstFormatter`'s per-form cache stays Rust-only, so each binding call rebuilds the mnemonic. `InstFormatter::format_bytes`, added in the sixth C4 round, is its form for a caller byte buffer, which `va_x86_inst_format_with` already writes through the `(out, cap, needed)` protocol. `render_with`, spans with explicit x86 options, was added in the closing round. |
+| `x86::OperandOptionsProvider`, `OperandOptions`, `format_with_provider`, `render_with_provider` | – | – | – | Rust-only: a trait object or closure that the formatter calls back for each operand, iced's `FormatterOptionsProvider`. `va_x86_format_options` sets every one of these options for a whole listing. |
 | `listing::tokens`, `Tokens`, `TokenKind` | – | – | – | Rust-only: lexical tokens are superseded by the semantic `va_token` spans. |
 | `printing::Printer`, `Resolver`, `listing::InstructionText` | – | – | – | Rust-only: trait objects and `fmt::Display` adapters. |
 | `listing::write_listing`, `with_symbols` | – | – | – | Rust-only: `std::io::Write` and closures. `va_render` covers the output. |
@@ -230,7 +233,7 @@ A64 has no per-form metadata query comparable to `x86::op_info` in Rust. Each fa
 
 No capability is partly bound or missing. The bound rows keep these documented differences:
 
-1. The bindings name addresses through a sorted table. The `Resolver` callback, which also sees the reference kind, stays Rust-only with the other trait objects.
+1. The bindings name addresses through a sorted table. The `Resolver` callback, which also sees the reference kind, stays Rust-only with the other trait objects, as does the x86 `OperandOptionsProvider`, which changes options per operand. The bindings set the same options for a whole listing.
 2. Typed Rust selectors and helpers (the x86 vector and system enums, the A64 load selectors and the `Gpr`, `Addend` and `Condition` assembler helpers) are mnemonic or form-ID calls in C++ and Python.
 3. `PagePair::address`, `Inst::set_operand`, `InstFormatter`'s per-form cache and `Requirements::evaluate` stay Rust-only, as their rows note.
 4. The layout `Engine` and its hooks, including `moved_address`, `bind_address` and `follows_data`, stay Rust-only. The bindings reach the x86 engine through layout and relocation, and its address rule through the x86 address fields.
