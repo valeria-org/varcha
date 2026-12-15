@@ -5,9 +5,9 @@
 //! those the first would have measured. The first chain waits on each of
 //! its lengths, the others do not wait on it, so three heads are measured
 //! in the time of one. In long mode a plain head's length comes from one
-//! table entry per opcode, ModRM.reg and REX.W, built from the plain cache,
-//! without a branch. Every head a chain cannot measure goes to the summary
-//! reader.
+//! table entry by map, opcode, REX.W and ModRM.mod and ModRM.reg, built
+//! from the plain cache, without a branch. Every head a chain cannot
+//! measure goes to the summary reader.
 use super::*;
 use core::hint::select_unpredictable;
 
@@ -29,7 +29,7 @@ const REX_B: u8 = NOT_REX_B;
 
 /// A table by a byte. Each test of the head reads one, rather than setting
 /// a flag in part of a register: such a write waits on the register's old
-/// value, which tied the two chains of the scan together.
+/// value, which tied the chains of the scan together.
 macro_rules! by_byte {
     (|$b:ident| $e:expr) => {{
         let mut t = [0u8; 256];
