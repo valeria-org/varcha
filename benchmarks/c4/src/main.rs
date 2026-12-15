@@ -90,6 +90,17 @@ fn pfmt(s: &Stream<'_>, f: &mut x86::InstFormatter<'_>) -> u64 {
     }
     sum
 }
+/// Packed records into a reused byte buffer through `format_bytes`.
+fn pbytes(s: &Stream<'_>, f: &mut x86::InstFormatter<'_>) -> u64 {
+    let mut out = [0u8; 256];
+    let mut sum = 0u64;
+    for p in &s.p {
+        let at = (p.ip() - IP) as usize;
+        let n = f.format_bytes(p, &s.bytes[at..], &mut out).expect("varcha format");
+        sum = sum.wrapping_add(n as u64 ^ u64::from(out[0]));
+    }
+    sum
+}
 fn ifmt(s: &Stream<'_>, f: &mut dyn Formatter) -> u64 {
     let mut out = String::with_capacity(128);
     let mut sum = 0u64;
@@ -160,6 +171,8 @@ fn format_jobs<'f>() -> Vec<(&'static str, Stateful<'f>, Stateful<'f>)> {
         let mut f = x86::InstFormatter::with_syntax(syntax);
         jobs.push((packed, Box::new(move |s| pfmt(s, &mut f)), iced(name)));
     }
+    let mut f = x86::InstFormatter::with_syntax(Syntax::Fast);
+    jobs.push(("format-fast-bytes", Box::new(move |s| pbytes(s, &mut f)), iced("fast")));
     jobs
 }
 

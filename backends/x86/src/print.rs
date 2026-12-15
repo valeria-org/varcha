@@ -174,6 +174,72 @@ impl<'a> InstFormatter<'a> {
             out,
         )
     }
+    /// Format one record into the bytes of `out` and return the length of
+    /// its text, which is the UTF-8 of [`format`](Self::format). Bytes of
+    /// `out` past the text may change.
+    ///
+    /// A `fmt::Write` destination takes text as `str`, so a line built in
+    /// a buffer must pass a UTF-8 check before it is written, and that
+    /// check reads the bytes that the pieces were just stored as, which
+    /// the processor cannot forward from the overlapping stores. A byte
+    /// destination needs no check. For `Syntax::Fast` with its default
+    /// options and the shapes that compiled code uses most, the pieces go
+    /// straight into `out`, with fixed-size moves, when it holds 128 bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Capacity`] with the length of the text when `out` is
+    /// shorter than it, and [`Error::Unsupported`] where
+    /// [`format`](Self::format) fails.
+    pub fn format_bytes(
+        &mut self,
+        inst: &Inst,
+        source: &[u8],
+        out: &mut [u8],
+    ) -> varcha_core::Result<usize> {
+        let form = self.names.get(inst);
+        let v = Packed::new(inst, source, form);
+        if self.minimal {
+            if let Some(len) = fast::fast_bytes(&v, out) {
+                return Ok(len);
+            }
+            // A short destination takes a line built on the stack.
+            let mut line = [0; fast::LINE];
+            if out.len() < fast::LINE
+                && let Some(len) = fast::fast_bytes(&v, &mut line)
+            {
+                let dst = out
+                    .get_mut(..len)
+                    .ok_or(varcha_core::Error::Capacity(len))?;
+                dst.copy_from_slice(&line[..len]);
+                return Ok(len);
+            }
+        }
+        let mut sink = Bytes { out, len: 0 };
+        packed(&v, &self.options, self.minimal, &mut sink)
+            .map_err(|_| varcha_core::Error::Unsupported)?;
+        if sink.len > sink.out.len() {
+            return Err(varcha_core::Error::Capacity(sink.len));
+        }
+        Ok(sink.len)
+    }
+}
+
+/// A byte destination that counts the text it cannot hold.
+struct Bytes<'b> {
+    out: &'b mut [u8],
+    len: usize,
+}
+
+impl Write for Bytes<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.len + s.len();
+        if let Some(dst) = self.out.get_mut(self.len..end) {
+            dst.copy_from_slice(s.as_bytes());
+        }
+        self.len = end;
+        Ok(())
+    }
 }
 
 impl Default for InstFormatter<'_> {

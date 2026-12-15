@@ -12,9 +12,10 @@
 //! the exit status is nonzero on any mismatch.
 //!
 //! Every record that packs into an `x86::Inst` is also listed from the
-//! packed record, with `format_inst`, a reused `InstFormatter` and two
-//! option sets through `format_inst_with`. Each text must equal the
-//! general record's text under the same options.
+//! packed record, with `format_inst`, a reused `InstFormatter`, its
+//! `format_bytes` into a wide buffer and into one of the text's length,
+//! and two option sets through `format_inst_with`. Each text must equal
+//! the general record's text under the same options.
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufWriter, Write};
@@ -204,7 +205,20 @@ fn check_packed(src: &Source<'_>, packed: &mut usize) -> usize {
             let mut texts = [String::new(), String::new()];
             let _ = x86::format_inst(&p, i.bytes, syntax, &mut texts[0]);
             let _ = cached.format(&p, i.bytes, &mut texts[1]);
-            let mut pairs = vec![(want.clone(), texts[0].clone()), (want, texts[1].clone())];
+            // The byte destination, with room for a line and with exactly
+            // the text's length.
+            let mut buf = [0u8; 256];
+            let mut bytes = |room: usize| match cached.format_bytes(&p, i.bytes, &mut buf[..room]) {
+                Ok(n) => String::from_utf8_lossy(&buf[..n]).into_owned(),
+                Err(e) => format!("{e:?}"),
+            };
+            let (wide, exact) = (bytes(256), bytes(want.len().min(256)));
+            let mut pairs = vec![
+                (want.clone(), texts[0].clone()),
+                (want.clone(), texts[1].clone()),
+                (want.clone(), wide),
+                (want, exact),
+            ];
             for f in &options {
                 let (mut a, mut b) = (String::new(), String::new());
                 let _ = x86::format_with(i, f, &mut a);
