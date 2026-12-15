@@ -116,12 +116,130 @@ fn hex<W: Write + ?Sized>(out: &mut W, n: u64) -> fmt::Result {
 #[inline]
 pub(super) fn fast<'a, V: View<'a>, W: Write + ?Sized>(i: &V, out: &mut W) -> Option<fmt::Result> {
     let (key, size, _) = i.eligible()?;
+    if let Some(kinds) = i.kinds() {
+        return shaped(i, kinds, key, size, out);
+    }
     // A packed record reads each operand twice: once for its kind, then
     // where it is written. Both reads cost less than one materialized array.
     if !i.fast_operands() {
         return None;
     }
     Some(write(i, i.count(), key, size, out))
+}
+
+/// Operand kinds of a packed record, as `Inst::kinds` holds them.
+const R: u32 = 1;
+const I: u32 = 2;
+const S: u32 = 3;
+const T: u32 = 4;
+const M: u32 = 5;
+/// The kinds of two operands: the first in the low field.
+const RR: u32 = R | R << 3;
+const RI: u32 = R | I << 3;
+const RS: u32 = R | S << 3;
+const RM: u32 = R | M << 3;
+const MR: u32 = M | R << 3;
+const MI: u32 = M | I << 3;
+const MS: u32 = M | S << 3;
+
+/// A packed record by its operand kinds. One dispatch on all five kinds
+/// selects the writers of the shapes that compiled code uses most, where
+/// [write] branches on the operand count and on each operand's kind. Any
+/// other shape takes [write], so both give the same text. Register
+/// operands fill the register slots in order, and a memory operand's base
+/// and index take slots of their own.
+#[inline(always)]
+fn shaped<'a, V: View<'a>, W: Write + ?Sized>(
+    i: &V,
+    kinds: u32,
+    key: u16,
+    size: u16,
+    out: &mut W,
+) -> Option<fmt::Result> {
+    const SHAPES: u64 = 1 << 0
+        | 1 << R
+        | 1 << T
+        | 1 << M
+        | 1 << RR
+        | 1 << RI
+        | 1 << RS
+        | 1 << RM
+        | 1 << MR
+        | 1 << MI
+        | 1 << MS;
+    if kinds >= 64 || SHAPES & 1 << kinds == 0 {
+        if !i.fast_operands() {
+            return None;
+        }
+        return Some(write(i, i.count(), key, size, out));
+    }
+    // Each shape writes the mnemonic itself, so that the length of each
+    // copy of its loop varies less than over all shapes.
+    let m = i.mnemonic();
+    let text = |out: &mut W| -> fmt::Result {
+        let reg = |out: &mut W, slot, first| operand_register(out, first, i.register(slot));
+        let mem = |out: &mut W, first| memory(out, i, key, i.memory(), first);
+        let imm = |out: &mut W| {
+            out.write_char(',')?;
+            hex(out, i.immediate())
+        };
+        let signed = |out: &mut W| {
+            out.write_char(',')?;
+            signed(out, i.immediate() as i64, size)
+        };
+        match kinds {
+            R => {
+                put(out, m)?;
+                reg(out, 0, true)
+            }
+            T => {
+                put(out, m)?;
+                out.write_char(' ')?;
+                hex(out, i.target())
+            }
+            M => {
+                put(out, m)?;
+                mem(out, true)
+            }
+            RR => {
+                put(out, m)?;
+                reg(out, 0, true)?;
+                reg(out, 1, false)
+            }
+            RI => {
+                put(out, m)?;
+                reg(out, 0, true)?;
+                imm(out)
+            }
+            RS => {
+                put(out, m)?;
+                reg(out, 0, true)?;
+                signed(out)
+            }
+            RM => {
+                put(out, m)?;
+                reg(out, 0, true)?;
+                mem(out, false)
+            }
+            MR => {
+                put(out, m)?;
+                mem(out, true)?;
+                reg(out, 0, false)
+            }
+            MI => {
+                put(out, m)?;
+                mem(out, true)?;
+                imm(out)
+            }
+            MS => {
+                put(out, m)?;
+                mem(out, true)?;
+                signed(out)
+            }
+            _ => put(out, m),
+        }
+    };
+    Some(text(out))
 }
 
 #[inline(always)]
@@ -169,16 +287,23 @@ fn operand<'a, V: View<'a>, W: Write + ?Sized>(
         }
         Operand::Signed(v) => {
             out.write_char(if first { ' ' } else { ',' })?;
-            if (1..=64).contains(&size) {
-                hex(out, v as u64 & (u64::MAX >> (64 - size)))
-            } else {
-                if v < 0 {
-                    out.write_char('-')?;
-                }
-                hex(out, v.unsigned_abs())
-            }
+            signed(out, v, size)
         }
         _ => out.write_char('?'),
+    }
+}
+
+/// A sign-extended immediate: masked to the operation width, or with a
+/// sign where the width is unknown.
+#[inline(always)]
+fn signed<W: Write + ?Sized>(out: &mut W, v: i64, size: u16) -> fmt::Result {
+    if (1..=64).contains(&size) {
+        hex(out, v as u64 & (u64::MAX >> (64 - size)))
+    } else {
+        if v < 0 {
+            out.write_char('-')?;
+        }
+        hex(out, v.unsigned_abs())
     }
 }
 
@@ -300,5 +425,59 @@ mod tests {
         assert_eq!(OPERAND[0][97], " rax");
         assert_eq!(OPERAND[1][128], ",r31");
         assert_eq!(PLUS[105], "+r8");
+    }
+
+    /// A packed record, which takes the writers of its shape, lists as its
+    /// general record does through the operand loop: for every shape with
+    /// its own writers, some that fall back, and random bytes in each mode.
+    #[test]
+    fn shapes_match_operand_loop() {
+        use crate::{CompactDecoder, DEFAULT, InstFormatter};
+        let cases: &[&[u8]] = &[
+            &[0xc3],                                     // none
+            &[0x41, 0x50],                               // R
+            &[0xe8, 0x10, 0x00, 0x00, 0x00],             // T
+            &[0x0f, 0x18, 0x08],                         // M
+            &[0x4c, 0x89, 0xc2],                         // RR
+            &[0x41, 0x81, 0xf9, 0x00, 0x01, 0x00, 0x00], // RI
+            &[0x48, 0x83, 0xc0, 0xf0],                   // RS
+            &[0x4a, 0x8b, 0x44, 0x8c, 0x80],             // RM, index
+            &[0x48, 0x8d, 0x05, 0x10, 0x00, 0x00, 0x00], // RM, RIP-relative
+            &[0x44, 0x89, 0x44, 0x24, 0x08],             // MR
+            &[0xc6, 0x40, 0x10, 0x80],                   // MI
+            &[0x48, 0x83, 0x48, 0x08, 0xff],             // MS
+            &[0x66, 0x0f, 0x3a, 0x0f, 0xc1, 0x08],       // three operands
+            &[0x48, 0xa5],                               // string memory
+            &[0xc8, 0x10, 0x00, 0x01],                   // two immediates
+        ];
+        let mut seed = 0x6a09_e667_f3bc_c909u64;
+        let mut random = [[0u8; 15]; 3000];
+        for bytes in &mut random {
+            for b in bytes.iter_mut() {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                *b = seed as u8;
+            }
+        }
+        let mut listed = 0;
+        for mode in [16, 32, 64] {
+            let profile = Profile { mode, ..DEFAULT };
+            let d = CompactDecoder::new(profile).unwrap();
+            let mut f = InstFormatter::with_syntax(Syntax::Fast);
+            let all = cases.iter().copied().chain(random.iter().map(|b| &b[..]));
+            for bytes in all {
+                let Ok(inst) = d.decode_inst(bytes, 0x1000, true) else {
+                    continue;
+                };
+                let (mut packed, mut general) = (String::new(), String::new());
+                f.format(&inst, bytes, &mut packed).unwrap();
+                let record = inst.to_instruction(profile, bytes);
+                super::super::format(&record, Syntax::Fast, &mut general).unwrap();
+                assert_eq!(packed, general, "{bytes:02x?} in {mode}-bit code");
+                listed += 1;
+            }
+        }
+        assert!(listed > 4000, "{listed}");
     }
 }
