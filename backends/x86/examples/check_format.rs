@@ -75,13 +75,15 @@ fn main() {
     // `{vex}` and `{evex}` prefixes keep the encoding space: without them
     // LLVM MC, GNU as and NASM 3.01 pick EVEX, REX2 or VEX. NASM listings
     // also mark the AVX-VNNI-INT8 and AVX-VNNI-INT16 VEX forms, for which
-    // NASM alone picks EVEX. NASM 3.01 reads the rounding of VCVTSI2SS,
-    // VCVTSI2SD and VCVTSI2SH only after the GPR source, where iced's NASM
-    // fixtures place it before. See FORMAT.md.
+    // NASM alone picks EVEX, and `o64` where NASM would drop a REX.W that
+    // iced shows only through the register. NASM 3.01 reads the rounding
+    // of VCVTSI2SS, VCVTSI2SD and VCVTSI2SH only after the GPR source, where
+    // iced's NASM fixtures place it before. See FORMAT.md.
     fn reassembly_spelling(syntax: varcha_core::Syntax, text: &str, reference: &str) -> bool {
         let prefixed = ["{vex} ", "{evex} "]
             .iter()
-            .any(|p| text.strip_prefix(p) == Some(reference));
+            .any(|p| text.strip_prefix(p) == Some(reference))
+            || syntax == Nasm && text.strip_prefix("o64 ") == Some(reference);
         let rounding = syntax == Nasm
             && text.starts_with("vcvtsi2s")
             && text.rsplit_once(", ").is_some_and(|(head, rc)| {
@@ -268,7 +270,7 @@ fn main() {
         counts,
         [
             [7337, 3338, 28, 4486],
-            [7512, 3505, 79, 4093],
+            [7510, 3505, 89, 4085],
             [7374, 4004, 0, 3811],
             [679, 9454, 0, 5056],
             [15004, 0, 0, 185],

@@ -181,3 +181,51 @@ fn nasm_marks_encoding_spaces_and_places_rounding_as_nasm_reassembles() {
         "vcvtusi2ss xmm10, xmm22, {rd-sae}, ebx"
     );
 }
+
+#[test]
+fn nasm_keeps_rex_w_and_the_exchange_direction() {
+    // NASM drops a REX.W that these operations ignore unless the listing
+    // says `o64`.
+    assert_eq!(spelling(&[0x48, 0x8c, 0xc5], Nasm), "o64 mov rbp, es");
+    assert_eq!(spelling(&[0x48, 0x8c, 0xc5], Intel), "mov rbp, es");
+    assert_eq!(spelling(&[0x8c, 0xc5], Nasm), "mov ebp, es");
+    assert_eq!(spelling(&[0x48, 0x8e, 0xc5], Nasm), "o64 mov es, rbp");
+    assert_eq!(spelling(&[0x48, 0x0f, 0x00, 0xc1], Nasm), "o64 sldt rcx");
+    assert_eq!(
+        spelling(&[0x48, 0x0f, 0x02, 0xce], Nasm),
+        "o64 lar rcx, rsi"
+    );
+    assert_eq!(
+        spelling(&[0x48, 0x0f, 0x03, 0x18], Nasm),
+        "o64 lsl rbx, word [rax]"
+    );
+    let crc = [0xf2, 0x48, 0x0f, 0x38, 0xf0, 0xce];
+    assert_eq!(spelling(&crc, Nasm), "o64 crc32 rcx, sil");
+    assert_eq!(spelling(&crc, Gas), "crc32b %sil, %rcx");
+    // NASM puts the first register of XCHG in ModRM.reg.
+    let xchg = [0x87, 0xce];
+    assert_eq!(spelling(&xchg, Intel), "xchg esi, ecx");
+    assert_eq!(spelling(&xchg, Nasm), "xchg ecx, esi");
+    assert_eq!(spelling(&[0x49, 0x87, 0xd6], Nasm), "xchg rdx, r14");
+    assert_eq!(spelling(&[0x87, 0x08], Nasm), "xchg dword [rax], ecx");
+    // The tokens keep the instruction's operand slots.
+    let i = decode_fields(DEFAULT, &xchg, 0x1000, true).unwrap().0;
+    let mut out = String::new();
+    let mut parts = Vec::new();
+    let opts = Options {
+        syntax: Nasm,
+        ..Options::default()
+    };
+    render(
+        &i,
+        &mut Printer::new(&mut out, opts, None, Some(&mut |t| parts.push(t))),
+    )
+    .unwrap();
+    assert_eq!(out, "xchg ecx, esi");
+    let slots: Vec<_> = parts
+        .iter()
+        .filter(|t| t.role == Role::Register)
+        .map(|t| t.operand)
+        .collect();
+    assert_eq!(slots, [Some(1), Some(0)]);
+}
