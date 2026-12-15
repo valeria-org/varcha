@@ -164,9 +164,11 @@ fn iced_vector_selection() {
     if let Some(path) = std::env::var_os("VARCHA_AVX_CENSUS") {
         let newer = avx_ace(&index, std::fs::read_to_string(path).unwrap());
         newer.report("XED, LLVM, GNU");
+        // The two unavailable rows are the reviewed reserved-bf16-sae
+        // literals, which avx_ace checks by their bytes.
         assert_eq!(
             (newer.checked, newer.unavailable, newer.ambiguous),
-            (1115, 0, 26)
+            (1113, 2, 26)
         );
         assert_eq!(newer.codes, extra);
         names.extend(newer.names);
@@ -177,6 +179,7 @@ fn iced_vector_selection() {
 fn avx_ace(index: &VectorIndex<'_>, tsv: String) -> Counts {
     let mut count = Counts::default();
     let mut controls = 0;
+    let mut reserved = BTreeSet::new();
     let mut check = |mode, bytes: Vec<u8>| {
         let (i, _) = decode_fields(Profile { mode, ..DEFAULT }, &bytes, 4096, true).unwrap();
         assert_eq!(i.bytes, bytes);
@@ -186,6 +189,15 @@ fn avx_ace(index: &VectorIndex<'_>, tsv: String) -> Counts {
         ) {
             controls += 1;
             return;
+        }
+        if !i.available {
+            // EVEX.b on the register form of VCVTTBF162IBS and VCVTTBF162IUBS
+            // (reserved-bf16-sae in DIFFERENCES.psv, AVX-CENSUS.md).
+            assert!(
+                diagnostics(&i, None).unwrap().invalid_operand,
+                "{bytes:02x?}"
+            );
+            reserved.insert(bytes.clone());
         }
         count.check(index, &i, VectorCandidate::from_code(i.code).unwrap());
     };
@@ -239,5 +251,9 @@ fn avx_ace(index: &VectorIndex<'_>, tsv: String) -> Counts {
         check(64, fixture::hex(data));
     }
     assert_eq!(controls, 4);
+    assert_eq!(
+        reserved,
+        BTreeSet::from(["62f57f1868d3", "62f57f186ad3"].map(fixture::hex))
+    );
     count
 }

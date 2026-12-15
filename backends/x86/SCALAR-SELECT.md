@@ -108,18 +108,20 @@ The [optional census](examples/check_selection.rs) inventories all positive [ice
 | Source | Positive rows | Distinct names | Selected rows | Exact bytes | Alternative encoding |
 |---|---:|---:|---:|---:|---:|
 | iced decoder and miscellaneous | 76,027 | 1,875 | 1,206 | 505 | 701 |
-| XED matching observations | 129,853 | 1,988 | 1,800 | 1,076 | 724 |
+| XED matching observations | 129,847 | 1,988 | 1,800 | 1,076 | 724 |
 
 All 113 added or aliased names have iced witnesses. The 109 present in XED include four ES-prefixed LDS cases. Four iced and ten XED selections normalize ARPL register widths. Alternative encodings include redundant prefixes, fence variants and duplicate x87 forms.
 
-The census recognizes 90 iced and 332 XED SAL aliases of SHL, plus four iced LOADALL aliases. The following disjoint groups account for the complete positive input pools. The source files also contain 3,743 iced INVALID rows and nine [XED differences](XED-INVENTORY.md) outside those pools. The latter include four structural cases, four RMPQUERY differences and one no-pause REX.B difference.
+The census recognizes 90 iced and 332 XED SAL aliases of SHL, plus four iced LOADALL aliases. The following disjoint groups account for the complete positive input pools. The source files also contain 3,743 iced INVALID rows and fifteen [XED differences](XED-INVENTORY.md#outcomes-and-differences) outside those pools. The latter include four structural MONTMUL cases, six reviewed [`reserved-bf16-sae`](AVX-CENSUS.md#gaps-and-source-disagreements) records, four RMPQUERY differences and one no-pause REX.B difference.
 
 | Source | KNC | Vector candidates | Unavailable scalar | Qualified selector | Other scalar selection |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | iced | 5,906 | 54,781 | 317 | 377 | 14,646 |
-| XED | 0 | 93,527 | 0 | 775 | 35,551 |
+| XED | 0 | 93,521 | 0 | 775 | 35,551 |
 
 KNC and vector candidates have separate builders and comparisons. Every unavailable scalar here reports an invalid-opcode diagnostic and fails checked encoding. The remaining 51,349 selections all emit. This partitions the supplied witnesses only. It does not measure expressions absent from the source files.
+
+**Rustbox, 15 December 2026.** Run with the XED inventory's new `witnesses.tsv` at `fa653b9`, the XED part of [check_selection](examples/check_selection.rs) failed on counts from before `7c16162`: nine differences with four structural records, 93,527 vector candidates and 129,853 matching rows. That change made the six EVEX.b witnesses of VCVTTBF162IBS and VCVTTBF162IUBS unavailable, so the matching rows are now 129,847 and the vector candidates 93,521. The checker now counts the six by their bytes as `reserved-bf16-sae`, keeps `structural` for the four MONTMUL rows and requires every other structural row to be one of these. The decoder is unchanged. Every other figure of the five census tables in this section is reproduced, for iced and XED.
 
 The [qualified comparison](examples/check_selection/qualified.rs) builds requests from the source opcode, explicit operands and prefix choices. For iced it uses the operand fields and the expected encoding, including `enc=` when present. For XED it uses the IFORM, Intel address expression and input ModRM and REX fields, since some Intel listings omit the register field. Each canonical result must equal the bytes checked by XED in the inventory. No decoded Varcha operand or instruction ID enters these requests.
 
