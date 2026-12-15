@@ -65,7 +65,7 @@ pub unsafe extern "C" fn va_x86_processor_at_mode(
 
 #[repr(C)]
 pub struct PadLockInfo {
-    extension: u64,
+    extensions: u64,
     operation: u8,
     repeat: u8,
     address_bits: u8,
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn va_x86_padlock_query_for(
         let i = (*view).original()?;
         let f = e::x86::padlock_info_for(&i, model).ok_or(e::Error::Unsupported)?;
         out.write(PadLockInfo {
-            extension: f.op.extensions(),
+            extensions: f.op.extensions(),
             operation: f.op as u8,
             repeat: f.repeat as u8,
             address_bits: f.address_bits,
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn va_x86_legacy38_implicit(
 
 #[repr(C)]
 pub struct D3NowInfo {
-    extension: u64,
+    extensions: u64,
     selector: u8,
     reserved: u8,
 }
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn va_x86_d3now_query(view: *const Instruction, out: *mut 
         let i = (*view).original()?;
         let op = e::x86::d3now_op(&i).ok_or(e::Error::Unsupported)?;
         out.write(D3NowInfo {
-            extension: op.extensions(),
+            extensions: op.extensions(),
             selector: e::x86::D3NowOp::ALL[op as usize].1,
             reserved: 0,
         });

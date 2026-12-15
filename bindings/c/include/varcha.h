@@ -526,7 +526,7 @@ enum va_x86_padlock_op {
 /* Register masks use bit n for GPR family n. Memory masks identify ES
    pointer registers. Check known_access before interpreting any mask. */
 typedef struct {
- uint64_t extension;
+ uint64_t extensions;
  uint8_t operation,repeat,address_bits,known_access;
  uint8_t gpr_read,gpr_written,memory_read,memory_written;
 } va_x86_padlock_info;
@@ -537,7 +537,7 @@ int32_t va_x86_padlock_query_for(const va_instruction *view,uint32_t model,va_x8
    The outputs are separate Varcha extension masks. */
 int32_t va_x86_padlock_features(uint32_t model,uint32_t edx,uint64_t *present,uint64_t *enabled);
 /* Only assigned 3DNow! selectors have this detail. FEMMS has no selector. */
-typedef struct { uint64_t extension; uint8_t selector,reserved; } va_x86_d3now_info;
+typedef struct { uint64_t extensions; uint8_t selector,reserved; } va_x86_d3now_info;
 int32_t va_x86_d3now_query(const va_instruction *view,va_x86_d3now_info *out);
 /* Implicit register accesses for covered legacy 0F 38 forms. Bit n means
    XMMn. Writes include conditional updates and clobbers. Reads the original
@@ -1473,7 +1473,7 @@ enum va_arm_mops_access {
 #define VA_ARM_MOPS_SBO (UINT64_C(1) << 44)
 typedef struct {
  va_name name;
- uint64_t option,extension;
+ uint64_t options,extensions;
  uint32_t code;
  uint8_t operation,stage,read_access,write_access;
 } va_arm_mops_form;

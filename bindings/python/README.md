@@ -196,7 +196,7 @@ ace2 = profile_extensions(Target.X86)["padlock-ace2"]
 lkgs = profile_extensions_1(Target.X86)["lkgs"]
 p = replace(Profile.default(Target.X86), extensions=ace2, extensions_1=lkgs)
 ctr = decode(p, bytes.fromhex("f3 0f a7 d8"))
-assert ctr.available and ctr.x86_padlock_info().extension == 1 << 16
+assert ctr.available and ctr.x86_padlock_info().extensions == 1 << 16
 ```
 
 ## Select x86 vector encodings
@@ -612,7 +612,7 @@ Use `arm_mops_named` for a mnemonic or `arm_mops_from_code` for a form key. Each
 import varcha as v
 
 form = v.arm_mops_named("cpyprtwn")
-p = v.Profile(v.Target.ARM, 64, options=form.option, extensions=form.extension)
+p = v.Profile(v.Target.ARM, 64, options=form.options, extensions=form.extensions)
 regs = v.ArmMopsRegisters(destination=0, count=2, source=1)
 group = form.sequence(p, regs, ip=0x1000)
 wire = v.arm_mops_encode_group(group, ip=0x2000)

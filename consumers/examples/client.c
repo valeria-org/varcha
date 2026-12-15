@@ -2545,7 +2545,7 @@ int main(int argc, char **argv) {
         CHECK(va_arm_mops_select(VA_ARM_MOPS_COPY,VA_ARM_MOPS_PROLOGUE,VA_ARM_MOPS_UNPRIVILEGED,
               VA_ARM_MOPS_NON_TEMPORAL,&f)==VA_OK && f.code==triplet[0].code);
         CHECK(va_arm_mops_sequence(p,0x1000,f.code,regs,triplet)==VA_PROFILE && triplet[0].len==4);
-        p.extensions|=f.extension;
+        p.extensions|=f.extensions;
         CHECK(va_arm_mops_sequence(p,0x1000,f.code,regs,triplet)==VA_OK && !triplet[0].len);
         {
             const va_name branch={(const uint8_t *)"B",1};
@@ -3733,7 +3733,7 @@ int main(int argc, char **argv) {
         }
         CHECK(va_x86_mm(8,mm)==VA_OPERAND && va_x86_mm(1,mm)==VA_OK && va_x86_mm(5,mm+1)==VA_OK);
         CHECK(va_x86_select(p,pfadd,mm,2,0,&i)==VA_OK);
-        CHECK(va_x86_d3now_query(&i,&op)==VA_OK && op.selector==0x9e && op.extension==16);
+        CHECK(va_x86_d3now_query(&i,&op)==VA_OK && op.selector==0x9e && op.extensions==16);
         CHECK(va_x86_legacy38_implicit(&i,&implicit)==VA_UNSUPPORTED);
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && out[2]==0xcd && out[3]==0x9e);
         memset(&at,0,sizeof(at));
@@ -3827,7 +3827,7 @@ int main(int argc, char **argv) {
         p.extensions=ace2;
         CHECK(va_step(p,ctr,sizeof(ctr),1,&empty,&i,&n)==VA_OK && i.available);
         CHECK(i.profile.extensions_1==lkgs && i.profile.extensions_2==ace_v2);
-        CHECK(va_x86_padlock_query(&i,&feature)==VA_OK && feature.extension==ace2);
+        CHECK(va_x86_padlock_query(&i,&feature)==VA_OK && feature.extensions==ace2);
         i.profile.reserved=1;
         CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_PROFILE);
         const uint64_t profiles[]={0,hle,rtm,hle|rtm,ace2,ace2|rtm};

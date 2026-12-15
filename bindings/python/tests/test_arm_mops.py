@@ -39,7 +39,7 @@ class MemoryOperations(unittest.TestCase):
                 f = v.arm_mops_from_code(code)
                 self.assertEqual(v.arm_mops_named(f.name.upper()), f)
                 self.assertEqual(v.arm_mops_select(f.operation, f.stage, f.read_access, f.write_access), f)
-                self.assertEqual(example.profile, v.Profile(v.Target.ARM, 64, f.option, f.extension))
+                self.assertEqual(example.profile, v.Profile(v.Target.ARM, 64, f.options, f.extensions))
                 self.assertEqual((example.mnemonic, example.bytes, example.advance), (f.name, b"", 4))
                 info = example.arm_mops_info()
                 self.assertEqual(info.form, f)

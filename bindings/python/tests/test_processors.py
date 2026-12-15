@@ -235,7 +235,7 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(i.encode(), bytes.fromhex("0f0fcd9e"))
         detail = i.x86_d3now_info()
         self.assertEqual(detail.selector, 0x9e)
-        self.assertEqual(detail.extension, profile_extensions(Target.X86)["3dnow"])
+        self.assertEqual(detail.extensions, profile_extensions(Target.X86)["3dnow"])
         self.assertEqual(decode(Target.X86, i.encode()).x86_d3now_info(), detail)
         self.assertIsNone(i.x86_padlock_info())
         with self.assertRaises(VarchaError):

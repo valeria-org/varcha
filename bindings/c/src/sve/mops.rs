@@ -6,8 +6,8 @@ use e::arm::mops::{self, Access, Operation, Stage};
 #[repr(C)]
 pub struct Form {
     name: Name,
-    option: u64,
-    extension: u64,
+    options: u64,
+    extensions: u64,
     code: u32,
     operation: u8,
     stage: u8,
@@ -19,8 +19,8 @@ impl From<mops::Form> for Form {
     fn from(f: mops::Form) -> Self {
         Self {
             name: f.mnemonic().into(),
-            option: f.options(),
-            extension: f.extensions(),
+            options: f.options(),
+            extensions: f.extensions(),
             code: f.code(),
             operation: f.operation() as u8,
             stage: f.stage() as u8,

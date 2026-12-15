@@ -263,7 +263,7 @@ class X86PadLockAccess:
 @dataclass(frozen=True, slots=True)
 class X86PadLockInfo:
     operation: X86PadLockOp
-    extension: int
+    extensions: int
     repeat: X86Repeat
     address_bits: int
     access: X86PadLockAccess | None
@@ -271,7 +271,7 @@ class X86PadLockInfo:
 
 @dataclass(frozen=True, slots=True)
 class X86D3NowInfo:
-    extension: int
+    extensions: int
     selector: int
 
 
@@ -3826,7 +3826,7 @@ class Instruction:
             return None
         if status:
             raise VarchaError(Status(status))
-        return X86D3NowInfo(out.extension, out.selector)
+        return X86D3NowInfo(out.extensions, out.selector)
 
     def x86_padlock_info(self, model: X86PadLockModel = X86PadLockModel.UNION) -> X86PadLockInfo | None:
         """Return implicit access masks when the operation has known semantics."""
@@ -3840,7 +3840,7 @@ class Instruction:
             raise VarchaError(Status(status))
         access = (X86PadLockAccess(out.gpr_read, out.gpr_written, out.memory_read,
                                    out.memory_written) if out.known_access else None)
-        return X86PadLockInfo(X86PadLockOp(out.operation), out.extension, X86Repeat(out.repeat),
+        return X86PadLockInfo(X86PadLockOp(out.operation), out.extensions, X86Repeat(out.repeat),
                               out.address_bits, access)
 
     def x86_string_info(self, count: int, rflags: int = 0) -> X86StringInfo | None:
