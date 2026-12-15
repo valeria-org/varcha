@@ -102,6 +102,35 @@ pub(super) trait View<'a> {
     {
         super::fast_width(self, key)
     }
+    /// The operand kinds of a packed record, as `Inst::kinds`, which
+    /// select its shape in one step. `None` for a general record.
+    #[inline(always)]
+    fn kinds(&self) -> Option<u32> {
+        None
+    }
+    /// For a known shape of [kinds](View::kinds): the register in slot
+    /// `slot`, which register operands fill in order.
+    #[inline(always)]
+    fn register(&self, slot: u32) -> u16 {
+        let _ = slot;
+        0
+    }
+    /// For a known shape: the first immediate, as its two's complement
+    /// for a signed one.
+    #[inline(always)]
+    fn immediate(&self) -> u64 {
+        0
+    }
+    /// For a known shape: the target of the target operand.
+    #[inline(always)]
+    fn target(&self) -> u64 {
+        0
+    }
+    /// For a known shape: the memory operand.
+    #[inline(always)]
+    fn memory(&self) -> Memory {
+        Memory::default()
+    }
 }
 
 impl<'a> View<'a> for Instruction<'a> {
@@ -358,6 +387,34 @@ impl<'a> View<'a> for Packed<'_, 'a> {
     #[inline(always)]
     fn plain_operands(&self) -> bool {
         self.fast_operands()
+    }
+    #[inline(always)]
+    fn kinds(&self) -> Option<u32> {
+        Some(self.inst.kinds())
+    }
+    #[inline(always)]
+    fn register(&self, slot: u32) -> u16 {
+        self.inst.register_slot(slot)
+    }
+    #[inline(always)]
+    fn immediate(&self) -> u64 {
+        self.inst.first_immediate()
+    }
+    #[inline(always)]
+    fn target(&self) -> u64 {
+        // A target kind always has its target.
+        self.inst.branch_target().unwrap_or_default()
+    }
+    #[inline(always)]
+    fn memory(&self) -> Memory {
+        Memory {
+            base: self.inst.memory_base(),
+            index: self.inst.memory_index(),
+            scale: self.inst.memory_scale(),
+            displacement: self.inst.memory_displacement(),
+            width: self.inst.memory_width(),
+            target: self.inst.memory_target(),
+        }
     }
 }
 

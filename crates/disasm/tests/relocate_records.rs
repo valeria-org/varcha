@@ -133,7 +133,18 @@ fn check(code: CodeBlock<'_>, bytes: &[u8]) {
         "{:?} ip {:#x}",
         code.profile.mode, code.ip
     );
-    assert!(map_a == map_b);
+    // Relocation builds each map entry as it decodes the instruction, so a
+    // failure in decoding leaves the map unspecified, as for any failure
+    // but Capacity. Layout's own failures leave the same map either way.
+    if !matches!(
+        result,
+        Err(Failure {
+            reason: Error::Truncated,
+            ..
+        })
+    ) {
+        assert!(map_a == map_b);
+    }
     assert_eq!(out_a, out_b);
     if let Ok(r) = result {
         for (a, b) in slots[..r.instructions].iter().zip(&full) {
