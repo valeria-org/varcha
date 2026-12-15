@@ -950,6 +950,15 @@ impl Head {
         let addr16 = !LONG && address_bits(*profile, self.modifiers) == 16;
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
+        // In long mode the header bits are computed before the dispatch,
+        // so that one value instead of the length, offset and flow stays
+        // live across it. The legacy fill measured faster packing them at
+        // the end.
+        let header = if LONG {
+            Packer::header(len, offset, self.flow, self.available(profile), 64)
+        } else {
+            0
+        };
         // The first byte after the opcode, and after ModRM.
         let at = offset + 1;
         let after = at + 1;
@@ -1063,20 +1072,21 @@ impl Head {
             }
         };
         let meta = kinds | if pcrel { PCREL } else { 0 };
-        Packer::words(regs, meta, disp, imm).finish(
-            ip,
-            self.code,
-            self.modifiers,
-            len,
-            offset,
-            self.flow,
-            if LONG {
-                self.available(profile)
-            } else {
-                self.legacy_available(profile)
-            },
-            if LONG { 64 } else { profile.mode },
-        )
+        let words = Packer::words(regs, meta, disp, imm);
+        if LONG {
+            words.finish_header(ip, self.code, self.modifiers, header)
+        } else {
+            words.finish(
+                ip,
+                self.code,
+                self.modifiers,
+                len,
+                offset,
+                self.flow,
+                self.legacy_available(profile),
+                profile.mode,
+            )
+        }
     }
 
     #[inline]
