@@ -978,7 +978,11 @@ fn recognize_full<T, const OPSIZE: bool>(
                 let x = core::hint::select_unpredictable(is_rex, w2, w1);
                 if OPSIZE_HEADS[usize::from(x as u8)] == 0 {
                     // Alignment padding, 66 bytes and 2E before 0F 1F /0.
-                    if let Some((h, rex, mr)) = alignment_full(p, w) {
+                    // Other heads, the SSE records with a lead 66 among
+                    // them, leave at once for the vector heads.
+                    if (matches!(b1, 0x66 | 0x2e) || x as u16 == 0x1f0f)
+                        && let Some((h, rex, mr)) = alignment_full(p, w)
+                    {
                         return Ok(Some(finish(h, rex, mr, usize::from(h.len))));
                     }
                     return Ok(None);
