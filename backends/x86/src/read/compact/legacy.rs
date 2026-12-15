@@ -67,13 +67,12 @@ const PREFIX: &[u32; 256] = &{
     }
     table[0x63] = SPECIAL;
     table[0x0f] = SPECIAL;
-    // The x87 escapes and WAIT, which have heads of their own.
+    // The x87 escapes, which have heads of their own.
     let mut b = 0xd8;
     while b < 0xe0 {
         table[b] = SPECIAL;
         b += 1;
     }
-    table[0x9b] = SPECIAL;
     table[0x82] = SPECIAL;
     table[0x90] = SPECIAL;
     table[0x66] = OS;
@@ -264,7 +263,6 @@ fn head<const FULL: bool, const X87: bool>(
         // maps require the full reader's operand-dependent validation.
         0x63 => return Ok(None),
         0xd8..=0xdf if X87 && FULL => return x87_head(p, w, at, byte, os, modifiers),
-        0x9b if X87 && FULL => return Ok(x87_wait(p, at, modifiers)),
         0x82 => {
             first = LEGACY_82;
             0x82
@@ -556,44 +554,10 @@ fn x87_head<const FULL: bool>(
     Ok(Some((head, mr)))
 }
 
-/// The form ID of WAIT, a head without operands.
-const WAIT: u32 = {
-    let size = x87::size(32, 0x9b, forms::NONE, false);
-    assert!(size == x87::size(16, 0x9b, forms::NONE, false));
-    let Ok(f) = x87::form(0x9b, forms::NONE, size, 0) else {
-        panic!("WAIT");
-    };
-    use forms::Slot::Empty;
-    assert!(matches!(f.slots, [Empty, Empty, Empty]) && f.subop == 0);
-    assert!(matches!(
-        forms::basic_flow(0x9b, forms::NONE, 0),
-        Flow::Next
-    ));
-    forms::form_id(0x9b, forms::NONE, size, 0, 0)
-};
-
-/// WAIT at `at`, for the default feature set, as `x87_head`.
-#[inline(always)]
-fn x87_wait(p: &Profile, at: usize, modifiers: u64) -> Option<(Head, u8)> {
-    if p.options != ALL_FEATURES || modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
-        return None;
-    }
-    let head = Head {
-        code: WAIT,
-        len: at as u8 + 1,
-        offset: at as u8,
-        flow: Flow::Next,
-        layout: Layout::Empty,
-        modifiers,
-        _abi: 0,
-    };
-    Some((head, 0))
-}
-
-// Every x87 escape and WAIT, after each prefix set, in both legacy modes
-// and under several profiles: the record, the summary and the length scan
-// against the general reader, and the x87 heads found wherever the
-// default feature set admits them.
+// Every x87 escape, after each prefix set, in both legacy modes and under
+// several profiles: the record, the summary and the length scan against
+// the general reader, and the x87 heads found wherever the default
+// feature set admits them.
 #[cfg(test)]
 #[test]
 fn x87_heads_match_the_general_reader() {
@@ -626,7 +590,7 @@ fn x87_heads_match_the_general_reader() {
         ] {
             let d = CompactDecoder::new(p).unwrap();
             for prefix in prefixes {
-                for op in (0xd8..=0xdf).chain([0x9b]) {
+                for op in 0xd8..=0xdf {
                     for mr in 0..=255u8 {
                         for sib in [0x25, 0x64, 0xe5] {
                             let mut bytes: Vec<u8> = [prefix, &[op, mr, sib]].concat();
