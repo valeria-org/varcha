@@ -1,0 +1,37 @@
+statics,use case,code,read_only,total
+none,x86 decode,296896,394792,691688
+none,"x86 decode, format",500848,464120,964968
+none,"x86 decode, format, encode, info, relocate",645904,637984,1283888
+none,A64 decode,174784,47536,222320
+none,"A64 decode, format",357856,116632,474488
+none,"A64 decode, format, encode, info, relocate",490480,122520,613000
+none,"Both families, everything",1104384,756864,1861248
+none,freestanding x86_64-unknown-none,,,1910424
+none,freestanding aarch64-unknown-none,,,2037912
+all-seven,x86 decode,296688,357968,654656
+all-seven,"x86 decode, format",500192,427256,927448
+all-seven,"x86 decode, format, encode, info, relocate",645088,564256,1209344
+all-seven,A64 decode,174784,47536,222320
+all-seven,"A64 decode, format",357856,116632,474488
+all-seven,"A64 decode, format, encode, info, relocate",490480,122520,613000
+all-seven,"Both families, everything",1103552,683136,1786688
+all-seven,freestanding x86_64-unknown-none,,,1820680
+all-seven,freestanding aarch64-unknown-none,,,1947864
+all-but-cache-widths,x86 decode,296688,378448,675136
+all-but-cache-widths,"x86 decode, format",500160,447736,947896
+all-but-cache-widths,"x86 decode, format, encode, info, relocate",645072,605216,1250288
+all-but-cache-widths,A64 decode,174784,47536,222320
+all-but-cache-widths,"A64 decode, format",357856,116632,474488
+all-but-cache-widths,"A64 decode, format, encode, info, relocate",490480,122520,613000
+all-but-cache-widths,"Both families, everything",1103536,724096,1827632
+all-but-cache-widths,freestanding x86_64-unknown-none,,,1894128
+all-but-cache-widths,freestanding aarch64-unknown-none,,,2021568
+x87-heads-lengths,x86 decode,296864,386600,683464
+x87-heads-lengths,"x86 decode, format",500816,455928,956744
+x87-heads-lengths,"x86 decode, format, encode, info, relocate",645840,621600,1267440
+x87-heads-lengths,A64 decode,174784,47536,222320
+x87-heads-lengths,"A64 decode, format",357856,116632,474488
+x87-heads-lengths,"A64 decode, format, encode, info, relocate",490480,122520,613000
+x87-heads-lengths,"Both families, everything",1104336,740480,1844816
+x87-heads-lengths,freestanding x86_64-unknown-none,,,1894128
+x87-heads-lengths,freestanding aarch64-unknown-none,,,2021568
