@@ -129,6 +129,19 @@ feature requirements, address forms, privilege markers, RFLAGS, UIF and
 flow. All 247 decoder rows and 165 effects rows matched. It checks the
 four flow classifications above separately.
 
+**15 December 2026.** Since `31b593a`, VMLAUNCH and VMRESUME write every
+tracked flag, because VM entry loads the guest RFLAGS and VMfail writes CF
+or ZF ([SDM Vol. 3C 27.3.2.3](https://cdrdv2-public.intel.com/789585/326019-sdm-vol-3c.pdf#page=81)).
+VMRUN also writes the flags it reads, because it loads the guest RFLAGS
+from the VMCB (AMD APM Vol. 2 15.5.1). The fixture lists the VMfail
+constants or a read. The fixture checker and `check_system` below had not
+followed this and failed on rustbox. Both now apply the `flags/vm-entry`
+class of the [iced effects client](../../benchmarks/comparison/src/bin/check_effects.rs),
+asserting iced's original masks first. In the fixture checker the 165
+effects rows still match, 10 of them (2, 4 and 4 in the three modes) after
+this class. In `check_system`, 912 of the 15,540 accepted fixed selectors
+(48, 48 and 816) take it. All other figures in this section are reproduced.
+
 The [prefix test](tests/fixed01.rs) covers 46 final bytes, ten prefix
 sequences, both address sizes, FS and no segment, and every long-mode
 REX byte plus its absence. An independent comparison with the fork found

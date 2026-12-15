@@ -2008,13 +2008,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand conditional GPR: XED rw? / Varcha rw",
-        "SHLD/SHRD r, imm: Varcha uses the known nonzero count, XED is count-generic.",
-    ),
-    (
-        Aspect::Registers,
-        "operand GPR: XED rw? / Varcha r",
-        "Varcha right: SHLD/SHRD r, imm with a masked count of 0 perform no operation (SDM \
-      SHLD/SHRD), so the destination is read but not written. XED is count-generic.",
+        "Agreement: SHLD/SHRD r, imm write the destination for every count, including a masked \
+      count of 0, which leaves only the flags unchanged (measured, tools/check_shld_zero.rs). \
+      XED marks the write conditional because its record is count-generic.",
     ),
     (
         Aspect::Registers,
@@ -2297,13 +2293,10 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Memory,
         "data XED rw? / Varcha rw",
-        "SHLD/SHRD m, imm: Varcha uses the known nonzero count, XED is count-generic.",
-    ),
-    (
-        Aspect::Memory,
-        "data XED rw? / Varcha r",
-        "Varcha right: SHLD/SHRD m, imm with a masked count of 0 perform no operation (SDM \
-      SHLD/SHRD), so the memory destination is not written. XED is count-generic.",
+        "Agreement: SHLD/SHRD m, imm write the destination for every count. With a masked \
+      count of 0 a read-only destination faults as for a count of 1 (measured, \
+      tools/check_shld_zero.rs). XED marks the write conditional because its record is \
+      count-generic.",
     ),
     (
         Aspect::Memory,

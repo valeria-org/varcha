@@ -282,7 +282,20 @@ fn main() {
                     assert!(vendor_differences.insert((row[0], row[3])));
                     rebuild::vendor_difference(&row);
                 }
-                *excluded.entry(row[8]).or_insert(0) += 1;
+                // EVEX.b on the register form of VCVTTBF162IBS and
+                // VCVTTBF162IUBS (reserved-bf16-sae in DIFFERENCES.psv).
+                let reserved = matches!(row[3], "62f57f1868d3" | "62f57f186ad3");
+                assert_eq!(
+                    row[8] == "structural",
+                    reserved || row[2] == "REP_MONTMUL",
+                    "{line}"
+                );
+                let key = if reserved {
+                    "reserved-bf16-sae"
+                } else {
+                    row[8]
+                };
+                *excluded.entry(key).or_insert(0) += 1;
                 continue;
             }
             let name = row[10];
@@ -339,12 +352,13 @@ fn main() {
             excluded,
             BTreeMap::from([
                 ("no-pause-rexb", 1),
+                ("reserved-bf16-sae", 6),
                 ("rmpquery", 2),
                 ("rmpquery-mode", 2),
                 ("structural", 4)
             ])
         );
-        assert_eq!(rebuild_xed.excluded, [0, 93527, 0]);
+        assert_eq!(rebuild_xed.excluded, [0, 93521, 0]);
         assert_eq!(
             qualified_xed,
             qualified::Qualified {
@@ -369,7 +383,7 @@ fn main() {
         );
         assert_eq!(
             (from_xed.rows, from_xed.names.len(), from_xed.aliases),
-            (129853, 1988, 332)
+            (129847, 1988, 332)
         );
         assert_eq!(from_xed.missing, BTreeMap::from([("reservednop", 775)]));
         assert_eq!(

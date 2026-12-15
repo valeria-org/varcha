@@ -16,7 +16,9 @@ struct Stream {
 const IP: u64 = 0x1_4000_1000;
 
 // Streams by file stem. The suffix of a legacy stream gives its mode.
-const NAMES: [&str; 15] = [
+// The x87 streams `floating16` and `floating32`, like the compiler
+// streams, have no width file.
+const NAMES: [&str; 17] = [
     "mixed",
     "backend",
     "cpp",
@@ -28,10 +30,12 @@ const NAMES: [&str; 15] = [
     "arithmetic16",
     "branch16",
     "compiler16",
+    "floating16",
     "address32",
     "arithmetic32",
     "branch32",
     "compiler32",
+    "floating32",
 ];
 
 fn bits(name: &str) -> u32 {

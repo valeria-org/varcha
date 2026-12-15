@@ -353,7 +353,19 @@ fn difference(
                     }
                 })
                 .collect();
-            "masked memory"
+            if i.mnemonic.contains("gather") && i.modifiers & MASK == 0 {
+                // regs/vex-gather-dest in the iced effects client. SDM Vol. 2C
+                // VGATHERDPS, VPGATHERDD and the other VEX gathers: elements
+                // whose mask bit is clear keep their destination value.
+                let Operand::Reg(d) = i.operands[0] else {
+                    unreachable!()
+                };
+                assert!(adjusted.regs.remove(&(d, 'r')));
+                assert!(adjusted.regs.insert((d, 'R')));
+                "VEX gather destination"
+            } else {
+                "masked memory"
+            }
         }
     };
     assert_eq!(&adjusted, got, "{reason} {i:?}");
@@ -854,12 +866,13 @@ impl Audit {
                 self.addresses,
                 self.stack
             ),
-            (12467, 11718, 12225, 11900, 337)
+            (12467, 11718, 12209, 11900, 337)
         );
         assert_eq!(
             self.reasons,
             BTreeMap::from([
-                ("masked memory", 401),
+                ("masked memory", 385),
+                ("VEX gather destination", 16),
                 ("REP element width", 88),
                 ("unspecified F2", 48),
                 ("dynamic SP", 12),

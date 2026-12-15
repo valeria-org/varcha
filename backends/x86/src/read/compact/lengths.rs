@@ -266,6 +266,12 @@ pub(in crate::read) trait Heads {
     fn len_alone(&self, w: &[u8; 16]) -> usize {
         self.len(w)
     }
+    /// Whether instructions shorter than two and a half bytes on average
+    /// leave an input to the summary reader: true for a head reader that
+    /// costs little beside the chains' steps.
+    fn short_dense(&self) -> bool {
+        true
+    }
 }
 
 /// Lengths of consecutive instructions from `start` into `out`, by three
@@ -350,7 +356,7 @@ pub(in crate::read) fn scan_chains(
                 // Short instructions keep the summary reader's chain short,
                 // and the other chains then only add work.
                 let span: usize = out[k - count..k].iter().map(|&len| usize::from(len)).sum();
-                dense = misses * 8 > count || span * 2 < count * 5;
+                dense = misses * 8 > count || head.short_dense() && span * 2 < count * 5;
                 // A short block first, which costs little if the input is
                 // still dense.
                 cap = FIRST;
@@ -459,7 +465,7 @@ pub(in crate::read) fn scan_chains(
                 oa += len;
             }
             a = base + oa;
-            dense = misses * 8 > k - first || oa * 2 < (k - first) * 5;
+            dense = misses * 8 > k - first || head.short_dense() && oa * 2 < (k - first) * 5;
         }
         // Too near the end, or too little room, for the other chains.
         while k < out.len() && a <= last {
