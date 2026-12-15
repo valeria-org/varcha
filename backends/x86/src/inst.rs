@@ -934,6 +934,42 @@ impl Packer {
         available: bool,
         mode: u32,
     ) -> Inst {
+        self.finish_header(
+            ip,
+            code,
+            modifiers,
+            Self::header(len, offset, flow, available, mode),
+        )
+    }
+
+    /// The bits of the record's `meta` word that `finish` adds to the
+    /// operand kinds: length, opcode offset, flow, availability and mode.
+    /// A reader can compute them before it fills the operands, so that one
+    /// value instead of five stays live across its layout dispatch.
+    #[inline(always)]
+    pub(crate) const fn header(
+        len: usize,
+        offset: usize,
+        flow: Flow,
+        available: bool,
+        mode: u32,
+    ) -> u32 {
+        (len as u32) << LEN_SHIFT
+            | (offset as u32) << OFFSET_SHIFT
+            | flow_bits(flow) << FLOW_SHIFT
+            | mode_bits(mode) << MODE_SHIFT
+            | if available { AVAILABLE } else { 0 }
+    }
+
+    /// `finish` with the bits of `header`.
+    #[inline(always)]
+    pub(crate) const fn finish_header(
+        self,
+        ip: u64,
+        code: u32,
+        modifiers: u64,
+        header: u32,
+    ) -> Inst {
         Inst {
             ip,
             disp: self.disp,
@@ -941,12 +977,24 @@ impl Packer {
             modifiers,
             regs: self.regs,
             code,
-            meta: self.meta
-                | (len as u32) << LEN_SHIFT
-                | (offset as u32) << OFFSET_SHIFT
-                | flow_bits(flow) << FLOW_SHIFT
-                | mode_bits(mode) << MODE_SHIFT
-                | if available { AVAILABLE } else { 0 },
+            meta: self.meta | header,
+        }
+    }
+
+    /// `finish_header` with the form ID in the low half of `coded` and the
+    /// header bits in its high half, as they lie in the record, so that a
+    /// reader keeps one value for both across its layout dispatch.
+    #[inline(always)]
+    pub(crate) const fn finish_coded(self, ip: u64, modifiers: u64, coded: u64) -> Inst {
+        let coded = coded | (self.meta as u64) << 32;
+        Inst {
+            ip,
+            disp: self.disp,
+            imm: self.imm,
+            modifiers,
+            regs: self.regs,
+            code: coded as u32,
+            meta: (coded >> 32) as u32,
         }
     }
 }
