@@ -29,6 +29,15 @@ fn x86(bytes: &[u8], mode: u32) -> u64 {
     let mut p = x86::DEFAULT;
     p.mode = mode;
     let d = x86::CompactDecoder::new(p).unwrap();
+    #[cfg(feature = "format")]
+    let mut formatters = [
+        Syntax::Intel,
+        Syntax::Gas,
+        Syntax::Nasm,
+        Syntax::Masm,
+        Syntax::Fast,
+    ]
+    .map(x86::InstFormatter::with_syntax);
     let mut acc = 0u64;
     let mut at = 0;
     while at < bytes.len() {
@@ -50,6 +59,9 @@ fn x86(bytes: &[u8], mode: u32) -> u64 {
                 Syntax::Fast,
             ] {
                 acc += format_into(&i, syntax, &mut text).map_or(0, |s| s.len() as u64);
+            }
+            for f in formatters.iter_mut() {
+                acc += f.format_bytes(&record, rest, &mut text).unwrap_or(0) as u64;
             }
         }
         #[cfg(feature = "encode")]
