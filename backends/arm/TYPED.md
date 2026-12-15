@@ -54,7 +54,7 @@ assert_eq!(sum.mnemonic, "fadd");
 - Arithmetic, widening, narrowing, shifts, reductions, permutations and mixed-precision operations take explicit views in operand order. A by-element operation places the lane after the registers. FCMLA appends its rotation in degrees.
 - For a lane use the full V16B, V8H, V4S or V2D view. INS and its MOV alias take destination, source, destination lane and optionally source lane. DUP from a vector and extraction to a GPR take the source lane last. A whole-vector MOV uses two V8B or two V16B registers.
 - MOVI, MVNI and logical immediates use an unsigned byte and an optional shift where the arrangement allows it. MOVI on D or V2D takes the expanded 64-bit mask with each byte equal to zero or 255. Vector FMOV takes the raw element bits, as returned by the corresponding scalar constant helper.
-- An omitted shift means LSL by zero. MOVI or MVNI on V2S or V4S with shift 8 or 16 can encode LSL or MSL and returns `Context`. Use the exact form to specify the intended constant. For example, `simd::Op::from_code(0x0f00_0400)` and `simd::Op::from_code(0x0f00_c400)` select the LSL and MSL variants of MOVI Vn.2S. These are form codes with variable fields cleared.
+- An omitted shift means LSL by zero. MOVI or MVNI on V2S or V4S with shift 8 or 16 can encode LSL or MSL and returns `Context`. Name the intended constant instead: a single immediate above 255 is the shifted value, before the inversion of MVNI or BIC, and at most one encoding gives it, because LSL leaves the low byte clear and MSL sets it. For example, `Imm(0x1200)` selects `movi v1.2s, #0x12, lsl #8` and `Imm(0x12ff)` selects `movi v1.2s, #0x12, msl #8`. The same applies to 4H, 8H and the logical immediates, which have LSL only. The exact form still works: `simd::Op::from_code(0x0f00_0400)` and `simd::Op::from_code(0x0f00_c400)` select the LSL and MSL variants of MOVI Vn.2S. These are form codes with variable fields cleared.
 - Structure loads and stores take the first vector register, list length, memory and optional lane. For this family the memory width is the **total transferred bits**. LD1R on V4S reads one 32-bit value. A full single-register LD1 on V4S reads 128 bits. Post-indexed operations require a checked exact form so the selector cannot add writeback implicitly.
 - PMULL and PMULL2 take V8H with V8B or V16B inputs for byte products. For 64-bit inputs, use V1Q with V1D or V2D inputs and enable PMULL. The [crypto catalog](src/crypto.rs) checks those two forms.
 
@@ -117,7 +117,9 @@ The [catalog test](tests/atomic_catalog.rs) covers 237 integer atomic and exclus
 
 ### System operations and extensions
 
-The [system catalog](src/system/forms.rs) uses numeric register IDs for MRS and MSR. For immediate MSR use the field number followed by its value. SYSP uses an index operand for the packed CRn and CRm fields. SYS defaults its final register to XZR. ISB and CLREX default to 15. When FEAT_XS is enabled, DSB options 2, 6, 10 and 14 can also identify nXS encodings. These requests return `Context`. Choose the exact form to specify the intended barrier.
+The [system catalog](src/system/forms.rs) uses numeric register IDs for MRS and MSR. For immediate MSR use the field number followed by its value. SYSP uses an index operand for the packed CRn and CRm fields. SYS defaults its final register to XZR. ISB and CLREX default to 15. When FEAT_XS is enabled, DSB options 2, 6, 10 and 14 can also identify nXS encodings. These requests return `Context`. Arm's immediate spelling of the nXS barriers, `#16`, `#20`, `#24` and `#28` for OSHNXS, NSHNXS, ISHNXS and SYNXS, names them without ambiguity, as LLVM MC 21 also accepts, and the exact form remains available.
+
+With `APPLE_AMX`, the 24 Apple AMX operations select by their vendor names, such as `amxldx`, with one X register, or none for `amxset` and `amxclr`.
 
 `hint` accepts an immediate from 0 to 127. Assigned operand-free hints accept their names. CHKFEAT takes X16. Use the numeric selector for hints with keywords. Dedicated pointer authentication instructions, memory tagging, crypto and CRC32 accept canonical operands. LDRAA, LDRAB and the tagged stores select the offset form. Use the family constructor for writeback.
 
@@ -172,11 +174,28 @@ assert_eq!(dot.code, 0x4480_0000); // sdot z0.s, z1.b, z2.b
 # Ok::<(), varcha_core::Error>(())
 ```
 
-On the offline inventory every one of the 23,193 SVE and SME inputs that plain selection cannot name, including the 24 BRKA and BRKB requests that need a predicate policy, rebuilds by name with its arrangement. None remains ambiguous. Together with `select_with`, 46,124 of the 46,193 enabled inputs rebuild by name. The other 69 are fixed-width requests that two forms accept, such as the overlapping shifted and extended 32-bit ADD, and return `Context`. 7,053 of the 7,058 sampled form IDs have a by-name witness. The other five, MOVI and MVNI with MSL on 2S and 4S and the nXS DSB, are reachable only by exact form because each spelling also names an LSL or ordinary barrier form.
+On the offline inventory every one of the 23,193 SVE and SME inputs that plain selection cannot name, including the 24 BRKA and BRKB requests that need a predicate policy, rebuilds by name with its arrangement. None remains ambiguous. Together with `select_with`, 46,124 of the 46,193 enabled inputs rebuild by name from their decoded operands. The other 69 are fixed-width requests that two forms accept and return `Context`. All 7,058 sampled form IDs have a by-name witness: the five that only those requests reached, MOVI and MVNI with MSL on 2S and 4S and the nXS DSB, rebuild by name through the shifted-value immediate and the `#16` to `#28` spelling.
+
+Each of the 69 is inherent to the typed operand convention, not to Arm's syntax, which writes the distinguishing keyword. The test pins them by mnemonic:
+
+| Requests | Forms that accept the same typed operands | Keyword the operands do not carry | By-name alternative |
+| --- | --- | --- | --- |
+| 28: ADD, ADDS, SUB and SUBS, 7 each | 32-bit shifted register with kind 0 to 2 and amount 0 to 4, and extended register with the same numbers | LSL, LSR or ASR, against UXTB, UXTH or UXTW | None for these values. Each form has witnesses with other values, and the integer form selects either. |
+| 34: MOVI and MVNI, 17 each | 2S or 4S with shift 8 or 16, LSL and MSL | `lsl` or `msl` | The shifted value as one immediate. It names 32 of the 34. The other two have a zero byte, so their value is at most 255 and means LSL #0. |
+| 7: DSB | With FEAT_XS, an ordinary DSB option 2, 6, 10 or 14 and the nXS barrier | `nXS` | `#16`, `#20`, `#24` or `#28` names the nXS form for its four inputs. The three ordinary barriers are unambiguous on a profile without FEAT_XS. |
 
 ```text
 cargo test --frozen -p varcha-arm --all-features --test select_arranged
 VARCHA_AARCHMRS=Instructions.json cargo test --frozen -p varcha-arm --all-features --release --test select_arranged -- --ignored
+VARCHA_A64_INVENTORY=target/a64-oracle/a64/inventory.txt cargo test --frozen -p varcha-arm --all-features --release --test select_arranged -- --ignored
+```
+
+`VARCHA_A64_INVENTORY` names a saved inventory list, such as the equality oracle's, that reproduces the inventory's order digest. It replaces the AARCHMRS file and LLVM MC on hosts without them, as on rustbox on 15 December 2026, where the run reproduced the counts above.
+
+A second test walks all 7,648 form IDs of the exhaustive [effects ledger](EFFECTS.psv), not only the sampled ones, on the broad profile with both Apple options. 3,812 representatives rebuild by name with `select_with`, 3,822 with their arrangement and the nXS DSB through `#16`. The zero fields of twelve representatives make the request ambiguous: the shifted and extended W ADD, ADDS, SUB and SUBS with amount 0, and MOVI and MVNI with MSL and a zero byte. Another word of each form, with a shift of 5, an SXTB extend or a nonzero byte, rebuilds by name. The unallocated PSTATE form is never available, so no constructor builds it.
+
+```text
+cargo test --frozen -p varcha-arm --all-features --release --test select_arranged -- --ignored ledger_forms
 ```
 
 ## Building a block
@@ -185,7 +204,7 @@ The Rust facade’s [`arm::Assembler`](../../crates/disasm/src/arm_asm.rs) share
 
 - Use `Gpr::W(n)` and `Gpr::X(n)` for registers 0 through 31. Index 31 always denotes the zero register. Use `Gpr::Sp` or `Gpr::Wsp` for a stack pointer. The assembler validates the width and role at each use.
 - `add`, `adds`, `sub`, `subs` and `cmp` accept an unshifted register or a `u32` immediate. The immediate must fit 12 bits directly or after an exact right shift by 12. `emit` accepts a mnemonic. `integer` takes a specific catalog form, validation IP, explicit operands and optional condition.
-- `b`, `bl`, `b_cond`, `cbz`, `cbnz`, `tbz`, `tbnz` and `adr` take labels. `literal(name, rt, label)` binds a literal LDR, LDRSW or PRFM to a word-aligned datum within 1 MiB. Layout reports `Range` or `Alignment` beyond that and never expands a literal load. [The literal tests](../../crates/disasm/tests/a64_literals.rs) check all eight literal forms at both range limits and against LLVM MC 21.1.0 objects. For bit tests, a low bit of an X register encodes the corresponding W register. `branch_to` accepts a direct branch form, operands before its target, an optional condition and a label. Use `br`, `blr`, `ret` and `nop` for register transfers and padding instructions.
+- `b`, `bl`, `b_cond`, `cbz`, `cbnz`, `tbz`, `tbnz` and `adr` take labels. `literal(name, rt, label)` binds a literal LDR, LDRSW or PRFM to a word-aligned datum. Beyond 1 MiB, the direct and A64 veneer policies [expand the load](VENEERS.md#literal-loads-beyond-1-mib) to ADRP and the unsigned-offset load. Layout reports `Alignment` for an unaligned datum and `Range` when no expansion applies. [The literal tests](../../crates/disasm/tests/a64_literals.rs) check all eight literal forms at both range limits and against LLVM MC 21 objects, and 114 expansions against LLVM MC and LLD. For bit tests, a low bit of an X register encodes the corresponding W register. `branch_to` accepts a direct branch form, operands before its target, an optional condition and a label. Use `br`, `blr`, `ret` and `nop` for register transfers and padding instructions.
 - For other families, pass a typed or decoded instruction to `exact`. The backend’s `arm::exact` checks the profile and current operands, clears the source span and recovers derived metadata. [The typed inventory](tests/typed_inventory.rs) compares this reconstruction with each family constructor. Unavailable inputs must be kept for inspection or replay. To keep the original mapping when moving decoded code, use `push` with a borrowed statement.
 
 With `asm` enabled, [`integer::AddSub`](src/integer.rs) and [`branch64::TestBit`](src/branch64.rs) expose these rules for individual instructions. For instance, `integer::AddSub::Add.assemble(p, ip, Reg(32), Reg(33), Imm(4096))` builds an ADD with the shifted imm12. `branch64::TestBit::Tbnz.assemble(p, ip, Reg(33), 7, target)` takes an absolute address. The typed block methods use the same checked construction directly, so a client using these methods alone can omit mnemonic dispatch at link time. CMP uses SUBS with the matching zero register.

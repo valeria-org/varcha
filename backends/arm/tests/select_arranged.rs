@@ -193,16 +193,19 @@ fn addressing(i: &Instruction<'_>, w: u32) -> Addressing {
 /// arrangement through the scalable index. Ambiguous requests return
 /// `Context`.
 #[test]
-#[ignore = "requires VARCHA_AARCHMRS and llvm-mc 21.1.0"]
+#[ignore = "requires VARCHA_AARCHMRS and llvm-mc 21, or VARCHA_A64_INVENTORY"]
 fn inventory_selection_with_arrangement() {
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/a64_inventory/inventory.py");
-    let output = std::process::Command::new("python")
-        .args(["-I", "-B"])
-        .arg(script)
-        .arg(std::env::var_os("VARCHA_AARCHMRS").expect("VARCHA_AARCHMRS"))
-        .output()
-        .unwrap();
+    let mut command = std::process::Command::new("python");
+    command.args(["-I", "-B"]).arg(script);
+    // A saved inventory list must reproduce the order digest.
+    if let Some(saved) = std::env::var_os("VARCHA_A64_INVENTORY") {
+        command.arg("--saved").arg(saved);
+    } else {
+        command.arg(std::env::var_os("VARCHA_AARCHMRS").expect("VARCHA_AARCHMRS"));
+    }
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "{}",
@@ -218,6 +221,10 @@ fn inventory_selection_with_arrangement() {
     let mut named = BTreeSet::new();
     let mut unnamed = BTreeSet::new();
     let mut failures = Vec::new();
+    // Ambiguous fixed-width requests by mnemonic, and those whose form the
+    // documented alternative request names.
+    let mut overlapping = std::collections::BTreeMap::<&str, usize>::new();
+    let mut alternatives = std::collections::BTreeMap::<&str, usize>::new();
     for line in String::from_utf8(output.stdout).unwrap().lines() {
         let w = u32::from_str_radix(&line[..8], 16).unwrap();
         let bytes = w.to_le_bytes();
@@ -242,6 +249,14 @@ fn inventory_selection_with_arrangement() {
             Err(Error::Context) if !scalable => {
                 unnamed.insert(i.code);
                 counts[1] += 1;
+                *overlapping.entry(i.mnemonic).or_default() += 1;
+                if let Some(args) = alternative(&i) {
+                    let j = select(FULL, 0, i.mnemonic, &args, None).unwrap();
+                    if j == expected {
+                        named.insert(i.code);
+                        *alternatives.entry(i.mnemonic).or_default() += 1;
+                    }
+                }
                 continue;
             }
             Err(Error::Context) => {}
@@ -273,12 +288,56 @@ fn inventory_selection_with_arrangement() {
     );
     assert_eq!(counts, [22_931, 69, 23_193, 0, 1_243]);
     eprintln!("ambiguous {ambiguous:?}");
+    eprintln!("overlapping {overlapping:?}, named by the alternative request {alternatives:?}");
+    let overlapping: Vec<_> = overlapping.into_iter().collect();
+    assert_eq!(overlapping, OVERLAPPING);
+    let alternatives: Vec<_> = alternatives.into_iter().collect();
+    assert_eq!(alternatives, [("dsb", 4), ("movi", 16), ("mvni", 16)]);
+    assert_eq!(named.len(), 7_058);
+    assert!(without.is_empty());
     assert!(
         failures.is_empty(),
         "{} failures: {:#?}",
         failures.len(),
         &failures[..failures.len().min(40)]
     );
+}
+
+/// Fixed-width requests by mnemonic that two forms accept. Each pair
+/// differs only in a keyword that the typed operands do not carry: a W ADD
+/// or SUB family register operand with kind 0 to 2 and amount 0 to 4 is
+/// both an LSL, LSR or ASR shift and a UXTB, UXTH or UXTW extend, MOVI and
+/// MVNI on 2S or 4S with shift 8 or 16 can shift in zeros (LSL) or ones
+/// (MSL), and with FEAT_XS DSB option 2, 6, 10 or 14 is both an ordinary
+/// barrier and the nXS barrier.
+const OVERLAPPING: [(&str, usize); 7] = [
+    ("add", 7),
+    ("adds", 7),
+    ("dsb", 7),
+    ("movi", 17),
+    ("mvni", 17),
+    ("sub", 7),
+    ("subs", 7),
+];
+
+/// The documented request that names an overlapping input's form: the full
+/// shifted immediate of MOVI and MVNI, before MVNI's inversion, and the
+/// immediate spelling #16, #20, #24 or #28 of DSB nXS. None for the shifted
+/// and extended register forms, whose other operand values name each form.
+fn alternative<'a>(i: &Instruction<'a>) -> Option<Vec<varcha_core::Operand<'a>>> {
+    match (i.mnemonic, i.operands()) {
+        ("movi" | "mvni", [d, Imm(byte), Imm(shift)]) => {
+            let ones = if i.code & 0xc000 == 0xc000 {
+                (1u64 << shift) - 1
+            } else {
+                0
+            };
+            let value = byte << shift | ones;
+            (value > 255).then(|| vec![*d, Imm(value)])
+        }
+        ("dsb", [Imm(n)]) if i.code == 0xd503_323f => Some(vec![Imm(n + 14)]),
+        _ => None,
+    }
 }
 
 // The example in TYPED.md.
@@ -297,4 +356,108 @@ fn documented_example() -> varcha_core::Result<()> {
     )?;
     assert_eq!(dot.code, 0x4480_0000); // sdot z0.s, z1.b, z2.b
     Ok(())
+}
+
+/// How a word rebuilds by name: through `select_with` with its addressing,
+/// the documented alternative request, or the scalable index with its
+/// arrangement. An error describes the failed attempts.
+fn by_name(
+    p: Profile,
+    index: &ScalableIndex<'_>,
+    w: u32,
+) -> std::result::Result<&'static str, String> {
+    let bytes = w.to_le_bytes();
+    let (i, _) = decode(p, &bytes, 0, State::default(), true).unwrap();
+    if !i.available {
+        return Ok("unavailable");
+    }
+    let expected = exact(&i).unwrap();
+    let named = |r: varcha_core::Result<Instruction<'static>>| match r {
+        Ok(j) if j == expected => Ok(()),
+        Ok(_) => Err("different".to_owned()),
+        Err(e) => Err(format!("{e:?}")),
+    };
+    let plain = named(select_with(
+        p,
+        0,
+        i.mnemonic,
+        i.operands(),
+        condition(&i),
+        addressing(&i, w),
+    ));
+    let alternative = alternative(&i).map(|args| named(select(p, 0, i.mnemonic, &args, None)));
+    let arranged =
+        Arrangement::of(&i).map(|a| named(index.select(p, 0, i.mnemonic, i.operands(), a)));
+    match (plain, alternative, arranged) {
+        (Ok(()), ..) => Ok("name"),
+        (_, Some(Ok(())), _) => Ok("alternative"),
+        (_, _, Some(Ok(()))) => Ok("arrangement"),
+        (e, a, r) => Err(format!("{e:?} {a:?} {r:?}")),
+    }
+}
+
+/// Every form ID of the exhaustive effects ledger has a word that rebuilds
+/// by name, on the broad profile with both Apple options. The representative,
+/// the smallest available word, suffices except for twelve forms whose zero
+/// fields make the request ambiguous. For those, a nonzero MOVI or MVNI byte,
+/// an SXTB extend or a shift by 5 gives a word of the same form that names
+/// it. The unallocated PSTATE form is never available, so it cannot be built.
+#[test]
+#[ignore = "walks the 7,648 ledger representatives; use --release"]
+fn ledger_forms_by_name() {
+    const APPLE: Profile = FULL.with_options(FULL.options | APPLE_M1_SYS | APPLE_AMX);
+    let mut storage = Box::new(ScalableIndexStorage::empty());
+    let index = storage.get_or_build().unwrap();
+    let mut outcomes = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for line in LEDGER.lines().skip(1) {
+        let f: Vec<&str> = line.split('|').collect();
+        let w = u32::from_str_radix(f[1], 16).unwrap();
+        let outcome = match by_name(APPLE, &index, w) {
+            Ok(how) => how.to_owned(),
+            Err(e) => {
+                // A word of the same form with an unambiguous field.
+                let other = match f[2] {
+                    "movi" | "mvni" => w | 1 << 5,
+                    "add" | "adds" | "sub" | "subs" if w >> 21 & 1 == 1 => w | 4 << 13,
+                    "add" | "adds" | "sub" | "subs" => w | 5 << 10,
+                    _ => w,
+                };
+                let bytes = other.to_le_bytes();
+                let (j, _) = decode(APPLE, &bytes, 0, State::default(), true).unwrap();
+                match by_name(APPLE, &index, other) {
+                    Ok("name" | "alternative")
+                        if other != w && j.code == u32::from_str_radix(f[0], 16).unwrap() =>
+                    {
+                        "another word".to_owned()
+                    }
+                    _ => e,
+                }
+            }
+        };
+        outcomes
+            .entry(outcome)
+            .or_default()
+            .push(format!("{} {}", f[0], f[2]));
+    }
+    for (outcome, forms) in &outcomes {
+        eprintln!(
+            "{outcome}: {} {:?}",
+            forms.len(),
+            &forms[..forms.len().min(12)]
+        );
+    }
+    let counts: Vec<_> = outcomes
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("alternative", 1),
+            ("another word", 12),
+            ("arrangement", 3822),
+            ("name", 3812),
+            ("unavailable", 1)
+        ]
+    );
 }
