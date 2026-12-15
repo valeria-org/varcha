@@ -951,11 +951,19 @@ impl Head {
         let len = usize::from(self.len);
         let next_ip = ip.wrapping_add(len as u64);
         // In long mode the header bits are computed before the dispatch,
-        // so that one value instead of the length, offset and flow stays
+        // with the form ID in one word as they lie in the record, so that
+        // one value instead of the form ID, length, offset and flow stays
         // live across it. The legacy fill measured faster packing them at
         // the end.
         let header = if LONG {
-            Packer::header(len, offset, self.flow, self.available(profile), 64)
+            u64::from(self.code)
+                | u64::from(Packer::header(
+                    len,
+                    offset,
+                    self.flow,
+                    self.available(profile),
+                    64,
+                )) << 32
         } else {
             0
         };
@@ -1074,7 +1082,7 @@ impl Head {
         let meta = kinds | if pcrel { PCREL } else { 0 };
         let words = Packer::words(regs, meta, disp, imm);
         if LONG {
-            words.finish_header(ip, self.code, self.modifiers, header)
+            words.finish_coded(ip, self.modifiers, header)
         } else {
             words.finish(
                 ip,

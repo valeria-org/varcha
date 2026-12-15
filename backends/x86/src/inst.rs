@@ -980,6 +980,23 @@ impl Packer {
             meta: self.meta | header,
         }
     }
+
+    /// `finish_header` with the form ID in the low half of `coded` and the
+    /// header bits in its high half, as they lie in the record, so that a
+    /// reader keeps one value for both across its layout dispatch.
+    #[inline(always)]
+    pub(crate) const fn finish_coded(self, ip: u64, modifiers: u64, coded: u64) -> Inst {
+        let coded = coded | (self.meta as u64) << 32;
+        Inst {
+            ip,
+            disp: self.disp,
+            imm: self.imm,
+            modifiers,
+            regs: self.regs,
+            code: coded as u32,
+            meta: (coded >> 32) as u32,
+        }
+    }
 }
 
 /// The name of a map 0F vector form ID straight from the shared recipe, as
