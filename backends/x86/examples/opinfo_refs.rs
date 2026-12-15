@@ -49,10 +49,10 @@ mod dump {
                     out.push(',');
                 }
                 let reg = match t.register {
-                    cpuid::Register::Eax => "eax",
-                    cpuid::Register::Ebx => "ebx",
-                    cpuid::Register::Ecx => "ecx",
-                    cpuid::Register::Edx => "edx",
+                    cpuid::CpuidRegister::Eax => "eax",
+                    cpuid::CpuidRegister::Ebx => "ebx",
+                    cpuid::CpuidRegister::Ecx => "ecx",
+                    cpuid::CpuidRegister::Edx => "edx",
                 };
                 let _ = write!(
                     out,
@@ -73,7 +73,8 @@ mod dump {
         let mut version = 0;
         if let Some(r) = info.cpuid() {
             for t in r.alternatives().flatten() {
-                if (t.leaf, t.subleaf, t.register, t.mask) == (7, 1, cpuid::Register::Edx, 1 << 21)
+                if (t.leaf, t.subleaf, t.register, t.mask)
+                    == (7, 1, cpuid::CpuidRegister::Edx, 1 << 21)
                 {
                     apx = true;
                 }
@@ -89,7 +90,7 @@ mod dump {
         }
     }
 
-    const FLAG_NAMES: [(u32, &str); 16] = [
+    const FLAG_NAMES: [(OpFlags, &str); 16] = [
         (OpFlags::LOCK, "lock"),
         (OpFlags::XACQUIRE, "xacquire"),
         (OpFlags::XRELEASE, "xrelease"),
