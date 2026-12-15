@@ -861,6 +861,87 @@ pub unsafe extern "C" fn va_x86_scan_fields(
     }
 }
 
+/// The x86 length scan of `CompactDecoder::scan_lengths`: one length per
+/// instruction into `lengths`, with the cursor, partial-result and status
+/// rules of `va_scan`. A failure after some lengths reports them and the
+/// error at once, as `va_scan` does.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_x86_scan_lengths(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    lengths: *mut u8,
+    capacity: usize,
+    written: *mut usize,
+    needed: *mut usize,
+) -> i32 {
+    if cursor.is_null()
+        || needed.is_null()
+        || written.is_null()
+        || (capacity != 0 && lengths.is_null())
+        || (len != 0 && bytes.is_null())
+        || capacity > isize::MAX as usize
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        written.write(0);
+        needed.write(0);
+        let p = e::Profile::try_from(profile)?;
+        if p.target != e::Target::X86 {
+            return Err(e::Error::Unsupported);
+        }
+        let decoder = e::x86::CompactDecoder::new(p)?;
+        let bytes = input(bytes, len)?;
+        let out = output(lengths, capacity)?;
+        let last = last != 0;
+        if capacity != 0 && bytes.is_empty() && !last {
+            needed.write(1);
+            return Ok(1);
+        }
+        let (mut position, mut count, mut result) = (0, 0, Ok(()));
+        while count < out.len() {
+            match decoder.scan_lengths(bytes, &mut position, last, &mut out[count..]) {
+                Ok(0) => break,
+                Ok(n) => count += n,
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        // As in `va_scan`, the first instruction whose end passes the
+        // largest position fails with `VA_OVERFLOW`.
+        let c = cursor.read();
+        let room = usize::MAX - c.position;
+        if position > room {
+            let (mut fit, mut span) = (0, 0);
+            while span + usize::from(out[fit]) <= room {
+                span += usize::from(out[fit]);
+                fit += 1;
+            }
+            (count, position, result) = (fit, span, Err(e::Error::Overflow));
+        }
+        cursor.write(Cursor {
+            ip: p.next_ip(c.ip, position as u64),
+            position: c.position + position,
+            ..c
+        });
+        written.write(count);
+        match result {
+            Err(e::Error::NeedMore(n)) => {
+                needed.write(n);
+                Ok(1)
+            }
+            Err(error) => Err(error),
+            Ok(()) if count == 0 && capacity != 0 => Ok(16),
+            Ok(()) => Ok(0),
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_diagnose(
     profile: Profile,

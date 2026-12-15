@@ -1874,6 +1874,14 @@ int32_t va_scan(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final
    non-x86 profile returns VA_UNSUPPORTED even at zero capacity. */
 int32_t va_x86_scan_fields(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
  va_cursor *cursor,va_x86_field_summary *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+/* The x86 length scan: one length in bytes per instruction into lengths,
+   with the cursor, partial-result and status rules of va_scan, and no
+   stride. Lengths and errors are those of va_scan's summaries. The scan
+   measures instructions ahead of the current one, so give it room for
+   hundreds of lengths. A valid non-x86 profile returns VA_UNSUPPORTED even
+   at zero capacity. */
+int32_t va_x86_scan_lengths(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,uint8_t *lengths,size_t capacity,size_t *written,size_t *needed);
 /* Packed x86 record holding all explicit operands. The library defines the
    layout. Copy and store records freely, since they borrow nothing. Decode
    with va_x86_decode, which follows the cursor, stride and partial-result

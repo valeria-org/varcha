@@ -46,6 +46,58 @@ static int check_field_scan(void) {
     return 0;
 }
 
+static int check_length_scan(void) {
+    va_profile x,arm;
+    CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
+    uint8_t lengths[3];
+    va_cursor at={0};
+    at.ip=UINT64_MAX;
+    at.position=8;
+    at.a=42;
+    at.b=18;
+    /* nop; enter 0x1234,4 in pieces, as in check_field_scan. */
+    const uint8_t input[]={0x90,0xc8,0x34,0x12,4};
+    size_t written=9, needed=9;
+    memset(lengths,0xab,sizeof(lengths));
+    CHECK(va_x86_scan_lengths(x,input,3,0,&at,NULL,2,&written,&needed)==VA_ARGUMENT);
+    CHECK(va_x86_scan_lengths(x,NULL,3,0,&at,lengths,2,&written,&needed)==VA_ARGUMENT);
+    CHECK(va_x86_scan_lengths(x,input,3,0,&at,lengths,SIZE_MAX,&written,&needed)==VA_ARGUMENT);
+    CHECK(va_x86_scan_lengths(x,input,3,0,&at,NULL,0,&written,&needed)==VA_OK);
+    CHECK(!written && !needed && at.position==8 && at.ip==UINT64_MAX);
+    CHECK(va_x86_scan_lengths(arm,NULL,0,1,&at,NULL,0,&written,&needed)==VA_UNSUPPORTED);
+    va_profile bad=x;
+    bad.mode=24;
+    CHECK(va_x86_scan_lengths(bad,NULL,0,1,&at,NULL,0,&written,&needed)==VA_PROFILE);
+    CHECK(va_x86_scan_lengths(x,NULL,0,0,&at,lengths,1,&written,&needed)==VA_MORE);
+    CHECK(!written && needed==1 && at.position==8 && at.ip==UINT64_MAX);
+    CHECK(va_x86_scan_lengths(x,input,3,0,&at,lengths,2,&written,&needed)==VA_MORE);
+    CHECK(written==1 && needed==1 && at.position==9 && !at.ip && at.a==42 && at.b==18);
+    CHECK(lengths[0]==1 && lengths[2]==0xab);
+    CHECK(va_x86_scan_lengths(x,input+1,2,1,&at,lengths,1,&written,&needed)==VA_TRUNCATED);
+    CHECK(!written && !needed && at.position==9);
+    CHECK(!va_x86_scan_lengths(x,input+1,4,1,&at,lengths,1,&written,&needed));
+    CHECK(written==1 && !needed && lengths[0]==4 && at.position==13 && at.ip==4);
+    CHECK(va_x86_scan_lengths(x,NULL,0,1,&at,lengths,1,&written,&needed)==VA_END);
+    at.position=SIZE_MAX-1;
+    CHECK(va_x86_scan_lengths(x,input,5,1,&at,lengths,2,&written,&needed)==VA_OVERFLOW);
+    CHECK(written==1 && !needed && at.position==SIZE_MAX && at.ip==5 && lengths[0]==1);
+    /* The same lengths as va_scan over a longer stream. */
+    uint8_t code[1800];
+    for (size_t k=0; k<sizeof(code); k+=6) {
+        const uint8_t mov[]={0x48,0x8b,0x44,0x24,0x20,0x90};
+        memcpy(code+k,mov,6);
+    }
+    uint8_t many[256];
+    va_summary rows[256];
+    va_cursor a={0}, b={0};
+    size_t n=0, m=0;
+    CHECK(!va_x86_scan_lengths(x,code,sizeof(code),1,&a,many,256,&n,&needed));
+    CHECK(!va_scan(x,code,sizeof(code),1,&b,rows,sizeof(*rows),256,&m,&needed));
+    CHECK(n==256 && m==256 && a.position==b.position && a.ip==b.ip);
+    for (size_t k=0; k<n; ++k) CHECK(many[k]==rows[k].len);
+    return 0;
+}
+
 static int check_packed_records(void) {
     va_profile x,arm;
     CHECK(!va_default(VA_X86,&x) && !va_default(VA_ARM,&arm));
@@ -1247,6 +1299,7 @@ int main(int argc, char **argv) {
     CHECK(parity_active_profiles());
     CHECK(!check_detached());
     CHECK(!check_field_scan());
+    CHECK(!check_length_scan());
     CHECK(!check_packed_records());
     CHECK(!check_format_options());
     CHECK(!check_op_info());

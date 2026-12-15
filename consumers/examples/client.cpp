@@ -27,6 +27,22 @@ static bool check_splits(profile p, const bytes &data) {
     return true;
 }
 
+static bool check_length_scan() {
+    profile x{},a{};
+    if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
+    std::vector<std::uint8_t> lengths;
+    decoder wrong(a,bytes(4096,0));
+    if (wrong.scan_x86_lengths(lengths)!=VA_UNSUPPORTED || !lengths.empty() ||
+        wrong.position()!=0) return false;
+    decoder stream(x,{0xf0,0x0f,0x0d,8,0x62,0xf1,0x7d,0x48,0x70,0x40,0xfe},0x1000,false);
+    if (stream.scan_x86_lengths(lengths)!=VA_MORE || stream.needed()!=1 ||
+        lengths!=std::vector<std::uint8_t>{4} || stream.position()!=4 ||
+        stream.feed({0xe4},true) || stream.scan_x86_lengths(lengths) ||
+        lengths!=std::vector<std::uint8_t>{8} || stream.position()!=12 ||
+        stream.ip()!=0x100c || stream.needed()) return false;
+    return stream.scan_x86_lengths(lengths)==VA_END && lengths.empty();
+}
+
 static bool check_field_scan() {
     profile x{},a{};
     if (defaults(VA_X86,x) || defaults(VA_ARM,a)) return false;
@@ -765,6 +781,7 @@ int main(int argc, char **argv) {
     {
         if (!check_streaming()) return 485;
         if (!check_field_scan()) return 486;
+        if (!check_length_scan()) return 499;
         if (!check_packed_records()) return 488;
         if (!check_format_options()) return 487;
         if (!check_op_info()) return 489;

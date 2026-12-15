@@ -712,6 +712,7 @@ REQUIRED_SYMBOLS = (
     "va_instruction_size", "va_default", "va_check_profile", "va_preset_at",
     "va_option_at", "va_extension_at", "va_extension_1_at", "va_extension_2_at",
     "va_layout", "va_layout_ex", "va_diagnose", "va_seek", "va_step", "va_batch", "va_scan", "va_x86_scan_fields",
+    "va_x86_scan_lengths",
     "va_x86_decode", "va_x86_inst_header", "va_x86_inst_operands", "va_x86_inst_mnemonic",
     "va_x86_inst_expand", "va_x86_form_name", "va_arm_decode", "va_arm_inst_header",
     "va_arm_inst_operands", "va_arm_inst_mnemonic", "va_arm_inst_expand", "va_arm_inst_format",
@@ -1329,6 +1330,8 @@ def lib() -> C.CDLL:
                     (dll.va_x86_scan_fields, X86FieldSummary), (dll.va_x86_decode, X86Inst), (dll.va_arm_decode, ArmInst)):
         fn.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(row), Size, Size, P(Size), P(Size)]
         fn.restype = I32
+    dll.va_x86_scan_lengths.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(U8), Size, P(Size), P(Size)]
+    dll.va_x86_scan_lengths.restype = I32
     dll.va_x86_inst_header.argtypes = [P(X86Inst), P(X86Header)]
     dll.va_x86_inst_header.restype = I32
     dll.va_x86_inst_operands.argtypes = [P(X86Inst), P(Operand), Size, P(Size)]

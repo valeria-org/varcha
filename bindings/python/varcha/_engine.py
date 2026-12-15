@@ -5326,6 +5326,32 @@ class Decoder(Iterator[Instruction]):
         """Advance as in scan(), also retaining physical spans. Requires x86."""
         return self._batch(limit, "fields")
 
+    def scan_x86_lengths(self, limit: int = 1024) -> bytes:
+        """Advance as in scan(), returning one length per instruction, as the
+        length scan measures them ahead of the current one. Requires x86."""
+        remaining = len(self._data) - self.position
+        capacity = min(_uint(limit, C.sizeof(abi.Size) * 8), max(1, remaining))
+        # Keep validation in the native API. An unsupported target never
+        # needs a buffer proportional to the input length.
+        if self.profile.target != Target.X86:
+            capacity = 0
+        out = (abi.U8 * capacity)()
+        owner = abi.Buffers()
+        address = owner.address(self._data, self.position)
+        state = self.cursor._raw()
+        count, needed = abi.Size(), abi.Size()
+        status = abi.lib().va_x86_scan_lengths(self.profile._raw(), address, remaining,
+                                               bool(self._final), state, out, capacity,
+                                               count, needed)
+        complete = bytes(out[:count.value])
+        self._cursor = Cursor(state.ip, state.a, state.b, state.position)
+        if status not in (Status.OK, Status.END):
+            error = NeedMore if status == Status.MORE else VarchaError
+            exc = error(Status(status), offset=self.position, needed=needed.value, ip=self.ip)
+            exc.partial = complete
+            raise exc
+        return complete
+
     def decode_x86(self, limit: int = 256) -> tuple[X86Inst, ...]:
         """Advance as in scan(), returning packed x86 records. Requires x86."""
         return self._batch(limit, "x86")
