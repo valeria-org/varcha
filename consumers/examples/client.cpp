@@ -340,6 +340,23 @@ static int check_closing_parity() {
         if (!std::equal(image.output.begin()+4,image.output.begin()+12,
                         bytes{0x61,0x00,0x00,0x58,0x40,0x00,0x00,0xd8}.begin())) return __LINE__;
     }
+    {
+        // Beyond 1 MiB a direct policy loads X1 through ADRP X1, #0x40000000
+        // and LDR X1, [X1, #16]. A SIMD&FP load needs a veneer policy.
+        constexpr std::uint32_t far = 4;
+        const std::vector<va_symbol> symbols{{far, 0x40001010}};
+        arm::assembler code(a), fp(a);
+        result image;
+        operand d2{};
+        if (code.literal("ldr",arm::x(1),far) || code.assemble(0x1000,image,VA_DIRECT,symbols) ||
+            image.output!=bytes{0x01,0x00,0x20,0x90,0x21,0x08,0x40,0xf9} ||
+            image.records.size()!=4 || image.records[0].expansion!=VA_A64_LITERAL_PAGE) return __LINE__;
+        if (arm_fp_register(VA_ARM_FP_D,2,d2) || fp.literal("ldr",d2,far) ||
+            fp.assemble(0x1000,image,VA_DIRECT,symbols)!=VA_RANGE ||
+            fp.assemble(0x1000,image,VA_A64_VENEER_IP1,symbols) ||
+            image.output!=bytes{0x11,0x00,0x20,0x90,0x22,0x0a,0x40,0xfd} ||
+            image.records[0].expansion!=VA_A64_LITERAL_IP1) return __LINE__;
+    }
     // SME helpers.
     operand tile{};
     std::uint8_t index{};

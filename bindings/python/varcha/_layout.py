@@ -89,6 +89,9 @@ class Expansion(IntEnum):
     A64_PAGE_IP1 = 8
     A64_WIDE_IP0 = 9
     A64_WIDE_IP1 = 10
+    A64_LITERAL_PAGE = 11
+    A64_LITERAL_IP0 = 12
+    A64_LITERAL_IP1 = 13
 
     @property
     def a64_scratch(self) -> int | None:
@@ -541,7 +544,9 @@ class ArmAssembler(Assembler):
     def literal(self, name: str, rt: Operand | int, label: Label) -> None:
         """Load a PC-relative literal at a label: LDR, LDRSW or PRFM with a hint.
 
-        The datum must be word aligned within 1 MiB of the load. Layout checks both.
+        The datum must be word aligned. Beyond 1 MiB, layout expands a load into
+        a general register under the DIRECT, INDIRECT and A64 veneer policies,
+        and a SIMD&FP load or PRFM under an A64 veneer policy (A64_LITERAL_*).
         """
         if not isinstance(label, Label):
             raise TypeError("expected a Label")
