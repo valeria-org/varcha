@@ -1829,23 +1829,10 @@ fn general<'s, 'a, O: Out<'s>, H: Hook<'a>>(
     if notrack(i) {
         prefix(out, "notrack");
     }
-    if nasm {
-        match (key, group) {
-            // NASM spells the 64-bit SYSRET and SYSEXIT with an
-            // operand-size prefix.
-            (0x107 | 0x135, _) if matches!(i.mnemonic, "sysretq" | "sysexitq") => {
-                prefix(out, "o64")
-            }
-            // NASM 3.01 picks the AVX10.2 EVEX form of the AVX-VNNI-INT8
-            // and AVX-VNNI-INT16 dot products, where LLVM MC and GNU as keep
-            // VEX. AVX-VNNI's own forms take `{vex}` below in every syntax
-            // that assembles. Testing the key here, only in NASM listings,
-            // leaves the other listings' instructions as they were.
-            (0x750 | 0x751, 0 | 2 | 3) | (0x7d2 | 0x7d3, _) if i.modifiers & EVEX == 0 => {
-                prefix(out, "{vex}")
-            }
-            _ => {}
-        }
+    // NASM's own spellings, tested only in NASM listings. A key set and an
+    // out-of-line function keep the other listings' code as it was.
+    if nasm && plain::NASM.has(key) && nasm_spelling(out, &c, i, start) {
+        return;
     }
     if matches!(key, 0xca | 0xcb) && !gas && !fast && size == 16 && i.profile.mode != 16 {
         prefix(out, if nasm { "o16" } else { "data16" });
@@ -2010,6 +1997,53 @@ fn general<'s, 'a, O: Out<'s>, H: Hook<'a>>(
         start,
         hook,
     );
+}
+
+/// NASM's own spellings of the forms in `plain::NASM`. Returns true when
+/// the listing is complete. Out of line, so that the other listings keep
+/// their code.
+#[inline(never)]
+fn nasm_spelling<'s, O: Out<'s>>(
+    out: &mut O,
+    c: &Ctx<'_, '_>,
+    i: &Instruction<'_>,
+    start: usize,
+) -> bool {
+    match (c.key, c.group) {
+        // NASM spells the 64-bit SYSRET and SYSEXIT with an operand-size
+        // prefix.
+        (0x107 | 0x135, _) if matches!(i.mnemonic, "sysretq" | "sysexitq") => prefix(out, "o64"),
+        // NASM 3.01 picks the AVX10.2 EVEX form of the AVX-VNNI-INT8 and
+        // AVX-VNNI-INT16 dot products, where LLVM MC and GNU as keep VEX.
+        // AVX-VNNI's own forms take `{vex}` later in every syntax that
+        // assembles.
+        (0x750 | 0x751, 0 | 2 | 3) | (0x7d2 | 0x7d3, _) if i.modifiers & EVEX == 0 => {
+            prefix(out, "{vex}")
+        }
+        // NASM drops a REX.W that MOV to or from a segment register,
+        // SLDT, STR, LAR, LSL and CRC32 with a byte source ignore or only
+        // zero-extend with, unless the listing asks for it.
+        (0x8c | 0x8e | 0x102 | 0x103, _) | (0x100, 0 | 1) if c.size == 64 => prefix(out, "o64"),
+        (0x4f0, 0) if c.size == 64 && i.modifiers & EVEX == 0 => prefix(out, "o64"),
+        // NASM encodes the first register of XCHG in ModRM.reg, so the
+        // register in ModRM.rm, the instruction's first operand, comes
+        // second.
+        (0x86 | 0x87, _)
+            if i.modifiers == 0 && matches!(i.operands(), [Operand::Reg(_), Operand::Reg(_)]) =>
+        {
+            out.token(Role::Mnemonic, i.mnemonic);
+            for (k, slot) in [1, 0].into_iter().enumerate() {
+                separator(out, c, k == 0, start);
+                out.operand(slot);
+                if let Operand::Reg(id) = i.operands()[slot] {
+                    register(out, c, id, false);
+                }
+            }
+            return true;
+        }
+        _ => {}
+    }
+    false
 }
 
 #[allow(clippy::too_many_arguments)]

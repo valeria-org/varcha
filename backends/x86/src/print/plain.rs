@@ -42,6 +42,9 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0x68, 0x68), // PUSH imm
     (0x6a, 0x6a),
     (0x6c, 0x6f), // string I/O
+    (0x86, 0x87), // XCHG, NASM operand order
+    (0x8c, 0x8c), // MOV from and to a segment register, NASM o64
+    (0x8e, 0x8e),
     (0x9a, 0x9d), // far CALL, FWAIT, PUSHF, POPF
     (0xa0, 0xa7), // moffs and strings
     (0xaa, 0xaf),
@@ -51,7 +54,7 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0xcf, 0xcf),   // IRET
     (0xd7, 0xdf),   // XLAT and x87
     (0xea, 0xea),   // far JMP
-    (0x100, 0x101), // descriptor tables and fixed 0F01 forms
+    (0x100, 0x103), // descriptor tables, fixed 0F01 forms, LAR, LSL
     (0x104, 0x104), // historical
     (0x107, 0x107), // SYSRET, NASM o64
     (0x118, 0x11f), // hint NOPs and MPX
@@ -65,6 +68,7 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0x1c7, 0x1c7), // CMPXCHG8B and state
     (0x263, 0x263), // ARPL
     (0x2f7, 0x2f7), // MASKMOVQ
+    (0x4f0, 0x4f0), // CRC32 with a byte source (NASM o64) and INVEPT
     (0x3f7, 0x3f7),
     (0x6d8, 0x6d8), // Key Locker
     (0x6dc, 0x6df),
@@ -74,6 +78,20 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0x7b4, 0x7b5),
     (0x7d2, 0x7d3), // AVX-VNNI-INT16, with an explicit {vex} for NASM
     (0xc00, 0xdff), // AMX and Knights Corner
+]);
+
+/// Keys with a spelling of NASM's own, which only NASM listings test.
+pub(super) static NASM: Keys = Keys::of(&[
+    (0x86, 0x87), // XCHG operand order
+    (0x8c, 0x8c), // MOV from and to a segment register, o64
+    (0x8e, 0x8e),
+    (0x100, 0x100), // SLDT and STR, o64
+    (0x102, 0x103), // LAR and LSL, o64
+    (0x107, 0x107), // SYSRET, o64
+    (0x135, 0x135), // SYSEXIT, o64
+    (0x4f0, 0x4f0), // CRC32 with a byte source, o64 (and INVEPT)
+    (0x750, 0x751), // AVX-VNNI-INT8, {vex}
+    (0x7d2, 0x7d3), // AVX-VNNI-INT16, {vex}
 ]);
 
 /// Near branches and returns whose width is implied by the mode.
