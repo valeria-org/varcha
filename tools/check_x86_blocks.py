@@ -188,10 +188,16 @@ def check(row, stats):
     stats["input"] += len(items)
     sequence = items
     if row.key == "ip_rel_64.ip_rel_fwd_bwd":
-        # Explicitly declare the four references into the moved data. There
-        # is deliberately no address-based guessing for memory operands.
+        # Since cf7952d an IP-relative target that names a moved instruction
+        # start follows that instruction, as iced's block encoder re-points
+        # it (BLOCKS.md, data addresses in moved code). The four operands
+        # name 0x8028 and 0x8000, which move to base + 0x26 and base, the
+        # targets of iced's expected output. Before, they kept 0x8028 and
+        # 0x8000. Explicit references to the same instructions must give
+        # the same bytes.
         plain = v.assemble([v.Block(row.base, items)], branches=row.policy)
-        assert [f.target for f in plain.fixups] == [0x8028, 0x8000] * 2
+        assert [f.target for f in plain.fixups] == [row.base + 0x26, row.base] * 2
+        assert plain.data == row.output
         labels = {i.ip: v.Label() for i in items}
         sequence = []
         for i in items:
