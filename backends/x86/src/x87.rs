@@ -10,7 +10,7 @@ pub(super) fn is_opcode(op: u16) -> bool {
 
 // DB E5 (287XL) and DF E1 / DF E2 (387SL) are register-form escapes
 // with a fixed ModRM byte. They have no long-mode interpretation here.
-fn historical(op: u16, g: u8, rm: u8) -> bool {
+pub(super) const fn historical(op: u16, g: u8, rm: u8) -> bool {
     matches!((op, g, rm), (0xdb, 12, 5) | (0xdf, 12, 1 | 2))
 }
 
@@ -52,7 +52,7 @@ const MATH: [&str; 16] = [
 
 /// Width is fixed by the opcode except for the environment and state records.
 /// The caller strips 66h when overridden by REX.W. Zero denotes a reserved group.
-pub(super) fn size(mode: u32, op: u16, g: u8, os: bool) -> u8 {
+pub(super) const fn size(mode: u32, op: u16, g: u8, os: bool) -> u8 {
     let short = (mode == 16) ^ os;
     match (op, g) {
         (0x9b, _) => 1,
@@ -83,7 +83,7 @@ pub(super) fn size(mode: u32, op: u16, g: u8, os: bool) -> u8 {
     }
 }
 
-fn memory_name(op: u16, g: u8) -> Result<&'static str> {
+const fn memory_name(op: u16, g: u8) -> Result<&'static str> {
     Ok(match (op, g) {
         (0xd8 | 0xdc, _) => FLOAT[g as usize],
         (0xda | 0xde, _) => INTEGER[g as usize],
@@ -107,7 +107,9 @@ fn memory_name(op: u16, g: u8) -> Result<&'static str> {
     })
 }
 
-pub(super) fn form(op: u16, g: u8, s: u8, rm: u8) -> Result<Form> {
+/// The form of an escape: constant, so that the compact reader's x87
+/// heads are built from it.
+pub(super) const fn form(op: u16, g: u8, s: u8, rm: u8) -> Result<Form> {
     use Slot::*;
     if op == 0x9b && g != forms::NONE || g >= 16 || rm >= 8 {
         return Err(Error::Operand);
@@ -125,11 +127,14 @@ pub(super) fn form(op: u16, g: u8, s: u8, rm: u8) -> Result<Form> {
     let one = [Stack, Empty, Empty];
     let top_first = [st, Stack, Empty];
     let top_second = [Stack, st, Empty];
-    let group = usize::from(g & 7);
+    let group = (g & 7) as usize;
     let code = 0xc0 | (g & 7) << 3 | rm;
     let (name, slots) = match op {
         0x9b => ("wait", none),
-        _ if g < 8 => (memory_name(op, g)?, [Rm(s), Empty, Empty]),
+        _ if g < 8 => match memory_name(op, g) {
+            Ok(name) => (name, [Rm(s), Empty, Empty]),
+            Err(e) => return Err(e),
+        },
         0xd8 => (FLOAT[group], top_first),
         0xd9 => match code {
             0xc0..=0xc7 => ("fld", one),
@@ -144,7 +149,7 @@ pub(super) fn form(op: u16, g: u8, s: u8, rm: u8) -> Result<Form> {
             0xf0..=0xff => (MATH[(code & 15) as usize], none),
             _ => return Err(Error::Invalid),
         },
-        0xda | 0xdb if group < 4 => (MOVE[group + usize::from(op == 0xdb) * 4], top_first),
+        0xda | 0xdb if group < 4 => (MOVE[group + (op == 0xdb) as usize * 4], top_first),
         0xda if code == 0xe9 => ("fucompp", none),
         0xdb => match code {
             0xe0..=0xe4 => (
@@ -192,7 +197,8 @@ pub(super) fn form(op: u16, g: u8, s: u8, rm: u8) -> Result<Form> {
         },
         _ => return Err(Error::Invalid),
     };
-    let subop = if g >= 8 && op != 0x9b && !slots.contains(&Stack) {
+    let stack = matches!(slots[0], Stack) || matches!(slots[1], Stack) || matches!(slots[2], Stack);
+    let subop = if g >= 8 && op != 0x9b && !stack {
         rm
     } else {
         0
