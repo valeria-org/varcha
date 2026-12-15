@@ -223,6 +223,19 @@ impl CompactDecoder {
     #[inline(never)]
     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
+        if bytes.first() == Some(&0x9b)
+            && let Some(h) = index::legacy::wait(p)
+        {
+            return Ok(h.inst(p, bytes, ip));
+        }
+        // Long-mode x87 heads, which the cursor's inline heads leave: a head
+        // there measured the long-mode records 3 to 5% slower.
+        if p.mode == 64
+            && let Some(w) = bytes.first_chunk()
+            && let Some((h, rex, mr)) = index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
+        {
+            return Ok(h.fill::<true>(p, w, ip, rex, mr));
+        }
         if let Some(w) = bytes.first_chunk() {
             // Complete windows fill in place. A plain head with 66 has an
             // opcode or REX byte after it, alignment padding 66, 2E or 0F.
@@ -385,6 +398,9 @@ impl CompactDecoder {
         ip: u64,
         final_input: bool,
     ) -> Result<CompactInstruction<'a>> {
+        if let Some(h) = apart(&self.profile, bytes) {
+            return Ok(h.bind(&self.profile, bytes, ip));
+        }
         if let Some(h) = self.prefixed(bytes, final_input)? {
             return Ok(h.bind(&self.profile, bytes, ip));
         }
@@ -747,6 +763,9 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<Summary> {
+        if let Some(h) = apart(&self.profile, bytes) {
+            return Ok(h.summary(&self.profile, ip, position));
+        }
         if let Some(h) = self.prefixed(bytes, final_input)? {
             return Ok(h.summary(&self.profile, ip, position));
         }
@@ -1137,6 +1156,9 @@ fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
         // JCXZ, JECXZ or JRCXZ by the address size.
         return crate::inst::form_name(*profile, code, modifiers).expect("validated JCXZ");
     }
+    if matches!(op, 0x9b | 0xd8..=0xdf) {
+        return x87_form(code).name;
+    }
     if matches!(op, 0x40 | 0x48 | 0x98 | 0x99) {
         // Legacy INC and DEC, and the accumulator sign extensions.
         let size = forms::from_size_tag(((code >> 14) & 15) as u8);
@@ -1152,6 +1174,31 @@ fn plain_name(profile: &Profile, code: u32, modifiers: u64) -> &'static str {
         let g = ((code >> 10) & 15) as u8;
         recipe(op, g, 0).expect("validated integer form").0
     }
+}
+
+/// The x87 heads that the inline readers leave to the out-of-line ones:
+/// WAIT in every mode, and an escape in a complete long-mode window. In
+/// the inline heads, both measured the gate streams' loops slower (see
+/// benchmarks/inst/X87.md).
+#[inline]
+pub(super) fn apart(p: &Profile, bytes: &[u8]) -> Option<Head> {
+    if bytes.first() == Some(&0x9b) {
+        return index::legacy::wait(p);
+    }
+    match bytes.first_chunk() {
+        Some(w) if p.mode == 64 => index::x87_record(p, w, |h, _, _, _| h),
+        _ => None,
+    }
+}
+
+/// The form of a validated x87 head's form ID, whose slots and name its
+/// plain layout does not give. A stack register's form reads the same for
+/// every ST(i), so that the form ID's ModRM.rm, zero there, selects it.
+fn x87_form(code: u32) -> forms::Form {
+    let op = forms::key(code);
+    let g = ((code >> 10) & 15) as u8;
+    let size = forms::from_size_tag(((code >> 14) & 15) as u8);
+    x87::form(op, g, size, ((code >> 27) & 7) as u8).expect("validated x87 head")
 }
 
 /// The extension bits of an address's index and base fields, 0 or 8.
@@ -1931,7 +1978,8 @@ impl<'a> CompactInstruction<'a> {
             Plan::Plain { offset, layout, .. } => (
                 plain_prefixes(forms::key(self.code), offset),
                 offset,
-                layout.modrm(),
+                // An x87 head without operands has ModRM all the same.
+                layout.modrm() || matches!(forms::key(self.code), 0xd8..=0xdf),
             ),
             Plan::Packed(cache) => (
                 cache.prefixes(),
@@ -2138,16 +2186,25 @@ impl<'a> CompactInstruction<'a> {
             last: true,
             fields: initial_fields(prefixes, offset),
         };
-        let mr = if layout.modrm() {
+        // An x87 head without operands has ModRM all the same.
+        let mr = if layout.modrm() || matches!(op, 0xd8..=0xdf) {
             c.fields.modrm = Some(c.pos as u8);
             c.byte()?
         } else {
             0
         };
         let next_ip = self.ip.wrapping_add(self.len() as u64);
-        for (out, slot) in operands.iter_mut().zip(layout.slots(size)) {
+        // An x87 head's layout reads its packed record; its form gives the
+        // operands.
+        let slots = if matches!(op, 0x9b | 0xd8..=0xdf) {
+            x87_form(self.code).slots
+        } else {
+            layout.slots(size)
+        };
+        for (out, slot) in operands.iter_mut().zip(slots) {
             *out = match slot {
                 Slot::Empty => break,
+                Slot::Stack => Register::st(mr & 7)?.operand(),
                 Slot::Reg(n) => Register::field(((mr >> 3) & 7) + p.r, n, p.ext).operand(),
                 Slot::Rm(n) if mr >= 0xc0 => Register::field((mr & 7) + p.b, n, p.ext).operand(),
                 Slot::Rm(n) => {

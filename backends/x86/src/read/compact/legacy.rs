@@ -139,33 +139,21 @@ pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
         && p.extensions_1 & (KNC | cyrix::EXTENSIONS) == 0
 }
 
-/// The plain head, without the x87 escapes: its callers bind or expand
-/// the head by its layout's slots, which hold no x87 registers.
+/// The plain head, with the x87 escapes of a complete window
+/// (`x87_head`).
 #[inline(always)]
 pub(in crate::read::compact) fn recognize<const FULL: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
 ) -> Result<Option<Head>> {
-    recognize_heads::<_, FULL, false>(p, w, |h| h)
+    recognize_with(p, w, |h| h)
 }
 
-/// As `recognize`, applying `finish` to the head, and with the x87
-/// escapes of a complete window (`x87_head`), for the summaries and the
-/// length scan.
-#[inline(always)]
-pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
-    p: &Profile,
-    w: Window<'_, FULL>,
-    finish: impl Fn(Head) -> T,
-) -> Result<Option<T>> {
-    recognize_heads::<T, FULL, true>(p, w, finish)
-}
-
-/// `recognize_with`, with the x87 heads if `X87`. An unprefixed head,
+/// As `recognize`, applying `finish` to the head. An unprefixed head,
 /// the common case, takes a separate copy of the reader and of `finish`
 /// in which the selectors are constants.
 #[inline(always)]
-fn recognize_heads<T, const FULL: bool, const X87: bool>(
+pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
     finish: impl Fn(Head) -> T,
@@ -176,25 +164,25 @@ fn recognize_heads<T, const FULL: bool, const X87: bool>(
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
     if prefix & !SPECIAL == 0 {
-        return Ok(head::<FULL, X87>(p, w, 0, first, false, 0)?.map(|(h, _)| finish(h)));
+        return Ok(head(p, w, 0, first, false, 0)?.map(|(h, _)| finish(h)));
     }
     // One prefix, the next most common case.
     let second = w.next(1)?;
     if PREFIX[usize::from(second)] & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
-        return Ok(head::<FULL, X87>(p, w, 1, second, os, modifiers)?.map(|(h, _)| finish(h)));
+        return Ok(head(p, w, 1, second, os, modifiers)?.map(|(h, _)| finish(h)));
     }
     let Some((at, byte, os, modifiers)) = selectors(w)? else {
         return Ok(None);
     };
-    Ok(head::<FULL, X87>(p, w, at, byte, os, modifiers)?.map(|(h, _)| finish(h)))
+    Ok(head(p, w, at, byte, os, modifiers)?.map(|(h, _)| finish(h)))
 }
 
-/// As `recognize_with`, with one copy of the reader for every prefixed
-/// head, and the byte after the opcode, the ModRM byte of a ModRM layout.
-/// The record fill follows the merged head. Two copies measured 0.7 to
-/// 1 ns faster per record there than three, while the summaries, which
-/// finish each copy separately, keep three.
+/// As `recognize`, with one copy of the reader for every prefixed head,
+/// and the byte after the opcode, the ModRM byte of a ModRM layout. The
+/// record fill follows the merged head. Two copies measured 0.7 to 1 ns
+/// faster per record there than three, while the summaries, which finish
+/// each copy separately, keep three.
 #[inline(always)]
 pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
     p: &Profile,
@@ -206,7 +194,7 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
     if prefix & !SPECIAL == 0 {
-        return head::<FULL, true>(p, w, 0, first, false, 0);
+        return head(p, w, 0, first, false, 0);
     }
     let second = w.next(1)?;
     let next = PREFIX[usize::from(second)];
@@ -228,15 +216,14 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
         };
         found
     };
-    head::<FULL, true>(p, w, at, byte, os, modifiers)
+    head(p, w, at, byte, os, modifiers)
 }
 
 /// The head after the prefixes: `byte` at `at`, an operand-size override
 /// and the other prefixes' modifiers. Also returns the byte after the
-/// opcode, the ModRM byte of a ModRM layout, for the record fill. `X87`
-/// admits the x87 escapes of a complete window.
+/// opcode, the ModRM byte of a ModRM layout, for the record fill.
 #[inline(always)]
-fn head<const FULL: bool, const X87: bool>(
+fn head<const FULL: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
     mut at: usize,
@@ -272,7 +259,7 @@ fn head<const FULL: bool, const X87: bool>(
         // 63 is ARPL, never MOVSXD. Other opcode-selecting prefixes and
         // maps require the full reader's operand-dependent validation.
         0x63 => return Ok(None),
-        0xd8..=0xdf if X87 && FULL => return x87_head(p, w, at, byte, os, modifiers),
+        0xd8..=0xdf if FULL => return x87_head(p, w, at, byte, os, modifiers),
         0x82 => {
             first = LEGACY_82;
             0x82
@@ -488,11 +475,12 @@ pub(in crate::read::compact) fn floating<'a>(
 // whose rows of `REG_FIELDS` and `LOW_FIELDS` give ST0 for ModRM.reg and
 // ST(i) for ModRM.rm: one stack register is an `Rm` head, ST0 and ST(i)
 // a `RegRm` head and ST(i) and ST0 an `RmReg` head; FNSTSW AX is an `Rm`
-// head of a word register. Zero for a reserved escape and for the
-// historical ones, whose availability depends on the profile: the general
-// reader decides those.
+// head of a word register, marked by bit 24, which REX.B would change.
+// Zero for a reserved escape and for the historical ones, whose
+// availability depends on the profile: the general reader decides those.
 const X87_LAYOUT: u32 = 18;
 const X87_SHORT: u32 = 20;
+const X87_AX: u32 = 1 << 24;
 const X87_CODE: u32 = !(0x1ff << X87_LAYOUT);
 const X87_LAYOUTS: [Layout; 4] = [Layout::Empty, Layout::Rm, Layout::RmReg, Layout::RegRm];
 const X87_HEADS: &[u32; 2048] = &{
@@ -510,12 +498,12 @@ const X87_HEADS: &[u32; 2048] = &{
             let layout = match f.slots {
                 [Empty, Empty, Empty] => 0,
                 [Rm(_) | Stack, Empty, Empty] => 1,
-                [Fixed(r), Empty, Empty] if r.0 == Register::AX.0 && rm == 0 => 1,
+                [Fixed(r), Empty, Empty] if r.0 == Register::AX.0 && rm == 0 => 1 | X87_AX >> 18,
                 [Stack, Fixed(r), Empty] if r.0 == Register::ST0.0 => 2,
                 [Fixed(r), Stack, Empty] if r.0 == Register::ST0.0 => 3,
                 _ => panic!("an x87 form outside the plain layouts"),
             };
-            assert!(matches!(X87_LAYOUTS[layout as usize], Layout::Rm) == (layout == 1));
+            assert!(matches!(X87_LAYOUTS[layout as usize & 3], Layout::Rm) == (layout & 3 == 1));
             assert!(matches!(forms::basic_flow(op, g, f.subop), Flow::Next));
             // Only the environment and state records change size.
             let change = forms::size_tag(long) ^ forms::size_tag(short);
@@ -564,16 +552,86 @@ fn x87_head<const FULL: bool>(
     Ok(Some((head, mr)))
 }
 
-// Every x87 escape, after each prefix set, in both legacy modes and under
-// several profiles: the record, the summary and the length scan against
-// the general reader, and the x87 heads found wherever the default
-// feature set admits them.
+/// The form ID of WAIT, a head without operands, whose cache entry is a
+/// miss.
+const WAIT: u32 = {
+    use forms::Slot::Empty;
+    assert!(CACHE[0x9b].key == 0 && CACHE[0x9b].layout.is_none());
+    let size = x87::size(32, 0x9b, forms::NONE, false);
+    assert!(size == x87::size(16, 0x9b, forms::NONE, false));
+    let Ok(f) = x87::form(0x9b, forms::NONE, size, 0) else {
+        panic!("WAIT");
+    };
+    assert!(matches!(f.slots, [Empty, Empty, Empty]) && f.subop == 0);
+    assert!(matches!(
+        forms::basic_flow(0x9b, forms::NONE, 0),
+        Flow::Next
+    ));
+    forms::form_id(0x9b, forms::NONE, size, 0, 0)
+};
+
+/// WAIT without prefixes, in any mode and under the default feature set,
+/// for the readers off the inline heads' path: an arm in the inline heads
+/// moved the 16- and 32-bit loops' code (see benchmarks/inst/X87.md).
+#[inline]
+pub(in crate::read::compact) fn wait(p: &Profile) -> Option<Head> {
+    if p.options != ALL_FEATURES || !enabled(p) {
+        return None;
+    }
+    Some(Head {
+        code: WAIT,
+        len: 1,
+        offset: 0,
+        flow: Flow::Next,
+        layout: Layout::Empty,
+        modifiers: 0,
+        _abi: 0,
+    })
+}
+
+/// An x87 escape in a complete long-mode window without an operand-size
+/// override, at `at` after the REX byte `rex` or none, with `x` holding
+/// the bytes from the escape on; as `x87_head`, with the length as a word.
+/// The x87 rows of `REG_FIELDS` and `LOW_FIELDS` ignore REX, as the
+/// general reader does; FNSTSW AX with REX.B misses.
+#[inline(always)]
+pub(in crate::read::compact) fn x87_long(
+    p: &Profile,
+    w: &[u8; 16],
+    rex: u8,
+    at: usize,
+    x: u64,
+) -> Option<(Head, usize)> {
+    let mr = (x >> 8) as u8;
+    let e = X87_HEADS[(x as usize & 7) << 8 | usize::from(mr)];
+    if e == 0 || p.options != ALL_FEATURES || !enabled(p) || rex & 1 != 0 && e & X87_AX != 0 {
+        return None;
+    }
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let len = at + 1 + usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    debug_assert!(len <= 15);
+    let head = Head {
+        code: e & X87_CODE,
+        len: len as u8,
+        offset: at as u8,
+        flow: Flow::Next,
+        layout: X87_LAYOUTS[(e >> X87_LAYOUT) as usize & 3],
+        modifiers: 0,
+        _abi: 0,
+    };
+    Some((head, len))
+}
+
+// Every x87 escape, after each prefix set, in every mode and under several
+// profiles: the record, the summary, the length scan, the compact view and
+// the general reader's plain path against the general reader itself, and
+// the x87 heads found wherever the default feature set admits them.
 #[cfg(test)]
 #[test]
 fn x87_heads_match_the_general_reader() {
     extern crate std;
     use std::vec::Vec;
-    let prefixes: [&[u8]; 12] = [
+    let prefixes: [&[u8]; 16] = [
         &[],
         &[0x66],
         &[0x67],
@@ -586,9 +644,13 @@ fn x87_heads_match_the_general_reader() {
         &[0xf0],
         &[0xf2],
         &[0xf3],
+        &[0x41],
+        &[0x48],
+        &[0x4e],
+        &[0x66, 0x43],
     ];
-    let mut found = 0;
-    for mode in [16, 32] {
+    let mut found = [0; 3];
+    for (m, mode) in [16, 32, 64].into_iter().enumerate() {
         let gate = Profile { mode, ..DEFAULT };
         let bare = Profile::new(Target::X86, mode);
         for p in [
@@ -600,7 +662,7 @@ fn x87_heads_match_the_general_reader() {
         ] {
             let d = CompactDecoder::new(p).unwrap();
             for prefix in prefixes {
-                for op in 0xd8..=0xdf {
+                for op in (0xd8..=0xdf).chain([0x9b]) {
                     for mr in 0..=255u8 {
                         for sib in [0x25, 0x64, 0xe5] {
                             let mut bytes: Vec<u8> = [prefix, &[op, mr, sib]].concat();
@@ -608,11 +670,11 @@ fn x87_heads_match_the_general_reader() {
                             bytes.resize(bytes.len() + 16, 0x90);
                             let ip = 0xfff0;
                             let mut slot = None;
-                            let want =
-                                decode_inner(p, &bytes, ip, true, &mut slot).map(|(i, _)| *i);
-                            let inst = d.decode_inst(&bytes, ip, true);
+                            let general =
+                                decode_inner(p, &bytes, ip, true, &mut slot).map(|(i, f)| (*i, f));
+                            let want = general.map(|(i, _)| i);
                             assert_eq!(
-                                inst,
+                                d.decode_inst(&bytes, ip, true),
                                 want.and_then(|i| Inst::from_instruction(&i)),
                                 "{p:?} {bytes:02x?}"
                             );
@@ -628,22 +690,65 @@ fn x87_heads_match_the_general_reader() {
                                 want.map(|i| i.bytes.len() as u8),
                                 "{p:?} {bytes:02x?}"
                             );
-                            let head = recognize_with(
-                                &p,
-                                Window::full(bytes.first_chunk().unwrap(), true),
-                                |h| h.code,
+                            // The compact view and the general reader's plain
+                            // path, with the ordinary effects.
+                            let full = general.map(|(mut i, f)| {
+                                i.effects = effects::analyze(&i, None);
+                                (i, f)
+                            });
+                            assert_eq!(
+                                crate::decode_fields(p, &bytes, ip, true),
+                                full,
+                                "{p:?} {bytes:02x?}"
                             );
+                            assert_eq!(
+                                crate::decode(p, &bytes, ip, Default::default(), true)
+                                    .map(|(i, _)| i),
+                                full.map(|(i, _)| i),
+                                "{p:?} {bytes:02x?}"
+                            );
+                            let view = d.decode(&bytes, ip, true);
+                            assert_eq!(view.map(|v| v.code()), want.map(|i| i.code));
+                            if let (Ok(view), Ok((i, f))) = (view, full) {
+                                assert_eq!(view.mnemonic(), i.mnemonic, "{p:?} {bytes:02x?}");
+                                assert_eq!(view.operands(), i.operands, "{p:?} {bytes:02x?}");
+                                assert_eq!(view.fields(), f, "{p:?} {bytes:02x?}");
+                                assert_eq!(view.expand_fields(), (i, f), "{p:?} {bytes:02x?}");
+                                assert_eq!(view.inst(), Inst::from_instruction(&i));
+                            }
+                            let head = if op == 0x9b {
+                                Ok(super::super::apart(&p, &bytes).map(|h| h.code))
+                            } else if mode == 64 {
+                                let w = bytes.first_chunk().unwrap();
+                                Ok(super::x87_record(&p, w, |h, _, _, _| h.code))
+                            } else {
+                                recognize_with(
+                                    &p,
+                                    Window::full(bytes.first_chunk().unwrap(), true),
+                                    |h| h.code,
+                                )
+                            };
                             let Ok(i) = want else {
                                 assert!(!matches!(head, Ok(Some(_))), "{p:?} {bytes:02x?}");
                                 continue;
                             };
+                            let g = ((i.code >> 10) & 15) as u8;
+                            // Long mode reads only plain heads with REX:
+                            // other prefixes go to the general reader, as
+                            // FNSTSW AX with REX.B does.
+                            let long = prefix.iter().all(|b| b & 0xf0 == 0x40)
+                                && !(prefix.iter().any(|b| b & 1 != 0) && op == 0xdf && mr == 0xe0);
+                            // WAIT, read apart without prefixes.
+                            let wait = op != 0x9b || prefix.is_empty();
                             if p == gate
                                 && i.code & 0x3ff == u32::from(op)
-                                && !x87::historical(op.into(), ((i.code >> 10) & 15) as u8, mr & 7)
+                                && !x87::historical(op.into(), g, mr & 7)
                                 && i.modifiers & (LOCK | HINT_F2 | HINT_F3) == 0
+                                && (mode != 64 || long)
+                                && wait
                             {
                                 assert_eq!(head, Ok(Some(i.code)), "{bytes:02x?}");
-                                found += 1;
+                                found[m] += 1;
                             }
                         }
                     }
@@ -651,5 +756,5 @@ fn x87_heads_match_the_general_reader() {
             }
         }
     }
-    assert!(found > 80_000, "{found}");
+    assert!(found.iter().all(|&n| n > 20_000), "{found:?}");
 }
