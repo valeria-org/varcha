@@ -41,14 +41,15 @@ pub fn visit_records<D: RecordReader>(
     if limit != 0 && bytes.is_empty() && !final_input {
         return Err(Error::NeedMore(1));
     }
-    let profile = decoder.profile();
+    // The address mask once, rather than the target and mode per record.
+    let mask = crate::ip_mask(decoder.profile());
     let mut count = 0;
     while count < limit && !bytes.is_empty() {
         let (record, len, advance, state) = decoder.record_at(bytes, *cursor, final_input)?;
-        let after = cursor.after(profile, bytes, len, advance, state)?;
+        let (after, rest) = cursor.after_masked(mask, bytes, len, advance, state)?;
         accept(*cursor, record)?;
         *cursor = after;
-        bytes = &bytes[len..];
+        bytes = rest;
         count += 1;
     }
     Ok(count)

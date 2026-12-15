@@ -181,8 +181,12 @@ impl CompactDecoder {
                         return Ok((h.fill(w.bytes(), ip), h.len()));
                     }
                 }
-            } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
-                return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
+            } else if let Some(found) = if p.mode == 32 {
+                legacy_inst::<32>(p, w, ip)?
+            } else {
+                legacy_inst::<16>(p, w, ip)?
+            } {
+                return Ok(found);
             }
         }
         let inst = self.other_inst(bytes, ip, final_input)?;
@@ -629,6 +633,22 @@ impl Brief {
             available: (self.0 >> 48) & 1 != 0,
         })
     }
+}
+
+/// The plain 16- or 32-bit record of `decode_inst_len` with the mode
+/// `MODE` restated as a constant, so that a caller whose mode is known only
+/// at run time gets one copy of the legacy reader per mode, as a loop over
+/// one mode does.
+#[inline(always)]
+fn legacy_inst<const MODE: u32>(
+    p: &Profile,
+    w: Window<'_, true>,
+    ip: u64,
+) -> Result<Option<(Inst, usize)>> {
+    debug_assert_eq!(p.mode, MODE);
+    let p = &Profile { mode: MODE, ..*p };
+    Ok(index::legacy::recognize_merged(p, w)?
+        .map(|(h, mr)| (h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len))))
 }
 
 impl Head {

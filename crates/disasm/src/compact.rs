@@ -54,6 +54,8 @@ pub struct CompactStream<'a, D: CompactReader> {
     rest: &'a [u8],
     at: Checkpoint,
     failed: bool,
+    /// The decoder profile's address mask, chosen once for the stream.
+    ip_mask: u64,
 }
 
 impl<'a, D: CompactReader> CompactStream<'a, D> {
@@ -82,6 +84,7 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
             rest: bytes,
             at,
             failed: false,
+            ip_mask: crate::ip_mask(decoder.profile()),
         }
     }
 
@@ -203,9 +206,10 @@ impl<'a, D: CompactReader + RecordReader> CompactStream<'a, D> {
             return Ok(None);
         }
         let (record, len, advance, state) = self.decoder.record_at(self.rest, self.at, true)?;
-        let profile = <D as CompactReader>::profile(self.decoder);
-        self.at = self.at.after(profile, self.rest, len, advance, state)?;
-        self.rest = &self.rest[len..];
+        let (at, rest) = self
+            .at
+            .after_masked(self.ip_mask, self.rest, len, advance, state)?;
+        (self.at, self.rest) = (at, rest);
         Ok(Some(record))
     }
 }

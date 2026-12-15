@@ -87,6 +87,20 @@ fn summary_in(bytes: &[u8], bits: u32) -> u64 {
     sum
 }
 
+// The facade record cursor, `CompactStream::try_record`, in one loop for
+// every mode as in the main benchmark's `stream` job.
+#[inline(never)]
+fn stream(bytes: &[u8], bits: u32) -> u64 {
+    let d = x86::CompactDecoder::new(Profile { mode: bits, ..x86::DEFAULT }).unwrap();
+    let mut st = varcha::CompactStream::with_ip(&d, bytes, ip(bits));
+    let mut sum = 0u64;
+    while let Some(v) = st.try_record().unwrap() {
+        sum = sum.wrapping_add(st.position() as u64 ^ u64::from(v.code()));
+        black_box(&v);
+    }
+    sum
+}
+
 #[inline(never)]
 fn iced(bytes: &[u8], bits: u32) -> u64 {
     let mut d = iced::Decoder::with_ip(bits, bytes, ip(bits), iced::DecoderOptions::NONE);
@@ -157,7 +171,8 @@ fn main() {
                 "inst-next" => inst_next,
                 "summary" => summary,
                 "iced" => iced,
-                _ => panic!("SHAPES_COUNT: inst-next, summary or iced"),
+                "stream" => stream,
+                _ => panic!("SHAPES_COUNT: inst-next, summary, stream or iced"),
             };
             let mut acc = 0u64;
             for _ in 0..passes {

@@ -455,7 +455,63 @@ impl core::fmt::Display for Fault {
 }
 impl core::error::Error for Fault {}
 
+/// The mask `Profile::next_ip` applies to the wrapped sum of an address
+/// and an advance under `p`, so that a stream can choose it once rather
+/// than test the target and mode for every instruction.
+#[inline]
+fn ip_mask(p: Profile) -> u64 {
+    p.next_ip(u64::MAX, 0)
+}
+
+// The mask is the whole of `Profile::next_ip`'s rule, for every target
+// and mode, valid or not.
+#[cfg(test)]
+#[test]
+fn ip_mask_matches_next_ip() {
+    for target in [Target::X86, Target::Arm] {
+        for mode in [0, 8, 16, 32, 64, 128] {
+            let p = Profile::new(target, mode);
+            let mask = ip_mask(p);
+            for (ip, advance) in [
+                (0, 1),
+                (0xffff, 1),
+                (0xffff_fffe, 2),
+                (u64::MAX, 1),
+                (0x1234_5678_9abc, 15),
+            ] {
+                assert_eq!(p.next_ip(ip, advance), ip.wrapping_add(advance) & mask);
+            }
+        }
+    }
+}
+
 impl Checkpoint {
+    /// `after` with the address mask of the profile, as `ip_mask` gives
+    /// it, and the input after the instruction. The errors are those of
+    /// `after`.
+    #[inline(always)]
+    fn after_masked(
+        self,
+        mask: u64,
+        bytes: &[u8],
+        len: usize,
+        advance: u64,
+        state: State,
+    ) -> Result<(Self, &[u8])> {
+        if len == 0 {
+            return Err(Error::Invalid);
+        }
+        let Some(rest) = bytes.get(len..) else {
+            return Err(Error::Invalid);
+        };
+        let at = Self {
+            position: self.position.checked_add(len).ok_or(Error::Overflow)?,
+            ip: self.ip.wrapping_add(advance) & mask,
+            state,
+        };
+        Ok((at, rest))
+    }
+
     #[inline]
     fn after(
         self,
