@@ -490,14 +490,14 @@ impl Checkpoint {
     /// it, and the input after the instruction. The errors are those of
     /// `after`.
     #[inline(always)]
-    fn after_masked<'a>(
+    fn after_masked(
         self,
         mask: u64,
-        bytes: &'a [u8],
+        bytes: &[u8],
         len: usize,
         advance: u64,
         state: State,
-    ) -> Result<(Self, &'a [u8])> {
+    ) -> Result<(Self, &[u8])> {
         if len == 0 {
             return Err(Error::Invalid);
         }
