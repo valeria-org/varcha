@@ -1275,9 +1275,72 @@ Code size: the long-mode `inst-next` loop grows from 5,622 to 11,511 bytes and t
 
 The checks all pass on the tree merged with main at `04a192a` (`23a8add`), with the E1 renames: `check` (13,713,930 matching records and 5,804,182 matching errors, 0 mismatches, as on `ce4c498`), `tools/verify.py` (1,855 tests passed, the freestanding consumers linked), the tests without default features for the five core crates (649), clippy and rustdoc with warnings denied, `cargo fmt --check`, the release walks `effects_ledger`, `form_identity` and `x86_assembly_ledger`, the C and C++ clients (507 parity rows, 512 profile bit positions), the ABI 6 layout check, the Python tests (434), the A64 oracle (5,910,594 cases, digest `81e58656…` after the E1 rename, 0 differences; before the merge `3630bebc…`, 0 differences) and the 74 fuzz reproducers.
 
+### 39. The facade cursor: the address mask once per stream, legacy readers per mode
+
+A follow-up on the `stream` job, the facade's `CompactStream::try_record` in one loop for every mode, which the steps above had left up to 10% slower than at the start of the round on the 16-bit streams. `shapes` gained a `stream` job (`SHAPES_COUNT=stream`) to count it, and cycles per record of a repeated shape came from `perf stat -e cpu_core/cycles/u` on core 3 over two pass counts. Per record the cursor recomputed the next address with `Profile::next_ip`, testing the target and the mode, checked the length against the input twice, and ran the 16- and 32-bit readers with the mode as a run-time value.
+
+* The stream keeps the profile's address mask, `next_ip` of the maximum address, which `visit_records` computes once per call, and `Checkpoint::after_masked` returns the next checkpoint and the remaining input after one length check, with the errors of `after`. A test checks that the mask is the whole of `next_ip`'s rule for both targets and any mode.
+* `decode_inst_len` reads the 16- and 32-bit plain heads through `legacy_inst`, with the mode restated as a constant: a caller whose mode is a run-time value gets one copy of the legacy reader per mode, and a loop over one mode, such as the gate's, keeps one.
+
+Instructions per record of the `stream` job at the start of the round, at its merged end (`59b9cc5`) and now; the gate loops (`inst-next`, `summary`) moved by at most 0.32 instructions:
+
+| Stream | start | `59b9cc5` | now |
+|---|---:|---:|---:|
+| mixed | 154.1 | 151.1 | 147.7 |
+| backend (6,000 bytes) | 165.3 | 158.0 | 154.6 |
+| cpp (6,000 bytes) | 164.1 | 160.2 | 156.7 |
+| holdout (6,000 bytes) | 156.4 | 153.3 | 149.8 |
+| sse | 200.5 | 179.7 | 176.5 |
+| avx | 238.4 | 204.8 | 199.9 |
+| evex | 256.1 | 221.3 | 216.3 |
+| address16 | 200.1 | 201.8 | 178.5 |
+| arithmetic16 | 198.1 | 205.4 | 182.6 |
+| branch16 | 174.4 | 179.7 | 159.4 |
+| compiler16 | 184.3 | 188.3 | 166.6 |
+| address32 | 176.7 | 180.4 | 164.9 |
+| arithmetic32 | 203.2 | 210.4 | 191.3 |
+| branch32 | 173.2 | 178.3 | 160.3 |
+| compiler32 | 143.4 | 145.9 | 130.1 |
+
+Times against the start of the round, three alternating pairs of five rounds with the load at 30 to 36; the third pair was disturbed (every job of the 16/32-bit streams, `iced` included, 5 to 10% slower in its second run), so the range gives the first two pairs:
+
+| Stream | `stream` ns | ratio | `visit` ns | ratio |
+|---|---:|---:|---:|---:|
+| mixed | 6.71 → 6.69 | 0.997–0.999 | 6.74 → 6.90 | 1.028–1.034 |
+| backend | 14.41 → 13.93 | 0.967–0.989 | 14.67 → 14.37 | 0.978–1.004 |
+| cpp | 9.75 → 9.54 | 0.978–1.005 | 9.90 → 9.77 | 0.987–1.013 |
+| holdout | 14.20 → 14.14 | 0.994–0.996 | 14.49 → 14.55 | 1.003–1.005 |
+| sse | 8.06 → 7.22 | 0.896–0.904 | 8.33 → 7.36 | 0.884 |
+| avx | 8.79 → 7.36 | 0.837–0.846 | 9.36 → 7.50 | 0.801–0.812 |
+| evex | 9.39 → 7.98 | 0.850–0.862 | 9.92 → 8.17 | 0.820–0.833 |
+| address16 | 6.60 → 6.27 | 0.927–0.974 | 7.15 → 6.54 | 0.885–0.937 |
+| arithmetic16 | 7.29 → 7.65 | 1.047–1.049 | 8.12 → 7.83 | 0.955–0.964 |
+| branch16 | 6.10 → 6.14 | 1.000–1.010 | 6.59 → 6.34 | 0.954–0.962 |
+| compiler16 | 6.55 → 6.72 | 1.023–1.026 | 7.42 → 7.09 | 0.952–0.958 |
+| address32 | 6.09 → 5.93 | 0.974–0.975 | 6.23 → 6.25 | 1.002–1.003 |
+| arithmetic32 | 7.59 → 7.76 | 1.017–1.024 | 8.39 → 8.03 | 0.949–0.958 |
+| branch32 | 6.11 → 6.25 | 1.023–1.025 | 6.80 → 6.53 | 0.948–0.969 |
+| compiler32 | 5.86 → 5.13 | 0.874–0.891 | 6.26 → 5.81 | 0.927–0.936 |
+
+The gate jobs of the 16/32-bit streams, whose code is the same in both trees, moved by at most 1.8% in the same two pairs. The cursor now beats the start of the round on ten streams, is within 1% on branch16, and stays 2 to 5% slower on arithmetic16, compiler16, arithmetic32 and branch32. Cycles per repeated shape place the difference in the multi-prefix 16/32-bit heads, LOCK with F2 or F3 and 66 with 67: the starting tree's facade loop ran them at 29 to 35 cycles, while this tree's facade loop and the per-mode loops of both trees, the gate's included, take 33 to 45. In the slower loops the prefix scan's position and modifiers pass through the stack where its path joins the one-prefix path; the starting facade loop kept them in registers by its register assignment, not by a different reader. `visit` is 3% slower on mixed. On the i5-9600KF, where these loops follow the instruction count, the cursor should be faster on every stream.
+
+Tried for this follow-up and not kept:
+
+| Change | Result |
+|---|---|
+| `decode_inst_next` dispatching on the mode to one copy per mode, the long-mode reader included | `stream` 1 instruction per long-mode record and 8 to 12 per 16/32-bit record more than now |
+| The vector heads out of line for the facade only, through a hidden cursor that reads them in an out-of-line function | 16/32-bit `stream` 2 to 12 instructions more than the start; the vector streams back at the start's times |
+| A cold hint on the inline vector branch | `stream` 1 to 5 instructions fewer, but the gate's long-mode records 1.3 to 3.3 more |
+| The address mask without the per-mode legacy readers | Long-mode `stream` 2 to 3% faster than now, but compiler16 7%, arithmetic16 5% and arithmetic32 5.5% slower than the start |
+| A separate copy of the legacy head for multi-prefix heads | Those heads 1 to 3 cycles faster in the facade loop, still 3 to 9 above the start's |
+
+### The plain long-mode chain
+
+The follow-up also looked for a way into the chain of the plain long-mode heads, the remaining gap on mixed, cpp and evex, and did not find one to try that this round had not already tried. The 16-bit facade loop above runs at 6.3 to 7.2 instructions per cycle on this core, while the long-mode `inst-next` loop on mixed runs at about 4.6, so the long-mode records wait on the chain from one start to the next (the first byte, the REX test, the opcode and ModRM read at the position it gives, the cache and address tables, the length: about 23 cycles) rather than on issue. The one cut left within a record is to choose the opcode and ModRM bytes by a select instead of a dependent load, 4 to 5 cycles. Every formulation of it in this round (bytes or one word, a separate length table, the length first, an out-of-line head) added 15 to 45 instructions or put the chosen bytes or the window pointer through the stack, which costs as many cycles as it saves. The ways around the register allocator are hand-scheduled code, excluded by the rule that only `bindings/c` uses `unsafe`, or a reader that measures several lengths ahead before it fills their records, so that the chain runs alone with few live values. The latter would fit `visit_records` and the C batch, but not the one-record cursor `decode_inst_next` that C1 times.
+
 ### Remaining work
 
 * mixed and cpp miss both gates. Their records and summaries are plain long-mode heads, which wait on the chain from one start to the next (about 23 cycles for `48 89 C3`) and execute about as many instructions as iced's complete decode; both the chain and the count have to fall, and every attempt in this round to shorten the chain of the plain heads added more instructions than it saved cycles. A group head (10 to 18% of these streams) waits on its member's entry, about 1.5 ns per record.
 * evex misses C1 at 1.07–1.09: its EVEX records are now at iced's speed, and the remaining gap is the plain heads, as on mixed.
-* The `stream` job, one loop for all modes, is up to 10% slower on the 16-bit streams since the vector heads share its register assignment.
+* The facade cursor (`stream`) is 2 to 5% slower than at the start of the round on arithmetic16, compiler16, arithmetic32 and branch32, from the multi-prefix 16/32-bit heads (step 39), and `visit` 3% on mixed.
 * The vector tables are probably copied into each crate that inlines the cursor; a `static` would avoid the copy but, per the comment on `index::CACHE`, costs an import slot in other crates.
