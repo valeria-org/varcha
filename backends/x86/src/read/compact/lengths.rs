@@ -110,9 +110,10 @@ const HEADS: &[u8; 32768] = &{
         assert!(t[0x66 << 6 | i] == 0);
         i += 1;
     }
+    // The x87 escapes' groups measure the register forms with their memory
+    // member's length; here every member is set apart.
     let mut op = 0xd8;
     while op < 0xe0 {
-        assert!(CACHE[op].key == 0 && CACHE[op].layout.is_none());
         let mut i = 0;
         while i < 64 {
             let top = i & 31;
@@ -126,9 +127,7 @@ const HEADS: &[u8; 32768] = &{
                     x87::form(op as u16, g, size, rm).is_ok() && !x87::historical(op as u16, g, rm);
                 rm += 1;
             }
-            if valid {
-                t[op << 6 | i] = 1 | MODRM | PLAIN;
-            }
+            t[op << 6 | i] = if valid { 1 | MODRM | PLAIN } else { 0 };
             i += 1;
         }
         op += 1;

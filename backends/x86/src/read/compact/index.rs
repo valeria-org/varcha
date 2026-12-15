@@ -50,8 +50,13 @@ const PRIMARY: usize = 0x200;
 /// which the readers test only for the first group.
 const WIDE_NOP: usize = PRIMARY;
 // A power of two, so that a masked group index needs no bounds check.
-const CAPACITY: usize = 1024;
-const _: () = assert!(PRIMARY + 21 * 8 < LEGACY_NOP);
+const CAPACITY: usize = 2048;
+/// A group's members by ModRM.mod and ModRM.reg, the ModRM byte's top five
+/// bits, so that the x87 escapes, whose register forms differ from their
+/// memory forms, are groups as the others are: a member under the other
+/// values of ModRM.mod repeats the member of its ModRM.reg.
+const GROUP: usize = 32;
+const _: () = assert!(PRIMARY + 29 * GROUP < LEGACY_NOP);
 /// The group entry of 82, an alias of 80 outside long mode only. The
 /// shared entry at 82 is a miss, so that the long-mode readers leave its
 /// unavailable or rejected form to the general reader without a test.
@@ -103,7 +108,7 @@ const fn group(keys: &[Entry; CAPACITY], base: usize) -> Entry {
     let mut seen = false;
     let mut uneven = false;
     let mut g = 0;
-    while g < 8 {
+    while g < GROUP {
         let m = keys[base + g];
         if m.layout.is_some() {
             let mut v = 0;
@@ -130,6 +135,86 @@ const fn group(keys: &[Entry; CAPACITY], base: usize) -> Entry {
         ..MISS
     }
 }
+
+/// The size of an x87 escape's form for an operand size, in long mode as
+/// in 32-bit mode: REX.W leaves it, 66 shortens the environment and state
+/// records.
+const fn x87_size(op: u16, g: u8, os: bool) -> u8 {
+    x87::size(32, op, g, os)
+}
+
+/// The member of an x87 escape's group for ModRM.mod and ModRM.reg `top`:
+/// a memory form as an `Rm` head of the memory size, a register form from
+/// `X87_REGISTERS`, or a miss where the form is reserved.
+const fn x87_member(op: u16, top: usize) -> Entry {
+    let g = (top & 7) as u8;
+    if top >= 24 {
+        return X87_REGISTERS[(op as usize & 7) << 3 | g as usize];
+    }
+    if x87::form(op, g, x87_size(op, g, false), 0).is_err() {
+        return MISS;
+    }
+    let (long, short) = (
+        Width::new(x87_size(op, g, false), Layout::Rm),
+        Width::new(x87_size(op, g, true), Layout::Rm),
+    );
+    Entry {
+        key: forms::form_key(op, g) as u16,
+        widths: [long, long, short],
+        flow: Flow::Next,
+        layout: Some(Layout::Rm),
+        prefixes: 0,
+    }
+}
+
+/// The register forms of the x87 escapes by the escape's low three bits
+/// and ModRM.reg, where every ModRM.rm names one form with stack registers
+/// alone, so that the form ID needs no ModRM.rm: an `Rm` head for one
+/// ST(i), `RegRm` for ST0 and ST(i), `RmReg` for ST(i) and ST0, of the size
+/// tag of ST(i), whose rows of `REG_FIELDS` and `LOW_FIELDS` give the
+/// registers. Groups with reserved, historical or fixed-register members
+/// (FLDZ, FCHS and the like), whose form ID needs ModRM.rm, are misses,
+/// left to the x87 heads apart.
+const X87_REGISTERS: &[Entry; 64] = &{
+    use forms::Slot::{Empty, Fixed, Stack};
+    let mut t = [MISS; 64];
+    let mut n = 0;
+    while n < 64 {
+        let (op, g) = (0xd8 | (n >> 3) as u16, (n & 7) as u8 | 8);
+        let size = x87_size(op, g, false);
+        let mut layout = None;
+        let mut rm = 0;
+        let mut every = true;
+        while rm < 8 {
+            let here = match x87::form(op, g, size, rm) {
+                Ok(f) if !x87::historical(op, g, rm) && f.subop == 0 => match f.slots {
+                    [Stack, Empty, Empty] => Some(Layout::Rm),
+                    [Fixed(r), Stack, Empty] if r.0 == Register::ST0.0 => Some(Layout::RegRm),
+                    [Stack, Fixed(r), Empty] if r.0 == Register::ST0.0 => Some(Layout::RmReg),
+                    _ => None,
+                },
+                _ => None,
+            };
+            every &= here.is_some()
+                && (rm == 0 || matches!((here, layout), (Some(a), Some(b)) if a as u8 == b as u8));
+            layout = here;
+            rm += 1;
+        }
+        if every {
+            let layout = layout.unwrap();
+            assert!(matches!(forms::basic_flow(op, g, 0), Flow::Next));
+            t[n] = Entry {
+                key: forms::form_key(op, g) as u16,
+                widths: [Width::new(size, layout); 3],
+                flow: Flow::Next,
+                layout: Some(layout),
+                prefixes: 0,
+            };
+        }
+        n += 1;
+    }
+    t
+};
 
 /// Packed legacy SSE with equal register and memory widths. Other prefix
 /// selectors, MMX and asymmetric widths require additional validation.
@@ -161,8 +246,14 @@ const CACHE: &[Entry; CAPACITY] = &{
         key: WIDE_NOP as u16,
         ..MISS
     };
-    keys[WIDE_NOP] = entry(0x11f, 0);
-    let mut base = WIDE_NOP + 8;
+    let mut g = 0;
+    while g < GROUP {
+        if g & 7 == 0 {
+            keys[WIDE_NOP + g] = entry(0x11f, 0);
+        }
+        g += 1;
+    }
+    let mut base = WIDE_NOP + GROUP;
     let mut raw = 0;
     while raw < PRIMARY {
         let op = forms::canonical(raw as u16, 0);
@@ -171,14 +262,23 @@ const CACHE: &[Entry; CAPACITY] = &{
         } else if matches!(op, 0x110 | 0x111 | 0x114 | 0x115 | 0x128 | 0x129 | 0x151..=0x159 | 0x15b..=0x15f)
         {
             keys[raw] = packed(op);
+        } else if matches!(op, 0xd8..=0xdf) {
+            // The x87 escapes, as groups by ModRM.mod and ModRM.reg.
+            let mut g = 0;
+            while g < GROUP {
+                keys[base + g] = x87_member(op, g);
+                g += 1;
+            }
+            keys[raw] = group(&keys, base);
+            base += GROUP;
         } else if forms::grouped(op) {
             let mut g = 0;
-            while g < 8 {
-                keys[base + g] = entry(op, g as u8);
+            while g < GROUP {
+                keys[base + g] = entry(op, (g & 7) as u8);
                 g += 1;
             }
             keys[if raw == 0x82 { LEGACY_82 } else { raw }] = group(&keys, base);
-            base += 8;
+            base += GROUP;
         } else {
             keys[raw] = entry(op, forms::NONE);
         }
@@ -707,7 +807,7 @@ static SHORT_LENGTHS: [u8; 65536] = {
             let e = if first.layout.is_some() || first.key == 0 {
                 first
             } else {
-                CACHE[(first.key as usize + (mr >> 3 & 7)) & (CAPACITY - 1)]
+                CACHE[(first.key as usize + (mr >> 3)) & (CAPACITY - 1)]
             };
             if let Some(layout) = e.layout {
                 let address = if layout.modrm() { ADDRESS[mr] } else { 0 };
@@ -794,7 +894,7 @@ fn recognize_full<T>(
         {
             return Ok(None);
         }
-        let g = (mr >> 3) & 7;
+        let g = mr >> 3;
         e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
@@ -957,7 +1057,7 @@ fn recognize<T, const FULL: bool, const OS: bool>(
             return Ok(None);
         }
         w.next(end)?;
-        let g = (mr >> 3) & 7;
+        let g = mr >> 3;
         e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {

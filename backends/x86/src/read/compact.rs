@@ -588,18 +588,30 @@ impl CompactDecoder {
         )
     }
 
-    /// The length of the vector head in a complete long-mode window, as
-    /// `summary_at` reads it, or zero. Out of line, so that the plain heads'
-    /// loop keeps its registers.
+    /// The length of a head the long-mode table leaves in a complete
+    /// window, as `summary_at` reads it, or zero: a vector head, alignment
+    /// padding, a plain head with an operand-size override or an x87 head
+    /// apart. Out of line, so that the plain heads' loop keeps its
+    /// registers.
     #[inline(never)]
-    fn vector_len(&self, w: &[u8; 16]) -> usize {
-        if let Some(h) = self.vector(w) {
-            return h.len();
+    fn apart_len(&self, w: &[u8; 16]) -> usize {
+        let p = &self.profile;
+        if vector_lead(w) {
+            if let Some(h) = self.vector(w) {
+                return h.len();
+            }
+            if let Some(h) = self.maps(w) {
+                return h.len();
+            }
+        } else if matches!(w[1], 0x66 | 0x2e | 0x0f) {
+            // A lead 66 that starts no vector head.
+            if let Some((h, _, _)) = index::alignment_full(p, w) {
+                return usize::from(h.len);
+            }
+        } else if let Ok(Some((h, _, _))) = index::plain66(p, w, true) {
+            return usize::from(h.len);
         }
-        match self.maps(w) {
-            Some(h) => h.len(),
-            None => 0,
-        }
+        index::x87_record(p, w, |_, _, _, len| len).unwrap_or(0)
     }
 
     /// The 16- or 32-bit length scan, with the mode `MODE` as a constant:
@@ -681,6 +693,26 @@ impl CompactDecoder {
     /// measure.
     #[inline(never)]
     fn exact_len(&self, bytes: &[u8], final_input: bool) -> Result<usize> {
+        let p = &self.profile;
+        // In a complete long-mode window, the heads the long-mode table
+        // leaves that `summary_at` reads apart, without its inline heads
+        // and out-of-line calls: alignment padding, the heads with an
+        // operand-size override and the x87 heads apart. `plain66` finds no
+        // head with 66 0F, which the vector heads read first there.
+        if p.mode == 64
+            && let Some(w) = bytes.first_chunk()
+        {
+            if w[0] == 0x66 && matches!(w[1], 0x66 | 0x2e | 0x0f) || w[0] == 0x2e {
+                if let Some((h, _, _)) = index::alignment_full(p, w) {
+                    return Ok(usize::from(h.len));
+                }
+            } else if let Ok(Some((h, _, _))) = index::plain66(p, w, final_input) {
+                return Ok(usize::from(h.len));
+            }
+            if let Some(len) = index::x87_record(p, w, |_, _, _, len| len) {
+                return Ok(len);
+            }
+        }
         Ok(self.summary_at(bytes, 0, 0, final_input)?.len)
     }
 
@@ -784,7 +816,7 @@ impl index::lengths::Heads for LongHeads<'_> {
     #[inline(always)]
     fn len(&self, w: &[u8; 16]) -> usize {
         match index::lengths::long_head(w) {
-            0 if vector_lead(w) => self.0.vector_len(w),
+            0 => self.0.apart_len(w),
             len => len,
         }
     }
@@ -911,7 +943,7 @@ impl Head {
     fn available(self, p: &Profile) -> bool {
         debug_assert!(self.code & 0x3ff != 0x82 || p.mode != 64);
         self.modifiers & INVALID_LOCK == 0
-            && (p.options & NO_CMOV == 0 || !matches!(self.code & 0x3ff, 0x140..=0x14f))
+            && (p.options & (NO_CMOV | NO_X87 | NO_SSE3) == 0 || restricted(p, self.code))
     }
 
     /// `available` for a 16- or 32-bit plain head, which never has an
@@ -1147,6 +1179,22 @@ mod vex;
 use index::Window;
 pub(super) use index::{legacy_plain, plain, plain_full, special};
 pub(super) use packed::direct;
+
+/// Whether a plain head's form is available under a profile with
+/// `NO_CMOV`, `NO_X87` or `NO_SSE3`, as `forms::available` decides: CMOVcc,
+/// and the long-mode x87 heads of the plain cache, which take every
+/// profile. Out of line: the default feature set never asks.
+#[cold]
+#[inline(never)]
+fn restricted(p: &Profile, code: u32) -> bool {
+    let op = code & 0x3ff;
+    let g = (code >> 10) & 15;
+    let no = |option| p.options & option != 0;
+    !(no(NO_CMOV) && matches!(op, 0x140..=0x14f)
+        || no(NO_X87) && matches!(op, 0x9b | 0xd8..=0xdf)
+        || no(NO_SSE3) && g == 1 && matches!(op, 0xdb | 0xdd | 0xdf)
+        || no(NO_CMOV) && matches!((op, g), (0xda | 0xdb, 8..=11) | (0xdb | 0xdf, 13 | 14)))
+}
 
 /// Mnemonic of a validated plain form.
 #[inline]
