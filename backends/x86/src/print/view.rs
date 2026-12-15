@@ -102,6 +102,11 @@ pub(super) trait View<'a> {
     {
         super::fast_width(self, key)
     }
+    /// The mnemonic padded with zeros to sixteen bytes, when it fits.
+    #[inline(always)]
+    fn padded(&self) -> Option<[u8; 16]> {
+        None
+    }
     /// The operand kinds of a packed record, as `Inst::kinds`, which
     /// select its shape in one step. `None` for a general record.
     #[inline(always)]
@@ -190,6 +195,9 @@ pub(super) fn profile(inst: &Inst) -> Profile {
 #[derive(Clone, Copy)]
 pub(super) struct Form {
     pub name: &'static str,
+    /// The name padded with zeros to sixteen bytes, which Fast copies in
+    /// one move, or zeros for a longer name.
+    pub padded: [u8; 16],
     /// The plain-path key, width and group, or `None` for the general path.
     pub plain: Option<(u16, u16, u8)>,
     /// `fast_width` of a plain form, which depends on the form alone.
@@ -205,6 +213,7 @@ impl Form {
         let name = inst.mnemonic();
         let bare = Form {
             name,
+            padded: [0; 16],
             plain: None,
             fast_width: false,
             facts: 0,
@@ -215,8 +224,13 @@ impl Form {
             form: &bare,
         };
         let plain = super::plain::eligible(&v);
+        let mut padded = [0; 16];
+        if let Some(text) = padded.get_mut(..name.len()) {
+            text.copy_from_slice(name.as_bytes());
+        }
         Form {
             name,
+            padded,
             plain,
             fast_width: plain.is_some_and(|(key, ..)| super::fast_width(&v, key)),
             facts: plain.map_or(0, |(key, _, group)| super::plain::facts(name, key, group)),
@@ -393,6 +407,10 @@ impl<'a> View<'a> for Packed<'_, 'a> {
         Some(self.inst.kinds())
     }
     #[inline(always)]
+    fn padded(&self) -> Option<[u8; 16]> {
+        (self.form.name.len() <= 16).then_some(self.form.padded)
+    }
+    #[inline(always)]
     fn register(&self, slot: u32) -> u16 {
         self.inst.register_slot(slot)
     }
@@ -433,6 +451,7 @@ const EMPTY: Entry = Entry {
     modifiers: 0,
     form: Form {
         name: "",
+        padded: [0; 16],
         plain: None,
         fast_width: false,
         facts: 0,
