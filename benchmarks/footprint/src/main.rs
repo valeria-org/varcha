@@ -147,8 +147,28 @@ fn x86_profiles() -> Vec<(u32, &'static str, Profile)> {
     out
 }
 
+/// Packed-record formatters, one per syntax, kept across calls as a lister
+/// keeps them, so their form cache both misses and hits.
+type Formatters = [(&'static str, x86::InstFormatter<'static>); 3];
+
+fn x86_formatters() -> Formatters {
+    [
+        ("x86::InstFormatter::format_bytes (Intel)", Syntax::Intel),
+        ("x86::InstFormatter::format_bytes (GAS)", Syntax::Gas),
+        ("x86::InstFormatter::format_bytes (Fast)", Syntax::Fast),
+    ]
+    .map(|(name, syntax)| (name, x86::InstFormatter::with_syntax(syntax)))
+}
+
 /// Every x86 entry point on one encoded instruction.
-fn x86_one(peaks: &mut Peaks, base: usize, p: Profile, bytes: &[u8], ip: u64) {
+fn x86_one(
+    peaks: &mut Peaks,
+    base: usize,
+    formatters: &mut Formatters,
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+) {
     let Ok((i, _)) = x86::decode(p, bytes, ip, State::default(), true) else {
         return;
     };
@@ -189,6 +209,11 @@ fn x86_one(peaks: &mut Peaks, base: usize, p: Profile, bytes: &[u8], ip: u64) {
                     .ok()
                     .map(str::len),
             );
+        });
+    }
+    for (name, f) in formatters.iter_mut() {
+        peaks.add(base, name, &what, &mut || {
+            black_box(f.format_bytes(black_box(&record), bytes, &mut text).ok());
         });
     }
     let mut out = [0u8; 16];
@@ -299,6 +324,7 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
         "harness measured {known} for 10,000 bytes"
     );
     let mut peaks = Peaks::default();
+    let mut formatters = x86_formatters();
 
     // Every locked x86 form, as its register and memory representatives.
     let forms = std::fs::read_to_string(root.join("backends/x86/FORMS.psv")).unwrap();
@@ -322,7 +348,7 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
             };
             let mut bytes = [0u8; 16];
             bytes[..n].copy_from_slice(&buf[..n]);
-            x86_one(&mut peaks, base, p, &bytes[..n], i.ip);
+            x86_one(&mut peaks, base, &mut formatters, p, &bytes[..n], i.ip);
         }
     }
     // The first 20,000 instructions of each pinned stream, in long mode.
@@ -339,7 +365,14 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
                 break;
             };
             let n = i.bytes.len();
-            x86_one(&mut peaks, base, x86::DEFAULT, &b[at..at + n], at as u64);
+            x86_one(
+                &mut peaks,
+                base,
+                &mut formatters,
+                x86::DEFAULT,
+                &b[at..at + n],
+                at as u64,
+            );
             at += n;
             if at >= b.len() {
                 break;

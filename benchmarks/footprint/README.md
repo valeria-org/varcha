@@ -179,3 +179,110 @@ Every decode, format, encode and effects call still peaks under 3.5 KiB, `arm::f
 | Both families, everything | 1,021,328 | 469,016 | 1,490,344 |
 
 The A64 format rows grew by 84,256 bytes of code and 8,216 of read-only data. The printing round instantiates the general printer for its plain-line output as well as for `Printer`, prints the common layouts straight from the word, adds `format_inst` and adds a 672-entry register-name table; its [static costs](../arm/c5/README.md#static-costs) break the growth down. The x86 rows moved by less than 5 KB with the decode and format rounds merged since `a43b44a`. A64 decoding is unchanged.
+
+## rustbox, frozen 0.1 tree, 15 December 2026
+
+The library code is that of `cb78719`, the 0.1 freeze of `5905e5a`. The harness and probe are those of `862430b`, which add `x86::InstFormatter::format_bytes` from the C4 storage round (`ba7ed8e`, merged at `48e2f69`). The host, compiler and commands are the same as above, with `target/inputs` restored from the bench data. To attribute the growth, the same commands ran at the merge of every round since `5ef5964`, each tree exported with `git archive`, using that tree's own harness and probe. At `9130fb2`, the merge that recorded the previous section, they reproduce both of its tables exactly.
+
+### Record sizes
+
+All sizes match the Windows table. `Mapping` is 104 bytes, against 80 at `a43b44a` and `5ef5964`: the fifth C4 round (`1df510c`, merged at `02c916e`) gave each mapping the `Scratch` storage of its statement.
+
+### Peak stack per call
+
+The harness measures `format_bytes` once per syntax. One formatter per syntax lives across all inputs, as in a lister, so its form cache both misses and hits.
+
+Bytes below the caller's frame, beyond an empty call (0 bytes). A known 10,000-byte frame measures 10016.
+
+| Entry point | Peak bytes | Calls | Reached by |
+|---|---:|---:|---|
+| `arm::CompactDecoder::decode_inst` | 1312 | 88281 | smlall (c1000000) |
+| `arm::CompactDecoder::read` | 1296 | 88281 | smlall (c1000000) |
+| `arm::Inst::to_instruction` | 2848 | 88281 | smlall (c1000000) |
+| `arm::audit::audit` | 1776 | 88281 | smlall (c1000000) |
+| `arm::decode` | 2368 | 88281 | smlall (c1000000) |
+| `arm::encode` | 2432 | 88281 | smlall (c1000000) |
+| `arm::format_inst` | 3576 | 88281 | fcpy (0550c000) |
+| `format_into (A64)` | 3288 | 88281 | fcpy (0550c000) |
+| `format_into (Fast)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `format_into (GAS)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `format_into (Intel)` | 2520 | 91027 | 64-bit mov (66c747500200) |
+| `x86::CompactDecoder::decode` | 1824 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::CompactDecoder::decode_inst` | 2624 | 91027 | 16-bit fiadd (de07) |
+| `x86::CompactDecoder::summary` | 1952 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::Inst::mnemonic` | 592 | 91027 | 16-bit pshufb (0f3800ca) |
+| `x86::Inst::to_instruction` | 1008 | 91027 | 16-bit pshufb (0f3800ca) |
+| `x86::InstFormatter::format_bytes (Fast)` | 2840 | 91027 | 64-bit mov (66c747500200) |
+| `x86::InstFormatter::format_bytes (GAS)` | 2840 | 91027 | 64-bit mov (66c747500200) |
+| `x86::InstFormatter::format_bytes (Intel)` | 2840 | 91027 | 64-bit mov (66c747500200) |
+| `x86::analyze (effects)` | 512 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::decode` | 2992 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::encode` | 1408 | 91027 | 64-bit vprefetchnta (c5f81803) |
+| `x86::op_info_for` | 7792 | 91027 | 64-bit vprefetchnta (c5f81803) |
+
+| Relocation of a whole stream | Peak bytes | Instructions |
+|---|---:|---:|
+| `relocate_owned` (mixed) | 5944 | 282 |
+| `relocate_owned` (backend) | 5944 | 103117 |
+| `relocate_owned` (cpp) | 5944 | 79790 |
+| `relocate_owned` (holdout) | 5944 | 120891 |
+
+Against `5ef5964` these peaks moved. Every other entry point kept its peak at every merge.
+
+| Entry point | `5ef5964` | Frozen tree | Moved by |
+|---|---:|---:|---|
+| `relocate_owned`, each stream | 5160 | 5944 | +1024 in the fifth C4 round (`02c916e`, per-statement storage); −240 in the seventh decode round (`59b9cc5`) |
+| `x86::CompactDecoder::decode_inst` | 2736 | 2624 | −96 in the seventh decode round (`59b9cc5`, vector heads in the reader's frame); −16 with the facade record cursors (`14eaf65`) |
+| `x86::CompactDecoder::summary` | 1920 | 1952 | +32 in the seventh decode round (`59b9cc5`) |
+| `format_into` (Intel, GAS, Fast) | 2520 | 2520 | +16 with the per-operand options provider (`412a5a3`), −16 with NASM `o64` and XCHG order (`5905e5a`) |
+| `x86::InstFormatter::format_bytes`, each syntax | | 2840 | New in the harness. All three syntaxes peak on the same input as `format_into` |
+
+Every decode, format, encode and effects call still peaks under 3.5 KiB, `arm::format_inst` deepest at 3,576 bytes. Listing through `format_bytes` takes 320 bytes more than `format_into` on an expanded instruction. `x86::op_info_for` stays at 7.6 KiB, and whole-stream relocation now peaks at 5.8 KiB.
+
+### Code size
+
+The first table uses the probe of the previous sections, which predates `format_bytes`, so it compares directly with them.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 288,080 | 275,624 | 563,704 |
+| x86 decode, format | 443,696 | 289,976 | 733,672 |
+| x86 decode, format, encode, info, relocate | 588,000 | 437,024 | 1,025,024 |
+| A64 decode | 174,784 | 47,536 | 222,320 |
+| A64 decode, format | 357,856 | 116,632 | 474,488 |
+| A64 decode, format, encode, info, relocate | 490,480 | 122,520 | 613,000 |
+| Both families, everything | 1,046,832 | 555,912 | 1,602,744 |
+
+The baseline probe is unchanged at 246,931 bytes of code and 23,492 of read-only data. Growth since `5ef5964`, as code + read-only data in bytes, by the merge that caused it:
+
+| Round (merge) | x86 decode | x86 decode, format | x86 everything | A64 everything | Both families |
+|---|---:|---:|---:|---:|---:|
+| A3 second round and E1 names (`053dc81`, `04a192a`) | 0 | 0 | 0 | 0 | 0 |
+| Second A64 round, B2 and B3 (`064753b`) | 0 | 0 | 0 | 2,544 + 752 | 2,448 + 752 |
+| Fifth C4 round: per-statement storage (`02c916e`) | 0 | 0 | 3,152 + 200 | 2,624 + 176 | 2,592 + 176 |
+| Seventh x86 decode round (`59b9cc5`) | −800 + 512 | −736 + 552 | 7,328 + 84,976 | 0 | 5,696 + 84,976 |
+| A4: NASM placement and options provider (`412a5a3`) | 0 | 816 + 40 | 816 + 40 | 0 | 816 + 40 |
+| A5: second references, COMX length (`c598cab`) | 16 + 0 | 16 + 0 | −32 + 0 | 0 | −32 + 0 |
+| E1 rest and MXCSR `ftz` (`83b2d88`) | 0 | 0 | 0 | 0 | 0 |
+| Facade record cursors (`14eaf65`) | 5,232 + 152 | 5,392 + 152 | 12,688 + 296 | 0 | 12,720 + 304 |
+| C4 `format_bytes` (`48e2f69`), not called by this probe | 0 | 0 | 0 | 0 | 0 |
+| A4: NASM `o64` and XCHG order (`5905e5a`) | 0 | 1,264 + 648 | 1,264 + 648 | 0 | 1,264 + 648 |
+| Total | 4,448 + 664 | 6,752 + 1,392 | 25,216 + 86,160 | 5,168 + 928 | 25,504 + 86,896 |
+
+* The seventh decode round accounts for nearly all the read-only growth: 84,976 bytes, only in the probes that relocate. Built with just `x86,relocate`, the probe gains 35,120 bytes of read-only data at `b3dbd32`, which reads the map 0F vector heads in the reader's frame, and 48,832 at `2bdac15`, which does the same for maps 0F38 and 0F3A. The decode probe, which reads through `decode_inst`, gained 512 bytes in that round.
+* The facade record cursors with per-mode readers (`14eaf65`) add 5.2 KB of code to x86 decoding and 12.7 KB with every feature.
+* The fifth C4 round adds 3.2 KB to x86 relocation and 2.6 KB to A64 relocation. The second A64 round (B3, literal expansion beyond 1 MiB) adds 2.5 KB to A64 relocation.
+* The A4 NASM rounds add 2.1 KB of code and 0.7 KB of data to formatting. A3's MXCSR work and the E1 renames leave every probe unchanged, and A5 moves them by 32 bytes at most.
+* A64 decoding is unchanged. A64 printing gained 8 bytes of read-only data in the second A64 round.
+
+With `862430b` the x86 format probe also lists every record through `InstFormatter::format_bytes` in all five syntaxes. Only the rows with format change:
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode, format | 492,448 | 344,696 | 837,144 |
+| x86 decode, format, encode, info, relocate | 637,072 | 491,744 | 1,128,816 |
+| Both families, everything | 1,095,904 | 610,624 | 1,706,528 |
+
+These 49 KB of code and 55 KB of read-only data are the packed-record listing path, which `InstFormatter` shares with `x86::format_inst`, including the Fast byte path. A program that formats only expanded instructions does not link it.
+
+The freestanding links of [`tools/verify.py`](../../tools/verify.py) took 1,895,768 bytes for `aarch64-unknown-none` and 1,760,200 for `x86_64-unknown-none`, against 1,841,552 and 1,711,536 at `4419038`.
