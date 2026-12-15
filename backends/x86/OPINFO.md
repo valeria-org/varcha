@@ -150,7 +150,7 @@ The forms whose mnemonic iced lacks, and which reference reads them:
 | CMPccXADD spellings | CMPAEXADD, CMPAXADD, CMPEXADD, CMPGEXADD, CMPGXADD, CMPNEXADD | 12 | yes | yes |
 | Zhaoxin | MONTMUL2, XMODEXP, XRNG2, XSHA384, SM2, SM3, SM4 | 42 | no | no |
 
-Six of the CMPccXADD condition spellings and five of the Zhaoxin operations are in iced under other names, CMPNBEXADD and the like, and XSHA512_ALT, CCS_HASH, VIA_UNDOC_F30FA6F0/F8, CCS_ENCRYPT and XSTORE_ALT, which the [iced comparison](#comparison-with-iced) and the [family inventories](FAMILIES.md) cover. The rest have no iced counterpart.
+The six CMPccXADD condition spellings and six of the seven Zhaoxin operations are in iced under other names, CMPNBEXADD and the like, and XSHA512_ALT, CCS_HASH, VIA_UNDOC_F30FA6F0/F8, CCS_ENCRYPT and XSTORE_ALT, which the [iced comparison](#comparison-with-iced) and the [family inventories](FAMILIES.md) cover. The rest have no iced counterpart.
 
 The [test-only XED adapter](../../tools/xed_opinfo.c) decodes each byte string with chip `ALL` and prints the IFORM, the ISA set with its CPUID records, the attributes, every non-zero decoder field (map, VEX prefix, W, VL and VL_IGN, REX2, ND, NF, EOSZ, broadcast and rounding fields), each operand's visibility, action, width and register, the RFLAGS record and XED's own encoding of what it decoded. `llvm-mc --disassemble --show-encoding --show-inst` gives LLVM's record and LLVM's own encoding of it, and the record's TableGen fields give the map, prefix, opcode, form, W, L, EVEX capabilities, operands, constraints, predicates and EFLAGS uses. Both references also decode single-field variants of each row: W flipped, ModRM.reg flipped, a writemask, zeroing, EVEX.b, and for memory forms a LOCK prefix. XED says W is ignored when the flipped bytes give the same IFORM and operands, and ModRM.reg selects the form when the flipped value changes the IFORM. LLVM says W is ignored when its disassembler returns the same record.
 
@@ -234,7 +234,7 @@ One class follows Intel's documents where a reference disagrees, and needs a dec
 
 No reference on this host reads 45 mode and form pairs:
 
-* **Zhaoxin, 42.** MONTMUL2, XMODEXP, XRNG2, XSHA384, SM3 and SM4 with each address size, and SM2. iced has the first five operations as VIA_UNDOC_F30FA6F0, VIA_UNDOC_F30FA6F8, XSTORE_ALT, XSHA512_ALT, CCS_HASH and CCS_ENCRYPT, and the [family inventory](FAMILIES.md) compares them. SM2 has no reference here: iced reads F2 0F A6 C0 as an invalid MONTMUL, XED rejects it and LLVM reads MONTMUL. Varcha follows Zhaoxin's documentation in [VENDOR.md](VENDOR.md).
+* **Zhaoxin, 42.** MONTMUL2, XMODEXP, XRNG2, XSHA384, SM3 and SM4 with each address size, and SM2. iced has the first six operations as VIA_UNDOC_F30FA6F0, VIA_UNDOC_F30FA6F8, XSTORE_ALT, XSHA512_ALT, CCS_HASH and CCS_ENCRYPT, and the [family inventory](FAMILIES.md) compares them. SM2 has no reference here: iced reads F2 0F A6 C0 as an invalid MONTMUL, XED rejects it and LLVM reads MONTMUL. Varcha follows Zhaoxin's documentation in [VENDOR.md](VENDOR.md).
 * **UD0 with REX2, 3.** XED's `ALL` chip reads 0F FF without ModRM, and LLVM 21 has no UD0 record. iced covers the legacy forms as UD0_R16_RM16, UD0_R32_RM32 and UD0_R64_RM64.
 
 ### Corrected

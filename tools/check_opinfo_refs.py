@@ -1081,7 +1081,7 @@ def classify(row, obs, twin_obs):
 
 
 # Zhaoxin PHE2, PMM2, RNG2 and GMI forms. Neither reference has them; iced
-# has five under older names (VENDOR.md), and SM2 has no reference here.
+# has six under older names (VENDOR.md), and SM2 has no reference here.
 ZHAOXIN = {"montmul2", "xmodexp", "xrng2", "xsha384", "sm2", "sm3", "sm4"}
 # AMX-TRANSPOSE and AMX-TF32 forms, which the XED kit does not have.
 AMX_NOT_IN_XED = ("t2rpntlvw", "ttransposed", "ttdp", "tconjt", "ttcmm", "ttmmultf32ps",
