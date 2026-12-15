@@ -87,6 +87,23 @@ fn summary_in(bytes: &[u8], bits: u32) -> u64 {
     sum
 }
 
+// The length scan, `scan_lengths` into a reused buffer, as the main
+// benchmark's `lengths` job.
+#[inline(never)]
+fn lengths(bytes: &[u8], bits: u32) -> u64 {
+    let d = x86::CompactDecoder::new(Profile { mode: bits, ..x86::DEFAULT }).unwrap();
+    let mut out = [0u8; 1024];
+    let (mut at, mut sum) = (0usize, 0u64);
+    while at < bytes.len() {
+        let n = d.scan_lengths(bytes, &mut at, true, &mut out).unwrap();
+        for &l in &out[..n] {
+            sum = sum.wrapping_add(u64::from(l));
+        }
+        black_box(&out);
+    }
+    sum ^ at as u64
+}
+
 // The facade record cursor, `CompactStream::try_record`, in one loop for
 // every mode as in the main benchmark's `stream` job.
 #[inline(never)]
@@ -172,7 +189,8 @@ fn main() {
                 "summary" => summary,
                 "iced" => iced,
                 "stream" => stream,
-                _ => panic!("SHAPES_COUNT: inst-next, summary, stream or iced"),
+                "lengths" => lengths,
+                _ => panic!("SHAPES_COUNT: inst-next, summary, lengths, stream or iced"),
             };
             let mut acc = 0u64;
             for _ in 0..passes {

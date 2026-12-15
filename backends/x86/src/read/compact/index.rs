@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "legacy.rs"]
 pub(super) mod legacy;
+#[path = "lengths.rs"]
+pub(super) mod lengths;
 
 #[derive(Clone, Copy)]
 struct Entry {

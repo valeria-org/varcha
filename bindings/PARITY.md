@@ -2,7 +2,7 @@
 
 This page tracks gate E2 in the [release ledger](../STATUS.md). It lists the public capabilities of the Rust facade (`varcha`), its `varcha::x86` and `varcha::arm` modules (A64 only) and the shared layout crate, and records whether the C ABI, the C++17 header and the Python package expose each one. The [binding guide](README.md) describes the calls. Rows group related functions. Enumeration variants and per-family typed constructors are one row each.
 
-Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards, and the x86 absolute references after that. The C ABI has 302 functions and 119 records. All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
+Audited on 14 December 2026 against the tree after the A64 B2 and B3 merge, with the x86 listing options, selection by name for Knights Corner and scalable forms, selector recovery, the x86 effects queries and one-call relocation added afterwards, and the x86 absolute references after that. The C ABI has 302 functions and 119 records (303 functions after the eighth C1/C3 round below). All of them are in the header, in [check_rust_abi.py](../tools/check_rust_abi.py) and in [check_native_abi.py](../tools/check_native_abi.py). C++17 wraps every C function except `va_layout`, `va_x86_padlock_query` and `va_x86_processor_at`, which have wrapped successors (`va_layout_ex`, `_query_for`, `_at_mode`). Python loads every export.
 
 Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C function is the C++ interface. **Partial** names what is missing. **No** is a gap. **Rust-only** gives the reason. A32 and T32, and the disabled targets in [WIP.md](../WIP.md), are out of release scope and have no bindings.
 
@@ -12,7 +12,7 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 |---|---:|---:|---:|---:|---:|
 | Profiles and processors | 10 | 9 | 0 | 0 | 1 |
 | Decoding and streams | 9 | 7 | 0 | 0 | 2 |
-| Records and scans | 10 | 8 | 0 | 0 | 2 |
+| Records and scans | 11 | 9 | 0 | 0 | 2 |
 | Formatting | 8 | 4 | 0 | 0 | 4 |
 | Encoding and exact construction | 6 | 6 | 0 | 0 | 0 |
 | x86 selection and construction | 13 | 12 | 0 | 0 | 1 |
@@ -21,7 +21,9 @@ Legend: **Yes** is a direct binding. **C** in the C++ column means the raw C fun
 | x86 effects and queries | 18 | 17 | 0 | 0 | 1 |
 | A64 selection and catalogs | 32 | 31 | 0 | 0 | 1 |
 | A64 effects and metadata | 13 | 13 | 0 | 0 | 0 |
-| Total | 139 | 125 | 0 | 0 | 14 |
+| Total | 140 | 126 | 0 | 0 | 14 |
+
+The eighth C1/C3 round, on 15 December 2026, added one row and one export: the x86 length scan, `x86::CompactDecoder::scan_lengths`, bound as `va_x86_scan_lengths`, `decoder::scan_x86_lengths` and `Decoder.scan_x86_lengths`. Before it the table had 139 rows: 125 bound in all three languages and 14 Rust-only, and the C ABI had 302 functions.
 
 The A4 round added one Rust-only row: the x86 per-operand options provider, `OperandOptionsProvider` with `format_with_provider` and `render_with_provider`. It added no export. Before it the table had 138 rows: 125 bound in all three languages and 13 Rust-only.
 
@@ -73,6 +75,7 @@ The closing round added eight rows for Rust APIs that appeared after the first a
 | `arm::Inst` decode, header, operands, mnemonic and expansion | `va_arm_decode`, `va_arm_inst_header`, `va_arm_inst_operands`, `va_arm_inst_mnemonic`, `va_arm_inst_expand` | `decoder::decode_arm`, `arm::header`, `arm::operands`, `arm::mnemonic`, `arm::expand` | `Decoder.decode_arm`, `ArmInst` | The C record holds `Inst::to_bits`. Words the library did not produce return `VA_INVALID`. `Inst::set_operand` stays Rust-only. Edit through the general record and `va_encode`. |
 | `x86::form_name` | `va_x86_form_name` | `x86::form_name` | `x86_form_name` | Added in this audit. |
 | `x86::decode_fields`, `Fields`, `Span` | `va_x86_scan_fields`, `va_x86_details` | `decoder::scan_x86_fields`, `instruction::x86_details` | `Decoder.scan_x86_fields`, `Instruction.x86_details` | |
+| `x86::CompactDecoder::scan_lengths` | `va_x86_scan_lengths` | `decoder::scan_x86_lengths` | `Decoder.scan_x86_lengths` | Added in the eighth C1/C3 round. One length per instruction, as `va_scan` measures them, with its cursor and partial-result rules. In Rust a failure after some lengths is reported by the next call. |
 | `x86::mnemonics`, `Mnemonic::named` | `va_x86_mnemonic_at` | `x86::mnemonic_at` | `x86_mnemonics` | |
 | `visit_records`, `RecordReader` | – | – | – | Rust-only: a trait over generic readers. `va_x86_decode` is the concrete reader. |
 | `CompactStream`, `visit_compact`, `CompactReader`, `CompactView`, `x86::CompactInstruction`, `arm::CompactInstruction` | – | – | – | Rust-only: borrowed views tied to the input and decoder. The scans and packed records cover them. |

@@ -114,6 +114,21 @@ fn check(s: &Stream) {
         at += w;
     }
     assert_eq!(at, s.bytes.len());
+    // The length scan in buffers of several sizes, so that its blocks and
+    // the buffer's end fall at different places.
+    for size in [1, 7, 64, 256, 4096] {
+        let mut out = vec![0u8; size];
+        let (mut at, mut k) = (0usize, 0usize);
+        while at < s.bytes.len() {
+            let before = at;
+            let n = d.scan_lengths(&s.bytes, &mut at, true, &mut out).unwrap();
+            assert!(n > 0, "lengths {} at {before}", s.name);
+            assert_eq!(&out[..n], &s.widths[k..k + n], "lengths {} from #{k}, buffer {size}", s.name);
+            k += n;
+            assert_eq!(at, before + out[..n].iter().map(|&l| usize::from(l)).sum::<usize>());
+        }
+        assert_eq!(k, n);
+    }
     if yax_disagree == 0 {
         println!("{}: {n} instructions, boundaries agree", s.name);
     } else {
@@ -167,6 +182,24 @@ macro_rules! per_mode {
 per_mode!(summary, summary_in);
 per_mode!(inst_next, inst_next_in);
 per_mode!(iced, iced_in);
+per_mode!(lengths, lengths_in);
+
+// The length scan of gate C3: `scan_lengths` into a reused buffer, then
+// each length read back.
+#[inline(always)]
+fn lengths_in(s: &Stream, bits: u32) -> u64 {
+    let d = x86::CompactDecoder::new(profile(bits)).unwrap();
+    let mut out = [0u8; 1024];
+    let (mut at, mut sum) = (0usize, 0u64);
+    while at < s.bytes.len() {
+        let n = d.scan_lengths(&s.bytes, &mut at, true, &mut out).unwrap();
+        for &l in &out[..n] {
+            sum = sum.wrapping_add(u64::from(l));
+        }
+        black_box(&out);
+    }
+    sum ^ at as u64
+}
 
 #[inline(always)]
 fn summary_in(s: &Stream, bits: u32) -> u64 {
@@ -289,6 +322,27 @@ fn inst_operands(s: &Stream) -> u64 {
         black_box(v.operands());
         at += len;
         ip += len as u64;
+    }
+    sum
+}
+
+// Records at the positions the length scan gives, a batch of lengths at a
+// time: no record waits on the one before it, as in `inst-widths`, but the
+// lengths are measured, not saved.
+fn inst_scan(s: &Stream) -> u64 {
+    let d = x86::CompactDecoder::new(profile(s.bits)).unwrap();
+    let mut out = [0u8; 1024];
+    let (mut at, mut ip, mut sum) = (0usize, ip(s), 0u64);
+    let mut next = 0usize;
+    while next < s.bytes.len() {
+        let n = d.scan_lengths(&s.bytes, &mut next, true, &mut out).unwrap();
+        for &w in &out[..n] {
+            let v = d.decode_inst(&s.bytes[at..], ip, true).unwrap();
+            sum = sum.wrapping_add(at as u64 ^ u64::from(v.code()));
+            black_box(&v);
+            at += usize::from(w);
+            ip += u64::from(w);
+        }
     }
     sum
 }
@@ -436,7 +490,9 @@ fn main() {
     for s in &streams {
         check(s);
     }
-    let jobs: [(&str, Job); 17] = [
+    let jobs: [(&str, Job); 19] = [
+        ("lengths", lengths),
+        ("inst-scan", inst_scan),
         ("inst+name", inst_name),
         ("inst-widths", inst_widths),
         ("stream", stream_records),

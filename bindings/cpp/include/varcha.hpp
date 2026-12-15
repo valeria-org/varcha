@@ -798,6 +798,19 @@ public:
         // The native reader still validates the profile at capacity zero.
         return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_scan_fields);
     }
+    // Instruction lengths only, from va_x86_scan_lengths. Requires x86.
+    status scan_x86_lengths(std::vector<std::uint8_t> &out, std::size_t limit = 1024) {
+        // The native reader still validates the profile at capacity zero.
+        const auto cap = profile_.target == VA_X86 ? slots(limit) : 0;
+        out.resize(cap);
+        const auto n = input_->size() - cursor_.position;
+        const auto ptr = n ? input_->data() + cursor_.position : nullptr;
+        std::size_t written = 0;
+        last_ = va_x86_scan_lengths(profile_, ptr, n, final_, &cursor_, out.data(), cap,
+                                    &written, &needed_);
+        out.resize(written);
+        return last_;
+    }
     // Packed records with every explicit operand. No record retains the input.
     status decode_x86(std::vector<x86_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_decode);

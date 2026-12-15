@@ -32,6 +32,7 @@ The packed record has no profile and no source bytes. Its mode is stored in two 
 | `CompactStream`, `visit_compact` | Compact views | Monomorphized per reader |
 | `visit_records` with `RecordReader` | Packed records | Monomorphized per reader |
 | `visit_summaries` | `Summary` | Compact reader when available |
+| `x86::CompactDecoder::scan_lengths` | Instruction lengths into a caller buffer | One reader per mode; added after the freeze |
 | `NativeDecoder` | `NativeView` enum | Once per chunk |
 
 All stream functions share one cursor contract. The first byte of the input corresponds to `cursor.position`. A failure leaves the cursor on the first unaccepted instruction, and `NeedMore` reports the bytes still required.
@@ -63,7 +64,7 @@ All stream functions share one cursor contract. The first byte of the input corr
 
 The 0.1 Rust API froze on 15 December 2026 at `5905e5a`, the merge of the last API change. Every item above is done, the [naming decisions](#naming-decisions-14-december-2026) are applied, and the C ABI is 6. Claude took the decision under the user's free hand ([STATUS.md](STATUS.md#decided-on-14-december-2026)): no open gate needs a breaking change, since the remaining work is speed on Windows, reference downloads that can only correct decoded results, and packaging.
 
-From this commit the [Stability](#stability) rules for 0.1.x apply ahead of the 0.1.0 release. A change adds items or fixes a bug against the independent references; a rename, removal, signature change or type change of a public item waits for 0.2. The C ABI stays 6 and only gains exports, as [Stability](#stability) describes, and the C++ header and the Python package follow it. The freeze is not a release: Varcha stays unreleased, and the README keeps its notice, until the user says otherwise.
+From this commit the [Stability](#stability) rules for 0.1.x apply ahead of the 0.1.0 release. The eighth C1/C3 round added one item under them: `x86::CompactDecoder::scan_lengths`, the length scan of gate C3, with the C export `va_x86_scan_lengths`, C++ `decoder::scan_x86_lengths` and Python `Decoder.scan_x86_lengths`. A change adds items or fixes a bug against the independent references; a rename, removal, signature change or type change of a public item waits for 0.2. The C ABI stays 6 and only gains exports, as [Stability](#stability) describes, and the C++ header and the Python package follow it. The freeze is not a release: Varcha stays unreleased, and the README keeps its notice, until the user says otherwise.
 
 <a id="naming-proposal-awaiting-approval"></a>
 

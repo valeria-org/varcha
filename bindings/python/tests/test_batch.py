@@ -57,3 +57,28 @@ class BatchTest(unittest.TestCase):
         with self.assertRaises(OverflowError):
             d.scan(-1)
         self.assertEqual(d.position, 2)
+
+    def test_length_scan(self):
+        for p, data in [
+                (Target.X86, "62f4ec1401d87404d54889d1c3" + "488b442420" * 300),
+                (Profile.named(Target.X86, "x86-16"), "4090c3" * 50),
+                (Profile.named(Target.X86, "x86-32"), "4089c8c3" * 50)]:
+            with self.subTest(p=p):
+                raw = bytes.fromhex(data)
+                index = Decoder(p, raw).scan(100000)
+                scan = Decoder(p, raw)
+                lengths = scan.scan_x86_lengths(1) + scan.scan_x86_lengths(100000)
+                self.assertEqual(lengths, bytes(row.length for row in index))
+                self.assertEqual((scan.position, scan.ip),
+                                 (len(raw), index[-1].ip + index[-1].advance))
+                self.assertEqual(scan.scan_x86_lengths(), b"")
+        d = Decoder(Target.X86, b"\x90\xeb", 0x1000, final_input=False)
+        with self.assertRaises(NeedMore) as err:
+            d.scan_x86_lengths()
+        self.assertEqual((err.exception.offset, err.exception.needed, err.exception.partial), (1, 1, b"\x01"))
+        self.assertEqual((d.ip, d.position), (0x1001, 1))
+        d.feed(b"\0", final_input=True)
+        self.assertEqual((d.scan_x86_lengths(), d.ip, d.position), (b"\x02", 0x1003, 3))
+        with self.assertRaises(VarchaError) as err:
+            Decoder(Target.ARM, b"\x1f\x20\x03\xd5").scan_x86_lengths()
+        self.assertEqual(err.exception.status, Status.UNSUPPORTED)
