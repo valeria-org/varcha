@@ -4,6 +4,7 @@ use varcha_arm::*;
 use varcha_core::{
     Error, Instruction,
     Operand::{self, Imm, Reg},
+    State,
 };
 
 fn same(i: Instruction<'_>) {
@@ -55,6 +56,23 @@ fn system_forms_and_dsb_overlap() {
             assert_eq!(with_xs.unwrap().code, ordinary.code);
         }
     }
+    // #16, #20, #24 and #28 name DSB OSHNXS, NSHNXS, ISHNXS and SYNXS.
+    for (option, crm) in [(16, 2), (20, 6), (24, 10), (28, 14)] {
+        let p = A64.with_extensions(ext::XS);
+        let nxs = select(p, 0, "dsb", &[Imm(option)], None).unwrap();
+        let mut out = [0; 4];
+        assert_eq!(encode(&nxs, 0, &mut out), Ok(4));
+        assert_eq!(u32::from_le_bytes(out), 0xd503_323f | crm << 8);
+        assert_eq!(nxs.operands(), [Imm(u64::from(crm))]);
+        assert_eq!(
+            select(A64, 0, "dsb", &[Imm(option)], None),
+            Err(Error::Profile)
+        );
+    }
+    assert_eq!(
+        select(A64.with_extensions(ext::XS), 0, "dsb", &[Imm(17)], None),
+        Err(Error::Range)
+    );
     for name in ["isb", "clrex"] {
         assert_eq!(
             select(A64, 0, name, &[], None),
@@ -162,4 +180,33 @@ fn extensions_use_checked_forms() {
         select(p, 0, "irg", &[Reg(32), Operand::None], None),
         Err(Error::Operand)
     );
+}
+
+#[test]
+fn apple_amx_by_name() {
+    let p = A64.with_options(APPLE_AMX);
+    let mut count = 0;
+    for word in (0x0020_1000u32..0x0020_1300).step_by(32) {
+        let bytes = (word | 3).to_le_bytes();
+        let Ok((i, _)) = decode(p, &bytes, 0, State::default(), true) else {
+            continue;
+        };
+        let Some(op) = apple::operation(&i) else {
+            continue;
+        };
+        let xt = op.has_register().then_some(3);
+        let expected = apple::assemble(p, 0, op, xt).unwrap();
+        let name = op.mnemonic().to_ascii_uppercase();
+        let args: &[Operand<'_>] = if xt.is_some() { &[Reg(35)] } else { &[] };
+        assert_eq!(select(p, 0, &name, args, None), Ok(expected), "{name}");
+        assert_eq!(select(A64, 0, &name, args, None), Err(Error::Profile));
+        count += 1;
+    }
+    // AMXSET and AMXCLR share selector 17, which needs the low bits.
+    for (name, code) in [("amxset", 0x0020_1220u32), ("amxclr", 0x0020_1221)] {
+        let i = select(p, 0, name, &[], None).unwrap();
+        assert_eq!(i.code, code);
+        assert_eq!(select(p, 0, name, &[Reg(35)], None), Err(Error::Operand));
+    }
+    assert_eq!(count, 22);
 }

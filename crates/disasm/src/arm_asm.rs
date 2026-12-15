@@ -295,9 +295,15 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
     }
     /// Load a PC-relative literal at a label: LDR to a W, X or SIMD&FP
     /// register, LDRSW to an X register, or PRFM with a hint number in
-    /// `Operand::Imm`. The datum must be word aligned within 1 MiB of
-    /// the load. Layout reports `Range` or `Alignment` otherwise. It does
-    /// not expand a literal load.
+    /// `Operand::Imm`. The datum must be word aligned, or layout reports
+    /// `Alignment`. Beyond 1 MiB of the load, layout expands a load into a
+    /// general-purpose register other than the zero register under
+    /// [`BranchPolicy::Direct`](crate::BranchPolicy::Direct), `Indirect` and
+    /// the A64 veneer policies, to ADRP into that register and the load
+    /// with the low twelve address bits. Under an A64 veneer policy, other
+    /// literal loads and PRFM use X16 or X17 instead. ADD applies the low
+    /// bits when they are not a multiple of the datum size. Otherwise, and
+    /// beyond 4 GiB, layout reports `Range`.
     pub fn literal(&mut self, name: &str, rt: Operand<'_>, label: Label) -> Outcome<()> {
         let i = arm::select(self.profile, 0, name, &[rt, Operand::Target(0)], None)
             .map_err(|e| self.error(e))?;
