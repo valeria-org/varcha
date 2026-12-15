@@ -71,6 +71,27 @@ fn main() {
         }
         f
     }
+    // Spellings that reassembly decided where iced's fixtures differ. The
+    // `{vex}` and `{evex}` prefixes keep the encoding space: without them
+    // LLVM MC, GNU as and NASM 3.01 pick EVEX, REX2 or VEX. NASM listings
+    // also mark the AVX-VNNI-INT8 and AVX-VNNI-INT16 VEX forms, for which
+    // NASM alone picks EVEX. NASM 3.01 reads the rounding of VCVTSI2SS,
+    // VCVTSI2SD and VCVTSI2SH only after the GPR source, where iced's NASM
+    // fixtures place it before. See FORMAT.md.
+    fn reassembly_spelling(syntax: varcha_core::Syntax, text: &str, reference: &str) -> bool {
+        let prefixed = ["{vex} ", "{evex} "]
+            .iter()
+            .any(|p| text.strip_prefix(p) == Some(reference));
+        let rounding = syntax == Nasm
+            && text.starts_with("vcvtsi2s")
+            && text.rsplit_once(", ").is_some_and(|(head, rc)| {
+                rc.ends_with("sae}")
+                    && head
+                        .rsplit_once(", ")
+                        .is_some_and(|(first, gpr)| format!("{first}, {rc}, {gpr}") == reference)
+            });
+        prefixed || rounding
+    }
     let path = PathBuf::from(
         env::args_os()
             .nth(1)
@@ -95,7 +116,7 @@ fn main() {
         (Gas, "ForceSuffix"),
         (Fast, "Default"),
     ];
-    let mut counts = [[0usize; 3]; 5];
+    let mut counts = [[0usize; 4]; 5];
     let mut directives = 0;
     let mut missed = 0;
     for (mode, ip) in [(16, 0x7ff0), (32, 0x7fff_fff0), (64, 0x7fff_ffff_ffff_fff0)] {
@@ -214,8 +235,10 @@ fn main() {
                             .map(|c| c.to_ascii_lowercase()))
                     {
                         1
-                    } else {
+                    } else if reassembly_spelling(syntax, &text, reference) {
                         2
+                    } else {
+                        3
                     };
                     counts[k][result] += 1;
                     if details {
@@ -230,8 +253,8 @@ fn main() {
     }
     for ((syntax, _), row) in styles.iter().zip(counts) {
         eprintln!(
-            "{syntax:?} exact={} presentation={} differences={}",
-            row[0], row[1], row[2]
+            "{syntax:?} exact={} presentation={} reassembly={} differences={}",
+            row[0], row[1], row[2], row[3]
         )
     }
     assert_eq!(missed, 0);
@@ -244,11 +267,11 @@ fn main() {
     assert_eq!(
         counts,
         [
-            [7337, 3338, 4514],
-            [7591, 3505, 4093],
-            [7374, 4004, 3811],
-            [679, 9454, 5056],
-            [15004, 0, 185],
+            [7337, 3338, 28, 4486],
+            [7512, 3505, 79, 4093],
+            [7374, 4004, 0, 3811],
+            [679, 9454, 0, 5056],
+            [15004, 0, 0, 185],
         ]
     );
 }

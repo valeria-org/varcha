@@ -421,3 +421,63 @@ impl<'s> Out<'s> for Tokens<'_, '_, 's> {
         self.failed = true;
     }
 }
+
+/// A sink that forwards to another. The listings with an operand options
+/// provider write through it, so their generic functions are compiled
+/// apart from those of the default listings.
+pub(super) struct Scoped<O>(pub O);
+
+impl<'s, O: Out<'s>> Out<'s> for Scoped<O> {
+    #[inline(always)]
+    fn open(&mut self, role: Role) {
+        self.0.open(role)
+    }
+    #[inline(always)]
+    fn close(&mut self) {
+        self.0.close()
+    }
+    #[inline(always)]
+    fn raw(&mut self, s: &str) {
+        self.0.raw(s)
+    }
+    #[inline(always)]
+    fn byte(&mut self, b: u8) {
+        self.0.byte(b)
+    }
+    #[inline(always)]
+    fn keyword(&mut self, s: &str) {
+        self.0.keyword(s)
+    }
+    #[inline(always)]
+    fn name(&mut self, n: &Name) {
+        self.0.name(n)
+    }
+    #[inline(always)]
+    fn hex(&mut self, n: u64, upper: bool) {
+        self.0.hex(n, upper)
+    }
+    #[inline(always)]
+    fn operand(&mut self, index: usize) {
+        self.0.operand(index)
+    }
+    #[inline(always)]
+    fn clear_operand(&mut self) {
+        self.0.clear_operand()
+    }
+    #[inline(always)]
+    fn resolve(&mut self, kind: ReferenceKind, address: u64) -> Option<Symbol<'s>> {
+        self.0.resolve(kind, address)
+    }
+    #[inline(always)]
+    fn column(&self) -> usize {
+        self.0.column()
+    }
+    #[inline(always)]
+    fn fail(&mut self) {
+        self.0.fail()
+    }
+    #[inline(always)]
+    fn token(&mut self, role: Role, s: &str) {
+        self.0.token(role, s)
+    }
+}
