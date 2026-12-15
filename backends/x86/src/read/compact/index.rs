@@ -93,6 +93,44 @@ const fn entry(op: u16, g: u8) -> Entry {
     }
 }
 
+/// The first entry of the group whose members start at `base`: their
+/// tails where every member with a layout has the same one under each
+/// operand size, so that a reader can measure the head before it reads the
+/// member's entry, or `UNEVEN` where they differ (the TEST forms of F6 and
+/// F7 have an immediate, the other members none).
+const fn group(keys: &[Entry; CAPACITY], base: usize) -> Entry {
+    let mut tails = [0u8; 3];
+    let mut seen = false;
+    let mut uneven = false;
+    let mut g = 0;
+    while g < 8 {
+        let m = keys[base + g];
+        if m.layout.is_some() {
+            let mut v = 0;
+            while v < 3 {
+                let tail = m.widths[v].tail() as u8;
+                if seen && tail != tails[v] {
+                    uneven = true;
+                }
+                tails[v] = tail;
+                v += 1;
+            }
+            seen = true;
+        }
+        g += 1;
+    }
+    Entry {
+        key: base as u16,
+        widths: if uneven {
+            [Width(0); 3]
+        } else {
+            [Width(tails[0]), Width(tails[1]), Width(tails[2])]
+        },
+        prefixes: if uneven { UNEVEN } else { 0 },
+        ..MISS
+    }
+}
+
 /// Packed legacy SSE with equal register and memory widths. Other prefix
 /// selectors, MMX and asymmetric widths require additional validation.
 const fn packed(raw: u16) -> Entry {
@@ -134,15 +172,12 @@ const CACHE: &[Entry; CAPACITY] = &{
         {
             keys[raw] = packed(op);
         } else if forms::grouped(op) {
-            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = Entry {
-                key: base as u16,
-                ..MISS
-            };
             let mut g = 0;
             while g < 8 {
                 keys[base + g] = entry(op, g as u8);
                 g += 1;
             }
+            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = group(&keys, base);
             base += 8;
         } else {
             keys[raw] = entry(op, forms::NONE);
@@ -162,6 +197,9 @@ const CACHE: &[Entry; CAPACITY] = &{
 /// prefix policy bits, so that `recognize` tests their operands behind one
 /// test of the entry.
 const APART: u8 = 0x80;
+/// Marks the first entry of a group whose members' tails differ, in
+/// `prefixes`, which a group's first entry has for nothing else.
+const UNEVEN: u8 = 0x40;
 const _: () = {
     let mut n = 0;
     while n < CAPACITY {
@@ -173,6 +211,15 @@ const _: () = {
     // A lead 66 reads as an opcode byte whose entry is a miss, so that
     // `recognize` needs no test of its own for it.
     assert!(CACHE[0x66].key == 0 && CACHE[0x66].layout.is_none());
+    // The TEST forms make F6 and F7 uneven; 80 to 83 share their tails.
+    assert!(CACHE[0xf6].prefixes == UNEVEN && CACHE[0xf7].prefixes == UNEVEN);
+    assert!(CACHE[0x83].prefixes == 0 && CACHE[0x83].widths[0].tail() == 1);
+    let mut n = 0;
+    while n < CAPACITY {
+        let e = CACHE[n];
+        assert!(e.prefixes & UNEVEN == 0 || e.layout.is_none() && e.key != 0);
+        n += 1;
+    }
 };
 
 // VEX and EVEX leads find no plain head in long mode, so that the plain
@@ -647,7 +694,9 @@ fn recognize_full<T>(
     let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
     let is_rex = b0 & 0xf0 == 0x40;
     let x = core::hint::select_unpredictable(is_rex, w1, w0);
-    let wide = usize::from(rex >> 3 & 1);
+    // REX.W by a compare of the first byte rather than from the table
+    // entry, whose read would come before the width's on the length's chain.
+    let wide = usize::from(b0 & 0xf8 == 0x48);
     let mut at = usize::from(is_rex);
     // The opcode in the low byte, then ModRM.
     let mut y = x;
@@ -660,20 +709,32 @@ fn recognize_full<T>(
         raw = 0x100 | usize::from(y as u8);
     }
     let mr = (y >> 8) as u8;
-    let mut e = &CACHE[raw];
-    if e.layout.is_none() {
+    let first = &CACHE[raw];
+    // The length takes the tail and ModRM from the first entry, which for
+    // a group holds what its members share, so that the next start does
+    // not wait on the member's entry. Every group member has ModRM.
+    let modrm = first.layout.is_none_or(|l| l.modrm());
+    let mut tail = first.widths[wide].tail();
+    let mut e = first;
+    if first.layout.is_none() {
         // One test for a miss and the NOP group.
-        if usize::from(e.key) <= WIDE_NOP
-            && (e.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        if usize::from(first.key) <= WIDE_NOP
+            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
         {
             return Ok(None);
         }
         let g = (mr >> 3) & 7;
-        e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
+        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+        if first.prefixes & UNEVEN != 0 {
+            tail = e.widths[wide].tail();
+        }
     }
     let Some(layout) = e.layout else {
         return Ok(None);
     };
+    debug_assert!(modrm == layout.modrm() && tail == e.widths[wide].tail());
+    // The 90h alias with REX.B and LEA with a register operand, behind one
+    // test of the entry.
     if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
         return Ok(None);
     }
@@ -683,7 +744,7 @@ fn recognize_full<T>(
     let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
     let width = e.widths[wide];
     // A select, not a branch: the large streams mispredict the layout.
-    let full = at + 1 + width.tail() + core::hint::select_unpredictable(layout.modrm(), len, 0);
+    let full = at + 1 + tail + core::hint::select_unpredictable(modrm, len, 0);
     debug_assert!(full <= 15);
     let head = Head {
         code: u32::from(e.key) | forms::size_bits(width.tag()),
