@@ -104,12 +104,6 @@ fn expected(attrs: &str, ops: &[Operand<'_>]) -> Effects {
     e
 }
 
-/// An immediate shift count that the operand size masks to zero.
-fn zero_count(i: &Instruction<'_>) -> bool {
-    let mask = if width(i) == 64 { 63 } else { 31 };
-    matches!(i.operands().last(), Some(&Operand::Imm(n)) if n & mask == 0)
-}
-
 // Each exception asserts the original iced classification before translating
 // only the differing bits. All other fields must match directly.
 fn adjusted(i: &Instruction<'_>, attrs: &str, mut e: Effects) -> (&'static str, Effects) {
@@ -236,17 +230,6 @@ fn adjusted(i: &Instruction<'_>, attrs: &str, mut e: Effects) -> (&'static str, 
         assert_eq!((e.set, e.undefined), (0, 0));
         e.written = tracked;
         "VM entry flags"
-    } else if matches!(name, "shld" | "shrd") && zero_count(i) {
-        // OPEN PRODUCT BUG, not a reviewed difference. Since 31b593a Varcha
-        // reports no destination write for a masked count of zero (SDM
-        // "no operation"). On rustbox's Skymont cores such a SHLD or SHRD
-        // clears bits 63:32 of a 32-bit register destination in 64-bit
-        // mode and faults on a read-only memory destination, as iced's
-        // read-write access says. This pin keeps Varcha's current output
-        // visible and fails once the product writes the destination again.
-        assert_eq!((e.reads, e.writes), (7, 1));
-        e.writes = 0;
-        "OPEN BUG zero-count double shift"
     } else {
         "direct"
     };
@@ -402,7 +385,7 @@ fn main() {
     let mut counts = BTreeMap::new();
     let mut conditions = BTreeMap::new();
     let (mut strings, mut unspecified, mut tops, mut waits, mut structural) = (0, 0, 0, 0, 0);
-    for (mode, rows, expected_direct) in [(16, 356, 290), (32, 974, 903), (64, 11143, 10917)] {
+    for (mode, rows, expected_direct) in [(16, 356, 290), (32, 974, 903), (64, 11143, 10941)] {
         let path = root.join(format!("InstructionInfoTest_{mode}.txt"));
         let text = fs::read_to_string(&path).unwrap();
         let (mut direct, mut checked, mut excluded) = (0, 0, 0);
@@ -519,7 +502,7 @@ fn main() {
     assert_eq!(
         counts,
         BTreeMap::from([
-            ("direct", 12110),
+            ("direct", 12134),
             ("legacy SYSCALL", 1),
             ("legacy SYSRET", 1),
             ("variable CL union", 76),
@@ -531,8 +514,7 @@ fn main() {
             ("KNC unmasked carry", 6),
             ("INSERTQ retained bits", 1),
             ("interrupt flags image", 4),
-            ("VM entry flags", 10),
-            ("OPEN BUG zero-count double shift", 24)
+            ("VM entry flags", 10)
         ])
     );
     assert_eq!(

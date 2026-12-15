@@ -491,10 +491,25 @@ fn vex_gather_destination_and_zero_count_double_shift() {
     assert_eq!((dst[1].register, dst[1].access), (xmm2, Write));
     assert_eq!(dst[1].zero_extends_to, R::zmm(2).ok());
     assert_eq!(g.reg(R::xmm(6).unwrap(), ReadWrite).operand, Some(2));
-    // SHLD esi, ecx, 0 performs no operation. A count of one writes.
-    let zero = info(&[0x0f, 0xa4, 0xce, 0x00]);
-    assert_eq!(zero.reg(R::ESI, Read).operand, Some(0));
-    assert_eq!(zero.summary.effects.writes, 0);
+    // A masked count of zero leaves the flags unchanged but still writes the
+    // destination: SHLD esi, ecx, 0 (and 32) clears bits 63:32 of RSI and a
+    // read-only memory destination faults (tools/check_shld_zero.rs).
     let one = info(&[0x0f, 0xa4, 0xce, 0x01]);
-    assert_eq!(one.reg(R::ESI, ReadWrite).zero_extends_to, Some(R::RSI));
+    for raw in [&[0x0f, 0xa4, 0xce, 0x00][..], &[0x0f, 0xa4, 0xce, 0x20]] {
+        let zero = info(raw);
+        assert_eq!(zero.regs, one.regs, "{raw:02x?}");
+        assert_eq!(zero.reg(R::ESI, ReadWrite).zero_extends_to, Some(R::RSI));
+        let e = zero.summary.effects;
+        assert_eq!((e.reads, e.writes), (7, 1));
+        assert_eq!(e.written | e.cleared | e.set | e.undefined, 0);
+    }
+    let memory = info(&[0x0f, 0xa4, 0x18, 0x00]);
+    assert_eq!(memory.mem.len(), 1);
+    assert_eq!(memory.mem[0].access, ReadWrite);
+    // A known CL of zero gives the same record as an immediate zero.
+    let i = decode_fields(DEFAULT, &[0x0f, 0xa5, 0xce], 0, true)
+        .unwrap()
+        .0;
+    let e = analyze(&i, Some(0));
+    assert_eq!((e.writes, e.written | e.undefined), (1, 0));
 }

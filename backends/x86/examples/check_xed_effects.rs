@@ -2008,15 +2008,9 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand conditional GPR: XED rw? / Varcha rw",
-        "SHLD/SHRD r, imm: Varcha uses the known nonzero count, XED is count-generic.",
-    ),
-    (
-        Aspect::Registers,
-        "operand GPR: XED rw? / Varcha r",
-        "OPEN PRODUCT BUG, not a reviewed verdict: Varcha drops the destination write of SHLD/SHRD \
-      r, imm with a masked count of 0 (SDM: no operation). On the Core Ultra 7 265 (E-cores, \
-      15 December 2026) such a SHLD or SHRD clears bits 63:32 of a 32-bit destination in \
-      64-bit mode, so the write happens, as XED's rw says (INSTRUCTION-INFO.md).",
+        "Agreement: SHLD/SHRD r, imm write the destination for every count, including a masked \
+      count of 0, which leaves only the flags unchanged (measured, tools/check_shld_zero.rs). \
+      XED marks the write conditional because its record is count-generic.",
     ),
     (
         Aspect::Registers,
@@ -2299,15 +2293,10 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Memory,
         "data XED rw? / Varcha rw",
-        "SHLD/SHRD m, imm: Varcha uses the known nonzero count, XED is count-generic.",
-    ),
-    (
-        Aspect::Memory,
-        "data XED rw? / Varcha r",
-        "OPEN PRODUCT BUG, not a reviewed verdict: Varcha reports only a read for SHLD/SHRD m, \
-      imm with a masked count of 0 (SDM: no operation). On the Core Ultra 7 265 (E-cores, \
-      15 December 2026) such a SHLD or SHRD faults on a read-only page like a count of 1, so \
-      it accesses the destination for writing, as XED's rw says (INSTRUCTION-INFO.md).",
+        "Agreement: SHLD/SHRD m, imm write the destination for every count. With a masked \
+      count of 0 a read-only destination faults as for a count of 1 (measured, \
+      tools/check_shld_zero.rs). XED marks the write conditional because its record is \
+      count-generic.",
     ),
     (
         Aspect::Memory,
