@@ -278,7 +278,7 @@ static int check_closing_parity() {
     va_x86_mxcsr m{};
     va_x87_state st{};
     if (addps.x86_audit(audit) || !audit.complete || audit.mxcsr.detail!=VA_X86_SOURCE_MXCSR ||
-        addps.x86_mxcsr(m) || !m.rounding || !(m.exceptions & VA_X86_MXCSR_PE) ||
+        addps.x86_mxcsr(m) || !m.rounding || !m.ftz || !(m.exceptions & VA_X86_MXCSR_PE) ||
         addps.x87_state(st)!=VA_UNSUPPORTED || fld.x87_state(st) || st.control!=VA_X86_READ ||
         fld.x86_mxcsr(m)!=VA_UNSUPPORTED) return __LINE__;
     // Classifiers, traits and registers.

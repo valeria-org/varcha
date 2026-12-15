@@ -9,7 +9,7 @@ pub const MXCSR_DE: u8 = 2;
 pub const MXCSR_ZE: u8 = 4;
 /// Overflow.
 pub const MXCSR_OE: u8 = 8;
-/// Underflow. FTZ applies to an operation that can underflow.
+/// Underflow.
 pub const MXCSR_UE: u8 = 16;
 /// Precision (inexact result).
 pub const MXCSR_PE: u8 = 32;
@@ -28,8 +28,11 @@ pub struct Mxcsr {
     pub rounding: bool,
     /// DAZ applies to floating-point inputs.
     pub daz: bool,
-    /// Exception flags the operation can set. `MXCSR_UE` implies that FTZ
-    /// applies, except for VCVTPS2PH, which ignores FTZ. Zero with
+    /// FTZ applies to tiny results: set for an operation that can underflow,
+    /// also with suppress-all-exceptions or embedded rounding, which suppress
+    /// the flag but not FTZ. VCVTPS2PH can underflow but ignores FTZ.
+    pub ftz: bool,
+    /// Exception flags the operation can set. Zero with
     /// suppress-all-exceptions or embedded rounding.
     pub exceptions: u8,
     /// A transfer of the whole register: `Read` for STMXCSR and FXSAVE,
@@ -207,10 +210,11 @@ fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
         _ => dst,
     };
     let integer = |t: &str| INTEGERS.contains(&t);
-    let m = |exceptions, rounding| {
+    let m = |exceptions: u8, rounding| {
         Some(Mxcsr {
             rounding,
             daz: float(src),
+            ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
         })
@@ -297,6 +301,7 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         return Some(Mxcsr {
             rounding: a.read & 0x6000 != 0,
             daz: a.read & 0x40 != 0,
+            ftz: a.read & 0x8000 != 0,
             exceptions: (a.written & 0x3f) as u8,
             image: None,
         });
@@ -339,13 +344,17 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         Mxcsr {
             rounding,
             daz: true,
+            ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
         }
     };
     if name.ends_with("ps2ph") {
-        // VCVTPS2PH takes RC from MXCSR only when imm8 bit 2 is set.
+        // VCVTPS2PH takes RC from MXCSR only when imm8 bit 2 is set. It can
+        // underflow, but its result does not change with FTZ, measured on a
+        // Core Ultra 7 265 (tools/check_mxcsr.rs).
         m.rounding = immediate(i).is_some_and(|v| v & 4 != 0);
+        m.ftz = false;
     }
     if s == "cvtph2ps" {
         // The F16C conversion and its EVEX form raise only IE and ignore
@@ -355,6 +364,7 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         m.daz = false;
     }
     // EVEX embedded rounding implies SAE. Plain SAE keeps the rounding.
+    // Both suppress the flags and keep DAZ and FTZ.
     match ((i.modifiers & ROUNDING) >> 21, i.modifiers & EVEX != 0) {
         (1..=4, true) => {
             m.rounding = false;

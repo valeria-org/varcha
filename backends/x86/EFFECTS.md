@@ -92,7 +92,8 @@ None of the 508 `mxcsr-class` forms runs on the Core Ultra 7 265: CPUID reports 
 |---|---|
 | `rounding` | RC selects the rounding. False for truncating conversions, embedded rounding and an immediate that overrides it (ROUNDPS, RNDSCALE and REDUCE without imm8 bit 2, VCVTPS2PH without imm8 bit 2) |
 | `daz` | DAZ applies to floating-point inputs |
-| `exceptions` | `MXCSR_IE`, `MXCSR_DE`, `MXCSR_ZE`, `MXCSR_OE`, `MXCSR_UE` and `MXCSR_PE` the operation can set. `MXCSR_UE` implies FTZ, except for VCVTPS2PH, which ignores FTZ ([measured](#measured-on-the-core-ultra-7-265)). Zero with EVEX embedded rounding or SAE |
+| `ftz` | FTZ applies to tiny results. Set for every operation that can underflow, also with EVEX embedded rounding or SAE, which suppress the flag but not FTZ, and from `ace_mxcsr` for TOP1PS and TOP1PD. Clear for VCVTPS2PH, which can underflow but ignores FTZ ([measured](#measured-on-the-core-ultra-7-265)) |
+| `exceptions` | `MXCSR_IE`, `MXCSR_DE`, `MXCSR_ZE`, `MXCSR_OE`, `MXCSR_UE` and `MXCSR_PE` the operation can set. Zero with EVEX embedded rounding or SAE |
 | `image` | Whole-register transfer: Read for STMXCSR and FXSAVE, Write for LDMXCSR and FXRSTOR, conditional for the XSAVE family |
 
 The classes follow the Intel SDM's per-instruction "SIMD Floating-Point Exceptions" sections:
@@ -169,7 +170,7 @@ Before this round's changes the client found 30 differing mnemonics. Nine were V
 
 The standalone [`tools/check_mxcsr.rs`](../../tools/check_mxcsr.rs) runs 49 SSE, SSE2, SSE3, SSE4.1, FMA, F16C and AVX-NE-CONVERT forms on this host's processor, after checking CPUID for each group. With every exception masked, it runs each form on special operands (signaling and quiet NaNs, infinities, zeros, denormals, extremes, overflowing, underflowing and inexact cases) under the four RC values with DAZ and FTZ clear or set. It reports the union of the flags set and whether the result or the flags depend on RC, DAZ and FTZ. Three runs on each of three P-cores and three E-cores gave the same output ([observations](../../coverage/x86-ultra7-265.md#simd-floating-point-control-and-status)). The `measured_mxcsr` regression in `fp_state` requires `mxcsr` to report each row.
 
-The measurement confirms every class it reaches: arithmetic, division, square root, comparison, rounding with each imm8 case, the conversions in each direction, the exact CVTDQ2PD, CVTPI2PD and CVTSI2SD from a 32-bit register, and no MXCSR use for RCPPS, RSQRTPS and the six AVX-NE-CONVERT forms. It changed one class: the F16C VCVTPH2PS sets only IE, and its result does not change with DAZ. VCVTPS2PH sets UE, but its result does not change with FTZ. `Mxcsr` ties FTZ to UE, so its documentation names VCVTPS2PH as the exception.
+The measurement confirms every class it reaches: arithmetic, division, square root, comparison, rounding with each imm8 case, the conversions in each direction, the exact CVTDQ2PD, CVTPI2PD and CVTSI2SD from a 32-bit register, and no MXCSR use for RCPPS, RSQRTPS and the six AVX-NE-CONVERT forms. It changed one class: the F16C VCVTPH2PS sets only IE, and its result does not change with DAZ. VCVTPS2PH sets UE, but its result does not change with FTZ, so `Mxcsr` reports `ftz` clear for it. Every other measured form that sets UE reports `ftz`.
 
 ## x87 state
 
@@ -263,7 +264,6 @@ Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,
 * VM exits and the TDX and SEV transitions (VMCALL, VMMCALL, VMGEXIT, TDCALL, SEAMCALL, SEAMRET, SEAMOPS) keep RFLAGS under the `vm-transfer` gap: the flags after the hypervisor resumes the guest are its choice.
 * GETSEC's EAX and EBX outputs and SEAMCALL's RAX status are under the `enclave` and `vm-transfer` gaps. BNDLDX and BNDSTX table entries stay unknown.
 * The 508 `mxcsr-class` forms need a document or a processor that rustbox does not have ([evidence limits](#evidence-limits-of-the-unknowns)): Intel's AVX10.3 and auxiliary conversion specifications, the Xeon Phi and Knights Corner references, and AMD's APM Vol. 4. None of these forms runs on the Core Ultra 7 265.
-* `Mxcsr` has no FTZ field, and `MXCSR_UE` stands for FTZ. VCVTPS2PH ignores FTZ, which the documentation states. An explicit `ftz` would change `Mxcsr` and the C record of `va_x86_mxcsr_query`.
 
 ## Scope
 

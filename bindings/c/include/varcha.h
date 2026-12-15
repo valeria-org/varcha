@@ -662,16 +662,17 @@ typedef struct {
 } va_x86_effect_audit;
 int32_t va_x86_audit(const va_instruction *view,va_x86_effect_audit *out);
 /* MXCSR uses of an SSE, AVX or AVX-512 floating-point form on successful
-   execution. rounding means RC selects the rounding and daz that DAZ
-   applies to the inputs. exceptions holds the VA_X86_MXCSR_* flags the
-   operation can set, each read from its mask bit. UE implies that FTZ
-   applies. image is a va_x86_access for a transfer of the whole register,
-   or zero. VA_UNSUPPORTED means no MXCSR use or an unclassified form. */
+   execution. rounding means RC selects the rounding, daz that DAZ applies
+   to the inputs and ftz that FTZ applies to tiny results, also under SAE.
+   VCVTPS2PH can underflow but ignores FTZ. exceptions holds the
+   VA_X86_MXCSR_* flags the operation can set, each read from its mask bit.
+   image is a va_x86_access for a transfer of the whole register, or zero.
+   VA_UNSUPPORTED means no MXCSR use or an unclassified form. */
 enum va_x86_mxcsr_exception {
  VA_X86_MXCSR_IE=1, VA_X86_MXCSR_DE=2, VA_X86_MXCSR_ZE=4, VA_X86_MXCSR_OE=8,
  VA_X86_MXCSR_UE=16, VA_X86_MXCSR_PE=32
 };
-typedef struct { uint8_t rounding,daz,exceptions,image; } va_x86_mxcsr;
+typedef struct { uint8_t rounding,daz,ftz,exceptions,image; } va_x86_mxcsr;
 int32_t va_x86_mxcsr_query(const va_instruction *view,va_x86_mxcsr *out);
 /* Uses of the x87 control word, of the tag word beyond the tag of a pushed
    or popped register, and of the exception status. Each is a va_x86_access

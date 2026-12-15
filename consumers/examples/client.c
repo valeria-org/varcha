@@ -552,7 +552,7 @@ static int check_x86_queries(void) {
         CHECK(audit.mxcsr.kind==VA_X86_COVERAGE_KNOWN && audit.mxcsr.detail==VA_X86_SOURCE_MXCSR &&
               audit.registers.detail==VA_X86_SOURCE_USAGE && audit.x87.kind==VA_X86_COVERAGE_NONE &&
               !audit.x87.detail);
-        CHECK(!va_x86_mxcsr_query(&i,&m) && m.rounding && m.daz && !m.image &&
+        CHECK(!va_x86_mxcsr_query(&i,&m) && m.rounding && m.daz && m.ftz && !m.image &&
               m.exceptions==(VA_X86_MXCSR_IE|VA_X86_MXCSR_DE|VA_X86_MXCSR_OE|VA_X86_MXCSR_UE|VA_X86_MXCSR_PE));
         CHECK(va_x87_state_query(&i,&s)==VA_UNSUPPORTED);
         memset(&at,0,sizeof(at));

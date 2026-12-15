@@ -593,7 +593,7 @@ class X86EffectAudit(C.Structure):
 
 
 class X86Mxcsr(C.Structure):
-    _fields_ = [("rounding", U8), ("daz", U8), ("exceptions", U8), ("image", U8)]
+    _fields_ = [("rounding", U8), ("daz", U8), ("ftz", U8), ("exceptions", U8), ("image", U8)]
 
 
 class X87State(C.Structure):

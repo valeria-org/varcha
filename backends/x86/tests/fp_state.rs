@@ -16,10 +16,11 @@ const ARITH: u8 = MXCSR_IE | MXCSR_DE | MXCSR_OE | MXCSR_UE | MXCSR_PE;
 
 #[test]
 fn simd_floating_point_classes() {
-    let op = |rounding, exceptions| {
+    let op = |rounding, exceptions: u8| {
         Some(Mxcsr {
             rounding,
             daz: true,
+            ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
         })
@@ -53,10 +54,11 @@ fn simd_floating_point_classes() {
 
 #[test]
 fn conversions() {
-    let cvt = |rounding, daz, exceptions| {
+    let cvt = |rounding, daz, exceptions: u8| {
         Some(Mxcsr {
             rounding,
             daz,
+            ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
         })
@@ -87,10 +89,17 @@ fn conversions() {
 #[test]
 fn embedded_rounding_suppresses_exceptions() {
     // VADDPS zmm0, zmm0, zmm1 with {rz-sae}, then plain.
+    // Both keep DAZ and FTZ.
     let rz = m(&[0x62, 0xf1, 0x7c, 0x78, 0x58, 0xc1]).unwrap();
-    assert_eq!((rz.rounding, rz.exceptions), (false, 0));
+    assert_eq!(
+        (rz.rounding, rz.daz, rz.ftz, rz.exceptions),
+        (false, true, true, 0)
+    );
     let plain = m(&[0x62, 0xf1, 0x7c, 0x48, 0x58, 0xc1]).unwrap();
-    assert_eq!((plain.rounding, plain.exceptions), (true, ARITH));
+    assert_eq!(
+        (plain.rounding, plain.ftz, plain.exceptions),
+        (true, true, ARITH)
+    );
     // VCVTSI2SS from RAX with {rz-sae} consults nothing in MXCSR.
     assert_eq!(m(&[0x62, 0xf1, 0xfe, 0x78, 0x2a, 0xc0]), None);
     assert!(m(&[0x62, 0xf1, 0xfe, 0x08, 0x2a, 0xc0]).is_some());
@@ -164,6 +173,7 @@ fn classes_from_independent_references() {
     let truncating = Some(Mxcsr {
         rounding: false,
         daz: true,
+        ftz: false,
         exceptions: MXCSR_IE | MXCSR_PE,
         image: None,
     });
@@ -189,6 +199,7 @@ fn classes_from_independent_references() {
         Some(Mxcsr {
             rounding,
             daz: true,
+            ftz: false,
             exceptions: MXCSR_IE | MXCSR_PE,
             image: None,
         })
@@ -214,10 +225,11 @@ fn classes_from_independent_references() {
 
 #[test]
 fn classes_from_bddisasm() {
-    let cvt = |rounding, daz, exceptions| {
+    let cvt = |rounding, daz, exceptions: u8| {
         Some(Mxcsr {
             rounding,
             daz,
+            ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
         })
@@ -338,17 +350,14 @@ const MEASURED: [Measured; 49] = {
 fn measured_mxcsr() {
     for (name, bytes, exceptions, rounding, daz, ftz) in MEASURED {
         let i = witness(name, bytes);
-        let expected = (exceptions != 0 || rounding || daz).then_some(Mxcsr {
+        let expected = (exceptions != 0 || rounding || daz || ftz).then_some(Mxcsr {
             rounding,
             daz,
+            ftz,
             exceptions,
             image: None,
         });
         assert_eq!(mxcsr(&i), expected, "{name} {bytes:02x?}");
-        // FTZ applies exactly where UE can be set, except that VCVTPS2PH
-        // ignores FTZ (EFFECTS.md).
-        let ue = exceptions & MXCSR_UE != 0;
-        assert_eq!(ftz, ue && name != "vcvtps2ph", "{name} {bytes:02x?}");
     }
 }
 

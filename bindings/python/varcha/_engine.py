@@ -1210,12 +1210,14 @@ class X86MxcsrFlag(IntFlag):
 class X86Mxcsr:
     """MXCSR uses of one SSE, AVX or AVX-512 floating-point form.
 
-    rounding means RC selects the rounding and daz that DAZ applies to the
-    inputs. UE in exceptions implies that FTZ applies. image is the access
-    of a whole-register transfer such as LDMXCSR or FXSAVE.
+    rounding means RC selects the rounding, daz that DAZ applies to the
+    inputs and ftz that FTZ applies to tiny results, also under SAE.
+    VCVTPS2PH can underflow but ignores FTZ. image is the access of a
+    whole-register transfer such as LDMXCSR or FXSAVE.
     """
     rounding: bool
     daz: bool
+    ftz: bool
     exceptions: X86MxcsrFlag
     image: X86Access | None
 
@@ -4404,7 +4406,7 @@ class Instruction:
         out = abi.X86Mxcsr()
         if not self._arm_query("va_x86_mxcsr_query", out):
             return None
-        return X86Mxcsr(bool(out.rounding), bool(out.daz), X86MxcsrFlag(out.exceptions),
+        return X86Mxcsr(bool(out.rounding), bool(out.daz), bool(out.ftz), X86MxcsrFlag(out.exceptions),
                         X86Access(out.image) if out.image else None)
 
     def x87_state(self) -> X87State | None:
