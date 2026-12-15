@@ -71,7 +71,10 @@ const fn head(e: Entry, bytes: u8, wide: usize) -> u8 {
 /// opcode below 200h or its group member. 90 with REX.B and 8D with a
 /// register operand go to the general reader there. 0F 1F, the NOP group,
 /// goes there where the profile forces reserved NOPs, which the length scan
-/// does not read with this table. One cache line per opcode.
+/// does not read with this table. One cache line per opcode. The x87
+/// escapes, whose cache entries are misses, have the length of a ModRM
+/// head where their group is valid for every ModRM.rm, as their heads
+/// (`x87_record`) measure them, and WAIT its byte.
 const HEADS: &[u8; 32768] = &{
     let mut t = [0; 32768];
     let mut raw = 0;
@@ -105,6 +108,36 @@ const HEADS: &[u8; 32768] = &{
     let mut i = 0;
     while i < 64 {
         assert!(t[0x66 << 6 | i] == 0);
+        i += 1;
+    }
+    let mut op = 0xd8;
+    while op < 0xe0 {
+        assert!(CACHE[op].key == 0 && CACHE[op].layout.is_none());
+        let mut i = 0;
+        while i < 64 {
+            let top = i & 31;
+            // ModRM.reg, and the register forms' groups above 7.
+            let g = (top & 7) as u8 | if top >= 24 { 8 } else { 0 };
+            let size = x87::size(32, op as u16, g, false);
+            let mut valid = true;
+            let mut rm = 0;
+            while rm < 8 {
+                valid &=
+                    x87::form(op as u16, g, size, rm).is_ok() && !x87::historical(op as u16, g, rm);
+                rm += 1;
+            }
+            if valid {
+                t[op << 6 | i] = 1 | MODRM | PLAIN;
+            }
+            i += 1;
+        }
+        op += 1;
+    }
+    // WAIT, whose cache entry is a miss too: one byte.
+    assert!(CACHE[0x9b].key == 0 && CACHE[0x9b].layout.is_none());
+    let mut i = 0;
+    while i < 64 {
+        t[0x9b << 6 | i] = 1 | PLAIN;
         i += 1;
     }
     t
@@ -519,6 +552,25 @@ mod tests {
         Some(plain_len(w)).filter(|&len| len != 0)
     }
 
+    /// The table's length against `recognize`, or for an x87 escape,
+    /// which `recognize` leaves to the general reader, against its head
+    /// (`x87_record`): the table measures the groups valid for every
+    /// ModRM.rm and leaves the others to the summary reader.
+    fn check(w: &[u8; 16]) -> bool {
+        let at = usize::from(w[0] & 0xf0 == 0x40);
+        if w[at] == 0x9b {
+            // WAIT, which the general reader reads.
+            let general = crate::decode(crate::DEFAULT, w, 0, Default::default(), true);
+            return table(w) == general.ok().map(|(i, _)| i.bytes.len());
+        }
+        if w[at] & 0xf8 != 0xd8 {
+            return table(w) == reference(w);
+        }
+        let head = super::x87_record(&crate::DEFAULT, w, |_, _, _, len| len);
+        assert!(head.is_some() || table(w).is_none(), "{w:02x?}");
+        table(w).is_none() || table(w) == head
+    }
+
     // The table reproduces `recognize` for every opcode, prefix pattern,
     // ModRM byte and the SIB bases that decide a displacement.
     #[test]
@@ -550,7 +602,7 @@ mod tests {
                         w[at] = raw as u8;
                         w[at + 1] = mr;
                         w[at + 2] = sib;
-                        assert_eq!(table(&w), reference(&w), "{w:02x?}");
+                        assert!(check(&w), "{w:02x?}");
                         checked += 1;
                     }
                 }
@@ -574,7 +626,7 @@ mod tests {
             if x & 3 == 0 {
                 w[0] = 0x40 | (w[0] & 15);
             }
-            assert_eq!(table(&w), reference(&w), "{w:02x?}");
+            assert!(check(&w), "{w:02x?}");
         }
     }
 }

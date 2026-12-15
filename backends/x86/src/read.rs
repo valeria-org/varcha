@@ -1126,6 +1126,9 @@ fn extended_fields(
     ip: u64,
     final_input: bool,
 ) -> Result<(Instruction<'_>, Fields)> {
+    if let Some(head) = compact::apart(&profile, bytes) {
+        return compact::expand_plain(&profile, bytes, ip, head);
+    }
     if let Some(head) = compact::special(&profile, bytes, final_input)? {
         return compact::expand_plain(&profile, bytes, ip, head);
     }
@@ -1763,6 +1766,9 @@ fn extended(
     state: State,
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
+    if let Some(head) = compact::apart(&profile, bytes) {
+        return compact::expand_state(&profile, bytes, ip, head, state);
+    }
     if let Some(head) = compact::special(&profile, bytes, final_input)? {
         return compact::expand_state(&profile, bytes, ip, head, state);
     }

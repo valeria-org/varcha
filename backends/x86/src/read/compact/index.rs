@@ -664,6 +664,28 @@ pub(in crate::read) fn plain_record<T>(
     recognize_full(p, w, finish)
 }
 
+/// An x87 head in a complete long-mode window without an operand-size
+/// override, which the plain heads leave to their callers, with the REX
+/// byte or zero, the ModRM byte and the length, as `plain_record` gives
+/// them. The cache entries of the escapes are misses.
+#[inline(always)]
+pub(in crate::read) fn x87_record<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Option<T> {
+    debug_assert_eq!(p.mode, 64);
+    let is_rex = w[0] & 0xf0 == 0x40;
+    let at = usize::from(is_rex);
+    if w[at] & 0xf8 != 0xd8 || p.extensions_1 & KNC != 0 {
+        return None;
+    }
+    let rex = if is_rex { w[0] } else { 0 };
+    let x = u64::from_le_bytes(*w[at..].first_chunk().unwrap());
+    let (h, len) = legacy::x87_long(p, w, rex, at, x)?;
+    Some(finish(h, rex, (x >> 8) as u8, len))
+}
+
 /// The length of a plain head of one opcode byte without REX.W, from the
 /// opcode and the byte after it: the opcode, its ModRM with any SIB and
 /// displacement, and its immediate and relative bytes, as `recognize`

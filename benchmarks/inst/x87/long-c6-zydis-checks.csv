@@ -1,0 +1,6 @@
+stream,bits,bytes,instructions,aliases,control_flow,hidden_operands,mask_slots,lock,nop_extra,fxch_top,movsq_pair,targets,lea_width,rip_eip,addresses,registers,immediates,sib,modrm,varcha_sum,zydis_sum
+floating64,64,779,260,22,33,365,0,0,10,7,0,27,0,0,98,210,22,71,211,2442128951,119114
+compiler16,16,691,197,9,25,171,0,0,0,0,0,21,0,0,70,197,25,9,120,12588734,112538
+floating16,16,728,232,11,18,286,0,0,0,1,0,12,0,0,101,208,4,26,159,1629033621,102315
+compiler32,32,512,258,9,25,171,0,0,0,0,0,21,0,0,60,187,25,9,110,13922814,145304
+floating32,32,514,272,11,18,286,0,0,0,1,0,12,0,0,78,185,4,26,136,1629660741,140237
