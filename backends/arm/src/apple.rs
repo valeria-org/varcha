@@ -181,6 +181,14 @@ impl AmxOp {
         FORMS[self as usize].1
     }
 
+    /// The operation with a case-insensitive vendor mnemonic, or None.
+    pub fn named(name: &str) -> Option<Self> {
+        FORMS
+            .iter()
+            .find(|(_, n)| n.eq_ignore_ascii_case(name))
+            .map(|&(op, _)| op)
+    }
+
     /// Whether the form carries an X register operand. False only for Set and Clr.
     pub const fn has_register(self) -> bool {
         !matches!(self, Set | Clr)

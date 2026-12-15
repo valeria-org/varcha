@@ -149,6 +149,57 @@ for the page form and 9, 11 or 13 for the wide form. Use
 The [binding guide](../../bindings/README.md#a64-branch-veneers) covers
 the hosted clients.
 
+## Literal loads beyond 1 MiB
+
+A literal LDR, LDRSW or PRFM has a signed 19-bit word offset, so its datum
+must lie within 1 MiB of the load. Beyond that, layout replaces the load with
+ADRP of the datum's 4 KiB page and the unsigned-offset load of the same kind,
+whose offset is the low twelve address bits. When those bits are not a
+multiple of the datum size, ADD applies them and the load uses offset zero.
+The datum must still be word aligned, as for the literal form, and its page
+within 4 GiB of the ADRP's page. Otherwise layout reports `Alignment` or
+`Range`.
+
+| Load | Policies | Base | `Mapping.expansion` |
+| --- | --- | --- | --- |
+| LDR to W or X, LDRSW, except to WZR or XZR | `Direct`, `Indirect`, `RelaxDirect`, `RelaxIndirect` and the four A64 veneer policies | The destination's X register | `A64LiteralPage` (11) |
+| LDR to S, D or Q, PRFM, or a zero register | `A64VeneerIp0` and `A64BtiIp0`, or `A64VeneerIp1` and `A64BtiIp1` | X16 or X17 | `A64LiteralIp0` (12) or `A64LiteralIp1` (13) |
+
+A load into a general-purpose register writes only its destination, as the
+literal form does, and reads the same datum. The scratch forms also write X16
+or X17. `Exact`, `Widen` and `Relax` keep the literal form and report
+`Range`. Relocation keeps the datum address of a moved literal load, so code
+moved more than 1 MiB away from its literal pool expands the same way. The
+strict BTI policies add no requirement here, because no indirect branch is
+involved.
+
+Each instruction receives one Part. ADRP and the first low field, the load's
+offset or the ADD immediate, each receive an Instruction fixup with the datum
+address and its label. Their bases are the page of ADRP and the page of the
+datum, as for a [page association](PAGE_PAIRS.md). A final load at offset zero
+has no address field. `layout_record_count` therefore gives four records for
+two instructions and five for three.
+
+[The literal tests](../../crates/disasm/tests/a64_literals.rs) cover all eight
+literal cases (seven forms, PRFM with two hints) under six policies, both
+directions, both page reach limits, data aligned only to four bytes, a zero
+register destination, record counts and relocation. The opt-in comparison
+lays out 114 expansions: the three general-purpose loads under `Direct`,
+`A64VeneerIp0` and `A64VeneerIp1`, and the other five under the two veneer
+policies, each at six addresses in both directions, up to 2 GiB and 4 GiB
+away, with and without a size-aligned datum. LLVM MC 21.1.8 assembled the
+same sequences with numeric page and offset operands. LLD 21.1.8 linked
+`adrp` with `:lo12:` loads or `add` to the same symbol without relaxation,
+through `R_AARCH64_ADR_PREL_PG_HI21`, the `LDST*_ABS_LO12_NC` relocations and
+`R_AARCH64_ADD_ABS_LO12_NC`. All 114 matched byte for byte, on rustbox on
+15 December 2026. LLD itself never expands a literal load: it reports a
+`R_AARCH64_LD_PREL_LO19` overflow.
+
+```sh
+cargo test --frozen -p varcha --all-features --test a64_literals
+VARCHA_LLD=$(command -v ld.lld) cargo test --frozen -p varcha --all-features --test a64_literals -- --ignored
+```
+
 ## Independent tests
 
 [The transfer tests](../../crates/disasm/tests/a64_veneer.rs) exercise

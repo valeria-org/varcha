@@ -3,9 +3,11 @@
 //! Each element follows the same Arm operation as the scalar or Advanced
 //! SIMD instruction of that name, so the masks mirror [simd::fp_controls].
 //! Lanes and predication change which elements run, not which exceptions
-//! are possible. Forms whose element semantics differ, such as BF16
-//! arithmetic without widening, FLOGB and the widening BF16 outer products,
-//! are not classified.
+//! are possible. BF16 arithmetic without widening uses the FP32 exponent
+//! range, so FPCR.FZ flushes its inputs with an Input Denormal exception.
+//! SME instructions that write ZA generate no floating-point exception and
+//! leave the FPSR cumulative flags unchanged. BFSCALE, BF16 to FP8
+//! narrowing and BFMMLA without widening are not classified.
 use super::*;
 use crate::simd::{
     FpControls, fpmr,
@@ -110,6 +112,14 @@ pub(crate) fn classify(name: &str, dst: u16, src: u16) -> Option<(FpcrRead, u8, 
         }
         // BF16 narrowing rounds like an FP32 operation.
         "bfcvt" | "bfcvtnt" | "bfcvtn" if dst == 16 && src == 32 => rounded(32),
+        // BF16 elements have the FP32 exponent range, so FPCR.FZ flushes
+        // their subnormal inputs with IDC. The outer products target ZA.
+        "bfadd" | "bfsub" | "bfmul" | "bfmla" | "bfmls" if dst == 16 && src == 16 => rounded(32),
+        "bfmopa" | "bfmops" | "bfmop4a" | "bfmop4s" | "bftmopa" if src == 16 => rounded(32),
+        "bfmax" | "bfmin" if dst == 16 => input(32),
+        "bfmaxnm" | "bfminnm" | "bfclamp" if dst == 16 => input(32) | UFC | IXC,
+        // FPLogB raises Invalid Operation for a NaN, infinity or zero.
+        "flogb" => input(e),
         // Widening BF16 dot products consult FPCR.EBF and report no exception.
         "bfdot" | "bfvdot" | "bfmmla" if dst == 32 => 0,
         "bfmlal" | "bfmlalb" | "bfmlalt" | "bfmlsl" | "bfmlslb" | "bfmlslt" if dst == 32 => {
@@ -159,7 +169,7 @@ pub fn fp_controls(i: &Instruction<'_>) -> Option<FpControls> {
 }
 
 /// FP controls of an SME floating-point form. A ZA destination uses the
-/// accumulator element width.
+/// accumulator element width and reports no FPSR exception.
 pub(crate) fn sme_controls(i: &Instruction<'_>, info: &sme::Info) -> Option<FpControls> {
     if !floating(i.mnemonic) {
         return None;
@@ -171,6 +181,9 @@ pub(crate) fn sme_controls(i: &Instruction<'_>, info: &sme::Info) -> Option<FpCo
         first
     };
     let (fpcr_read, flags, fpmr_read) = classify(i.mnemonic, dst, src)?;
+    // Arm's ZA-targeting operations process no floating-point exception
+    // and use the default NaN.
+    let flags = if info.za_written != 0 { 0 } else { flags };
     Some(FpControls {
         options: info.options,
         extensions: info.extensions,
