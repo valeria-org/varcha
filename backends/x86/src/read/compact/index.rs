@@ -794,8 +794,10 @@ pub(in crate::read) fn x87_record<T>(
 /// the only head whose length REX.W changes. By the two bytes as a
 /// little-endian word, so that the length is one read from the bytes the
 /// REX test chooses, rather than a read of the entry, then its tail and the
-/// ModRM table.
-const SHORT_LENGTHS: &[u8; 65536] = &{
+/// ModRM table. A `static` rather than a constant, unlike the smaller
+/// tables here: a constant was copied into each crate whose code inlines
+/// the head, 64 KB each time.
+static SHORT_LENGTHS: [u8; 65536] = {
     let mut t = [0; 65536];
     let mut op = 0;
     while op < 256 {
