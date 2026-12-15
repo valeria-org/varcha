@@ -25,9 +25,9 @@ The gate asks for at most 48 bytes for x86 and 40 for A64, with 32–40 as the a
 | `Operand` | 32 |
 | `Effects` | 32 |
 | `Statement` | 320 |
-| `Mapping` | 80 |
+| `Mapping` | 104 |
 
-`x86::Inst` and `arm::Inst` own their data. `x86::CompactInstruction`, `arm::CompactInstruction` and `NativeView` borrow the input and the decoder. `Instruction` is the expanded interchange record and `Statement` is a layout slot.
+`x86::Inst` and `arm::Inst` own their data. `x86::CompactInstruction`, `arm::CompactInstruction` and `NativeView` borrow the input and the decoder. `Instruction` is the expanded interchange record and `Statement` is a layout slot. `Mapping` grew from 80 to 104 bytes in the fifth C4 round (14 December 2026), when it gained the 28-byte `Scratch` storage in which layout keeps each instruction's encoding; the other sizes do not depend on the host.
 
 ## Peak stack per call
 
