@@ -835,6 +835,9 @@ const LEADS: &[u8; 256] = &{
     t[0x62] = VECTOR;
     t[0xc4] = VECTOR;
     t[0xc5] = VECTOR;
+    // A lead 66 leaves with them: its entry is a miss, and the vector and
+    // operand-size heads after the plain head read it.
+    t[0x66] = VECTOR;
     t
 };
 /// A VEX or EVEX lead in `LEADS`. Its cache entry is a miss, so that a
