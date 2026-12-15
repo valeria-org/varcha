@@ -743,7 +743,7 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
         return Ok(None);
     }
     if FULL {
-        return recognize_full(p, w.bytes(), |h, rex, mr, _| finish(h, rex, mr));
+        return recognize_full::<_, false>(p, w.bytes(), |h, rex, mr, _| finish(h, rex, mr));
     }
     recognize::<_, FULL, false>(p, w, finish)
 }
@@ -761,7 +761,7 @@ pub(in crate::read) fn plain_record<T>(
     if p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
-    recognize_full(p, w, finish)
+    recognize_full::<_, true>(p, w, finish)
 }
 
 /// A plain head with a lead 66 in a complete long-mode window, as
@@ -895,6 +895,42 @@ const LEADS: &[u8; 256] = &{
 /// plain head never takes it for a REX byte.
 const VECTOR: u8 = 0x80;
 
+/// By the opcode byte after a lead 66 and an optional REX byte: nonzero
+/// where every head of the byte, each member of a group, reads with the
+/// override as `recognize` reads it, at the length it has without the
+/// override, so that `SHORT_LENGTHS` measures it: a plain head of the next
+/// instruction (`Flow::Next`) whose tail the override leaves. The escape,
+/// misses and branches are zero, and so are opcodes with an immediate of
+/// the operand size, whose tail the override shortens.
+const OPSIZE_HEADS: &[u8; 256] = &{
+    let mut t = [0; 256];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[op];
+        let (base, count) = if first.layout.is_some() {
+            (op, 1)
+        } else if first.key as usize > WIDE_NOP {
+            (first.key as usize, GROUP)
+        } else {
+            (0, 0)
+        };
+        let mut ok = count != 0 && op != 0x0f;
+        let mut g = 0;
+        while g < count {
+            let e = CACHE[base + g];
+            if e.layout.is_some()
+                && (!matches!(e.flow, Flow::Next) || e.widths[2].tail() != e.widths[0].tail())
+            {
+                ok = false;
+            }
+            g += 1;
+        }
+        t[op] = ok as u8;
+        op += 1;
+    }
+    t
+};
+
 /// `recognize` without an operand-size override in a complete window,
 /// which no field can be missing from. The opcode and the bytes after it
 /// are chosen by the REX test between the window's first word and the
@@ -903,8 +939,14 @@ const VECTOR: u8 = 0x80;
 /// is shorter than a dependent read. A head of one opcode byte takes its
 /// length from one read by the two bytes the test chooses; the escape
 /// stays a branch to a separate path, off the chain where it predicts.
+///
+/// `OPSIZE`, for the record cursor, also reads two kinds of heads that its
+/// callers would otherwise leave to the out-of-line readers, behind the
+/// lead table's exit that the plain path already takes: a lead 66 before a
+/// plain head that `OPSIZE_HEADS` admits, which joins the heads without it
+/// before the reads by the opcode, and alignment padding with 66.
 #[inline(always)]
-fn recognize_full<T>(
+fn recognize_full<T, const OPSIZE: bool>(
     p: &Profile,
     w: &[u8; 16],
     finish: impl FnOnce(Head, u8, u8, usize) -> T,
@@ -916,22 +958,58 @@ fn recognize_full<T>(
     // them from the words, which kept them across the vector readers.
     let b0 = w[0];
     let rex = LEADS[usize::from(b0)];
-    if rex & VECTOR != 0 {
-        return Ok(None);
-    }
-    let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
-    let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
-    let is_rex = b0 & 0xf0 == 0x40;
-    let x = core::hint::select_unpredictable(is_rex, w1, w0);
-    // REX.W by a compare of the first byte rather than from the table
-    // entry, whose read would come before the width's on the length's chain.
-    let wide = b0 & 0xf8 == 0x48;
-    let at = usize::from(is_rex);
-    if x as u8 == 0x0f {
-        // Off the plain heads' path, so that the compiler keeps the branch.
-        core::hint::cold_path();
-        return escaped(p, w, rex, usize::from(wide), at + 1, x >> 8, finish);
-    }
+    let (x, at, rex, variant, wide) = 'plain: {
+        if rex & VECTOR != 0 {
+            if OPSIZE && b0 == 0x66 {
+                // A lead 66 before an optional REX byte and an opcode byte
+                // whose heads the override leaves as long: the values
+                // below, one byte on, with the operand size's widths. The
+                // two paths meet before the reads by the opcode, with four
+                // values; as a separate head with its own record fill, the
+                // cursor's loop spilled the plain heads' length and window.
+                core::hint::cold_path();
+                let b1 = w[1];
+                let is_rex = b1 & 0xf0 == 0x40;
+                let rex = if is_rex { b1 } else { 0 };
+                let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
+                let w2 = u64::from_le_bytes(*w[2..].first_chunk().unwrap());
+                let x = core::hint::select_unpredictable(is_rex, w2, w1);
+                if OPSIZE_HEADS[usize::from(x as u8)] == 0 {
+                    // Alignment padding, 66 bytes and 2E before 0F 1F /0.
+                    // Other heads, the SSE records with a lead 66 among
+                    // them, leave at once for the vector heads.
+                    if (matches!(b1, 0x66 | 0x2e) || x as u16 == 0x1f0f)
+                        && let Some((h, rex, mr)) = alignment_full(p, w)
+                    {
+                        return Ok(Some(finish(h, rex, mr, usize::from(h.len))));
+                    }
+                    return Ok(None);
+                }
+                let variant = if b1 & 0xf8 == 0x48 { 1 } else { 2 };
+                break 'plain (x, 1 + usize::from(is_rex), rex, variant, variant == 1);
+            }
+            return Ok(None);
+        }
+        let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
+        let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
+        let is_rex = b0 & 0xf0 == 0x40;
+        let x = core::hint::select_unpredictable(is_rex, w1, w0);
+        // REX.W by a compare of the first byte rather than from the table
+        // entry, whose read would come before the width's on the length's
+        // chain.
+        let wide = b0 & 0xf8 == 0x48;
+        let at = usize::from(is_rex);
+        if x as u8 == 0x0f {
+            // Off the plain heads' path, so that the compiler keeps the
+            // branch.
+            core::hint::cold_path();
+            return escaped(p, w, rex, usize::from(wide), at + 1, x >> 8, finish);
+        }
+        (x, at, rex, usize::from(wide), wide)
+    };
+    // With a lead 66, REX.W from the width's variant, so that the paths
+    // meet with one value fewer.
+    let wide = if OPSIZE { variant == 1 } else { wide };
     // The opcode in the low byte, then ModRM.
     let raw = usize::from(x as u8);
     let mr = (x >> 8) as u8;
@@ -959,7 +1037,7 @@ fn recognize_full<T>(
     if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
         return Ok(None);
     }
-    let width = e.widths[usize::from(wide)];
+    let width = e.widths[if OPSIZE { variant } else { usize::from(wide) }];
     let mut full = at + short;
     // A SIB without a base and its disp32, and the imm64 of a MOV with
     // REX.W, apart from the table, behind a branch that keeps the next
@@ -1225,7 +1303,7 @@ fn full_heads_match_recognize() {
                                     "{w:02x?}"
                                 );
                             }
-                            let got = recognize_full(&p, &w, |h, rex, mr, len| {
+                            let got = recognize_full::<_, false>(&p, &w, |h, rex, mr, len| {
                                 assert_eq!(len, usize::from(h.len));
                                 key(h, rex, mr)
                             });
@@ -1238,6 +1316,99 @@ fn full_heads_match_recognize() {
         }
     }
     assert_eq!(checked, 3 * 8 * 2 * 256 * 256 * 3);
+}
+
+// The record cursor's head reads what `recognize` reads with the
+// override after a lead 66, for every opcode and ModRM byte after the lead
+// and each kind of REX byte, or leaves the head where the table of opcodes
+// after the lead has no entry; alignment padding as `alignment_full` reads
+// it; and without the lead the plain head.
+#[cfg(test)]
+#[test]
+fn cursor_heads_match_recognize() {
+    let profiles = [
+        DEFAULT,
+        DEFAULT.with_extensions_1(FORCE_RESERVED_NOP),
+        DEFAULT.with_options(NO_CMOV),
+        DEFAULT.with_options(NO_X87),
+    ];
+    let leads: [&[u8]; 14] = [
+        &[],
+        &[0x41],
+        &[0x48],
+        &[0x66],
+        &[0x66, 0x40],
+        &[0x66, 0x41],
+        &[0x66, 0x44],
+        &[0x66, 0x48],
+        &[0x66, 0x4f],
+        &[0x66, 0x66],
+        &[0x66, 0x0f],
+        &[0x66, 0x2e, 0x0f],
+        &[0x66, 0x66, 0x2e, 0x0f],
+        &[0x66, 0x41, 0x0f],
+    ];
+    let key = |h: Head, rex: u8, mr: u8| {
+        (
+            h.code,
+            h.len,
+            h.offset,
+            h.flow,
+            h.layout,
+            h.modifiers,
+            rex,
+            mr,
+        )
+    };
+    let (mut taken, mut left, mut padding) = (0, 0, 0);
+    for p in profiles {
+        for lead in leads {
+            for op in 0..=255u8 {
+                for mr in 0..=255u8 {
+                    for sib in [0x00, 0x25, 0xe5] {
+                        let mut w = [0x90; 16];
+                        w[..lead.len()].copy_from_slice(lead);
+                        let n = lead.len();
+                        w[n] = op;
+                        w[n + 1] = mr;
+                        w[n + 2] = sib;
+                        w[n + 3] = 0x7f;
+                        let got = recognize_full::<_, true>(&p, &w, |h, rex, mr, len| {
+                            assert_eq!(len, usize::from(h.len));
+                            key(h, rex, mr)
+                        })
+                        .unwrap();
+                        if w[0] != 0x66 {
+                            let plain =
+                                recognize_full::<_, false>(&p, &w, |h, rex, mr, _| key(h, rex, mr))
+                                    .unwrap();
+                            assert!(got == plain, "{w:02x?}");
+                            continue;
+                        }
+                        let want =
+                            recognize::<_, true, true>(&p, Window::full(&w, true), key).unwrap();
+                        let at = 1 + usize::from(w[1] & 0xf0 == 0x40);
+                        if want.is_some() && OPSIZE_HEADS[usize::from(w[at])] != 0 {
+                            assert!(got == want, "{w:02x?}");
+                            taken += 1;
+                        } else if want.is_some() {
+                            assert!(got.is_none(), "{w:02x?}");
+                            left += 1;
+                        } else {
+                            let aligned =
+                                alignment_full(&p, &w).map(|(h, rex, mr)| key(h, rex, mr));
+                            assert!(got == aligned, "{w:02x?}");
+                            padding += usize::from(aligned.is_some());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        taken > 1_000_000 && left > 100_000 && padding > 500,
+        "{taken} {left} {padding}"
+    );
 }
 
 // The lockable bits name the same forms as the recipes, for every key the

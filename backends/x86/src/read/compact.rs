@@ -217,16 +217,20 @@ impl CompactDecoder {
     }
 
     // Records outside the plain and vector heads, which `decode_inst_len`
-    // reads in its own frame. A plain head with a lead 66 in a complete
-    // long-mode window, the most frequent of them, is read here in a small
-    // frame; the others in `other_inst_rest`.
+    // reads in its own frame. In a complete long-mode window, a plain head
+    // with a lead 66 that the cursor's head leaves, alignment padding and
+    // the x87 heads apart (FLDZ and the like) are read here in a small
+    // frame with one record fill; the others in `other_inst_rest`. In the
+    // cursor's head the x87 heads cost the loops whose mode is a runtime
+    // value.
     #[inline(never)]
     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
         if p.mode == 64
             && let Some(w) = bytes.first_chunk()
-            && w[0] == 0x66
-            && let Some((h, rex, mr)) = if matches!(w[1], 0x66 | 0x2e | 0x0f) {
+            && let Some((h, rex, mr)) = if w[0] != 0x66 {
+                index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
+            } else if matches!(w[1], 0x66 | 0x2e | 0x0f) {
                 index::alignment_full(p, w)
             } else {
                 index::opsize_full(p, w)
@@ -247,14 +251,6 @@ impl CompactDecoder {
             && let Some(h) = index::legacy::wait(p)
         {
             return Ok(h.inst(p, bytes, ip));
-        }
-        // Long-mode x87 heads, which the cursor's inline heads leave: a head
-        // there measured the long-mode records 3 to 5% slower.
-        if p.mode == 64
-            && let Some(w) = bytes.first_chunk()
-            && let Some((h, rex, mr)) = index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
-        {
-            return Ok(h.fill::<true>(p, w, ip, rex, mr));
         }
         if let Some(w) = bytes.first_chunk() {
             // Complete windows fill in place. A plain head with 66 has an
