@@ -110,6 +110,7 @@ pub unsafe extern "C" fn va_x86_audit(view: *const Instruction, out: *mut Effect
 pub struct Mxcsr {
     rounding: u8,
     daz: u8,
+    ftz: u8,
     exceptions: u8,
     image: u8,
 }
@@ -125,6 +126,7 @@ pub unsafe extern "C" fn va_x86_mxcsr_query(view: *const Instruction, out: *mut 
         out.write(Mxcsr {
             rounding: m.rounding.into(),
             daz: m.daz.into(),
+            ftz: m.ftz.into(),
             exceptions: m.exceptions,
             image: m.image.map_or(0, |a| a as u8),
         });

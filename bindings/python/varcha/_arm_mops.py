@@ -62,8 +62,8 @@ class ArmMopsRegisters:
 class ArmMopsForm:
     """A stage with its minimum option and extension masks."""
     name: str
-    option: int
-    extension: int
+    options: int
+    extensions: int
     code: int
     operation: ArmMopsOperation
     stage: ArmMopsStage
@@ -72,7 +72,7 @@ class ArmMopsForm:
 
     @classmethod
     def _copy(cls, raw: abi.ArmMopsForm) -> ArmMopsForm:
-        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.option, raw.extension,
+        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.options, raw.extensions,
                    raw.code, ArmMopsOperation(raw.operation), ArmMopsStage(raw.stage),
                    None if raw.read_access == 255 else ArmMopsAccess(raw.read_access),
                    ArmMopsAccess(raw.write_access))

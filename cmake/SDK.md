@@ -38,7 +38,7 @@ Initialize `va_profile.reserved` to zero. `va_profile.extensions` is the second 
 
 `va_arm_system64_at` and `va_arm_rcw_at` return typed A64 examples with the necessary option and extension masks. Use `va_extension_at` or the C++17 `extension_bit` helper to enable individual features. `va_arm_rcw_query` reports the effective memory ordering after accounting for a discarded result. The A64 operation catalog uses `va_arm_system_op_at` and `va_arm_system_op_make`.
 
-For A64 memory copy and set, `va_arm_mops_at` enumerates 132 editable stages. Use the form's `option` and `extension` fields in their respective profile words. The C client builds and moves a complete CPY triplet with `va_arm_mops_sequence` and `va_arm_mops_encode_group`. The C++17 client shows `arm_mops_group`, the incremental `arm_mops_stream` checker and SETGO tag effects. Keep all three stages together for relocation.
+For A64 memory copy and set, `va_arm_mops_at` enumerates 132 editable stages. Use the form's `options` and `extensions` fields in their respective profile words. The C client builds and moves a complete CPY triplet with `va_arm_mops_sequence` and `va_arm_mops_encode_group`. The C++17 client shows `arm_mops_group`, the incremental `arm_mops_stream` checker and SETGO tag effects. Keep all three stages together for relocation.
 
 Use `va_arm_mte_at` to enumerate 25 editable A64 memory tagging examples. Select a form with `va_arm_mte_select` and enable its `options` bit in the profile options for construction via `va_arm_mte_make`. The clients show how to use `va_arm_mte_memory` for signed byte offsets and `va_arm_mte_query` for separate data and tag footprints. `VA_ARM_MTE_DYNAMIC` indicates that a count requires a runtime block size.
 

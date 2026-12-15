@@ -171,7 +171,7 @@ class ProfileAbiTests(unittest.TestCase):
         item = next(Decoder(p, source))
         self.assertTrue(item.available)
         self.assertEqual(item.profile, p)
-        self.assertEqual(item.x86_padlock_info().extension, bit)
+        self.assertEqual(item.x86_padlock_info().extensions, bit)
         self.assertEqual(item.encode(), source)
         self.assertEqual(x86_select("xcryptctr", profile=p).encode(), source)
         self.assertFalse(decode(replace(p, extensions=0), source).available)

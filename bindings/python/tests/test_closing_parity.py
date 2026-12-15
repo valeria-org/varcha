@@ -62,11 +62,15 @@ class X86QueryTests(unittest.TestCase):
         self.assertEqual(audit.mxcsr, v.X86Coverage(v.X86CoverageKind.KNOWN, source=v.X86EffectSource.MXCSR))
         self.assertEqual(audit.get(v.X86EffectCategory.X87).kind, v.X86CoverageKind.NONE)
         m = addps.x86_mxcsr()
-        self.assertTrue(m.rounding and m.daz)
+        self.assertTrue(m.rounding and m.daz and m.ftz)
         self.assertIsNone(m.image)
         self.assertEqual(m.exceptions, v.X86MxcsrFlag.IE | v.X86MxcsrFlag.DE | v.X86MxcsrFlag.OE |
                          v.X86MxcsrFlag.UE | v.X86MxcsrFlag.PE)
         self.assertIsNone(addps.x87_state())
+        # VCVTPS2PH can underflow but ignores FTZ.
+        half = self.decode("c4e3791dc104").x86_mxcsr()
+        self.assertTrue(half.exceptions & v.X86MxcsrFlag.UE)
+        self.assertFalse(half.ftz)
         # STMXCSR reads and LDMXCSR writes the whole register.
         self.assertEqual(self.decode("0fae18").x86_mxcsr().image, v.X86Access.READ)
         self.assertEqual(self.decode("0fae10").x86_mxcsr().image, v.X86Access.WRITE)

@@ -527,7 +527,7 @@ enum va_x86_padlock_op {
 /* Register masks use bit n for GPR family n. Memory masks identify ES
    pointer registers. Check known_access before interpreting any mask. */
 typedef struct {
- uint64_t extension;
+ uint64_t extensions;
  uint8_t operation,repeat,address_bits,known_access;
  uint8_t gpr_read,gpr_written,memory_read,memory_written;
 } va_x86_padlock_info;
@@ -538,7 +538,7 @@ int32_t va_x86_padlock_query_for(const va_instruction *view,uint32_t model,va_x8
    The outputs are separate Varcha extension masks. */
 int32_t va_x86_padlock_features(uint32_t model,uint32_t edx,uint64_t *present,uint64_t *enabled);
 /* Only assigned 3DNow! selectors have this detail. FEMMS has no selector. */
-typedef struct { uint64_t extension; uint8_t selector,reserved; } va_x86_d3now_info;
+typedef struct { uint64_t extensions; uint8_t selector,reserved; } va_x86_d3now_info;
 int32_t va_x86_d3now_query(const va_instruction *view,va_x86_d3now_info *out);
 /* Implicit register accesses for covered legacy 0F 38 forms. Bit n means
    XMMn. Writes include conditional updates and clobbers. Reads the original
@@ -663,16 +663,17 @@ typedef struct {
 } va_x86_effect_audit;
 int32_t va_x86_audit(const va_instruction *view,va_x86_effect_audit *out);
 /* MXCSR uses of an SSE, AVX or AVX-512 floating-point form on successful
-   execution. rounding means RC selects the rounding and daz that DAZ
-   applies to the inputs. exceptions holds the VA_X86_MXCSR_* flags the
-   operation can set, each read from its mask bit. UE implies that FTZ
-   applies. image is a va_x86_access for a transfer of the whole register,
-   or zero. VA_UNSUPPORTED means no MXCSR use or an unclassified form. */
+   execution. rounding means RC selects the rounding, daz that DAZ applies
+   to the inputs and ftz that FTZ applies to tiny results, also under SAE.
+   VCVTPS2PH can underflow but ignores FTZ. exceptions holds the
+   VA_X86_MXCSR_* flags the operation can set, each read from its mask bit.
+   image is a va_x86_access for a transfer of the whole register, or zero.
+   VA_UNSUPPORTED means no MXCSR use or an unclassified form. */
 enum va_x86_mxcsr_exception {
  VA_X86_MXCSR_IE=1, VA_X86_MXCSR_DE=2, VA_X86_MXCSR_ZE=4, VA_X86_MXCSR_OE=8,
  VA_X86_MXCSR_UE=16, VA_X86_MXCSR_PE=32
 };
-typedef struct { uint8_t rounding,daz,exceptions,image; } va_x86_mxcsr;
+typedef struct { uint8_t rounding,daz,ftz,exceptions,image; } va_x86_mxcsr;
 int32_t va_x86_mxcsr_query(const va_instruction *view,va_x86_mxcsr *out);
 /* Uses of the x87 control word, of the tag word beyond the tag of a pushed
    or popped register, and of the exception status. Each is a va_x86_access
@@ -1478,7 +1479,7 @@ enum va_arm_mops_access {
 #define VA_ARM_MOPS_SBO (UINT64_C(1) << 44)
 typedef struct {
  va_name name;
- uint64_t option,extension;
+ uint64_t options,extensions;
  uint32_t code;
  uint8_t operation,stage,read_access,write_access;
 } va_arm_mops_form;

@@ -278,7 +278,7 @@ static int check_closing_parity() {
     va_x86_mxcsr m{};
     va_x87_state st{};
     if (addps.x86_audit(audit) || !audit.complete || audit.mxcsr.detail!=VA_X86_SOURCE_MXCSR ||
-        addps.x86_mxcsr(m) || !m.rounding || !(m.exceptions & VA_X86_MXCSR_PE) ||
+        addps.x86_mxcsr(m) || !m.rounding || !m.ftz || !(m.exceptions & VA_X86_MXCSR_PE) ||
         addps.x87_state(st)!=VA_UNSUPPORTED || fld.x87_state(st) || st.control!=VA_X86_READ ||
         fld.x86_mxcsr(m)!=VA_UNSUPPORTED) return __LINE__;
     // Classifiers, traits and registers.
@@ -1520,9 +1520,9 @@ int main(int argc, char **argv) {
         if (n!=132 || defaults(VA_ARM,p) || arm_mops_named("SETGOP",f) ||
             arm_mops_select(VA_ARM_MOPS_SET_TAGS,VA_ARM_MOPS_PROLOGUE,
                             VA_ARM_MOPS_NO_READ,VA_ARM_MOPS_NORMAL,next) ||
-            f.code!=next.code || !f.extension || !f.option) return 351;
-        p.options|=f.option;
-        p.extensions|=f.extension;
+            f.code!=next.code || !f.extensions || !f.options) return 351;
+        p.options|=f.options;
+        p.extensions|=f.extensions;
         const va_arm_mops_registers regs{3,2,VA_ARM_MOPS_NO_SOURCE,0};
         if (arm_mops_sequence(p,f.code,regs,group,0x800) || arm_mops_check_group(group) ||
             arm_mops_make(p,f.code,{group[0].view().operands[0],group[0].view().operands[1]},item) ||
@@ -2401,7 +2401,7 @@ int main(int argc, char **argv) {
         va_x86_padlock_info feature{};
         instruction ctr;
         if (x86::select(p,"xcryptctr",{},ctr) || ctr.x86_padlock_info(feature) ||
-            feature.extension!=ace2 || ctr.encode(0,encoded) || encoded!=bytes{0xf3,0x0f,0xa7,0xd8})
+            feature.extensions!=ace2 || ctr.encode(0,encoded) || encoded!=bytes{0xf3,0x0f,0xa7,0xd8})
             return 90;
         if (ctr.view().profile.extensions_1!=lkgs || ctr.view().profile.extensions_2!=ace_v2) return 90;
         ctr.edit().profile.extensions_1=0;

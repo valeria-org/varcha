@@ -263,7 +263,7 @@ class X86PadLockAccess:
 @dataclass(frozen=True, slots=True)
 class X86PadLockInfo:
     operation: X86PadLockOp
-    extension: int
+    extensions: int
     repeat: X86Repeat
     address_bits: int
     access: X86PadLockAccess | None
@@ -271,7 +271,7 @@ class X86PadLockInfo:
 
 @dataclass(frozen=True, slots=True)
 class X86D3NowInfo:
-    extension: int
+    extensions: int
     selector: int
 
 
@@ -1211,12 +1211,14 @@ class X86MxcsrFlag(IntFlag):
 class X86Mxcsr:
     """MXCSR uses of one SSE, AVX or AVX-512 floating-point form.
 
-    rounding means RC selects the rounding and daz that DAZ applies to the
-    inputs. UE in exceptions implies that FTZ applies. image is the access
-    of a whole-register transfer such as LDMXCSR or FXSAVE.
+    rounding means RC selects the rounding, daz that DAZ applies to the
+    inputs and ftz that FTZ applies to tiny results, also under SAE.
+    VCVTPS2PH can underflow but ignores FTZ. image is the access of a
+    whole-register transfer such as LDMXCSR or FXSAVE.
     """
     rounding: bool
     daz: bool
+    ftz: bool
     exceptions: X86MxcsrFlag
     image: X86Access | None
 
@@ -3827,7 +3829,7 @@ class Instruction:
             return None
         if status:
             raise VarchaError(Status(status))
-        return X86D3NowInfo(out.extension, out.selector)
+        return X86D3NowInfo(out.extensions, out.selector)
 
     def x86_padlock_info(self, model: X86PadLockModel = X86PadLockModel.UNION) -> X86PadLockInfo | None:
         """Return implicit access masks when the operation has known semantics."""
@@ -3841,7 +3843,7 @@ class Instruction:
             raise VarchaError(Status(status))
         access = (X86PadLockAccess(out.gpr_read, out.gpr_written, out.memory_read,
                                    out.memory_written) if out.known_access else None)
-        return X86PadLockInfo(X86PadLockOp(out.operation), out.extension, X86Repeat(out.repeat),
+        return X86PadLockInfo(X86PadLockOp(out.operation), out.extensions, X86Repeat(out.repeat),
                               out.address_bits, access)
 
     def x86_string_info(self, count: int, rflags: int = 0) -> X86StringInfo | None:
@@ -4405,7 +4407,7 @@ class Instruction:
         out = abi.X86Mxcsr()
         if not self._arm_query("va_x86_mxcsr_query", out):
             return None
-        return X86Mxcsr(bool(out.rounding), bool(out.daz), X86MxcsrFlag(out.exceptions),
+        return X86Mxcsr(bool(out.rounding), bool(out.daz), bool(out.ftz), X86MxcsrFlag(out.exceptions),
                         X86Access(out.image) if out.image else None)
 
     def x87_state(self) -> X87State | None:

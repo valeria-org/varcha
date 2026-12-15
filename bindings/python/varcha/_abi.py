@@ -70,13 +70,13 @@ class X86GenerationModel(C.Structure):
 
 
 class X86PadLockInfo(C.Structure):
-    _fields_ = [("extension", U64), ("operation", U8), ("repeat", U8),
+    _fields_ = [("extensions", U64), ("operation", U8), ("repeat", U8),
                 ("address_bits", U8), ("known_access", U8), ("gpr_read", U8),
                 ("gpr_written", U8), ("memory_read", U8), ("memory_written", U8)]
 
 
 class X86D3NowInfo(C.Structure):
-    _fields_ = [("extension", U64), ("selector", U8), ("reserved", U8)]
+    _fields_ = [("extensions", U64), ("selector", U8), ("reserved", U8)]
 
 
 class X86Legacy38Info(C.Structure):
@@ -229,7 +229,7 @@ class ArmSystem(C.Structure):
 
 
 class ArmMopsForm(C.Structure):
-    _fields_ = [("name", Name), ("option", U64), ("extension", U64), ("code", U32),
+    _fields_ = [("name", Name), ("options", U64), ("extensions", U64), ("code", U32),
                 ("operation", U8), ("stage", U8), ("read_access", U8), ("write_access", U8)]
 
 
@@ -593,7 +593,7 @@ class X86EffectAudit(C.Structure):
 
 
 class X86Mxcsr(C.Structure):
-    _fields_ = [("rounding", U8), ("daz", U8), ("exceptions", U8), ("image", U8)]
+    _fields_ = [("rounding", U8), ("daz", U8), ("ftz", U8), ("exceptions", U8), ("image", U8)]
 
 
 class X87State(C.Structure):
