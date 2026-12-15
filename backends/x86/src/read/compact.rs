@@ -783,6 +783,11 @@ impl index::lengths::Heads for LegacyHeads<'_> {
             _ => 0,
         }
     }
+    /// The plain legacy reader costs about as much as the summary reader,
+    /// so that the chains are faster on short instructions as well.
+    fn short_dense(&self) -> bool {
+        false
+    }
 }
 
 /// Whether a complete long-mode window can start a vector head. A leading
