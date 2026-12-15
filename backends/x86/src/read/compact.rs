@@ -991,12 +991,12 @@ impl Head {
                 (0, TARGET, target, 0, false)
             }
             Rm => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, 0);
                 (o.regs, o.kind, o.disp, 0, o.pcrel)
             }
             RmReg => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, reg);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, reg);
                 (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
             RegRm | RegRmByte | RegRmWord | RegRmDword => {
@@ -1007,23 +1007,18 @@ impl Head {
                     _ => tag,
                 };
                 let reg = q.reg(mr);
-                let row = if rm_tag == tag {
-                    q.row()
-                } else {
-                    reg_row(rm_tag, rex)
-                };
-                let o = q.operand::<LONG>(w, after, mr, row, rm_tag, next_ip, addr16, reg, 0);
+                let o = q.operand::<LONG>(w, after, mr, rm_tag, next_ip, addr16, reg, 0);
                 (o.regs, REG | o.kind << 3, o.disp, 0, o.pcrel)
             }
             RegRmImm => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, reg, 0);
                 let (v, k) = wide(w, o.end, size);
                 (o.regs, REG | o.kind << 3 | k << 6, o.disp, v, o.pcrel)
             }
             RegRmSigned => {
                 let reg = q.reg(mr);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, reg, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, reg, 0);
                 (
                     o.regs,
                     REG | o.kind << 3 | SIGNED << 6,
@@ -1033,12 +1028,12 @@ impl Head {
                 )
             }
             RmImm => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, 0);
                 let (v, k) = wide(w, o.end, size);
                 (o.regs, o.kind | k << 3, o.disp, v, o.pcrel)
             }
             RmSigned => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, 0);
                 (
                     o.regs,
                     o.kind | SIGNED << 3,
@@ -1048,7 +1043,7 @@ impl Head {
                 )
             }
             RmByte => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, 0);
                 (
                     o.regs,
                     o.kind | IMM << 3,
@@ -1058,12 +1053,12 @@ impl Head {
                 )
             }
             RmOne => {
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, 0);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, 0);
                 (o.regs, o.kind | IMM << 3, o.disp, 1, o.pcrel)
             }
             RmCl => {
                 let cl = u64::from(Register::CL.0);
-                let o = q.operand::<LONG>(w, after, mr, q.row(), tag, next_ip, addr16, 0, cl);
+                let o = q.operand::<LONG>(w, after, mr, tag, next_ip, addr16, 0, cl);
                 (o.regs, o.kind | REG << 3, o.disp, 0, o.pcrel)
             }
         };
@@ -1215,29 +1210,36 @@ fn reg_row(tag: u8, rex: u8) -> &'static [u16; 16] {
 }
 
 impl Rex {
-    /// The `REG_IDS` row of the operand size.
-    #[inline(always)]
-    fn row(self) -> &'static [u16; 16] {
-        reg_row(self.1, self.0)
-    }
-
-    /// The ModRM reg field as a register of the operand size.
+    /// The ModRM reg field as a register of the operand size, from
+    /// `REG_FIELDS` with the field and the REX bits in place.
     #[inline(always)]
     fn reg(self, mr: u8) -> u64 {
-        u64::from(self.row()[usize::from(((mr >> 3) & 7) | (self.0 & 4) << 1) & 15])
+        u64::from(
+            REG_FIELDS[(usize::from(self.1) << 7 | usize::from(self.0 & 0x44 | mr & 0x38)) & 2047],
+        )
+    }
+
+    /// The register of size tag `tag` in the low three bits of `field`,
+    /// ModRM.rm or the opcode, with REX.B, from `LOW_FIELDS`.
+    #[inline(always)]
+    fn low(self, tag: u8, field: u8) -> u64 {
+        u64::from(
+            LOW_FIELDS
+                [(usize::from(tag) << 7 | usize::from(self.0 & 0x41 | (field & 7) << 1)) & 2047],
+        )
     }
 
     /// The register in the low opcode bits.
     #[inline(always)]
     fn embedded(self, w: &[u8; 16], offset: usize) -> u64 {
-        u64::from(self.row()[usize::from((w[offset & 15] & 7) | (self.0 & 1) << 3) & 15])
+        self.low(self.1, w[offset & 15])
     }
 
-    /// ModRM.rm as a register from its `row` or an address of the mode's
-    /// width, or a 16-bit address, of size tag `tag`, with the register
-    /// `before` it in slot 0 and the register `after` it in the next free
-    /// slot, or zero. `pos` follows ModRM. Each case places its registers
-    /// with constant shifts.
+    /// ModRM.rm as a register or an address of the mode's width, or a
+    /// 16-bit address, of size tag `tag`, with the register `before` it in
+    /// slot 0 and the register `after` it in the next free slot, or zero.
+    /// `pos` follows ModRM. Each case places its registers with constant
+    /// shifts.
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
     fn operand<const LONG: bool>(
@@ -1245,7 +1247,6 @@ impl Rex {
         w: &[u8; 16],
         pos: usize,
         mr: u8,
-        row: &[u16; 16],
         tag: u8,
         next_ip: u64,
         addr16: bool,
@@ -1255,7 +1256,7 @@ impl Rex {
         use crate::inst::words::{MEM, REG};
         debug_assert!(before == 0 || after == 0);
         if mr >= 0xc0 {
-            let rm = u64::from(row[usize::from((mr & 7) | (self.0 & 1) << 3) & 15]);
+            let rm = self.low(tag, mr);
             return Operand64 {
                 kind: REG,
                 regs: if before != 0 {
@@ -1683,6 +1684,37 @@ const REG_IDS: &[[u16; 16]; 32] = &{
                 + index as u16
                 + 124 * high as u16;
         }
+        n += 1;
+    }
+    table
+};
+
+/// `REG_IDS` by size tag and a ModRM byte's reg field with the REX byte's
+/// presence and R bits, each in place: `tag << 7 | rex & 0x44 | mr & 0x38`,
+/// so that the fill takes the reg operand with three operations and one
+/// load instead of a row address and a field index.
+const REG_FIELDS: &[u16; 2048] = &{
+    let mut table = [0; 2048];
+    let mut n = 0;
+    while n < 2048 {
+        let (tag, i) = (n >> 7, n & 127);
+        let field = (i >> 3) & 7 | (i & 4) << 1;
+        table[n] = REG_IDS[tag << 1 | i >> 6][field];
+        n += 1;
+    }
+    table
+};
+
+/// `REG_IDS` by size tag and a field in the low three bits of ModRM.rm or
+/// the opcode, shifted up by one, with the REX byte's presence and B bits
+/// in place: `tag << 7 | rex & 0x41 | (field & 7) << 1`.
+const LOW_FIELDS: &[u16; 2048] = &{
+    let mut table = [0; 2048];
+    let mut n = 0;
+    while n < 2048 {
+        let (tag, i) = (n >> 7, n & 127);
+        let field = (i >> 1) & 7 | (i & 1) << 3;
+        table[n] = REG_IDS[tag << 1 | i >> 6][field];
         n += 1;
     }
     table
