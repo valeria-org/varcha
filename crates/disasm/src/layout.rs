@@ -1,10 +1,12 @@
 use super::*;
 pub use varcha_layout::{
-    Assembler, Block, BranchPolicy, Expansion, Failure, Label, Mapping, Options, Outcome,
+    Assembler, Block, BranchPolicy, Expansion, Failure, Label, Mapping, Options, Outcome, Scratch,
     Statement, Symbol,
 };
 #[cfg(feature = "arm")]
 mod arm_branch;
+#[cfg(feature = "arm")]
+mod arm_literal;
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
 mod arm_predication;
@@ -147,6 +149,8 @@ impl varcha_layout::Engine for Driver<'_> {
     ) -> Option<Expansion> {
         match i.profile.target {
             #[cfg(feature = "arm")]
+            Target::Arm if arm_literal::is_literal(i) => arm_literal::select(i, previous, policy),
+            #[cfg(feature = "arm")]
             Target::Arm if self.veneers => arm_veneer::select(i, previous, policy),
             #[cfg(feature = "arm")]
             Target::Arm => arm_branch::select(i, previous, policy),
@@ -177,6 +181,8 @@ impl varcha_layout::Engine for Driver<'_> {
             }
             #[cfg(feature = "arm")]
             Target::Arm if kind.a64_scratch().is_some() => arm_veneer::encode(i, ip, kind, out),
+            #[cfg(feature = "arm")]
+            Target::Arm if kind.a64_literal() => arm_literal::encode(i, ip, kind, out),
             #[cfg(feature = "wip-power")]
             Target::Power if kind == Expansion::CountedDirect => power_branch::encode(i, ip, out),
             #[cfg(feature = "x86")]
@@ -238,6 +244,11 @@ impl varcha_layout::Engine for Driver<'_> {
                         })
                 )
             })
+    }
+    fn translation_invariant(&self, i: &Instruction<'_>) -> bool {
+        // A relative branch or IP-relative field holds the target minus the
+        // next IP, and nothing else in an x86 encoding uses the address.
+        i.profile.target == Target::X86
     }
     fn follows_data(&self, i: &Instruction<'_>) -> bool {
         // RIP- and EIP-relative targets follow a moved instruction start,
@@ -459,19 +470,63 @@ pub(crate) fn assemble_checked(
         check_lua_fragments(p, blocks)?;
     }
     varcha_layout::layout_with(
-        &Driver {
-            _blocks: blocks,
-            pairs,
-            // Only Arm and MIPS instructions form groups. All x86 statements
-            // are standalone.
-            groups: profile.is_some_and(|p| p.target != Target::X86),
-            #[cfg(feature = "arm")]
-            veneers: options.branches.a64_scratch().is_some(),
-        },
+        &driver(blocks, pairs, profile, options),
         blocks,
         map,
         out,
         options,
+    )
+}
+
+/// The layout engine for `blocks` of instructions under `profile`.
+fn driver<'a>(
+    blocks: &'a [Block<'a>],
+    pairs: &'a [PagePair],
+    profile: Option<Profile>,
+    _options: Options<'_>,
+) -> Driver<'a> {
+    Driver {
+        _blocks: blocks,
+        pairs,
+        // Only Arm and MIPS instructions form groups. All x86 statements
+        // are standalone.
+        groups: profile.is_some_and(|p| p.target != Target::X86),
+        #[cfg(feature = "arm")]
+        veneers: _options.branches.a64_scratch().is_some(),
+    }
+}
+
+/// The map builder and the engine it builds with, for x86 statements that
+/// [assemble_built] lays out after they are decoded one at a time. The
+/// engine's blocks serve only targets that x86 never uses.
+#[cfg(all(feature = "x86", feature = "relocate"))]
+pub(crate) fn builder<'o>(
+    pairs: &'o [PagePair],
+    profile: Profile,
+    options: Options<'o>,
+) -> (varcha_layout::Builder<'o>, impl varcha_layout::Engine + 'o) {
+    let engine = driver(&[], pairs, Some(profile), options);
+    (varcha_layout::Builder::new(options), engine)
+}
+
+/// [assemble_checked] for x86 statements whose map entries `built`
+/// filled while they were decoded, with the same result.
+#[cfg(all(feature = "x86", feature = "relocate"))]
+pub(crate) fn assemble_built(
+    blocks: &[Block<'_>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    pairs: &[PagePair],
+    profile: Option<Profile>,
+    built: varcha_layout::Builder<'_>,
+) -> Outcome<usize> {
+    varcha_layout::layout_built(
+        &driver(blocks, pairs, profile, options),
+        blocks,
+        map,
+        out,
+        built,
     )
 }
 

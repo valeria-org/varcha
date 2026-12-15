@@ -126,6 +126,211 @@ Three more alternating pairs on core 6 at a one-minute load of about 8, with Zyd
 
 All three rows are below Zydis on all four streams, GAS on the mixed stream included (1.14–1.16 before the round). At this lower load Zydis varied less between runs than in the first session.
 
+## Fifth round, 14 December 2026
+
+At the start of this round the open misses on rustbox were relocation from bytes on the mixed (1.01–1.03× iced), backend (1.26–1.32×) and C++ streams (1.28–1.29×), with the held-out stream at 0.98–1.00×, and Fast from packed records on the three large streams (1.14–1.25×), where Varcha mispredicted 1.45 times per instruction against iced's 1.06. Relocation encoded each instruction two to three times. Under the user's free hand ([STATUS](../../STATUS.md)), relocation gets per-statement storage before the 0.1 API freeze, so that each instruction is encoded once. This round designs that storage and reduces Fast's misprediction. Every other row is unchanged by design, and the paired runs below report them too.
+
+### Fifth-round method
+
+Builds for timing use `CARGO_INCREMENTAL=0` and a target directory inside the worktree; rustc 1.100.1. Windows could not be measured from rustbox, so each kept step had to cut the user-mode instructions it executes or its branch misses on the streams it targets, counted with the scratch counter of the [fourth round](#fourth-round-14-december-2026) (`perf_event_open` on the P-core PMU, median of three repeats of ten passes per job), here pinned to performance core 5. Costs were located with `perf record` on cycles and on precise branch misses. Timings come from `varcha-c4` pinned to core 5 at nice −20 (`taskset`, waiting for a one-minute load below 80), five rounds of at least 200,000 instructions, with the old and new builds alternated as A B, B A, A B. Cells give Varcha / iced in ns per instruction (medians of the three runs) and the range of the per-run ratios, and "B/A" is the ratio of Varcha's medians with the three per-pair ratios. Other owners' builds and an external CI runner kept the one-minute load at the figures given with each table, much higher than in the fourth round (7–10): relocation, which streams its statements through memory, varies most with it.
+
+Correctness for every kept step: `format_equal` reproduces every listing of `ce4c498`, all 494,838 packed listings included; `encode_digest` gives the same lines and summaries and, with `VARCHA_ENCODE_INST=1`, no packed difference; `relocate_digest` gives the same 12 digests; `relocate_compare` reports 0 unexplained differences from iced's block encoder; the workspace tests pass.
+
+### Per-statement storage
+
+Layout sizes a statement by encoding it. Before this round it encoded into an empty buffer, which reports only the length, and the final emission encoded every instruction again. The storage that layout needs per statement now lives in the caller's map:
+
+* **`Mapping::scratch: Scratch`.** Each map entry carries 28 bytes of working storage: the latest encoding of up to 16 bytes, its length, flags that layout sets while it builds the map, and for an instruction with a moving target the statement that target followed and the distance to it. `Scratch` has no public fields, compares equal to every value and formats as `Scratch`, so it never changes the equality or the meaning of a mapping, and `Mapping { .., ..Mapping::default() }` still builds one. `Mapping` grows from 80 to 104 bytes. Layout resets the storage with the rest of the entry.
+* **`Engine::encode`** now reports `Capacity` for any output shorter than the encoding, the empty one included, and otherwise behaves as with room; the x86, A64 and expansion encoders already did. Layout encodes into the entry's 16 bytes and learns the length of a longer encoding from `Capacity`.
+* **`Engine::translation_invariant`**, a new hook with a default of `false`: an instruction with one direct or PC-relative target encodes to the same bytes with the same success when it and that target move by the same amount. The x86 engine answers yes for every x86 instruction.
+* **Emission copies** the stored bytes of every instruction whose latest encoding is that of its final place, as one 16-byte copy where the output has room, and encodes only the rest: groups, and encodings longer than 16 bytes.
+* **The bindings are unchanged.** `va_mapping` is frozen ([parity](../../bindings/PARITY.md)), and `va_relocate` and `va_layout*` keep their Rust maps internal, so the C, C++ and Python APIs and `VA_ABI_VERSION` stay as they were. The new hook is Rust-only, like the other `Engine` hooks.
+
+The rustdoc of `Mapping`, `Scratch`, `Engine` and `relocate`, the [layout notes in BLOCKS.md](../../backends/x86/BLOCKS.md#encoding-each-instruction-once), the [README](../../README.md), [parity](../../bindings/PARITY.md) and the [footprint table](../footprint/README.md#record-sizes) describe the change. A [layout test](../../crates/layout/src/lib.rs) builds random blocks for an engine whose sources differ in length from their encodings, whose short branches widen and whose PC-relative load grows past 16 bytes with distance, and compares layout with these rules against layout that encodes every instruction in every pass: same results, failures, maps and output, and every emitted instruction equal to its prepared statement encoded at its final place. Three mutations of the rules (ignoring the distance, the stored length of a fixed instruction, or a stale stored encoding) fail it.
+
+### Fifth-round changes
+
+Kept, in order. Instructions and branch misses are per relocated or listed instruction from the counter, `ce4c498` → the step / iced. Paired timings are runs of each commit against the one before it.
+
+* **Stored encodings** (`1df510c`; [layout](../../crates/layout/src/lib.rs)). Three parts, measured on the way and committed together:
+  * Sizing encodes into the entry's storage and emission copies the bytes of the last sizing pass, so a stream whose sizes settle in one pass encodes each instruction once instead of twice, and emission reads no statement. Later passes learn from the map which statements to skip, where they read each statement to ask `position_independent` before. `relocate-bytes`: mixed 1868 → 1282, backend 2393 → 1677, C++ 2163 → 1513, held-out 1979 → 1341 instructions; backend misses 7.10 → 4.93.
+  * An instruction without a moving target that the engine calls position-independent is encoded while layout builds its map entry, while the statement is still in cache, and not again: the first sizing pass only applies the stored length. Mixed 1241, backend 1645, C++ 1477, held-out 1302 instructions; C++ misses 2.16 → 1.99.
+  * An instruction with one moving target keeps its stored encoding while the distance to the statement that target follows stays: the backend and C++ streams take a second sizing pass, in which 23,846 of 25,024 and 12,008 of 12,514 such instructions keep their distance. The search for the target starts at that statement. Mixed 1276, backend 1439 (iced 1727), C++ 1367 (iced 1631), held-out 1342 (iced 1730) instructions; misses 0.28, 3.88 (iced 5.72), 1.74 (2.55) and 3.39 (5.54). The two single-pass streams execute 35–40 instructions more than in the previous part, for the flags and distances.
+
+  `relocate` now encodes 1.00, 1.014, 1.007 and 1.00 times per instruction (mixed, backend, C++, held-out), against 2.00, 2.245, 2.157 and 2.00. Why it should carry to Skylake: it removes 32–40% of the instructions and 38–53% of the branch misses of every stream, and each skipped encode is also a skipped read of a 320-byte statement.
+* **Fast: one dispatch on the operand kinds** (`e976889`, `0491325`; [fast.rs](../../backends/x86/src/print/fast.rs), [view.rs](../../backends/x86/src/print/view.rs)). A packed record's Fast listing branched on the operand count and on each operand's kind, building an `Operand` to match it again; the precise branch-miss profile put 29% of the misses on those kind dispatches, 20% on the mnemonic's character loop and 20% on the register names' loops. The eleven shapes that compiled code uses most (none, R, T, M, RR, RI, RS, RM, MR, MI, MS: 99.3–99.96% of the instructions of the four streams) now take writers selected by one dispatch on the five kind fields of the record, which read registers by slot and the first immediate directly; every other shape, and every general record, keeps the operand loop. A unit test lists every shape and 3,000 random byte strings in each mode both ways. With the mnemonic written once before the dispatch: mixed 325 → 286, backend 371 → 334, C++ 401 → 365, held-out 376 → 338 instructions, backend misses 1.44 → 1.29. With each shape writing the mnemonic itself, so that each copy of the character loop sees fewer lengths: 284, 332 (iced 346), 363 (353) and 336 (352) instructions; misses 0.01, 1.24 (iced 1.05), 0.46 (0.55) and 1.21 (1.09). The dispatch now takes 41% of the misses (0.51 per instruction, where iced's operand dispatch takes 0.65), the shapes' mnemonic loops 13% and the register loops 20%. Why it should carry to Skylake: 10% fewer instructions and 14–23% fewer branch misses on the three large streams, without a new data-dependent branch.
+* **Map entries built while decoding** (`23aff23`; [relocate.rs](../../crates/disasm/src/relocate.rs), [layout](../../crates/layout/src/lib.rs)). `relocate` decoded every instruction into its 320-byte slot, 26–39 MB on the three large streams, and layout then read every slot again to build the map; after the first step the cycle profile put 20–28% of relocation's cycles in the copies into the slots and 6–11% in the first reads of slots in the sizing passes. Layout's map building is now one step per statement, which `layout_with` runs over the blocks and which `relocate` runs through a hidden builder right after it expands each x86 instruction into its slot, so the step reads the statement while it is in cache and encodes the fixed ones then. `layout_built` then makes the checks that precede map building, reports the builder's first failure, and lays out as `layout_with` does, falling back to it when the builder saw fewer statements. A failure in decoding can now leave map entries behind, as any failed layout may; the relocation tests compare maps after successes and after layout failures, and the layout test also lays out through the builder. Backend 1439 → 1457, C++ 1367 → 1383, held-out 1342 → 1366 instructions (1.2–1.8% more); misses 3.88 → 3.01, 1.74 → 1.37 and 3.39 → 2.53. Why it should carry to Skylake: it spares one pass over the slots, which exceed the i5-9600KF's 9 MB L3 even more than the 30 MB here, for 1–2% more instructions.
+
+Paired timings of each commit against the one before it, at one-minute loads of 26–32. Relocation of the commits, `relocate-bytes` and `relocate` (`ce4c498` → `1df510c`):
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | relocate-bytes | 77.7 / 77.0, 1.00–1.02 | 57.1 / 76.8, 0.74–0.75 | 0.73 |
+| mixed | relocate | 78.7 / 63.3, 1.24–1.25 | 57.3 / 62.7, 0.91 | 0.73 |
+| backend | relocate-bytes | 257.5 / 182.0, 1.36–1.41 | 175.9 / 180.3, 0.80–0.98 | 0.68 |
+| backend | relocate | 279.5 / 167.6, 1.65–1.81 | 172.7 / 162.4, 0.90–1.06 | 0.62 |
+| cpp | relocate-bytes | 203.5 / 150.0, 1.29–1.51 | 140.6 / 146.2, 0.83–0.97 | 0.69 |
+| cpp | relocate | 206.8 / 128.8, 1.47–1.76 | 134.4 / 127.9, 0.96–1.10 | 0.65 |
+| holdout | relocate-bytes | 213.4 / 187.0, 0.98–1.18 | 146.2 / 183.7, 0.76–0.84 | 0.68 |
+| holdout | relocate | 191.2 / 164.5, 1.10–1.30 | 154.3 / 164.3, 0.85–0.94 | 0.81 |
+
+Fast (`1df510c` → `e976889`, the format-feature fix `0491325` changes no code that these builds run). The general record's Fast row runs code that this step does not change, with the same instructions and branch misses per instruction before and after (277.7, 328.9, 362.6 and 336.3 instructions on the four streams); its 3–9% slowdown here and its −4% to +1% in the standing runs below follow code placement and load:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | format-fast-inst | 9.8 / 10.5, 0.90–0.94 | 9.3 / 11.0, 0.85–0.88 | 0.95 |
+| mixed | format-fast | 9.0 / 10.4, 0.85–0.86 | 9.3 / 10.9, 0.85–0.87 | 1.04 |
+| backend | format-fast-inst | 23.2 / 18.6, 1.25 | 22.2 / 19.4, 1.13–1.14 | 0.96 |
+| backend | format-fast | 29.7 / 18.6, 1.55–1.60 | 32.3 / 19.5, 1.64–1.70 | 1.09 |
+| cpp | format-fast-inst | 18.4 / 15.6, 1.16–1.19 | 16.9 / 15.8, 1.06–1.08 | 0.92 |
+| cpp | format-fast | 24.5 / 15.2, 1.57–1.61 | 26.2 / 15.9, 1.62–1.66 | 1.07 |
+| holdout | format-fast-inst | 24.0 / 19.5, 1.22–1.23 | 22.3 / 20.0, 1.11–1.12 | 0.93 |
+| holdout | format-fast | 29.6 / 19.5, 1.49–1.54 | 30.6 / 20.0, 1.53–1.60 | 1.03 |
+
+Map entries built while decoding (`e976889` → `23aff23`). The per-pair ratios of `relocate-bytes` were 0.92, 0.91 and 1.00 (mixed), 0.92, 0.70 and 0.72 (backend), 1.02, 0.76 and 0.90 (C++) and 0.94, 0.76 and 1.06 (held-out): the first pair ran while the load was rising and the large streams moved most with it. Its iced times moved by 3–10% between the two binaries, so read its ratios to iced:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | relocate-bytes | 56.8 / 77.1, 0.73–0.74 | 52.2 / 69.7, 0.74–0.76 | 0.92 |
+| mixed | relocate | 56.6 / 63.9, 0.88–0.90 | 52.0 / 57.3, 0.91 | 0.92 |
+| backend | relocate-bytes | 162.4 / 178.9, 0.84–0.91 | 117.7 / 168.2, 0.70–0.75 | 0.72 |
+| backend | relocate | 152.9 / 158.7, 0.96–1.00 | 117.5 / 141.9, 0.77–0.83 | 0.77 |
+| cpp | relocate-bytes | 126.0 / 144.1, 0.83–0.93 | 108.2 / 139.2, 0.75–0.79 | 0.86 |
+| cpp | relocate | 132.2 / 128.5, 0.97–1.06 | 98.9 / 115.2, 0.84–0.88 | 0.75 |
+| holdout | relocate-bytes | 131.5 / 176.7, 0.74–0.80 | 114.7 / 170.1, 0.66–0.74 | 0.87 |
+| holdout | relocate | 138.5 / 161.4, 0.86–0.88 | 119.7 / 157.5, 0.73–0.83 | 0.86 |
+
+### Fifth-round standing on rustbox
+
+A final paired run of `ce4c498` against `ac31d8d`, the round merged with `main` at `416816f`, three pairs as above at a one-minute load of 26–36. The gate rows, on packed records:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | format-intel-inst | 26.6 / 33.5, 0.79–0.80 | 26.3 / 33.0, 0.77–0.80 | 0.99 |
+| mixed | format-masm-inst | 26.6 / 34.8, 0.77 | 26.9 / 33.7, 0.79–0.81 | 1.01 |
+| mixed | format-nasm-inst | 27.1 / 32.3, 0.81–0.85 | 26.3 / 31.8, 0.82–0.84 | 0.97 |
+| mixed | format-gas-inst | 28.2 / 32.3, 0.86–0.88 | 28.2 / 31.7, 0.87–0.90 | 1.00 |
+| mixed | format-fast-inst | 10.4 / 11.0, 0.93–0.95 | 9.3 / 11.3, 0.82–0.83 | 0.90 |
+| mixed | encode-inst | 11.7 / 14.2, 0.81–0.83 | 11.6 / 14.3, 0.81–0.83 | 0.99 |
+| mixed | info-inst | 10.1 / 11.3, 0.89–0.92 | 10.1 / 11.1, 0.89–0.93 | 1.00 |
+| mixed | relocate-bytes | 78.6 / 77.7, 1.01–1.04 | 57.9 / 77.1, 0.74–0.77 | 0.74 |
+| backend | format-intel-inst | 40.9 / 52.0, 0.78–0.79 | 40.8 / 52.0, 0.78–0.79 | 1.00 |
+| backend | format-masm-inst | 41.4 / 55.7, 0.74–0.75 | 41.3 / 55.6, 0.74–0.75 | 1.00 |
+| backend | format-nasm-inst | 41.1 / 52.5, 0.78–0.81 | 40.9 / 52.3, 0.78 | 1.00 |
+| backend | format-gas-inst | 40.8 / 54.2, 0.75–0.76 | 40.6 / 54.2, 0.74–0.75 | 1.00 |
+| backend | format-fast-inst | 24.4 / 19.6, 1.24–1.25 | 22.0 / 19.6, 1.12 | 0.90 |
+| backend | encode-inst | 23.6 / 28.3, 0.83–0.84 | 23.7 / 28.2, 0.84–0.85 | 1.01 |
+| backend | info-inst | 18.1 / 18.5, 0.97–0.98 | 18.2 / 18.5, 0.98 | 1.01 |
+| backend | relocate-bytes | 246.2 / 182.4, 1.30–1.45 | 152.6 / 180.9, 0.69–0.88 | 0.62 |
+| cpp | format-intel-inst | 35.8 / 47.1, 0.76–0.77 | 35.5 / 47.0, 0.75–0.76 | 0.99 |
+| cpp | format-masm-inst | 36.5 / 50.5, 0.72–0.73 | 36.0 / 49.8, 0.72–0.73 | 0.99 |
+| cpp | format-nasm-inst | 36.4 / 46.9, 0.77–0.80 | 35.8 / 46.6, 0.77–0.78 | 0.98 |
+| cpp | format-gas-inst | 35.4 / 47.5, 0.74–0.75 | 35.3 / 47.5, 0.74 | 1.00 |
+| cpp | format-fast-inst | 18.7 / 16.2, 1.15–1.17 | 17.2 / 16.0, 1.05–1.08 | 0.92 |
+| cpp | encode-inst | 17.6 / 21.2, 0.83 | 17.7 / 21.1, 0.83–0.84 | 1.00 |
+| cpp | info-inst | 14.7 / 16.0, 0.91–0.92 | 14.6 / 15.9, 0.91–0.93 | 1.00 |
+| cpp | relocate-bytes | 191.4 / 145.8, 1.30–1.39 | 117.9 / 143.8, 0.75–0.83 | 0.62 |
+| holdout | format-intel-inst | 42.2 / 52.1, 0.81 | 41.9 / 52.2, 0.80–0.81 | 0.99 |
+| holdout | format-masm-inst | 42.9 / 55.7, 0.77 | 42.7 / 55.7, 0.76–0.77 | 0.99 |
+| holdout | format-nasm-inst | 42.5 / 52.5, 0.80–0.83 | 42.0 / 52.7, 0.80–0.82 | 0.99 |
+| holdout | format-gas-inst | 41.9 / 54.3, 0.77 | 41.8 / 54.4, 0.76–0.77 | 1.00 |
+| holdout | format-fast-inst | 24.2 / 20.1, 1.20–1.21 | 21.8 / 20.1, 1.08–1.10 | 0.90 |
+| holdout | encode-inst | 23.7 / 28.7, 0.83 | 23.8 / 28.6, 0.83–0.84 | 1.00 |
+| holdout | info-inst | 17.5 / 19.0, 0.91–0.92 | 17.6 / 19.0, 0.92 | 1.01 |
+| holdout | relocate-bytes | 183.1 / 178.6, 0.97–1.13 | 116.6 / 176.4, 0.65–0.70 | 0.64 |
+
+Per-pair Varcha ratios: `format-fast-inst` 0.90–0.92 on all four streams; `relocate-bytes` 0.73–0.74 (mixed), 0.50–0.62 (backend), 0.54–0.63 (C++) and 0.60–0.69 (held-out). The other gate rows run unchanged code; their Varcha medians moved by 0.97–1.01×.
+
+The rows on general records and against iced's block encoder alone, same runs:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | format-intel | 26.6 / 33.3, 0.78–0.81 | 26.6 / 33.1, 0.80–0.81 | 1.00 |
+| mixed | format-masm | 26.7 / 34.6, 0.76–0.77 | 26.6 / 33.4, 0.79–0.80 | 0.99 |
+| mixed | format-nasm | 26.7 / 32.3, 0.83 | 26.7 / 32.0, 0.83–0.84 | 1.00 |
+| mixed | format-gas | 33.9 / 32.2, 1.03–1.07 | 33.6 / 32.2, 1.02–1.05 | 0.99 |
+| mixed | format-fast | 9.5 / 11.0, 0.86–0.88 | 9.4 / 11.0, 0.85–0.88 | 1.00 |
+| mixed | encode | 14.6 / 14.3, 1.01–1.05 | 14.7 / 14.2, 1.03–1.04 | 1.01 |
+| mixed | info | 30.5 / 11.3, 2.65–2.85 | 30.8 / 11.1, 2.65–2.80 | 1.01 |
+| mixed | relocate | 78.9 / 64.3, 1.22–1.24 | 58.0 / 62.3, 0.89–0.95 | 0.74 |
+| backend | format-intel | 45.9 / 52.3, 0.85–0.89 | 44.3 / 52.2, 0.84–0.91 | 0.97 |
+| backend | format-masm | 46.1 / 56.1, 0.80–0.83 | 45.2 / 55.7, 0.78–0.82 | 0.98 |
+| backend | format-nasm | 45.5 / 52.6, 0.84–0.93 | 44.9 / 52.6, 0.83–0.88 | 0.99 |
+| backend | format-gas | 49.0 / 54.2, 0.90–0.93 | 49.2 / 54.6, 0.88–0.90 | 1.00 |
+| backend | format-fast | 32.4 / 19.6, 1.61–1.67 | 32.6 / 19.5, 1.55–1.88 | 1.01 |
+| backend | encode | 35.4 / 28.3, 1.21–1.36 | 34.9 / 28.1, 1.13–1.31 | 0.98 |
+| backend | info | 38.8 / 18.5, 2.06–2.14 | 39.3 / 18.4, 2.10–2.25 | 1.01 |
+| backend | relocate | 239.0 / 163.3, 1.45–1.55 | 146.6 / 161.8, 0.80–0.92 | 0.61 |
+| cpp | format-intel | 39.4 / 47.2, 0.83–0.85 | 39.0 / 47.0, 0.80–0.85 | 0.99 |
+| cpp | format-masm | 38.9 / 50.1, 0.78–0.80 | 40.9 / 50.1, 0.76–1.00 | 1.05 |
+| cpp | format-nasm | 38.8 / 46.6, 0.83–0.86 | 40.1 / 46.7, 0.82–0.88 | 1.03 |
+| cpp | format-gas | 42.6 / 47.6, 0.89–0.90 | 43.3 / 47.6, 0.87–0.94 | 1.02 |
+| cpp | format-fast | 27.6 / 16.2, 1.62–1.83 | 27.1 / 16.0, 1.48–1.79 | 0.98 |
+| cpp | encode | 28.7 / 21.1, 1.36–1.53 | 31.2 / 20.9, 1.25–1.51 | 1.09 |
+| cpp | info | 37.3 / 16.0, 2.33–2.45 | 37.3 / 15.9, 2.33–2.40 | 1.00 |
+| cpp | relocate | 195.3 / 128.8, 1.47–1.64 | 118.5 / 127.7, 0.86–0.93 | 0.61 |
+| holdout | format-intel | 45.0 / 52.4, 0.86–0.88 | 44.9 / 52.4, 0.84–0.89 | 1.00 |
+| holdout | format-masm | 45.2 / 56.2, 0.79–0.83 | 45.4 / 55.6, 0.79–0.83 | 1.00 |
+| holdout | format-nasm | 45.7 / 52.6, 0.84–0.90 | 45.2 / 52.5, 0.84–0.91 | 0.99 |
+| holdout | format-gas | 48.8 / 54.3, 0.89–0.94 | 48.8 / 54.4, 0.89–0.90 | 1.00 |
+| holdout | format-fast | 31.6 / 20.0, 1.54–1.65 | 30.3 / 20.0, 1.51–1.71 | 0.96 |
+| holdout | encode | 36.2 / 28.6, 1.19–1.42 | 36.3 / 28.7, 1.20–1.27 | 1.00 |
+| holdout | info | 38.6 / 19.1, 2.02–2.04 | 38.5 / 19.1, 1.99–2.04 | 1.00 |
+| holdout | relocate | 198.3 / 161.1, 1.14–1.23 | 119.6 / 158.2, 0.73–0.77 | 0.60 |
+
+On rustbox the packed rows now pass for Intel, MASM, NASM and GAS formatting, encoding, instruction information and relocation from bytes on all four streams, relocation by 0.65–0.88× iced, and Fast on the mixed stream (0.82–0.83×). Fast misses on the three large streams: 1.12× on the backend, 1.05–1.08× on the C++ and 1.08–1.10× on the held-out stream, against 1.14–1.25× before. Relocation is also below iced's block encoder alone on every stream (0.73–0.95×), where it was 1.14–1.64×. Gate C4 does not pass on rustbox while Fast misses.
+
+Instructions and branch misses per instruction, `ce4c498` → `ac31d8d` / iced (counter, load 34–36):
+
+| Row | mixed | backend | cpp | holdout |
+|---|---:|---:|---:|---:|
+| format-fast-inst instructions | 325 → 284 / 300 | 371 → 332 / 346 | 401 → 363 / 353 | 376 → 336 / 352 |
+| format-fast-inst misses | 0.02 → 0.01 / 0.03 | 1.44 → 1.24 / 1.05 | 0.60 → 0.47 / 0.55 | 1.42 → 1.21 / 1.09 |
+| relocate-bytes instructions | 1868 → 1300 / 1525 | 2393 → 1457 / 1727 | 2163 → 1383 / 1631 | 1979 → 1366 / 1730 |
+| relocate-bytes misses | 0.60 → 0.38 / 0.95 | 7.10 → 3.00 / 5.70 | 3.21 → 1.37 / 2.54 | 5.49 → 2.53 / 5.51 |
+
+Every other row executes the same instructions as before. Relocation now executes 15–21% fewer instructions than iced with 40–54% of its branch misses; Fast executes 4% fewer than iced on the backend and held-out streams and 3% more on the C++ stream, with 11–18% more misses on the backend and held-out streams.
+
+In the counter's own timing, which runs each job alone for ten passes so that iced's working set stays in the cache between passes, relocation took 236, 554, 425 and 455 cycles per instruction against iced's 321, 574, 404 and 547 at that load: the C++ stream is at 1.05× there. In the harness the engines alternate, as in the gate's reading, and each relocation of a large stream starts with the other engine's data in the cache. Varcha's relocation is now bound by memory: its 320-byte slots take 26–39 MB per large stream, more than this host's 30 MB L3, and the load from other cores moves it more than iced.
+
+### Fifth-round comparison with Zydis
+
+Three alternations on core 5 of Zydis (`run.py --rerun` on a build of the same Zydis 5.0.0 development checkout `b4ebc9a`, made for this round) and `varcha-c4` at `ac31d8d` with `VARCHA_C4_ONLY=format-intel-inst,format-gas-inst,encode-inst`, at a one-minute load of 36–40. Means of the three runs in ns per instruction, and the ranges of the per-run ratios:
+
+| Stream | Row | Varcha / iced / Zydis | Varcha / iced | Varcha / Zydis |
+|---|---|---|---:|---:|
+| mixed | format-intel-inst | 24.6 / 30.6 / 31.2 | 0.79–0.81 | 0.74–0.83 |
+| mixed | format-gas-inst | 26.4 / 30.9 / 28.6 | 0.84–0.88 | 0.87–0.97 |
+| mixed | encode-inst | 11.2 / 13.8 / 61.0 | 0.80–0.83 | 0.17–0.19 |
+| backend | format-intel-inst | 39.5 / 50.4 / 42.9 | 0.78–0.79 | 0.88–0.96 |
+| backend | format-gas-inst | 39.4 / 52.4 / 42.5 | 0.75–0.76 | 0.90–0.96 |
+| backend | encode-inst | 23.1 / 27.7 / 79.8 | 0.83–0.84 | 0.28–0.30 |
+| cpp | format-intel-inst | 34.8 / 46.1 / 38.0 | 0.75–0.76 | 0.88–0.97 |
+| cpp | format-gas-inst | 34.6 / 46.7 / 37.6 | 0.74 | 0.88–0.97 |
+| cpp | encode-inst | 17.3 / 20.7 / 71.4 | 0.83–0.84 | 0.23–0.26 |
+| holdout | format-intel-inst | 40.9 / 51.1 / 43.3 | 0.80 | 0.89–1.01 |
+| holdout | format-gas-inst | 40.3 / 52.4 / 42.9 | 0.77 | 0.89–0.99 |
+| holdout | encode-inst | 23.1 / 27.7 / 83.7 | 0.82–0.83 | 0.26–0.29 |
+
+This round does not change these rows' code; compare [after the fourth round](#after-the-fourth-round), measured at a load of about 8. Intel formatting is 0.74–0.97× Zydis on the mixed, backend and C++ streams and 0.89–1.01× on the held-out stream, where one pair crossed 1.0 (Varcha's second run against Zydis's fastest); GAS is 0.87–0.99× Zydis's AT&T style and encoding 0.17–0.30×. Zydis has no separate instruction-information query and no block relocation.
+
+### Fifth-round attempts not kept
+
+* **Fast writers through the general accessors.** The first version of the shape dispatch read each operand with `Inst::op_register(n)` and `op_immediate(n)` and wrote the mnemonic in every shape. Branch misses fell as far as the kept version's (backend 1.44 → 1.23), but the accessors recompute each operand's slot from the kinds: 14–27 more instructions per instruction (backend 371 → 387) and 4–5 more cycles. Reading slots directly fixed it.
+* **Fast pieces as constant-length `write_str` calls** selected by a match on the length, on top of the kept version, as the fourth round tried on the old path: misses 1.24 → 1.14 on the backend stream, but 9–21 more instructions per instruction (`push_str` stopped being inlined) and about 10 more cycles on every stream.
+* **Writing encodings to the output during sizing** instead of to the map: layout promises no bytes before its checks pass, sizing calls pass an empty output, and the places move between passes.
+* **Private storage fields in `Mapping`**: callers, the C binding among them, build mappings with `..Mapping::default()`, which private fields forbid. `Scratch` keeps its fields private instead.
+
+### Fifth-round checks
+
+At `ac31d8d`, built with `CARGO_INCREMENTAL=0`: `format_equal` reproduces every listing of `ce4c498` (523,962 decodes in all syntaxes and render variants, all 494,838 packed listings included); `encode_digest` gives the same lines and summaries, and with `VARCHA_ENCODE_INST=1` no packed difference in any of the 26 sections; `relocate_digest` gives the same 12 digests; `relocate_compare` reports 0 unexplained differences from iced's block encoder at all 12 placements, with the same follow and keep counts as before. The full check passes: `tools/verify.py` with both freestanding targets (1,856 tests), the C and C++ clients (507 parity rows, 512 profile bits), the native ABI check (ABI 5, unchanged), the Python tests (434), the A64 oracle (`3630bebc…`, 0 differences), the packed-record check (0 mismatches) and the 74 fuzz reproducers. `cargo fmt --check`, rustdoc and clippy with all features and all targets pass with warnings denied, as does clippy on the libraries of the no-default-features set; with all targets it stops at the unused import in `crates/disasm/tests/records.rs`, as it does on `ce4c498`. After merging `main` with the E1 renames and C ABI 6 (`04a192a`; `9ca59ae` after it changes only documentation), the counter gives the same instructions per instruction on every row it runs, the four equality checks above give the same results, and the full check passes again: 1,858 tests, ABI 6 with the same 302 functions, the C, C++ and Python clients, the A64 oracle at its re-recorded digest `81e58656…` with 0 differences, 0 packed mismatches and the 74 reproducers.
+
+### What remains after the fifth round
+
+* **Fast on the large streams.** Varcha executes as many instructions as iced or fewer but mispredicts 1.21–1.24 times per instruction on the backend and held-out streams against iced's 1.05–1.09. The shape dispatch takes 0.51 misses per instruction, less than iced's operand dispatch (0.65 per instruction, 62% of iced's misses); the excess is the character loops of the mnemonic and the register names, about 0.4 per instruction, which iced avoids by copying fixed-size blocks through raw pointers and advancing by the length. Through `fmt::Write` and safe Rust every variable-length append branches on its length, in Varcha's loop or inside `memcpy`, whose cost differs by host. A byte-buffer listing entry, which could copy fixed-size blocks, would need a new API.
+* **Relocation's memory.** Most of its remaining time is the 320-byte slots that `relocate` must fill, 26–39 MB per large stream, and the reads of the slots of relative instructions in each sizing pass. A compact slot would be a change to `Statement` or to `relocate`'s slots.
+* **Windows** has not been measured after the fourth or this round. By instruction count, relocation from bytes executes 15–21% fewer instructions than iced and Fast 4% fewer to 3% more; the i5-9600KF's 9 MB L3 holds less of either engine's relocation data.
+
 ## Fourth round, 14 December 2026
 
 This round changes Varcha only; Zydis rows are added separately. At its start the open misses on rustbox were Fast from packed records on the three large streams (1.15–1.25× iced), GAS (1.02–1.06×) and encoding (1.06–1.11×) on the mixed stream, and relocation from bytes on all four streams (1.11–1.75×). On Windows (third round) they were Fast on the large streams (1.09–1.15×), encoding on the C++ and mixed streams (1.07–1.19×) and relocation (1.11–1.27×, except the held-out stream).

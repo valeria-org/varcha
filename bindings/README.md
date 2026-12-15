@@ -151,6 +151,9 @@ On success, read `va_record.expansion`. Kinds `VA_A64_PAGE_IP0` and
 instruction carries a `VA_FIELD_INSTRUCTION` record with the full destination.
 A local guard adds an unlabeled field per branch. No literal is emitted.
 Allow up to 13 records per source branch or query `record_count`.
+Kinds `VA_A64_LITERAL_PAGE`, `VA_A64_LITERAL_IP0` and `VA_A64_LITERAL_IP1`
+mark an expanded literal load. Its ADRP and first low field carry the datum
+address, so it has four or five records.
 
 Call `va_a64_veneer_info(&branch, mapping.ip, record.expansion, &info)` with
 a `va_a64_veneer` output. The original source instruction supplies the
@@ -408,7 +411,7 @@ A Z, P or ZA register ID carries no element size. `va_arm_select_arranged` selec
 
 C++17 offers `arm::select_arranged`, `arm::elements`, `arm::uniform`, the `with_predicate`, `with_shift`, `with_registers`, `with_group`, `with_za`, `with_orientation` and `with_extend` helpers, `arm::scalable_forms`, `instruction::arm_arrangement` and `arm::assembler::emit_arranged`. Python offers `arm_select_arranged`, `ArmArrangement.elements` and `ArmArrangement.uniform` with the same `with_*` methods, `arm_scalable_forms`, `Instruction.arm_arrangement()` and `ArmAssembler.arranged`.
 
-`arm::assembler::literal(name, rt, label)` and Python `ArmAssembler.literal` load a PC-relative literal at a label: LDR to a W, X or SIMD&FP register, LDRSW to an X register, or PRFM with a hint immediate. Layout checks the 1 MiB range and word alignment. In C, select with a `VA_TARGET` operand and append a `VA_REFERENCE` item for that slot.
+`arm::assembler::literal(name, rt, label)` and Python `ArmAssembler.literal` load a PC-relative literal at a label: LDR to a W, X or SIMD&FP register, LDRSW to an X register, or PRFM with a hint immediate. Layout checks word alignment. Beyond 1 MiB it expands a load into a general-purpose register under `VA_DIRECT`, `VA_INDIRECT`, their relaxing forms and the A64 veneer policies, and a SIMD&FP load or PRFM under a veneer policy, to ADRP and the unsigned-offset load (`VA_A64_LITERAL_PAGE`, `VA_A64_LITERAL_IP0` and `VA_A64_LITERAL_IP1` in `va_record.expansion`). See [the literal rules](../backends/arm/VENEERS.md#literal-loads-beyond-1-mib). In C, select with a `VA_TARGET` operand and append a `VA_REFERENCE` item for that slot.
 
 ## A64 catalog lookups and conditions
 

@@ -363,8 +363,9 @@ static int check_arm_effects(void) {
         CHECK(va_arm_sve_fp_controls_query(&i,&fc)==VA_UNSUPPORTED);
         memset(&at,0,sizeof(at));
         CHECK(!va_step(a,fmopa,4,1,&at,&i,&n) && !va_arm_sme_fp_controls_query(&i,&fc));
+        /* Instructions that write ZA set no FPSR flag. */
         CHECK(fc.fpcr_read==VA_ARM_FPCR_ALWAYS && fc.fpsr_known && fc.merge_operand==UINT8_MAX &&
-              (fc.fpsr_may_set & VA_ARM_FPSR_IOC));
+              !fc.fpsr_may_set);
         CHECK(!va_arm_audit(&i,&audit) && audit.detail[VA_ARM_EFFECT_FP_STATUS]==VA_ARM_SOURCE_SME_FP_CONTROLS);
         CHECK(va_arm_streaming_query(&i,&legality)==VA_UNSUPPORTED && legality==VA_ARM_STREAMING_REQUIRES_FA64);
         memset(&at,0,sizeof(at));

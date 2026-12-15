@@ -46,6 +46,26 @@ pub(super) fn candidates(
     {
         return offer(crypto::assemble(p, ip, op, args));
     }
+    // Arm's immediate spelling of DSB nXS: #16, #20, #24 or #28 names the
+    // OSH, NSH, ISH or SY barrier with nXS (form 0xd503323f). No ordinary
+    // DSB option is that large, so the request names one form.
+    if is("dsb")
+        && let [Imm(n @ (16 | 20 | 24 | 28))] = args
+        && let Some(form) = system::Form::from_code(0xd503_323f)
+    {
+        return offer(form.assemble(p, ip, &[Imm(n - 14)]));
+    }
+    // Apple AMX takes one X register, or no operand for AMXSET and AMXCLR.
+    if &prefix == b"am"
+        && let Some(op) = apple::AmxOp::named(name)
+    {
+        let xt = match args {
+            [] => None,
+            [Reg(r @ 32..=63)] => Some((r - 32) as u8),
+            _ => return offer(Err(Error::Operand)),
+        };
+        return offer(apple::assemble(p, ip, op, xt));
+    }
     let mut known = false;
     let mut tried = false;
     for form in system::forms().filter(|f| is(f.mnemonic())) {

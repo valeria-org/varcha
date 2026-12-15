@@ -101,7 +101,8 @@ enum va_branch_policy {VA_EXACT, VA_WIDEN, VA_DIRECT, VA_ALLOW_INDIRECT,
                        VA_A64_BTI_IP0, VA_A64_BTI_IP1};
 enum va_expansion {VA_SINGLE,VA_COUNTED_DIRECT,VA_COUNTED_INDIRECT,VA_JUMP_INDIRECT,
  VA_CALL_INDIRECT,VA_CONDITIONAL_INDIRECT,VA_CONDITIONAL_DIRECT,
- VA_A64_PAGE_IP0,VA_A64_PAGE_IP1,VA_A64_WIDE_IP0,VA_A64_WIDE_IP1};
+ VA_A64_PAGE_IP0,VA_A64_PAGE_IP1,VA_A64_WIDE_IP0,VA_A64_WIDE_IP1,
+ VA_A64_LITERAL_PAGE,VA_A64_LITERAL_IP0,VA_A64_LITERAL_IP1};
 /* Supply the input branch, first output IP of the statement and its expansion.
    The taken path writes X registers in gpr_written. btype is 1 for BR and
    2 for BLR. return_ip is set only for BLR. No literal pool is required. */
@@ -761,16 +762,20 @@ typedef struct {
 int32_t va_arm_fp_controls_query(const va_instruction *view,int32_t nzcv,va_arm_fp_controls *out);
 /* SVE and SME floating-point forms. Each element follows the scalar or
    Advanced SIMD operation of the same name. merge_operand is UINT8_MAX.
-   An SME ZA destination uses the accumulator width. VA_UNSUPPORTED covers
-   other forms and the unclassified BF16 and FLOGB groups of the effects
-   ledger (backends/arm/EFFECTS.md). */
+   An SME ZA destination uses the accumulator width and sets no FPSR flag.
+   VA_UNSUPPORTED covers other forms and the unclassified BFSCALE, BF16 to
+   FP8 and BFMMLA groups of the effects ledger (backends/arm/EFFECTS.md). */
 int32_t va_arm_sve_fp_controls_query(const va_instruction *view,va_arm_fp_controls *out);
 int32_t va_arm_sme_fp_controls_query(const va_instruction *view,va_arm_fp_controls *out);
 /* Streaming SVE mode legality of a fixed-width SIMD&FP form, independent of
-   PSTATE.SM and availability. LEGAL covers scalar FP and single or pair
-   SIMD&FP transfers. Other Advanced SIMD requires FEAT_SME_FA64. VA_UNSUPPORTED
-   means another class or an unresolved form such as SMOV, UMOV or FMULX. */
-enum va_arm_streaming { VA_ARM_STREAMING_LEGAL=1, VA_ARM_STREAMING_REQUIRES_FA64=2 };
+   PSTATE.SM and availability. LEGAL covers scalar FP, single or pair SIMD&FP
+   transfers, SMOV and UMOV from lane 0, and scalar FMULX, FRECPS, FRSQRTS,
+   FRECPE, FRSQRTE and FRECPX. Other Advanced SIMD requires FEAT_SME_FA64.
+   The scalar SCVTF, UCVTF, FCVTZS and FCVTZU between integer and FP values of
+   one width also become legal with FEAT_SME2p2. VA_UNSUPPORTED means another
+   class or an unresolved form such as FJCVTZS (backends/arm/EFFECTS.md). */
+enum va_arm_streaming { VA_ARM_STREAMING_LEGAL=1, VA_ARM_STREAMING_REQUIRES_FA64=2,
+ VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2=3 };
 int32_t va_arm_streaming_query(const va_instruction *view,uint32_t *out);
 /* Fixed-width A64 SIMD saturation, including scalar forms. fpsr_may_set
    is VA_ARM_FPSR_QC or zero. Prior QC is preserved. Use available before

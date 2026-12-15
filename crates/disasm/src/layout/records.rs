@@ -104,6 +104,15 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
                 | Expansion::CallIndirect
                 | Expansion::ConditionalIndirect => 6,
                 Expansion::CountedIndirect => 8,
+                // ADRP and the first low field carry the address. A final
+                // load at offset zero has none.
+                Expansion::A64LiteralPage | Expansion::A64LiteralIp0 | Expansion::A64LiteralIp1 => {
+                    match m.len {
+                        8 => 4,
+                        12 => 5,
+                        _ => return Err(Error::Context),
+                    }
+                }
                 Expansion::A64PageIp0
                 | Expansion::A64PageIp1
                 | Expansion::A64WideIp0
@@ -255,6 +264,10 @@ fn instruction(
     #[cfg(feature = "arm")]
     if m.expansion.a64_scratch().is_some() {
         return arm_veneer::observe(p, m.expansion, i, data, label, visit);
+    }
+    #[cfg(feature = "arm")]
+    if m.expansion.a64_literal() {
+        return arm_literal::observe(p, m.expansion, i, data, label, visit);
     }
     #[cfg(feature = "x86")]
     if i.profile.target == Target::X86 {
