@@ -8,8 +8,8 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use varcha::x86::{Assembler, Mnemonic, Modifiers, Register};
     use varcha::{
-        Block, Decoder, Display, Error, Mapping, Operand, State, Statement, Syntax, arm, assemble,
-        step, x86,
+        Block, Decoder, Error, InstructionText, Mapping, Operand, State, Statement, Syntax, arm,
+        assemble, step, x86,
     };
     let p = x86::DEFAULT;
     let mut slots = [Statement::Data(&[]); 5];
@@ -37,7 +37,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for m in map.iter().filter(|m| m.len > 0) {
         let b = &out[m.offset..m.offset + m.len];
         let i = Decoder::with_ip(p, b, m.ip)?.try_decode()?.unwrap();
-        println!("{:04x}  {:02x?}  {}", i.ip, b, Display(&i, Syntax::Intel));
+        println!(
+            "{:04x}  {:02x?}  {}",
+            i.ip,
+            b,
+            InstructionText(&i, Syntax::Intel)
+        );
         if m.widened {
             assert_eq!(i.operands[0], Operand::Target(0x2000))
         }
@@ -52,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let i = Decoder::new(arm::A64, &nop)?.try_decode()?.unwrap();
     println!(
         "{} consumes {} bytes, advances {}",
-        Display(&i, Syntax::Default),
+        InstructionText(&i, Syntax::Default),
         i.bytes.len(),
         i.advance
     );

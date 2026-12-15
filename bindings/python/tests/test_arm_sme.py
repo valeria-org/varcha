@@ -51,7 +51,7 @@ class Sme(unittest.TestCase):
             i = v.decode(p, data)
             self.assertTrue(i.available)
             meta = i.arm_sme_info(384)
-            self.assertEqual((meta.feature, meta.extensions), (p.options, p.extensions))
+            self.assertEqual((meta.options, meta.extensions), (p.options, p.extensions))
             self.assertEqual(meta.state_required, 0)
             self.assertEqual(i.arm_sme_transition(0).state, 0)
             self.assertEqual(v.arm_sme_make(p, i.code, *i.operands).encode(), data)

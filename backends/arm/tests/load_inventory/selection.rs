@@ -40,7 +40,7 @@ fn integer_and_hint_catalog() {
                 select(i.profile, 0, &name, i.operands(), Some(0)),
                 Err(Error::Operand)
             );
-            if op.extension() != 0 {
+            if op.extensions() != 0 {
                 assert_eq!(
                     select(A64, 0, &name, i.operands(), None),
                     Err(Error::Profile)

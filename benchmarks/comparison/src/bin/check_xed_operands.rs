@@ -30,14 +30,14 @@ fn profile(mode: u32, name: &str) -> Profile {
     p.mode = mode;
     match name {
         "default" => {}
-        "+force-reserved-nop" => p.extensions_hi |= FORCE_RESERVED_NOP,
-        "+mpx" => p.extensions_hi |= MPX,
+        "+force-reserved-nop" => p.extensions_1 |= FORCE_RESERVED_NOP,
+        "+mpx" => p.extensions_1 |= MPX,
         "-bmi1" => p.options &= !BMI1,
         "-lzcnt" => p.options &= !LZCNT,
-        "-sev-es" => p.extensions_hi &= !SEV_ES,
-        "+no-wbnoinvd" => p.extensions_hi |= NO_WBNOINVD,
-        "+no-pause" => p.extensions_hi |= NO_PAUSE,
-        "+p5-rep" => p.extensions_hi |= P5_REP,
+        "-sev-es" => p.extensions_1 &= !SEV_ES,
+        "+no-wbnoinvd" => p.extensions_1 |= NO_WBNOINVD,
+        "+no-pause" => p.extensions_1 |= NO_PAUSE,
+        "+p5-rep" => p.extensions_1 |= P5_REP,
         "+short-ud0" => p.extensions |= SHORT_UD0,
         _ => panic!("unknown profile {name}"),
     }

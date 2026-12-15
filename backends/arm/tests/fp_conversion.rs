@@ -36,7 +36,7 @@ fn fp_status_and_lane_ranges() {
         assert_eq!((s.source_start, s.result_start), (start, output));
         assert_eq!(s.rounding, mode);
         assert!(s.status.available);
-        assert_eq!(s.status.feature, feature);
+        assert_eq!(s.status.options, feature);
         assert_eq!(s.status.fpcr_read, FpcrRead::Always);
         assert_eq!(s.status.fpsr_may_set, flags);
         assert_eq!(s.status.merge_operand, (lanes == 1).then_some(0));
@@ -277,7 +277,7 @@ fn llvm_arm23_a64_profiles_fp_conversion() {
                 actual,
                 simd::FpConversion {
                     status: simd::scalar::Status {
-                        feature,
+                        options: feature,
                         available: enabled,
                         fpcr_read: FpcrRead::Always,
                         fpsr_may_set: flags as u8,

@@ -319,14 +319,14 @@ fn scalar_boundaries_and_profiles() {
     }
     for (bit, second) in [(LOADALL286, 0x05), (LOADALL386, 0x07)] {
         assert_eq!(
-            wire(p.with_extensions_hi(bit), "loadall", &[], M::NONE),
+            wire(p.with_extensions_1(bit), "loadall", &[], M::NONE),
             [15, second]
         );
     }
     assert_eq!(build(p, "loadall", &[], M::NONE), Err(Error::Profile));
     assert_eq!(
         build(
-            p.with_extensions_hi(LOADALL286 | LOADALL386),
+            p.with_extensions_1(LOADALL286 | LOADALL386),
             "loadall",
             &[],
             M::NONE
@@ -334,7 +334,7 @@ fn scalar_boundaries_and_profiles() {
         Err(Error::Context)
     );
     for name in ["frstpm", "fnstdw", "fnstsg"] {
-        assert!(build(DEFAULT.with_extensions_hi(OLD_FPU), name, &[], M::NONE).is_err());
+        assert!(build(DEFAULT.with_extensions_1(OLD_FPU), name, &[], M::NONE).is_err());
     }
 }
 

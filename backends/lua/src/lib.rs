@@ -86,7 +86,7 @@ impl Dialect {
 fn dialect(p: Profile) -> Result<Dialect> {
     if p.target != Target::Lua
         || p.extensions != 0
-        || p.extensions_hi != 0
+        || p.extensions_1 != 0
         || p.extensions_2 != 0
         || p.options & !(BIG_ENDIAN | RAW_WORDS) != 0
     {

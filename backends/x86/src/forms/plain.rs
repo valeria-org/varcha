@@ -162,7 +162,7 @@ pub(crate) const fn recipe(op: u16, g: u8, mods: u64) -> Option<(&'static str, L
         0xff if g == 2 => ("call", Rm),
         0xff if g == 4 => ("jmp", Rm),
         0xff if g == 6 => ("push", Rm),
-        0x10b => (crate::system::SystemOp::Ud2.name(), Empty),
+        0x10b => (crate::system::SystemOp::Ud2.mnemonic(), Empty),
         0x11f if g == 0 => WIDE_NOP,
         0x1ba if g >= 4 => (["bt", "bts", "btr", "btc"][g as usize - 4], RmByte),
         0x140..=0x14f => (CMOV[cc], RegRm),

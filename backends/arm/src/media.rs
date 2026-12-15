@@ -210,8 +210,8 @@ fn unpack(i: &mut Instruction<'_>, w: u32, f: Op, t: bool) -> Result<()> {
                 Select => i.effects.read |= GE,
                 Shift if w & (1 << 20) != 0 => {
                     // A count whose low byte is zero preserves the carry.
-                    i.effects.read |= C;
-                    i.effects.written = N | Z | C;
+                    i.effects.read |= CF;
+                    i.effects.written = NF | ZF | CF;
                 }
                 _ => {}
             }

@@ -157,7 +157,7 @@ fn polynomial_multiply_by_width() {
         let long = [r(V1Q, 1), r(wide, 2), r(wide, 3)];
         word(name, &short, low);
         word(name, &long, high);
-        let crypto = crypto::forms().find(|f| f.name() == name).unwrap();
+        let crypto = crypto::forms().find(|f| f.mnemonic() == name).unwrap();
         assert_eq!(
             select(p, 0, name, &long, None),
             crypto::assemble(p, 0, crypto, &long)

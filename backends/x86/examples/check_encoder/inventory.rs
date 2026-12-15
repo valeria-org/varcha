@@ -98,11 +98,8 @@ pub(super) fn check(root: &Path, eligible: &BTreeSet<String>, emitted: &BTreeSet
     let mut reached = BTreeSet::new();
     let mut sequences = 0;
     for mode in [16, 32, 64] {
-        let p = Profile::new(Target::X86, mode).with_extensions_hi(if mode == 64 {
-            0
-        } else {
-            OLD_FPU
-        });
+        let p =
+            Profile::new(Target::X86, mode).with_extensions_1(if mode == 64 { 0 } else { OLD_FPU });
         let wait = x87(p, Wait, &[]).unwrap();
         let mut verify = |code, operation, args: &[Operand<'_>], fs: bool, expected: &[u8]| {
             let typed = x87(p, operation, args).unwrap();

@@ -19,7 +19,7 @@ fn verify(lines: &[String], seen: &mut std::collections::BTreeSet<u32>) {
         for endian in [0, BIG_ENDIAN] {
             let p = THUMB
                 .with_options(M_PROFILE | MVE | endian)
-                .with_extensions_hi(cde::MASK);
+                .with_extensions_1(cde::MASK);
             let input = if endian == 0 {
                 *raw
             } else {

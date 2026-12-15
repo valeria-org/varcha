@@ -83,7 +83,7 @@ fn p5_repeat_and_ignored_prefixes() {
     // prefixes. Canonicalization uses the semantic condition and one REP.
     for mode in [16, 32] {
         let standard = Profile::new(Target::X86, mode);
-        let p5 = standard.with_extensions_hi(P5_REP);
+        let p5 = standard.with_extensions_1(P5_REP);
         for prefix in [&[][..], &[0xf2], &[0xf3], &[0xf2, 0xf3], &[0xf3, 0xf2]] {
             for profile in [p5, standard] {
                 let rep = if profile == p5 {
@@ -135,7 +135,7 @@ fn p5_repeat_and_ignored_prefixes() {
         }
     }
     assert_eq!(
-        decode_fields(DEFAULT.with_extensions_hi(P5_REP), &[0x90], 0, true),
+        decode_fields(DEFAULT.with_extensions_1(P5_REP), &[0x90], 0, true),
         Err(Error::Profile)
     );
     for (bytes, name) in [
@@ -175,7 +175,7 @@ fn p5_repeat_and_ignored_prefixes() {
 fn profile_selected_wide_nop_aliases() {
     // Intel XED tests-base 555 to 558, including a neighboring wide NOP.
     let b = [0xf3, 0x48, 0x0f, 0x1e, 0xf8];
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi & !IBHF);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 & !IBHF);
     for (profile, raw) in [
         (p, b),
         (DEFAULT, [0xf3, 0x41, 15, 30, 0xfc]),
@@ -199,7 +199,7 @@ fn profile_selected_wide_nop_aliases() {
         assert_eq!(read(enabled, &raw).mnemonic, "prefetchrst2");
         assert_eq!(read(plain, &raw).mnemonic, "reservednop");
         assert_eq!(
-            read(enabled.with_extensions_hi(FORCE_RESERVED_NOP), &raw).mnemonic,
+            read(enabled.with_extensions_1(FORCE_RESERVED_NOP), &raw).mnemonic,
             "reservednop"
         );
         assert_eq!(read(enabled, &[15, 24, 0xe3]).mnemonic, "reservednop");

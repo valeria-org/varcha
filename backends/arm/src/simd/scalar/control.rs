@@ -29,7 +29,7 @@ use fpsr::*;
 pub enum FpcrRead {
     /// The operation does not read FPCR, as for FMOV, FCSEL or a failed
     /// FCCMP condition.
-    None = 0,
+    Never = 0,
     /// Only the passing path of an unresolved conditional compare uses FPCR.
     Conditional = 1,
     /// The operation reads FPCR.
@@ -41,7 +41,7 @@ pub enum FpcrRead {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Status {
     /// Additional Profile.options bits beyond the form's base FP or SIMD support.
-    pub feature: u64,
+    pub options: u64,
     /// Whether this form is available in the selected decode profile.
     pub available: bool,
     /// Use of FPCR by the operation.
@@ -104,7 +104,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Status> {
     let mixed = mixed::scalar(code).is_some();
     let feature = if mixed { FPRCVT } else { float::feature(code) };
     let mut out = Status {
-        feature,
+        options: feature,
         available: i.available && i.profile.options & (NO_FP | feature) == feature,
         fpcr_read: FpcrRead::Always,
         fpsr_may_set: 0,
@@ -118,7 +118,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Status> {
         // FMOV, including the upper-lane transfers, and FCSEL copy bits.
         0x1e20_1000 | 0x1e20_4000 | 0x1e26_0000 | 0x1e27_0000 | 0x1e2e_0000 | 0x1e2f_0000
         | 0x1e20_0c00 => {
-            out.fpcr_read = FpcrRead::None;
+            out.fpcr_read = FpcrRead::Never;
             (0, None)
         }
         // FCMP/E (register and zero) and FCCMP/E. A failed predicate
@@ -127,7 +127,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Status> {
         0x1e20_0400 | 0x1e20_0410 => {
             match a.condition_passed {
                 None => out.fpcr_read = FpcrRead::Conditional,
-                Some(false) => out.fpcr_read = FpcrRead::None,
+                Some(false) => out.fpcr_read = FpcrRead::Never,
                 Some(true) => {}
             }
             (

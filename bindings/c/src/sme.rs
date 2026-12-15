@@ -8,7 +8,7 @@ mod transfer;
 
 #[repr(C)]
 pub struct Info {
-    feature: u64,
+    options: u64,
     byte_offset: i64,
     vector_read: u32,
     vector_written: u32,
@@ -158,7 +158,7 @@ unsafe fn query<T>(
             0
         };
         let info = Info {
-            feature: f.feature,
+            options: f.options,
             byte_offset,
             vector_read: f.vector_read,
             vector_written: f.vector_written,

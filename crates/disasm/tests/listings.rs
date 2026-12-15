@@ -13,7 +13,7 @@ fn token_offsets_and_symbols() {
         assert_eq!(t.offset, text.len());
         text.push_str(t.text)
     }
-    assert_eq!(text, Display(&i, Syntax::Intel).to_string());
+    assert_eq!(text, InstructionText(&i, Syntax::Intel).to_string());
     let mut annotated = String::new();
     with_symbols(
         &i,

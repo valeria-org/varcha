@@ -66,12 +66,15 @@ fn profiles_and_pairs() {
         let raw = w.to_le_bytes();
         let (i, _) = decode(P, &raw, 0, State::default(), true).unwrap();
         let op = Form::of(&i).unwrap();
-        assert_eq!(i.mnemonic, op.name());
+        assert_eq!(i.mnemonic, op.mnemonic());
         seen.insert(i.code);
         assert!(i.available);
         let (inactive, _) = decode(A64, &raw, 0, State::default(), true).unwrap();
         assert_eq!(i.operands, inactive.operands);
-        assert_eq!(inactive.available, op.option() == 0 && op.extension() == 0);
+        assert_eq!(
+            inactive.available,
+            op.options() == 0 && op.extensions() == 0
+        );
         #[cfg(feature = "encode")]
         {
             let mut out = [0; 4];
@@ -115,7 +118,7 @@ fn construction_and_pair_integrity() {
     for form in system::forms() {
         let i = form.example().unwrap();
         assert_eq!(i.code, form.code());
-        assert_eq!(i.mnemonic, form.name());
+        assert_eq!(i.mnemonic, form.mnemonic());
         assert!(forms.insert(i.code));
         assert_eq!(i, form.assemble(i.profile, 0, i.operands()).unwrap());
         encode(&i, 0, &mut [0; 4]).unwrap();

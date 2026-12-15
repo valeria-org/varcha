@@ -7,7 +7,7 @@
 //! operand constraints, inherited execution rules, OS state, XCR0, and
 //! firmware configuration are outside this query. Use the actual profile
 //! and diagnostics separately.
-use self::Register::*;
+use self::CpuidRegister::*;
 use super::*;
 mod scalar;
 mod vector;
@@ -15,7 +15,7 @@ mod vector;
 /// Output register of the specified CPUID leaf and subleaf.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Register {
+pub enum CpuidRegister {
     /// EAX output.
     Eax,
     /// EBX output.
@@ -29,13 +29,13 @@ pub enum Register {
 /// Compare the masked register value against `value`. The comparison
 /// is equality unless `at_least` selects an unsigned lower bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Test {
+pub struct CpuidTest {
     /// CPUID leaf, the input EAX.
     pub leaf: u32,
     /// CPUID subleaf, the input ECX.
     pub subleaf: u32,
     /// The output register to test.
-    pub register: Register,
+    pub register: CpuidRegister,
     /// Bits of the output register that form the field.
     pub mask: u32,
     /// Required field value, compared after masking.
@@ -44,7 +44,7 @@ pub struct Test {
     pub at_least: bool,
 }
 
-impl Test {
+impl CpuidTest {
     /// Whether the raw output register value passes the test.
     pub const fn matches(self, raw: u32) -> bool {
         let field = raw & self.mask;
@@ -56,8 +56,8 @@ impl Test {
     }
 }
 
-const fn bit(leaf: u32, subleaf: u32, register: Register, n: u8) -> Test {
-    Test {
+const fn bit(leaf: u32, subleaf: u32, register: CpuidRegister, n: u8) -> CpuidTest {
+    CpuidTest {
         leaf,
         subleaf,
         register,
@@ -66,10 +66,10 @@ const fn bit(leaf: u32, subleaf: u32, register: Register, n: u8) -> Test {
         at_least: false,
     }
 }
-const APX_F: Test = bit(7, 1, Edx, 21);
-const NCI: Test = bit(0x29, 0, Ebx, 0);
-const AVX10_ENABLED: Test = bit(7, 1, Edx, 19);
-const AVX10_V1: Test = Test {
+const APX_F: CpuidTest = bit(7, 1, Edx, 21);
+const NCI: CpuidTest = bit(0x29, 0, Ebx, 0);
+const AVX10_ENABLED: CpuidTest = bit(7, 1, Edx, 19);
+const AVX10_V1: CpuidTest = CpuidTest {
     leaf: 0x24,
     subleaf: 0,
     register: Ebx,
@@ -82,7 +82,7 @@ const AVX10_V1: Test = Test {
 /// test must pass. Storage is owned and independent of the instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Requirements {
-    tests: [Test; 5],
+    tests: [CpuidTest; 5],
     first: u8,
     second: u8,
     len: u8,
@@ -90,7 +90,7 @@ pub struct Requirements {
 
 impl Requirements {
     /// Each slice is one complete way to satisfy the requirement.
-    pub fn alternatives(&self) -> impl Iterator<Item = &[Test]> {
+    pub fn alternatives(&self) -> impl Iterator<Item = &[CpuidTest]> {
         let (ab, c) = self.tests[..self.len as usize].split_at(self.second as usize);
         let (a, b) = ab.split_at(self.first as usize);
         [a, b, c].into_iter().filter(|group| !group.is_empty())
@@ -102,7 +102,7 @@ impl Requirements {
     /// should be supplied as a cleared bit.
     pub fn evaluate(
         &self,
-        mut read: impl FnMut(u32, u32, Register) -> Option<u32>,
+        mut read: impl FnMut(u32, u32, CpuidRegister) -> Option<u32>,
     ) -> Option<bool> {
         let mut unknown = false;
         'group: for tests in self.alternatives() {
@@ -122,13 +122,13 @@ impl Requirements {
         (!unknown).then_some(false)
     }
 
-    fn single(tests: &[Test]) -> Self {
+    fn single(tests: &[CpuidTest]) -> Self {
         Self::either(tests, &[])
     }
-    fn either(left: &[Test], right: &[Test]) -> Self {
+    fn either(left: &[CpuidTest], right: &[CpuidTest]) -> Self {
         Self::three(left, right, &[])
     }
-    fn three(a: &[Test], b: &[Test], c: &[Test]) -> Self {
+    fn three(a: &[CpuidTest], b: &[CpuidTest], c: &[CpuidTest]) -> Self {
         let second = a.len() + b.len();
         let len = second + c.len();
         let mut out = Self {
@@ -146,7 +146,7 @@ impl Requirements {
 
 // Most POPCNT, BMI, ADX and count gates use exactly the same selector
 // as availability. Keep the table-specific exceptions here.
-fn supplementary(f: forms::Form) -> Option<Test> {
+fn supplementary(f: forms::Form) -> Option<CpuidTest> {
     Some(match apx::requires(f) {
         MOVBE => bit(1, 0, Ecx, 22),
         CET_SS => bit(7, 0, Ecx, 7),

@@ -53,7 +53,7 @@ fn parse(p: Profile, bytes: &[u8], fields: Fields) -> Option<Layout> {
     }
     let legacy = pos;
     let opcode = usize::from(fields.opcode.offset);
-    let knc = p.extensions_hi & KNC != 0;
+    let knc = p.extensions_1 & KNC != 0;
     let next = |k: usize| bytes.get(k).copied().unwrap_or(0);
     let (header, map) = match (pos < end).then(|| bytes[pos]) {
         None => (Header::None, escapes(&bytes[end..opcode])?),
@@ -625,9 +625,9 @@ pub(super) fn info(p: Profile, code: u32, modifiers: u64, shape: OperandShape) -
         .unwrap_or(0);
 
     let mut flags = 0;
-    let mut set = |flag, on: bool| {
+    let mut set = |flag: OpFlags, on: bool| {
         if on {
-            flags |= flag
+            flags |= flag.0
         }
     };
     let any = reg.or(mem);

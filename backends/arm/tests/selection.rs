@@ -39,7 +39,7 @@ fn no_silent_alias_or_truncation() {
         let tuple = [Reg(0), Reg(1), Reg(2), Imm(0), Imm(1)];
         assert_eq!(select(A64, 0, op, &tuple, None), Err(Error::Context));
         let options = integer::forms()
-            .filter(|f| f.name() == op && f.assemble(A64, 0, &tuple, None).is_ok())
+            .filter(|f| f.mnemonic() == op && f.assemble(A64, 0, &tuple, None).is_ok())
             .count();
         assert_eq!(options, 2);
         for bad in [4097, 0x1000000, 1 << 32, u64::MAX] {
@@ -173,7 +173,14 @@ fn all_canonical_branch_operands() {
     let mut cases = 0;
     for form in branch64::forms() {
         let i = form.example().unwrap();
-        let selected = select(i.profile, i.ip, form.name(), i.operands(), condition(&i)).unwrap();
+        let selected = select(
+            i.profile,
+            i.ip,
+            form.mnemonic(),
+            i.operands(),
+            condition(&i),
+        )
+        .unwrap();
         assert_eq!(selected, i);
         cases += 1;
     }

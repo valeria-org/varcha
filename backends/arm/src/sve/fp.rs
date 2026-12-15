@@ -356,13 +356,13 @@ pub struct Description {
     /// Uses the floating-point mode register for FP8 format or scaling.
     pub reads_fpmr: bool,
     /// Minimum `Profile::options` bits on the primary path, as in
-    /// [`super::Info::feature`].
-    pub feature: u64,
+    /// [`super::Info::options`].
+    pub options: u64,
     /// Additional minimum `Profile::extensions` bits on the primary path.
     pub extensions: u64,
     /// Alternative SME gate in `Profile::options`, zero if absent. See
-    /// [`super::Info::streaming_feature`].
-    pub streaming_feature: u64,
+    /// [`super::Info::streaming_options`].
+    pub streaming_options: u64,
     /// Minimum `Profile::extensions` bits on the SME path.
     pub streaming_extensions: u64,
 }
@@ -477,9 +477,9 @@ impl Form {
             writes: f.writes,
             lanes,
             reads_fpmr: f.feature & (FP8 | FP8DOT2 | FP8DOT4 | FP8FMA | F8F16MM | F8F32MM) != 0,
-            feature: f.feature,
+            options: f.feature,
             extensions: f.extensions,
-            streaming_feature: f.streaming_feature,
+            streaming_options: f.streaming_feature,
             streaming_extensions: f.streaming_extensions,
         }
     }

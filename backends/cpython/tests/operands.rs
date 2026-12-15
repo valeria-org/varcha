@@ -43,7 +43,7 @@ fn logical_kinds_and_unknown_words_are_profile_specific() {
     assert_eq!(operand_spec(PY312, 141).unwrap().flags, 2);
     assert!(operand_spec(PY312, 107).unwrap().comparison_mask);
     assert_eq!(
-        operand_spec(PY311.with_extensions_hi(1), 124),
+        operand_spec(PY311.with_extensions_1(1), 124),
         Err(Error::Profile)
     );
 }

@@ -28,7 +28,7 @@ fn condition_and_comparison_effects() {
         assert_eq!(i.operands(), [Target(0x1000)]);
         assert_eq!(
             i.effects.read,
-            [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize]
+            [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize]
         );
         assert_eq!(i.mnemonic, "bc");
         assert_eq!(condition(&i), Some(cc as u8));
@@ -44,7 +44,7 @@ fn condition_and_comparison_effects() {
         let b = w.to_le_bytes();
         let (i, _) = decode(P, &b, 0x1000, State::default(), true).unwrap();
         let op = Form::of(&i).unwrap();
-        assert_eq!(op.name(), name);
+        assert_eq!(op.mnemonic(), name);
         assert_eq!(op.compare_bits(), Some(bits));
         assert_eq!(i.operands(), [left, right, Target(target)]);
         assert_eq!(i.flow, Flow::Conditional);

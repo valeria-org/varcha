@@ -185,7 +185,7 @@ fn ceilings_mark_later_forms_unavailable() {
 /// Forms that only a dialect profile recognizes, with their generations.
 #[test]
 fn dialect_forms_follow_their_generation() {
-    let hi = |mode, bits| base(mode).with_extensions_hi(base(mode).extensions_hi | bits);
+    let hi = |mode, bits| base(mode).with_extensions_1(base(mode).extensions_1 | bits);
     let mut totals = BTreeMap::new();
     for mode in [16, 32] {
         let historical = hi(mode, HISTORICAL);

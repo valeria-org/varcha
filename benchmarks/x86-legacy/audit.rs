@@ -145,7 +145,7 @@ fn floating() -> Stats {
             p.with_options(p.options | STRICT_ENCODING),
             p.with_options(p.options | current::NO_X87),
             p.with_options(p.options | current::NO_CMOV | current::NO_SSE3),
-            p.with_extensions_hi(p.extensions_hi | current::OLD_FPU),
+            p.with_extensions_1(p.extensions_1 | current::OLD_FPU),
         ] {
             let d = CompactDecoder::new(profile).unwrap();
             for prefix in [
@@ -278,7 +278,7 @@ fn main() {
                             for ext in [0, current::FORCE_RESERVED_NOP] {
                                 let q = d.profile();
                                 let alt = CompactDecoder::new(
-                                    q.with_extensions_hi(q.extensions_hi | ext),
+                                    q.with_extensions_1(q.extensions_1 | ext),
                                 )
                                 .unwrap();
                                 align.probe(&alt, &bytes, &[0x0f, 0x1f, mr], true);
@@ -304,7 +304,7 @@ fn main() {
                 let p = decoder(16, option).profile();
                 let d = CompactDecoder::new(
                     p.with_extensions_2(p.extensions_2 | flags)
-                        .with_extensions_hi(p.extensions_hi | ext),
+                        .with_extensions_1(p.extensions_1 | ext),
                 )
                 .unwrap();
                 for pre in [

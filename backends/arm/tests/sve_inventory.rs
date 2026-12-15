@@ -61,7 +61,7 @@ fn decode_one(bytes: &[u8]) -> Option<Instruction<'_>> {
             .is_some_and(|op| i.mnemonic != "splice" || op.shape() != sve::perm::Shape::Destructive)
         || detail.prefetch.is_some()
         || detail.extensions != 0
-        || detail.feature & (CPA | LUT) != 0
+        || detail.options & (CPA | LUT) != 0
         || matches!(
             i.mnemonic,
             "urecpe"
@@ -83,7 +83,7 @@ fn decode_one(bytes: &[u8]) -> Option<Instruction<'_>> {
     if matches!(i.code >> 24, 0x44 | 0x45) {
         let detail = sve::info(&i)?;
         if detail.extensions != 0
-            || detail.feature & I8MM != 0
+            || detail.options & I8MM != 0
             || i.code & 0xff20_0000 == 0x4420_0000
             || matches!(i.mnemonic, "cadd" | "sqcadd")
         {
@@ -122,7 +122,7 @@ fn roundtrip() {
         let bytes = w.to_le_bytes();
         let i = decode_one(&bytes).unwrap();
         let meta = sve::info(&i).unwrap();
-        let group = counts.entry(meta.feature).or_default();
+        let group = counts.entry(meta.options).or_default();
         group.0.insert(i.code);
         group.1.insert(i.mnemonic);
         group.2 += 1;
@@ -142,7 +142,7 @@ fn roundtrip() {
         let base = decode(A64.with_options(SVE), &bytes, 0, State::default(), true)
             .unwrap()
             .0;
-        assert_eq!(base.available, meta.feature == SVE);
+        assert_eq!(base.available, meta.options == SVE);
     }
     assert_eq!(names.len(), 468);
     assert_eq!(counts.len(), 5);
@@ -232,7 +232,7 @@ fn compare(
         assert_eq!(out, bytes);
         let line = bytes.map(|x| format!("0x{x:02x}")).join(" ");
         writeln!(binary, "{line}").unwrap();
-        let class = usize::from(sve::info(&i).unwrap().feature != SVE);
+        let class = usize::from(sve::info(&i).unwrap().options != SVE);
         writeln!(classes[class], "{line}").unwrap();
         count[class] += 1;
         let preferred = text(&i, false);

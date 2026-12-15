@@ -45,7 +45,7 @@ class SmeTile(unittest.TestCase):
                 self.assertEqual(example.operands, off.operands)
                 info = off.arm_sme_info()
                 self.assertEqual((info.za_bits, info.orientation), (f.za_bits, f.orientation))
-                p = replace(self.base, options=info.feature, extensions=info.extensions)
+                p = replace(self.base, options=info.options, extensions=info.extensions)
                 self.assertEqual(f.make(p, *example.operands).encode(), raw)
                 if f.name == "movaz":
                     self.rejected(v.Status.PROFILE, f.make, self.stream, *example.operands)

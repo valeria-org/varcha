@@ -35,7 +35,7 @@ fn status_and_operands() {
         );
         assert_eq!(s.layout, layout);
         assert!(s.status.available);
-        assert_eq!(s.status.feature, if bits == 16 { FP16 } else { 0 });
+        assert_eq!(s.status.options, if bits == 16 { FP16 } else { 0 });
         assert_eq!(s.status.fpcr_read, FpcrRead::Always);
         assert_eq!(s.status.fpsr_may_set, flags);
         assert_eq!(s.status.merge_operand, merge);
@@ -232,7 +232,7 @@ fn llvm_arm23_a64_profiles_fp_arithmetic() {
                 actual,
                 simd::FpArithmetic {
                     status: simd::scalar::Status {
-                        feature,
+                        options: feature,
                         available: enabled,
                         fpcr_read: FpcrRead::Always,
                         fpsr_may_set: flags as u8,

@@ -24,7 +24,7 @@ class SveIntegers(unittest.TestCase):
             with self.subTest(key=hex(key)):
                 m = i.arm_sve_info()
                 self.assertEqual(i.bytes, b"")
-                self.assertEqual((m.feature, m.extensions), (i.profile.options, i.profile.extensions))
+                self.assertEqual((m.options, m.extensions), (i.profile.options, i.profile.extensions))
                 self.assertEqual(v.arm_sve_intx_select(i.mnemonic.upper(), *m.element_bits[:2],
                                                        indexed="[" in i.format()), key)
                 j = v.arm_sve_make(i.profile, key, *i.operands, ip=4)
@@ -69,9 +69,9 @@ class SveIntegers(unittest.TestCase):
             self.rejected(v.Status.PROFILE, disabled.encode)
             info = disabled.arm_sve_info()
             self.assertEqual(info.extensions, self.ext[primary])
-            self.assertEqual(info.streaming_feature, self.opts["sme2"])
+            self.assertEqual(info.streaming_options, self.opts["sme2"])
             self.assertTrue(info.streaming_extensions & self.ext[alt])
-            p = v.Profile(v.Target.ARM, 64, info.streaming_feature, info.streaming_extensions)
+            p = v.Profile(v.Target.ARM, 64, info.streaming_options, info.streaming_extensions)
             self.assertEqual(v.decode(p, data).encode(), data)
         p = replace(self.base, extensions=self.ext["sve-aes"])
         self.assertFalse(v.decode(p, bytes.fromhex("01680245")).available)

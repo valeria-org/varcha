@@ -99,7 +99,7 @@ pub fn verify(contracts: &[Vec<u8>]) {
         Profile::new(Target::Evm, 11),
         current::DEFAULT.with_options(2),
         current::DEFAULT.with_extensions(1),
-        current::DEFAULT.with_extensions_hi(1),
+        current::DEFAULT.with_extensions_1(1),
         current::DEFAULT.with_extensions_2(1),
     ] {
         assert_eq!(CompactDecoder::new(profile), Err(Error::Profile));

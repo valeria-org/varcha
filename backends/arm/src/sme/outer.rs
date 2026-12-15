@@ -17,7 +17,7 @@ pub enum Layout {
 }
 
 /// A single normalized SME encoding. The profile requirements have the same
-/// meaning as [Info::feature] and [Info::extensions].
+/// meaning as [Info::options] and [Info::extensions].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Form {
     /// The form ID, with every register, predicate, tile and index field
@@ -36,7 +36,7 @@ pub struct Form {
     /// Number of Z registers in the second input, 1 or 2.
     pub right_count: u8,
     /// Minimum `Profile::options` bits.
-    pub feature: u64,
+    pub options: u64,
     /// Minimum `Profile::extensions` bits.
     pub extensions: u64,
 }
@@ -99,7 +99,7 @@ impl Form {
             source_bits: bits(size),
             left_count,
             right_count,
-            feature: f.feature,
+            options: f.feature,
             extensions: f.extensions,
         })
     }

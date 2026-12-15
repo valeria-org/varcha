@@ -168,7 +168,7 @@ fn era_aliases_and_availability() {
         MIPS32.with_options(MIPS16 | EVA),
         MIPS32.with_options(R6 | 8192),
         MIPS32.with_options(R6 | XNP).with_extensions(1),
-        MIPS64.with_options(R6 | EVA).with_extensions_hi(1),
+        MIPS64.with_options(R6 | EVA).with_extensions_1(1),
     ] {
         assert_eq!(
             decode(p, &[0; 4], 0, State::default(), true).unwrap_err(),

@@ -114,9 +114,9 @@ def compare(lib, mc, arch, report):
     features = "" if arch == "thumbv8.1a" else "+8msecext"
     p = v.Profile.named(v.Target.ARM, "t32" if not features else "t32-m")
     if features:
-        ext = v.profile_extensions_hi(v.Target.ARM)
+        ext = v.profile_extensions_1(v.Target.ARM)
         selector = "m-baseline" if arch == "thumbv8m.base" else "v8.1m"
-        p = replace(p, extensions_hi=ext[selector] | ext["m-security"])
+        p = replace(p, extensions_1=ext[selector] | ext["m-security"])
     context = lib.LLVMCreateDisasmCPUFeatures(
         (arch + "-none-eabi").encode(), b"", features.encode(), None, 0, None, None)
     require(context, "LLVM lacks target", arch)

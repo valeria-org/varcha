@@ -1,9 +1,9 @@
 //! Fixed checks plus an optional comparison against the archived model rows.
 //! None of these tests execute the decoded instructions.
 use varcha_core::{Instruction, Operand, State};
-use varcha_x86::{CpuProfile::*, *};
+use varcha_x86::{CpuModel::*, *};
 
-const MODELS: [CpuProfile; 5] = [
+const MODELS: [CpuModel; 5] = [
     Ryzen3900X,
     Ryzen7700X,
     Intel13900E,
@@ -15,7 +15,7 @@ fn read(raw: &[u8]) -> Instruction<'_> {
     decode(DEFAULT, raw, 0, State::default(), true).unwrap().0
 }
 
-fn check(raw: &[u8], cpu: CpuProfile, set: u32, clear: u32, keep: u32) {
+fn check(raw: &[u8], cpu: CpuModel, set: u32, clear: u32, keep: u32) {
     let derived = if matches!(cpu, Ryzen3900X | Ryzen7700X)
         && matches!(raw, [0xc4, _, _, 0xf2 | 0xf3 | 0xf5 | 0xf7, _])
     {
@@ -26,7 +26,7 @@ fn check(raw: &[u8], cpu: CpuProfile, set: u32, clear: u32, keep: u32) {
     check_rule(raw, cpu, set, clear, keep, derived);
 }
 
-fn check_rule(raw: &[u8], cpu: CpuProfile, set: u32, clear: u32, keep: u32, derived: u32) {
+fn check_rule(raw: &[u8], cpu: CpuModel, set: u32, clear: u32, keep: u32, derived: u32) {
     let i = read(raw);
     let r = flags_for(&i, cpu, None);
     assert_eq!(r.architectural, flags(&i, None));
@@ -709,7 +709,7 @@ fn unmeasured_operands_do_not_inherit_results() {
 
 // The archive sends one result per encoding after proving the computation
 // over every masked count. Exercise every CL byte and the unknown guard.
-fn check_double_cl(raw: &[u8], cpu: CpuProfile, yes: u32, no: u32) -> (usize, usize, usize) {
+fn check_double_cl(raw: &[u8], cpu: CpuModel, yes: u32, no: u32) -> (usize, usize, usize) {
     let i = read(raw);
     let mask = width(&i) as u8 - 1;
     let known = yes | no == AF;
@@ -805,7 +805,7 @@ fn shrd_cl_aliases_and_synthesis_gaps() {
 
 // The archive's full symbolic OF expression was checked against both
 // serial sign-change rules. Exercise every raw CL with consistent aliases.
-fn check_double_cl_of(raw: &[u8], cpu: CpuProfile, rule: u32) -> [usize; 3] {
+fn check_double_cl_of(raw: &[u8], cpu: CpuModel, rule: u32) -> [usize; 3] {
     assert!(rule <= 2);
     let i = read(raw);
     let w = width(&i);
@@ -1370,14 +1370,7 @@ fn result_parity_is_separate_from_product_and_prior_flags() {
     }
 }
 
-fn check_shift_cl(
-    raw: &[u8],
-    cpu: CpuProfile,
-    a: u32,
-    b: u32,
-    cl: u8,
-    status: u32,
-) -> (bool, bool) {
+fn check_shift_cl(raw: &[u8], cpu: CpuModel, a: u32, b: u32, cl: u8, status: u32) -> (bool, bool) {
     let i = read(raw);
     let f = flags_for(&i, cpu, Some(cl));
     assert_eq!(f.architectural, flags(&i, Some(cl)));
@@ -1438,7 +1431,7 @@ fn check_shift_cl(
 
 // The reader independently reduced the full model expression to two
 // one-based bit positions or zero for an incomplete OF computation.
-fn check_double_imm(raw: &[u8], cpu: CpuProfile, terms: u32) -> usize {
+fn check_double_imm(raw: &[u8], cpu: CpuModel, terms: u32) -> usize {
     let i = read(raw);
     let r = flags_for(&i, cpu, None);
     assert_ne!(r.architectural.effects.undefined & OF, 0);

@@ -27,7 +27,7 @@ fn discovery_and_profiles() {
     for f in predicated::forms() {
         let code = f.code();
         assert!(ids.insert(code), "{code:08x}");
-        let name = f.name().to_ascii_uppercase();
+        let name = f.mnemonic().to_ascii_uppercase();
         assert_eq!(
             Arithmetic::select(&name, f.element_bits(), f.shape()),
             Some(f)
@@ -36,7 +36,7 @@ fn discovery_and_profiles() {
         assert_eq!(Arithmetic::from_code(code | 1), None);
         let i = f.example().unwrap();
         assert_eq!(Arithmetic::of(&i), Some(f));
-        assert_eq!(i.mnemonic, f.name());
+        assert_eq!(i.mnemonic, f.mnemonic());
         assert_eq!(i.code, f.op().code());
         assert!(i.available);
         assert_eq!(f.assemble(i.profile, 0, i.operands()), Ok(i));
@@ -58,7 +58,7 @@ fn ties_and_shift_ranges() {
         let mut args = [z(1).unwrap(), p(7).unwrap(), z(1).unwrap(), i.operands()[3]];
         if f.shape() == Immediate {
             let width = u64::from(f.element_bits());
-            let left = matches!(f.name(), "lsl" | "sqshl" | "uqshl" | "sqshlu");
+            let left = matches!(f.mnemonic(), "lsl" | "sqshl" | "uqshl" | "sqshlu");
             for n in 0..=width + 1 {
                 args[3] = Imm(n);
                 let result = f.assemble(FULL, 0, &args);

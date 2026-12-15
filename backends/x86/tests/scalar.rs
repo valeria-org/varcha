@@ -273,30 +273,30 @@ fn gas_and_nasm() {
 #[test]
 fn explicit_cpu_evidence_never_overrides_defined_flags() {
     let cl = read(&[0xd3, 0xe5]);
-    let intel = flags_for(&cl, CpuProfile::Intel13900P, None);
-    let amd = flags_for(&cl, CpuProfile::Ryzen7700X, Some(1));
+    let intel = flags_for(&cl, CpuModel::Intel13900P, None);
+    let amd = flags_for(&cl, CpuModel::Ryzen7700X, Some(1));
     let observation = intel.observation.unwrap();
     assert_eq!(observation.guard, Guard::NonzeroCl { mask: 31 });
     assert_eq!(observation.cleared, AF);
     assert_eq!(amd.observation.unwrap().set, AF);
     assert_eq!(amd.architectural.effects.undefined, AF);
     assert!(
-        flags_for(&cl, CpuProfile::Ryzen7700X, Some(32))
+        flags_for(&cl, CpuModel::Ryzen7700X, Some(32))
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&read(&[0x66, 0xd3, 0x20]), CpuProfile::Ryzen7700X, Some(1))
+        flags_for(&read(&[0x66, 0xd3, 0x20]), CpuModel::Ryzen7700X, Some(1))
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&read(VECTORS[4].0), CpuProfile::Intel13900P, None)
+        flags_for(&read(VECTORS[4].0), CpuModel::Intel13900P, None)
             .observation
             .is_none()
     );
     assert!(
-        flags_for(&cl, CpuProfile::Architectural, Some(1))
+        flags_for(&cl, CpuModel::Architectural, Some(1))
             .observation
             .is_none()
     );
@@ -498,7 +498,7 @@ fn stream_samples_preserve_decoded_forms() {
             .with_options(ALL_FEATURES)
             // Historical map selectors can be incompatible with each
             // other and with the execution mode.
-            .with_extensions_hi(SYSTEM_EXTENSIONS | MOV_TR | MPX | OLD_FPU)
+            .with_extensions_1(SYSTEM_EXTENSIONS | MOV_TR | MPX | OLD_FPU)
             .with_extensions(ALL_EXTENSIONS);
         for k in 0..10000 {
             let mut input = [0; 15];
@@ -525,7 +525,8 @@ fn stream_samples_preserve_decoded_forms() {
                     d.lock == LockUse::Forbidden
                         || d.invalid_operand
                         || d.invalid_mode
-                        || historical_op(&i).is_some_and(|k| p.extensions_hi & k.extension() == 0)
+                        || historical_op(&i)
+                            .is_some_and(|k| p.extensions_1 & k.extensions_1() == 0)
                         || i.mnemonic == "movbe"
                             && i.modifiers & HINT_F3 != 0
                             && d.fault == Some(Exception::InvalidOpcode)
@@ -693,13 +694,13 @@ fn scalar_and_mixed_width_operands() {
     {
         let x = |n| Register::xmm(n).unwrap();
         let y = |n| Register::ymm(n).unwrap();
-        let v = scalar_fp(DEFAULT, ScalarFp::SqrtSs, x(4), Some(x(2)), x(3).into()).unwrap();
+        let v = scalar_fp(DEFAULT, ScalarFp::Sqrtss, x(4), Some(x(2)), x(3).into()).unwrap();
         assert_eq!(v.code, scalar.code);
         assert_eq!(bytes(&scalar, 0), [0xc5, 0xea, 0x51, 0xe3]);
         assert!(
             scalar_fp(
                 DEFAULT,
-                ScalarFp::AddSd,
+                ScalarFp::Addsd,
                 x(1),
                 None,
                 Operand::Mem(Register::RAX.memory(0, 32))

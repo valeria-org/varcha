@@ -130,7 +130,7 @@ impl Kind {
             // VADCI and VSBCI initialize the flags even if beat zero
             // is disabled. Other predicated forms may keep all four.
             let initial = w & 0x1000 != 0;
-            let carry = C << 9;
+            let carry = CF << 9;
             let rest = vfp::FPSCR_NZCV & !carry;
             if !initial {
                 i.effects.read |= if slot { vfp::FPSCR_NZCV } else { carry };

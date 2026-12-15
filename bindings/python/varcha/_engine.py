@@ -664,12 +664,12 @@ class Profile:
     mode: int
     options: int = 0
     extensions: int = 0
-    extensions_hi: int = 0
+    extensions_1: int = 0
     extensions_2: int = 0
 
     @classmethod
     def _from_abi(cls, p: abi.Profile) -> Profile:
-        return cls(Target(p.target), p.mode, p.options, p.extensions, p.extensions_hi, p.extensions_2)
+        return cls(Target(p.target), p.mode, p.options, p.extensions, p.extensions_1, p.extensions_2)
 
     @classmethod
     def default(cls, target: Target) -> Profile:
@@ -698,7 +698,7 @@ class Profile:
         if self.target == Target.ARM and mode != 64:
             raise VarchaError(Status.PROFILE)
         return abi.Profile(Target(self.target), 0, mode, _uint(self.options),
-                           _uint(self.extensions), _uint(self.extensions_hi), _uint(self.extensions_2))
+                           _uint(self.extensions), _uint(self.extensions_1), _uint(self.extensions_2))
 
 
 @dataclass(frozen=True, slots=True)
@@ -857,9 +857,9 @@ def profile_extensions(target: Target) -> dict[str, int]:
     return _bits(target, abi.lib().va_extension_at, abi.U64())
 
 
-def profile_extensions_hi(target: Target) -> dict[str, int]:
-    """Return additional features stored in Profile.extensions_hi."""
-    return _bits(target, abi.lib().va_extension_hi_at, abi.U64())
+def profile_extensions_1(target: Target) -> dict[str, int]:
+    """Return additional features stored in Profile.extensions_1."""
+    return _bits(target, abi.lib().va_extension_1_at, abi.U64())
 
 
 def profile_extensions_2(target: Target) -> dict[str, int]:
@@ -962,7 +962,7 @@ class ArmSaturation:
     The input starts in operand 1 and the result in operand 0. An indexed
     last register supplies a single element. QC accumulates across operations.
     """
-    feature: int
+    options: int
     available: bool
     registers: ArmVectorEffects
     fpsr_may_set: ArmFpsr
@@ -980,7 +980,7 @@ class ArmFpStatus:
     """Nominal state. The flag mask is an upper bound on cumulative updates.
     merge_operand supplies upper V bits only if Arm's IsMerging holds.
     """
-    feature: int
+    options: int
     available: bool
     fpcr_read: ArmFpcrRead
     fpsr_may_set: ArmFpsr
@@ -988,7 +988,7 @@ class ArmFpStatus:
 
     @staticmethod
     def _from_raw(out: abi.ArmFpStatus) -> ArmFpStatus:
-        return ArmFpStatus(out.feature, bool(out.available), ArmFpcrRead(out.fpcr_read),
+        return ArmFpStatus(out.options, bool(out.available), ArmFpcrRead(out.fpcr_read),
                            ArmFpsr(out.fpsr_may_set),
                            None if out.merge_operand == 255 else out.merge_operand)
 
@@ -1010,8 +1010,8 @@ class ArmFpControls:
     """Scalar or fixed-width FP controls. An unresolved exception mask
     is None. A zero mask rules out cumulative floating-point exceptions.
     """
-    feature: int
-    extension: int
+    options: int
+    extensions: int
     available: bool
     fpcr_read: ArmFpcrRead
     fpmr_read: ArmFpmr
@@ -1416,7 +1416,7 @@ class ArmBranch64Form:
     """A64 branch descriptor. compare_bits is set for CMPBR comparisons."""
     name: str
     code: int
-    feature: int
+    options: int
     uses_condition: bool
     compare_bits: int | None
 
@@ -1485,7 +1485,7 @@ class ArmDecoded(IntFlag):
 
 def _branch64_form(out: abi.ArmBranch64Form) -> ArmBranch64Form:
     name = C.string_at(out.name.data, out.name.len).decode()
-    return ArmBranch64Form(name, out.code, out.feature, bool(out.uses_condition), out.compare_bits or None)
+    return ArmBranch64Form(name, out.code, out.options, bool(out.uses_condition), out.compare_bits or None)
 
 
 def arm_branch64_forms() -> dict[int, ArmBranch64Form]:
@@ -1523,19 +1523,19 @@ def arm_integer_from_code(code: int) -> ArmIntegerForm | None:
     if rc:
         raise VarchaError(Status(rc))
     name = C.string_at(out.name.data, out.name.len).decode()
-    return ArmIntegerForm(name, out.code, out.feature, bool(out.conditional))
+    return ArmIntegerForm(name, out.code, out.options, bool(out.conditional))
 
 
 @dataclass(frozen=True, slots=True)
 class ArmCryptoForm:
-    """A64 crypto or CRC32 operation. feature is the required option bit."""
+    """A64 crypto or CRC32 operation. options is the required option bit."""
     name: str
     code: int
-    feature: int
+    options: int
 
     @classmethod
     def _copy(cls, out: abi.ArmCryptoForm) -> ArmCryptoForm:
-        return cls(C.string_at(out.name.data, out.name.len).decode(), out.code, out.feature)
+        return cls(C.string_at(out.name.data, out.name.len).decode(), out.code, out.options)
 
     def make(self, profile: Profile, *args: Operand, ip: int = 0) -> Instruction:
         """Assemble with operands in printed order, as arm_crypto_make does."""
@@ -1587,7 +1587,7 @@ class ArmPAuthForm:
     """One dedicated A64 pointer authentication encoding."""
     name: str
     code: int
-    feature: int
+    options: int
     arity: int
     is_load: bool
     writeback: bool
@@ -1596,7 +1596,7 @@ class ArmPAuthForm:
     @classmethod
     def _copy(cls, f: abi.ArmPAuthForm) -> ArmPAuthForm:
         name = C.string_at(f.name.data, f.name.len).decode()
-        return cls(name, f.code, f.feature, f.arity, bool(f.is_load),
+        return cls(name, f.code, f.options, f.arity, bool(f.is_load),
                    bool(f.writeback), bool(f.has_label))
 
     def make(self, profile: Profile, *args: Operand, ip: int = 0) -> Instruction:
@@ -1615,7 +1615,7 @@ class ArmPAuthForm:
 @dataclass(frozen=True, slots=True)
 class ArmPAuthInfo:
     """Physical register access. Bit 31 represents SP. XZR contributes no bit."""
-    feature: int
+    options: int
     gpr_read: int
     gpr_written: int
     gpr_read_if_pacm: int
@@ -1691,7 +1691,7 @@ ARM_FP_SBZ = 1 << 49
 class ArmIntegerForm:
     name: str
     code: int
-    feature: int
+    options: int
     conditional: bool
 
     def make(self, profile: Profile, *args: Operand, condition: int | None = None,
@@ -1956,7 +1956,7 @@ def arm_integer_forms() -> dict[int, ArmIntegerForm]:
         if rc:
             raise VarchaError(Status(rc))
         name = C.string_at(out.name.data, out.name.len).decode()
-        entries[out.code] = ArmIntegerForm(name, out.code, out.feature, bool(out.conditional))
+        entries[out.code] = ArmIntegerForm(name, out.code, out.options, bool(out.conditional))
         at += 1
 
 
@@ -2169,14 +2169,14 @@ class ArmMteDataWrite(IntEnum):
 class ArmMteForm:
     """A standalone A64 memory tagging form and its minimum feature bit."""
     name: str
-    feature: int
+    options: int
     code: int
     operation: ArmMteOperation
     address: ArmMteAddress
 
     @classmethod
     def _copy(cls, raw: abi.ArmMteForm) -> ArmMteForm:
-        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.feature, raw.code,
+        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.options, raw.code,
                    ArmMteOperation(raw.operation), ArmMteAddress(raw.address))
 
     def memory(self, base: int, displacement: int = 0) -> Operand:
@@ -2294,9 +2294,9 @@ class ArmSmeChange:
 
 @dataclass(frozen=True)
 class ArmSmeInfo:
-    """ZA masks use the sixteen Q tiles. Check feature and extensions in separate
+    """ZA masks use the sixteen Q tiles. Check options and extensions in separate
     profile words. Compare the runtime streaming length with minimum_svl in bits."""
-    feature: int
+    options: int
     vector_read: int
     vector_written: int
     gpr_read: int
@@ -2450,7 +2450,7 @@ class ArmSmeOuterForm:
     """One fixed ZA outer-product encoding, independent of profile availability."""
     name: str
     code: int
-    feature: int
+    options: int
     extensions: int
     layout: ArmSmeOuterLayout
     tile_bits: int
@@ -2461,7 +2461,7 @@ class ArmSmeOuterForm:
     @classmethod
     def _copy(cls, f: abi.ArmSmeOuterForm) -> ArmSmeOuterForm:
         name = C.string_at(f.name.data, f.name.len).decode()
-        return cls(name, f.code, f.feature, f.extensions, ArmSmeOuterLayout(f.layout),
+        return cls(name, f.code, f.options, f.extensions, ArmSmeOuterLayout(f.layout),
                    f.tile_bits, f.source_bits, f.left_count, f.right_count)
 
     def make(self, profile: Profile, args: ArmSmeOuterArgs, *, ip: int = 0) -> Instruction:
@@ -2792,9 +2792,9 @@ class ArmSveFpForm:
     writes: int
     lanes: int
     reads_fpmr: bool
-    feature: int
+    options: int
     extensions: int
-    streaming_feature: int
+    streaming_options: int
     streaming_extensions: int
 
     @classmethod
@@ -2803,7 +2803,7 @@ class ArmSveFpForm:
         fields = tuple(ArmSveFpField(kind) for kind in f.fields if kind)
         return cls(name, f.code, fields, tuple(f.element_bits[:len(fields)]),
                    ArmSvePolicy(f.policy), f.reads, f.writes, f.lanes, bool(f.reads_fpmr),
-                   f.feature, f.extensions, f.streaming_feature, f.streaming_extensions)
+                   f.options, f.extensions, f.streaming_options, f.streaming_extensions)
 
     def make(self, profile: Profile, *values: int, ip: int = 0) -> Instruction:
         """Use register numbers, repeating tied registers. PAIR uses the even first Z."""
@@ -2989,7 +2989,7 @@ class ArmSveInfo:
     The offset resolves a MUL VL displacement. Both use bytes and stay None
     when the vector length is unknown or the field does not apply.
     """
-    feature: int
+    options: int
     element_bits: tuple[int, int, int, int]
     immediate_shift: int
     policy: ArmSvePolicy
@@ -3014,7 +3014,7 @@ class ArmSveInfo:
     signed_load: bool
     non_temporal: bool
     extensions: int = 0
-    streaming_feature: int = 0
+    streaming_options: int = 0
     streaming_extensions: int = 0
     prefetch: int | None = None
     replicate_bytes: int = 0
@@ -3285,7 +3285,7 @@ class ArmAtomicInfo:
     elements: int
     conditional_write: bool
     constrained: bool
-    feature: int
+    options: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -4317,7 +4317,7 @@ class Instruction:
         registers = self._arm_simd_query("va_arm_saturation_query", out)
         if registers is None:
             return None
-        return ArmSaturation(out.feature, bool(out.available), registers, ArmFpsr(out.fpsr_may_set),
+        return ArmSaturation(out.options, bool(out.available), registers, ArmFpsr(out.fpsr_may_set),
                              out.source_bits, out.result_bits, out.lanes, out.source_start,
                              out.result_start, None if out.indexed_lane == 255 else out.indexed_lane,
                              bool(out.accumulator))
@@ -4327,7 +4327,7 @@ class Instruction:
         out = abi.ArmFpControls()
         if not self._arm_fp_query("va_arm_fp_controls_query", nzcv, out):
             return None
-        return ArmFpControls(out.feature, out.extension, bool(out.available),
+        return ArmFpControls(out.options, out.extensions, bool(out.available),
                              ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
                              ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
                              None if out.merge_operand == 255 else out.merge_operand)
@@ -4346,7 +4346,7 @@ class Instruction:
         out = abi.ArmFpControls()
         if not self._arm_query(name, out):
             return None
-        return ArmFpControls(out.feature, out.extension, bool(out.available),
+        return ArmFpControls(out.options, out.extensions, bool(out.available),
                              ArmFpcrRead(out.fpcr_read), ArmFpmr(out.fpmr_read),
                              ArmFpsr(out.fpsr_may_set) if out.fpsr_known else None,
                              None if out.merge_operand == 255 else out.merge_operand)
@@ -4565,7 +4565,7 @@ class Instruction:
             return None
         if rc:
             raise VarchaError(Status(rc))
-        return ArmPAuthInfo(f.feature, f.gpr_read, f.gpr_written, f.gpr_read_if_pacm,
+        return ArmPAuthInfo(f.options, f.gpr_read, f.gpr_written, f.gpr_read_if_pacm,
                             f.read_bytes, bool(f.pc_read), bool(f.pc_read_if_pacm),
                             bool(f.pacm_written), bool(f.exception_return), bool(f.inactive_hint))
 
@@ -4728,7 +4728,7 @@ class Instruction:
             raise VarchaError(Status(status))
         f = detail.info
         return ArmSmeInfo(
-            f.feature, f.vector_read, f.vector_written, f.gpr_read, f.gpr_written,
+            f.options, f.vector_read, f.vector_written, f.gpr_read, f.gpr_written,
             f.predicate_read, f.predicate_written, f.za_read, f.za_written,
             bool(f.zt0_read), bool(f.zt0_written), tuple(f.element_bits), tuple(f.registers),
             tuple(f.stride), ArmSmeState(f.state_required), ArmSmeState(f.state_written),
@@ -4821,7 +4821,7 @@ class Instruction:
         hint = None if detail.prefetch == 255 else detail.prefetch
         address = ArmSveAddress(out.address)
         return ArmSveInfo(
-            out.feature, tuple(out.element_bits), out.immediate_shift, ArmSvePolicy(out.policy),
+            out.options, tuple(out.element_bits), out.immediate_shift, ArmSvePolicy(out.policy),
             out.vector_read, out.vector_written, out.predicate_read, out.predicate_written,
             out.gpr_read, out.gpr_written, bool(out.ffr_read), bool(out.ffr_written),
             bool(out.first_fault), address, out.registers, out.memory_bits, out.divisor,
@@ -4829,7 +4829,7 @@ class Instruction:
             out.byte_offset if vl_bits and address == ArmSveAddress.SCALED else None,
             out.transfer_bytes if vl_bits and hint is not None else out.transfer_bytes or None,
             out.address_bits, ArmSveExtend(out.extend), bool(out.signed_load), bool(out.non_temporal),
-            detail.extensions, detail.streaming_feature, detail.streaming_extensions, hint,
+            detail.extensions, detail.streaming_options, detail.streaming_extensions, hint,
             detail.replicate_bytes, detail.minimum_vl)
 
     def arm_scalar64_info(self, nzcv: int | None = None) -> ArmScalar64Info | None:
@@ -4866,7 +4866,7 @@ class Instruction:
             raise VarchaError(Status(status))
         return ArmAtomicInfo(ArmAtomicOperation(out.operation), ArmAtomicOrder(out.order),
                              ArmAtomicOrder(out.effective_order), out.element_bits, out.elements,
-                             bool(out.conditional_write), bool(out.constrained), out.feature)
+                             bool(out.conditional_write), bool(out.constrained), out.options)
 
     def arm_amx_effects(self) -> ArmAmxEffects | None:
         """Return Apple AMX bank and memory effects, even for a disabled form."""

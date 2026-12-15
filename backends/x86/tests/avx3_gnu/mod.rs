@@ -17,7 +17,7 @@ pub fn check(
         let text = std::fs::read_to_string(path).unwrap();
         let p = Profile::new(Target::X86, mode)
             .with_options(STRICT_ENCODING)
-            .with_extensions_hi(AVX10 | AVX10_3);
+            .with_extensions_1(AVX10 | AVX10_3);
         let mut count = 0;
         let mut shapes = BTreeSet::new();
         for row in text.lines().filter(|s| s.contains("]*62 ")) {
@@ -68,7 +68,7 @@ pub fn check(
                 assert_eq!(f, fields);
             }
             for hi in [AVX10_3, AVX10 | AVX10_2] {
-                let q = p.with_extensions_hi(hi);
+                let q = p.with_extensions_1(hi);
                 let (disabled, _) = decode_fields(q, &raw, 0, true).unwrap();
                 assert_eq!(disabled.code, i.code);
                 assert!(!disabled.available);

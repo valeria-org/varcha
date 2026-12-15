@@ -257,7 +257,7 @@ pub(crate) fn decode_state(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         );
         i.modifiers |= BANKED_SP;
         if !matches!(mode, 16..=19 | 22 | 23 | 27 | 31)
-            || mode == 22 && i.profile.extensions_hi & R_PROFILE != 0
+            || mode == 22 && i.profile.extensions_1 & R_PROFILE != 0
         {
             i.available = false;
         }
@@ -279,7 +279,7 @@ pub(crate) fn encode_state(i: &Instruction<'_>) -> Result<u32> {
         if !matches!(mode, 16..=19 | 22 | 23 | 27 | 31) {
             return Err(Error::Invalid);
         }
-        if mode == 22 && i.profile.extensions_hi & R_PROFILE != 0 {
+        if mode == 22 && i.profile.extensions_1 & R_PROFILE != 0 {
             return Err(Error::Profile);
         }
         i.code | mode

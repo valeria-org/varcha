@@ -8,7 +8,7 @@ use varcha_x86::*;
 fn profile(mode: u32) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(AVX10 | AVX10_2)
+        .with_extensions_1(AVX10 | AVX10_2)
 }
 
 #[cfg(feature = "encode")]
@@ -95,7 +95,7 @@ fn check<'a>(mode: u32, raw: &'a [u8], name: &str, aux: bool) -> Instruction<'a>
         Ok(Summary::from_instruction(&i, 0))
     );
     for high in [0, AVX10, AVX10_2, AVX10_1_AUX] {
-        let disabled = p.with_extensions_hi(high);
+        let disabled = p.with_extensions_1(high);
         let other = decode_fields(disabled, raw, 0, true).unwrap().0;
         assert_eq!(
             (other.code, other.effects, other.bytes),

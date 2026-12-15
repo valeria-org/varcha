@@ -13,7 +13,7 @@ class ArchitectureScope(unittest.TestCase):
         self.assertEqual({p.mode for p in v.presets(v.Target.ARM).values()}, {64})
         self.assertFalse({"m-profile", "mve", "dsp", "m-fp", "m-fp64"}
                          & v.profile_options(v.Target.ARM).keys())
-        self.assertEqual(v.profile_extensions_hi(v.Target.ARM), {})
+        self.assertEqual(v.profile_extensions_1(v.Target.ARM), {})
 
     def test_inactive_profiles_are_rejected(self):
         for reserved in range(3, 10):

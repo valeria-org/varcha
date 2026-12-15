@@ -23,12 +23,12 @@ pub struct Processor {
     pub vendor: Vendor,
     /// Feature bits for `Profile::options`.
     pub options: u64,
-    /// Low extension word in 64-bit mode. Use `profile` for legacy modes.
+    /// Feature bits for `Profile::extensions` in 64-bit mode. Use `profile` for legacy modes.
     pub extensions: u64,
-    /// High extension word, independent of the low word and the flag model.
-    pub extensions_hi: u64,
+    /// Feature bits for `Profile::extensions_1`, independent of the flag model.
+    pub extensions_1: u64,
     /// The flag model used for observation queries such as [`flags_for`].
-    pub flags: CpuProfile,
+    pub flags: CpuModel,
     /// Optional external reference for offline comparison only.
     pub archive: Option<&'static str>,
 }
@@ -45,7 +45,7 @@ impl Processor {
         let p = Profile::new(Target::X86, mode)
             .with_options(self.options)
             .with_extensions(extensions)
-            .with_extensions_hi(self.extensions_hi);
+            .with_extensions_1(self.extensions_1);
         check(p)?;
         Ok(p)
     }
@@ -110,8 +110,8 @@ const fn intel(
     name: &'static str,
     options: u64,
     extensions: u64,
-    extensions_hi: u64,
-    flags: CpuProfile,
+    extensions_1: u64,
+    flags: CpuModel,
     archive: Option<&'static str>,
 ) -> Processor {
     Processor {
@@ -119,7 +119,7 @@ const fn intel(
         vendor: Vendor::Intel,
         options,
         extensions,
-        extensions_hi,
+        extensions_1,
         flags,
         archive,
     }
@@ -133,7 +133,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         BROADWELL_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-6850k.zip"),
     ),
     intel(
@@ -141,7 +141,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         COFFEE_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-9750h.zip"),
     ),
     intel(
@@ -149,7 +149,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL | WIDE,
         SKYLAKE_X_LOW,
         COMMON_HIGH,
-        CpuProfile::Architectural,
+        CpuModel::Architectural,
         Some("isa-9980xe.zip"),
     ),
     intel(
@@ -157,7 +157,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL | WIDE,
         SKYLAKE_X_LOW,
         COMMON_HIGH | PKU,
-        CpuProfile::XeonSilver4110,
+        CpuModel::XeonSilver4110,
         None,
     ),
     intel(
@@ -165,7 +165,7 @@ pub const PROCESSORS: &[Processor] = &[
         INTEL,
         COFFEE_LOW,
         COMMON_HIGH,
-        CpuProfile::Intel9600KFHypervisor,
+        CpuModel::Intel9600KFHypervisor,
         None,
     ),
     intel(
@@ -173,7 +173,7 @@ pub const PROCESSORS: &[Processor] = &[
         RAPTOR,
         RAPTOR_LOW,
         RAPTOR_HIGH,
-        CpuProfile::Intel13900P,
+        CpuModel::Intel13900P,
         None,
     ),
     intel(
@@ -181,7 +181,7 @@ pub const PROCESSORS: &[Processor] = &[
         RAPTOR,
         RAPTOR_LOW,
         RAPTOR_HIGH,
-        CpuProfile::Intel13900E,
+        CpuModel::Intel13900E,
         None,
     ),
     Processor {
@@ -189,8 +189,8 @@ pub const PROCESSORS: &[Processor] = &[
         vendor: Vendor::Amd,
         options: ZEN2,
         extensions: ZEN_LOW,
-        extensions_hi: ZEN_HIGH,
-        flags: CpuProfile::Ryzen3900X,
+        extensions_1: ZEN_HIGH,
+        flags: CpuModel::Ryzen3900X,
         archive: None,
     },
     Processor {
@@ -198,8 +198,8 @@ pub const PROCESSORS: &[Processor] = &[
         vendor: Vendor::Amd,
         options: ZEN4,
         extensions: ZEN_LOW,
-        extensions_hi: ZEN_HIGH | PKU,
-        flags: CpuProfile::Ryzen7700X,
+        extensions_1: ZEN_HIGH | PKU,
+        flags: CpuModel::Ryzen7700X,
         archive: None,
     },
 ];
@@ -247,7 +247,7 @@ impl GenerationModel {
         }
         let p = Profile::new(Target::X86, mode)
             .with_options(NO_SSE3 | NO_CMOV)
-            .with_extensions_hi(hi)
+            .with_extensions_1(hi)
             .with_extensions_2(bits);
         check(p)?;
         Ok(p)

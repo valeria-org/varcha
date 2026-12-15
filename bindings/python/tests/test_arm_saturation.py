@@ -51,7 +51,7 @@ class Saturation(unittest.TestCase):
         item = v.decode(self.base, raw)
         s = item.arm_saturation()
         self.assertFalse(s.available)
-        self.assertEqual((s.feature, s.fpsr_may_set, s.indexed_lane), (self.rdm, v.ArmFpsr.QC, 3))
+        self.assertEqual((s.options, s.fpsr_may_set, s.indexed_lane), (self.rdm, v.ArmFpsr.QC, 3))
         self.assertEqual(item.replay(), raw)
         self.rejected(v.Status.PROFILE, item.encode)
         self.rejected(v.Status.PROFILE, v.arm_saturation_make, self.base, item.code, *item.operands)

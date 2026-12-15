@@ -205,18 +205,18 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32) -> Result<()> {
         set(i, code, name, &[g(d), g(n), rhs], 2, 1);
     }
     if matches!(op, Adc | Adcs | Sbc | Sbcs) {
-        i.effects.read |= C;
+        i.effects.read |= CF;
     }
     if modified && code & 0x0010_0000 != 0 {
         if code & 0x0100_0000 != 0 {
             i.effects.written = NZCV;
         } else {
-            i.effects.written = N | Z;
+            i.effects.written = NF | ZF;
             if bits >= 0x400 {
                 if value >> 31 != 0 {
-                    i.effects.set = C;
+                    i.effects.set = CF;
                 } else {
-                    i.effects.cleared = C;
+                    i.effects.cleared = CF;
                 }
             }
         }

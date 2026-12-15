@@ -5,7 +5,7 @@ use sme::outer as backend;
 #[repr(C)]
 pub struct Form {
     name: Name,
-    feature: u64,
+    options: u64,
     extensions: u64,
     code: u32,
     tile_bits: u16,
@@ -19,7 +19,7 @@ impl From<backend::Form> for Form {
     fn from(f: backend::Form) -> Self {
         Self {
             name: f.mnemonic.into(),
-            feature: f.feature,
+            options: f.options,
             extensions: f.extensions,
             code: f.op.code(),
             tile_bits: f.tile_bits,

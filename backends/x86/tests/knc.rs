@@ -34,7 +34,7 @@ fn selectors_are_unique_and_profile_specific() {
     for mode in [16, 32] {
         assert_eq!(
             decode_fields(
-                Profile::new(Target::X86, mode).with_extensions_hi(KNC),
+                Profile::new(Target::X86, mode).with_extensions_1(KNC),
                 &b,
                 0,
                 true
@@ -48,7 +48,7 @@ fn selectors_are_unique_and_profile_specific() {
 #[test]
 #[cfg(feature = "encode")]
 fn modern_prefixes_cannot_be_built_in_the_knights_corner_dialect() {
-    let p = DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | KNC);
+    let p = DEFAULT.with_extensions_1(DEFAULT.extensions_1 | KNC);
     for raw in [
         &[0xc5, 0xf8, 0x90, 0xd3][..],         // KMOVW overlaps KNC KMOV
         &[0xc4, 0xe2, 0xfb, 0x49, 0xc0],       // BSRINIT

@@ -42,7 +42,7 @@ unavailable VMGEXIT. Checked encoding rejects unavailable forms.
 
 ## Feature selection
 
-The following positive features are in `Profile.extensions_hi` and
+The following positive features are in `Profile.extensions_1` and
 `SYSTEM_EXTENSIONS`. The generic `DEFAULT` profile enables them.
 
 | Bit | Feature | Instructions |

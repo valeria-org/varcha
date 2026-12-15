@@ -210,7 +210,7 @@ fn it_members_and_mve_overlap() {
     let op = Op::of(&i).unwrap();
     assert_eq!(Integer::Sub.op(Q, 32), Ok(op));
     assert_eq!(i.operands(), [Reg(160), Reg(161), Reg(162)]);
-    assert_eq!(i.effects.read, Z);
+    assert_eq!(i.effects.read, ZF);
     assert_eq!(condition(&i), Some(1));
     assert_eq!(check_move(&i), Err(Error::Context));
     #[cfg(feature = "format")]

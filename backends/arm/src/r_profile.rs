@@ -70,7 +70,7 @@ pub struct Barrier {
 /// This only describes ordering if a predicated instruction executes.
 pub fn barrier(i: &Instruction<'_>, el: u8, hcr_bsu: u8, implemented: bool) -> Result<Barrier> {
     use Domain::*;
-    if i.profile.extensions_hi & R_PROFILE == 0 {
+    if i.profile.extensions_1 & R_PROFILE == 0 {
         return Err(Error::Profile);
     }
     check_profile(i.profile)?;

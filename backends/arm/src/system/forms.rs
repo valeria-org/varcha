@@ -115,7 +115,7 @@ impl Form {
         self.0
     }
     /// Lowercase mnemonic, for example `"mrs"` or `"tchangef"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self.0 {
             MRS => "mrs",
             SYS => "sys",
@@ -168,11 +168,11 @@ impl Form {
         self.field().map(|id| FIELDS[usize::from(id)].1)
     }
     /// Required bit in Profile.options. MTE2 includes MTE.
-    pub const fn option(self) -> u64 {
+    pub const fn options(self) -> u64 {
         if self.0 == TCO { MTE } else { 0 }
     }
     /// Required bit in Profile.extensions.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions(self) -> u64 {
         match self.0 {
             WFET | WFIT => ext::WFXT,
             SB => ext::SB,
@@ -191,7 +191,7 @@ impl Form {
         }
     }
     pub(super) fn enabled(self, p: Profile) -> bool {
-        self.extension() & !p.extensions == 0 && (self.0 != TCO || p.options & (MTE | MTE2) != 0)
+        self.extensions() & !p.extensions == 0 && (self.0 != TCO || p.options & (MTE | MTE2) != 0)
     }
     /// Operand containing the NB hint (Imm(0) if omitted, Imm(1) if present).
     pub const fn nb_index(self) -> Option<usize> {
@@ -221,7 +221,7 @@ impl Form {
         if args.len() > 5 || args.contains(&Operand::None) {
             return Err(Error::Operand);
         }
-        let mut i = Instruction::new(p, ip, &[], self.0, self.name());
+        let mut i = Instruction::new(p, ip, &[], self.0, self.mnemonic());
         i.operands[..args.len()].copy_from_slice(args);
         let w = encode64(&i)?;
         let mut out = Instruction::new(p, ip, &[], 0, "");
@@ -236,8 +236,8 @@ impl Form {
     #[cfg(feature = "asm")]
     pub fn example(self) -> Result<Instruction<'static>> {
         let p = A64
-            .with_options(self.option())
-            .with_extensions(self.extension());
+            .with_options(self.options())
+            .with_extensions(self.extensions());
         let w = self.0
             | match self.0 {
                 MRS | MSR | MSRR | MRRS => 0x82000,
@@ -317,7 +317,7 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     };
     let form = Form(key);
     i.available = form.enabled(i.profile);
-    let name = form.name();
+    let name = form.mnemonic();
     let t = (w & 31) as u16;
     let rt = Reg(32 + t);
     let nb = Imm((w >> 17 & 1).into());

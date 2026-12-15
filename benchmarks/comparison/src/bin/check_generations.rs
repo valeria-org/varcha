@@ -26,7 +26,7 @@ use varcha::{Operand, Profile, State, x86::*};
 fn dialects(mode: u32) -> Vec<(&'static str, Profile, u32)> {
     let mut base = DEFAULT;
     base.mode = mode;
-    let hi = |p: Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+    let hi = |p: Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
     let mut out = vec![
         ("default", base, D::NONE),
         ("mpx", hi(base, MPX), D::MPX),

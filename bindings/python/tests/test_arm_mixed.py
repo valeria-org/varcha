@@ -31,7 +31,7 @@ class MixedTests(unittest.TestCase):
         self.assertEqual(len(forms), 107)
         self.assertEqual({f.operation for f in forms.values()}, set(Op))
         opts = v.profile_options(v.Target.ARM)
-        self.assertEqual(Counter(f.feature for f in forms.values()), {
+        self.assertEqual(Counter(f.options for f in forms.values()), {
             0: 6, opts["fprcvt"]: 48, opts["lut"]: 4, opts["faminmax"]: 10,
             opts["fp8"]: 17, opts["fp8dot2"]: 4, opts["fp8dot4"]: 4,
             opts["fp8fma"]: 12, opts["f8f16mm"]: 1, opts["f8f32mm"]: 1,
@@ -42,7 +42,7 @@ class MixedTests(unittest.TestCase):
                 self.assertEqual(Form.from_code(code), f)
                 self.assertEqual(Form.select(f.operation, f.dst, f.src,
                                              indexed=f.shape == Shape.INDEXED), f)
-                p = v.Profile(v.Target.ARM, 64, f.feature, extensions=f.extensions)
+                p = v.Profile(v.Target.ARM, 64, f.options, extensions=f.extensions)
                 if f.shape == Shape.PAIR:
                     fields = R.pair(31, 1)
                 elif f.shape == Shape.THREE:
@@ -74,7 +74,7 @@ class MixedTests(unittest.TestCase):
     def test_half_dot(self):
         f = Form.select(Op.FDOT, F.V2S, F.V4H, indexed=True)
         self.assertEqual(f.extensions, v.profile_extensions(v.Target.ARM)["f16f32dot"])
-        self.assertEqual((f.feature, f.element_bytes), (0, 4))
+        self.assertEqual((f.options, f.element_bytes), (0, 4))
         self.assertTrue(f.uses_fpcr)
         self.assertFalse(f.uses_fpmr)
         p = v.Profile(v.Target.ARM, 64, extensions=f.extensions)
@@ -88,7 +88,7 @@ class MixedTests(unittest.TestCase):
         f = Form.select(Op.LUTI4, F.V8H, F.V8H)
         self.assertEqual((f.shape, f.segments, f.table_count), (Shape.LOOKUP, 4, 2))
         self.assertFalse(f.uses_fpcr or f.uses_fpmr)
-        p = v.Profile(v.Target.ARM, 64, f.feature)
+        p = v.Profile(v.Target.ARM, 64, f.options)
         i = f.assemble(p, R.lookup(5, 31, 16, 3))
         self.assertEqual(i.encode().hex(), "e573504e")
         self.assertEqual(i.arm_vector_effects(), v.ArmVectorEffects(0x80010001, 32, 0, 0))
@@ -116,7 +116,7 @@ class MixedTests(unittest.TestCase):
         f = Form.select(Op.FDOT, F.V8H, F.V16B, indexed=True)
         self.assertEqual((f.element_bytes, f.destination), (2, Dest.ACCUMULATE))
         self.assertTrue(f.uses_fpcr and f.uses_fpmr)
-        p = v.Profile(v.Target.ARM, 64, f.feature)
+        p = v.Profile(v.Target.ARM, 64, f.options)
         i = f.assemble(p, R.indexed(0, 1, 15, 7))
         self.assertEqual(i.encode().hex(), "20087f4f")
         self.assertEqual(i.format(), "fdot v0.8h, v1.16b, v15.2b[7]")
@@ -135,7 +135,7 @@ class MixedTests(unittest.TestCase):
         self.assertEqual(f.destination, Dest.MERGE_IF_ENABLED)
         self.assertTrue(f.uses_fpcr)
         self.assertFalse(f.uses_fpmr)
-        p = v.Profile(v.Target.ARM, 64, f.feature)
+        p = v.Profile(v.Target.ARM, 64, f.options)
         scalar = f.make(p, F.S.reg(31), F.H.reg(2))
         self.assertEqual(scalar.arm_vector_effects().vector_read, 0x80000004)
         self.assertEqual(scalar.encode().hex(), "5f00ea1e")

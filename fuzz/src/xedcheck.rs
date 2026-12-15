@@ -232,11 +232,11 @@ pub fn identity(
 fn form_profile(p: Profile, iform: &str) -> (Profile, Option<&'static str>) {
     let mut q = p;
     if iform.starts_with("NOP_") && iform != "NOP_90" && !iform.ends_with("_0F1F") {
-        q.extensions_hi |= x86::FORCE_RESERVED_NOP;
+        q.extensions_1 |= x86::FORCE_RESERVED_NOP;
         return (q, Some("force-reserved-nop"));
     }
     if iform == "VMMCALL" {
-        q.extensions_hi &= !x86::SEV_ES;
+        q.extensions_1 &= !x86::SEV_ES;
         return (q, Some("no-sev-es"));
     }
     (p, None)

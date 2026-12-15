@@ -5,9 +5,9 @@ use sve::fp as backend;
 #[repr(C)]
 pub struct Form {
     name: Name,
-    feature: u64,
+    options: u64,
     extensions: u64,
-    streaming_feature: u64,
+    streaming_options: u64,
     streaming_extensions: u64,
     code: u32,
     element_bits: [u16; 5],
@@ -23,9 +23,9 @@ impl From<backend::Form> for Form {
         let d = f.describe();
         Self {
             name: d.mnemonic.into(),
-            feature: d.feature,
+            options: d.options,
             extensions: d.extensions,
-            streaming_feature: d.streaming_feature,
+            streaming_options: d.streaming_options,
             streaming_extensions: d.streaming_extensions,
             code: f.code(),
             element_bits: d.element_bits,

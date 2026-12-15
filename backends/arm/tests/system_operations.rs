@@ -18,8 +18,8 @@ fn assigned_selectors() {
     for op in system::operations() {
         assert_eq!(Operation::from_code(op.code()), Some(op));
         assert_eq!(Operation::from_code(op.code() | 1), None);
-        assert!(unique.insert((op.name(), op.option(), op.nxs())));
-        *families.entry(op.name()).or_insert(0) += 1;
+        assert!(unique.insert((op.mnemonic(), op.option(), op.nxs())));
+        *families.entry(op.mnemonic()).or_insert(0) += 1;
         nxs += usize::from(op.nxs());
         for rt in [0u32, 1, 4, 30, 31] {
             let raw = (op.code() | rt).to_le_bytes();

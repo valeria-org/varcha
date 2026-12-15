@@ -51,9 +51,9 @@ class McpTests(unittest.TestCase):
                 i.with_operand(2, reg(r)).encode()
         with self.assertRaises(v.VarchaError):
             v.arm_mcp_make(v.Profile.named(v.Target.ARM, "t32-mve"), code, *args, origin=v.Cursor(b=8))
-        masks = v.profile_extensions_hi(v.Target.ARM)
+        masks = v.profile_extensions_1(v.Target.ARM)
         for cp in range(8):
-            custom = replace(self.p, extensions_hi=masks[f"cdecp{cp}"])
+            custom = replace(self.p, extensions_1=masks[f"cdecp{cp}"])
             raw = bytes([0, 0xee, 0, cp])
             self.assertIsNone(v.decode(custom, raw).arm_mcp_info())
             self.assertEqual(v.decode(self.p, raw).arm_mcp_info().kind, K.CDP)

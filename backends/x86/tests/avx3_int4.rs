@@ -14,7 +14,7 @@ fn bytes(s: &str) -> Vec<u8> {
 
 const P: Profile = Profile::new(Target::X86, 64)
     .with_options(STRICT_ENCODING)
-    .with_extensions_hi(AVX10 | AVX10_3);
+    .with_extensions_1(AVX10 | AVX10_3);
 
 fn verify(i: &Instruction<'_>) {
     let kind = Int4Convert::of(i).unwrap();
@@ -64,7 +64,7 @@ fn verify(i: &Instruction<'_>) {
         );
     }
     for hi in [AVX10 | AVX10_2 | AVX10_2_AUX, AVX10_3] {
-        let profile = i.profile.with_extensions_hi(hi);
+        let profile = i.profile.with_extensions_1(hi);
         let (disabled, _) = decode_fields(profile, i.bytes, i.ip, true).unwrap();
         assert!(!disabled.available);
         assert_eq!(Int4Convert::of(&disabled), Some(kind));

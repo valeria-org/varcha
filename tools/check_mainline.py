@@ -59,11 +59,11 @@ def mc(exe, big, source, disassemble=False):
 
 def profile(big):
     options = v.profile_options(v.Target.ARM)
-    hi = v.profile_extensions_hi(v.Target.ARM)
+    hi = v.profile_extensions_1(v.Target.ARM)
     base = v.Profile.named(v.Target.ARM, "t32-mve")
     bits = base.options | options["fp16"] | options["m-fp64"] | options["dsp"]
     ext = hi["m-security"] | hi["m-pacbti"] | hi["v8.1m"] | hi["mve-fp"] | hi["cdecp0"]
-    return replace(base, options=bits | (options["big-endian"] if big else 0), extensions_hi=ext)
+    return replace(base, options=bits | (options["big-endian"] if big else 0), extensions_1=ext)
 
 
 def expected_text(section, reference):

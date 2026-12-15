@@ -173,7 +173,7 @@
 -    for target in [Target::X86, Target::Arm] {
 +    for id in 1..=9 {
 +        let target = Target::try_from(id).unwrap();
-         let hi = profile_extensions_hi(target);
+         let hi = profile_extensions_1(target);
          let mut mask = 0;
          for (index, &(name, bit)) in hi.iter().enumerate() {
 --- a/backends/x86/tests/x87.rs

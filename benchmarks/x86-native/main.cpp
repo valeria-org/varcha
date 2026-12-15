@@ -121,7 +121,7 @@ struct Engines {
         o << "engine,version,options\n"
           << "varcha,ABI" << va_version()
           << ",x86_64 DEFAULT VA_INTEL final=1 options=" << va.options << " ext=" << va.extensions
-          << " hi=" << va.extensions_hi << " ext2=" << va.extensions_2 << "\n"
+          << " hi=" << va.extensions_1 << " ext2=" << va.extensions_2 << "\n"
           << "zydis," << ZYDIS_VERSION_MAJOR(z) << '.' << ZYDIS_VERSION_MINOR(z) << '.'
           << ZYDIS_VERSION_PATCH(z) << '.' << ZYDIS_VERSION_BUILD(z)
           << ",LONG_64 STACK_WIDTH_64 DecodeFull INTEL decoder defaults\n"

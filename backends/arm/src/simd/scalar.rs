@@ -173,7 +173,7 @@ fn selector(name: &str, args: &[Operand<'_>]) -> Result<u32> {
             // register bank. Its signedness and rounding fields differ.
             let views = (view(d)?, view(n)?);
             return mixed::forms()
-                .find(|f| f.feature() == FPRCVT && f.views() == views && is(f.name()))
+                .find(|f| f.options() == FPRCVT && f.views() == views && is(f.mnemonic()))
                 .map(|f| f.code())
                 .ok_or(Error::Operand);
         };

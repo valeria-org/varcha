@@ -138,11 +138,11 @@ fn a64_conditional_data() {
                     assert_eq!(i.effects.written, if select { 0 } else { NZCV });
                     assert_eq!(
                         i.effects.read,
-                        [Z, C, N, V, C | Z, N | V, N | Z | V, 0][usize::from(cc / 2)]
+                        [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | ZF | VF, 0][usize::from(cc / 2)]
                     );
                     let form = integer::Form::of(&i).unwrap();
                     assert!(form.conditional());
-                    assert_eq!((form.name(), form.code()), (name, code));
+                    assert_eq!((form.mnemonic(), form.code()), (name, code));
                     #[cfg(feature = "asm")]
                     {
                         let rebuilt = form.assemble(A64, 4, &ops, Some(cc)).unwrap();

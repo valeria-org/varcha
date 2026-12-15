@@ -36,7 +36,7 @@ pub const HISTORICAL: u64 = XBTS
     | CL1INVMB;
 
 /// Operations of the opt-in historical dialects. Each needs its bit in
-/// `Profile::extensions_hi`, given by [`HistoricalOp::extension`].
+/// `Profile::extensions_1`, given by [`HistoricalOp::extensions_1`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoricalOp {
     /// XBTS (0F A6): early 386 extract bit string. Needs [`XBTS`].
@@ -77,7 +77,7 @@ impl HistoricalOp {
     ];
 
     /// Selector spelling. Decoded CMPXCHG and LOADALL use the base mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Xbts => "xbts",
             Ibts => "ibts",
@@ -95,8 +95,8 @@ impl HistoricalOp {
         }
     }
 
-    /// Required bit of Profile::extensions_hi.
-    pub const fn extension(self) -> u64 {
+    /// Required bit of Profile::extensions_1.
+    pub const fn extensions_1(self) -> u64 {
         match self {
             Xbts | Ibts => XBTS,
             Cmpxchg486 => CMPXCHG486A,
@@ -112,9 +112,9 @@ impl HistoricalOp {
     }
 
     pub(super) fn active(self, p: Profile) -> bool {
-        p.extensions_hi & self.extension() != 0
+        p.extensions_1 & self.extensions_1() != 0
             && (p.mode != 64 || matches!(self, Rdudbg | Wrudbg | Pcommit))
-            && !(self == Cmpxchg486 && p.extensions_hi & XBTS != 0)
+            && !(self == Cmpxchg486 && p.extensions_1 & XBTS != 0)
     }
 
     // These fixed opcodes have no competing assignment in our ordinary map.
@@ -210,7 +210,7 @@ pub(super) fn form(g: u8, s: u8, subop: u8) -> Result<Form> {
     let name = match r.0 {
         Cmpxchg486 => "cmpxchg",
         Loadall286 | Loadall386 => "loadall",
-        op => op.name(),
+        op => op.mnemonic(),
     };
     let slots = match r.2 {
         Fixed | Commit => [Empty; 3],

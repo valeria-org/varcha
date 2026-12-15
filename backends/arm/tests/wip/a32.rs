@@ -160,15 +160,15 @@ fn predicates_effects_and_context() {
     let e = effects(0x00121473);
     assert_eq!(
         (e.read, e.written, e.reads, e.writes),
-        (Z | C, N | Z | C, 22, 1)
+        (ZF | CF, NF | ZF | CF, 22, 1)
     );
-    assert_eq!(effects(0xe3b01102).set, C);
-    assert_eq!(effects(0xe3b01101).cleared, C);
-    assert_eq!(effects(0xe1a01062).read, C);
-    assert_eq!(effects(0xe7e21063).read, C);
+    assert_eq!(effects(0xe3b01102).set, CF);
+    assert_eq!(effects(0xe3b01101).cleared, CF);
+    assert_eq!(effects(0xe1a01062).read, CF);
+    assert_eq!(effects(0xe7e21063).read, CF);
     assert_eq!(effects(0xe0421493).reads, 15);
     assert_eq!(effects(0xe0921493).writes, 3);
-    assert_eq!(effects(0xe0921493).written, N | Z);
+    assert_eq!(effects(0xe0921493).written, NF | ZF);
     assert_eq!(effects(0xe7cb129f).reads, 1);
     assert_eq!(effects(0xe7cb1292).reads, 3);
     assert_eq!(read(A32, &0x18bd8058u32.to_le_bytes()).flow, Flow::Return);
@@ -177,7 +177,7 @@ fn predicates_effects_and_context() {
     let (a, t) = decode(THUMB, &b, 0, s, true).unwrap();
     assert_eq!(
         (a.mnemonic, a.effects.read, a.effects.written),
-        ("add", Z, 0)
+        ("add", ZF, 0)
     );
     let wide = bytes(THUMB, 0xeb120103).0;
     let (b, next) = decode(THUMB, &wide, 2, t, true).unwrap();
@@ -206,7 +206,7 @@ fn checked_data() {
     encode(&i, 0, &mut out).unwrap();
     assert_eq!(out, 0x00121473u32.to_le_bytes());
     let j = recondition(&i, Condition32::Ge).unwrap();
-    assert_eq!(j.effects.read, C | N | V);
+    assert_eq!(j.effects.read, CF | NF | VF);
     let mov = A32Data {
         op: A32Op::Mov,
         rn: None,
@@ -214,7 +214,7 @@ fn checked_data() {
         ..form
     };
     let k = mov.assemble(A32, 0, Condition32::Al).unwrap();
-    assert_eq!(k.effects.set, C);
+    assert_eq!(k.effects.set, CF);
     assert_eq!(
         form.assemble(THUMB, 0, Condition32::Eq),
         Err(Error::Profile)

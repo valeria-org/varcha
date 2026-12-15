@@ -286,7 +286,7 @@ fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
 /// checked against the 15-byte limit as in `alignment`.
 #[inline(always)]
 pub(in crate::read) fn alignment_full(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
-    if p.extensions_hi & FORCE_RESERVED_NOP != 0 {
+    if p.extensions_1 & FORCE_RESERVED_NOP != 0 {
         return None;
     }
     let mut at = 0;
@@ -338,7 +338,7 @@ fn alignment(p: &Profile, bytes: &[u8]) -> Option<(Head, u8, u8)> {
     };
     // `hints::decode` assigns 0F 1F /0 group 0 and no modifiers without a
     // repeat prefix or REX.W, unless the profile forces reserved NOPs.
-    if p.extensions_hi & FORCE_RESERVED_NOP != 0 || mr & 0x38 != 0 {
+    if p.extensions_1 & FORCE_RESERVED_NOP != 0 || mr & 0x38 != 0 {
         return None;
     }
     let (op, g) = (0x11f, 0);
@@ -380,7 +380,7 @@ pub(in crate::read) fn special_with(
     bytes: &[u8],
     last: bool,
 ) -> Result<Option<(Head, u8, u8)>> {
-    if p.mode != 64 || p.extensions_hi & KNC != 0 {
+    if p.mode != 64 || p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
     if bytes.first() != Some(&0xf0) {
@@ -441,7 +441,7 @@ pub(in crate::read) fn lock_full(
     w: &[u8; 16],
     last: bool,
 ) -> Result<Option<(Head, u8, u8)>> {
-    debug_assert!(p.mode == 64 && p.extensions_hi & KNC == 0);
+    debug_assert!(p.mode == 64 && p.extensions_1 & KNC == 0);
     // A complete window has no incomplete field, so no error to order.
     let Some((mut h, rex, mr)) =
         recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))?
@@ -465,7 +465,7 @@ pub(in crate::read) fn lock_full(
 /// byte or zero and the ModRM byte.
 #[inline(always)]
 pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
-    if w[0] != 0xf3 || p.extensions_hi & (HISTORICAL | KNC) != 0 {
+    if w[0] != 0xf3 || p.extensions_1 & (HISTORICAL | KNC) != 0 {
         return None;
     }
     let rex = if w[1] & 0xf0 == 0x40 { w[1] } else { 0 };
@@ -504,7 +504,7 @@ pub(in crate::read) fn plain66(
     w: &[u8; 16],
     last: bool,
 ) -> Result<Option<(Head, u8, u8)>> {
-    if w[0] != 0x66 || p.mode != 64 || p.extensions_hi & KNC != 0 {
+    if w[0] != 0x66 || p.mode != 64 || p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
     recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
@@ -518,7 +518,7 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
     if p.mode != 64 {
         return legacy::plain(p, bytes, last);
     }
-    if p.extensions_hi & KNC != 0 {
+    if p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
     match bytes.first_chunk() {
@@ -557,7 +557,7 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     finish: impl FnOnce(Head, u8, u8) -> T,
 ) -> Result<Option<T>> {
     debug_assert_eq!(p.mode, 64);
-    if p.extensions_hi & KNC != 0 {
+    if p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
     recognize::<_, FULL, false>(p, w, finish)
@@ -619,7 +619,7 @@ fn recognize<T, const FULL: bool, const OS: bool>(
     if e.layout.is_none() {
         // One test for a miss and the NOP group.
         if usize::from(e.key) <= WIDE_NOP
-            && (e.key == 0 || p.extensions_hi & FORCE_RESERVED_NOP != 0)
+            && (e.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
         {
             return Ok(None);
         }
