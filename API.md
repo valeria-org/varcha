@@ -57,6 +57,13 @@ All stream functions share one cursor contract. The first byte of the input corr
 | Decide whether the inactive `wip-*` match arms in shared files stay | Decided on 14 December: they stay. The 378 arms name no Cargo feature, so they compile to nothing in every configuration, including `--all-features`. `unexpected_cfgs` lists their names, so a misspelt `cfg` still warns. They add no public item: `Target` omits IDs 3–9. Removing them would edit most shared layout files without changing any build. |
 | Review the names the rustdoc pass flagged, before the freeze | Decided on 14 December under the user's free hand. The proposal was accepted as recommended: 15 rows renamed or changed names, D2 added three methods, D10 made two methods `const` and 7 names were kept with their reasons. Group G was reviewed by the same rule: `FpcrRead::None` became `Never`, and the other items, including the prelude-shadowing variants of G7, keep their names. A4 and F2 rename C names, so the C ABI is now 6. See the [naming decisions](#naming-decisions-14-december-2026). |
 | A semver and form-ID stability policy | Done. See [Stability](#stability) below. Each backend's `tests/form_identity.rs` enforces the form-ID locks. |
+| API changes that the speed gates needed, made while nothing was frozen | Done on 15 December. Relocation keeps per-statement storage in `Mapping::scratch` (C4 fifth round), `x86::InstFormatter::format_bytes` lists packed records into a byte buffer (C4 sixth round) and `arm::format_inst` lists an owned A64 record (C5 printing round). The last C ABI 6 changes gave the C mirrors of the F1 accessors their Rust names and the MXCSR record an explicit `ftz` field. |
+
+## Freeze, 15 December 2026
+
+The 0.1 Rust API froze on 15 December 2026 at `5905e5a`, the merge of the last API change. Every item above is done, the [naming decisions](#naming-decisions-14-december-2026) are applied, and the C ABI is 6. Claude took the decision under the user's free hand ([STATUS.md](STATUS.md#decided-on-14-december-2026)): no open gate needs a breaking change, since the remaining work is speed on Windows, reference downloads that can only correct decoded results, and packaging.
+
+From this commit the [Stability](#stability) rules for 0.1.x apply ahead of the 0.1.0 release. A change adds items or fixes a bug against the independent references; a rename, removal, signature change or type change of a public item waits for 0.2. The C ABI stays 6 and only gains exports, as [Stability](#stability) describes, and the C++ header and the Python package follow it. The freeze is not a release: Varcha stays unreleased, and the README keeps its notice, until the user says otherwise.
 
 <a id="naming-proposal-awaiting-approval"></a>
 

@@ -2,7 +2,7 @@
 
 A multi-architecture Rust instruction toolkit.
 
-> **Incomplete, work in progress.** Varcha has not been released. Several release gates are still open, among them decode speed against iced and yaxpeax, formatting and encoding speed, A64 decode speed and fuzzing against XED, and the Rust API is not frozen yet. [STATUS.md](STATUS.md) lists every gate with its status and evidence.
+> **Incomplete, work in progress.** Varcha has not been released. Several release gates are still open, among them decode speed against iced and yaxpeax, formatting and encoding speed, A64 decode speed and fuzzing against XED. The 0.1 Rust API froze on 15 December 2026, ahead of the release. [STATUS.md](STATUS.md) lists every gate with its status and evidence.
 
 Varcha is available under the [MIT license](LICENSE). Copyright (c) 2026 Valeria Research Institute.
 
