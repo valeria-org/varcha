@@ -166,8 +166,12 @@ fn enhanced_flags_and_scalar_sae() {
 }
 
 #[test]
-fn enhanced_compare_rejected_lengths_keep_the_scalar_boundary() {
-    // Intel 361050-004 §§8.1–8.6 require LL=00 even with register SAE.
+fn enhanced_compare_lengths_follow_the_references() {
+    // Intel 361050-004 §§8.1–8.6 give LL=00 even with register SAE, and
+    // strict decoding keeps that rule. XED reads all six forms, and LLVM
+    // the SS and SD ones, with LL ignored as for COMISS, so structural
+    // decoding ignores it too. LL=3 without EVEX.b stays reserved, as for
+    // every scalar form.
     for (map, pp) in [(0xf1, 0x7e), (0xf1, 0xff), (0xf5, 0x7e)] {
         for opcode in [0x2e, 0x2f] {
             for (p2, mr) in [(0x08, 0xd3), (0x18, 0xd3), (0x08, 0x13)] {
@@ -181,16 +185,24 @@ fn enhanced_compare_rejected_lengths_keep_the_scalar_boundary() {
                         Err(varcha_core::Error::Invalid)
                     );
                     let i = decode_fields(DEFAULT, &raw, 0, true).unwrap().0;
-                    assert!(!i.available);
+                    let reserved = ll == 0x60 && p2 & 0x10 == 0;
+                    assert_eq!(i.available, !reserved);
                     assert_eq!((i.code, i.operands()), (expected.code, expected.operands()));
-                    assert_eq!(i.modifiers, expected.modifiers | INVALID_ENCODING);
+                    let invalid = if reserved { INVALID_ENCODING } else { 0 };
+                    assert_eq!(i.modifiers, expected.modifiers | invalid);
                     assert_eq!(i.bytes, raw);
                     assert_eq!(
                         decode_summary(DEFAULT, &raw, 0, 0, true),
                         Ok(Summary::from_instruction(&i, 0))
                     );
                     #[cfg(feature = "encode")]
-                    assert!(encode(&i, 0, &mut [0; 15]).is_err());
+                    {
+                        let mut out = [0; 15];
+                        match encode(&i, 0, &mut out) {
+                            Ok(n) => assert!(!reserved && out[..n] == good),
+                            Err(_) => assert!(reserved),
+                        }
+                    }
                 }
             }
         }

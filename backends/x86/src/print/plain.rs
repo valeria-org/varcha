@@ -72,6 +72,7 @@ pub(super) static SPECIAL: Keys = Keys::of(&[
     (0x750, 0x753), // VEX-only forms with an explicit {vex}
     (0x772, 0x772),
     (0x7b4, 0x7b5),
+    (0x7d2, 0x7d3), // AVX-VNNI-INT16, with an explicit {vex} for NASM
     (0xc00, 0xdff), // AMX and Knights Corner
 ]);
 
