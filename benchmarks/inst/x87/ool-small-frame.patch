@@ -1,0 +1,120 @@
+diff --git a/backends/x86/src/read/compact.rs b/backends/x86/src/read/compact.rs
+index e3beac3..1198a4b 100644
+--- a/backends/x86/src/read/compact.rs
++++ b/backends/x86/src/read/compact.rs
+@@ -217,11 +217,31 @@ impl CompactDecoder {
+     }
+ 
+     // Records outside the plain and vector heads, which `decode_inst_len`
+-    // reads in its own frame: the same readers as `decode` and `extended`,
+-    // each filling the record directly. Only the general reader's result
+-    // is packed afterwards.
++    // reads in its own frame. A plain head with a lead 66 in a complete
++    // long-mode window, the most frequent of them, is read here in a small
++    // frame; the others in `other_inst_rest`.
+     #[inline(never)]
+     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
++        let p = &self.profile;
++        if p.mode == 64
++            && let Some(w) = bytes.first_chunk()
++            && w[0] == 0x66
++            && let Some((h, rex, mr)) = if matches!(w[1], 0x66 | 0x2e | 0x0f) {
++                index::alignment_full(p, w)
++            } else {
++                index::opsize_full(p, w)
++            }
++        {
++            return Ok(h.fill::<true>(p, w, ip, rex, mr));
++        }
++        self.other_inst_rest(bytes, ip, final_input)
++    }
++
++    // The other records of `other_inst`: the same readers as `decode` and
++    // `extended`, each filling the record directly. Only the general
++    // reader's result is packed afterwards.
++    #[inline(never)]
++    fn other_inst_rest(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+         let p = &self.profile;
+         if bytes.first() == Some(&0x9b)
+             && let Some(h) = index::legacy::wait(p)
+diff --git a/backends/x86/src/read/compact/index.rs b/backends/x86/src/read/compact/index.rs
+index 4767a5b..c82ca50 100644
+--- a/backends/x86/src/read/compact/index.rs
++++ b/backends/x86/src/read/compact/index.rs
+@@ -764,6 +764,57 @@ pub(in crate::read) fn plain_record<T>(
+     recognize_full(p, w, finish)
+ }
+ 
++/// A plain head with a lead 66 in a complete long-mode window, as
++/// `recognize` reads it with the override (`plain66`), with the REX byte
++/// or zero and the byte after the opcode: the bytes at fixed positions
++/// rather than through the window's reads, for `other_inst`.
++#[inline(always)]
++pub(in crate::read) fn opsize_full(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
++    debug_assert!(p.mode == 64 && w[0] == 0x66);
++    if p.extensions_1 & KNC != 0 {
++        return None;
++    }
++    let is_rex = w[1] & 0xf0 == 0x40;
++    let rex = if is_rex { w[1] } else { 0 };
++    let at = 1 + usize::from(is_rex);
++    let raw = usize::from(w[at]);
++    if raw == 0x0f {
++        return None;
++    }
++    let mr = w[at + 1];
++    let mut e = &CACHE[raw];
++    if e.layout.is_none() {
++        // One test for a miss and the NOP group.
++        if usize::from(e.key) <= WIDE_NOP
++            && (e.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
++        {
++            return None;
++        }
++        e = &CACHE[(usize::from(e.key) + usize::from(mr >> 3)) & (CAPACITY - 1)];
++    }
++    let layout = e.layout?;
++    if e.flow != Flow::Next
++        || e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0)
++    {
++        return None;
++    }
++    let width = e.widths[if rex & 8 != 0 { 1 } else { 2 }];
++    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
++    let address = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
++    let full = at + 1 + width.tail() + if layout.modrm() { address } else { 0 };
++    debug_assert!(full <= 15);
++    let head = Head {
++        code: u32::from(e.key) | forms::size_bits(width.tag()),
++        len: full as u8,
++        offset: at as u8,
++        flow: e.flow,
++        layout,
++        modifiers: 0,
++        _abi: 0,
++    };
++    Some((head, rex, mr))
++}
++
+ /// An x87 head in a complete long-mode window without an operand-size
+ /// override, which the plain heads leave to their callers, with the REX
+ /// byte or zero, the ModRM byte and the length, as `plain_record` gives
+@@ -1162,6 +1213,18 @@ fn full_heads_match_recognize() {
+                             w[n + 2] = sib;
+                             w[n + 3] = 0x7f;
+                             let want = recognize::<_, true, false>(&p, Window::full(&w, true), key);
++                            if w[0] == 0x66 {
++                                assert!(
++                                    opsize_full(&p, &w).map(|(h, rex, mr)| key(h, rex, mr))
++                                        == recognize::<_, true, true>(
++                                            &p,
++                                            Window::full(&w, true),
++                                            key
++                                        )
++                                        .unwrap(),
++                                    "{w:02x?}"
++                                );
++                            }
+                             let got = recognize_full(&p, &w, |h, rex, mr, len| {
+                                 assert_eq!(len, usize::from(h.len));
+                                 key(h, rex, mr)
