@@ -14,10 +14,12 @@ All references are read at run time; nothing here enters the product:
   65b44abb kit, decodes and re-encodes bytes;
 * `llvm-mc` 21 disassembles them and shows LLVM's own encoding;
 * the JSON dump of LLVM 21.1.0's X86 TableGen records gives the record
-  fields.
+  fields;
+* the pinned iced tree's Mnemonic enum names the forms iced predates.
 
 The forms are those Varcha, XED's CPUID records or LLVM's predicates call
-APX or AVX10.2, and Varcha's AVX10.3 forms. For each row both references decode the bytes, re-encode
+APX or AVX10.2, Varcha's AVX10.3 forms and every form whose mnemonic iced
+lacks. For each row both references decode the bytes, re-encode
 them, and decode single-field variants (W, ModRM.reg, writemask,
 zeroing, EVEX.b, LOCK). Every difference must belong to a reviewed class
 with the pinned count; a REX2 form whose legacy twin shows the same
@@ -25,7 +27,8 @@ difference with the same reference inherits it.
 
     cargo build --release -p varcha-x86 --all-features --example opinfo_refs
     python3 -I -B tools/check_opinfo_refs.py --varcha target/release/examples/opinfo_refs \\
-        --xed target/a5ref/xed_opinfo --llvm-mc llvm-mc-21 --tablegen target/a5ref/x86-21.json
+        --xed target/a5ref/xed_opinfo --llvm-mc llvm-mc-21 --tablegen target/a5ref/x86-21.json \\
+        --iced ../iced
 """
 
 import argparse
@@ -86,6 +89,7 @@ class Row:
     alias_probe: bool = False
     xed_w: str = ""
     zeroing_probe: str = ""
+    referenced: bool = False
     llvm_misread: str = ""
 
     @property
@@ -404,6 +408,8 @@ def varcha_fixed_class(rid):
         return "Gpr64"
     if 237 <= rid <= 244:
         return "St"
+    if rid == 389:   # Register::BSR0, the ACE block scale register
+        return "BSR0"
     return f"id{rid}"
 
 
@@ -807,6 +813,7 @@ def compare(row, ctx):
 
     field("decode", True, "xed", full_x)
     field("decode", True, "llvm", rec is not None)
+    row.referenced = full_x or rec is not None and row.mnemonic not in ZHAOXIN
 
     # Encoding: each reference re-encodes the instruction it decoded.
     if full_x:
@@ -1073,23 +1080,34 @@ def classify(row, obs, twin_obs):
     return RULES.get((obs.field, obs.ref), lambda r, o: None)(row, obs)
 
 
-COMX = {"vcomxss", "vcomxsd", "vcomxsh", "vucomxss", "vucomxsd", "vucomxsh"}
+# Zhaoxin PHE2, PMM2, RNG2 and GMI forms. Neither reference has them; iced
+# has five under older names (VENDOR.md), and SM2 has no reference here.
+ZHAOXIN = {"montmul2", "xmodexp", "xrng2", "xsha384", "sm2", "sm3", "sm4"}
+# AMX-TRANSPOSE and AMX-TF32 forms, which the XED kit does not have.
+AMX_NOT_IN_XED = ("t2rpntlvw", "ttransposed", "ttdp", "tconjt", "ttcmm", "ttmmultf32ps",
+                  "tmmultf32ps")
 
 
 def rule_access(row, o):
     # CCMPF and CTESTF never compare: the flags take the default values.
     if row.mnemonic in ("ccmpf", "ctestf"):
         return "ccmp-false-source"
+    if o.ref == "xed" and row.mnemonic.startswith("prefetch"):
+        return "prefetch-address-only"
     return None
 
 
 def rule_decode(row, o):
-    if o.ref == "xed" and row.mnemonic.startswith("t2rpntlvw"):
-        return "xed-predates-amx-transpose"
+    if row.mnemonic in ZHAOXIN:
+        return "no-zhaoxin-reference"
+    if o.ref == "xed" and row.mnemonic.startswith(AMX_NOT_IN_XED):
+        return "xed-lacks-amx-transpose-tf32"
     if o.ref != "llvm":
         return None
     if row.cls == "avx10.3":
         return "llvm-predates-avx10.3"
+    if row.cls == "post-iced" and row.encoding != "Rex2":
+        return "llvm-predates-extension"
     lay = layout(row.raw, row.mode)
     op = row.raw[lay.opcode_at]
     modrm = row.raw[lay.opcode_at + 1] if lay.opcode_at + 1 < len(row.raw) else 0
@@ -1162,15 +1180,21 @@ RULES = {
     ("rflags", "llvm"): rule_rflags,
     ("operands", "llvm"): rule_operands,
     ("operands", "xed"): rule_operands,
-    ("l", "xed"): lambda r, o: "comx-ll-zero" if r.mnemonic in COMX else None,
     ("zeroing", "xed"): rule_zeroing,
-    ("l", "llvm"): lambda r, o: "comx-ll-zero" if r.mnemonic in COMX else None,
+    ("l", "llvm"): lambda r, o: "llvm-comxsh-length"
+    if r.mnemonic in ("vcomxsh", "vucomxsh") and o.ours == "Ignored" and o.theirs == "L128"
+    else None,
     ("memory_bits", "llvm"): lambda r, o: "llvm-movzxc-store-width"
     if r.mnemonic in ("vmovw", "vmovd") and r.op_code_string.endswith(("7E /r", "D6 /r")) else None,
     ("ndd", "xed"): lambda r, o: "push2-pop2-nd" if r.mnemonic in ("push2", "push2p", "pop2", "pop2p")
     else None,
     ("w", "llvm"): lambda r, o: "llvm-rejects-ignored-w"
-    if o.ours == "Ignored" == r.xed_w and o.theirs in ("W0", "W1") else None,
+    if o.ours == "Ignored" == r.xed_w and o.theirs in ("W0", "W1") else
+    "llvm-ignores-w" if r.mnemonic == "tconjtcmmimfp16ps" and o.theirs == "Ignored" else None,
+    ("bytes", "llvm"): lambda r, o: "no-zhaoxin-reference" if r.mnemonic in ZHAOXIN else None,
+    ("pp", "llvm"): lambda r, o: "no-zhaoxin-reference" if r.mnemonic in ZHAOXIN else None,
+    ("memory_bits", "xed"): lambda r, o: "prefetch-address-only"
+    if r.mnemonic.startswith("prefetch") and o.theirs == 512 else None,
     ("cpuid", "llvm"): lambda r, o: "llvm-avx10.2-predicate"
     if r.xed.ok and xed_cpuid(r.xed) == varcha_cpuid(r.cpuid) else None,
 }
@@ -1222,6 +1246,8 @@ def main():
     ap.add_argument("--xed", required=True, help="the built tools/xed_opinfo.c adapter")
     ap.add_argument("--llvm-mc", default="llvm-mc-21")
     ap.add_argument("--tablegen", required=True, help="llvm-tblgen -dump-json output for X86.td")
+    ap.add_argument("--iced", required=True,
+                    help="the pinned iced tree: forms whose mnemonic it lacks are compared too")
     ap.add_argument("--details", action="store_true", help="print every difference")
     ap.add_argument("--rows", help="write one TSV line per difference")
     ap.add_argument("--encoder-details",
@@ -1242,7 +1268,7 @@ def main():
     for r in rows:
         r.xed = xed[(r.mode, r.raw.hex())]
         r.llvm = llvm[r.mode][r.raw.hex()]
-    selected = select(rows, tg)
+    selected = select(rows, tg, iced_mnemonics(args.iced))
     sel = [r for r in rows if (r.mode, r.code) in selected]
 
     # REX2 forms and their legacy twins.
@@ -1357,16 +1383,30 @@ ALTERNATIVES = {
 }
 
 
-def select(rows, tg):
+def iced_mnemonics(root):
+    """The Mnemonic enum of the pinned iced, read as data."""
+    path = f"{root}/src/rust/iced-x86/src/mnemonic.rs"
+    with open(path, encoding="utf-8") as f:
+        names = {m.lower() for m in re.findall(r"^\s+([A-Z][A-Za-z0-9_]*) = \d+,", f.read(), re.M)}
+    if len(names) != 1894:
+        raise SystemExit(f"unexpected iced mnemonic count {len(names)} in {path}")
+    return names
+
+
+def select(rows, tg, iced):
     """Form IDs of APX or AVX10.2 in the view of Varcha or either reference,
-    and Varcha's AVX10.3 forms, which iced and LLVM 21 predate too."""
+    Varcha's AVX10.3 forms, which iced and LLVM 21 predate too, and every
+    form whose mnemonic iced lacks. The last get the class `post-iced`."""
     out = set()
     for r in rows:
+        if r.cls == "other" and r.mnemonic not in iced:
+            r.cls = "post-iced"
         x, lv = r.xed, r.llvm
         names = {t[0] for g in x.cpuid for t in g} if x.ok else set()
         rec = tg.get(lv.name) if lv.ok else None
         preds = {defname(p) for p in rec["Predicates"]} if rec else set()
-        if r.cls in ("apx", "avx10.2", "avx10.3") or names & {"APX_F", "AVX10_VER2"} or \
+        if r.cls in ("apx", "avx10.2", "avx10.3", "post-iced") or \
+                names & {"APX_F", "AVX10_VER2"} or \
                 preds & (LLVM_APX | LLVM_AVX10_2):
             out.add((r.mode, r.code))
     return out
@@ -1383,70 +1423,76 @@ PAIRS = {
     ('avx10.3', 64): 171,
     ('other', 16): 6,
     ('other', 32): 6,
-    ('other', 64): 30,
+    ('other', 64): 6,
+    ('post-iced', 16): 25,
+    ('post-iced', 32): 25,
+    ('post-iced', 64): 125,
 }
 AGREE = {
-    ('access', 'llvm'): 6222,
-    ('access', 'xed'): 7565,
+    ('access', 'llvm'): 6274,
+    ('access', 'xed'): 7689,
     ('broadcast', 'llvm'): 808,
-    ('broadcast', 'xed'): 1285,
-    ('bytes', 'llvm'): 4685,
-    ('bytes', 'xed'): 4394,
-    ('cpl0', 'xed'): 7879,
+    ('broadcast', 'xed'): 1320,
+    ('bytes', 'llvm'): 4731,
+    ('bytes', 'xed'): 4501,
+    ('cpl0', 'xed'): 8006,
     ('cpuid', 'llvm'): 2665,
-    ('cpuid', 'xed'): 5442,
-    ('decode', 'llvm'): 6586,
-    ('decode', 'xed'): 7894,
-    ('encoding', 'llvm'): 4689,
-    ('encoding', 'xed'): 7894,
-    ('group', 'llvm'): 6579,
-    ('group', 'xed'): 7504,
-    ('l', 'llvm'): 1592,
-    ('l', 'xed'): 5864,
-    ('lock', 'xed'): 3833,
-    ('map', 'llvm'): 6586,
-    ('map', 'xed'): 7894,
+    ('cpuid', 'xed'): 5569,
+    ('decode', 'llvm'): 6638,
+    ('decode', 'xed'): 8021,
+    ('encoding', 'llvm'): 4741,
+    ('encoding', 'xed'): 8021,
+    ('group', 'llvm'): 6631,
+    ('group', 'xed'): 7630,
+    ('l', 'llvm'): 1641,
+    ('l', 'xed'): 6016,
+    ('lock', 'xed'): 3889,
+    ('map', 'llvm'): 6638,
+    ('map', 'xed'): 8021,
     ('mask', 'llvm'): 1616,
-    ('mask', 'xed'): 2606,
-    ('memory_bits', 'llvm'): 3145,
-    ('memory_bits', 'xed'): 3803,
-    ('modes', 'xed'): 5320,
-    ('ndd', 'llvm'): 6586,
-    ('ndd', 'xed'): 7890,
-    ('nf', 'llvm'): 6586,
-    ('nf', 'xed'): 7894,
-    ('opcode', 'llvm'): 6585,
-    ('opcode', 'xed'): 7894,
-    ('operand_size', 'llvm'): 832,
-    ('operand_size', 'xed'): 2651,
-    ('operands', 'llvm'): 6271,
-    ('operands', 'xed'): 7612,
-    ('pp', 'llvm'): 6573,
-    ('pp', 'xed'): 5900,
-    ('rflags', 'llvm'): 6430,
-    ('rflags', 'xed'): 7110,
-    ('rm_group', 'llvm'): 109,
+    ('mask', 'xed'): 2701,
+    ('memory_bits', 'llvm'): 3164,
+    ('memory_bits', 'xed'): 3856,
+    ('modes', 'xed'): 5384,
+    ('ndd', 'llvm'): 6638,
+    ('ndd', 'xed'): 8017,
+    ('nf', 'llvm'): 6638,
+    ('nf', 'xed'): 8021,
+    ('opcode', 'llvm'): 6637,
+    ('opcode', 'xed'): 8021,
+    ('operand_size', 'llvm'): 835,
+    ('operand_size', 'xed'): 2655,
+    ('operands', 'llvm'): 6323,
+    ('operands', 'xed'): 7739,
+    ('pp', 'llvm'): 6619,
+    ('pp', 'xed'): 6016,
+    ('rflags', 'llvm'): 6482,
+    ('rflags', 'xed'): 7237,
+    ('rm_group', 'llvm'): 115,
     ('rounding', 'llvm'): 808,
-    ('rounding', 'xed'): 1321,
+    ('rounding', 'xed'): 1381,
     ('sae', 'llvm'): 808,
-    ('sae', 'xed'): 1321,
-    ('w', 'llvm'): 4613,
-    ('w', 'xed'): 6209,
-    ('xacquire', 'xed'): 3833,
-    ('xrelease', 'xed'): 3833,
+    ('sae', 'xed'): 1381,
+    ('w', 'llvm'): 4649,
+    ('w', 'xed'): 6327,
+    ('xacquire', 'xed'): 3889,
+    ('xrelease', 'xed'): 3889,
     ('zeroing', 'llvm'): 1616,
-    ('zeroing', 'xed'): 2597,
-    ('zu', 'llvm'): 6586,
-    ('zu', 'xed'): 7894,
+    ('zeroing', 'xed'): 2692,
+    ('zu', 'llvm'): 6638,
+    ('zu', 'xed'): 8021,
 }
+NO_REFERENCE = {'montmul2': 6, 'sm2': 6, 'sm3': 6, 'sm4': 6, 'ud0': 3, 'xmodexp': 6, 'xrng2': 6, 'xsha384': 6}
 REVIEWED = {
     ('access', 'llvm', 'ccmp-false-source'): 46,
     ('access', 'llvm', 'legacy-inherited'): 45,
     ('access', 'xed', 'ccmp-false-source'): 54,
     ('access', 'xed', 'legacy-inherited'): 188,
+    ('access', 'xed', 'prefetch-address-only'): 3,
     ('bytes', 'llvm', 'llvm-drops-operand-size'): 6,
     ('bytes', 'llvm', 'llvm-ppx-without-w'): 4,
     ('bytes', 'llvm', 'llvm-rex2-mandatory-prefix'): 13,
+    ('bytes', 'llvm', 'no-zhaoxin-reference'): 6,
     ('bytes', 'llvm', 'rex2-identity'): 1809,
     ('bytes', 'llvm', 'rex2-identity+equivalent:ignored-66'): 18,
     ('bytes', 'llvm', 'rex2-identity+equivalent:ignored-w'): 21,
@@ -1468,7 +1514,7 @@ REVIEWED = {
     ('bytes', 'xed', 'rex2-identity+equivalent:x87-alias'): 5,
     ('bytes', 'xed', 'rex2-identity+legacy-inherited'): 1,
     ('bytes', 'xed', 'xed-encoder-drops-zu'): 56,
-    ('bytes', 'xed', 'xed-encoder-evex16'): 858,
+    ('bytes', 'xed', 'xed-encoder-evex16'): 878,
     ('bytes', 'xed', 'xed-encoder-movzxc'): 8,
     ('bytes', 'xed', 'xed-encoder-other-iclass'): 20,
     ('cpl0', 'xed', 'legacy-inherited'): 15,
@@ -1482,17 +1528,20 @@ REVIEWED = {
     ('decode', 'llvm', 'llvm-lacks-sal-alias'): 96,
     ('decode', 'llvm', 'llvm-lacks-test-alias'): 128,
     ('decode', 'llvm', 'llvm-predates-avx10.3'): 990,
+    ('decode', 'llvm', 'llvm-predates-extension'): 98,
+    ('decode', 'llvm', 'no-zhaoxin-reference'): 36,
     ('decode', 'xed', 'legacy-inherited'): 6,
-    ('decode', 'xed', 'xed-predates-amx-transpose'): 8,
+    ('decode', 'xed', 'no-zhaoxin-reference'): 42,
+    ('decode', 'xed', 'xed-lacks-amx-transpose-tf32'): 25,
     ('encoding', 'llvm', 'rex2-identity'): 1897,
     ('group', 'llvm', 'legacy-inherited'): 7,
     ('group', 'xed', 'alias-group'): 256,
     ('group', 'xed', 'legacy-inherited'): 11,
-    ('l', 'llvm', 'comx-ll-zero'): 24,
-    ('l', 'xed', 'comx-ll-zero'): 36,
+    ('l', 'llvm', 'llvm-comxsh-length'): 12,
     ('memory_bits', 'llvm', 'legacy-inherited'): 4,
     ('memory_bits', 'llvm', 'llvm-movzxc-store-width'): 3,
     ('memory_bits', 'xed', 'legacy-inherited'): 30,
+    ('memory_bits', 'xed', 'prefetch-address-only'): 3,
     ('ndd', 'xed', 'push2-pop2-nd'): 4,
     ('opcode', 'llvm', 'legacy-inherited'): 1,
     ('operand_size', 'llvm', 'legacy-inherited'): 14,
@@ -1505,12 +1554,14 @@ REVIEWED = {
     ('operands', 'llvm', 'llvm-shift-one'): 192,
     ('operands', 'xed', 'legacy-inherited'): 282,
     ('pp', 'llvm', 'llvm-rex2-mandatory-prefix'): 13,
+    ('pp', 'llvm', 'no-zhaoxin-reference'): 6,
     ('rflags', 'llvm', 'ccmp-constant-condition'): 92,
     ('rflags', 'llvm', 'legacy-inherited'): 60,
     ('rflags', 'llvm', 'llvm-rex2-mandatory-prefix'): 2,
     ('rflags', 'llvm', 'llvm-vmx-flags'): 2,
     ('rflags', 'xed', 'legacy-inherited'): 28,
     ('rflags', 'xed', 'xed-ccmp-condition-read'): 756,
+    ('w', 'llvm', 'llvm-ignores-w'): 1,
     ('w', 'llvm', 'llvm-rejects-ignored-w'): 69,
     ('w', 'xed', 'legacy-inherited'): 37,
     ('zeroing', 'xed', 'zeroing-memory-destination'): 9,
@@ -1523,7 +1574,7 @@ def report(sel, ledger, args):
         pairs[(cls, mode)] += 1
     rows = Counter(r.cls for r in sel)
     print("Selected mode and form pairs (rows):")
-    for cls in ("apx", "avx10.2", "avx10.3", "other"):
+    for cls in ("apx", "avx10.2", "avx10.3", "post-iced", "other"):
         cells = ", ".join(f"{m}-bit {pairs[(cls, m)]}" for m in (16, 32, 64) if pairs[(cls, m)])
         print(f"  {cls}: {cells} ({rows[cls]} rows)")
     fields = sorted({f for f, _ in ledger.agree} | {f for f, _, _ in ledger.reviewed})
@@ -1554,6 +1605,16 @@ def report(sel, ledger, args):
                 print(f"changed {name} {key}: expected {expected.get(key, 0)}, "
                       f"found {found[name].get(key, 0)}")
                 failed = True
+    referenced = {(r.mode, r.code) for r in sel if r.referenced}
+    missing = Counter()
+    for mode, code, name in sorted({(r.mode, r.code, r.mnemonic) for r in sel
+                                    if (r.mode, r.code) not in referenced}):
+        missing[name] += 1
+    print("Without a reference on this host (mnemonic: mode and form pairs): " +
+          ", ".join(f"{k}: {v}" for k, v in sorted(missing.items())))
+    if missing != NO_REFERENCE:
+        print(f"changed forms without a reference: expected {NO_REFERENCE}, found {dict(missing)}")
+        failed = True
     if failed:
         raise SystemExit("the comparison differs from the reviewed counts")
     print("All counts match the reviewed figures.")

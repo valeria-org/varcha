@@ -83,10 +83,10 @@ The 70 builds with another valid choice are also reviewed. In 48 the reference k
 
 ## APX, AVX10.2 and the 70 other choices
 
-iced predates APX, AVX10.2 and AVX10.3. [The XED and LLVM comparison](OPINFO.md#apx-and-avx102) re-encodes the canonical bytes of all 2,962 APX form IDs, the 258, 258 and 262 AVX10.2 IDs and the 171 AVX10.3 IDs of each mode, a register and a memory representative each where they exist: 7,908 rows, with 60 rows of forms only LLVM calls AVX10.2. XED's encoder returns Varcha's bytes for 4,394 and LLVM's for 4,685 of the 6,586 it reads. No difference is a wrong Varcha encoding:
+iced predates APX, AVX10.2, AVX10.3 and several newer extensions. [The XED and LLVM comparison](OPINFO.md#apx-and-avx102) re-encodes the canonical bytes of all 2,962 APX form IDs, the 258, 258 and 262 AVX10.2 IDs, the 171 AVX10.3 IDs of each mode and the 175 mode and form pairs whose mnemonic iced lacks, a register and a memory representative each where they exist: 8,094 rows, with 36 rows of EVEX SM4 forms only LLVM calls AVX10.2. XED's encoder returns Varcha's bytes for 4,501 and LLVM's for 4,731 of the 6,638 it reads. No difference is a wrong Varcha encoding:
 
 * **Form identity.** A REX2 form ID keeps REX2, and both references drop it when no extended register needs it, byte for byte (1,787 XED and 1,809 LLVM rows). Where a form ID fixes the operand direction, the immediate count form, an alias ModRM.reg or an ignored field, the reference picks another encoding of the same instruction: XED decodes it with the same ICLASS, registers and memory widths and Varcha decodes it, available, to the same listing (770 XED and 60 LLVM rows).
-* **Reference encoders.** XED cannot encode EVEX in 16-bit code (858), drops the ZU of IMULZU (56), fails on the register forms of the zero-extending VMOVD and VMOVW (8) and emits PREFETCHWT1 or RDSSPQ bytes for reserved prefetches and NOPs (20). LLVM 21 reads REX2 PUSH and POP with W=0 as PUSHP and POPP (4), ignores a mandatory prefix before REX2 (13) and drops 66 from REX2 ENTER, LEAVE and the x87 environment operations (6).
+* **Reference encoders.** XED cannot encode EVEX in 16-bit code (878), drops the ZU of IMULZU (56), fails on the register forms of the zero-extending VMOVD and VMOVW (8) and emits PREFETCHWT1 or RDSSPQ bytes for reserved prefetches and NOPs (20). LLVM 21 reads REX2 PUSH and POP with W=0 as PUSHP and POPP (4), ignores a mandatory prefix before REX2 (13), drops 66 from REX2 ENTER, LEAVE and the x87 environment operations (6) and reads Zhaoxin's SM2 as MONTMUL (6).
 * **Legacy twin.** 1 XED and 9 LLVM differences repeat the legacy form's.
 
 The same client checks the 70 iced rows with another valid choice, given the output of `check_encoder --details`. Both references read iced's bytes and Varcha's as the same instruction: XED with the same IFORM in all 70, and LLVM with the same record in the 22 address-size rows while it rejects iced's EVEX.b on the 48 exact conversions. Neither encoder emits iced's bytes. Both keep the 67 of the 22 register pairs (XED with the other operand direction for 9) and clear the ignored EVEX.b, as Varcha does, except that XED cannot encode the 16 conversions in 16-bit code.
@@ -95,7 +95,7 @@ The same client checks the 70 iced rows with another valid choice, given the out
 cargo run --release -p varcha-x86 --features encode --example check_encoder -- \
     ../iced/src/UnitTests/Intel/Decoder --details > target/a5ref/check_encoder.txt
 python3 -I -B tools/check_opinfo_refs.py --varcha target/release/examples/opinfo_refs \
-    --xed target/a5ref/xed_opinfo --tablegen target/a5ref/x86-21.json \
+    --xed target/a5ref/xed_opinfo --tablegen target/a5ref/x86-21.json --iced ../iced \
     --encoder-details target/a5ref/check_encoder.txt
 ```
 
