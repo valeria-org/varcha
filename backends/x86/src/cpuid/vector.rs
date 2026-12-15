@@ -172,6 +172,13 @@ fn ace_gates(f: Form, kind: AceOp) -> Req {
     }
 }
 
+/// LDTILECFG and STTILECFG promoted to EVEX keep the two paths of their
+/// VEX forms, AMX-TILE or ACE, each with APX_F. XED adds the ACE path to
+/// APX_F_AMX_BASE in datafiles/ace-1/cpuid.xed.txt, as to AMX_TILE_BASE.
+pub(super) fn promoted_tile_config() -> Req {
+    Req::either(&[APX_F, AMX_BIT], &[APX_F, ACE_BIT, ACE_V1])
+}
+
 fn amx_gates(f: Form, kind: AmxOp) -> Option<Req> {
     let mirror = |n| bit(0x1e, 1, Eax, n);
     Some(match kind.extensions() & !AMX_TILE {

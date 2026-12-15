@@ -125,6 +125,22 @@ fn fields() {
     assert_eq!(jcc.operands(), [OperandKind::Relative(32)]);
 }
 
+// In APX map 4 EVEX bit 4 is ND, not EVEX.b: an NDD, ZU or paired-stack
+// register form keeps L'L = 0 (EVEX.LZ), as the reader requires.
+#[test]
+fn apx_promoted_length() {
+    for (bytes, opcode) in [
+        ("62 f4 74 1c 30 da", "EVEX.LZ.MAP4.WIG 30 /r"),
+        ("62 f4 74 18 00 da", "EVEX.LZ.MAP4.WIG 00 /r"),
+        ("62 f4 7f 18 40 c1", "EVEX.LZ.F2.MAP4.WIG 40 /r"),
+        ("62 f4 74 18 8f c2", "EVEX.LZ.MAP4.W0 8F /0"),
+    ] {
+        let o = info(64, bytes);
+        assert_eq!(o.l, Some(VectorLength::L128), "{bytes}");
+        assert_eq!(o.op_code_string().to_string(), opcode, "{bytes}");
+    }
+}
+
 // Every listed form has metadata, including itself among its modes.
 #[test]
 fn every_default_form() {
