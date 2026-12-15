@@ -35,7 +35,6 @@ pub const XED_IP: u64 = 0x1000;
 
 /// Reviewed fuzzer categories (fuzz/README.md, XED oracle).
 const FUZZ_CATEGORIES: &[&str] = &[
-    "comx-reserved-ll",
     "rmpquery-amd-assignment",
     "xed-padlock-segment-operand",
     "xed-register-outside-64-bit",
@@ -86,17 +85,6 @@ fn unavailable_category(i: &Instruction<'_>, form: &str, bytes: &[u8]) -> Option
     let (p2, modrm) = (*bytes.get(evex + 3)?, *bytes.get(evex + 5)?);
     if form.starts_with("VCVTTBF162I") && p2 & 0x10 != 0 && modrm >= 0xc0 {
         return Some("reserved-bf16-sae");
-    }
-    // Intel AVX10.2 (361050-004, chapter 8) requires EVEX.L'L = 00 for the
-    // COMX comparisons, also with register SAE. Varcha keeps the record
-    // structurally with INVALID_ENCODING. XED ignores L'L when EVEX.b is set.
-    if matches!(
-        i.mnemonic,
-        "vcomxss" | "vcomxsd" | "vcomxsh" | "vucomxss" | "vucomxsd" | "vucomxsh"
-    ) && i.modifiers & x86::INVALID_ENCODING != 0
-        && p2 & 0x60 != 0
-    {
-        return Some("comx-reserved-ll");
     }
     None
 }

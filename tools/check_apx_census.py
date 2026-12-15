@@ -15,7 +15,9 @@ from varcha import Profile, Target, decode, profile_options
 REVISION = "65b44abb914477fa25fbe78f0dcc6abd4d6586f1"
 ISA = "datafiles/apx-f/"
 CPUID = ISA + "cpuid-apx-f"
-CPUID_DIGEST = "f93aa753071eab087f7e38e560229047a7d6050d310c87b5056e0ad87beb1a62"
+# ACE.1 adds an alternative to APX_F_AMX_BASE (LDTILECFG and STTILECFG).
+ACE_CPUID = "datafiles/ace-1/cpuid.xed.txt"
+CPUID_DIGEST = "7a12ca8c444f4f80cce461aa4f18f4b0643de00f7b6e3d5b97ea004c30c727ab"
 STREAM = "tests/tests-apx/gen-enc-layer-apx-f.txt"
 REFERENCE = "tests/tests-apx/test-00029/stdout.reference"
 DIGEST = "690b8e122f70c9deee236e9b159facf11ed0cbc78132db7612918f7442aa340b"
@@ -92,11 +94,11 @@ def members(path):
             if not member.filename.startswith(root):
                 continue
             name = member.filename[len(root):]
-            cpuid = name.startswith(CPUID) and name.endswith(".xed.txt")
+            cpuid = name.startswith(CPUID) and name.endswith(".xed.txt") or name == ACE_CPUID
             definition = name.startswith(ISA) and name.endswith("isa.xed.txt")
             if not (cpuid or definition or name in {STREAM, REFERENCE}):
                 continue
-            if len(result) >= 13 or member.file_size > 1_200_000 or name in result:
+            if len(result) >= 14 or member.file_size > 1_200_000 or name in result:
                 raise ValueError(f"Unexpected member {name}")
             data = archive.read(member).replace(b"\r\n", b"\n")
             selected = cpuid_digest if cpuid else digest
@@ -121,6 +123,8 @@ def cpuid_test(spec):
     # This is the only multi-bit record in these files.
     if spec == "avx10_ver1.24.0.ebx[0:7]=1":
         return (0x24, 0, "ebx", 0xff, 1, True)
+    if spec == "ace_vsn1.1d.2.eax[0:7]=1":
+        return (0x1d, 2, "eax", 0xff, 1, True)
     match = re.fullmatch(r"\w+\.([0-9a-f]+)\.([0-9a-f]+)\.(e[abcd]x)(?:\.(\d+)|\[(\d+)\])", spec)
     if not match:
         raise ValueError(f"Unknown XED CPUID field {spec}")
@@ -131,10 +135,12 @@ def cpuid_test(spec):
 def cpuid_groups(files, rows):
     groups = defaultdict(list)
     for name, text in files.items():
-        if not name.startswith(CPUID):
+        if not name.startswith(CPUID) and name != ACE_CPUID:
             continue
         for line in text.splitlines():
             if not line.strip() or line.startswith("#"):
+                continue
+            if name == ACE_CPUID and not line.startswith("XED_ISA_SET_APX_F"):
                 continue
             # One line is a conjunction. Repeated labels with the AVX10
             # qualifier are separate alternatives for KMOVB/W/D/Q.
@@ -148,7 +154,7 @@ def cpuid_groups(files, rows):
             groups[label].append(group)
     tests = {test for choices in groups.values() for group in choices for test in group}
     counts = len(groups), sum(map(len, groups.values())), len(tests)
-    if set(groups) != {row.label for row in rows} or counts != (31, 35, 26):
+    if set(groups) != {row.label for row in rows} or counts != (31, 36, 28):
         raise ValueError(f"Unexpected XED CPUID labels, groups or fields {counts}")
     return groups
 
@@ -341,7 +347,7 @@ def census(path):
     shapes = Counter()
     for expr, count in expressions.items():
         shapes[tuple(sorted(map(len, expr)))] += count
-    if len(expressions) != 27 or shapes != {(1,): 19, (2,): 4007, (3,): 80, (2, 3): 20}:
+    if len(expressions) != 28 or shapes != {(1,): 19, (2,): 4005, (3,): 80, (2, 3): 22}:
         raise ValueError(f"Unexpected CPUID expressions {len(expressions)}, shapes {shapes}")
 
     print("Family | ICLASS | IFORM | PATTERN | XED patterns hit | XED cases | LLVM additions")

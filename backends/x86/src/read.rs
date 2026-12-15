@@ -594,17 +594,24 @@ fn prefixes(c: &mut Cursor<'_>, profile: Profile) -> Result<(Prefix, u16)> {
             return Err(Error::Unsupported);
         }
         // Scalar operands remain unambiguous despite a reserved LL field.
-        // COMX requires LL=00 even with register SAE (361050-004 ch. 8).
-        if p2 & 0x60 != 0
-            && profile.options & STRICT_ENCODING == 0
-            && (matches!(
+        // Intel 361050-004 ch. 8 gives COMX LL=00 even with register SAE,
+        // and strict decoding keeps that rule. XED reads all six forms, and
+        // LLVM the SS and SD ones, with LL ignored as for COMISS, so the
+        // structural reader ignores it too. LL=3 without EVEX.b stays
+        // reserved, as for every scalar form.
+        if p2 & 0x60 != 0 && profile.options & STRICT_ENCODING == 0 {
+            let comx = matches!(
                 (op, p.pp, p.w),
                 (0x32e | 0x32f | 0xe2e | 0xe2f, 2, false) | (0x32e | 0x32f, 3, true)
-            ) || p2 & 0x70 == 0x60
-                && vector::scalar(op, if map38::contains(op) { 8 | p.pp } else { p.pp }))
-        {
-            p.invalid_encoding = true;
-            p2 &= !0x60;
+            );
+            if p2 & 0x70 == 0x60
+                && (comx || vector::scalar(op, if map38::contains(op) { 8 | p.pp } else { p.pp }))
+            {
+                p.invalid_encoding = true;
+                p2 &= !0x60;
+            } else if comx {
+                p2 &= !0x60;
+            }
         }
         let register = c.peek()? >= 0xc0;
         if register && p.x & 16 != 0 {
