@@ -2013,8 +2013,10 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Registers,
         "operand GPR: XED rw? / Varcha r",
-        "Varcha right: SHLD/SHRD r, imm with a masked count of 0 perform no operation (SDM \
-      SHLD/SHRD), so the destination is read but not written. XED is count-generic.",
+        "OPEN PRODUCT BUG, not a reviewed verdict: Varcha drops the destination write of SHLD/SHRD \
+      r, imm with a masked count of 0 (SDM: no operation). On the Core Ultra 7 265 (E-cores, \
+      15 December 2026) such a SHLD or SHRD clears bits 63:32 of a 32-bit destination in \
+      64-bit mode, so the write happens, as XED's rw says (INSTRUCTION-INFO.md).",
     ),
     (
         Aspect::Registers,
@@ -2302,8 +2304,10 @@ const VERDICTS: &[(Aspect, &str, &str)] = &[
     (
         Aspect::Memory,
         "data XED rw? / Varcha r",
-        "Varcha right: SHLD/SHRD m, imm with a masked count of 0 perform no operation (SDM \
-      SHLD/SHRD), so the memory destination is not written. XED is count-generic.",
+        "OPEN PRODUCT BUG, not a reviewed verdict: Varcha reports only a read for SHLD/SHRD m, \
+      imm with a masked count of 0 (SDM: no operation). On the Core Ultra 7 265 (E-cores, \
+      15 December 2026) such a SHLD or SHRD faults on a read-only page like a count of 1, so \
+      it accesses the destination for writing, as XED's rw says (INSTRUCTION-INFO.md).",
     ),
     (
         Aspect::Memory,

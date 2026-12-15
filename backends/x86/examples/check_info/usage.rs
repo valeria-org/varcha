@@ -297,6 +297,28 @@ fn difference(
             assert!(adjusted.regs.insert((cr0, 'r')));
             "SKINIT retains CR0 bits"
         }
+        "shld" | "shrd" if zero_count(i) => {
+            // OPEN PRODUCT BUG pin, as in check_info.rs: Varcha drops the
+            // destination write of a masked zero count.
+            if let Operand::Mem(_) = i.operands[0] {
+                adjusted.mem = want
+                    .mem
+                    .iter()
+                    .map(|m| {
+                        assert_eq!(m.access, ReadWrite as u8);
+                        AddressKey {
+                            access: Read as u8,
+                            ..*m
+                        }
+                    })
+                    .collect();
+            } else {
+                let writes: Vec<_> = want.regs.iter().filter(|r| r.1 == 'w').copied().collect();
+                assert_eq!(writes.len(), 1);
+                assert!(adjusted.regs.remove(&writes[0]));
+            }
+            "OPEN BUG zero-count double shift"
+        }
         _ if padlock_info(i).is_some() => {
             assert_ne!(s.unknown & UNKNOWN_CONDITION, 0);
             assert_ne!(s.unknown & UNKNOWN_MEMORY, 0);
@@ -353,7 +375,19 @@ fn difference(
                     }
                 })
                 .collect();
-            "masked memory"
+            if i.mnemonic.contains("gather") && i.modifiers & MASK == 0 {
+                // regs/vex-gather-dest in the iced effects client. SDM Vol. 2C
+                // VGATHERDPS, VPGATHERDD and the other VEX gathers: elements
+                // whose mask bit is clear keep their destination value.
+                let Operand::Reg(d) = i.operands[0] else {
+                    unreachable!()
+                };
+                assert!(adjusted.regs.remove(&(d, 'r')));
+                assert!(adjusted.regs.insert((d, 'R')));
+                "VEX gather destination"
+            } else {
+                "masked memory"
+            }
         }
     };
     assert_eq!(&adjusted, got, "{reason} {i:?}");
@@ -845,7 +879,7 @@ impl Audit {
         );
         assert_eq!(self.uncertain, [354, 461, 123, 350, 294, 3]);
         assert_eq!(self.nonempty, [12100, 5365]);
-        assert_eq!(self.possible, [12213, 12234, 12443]);
+        assert_eq!(self.possible, [12189, 12222, 12431]);
         assert_eq!(
             (
                 self.compared,
@@ -854,12 +888,14 @@ impl Audit {
                 self.addresses,
                 self.stack
             ),
-            (12467, 11718, 12225, 11900, 337)
+            (12467, 11694, 12197, 11888, 337)
         );
         assert_eq!(
             self.reasons,
             BTreeMap::from([
-                ("masked memory", 401),
+                ("masked memory", 385),
+                ("VEX gather destination", 16),
+                ("OPEN BUG zero-count double shift", 24),
                 ("REP element width", 88),
                 ("unspecified F2", 48),
                 ("dynamic SP", 12),
