@@ -784,13 +784,18 @@ fn recognize_full<T>(
     let width = e.widths[usize::from(wide)];
     let mut full = at + short;
     // A SIB without a base and its disp32, and the imm64 of a MOV with
-    // REX.W, apart from the table: both are rare, and the branch keeps the
-    // next start off them. A read of the SIB byte rather than a shift keeps
-    // the test a branch, which the fill's own SIB test follows.
-    let no_base = modrm && mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
-    if no_base || wide && raw & 0xf8 == 0xb8 {
+    // REX.W, apart from the table, behind a branch that keeps the next
+    // start off them. Its guard tests only the bytes, the ModRM pattern of
+    // a SIB and the MOV opcodes; the full tests inside cost the plain
+    // heads several instructions as a guard. A read of the SIB byte rather
+    // than a shift keeps the SIB test a branch, which the fill's own SIB
+    // test follows.
+    let no_base = mr & 0xc7 == 4 && modrm && w[(at + 2) & 15] & 7 == 5;
+    if mr & 0xc7 == 4 || raw & 0xf8 == 0xb8 {
         core::hint::cold_path();
-        full += 4;
+        if no_base || wide && raw & 0xf8 == 0xb8 {
+            full += 4;
+        }
     }
     debug_assert_eq!(
         full,
