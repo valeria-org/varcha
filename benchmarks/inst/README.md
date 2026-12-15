@@ -1917,6 +1917,21 @@ Ten gate pairs of the same two binaries (11 rounds, core 3, load 1.2) give C1 by
 
 After each step: `cargo test -p varcha-x86` with `CARGO_INCREMENTAL=0` (435 tests passed by the count of test-result lines, with the new `cursor_heads_match_recognize`), `check` (`ok 13713930 matching-errors 5804182 mismatches 0`), the length scan's `lengths` check (`lengths 17338476 errors 370920 streams 1325386 mismatches 0`), clippy with warnings denied on `varcha-x86` and `rustfmt`. Every timing run checked all 18 streams' boundaries and records against the full decoder before timing. The full verification at `1934feb`, the round's last code commit, passed: `tools/verify.py` (formatting, rustdoc and clippy with warnings denied, 1,898 tests passed by the count of test-result lines; the freestanding consumers linked at 2,042,712 bytes for `aarch64-unknown-none` and 1,908,352 for `x86_64-unknown-none`, against 2,037,912 and 1,910,424 at the fourth x87 round), the C and C++ clients (507 parity rows, 512 profile bit positions), the ABI 6 layout check (303 functions, 119 records), the Python tests (436), the A64 oracle (5,910,594 cases, digest `81e58656…`, 0 differences), `check` as above, the 74 fuzz reproducers and the clippy cross-checks for the two Windows targets with Rust 1.99.0 and 1.97.1.
 
+### On main at `8abf4e5`
+
+The round was merged into `main` at `8abf4e5`, whose product code is that of `1934feb`, and measured again from a fresh build of `main` (rustc 1.100.1, checked in the binary's `.comment`; `CARGO_INCREMENTAL=0`) on core 3, at a one-minute load of 1.3 to 2.8, after the full verification of the merged tree had passed. The 18 streams' digests were checked against [streams.csv](../zydis/streams.csv) first. There were ten alternating pairs of every job (five rounds) against the `1069bb3` binary of the round, then thirty gate runs (iced, yaxpeax and `inst-next`, eleven rounds).
+
+* **C1** with `inst-next`: every run is at or below 0.991 on every stream, in both sets. The thirty gate runs' medians: `floating64` 0.959 (0.908–0.991), cpp 0.938, branch32 0.917, mixed 0.916, `floating32` 0.910, `compiler32` 0.904, evex 0.893 and the others 0.79–0.90. In the pairs `floating64` read 0.959 (0.868–0.989).
+* **C2** is at most 0.991 (`floating64`), and **C3** with `lengths` at most 0.732 (mixed).
+* **No stream is slower on the gate's job.** `inst-next` per pair in time ranges from 0.949 (`floating64`) to 1.012, with mixed at 0.966, avx 0.959 and evex 0.970. `lengths` and `summary` read 0.990 to 1.003, `full` 0.991 to 1.011 and `inst+ops` 0.984 to 1.006.
+* **Other jobs**, per pair in time:
+  * the facade's `stream` 0.968 to 1.022 (sse 1.019, `address32` 1.022; mixed, backend, holdout, avx and evex 2 to 3% faster);
+  * `inst` 0.978 to 1.024 (`branch16` 1.024 and `compiler16` 1.023, with the 16-bit reader unchanged);
+  * the compact view 0.990 to 1.039 (`floating16` 1.039, `floating64` 1.029);
+  * `visit` 0.914 to 1.020.
+
+  Jobs whose loops the round left byte-identical moved by up to 4% in both directions (`summary-widths` on `compiler32` 1.038, `inst-widths` on branch32 1.036), which bounds what these short runs resolve. The facade's `stream` still straddles C1 on `floating32` (0.973–1.093) and `compiler32` (0.946–1.024).
+
 ### Remaining work
 
 * `floating64` passes C1 with less margin than the other streams: 0.97–0.98 in the standing, single gate-pair runs up to 0.991, with iced bimodal on this stream (4.4 to 4.8 ns). What it still takes out of line: 3 FLDZ (39.8 cycles as a repeated shape, against about 22 for an x87 register form), whose form ID needs ModRM.rm; in the head they cost the loops whose mode is a runtime value (step 55). The 0F escapes (8 records, 25 to 28 cycles each) wait on the cache entry for their length, where the one-byte heads read `SHORT_LENGTHS`.
