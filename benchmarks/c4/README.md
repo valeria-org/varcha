@@ -13,6 +13,7 @@ Prepare `target\inputs` as described in [the packed-record benchmark](../inst/RE
 |---|---|---|
 | `format-*` | `x86::format` of the general record into a reused `String` | The matching formatter into a reused `String` |
 | `format-*-inst` | `InstFormatter::format` of the packed `x86::Inst` with its source bytes into a reused `String` | as above |
+| `format-fast-bytes` | `InstFormatter::format_bytes` of the packed `x86::Inst` with its source bytes into a reused 256-byte buffer | `FastFormatter` into a reused `String` |
 | `encode` | `x86::encode` at the original IP | `Encoder::encode` at the original IP, reusing the buffer |
 | `encode-inst` | `InstEncoder::encode` of the packed `x86::Inst` at the original IP, one encoder per pass | as above |
 | `info` | `x86::analyze` plus a full `x86::usage` visit | `InstructionInfoFactory::info`, both use lists, and the read and written flags |
@@ -28,7 +29,7 @@ iced's formatters, encoder and instruction information take `iced::Instruction`,
 
 | Gate row | Varcha | iced | Also reported |
 |---|---|---|---|
-| Formatting | `format-*-inst`: `InstFormatter::format` | `format-*` | `format-*`, the general record |
+| Formatting | `format-*-inst`: `InstFormatter::format` | `format-*` | `format-*`, the general record; `format-fast-bytes`, Fast into a byte buffer (see the [sixth round](#sixth-round-15-december-2026)) |
 | Encoding | `encode-inst`: `InstEncoder::encode` | `encode` | `encode`, the general record |
 | Instruction information | `info-inst`: `usage_inst` | `info` | `info`, the general record |
 | Relocation | `relocate-bytes`: `relocate` from the stream's bytes | iced decoding the bytes, then `BlockEncoder::encode` | `relocate`, against the block encoder alone |
@@ -125,6 +126,138 @@ Three more alternating pairs on core 6 at a one-minute load of about 8, with Zyd
 | holdout | encode-inst | 18.6 / 22.3 / 66.9 | 0.83 | 0.28 |
 
 All three rows are below Zydis on all four streams, GAS on the mixed stream included (1.14–1.16 before the round). At this lower load Zydis varied less between runs than in the first session.
+
+## Sixth round, 15 December 2026
+
+The fifth round left Fast from packed records at 1.12× iced on the backend, 1.05–1.08× on the C++ and 1.08–1.10× on the held-out stream. Varcha executed no more instructions than iced but mispredicted 1.21–1.24 times per instruction against iced's 1.05–1.09, mostly in the character loops of mnemonics and register names. This round follows the A64 printing round's line buffer (`Text` in [arm/src/print/out.rs](../../backends/arm/src/print/out.rs)): a line on the stack built with fixed-size moves and digits without loops.
+
+### Sixth-round method
+
+As in the [fifth round](#fifth-round-method): `CARGO_INCREMENTAL=0`, the scratch counter and the paired harness runs (A B, B A, A B) on performance core 5, with the one-minute load given with each table. The counter also read the P-core's `ld_blocks.store_forward`, the loads that a store in flight blocks.
+
+### A line through `fmt::Write`, not kept
+
+A first version built the line of the eleven shapes of the [fifth round](#fifth-round-changes) in a 128-byte stack buffer and wrote it with one `write_str`. Every piece is a fixed-size move and the line advances by the piece's length: the mnemonic padded to sixteen bytes, kept in the form cache; register names from the eight-byte name table; the keyword of a memory operand from a table by width; sixteen hexadecimal digits computed eight at a time in a register and shifted to the front; and the parts of a memory operand (base, index, scale) written whether or not the operand has them, with the line advancing only past those it has. Before the write a UTF-8 check reads a fixed window of 32 or 64 bytes, as `Text` does.
+
+Branch misses halved: backend 1.24 → 0.63, held-out 1.21 → 0.67, C++ 0.47 → 0.36. Cycles per instruction fell on the backend (86.8 → 78.5) and held-out streams (86.4 → 80), but rose on the C++ (66.8 → 78.6) and mixed streams (37–40 → 57), with 30–45 more instructions. On the mixed stream `core::str::from_utf8` took 49% of the cycles, and the core counted 4.0 blocked loads per line (22.5 million for 5.6 million lines, against 0.03 per line for the character loops). The check reads the line in 8- and 16-byte words right after the pieces were stored with overlapping moves of other sizes and offsets. A store cannot forward to a load it covers only in part, so each word waits until the stores before it have committed. `write_str` then copies the same bytes. Every remedy we considered still reads the line back before it becomes a `str`. Assembling aligned words in registers cost 391 instructions and 69 cycles in the [fourth round](#fourth-round-14-december-2026). A byte-wise check costs about five instructions a byte, and safe Rust has no unchecked conversion. Through `fmt::Write`, `format` therefore keeps the character loops of the fifth round.
+
+### Fast into a byte buffer
+
+A byte destination needs no UTF-8 check, so nothing reads the line back. **`InstFormatter::format_bytes(&mut self, inst, source, out: &mut [u8]) -> Result<usize>`** (`ba7ed8e`; [print.rs](../../backends/x86/src/print.rs), [fast.rs](../../backends/x86/src/print/fast.rs)) lists a packed record into the caller's bytes and returns the length of the text, which is that of `format`. It fails with `Capacity` and the length when `out` is shorter, and with `Unsupported` where `format` fails. Bytes of `out` past the text may change. For `Syntax::Fast` with its default options and the eleven shapes, which are 99.3–99.96% of the four streams, the pieces of the line above go straight into `out` when it holds 128 bytes, and otherwise into a stack line that is copied. Every other record and syntax goes through `format` into a counting byte writer. This is the only public API change of the round. It is needed to close Fast because no safe `fmt::Write` path avoids either a branch on every piece's length or a read-back of the line. The C, C++ and Python bindings already write listings into a caller buffer through `va_x86_inst_format_with` and its `(out, cap, needed)` protocol, and `InstFormatter`'s per-form cache stays Rust-only ([parity](../../bindings/PARITY.md)).
+
+Counter, per instruction, `format_bytes` / `format` / iced's `FastFormatter`, at a one-minute load of 35:
+
+| Stream | Instructions | Branch misses | Cycles |
+|---|---:|---:|---:|
+| mixed | 223 / 283 / 300 | 0.005 / 0.01 / 0.04 | 30.6 / 35.7 / 47.7 |
+| backend | 283 / 331 / 346 | 0.61 / 1.24 / 1.05 | 59.2 / 86.6 / 83.7 |
+| cpp | 327 / 362 / 353 | 0.32 / 0.47 / 0.54 | 59.4 / 66.8 / 69.2 |
+| holdout | 288 / 335 / 352 | 0.63 / 1.21 / 1.09 | 61.3 / 85.9 / 86.1 |
+
+`format_bytes` executes 7–18% fewer instructions than iced on the three large streams (26% on the mixed stream), with 58–59% of its branch misses. Why it should carry to Skylake: fewer instructions and fewer data-dependent branches, and no loads that wait for stores.
+
+`format_equal` now also lists every packed record in every syntax through `format_bytes`, into a 256-byte buffer and into one of exactly the text's length: all 494,838 packed listings match the general record's. Unit tests compare `format_bytes` with `format` for every shape and for 3,000 random byte strings in each mode in all six syntaxes, and with buffers one byte short.
+
+Paired runs of `e509c52` (the round before this commit, merged with `main`) against `ba7ed8e`, at a one-minute load of 35–36. `format-fast-inst` runs the same code in both and moved by 0.96–1.00×. The new row, from the three runs of `ba7ed8e`:
+
+| Stream | Row | Varcha / iced, ratio range |
+|---|---|---:|
+| mixed | format-fast-bytes | 7.2 / 10.2, 0.70–0.73 |
+| backend | format-fast-bytes | 13.6 / 17.6, 0.76–0.77 |
+| cpp | format-fast-bytes | 13.3 / 14.5, 0.91–0.92 |
+| holdout | format-fast-bytes | 14.3 / 19.1, 0.74–0.76 |
+
+### Sixth-round standing on rustbox
+
+A final paired run of `ce4c498` against `ba7ed8e`, three pairs at a one-minute load of 31–37. The gate rows, on packed records:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | format-intel-inst | 26.5 / 32.7, 0.80–0.83 | 26.2 / 32.8, 0.80–0.84 | 0.99 |
+| mixed | format-masm-inst | 26.7 / 34.9, 0.77–0.78 | 26.5 / 33.9, 0.77–0.83 | 0.99 |
+| mixed | format-nasm-inst | 26.3 / 32.4, 0.81–0.83 | 26.5 / 33.0, 0.80–0.85 | 1.01 |
+| mixed | format-gas-inst | 28.1 / 32.1, 0.87–0.88 | 27.6 / 31.9, 0.84–0.93 | 0.98 |
+| mixed | format-fast-inst | 10.3 / 10.9, 0.94–0.96 | 9.2 / 11.2, 0.81–0.84 | 0.89 |
+| mixed | encode-inst | 11.8 / 14.1, 0.82–0.84 | 11.7 / 14.1, 0.82–0.85 | 1.00 |
+| mixed | info-inst | 10.1 / 11.0, 0.92 | 10.2 / 10.9, 0.91–0.94 | 1.01 |
+| mixed | relocate-bytes | 78.6 / 77.2, 1.02–1.03 | 59.0 / 76.2, 0.75–0.77 | 0.75 |
+| backend | format-intel-inst | 40.9 / 52.1, 0.78–0.79 | 40.8 / 52.2, 0.78 | 1.00 |
+| backend | format-masm-inst | 41.6 / 55.9, 0.74–0.75 | 41.2 / 55.9, 0.73–0.74 | 0.99 |
+| backend | format-nasm-inst | 41.2 / 52.5, 0.78–0.79 | 40.9 / 53.4, 0.75–0.77 | 0.99 |
+| backend | format-gas-inst | 40.9 / 54.1, 0.75–0.76 | 40.7 / 53.9, 0.75–0.77 | 0.99 |
+| backend | format-fast-inst | 24.2 / 19.6, 1.23–1.24 | 21.7 / 19.3, 1.10–1.12 | 0.90 |
+| backend | encode-inst | 23.6 / 28.2, 0.83–0.84 | 23.8 / 28.2, 0.84 | 1.01 |
+| backend | info-inst | 18.0 / 18.4, 0.96–0.98 | 17.9 / 18.3, 0.97–0.98 | 0.99 |
+| backend | relocate-bytes | 223.0 / 179.3, 1.23–1.35 | 122.5 / 172.2, 0.71–0.85 | 0.55 |
+| cpp | format-intel-inst | 36.0 / 47.0, 0.76–0.77 | 36.0 / 46.6, 0.76–0.78 | 1.00 |
+| cpp | format-masm-inst | 36.4 / 50.4, 0.72–0.73 | 36.2 / 50.0, 0.72–0.74 | 1.00 |
+| cpp | format-nasm-inst | 36.1 / 47.1, 0.77–0.79 | 36.0 / 47.4, 0.76–0.77 | 1.00 |
+| cpp | format-gas-inst | 35.3 / 47.4, 0.74–0.75 | 34.4 / 46.2, 0.74–0.78 | 0.97 |
+| cpp | format-fast-inst | 18.6 / 16.1, 1.14–1.16 | 16.7 / 16.0, 1.04–1.05 | 0.90 |
+| cpp | encode-inst | 17.5 / 21.1, 0.83 | 17.6 / 21.0, 0.83–0.84 | 1.01 |
+| cpp | info-inst | 14.5 / 15.8, 0.91–0.92 | 14.5 / 15.9, 0.90–0.91 | 1.00 |
+| cpp | relocate-bytes | 188.4 / 143.7, 1.25–1.48 | 101.8 / 136.7, 0.74–0.85 | 0.54 |
+| holdout | format-intel-inst | 39.3 / 48.7, 0.81 | 42.0 / 52.1, 0.80–0.81 | 1.07 |
+| holdout | format-masm-inst | 40.9 / 53.5, 0.76–0.77 | 42.7 / 55.9, 0.76–0.77 | 1.04 |
+| holdout | format-nasm-inst | 41.4 / 51.3, 0.80–0.81 | 42.4 / 53.6, 0.78–0.80 | 1.02 |
+| holdout | format-gas-inst | 40.0 / 52.9, 0.75–0.77 | 41.8 / 53.9, 0.77–0.78 | 1.05 |
+| holdout | format-fast-inst | 24.2 / 20.1, 1.21 | 21.8 / 19.9, 1.07–1.10 | 0.90 |
+| holdout | encode-inst | 23.7 / 28.4, 0.82–0.83 | 23.8 / 28.6, 0.83–0.84 | 1.01 |
+| holdout | info-inst | 17.4 / 19.0, 0.91–0.92 | 17.1 / 19.1, 0.90–0.91 | 0.98 |
+| holdout | relocate-bytes | 163.9 / 169.8, 0.97–1.01 | 124.3 / 178.5, 0.65–0.72 | 0.76 |
+
+`format-fast-bytes`, same runs of `ba7ed8e`: mixed 7.8 / 10.9, 0.69–0.72; backend 15.0 / 19.4, 0.76–0.77; C++ 14.7 / 16.2, 0.91–0.94; held-out 15.2 / 19.9, 0.76–0.77.
+
+The rows on general records and against iced's block encoder alone, same runs:
+
+| Stream | Row | Before | After | Varcha B/A |
+|---|---|---:|---:|---:|
+| mixed | format-intel | 26.0 / 32.9, 0.79–0.81 | 26.5 / 31.6, 0.80–0.84 | 1.02 |
+| mixed | format-masm | 26.1 / 34.9, 0.75–0.76 | 26.5 / 33.5, 0.79–0.80 | 1.01 |
+| mixed | format-nasm | 26.0 / 32.2, 0.80–0.83 | 26.4 / 33.0, 0.80–0.84 | 1.02 |
+| mixed | format-gas | 33.4 / 32.3, 1.03–1.06 | 33.6 / 32.0, 1.05–1.07 | 1.01 |
+| mixed | format-fast | 9.4 / 10.9, 0.86–0.87 | 9.2 / 10.9, 0.83–0.86 | 0.97 |
+| mixed | encode | 14.7 / 14.2, 1.02–1.04 | 14.8 / 14.0, 1.05–1.06 | 1.00 |
+| mixed | info | 31.1 / 11.0, 2.83–2.84 | 30.8 / 10.9, 2.68–2.82 | 0.99 |
+| mixed | relocate | 78.0 / 63.0, 1.23–1.24 | 59.1 / 62.6, 0.93–0.94 | 0.76 |
+| backend | format-intel | 43.9 / 52.3, 0.82–0.88 | 43.0 / 52.2, 0.82–0.87 | 0.98 |
+| backend | format-masm | 45.7 / 55.9, 0.78–0.83 | 43.8 / 55.8, 0.77–0.82 | 0.96 |
+| backend | format-nasm | 44.4 / 52.7, 0.81–0.89 | 43.5 / 53.2, 0.79–0.86 | 0.98 |
+| backend | format-gas | 48.4 / 54.2, 0.87–0.94 | 48.3 / 54.1, 0.89–0.92 | 1.00 |
+| backend | format-fast | 31.9 / 19.6, 1.50–1.81 | 29.6 / 19.3, 1.53–1.76 | 0.93 |
+| backend | encode | 34.4 / 28.2, 1.14–1.35 | 32.2 / 28.2, 1.14–1.30 | 0.94 |
+| backend | info | 39.1 / 18.5, 2.09–2.12 | 38.2 / 18.4, 2.08–2.13 | 0.98 |
+| backend | relocate | 230.7 / 159.6, 1.44–1.55 | 120.2 / 152.4, 0.79–1.00 | 0.52 |
+| cpp | format-intel | 39.5 / 46.9, 0.80–0.90 | 37.5 / 46.6, 0.80–0.89 | 0.95 |
+| cpp | format-masm | 38.4 / 50.1, 0.74–0.85 | 37.5 / 50.0, 0.75–0.78 | 0.98 |
+| cpp | format-nasm | 38.2 / 46.6, 0.81–0.95 | 37.6 / 47.5, 0.79–0.83 | 0.99 |
+| cpp | format-gas | 42.2 / 47.6, 0.87–0.99 | 42.0 / 47.1, 0.89–0.95 | 1.00 |
+| cpp | format-fast | 25.4 / 16.0, 1.50–2.15 | 24.3 / 16.0, 1.52–1.82 | 0.96 |
+| cpp | encode | 28.3 / 21.0, 1.24–2.35 | 25.4 / 20.6, 1.20–1.68 | 0.90 |
+| cpp | info | 37.7 / 15.8, 2.36–2.70 | 37.4 / 15.8, 2.30–2.43 | 0.99 |
+| cpp | relocate | 181.3 / 127.1, 1.43–1.72 | 103.9 / 120.8, 0.85–0.93 | 0.57 |
+| holdout | format-intel | 42.1 / 49.8, 0.83–0.87 | 42.9 / 52.1, 0.82–0.88 | 1.02 |
+| holdout | format-masm | 40.3 / 50.9, 0.79–0.82 | 43.0 / 55.9, 0.77–0.82 | 1.07 |
+| holdout | format-nasm | 40.0 / 48.0, 0.83–0.88 | 43.0 / 53.5, 0.80–0.85 | 1.07 |
+| holdout | format-gas | 46.2 / 51.9, 0.89–0.91 | 48.5 / 54.0, 0.89–0.93 | 1.05 |
+| holdout | format-fast | 28.9 / 18.6, 1.54–1.62 | 30.2 / 19.8, 1.50–1.70 | 1.04 |
+| holdout | encode | 33.6 / 28.6, 1.12–1.29 | 32.5 / 28.6, 1.14–1.49 | 0.97 |
+| holdout | info | 37.9 / 18.5, 2.02–2.05 | 38.3 / 19.1, 1.99–2.06 | 1.01 |
+| holdout | relocate | 169.3 / 155.0, 1.08–1.14 | 114.0 / 155.0, 0.73–0.81 | 0.67 |
+
+The held-out stream's formatting rows ran 2–7% slower in `ba7ed8e`'s runs here, with unchanged code and instruction counts, as iced's did (48.7 → 52.1 ns for Intel). Relocation from bytes is 0.75–0.77× iced on the mixed, 0.71–0.85× on the backend, 0.74–0.85× on the C++ and 0.65–0.72× on the held-out stream.
+
+**Reading the Fast row.** iced's `FastFormatter` writes its bytes into the `String`'s buffer through raw pointers and sets the length without a check. Varcha's safe counterpart of that is a byte destination: `format_bytes` is 0.69–0.94× iced on all four streams. Through `fmt::Write`, `format` stays at 0.81–0.84× on the mixed stream and 1.04–1.12× on the three large streams. Whether gate C4 reads `format-fast-bytes` for Fast is a decision for [STATUS](../../STATUS.md). This round reports both rows and leaves STATUS unchanged.
+
+### Sixth-round checks
+
+At `f42383c` (`ba7ed8e` merged with `main` at `02c916e`), built with `CARGO_INCREMENTAL=0`: `format_equal` reproduces every listing of `ce4c498` and lists all 494,838 packed records through `format`, `format_inst`, the two option sets and both `format_bytes` buffers with 0 differences; `encode_digest` gives the same lines and summaries with no packed difference; `relocate_digest` gives the same 12 digests and `relocate_compare` 0 unexplained differences. The full check passes: `tools/verify.py` with both freestanding targets (1,864 tests), the C and C++ clients (507 parity rows, 512 profile bits), the native ABI check (ABI 6, 302 functions, unchanged), the Python tests (435), the A64 oracle (`81e58656…`, 0 differences), the packed-record check (0 mismatches) and the 74 fuzz reproducers. `cargo fmt --check`, rustdoc and clippy with all features and all targets pass with warnings denied, as does clippy on the libraries of the no-default-features set.
+
+### What remains after the sixth round
+
+* **Fast through `fmt::Write`** stays at 1.04–1.12× iced on the large streams, for the reasons above. A caller that needs a `String` can list into a byte buffer and convert it once, at the cost of the UTF-8 check that `format` avoids by writing character by character.
+* **Relocation's memory**, as after the [fifth round](#what-remains-after-the-fifth-round).
+* **Windows** has not been measured after the fourth round. By instruction count `format_bytes` executes 7–26% fewer instructions than iced, and `format` 4% fewer to 3% more.
 
 ## Fifth round, 14 December 2026
 
