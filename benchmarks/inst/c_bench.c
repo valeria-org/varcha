@@ -1,6 +1,9 @@
-/* Packed x86 records through the C ABI. Usage: c_bench STREAM.bin ROUNDS MIN_INSTRUCTIONS
+/* Packed x86 records through the C ABI.
+   Usage: c_bench STREAM.bin ROUNDS MIN_INSTRUCTIONS [MODE]
    Prints median ns per instruction for batch decoding alone and for decoding
-   plus reading the header and all operands of every record. */
+   plus reading the header and all operands of every record. MODE is 16, 32
+   or 64 (default): the profile's mode, with the stream starting at 0x1000,
+   0x401000 or 0x140001000, the addresses of the packed-record benchmark. */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 199309L /* clock_gettime */
 #endif
@@ -33,13 +36,17 @@ static int cmp(const void *a, const void *b) {
 
 static volatile uint64_t sink;
 
+/* 0 keeps va_default's mode. */
+static uint32_t mode_bits;
+
 /* Decode the whole stream in batches of 64. Returns the instruction count. */
 static size_t pass(const uint8_t *data, size_t len, int details) {
     va_profile p;
     va_default(VA_X86, &p);
+    if (mode_bits) p.mode = mode_bits;
     va_x86_inst rows[64];
     va_cursor at = {0};
-    at.ip = 0x140001000ull;
+    at.ip = mode_bits == 16 ? 0x1000u : mode_bits == 32 ? 0x401000u : 0x140001000ull;
     size_t total = 0, written = 0, needed = 0;
     uint64_t acc = 0;
     while (at.position < len) {
@@ -69,6 +76,10 @@ static size_t pass(const uint8_t *data, size_t len, int details) {
 
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
+    if (argc > 4) {
+        mode_bits = (uint32_t)atoi(argv[4]);
+        if (mode_bits != 16 && mode_bits != 32 && mode_bits != 64) return 2;
+    }
     FILE *f = fopen(argv[1], "rb");
     if (!f) return 3;
     fseek(f, 0, SEEK_END);

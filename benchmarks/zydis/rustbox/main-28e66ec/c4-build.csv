@@ -1,0 +1,16 @@
+name,value
+rustc,rustc 1.100.1 (20ddd0171 2026-11-25)
+rustc_target,x86_64-unknown-linux-gnu
+clang,Ubuntu clang version 21.1.8 (6ubuntu1)
+clang_target,x86_64-pc-linux-gnu
+c4.c_sha256,f47e7bb550e1f073c9389c16258ba166cc744798e1edb56e67bfb83d793619e8
+c4.rs_sha256,ed8d4461728290d524b7a4285b9287c1c0c9ef5fc19b02ebba9cc059178cc9be
+exe_sha256,cae1f0ccc35756e0d9bbcf0cc2416bca505cf6e82d9ce15a86e0590ee0d6a6c4
+zydis_commit,b4ebc9a5a8ba3dc38c6097fa8e4438fe54726486
+zydis_version,5.0.0.0
+zydis_source_sha256,ce0ab664dc170fbe9cbb61ce8f97aa3075d4db8d7ea0be1b740da2beb474b997
+zydis_modified_files,0
+zycore_commit,75a36c45ae1ad382b0f4e0ede0af84c11ee69928
+zycore_version,1.5.2.0
+zycore_source_sha256,9585ff959338f9dc8ebb07f31cbefca2e42e63cb9ffc52358caf980f4bb5f8f3
+zycore_modified_files,0

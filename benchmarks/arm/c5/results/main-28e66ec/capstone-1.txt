@@ -1,0 +1,75 @@
+# label=c5-capstone-r1 core=6 start=2026-12-15T14:50:05+01:00 load_before=3.14 5.06 4.35 2/1670 1077451 waited=0s
+# mhz_core=2200000
+# cmd=env VARCHA_C5_JOBS=record,record+print,farm+print,llvm,capstone,capstone+detail gates/bin-main/c5 target/a64-oracle/a64 7 300000 --capstone target/capstone-build/libcapstone.so.6
+backend: 147934 words, SHA-256 9da1295e0df51baa67bdc52086c2decf7407855a91bbbbda6bd36137f383542e, all engines accept every word, Varcha text equals LLVM's on 113907, Capstone rejects 0
+isolated: 90536 words, SHA-256 5d1076add62a75e681a8d5697bc3c0b98c1a2e0effa6bd68a65b915ed3ce803c, all engines accept every word, Varcha text equals LLVM's on 70522, Capstone rejects 0
+mixed: 454 words, SHA-256 3de8cf3e67e7164133a42d05841728a9c2c904dd31085c9c00721557b279ce77, all engines accept every word, Varcha text equals LLVM's on 389, Capstone rejects 0
+simd: 290 words, SHA-256 62422ec9d27ad7a6f9d4db7114243df89e0dec19ce27a596ad3d988c673c6d79, all engines accept every word, Varcha text equals LLVM's on 249, Capstone rejects 0
+sve: 888 words, SHA-256 10dae91cb7a9944f8a170f88502a9a0b6cc346cab5c47a5ca97213e05d4d98a4, all engines accept every word, Varcha text equals LLVM's on 687, Capstone rejects 0
+sme: 260 words, SHA-256 1fb527c1f5b1de7e7a8bf7d1ec6e4ae411e3a2377f1e6840ba779a67947cf858, all engines accept every word, Varcha text equals LLVM's on 200, Capstone rejects 0
+inv-base: 13098 words, SHA-256 0231fcceeca69358ef1ece2a7113d8b641fa0f8a56615c9200e7ff639eea069d, all engines accept every word (candidates rejected by Varcha 0, fARM64 30, LLVM 122), Varcha text equals LLVM's on 9988, Capstone rejects 2568
+inv-simd: 8647 words, SHA-256 384c802be521d630a2852ca92ed0592a796c7e3e624623bc9722b878554a009d, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 48), Varcha text equals LLVM's on 8427, Capstone rejects 600
+inv-sve: 14485 words, SHA-256 f12fe34208953a1419a551a6f2e0ce8d76645c725157ff331f4b70cfcb37b576, all engines accept every word (candidates rejected by Varcha 0, fARM64 0, LLVM 261), Varcha text equals LLVM's on 10295, Capstone rejects 1120
+inv-sme: 9611 words, SHA-256 d6e5abe8d876c0deb96085cfe6de14dbff750bb1da0695c9b246984498fd57e5, all engines accept every word (candidates rejected by Varcha 0, fARM64 22, LLVM 57), Varcha text equals LLVM's on 1768, Capstone rejects 1915
+stream,engine,median_ns,min_ns,max_ns
+backend,record,7.23,7.12,7.28
+backend,record+print,28.10,28.04,28.20
+backend,farm+print,49.99,49.87,50.20
+backend,llvm,181.23,180.76,183.87
+backend,capstone,339.93,339.45,342.89
+backend,capstone+detail,403.76,403.26,405.00
+isolated,record,7.03,6.92,7.08
+isolated,record+print,27.86,27.79,28.24
+isolated,farm+print,49.64,49.21,50.57
+isolated,llvm,180.66,180.49,182.36
+isolated,capstone,338.40,338.04,342.95
+isolated,capstone+detail,404.13,403.52,405.76
+mixed,record,2.74,2.69,2.79
+mixed,record+print,23.05,22.82,23.78
+mixed,farm+print,48.37,48.09,48.95
+mixed,llvm,184.82,183.54,185.82
+mixed,capstone,363.79,362.98,364.56
+mixed,capstone+detail,430.91,429.41,432.40
+simd,record,3.24,3.21,3.35
+simd,record+print,25.62,25.38,26.11
+simd,farm+print,45.74,44.88,46.38
+simd,llvm,187.88,186.75,188.93
+simd,capstone,331.68,330.87,333.93
+simd,capstone+detail,409.95,408.21,410.29
+sve,record,4.10,4.01,4.13
+sve,record+print,31.89,31.86,32.59
+sve,farm+print,53.85,53.67,55.02
+sve,llvm,192.62,190.96,195.63
+sve,capstone,366.11,363.87,366.78
+sve,capstone+detail,435.97,433.96,436.60
+sme,record,6.83,6.82,7.03
+sme,record+print,39.46,39.33,39.77
+sme,farm+print,45.65,45.09,46.09
+sme,llvm,203.16,202.42,206.24
+sme,capstone,408.84,407.72,409.65
+sme,capstone+detail,478.94,477.93,480.06
+inv-base,record,18.81,18.66,18.89
+inv-base,record+print,76.29,75.89,76.54
+inv-base,farm+print,95.09,94.43,95.86
+inv-base,llvm,271.41,269.26,273.73
+inv-base,capstone,394.81,390.50,405.16
+inv-base,capstone+detail,523.48,519.11,525.27
+inv-simd,record,21.57,21.42,22.23
+inv-simd,record+print,60.53,60.35,61.16
+inv-simd,farm+print,84.03,83.46,84.57
+inv-simd,llvm,252.64,251.08,258.65
+inv-simd,capstone,366.86,364.47,368.40
+inv-simd,capstone+detail,460.81,459.67,463.18
+inv-sve,record,27.53,27.41,27.64
+inv-sve,record+print,83.54,83.12,83.88
+inv-sve,farm+print,126.13,124.53,126.56
+inv-sve,llvm,327.74,326.71,328.58
+inv-sve,capstone,458.14,456.61,459.03
+inv-sve,capstone+detail,620.74,617.83,631.43
+inv-sme,record,33.30,32.99,34.23
+inv-sme,record+print,98.64,97.29,101.30
+inv-sme,farm+print,153.80,152.58,157.83
+inv-sme,llvm,420.86,414.56,429.11
+inv-sme,capstone,504.35,497.97,515.45
+inv-sme,capstone+detail,734.48,716.10,742.98
+# end=2026-12-15T14:50:36+01:00 rc=0 load_after=2.95 4.83 4.30 4/1730 1079236
