@@ -29,7 +29,9 @@ pub enum BranchPolicy {
     /// Permit a wider direct form of the same instruction.
     #[default]
     Widen,
-    /// Also permit direct sequences for limited-range branches.
+    /// Also permit direct sequences for limited-range branches, and an
+    /// A64 literal load into a general-purpose register through ADRP into
+    /// that register.
     Direct,
     /// Also permit indirect transfers through readable inline addresses.
     Indirect,
@@ -41,6 +43,8 @@ pub enum BranchPolicy {
     RelaxIndirect,
     /// A64 only. Permit indirect veneers which overwrite X16 on the taken
     /// path. The caller guarantees that all indirect destinations are valid.
+    /// Also permits the direct sequences, and SIMD&FP literal loads and
+    /// literal PRFM through ADRP into X16.
     A64VeneerIp0,
     /// As A64VeneerIp0, authorizing X17 instead of X16.
     A64VeneerIp1,
@@ -112,6 +116,15 @@ pub enum Expansion {
     A64WideIp0,
     /// As A64WideIp0 with X17.
     A64WideIp1,
+    /// A64 literal load beyond its 1 MiB reach: ADRP of the datum's page
+    /// into the general-purpose destination, then the load with the low
+    /// twelve address bits as its offset, or ADD of those bits and the load
+    /// at offset zero when they are not a multiple of the datum size.
+    A64LiteralPage,
+    /// As A64LiteralPage through X16, for a SIMD&FP load or PRFM.
+    A64LiteralIp0,
+    /// As A64LiteralIp0 with X17.
+    A64LiteralIp1,
 }
 impl Expansion {
     /// Architectural register actually overwritten on a taken A64 veneer.
@@ -121,6 +134,13 @@ impl Expansion {
             Self::A64PageIp1 | Self::A64WideIp1 => Some(17),
             _ => None,
         }
+    }
+    /// Whether this is an expanded A64 literal load.
+    pub const fn a64_literal(self) -> bool {
+        matches!(
+            self,
+            Self::A64LiteralPage | Self::A64LiteralIp0 | Self::A64LiteralIp1
+        )
     }
 }
 /// One item of a [Block]. Each statement owns one map entry, and failures

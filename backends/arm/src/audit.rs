@@ -121,17 +121,18 @@ pub enum Gap {
     /// only the pointer authentication selectors of this form.
     Hint,
     /// FPCR use and FPSR updates of SVE floating-point forms whose element
-    /// semantics [sve::fp_controls] does not classify: BF16 arithmetic
-    /// without widening, BF16 to FP8 narrowing and FLOGB.
+    /// semantics [sve::fp_controls] does not classify: BFSCALE, BF16 to FP8
+    /// narrowing and BFMMLA without widening.
     SveFpStatus,
     /// FPCR use and FPSR updates of SME floating-point forms that
-    /// [sme::fp_controls] does not classify: BF16 outer products and BF16
-    /// arithmetic without widening.
+    /// [sme::fp_controls] does not classify: BFSCALE and BF16 to FP8
+    /// narrowing.
     SmeFpStatus,
-    /// Streaming SVE mode legality of SMOV, UMOV, the scalar Advanced SIMD
-    /// conversions, FMULX and reciprocal operations, the FEAT_FPRCVT
-    /// conversions and the SIMD&FP forms of LSFE, LRCPC3 and LSUI
-    /// transfers. See [simd::streaming].
+    /// Streaming SVE mode legality where the references disagree or none
+    /// on the checking host implements the form: FJCVTZS, the scalar
+    /// Advanced SIMD FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS
+    /// and FCVTPU, the FEAT_FPRCVT conversions and the SIMD&FP forms of
+    /// LSFE, LRCPC3 and LSUI transfers. See [simd::streaming].
     StreamingLegality,
     /// Floating-point controls and exceptions of Apple AMX operations.
     Vendor,
@@ -400,9 +401,11 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             memory: memory(Source::Load),
             flags,
             fp_status,
+            // SMOV and UMOV are legal from lane 0 only, so the query
+            // reports their legality even for a legal lane.
             matrix: match simd::streaming(i) {
-                Some(simd::Streaming::Legal) => Absent,
-                Some(simd::Streaming::RequiresFa64) => Known(Source::Streaming),
+                Some(simd::Streaming::Legal) if !matches!(i.mnemonic, "smov" | "umov") => Absent,
+                Some(_) => Known(Source::Streaming),
                 None => Unknown(Gap::StreamingLegality),
             },
             ..NONE
