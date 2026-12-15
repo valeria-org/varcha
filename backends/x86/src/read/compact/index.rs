@@ -940,13 +940,11 @@ const OPSIZE_HEADS: &[u8; 256] = &{
 /// length from one read by the two bytes the test chooses; the escape
 /// stays a branch to a separate path, off the chain where it predicts.
 ///
-/// `OPSIZE`, for the record cursor, also reads the heads that its callers
-/// would otherwise leave to the out-of-line readers: a lead 66 before a
+/// `OPSIZE`, for the record cursor, also reads two kinds of heads that its
+/// callers would otherwise leave to the out-of-line readers, behind the
+/// lead table's exit that the plain path already takes: a lead 66 before a
 /// plain head that `OPSIZE_HEADS` admits, which joins the heads without it
-/// before the reads by the opcode, alignment padding with 66, and the x87
-/// heads apart (FLDZ and the like) where the cache has a miss. Each leaves
-/// the plain path at a branch it already takes: the lead table's exit and
-/// the miss.
+/// before the reads by the opcode, and alignment padding with 66.
 #[inline(always)]
 fn recognize_full<T, const OPSIZE: bool>(
     p: &Profile,
@@ -1032,14 +1030,6 @@ fn recognize_full<T, const OPSIZE: bool>(
         e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
     }
     let Some(layout) = e.layout else {
-        // The x87 groups with a reserved or fixed-register member, whose
-        // form ID needs ModRM.rm, as `x87_record` reads them.
-        if OPSIZE && raw & 0xf8 == 0xd8 && w[0] != 0x66 {
-            core::hint::cold_path();
-            if let Some((h, len)) = legacy::x87_long(p, w, rex, at, x) {
-                return Ok(Some(finish(h, rex, mr, len)));
-            }
-        }
         return Ok(None);
     };
     // The 90h alias with REX.B and LEA with a register operand, behind one
@@ -1332,8 +1322,7 @@ fn full_heads_match_recognize() {
 // override after a lead 66, for every opcode and ModRM byte after the lead
 // and each kind of REX byte, or leaves the head where the table of opcodes
 // after the lead has no entry; alignment padding as `alignment_full` reads
-// it; and without the lead the plain head, or the x87 head apart where the
-// plain head has none.
+// it; and without the lead the plain head.
 #[cfg(test)]
 #[test]
 fn cursor_heads_match_recognize() {
@@ -1371,7 +1360,7 @@ fn cursor_heads_match_recognize() {
             mr,
         )
     };
-    let (mut taken, mut left, mut padding, mut x87) = (0, 0, 0, 0);
+    let (mut taken, mut left, mut padding) = (0, 0, 0);
     for p in profiles {
         for lead in leads {
             for op in 0..=255u8 {
@@ -1393,9 +1382,7 @@ fn cursor_heads_match_recognize() {
                             let plain =
                                 recognize_full::<_, false>(&p, &w, |h, rex, mr, _| key(h, rex, mr))
                                     .unwrap();
-                            let apart = x87_record(&p, &w, |h, rex, mr, _| key(h, rex, mr));
-                            assert!(got == plain.or(apart), "{w:02x?}");
-                            x87 += usize::from(plain.is_none() && apart.is_some());
+                            assert!(got == plain, "{w:02x?}");
                             continue;
                         }
                         let want =
@@ -1419,8 +1406,8 @@ fn cursor_heads_match_recognize() {
         }
     }
     assert!(
-        taken > 1_000_000 && left > 100_000 && padding > 500 && x87 > 500,
-        "{taken} {left} {padding} {x87}"
+        taken > 1_000_000 && left > 100_000 && padding > 500,
+        "{taken} {left} {padding}"
     );
 }
 
