@@ -42,7 +42,7 @@ pub(super) fn multiply(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         }
     }
     if op & 1 != 0 {
-        i.effects.written = N | Z
+        i.effects.written = NF | ZF
     }
     Ok(())
 }

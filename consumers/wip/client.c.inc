@@ -27,7 +27,7 @@
         CHECK(va_arm_mcp_query(&cp,&info)==VA_OK && !info.gpr_written && !info.constrained);
         CHECK(va_encode(&cp,0,out,sizeof(out),&n)==VA_OK && n==4 &&
               !memcmp(out,"\x55\xee\xf6\xf0",4));
-        mainline.extensions_hi|=UINT64_C(1)<<8;
+        mainline.extensions_1|=UINT64_C(1)<<8;
         CHECK(va_arm_mcp_make(mainline,c,key,args,5,&cp)==VA_PROFILE);
     }
     {
@@ -53,7 +53,7 @@
         args[2].kind=VA_IMM; args[2].value=4;
         slot.b=8;
         CHECK(va_arm_cde_make(mainline,slot,key,args,3,&custom)==VA_PROFILE);
-        mainline.extensions_hi|=UINT64_C(1)<<8;
+        mainline.extensions_1|=UINT64_C(1)<<8;
         CHECK(va_arm_cde_make(mainline,slot,key,args,3,&custom)==VA_OK);
         CHECK(va_arm_cde_query(&custom,&info)==VA_OK && info.p0_read &&
               info.mask_before==8 && !info.mask_after && info.s_read==0xf000 && info.s_written==0xf000);
@@ -697,7 +697,7 @@
             va_profile thumb_base={0};
             va_operand destination={0};
             CHECK(parity_profile(VA_ARM,"t32-m",&thumb_base)==VA_OK);
-            thumb_base.extensions_hi=UINT64_C(1)<<4;
+            thumb_base.extensions_1=UINT64_C(1)<<4;
             for (k=0;k<79;++k) {
                 CHECK(va_arm_thumb16_at(thumb_base,k,&i)==VA_OK && !i.len && i.advance==2);
                 CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==2);
@@ -1253,7 +1253,7 @@
               integer.gpr_read==48 && integer.gpr_written==8 && !integer.gpr_undefined);
 
 // Former lines 2827..2827
-        CHECK(va_extension_hi_at(VA_EVM,0,&entry,&bit)==VA_END);
+        CHECK(va_extension_1_at(VA_EVM,0,&entry,&bit)==VA_END);
 
 // Former lines 2836..2836
         CHECK(va_extension_at(VA_EVM,0,&entry,&bit)==VA_END);

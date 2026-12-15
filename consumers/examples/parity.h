@@ -47,7 +47,7 @@ static int parity_active_profiles(void) {
             va_preset_at(id, 0, &name, &p) != VA_UNSUPPORTED ||
             va_option_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
             va_extension_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
-            va_extension_hi_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
+            va_extension_1_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
             va_extension_2_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
             p.target != VA_ARM || p.mode != 64) return 0;
     }
@@ -73,7 +73,7 @@ static int parity_active_profiles(void) {
 static int parity_same_profile(const va_profile *a, const va_profile *b) {
     return a->target == b->target && !a->reserved && !b->reserved &&
            a->mode == b->mode && a->options == b->options && a->extensions == b->extensions &&
-           a->extensions_hi == b->extensions_hi && a->extensions_2 == b->extensions_2;
+           a->extensions_1 == b->extensions_1 && a->extensions_2 == b->extensions_2;
 }
 
 static int parity_profile(unsigned target, const char *name, va_profile *profile) {
@@ -343,7 +343,7 @@ static FILE *parity_open(const char *path) {
 static int parity_feature(size_t column, uint64_t bit, const char *want) {
     typedef int32_t (*query)(uint16_t, size_t, va_name *, uint64_t *);
     static const query read_bit[] = {
-        va_option_at, va_extension_at, va_extension_hi_at, va_extension_2_at
+        va_option_at, va_extension_at, va_extension_1_at, va_extension_2_at
     };
     const enum va_target target = column < 4 ? VA_X86 : VA_ARM;
     const size_t word = column % 4;
@@ -362,13 +362,13 @@ static int parity_feature(size_t column, uint64_t bit, const char *want) {
     if (!assigned) {
         va_profile p;
         if (va_default((uint16_t)target, &p)) return 0;
-        uint64_t *words[] = {&p.options, &p.extensions, &p.extensions_hi, &p.extensions_2};
+        uint64_t *words[] = {&p.options, &p.extensions, &p.extensions_1, &p.extensions_2};
         *words[word] |= bit;
         if (va_check_profile(p) != VA_PROFILE) return 0;
     }
 #ifdef __cplusplus
     static const decltype(&varcha::option_bit) lookup[] = {
-        varcha::option_bit, varcha::extension_bit, varcha::extension_hi_bit, varcha::extension_2_bit
+        varcha::option_bit, varcha::extension_bit, varcha::extension_1_bit, varcha::extension_2_bit
     };
     uint64_t value = UINT64_MAX;
     auto rc = lookup[word](target, want, value);
@@ -388,8 +388,8 @@ static int parity_bits(const char *path) {
         line[strcspn(line, "\r\n")] = 0;
         column = 0;
         if (++row == 1) {
-            valid = !strcmp(line, "bit,x86.options,x86.extensions,x86.extensions_hi,x86.extensions_2,"
-                                  "a64.options,a64.extensions,a64.extensions_hi,a64.extensions_2");
+            valid = !strcmp(line, "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,"
+                                  "a64.options,a64.extensions,a64.extensions_1,a64.extensions_2");
             continue;
         }
         char *sep = strchr(line, ',');

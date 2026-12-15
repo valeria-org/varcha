@@ -76,7 +76,7 @@ pub(super) fn requires(f: Form, mods: u64, ops: &[Operand<'_>]) -> u64 {
     features
 }
 pub(super) fn invalid_mode(p: Profile, op: u16) -> bool {
-    if matches!(op, 0x9e | 0x9f) && p.extensions_hi & NO_LAHF_SAHF64 != 0 {
+    if matches!(op, 0x9e | 0x9f) && p.extensions_1 & NO_LAHF_SAHF64 != 0 {
         return p.mode == 64;
     }
     p.mode == 64
@@ -150,22 +150,22 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
             return cyrix::available(f, p);
         }
         if knc::contains(f.op) {
-            return p.extensions_hi & KNC != 0 && !knc::invalid(i);
+            return p.extensions_1 & KNC != 0 && !knc::invalid(i);
         }
         if let Some(k) = mpx::kind(f.op, f.g) {
-            return p.extensions_hi & MPX != 0 && !mpx::invalid_operand(k, i);
+            return p.extensions_1 & MPX != 0 && !mpx::invalid_operand(k, i);
         }
         if system::contains(f.op) && !system::available(f, i) {
             return false;
         }
         if let Some(kind) = msr::kind(f.op, f.g) {
-            return p.extensions_hi & kind.extension() != 0
+            return p.extensions_1 & kind.extensions_1() != 0
             && (i.modifiers & EVEX == 0 || p.options & APX != 0)
             // Knights Corner reinterprets VEX and 62h. A synthetic
             // combined profile can only use legacy F2/F3 0F38 F8.
-            && (p.extensions_hi & KNC == 0 || f.op == msr::REG && i.modifiers & EVEX == 0);
+            && (p.extensions_1 & KNC == 0 || f.op == msr::REG && i.modifiers & EVEX == 0);
         }
-        if f.op == 0x100 && f.g == 6 && (p.mode != 64 || p.extensions_hi & LKGS == 0) {
+        if f.op == 0x100 && f.g == 6 && (p.mode != 64 || p.extensions_1 & LKGS == 0) {
             return false;
         }
         if state::contains(f.op, f.g) {
@@ -178,23 +178,23 @@ pub(super) fn available(f: Form, i: &Instruction<'_>) -> bool {
             return false;
         }
         if avx10::version3(f.op, f.g)
-            && p.extensions_hi & (AVX10 | AVX10_3) != (AVX10 | AVX10_3)
-            && !(p.extensions_hi & AVX10_2_AUX != 0 && avx10_aux::contains(f.op, f.g))
+            && p.extensions_1 & (AVX10 | AVX10_3) != (AVX10 | AVX10_3)
+            && !(p.extensions_1 & AVX10_2_AUX != 0 && avx10_aux::contains(f.op, f.g))
         {
             return false;
         }
         if avx10::version2(f.op, f.g)
-            && p.extensions_hi & (AVX10 | AVX10_2) != (AVX10 | AVX10_2)
-            && !(p.extensions_hi & AVX10_1_AUX != 0 && avx10::auxiliary1(f.op, f.g))
+            && p.extensions_1 & (AVX10 | AVX10_2) != (AVX10 | AVX10_2)
+            && !(p.extensions_1 & AVX10_1_AUX != 0 && avx10::auxiliary1(f.op, f.g))
         {
             return false;
         }
         let optional = avx10::matrix::extension(f.op, f.g);
-        if optional != 0 && p.extensions_hi & (AVX10 | optional) != (AVX10 | optional) {
+        if optional != 0 && p.extensions_1 & (AVX10 | optional) != (AVX10 | optional) {
             return false;
         }
         if matches!((f.op, f.g), (0xe6f, _) | (0x7da, 10 | 11))
-            && (p.extensions_hi & AVX10 == 0 || f.op == 0x7da && p.extensions & SM4 == 0)
+            && (p.extensions_1 & AVX10 == 0 || f.op == 0x7da && p.extensions & SM4 == 0)
         {
             return false;
         }
@@ -291,7 +291,7 @@ pub(super) fn has_features(p: &Profile, required: u64) -> bool {
     let effective = p.options | if p.options & AVX2 != 0 { AVX } else { 0 };
     let missing = required & !effective;
     missing == 0
-        || p.extensions_hi & AVX10 != 0 && required & SEPARATE == 0 && missing & !CONVERGED == 0
+        || p.extensions_1 & AVX10 != 0 && required & SEPARATE == 0 && missing & !CONVERGED == 0
 }
 pub(super) const fn size_tag(size: u8) -> u8 {
     match size {
@@ -333,7 +333,7 @@ pub(super) const fn form_id(op: u16, g: u8, size: u8, subop: u8, mods: u64) -> u
 }
 
 /// The extended opcode key keeps existing map-0F form IDs unchanged.
-pub(super) fn key(code: u32) -> u16 {
+pub(super) const fn key(code: u32) -> u16 {
     ((code & 0x3ff) | ((code >> 20) & 0xc00)) as u16
 }
 pub(super) const ALU: [&str; 8] = ["add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"];
@@ -396,7 +396,7 @@ pub(super) fn profile_size(p: Profile, op: u16, g: u8, os: bool, w: bool) -> u8 
     if p.mode == 64
         && w
         && matches!(op, 0x1b2 | 0x1b4 | 0x1b5)
-        && p.extensions_hi & AMD_SEGMENT_LOAD != 0
+        && p.extensions_1 & AMD_SEGMENT_LOAD != 0
     {
         return 4;
     }
@@ -754,8 +754,8 @@ impl Form {
             }
         }
         if self.op == 0xf1 && p.extensions_2 & EARLY_LOCK != 0
-            || self.op == PAUSE && p.extensions_hi & NO_PAUSE != 0
-            || matches!(self.op, ENDBR32 | ENDBR64) && p.extensions_hi & FORCE_RESERVED_NOP != 0
+            || self.op == PAUSE && p.extensions_1 & NO_PAUSE != 0
+            || matches!(self.op, ENDBR32 | ENDBR64) && p.extensions_1 & FORCE_RESERVED_NOP != 0
             || matches!(self.op, 0xc6 | 0xc7) && self.g == 7 && p.extensions_2 & EARLY_MOV_IMM != 0
         {
             return Err(Error::Profile);
@@ -1353,7 +1353,7 @@ pub(super) fn checked_form(i: &Instruction<'_>) -> Result<Form> {
     }
     f.validate(i.profile, i.modifiers)?;
     if !available(f, i)
-        || i.profile.extensions_hi & HISTORICAL != 0
+        || i.profile.extensions_1 & HISTORICAL != 0
             && historical::shadowed(f, i.profile, i.modifiers)
     {
         return Err(Error::Profile);

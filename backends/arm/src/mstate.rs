@@ -6,7 +6,7 @@
 use super::*;
 use Operand::Index;
 
-/// Armv8-M Security Extension, in Profile::extensions_hi. This describes
+/// Armv8-M Security Extension, in Profile::extensions_1. This describes
 /// implementation of the extension, not the current security state.
 pub use crate::status::SECURITY;
 const LOAD: u32 = 1 << 20;
@@ -191,8 +191,8 @@ impl Op {
     }
     fn enabled(self, p: Profile) -> bool {
         if !m_profile(p)
-            || self.requires_v81() && p.options & MVE == 0 && p.extensions_hi & mve::MAIN == 0
-            || self.secure_only() && p.extensions_hi & SECURITY == 0
+            || self.requires_v81() && p.options & MVE == 0 && p.extensions_1 & mve::MAIN == 0
+            || self.secure_only() && p.extensions_1 & SECURITY == 0
         {
             return false;
         }
@@ -207,7 +207,7 @@ impl Op {
     pub fn example(self) -> Result<Instruction<'static>> {
         let p = THUMB
             .with_options(M_PROFILE | MVE)
-            .with_extensions_hi(SECURITY);
+            .with_extensions_1(SECURITY);
         let sample = if self.memory() {
             self.0 | 2 << 16 | 1
         } else if self.clear() {

@@ -211,7 +211,7 @@ fn recognize<'a>(
     ip: u64,
     selected: Option<&mut Option<forms::Form>>,
 ) -> Option<CompactInstruction<'a>> {
-    if profile.mode != 64 || profile.extensions_hi & KNC != 0 {
+    if profile.mode != 64 || profile.extensions_1 & KNC != 0 {
         return None;
     }
     match *bytes.first()? {
@@ -240,7 +240,7 @@ fn recognize_map<'a, const FAMILY: u8>(
     let mut p = Prefix::default();
     let (at, base, prefix_len, p2) = match (FAMILY, *bytes.first()?) {
         (LEGACY, selector @ (0x66 | 0xf2 | 0xf3)) => {
-            if profile.extensions_hi & HISTORICAL != 0 {
+            if profile.extensions_1 & HISTORICAL != 0 {
                 return None;
             }
             let rex = *bytes.get(1)?;
@@ -256,7 +256,7 @@ fn recognize_map<'a, const FAMILY: u8>(
             (n + 1, 0x200, n as u8, None)
         }
         (LEGACY, lead @ (0x0f | 0x40..=0x4f)) => {
-            if profile.extensions_hi & HISTORICAL != 0 {
+            if profile.extensions_1 & HISTORICAL != 0 {
                 return None;
             }
             let n = usize::from(lead != 0x0f);
@@ -852,7 +852,7 @@ mod tests {
             bare.with_options(AVX512F),
             bare.with_options(AVX512F | AVX512VL),
             bare.with_options(AVX512F | AVX512VL | AVX512DQ | AVX512BW),
-            bare.with_extensions_hi(AVX10),
+            bare.with_extensions_1(AVX10),
         ];
         let avx = [false, true, true, false, false, false, false];
         let avx2 = [false, false, true, false, false, false, false];
@@ -922,7 +922,7 @@ mod tests {
             DEFAULT,
             DEFAULT.with_options(0),
             DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
-            DEFAULT.with_extensions_hi(KNC),
+            DEFAULT.with_extensions_1(KNC),
         ] {
             for source in [
                 &[0x0f, 0xc6, 0x05, 0xfa, 0xff, 0xff, 0xff, 0x1b][..],

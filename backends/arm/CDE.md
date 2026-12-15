@@ -1,6 +1,6 @@
 # Armv8-M Custom Datapath Extension v1
 
-The [CDE module](src/cde.rs) handles 30 Thumb forms on M-profile Mainline. Each coprocessor from 0 to 7 can independently use CDEv1. Select it with `cde::extension(cp)` in `Profile::extensions_hi` or the matching `cdecp0` through `cdecp7` option. No preset assumes the presence of custom hardware. Unselected coprocessors use the [generic coprocessor encodings](MCP.md).
+The [CDE module](src/cde.rs) handles 30 Thumb forms on M-profile Mainline. Each coprocessor from 0 to 7 can independently use CDEv1. Select it with `cde::extension(cp)` in `Profile::extensions_1` or the matching `cdecp0` through `cdecp7` option. No preset assumes the presence of custom hardware. Unselected coprocessors use the [generic coprocessor encodings](MCP.md).
 
 The [architecture](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=161) leaves a custom function's result and assigned selectors to the implementation. Varcha reports the instruction fields and architectural register dependencies. Availability checks the configured dialect, register banks and static operand restrictions. It cannot determine whether a particular custom function exists, whether access is currently enabled, or the result returned by hardware.
 
@@ -24,7 +24,7 @@ An A suffix adds the old destination as an input. [Core CDE](https://documentati
 use varcha_arm::{M_PROFILE, THUMB, cde, encode, vfp};
 use varcha_core::{Operand::{Imm, Index, Reg}, State};
 
-let p = THUMB.with_options(M_PROFILE).with_extensions_hi(cde::extension(7));
+let p = THUMB.with_options(M_PROFILE).with_extensions_1(cde::extension(7));
 let form = cde::Op::new(cde::Bank::Pair, 3, true).unwrap();
 let args = [Index(7), Reg(10), Reg(5), Reg(vfp::APSR_NZCV), Imm(63)];
 let (i, _) = form.assemble(p, 0, State::default(), &args).unwrap();

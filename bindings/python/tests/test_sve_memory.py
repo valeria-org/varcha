@@ -30,7 +30,7 @@ class SveTransfers(unittest.TestCase):
             with self.subTest(key=hex(key)):
                 self.assertEqual(i.bytes, b"")
                 m = i.arm_sve_info(256)
-                self.assertEqual((i.profile.options, i.profile.extensions), (m.feature, m.extensions))
+                self.assertEqual((i.profile.options, i.profile.extensions), (m.options, m.extensions))
                 addr = i.operands[-1].value
                 predicate = i.operands[0] == v.arm_p(0)
                 self.assertEqual(v.arm_sve_transfer_select(
@@ -70,10 +70,10 @@ class SveTransfers(unittest.TestCase):
         self.assertEqual((m.vector_written, m.registers, m.transfer_bytes), (0xc0000003, 4, 192))
         self.assertEqual((m.memory_bits, m.byte_offset), (128, -1536))
         self.assertEqual(m.extensions, self.ext["sve2p1"])
-        self.assertEqual((m.streaming_feature, m.streaming_extensions),
+        self.assertEqual((m.streaming_options, m.streaming_extensions),
                          (self.opts["sme2"], self.ext["sme2p1"]))
         for p in (replace(self.full, extensions=self.ext["sve2p3"]),
-                  v.Profile(v.Target.ARM, 64, m.streaming_feature, m.streaming_extensions)):
+                  v.Profile(v.Target.ARM, 64, m.streaming_options, m.streaming_extensions)):
             self.assertTrue(v.decode(p, i.encode()).available)
         self.rejected(v.Status.ALIGNMENT, v.arm_sve_memory, code, 64, 0, -31)
         self.rejected(v.Status.OPERAND, i.with_operand(1, v.Operand.imm(3)).encode)

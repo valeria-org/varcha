@@ -11,7 +11,7 @@ use varcha_core::{
     printing::{Options, Printer},
 };
 
-const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_hi(mve::MAIN);
+const M: Profile = THUMB.with_options(M_PROFILE).with_extensions_1(mve::MAIN);
 fn read(p: Profile, raw: &[u8], ip: u64) -> varcha_core::Result<Instruction<'_>> {
     decode(p, raw, ip, State::default(), true).map(|p| p.0)
 }
@@ -73,7 +73,7 @@ fn stack_aliases_return_and_it() {
         assert_eq!(i.flow, flow);
         let (it, state) = decode(M, &[0x18, 0xbf], 0, State::default(), true).unwrap();
         let j = m.op.assemble(M, 2, state).unwrap();
-        assert_eq!(j.effects.read, Z);
+        assert_eq!(j.effects.read, ZF);
         assert_eq!(text(&j, false), alias.replace(".w", "ne.w"));
         let mut buf = [0; 6];
         assert_eq!(encode(&j, 4, &mut buf), Err(Error::Context));

@@ -9,9 +9,9 @@ pub const FPSR_QC: u32 = 1 << 27;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Saturation {
     /// Required extra option in addition to Advanced SIMD. Zero or [RDM].
-    pub feature: u64,
+    pub options: u64,
     /// Whether the decoding profile provides the form, Advanced SIMD and
-    /// [`Saturation::feature`].
+    /// [`Saturation::options`].
     pub available: bool,
     /// Backing registers read and written.
     pub registers: Effects,
@@ -134,7 +134,7 @@ pub fn saturation(i: &Instruction<'_>) -> Option<Saturation> {
         _ => true,
     };
     Some(Saturation {
-        feature,
+        options: feature,
         available: i.available && i.profile.options & (NO_FP | NO_ASIMD | feature) == feature,
         registers: effects(i)?,
         fpsr_may_set: if may_set { FPSR_QC } else { 0 },

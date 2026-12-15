@@ -39,7 +39,7 @@ impl Form {
     }
 
     fn head(self, p: &Profile, w: u32) -> a64::base::Head {
-        let mut available = enabled(*p, self.feature());
+        let mut available = enabled(*p, self.options());
         let (modifiers, flow) = match self.shape {
             ReturnLabel | Return | ReturnReg | Exception => (0, Flow::Return),
             BranchZero | Branch if w & (1 << 21) != 0 => (LINK, Flow::Call),
@@ -98,7 +98,7 @@ impl Form {
 
     #[cfg(feature = "encode")]
     pub(super) fn word(self, i: &Instruction<'_>, ip: u64) -> Result<u32> {
-        if !i.available || !enabled(i.profile, self.feature()) {
+        if !i.available || !enabled(i.profile, self.options()) {
             return Err(Error::Profile);
         }
         let reg = |arg, sp| match arg {
@@ -176,7 +176,7 @@ impl Form {
     /// A valid editable example with the required profile option.
     #[cfg(feature = "asm")]
     pub fn example(self) -> Result<Instruction<'static>> {
-        let p = A64.with_options(self.feature());
+        let p = A64.with_options(self.options());
         let ip = 0x1000;
         let args = match self.shape {
             Pointer | Branch => [Reg(35), Reg(SP), Operand::None],

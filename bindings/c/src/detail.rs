@@ -154,7 +154,7 @@ pub unsafe extern "C" fn va_arm_system_register_for(
 
 #[repr(C)]
 pub struct ArmSveInfo {
-    feature: u64,
+    options: u64,
     byte_offset: i64,
     footprint: u32,
     vector_read: u32,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn va_arm_sve_query(
 pub struct ArmSveInfoEx {
     info: ArmSveInfo,
     extensions: u64,
-    streaming_feature: u64,
+    streaming_options: u64,
     streaming_extensions: u64,
     prefetch: u8,
     replicate_bytes: u8,
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn va_arm_sve_query_ex(
             out.write(ArmSveInfoEx {
                 info,
                 extensions: f.extensions,
-                streaming_feature: f.streaming_feature,
+                streaming_options: f.streaming_options,
                 streaming_extensions: f.streaming_extensions,
                 prefetch: f.prefetch.unwrap_or(u8::MAX),
                 replicate_bytes: f.replicate_bytes,
@@ -269,7 +269,7 @@ unsafe fn sve_query(
         }
         write(
             ArmSveInfo {
-                feature: f.feature,
+                options: f.options,
                 byte_offset,
                 footprint,
                 vector_read: f.vector_read,
@@ -328,7 +328,7 @@ pub struct ArmAtomicInfo {
     conditional_write: u8,
     constrained: u8,
     reserved: u8,
-    feature: u64,
+    options: u64,
 }
 
 #[unsafe(no_mangle)]
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn va_arm_atomic_query(
             conditional_write: u8::from(f.conditional_write),
             constrained: u8::from(f.constrained),
             reserved: 0,
-            feature: f.feature,
+            options: f.options,
         });
         Ok(0)
     })

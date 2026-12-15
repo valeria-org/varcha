@@ -72,8 +72,8 @@ pub struct Profile {
     pub target: Target,
     /// Additional target-local features. Zero for targets without extensions.
     pub extensions: u64,
-    /// Independent high word of target-local extensions. Defaults to zero.
-    pub extensions_hi: u64,
+    /// Second target-local extension word, independent of `extensions`. Defaults to zero.
+    pub extensions_1: u64,
     /// Third target-local extension word. Independent of options and the first two masks.
     pub extensions_2: u64,
     /// Execution mode in bits: 16, 32 or 64 for x86, and 64 for A64.
@@ -98,7 +98,7 @@ impl Profile {
         Self {
             target,
             extensions: 0,
-            extensions_hi: 0,
+            extensions_1: 0,
             extensions_2: 0,
             mode,
             options: 0,
@@ -114,9 +114,9 @@ impl Profile {
         self.extensions = extensions;
         self
     }
-    /// This profile with [`extensions_hi`](Profile::extensions_hi) replaced.
-    pub const fn with_extensions_hi(mut self, extensions_hi: u64) -> Self {
-        self.extensions_hi = extensions_hi;
+    /// This profile with [`extensions_1`](Profile::extensions_1) replaced.
+    pub const fn with_extensions_1(mut self, extensions_1: u64) -> Self {
+        self.extensions_1 = extensions_1;
         self
     }
     /// This profile with [`extensions_2`](Profile::extensions_2) replaced.
@@ -426,9 +426,8 @@ impl<'a> Instruction<'a> {
     pub const fn mnemonic(&self) -> &'static str {
         self.mnemonic
     }
-    /// A copy of the [`effects`](Instruction::effects) record. The name is
-    /// historical: the record is not limited to x86 RFLAGS.
-    pub const fn rflags(&self) -> Effects {
+    /// A copy of the [`effects`](Instruction::effects) record.
+    pub const fn effects(&self) -> Effects {
         self.effects
     }
 }

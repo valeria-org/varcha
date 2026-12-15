@@ -179,7 +179,7 @@ assert adr.render(aliases=False).text == "addne r1, pc, #12"
 
 ## AArch32 MRS and MSR
 
-`arm_status_forms(profile)` enumerates 128 A32, 98 A-profile Thumb or 90 Mainline Thumb forms keyed by code. Keep the profile with the code. Each form fixes the special register, leaving the ordinary register or expanded immediate to supply. `arm_status_info()` retrieves the same description from a decoded or constructed instruction. The `requires_security` and `requires_pacbti` fields identify forms that need `m-security` or `m-pacbti` in `extensions_hi`.
+`arm_status_forms(profile)` enumerates 128 A32, 98 A-profile Thumb or 90 Mainline Thumb forms keyed by code. Keep the profile with the code. Each form fixes the special register, leaving the ordinary register or expanded immediate to supply. `arm_status_info()` retrieves the same description from a decoded or constructed instruction. The `requires_security` and `requires_pacbti` fields identify forms that need `m-security` or `m-pacbti` in `extensions_1`.
 
 ```python
 from varcha import ArmStatusAction, Operand, Profile, Target, arm_status_forms
@@ -746,7 +746,7 @@ from dataclasses import replace
 import varcha as v
 
 profile = replace(v.Profile.named(v.Target.ARM, "t32-m"),
-                  extensions_hi=v.profile_extensions_hi(v.Target.ARM)["cdecp7"])
+                  extensions_1=v.profile_extensions_1(v.Target.ARM)["cdecp7"])
 code = v.arm_cde_select(v.ArmCdeBank.PAIR, 3, accumulate=True)
 i = v.arm_cde_make(profile, code, v.Operand.index(7), v.Operand.reg(10),
                    v.Operand.reg(5), v.Operand.reg(v.ARM_APSR_NZCV), v.Operand.imm(63))
@@ -772,4 +772,4 @@ assert [i.arm_mve_info().mask_after for i in block] == [12, 24, 0]
 assert block[-1].format() == "vcmpe.u8 cs, q0, zr"
 ```
 
-The `mve-fp` bit belongs to `profile_extensions_hi(Target.ARM)`. Set it alongside scalar single or double precision and half precision to enable floating-point MVE. The scalar settings alone leave the vector floating-point forms unavailable. Use the separate `v8.1m` bit on `t32-m` for Mainline without MVE. `arm_mve_info()` returns `gpr_read` and `gpr_written` for the core registers and `q_read` and `q_written` for the vector bank. A memory operand on a gather or scatter can use Q0 through Q7, numbered 160 through 167, as the base or index.
+The `mve-fp` bit belongs to `profile_extensions_1(Target.ARM)`. Set it alongside scalar single or double precision and half precision to enable floating-point MVE. The scalar settings alone leave the vector floating-point forms unavailable. Use the separate `v8.1m` bit on `t32-m` for Mainline without MVE. `arm_mve_info()` returns `gpr_read` and `gpr_written` for the core registers and `q_read` and `q_written` for the vector bank. A memory operand on a gather or scatter can use Q0 through Q7, numbered 160 through 167, as the base or index.

@@ -36,7 +36,7 @@ class IntegerForms(unittest.TestCase):
             self.assertEqual(made.encode(), raw)
             self.assertFalse(made.bytes)
             self.assertEqual((made.effects, made.format()), (i.effects, i.format()))
-            self.assertEqual(v.decode(self.base, raw).available, not f.feature)
+            self.assertEqual(v.decode(self.base, raw).available, not f.options)
 
     def test_address_operands_and_moves(self):
         reg, imm, target = v.Operand.reg, v.Operand.imm, v.Operand.target

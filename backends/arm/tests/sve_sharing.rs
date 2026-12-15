@@ -12,10 +12,10 @@ fn check(word: u32, primary: u64, shared: bool, canonical: u32) -> &'static str 
         .unwrap_or_else(|e| panic!("{word:08x} {e:?}"))
         .0;
     let meta = sve::info(&baseline).unwrap_or_else(|| panic!("{word:08x}"));
-    assert_eq!((meta.feature, meta.extensions), (primary, 0), "{word:08x}");
+    assert_eq!((meta.options, meta.extensions), (primary, 0), "{word:08x}");
     let alternative = if shared { SME } else { 0 };
     assert_eq!(
-        (meta.streaming_feature, meta.streaming_extensions),
+        (meta.streaming_options, meta.streaming_extensions),
         (alternative, 0),
         "{word:08x}"
     );

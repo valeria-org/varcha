@@ -150,18 +150,18 @@ fn independent_options_and_fixed_field_catalog() {
             ),
             Ok(f)
         );
-        assert_ne!(f.feature() == 0, f.extension() == 0);
-        if f.feature() != 0 {
-            assert!(f.feature().is_power_of_two());
-            per_option[(f.feature().trailing_zeros() - 48) as usize] += 1;
+        assert_ne!(f.options() == 0, f.extensions() == 0);
+        if f.options() != 0 {
+            assert!(f.options().is_power_of_two());
+            per_option[(f.options().trailing_zeros() - 48) as usize] += 1;
         } else {
-            assert!(f.extension().is_power_of_two());
+            assert!(f.extensions().is_power_of_two());
         }
         let bytes = f.code().to_le_bytes();
         assert_eq!(Form::from_code(f.code() | 1), None);
         for p in [
             A64,
-            A64.with_options((ALL | FP16 | BF16 | FHM) & !f.feature()),
+            A64.with_options((ALL | FP16 | BF16 | FHM) & !f.options()),
         ] {
             let disabled = decode(p, &bytes, 0, State::default(), true).unwrap().0;
             assert_eq!(Form::of(&disabled), Some(f));
@@ -169,13 +169,15 @@ fn independent_options_and_fixed_field_catalog() {
             #[cfg(feature = "encode")]
             assert_eq!(encode(&disabled, 0, &mut []), Err(Error::Profile));
         }
-        let p = A64.with_options(f.feature()).with_extensions(f.extension());
+        let p = A64
+            .with_options(f.options())
+            .with_extensions(f.extensions());
         let i = decode(p, &bytes, 0, State::default(), true).unwrap().0;
         assert_eq!(Form::of(&i), Some(f));
-        assert_eq!(i.mnemonic, f.name());
+        assert_eq!(i.mnemonic, f.mnemonic());
         assert_eq!(i.operands[0], simd::reg(dst, 0).unwrap());
         assert_eq!(i.operands[1], simd::reg(src, 0).unwrap());
-        if f.feature() == FPRCVT {
+        if f.options() == FPRCVT {
             assert_eq!(f.destination(), Destination::MergeIfEnabled);
             #[cfg(feature = "asm")]
             {
@@ -201,20 +203,20 @@ fn independent_options_and_fixed_field_catalog() {
             );
         } else {
             assert_eq!(
-                check_profile(p.with_options(f.feature() | NO_ASIMD)),
+                check_profile(p.with_options(f.options() | NO_ASIMD)),
                 Err(Error::Profile)
             );
         }
         assert_eq!(
-            check_profile(p.with_options(f.feature() | NO_FP)),
+            check_profile(p.with_options(f.options() | NO_FP)),
             Err(Error::Profile)
         );
         for profile in [A32, THUMB] {
             assert_eq!(
                 check_profile(
                     profile
-                        .with_options(f.feature())
-                        .with_extensions(f.extension())
+                        .with_options(f.options())
+                        .with_extensions(f.extensions())
                 ),
                 Err(Error::Profile)
             );
@@ -288,8 +290,8 @@ fn typed_forms_move_and_rebuild() {
     use varcha_core::Operand::Imm;
     for form in forms() {
         let profile = A64
-            .with_options(form.feature())
-            .with_extensions(form.extension());
+            .with_options(form.options())
+            .with_extensions(form.extensions());
         for d in 0..32 {
             let n = 31 - d;
             let fields = match form.shape() {

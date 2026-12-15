@@ -20,7 +20,7 @@ fn profile(mode: u32, flags: u64) -> Profile {
     Profile::new(Target::X86, mode)
         .with_options(ALL_FEATURES)
         .with_extensions(ALL_EXTENSIONS)
-        .with_extensions_hi(SYSTEM_EXTENSIONS | flags)
+        .with_extensions_1(SYSTEM_EXTENSIONS | flags)
 }
 
 // Enable the instruction in a mode which has that shape. For a disabled

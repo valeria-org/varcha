@@ -13,7 +13,7 @@ fn bytes(s: &str) -> Vec<u8> {
 const FEATURES: u64 = AVX10 | AVX10_2;
 const STRICT: Profile = DEFAULT
     .with_options(STRICT_ENCODING)
-    .with_extensions_hi(FEATURES);
+    .with_extensions_1(FEATURES);
 
 #[test]
 fn arithmetic_mask_flags_and_profiles() {
@@ -59,7 +59,7 @@ fn arithmetic_mask_flags_and_profiles() {
             assert_eq!(fields.displacement, Some(Span { offset: 6, len: 1 }));
         }
         for options in [0, AVX10, AVX10_2] {
-            let profile = DEFAULT.with_extensions_hi(options);
+            let profile = DEFAULT.with_extensions_1(options);
             let (j, _) = decode_fields(profile, &data, 0, true).unwrap();
             assert!(!j.available);
             assert_eq!(i.code, j.code);
@@ -211,7 +211,7 @@ fn rebuild_and_relocate() {
     assert!(Bf16::Class.build(STRICT, 128, &ops, options).is_err());
     assert!(
         Bf16::Add
-            .build(DEFAULT.with_extensions_hi(AVX10), 128, &ops, options)
+            .build(DEFAULT.with_extensions_1(AVX10), 128, &ops, options)
             .is_err()
     );
 }
@@ -330,7 +330,7 @@ fn llvm_x86_files_bf16() {
             }
             for feature in [AVX10, AVX10_2] {
                 let (disabled, _) =
-                    decode_fields(p.with_extensions_hi(feature), &data, 0, true).unwrap();
+                    decode_fields(p.with_extensions_1(feature), &data, 0, true).unwrap();
                 assert!(!disabled.available);
                 assert_eq!(disabled.operands(), i.operands());
             }

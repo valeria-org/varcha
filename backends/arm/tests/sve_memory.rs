@@ -105,7 +105,7 @@ fn replication() {
     assert_eq!((m.base, m.displacement, m.width), (SP, 252, 32));
     let i = one(&[0x20, 0x28, 0xa8, 0xa4]);
     let s = sve::info(&i).unwrap();
-    assert_eq!(s.feature, SVE | F64MM);
+    assert_eq!(s.options, SVE | F64MM);
     assert_eq!(
         (s.replicate_bytes, s.footprint(256), s.transfer_bytes(128)),
         (32, Some(32), None)
@@ -148,9 +148,9 @@ fn quadword_lanes_and_lists() {
 
     let i = one(&[0xfe, 0xff, 0x98, 0xa5]);
     let s = sve::info(&i).unwrap();
-    assert_eq!((s.feature, s.extensions), (SVE2, ext::SVE2P1));
+    assert_eq!((s.options, s.extensions), (SVE2, ext::SVE2P1));
     assert_eq!(
-        (s.streaming_feature, s.streaming_extensions),
+        (s.streaming_options, s.streaming_extensions),
         (SME2, ext::SME2P1)
     );
     assert_eq!(

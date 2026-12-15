@@ -102,7 +102,7 @@ fn all_atomic_forms() {
             .unwrap_or_else(|e| panic!("{word:08x} {e:?}"));
         assert_eq!(state, State::default());
         let meta = atomic::info(&i).unwrap();
-        assert_eq!(meta.feature, option);
+        assert_eq!(meta.options, option);
         assert!(i.available && !meta.constrained, "{word:08x}");
         forms.entry(option).or_default().insert(i.code);
         names.insert(i.mnemonic);

@@ -194,7 +194,7 @@ impl CompactDecoder {
     fn vector(&self, bytes: &[u8]) -> Option<vex::Head> {
         let p = &self.profile;
         debug_assert_eq!(p.mode, 64);
-        if p.extensions_hi & KNC != 0 {
+        if p.extensions_1 & KNC != 0 {
             return None;
         }
         vex::recognize(p, bytes.first_chunk()?)
@@ -205,7 +205,7 @@ impl CompactDecoder {
     fn maps(&self, bytes: &[u8]) -> Option<maps::Head> {
         let p = &self.profile;
         debug_assert_eq!(p.mode, 64);
-        if p.extensions_hi & KNC != 0 {
+        if p.extensions_1 & KNC != 0 {
             return None;
         }
         maps::recognize(p, bytes.first_chunk()?)
@@ -236,7 +236,7 @@ impl CompactDecoder {
             }
             // LOCK heads with a complete window after F0, in this frame.
             if p.mode == 64
-                && p.extensions_hi & KNC == 0
+                && p.extensions_1 & KNC == 0
                 && w[0] == 0xf0
                 && let Some(source) = bytes[1..].first_chunk()
             {
@@ -2015,9 +2015,9 @@ fn plain_repeat_and_prefixed_heads_match_the_general_reader() {
         bare,
         bare.with_options(BMI1 | STRICT_ENCODING),
         bare.with_options(LZCNT | POPCNT),
-        DEFAULT.with_extensions_hi(HISTORICAL),
-        DEFAULT.with_extensions_hi(FORCE_RESERVED_NOP),
-        DEFAULT.with_extensions_hi(KNC),
+        DEFAULT.with_extensions_1(HISTORICAL),
+        DEFAULT.with_extensions_1(FORCE_RESERVED_NOP),
+        DEFAULT.with_extensions_1(KNC),
         Profile::new(Target::X86, 32),
         Profile::new(Target::X86, 16).with_options(POPCNT | BMI1),
     ];
@@ -2112,8 +2112,8 @@ fn extended_prefixes_preserve_error_order_and_summary() {
     for p in [
         DEFAULT,
         DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
-        DEFAULT.with_extensions_hi(HISTORICAL),
-        DEFAULT.with_extensions_hi(KNC),
+        DEFAULT.with_extensions_1(HISTORICAL),
+        DEFAULT.with_extensions_1(KNC),
         legacy,
         legacy.with_extensions_2(EARLY_16),
         Profile::new(Target::X86, 32),

@@ -175,7 +175,7 @@ fn aliases_are_byte_for_byte_in_legacy_modes_only() {
             assert_eq!(d.invalid_mode, mode == 64);
             assert_eq!(d.fault, (mode == 64).then_some(Exception::InvalidOpcode));
             assert!(
-                flags_for(&i, CpuProfile::Ryzen3900X, None)
+                flags_for(&i, CpuModel::Ryzen3900X, None)
                     .observation
                     .is_none()
             );

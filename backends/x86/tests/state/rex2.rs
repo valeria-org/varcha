@@ -95,7 +95,7 @@ fn xstate_rex2_payloads_and_addresses() {
                     raw.push(0x90);
                     let (i, f) = decode_fields(DEFAULT, &raw, ip, true).unwrap();
                     assert_eq!(state_op(&i), Some(kind));
-                    assert_eq!(i.mnemonic, kind.name());
+                    assert_eq!(i.mnemonic, kind.mnemonic());
                     assert_eq!((i.flow, i.advance), (Flow::Next, len as u64));
                     assert_eq!(i.bytes, &raw[..len]);
                     assert!(!i.available);
@@ -142,7 +142,7 @@ fn xstate_rex2_payloads_and_addresses() {
                     {
                         let mut text = String::new();
                         format(&i, varcha_core::Syntax::Fast, &mut text).unwrap();
-                        assert!(text.starts_with(kind.name()), "{text}");
+                        assert!(text.starts_with(kind.mnemonic()), "{text}");
                         assert!(!text.contains('?'), "{text}");
                     }
                     assert_eq!(

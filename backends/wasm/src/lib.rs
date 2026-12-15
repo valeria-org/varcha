@@ -40,7 +40,7 @@ type Ty = u64;
 fn check(p: Profile) -> Result<()> {
     if p.target != Target::Wasm
         || p.extensions != 0
-        || p.extensions_hi != 0
+        || p.extensions_1 != 0
         || p.extensions_2 != 0
         || !matches!(p.mode, 1 | 2)
         || p.options

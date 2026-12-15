@@ -313,7 +313,7 @@ fn early_rules_are_independent_16_bit_dialects() {
 fn pop_cs_consumes_exactly_one_opcode_without_lookahead() {
     for strict in [0, STRICT_ENCODING] {
         let normal = NORMAL.with_options(strict);
-        let p = normal.with_extensions_2(POP_CS).with_extensions_hi(CYRIX);
+        let p = normal.with_extensions_2(POP_CS).with_extensions_1(CYRIX);
         assert_eq!(
             decode_fields(normal, &[0x0f], 0, true),
             Err(Error::Truncated)

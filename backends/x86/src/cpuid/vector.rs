@@ -5,22 +5,22 @@ use crate::vector as simd;
 use Requirements as Req;
 use forms::Form;
 
-const AVX_BIT: Test = bit(1, 0, Ecx, 28);
-const GFNI_BIT: Test = bit(7, 0, Ecx, 8);
-const VAES_BIT: Test = bit(7, 0, Ecx, 9);
-const AES_BIT: Test = bit(1, 0, Ecx, 25);
-const PCLMUL_BIT: Test = bit(1, 0, Ecx, 1);
-const VPCLMUL_BIT: Test = bit(7, 0, Ecx, 10);
-const ACE_BIT: Test = bit(7, 1, Ecx, 11);
-const ACE_V1: Test = Test {
+const AVX_BIT: CpuidTest = bit(1, 0, Ecx, 28);
+const GFNI_BIT: CpuidTest = bit(7, 0, Ecx, 8);
+const VAES_BIT: CpuidTest = bit(7, 0, Ecx, 9);
+const AES_BIT: CpuidTest = bit(1, 0, Ecx, 25);
+const PCLMUL_BIT: CpuidTest = bit(1, 0, Ecx, 1);
+const VPCLMUL_BIT: CpuidTest = bit(7, 0, Ecx, 10);
+const ACE_BIT: CpuidTest = bit(7, 1, Ecx, 11);
+const ACE_V1: CpuidTest = CpuidTest {
     leaf: 0x1d,
     subleaf: 2,
     register: Eax,
     ..AVX10_V1
 };
-const AMX_BIT: Test = bit(7, 0, Edx, 24);
-const VL: Test = bit(7, 0, Ebx, 31);
-const FOUNDATION: Test = bit(7, 0, Ebx, 16);
+const AMX_BIT: CpuidTest = bit(7, 0, Edx, 24);
+const VL: CpuidTest = bit(7, 0, Ebx, 31);
+const FOUNDATION: CpuidTest = bit(7, 0, Ebx, 16);
 
 pub(super) fn requirements(f: Form, i: &Instruction<'_>) -> Option<Req> {
     let evex = i.modifiers & EVEX != 0;
@@ -142,7 +142,7 @@ fn additions(f: Form, version: u8) -> Option<Req> {
     }
     let path = [
         AVX10_ENABLED,
-        Test {
+        CpuidTest {
             value: u32::from(version),
             ..AVX10_V1
         },
@@ -157,11 +157,11 @@ fn additions(f: Form, version: u8) -> Option<Req> {
 }
 
 fn ace_gates(f: Form, kind: AceOp) -> Req {
-    let extra = match kind.extension_2() {
+    let extra = match kind.extensions_2() {
         ACE_OP_FP16 => bit(0x1d, 2, Eax, 16),
         ACE_OP_FP32 => bit(0x1d, 2, Eax, 17),
         ACE_OP_FP64 => bit(0x1d, 2, Eax, 18),
-        ACE_2 => Test { value: 2, ..ACE_V1 },
+        ACE_2 => CpuidTest { value: 2, ..ACE_V1 },
         _ => ACE_V1,
     };
     let ace = [ACE_BIT, extra];

@@ -4,7 +4,7 @@ import unittest
 from varcha import (Decoder, Profile, Status, Target, VarchaError, X86CPU, X86Fault, X86Hint,
                     X86Hle, X86Lock, X86Modifiers, decode, profile_options, x86_gpr,
                     Operand, X86StringOp, X86Repeat, profile_extensions, x86_processors,
-                    x86_cr, x86_dr, x86_tr, x86_bnd, profile_extensions_hi, x86_segment, x86_select,
+                    x86_cr, x86_dr, x86_tr, x86_bnd, profile_extensions_1, x86_segment, x86_select,
                     x86_mm, X86PadLockOp, X86PadLockModel)
 
 
@@ -41,7 +41,7 @@ class ProcessorTests(unittest.TestCase):
             self.assertIsNone(i.x86_observe(X86CPU.RYZEN_3900X))
 
     def test_explicit_msr_choices(self):
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         p = Profile.default(Target.X86)
         for name, args, data in (
                 ("urdmsr", (x86_gpr(16), x86_gpr(17)), "62ec7f08f8c8"),
@@ -57,7 +57,7 @@ class ProcessorTests(unittest.TestCase):
             self.assertEqual((fresh.code, fresh.operands), (i.code, i.operands))
             self.assertEqual(fresh.x86_diagnostics().requires_ring0, not name.startswith("u"))
             bit = high["user-msr" if name.startswith("u") else "msr-imm"]
-            missing = replace(p, extensions_hi=p.extensions_hi & ~bit)
+            missing = replace(p, extensions_1=p.extensions_1 & ~bit)
             self.assertFalse(decode(missing, raw).available)
             with self.assertRaises(VarchaError):
                 x86_select(name, *args, profile=missing)
@@ -91,7 +91,7 @@ class ProcessorTests(unittest.TestCase):
                             self.assertEqual(err.exception.status, Status.PROFILE)
 
     def test_historical_map_choices(self):
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         p = Profile.named(Target.X86, "x86-32")
         for switch, name, raw in (
                 ("loadall286", "storeall", "0f04"),
@@ -104,7 +104,7 @@ class ProcessorTests(unittest.TestCase):
                 ("cyrix-smint-0f7e", "smint", "0f7e"),
                 ("cyrix-dmi", "rdm", "0f3a")):
             with self.subTest(switch=switch, selector=name):
-                selected = replace(p, extensions_hi=p.extensions_hi | high[switch])
+                selected = replace(p, extensions_1=p.extensions_1 | high[switch])
                 data = bytes.fromhex(raw)
                 i = decode(selected, data + b"\x90")
                 self.assertEqual(i.replay(), data)
@@ -138,36 +138,36 @@ class ProcessorTests(unittest.TestCase):
             self.assertEqual(error.exception.status, Status.INVALID)
 
     def test_segment_load_offset_width(self):
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         for cpu in x86_processors().values():
             p = cpu.profile
             width = 32 if cpu.vendor == "AMD" else 64
-            self.assertEqual(bool(p.extensions_hi & high["amd-segment-load"]), width == 32)
+            self.assertEqual(bool(p.extensions_1 & high["amd-segment-load"]), width == 32)
             for op in (0xb2, 0xb4, 0xb5):
                 i = decode(p, bytes([0x48, 0x0f, op, 0x18]))
                 self.assertEqual(i.operands[0], x86_gpr(3, width))
 
     def test_bounds_registers(self):
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         p = Profile.named(Target.X86, "x86-64")
         for n in range(16):
             self.assertEqual(x86_bnd(n), Operand.reg(341 + n))
         with self.assertRaises(VarchaError):
             x86_bnd(16)
-        mpx = replace(p, extensions_hi=p.extensions_hi | high["mpx"])
+        mpx = replace(p, extensions_1=p.extensions_1 | high["mpx"])
         code = bytes.fromhex("660f1aca")
         i = decode(mpx, code)
         self.assertEqual(i.operands, (x86_bnd(1), x86_bnd(2)))
         self.assertEqual(x86_select("bndmov", *i.operands, profile=mpx).encode(), code)
 
     def test_test_register_moves(self):
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         p = Profile.named(Target.X86, "x86-32")
         for n in range(8):
             self.assertEqual(x86_tr(n), Operand.reg(333 + n))
         with self.assertRaises(VarchaError):
             x86_tr(8)
-        legacy = replace(p, extensions_hi=p.extensions_hi | high["mov-tr"])
+        legacy = replace(p, extensions_1=p.extensions_1 | high["mov-tr"])
         for raw, dst, src in (("0f24de", x86_gpr(6, 32), x86_tr(3)),
                               ("0f26f1", x86_tr(6), x86_gpr(1, 32))):
             code = bytes.fromhex(raw)

@@ -6,7 +6,7 @@ The [AARCHMRS inventory](INVENTORY.md) identifies 1,328 instructions in the A64 
 
 The VGx2 and VGx4 forms accept either `FEAT_SME_F16F16` or `FEAT_SME_F8F16`. The four Arm records are `fadd_za_zw_2x2_16`, `fadd_za_zw_4x4_16` and their FSUB counterparts. The earlier decoder missed the second path on all 44 witnesses in the inventory. Both paths still require SME2, streaming mode and ZA. Enabling the FP8 path leaves half-precision FMLA and FMOPA and BF16 group arithmetic on their own gates.
 
-| Selected profile | Available | `sme::Info::feature` | `sme::Info::extensions` |
+| Selected profile | Available | `sme::Info::options` | `sme::Info::extensions` |
 |---|---|---|---|
 | SME2 alone or with SME_F8F32 | No | SME2 and SME_F16F16 | 0 |
 | SME2 with SME_F8F16 | Yes | SME2 | SME_F8F16 |

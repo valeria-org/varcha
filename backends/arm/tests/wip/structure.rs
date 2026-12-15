@@ -338,7 +338,7 @@ fn it_members_move_as_a_group() {
     let (i, next) = decode(THUMB, &raw, 2, state, true).unwrap();
     assert_eq!(next, State::default());
     assert_eq!(condition(&i), Some(1));
-    assert_eq!(i.effects.read, Z);
+    assert_eq!(i.effects.read, ZF);
     assert_eq!(
         i.modifiers & (WRITEBACK | POST_INDEX | INDEXED),
         WRITEBACK | POST_INDEX | INDEXED

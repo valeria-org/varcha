@@ -576,7 +576,7 @@ pub(super) struct Head {
 /// excluded other modes and Knights Corner.
 #[inline(always)]
 pub(super) fn recognize(p: &Profile, w: &[u8; 16]) -> Option<Head> {
-    debug_assert!(p.mode == 64 && p.extensions_hi & KNC == 0);
+    debug_assert!(p.mode == 64 && p.extensions_1 & KNC == 0);
     let a = w[1];
     match w[0] {
         0xc4 if a & 31 == 1 => supplemental_vex(p, w, 3, w[2], (!a >> 3) & 8, (!a >> 2) & 8),
@@ -603,7 +603,7 @@ fn supplemental(key: usize, mr: u8) -> u64 {
 /// Legacy SSE with at most one mandatory selector and a REX prefix.
 #[inline(always)]
 fn legacy(p: &Profile, w: &[u8; 16]) -> Option<Head> {
-    if p.extensions_hi & HISTORICAL != 0 {
+    if p.extensions_1 & HISTORICAL != 0 {
         return None;
     }
     let (pp, n) = match w[0] {
@@ -974,9 +974,9 @@ mod tests {
             bare.with_options(AVX | FMA | F16C),
             bare.with_options(AVX2),
             bare.with_options(AVX512F | AVX512VL | AVX512BW | AVX512DQ),
-            bare.with_extensions_hi(AVX10),
+            bare.with_extensions_1(AVX10),
             bare.with_options(NO_SSE3 | STRICT_ENCODING),
-            DEFAULT.with_extensions_hi(HISTORICAL),
+            DEFAULT.with_extensions_1(HISTORICAL),
         ];
         // R, X, B and R' (inverted), vvvv and V' (inverted), mask and z.
         let ext = [0xf0u8, 0x00, 0x60, 0x90, 0xe0];

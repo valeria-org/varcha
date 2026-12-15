@@ -10,7 +10,7 @@ use varcha_core::{
 const P: Profile = THUMB.with_options(M_PROFILE | MVE);
 const FULL: Profile = THUMB
     .with_options(M_PROFILE | MVE | M_FP | FP16)
-    .with_extensions_hi(mve::FLOAT);
+    .with_extensions_1(mve::FLOAT);
 const IT: State = State { a: 0x18, b: 0 };
 const VPT: State = State { a: 0, b: 8 };
 
@@ -300,7 +300,7 @@ fn lane_and_pair_layouts() {
         );
         assert_eq!(
             (next, i.effects.read, x.p0_read),
-            (State::default(), Z, false)
+            (State::default(), ZF, false)
         );
         assert!(!x.constrained && i.available);
         assert_eq!(decode(P, &raw, 0, VPT, true), Err(Error::Context));

@@ -5,7 +5,7 @@ use varcha_core::{Effects, Flow, Instruction, Profile, Target};
 use varcha_x86::*;
 
 pub(super) fn check_width(i: &Instruction<'_>, kind: Fixed01, code: &str) {
-    let stem = kind.name();
+    let stem = kind.mnemonic();
     if kind.address_sized() {
         let bits = match code.to_ascii_lowercase().strip_prefix(stem) {
             Some("w") => 16,
@@ -61,7 +61,7 @@ fn profile(mode: u32, name: &str) -> Profile {
         "TSXLDTRK" => TSXLDTRK,
         _ => panic!("{name}"),
     };
-    p.with_extensions_hi(extra)
+    p.with_extensions_1(extra)
 }
 
 pub(super) fn compare(root: &Path, mode: u32) {
@@ -112,7 +112,7 @@ pub(super) fn compare(root: &Path, mode: u32) {
             assert_eq!(missing.code, i.code, "{line}");
         }
         if row[3] == "SKINIT_or_SVM" {
-            assert!(decode(p.with_extensions_hi(SVM)).available);
+            assert!(decode(p.with_extensions_1(SVM)).available);
         }
         let attrs = row[4];
         let privileged = attrs.split_ascii_whitespace().any(|s| s == "priv");

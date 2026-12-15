@@ -132,9 +132,9 @@ pub fn profile_extensions(target: Target) -> &'static [(&'static str, u64)] {
     }
 }
 
-/// Additional target-local features in the independent `Profile::extensions_hi`
+/// Additional target-local features in the independent `Profile::extensions_1`
 /// word. Bit numbers are relative to that word.
-pub fn profile_extensions_hi(target: Target) -> &'static [(&'static str, u64)] {
+pub fn profile_extensions_1(target: Target) -> &'static [(&'static str, u64)] {
     match target {
         #[cfg(feature = "wip-arm32")]
         Target::Arm => {
@@ -269,14 +269,14 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
                     Profile::new(Target::X86, 16)
                         .with_options(x86::ALL_FEATURES & !x86::APX)
                         .with_extensions(x86::ALL_EXTENSIONS)
-                        .with_extensions_hi(x86::DEFAULT_EXTENSIONS_HI),
+                        .with_extensions_1(x86::DEFAULT_EXTENSIONS_1),
                 ),
                 (
                     "x86-32",
                     Profile::new(Target::X86, 32)
                         .with_options(x86::ALL_FEATURES & !x86::APX)
                         .with_extensions(x86::ALL_EXTENSIONS)
-                        .with_extensions_hi(x86::DEFAULT_EXTENSIONS_HI),
+                        .with_extensions_1(x86::DEFAULT_EXTENSIONS_1),
                 ),
                 ("x86-64", x86::DEFAULT),
                 ("x86-knc", x86::KNIGHTS_CORNER),
@@ -285,7 +285,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
                     Profile::new(Target::X86, 16)
                         .with_options(x86::ALL_FEATURES & !x86::APX)
                         .with_extensions(x86::ALL_EXTENSIONS)
-                        .with_extensions_hi(x86::DEFAULT_EXTENSIONS_HI)
+                        .with_extensions_1(x86::DEFAULT_EXTENSIONS_1)
                         .with_extensions_2(x86::EARLY_16),
                 ),
             ];
@@ -651,7 +651,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("aes", arm::AES),
             ("pmull", arm::PMULL),
             ("sha1", arm::SHA1),
-            ("sha2", arm::SHA2),
+            ("sha256", arm::SHA256),
             ("sha512", arm::SHA512),
             ("sha3", arm::SHA3),
             ("sm3", arm::SM3),

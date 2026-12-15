@@ -20,8 +20,8 @@ class SveExtra(unittest.TestCase):
                 self.assertEqual(j.encode(), key.to_bytes(4, "little"))
                 self.assertEqual(v.decode(i.profile, j.encode()).format(), i.format())
                 self.assertEqual(i.arm_sve_info(), j.arm_sve_info())
-                if q.streaming_feature:
-                    p = v.Profile(v.Target.ARM, 64, q.streaming_feature, q.streaming_extensions)
+                if q.streaming_options:
+                    p = v.Profile(v.Target.ARM, 64, q.streaming_options, q.streaming_extensions)
                     self.assertTrue(v.decode(p, j.encode()).available)
 
     def test_group_edits(self):

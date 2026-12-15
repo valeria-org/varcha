@@ -145,12 +145,12 @@ impl Form {
         self.code
     }
     /// Lowercase mnemonic, for example `"autiasppc"` or `"ldraa"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// Required bit in `Profile::options`: [`crate::PAUTH_LR`] for the FEAT_PAuth_LR forms,
     /// otherwise [`crate::PAUTH`].
-    pub const fn feature(self) -> u64 {
+    pub const fn options(self) -> u64 {
         match self.shape {
             SignPc | Triple | AuthReg | AuthLabel | ReturnReg | ReturnLabel => PAUTH_LR,
             _ => PAUTH,

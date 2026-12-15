@@ -39,13 +39,13 @@ fn catalog_and_feature_requirements() {
         assert!(ids.insert(w));
         counts[f.layout as usize] += 1;
         let bytes = w.to_le_bytes();
-        let p = A64.with_options(f.feature).with_extensions(f.extensions);
+        let p = A64.with_options(f.options).with_extensions(f.extensions);
         let i = one(p, &bytes);
         assert!(i.available);
         assert_eq!(Form::of(&i), Some(f));
         assert_eq!(i.mnemonic, f.mnemonic);
         let info = sme::info(&i).unwrap();
-        assert_eq!((info.feature, info.extensions), (f.feature, f.extensions));
+        assert_eq!((info.options, info.extensions), (f.options, f.extensions));
         assert_eq!(info.za_bits, f.tile_bits);
         assert_eq!(
             (info.state_required, info.state_written),
@@ -68,7 +68,7 @@ fn catalog_and_feature_requirements() {
             }
         );
         let mut disabled = vec![A64, A64.with_extensions(EXT)];
-        if f.feature & !SME2 != 0 && f.feature & SME2 != 0 {
+        if f.options & !SME2 != 0 && f.options & SME2 != 0 {
             disabled.push(p.with_options(SME2));
         }
         for ext in [ext::SME_MOP4, ext::SME_TMOP, ext::SME_F8F32, ext::SME_F8F16] {

@@ -8,7 +8,7 @@ import varcha as v
 class TestLoops(unittest.TestCase):
     def setUp(self):
         self.p = v.Profile.named(v.Target.ARM, "t32-mve")
-        self.base = replace(self.p, options=2, extensions_hi=v.profile_extensions_hi(v.Target.ARM)["v8.1m"])
+        self.base = replace(self.p, options=2, extensions_1=v.profile_extensions_1(v.Target.ARM)["v8.1m"])
 
     def test_inventory(self):
         forms = v.arm_loop_examples()

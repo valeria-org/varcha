@@ -10,7 +10,7 @@ use std::{format, println};
 fn dialects(mode: u32) -> Vec<(&'static str, Profile)> {
     let mut base = DEFAULT;
     base.mode = mode;
-    let hi = |p: Profile, bits| p.with_extensions_hi(p.extensions_hi | bits);
+    let hi = |p: Profile, bits| p.with_extensions_1(p.extensions_1 | bits);
     let mut out = std::vec![
         ("default", base),
         ("mpx", hi(base, MPX)),
@@ -140,7 +140,7 @@ fn round_trip(i: &Instruction<'_>) -> core::result::Result<(), String> {
         ));
     }
     // KNC owns its own VEX dialect, so only check the modern prefixes.
-    if i.profile.extensions_hi & KNC == 0 {
+    if i.profile.extensions_1 & KNC == 0 {
         canonical(i, bytes, fields)?;
     }
     Ok(())

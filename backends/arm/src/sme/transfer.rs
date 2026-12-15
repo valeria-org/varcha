@@ -118,7 +118,7 @@ impl Transfer {
         self.op.code()
     }
     /// Canonical lowercase mnemonic, for example `"ld1b"` or `"stnt1d"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         self.name
     }
     /// Number of Z registers transferred, 2 or 4.

@@ -130,7 +130,7 @@ const _: () = assert!(matches!(
 #[inline(always)]
 pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
     p.extensions_2 & (EARLY_16 | GENERATIONS) == 0
-        && p.extensions_hi & (KNC | cyrix::EXTENSIONS) == 0
+        && p.extensions_1 & (KNC | cyrix::EXTENSIONS) == 0
 }
 
 #[inline(always)]
@@ -253,7 +253,7 @@ fn head<const FULL: bool>(
             // Historical map assignments precede SSE. In particular 0F 10
             // and 0F 11 can select UMOV with 8-, 16- or 32-bit operands.
             // A profile that forces reserved NOPs reassigns 0F 1F.
-            if p.extensions_hi & (HISTORICAL | FORCE_RESERVED_NOP) != 0 {
+            if p.extensions_1 & (HISTORICAL | FORCE_RESERVED_NOP) != 0 {
                 return Ok(None);
             }
             at += 1;
@@ -416,7 +416,7 @@ pub(in crate::read::compact) fn floating<'a>(
 ) -> Option<CompactInstruction<'a>> {
     if p.options != ALL_FEATURES
         || p.extensions_2 & (EARLY_16 | GENERATIONS) != 0
-        || p.extensions_hi & (KNC | cyrix::EXTENSIONS) != 0
+        || p.extensions_1 & (KNC | cyrix::EXTENSIONS) != 0
     {
         return None;
     }

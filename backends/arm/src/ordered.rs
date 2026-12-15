@@ -138,14 +138,14 @@ impl Form {
         matches!(self.kind, Kind::Single) || self.pair() && self.code & 0x1000 == 0
     }
     /// Minimum bit in Profile.extensions for this encoding.
-    pub const fn extension(self) -> u64 {
+    pub const fn extensions(self) -> u64 {
         match self.code {
             0xd900_5800 | 0xd940_5800 | 0xd940_7800 => ext::LSCP,
             _ => ext::LRCPC3,
         }
     }
     /// Lowercase mnemonic, for example `"ldiapp"` or `"stl1"`.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self.code {
             0xd900_5800 => return "stlp",
             0xd940_5800 => return "ldap",
@@ -165,7 +165,7 @@ impl Form {
     }
     pub(super) fn enabled(self, p: Profile) -> bool {
         p.mode == 64
-            && p.extensions & self.extension() != 0
+            && p.extensions & self.extensions() != 0
             && match self.kind {
                 Kind::Scalar => p.options & NO_FP == 0,
                 Kind::Lane => p.options & (NO_FP | NO_ASIMD) == 0,
@@ -194,7 +194,7 @@ impl Form {
     }
     /// An editable example using the minimum feature profile.
     pub fn example(self) -> Instruction<'static> {
-        let p = A64.with_extensions(self.extension());
+        let p = A64.with_extensions(self.extensions());
         let mut i = Instruction::new(p, 0, &[], 0, "");
         let fields = (if self.pair() { 1 << 16 } else { 0 }) | 2 << 5;
         self.decode(&mut i, self.code | fields);
@@ -233,7 +233,7 @@ impl Form {
         let head = self.head(&i.profile, w);
         i.available = head.available();
         i.modifiers |= head.modifiers;
-        let name = self.name();
+        let name = self.mnemonic();
         match self.kind {
             Kind::Pair | Kind::Single => {
                 let t = a64::gp(w & 31, scale == 3, false);

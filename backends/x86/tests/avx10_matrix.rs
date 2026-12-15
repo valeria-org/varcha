@@ -19,7 +19,7 @@ fn check(mode: u32, data: &[u8], assembly: &str) -> (u32, bool) {
     };
     let p = Profile::new(Target::X86, mode)
         .with_options(STRICT_ENCODING)
-        .with_extensions_hi(AVX10 | extra);
+        .with_extensions_1(AVX10 | extra);
     let (i, fields) = decode_fields(p, data, 0, true).unwrap();
     assert_eq!(i.mnemonic, name);
     assert!(i.available);
@@ -81,8 +81,8 @@ fn check(mode: u32, data: &[u8], assembly: &str) -> (u32, bool) {
     };
     assert_eq!(width(&i), bits);
     assert_eq!(memory, assembly.contains('[').then_some(bits));
-    for flags in [AVX10_2 | extra, DEFAULT.extensions_hi & !extra] {
-        let q = Profile { mode, ..DEFAULT }.with_extensions_hi(flags);
+    for flags in [AVX10_2 | extra, DEFAULT.extensions_1 & !extra] {
+        let q = Profile { mode, ..DEFAULT }.with_extensions_1(flags);
         let (disabled, _) = decode_fields(q, data, 0, true).unwrap();
         assert_eq!(disabled.code, i.code);
         assert!(!disabled.available);

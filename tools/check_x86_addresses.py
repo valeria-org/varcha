@@ -36,7 +36,7 @@ def compare(line):
     if option == "KNC":
         p = v.Profile.named(v.Target.X86, "x86-knc")
     elif option == "MPX":
-        p = replace(p, extensions_hi=p.extensions_hi | v.profile_extensions_hi(v.Target.X86)["mpx"])
+        p = replace(p, extensions_1=p.extensions_1 | v.profile_extensions_1(v.Target.X86)["mpx"])
     elif option:
         raise ValueError(option)
     data = bytes.fromhex(raw)

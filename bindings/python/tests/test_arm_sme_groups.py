@@ -34,11 +34,11 @@ class SmeGroups(unittest.TestCase):
                           *disabled.operands)
             current = v.decode(alt, word)
             meta = current.arm_sme_info()
-            self.assertEqual((meta.feature, meta.extensions), (alt.options, fp8))
+            self.assertEqual((meta.options, meta.extensions), (alt.options, fp8))
             self.assertEqual(current.encode(), word)
             self.assertEqual(v.arm_sme_make(alt, disabled.code, *disabled.operands).encode(), word)
             primary = v.decode(both, word).arm_sme_info()
-            self.assertEqual((primary.feature, primary.extensions), (half, 0))
+            self.assertEqual((primary.options, primary.extensions), (half, 0))
             self.assertEqual(primary, disabled.arm_sme_info())
 
     def test_movaz_zero_and_minimum_svl(self):
@@ -52,7 +52,7 @@ class SmeGroups(unittest.TestCase):
         m = off.arm_sme_info(128)
         self.assertEqual(m.minimum_svl, 256)
         self.assertEqual(m, off.arm_sme_info())
-        self.assertEqual((m.feature, m.extensions), (self.opts["sme2"], self.ext["sme2p1"]))
+        self.assertEqual((m.options, m.extensions), (self.opts["sme2"], self.ext["sme2p1"]))
         self.assertEqual((m.za_read, m.za_written, m.orientation),
                          (0x8080, 0x8080, v.ArmSmeOrientation.VERTICAL))
         args = v.arm_z(28), v.arm_sme_tile(7), v.Operand.reg(15), v.Operand.imm(0)
@@ -119,7 +119,7 @@ class SmeGroups(unittest.TestCase):
                 self.assertTrue(i.available)
                 self.assertEqual(i.format(), text)
                 self.assertIsNone(i.arm_sme_outer_form())
-                self.assertEqual((i.arm_sme_info().feature, i.arm_sme_info().extensions),
+                self.assertEqual((i.arm_sme_info().options, i.arm_sme_info().extensions),
                                  (p.options, p.extensions))
                 self.assertEqual(v.arm_sme_make(p, i.code, *i.operands).encode().hex(), raw)
                 if i.mnemonic == "fvdott":

@@ -36,9 +36,9 @@ pub mod fpmr {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FpControls {
     /// Required extra bits in `Profile.options`.
-    pub feature: u64,
+    pub options: u64,
     /// Required extra bits in `Profile.extensions`.
-    pub extension: u64,
+    pub extensions: u64,
     /// Whether the decoding profile provides the form, including the bits
     /// above.
     pub available: bool,
@@ -58,8 +58,8 @@ pub struct FpControls {
 impl From<Status> for FpControls {
     fn from(s: Status) -> Self {
         Self {
-            feature: s.feature,
-            extension: 0,
+            options: s.options,
+            extensions: 0,
             available: s.available,
             fpcr_read: s.fpcr_read,
             fpmr_read: 0,
@@ -103,7 +103,7 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
             // Vector FMOV copies the expanded immediate without conversion.
             (0x0f00_f400 | 0x4f00_f400 | 0x6f00_f400 | 0x0f00_fc00 | 0x4f00_fc00, _) => {
                 let feature = if i.code & 0x800 != 0 { FP16 } else { 0 };
-                (feature, 0, FpcrRead::None, 0, Some(0))
+                (feature, 0, FpcrRead::Never, 0, Some(0))
             }
             (_, Some(form)) => {
                 let arithmetic = input_flags(form.views().0.element_bits() == 16) | OFC | UFC | IXC;
@@ -128,11 +128,11 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
                 let fpcr = if form.uses_fpcr() {
                     FpcrRead::Always
                 } else {
-                    FpcrRead::None
+                    FpcrRead::Never
                 };
                 (
-                    form.feature(),
-                    form.extension(),
+                    form.options(),
+                    form.extensions(),
                     fpcr,
                     form.fpmr_read(),
                     Some(flags),
@@ -148,8 +148,8 @@ fn inspect(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<FpControls> {
             }
         };
     Some(FpControls {
-        feature,
-        extension,
+        options: feature,
+        extensions: extension,
         available: i.available
             && i.profile.options & (NO_FP | NO_ASIMD | feature) == feature
             && i.profile.extensions & extension == extension,

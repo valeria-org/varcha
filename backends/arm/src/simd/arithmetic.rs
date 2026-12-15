@@ -196,7 +196,7 @@ pub fn fp_arithmetic(i: &Instruction<'_>) -> Option<FpArithmetic> {
     };
     Some(FpArithmetic {
         status: Status {
-            feature,
+            options: feature,
             available: i.available && i.profile.options & (NO_FP | NO_ASIMD | feature) == feature,
             fpcr_read: FpcrRead::Always,
             fpsr_may_set,

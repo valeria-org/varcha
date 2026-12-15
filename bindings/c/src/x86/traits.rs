@@ -58,15 +58,15 @@ pub unsafe extern "C" fn va_x86_operation(
     guard(|| unsafe {
         let i = view_of(view)?;
         let text = match family {
-            0 => system_op(&i).map(|o| o.name()),
-            1 => state_op(&i).map(|o| o.name()),
-            2 => descriptor_op(&i).map(|o| o.name()),
-            3 => msr_op(&i).map(|o| o.name()),
-            4 => mpx_op(&i).map(|o| o.name()),
-            5 => fixed01_op(&i).map(|o| o.name()),
-            6 => historical_op(&i).map(|o| o.name()),
-            7 => cyrix_op(&i).map(|o| o.name()),
-            8 => key_locker_op(&i).map(|o| o.name()),
+            0 => system_op(&i).map(|o| o.mnemonic()),
+            1 => state_op(&i).map(|o| o.mnemonic()),
+            2 => descriptor_op(&i).map(|o| o.mnemonic()),
+            3 => msr_op(&i).map(|o| o.mnemonic()),
+            4 => mpx_op(&i).map(|o| o.mnemonic()),
+            5 => fixed01_op(&i).map(|o| o.mnemonic()),
+            6 => historical_op(&i).map(|o| o.mnemonic()),
+            7 => cyrix_op(&i).map(|o| o.mnemonic()),
+            8 => key_locker_op(&i).map(|o| o.mnemonic()),
             // AMX has no public operation classifier. Name the form.
             9 => is_amx(&i)
                 .then(|| e::x86::form_name(i.profile, i.code, i.modifiers))
@@ -165,7 +165,7 @@ pub struct RegisterInfo {
 }
 
 /// Width, class and index of a register ID, as `Register::bits`, `index`,
-/// `high_byte` and `RegisterClass::of`. The class values match `va_x86_op_kind`.
+/// `is_high8` and `RegisterClass::of`. The class values match `va_x86_op_kind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_x86_register_query(id: u16, out: *mut RegisterInfo) -> i32 {
     if out.is_null() {
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn va_x86_register_query(id: u16, out: *mut RegisterInfo) 
                 bits: r.bits(),
                 register_class: opinfo::class(class),
                 index: r.index(),
-                high_byte: r.high_byte().into(),
+                high_byte: r.is_high8().into(),
                 reserved: [0; 3],
             })
         };

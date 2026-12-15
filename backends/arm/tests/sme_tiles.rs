@@ -37,10 +37,10 @@ fn all_shapes_roundtrip_and_reject_disabled_assembly() {
             ToZa => 3,
             FromZa => 4,
         }] += 1;
-        let name = if f.name() == "mov" {
+        let name = if f.mnemonic() == "mov" {
             "MoVa".to_owned()
         } else {
-            f.name().to_ascii_uppercase()
+            f.mnemonic().to_ascii_uppercase()
         };
         assert_eq!(
             Form::select(&name, f.za_bits(), f.orientation(), f.count(), f.shape()),

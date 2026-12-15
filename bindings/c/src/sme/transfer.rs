@@ -18,7 +18,7 @@ pub struct Form {
 impl From<Transfer> for Form {
     fn from(f: Transfer) -> Self {
         Self {
-            name: f.name().into(),
+            name: f.mnemonic().into(),
             code: f.code(),
             element_bits: f.element_bits(),
             count: f.count(),

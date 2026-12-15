@@ -104,7 +104,7 @@ impl Counts {
 fn main() {
     let mut counts = Counts::default();
     for mode in [16, 32, 64] {
-        let p = Profile::new(Target::X86, mode).with_extensions_hi(x86::AVX10 | x86::AVX10_2);
+        let p = Profile::new(Target::X86, mode).with_extensions_1(x86::AVX10 | x86::AVX10_2);
         // F5 and A5 are LLVM's low and high register examples. FD checks
         // P0.B4. In non-long modes A5 instead selects a legacy BOUND.
         for a in [0xf5, 0xa5, 0xfd] {

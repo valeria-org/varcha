@@ -236,7 +236,7 @@ fn first_missing_component() {
 fn padded_hint_boundaries() {
     let ordinary = CompactDecoder::new(DEFAULT).unwrap();
     let forced =
-        CompactDecoder::new(DEFAULT.with_extensions_hi(DEFAULT.extensions_hi | FORCE_RESERVED_NOP))
+        CompactDecoder::new(DEFAULT.with_extensions_1(DEFAULT.extensions_1 | FORCE_RESERVED_NOP))
             .unwrap();
     let strict =
         CompactDecoder::new(DEFAULT.with_options(DEFAULT.options | STRICT_ENCODING)).unwrap();
@@ -314,7 +314,7 @@ fn vector_prefixes_and_replay() {
         DEFAULT.with_options(AVX2),
         DEFAULT.with_options(AVX512F),
         DEFAULT.with_options(ALL_FEATURES | STRICT_ENCODING),
-        DEFAULT.with_extensions_hi(KNC),
+        DEFAULT.with_extensions_1(KNC),
         processor("amd-ryzen-9-3900x").unwrap().profile(64).unwrap(),
         processor("intel-i9-13900-p").unwrap().profile(64).unwrap(),
     ] {

@@ -21,11 +21,11 @@ fn templates_and_profiles() {
         assert!(!disabled.available);
         assert_eq!(sve::info(&disabled), Some(data));
         let p = A64
-            .with_options(data.streaming_feature)
+            .with_options(data.streaming_options)
             .with_extensions(data.streaming_extensions);
-        assert_eq!(read(p, &b).available, data.streaming_feature != 0, "{op:?}");
+        assert_eq!(read(p, &b).available, data.streaming_options != 0, "{op:?}");
         if data.extensions != 0 {
-            assert!(!read(A64.with_options(data.feature), &b).available);
+            assert!(!read(A64.with_options(data.options), &b).available);
         }
         #[cfg(feature = "asm")]
         {
@@ -51,8 +51,8 @@ fn predicate_and_quad_effects() {
             let d = sve::info(&i).unwrap();
             assert_eq!(d.gpr_read, 1 << 7 | 1 << 29);
             assert_eq!(d.gpr_written, 0);
-            assert_eq!(i.effects.read, C);
-            assert_eq!(i.effects.written, N | V);
+            assert_eq!(i.effects.read, CF);
+            assert_eq!(i.effects.written, NF | VF);
             assert_eq!(i.effects.cleared, 0);
         }
     }

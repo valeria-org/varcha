@@ -16,16 +16,16 @@ fn shared_state_and_mode_specific_entries() {
         let amd = cpu.vendor == Vendor::Amd;
         let long = cpu.profile(64).unwrap();
         assert_eq!(long.extensions, cpu.extensions);
-        assert_eq!(long.extensions_hi, cpu.extensions_hi);
+        assert_eq!(long.extensions_1, cpu.extensions_1);
         assert_eq!(
             long.extensions & (HLE | RTM | AESKLE | SMM | SMX | UINTR),
             0
         );
-        assert_eq!(long.extensions_hi & (SGX1 | PCONFIG | SEV_ES | MCOMMIT), 0);
+        assert_eq!(long.extensions_1 & (SGX1 | PCONFIG | SEV_ES | MCOMMIT), 0);
         for mode in [16, 32, 64] {
             let p = cpu.profile(mode).unwrap();
             assert_eq!(p.options, cpu.options);
-            assert_eq!(p.extensions_hi, long.extensions_hi);
+            assert_eq!(p.extensions_1, long.extensions_1);
             let changed = match (mode, amd) {
                 (64, _) => 0,
                 (_, true) => SEP,
@@ -124,7 +124,7 @@ fn published_cpuid_fields() {
         ),
     ] {
         let p = processor(model).unwrap().profile(64).unwrap();
-        let (lo, hi) = (p.extensions, p.extensions_hi);
+        let (lo, hi) = (p.extensions, p.extensions_1);
         for (word, option, reg, bit) in [
             (lo, FSGSBASE, b, 0),
             (lo, RDSEED, b, 18),
@@ -229,7 +229,7 @@ fn clang_target_macros() {
             ] {
                 // X-series PKU exposure differs from the Skylake server target.
                 let expected = has(name) && !(name == "PKU" && model == "intel-i9-9980xe");
-                assert_eq!(p.extensions_hi & bit != 0, expected, "{model} {name}");
+                assert_eq!(p.extensions_1 & bit != 0, expected, "{model} {name}");
             }
         }
     }

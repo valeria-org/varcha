@@ -72,7 +72,7 @@ impl VectorForm {
         (i.profile.target == Target::X86).then(|| Self::from_code(i.code))?
     }
     /// The VEX or EVEX opcode map number: 1, 2, 3, 5 or 6.
-    pub fn opcode_map(self) -> u8 {
+    pub const fn opcode_map(self) -> u8 {
         match forms::key(self.code) >> 8 {
             3 => 1,
             7 => 2,

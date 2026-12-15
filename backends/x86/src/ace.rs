@@ -118,7 +118,7 @@ use AceOp::*;
 
 impl AceOp {
     /// The lowercase mnemonic.
-    pub const fn name(self) -> &'static str {
+    pub const fn mnemonic(self) -> &'static str {
         match self {
             Bsrinit => "bsrinit",
             Bsrmovf => "bsrmovf",
@@ -157,7 +157,7 @@ impl AceOp {
 
     /// Additional feature in Profile::extensions_2 required alongside
     /// ACE1. The three FP features are independent of each other and ACE_2.
-    pub const fn extension_2(self) -> u64 {
+    pub const fn extensions_2(self) -> u64 {
         match self {
             Top1ps => ACE_OP_FP32,
             Top1pd => ACE_OP_FP64,
@@ -514,7 +514,7 @@ pub(super) fn form(kind: AceOp, op: u16, g: u8, size: u8, subop: u8) -> Result<F
         g,
         size,
         subop,
-        name: kind.name(),
+        name: kind.mnemonic(),
         slots,
     })
 }
@@ -524,9 +524,9 @@ pub(super) fn shared_row(f: Form) -> bool {
 }
 
 pub(super) fn enabled(kind: AceOp, f: Form, p: Profile) -> bool {
-    let extra = kind.extension_2();
-    (p.extensions_hi & ACE1 != 0 && p.extensions_2 & extra == extra)
-        || shared_row(f) && p.extensions_hi & AMX_AVX512 != 0
+    let extra = kind.extensions_2();
+    (p.extensions_1 & ACE1 != 0 && p.extensions_2 & extra == extra)
+        || shared_row(f) && p.extensions_1 & AMX_AVX512 != 0
 }
 
 pub(super) fn invalid_pair(f: Form, ops: &[Operand<'_>]) -> bool {

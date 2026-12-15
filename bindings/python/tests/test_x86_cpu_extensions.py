@@ -1,7 +1,7 @@
 import unittest
 
 from varcha import (Status, Target, VarchaError, decode, profile_extensions,
-                    profile_extensions_hi, x86_processors)
+                    profile_extensions_1, x86_processors)
 
 
 class ProcessorExtensionTests(unittest.TestCase):
@@ -9,7 +9,7 @@ class ProcessorExtensionTests(unittest.TestCase):
         long = x86_processors()
         self.assertEqual(long, x86_processors(mode=64))
         low = profile_extensions(Target.X86)
-        high = profile_extensions_hi(Target.X86)
+        high = profile_extensions_1(Target.X86)
         for mode in (16, 32, 64):
             entries = x86_processors(mode)
             self.assertEqual(entries.keys(), long.keys())
@@ -19,8 +19,8 @@ class ProcessorExtensionTests(unittest.TestCase):
                     self.assertEqual(cpu.archive, long[name].archive)
                     p = cpu.profile
                     self.assertEqual(p.mode, mode)
-                    self.assertEqual(p.extensions_hi, long[name].profile.extensions_hi)
-                    self.assertTrue(p.extensions_hi & high["rdtscp"])
+                    self.assertEqual(p.extensions_1, long[name].profile.extensions_1)
+                    self.assertTrue(p.extensions_1 & high["rdtscp"])
                     self.assertTrue(p.extensions & low["xsave"])
                     self.assertTrue(decode(p, bytes.fromhex("0f01f9")).available)
                     amd = cpu.vendor == "AMD"

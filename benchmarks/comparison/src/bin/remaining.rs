@@ -68,7 +68,7 @@ fn profile(mode: u32, attrs: &str) -> (Profile, bool) {
     let mut profile = Profile::new(Target::X86, mode)
         .with_options(x86::ALL_FEATURES)
         .with_extensions(x86::ALL_EXTENSIONS)
-        .with_extensions_hi(x86::SYSTEM_EXTENSIONS);
+        .with_extensions_1(x86::SYSTEM_EXTENSIONS);
     let mut relaxed = false;
     for opt in attrs
         .split_ascii_whitespace()
@@ -84,7 +84,7 @@ fn profile(mode: u32, attrs: &str) -> (Profile, bool) {
             "AMD" => {
                 profile.options |= x86::AMD_BRANCHES;
                 profile.extensions |= x86::ALT_MOV_CR8 | x86::SHORT_UD0;
-                profile.extensions_hi |= x86::AMD_SEGMENT_LOAD;
+                profile.extensions_1 |= x86::AMD_SEGMENT_LOAD;
             }
             "NoMPFX_0FBC" => profile.options &= !x86::BMI1,
             "NoMPFX_0FBD" => profile.options &= !x86::LZCNT,
@@ -92,11 +92,11 @@ fn profile(mode: u32, attrs: &str) -> (Profile, bool) {
                 // Long-mode rows here exercise Cyrix 3DNow! rejection.
                 profile.extensions |= x86::CYRIX_D3NOW;
                 if mode != 64 {
-                    profile.extensions_hi |= x86::CYRIX;
+                    profile.extensions_1 |= x86::CYRIX;
                 }
             }
             _ => {
-                profile.extensions_hi |= match opt {
+                profile.extensions_1 |= match opt {
                     "Cyrix_DMI" => x86::CYRIX_DMI,
                     "Cyrix_SMINT_0F7E" => x86::CYRIX_SMINT_0F7E,
                     "MPX" => x86::MPX,
@@ -329,7 +329,7 @@ fn main() {
                         // transfers on the selected historical profile.
                         assert_eq!(
                             i.available,
-                            !unchecked || profile.extensions_hi & x86::MOV_TR != 0,
+                            !unchecked || profile.extensions_1 & x86::MOV_TR != 0,
                             "{file}:{line}"
                         );
                         unavailable += usize::from(!i.available);
