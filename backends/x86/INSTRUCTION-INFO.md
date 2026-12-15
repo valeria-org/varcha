@@ -11,10 +11,10 @@ Append `--details` to the first command for every documented difference with the
 
 | Mode | Rows | Direct matches | Documented differences | Outside comparison |
 | --- | ---: | ---: | ---: | ---: |
-| 16 | 356 | 292 | 64 | 0 |
-| 32 | 974 | 908 | 66 | 0 |
-| 64 | 11,143 | 10,948 | 189 | 6 |
-| **Total** | **12,473** | **12,148** | **319** | **6** |
+| 16 | 356 | 290 | 66 | 0 |
+| 32 | 974 | 903 | 71 | 0 |
+| 64 | 11,143 | 10,941 | 196 | 6 |
+| **Total** | **12,473** | **12,134** | **333** | **6** |
 
 For all 12,467 compared rows the checker verifies the complete input length, normalized mnemonic, availability, operand count and all `Effects` fields. It compares both the decoded result and the results of `analyze` and `flags` on those operands. Three invalid-address-size MONTMUL fixtures marked `NoInvalidCheck` are structurally decoded and must remain unavailable. Their nominal access masks are still checked. For `Popw_CS` it verifies that 0F alone is truncated in the normal profile, then checks the 16-bit CS write with the [early POP_CS dialect](EARLY.md). The six excluded rows consist of five data pseudo-operations and an invalid control that must report `Invalid`.
 
@@ -91,8 +91,12 @@ The checker pins the normalized file digest. It checks all 169 ESC and WAIT patt
 | 6 | [Knights Corner](KNC.md) LZCNT, TZCNT and TZCNTI clear PF, AF, SF and OF. |
 | 6 | The [unmasked Knights Corner carry and borrow outputs](KNC.md) overwrite the old mask value. |
 | 1 | [Immediate INSERTQ](SIMD0F.md) retains the unselected bits of the destination. |
+| 10 | [VM entry](EFFECTS.md#interrupt-and-vm-entry-flags) loads the guest RFLAGS, so VMLAUNCH and VMRESUME write every tracked flag where the fixture lists the VMfail constants, and VMRUN also writes the flags it reads. |
+| 4 | [INT n, INT3, INT1 and INTO](EFFECTS.md#interrupt-and-vm-entry-flags) read the pushed flags image and may clear IF, and in 16-bit code AC. The fixture lists no flag use apart from the OF test of INTO. |
 
 The checker asserts the fixture classifications before adjusting individual masks. A new discrepancy fails the comparison. The unknown-count checks cover 19,456 CL-specific summaries. [RCL and RCR](https://www.felixcloutier.com/x86/rcl:rcr:rol:ror) reduce an 8- or 16-bit carry rotation modulo 9 or 17. An effective zero preserves the flags. For a nonzero rotation only a masked count of one defines OF, even if a larger count also rotates the data by one position. The [double-shift](https://www.felixcloutier.com/x86/shld) checks include the undefined status flags possible above the operand width.
+
+**15 December 2026.** `check_info` had not been updated when `31b593a` refined the effects of interrupts, VM entries, zero-count double shifts and VEX gathers, and it failed on rustbox at `fa653b9`. It now applies the reviewed classes of the [iced effects client](../../benchmarks/comparison/src/bin/check_effects.rs) with the same justification: `flags/vm-entry` (the 10 VM entry rows above), `flags/interrupt` (the 4 interrupt rows) and, in the [usage comparison](USAGE.md#reproducing-the-comparison), `regs/vex-gather-dest` (16 rows). The direct matches went from 12,148 to 12,134. On 24 rows, SHLD and SHRD with an immediate count that the operand size masks to zero, the checker also found a product bug. `31b593a` had dropped the destination write, citing the SDM's "no operation". A measurement on rustbox showed that the destination is written ([EFFECTS](EFFECTS.md#double-shifts-by-zero-and-vex-gather-destinations)). The effects rule now keeps the write, and these rows match iced directly again.
 
 The pinned input has no APX rows. [Separate regression tests](tests/info.rs) compare 12 LLVM MC 21.1 APX encodings to their equivalent non-APX forms, including all CL values. They check NDD and NF, operand edits, masked merges, partial-register distinctions and floating-point controls separately. These comparisons do not contribute to the iced totals.
 

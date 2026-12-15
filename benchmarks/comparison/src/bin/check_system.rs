@@ -70,7 +70,12 @@ fn rflags(mut bits: u32) -> u32 {
     flags
 }
 
-fn check_effects(i: &Instruction<'_>, r: &iced::Instruction, info: &mut InstructionInfoFactory) {
+/// Returns whether the reviewed VM entry flag class applied.
+fn check_effects(
+    i: &Instruction<'_>,
+    r: &iced::Instruction,
+    info: &mut InstructionInfoFactory,
+) -> bool {
     let e = i.effects;
     let access = match info.info(r).op0_access() {
         OpAccess::None | OpAccess::NoMemAccess => (0, 0),
@@ -79,12 +84,37 @@ fn check_effects(i: &Instruction<'_>, r: &iced::Instruction, info: &mut Instruct
         OpAccess::ReadWrite | OpAccess::ReadCondWrite => (1, 1),
     };
     assert_eq!((e.reads, e.writes), access, "{i:?}");
-    assert_eq!(e.read, rflags(r.rflags_read()), "{i:?}");
-    assert_eq!(e.written, rflags(r.rflags_written()), "{i:?}");
-    assert_eq!(e.set, rflags(r.rflags_set()), "{i:?}");
-    assert_eq!(e.cleared, rflags(r.rflags_cleared()), "{i:?}");
-    assert_eq!(e.undefined, rflags(r.rflags_undefined()), "{i:?}");
     let op = fixed01_op(i);
+    let mut read = rflags(r.rflags_read());
+    let mut written = rflags(r.rflags_written());
+    let mut cleared = rflags(r.rflags_cleared());
+    // flags/vm-entry in check_effects.rs. SDM Vol. 3C 27.3.2.3: VM entry
+    // loads RFLAGS from the guest-state area, and VMfail writes CF or ZF.
+    // AMD APM Vol. 2 15.5.1: VMRUN saves the host RFLAGS and loads the guest
+    // RFLAGS from the VMCB. iced lists the VMfail constants or a read.
+    let tracked = STATUS | IF | DF | AC;
+    let vm_entry = match op {
+        Some(Fixed01::Vmlaunch | Fixed01::Vmresume) => {
+            assert_eq!(
+                (read, written, cleared),
+                (0, CF | ZF, STATUS & !(CF | ZF)),
+                "{i:?}"
+            );
+            (written, cleared) = (tracked, 0);
+            true
+        }
+        Some(Fixed01::Vmrun) => {
+            assert_eq!((read, written, cleared), (tracked, 0, 0), "{i:?}");
+            (read, written) = (tracked, tracked);
+            true
+        }
+        _ => false,
+    };
+    assert_eq!(e.read, read, "{i:?}");
+    assert_eq!(e.written, written, "{i:?}");
+    assert_eq!(e.set, rflags(r.rflags_set()), "{i:?}");
+    assert_eq!(e.cleared, cleared, "{i:?}");
+    assert_eq!(e.undefined, rflags(r.rflags_undefined()), "{i:?}");
     let uif = op.and_then(Fixed01::uif);
     assert_eq!(uif == Some(UifAccess::Set), r.rflags_set() & F::UIF != 0);
     assert_eq!(
@@ -108,6 +138,7 @@ fn check_effects(i: &Instruction<'_>, r: &iced::Instruction, info: &mut Instruct
         _ => panic!("{i:?}"),
     };
     assert_eq!(i.flow, flow, "{i:?}");
+    vm_entry
 }
 
 fn check_encoding(i: &Instruction<'_>, r: &iced::Instruction, fixed: bool) {
@@ -142,6 +173,7 @@ fn check_encoding(i: &Instruction<'_>, r: &iced::Instruction, fixed: bool) {
 struct Sweep {
     tested: usize,
     accepted: usize,
+    vm_entries: usize,
     ids: BTreeMap<u32, (iced::Code, String)>,
     codes: BTreeSet<iced::Code>,
 }
@@ -209,7 +241,7 @@ impl Sweep {
         assert_eq!(*code, r.code(), "{raw:02x?}");
         assert_eq!(i.mnemonic, name, "{raw:02x?}");
         check_operand(&i, &r);
-        check_effects(&i, &r, info);
+        self.vm_entries += usize::from(check_effects(&i, &r, info));
         check_encoding(&i, &r, fixed);
     }
 
@@ -218,10 +250,11 @@ impl Sweep {
         assert_eq!(ids, self.codes.len());
         assert_eq!((self.tested, self.accepted, ids), expected);
         println!(
-            "{mode} {scope} tested {} accepted {} rejected {} forms {ids}",
+            "{mode} {scope} tested {} accepted {} rejected {} forms {ids}, {} with the reviewed VM entry flags",
             self.tested,
             self.accepted,
-            self.tested - self.accepted
+            self.tested - self.accepted,
+            self.vm_entries
         );
     }
 }
@@ -282,5 +315,10 @@ fn main() {
         };
         selectors.report(mode, "fixed", fixed);
         descriptors.report(mode, "descriptor+RTM", other);
+        let vm_entries = if mode == 64 { 816 } else { 48 };
+        assert_eq!(
+            (selectors.vm_entries, descriptors.vm_entries),
+            (vm_entries, 0)
+        );
     }
 }

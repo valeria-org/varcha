@@ -293,15 +293,16 @@ cargo run --frozen -p varcha-x86 --example check_info -- ../iced/src/UnitTests/I
 cargo test --frozen -p varcha-x86 --no-default-features --test usage --test xstate_usage
 ```
 
-Across the 12,467 instructions admitted by [the effects check](INSTRUCTION-INFO.md), 12,225 register sets and 11,900 memory sets agree directly. The register sets are nonempty on at least one side for 12,100 rows, the memory sets for 5,365. Of 337 rows specifying a stack adjustment, 325 agree directly. All compared fields agree directly on **11,718 rows**, including 367 marked partial. The 11,351 direct matches without uncertainty can still include equally empty sets. These counts describe the fixture alone.
+Across the 12,467 instructions admitted by [the effects check](INSTRUCTION-INFO.md), 12,209 register sets and 11,900 memory sets agree directly. The register sets are nonempty on at least one side for 12,100 rows, the memory sets for 5,365. Of 337 rows specifying a stack adjustment, 325 agree directly. All compared fields agree directly on **11,718 rows**, including 367 marked partial. The 11,351 direct matches without uncertainty can still include equally empty sets. These counts describe the fixture alone.
 
 Pass `--details` to list the 749 differing rows (`DIFF`) and the 633 with uncertainty (`PARTIAL`). Their intersection contains 266 rows. Two direct matches use POP through ESP on a 16-bit stack. Both report possible memory uncertainty if SP wraps. In bit order the overlapping uncertainty counts are 354 registers, 461 memory, 123 stack, 350 condition, 294 width and 3 invalid. Every difference must reproduce the exact sets after the individual changes below. The 20 virtualization transfer rows omit stack expectations. The checker verifies their dynamic stack result and uncertainty mask before comparing the specified fields. It also verifies the nominal POP slot size and LEAVE sentinel when the final SP depends on data.
 
-A separate comparison folds conditional accesses into possible read/write directions and treats the total width of repeated strings as unknown. It keeps segment, displacement, scale, address width, VSIB width, ordinary transfer widths and stack results. Under this projection 12,234 register sets, 12,443 memory sets and 12,213 combined rows agree. The additional 495 combined matches are the 401 masked transfers, 88 REP widths and 6 SM3 conditions. The direct checks remain independent.
+A separate comparison folds conditional accesses into possible read/write directions and treats the total width of repeated strings as unknown. It keeps segment, displacement, scale, address width, VSIB width, ordinary transfer widths and stack results. Under this projection 12,234 register sets, 12,443 memory sets and 12,213 combined rows agree. The additional 495 combined matches are the 401 masked transfers, including the 16 VEX gathers, 88 REP widths and 6 SM3 conditions. The direct checks remain independent.
 
 | Rows | Difference |
 | ---: | --- |
-| 401 | Masked memory directions are conditional here. Addresses and data widths agree. [Known vector masks](#known-vector-masks) and [MVEX contexts](KNC.md#masked-memory-data) refine all 401 rows. |
+| 385 | Masked memory directions are conditional here. Addresses and data widths agree. [Known vector masks](#known-vector-masks) and [MVEX contexts](KNC.md#masked-memory-data) refine these rows and the 16 below. |
+| 16 | VEX gathers have the same conditional memory and also read the destination conditionally, since elements whose mask bit is clear keep their value ([SDM VGATHERDPS](https://www.felixcloutier.com/x86/vgatherdps:vgatherdpd), `regs/vex-gather-dest` in the [iced effects client](../../benchmarks/comparison/src/bin/check_effects.rs)). |
 | 88 | REP retains the element width here. The reference gives an unknown total size. |
 | 48 | F2 on non-comparison strings also leaves the counter unspecified. |
 | 12 | LEAVE and POP into SP have no fixed final stack adjustment. |
@@ -327,3 +328,5 @@ A separate comparison folds conditional accesses into possible read/write direct
 | 6 | SM4 may store feedback. |
 | 3 | MONTMUL reads state and a context pointer for a nonzero bit size. The context can include writable scratch. See [VIA, section 5.1](https://kib.kiev.ua/x86docs/VIA/rng-r1.66.pdf#page=29) and [Zhaoxin, section 4.3](https://kib.kiev.ua/x86docs/Zhaoxin/padlock%20instruction%20set%20reference-4.pdf#page=11). |
 | 3 | Unavailable MONTMUL shapes do not receive inferred implicit uses. |
+
+**15 December 2026.** The usage comparison had not followed `31b593a`, which made the VEX gather destination a conditional read and dropped the destination write of SHLD and SHRD with a count masked to zero. The 16 VEX gathers now take the reviewed `regs/vex-gather-dest` class, and the 401 masked rows split into 385 and 16. That moved the direct register sets from 12,225 to 12,209. The double-shift change was a product bug: the destination is written, as [measured on rustbox](EFFECTS.md#double-shifts-by-zero-and-vex-gather-destinations). With the effects rule fixed, the 24 SHLD and SHRD rows match iced directly again. Every other figure above is as before.

@@ -209,9 +209,19 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
         return head::<FULL, true>(p, w, 0, first, false, 0);
     }
     let second = w.next(1)?;
-    let (at, byte, os, modifiers) = if PREFIX[usize::from(second)] & !SPECIAL == 0 {
+    let next = PREFIX[usize::from(second)];
+    let (at, byte, os, modifiers) = if next & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
         (1, second, os, modifiers)
+    } else if p.mode == 16
+        && let Some(third) = w.get(2)
+        && PREFIX[usize::from(third)] & !SPECIAL == 0
+    {
+        // Two prefixes, such as 67 66 in 16-bit code, as `selectors`
+        // accumulates them, without its loop. The 32-bit reader, where
+        // two prefixes are rare, measured slower with this path.
+        let (os, modifiers) = selected((prefix & 0xffff & !(next >> 16)) | (next & 0xffff));
+        (2, third, os, modifiers)
     } else {
         let Some(found) = selectors(w)? else {
             return Ok(None);

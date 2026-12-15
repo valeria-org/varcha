@@ -511,11 +511,12 @@ pub(super) fn general(i: &Instruction<'_>, cl: Option<u8>) -> Effects {
                         e.undefined = STATUS;
                     }
                 }
-            } else if i.modifiers & NDD == 0 {
-                // A masked count of zero is no operation (SDM SHLD/SHRD):
-                // the destination keeps its value and is not written.
-                e.writes = 0;
             }
+            // A masked count of zero leaves the flags unchanged (SDM
+            // SHLD/SHRD), but the destination is still written: on the Core
+            // Ultra 7 265 a 32-bit register loses bits 63:32 in 64-bit mode
+            // and a read-only memory destination faults, as for a count of
+            // one (tools/check_shld_zero.rs, EFFECTS.md).
         }
         (0xc0 | 0xc1 | 0xd0..=0xd3, _) => shift(i, cl, g, &mut e),
         (0xd4 | 0xd5, _) => {

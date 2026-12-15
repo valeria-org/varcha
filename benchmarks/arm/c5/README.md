@@ -104,7 +104,7 @@ The six fixed streams reproduced their manifest digests. The four inventory stre
 
 fARM64's own decoding and printing (`farm+print`) is faster than Varcha's `print` on every stream: 1.51–2.54 times here, and 1.56–2.18 times in the Windows printing table below. The gate asks for formatting at or below LLVM, Capstone and fARM64; its reading so far compared printing with LLVM only. The two jobs differ: `print` also expands the 304-byte `Instruction` with effects, and the texts follow different conventions.
 
-**Decision, 14 December 2026.** The user ruled that fARM64's formatter counts as a reference. C5 therefore stays Partial until Varcha's printing is at or below fARM64's decoding and printing on every stream, on both hosts. The [printing round](#printing-round-14-december-2026) compares the two texts and adds `record+print`, which is below fARM64 on all ten streams here.
+**Decision, 14 December 2026.** The user ruled that fARM64's formatter counts as a reference. (Since 15 December 2026 rustbox alone decides the performance gates, by the user's decision; the requirement on both hosts below no longer applies, and C5 passes on [current main](#rustbox-current-main-15-december-2026).) C5 therefore stays Partial until Varcha's printing is at or below fARM64's decoding and printing on every stream, on both hosts. The [printing round](#printing-round-14-december-2026) compares the two texts and adds `record+print`, which is below fARM64 on all ten streams here.
 
 ## rustbox, current main, 15 December 2026
 

@@ -200,6 +200,36 @@ fn adjusted(i: &Instruction<'_>, attrs: &str, mut e: Effects) -> (&'static str, 
         e.written &= !CF;
         e.undefined |= CF;
         "shift at width"
+    } else if matches!(name, "int" | "int1" | "int3" | "into") {
+        // flags/interrupt in the iced effects client (check_effects.rs).
+        // SDM Vol. 2A INT n/INTO/INT3/INT1: the processor pushes the flags
+        // image, delivery through an interrupt gate clears IF (a trap gate
+        // keeps it) and real-address-mode delivery also clears AC. iced
+        // lists no RFLAGS use apart from the OF test of INTO.
+        assert_eq!((e.written, e.cleared, e.set, e.undefined), (0, 0, 0, 0));
+        assert_eq!(e.read, if name == "into" { OF } else { 0 });
+        e.read = STATUS | IF | DF | AC;
+        e.cleared = IF | if i.profile.mode == 16 { AC } else { 0 };
+        "interrupt flags image"
+    } else if matches!(name, "vmlaunch" | "vmresume" | "vmrun") {
+        // flags/vm-entry in the iced effects client. SDM Vol. 3C 27.3.2.3:
+        // VM entry loads RFLAGS from the guest-state area, and VMfail
+        // writes CF or ZF. AMD APM Vol. 2 15.5.1: VMRUN saves the host
+        // RFLAGS and loads the guest RFLAGS from the VMCB. iced lists the
+        // VMfail constants or a read of the host flags.
+        let tracked = STATUS | IF | DF | AC;
+        if name == "vmrun" {
+            assert_eq!((e.read, e.written, e.cleared), (tracked, 0, 0));
+        } else {
+            assert_eq!(
+                (e.read, e.written, e.cleared),
+                (0, CF | ZF, STATUS & !(CF | ZF))
+            );
+            e.cleared = 0;
+        }
+        assert_eq!((e.set, e.undefined), (0, 0));
+        e.written = tracked;
+        "VM entry flags"
     } else {
         "direct"
     };
@@ -355,7 +385,7 @@ fn main() {
     let mut counts = BTreeMap::new();
     let mut conditions = BTreeMap::new();
     let (mut strings, mut unspecified, mut tops, mut waits, mut structural) = (0, 0, 0, 0, 0);
-    for (mode, rows, expected_direct) in [(16, 356, 292), (32, 974, 908), (64, 11143, 10948)] {
+    for (mode, rows, expected_direct) in [(16, 356, 290), (32, 974, 903), (64, 11143, 10941)] {
         let path = root.join(format!("InstructionInfoTest_{mode}.txt"));
         let text = fs::read_to_string(&path).unwrap();
         let (mut direct, mut checked, mut excluded) = (0, 0, 0);
@@ -472,7 +502,7 @@ fn main() {
     assert_eq!(
         counts,
         BTreeMap::from([
-            ("direct", 12148),
+            ("direct", 12134),
             ("legacy SYSCALL", 1),
             ("legacy SYSRET", 1),
             ("variable CL union", 76),
@@ -482,7 +512,9 @@ fn main() {
             ("FCMOV merge", 8),
             ("KNC count flags", 6),
             ("KNC unmasked carry", 6),
-            ("INSERTQ retained bits", 1)
+            ("INSERTQ retained bits", 1),
+            ("interrupt flags image", 4),
+            ("VM entry flags", 10)
         ])
     );
     assert_eq!(

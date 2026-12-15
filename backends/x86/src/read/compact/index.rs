@@ -93,6 +93,44 @@ const fn entry(op: u16, g: u8) -> Entry {
     }
 }
 
+/// The first entry of the group whose members start at `base`: their
+/// tails where every member with a layout has the same one under each
+/// operand size, so that a reader can measure the head before it reads the
+/// member's entry, or `UNEVEN` where they differ (the TEST forms of F6 and
+/// F7 have an immediate, the other members none).
+const fn group(keys: &[Entry; CAPACITY], base: usize) -> Entry {
+    let mut tails = [0u8; 3];
+    let mut seen = false;
+    let mut uneven = false;
+    let mut g = 0;
+    while g < 8 {
+        let m = keys[base + g];
+        if m.layout.is_some() {
+            let mut v = 0;
+            while v < 3 {
+                let tail = m.widths[v].tail() as u8;
+                if seen && tail != tails[v] {
+                    uneven = true;
+                }
+                tails[v] = tail;
+                v += 1;
+            }
+            seen = true;
+        }
+        g += 1;
+    }
+    Entry {
+        key: base as u16,
+        widths: if uneven {
+            [Width(0); 3]
+        } else {
+            [Width(tails[0]), Width(tails[1]), Width(tails[2])]
+        },
+        prefixes: if uneven { UNEVEN } else { 0 },
+        ..MISS
+    }
+}
+
 /// Packed legacy SSE with equal register and memory widths. Other prefix
 /// selectors, MMX and asymmetric widths require additional validation.
 const fn packed(raw: u16) -> Entry {
@@ -134,15 +172,12 @@ const CACHE: &[Entry; CAPACITY] = &{
         {
             keys[raw] = packed(op);
         } else if forms::grouped(op) {
-            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = Entry {
-                key: base as u16,
-                ..MISS
-            };
             let mut g = 0;
             while g < 8 {
                 keys[base + g] = entry(op, g as u8);
                 g += 1;
             }
+            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = group(&keys, base);
             base += 8;
         } else {
             keys[raw] = entry(op, forms::NONE);
@@ -162,6 +197,9 @@ const CACHE: &[Entry; CAPACITY] = &{
 /// prefix policy bits, so that `recognize` tests their operands behind one
 /// test of the entry.
 const APART: u8 = 0x80;
+/// Marks the first entry of a group whose members' tails differ, in
+/// `prefixes`, which a group's first entry has for nothing else.
+const UNEVEN: u8 = 0x40;
 const _: () = {
     let mut n = 0;
     while n < CAPACITY {
@@ -173,6 +211,26 @@ const _: () = {
     // A lead 66 reads as an opcode byte whose entry is a miss, so that
     // `recognize` needs no test of its own for it.
     assert!(CACHE[0x66].key == 0 && CACHE[0x66].layout.is_none());
+    // The TEST forms make F6 and F7 uneven; 80 to 83 share their tails.
+    assert!(CACHE[0xf6].prefixes == UNEVEN && CACHE[0xf7].prefixes == UNEVEN);
+    assert!(CACHE[0x83].prefixes == 0 && CACHE[0x83].widths[0].tail() == 1);
+    let mut n = 0;
+    while n < CAPACITY {
+        let e = CACHE[n];
+        assert!(e.prefixes & UNEVEN == 0 || e.layout.is_none() && e.key != 0);
+        n += 1;
+    }
+};
+
+// VEX and EVEX leads find no plain head in long mode, so that the plain
+// head may leave at once for them (`VECTOR` in `LEADS`).
+const _: () = {
+    let mut b = 0;
+    while b < 3 {
+        let e = CACHE[[0x62, 0xc4, 0xc5][b]];
+        assert!(e.key == 0 && e.layout.is_none());
+        b += 1;
+    }
 };
 
 // Includes ModRM itself, an optional SIB and any displacement known
@@ -584,7 +642,238 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
     if p.extensions_1 & KNC != 0 {
         return Ok(None);
     }
+    if FULL {
+        return recognize_full(p, w.bytes(), |h, rex, mr, _| finish(h, rex, mr));
+    }
     recognize::<_, FULL, false>(p, w, finish)
+}
+
+/// `plain_with` for a complete long-mode window, whose `finish` also
+/// receives the head's length as a word, so that a cursor advances by it
+/// without the head's byte field.
+#[inline(always)]
+pub(in crate::read) fn plain_record<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Result<Option<T>> {
+    debug_assert_eq!(p.mode, 64);
+    if p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    recognize_full(p, w, finish)
+}
+
+/// The length of a plain head of one opcode byte without REX.W, from the
+/// opcode and the byte after it: the opcode, its ModRM with any SIB and
+/// displacement, and its immediate and relative bytes, as `recognize`
+/// measures them, or anything where the cache has no head. A SIB without a
+/// base adds its disp32 apart, and REX.W the imm64 of a MOV to a register,
+/// the only head whose length REX.W changes. By the two bytes as a
+/// little-endian word, so that the length is one read from the bytes the
+/// REX test chooses, rather than a read of the entry, then its tail and the
+/// ModRM table.
+const SHORT_LENGTHS: &[u8; 65536] = &{
+    let mut t = [0; 65536];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[op];
+        let mut mr = 0;
+        while mr < 256 {
+            let e = if first.layout.is_some() || first.key == 0 {
+                first
+            } else {
+                CACHE[(first.key as usize + (mr >> 3 & 7)) & (CAPACITY - 1)]
+            };
+            if let Some(layout) = e.layout {
+                let address = if layout.modrm() { ADDRESS[mr] } else { 0 };
+                t[mr << 8 | op] = 1 + e.widths[0].tail() as u8 + address;
+                let wide = e.widths[1].tail() - e.widths[0].tail();
+                assert!(wide == if op & 0xf8 == 0xb8 { 4 } else { 0 });
+            }
+            mr += 1;
+        }
+        op += 1;
+    }
+    t
+};
+
+/// By a first byte: the byte if it is a REX prefix, `VECTOR` for a VEX
+/// or EVEX lead, or zero. The plain head takes its REX byte and its test
+/// for the vector leads from the same entry.
+const LEADS: &[u8; 256] = &{
+    let mut t = [0; 256];
+    let mut b = 0x40;
+    while b < 0x50 {
+        t[b] = b as u8;
+        b += 1;
+    }
+    t[0x62] = VECTOR;
+    t[0xc4] = VECTOR;
+    t[0xc5] = VECTOR;
+    t
+};
+/// A VEX or EVEX lead in `LEADS`. Its cache entry is a miss, so that a
+/// plain head never takes it for a REX byte.
+const VECTOR: u8 = 0x80;
+
+/// `recognize` without an operand-size override in a complete window,
+/// which no field can be missing from. The opcode and the bytes after it
+/// are chosen by the REX test between the window's first word and the
+/// same word from its second byte, not read at the position the test
+/// gives: the next instruction's start waits on this chain, and a select
+/// is shorter than a dependent read. A head of one opcode byte takes its
+/// length from one read by the two bytes the test chooses; the escape
+/// stays a branch to a separate path, off the chain where it predicts.
+#[inline(always)]
+fn recognize_full<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Result<Option<T>> {
+    // The REX byte from a table: a select between the byte and zero
+    // became a branch on the REX test, which the large streams mispredict.
+    // A VEX or EVEX lead leaves before the words are read, so that the
+    // vector heads after it read their bytes themselves rather than take
+    // them from the words, which kept them across the vector readers.
+    let b0 = w[0];
+    let rex = LEADS[usize::from(b0)];
+    if rex & VECTOR != 0 {
+        return Ok(None);
+    }
+    let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
+    let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
+    let is_rex = b0 & 0xf0 == 0x40;
+    let x = core::hint::select_unpredictable(is_rex, w1, w0);
+    // REX.W by a compare of the first byte rather than from the table
+    // entry, whose read would come before the width's on the length's chain.
+    let wide = b0 & 0xf8 == 0x48;
+    let at = usize::from(is_rex);
+    if x as u8 == 0x0f {
+        // Off the plain heads' path, so that the compiler keeps the branch.
+        core::hint::cold_path();
+        return escaped(p, w, rex, usize::from(wide), at + 1, x >> 8, finish);
+    }
+    // The opcode in the low byte, then ModRM.
+    let raw = usize::from(x as u8);
+    let mr = (x >> 8) as u8;
+    // One read by the opcode and the byte after it, while the entry is read
+    // for the form: the next start waits on this read alone.
+    let short = usize::from(SHORT_LENGTHS[x as u16 as usize]);
+    let first = &CACHE[raw];
+    let modrm = first.layout.is_none_or(|l| l.modrm());
+    let mut e = first;
+    if first.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(first.key) <= WIDE_NOP
+            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    // The 90h alias with REX.B and LEA with a register operand, behind one
+    // test of the entry.
+    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
+        return Ok(None);
+    }
+    let width = e.widths[usize::from(wide)];
+    let mut full = at + short;
+    // A SIB without a base and its disp32, and the imm64 of a MOV with
+    // REX.W, apart from the table, behind a branch that keeps the next
+    // start off them. Its guard tests only the bytes, the ModRM pattern of
+    // a SIB and the MOV opcodes; the full tests inside cost the plain
+    // heads several instructions as a guard. A read of the SIB byte rather
+    // than a shift keeps the SIB test a branch, which the fill's own SIB
+    // test follows.
+    let no_base = mr & 0xc7 == 4 && modrm && w[(at + 2) & 15] & 7 == 5;
+    if mr & 0xc7 == 4 || raw & 0xf8 == 0xb8 {
+        core::hint::cold_path();
+        if no_base || wide && raw & 0xf8 == 0xb8 {
+            full += 4;
+        }
+    }
+    debug_assert_eq!(
+        full,
+        at + 1
+            + width.tail()
+            + if modrm {
+                usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base)
+            } else {
+                0
+            }
+    );
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr, full)))
+}
+
+/// `recognize_full` after the 0F escape at `at - 1`, with `y` holding the
+/// bytes from the opcode on.
+#[inline(always)]
+fn escaped<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    rex: u8,
+    wide: usize,
+    at: usize,
+    y: u64,
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Result<Option<T>> {
+    let raw = 0x100 | usize::from(y as u8);
+    let mr = (y >> 8) as u8;
+    let first = &CACHE[raw];
+    // The length takes the tail and ModRM from the first entry, which for
+    // a group holds what its members share. Every group member has ModRM.
+    let modrm = first.layout.is_none_or(|l| l.modrm());
+    let mut tail = first.widths[wide].tail();
+    let mut e = first;
+    if first.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(first.key) <= WIDE_NOP
+            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+        if first.prefixes & UNEVEN != 0 {
+            tail = e.widths[wide].tail();
+        }
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    debug_assert!(modrm == layout.modrm() && tail == e.widths[wide].tail());
+    debug_assert!(e.prefixes & APART == 0);
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    let width = e.widths[wide];
+    // A select, not a branch: the large streams mispredict the layout.
+    let full = at + 1 + tail + core::hint::select_unpredictable(modrm, len, 0);
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr, full)))
 }
 
 /// `recognize` with or without a leading operand-size override.
@@ -690,6 +979,75 @@ fn recognize<T, const FULL: bool, const OS: bool>(
         _abi: 0,
     };
     Ok(Some(finish(head, rex, mr)))
+}
+
+// The full-window head reads what `recognize` reads, for every opcode and
+// ModRM byte after each kind of lead, under the profiles that change it.
+#[cfg(test)]
+#[test]
+fn full_heads_match_recognize() {
+    let profiles = [
+        DEFAULT,
+        DEFAULT.with_extensions_1(FORCE_RESERVED_NOP),
+        DEFAULT.with_options(NO_CMOV),
+    ];
+    let leads: [&[u8]; 8] = [
+        &[],
+        &[0x40],
+        &[0x41],
+        &[0x44],
+        &[0x48],
+        &[0x4c],
+        &[0x4f],
+        &[0x66],
+    ];
+    let key = |h: Head, rex: u8, mr: u8| {
+        (
+            h.code,
+            h.len,
+            h.offset,
+            h.flow,
+            h.layout,
+            h.modifiers,
+            rex,
+            mr,
+        )
+    };
+    let mut checked = 0;
+    for p in profiles {
+        for lead in leads {
+            for escape in [false, true] {
+                for op in 0..=255u8 {
+                    for mr in 0..=255u8 {
+                        for sib in [0x00, 0x25, 0xe5] {
+                            let mut w = [0x90; 16];
+                            let mut n = 0;
+                            for &b in lead {
+                                w[n] = b;
+                                n += 1;
+                            }
+                            if escape {
+                                w[n] = 0x0f;
+                                n += 1;
+                            }
+                            w[n] = op;
+                            w[n + 1] = mr;
+                            w[n + 2] = sib;
+                            w[n + 3] = 0x7f;
+                            let want = recognize::<_, true, false>(&p, Window::full(&w, true), key);
+                            let got = recognize_full(&p, &w, |h, rex, mr, len| {
+                                assert_eq!(len, usize::from(h.len));
+                                key(h, rex, mr)
+                            });
+                            assert!(want == got, "{w:02x?}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 8 * 2 * 256 * 256 * 3);
 }
 
 // The lockable bits name the same forms as the recipes, for every key the
