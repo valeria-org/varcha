@@ -171,6 +171,8 @@ def inputs(amd64, legacy, only):
         sources[64] = [folder.resolve() for folder in amd64]
     if legacy:
         sources.update({16: [legacy.resolve()], 32: [legacy.resolve()]})
+        # The generator also writes the long-mode x87 stream.
+        sources.setdefault(64, []).append(legacy.resolve())
     selected = set()
     args = []
     for row in rows(HERE / "streams.csv"):
@@ -181,6 +183,9 @@ def inputs(amd64, legacy, only):
         # The first listed directory holding the stream supplies it.
         folder = next((f for f in sources[bits] if (f / f"{name}.bin").exists()), sources[bits][0])
         binary = folder / f"{name}.bin"
+        if not amd64 and not binary.exists():
+            # Without --amd64, the 64-bit streams are the generated ones.
+            continue
         data = binary.read_bytes()
         if sha256(data).hexdigest() != row["sha256"] or len(data) != int(row["bytes"]):
             raise ValueError(f"unrecognized stream {binary}")
