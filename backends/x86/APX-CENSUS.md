@@ -55,18 +55,18 @@ Of the 670 differing examples, 642 are plain `APX_F` scalar promotions. Another 
 
 ## CPUID requirements
 
-For each of the 4,126 examples, the checker compares `Instruction.x86_cpuid()` on the default, strict, APX-disabled and synthetic profiles. The requirements remain the same when availability changes. The five pinned [XED CPUID files](https://github.com/intelxed/xed/tree/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/apx-f) give 35 groups for the 31 ISA labels in the examples. Each group requires every test in it to hold. Any one group suffices.
+For each of the 4,126 examples, the checker compares `Instruction.x86_cpuid()` on the default, strict, APX-disabled and synthetic profiles. The requirements remain the same when availability changes. The five pinned [XED CPUID files](https://github.com/intelxed/xed/tree/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/apx-f) and the `APX_F_AMX_BASE` line of [ace-1/cpuid.xed.txt](https://github.com/intelxed/xed/blob/65b44abb914477fa25fbe78f0dcc6abd4d6586f1/datafiles/ace-1/cpuid.xed.txt#L25) give 36 groups for the 31 ISA labels in the examples. Each group requires every test in it to hold. Any one group suffices. That ACE line gives the promoted LDTILECFG and STTILECFG the ACE path of their VEX forms, each with APX_F.
 
 The checker compares the leaf, subleaf, result register, mask, value and comparison operator. It ignores order within and between groups but preserves multiplicity. It applies the 670 N3 corrections above and interprets the XED `avx10_ver1` record as a minimum version. [Intel APX chapter 2](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=18) requires both CPUID.07H.1:EDX[19] and CPUID.24H.0:EBX[7:0] ≥ 1 for AVX10.1. The version field can admit later versions. The 20 [KMOV examples](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=179) also admit the corresponding AVX-512 feature in place of AVX10.1. That feature is AVX512DQ for KMOVB, AVX512F for KMOVW and AVX512BW for KMOVD and KMOVQ. Both alternatives require APX_F.
 
 | CPUID expression structure | Examples |
 | --- | ---: |
 | One test | 19 |
-| Two tests together | 4,007 |
+| Two tests together | 4,005 |
 | Three tests together | 80 |
-| Two alternatives, with two and three tests respectively | 20 |
+| Two alternatives, with two and three tests respectively | 22 |
 
-The examples cover 27 distinct expressions using 26 different field tests. Counting each example once gives 4,146 groups and 8,373 test occurrences. The check covers the CPUID columns of the APX instruction tables. For example, [promoted CRC32](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=165) lists APX_F alone, [POPCNT](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=205) lists APX_F, POPCNT and APX_NCI_NDD_NF, and [TILELOADDRS and TILELOADDRST1](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=247) list APX_F and AMX-MOVRS. A match does not establish that the processor can run the instruction. [Inherited sensitivities and XCR0 state](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=41) can impose additional conditions.
+The examples cover 28 distinct expressions using 28 different field tests. Counting each example once gives 4,148 groups and 8,379 test occurrences. The check covers the CPUID columns of the APX instruction tables. For example, [promoted CRC32](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=165) lists APX_F alone, [POPCNT](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=205) lists APX_F, POPCNT and APX_NCI_NDD_NF, and [TILELOADDRS and TILELOADDRST1](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=247) list APX_F and AMX-MOVRS. A match does not establish that the processor can run the instruction. [Inherited sensitivities and XCR0 state](https://cdrdv2-public.intel.com/861610/355828-007-intel-apx-spec.pdf#page=41) can impose additional conditions.
 
 ## Reproduce
 
