@@ -120,9 +120,12 @@ fn main() {
                 *b = next() as u8;
             }
             w[0] = leads[(next() % leads.len() as u64) as usize];
+            // One stream in four has undecodable bytes among its
+            // instructions; the scan stops at the first of them.
             match d.summary_at(&w, 0, 0, true) {
-                Ok(s) if next() % 64 != 0 => bytes.extend_from_slice(&w[..s.len]),
-                _ => bytes.push(w[0]),
+                Ok(s) if k % 4 != 0 || next() % 64 != 0 => bytes.extend_from_slice(&w[..s.len]),
+                Ok(_) | Err(_) if k % 4 == 0 => bytes.push(w[0]),
+                _ => {}
             }
         }
         compare(d, &bytes, &[17, 1000]);

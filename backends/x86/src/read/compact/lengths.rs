@@ -256,9 +256,20 @@ pub(in crate::read) fn long_head(w: &[u8; 16]) -> usize {
     plain_len(w)
 }
 
+/// A head reader for `scan_chains`: the length of the head at the start of
+/// a complete window, or zero.
+pub(in crate::read) trait Heads {
+    /// Inline, for the chains' steps.
+    fn len(&self, w: &[u8; 16]) -> usize;
+    /// Out of line, for the first chain's steps alone.
+    #[inline(never)]
+    fn len_alone(&self, w: &[u8; 16]) -> usize {
+        self.len(w)
+    }
+}
+
 /// Lengths of consecutive instructions from `start` into `out`, by three
-/// chains of `head`, which measures the head at the start of a complete
-/// window or returns zero. Its lengths must be those of the summary reader
+/// chains of `head`. Its lengths must be those of the summary reader
 /// wherever they are not zero, and functions of the window alone. So must
 /// those of `padded`, which reads a zero-padded copy of an incomplete
 /// window, wherever the head lies within the input. `exact` measures one
@@ -274,7 +285,7 @@ pub(in crate::read) fn scan_chains(
     bytes: &[u8],
     start: usize,
     out: &mut [u8],
-    head: impl Fn(&[u8; 16]) -> usize,
+    head: &impl Heads,
     padded: impl Fn(&[u8; 16]) -> usize,
     unmeasured: &[u8; 256],
     mut exact: impl FnMut(usize) -> Result<usize>,
@@ -381,15 +392,15 @@ pub(in crate::read) fn scan_chains(
                     // The first chain's step, then the others'. The test
                     // between them ends a block of code, so that the
                     // compiler keeps their registers apart.
-                    let la = head(window(block, oa));
+                    let la = head.len(window(block, oa));
                     dst[i] = la as u8;
                     oa += la;
                     if la == 0 {
                         stalled = true;
                         break;
                     }
-                    ob = b.step(i, ob, head(window(block, ob)));
-                    oc = c.step(i, oc, head(window(block, oc)));
+                    ob = b.step(i, ob, head.len(window(block, ob)));
+                    oc = c.step(i, oc, head.len(window(block, oc)));
                     i += 1;
                 }
                 if !stalled {
@@ -404,8 +415,8 @@ pub(in crate::read) fn scan_chains(
                 };
                 dst[i] = len as u8;
                 oa += len;
-                ob = b.step(i, ob, head(window(block, ob)));
-                oc = c.step(i, oc, head(window(block, oc)));
+                ob = b.step(i, ob, head.len_alone(window(block, ob)));
+                oc = c.step(i, oc, head.len_alone(window(block, oc)));
                 i += 1;
             }
             let first = k;
@@ -433,7 +444,7 @@ pub(in crate::read) fn scan_chains(
                     break;
                 }
                 // A complete window: the first chain alone.
-                let l = head(window(block, oa));
+                let l = head.len_alone(window(block, oa));
                 let len = if l != 0 {
                     l
                 } else {
@@ -452,7 +463,7 @@ pub(in crate::read) fn scan_chains(
         }
         // Too near the end, or too little room, for the other chains.
         while k < out.len() && a <= last {
-            let l = head(bytes[a..].first_chunk().unwrap());
+            let l = head.len_alone(bytes[a..].first_chunk().unwrap());
             let len = if l != 0 {
                 l
             } else {

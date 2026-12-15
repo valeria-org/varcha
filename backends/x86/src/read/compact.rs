@@ -546,12 +546,7 @@ impl CompactDecoder {
             bytes,
             start,
             out,
-            // The plain table, then the map 0F, 0F38 and 0F3A vector heads,
-            // in the order of `summary_at`.
-            |w| match index::lengths::long_head(w) {
-                0 if vector_lead(w) => self.vector_len(w),
-                len => len,
-            },
+            &LongHeads(self),
             // In a zero-padded copy of a short input the plain table alone,
             // whose lengths stand there; see `long_head`.
             index::lengths::long_head,
@@ -612,14 +607,7 @@ impl CompactDecoder {
             bytes,
             start,
             out,
-            // The legacy reader's lengths are those of `summary_at` where it
-            // finds a head; its errors and misses go to the summary reader.
-            |w| match index::legacy::recognize_with(p, Window::full(w, true), |h| {
-                usize::from(h.len)
-            }) {
-                Ok(Some(len)) => len,
-                _ => 0,
-            },
+            &LegacyHeads(p),
             |_| 0,
             &[0; 256],
             |q| d.exact_len(&bytes[q..], final_input),
@@ -765,6 +753,35 @@ impl CompactDecoder {
             return Ok(view.summary(position));
         }
         Ok(self.replay(bytes, ip, final_input)?.summary(position))
+    }
+}
+
+/// The long-mode head reader of the length scan: the plain table, then the
+/// map 0F, 0F38 and 0F3A vector heads, in the order of `summary_at`.
+struct LongHeads<'a>(&'a CompactDecoder);
+
+impl index::lengths::Heads for LongHeads<'_> {
+    #[inline(always)]
+    fn len(&self, w: &[u8; 16]) -> usize {
+        match index::lengths::long_head(w) {
+            0 if vector_lead(w) => self.0.vector_len(w),
+            len => len,
+        }
+    }
+}
+
+/// The 16- and 32-bit head reader of the length scan: the plain legacy
+/// reader, whose lengths are those of `summary_at` where it finds a head.
+/// Its errors and misses go to the summary reader.
+struct LegacyHeads<'a>(&'a Profile);
+
+impl index::lengths::Heads for LegacyHeads<'_> {
+    #[inline(always)]
+    fn len(&self, w: &[u8; 16]) -> usize {
+        match index::legacy::recognize_with(self.0, Window::full(w, true), |h| usize::from(h.len)) {
+            Ok(Some(len)) => len,
+            _ => 0,
+        }
     }
 }
 
