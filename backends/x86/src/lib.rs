@@ -240,8 +240,9 @@ pub use padlock::{
 pub use print::{
     Affixes, ConditionA, ConditionAe, ConditionB, ConditionBe, ConditionE, ConditionG, ConditionGe,
     ConditionL, ConditionLe, ConditionNe, ConditionNp, ConditionP, Conditions, FormatOptions,
-    Immediates, InstFormatter, MemorySize, NumberBase, format, format_inst, format_inst_with,
-    format_with, render, render_with,
+    Immediates, InstFormatter, MemorySize, NumberBase, OperandOptions, OperandOptionsProvider,
+    format, format_inst, format_inst_with, format_with, format_with_provider, render, render_with,
+    render_with_provider,
 };
 pub use processors::{
     GENERATION_MODELS, GenerationModel, PROCESSORS, Processor, Vendor, generation_model, processor,
