@@ -147,10 +147,10 @@ impl CompactDecoder {
         if let Some(w) = bytes.first_chunk() {
             let w = Window::full(w, final_input);
             if p.mode == 64 {
-                if let Some(f) = index::plain_with(p, w, |h, rex, mr| Plain {
+                if let Some(f) = index::plain_record(p, w.bytes(), |h, rex, mr, len| Plain {
                     modifiers: h.modifiers,
                     code: h.code,
-                    len: usize::from(h.len),
+                    len,
                     offset: usize::from(h.offset),
                     flow: h.flow,
                     layout: h.layout,

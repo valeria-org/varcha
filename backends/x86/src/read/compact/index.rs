@@ -643,10 +643,60 @@ pub(in crate::read) fn plain_with<T, const FULL: bool>(
         return Ok(None);
     }
     if FULL {
-        return recognize_full(p, w.bytes(), finish);
+        return recognize_full(p, w.bytes(), |h, rex, mr, _| finish(h, rex, mr));
     }
     recognize::<_, FULL, false>(p, w, finish)
 }
+
+/// `plain_with` for a complete long-mode window, whose `finish` also
+/// receives the head's length as a word, so that a cursor advances by it
+/// without the head's byte field.
+#[inline(always)]
+pub(in crate::read) fn plain_record<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Result<Option<T>> {
+    debug_assert_eq!(p.mode, 64);
+    if p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    recognize_full(p, w, finish)
+}
+
+/// The length of a plain head of one opcode byte without REX.W, from the
+/// opcode and the byte after it: the opcode, its ModRM with any SIB and
+/// displacement, and its immediate and relative bytes, as `recognize`
+/// measures them, or anything where the cache has no head. A SIB without a
+/// base adds its disp32 apart, and REX.W the imm64 of a MOV to a register,
+/// the only head whose length REX.W changes. By the two bytes as a
+/// little-endian word, so that the length is one read from the bytes the
+/// REX test chooses, rather than a read of the entry, then its tail and the
+/// ModRM table.
+const SHORT_LENGTHS: &[u8; 65536] = &{
+    let mut t = [0; 65536];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[op];
+        let mut mr = 0;
+        while mr < 256 {
+            let e = if first.layout.is_some() || first.key == 0 {
+                first
+            } else {
+                CACHE[(first.key as usize + (mr >> 3 & 7)) & (CAPACITY - 1)]
+            };
+            if let Some(layout) = e.layout {
+                let address = if layout.modrm() { ADDRESS[mr] } else { 0 };
+                t[mr << 8 | op] = 1 + e.widths[0].tail() as u8 + address;
+                let wide = e.widths[1].tail() - e.widths[0].tail();
+                assert!(wide == if op & 0xf8 == 0xb8 { 4 } else { 0 });
+            }
+            mr += 1;
+        }
+        op += 1;
+    }
+    t
+};
 
 /// By a first byte: the byte if it is a REX prefix, `VECTOR` for a VEX
 /// or EVEX lead, or zero. The plain head takes its REX byte and its test
@@ -672,13 +722,14 @@ const VECTOR: u8 = 0x80;
 /// are chosen by the REX test between the window's first word and the
 /// same word from its second byte, not read at the position the test
 /// gives: the next instruction's start waits on this chain, and a select
-/// is shorter than a dependent read. The escape stays a branch, off the
-/// chain where it predicts.
+/// is shorter than a dependent read. A head of one opcode byte takes its
+/// length from one read by the two bytes the test chooses; the escape
+/// stays a branch to a separate path, off the chain where it predicts.
 #[inline(always)]
 fn recognize_full<T>(
     p: &Profile,
     w: &[u8; 16],
-    finish: impl FnOnce(Head, u8, u8) -> T,
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
 ) -> Result<Option<T>> {
     // The REX byte from a table: a select between the byte and zero
     // became a branch on the REX test, which the large streams mispredict.
@@ -696,23 +747,91 @@ fn recognize_full<T>(
     let x = core::hint::select_unpredictable(is_rex, w1, w0);
     // REX.W by a compare of the first byte rather than from the table
     // entry, whose read would come before the width's on the length's chain.
-    let wide = usize::from(b0 & 0xf8 == 0x48);
-    let mut at = usize::from(is_rex);
-    // The opcode in the low byte, then ModRM.
-    let mut y = x;
-    let mut raw = usize::from(x as u8);
-    if raw == 0x0f {
+    let wide = b0 & 0xf8 == 0x48;
+    let at = usize::from(is_rex);
+    if x as u8 == 0x0f {
         // Off the plain heads' path, so that the compiler keeps the branch.
         core::hint::cold_path();
-        at += 1;
-        y = x >> 8;
-        raw = 0x100 | usize::from(y as u8);
+        return escaped(p, w, rex, usize::from(wide), at + 1, x >> 8, finish);
     }
+    // The opcode in the low byte, then ModRM.
+    let raw = usize::from(x as u8);
+    let mr = (x >> 8) as u8;
+    // One read by the opcode and the byte after it, while the entry is read
+    // for the form: the next start waits on this read alone.
+    let short = usize::from(SHORT_LENGTHS[x as u16 as usize]);
+    let first = &CACHE[raw];
+    let modrm = first.layout.is_none_or(|l| l.modrm());
+    let mut e = first;
+    if first.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(first.key) <= WIDE_NOP
+            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    // The 90h alias with REX.B and LEA with a register operand, behind one
+    // test of the entry.
+    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
+        return Ok(None);
+    }
+    let width = e.widths[usize::from(wide)];
+    let mut full = at + short;
+    // A SIB without a base and its disp32, and the imm64 of a MOV with
+    // REX.W, apart from the table: both are rare, and the branch keeps the
+    // next start off them. A read of the SIB byte rather than a shift keeps
+    // the test a branch, which the fill's own SIB test follows.
+    let no_base = modrm && mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    if no_base || wide && raw & 0xf8 == 0xb8 {
+        core::hint::cold_path();
+        full += 4;
+    }
+    debug_assert_eq!(
+        full,
+        at + 1
+            + width.tail()
+            + if modrm {
+                usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base)
+            } else {
+                0
+            }
+    );
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr, full)))
+}
+
+/// `recognize_full` after the 0F escape at `at - 1`, with `y` holding the
+/// bytes from the opcode on.
+#[inline(always)]
+fn escaped<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    rex: u8,
+    wide: usize,
+    at: usize,
+    y: u64,
+    finish: impl FnOnce(Head, u8, u8, usize) -> T,
+) -> Result<Option<T>> {
+    let raw = 0x100 | usize::from(y as u8);
     let mr = (y >> 8) as u8;
     let first = &CACHE[raw];
     // The length takes the tail and ModRM from the first entry, which for
-    // a group holds what its members share, so that the next start does
-    // not wait on the member's entry. Every group member has ModRM.
+    // a group holds what its members share. Every group member has ModRM.
     let modrm = first.layout.is_none_or(|l| l.modrm());
     let mut tail = first.widths[wide].tail();
     let mut e = first;
@@ -733,13 +852,7 @@ fn recognize_full<T>(
         return Ok(None);
     };
     debug_assert!(modrm == layout.modrm() && tail == e.widths[wide].tail());
-    // The 90h alias with REX.B and LEA with a register operand, behind one
-    // test of the entry.
-    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
-        return Ok(None);
-    }
-    // A read of the SIB byte rather than a shift keeps this a branch,
-    // which the fill's own SIB test follows.
+    debug_assert!(e.prefixes & APART == 0);
     let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
     let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
     let width = e.widths[wide];
@@ -755,7 +868,7 @@ fn recognize_full<T>(
         modifiers: 0,
         _abi: 0,
     };
-    Ok(Some(finish(head, rex, mr)))
+    Ok(Some(finish(head, rex, mr, full)))
 }
 
 /// `recognize` with or without a leading operand-size override.
@@ -917,7 +1030,10 @@ fn full_heads_match_recognize() {
                             w[n + 2] = sib;
                             w[n + 3] = 0x7f;
                             let want = recognize::<_, true, false>(&p, Window::full(&w, true), key);
-                            let got = recognize_full(&p, &w, key);
+                            let got = recognize_full(&p, &w, |h, rex, mr, len| {
+                                assert_eq!(len, usize::from(h.len));
+                                key(h, rex, mr)
+                            });
                             assert!(want == got, "{w:02x?}");
                             checked += 1;
                         }
