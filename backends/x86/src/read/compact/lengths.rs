@@ -146,7 +146,7 @@ const HEADS: &[u8; 32768] = &{
 /// bits of the next byte and ModRM, as `recognize` adds them: a SIB without
 /// a base under mod 00 adds a disp32. The index is the two bytes after the
 /// opcode, as they lie in a little-endian word, masked.
-const ADDRESS_SIB: &[u8; 2048] = &{
+pub(super) const ADDRESS_SIB: &[u8; 2048] = &{
     let mut t = [0; 2048];
     let mut i = 0;
     while i < 2048 {
