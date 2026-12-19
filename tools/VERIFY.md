@@ -4,7 +4,7 @@ This page gives the scripts that check a tree and measure the speed gates, how t
 
 ## Toolchain and inputs
 
-* **Rust 1.100.1** builds, verifies and times every tree. The scripts set `RUSTUP_TOOLCHAIN` from `VARCHA_TOOLCHAIN`, which defaults to 1.100.1, so a tree outside a rustup directory override cannot silently build with the default toolchain. Check a timed binary with `readelf -p .comment`. The workspace's minimum is Rust 1.97 (`rust-version`). The Windows cross-check runs with 1.99.0 and 1.97.1, whose installations include both Windows standard libraries.
+* **Rust 1.100.1** builds, verifies and times every tree. The scripts set `RUSTUP_TOOLCHAIN` from `VARCHA_TOOLCHAIN`, which defaults to 1.100.1, so a tree outside a rustup directory override cannot silently build with the default toolchain. Check a timed binary with `readelf -p .comment`. The workspace's minimum is Rust 1.97 (`rust-version`). The Windows cross-check runs with 1.100.1, 1.99.0 and 1.97.1, whose installations include both Windows standard libraries.
 * **`CARGO_INCREMENTAL=0`** applies to every verified, timed or packaged build. A user-level Cargo configuration can make release builds incremental, and an incremental build generates different code. Every script here sets it.
 * **Targets:** `aarch64-unknown-none` and `x86_64-unknown-none` for the freestanding links of `tools/verify.py`.
 * **Other tools:** clang for the C and C++ clients and `c_bench`, Python 3 run as `python3 -I -B`, and `taskset`.
@@ -29,7 +29,7 @@ It writes one log per step and a `summary.txt` to `target/fullcheck/LABEL`, and 
 | `packed` | every x86 packed record against the full decoder, over the XED inventory inputs | `ok 13713930 matching-errors 5804182 mismatches 0` |
 | `lengths` | the length scan against the full decoder | `lengths 17338476 errors 370920 streams 1325386 mismatches 0` |
 | `fuzz-build`, `fuzz-replay` | the fuzzer's saved reproducers | `74 reproducers: 0 still fail, 74 pass` |
-| `win-*` | `tools/windows-check.sh` | 8 runs, each `rc=0` |
+| `win-*` | `tools/windows-check.sh` | 12 runs, each `rc=0` |
 
 Test counts grow as tests are added. Mismatches, differences and failures must be 0. The oracle digest and the packed and length counts change only with a reviewed change to decoded results, and the script checks the digest and the zeros itself.
 
@@ -39,7 +39,7 @@ Test counts grow as tests are added. Mismatches, differences and failures must b
 bash tools/windows-check.sh LOG_DIR [TOOLCHAIN...]
 ```
 
-The script runs clippy with warnings denied for `x86_64-pc-windows-msvc` and `x86_64-pc-windows-gnu`, over the whole workspace including the C binding and all targets, once with all features and once without default features. It runs per toolchain: 1.99.0 and 1.97.1 by default, giving 8 runs. Each toolchain needs both Windows standard libraries. The pinned 1.100.1 has none installed on the Linux host, and adding them is a download (`rustup target add`). `tools/fullcheck.sh` runs this check.
+The script runs clippy with warnings denied for `x86_64-pc-windows-msvc` and `x86_64-pc-windows-gnu`, over the whole workspace including the C binding and all targets, once with all features and once without default features. It runs per toolchain: 1.100.1, 1.99.0 and 1.97.1 by default, giving 12 runs. Each toolchain needs both Windows standard libraries. `tools/fullcheck.sh` runs this check.
 
 ## LLVM MC trees for A1: `tools/fetch-llvm-mc.sh`
 

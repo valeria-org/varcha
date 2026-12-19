@@ -16,7 +16,7 @@
 #   VARCHA_WINDOWS_TOOLCHAINS
 #                   toolchains for the Windows cross-check, each with the
 #                   x86_64-pc-windows-msvc and -gnu standard libraries
-#                   (default: "1.99.0 1.97.1"; empty skips the cross-check)
+#                   (default: "1.100.1 1.99.0 1.97.1"; empty skips the cross-check)
 #   VARCHA_TOOLCHAIN
 #                   the toolchain that must build the checkout (default 1.100.1)
 #   VARCHA_ORACLE_SHA
@@ -31,7 +31,7 @@ cd "$ROOT" || exit 1
 ROOT=$(pwd)
 DATA=$(cd "${VARCHA_DATA:-$ROOT/target}" && pwd) || exit 1
 L=${VARCHA_LOGS:-$ROOT/target/fullcheck/$LABEL}
-WIN=${VARCHA_WINDOWS_TOOLCHAINS-1.99.0 1.97.1}
+WIN=${VARCHA_WINDOWS_TOOLCHAINS-1.100.1 1.99.0 1.97.1}
 TC=${VARCHA_TOOLCHAIN:-1.100.1}
 mkdir -p "$L" && L=$(cd "$L" && pwd)
 : > "$L/summary.txt"

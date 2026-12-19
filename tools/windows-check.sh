@@ -6,14 +6,14 @@
 # libraries (rustup target add x86_64-pc-windows-msvc x86_64-pc-windows-gnu).
 #
 # Usage: bash tools/windows-check.sh LOG_DIR [TOOLCHAIN...]
-#   (default toolchains: 1.99.0 and the minimum supported 1.97.1)
+#   (default toolchains: 1.100.1, 1.99.0 and the minimum supported 1.97.1)
 # Environment: VARCHA_CPUS, a CPU list for taskset (optional).
 # Writes LOG_DIR/win-TOOLCHAIN-TARGET-{all,nodef}.log and appends one line per
 # run to LOG_DIR/summary.txt. Exit status 0 only if every run passes.
 set -u
 L=${1:?usage: windows-check.sh LOG_DIR [TOOLCHAIN...]}
 shift
-[ $# -gt 0 ] || set -- 1.99.0 1.97.1
+[ $# -gt 0 ] || set -- 1.100.1 1.99.0 1.97.1
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p "$L"
 export CARGO_INCREMENTAL=0
