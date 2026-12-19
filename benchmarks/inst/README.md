@@ -2081,3 +2081,48 @@ Full verification on merged `main` at `e0316b6` via `VARCHA_CPUS=8-19 bash tools
 ### Remaining work
 
 * FLDZ-type x87 forms whose form ID needs ModRM.rm remain in `other_inst`'s small frame (3 records in `floating64`), and lead-66 heads with an operand-size immediate (`66 C7`, `66 81`, `66 B8..BF`) remain in `other_inst` because adjusting their length on the shared path regressed `floating64` and `mixed`. With `floating64` now at 0.930 median (0.881–0.947) and every stream below 0.95×, C1 has at least 5% margin across the entire suite.
+
+## Thirteenth round: short-window copies and tail filling (19 December 2026)
+
+Goal: widen Gate C1's thinnest margin (`floating64`, 0.930 median / 0.947 max at `e0316b6`). Commit `be79268` on `owner/c1-x87`, merged into `main` at `6751731` (after the A64 SME, C4 instruction-info and C4 fast byte formatting rounds).
+
+### Profile and rejected x87 experiments
+
+A `perf record` profile of `floating64` (779 bytes, 260 instructions) on `main-4c9f5cd` showed that **7.07%** of cycles were spent on just the final 15 bytes (`bytes.len() < 16`, 6 plain instructions): `other_inst` forwarded short buffers to `other_inst_rest`, which called `Window::short` (emitting `libc::__memmove_avx_unaligned_erms`) once in `index::plain` and a second time in `Head::inst`, re-parsed `plain_prefixes` and entered out-of-line `Head::fill`. Another **1.22%** was in `other_inst` for the 3 `d9 ee` (`fldz`) records.
+
+Two attempts to move fixed-register x87 forms (`D9 /2,4,5,6,7`, `DA /5`, `DB /4`, `DE /3`, `DF /4`) onto the inline long-mode path were measured on P-core 7 (`5 4000000`, `cpu_core/cycles/`, `cpu_core/instructions/`) and **rejected**:
+
+* **Marking the 9 fixed-register x87 `CACHE` groups `APART`** and resolving them through `legacy::x87_apart` inside `recognize_full`: merging `x87_apart`'s arbitrary `u32` (with `subop` in bits 27–29) into `Plain` → `Head::fill::<true>` broke LLVM's `KnownBits` (`code >> 18 == 0`) across `Head::fill`, adding extra masks and register shuffles on every plain instruction (+80–172M instructions on `mixed`/`cpp`/`evex`). All three variants regressed `inst-next` on `floating64` and `mixed`: Variant A inline (`+0.6%` `floating64`, `+2.3%` `mixed`, `+3.0%` `cpp`, `stream` `+2.9–6.1%`), Variant A `#[cold] #[inline(never)]` (`+1.7%` `floating64`, `+3.0%` `mixed`), and Variant B hoisted `mut code, mut head_layout` (`+7.5%` `floating64`, `+6.3%` `mixed`, `stream` `+1.6–7.7%`).
+* **Tightening `vector_lead` (`VECTOR_LEADS`) and/or calling `legacy::x87_fixed` after `vector_lead`:** `VECTOR_LEADS` added +127–136M instructions on `evex`; every `x87_fixed` variant (inline or `#[cold] #[inline(never)]`, with or without `VECTOR_LEADS`) regressed non-x87 streams (`inst-next` `cpp` `+1.0–2.8%`, `mixed` `+0.7–1.7%`, `stream` `compiler32` `+2.3–4.9%`, `floating32` `+5.4–7.8%`).
+
+### What landed (`be79268`)
+
+`recognize_full`, `CACHE`, `X87_REGISTERS`, `vector_lead` and `Head::fill::<true>` stay untouched. Only short-buffer handling changed:
+
+* `Window<'a, false>::short` ([`backends/x86/src/read/compact/index.rs`](../../backends/x86/src/read/compact/index.rs)) replaces `buffer[..len].copy_from_slice(&bytes[..len])` with fixed-width 16 / 8 / 4 / 2 / 1 chunk copies, removing the `libc::__memmove` calls.
+* `index::plain_short` returns `(Head, rex, mr)` from the existing short long-mode `Window<'_, false>`.
+* `CompactDecoder::other_inst` ([`backends/x86/src/read/compact.rs`](../../backends/x86/src/read/compact.rs)) fills short plain long-mode tails directly from that single padded buffer via `h.fill::<true>`, and delegates short 16/32-bit plain tails to `#[inline(never)] other_legacy_short` so the 64-bit frame does not grow.
+
+On P-core 7 (`5 4000000` vs `main-4c9f5cd`), Change 1 cut cycles across the board with zero regressions: `inst-next` `floating64` 0.966× (452.97M → 437.71M cycles, −71.5M instructions), `mixed` 0.971×, `evex` 0.985×, `compiler32` 0.975×, `floating32` 0.978× (`cpp` 0.997×, `holdout` 1.001×, `backend` 1.003×); `stream` `floating64` 0.961×, `mixed` 0.973×, `sse` 0.966×, `compiler32` 0.963×, `floating32` 0.948×; `inst` `floating64` 0.977×, `mixed` 0.979×, `sse` 0.976×.
+
+### Paired runs against `main-4c9f5cd` (`r16-x87-gate-pairs`, `r16-x87-stand-pairs`)
+
+P-core 3, `nice -20`, load ~1.25.
+
+* **Ten gate pairs** (`iced,yaxpeax,inst-next`, 11 rounds): C1 **pass** — highest run 0.921, highest median 0.909 (`floating64`, vs 0.930 median / 0.947 max before; every single B run at 4.12–4.19 ns, median 4.16, beat every A run at 4.28–4.39 ns, median 4.31; iced was bimodal at 4.51–4.95 ns). `inst-next` `B/A` is 0.968–1.004 across all 18 streams, **zero slower**, 7 faster (`floating64` 0.968, `sse` 0.970, `mixed` 0.971, `floating32` 0.974, `compiler32` 0.975, `compiler16` 0.979, `evex` 0.984).
+* **Three standing pairs** (every job, 5 rounds): C1 **pass** (highest run 0.902, highest median 0.899; `floating64` 0.892 [0.865–0.902]), C2 **pass** (0.902 / 0.899), C3 **pass** (0.733 / 0.721). Facade `stream` `B/A` 0.949–1.000 (zero slower; highest median 0.926 on `compiler16`), `inst` `B/A` 0.976–1.007 (zero slower), `summary` `B/A` 0.984–1.003 (`compiler32` 0.984), `inst+ops` `B/A` 0.892–0.984 (faster on all 18 streams, though raw `floating64` showed bimodal spread 8.31–10.02 ns). On the exact-slice `*-widths` jobs (where `Window::short` runs on 100% of records), `summary-widths` was 0.914–1.030 (`compiler32` 0.914, `floating32` 0.945; slower on `backend` 1.016, `holdout` 1.017, `arithmetic32` 1.017, `arithmetic16` 1.019, `address32` 1.026, `floating16` 1.030) and `compact-widths` was 0.984–1.041 (`floating16` 0.984; slower on `arithmetic32` 1.021, `floating32` 1.029, `address32` 1.041).
+
+### Gate readings on main at `6751731`
+
+Fresh binaries in `target/gates/main-6751731`, confirmation run `target/gates/out-main-6751731` (P-core 3, `nice -20`, load 1.53–1.72, 3 standing + 10 gate + 3 C6 rotations):
+
+* **C1** (`inst-next`, 13 runs): **pass** on all 18 streams — **every median is now below 0.90× iced**. Highest median 0.893 (`floating64` 0.893 [0.852–0.923], `cpp` 0.887, `compiler16` 0.881, `branch32` 0.880, `evex` 0.868, `backend` 0.856, `arithmetic32` 0.850, `floating16` 0.848, `mixed` 0.844, `holdout` 0.841, `compiler32` 0.808, `branch16` 0.807, `avx` 0.803, `floating32` 0.800, `arithmetic16` 0.779, `address32` 0.761, `address16` 0.747, `sse` 0.732). Highest single run 0.940 (`compiler16` in `gate-5`, which spiked transiently to 5.02 / max 13.57 ns while iced spiked to max 19.73 ns; all other 12 `compiler16` runs were 4.59–4.79 ns).
+* **C1** (facade `stream`): **pass** on all 18 streams — highest median 0.915 (`compiler16`, `floating32` [max 0.929]), `cpp` 0.912, `floating64` 0.882.
+* **C2**: **pass** (highest run 0.940, highest median 0.893, limit 1.25).
+* **C3** (`lengths`): **pass** (highest run 0.729, highest median 0.708 on `mixed`, `floating64` 0.684, limit 0.80).
+* **C6** (`c_bench` vs Rust `inst`, 3 rotations): **pass** on all 18 streams — highest run 1.041, highest median 1.024 (`holdout`, down from 1.039, limit 1.15). All 15 non-large streams stay below 1.00× (`mixed` 0.812, `floating32` 0.861, `floating64` 0.897, `compiler32` 0.928, `floating16` 0.938, `compiler16` 0.983); C batch with header and operands reads `compiler32` 13.28 ns, `floating32` 13.45 ns and `floating64` 15.19 ns.
+* **C7**: recorded in [benchmarks/footprint/README.md](../footprint/README.md#rustbox-after-the-thirteenth-decode-round-19-december-2026) (`x86::Inst` 48 bytes, `arm::Inst` 32 bytes; `x86::CompactDecoder::decode_inst` peak stack +112 bytes to 2,832; `x86 decode` +13,456 bytes total from the unrolled `Window::short` copies and short-tail fills; freestanding `x86_64-unknown-none` −4,136 bytes to 1,909,880).
+
+### Checks
+
+Full verification on merged `main` at `6751731` via `VARCHA_CPUS=8-19 bash tools/fullcheck.sh r16-x87` printed `PASS`: `tools/verify.py` (1,907 tests passed — 1,197 all-features, 666 no-default-features, 44 isolated-backend, 0 failed, adding `short_windows_match_general_reader`; freestanding links 2,047,696 bytes for `aarch64-unknown-none` and 1,909,880 for `x86_64-unknown-none`), C and C++17 clients (507 parity rows, 512 profile bit positions), ABI 6 (303 functions, 119 records, 920 fields), 436 Python tests, A64 oracle (`81e58656…` over 5,910,594 cases, 0 differences), `check` (13,713,930 records / 5,804,182 matching errors, 0 mismatches), `lengths` (17,338,476 lengths / 370,920 errors, 0 mismatches), 74 fuzz reproducers, and 8/8 Windows cross-checks. `tools/eolcheck.sh` reported 0 line-ending changes.

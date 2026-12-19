@@ -435,3 +435,25 @@ Measured on `main` at `4c9f5cd` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, us
 | Both families, everything | 1,107,840 | 768,392 | 1,876,232 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `8d66567`, `.text` shrank by 112 bytes on the `x86 everything` and combined probes while the 512-entry `static PACKED: [u64; 512]` register table added 4,096 bytes (+88 bytes padding/metadata) to read-only data (+4,072 bytes total); `x86 decode` and all A64 probes are unchanged. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `4c9f5cd` take 2,045,368 bytes for `aarch64-unknown-none` (−992 bytes vs `8d66567`) and 1,914,016 for `x86_64-unknown-none` (+512 bytes).
+
+## rustbox, after the thirteenth decode round, 19 December 2026
+
+Measured on `main` at `6751731` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, using the same harness and probes. Record sizes are unchanged (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104).
+
+### Peak stack per call
+
+`x86::CompactDecoder::decode_inst` grew by 112 bytes (2,720 → 2,832, reached by `16-bit fiadd (de07)`) from `other_legacy_short`'s 16-byte buffer. `x86::CompactDecoder::decode` stayed at 1,920 bytes (now reached by `16-bit pshufb (0f3800ca)`). Every other entry point (`arm::CompactDecoder::decode_inst` 840, `read` 824, `arm::Inst::to_instruction` 2,808, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `arm::format_inst` 3,576, `format_into` 2,520–3,288, `x86::CompactDecoder::summary` 1,952, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392, `x86::op_info_for` 7,776, `relocate_owned` 5,944 on every stream) is unchanged from `4c9f5cd`.
+
+### Code size
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 663,344 | 649,856 | 1,313,200 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,688 | 116,504 | 473,192 |
+| A64 decode, format, encode, info, relocate | 489,264 | 122,392 | 611,656 |
+| Both families, everything | 1,121,232 | 768,608 | 1,889,840 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `4c9f5cd`, inlining the unrolled `Window::short` fixed-width copies and the short-tail fills in `other_inst` and `other_legacy_short` added 13,200 bytes of code and 256 bytes of read-only data to `x86 decode` (+13,456 bytes total), and +13,392 / +216 (+13,608 bytes total) to `x86 everything` and the combined probe; all A64 probes are unchanged. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `6751731` take 2,047,696 bytes for `aarch64-unknown-none` (+2,328 bytes vs `4c9f5cd`) and 1,909,880 for `x86_64-unknown-none` (−4,136 bytes).
