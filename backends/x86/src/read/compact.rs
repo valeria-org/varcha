@@ -364,16 +364,13 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<CompactInstruction<'a>> {
         let p = &self.profile;
-        let head = index::legacy::with(
-            bytes,
-            final_input,
-            |w| index::legacy::recognize(p, w),
-            |w| index::legacy::recognize(p, w),
-        )?;
-        match head {
-            Some(h) => Ok(h.bind(&self.profile, bytes, ip)),
-            None => self.extended(bytes, ip, final_input),
+        if let Some(w) = bytes.first_chunk() {
+            return match index::legacy::recognize_merged(p, Window::full(w, final_input))? {
+                Some((h, _)) => Ok(h.bind(p, bytes, ip)),
+                None => self.extended(bytes, ip, final_input),
+            };
         }
+        self.short_decode(bytes, ip, final_input)
     }
 
     // Alignment can start with operand size overrides, CS or 0F.

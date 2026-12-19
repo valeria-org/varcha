@@ -136,6 +136,18 @@ const _: () = assert!(matches!(
     INC_DEC_FLOW
 ));
 
+/// Form ID of bare NOP (90 without 66) in 16- and 32-bit modes: always
+/// one byte with implicit 32-bit width and no operands.
+const BARE_NOP_CODE: u32 = {
+    let e = CACHE[LEGACY_NOP];
+    let w = WIDTHS[LEGACY_NOP][0];
+    assert!(w.0 == WIDTHS[LEGACY_NOP][1].0 && w.tail() == 0);
+    assert!(matches!(e.layout, Some(Layout::Empty)));
+    assert!(matches!(e.flow, Flow::Next));
+    assert!(e.prefixes & (LOCKABLE | HLE | BND) == 0);
+    (e.key as u32) | forms::size_bits(w.tag())
+};
+
 /// Whether the profile can use the plain legacy reader at all.
 #[inline(always)]
 pub(in crate::read::compact) const fn enabled(p: &Profile) -> bool {
@@ -168,18 +180,18 @@ pub(in crate::read::compact) fn recognize_with<T, const FULL: bool>(
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
     if prefix & !SPECIAL == 0 {
-        return Ok(head(p, w, 0, first, false, 0)?.map(|(h, _)| finish(h)));
+        return Ok(head::<FULL, true>(p, w, 0, first, false, 0)?.map(|(h, _)| finish(h)));
     }
     // One prefix, the next most common case.
     let second = w.next(1)?;
     if PREFIX[usize::from(second)] & !SPECIAL == 0 {
         let (os, modifiers) = selected(prefix & 0xffff);
-        return Ok(head(p, w, 1, second, os, modifiers)?.map(|(h, _)| finish(h)));
+        return Ok(head::<FULL, false>(p, w, 1, second, os, modifiers)?.map(|(h, _)| finish(h)));
     }
     let Some((at, byte, os, modifiers)) = selectors(w)? else {
         return Ok(None);
     };
-    Ok(head(p, w, at, byte, os, modifiers)?.map(|(h, _)| finish(h)))
+    Ok(head::<FULL, false>(p, w, at, byte, os, modifiers)?.map(|(h, _)| finish(h)))
 }
 
 /// As `recognize`, with one copy of the reader for every prefixed head,
@@ -198,7 +210,7 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
     let first = w.next(0)?;
     let prefix = PREFIX[usize::from(first)];
     if prefix & !SPECIAL == 0 {
-        return head(p, w, 0, first, false, 0);
+        return head::<FULL, true>(p, w, 0, first, false, 0);
     }
     let second = w.next(1)?;
     let next = PREFIX[usize::from(second)];
@@ -220,14 +232,14 @@ pub(in crate::read::compact) fn recognize_merged<const FULL: bool>(
         };
         found
     };
-    head(p, w, at, byte, os, modifiers)
+    head::<FULL, false>(p, w, at, byte, os, modifiers)
 }
 
 /// The head after the prefixes: `byte` at `at`, an operand-size override
 /// and the other prefixes' modifiers. Also returns the byte after the
 /// opcode, the ModRM byte of a ModRM layout, for the record fill.
 #[inline(always)]
-fn head<const FULL: bool>(
+fn head<const FULL: bool, const UNPREFIXED: bool>(
     p: &Profile,
     w: Window<'_, FULL>,
     mut at: usize,
@@ -237,26 +249,45 @@ fn head<const FULL: bool>(
 ) -> Result<Option<(Head, u8)>> {
     let wide = (p.mode == 32) ^ os;
     let special = PREFIX[usize::from(byte)] & SPECIAL != 0;
-    // 40..4f are the one-byte INC/DEC forms here, never a REX prefix.
-    if special && byte & 0xf0 == 0x40 {
-        if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
-            return Ok(None);
+    if special {
+        // 40..4f are the one-byte INC/DEC forms here, never a REX prefix.
+        if byte & 0xf0 == 0x40 {
+            if modifiers & (LOCK | HINT_F2 | HINT_F3) != 0 {
+                return Ok(None);
+            }
+            return Ok(Some((
+                Head {
+                    code: INC_DEC[usize::from(byte & 8 != 0)][usize::from(wide)],
+                    len: at as u8 + 1,
+                    offset: at as u8,
+                    flow: INC_DEC_FLOW,
+                    layout: Layout::Embedded,
+                    modifiers,
+                    _abi: 0,
+                },
+                0,
+            )));
         }
-        return Ok(Some((
-            Head {
-                code: INC_DEC[usize::from(byte & 8 != 0)][usize::from(wide)],
-                len: at as u8 + 1,
-                offset: at as u8,
-                flow: INC_DEC_FLOW,
-                layout: Layout::Embedded,
-                modifiers,
-                _abi: 0,
-            },
-            0,
-        )));
+        // Bare unprefixed NOP has implicit 32-bit width in both modes and
+        // no operands; return it directly without reading CACHE or WIDTHS.
+        // Prefixed copies omit this check at compile time.
+        if UNPREFIXED && byte == 0x90 {
+            return Ok(Some((
+                Head {
+                    code: BARE_NOP_CODE,
+                    len: 1,
+                    offset: 0,
+                    flow: Flow::Next,
+                    layout: Layout::Empty,
+                    modifiers: 0,
+                    _abi: 0,
+                },
+                0,
+            )));
+        }
     }
     // The cache index of the first entry, which is the opcode's own but
-    // for 82.
+    // for 82 and prefixed bare 90.
     let mut first = usize::from(byte);
     let raw = match byte {
         _ if !special => usize::from(byte),
@@ -401,6 +432,21 @@ fn address_end<const FULL: bool>(
     modifiers: u64,
 ) -> Result<usize> {
     let addr16 = (p.mode == 16) ^ (modifiers & ADDR_OVERRIDE != 0);
+    if FULL {
+        if addr16 {
+            return Ok(end + usize::from(ADDRESS16[usize::from(mr)]));
+        }
+        // In a complete window, a SIB adds bytes beyond ADDRESS[mr] only
+        // for mod 00 with base 5 (no base, disp32).
+        let mut next = end + usize::from(ADDRESS[usize::from(mr)]);
+        if mr & 0xc7 == 4 {
+            core::hint::cold_path();
+            if w.at(end + 1) & 7 == 5 {
+                next += 4;
+            }
+        }
+        return Ok(next);
+    }
     Ok(address_extent(w, end, mr, addr16)?.0)
 }
 
@@ -821,4 +867,64 @@ fn x87_heads_match_the_general_reader() {
         }
     }
     assert!(found.iter().all(|&n| n > 20_000), "{found:?}");
+}
+
+// Bare NOP with every single prefix and complete-window 16/32-bit ModRM+SIB
+// lengths match the general reader and `address_extent`.
+#[cfg(test)]
+#[test]
+fn legacy_bare_nop_and_address_end_match_general_reader() {
+    let prefixes: [&[u8]; 10] = [
+        &[],
+        &[0x66],
+        &[0x67],
+        &[0x2e],
+        &[0x3e],
+        &[0x64],
+        &[0xf0],
+        &[0xf2],
+        &[0xf3],
+        &[0x66, 0x2e],
+    ];
+    for mode in [16, 32] {
+        let p = Profile { mode, ..DEFAULT };
+        let d = CompactDecoder::new(p).unwrap();
+        for prefix in prefixes {
+            let mut buf = [0x90u8; 16];
+            buf[..prefix.len()].copy_from_slice(prefix);
+            let mut slot = None;
+            let general = decode_inner(p, &buf, 0x1000, true, &mut slot).map(|(i, _)| *i);
+            let want = general.and_then(|i| Inst::from_instruction(&i));
+            assert_eq!(
+                d.decode_inst(&buf, 0x1000, true),
+                want,
+                "{mode} {prefix:02x?}"
+            );
+            let (mut at, mut ip) = (0, 0x1000);
+            assert_eq!(
+                d.decode_inst_next(&buf, &mut at, &mut ip, true),
+                want,
+                "{mode} {prefix:02x?}"
+            );
+            assert_eq!(
+                d.summary_at(&buf, 0x1000, 0, true),
+                general.map(|i| Summary::from_instruction(&i, 0)),
+                "{mode} {prefix:02x?}"
+            );
+        }
+        // Every ModRM byte with every SIB base (0..8) in both address sizes.
+        for addr_override in [false, true] {
+            let modifiers = if addr_override { ADDR_OVERRIDE } else { 0 };
+            for mr in 0..=255u8 {
+                for sib in [0x00u8, 0x04, 0x05, 0x24, 0x25, 0x45, 0xc5, 0xfd] {
+                    let w = [0x8b, mr, sib, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    let full = address_end(&p, Window::full(&w, true), 1, mr, modifiers).unwrap();
+                    let short =
+                        address_end(&p, Window::short(&mut [0; 16], &w, true), 1, mr, modifiers)
+                            .unwrap();
+                    assert_eq!(full, short, "{mode} {addr_override} {mr:02x} {sib:02x}");
+                }
+            }
+        }
+    }
 }
