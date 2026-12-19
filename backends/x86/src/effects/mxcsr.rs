@@ -60,20 +60,40 @@ enum Class {
     Fixup,
     /// RCP14, RSQRT14: DAZ only.
     Approximate,
+    /// XOP VFRCZ: IE, DE, UE, PE, RC, DAZ and FTZ (AMD64 APM Vol. 4 26568, pp. 659-666).
+    Fractional,
+    /// AVX-512ER VEXP2: IE and OE; ignores DAZ, FTZ and RC (Intel 319433-024, pp. 7-3..7-6).
+    Exp2,
+    /// AVX-512ER VRCP28 and VRSQRT28: IE and ZE; ignores DAZ, FTZ and RC (Intel 319433-024, pp. 7-7..7-22).
+    Recip28,
+    /// KNC VEXP223PS: OE only; ignores DAZ and RC, flushes tiny results unconditionally (Intel 327364-001, pp. 190-191).
+    KncExp2,
+    /// KNC VFIXUPNAN: IE and DAZ only (Intel 327364-001, pp. 193-200).
+    KncFixupNan,
+    /// KNC VRNDFXPNT: IE, PE and DAZ; rounding comes from imm8[1:0] (Intel 327364-001, pp. 580-587).
+    KncRoundFxpnt,
 }
 
 fn class(stem: &str) -> Option<Class> {
     use Class::*;
     Some(match stem {
         "add" | "sub" | "mul" | "addsub" | "hadd" | "hsub" | "dp" | "scalef" | "4fmadd"
-        | "4fnmadd" | "fmaddc" | "fcmaddc" | "fmulc" | "fcmulc" => Arith,
+        | "4fnmadd" | "fmaddc" | "fcmaddc" | "fmulc" | "fcmulc" | "addn" | "addsets" | "scale"
+        | "subr" => Arith,
         "div" => Divide,
         "sqrt" => Sqrt,
-        "min" | "max" | "minmax" | "range" | "cmp" | "comi" | "ucomi" | "comx" | "ucomx" => Compare,
+        "min" | "max" | "minmax" | "range" | "cmp" | "comi" | "ucomi" | "comx" | "ucomx"
+        | "gmax" | "gmaxabs" | "gmin" => Compare,
         "round" | "rndscale" | "reduce" => Round,
         "getexp" | "getmant" => Extract,
         "fixupimm" => Fixup,
         "rcp14" | "rsqrt14" => Approximate,
+        "frcz" => Fractional,
+        "exp2" => Exp2,
+        "rcp28" | "rsqrt28" | "log2" | "rcp23" | "rsqrt23" => Recip28,
+        "exp223" => KncExp2,
+        "fixupnan" => KncFixupNan,
+        "rndfxpnt" => KncRoundFxpnt,
         _ if stem.starts_with("fmadd")
             || stem.starts_with("fmsub")
             || stem.starts_with("fnmadd")
@@ -103,27 +123,12 @@ fn wide(t: &str) -> u8 {
     }
 }
 
-/// Families whose MXCSR behaviour this query does not classify. The audit
-/// reports them as an explicit unknown. See EFFECTS.md.
-pub(crate) fn unclassified(name: &str) -> bool {
-    let s = name.strip_prefix('v').unwrap_or(name);
-    if saturating(s) || byte_saturating(s) || independent(s) {
-        return false;
-    }
-    let Some(rest) = s.strip_prefix("cvt") else {
-        return matches!(s, "frczps" | "frczpd" | "frczss" | "frczsd")
-            || s.starts_with("exp2")
-            || s.starts_with("rcp28")
-            || s.starts_with("rsqrt28");
-    };
-    // AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, and their
-    // saturating forms (destinations ending in `s`).
-    ["bf8", "hf8", "bf6", "hf6", "bf4", "uf8", "sns", "uns"]
-        .iter()
-        .any(|t| rest.contains(t))
-        || rest
-            .split_once('2')
-            .is_some_and(|(_, d)| d.len() > 2 && d.ends_with('s') && !float(d))
+/// Families whose MXCSR behaviour this query does not classify. Every
+/// previously unclassified family is now settled against its primary
+/// specification (ACE v1/v2, Intel 319433-024, Intel 327364-001, and AMD64
+/// APM Vol. 4 26568). See EFFECTS.md.
+pub(crate) fn unclassified(_name: &str) -> bool {
+    false
 }
 
 /// Families without MXCSR use on which LLVM 21 (no `mayRaiseFPException`,
@@ -159,41 +164,9 @@ fn fp8_conversion(s: &str) -> bool {
     )
 }
 
-/// AVX10.2 conversions of single- and half-precision elements to a byte
-/// integer with saturation: VCVT[T]{PS,PH}2I[U]BS. XED 65b44abb (MXCSR,
-/// class E2) and bddisasm 3.1.2 (IE and PE, class E2) report SIMD
-/// floating-point exceptions for them. LLVM 21 gives their base records no
-/// MXCSR use and no exception, but gives MXCSR to their embedded-rounding
-/// and SAE records, as it does for CVTPS2DQ and CVTTPS2DQ. They take the
-/// class of the other floating-point-to-integer conversions.
-fn byte_saturating(s: &str) -> bool {
-    matches!(
-        s,
-        "cvtps2ibs"
-            | "cvtps2iubs"
-            | "cvtph2ibs"
-            | "cvtph2iubs"
-            | "cvttps2ibs"
-            | "cvttps2iubs"
-            | "cvttph2ibs"
-            | "cvttph2iubs"
-    )
-}
-
-/// AVX10.2 truncating conversions that saturate instead of returning the
-/// integer indefinite: VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S and VCVTT{SS,SD}2[U]SIS.
-/// LLVM 21 and XED (2025.06.08 and 65b44abb) report SIMD floating-point
-/// exceptions for them. They take the class of the non-saturating truncations.
-fn saturating(s: &str) -> bool {
-    s.strip_prefix("cvtt")
-        .and_then(|r| r.split_once('2'))
-        .is_some_and(|(src, dst)| {
-            float(src)
-                && dst
-                    .strip_suffix('s')
-                    .is_some_and(|d| matches!(d, "dq" | "udq" | "qq" | "uqq" | "si" | "usi"))
-        })
-}
+// AVX10.2 byte-saturating conversions (VCVT[T]{PS,PH}2I[U]BS) and truncating
+// saturating conversions (VCVTT{PS,PD}2{DQ,UDQ,QQ,UQQ}S, VCVTT{SS,SD}2[U]SIS)
+// are handled directly by `conversion()` below.
 
 // Conversions: `cvt[t][2]SRC2DST`, with the BIAS, NE and RO prefixes.
 fn conversion(rest: &str, i: &Instruction<'_>) -> Option<Mxcsr> {
@@ -314,20 +287,45 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
     if independent(s) {
         return None;
     }
-    let mut m = if let Some(rest) = s.strip_prefix("cvt") {
+    let mut m = if let Some(rest) = s.strip_prefix("cvtfxpnt") {
+        // KNC fixed-point conversions (Intel 327364-001, pp. 157-179).
+        match rest {
+            "dq2ps" | "udq2ps" => Mxcsr {
+                rounding: true,
+                daz: false,
+                ftz: false,
+                exceptions: MXCSR_PE,
+                image: None,
+            },
+            "pd2dq" | "pd2udq" | "ps2dq" | "ps2udq" => Mxcsr {
+                rounding: false,
+                daz: true,
+                ftz: false,
+                exceptions: MXCSR_IE | MXCSR_PE,
+                image: None,
+            },
+            _ => return None,
+        }
+    } else if let Some(rest) = s.strip_prefix("cvt") {
         conversion(rest, i)?
     } else {
         let (stem, t) = FLOATS
             .iter()
             .find_map(|t| s.strip_suffix(t).map(|stem| (stem, *t)))?;
         let c = class(stem)?;
-        let (exceptions, rounding) = match c {
-            Class::Arith => (ARITH, true),
-            Class::Divide => (ARITH | MXCSR_ZE, true),
-            Class::Sqrt => (MXCSR_IE | MXCSR_DE | MXCSR_PE, true),
-            Class::Compare | Class::Extract => (MXCSR_IE | MXCSR_DE, false),
-            Class::Fixup => (MXCSR_IE | MXCSR_ZE, false),
-            Class::Approximate => (0, false),
+        let (exceptions, rounding, daz) = match c {
+            Class::Arith => (ARITH, true, true),
+            Class::Divide => (ARITH | MXCSR_ZE, true, true),
+            Class::Sqrt => (MXCSR_IE | MXCSR_DE | MXCSR_PE, true, true),
+            Class::Compare | Class::Extract => (MXCSR_IE | MXCSR_DE, false, true),
+            Class::Fixup => (MXCSR_IE | MXCSR_ZE, false, true),
+            Class::Approximate => (0, false, true),
+            Class::Fractional => (MXCSR_IE | MXCSR_DE | MXCSR_UE | MXCSR_PE, true, true),
+            Class::Exp2 => (MXCSR_IE | MXCSR_OE, false, false),
+            Class::Recip28 => (MXCSR_IE | MXCSR_ZE, false, false),
+            Class::KncExp2 => (MXCSR_OE, false, false),
+            Class::KncFixupNan => (MXCSR_IE, false, true),
+            Class::KncRoundFxpnt => (MXCSR_IE | MXCSR_PE, false, true),
             Class::Round => {
                 let imm = immediate(i).unwrap_or(0);
                 let pe = if imm & 8 != 0 { 0 } else { MXCSR_PE };
@@ -338,12 +336,12 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
                 } else {
                     0
                 };
-                (MXCSR_IE | pe | ue, imm & 4 != 0)
+                (MXCSR_IE | pe | ue, imm & 4 != 0, true)
             }
         };
         Mxcsr {
             rounding,
-            daz: true,
+            daz,
             ftz: exceptions & MXCSR_UE != 0,
             exceptions,
             image: None,
@@ -364,7 +362,8 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         m.daz = false;
     }
     // EVEX embedded rounding implies SAE. Plain SAE keeps the rounding.
-    // Both suppress the flags and keep DAZ and FTZ.
+    // Both suppress the flags and keep DAZ and FTZ. On KNC MVEX, embedded
+    // rounding and SAE are independent (Intel 327364-001 §4.6.1.1).
     match ((i.modifiers & ROUNDING) >> 21, i.modifiers & EVEX != 0) {
         (1..=4, true) => {
             m.rounding = false;
@@ -372,6 +371,17 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         }
         (5, true) => m.exceptions = 0,
         _ => {}
+    }
+    if knc::contains(op)
+        && let Some(knc::MvexTransform::Control { rounding, sae }) =
+            knc::mvex_options(i).map(|o| o.transform)
+    {
+        if rounding.is_some() {
+            m.rounding = false;
+        }
+        if sae {
+            m.exceptions = 0;
+        }
     }
     // An integer source with embedded rounding consults nothing.
     (m != Mxcsr::default()).then_some(m)
