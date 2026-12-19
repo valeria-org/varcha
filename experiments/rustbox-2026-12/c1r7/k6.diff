@@ -1,0 +1,178 @@
+diff --git a/backends/x86/src/read/compact.rs b/backends/x86/src/read/compact.rs
+index 986cf94..fc3b141 100644
+--- a/backends/x86/src/read/compact.rs
++++ b/backends/x86/src/read/compact.rs
+@@ -181,8 +181,12 @@ impl CompactDecoder {
+                         return Ok((h.fill(w.bytes(), ip), h.len()));
+                     }
+                 }
+-            } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
+-                return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
++            } else if let Some(found) = if p.mode == 32 {
++                legacy_inst::<32>(p, w, ip)?
++            } else {
++                legacy_inst::<16>(p, w, ip)?
++            } {
++                return Ok(found);
+             }
+         }
+         let inst = self.other_inst(bytes, ip, final_input)?;
+@@ -631,6 +635,22 @@ impl Brief {
+     }
+ }
+ 
++/// The plain 16- or 32-bit record of `decode_inst_len` with the mode
++/// `MODE` restated as a constant, so that a caller whose mode is known only
++/// at run time gets one copy of the legacy reader per mode, as a loop over
++/// one mode does.
++#[inline(always)]
++fn legacy_inst<const MODE: u32>(
++    p: &Profile,
++    w: Window<'_, true>,
++    ip: u64,
++) -> Result<Option<(Inst, usize)>> {
++    debug_assert_eq!(p.mode, MODE);
++    let p = &Profile { mode: MODE, ..*p };
++    Ok(index::legacy::recognize_merged(p, w)?
++        .map(|(h, mr)| (h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len))))
++}
++
+ impl Head {
+     #[inline]
+     fn summary(&self, profile: &Profile, ip: u64, position: usize) -> Summary {
+diff --git a/benchmarks/inst/src/bin/shapes.rs b/benchmarks/inst/src/bin/shapes.rs
+index 0271923..8d97037 100644
+--- a/benchmarks/inst/src/bin/shapes.rs
++++ b/benchmarks/inst/src/bin/shapes.rs
+@@ -87,6 +87,20 @@ fn summary_in(bytes: &[u8], bits: u32) -> u64 {
+     sum
+ }
+ 
++// The facade record cursor, `CompactStream::try_record`, in one loop for
++// every mode as in the main benchmark's `stream` job.
++#[inline(never)]
++fn stream(bytes: &[u8], bits: u32) -> u64 {
++    let d = x86::CompactDecoder::new(Profile { mode: bits, ..x86::DEFAULT }).unwrap();
++    let mut st = varcha::CompactStream::with_ip(&d, bytes, ip(bits));
++    let mut sum = 0u64;
++    while let Some(v) = st.try_record().unwrap() {
++        sum = sum.wrapping_add(st.position() as u64 ^ u64::from(v.code()));
++        black_box(&v);
++    }
++    sum
++}
++
+ #[inline(never)]
+ fn iced(bytes: &[u8], bits: u32) -> u64 {
+     let mut d = iced::Decoder::with_ip(bits, bytes, ip(bits), iced::DecoderOptions::NONE);
+@@ -157,7 +171,8 @@ fn main() {
+                 "inst-next" => inst_next,
+                 "summary" => summary,
+                 "iced" => iced,
+-                _ => panic!("SHAPES_COUNT: inst-next, summary or iced"),
++                "stream" => stream,
++                _ => panic!("SHAPES_COUNT: inst-next, summary, stream or iced"),
+             };
+             let mut acc = 0u64;
+             for _ in 0..passes {
+diff --git a/crates/disasm/src/compact.rs b/crates/disasm/src/compact.rs
+index 6794a98..a4e9fe4 100644
+--- a/crates/disasm/src/compact.rs
++++ b/crates/disasm/src/compact.rs
+@@ -54,6 +54,8 @@ pub struct CompactStream<'a, D: CompactReader> {
+     rest: &'a [u8],
+     at: Checkpoint,
+     failed: bool,
++    /// The decoder profile's address mask, chosen once for the stream.
++    ip_mask: u64,
+ }
+ 
+ impl<'a, D: CompactReader> CompactStream<'a, D> {
+@@ -82,6 +84,7 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
+             rest: bytes,
+             at,
+             failed: false,
++            ip_mask: crate::ip_mask(decoder.profile()),
+         }
+     }
+ 
+@@ -203,9 +206,7 @@ impl<'a, D: CompactReader + RecordReader> CompactStream<'a, D> {
+             return Ok(None);
+         }
+         let (record, len, advance, state) = self.decoder.record_at(self.rest, self.at, true)?;
+-        let profile = <D as CompactReader>::profile(self.decoder);
+-        self.at = self.at.after(profile, self.rest, len, advance, state)?;
+-        self.rest = &self.rest[len..];
++        (self.at, self.rest) = self.at.after_masked(self.ip_mask, self.rest, len, advance, state)?;
+         Ok(Some(record))
+     }
+ }
+diff --git a/crates/disasm/src/lib.rs b/crates/disasm/src/lib.rs
+index ac3d922..8c3549d 100644
+--- a/crates/disasm/src/lib.rs
++++ b/crates/disasm/src/lib.rs
+@@ -455,7 +455,41 @@ impl core::fmt::Display for Fault {
+ }
+ impl core::error::Error for Fault {}
+ 
++/// The mask `Profile::next_ip` applies to the wrapped sum of an address
++/// and an advance under `p`, so that a stream can choose it once rather
++/// than test the target and mode for every instruction.
++#[inline]
++fn ip_mask(p: Profile) -> u64 {
++    p.next_ip(u64::MAX, 0)
++}
++
+ impl Checkpoint {
++    /// `after` with the address mask of the profile, as `ip_mask` gives
++    /// it, and the input after the instruction. The errors are those of
++    /// `after`.
++    #[inline(always)]
++    fn after_masked<'a>(
++        self,
++        mask: u64,
++        bytes: &'a [u8],
++        len: usize,
++        advance: u64,
++        state: State,
++    ) -> Result<(Self, &'a [u8])> {
++        if len == 0 {
++            return Err(Error::Invalid);
++        }
++        let Some(rest) = bytes.get(len..) else {
++            return Err(Error::Invalid);
++        };
++        let at = Self {
++            position: self.position.checked_add(len).ok_or(Error::Overflow)?,
++            ip: self.ip.wrapping_add(advance) & mask,
++            state,
++        };
++        Ok((at, rest))
++    }
++
+     #[inline]
+     fn after(
+         self,
+diff --git a/crates/disasm/src/records.rs b/crates/disasm/src/records.rs
+index 75579f2..533ca72 100644
+--- a/crates/disasm/src/records.rs
++++ b/crates/disasm/src/records.rs
+@@ -41,14 +41,15 @@ pub fn visit_records<D: RecordReader>(
+     if limit != 0 && bytes.is_empty() && !final_input {
+         return Err(Error::NeedMore(1));
+     }
+-    let profile = decoder.profile();
++    // The address mask once, rather than the target and mode per record.
++    let mask = crate::ip_mask(decoder.profile());
+     let mut count = 0;
+     while count < limit && !bytes.is_empty() {
+         let (record, len, advance, state) = decoder.record_at(bytes, *cursor, final_input)?;
+-        let after = cursor.after(profile, bytes, len, advance, state)?;
++        let (after, rest) = cursor.after_masked(mask, bytes, len, advance, state)?;
+         accept(*cursor, record)?;
+         *cursor = after;
+-        bytes = &bytes[len..];
++        bytes = rest;
+         count += 1;
+     }
+     Ok(count)

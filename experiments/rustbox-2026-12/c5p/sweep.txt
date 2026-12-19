@@ -1,0 +1,2 @@
+1073741824 cases with mask 1e000000 value 04000000, 0 differences
+536870912 cases with mask 9e000000 value 80000000, 0 differences

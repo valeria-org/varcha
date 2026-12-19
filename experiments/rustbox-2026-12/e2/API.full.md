@@ -1,0 +1,155 @@
+# Public API map and freeze plan
+
+This page tracks gate E1 in the [release ledger](STATUS.md). It records the shape of the Rust API, the decisions already taken, and the changes required before the 0.1 interface can be frozen. The [backend contract](CONTRACT.md) governs backend behaviour. The [binding guide](bindings/README.md) covers C, C++17 and Python.
+
+## Layers
+
+| Layer | Crate | Contents |
+|---|---|---|
+| Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, the generic `Instruction` and the printing contract |
+| Backends | `varcha-x86`, `varcha-arm` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
+| Layout | `varcha-layout` | Statements, labels, mappings and block layout shared by both families |
+| Facade | `varcha` | Feature selection, runtime dispatch, streams, cursors, snapshots, layout and relocation |
+| C ABI | `varcha-c` | The only crate allowed to use `unsafe` |
+
+## Instruction representations
+
+| Representation | Size on x64 | Owns its data | Operands | Effects | Use |
+|---|---:|---|---|---|---|
+| `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86::analyze_inst`, `x86::usage_inst` and the facade's `x86_effects` | Default x86 record. Store, edit and stream it. |
+| `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
+| `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word | Included in `to_instruction` | Default A64 record. Store, edit and stream it. |
+| `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word | Through `expand` | Scanning |
+| `Instruction` | 304 bytes | Borrows its source bytes | Expanded | Stored in the record | Interchange for encoding, formatting and layout |
+
+The packed record has no profile and no source bytes. Its mode is stored in two bits and its mnemonic is rebuilt from the form ID on request. Converting to `Instruction` and back is lossless, which the equality check verifies over 24.6 million decodes.
+
+## Streams
+
+| API | Yields | Dispatch |
+|---|---|---|
+| `Decoder`, `visit`, `step` | `Decoded` wrapping `Instruction` | Function pointer chosen once |
+| `CompactStream`, `visit_compact` | Compact views | Monomorphized per reader |
+| `visit_records` with `RecordReader` | Packed records | Monomorphized per reader |
+| `visit_summaries` | `Summary` | Compact reader when available |
+| `NativeDecoder` | `NativeView` enum | Once per chunk |
+
+All stream functions share one cursor contract. The first byte of the input corresponds to `cursor.position`. A failure leaves the cursor on the first unaccepted instruction, and `NeedMore` reports the bytes still required.
+
+## Decisions taken
+
+1. **Per-target packed records.** Records live in the backend crates and stay target-specific. Shared code reaches them through `RecordReader`. A union record sized for every target is not used.
+2. **Derived data on request.** The packed record computes its mnemonic, effects and expanded form when asked.
+3. **Lossless conversion.** Packing refuses any instruction it cannot reproduce exactly, with `Error::Operand`.
+4. **Opaque C records.** The C ABI treats `va_x86_inst` as opaque 48 bytes and reads it through accessors, so the packing can change without breaking C callers.
+5. **`Instruction` stays complete.** The generic record keeps its eager effects. It is the interchange form for encoding, formatting and layout, and the full answer for callers who want everything. Code that streams many instructions should read records (`x86::Inst`, `arm::Inst`, `NativeRecord`) and ask for effects only where it needs them.
+
+## Required before freezing
+
+| Item | Status |
+|---|---|
+| `arm::Inst`, an owned A64 record holding the instruction word, form ID and modifiers, with a `RecordReader` implementation and C, C++ and Python access | Done. Across all 12 presets and 3,000,000 random words, 14,513,460 records matched their compact views and 21,486,540 errors matched. |
+| Eager effects in the generic `Instruction` | Decided on 14 December: kept. `Instruction` stays the complete expanded form, effects included. Fast paths use the owned records, which compute effects on request, so removing the field would break about 186 call sites and the C record without speeding up any measured path. Internal consumers that never read effects skip them: x86 relocation decodes through `x86::Inst` and expands without effects, which took relocation decoding from about 78 to 45 ns per instruction. |
+| `NativeRecord`, a runtime-dispatched owned record over both families | Done. `NativeDecoder` implements `RecordReader`. |
+| A cursor-owning record stream, so the next read does not wait on the record's length field | Done. `x86::CompactDecoder::decode_inst_next` and `CompactStream::try_record`. The facade's `record_at` takes the length from the cursor. |
+| Rustdoc on every public item, with `#![warn(missing_docs)]` enforced in the facade and both backends | Done on 14 December. Every public item of `varcha-core`, `varcha-layout`, `varcha`, `varcha-x86` and `varcha-arm` has rustdoc, and all five crates set `#![warn(missing_docs)]`, so `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps` fail on an undocumented item. The first count found 640 items in `varcha-x86`, 353 in `varcha-arm`, 69 in `varcha` and 56 in `varcha-layout`. When the last pass began, the facade, layout and 241 of the x86 items had been documented, and the lint reported 399 in `varcha-x86` and 353 in `varcha-arm` with `--all-features`, which reaches every item. The last pass documented all 752 from the code and the backend pages. It changed only doc comments, apart from splitting five one-line struct variants so that their fields can carry docs. Links that named a feature-gated item from ungated docs are now plain text, so the docs also build with `-D warnings` for each backend feature on its own and for the facade with one target or none. A first pass found no public item that nothing outside its crate uses, so nothing was made private. Runnable crate examples cover decoding, formatting, editing and encoding, record streams, relocation and the assembler in each crate. |
+| Review names across the stream APIs and remove redundant entry points | Reviewed on 14 December, names kept. Free visitors are named by what they deliver: `visit` for complete instructions, then `visit_summaries`, `visit_compact` and `visit_records`. Streams use the same nouns: `Decoder` and `CompactStream` offer `try_decode`, `try_summary`, `try_record` and `try_snapshot` where they apply. `NativeDecoder::visit` dispatches on the target at run time, while `visit_compact` takes a decoder type chosen at compile time, so neither duplicates the other. |
+| Decide whether the inactive `wip-*` match arms in shared files stay | Decided on 14 December: they stay. The 378 arms name no Cargo feature, so they compile to nothing in every configuration, including `--all-features`. `unexpected_cfgs` lists their names, so a misspelt `cfg` still warns. They add no public item: `Target` omits IDs 3–9. Removing them would edit most shared layout files without changing any build. |
+| Review the names the rustdoc pass flagged, before the freeze | Decided on 14 December under the user's free hand. The proposal was accepted as recommended: 15 rows renamed or changed names, D2 added three methods, D10 made two methods `const` and 7 names were kept with their reasons. Group G was reviewed by the same rule: `FpcrRead::None` became `Never`, and the other items, including the prelude-shadowing variants of G7, keep their names. A4 and F2 rename C names, so the C ABI is now 6. See the [naming decisions](#naming-decisions-14-december-2026). |
+| A semver and form-ID stability policy | Done. See [Stability](#stability) below. Each backend's `tests/form_identity.rs` enforces the form-ID locks. |
+
+<a id="naming-proposal-awaiting-approval"></a>
+
+## Naming decisions, 14 December 2026
+
+The rustdoc pass flagged these names and a proposal was drafted on 14 December. Claude took the decisions the same day under the user's free hand ([STATUS.md](STATUS.md#decided-on-14-december-2026)): the proposal is accepted as recommended, D2 and D10 land with the renames, and group G was reviewed by one rule. A name that shadows a prelude item, or that collides with a crate-root item under a glob import that the docs or tests use, changes before the freeze. A name that its module qualifies stays.
+
+**What changed.** Fifteen rows renamed or changed names: A1, A4, B1, C3, D1, D4, D5, D7, D8, E1, E2, E3, F1, F2 and F3. D2 added methods, D10 made two methods `const`, and G4 renamed one variant. Seven rows kept their names: A2, A3, C1, C2, D3, D6 and D9. Each group landed as one mechanical commit that builds and passes the tests.
+
+**What stayed fixed.** No rename changed a form ID, a `FORMS.psv` row, a mnemonic, a profile bit position or a record layout, and formatted text is unchanged. `Debug` output shows the new field names, so the [A64 oracle](benchmarks/arm/c5/src/bin/oracle.rs), which hashes `Debug` text of the expanded `Instruction`, gets a new digest: SHA-256 `81e58656…` over 5,910,594 cases. Reading `extensions_1` back as `extensions_hi` reproduces the previous digest `3630bebc…` with no differences. The [SDK feature ledger](consumers/examples/profile-bits.csv) follows the decisions in three cells. It labels its columns with the profile words, so `x86.extensions_hi` and `a64.extensions_hi` became `x86.extensions_1` and `a64.extensions_1`, and bit 10 of `a64.options` is named `sha256` (E1). Every bit keeps its position.
+
+**ABI 6.** A4 and F2 rename C fields and a C function, so `VA_ABI_VERSION` is 6 and the C++ header and the Python package follow. The header still declares 302 functions and 119 records with 919 fields, checked against the Rust definitions and the compiler layouts. Nothing was published under ABI 5 with these names, so the change costs nothing outside this repository.
+
+**How the renames were applied.** Distinct names were replaced as whole words and checked by building. Names that other items share, such as the flag masks `C` to `N` and the `name()` and `feature()` accessors, were kept for one build as `#[deprecated]` aliases, and every use the compiler reported was rewritten. Renamed fields were followed through the compiler's field errors. The Cargo workspace, the benchmark workspaces and the fuzzer were rebuilt this way. The dormant `wip-*` code compiles in no configuration, so it was renamed by text and is unchecked. The paired revision harnesses in `benchmarks/comparison` keep the old names on the archived side, which builds a tree from before the rename.
+
+### A. Shared types in `varcha-core`
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| A1 | Renamed | `Instruction::rflags()` → `Instruction::effects()`. It returns the whole `Effects` record on every target. |
+| A2 | Kept | `Effects` keeps `read` and `written` (flag masks, `u32`) beside `reads` and `writes` (operand slots, `u8`). The types differ, so most mix-ups fail to compile, and each field's rustdoc states its unit. A rename would be the largest change in this list and would rename C and Python fields too. |
+| A3 | Kept | `State { a, b }`. The words are target-defined: the dormant A32/T32 code keeps the IT and VPT states in them and the dormant MIPS code a delay slot. A descriptive name would fit one target only. |
+| A4 | Renamed | `Profile::extensions_hi` and `with_extensions_hi` → `extensions_1` and `with_extensions_1`; x86 `DEFAULT_EXTENSIONS_HI` → `DEFAULT_EXTENSIONS_1`, `EXTENSION_HI_MASK` → `EXTENSION_1_MASK` and `Processor::extensions_hi` → `extensions_1`; `arm::EXTENSIONS_HI` → `EXTENSIONS_1`; `profile_extensions_hi` → `profile_extensions_1`. C `va_profile.extensions_hi` → `extensions_1` and `va_extension_hi_at` → `va_extension_1_at`, C++ `extension_hi_bit` → `extension_1_bit`, Python `profile_extensions_hi` and `Profile.extensions_hi` → `_1`. The words now read `extensions`, `extensions_1`, `extensions_2`. |
+
+### B. Facade
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| B1 | Renamed | `varcha::Display(&i, syntax)` → `varcha::InstructionText(&i, syntax)`. Under `use varcha::*` the old name hid the `core::fmt::Display` trait. |
+
+### C. x86 profile and feature names
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| C1 | Kept | `SHA` and `SM3` in `Profile::options`, `SHA512` and `SM4` in `Profile::extensions`. The options word is full, and moving bits would change raw profile words that C callers and `PROCESSORS.md` use. Each constant's rustdoc names its word. An `x86::ext` module like `arm::ext` is left for 0.2. |
+| C2 | Kept | `CLFSH` beside `CLFLUSHOPT`. Profile constants follow CPUID flag names, and CLFSH is CPUID.01H:EDX[19]. |
+| C3 | Renamed | `CpuProfile` → `CpuModel`, the measured processor model for flag refinements. C `va_x86_cpu` and Python `X86CPU` keep their names. |
+
+### D. x86 registers and selector types
+
+The typed selector enums are Rust-only, so D3 to D8 change no binding.
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| D1 | Renamed | `Register::high_byte()` → `Register::is_high8()`, beside the constructor `high8` and the other `is_` tests. The C field `va_x86_register.high_byte` stays. |
+| D2 | Added | `Register::is_xmm()`, `is_ymm()` and `is_zmm()`. A test checks every class test against its constructor over all register IDs. |
+| D3 | Kept | `Simd3a::Pcmpestrm64` and `Pcmpestri64`. The W1 forms share the W0 mnemonic, and iced names them the same way. |
+| D4 | Renamed | `EvexCompare::{Eq8, Eq16, Eq32, Gt8, Gt16, Gt32}` → `Pcmpeqb`, `Pcmpeqw`, `Pcmpeqd`, `Pcmpgtb`, `Pcmpgtw`, `Pcmpgtd`, the mnemonic without its V. |
+| D5 | Renamed | `Packed`, `EvexMove` and `ScalarFp` variants spell the mnemonic as one word: `AddPs` → `Addps`, `MovDqa32` → `Movdqa32`, `AddSs` → `Addss` and so on, 44 variants. |
+| D6 | Kept | `D3NowOp::Pfrsqit1`. PFRSQIT1 is AMD's mnemonic, not a misspelling. |
+| D7 | Changed | The 16 `OpFlags` constants are `OpFlags` values instead of `u32`, `contains` takes an `OpFlags`, and `OpFlags` implements `BitOr`. The raw bits stay in `.0` and C `VA_X86_OP_*` is unchanged. |
+| D8 | Renamed | `cpuid::Test` → `cpuid::CpuidTest` and `cpuid::Register` → `cpuid::CpuidRegister`, the C names without their prefix. The variants `Eax` to `Edx` stay. |
+| D9 | Kept | `Exception`. It is the SDM's term for #UD and #GP, and no other public `Exception` exists. |
+| D10 | Changed | `VectorForm::opcode_map()` and `KncForm::opcode_map()` are `const fn`, with the helpers `forms::key` and `knc::map`. |
+
+### E. A64 names
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| E1 | Renamed | `SHA2` → `SHA256` and its discovery name `sha2` → `sha256`, after FEAT_SHA256 like the other option constants. Callers that look the bit up by name through `va_option_at`, C++ or Python use `sha256`. LLVM's `+sha2` attribute strings in the tests are LLVM's names and stay. |
+| E2 | Renamed | Root flag masks `C`, `V`, `Z`, `N` → `CF`, `VF`, `ZF`, `NF`, as x86 names its masks. A single capital letter in a pattern under `use varcha_arm::*` compared against the constant. `NZCV` keeps its name. |
+| E3 | Renamed | `system::FLAGS` → `system::NZCV`, the architectural register name. `system.rs` names the root mask `crate::NZCV`. |
+
+### F. Accessor conventions in both backends
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| F1 | Renamed | Each feature accessor is named after the profile word it is tested against and returns the bits that must all be set there. A64: `feature()` → `options()` on `atomic::Form`, `branch64::Form`, `crypto::Op`, `integer::Form`, `mte::Op`, `pauth::forms::Form` and `simd::mixed::Form`; `option()` → `options()` on `mops::Form` and `system::forms::Form`; `extension()` → `extensions()` on `load::Op`, `mops::Form`, `ordered::Form`, `simd::mixed::Form` and `system::forms::Form`. x86: `extension()` → `extensions()` on `D3NowOp` and `PadLockOp`, `extension()` → `extensions_1()` on `CyrixOp`, `HistoricalOp` and `MsrOp`, and `AceOp::extension_2()` → `extensions_2()`. `system::operation::Operation::option()`, the barrier option text, is unrelated and stays. The C mirrors followed in a second round within ABI 6: `va_arm_mops_form { option, extension }` → `{ options, extensions }` and `va_x86_padlock_info.extension` and `va_x86_d3now_info.extension` → `extensions`, with the Python records and the clients. |
+| F2 | Renamed | A64 fields holding `Profile::options` bits: `feature` → `options` in `atomic::Info`, `pauth::Info`, `simd::FpControls`, `simd::Saturation`, `simd::scalar::Status`, `sme::Info`, `sme::outer::Form`, `sve::Info` and `sve::fp::Description`; `streaming_feature` → `streaming_options` in `sve::Info` and `sve::fp::Description`; `FpControls::extension` → `extensions`. The C mirrors in 16 `va_arm_*` records and the Python records follow. |
+| F3 | Renamed | `name()` → `mnemonic()` where it returns an assembler mnemonic: 16 A64 types (`branch64::Form`, `crypto::Op`, `integer::Form`, `lsui::Form`, `mops::Form`, `mte::Op`, `ordered::Form`, `pauth::forms::Form`, `simd::mixed::Operation` and `Form`, `sme::array::Arithmetic`, `sme::tiles::Form`, `sme::transfer::Transfer`, `sve::predicated::Arithmetic`, `system::forms::Form`, `system::operation::Operation`) and 12 x86 types (`AceOp`, `AmxOp`, `CyrixOp`, `DescriptorOp`, `Fixed01`, `HistoricalOp`, `KeyLockerOp`, `MaskOp`, `MpxOp`, `MsrOp`, `StateOp`, `SystemOp`). `name()` stays for ledger names, `Generation::name`, `system::Register::name(read)` and `VectorMnemonic::name`. C records keep their `va_name name` fields. |
+
+### G. Names reviewed with the decisions
+
+| Row | Decision | Old → new, or the reason to keep |
+|---|---|---|
+| G1 | Kept | `arm::simd::Effects` and `arm::load::Effects` beside `varcha_core::Effects`. No doc or test globs `simd::*` or `load::*` together with `varcha_core::*` or `varcha::*`. The two load tests glob `varcha_arm::{load::*, *}`, and the backend root has no `Effects`. Everywhere else the module qualifies the name, as in `simd::Effects` and in `simd::scalar::Info`, which holds a `simd::Effects` and a `varcha_core::Effects`. |
+| G2 | Kept | The five `Shape` enums, the two `Arithmetic` enums and `Form` in many modules. Each is qualified by its module, and no doc or test globs two of those modules together. |
+| G3 | Kept | `simd::Op::from_code`, `sve::Op::from_code` and `sme::Op::from_code` stay unchecked `const` constructors beside the catalogs' checked `from_code`, which return `Option`. The return type differs, so a caller that expects a check gets a type error, not a silent accept. These `Op` values are identities that assembly validates together with the operands, feature gates and arrangement, and an invalid code is rejected there with an error. A checked form would have to decode and could not stay `const`. |
+| G4 | Renamed | `simd::scalar::FpcrRead::None` → `FpcrRead::Never`, beside `Conditional` and `Always`. "Never reads FPCR" says more than "none", and `sve::fpstatus` already imported it as `None as Never`. C `VA_ARM_FPCR_NONE` and Python `ArmFpcrRead.NONE` shadow nothing and stay. |
+| G5 | Kept | The three selector shapes in x86 (mnemonic enums such as `Simd38`, operation enums such as `Bf16::Add`, constant structs such as `Simd0f::MOVLPS`) and the `SatCvtDs` variants that drop `Cvtt`, as in `Ps2Dqs`. Each variant is qualified by its enum, which names the family, so nothing shadows or collides. Unifying the shapes is an API redesign rather than a rename and is left for 0.2. |
+| G6 | Kept | `BsrAccess::ReadGroups { a, b }` and `AceScale { a, b }`: A and B are the ACE specification's names for the two source matrices whose scale groups these select, and each field's rustdoc says so. `AceMxcsr { read, written }` keeps the names that `Effects` uses for the same meaning, bits read and bits that may be written, as A2 keeps them. |
+| G7 | Kept | The other variants that a glob of their enum's variants lets hide a prelude name: `Operand::None` and `Syntax::Default` in `varcha-core`, `None` in `arm::audit::Coverage`, `arm::mte::{Tags, Block, DataWrite}`, `arm::sme::Orientation`, `arm::sve::{Policy, Address, Extend}`, x86 `effects::audit::Coverage` and `MandatoryPrefix`, `Default` in x86 `MemorySize`, and `Copy` in `arm::mops::Operation`. Each is the natural spelling of its concept. A glob that hides `None`, `Default` or `Copy` makes a use of the prelude item fail to compile at that use, because the variant has another type or is not a trait, rather than silently binding or comparing as the single-letter constants of E2 did. Renaming `Operand::None` would touch most of the code base and its C and Python mirrors for no change in behaviour. Decided on 15 December, with the second ABI 6 round. |
+
+## Stability
+
+These rules apply from the 0.1.0 release.
+
+**Rust versions.** All crates share one version and follow Cargo's rules for 0.x releases. A 0.1.x release adds items and fixes bugs; anything that breaks a caller waits for 0.2. Exhaustive public enums gain variants only in a minor release: `Error`, `Operand`, `Flow`, `Syntax`, `Statement`, `BranchPolicy`, `Expansion`, `TokenKind`, `Role`, `ReferenceKind`, `Radix`, `x86::OpKind` and `x86::Condition`. `Target`, `NativeDecoder`, `NativeView` and `NativeRecord` are `#[non_exhaustive]` and can gain variants in a patch release, so a new backend does not break callers. The minimum supported Rust version is 1.97. Rust 1.88 fails to build the product crates, and 1.97.1 is the oldest installed toolchain that builds them.
+
+**Form IDs.** A published form ID keeps its meaning in every later release and is never reused. New forms take new IDs. Form IDs are built from encoding fields, not table positions, so adding a form cannot renumber others. [`backends/x86/FORMS.psv`](backends/x86/FORMS.psv) locks 17,417 x86 IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, each with the first dialect profile that has it and its mnemonic. [`backends/arm/FORMS.psv`](backends/arm/FORMS.psv) locks 7,648 A64 IDs, each with a representative word and its mnemonic. Rows may be appended and never changed or removed. `tests/form_identity.rs` in each backend resolves every row again. The x86 release-mode walk and the A64 effects ledger report forms that are not locked yet. Set `VARCHA_LOCK_APPEND` to append them. A form that becomes unavailable or reserved keeps its row.
+
+**Decoded results.** A 0.1.x release changes decoded lengths, form IDs, operands or availability only to correct them against the independent references, and lists each change with its evidence. Formatted text is checked by reassembly, but its exact spelling is not frozen. Formatting options select the stable conventions.
+
+**Records.** `x86::Inst`, `arm::Inst`, `Snapshot` and the C records `va_x86_inst` and `va_arm_inst` are in-memory values, not a storage format. Their layout, including the output of `arm::Inst::to_bits`, can change in any release. To keep an instruction, store its bytes, profile and address.
+
+**C, C++ and Python.** Callers check `va_version() == VA_ABI_VERSION` before using the library, so a header always pairs with the library it came with. The ABI version, now 6, increases whenever a function, record or enum value changes or disappears. A 0.1.x release only adds exports and keeps the version. [`tools/verify.py`](tools/verify.py) runs [`check_rust_abi.py`](tools/check_rust_abi.py), which compares the header with the Rust definitions. [`check_native_abi.py`](tools/check_native_abi.py) separately compares the layouts a C compiler gives the header with the library's. The C++ header and the Python package follow the C ABI version they load.

@@ -1,0 +1,35 @@
+diff --git a/backends/x86/src/read/compact/legacy.rs b/backends/x86/src/read/compact/legacy.rs
+index 373a88d..63a10ff 100644
+--- a/backends/x86/src/read/compact/legacy.rs
++++ b/backends/x86/src/read/compact/legacy.rs
+@@ -489,7 +489,7 @@ const X87_SHORT: u32 = 20;
+ const X87_AX: u32 = 1 << 24;
+ const X87_CODE: u32 = !(0x1ff << X87_LAYOUT);
+ const X87_LAYOUTS: [Layout; 4] = [Layout::Empty, Layout::Rm, Layout::RmReg, Layout::RegRm];
+-const X87_HEADS: &[u32; 2048] = &{
++static X87_HEADS: [u32; 2048] = {
+     use forms::Slot::{Empty, Fixed, Rm, Stack};
+     let mut table = [0; 2048];
+     let mut n = 0;
+diff --git a/backends/x86/src/read/compact/lengths.rs b/backends/x86/src/read/compact/lengths.rs
+index 4e0eedc..89a4925 100644
+--- a/backends/x86/src/read/compact/lengths.rs
++++ b/backends/x86/src/read/compact/lengths.rs
+@@ -75,7 +75,7 @@ const fn head(e: Entry, bytes: u8, wide: usize) -> u8 {
+ /// escapes, whose cache entries are misses, have the length of a ModRM
+ /// head where their group is valid for every ModRM.rm, as their heads
+ /// (`x87_record`) measure them, and WAIT its byte.
+-const HEADS: &[u8; 32768] = &{
++static HEADS: [u8; 32768] = {
+     let mut t = [0; 32768];
+     let mut raw = 0;
+     while raw < 512 {
+@@ -146,7 +146,7 @@ const HEADS: &[u8; 32768] = &{
+ /// bits of the next byte and ModRM, as `recognize` adds them: a SIB without
+ /// a base under mod 00 adds a disp32. The index is the two bytes after the
+ /// opcode, as they lie in a little-endian word, masked.
+-const ADDRESS_SIB: &[u8; 2048] = &{
++static ADDRESS_SIB: [u8; 2048] = {
+     let mut t = [0; 2048];
+     let mut i = 0;
+     while i < 2048 {

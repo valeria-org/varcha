@@ -1,0 +1,105 @@
+diff --git a/backends/x86/src/read/compact/index.rs b/backends/x86/src/read/compact/index.rs
+index f7eee3f..adb32d5 100644
+--- a/backends/x86/src/read/compact/index.rs
++++ b/backends/x86/src/read/compact/index.rs
+@@ -577,6 +577,37 @@ fn recognize_any<T, const FULL: bool>(
+     }
+ }
+ 
++/// The REX byte or zero, the opcode's position, the opcode as a `CACHE`
++/// index, and the ModRM and SIB candidates after it, of a head in the
++/// complete window `w`, after 66 for `OS`. The next instruction's start
++/// waits on these bytes, so they are chosen by the REX test between bytes
++/// at fixed positions, all in one word, rather than read at the position
++/// it gives.
++#[inline(always)]
++fn head_bytes<const OS: bool>(w: &[u8; 16]) -> Option<(u8, usize, usize, (u8, u8))> {
++    use core::hint::select_unpredictable as pick;
++    let os = usize::from(OS);
++    let Some(&bytes) = w[os..].first_chunk() else {
++        unreachable!()
++    };
++    let word = u64::from_le_bytes(bytes);
++    let is_rex = word & 0xf0 == 0x40;
++    let mut s = pick(is_rex, word >> 8, word);
++    let mut at = os + usize::from(is_rex);
++    let raw = if s & 0xff == 0x0f {
++        if OS {
++            return None;
++        }
++        at += 1;
++        s >>= 8;
++        0x100 | (s & 0xff) as usize
++    } else {
++        (s & 0xff) as usize
++    };
++    let rex = pick(is_rex, word as u8, 0);
++    Some((rex, at, raw, ((s >> 8) as u8, (s >> 16) as u8)))
++}
++
+ /// Long-mode plain recognition. `OS` states whether the head starts with
+ /// an operand-size override; without it, a leading 66 returns None.
+ #[inline(always)]
+@@ -590,22 +621,30 @@ fn recognize<T, const FULL: bool, const OS: bool>(
+         return Ok(None);
+     }
+     let os = OS;
+-    let mut at = usize::from(os);
+-    let b = if os { w.next(at)? } else { first };
+-    // The opcode's position follows the REX test itself, not the REX
+-    // value: the next instruction waits on this chain.
+-    let is_rex = b & 0xf0 == 0x40;
+-    let rex = if is_rex { b } else { 0 };
+-    at += usize::from(is_rex);
+-    let primary = w.next(at)?;
+-    let raw = if primary == 0x0f {
+-        if os {
+-            return Ok(None);
++    let (rex, at, raw, sib) = if FULL {
++        match head_bytes::<OS>(w.bytes()) {
++            Some(bytes) => bytes,
++            None => return Ok(None),
+         }
+-        at += 1;
+-        0x100 | usize::from(w.next(at)?)
+     } else {
+-        usize::from(primary)
++        let mut at = usize::from(os);
++        let b = if os { w.next(at)? } else { first };
++        // The opcode's position follows the REX test itself, not the REX
++        // value: the next instruction waits on this chain.
++        let is_rex = b & 0xf0 == 0x40;
++        let rex = if is_rex { b } else { 0 };
++        at += usize::from(is_rex);
++        let primary = w.next(at)?;
++        let raw = if primary == 0x0f {
++            if os {
++                return Ok(None);
++            }
++            at += 1;
++            0x100 | usize::from(w.next(at)?)
++        } else {
++            usize::from(primary)
++        };
++        (rex, at, raw, (0, 0))
+     };
+     // Both operands are local values. Avoid branching on REX.B alone for
+     // the rare 90h alias or on every LEA before checking its ModRM.
+@@ -614,7 +653,7 @@ fn recognize<T, const FULL: bool, const OS: bool>(
+     }
+     let mut end = at + 1;
+     // Zero padding reads as a ModRM of zero and a SIB without a base.
+-    let mr = w.at(end);
++    let mr = if FULL { sib.0 } else { w.at(end) };
+     let mut e = &CACHE[raw];
+     if e.layout.is_none() {
+         // One test for a miss and the NOP group.
+@@ -640,7 +679,7 @@ fn recognize<T, const FULL: bool, const OS: bool>(
+     if (raw == 0x8d) & (mr >= 0xc0) {
+         return Ok(None);
+     }
+-    let no_base = mr & 0xc7 == 4 && w.at(end + 1) & 7 == 5;
++    let no_base = mr & 0xc7 == 4 && if FULL { sib.1 } else { w.at(end + 1) } & 7 == 5;
+     let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+     end += if layout.modrm() { len } else { 0 };
+     let variant = if rex & 8 != 0 { 1 } else { usize::from(os) * 2 };

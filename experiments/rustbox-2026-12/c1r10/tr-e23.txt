@@ -1,0 +1,138 @@
+ f9202 :	jae    0x5555555f9132 <long+146>
+ f9208 :	mov    %r13,0x8(%rsp)
+ f920d :	mov    %rsi,%rbx
+ f9210 :	sub    %r14,%rbx
+ f9213 :	mov    0xa0(%rsp),%rax
+ f921b :	lea    (%rax,%r14,1),%r13
+ f921f :	cmp    $0x10,%rbx
+ f9223 :	jae    0x5555555f92a0 <long+512>
+ f92a0 :	movzbl 0x0(%r13),%esi
+ f92a5 :	lea    -0x87364(%rip),%rax        # 0x555555571f48
+ f92ac :	movzbl (%rsi,%rax,1),%eax
+ f92b0 :	test   %al,%al
+ f92b2 :	js     0x5555555f937d <long+733>
+ f92b8 :	mov    0x0(%r13),%rcx
+ f92bc :	and    $0xf0,%sil
+ f92c0 :	xor    %r11d,%r11d
+ f92c3 :	cmp    $0x40,%sil
+ f92c7 :	sete   %dil
+ f92cb :	mov    0x1(%r13),%r9
+ f92cf :	cmovne %rcx,%r9
+ f92d3 :	movzbl %r9b,%edx
+ f92d7 :	cmp    $0xf,%rdx
+ f92db :	je     0x5555555fbb8e <long+10990>
+ f92e1 :	mov    %dil,%r11b
+ f92e4 :	mov    %eax,%edi
+ f92e6 :	shr    $0x3,%edi
+ f92e9 :	and    $0x1,%edi
+ f92ec :	mov    %r9,%r8
+ f92ef :	shr    $0x8,%r8
+ f92f3 :	lea    -0x872b2(%rip),%r10        # 0x555555572048
+ f92fa :	lea    (%r10,%rdx,8),%rsi
+ f92fe :	movzbl 0x6(%r10,%rdx,8),%r10d
+ f9304 :	cmp    $0xff,%r10b
+ f9308 :	je     0x5555555f943e <long+926>
+ f930e :	cmp    $0x8d,%edx
+ f9314 :	je     0x5555555f931e <long+638>
+ f9316 :	cmp    $0x90,%edx
+ f931c :	jne    0x5555555f9340 <long+672>
+ f9340 :	movzbl 0x2(%rsi,%rdi,1),%ecx
+ f9345 :	cmp    $0x8,%r10b
+ f9349 :	setae  %bl
+ f934c :	mov    %ecx,%r9d
+ f934f :	mov    %r8d,%edx
+ f9352 :	and    $0xc7,%dl
+ f9355 :	cmp    $0x4,%dl
+ f9358 :	mov    %r13,0x18(%rsp)
+ f935d :	jne    0x5555555f959c <long+1276>
+ f959c :	xor    %edi,%edi
+ f959e :	movzbl 0x7(%rsi),%edx
+ f95a2 :	movzwl (%rsi),%ebp
+ f95a5 :	and    $0xf,%cl
+ f95a8 :	movzbl %cl,%esi
+ f95ab :	movzbl %r8b,%r13d
+ f95af :	lea    -0x8556e(%rip),%rcx        # 0x555555574048
+ f95b6 :	mov    %r13,0x28(%rsp)
+ f95bb :	movzbl 0x0(%r13,%rcx,1),%ecx
+ f95c1 :	add    %rdi,%rcx
+ f95c4 :	lea    0x1(%r11),%r12
+ f95c8 :	add    %r11,%rsi
+ f95cb :	inc    %rsi
+ f95ce :	test   %bl,%bl
+ f95d0 :	mov    $0x0,%edi
+ f95d5 :	cmove  %rdi,%rcx
+ f95d9 :	add    %rsi,%rcx
+ f95dc :	shr    $0x4,%r9b
+ f95e0 :	movzbl %r9b,%r9d
+ f95e4 :	shl    $0xe,%r9d
+ f95e8 :	or     %ebp,%r9d
+ f95eb :	movzbl %cl,%edi
+ f95ee :	mov    %r9,(%rsp)
+ f95f2 :	shr    $0xe,%r9d
+ f95f6 :	lea    (%rdi,%r15,1),%rbp
+ f95fa :	movzbl %cl,%ecx
+ f95fd :	shl    $0xf,%ecx
+ f9600 :	mov    %r11d,%ebx
+ f9603 :	shl    $0x13,%ebx
+ f9606 :	or     %ecx,%ebx
+ f9608 :	shl    $0x17,%edx
+ f960b :	or     %ebx,%edx
+ f960d :	lea    0x2(%r11),%rcx
+ f9611 :	mov    %rcx,0x10(%rsp)
+ f9616 :	movzbl %r10b,%ebx
+ f961a :	lea    -0x89cfd(%rip),%r10        # 0x55555556f924
+ f9621 :	movslq (%r10,%rbx,4),%rcx
+ f9625 :	add    %r10,%rcx
+ f9628 :	jmp    *%rcx
+ f9ef0 :	mov    %eax,%ecx
+ f9ef2 :	and    $0x44,%cl
+ f9ef5 :	mov    %r8d,%r10d
+ f9ef8 :	and    $0x38,%r10b
+ f9efc :	or     %cl,%r10b
+ f9eff :	mov    %r9d,%ecx
+ f9f02 :	shl    $0x8,%ecx
+ f9f05 :	lea    -0x89fc4(%rip),%rbx        # 0x55555556ff48
+ f9f0c :	add    %rcx,%rbx
+ f9f0f :	movzbl %r10b,%r10d
+ f9f13 :	movzwl (%rbx,%r10,2),%r13d
+ f9f18 :	cmp    $0xbf,%r8b
+ f9f1c :	mov    0x20(%rsp),%rsi
+ f9f21 :	jbe    0x5555555fa68f <long+5615>
+ f9f27 :	and    $0x41,%al
+ f9f29 :	add    %r8d,%r8d
+ f9f2c :	and    $0xe,%r8b
+ f9f30 :	or     %al,%r8b
+ f9f33 :	lea    -0x88ff2(%rip),%rax        # 0x555555570f48
+ f9f3a :	add    %rax,%rcx
+ f9f3d :	movzbl %r8b,%eax
+ f9f41 :	movzwl (%rcx,%rax,2),%eax
+ f9f45 :	shl    $0x9,%r13d
+ f9f49 :	or     %rax,%r13
+ f9f4c :	mov    $0x9,%ebx
+ f9f51 :	xor    %ecx,%ecx
+ f9f53 :	xor    %eax,%eax
+ f9f55 :	mov    %r13,%r10
+ f9f58 :	jmp    0x5555555f918d <long+237>
+ f918d :	mov    0x8(%rsp),%r13
+ f9192 :	mov    (%rsp),%r11
+ f9196 :	or     %ebx,%edx
+ f9198 :	or     $0x4000000,%edx
+ f919e :	xor    %r12d,%r12d
+ f91a1 :	mov    %r15,%r9
+ f91a4 :	data16 data16 cs nopw 0x0(%rax,%rax,1)
+ f91b0 :	add    %rdi,%r14
+ f91b3 :	add    %rdi,%r15
+ f91b6 :	mov    %r9,0x60(%rsp)
+ f91bb :	mov    %rax,0x68(%rsp)
+ f91c0 :	mov    %rcx,0x70(%rsp)
+ f91c5 :	mov    %r12,0x78(%rsp)
+ f91ca :	mov    %r10,0x80(%rsp)
+ f91d2 :	mov    %r11d,0x88(%rsp)
+ f91da :	mov    %edx,0x8c(%rsp)
+ f91e1 :	mov    %r11d,%eax
+ f91e4 :	xor    %r14,%rax
+ f91e7 :	add    %rax,%r13
+ f91ea :	lea    0x60(%rsp),%rax
+ f91ef :	mov    %rax,0xa8(%rsp)
+ f91f7 :	lea    0xa8(%rsp),%rax
+N=138

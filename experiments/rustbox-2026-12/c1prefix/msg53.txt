@@ -1,0 +1,24 @@
+x86: lead-66 heads, padding and x87 heads apart in the record cursor's head
+
+The long-mode plain head of the record cursor (`recognize_full` with
+`OPSIZE`, through `plain_record`) reads a lead 66 at the lead table's
+exit: before an optional REX byte and an opcode byte that `OPSIZE_HEADS`
+admits (every member a `Flow::Next` head whose tail the override leaves,
+built in a const block from the cache), it chooses the opcode and ModRM
+word by the REX test one byte on and joins the plain path before the
+reads by the opcode with four values (word, position, REX byte, width
+variant), so that `SHORT_LENGTHS` measures the head and the record fill
+is the plain one. Where the table has no entry it reads alignment padding
+(`alignment_full`); in the cache's miss exit it reads the x87 heads apart
+(`x87_record`'s reader, FLDZ and the like). The summary's instance keeps
+its code: its loop, the length scan, the 16- and 32-bit record loops and
+`other_inst` are byte-identical to 1069bb3.
+
+Repeated shapes: 66 89 0C 47 37.6 -> 25.7 cycles per record, FLDZ 42.6 ->
+23.8, 66 2E 0F 1F 84 .. 31.9 -> 24.1. Ten pairs against 1069bb3, raw
+inst-next: floating64 0.935, avx 0.953, evex 0.961, mixed 0.967, sse
+0.975, cpp 0.987, holdout 0.999, backend 1.000; floating64 C1 0.956
+(0.901-0.973). A unit test compares the cursor's head with `recognize`
+with the override, `alignment_full` and `x87_record`.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -1,0 +1,9 @@
+floating64,inst-next,158.5,24.5,0.009
+mixed,inst-next,144.7,21.9,0.003
+cpp,inst-next,148.1,35.3,0.402
+evex,inst-next,208.7,29.3,0.012
+mixed,stream,150.8,21.5,0.004
+cpp,stream,153.4,35.0,0.430
+compiler32,stream,136.9,20.2,0.026
+branch16,stream,164.9,24.1,0.008
+floating32,stream,137.1,21.0,0.033

@@ -1,0 +1,30 @@
+x86 checkers: apply the A3 effect classes of 31b593a; pin an open SHLD/SHRD bug
+
+31b593a refined the flags of interrupt delivery and VM entry, the VEX
+gather destination and zero-count double shifts, and updated the iced
+and XED effects clients, but three other checkers were not updated and
+failed on rustbox. They now apply the iced client's reviewed classes,
+asserting iced's original masks first:
+
+- check_info (flags): flags/vm-entry on 10 rows (VMLAUNCH, VMRESUME and
+  VMRUN) and flags/interrupt on 4 (INT n, INT3, INT1, INTO); direct
+  matches 12,148 -> 12,110 (290, 903 and 10,917 per mode).
+- check_info (usage): regs/vex-gather-dest on the 16 VEX gathers.
+- check_decoder --fixed01-effects: flags/vm-entry on 10 of its 165 rows.
+- check_system (comparison workspace): flags/vm-entry on 912 of the
+  15,540 accepted fixed selectors (48, 48, 816).
+
+One difference is a product bug, reported and not fixed. Since 31b593a
+Varcha reports no destination write for SHLD/SHRD with a count masked
+to zero. On the Core Ultra 7 265 E-cores, shld/shrd esi, ecx, 0 (and
+count 32, CL = 0) clear bits 63:32 of RSI in 64-bit mode, and the
+memory form faults on a read-only page like a count of 1. check_info
+pins its 24 rows (flags and usage) as OPEN BUG, so it fails once the
+product writes the destination again. The XED effects client's two
+classes for these witnesses, which called the rule correct, now say the
+same.
+
+INSTRUCTION-INFO.md, USAGE.md, FIXED01.md, EFFECTS.md, the x86 evidence
+page and two coverage rows give the new figures with a dated note.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

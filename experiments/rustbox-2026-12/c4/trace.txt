@@ -1,0 +1,911 @@
+=> 0x5555556a09d0 <encode>:	push   %rbp
+0x00005555556a09d1	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09d1 <encode+1>:	push   %r15
+0x00005555556a09d3	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09d3 <encode+3>:	push   %r14
+0x00005555556a09d5	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09d5 <encode+5>:	push   %r13
+0x00005555556a09d7	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09d7 <encode+7>:	push   %r12
+0x00005555556a09d9	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09d9 <encode+9>:	push   %rbx
+0x00005555556a09da	524	pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> {
+=> 0x5555556a09da <encode+10>:	sub    $0xe8,%rsp
+eq () at /home/claude/projects/varcha-ws/varcha-c4/crates/core/src/lib.rs:52
+52	#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+=> 0x5555556a09e1 <encode+17>:	cmpw   $0x1,0xe4(%rdi)
+check_profile () at src/lib.rs:830
+830	    if p.target != Target::X86
+=> 0x5555556a09e9 <encode+25>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a09ef	830	    if p.target != Target::X86
+=> 0x5555556a09ef <encode+31>:	mov    0xe0(%rdi),%ebx
+0x00005555556a09f5	830	    if p.target != Target::X86
+=> 0x5555556a09f5 <encode+37>:	xor    %eax,%eax
+831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a09f7 <encode+39>:	lea    -0x10(%rbx),%ecx
+0x00005555556a09fa	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a09fa <encode+42>:	cmp    $0x30,%ecx
+0x00005555556a09fd	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a09fd <encode+45>:	ja     0x5555556a1ff3 <encode+5667>
+0x00005555556a0a03	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a0a03 <encode+51>:	movabs $0x1000000010001,%r8
+0x00005555556a0a0d	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a0a0d <encode+61>:	bt     %rcx,%r8
+0x00005555556a0a11	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a0a11 <encode+65>:	jae    0x5555556a1ff3 <encode+5667>
+0x00005555556a0a17	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a0a17 <encode+71>:	mov    0xd0(%rdi),%rax
+0x00005555556a0a1e	831	        || !matches!(p.mode, 16 | 32 | 64)
+=> 0x5555556a0a1e <encode+78>:	movabs $0x8000010000000000,%rcx
+832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a28 <encode+88>:	test   %rcx,0xc0(%rdi)
+0x00005555556a0a2f	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a2f <encode+95>:	sete   %cl
+0x00005555556a0a32	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a32 <encode+98>:	cmp    $0x20000,%rax
+0x00005555556a0a38	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a38 <encode+104>:	setb   %r8b
+0x00005555556a0a3c	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a3c <encode+108>:	and    %cl,%r8b
+0x00005555556a0a3f	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a3f <encode+111>:	cmp    $0x1,%r8b
+0x00005555556a0a43	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a43 <encode+115>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0a49	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a49 <encode+121>:	mov    %rsi,%r9
+0x00005555556a0a4c	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a4c <encode+124>:	mov    0xc8(%rdi),%rsi
+0x00005555556a0a53	832	        || p.extensions & !EXTENSION_MASK != 0
+=> 0x5555556a0a53 <encode+131>:	cmp    $0x10,%ebx
+834	        || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
+=> 0x5555556a0a56 <encode+134>:	je     0x5555556a0a66 <encode+150>
+0x00005555556a0a58	834	        || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
+=> 0x5555556a0a58 <encode+136>:	mov    %eax,%ecx
+0x00005555556a0a5a	834	        || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
+=> 0x5555556a0a5a <encode+138>:	and    $0x7f0,%ecx
+0x00005555556a0a60	834	        || p.extensions_2 & EARLY_16 != 0 && p.mode != 16
+=> 0x5555556a0a60 <encode+144>:	jne    0x5555556a1ff1 <encode+5665>
+835	        || p.extensions_hi & KNC != 0 && p.mode != 64
+=> 0x5555556a0a66 <encode+150>:	test   $0x10000000,%esi
+0x00005555556a0a6c	835	        || p.extensions_hi & KNC != 0 && p.mode != 64
+=> 0x5555556a0a6c <encode+156>:	je     0x5555556a0a77 <encode+167>
+0x00005555556a0a77	835	        || p.extensions_hi & KNC != 0 && p.mode != 64
+=> 0x5555556a0a77 <encode+167>:	cmp    $0x40,%ebx
+0x00005555556a0a7a	835	        || p.extensions_hi & KNC != 0 && p.mode != 64
+=> 0x5555556a0a7a <encode+170>:	sete   %cl
+0x00005555556a0a7d	835	        || p.extensions_hi & KNC != 0 && p.mode != 64
+=> 0x5555556a0a7d <encode+173>:	movabs $0x1007f0000000000,%r8
+836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a87 <encode+183>:	test   %r8,%rsi
+0x00005555556a0a8a	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a8a <encode+186>:	setne  %r8b
+0x00005555556a0a8e	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a8e <encode+190>:	and    %cl,%r8b
+0x00005555556a0a91	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a91 <encode+193>:	cmp    $0x800,%rax
+0x00005555556a0a97	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a97 <encode+199>:	setae  %cl
+0x00005555556a0a9a	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a9a <encode+202>:	or     %r8b,%cl
+0x00005555556a0a9d	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0a9d <encode+205>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0aa3 in serves () at src/lib.rs:836
+836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0aa3 <encode+211>:	cmp    $0x10,%rax
+0x00005555556a0aa7	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0aa7 <encode+215>:	setb   %al
+0x00005555556a0aaa	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0aaa <encode+218>:	movabs $0x7f0010000000,%rcx
+0x00005555556a0ab4	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0ab4 <encode+228>:	test   %rcx,%rsi
+0x00005555556a0ab7	836	        || p.extensions_hi & (cyrix::EXTENSIONS | P5_REP) != 0 && p.mode == 64
+=> 0x5555556a0ab7 <encode+231>:	sete   %cl
+serves () at src/write/plain.rs:512
+512	    check(*p).is_ok()
+=> 0x5555556a0aba <encode+234>:	and    %al,%cl
+0x00005555556a0abc	512	    check(*p).is_ok()
+=> 0x5555556a0abc <encode+236>:	cmp    $0x1,%cl
+0x00005555556a0abf	512	    check(*p).is_ok()
+=> 0x5555556a0abf <encode+239>:	jne    0x5555556a1ff1 <encode+5665>
+code () at src/write/plain.rs:421
+421	        self.code
+=> 0x5555556a0ac5 <encode+245>:	mov    0x128(%rdi),%r14d
+0x00005555556a0acc	421	        self.code
+=> 0x5555556a0acc <encode+252>:	xor    %eax,%eax
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:543
+543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0ace <encode+254>:	cmp    $0x3ffff,%r14d
+0x00005555556a0ad5	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0ad5 <encode+261>:	ja     0x5555556a1ff3 <encode+5667>
+0x00005555556a0adb	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0adb <encode+267>:	mov    0x120(%rdi),%r13
+0x00005555556a0ae2	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0ae2 <encode+274>:	mov    %r13,%rcx
+0x00005555556a0ae5	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0ae5 <encode+277>:	and    $0xffffffffffff00cf,%rcx
+0x00005555556a0aec	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0aec <encode+284>:	jne    0x5555556a1ff3 <encode+5667>
+0x00005555556a0af2	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0af2 <encode+290>:	cmpb   $0x0,0x12c(%rdi)
+0x00005555556a0af9	543	    if code >> 18 != 0 || mods & !MODIFIERS != 0 || !i.available() {
+=> 0x5555556a0af9 <encode+297>:	je     0x5555556a1ff3 <encode+5667>
+key () at src/forms.rs:337
+337	    ((code & 0x3ff) | ((code >> 20) & 0xc00)) as u16
+=> 0x5555556a0aff <encode+303>:	mov    %r14d,%ebp
+0x00005555556a0b02	337	    ((code & 0x3ff) | ((code >> 20) & 0xc00)) as u16
+=> 0x5555556a0b02 <encode+306>:	and    $0x3ff,%ebp
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:547
+547	    let g = ((code >> 10) & 15) as u8;
+=> 0x5555556a0b08 <encode+312>:	mov    %r14d,%r12d
+0x00005555556a0b0b	547	    let g = ((code >> 10) & 15) as u8;
+=> 0x5555556a0b0b <encode+315>:	shr    $0xa,%r12d
+0x00005555556a0b0f	547	    let g = ((code >> 10) & 15) as u8;
+=> 0x5555556a0b0f <encode+319>:	and    $0xf,%r12b
+0x00005555556a0b13	547	    let g = ((code >> 10) & 15) as u8;
+=> 0x5555556a0b13 <encode+323>:	movzwl %bp,%eax
+get<u16> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:184
+184	        if self < slice.len() {
+=> 0x5555556a0b16 <encode+326>:	cmp    $0x200,%ebp
+0x00005555556a0b1c	184	        if self < slice.len() {
+=> 0x5555556a0b1c <encode+332>:	jae    0x5555556a0b3b <encode+363>
+186	            unsafe { Some(slice_get_unchecked(slice, self)) }
+=> 0x5555556a0b1e <encode+334>:	lea    -0xd86c1(%rip),%rcx        # 0x5555555c8464 <_RNvNtNtCs3cjDIrRX7HL_10varcha_x865write5plain5INDEX>
+lookup () at src/write/plain.rs:292
+292	    let key = if let Some(&k) = INDEX.get(usize::from(op)) {
+=> 0x5555556a0b25 <encode+341>:	movswq (%rcx,%rax,2),%rax
+0x00005555556a0b2a	292	    let key = if let Some(&k) = INDEX.get(usize::from(op)) {
+=> 0x5555556a0b2a <encode+346>:	test   %rax,%rax
+293	        if k & GROUPED != 0 {
+=> 0x5555556a0b2d <encode+349>:	js     0x5555556a0b65 <encode+405>
+299	            if g != forms::NONE {
+=> 0x5555556a0b2f <encode+351>:	cmp    $0x8,%r12b
+0x00005555556a0b33	299	            if g != forms::NONE {
+=> 0x5555556a0b33 <encode+355>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0b39	299	            if g != forms::NONE {
+=> 0x5555556a0b39 <encode+361>:	jmp    0x5555556a0b7b <encode+427>
+310	    let n = usize::from(SLOTS[key]);
+=> 0x5555556a0b7b <encode+427>:	cmp    $0x6a0,%eax
+0x00005555556a0b80	310	    let n = usize::from(SLOTS[key]);
+=> 0x5555556a0b80 <encode+432>:	jae    0x5555556a2cd6 <encode+8966>
+310	    let n = usize::from(SLOTS[key]);
+=> 0x5555556a0b86 <encode+438>:	lea    -0xd8329(%rip),%rcx        # 0x5555555c8864 <_RNvNtNtCs3cjDIrRX7HL_10varcha_x865write5plain5SLOTS>
+0x00005555556a0b8d	310	    let n = usize::from(SLOTS[key]);
+=> 0x5555556a0b8d <encode+445>:	movzwl (%rcx,%rax,2),%r15d
+0x00005555556a0b92	310	    let n = usize::from(SLOTS[key]);
+=> 0x5555556a0b92 <encode+450>:	test   %r15,%r15
+311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0b95 <encode+453>:	je     0x5555556a1ff1 <encode+5665>
+0x00005555556a0b9b	311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0b9b <encode+459>:	lea    -0x1(%r15),%rcx
+0x00005555556a0b9f	311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0b9f <encode+463>:	cmp    $0x190,%r15d
+0x00005555556a0ba6	311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0ba6 <encode+470>:	jae    0x5555556a2b71 <encode+8609>
+0x00005555556a0bac	311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0bac <encode+476>:	lea    (%rcx,%rcx,2),%rax
+0x00005555556a0bb0	311	    if n == 0 { None } else { Some(&ENTRIES[n - 1]) }
+=> 0x5555556a0bb0 <encode+480>:	lea    0xba4a1(%rip),%r8        # 0x55555575b058 <_RNvNtNtCs3cjDIrRX7HL_10varcha_x865write5plain7ENTRIES>
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:550
+550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0bb7 <encode+487>:	movzwl 0x10(%r8,%rax,8),%r10d
+0x00005555556a0bbd	550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0bbd <encode+493>:	mov    %r10,0xa0(%rsp)
+named () at src/write/plain.rs:443
+443	        self.mnemonic.is_empty() || same_name(self.mnemonic, name)
+=> 0x5555556a0bc5 <encode+501>:	mov    0x100(%rdi),%r11
+0x00005555556a0bcc	443	        self.mnemonic.is_empty() || same_name(self.mnemonic, name)
+=> 0x5555556a0bcc <encode+508>:	test   %r11,%r11
+0x00005555556a0bcf	443	        self.mnemonic.is_empty() || same_name(self.mnemonic, name)
+=> 0x5555556a0bcf <encode+511>:	je     0x5555556a0ca5 <encode+725>
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:550
+550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0bd5 <encode+517>:	mov    0x8(%r8,%rax,8),%r10
+same_name () at src/write/plain.rs:323
+323	    if n != b.len() {
+=> 0x5555556a0bda <encode+522>:	cmp    %r10,%r11
+0x00005555556a0bdd	323	    if n != b.len() {
+=> 0x5555556a0bdd <encode+525>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0be3 in encode_with<varcha_core::Instruction> () at src/write/plain.rs:323
+323	    if n != b.len() {
+=> 0x5555556a0be3 <encode+531>:	mov    %r13,0x78(%rsp)
+550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0be8 <encode+536>:	mov    (%r8,%rax,8),%r11
+named () at src/write/plain.rs:443
+443	        self.mnemonic.is_empty() || same_name(self.mnemonic, name)
+=> 0x5555556a0bec <encode+540>:	mov    0xf8(%rdi),%r13
+same_name () at src/write/plain.rs:328
+328	    } else if n >= 8 {
+=> 0x5555556a0bf3 <encode+547>:	cmp    $0x7,%r10
+0x00005555556a0bf7	328	    } else if n >= 8 {
+=> 0x5555556a0bf7 <encode+551>:	mov    %r14d,0x4c(%rsp)
+0x00005555556a0bfc	328	    } else if n >= 8 {
+=> 0x5555556a0bfc <encode+556>:	jbe    0x5555556a0c27 <encode+599>
+335	    } else if n >= 4 {
+=> 0x5555556a0c27 <encode+599>:	cmp    $0x3,%r10
+0x00005555556a0c2b	335	    } else if n >= 4 {
+=> 0x5555556a0c2b <encode+603>:	jbe    0x5555556a0c56 <encode+646>
+343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c56 <encode+646>:	movzbl 0x0(%r13),%r14d
+0x00005555556a0c5b	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c5b <encode+651>:	cmp    (%r11),%r14b
+0x00005555556a0c5e	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c5e <encode+654>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0c64	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c64 <encode+660>:	mov    %rdi,0x18(%rsp)
+0x00005555556a0c69	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c69 <encode+665>:	mov    %r9,%rdi
+0x00005555556a0c6c	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c6c <encode+668>:	mov    %r10,%r14
+0x00005555556a0c6f	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c6f <encode+671>:	shr    $1,%r14
+0x00005555556a0c72	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c72 <encode+674>:	movzbl 0x0(%r13,%r14,1),%r9d
+0x00005555556a0c78	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c78 <encode+680>:	cmp    (%r11,%r14,1),%r9b
+0x00005555556a0c7c	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c7c <encode+684>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0c82	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c82 <encode+690>:	movzbl -0x1(%r13,%r10,1),%r9d
+0x00005555556a0c88	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c88 <encode+696>:	cmp    -0x1(%r11,%r10,1),%r9b
+0x00005555556a0c8d	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c8d <encode+701>:	mov    %rdi,%r9
+0x00005555556a0c90	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c90 <encode+704>:	mov    0x18(%rsp),%rdi
+0x00005555556a0c95	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c95 <encode+709>:	mov    0x4c(%rsp),%r14d
+0x00005555556a0c9a	343	        n == 0 || a[0] == b[0] && a[n / 2] == b[n / 2] && a[n - 1] == b[n - 1]
+=> 0x5555556a0c9a <encode+714>:	mov    0x78(%rsp),%r13
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:550
+550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0c9f <encode+719>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a0ca5	550	    if !i.named(e.name, e.flags & NAMED != 0) {
+=> 0x5555556a0ca5 <encode+725>:	lea    (%r8,%rax,8),%r8
+553	    if e.flags & VECTOR != 0 {
+=> 0x5555556a0ca9 <encode+729>:	cmp    $0x10a,%r15d
+0x00005555556a0cb0	553	    if e.flags & VECTOR != 0 {
+=> 0x5555556a0cb0 <encode+736>:	ja     0x5555556a0d02 <encode+818>
+0x00005555556a0cb2	553	    if e.flags & VECTOR != 0 {
+=> 0x5555556a0cb2 <encode+738>:	mov    %r14d,%r11d
+0x00005555556a0cb5	553	    if e.flags & VECTOR != 0 {
+=> 0x5555556a0cb5 <encode+741>:	shr    $0xe,%r11d
+556	    if !matches!(size, 1 | 2 | 4 | 8) {
+=> 0x5555556a0cb9 <encode+745>:	lea    -0x1(%r11),%eax
+0x00005555556a0cbd	556	    if !matches!(size, 1 | 2 | 4 | 8) {
+=> 0x5555556a0cbd <encode+749>:	mov    %r11d,%r10d
+0x00005555556a0cc0	556	    if !matches!(size, 1 | 2 | 4 | 8) {
+=> 0x5555556a0cc0 <encode+752>:	xor    %al,%r10b
+0x00005555556a0cc3	556	    if !matches!(size, 1 | 2 | 4 | 8) {
+=> 0x5555556a0cc3 <encode+755>:	cmp    %al,%r10b
+0x00005555556a0cc6	556	    if !matches!(size, 1 | 2 | 4 | 8) {
+=> 0x5555556a0cc6 <encode+758>:	jbe    0x5555556a1ff1 <encode+5665>
+565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0ccc <encode+764>:	mov    %r13,%rax
+0x00005555556a0ccf	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0ccf <encode+767>:	and    $0x10,%rax
+0x00005555556a0cd3	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0cd3 <encode+771>:	jne    0x5555556a0d14 <encode+836>
+0x00005555556a0cd5	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0cd5 <encode+773>:	mov    %rax,0xb8(%rsp)
+0x00005555556a0cdd	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0cdd <encode+781>:	cmp    $0x40,%ebx
+0x00005555556a0ce0	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0ce0 <encode+784>:	mov    %r8,0x98(%rsp)
+0x00005555556a0ce8	565	    if lock && (flags & LOCKABLE == 0 || !matches!(ops(0), Operand::Mem(_)))
+=> 0x5555556a0ce8 <encode+792>:	mov    %r11,0x10(%rsp)
+566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a0ced <encode+797>:	jne    0x5555556a0d2e <encode+862>
+567	        || mode == 64 && flags & INVALID64 != 0
+=> 0x5555556a0cef <encode+799>:	lea    -0xb5(%r15),%eax
+0x00005555556a0cf6	567	        || mode == 64 && flags & INVALID64 != 0
+=> 0x5555556a0cf6 <encode+806>:	cmp    $0xfff7,%ax
+0x00005555556a0cfa	567	        || mode == 64 && flags & INVALID64 != 0
+=> 0x5555556a0cfa <encode+810>:	ja     0x5555556a1ff1 <encode+5665>
+0x00005555556a0d00	567	        || mode == 64 && flags & INVALID64 != 0
+=> 0x5555556a0d00 <encode+816>:	jmp    0x5555556a0d43 <encode+883>
+0x00005555556a0d43	566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a0d43 <encode+883>:	mov    %r13,0x78(%rsp)
+0x00005555556a0d48	566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a0d48 <encode+888>:	mov    %r14d,0x4c(%rsp)
+0x00005555556a0d4d	566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a0d4d <encode+893>:	mov    %r9,0x70(%rsp)
+0x00005555556a0d52	566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a0d52 <encode+898>:	mov    %rdx,0x90(%rsp)
+568	        || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
+=> 0x5555556a0d5a <encode+906>:	lea    -0x71(%r15),%eax
+0x00005555556a0d5e	568	        || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
+=> 0x5555556a0d5e <encode+910>:	cmp    $0xfff0,%ax
+0x00005555556a0d62	568	        || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
+=> 0x5555556a0d62 <encode+914>:	jb     0x5555556a0d71 <encode+929>
+0x00005555556a0d71	568	        || flags & CMOV != 0 && p.options != ALL_FEATURES && p.options & NO_CMOV != 0
+=> 0x5555556a0d71 <encode+929>:	mov    %rdi,0x18(%rsp)
+569	        || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
+=> 0x5555556a0d76 <encode+934>:	cmp    $0x106,%r15
+0x00005555556a0d7d	569	        || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
+=> 0x5555556a0d7d <encode+941>:	je     0x5555556a0d97 <encode+967>
+0x00005555556a0d7f	569	        || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
+=> 0x5555556a0d7f <encode+943>:	cmp    $0x50,%r15d
+0x00005555556a0d83	569	        || flags & ADDRESS != 0 && !matches!(ops(1), Operand::Mem(_))
+=> 0x5555556a0d83 <encode+947>:	jne    0x5555556a0da2 <encode+978>
+0x00005555556a0da2	570	        || flags & WIDE_NOP != 0 && p.extensions_hi & FORCE_RESERVED_NOP != 0
+=> 0x5555556a0da2 <encode+978>:	mov    0x18(%rsp),%rax
+574	    let (os, w) = if p.options & AMD_BRANCHES == 0 {
+=> 0x5555556a0da7 <encode+983>:	mov    0xd8(%rax),%rax
+0x00005555556a0dae	574	    let (os, w) = if p.options & AMD_BRANCHES == 0 {
+=> 0x5555556a0dae <encode+990>:	mov    %rax,0xb0(%rsp)
+0x00005555556a0db6	574	    let (os, w) = if p.options & AMD_BRANCHES == 0 {
+=> 0x5555556a0db6 <encode+998>:	test   %rax,%rax
+0x00005555556a0db9	574	    let (os, w) = if p.options & AMD_BRANCHES == 0 {
+=> 0x5555556a0db9 <encode+1001>:	js     0x5555556a0e0c <encode+1084>
+576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0dbb <encode+1003>:	mov    %ebx,%ecx
+0x00005555556a0dbd	576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0dbd <encode+1005>:	shr    $0x5,%ecx
+0x00005555556a0dc0	576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0dc0 <encode+1008>:	mov    0x98(%rsp),%rax
+0x00005555556a0dc8	576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0dc8 <encode+1016>:	movzbl 0x13(%rax,%rcx,1),%eax
+trailing_zeros () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/uint_macros.rs:178
+178	            return intrinsics::cttz(self);
+=> 0x5555556a0dcd <encode+1021>:	movzbl 0x10(%rsp),%ecx
+0x00005555556a0dd2	178	            return intrinsics::cttz(self);
+=> 0x5555556a0dd2 <encode+1026>:	or     $0x100,%ecx
+0x00005555556a0dd8	178	            return intrinsics::cttz(self);
+=> 0x5555556a0dd8 <encode+1032>:	tzcnt  %ecx,%ecx
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:576
+576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0ddc <encode+1036>:	add    %cl,%cl
+0x00005555556a0dde	576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0dde <encode+1038>:	and    $0x6,%cl
+0x00005555556a0de1	576	        let selector = (e.select[(mode / 32) as usize] >> (2 * size.trailing_zeros())) & 3;
+=> 0x5555556a0de1 <encode+1041>:	shr    %cl,%al
+577	        if selector == 0 {
+=> 0x5555556a0de3 <encode+1043>:	and    $0x3,%al
+0x00005555556a0de5	577	        if selector == 0 {
+=> 0x5555556a0de5 <encode+1045>:	je     0x5555556a1ff1 <encode+5665>
+580	        (selector == 2, selector == 3)
+=> 0x5555556a0deb <encode+1051>:	xor    %ecx,%ecx
+0x00005555556a0ded	580	        (selector == 2, selector == 3)
+=> 0x5555556a0ded <encode+1053>:	cmp    $0x2,%al
+0x00005555556a0def	580	        (selector == 2, selector == 3)
+=> 0x5555556a0def <encode+1055>:	sete   %cl
+0x00005555556a0df2	580	        (selector == 2, selector == 3)
+=> 0x5555556a0df2 <encode+1058>:	mov    %rcx,0x88(%rsp)
+0x00005555556a0dfa	580	        (selector == 2, selector == 3)
+=> 0x5555556a0dfa <encode+1066>:	cmp    $0x3,%al
+0x00005555556a0dfc	580	        (selector == 2, selector == 3)
+=> 0x5555556a0dfc <encode+1068>:	sete   %al
+0x00005555556a0dff	580	        (selector == 2, selector == 3)
+=> 0x5555556a0dff <encode+1071>:	mov    %rax,0x80(%rsp)
+0x00005555556a0e07	580	        (selector == 2, selector == 3)
+=> 0x5555556a0e07 <encode+1079>:	jmp    0x5555556a0ea9 <encode+1241>
+address_bits () at src/lib.rs:850
+850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ea9 <encode+1241>:	cmp    $0x20,%rbx
+0x00005555556a0ead	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ead <encode+1245>:	setne  %al
+0x00005555556a0eb0	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0eb0 <encode+1248>:	shl    $0x4,%al
+0x00005555556a0eb3	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0eb3 <encode+1251>:	add    $0x10,%al
+0x00005555556a0eb5	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0eb5 <encode+1253>:	mov    0x78(%rsp),%rcx
+0x00005555556a0eba	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0eba <encode+1258>:	and    $0x20,%rcx
+0x00005555556a0ebe	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ebe <encode+1262>:	mov    %rcx,0xa8(%rsp)
+0x00005555556a0ec6	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ec6 <encode+1270>:	movzbl %al,%eax
+0x00005555556a0ec9	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ec9 <encode+1273>:	cmove  %ebx,%eax
+0x00005555556a0ecc	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ecc <encode+1276>:	mov    %eax,0xc(%rsp)
+0x00005555556a0ed0	850	    if mods & ADDR_OVERRIDE == 0 {
+=> 0x5555556a0ed0 <encode+1280>:	xor    %ecx,%ecx
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:595
+595	        reg: if g != forms::NONE { g } else { 0 },
+=> 0x5555556a0ed2 <encode+1282>:	cmp    $0x8,%r12b
+0x00005555556a0ed6	595	        reg: if g != forms::NONE { g } else { 0 },
+=> 0x5555556a0ed6 <encode+1286>:	movzbl %r12b,%eax
+0x00005555556a0eda	595	        reg: if g != forms::NONE { g } else { 0 },
+=> 0x5555556a0eda <encode+1290>:	mov    $0x0,%r14d
+0x00005555556a0ee0	595	        reg: if g != forms::NONE { g } else { 0 },
+=> 0x5555556a0ee0 <encode+1296>:	cmove  %ecx,%eax
+594	    let mut parts = Parts {
+=> 0x5555556a0ee3 <encode+1299>:	mov    %al,0x3c(%rsp)
+0x00005555556a0ee7	594	    let mut parts = Parts {
+=> 0x5555556a0ee7 <encode+1303>:	movw   $0x0,0x3a(%rsp)
+0x00005555556a0eee	594	    let mut parts = Parts {
+=> 0x5555556a0eee <encode+1310>:	movb   $0x0,0x38(%rsp)
+0x00005555556a0ef3	594	    let mut parts = Parts {
+=> 0x5555556a0ef3 <encode+1315>:	movq   $0x0,0x30(%rsp)
+0x00005555556a0efc	594	    let mut parts = Parts {
+=> 0x5555556a0efc <encode+1324>:	movq   $0x0,0x20(%rsp)
+0x00005555556a0f05	594	    let mut parts = Parts {
+=> 0x5555556a0f05 <encode+1333>:	movl   $0x0,0x3d(%rsp)
+0x00005555556a0f0d	594	    let mut parts = Parts {
+=> 0x5555556a0f0d <encode+1341>:	movb   $0x0,0x41(%rsp)
+0x00005555556a0f12	594	    let mut parts = Parts {
+=> 0x5555556a0f12 <encode+1346>:	mov    0x98(%rsp),%rax
+600	    let count = match e.layout {
+=> 0x5555556a0f1a <encode+1354>:	movzbl 0x16(%rax),%r12d
+671	            imm = match e.layout {
+=> 0x5555556a0f1f <encode+1359>:	movzbl %r12b,%ebp
+0x00005555556a0f23	671	            imm = match e.layout {
+=> 0x5555556a0f23 <encode+1363>:	lea    -0xef002(%rip),%rax        # 0x5555555b1f28
+600	    let count = match e.layout {
+=> 0x5555556a0f2a <encode+1370>:	movslq (%rax,%rbp,4),%rcx
+0x00005555556a0f2e	600	    let count = match e.layout {
+=> 0x5555556a0f2e <encode+1374>:	add    %rax,%rcx
+0x00005555556a0f31	600	    let count = match e.layout {
+=> 0x5555556a0f31 <encode+1377>:	jmp    *%rcx
+0x00005555556a12f6 in encode_with<varcha_core::Instruction> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/convert/num.rs:291
+291	                if u > (Self::MAX as $source) {
+=> 0x5555556a12f6 <encode+2342>:	mov    0x18(%rsp),%rax
+operand () at src/write/plain.rs:433
+433	        self.operands[n]
+=> 0x5555556a12fb <encode+2347>:	mov    (%rax),%rcx
+0x00005555556a12fe	433	        self.operands[n]
+=> 0x5555556a12fe <encode+2350>:	movzwl 0x8(%rax),%eax
+rm () at src/write/plain.rs:392
+392	    match a {
+=> 0x5555556a1302 <encode+2354>:	mov    %rcx,%rsi
+0x00005555556a1305	392	    match a {
+=> 0x5555556a1305 <encode+2357>:	sub    $0x2,%rsi
+0x00005555556a1309	392	    match a {
+=> 0x5555556a1309 <encode+2361>:	mov    $0x5,%edx
+0x00005555556a130e	392	    match a {
+=> 0x5555556a130e <encode+2366>:	cmovae %rsi,%rdx
+0x00005555556a1312	392	    match a {
+=> 0x5555556a1312 <encode+2370>:	cmp    $0x5,%rdx
+0x00005555556a1316	392	    match a {
+=> 0x5555556a1316 <encode+2374>:	je     0x5555556a1805 <encode+3637>
+0x00005555556a131c	392	    match a {
+=> 0x5555556a131c <encode+2380>:	cmp    $0x1,%rdx
+0x00005555556a1320	392	    match a {
+=> 0x5555556a1320 <encode+2384>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a1326	392	    match a {
+=> 0x5555556a1326 <encode+2390>:	movzwl %ax,%edx
+register () at src/write.rs:127
+127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1329 <encode+2393>:	cmp    $0x3,%rcx
+0x00005555556a132d	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a132d <encode+2397>:	sete   %cl
+0x00005555556a1330	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1330 <encode+2400>:	cmp    $0x186,%edx
+0x00005555556a1336	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1336 <encode+2406>:	setb   %sil
+0x00005555556a133a	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a133a <encode+2410>:	and    %cl,%sil
+0x00005555556a133d	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a133d <encode+2413>:	cmp    $0x1,%sil
+0x00005555556a1341	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1341 <encode+2417>:	jne    0x5555556a1ff1 <encode+5665>
+get<u32> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:186
+186	            unsafe { Some(slice_get_unchecked(slice, self)) }
+=> 0x5555556a1347 <encode+2423>:	lea    -0xe86c6(%rip),%rcx        # 0x5555555b8c88 <_RNvNtCs3cjDIrRX7HL_10varcha_x865write9REGISTERS>
+copied<u32> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2141
+2141	            Some(&v) => Some(v),
+=> 0x5555556a134e <encode+2430>:	mov    (%rcx,%rdx,4),%ecx
+register () at src/write.rs:131
+131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1351 <encode+2433>:	test   $0x1000000,%ecx
+0x00005555556a1357	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1357 <encode+2439>:	je     0x5555556a1ff1 <encode+5665>
+0x00005555556a135d	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a135d <encode+2445>:	movzwl %cx,%edx
+0x00005555556a1360	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1360 <encode+2448>:	mov    0x10(%rsp),%rsi
+0x00005555556a1365	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1365 <encode+2453>:	lea    0x0(,%rsi,8),%esi
+0x00005555556a136c	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a136c <encode+2460>:	cmp    %esi,%edx
+0x00005555556a136e	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a136e <encode+2462>:	jne    0x5555556a1ff1 <encode+5665>
+134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a1374 <encode+2468>:	lea    -0x81(%rax),%edx
+0x00005555556a137a	134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a137a <encode+2474>:	cmp    $0x4,%dx
+0x00005555556a137e	134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a137e <encode+2478>:	setb   0x3b(%rsp)
+135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1383 <encode+2483>:	add    $0xfffffffb,%eax
+0x00005555556a1386	135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1386 <encode+2486>:	cmp    $0x1c,%ax
+0x00005555556a138a	135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a138a <encode+2490>:	setb   0x3a(%rsp)
+136	        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+=> 0x5555556a138f <encode+2495>:	shr    $0x10,%ecx
+0x00005555556a1392	136	        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+=> 0x5555556a1392 <encode+2498>:	mov    %ecx,%eax
+0x00005555556a1394	136	        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+=> 0x5555556a1394 <encode+2500>:	and    $0x3f,%al
+rm () at src/write/plain.rs:394
+394	            parts.base = parts.register(a, n).ok()?;
+=> 0x5555556a1396 <encode+2502>:	mov    %al,0x3d(%rsp)
+395	            parts.modrm = 0xc0 | (parts.base & 7);
+=> 0x5555556a139a <encode+2506>:	and    $0x7,%cl
+0x00005555556a139d	395	            parts.modrm = 0xc0 | (parts.base & 7);
+=> 0x5555556a139d <encode+2509>:	or     $0xc0,%cl
+0x00005555556a13a0	395	            parts.modrm = 0xc0 | (parts.base & 7);
+=> 0x5555556a13a0 <encode+2512>:	mov    %cl,0x40(%rsp)
+branch<()> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2872
+2872	        match self {
+=> 0x5555556a13a4 <encode+2516>:	jmp    0x5555556a1da5 <encode+5077>
+0x00005555556a1da5 in encode_with<varcha_core::Instruction> () at src/write.rs:261
+261	            self.modrm = 5;
+=> 0x5555556a1da5 <encode+5077>:	mov    0x18(%rsp),%rcx
+from () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/convert/num.rs:72
+72	                small as Self
+=> 0x5555556a1daa <encode+5082>:	movzwl 0x28(%rcx),%eax
+register () at src/write.rs:127
+127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1dae <encode+5086>:	cmpq   $0x3,0x20(%rcx)
+0x00005555556a1db3	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1db3 <encode+5091>:	sete   %cl
+0x00005555556a1db6	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1db6 <encode+5094>:	cmp    $0x186,%eax
+0x00005555556a1dbb	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1dbb <encode+5099>:	setb   %dl
+0x00005555556a1dbe	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1dbe <encode+5102>:	and    %cl,%dl
+0x00005555556a1dc0	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1dc0 <encode+5104>:	cmp    $0x1,%dl
+0x00005555556a1dc3	127	        let Operand::Reg(id) = arg else {
+=> 0x5555556a1dc3 <encode+5107>:	jne    0x5555556a1ff1 <encode+5665>
+get<u32> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:186
+186	            unsafe { Some(slice_get_unchecked(slice, self)) }
+=> 0x5555556a1dc9 <encode+5113>:	lea    -0xe9148(%rip),%rcx        # 0x5555555b8c88 <_RNvNtCs3cjDIrRX7HL_10varcha_x865write9REGISTERS>
+copied<u32> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2141
+2141	            Some(&v) => Some(v),
+=> 0x5555556a1dd0 <encode+5120>:	mov    (%rcx,%rax,4),%ecx
+register () at src/write.rs:131
+131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1dd3 <encode+5123>:	test   $0x1000000,%ecx
+0x00005555556a1dd9	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1dd9 <encode+5129>:	je     0x5555556a1ff1 <encode+5665>
+0x00005555556a1ddf	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1ddf <encode+5135>:	movzwl %cx,%edx
+0x00005555556a1de2	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1de2 <encode+5138>:	mov    0x10(%rsp),%rsi
+0x00005555556a1de7	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1de7 <encode+5143>:	shl    $0x3,%esi
+0x00005555556a1dea	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1dea <encode+5146>:	cmp    %esi,%edx
+0x00005555556a1dec	131	        if e & GENERAL == 0 || e & 0xffff != u32::from(n) * 8 {
+=> 0x5555556a1dec <encode+5148>:	jne    0x5555556a1ff1 <encode+5665>
+134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a1df2 <encode+5154>:	lea    -0x81(%rax),%edx
+0x00005555556a1df8	134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a1df8 <encode+5160>:	cmp    $0x4,%dx
+0x00005555556a1dfc	134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a1dfc <encode+5164>:	setb   %dl
+0x00005555556a1dff	134	        self.high_byte |= e & HIGH_BYTE != 0;
+=> 0x5555556a1dff <encode+5167>:	or     %dl,0x3b(%rsp)
+135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1e03 <encode+5171>:	add    $0xfffffffb,%eax
+0x00005555556a1e06	135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1e06 <encode+5174>:	cmp    $0x1c,%ax
+0x00005555556a1e0a	135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1e0a <encode+5178>:	setb   %al
+0x00005555556a1e0d	135	        self.low_byte |= e & LOW_BYTE != 0;
+=> 0x5555556a1e0d <encode+5181>:	or     %al,0x3a(%rsp)
+136	        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+=> 0x5555556a1e11 <encode+5185>:	shr    $0x10,%ecx
+0x00005555556a1e14	136	        Ok((e >> FIELD_SHIFT) as u8 & 0x3f)
+=> 0x5555556a1e14 <encode+5188>:	and    $0x3f,%cl
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:645
+645	            parts.reg = parts.register(ops(1), size).ok()?;
+=> 0x5555556a1e17 <encode+5191>:	mov    %cl,0x3c(%rsp)
+0x00005555556a1e1b	645	            parts.reg = parts.register(ops(1), size).ok()?;
+=> 0x5555556a1e1b <encode+5195>:	mov    $0x40,%ebp
+0x00005555556a1e20	645	            parts.reg = parts.register(ops(1), size).ok()?;
+=> 0x5555556a1e20 <encode+5200>:	jmp    0x5555556a1f0a <encode+5434>
+0x00005555556a1f0a in encode_with<varcha_core::Instruction> () at src/write.rs:261
+261	            self.modrm = 5;
+=> 0x5555556a1f0a <encode+5434>:	xor    %r14d,%r14d
+0x00005555556a1f0d	261	            self.modrm = 5;
+=> 0x5555556a1f0d <encode+5437>:	xor    %eax,%eax
+0x00005555556a1f0f	261	            self.modrm = 5;
+=> 0x5555556a1f0f <encode+5439>:	xor    %r12d,%r12d
+branch<()> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2872
+2872	        match self {
+=> 0x5555556a1f12 <encode+5442>:	jmp    0x5555556a1fd9 <encode+5641>
+0x00005555556a1fd9 in encode_with<varcha_core::Instruction> () at src/write/plain.rs:356
+356	    let value = match a {
+=> 0x5555556a1fd9 <encode+5641>:	mov    0x18(%rsp),%rdx
+eq<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:1650
+1650	        self.as_ptr() == other.as_ptr()
+=> 0x5555556a1fde <encode+5646>:	cmp    $0xa0,%rbp
+next<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:180
+180	                        if ptr == crate::intrinsics::transmute::<$ptr, NonNull<T>>(end_or_len) {
+=> 0x5555556a1fe5 <encode+5653>:	je     0x5555556a2005 <encode+5685>
+{closure#0} () at src/write/plain.rs:439
+439	            .any(|a| !matches!(a, Operand::None))
+=> 0x5555556a1fe7 <encode+5655>:	cmpl   $0x2,(%rdx,%rbp,1)
+add<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:614
+614	        unsafe { transmute(intrinsics::offset(self.as_ptr(), count)) }
+=> 0x5555556a1feb <encode+5659>:	lea    0x20(%rbp),%rbp
+any<varcha_core::Operand, varcha_x86::write::plain::{impl#0}::more::{closure_env#0}> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:332
+332	                    if f(x) {
+=> 0x5555556a1fef <encode+5663>:	je     0x5555556a1fde <encode+5646>
+eq<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:1650
+1650	        self.as_ptr() == other.as_ptr()
+=> 0x5555556a1fde <encode+5646>:	cmp    $0xa0,%rbp
+next<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:180
+180	                        if ptr == crate::intrinsics::transmute::<$ptr, NonNull<T>>(end_or_len) {
+=> 0x5555556a1fe5 <encode+5653>:	je     0x5555556a2005 <encode+5685>
+{closure#0} () at src/write/plain.rs:439
+439	            .any(|a| !matches!(a, Operand::None))
+=> 0x5555556a1fe7 <encode+5655>:	cmpl   $0x2,(%rdx,%rbp,1)
+add<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:614
+614	        unsafe { transmute(intrinsics::offset(self.as_ptr(), count)) }
+=> 0x5555556a1feb <encode+5659>:	lea    0x20(%rbp),%rbp
+any<varcha_core::Operand, varcha_x86::write::plain::{impl#0}::more::{closure_env#0}> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:332
+332	                    if f(x) {
+=> 0x5555556a1fef <encode+5663>:	je     0x5555556a1fde <encode+5646>
+eq<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:1650
+1650	        self.as_ptr() == other.as_ptr()
+=> 0x5555556a1fde <encode+5646>:	cmp    $0xa0,%rbp
+next<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:180
+180	                        if ptr == crate::intrinsics::transmute::<$ptr, NonNull<T>>(end_or_len) {
+=> 0x5555556a1fe5 <encode+5653>:	je     0x5555556a2005 <encode+5685>
+{closure#0} () at src/write/plain.rs:439
+439	            .any(|a| !matches!(a, Operand::None))
+=> 0x5555556a1fe7 <encode+5655>:	cmpl   $0x2,(%rdx,%rbp,1)
+add<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:614
+614	        unsafe { transmute(intrinsics::offset(self.as_ptr(), count)) }
+=> 0x5555556a1feb <encode+5659>:	lea    0x20(%rbp),%rbp
+any<varcha_core::Operand, varcha_x86::write::plain::{impl#0}::more::{closure_env#0}> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:332
+332	                    if f(x) {
+=> 0x5555556a1fef <encode+5663>:	je     0x5555556a1fde <encode+5646>
+eq<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:1650
+1650	        self.as_ptr() == other.as_ptr()
+=> 0x5555556a1fde <encode+5646>:	cmp    $0xa0,%rbp
+next<varcha_core::Operand> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/iter/macros.rs:180
+180	                        if ptr == crate::intrinsics::transmute::<$ptr, NonNull<T>>(end_or_len) {
+=> 0x5555556a1fe5 <encode+5653>:	je     0x5555556a2005 <encode+5685>
+0x00005555556a2005 in encode () at src/write/plain.rs:529
+529	}
+=> 0x5555556a2005 <encode+5685>:	mov    0x78(%rsp),%r13
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:694
+694	    let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
+=> 0x5555556a200a <encode+5690>:	shr    $0x8,%r13
+0x00005555556a200e	694	    let seg = ((mods & SEGMENT_MASK) >> 8) as u8;
+=> 0x5555556a200e <encode+5694>:	mov    %r13,%r10
+695	    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+=> 0x5555556a2011 <encode+5697>:	lea    -0x26(%r13),%edx
+0x00005555556a2015	695	    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+=> 0x5555556a2015 <encode+5701>:	cmp    $0x3f,%edx
+0x00005555556a2018	695	    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+=> 0x5555556a2018 <encode+5704>:	ja     0x5555556a21d6 <encode+6150>
+695	    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+=> 0x5555556a21d6 <encode+6150>:	test   %r10d,%r10d
+0x00005555556a21d9	695	    if seg != 0 && !matches!(seg, 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65) {
+=> 0x5555556a21d9 <encode+6153>:	je     0x5555556a2032 <encode+5730>
+698	    let (r, x, base) = (parts.reg, parts.index, parts.base);
+=> 0x5555556a2032 <encode+5730>:	movzbl 0x3c(%rsp),%edx
+0x00005555556a2037	698	    let (r, x, base) = (parts.reg, parts.index, parts.base);
+=> 0x5555556a2037 <encode+5735>:	movzbl 0x3e(%rsp),%r8d
+0x00005555556a203d	698	    let (r, x, base) = (parts.reg, parts.index, parts.base);
+=> 0x5555556a203d <encode+5741>:	movzbl 0x3d(%rsp),%esi
+699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a2042 <encode+5746>:	mov    %r8d,%edi
+0x00005555556a2045	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a2045 <encode+5749>:	or     %dl,%dil
+0x00005555556a2048	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a2048 <encode+5752>:	or     %sil,%dil
+0x00005555556a204b	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a204b <encode+5755>:	cmp    $0x8,%dil
+0x00005555556a204f	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a204f <encode+5759>:	setae  %r9b
+0x00005555556a2053	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a2053 <encode+5763>:	or     0x80(%rsp),%r9b
+0x00005555556a205b	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a205b <encode+5771>:	jne    0x5555556a21ad <encode+6109>
+566	        || mode != 64 && (size == 8 || flags & LONG_ONLY != 0)
+=> 0x5555556a21ad <encode+6109>:	cmp    $0x40,%ebx
+700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21b0 <encode+6112>:	jne    0x5555556a1ff1 <encode+5665>
+0x00005555556a21b6	700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21b6 <encode+6118>:	cmp    $0xf,%dil
+0x00005555556a21ba	700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21ba <encode+6122>:	ja     0x5555556a1ff1 <encode+5665>
+0x00005555556a21c0	700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21c0 <encode+6128>:	mov    $0x1,%r9d
+0x00005555556a21c6	700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21c6 <encode+6134>:	cmpb   $0x0,0x3b(%rsp)
+0x00005555556a21cb	700	    if ext && (mode != 64 || parts.high_byte) || (r | x | base) >= 16 {
+=> 0x5555556a21cb <encode+6139>:	je     0x5555556a206f <encode+5791>
+0x00005555556a206f	699	    let ext = (r | x | base) >= 8 || w || parts.low_byte;
+=> 0x5555556a206f <encode+5791>:	mov    0x90(%rsp),%rdi
+708	    buf[at] = 0xf0;
+=> 0x5555556a2077 <encode+5799>:	movb   $0xf0,(%rdi)
+0x00005555556a207a	708	    buf[at] = 0xf0;
+=> 0x5555556a207a <encode+5802>:	mov    0xb8(%rsp),%r11
+from () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/convert/num.rs:51
+51	                b as Self
+=> 0x5555556a2082 <encode+5810>:	shr    $0x4,%r11d
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:710
+710	    buf[at] = seg;
+=> 0x5555556a2086 <encode+5814>:	mov    %r10b,(%rdi,%r11,1)
+711	    at += usize::from(seg != 0);
+=> 0x5555556a208a <encode+5818>:	cmp    $0x1,%r10
+0x00005555556a208e	711	    at += usize::from(seg != 0);
+=> 0x5555556a208e <encode+5822>:	sbb    $0xffffffffffffffff,%r11
+712	    buf[at] = 0x66;
+=> 0x5555556a2092 <encode+5826>:	movb   $0x66,(%rdi,%r11,1)
+0x00005555556a2097	712	    buf[at] = 0x66;
+=> 0x5555556a2097 <encode+5831>:	mov    0x88(%rsp),%r10
+713	    at += usize::from(os);
+=> 0x5555556a209f <encode+5839>:	add    %r11,%r10
+714	    buf[at] = 0x67;
+=> 0x5555556a20a2 <encode+5842>:	movb   $0x67,(%rdi,%r10,1)
+716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20a7 <encode+5847>:	mov    %esi,%r11d
+0x00005555556a20aa	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20aa <encode+5850>:	shr    $0x3,%r11b
+0x00005555556a20ae	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20ae <encode+5854>:	mov    0x80(%rsp),%r15
+0x00005555556a20b6	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20b6 <encode+5862>:	shl    $0x3,%r15b
+0x00005555556a20ba	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20ba <encode+5866>:	mov    %edx,%ebp
+0x00005555556a20bc	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20bc <encode+5868>:	shr    $1,%bpl
+0x00005555556a20bf	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20bf <encode+5871>:	and    $0x4,%bpl
+0x00005555556a20c3	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20c3 <encode+5875>:	or     %r15b,%bpl
+0x00005555556a20c6	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20c6 <encode+5878>:	shr    $0x2,%r8b
+0x00005555556a20ca	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20ca <encode+5882>:	and    $0x2,%r8b
+0x00005555556a20ce	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20ce <encode+5886>:	or     %bpl,%r8b
+0x00005555556a20d1	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20d1 <encode+5889>:	or     %r11b,%r8b
+0x00005555556a20d4	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20d4 <encode+5892>:	mov    0xa8(%rsp),%r11
+from () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/convert/num.rs:51
+51	                b as Self
+=> 0x5555556a20dc <encode+5900>:	shr    $0x5,%r11d
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:715
+715	    at += usize::from(mods & ADDR_OVERRIDE != 0);
+=> 0x5555556a20e0 <encode+5904>:	add    %r10,%r11
+716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20e3 <encode+5907>:	or     $0x40,%r8b
+0x00005555556a20e7	716	    buf[at] = 0x40 | (u8::from(w) << 3) | ((r & 8) >> 1) | ((x & 8) >> 2) | ((base & 8) >> 3);
+=> 0x5555556a20e7 <encode+5911>:	mov    %r8b,(%rdi,%r11,1)
+717	    at += usize::from(ext);
+=> 0x5555556a20eb <encode+5915>:	lea    (%r9,%r11,1),%r8
+718	    buf[at] = 0x0f;
+=> 0x5555556a20ef <encode+5919>:	movb   $0xf,(%rdi,%r8,1)
+0x00005555556a20f4	718	    buf[at] = 0x0f;
+=> 0x5555556a20f4 <encode+5924>:	mov    0xa0(%rsp),%r8
+719	    at += usize::from(flags & ESCAPE != 0);
+=> 0x5555556a20fc <encode+5932>:	bt     $0x5,%r8d
+0x00005555556a2101	719	    at += usize::from(flags & ESCAPE != 0);
+=> 0x5555556a2101 <encode+5937>:	adc    %r9,%r11
+720	    let plus = if flags & EMBEDDED != 0 { base & 7 } else { 0 };
+=> 0x5555556a2104 <encode+5940>:	and    $0x40,%r8d
+0x00005555556a2108	720	    let plus = if flags & EMBEDDED != 0 { base & 7 } else { 0 };
+=> 0x5555556a2108 <encode+5944>:	and    $0x7,%sil
+0x00005555556a210c	720	    let plus = if flags & EMBEDDED != 0 { base & 7 } else { 0 };
+=> 0x5555556a210c <encode+5948>:	test   %r8d,%r8d
+0x00005555556a210f	720	    let plus = if flags & EMBEDDED != 0 { base & 7 } else { 0 };
+=> 0x5555556a210f <encode+5951>:	movzbl %sil,%esi
+0x00005555556a2113	720	    let plus = if flags & EMBEDDED != 0 { base & 7 } else { 0 };
+=> 0x5555556a2113 <encode+5955>:	cmove  %r8d,%esi
+721	    buf[at] = op as u8 | plus;
+=> 0x5555556a2117 <encode+5959>:	or     0x4c(%rsp),%esi
+0x00005555556a211b	721	    buf[at] = op as u8 | plus;
+=> 0x5555556a211b <encode+5963>:	mov    %sil,(%rdi,%r11,1)
+723	    buf[at] = parts.modrm | ((r & 7) << 3);
+=> 0x5555556a211f <encode+5967>:	shl    $0x3,%dl
+0x00005555556a2122	723	    buf[at] = parts.modrm | ((r & 7) << 3);
+=> 0x5555556a2122 <encode+5970>:	and    $0x38,%dl
+0x00005555556a2125	723	    buf[at] = parts.modrm | ((r & 7) << 3);
+=> 0x5555556a2125 <encode+5973>:	or     0x40(%rsp),%dl
+0x00005555556a2129	723	    buf[at] = parts.modrm | ((r & 7) << 3);
+=> 0x5555556a2129 <encode+5977>:	mov    %dl,0x1(%rdi,%r11,1)
+722	    at += 1;
+=> 0x5555556a212e <encode+5982>:	inc    %r11
+0x00005555556a2131	722	    at += 1;
+=> 0x5555556a2131 <encode+5985>:	mov    0x98(%rsp),%rdx
+modrm () at src/forms/plain.rs:38
+38	        self as u8 >= Self::Rm as u8
+=> 0x5555556a2139 <encode+5993>:	cmpb   $0x8,0x16(%rdx)
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:724
+724	    at += usize::from(e.layout.modrm());
+=> 0x5555556a213d <encode+5997>:	sbb    $0xffffffffffffffff,%r11
+725	    buf[at] = parts.sib.unwrap_or(0);
+=> 0x5555556a2141 <encode+6001>:	movzbl 0x38(%rsp),%edx
+unwrap_or<u8> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1040
+1040	        match self {
+=> 0x5555556a2146 <encode+6006>:	movzbl 0x39(%rsp),%esi
+0x00005555556a214b	1040	        match self {
+=> 0x5555556a214b <encode+6011>:	xor    %r8d,%r8d
+0x00005555556a214e	1040	        match self {
+=> 0x5555556a214e <encode+6014>:	test   %rdx,%rdx
+0x00005555556a2151	1040	        match self {
+=> 0x5555556a2151 <encode+6017>:	cmovne %esi,%r8d
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:725
+725	    buf[at] = parts.sib.unwrap_or(0);
+=> 0x5555556a2155 <encode+6021>:	mov    %r8b,(%rdi,%r11,1)
+726	    at += usize::from(parts.sib.is_some());
+=> 0x5555556a2159 <encode+6025>:	add    %rdx,%r11
+727	    let next = ip.wrapping_add(at as u64 + u64::from(parts.disp_len) + u64::from(imm.1));
+=> 0x5555556a215c <encode+6028>:	movzbl 0x41(%rsp),%edi
+0x00005555556a2161	727	    let next = ip.wrapping_add(at as u64 + u64::from(parts.disp_len) + u64::from(imm.1));
+=> 0x5555556a2161 <encode+6033>:	mov    %r11,%r9
+0x00005555556a2164	727	    let next = ip.wrapping_add(at as u64 + u64::from(parts.disp_len) + u64::from(imm.1));
+=> 0x5555556a2164 <encode+6036>:	add    %r11,%rdi
+from () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/convert/num.rs:72
+72	                small as Self
+=> 0x5555556a2167 <encode+6039>:	movzbl %r12b,%edx
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:727
+727	    let next = ip.wrapping_add(at as u64 + u64::from(parts.disp_len) + u64::from(imm.1));
+=> 0x5555556a216b <encode+6043>:	add    %rdi,%rdx
+wrapping_add () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/uint_macros.rs:2612
+2612	            intrinsics::wrapping_add(self, rhs)
+=> 0x5555556a216e <encode+6046>:	add    %rdx,0x70(%rsp)
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:728
+728	    if let Some(target) = parts.pc {
+=> 0x5555556a2173 <encode+6051>:	cmpl   $0x1,0x20(%rsp)
+0x00005555556a2178	728	    if let Some(target) = parts.pc {
+=> 0x5555556a2178 <encode+6056>:	jne    0x5555556a2210 <encode+6208>
+732	    if let Some(target) = branch {
+=> 0x5555556a2210 <encode+6208>:	test   %r14b,%r14b
+0x00005555556a2213	732	    if let Some(target) = branch {
+=> 0x5555556a2213 <encode+6211>:	je     0x5555556a228d <encode+6333>
+735	    buf[at..at + 8].copy_from_slice(&(parts.disp as u64).to_le_bytes());
+=> 0x5555556a228d <encode+6333>:	mov    0x30(%rsp),%rsi
+0x00005555556a2292	735	    buf[at..at + 8].copy_from_slice(&(parts.disp as u64).to_le_bytes());
+=> 0x5555556a2292 <encode+6338>:	mov    0x90(%rsp),%rcx
+copy_nonoverlapping<u8> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:549
+549	    unsafe { crate::intrinsics::copy_nonoverlapping(src, dst, count) }
+=> 0x5555556a229a <encode+6346>:	mov    %rsi,(%rcx,%r9,1)
+index_mut<u8> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:422
+422	            && self.end <= slice.len()
+=> 0x5555556a229e <encode+6350>:	cmp    $0x11,%rdi
+0x00005555556a22a2	422	            && self.end <= slice.len()
+=> 0x5555556a22a2 <encode+6354>:	jae    0x5555556a2fd5 <encode+9733>
+0x00005555556a22a8 in encode_with<varcha_core::Instruction> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/index.rs:422
+422	            && self.end <= slice.len()
+=> 0x5555556a22a8 <encode+6360>:	mov    0x90(%rsp),%rcx
+copy_nonoverlapping<u8> () at /home/claude/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:549
+549	    unsafe { crate::intrinsics::copy_nonoverlapping(src, dst, count) }
+=> 0x5555556a22b0 <encode+6368>:	mov    %rax,(%rcx,%rdi,1)
+encode_with<varcha_core::Instruction> () at src/write/plain.rs:740
+740	    if at > 15 {
+=> 0x5555556a22b4 <encode+6372>:	cmp    $0xf,%rdx
+0x00005555556a22b8	740	    if at > 15 {
+=> 0x5555556a22b8 <encode+6376>:	ja     0x5555556a1ff1 <encode+5665>
+0x00005555556a22be	740	    if at > 15 {
+=> 0x5555556a22be <encode+6382>:	mov    0x90(%rsp),%rax
+743	    b.len = at;
+=> 0x5555556a22c6 <encode+6390>:	mov    %rdx,0x18(%rax)
+0x00005555556a22ca	743	    b.len = at;
+=> 0x5555556a22ca <encode+6394>:	mov    $0x1,%al
+0x00005555556a22cc	743	    b.len = at;
+=> 0x5555556a22cc <encode+6396>:	jmp    0x5555556a1ff3 <encode+5667>
+encode () at src/write/plain.rs:529
+529	}
+=> 0x5555556a1ff3 <encode+5667>:	add    $0xe8,%rsp
+0x00005555556a1ffa	529	}
+=> 0x5555556a1ffa <encode+5674>:	pop    %rbx
+0x00005555556a1ffb	529	}
+=> 0x5555556a1ffb <encode+5675>:	pop    %r12
+0x00005555556a1ffd	529	}
+=> 0x5555556a1ffd <encode+5677>:	pop    %r13
+0x00005555556a1fff	529	}
+=> 0x5555556a1fff <encode+5679>:	pop    %r14
+0x00005555556a2001	529	}
+=> 0x5555556a2001 <encode+5681>:	pop    %r15
+0x00005555556a2003	529	}
+=> 0x5555556a2003 <encode+5683>:	pop    %rbp
+0x00005555556a2004	529	}
+=> 0x5555556a2004 <encode+5684>:	ret
+0x000055555568dea6 in encode () at src/write.rs:665
+665	    if plain::encode(i, ip, &mut b).is_some() {

@@ -1,0 +1,4 @@
+            self.exact_len(rest, final_input)
+        }, |q| {
+            Ok(self.summary_at(&bytes[q..], 0, q, final_input)?.len)
+        })

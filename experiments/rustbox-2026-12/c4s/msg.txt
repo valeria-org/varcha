@@ -1,0 +1,20 @@
+Fast: one dispatch on the operand kinds of a packed record
+
+A packed record's Fast listing branched on the operand count and on
+each operand's kind, and built an Operand only to match it again. The
+eleven operand shapes that compiled code uses most (none, R, T, M, RR, RI,
+RS, RM, MR, MI, MS) now take writers selected by one dispatch on the
+five kind fields of Inst::kinds, which read registers by slot and the
+first immediate directly. Each shape writes the mnemonic itself, so each
+copy of the character loop sees fewer lengths. Other shapes and general
+records keep the operand loop, so both give the same text.
+
+Counter on rustbox (per instruction, backend stream): 371 to 332
+instructions, 1.44 to 1.24 branch misses; held-out 376 to 336 and 1.42
+to 1.21; C++ 401 to 363 and 0.60 to 0.46; mixed 325 to 284.
+format_equal reproduces all 494,838 packed listings. A unit test
+compares the packed and general listings for every shape and for random
+bytes in each mode.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+

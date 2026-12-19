@@ -1,0 +1,9 @@
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 296,688 | 378,448 | 675,136 |
+| x86 decode, format | 500,160 | 447,736 | 947,896 |
+| x86 decode, format, encode, info, relocate | 645,072 | 605,216 | 1,250,288 |
+| A64 decode | 174,784 | 47,536 | 222,320 |
+| A64 decode, format | 357,856 | 116,632 | 474,488 |
+| A64 decode, format, encode, info, relocate | 490,480 | 122,520 | 613,000 |
+| Both families, everything | 1,103,536 | 724,096 | 1,827,632 |

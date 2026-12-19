@@ -1,0 +1,15 @@
+DOCS = {
+90: "VMOVD (EVEX F3 0F 7E W0): copy a dword from XMM or memory into an XMM\nregister, zeroing the rest.",
+91: "VMOVD (EVEX 66 0F D6 W0): copy the low dword of an XMM register to XMM or\nmemory, zeroing the rest of a register destination.",
+92: "VMOVW (EVEX F3 map 5 6E W0): copy a word from XMM or memory into an XMM\nregister, zeroing the rest.",
+93: "VMOVW (EVEX F3 map 5 7E W0): copy the low word of an XMM register to XMM or\nmemory, zeroing the rest of a register destination.",
+97: "Identify the copy, or `None` for any other instruction.",
+111: "Build the copy in Intel operand order. Loads take an XMM destination and an\nXMM or memory source; stores take an XMM or memory destination and an XMM\nsource. Returns an error when the operands do not fit the direction.",
+130: "VCOMXSH (EVEX F3 map 5 2F W0): ordered comparison of the low FP16 values.",
+131: "VCOMXSS (EVEX F3 0F 2F W0): ordered comparison of the low single precision\nvalues.",
+132: "VCOMXSD (EVEX F2 0F 2F W1): ordered comparison of the low double precision\nvalues.",
+133: "VUCOMXSH (EVEX F3 map 5 2E W0): unordered comparison of the low FP16 values.",
+134: "VUCOMXSS (EVEX F3 0F 2E W0): unordered comparison of the low single\nprecision values.",
+135: "VUCOMXSD (EVEX F2 0F 2E W1): unordered comparison of the low double\nprecision values.",
+140: "Build the comparison of the XMM register `left` with an XMM register or\nscalar memory operand `right`. `sae` requests suppress-all-exceptions, which\nonly a register `right` can encode. The comparison writes OF, SF, ZF, PF and\nCF and clears AF.",
+}

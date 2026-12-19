@@ -1,0 +1,21 @@
+stream,job,instructions,cycles,branch-misses per record
+floating16,inst-next,153.3,23.5,0.004
+floating16,summary,90.1,19.0,0.003
+floating16,lengths,97.0,14.7,0.005
+floating16,stream,158.9,23.6,0.009
+floating16,iced,139.7,25.2,0.011
+floating32,inst-next,124.4,18.4,0.010
+floating32,summary,68.8,13.5,0.003
+floating32,lengths,81.4,13.0,0.005
+floating32,stream,131.0,20.6,0.024
+floating32,iced,108.8,19.3,0.009
+compiler16,inst-next,160.4,26.0,0.005
+compiler16,summary,97.1,22.1,0.003
+compiler16,lengths,101.8,16.1,0.002
+compiler16,stream,166.7,25.8,0.008
+compiler16,iced,143.4,26.4,0.007
+compiler32,inst-next,124.8,18.5,0.012
+compiler32,summary,68.5,13.4,0.003
+compiler32,lengths,73.9,12.1,0.003
+compiler32,stream,131.4,19.7,0.016
+compiler32,iced,106.1,19.6,0.012

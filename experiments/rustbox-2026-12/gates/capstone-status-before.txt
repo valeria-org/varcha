@@ -1,0 +1,17 @@
+!! MCInst.o
+!! MCInstPrinter.o
+!! MCInstrDesc.o
+!! MCRegisterInfo.o
+!! Mapping.o
+!! SStream.o
+!! arch/X86/X86Disassembler.o
+!! arch/X86/X86DisassemblerDecoder.o
+!! arch/X86/X86InstPrinterCommon.o
+!! arch/X86/X86IntelInstPrinter.o
+!! arch/X86/X86Mapping.o
+!! arch/X86/X86Module.o
+!! capstone.pc
+!! cs.o
+!! libcapstone.a
+!! libcapstone.so.6
+!! utils.o

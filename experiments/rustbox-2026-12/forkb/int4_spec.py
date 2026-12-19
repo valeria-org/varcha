@@ -1,0 +1,16 @@
+DOCS = {
+11: "VCVTPH2UNS (EVEX F3 map 5 75 W0): convert FP16 to unsigned 4-bit integers.",
+12: "VCVTPH2BF4S (EVEX F3 map 5 76 W0): convert FP16 to BF4 with saturation.",
+13: "VCVTPH2SNS (EVEX F3 map 5 77 W0): convert FP16 to signed 4-bit integers.",
+14: "VCVTBF162UNS (EVEX F3 map 5 75 W1): convert BF16 to unsigned 4-bit integers.",
+15: "VCVTBF162BF4S (EVEX F3 map 5 76 W1): convert BF16 to BF4 with saturation.",
+16: "VCVTBF162SNS (EVEX F3 map 5 77 W1): convert BF16 to signed 4-bit integers.",
+17: "VCVT2PH2UNS (EVEX F2 map 5 75 W0): convert two FP16 sources to unsigned\n4-bit integers packed into one destination.",
+18: "VCVT2PH2BF4S (EVEX F2 map 5 76 W0): convert two FP16 sources to BF4 with\nsaturation, packed into one destination.",
+19: "VCVT2PH2SNS (EVEX F2 map 5 77 W0): convert two FP16 sources to signed 4-bit\nintegers packed into one destination.",
+20: "VCVT2BF162UNS (EVEX F2 map 5 75 W1): convert two BF16 sources to unsigned\n4-bit integers packed into one destination.",
+21: "VCVT2BF162BF4S (EVEX F2 map 5 76 W1): convert two BF16 sources to BF4 with\nsaturation, packed into one destination.",
+22: "VCVT2BF162SNS (EVEX F2 map 5 77 W1): convert two BF16 sources to signed 4-bit\nintegers packed into one destination.",
+23: "VCVTBIASPH2BF4S (EVEX NP map 5 76 W0): convert FP16 to BF4 with saturation\nand a per-element rounding bias from the full-width bias vector.",
+24: "VCVTBIASBF162BF4S (EVEX NP map 5 76 W1): convert BF16 to BF4 with saturation\nand a per-element rounding bias from the full-width bias vector.",
+}

@@ -1,0 +1,3 @@
+stream,job,instructions,cycles,branch-misses per record
+mixed,inst-next,145.8,21.8,0.003
+mixed,summary,92.5,18.1,0.001

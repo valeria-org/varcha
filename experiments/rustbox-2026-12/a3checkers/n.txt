@@ -1,0 +1,1 @@
+|11694 direct comparisons and 773 checked differences, 24 of them the open zero-count SHLD/SHRD bug. 633 partial rows including 367 direct. 12189 agree at possible directions with unknown REP total size.

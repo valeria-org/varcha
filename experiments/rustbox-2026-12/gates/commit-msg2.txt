@@ -1,0 +1,23 @@
+C6: C rows on the 16- and 32-bit streams of the Zydis comparison
+
+c_bench takes an optional mode argument (16, 32 or 64, default 64): it
+sets the va_default profile's mode, as the C client does, and starts
+the stream at the packed-record benchmark's address for that mode. The
+64-bit behaviour and output are unchanged.
+
+On the ten 16- and 32-bit streams that run.py regenerates from the
+pinned iced tests (core 6, three rotations plus six alternated with
+Zydis and six for the x87 streams, loads 7.0-18.6):
+
+- The eight integer streams pass both halves: C decoding with header
+  and operands is 0.31-0.59x Zydis's visible operands and 0.26-0.46x
+  its full decoding; the C batch is 0.84-1.13x the Rust packed loop.
+- floating16 and floating32 miss the Zydis half: fastest against
+  fastest, 1.45x and 1.43x Zydis's visible operands and 1.12x and
+  1.10x its full decoding. The C batch is 1.13-1.20x the Rust packed
+  loop there, which itself takes 39.6-47.1 ns per x87 record.
+
+Raw outputs: benchmarks/zydis/rustbox/main-28e66ec (c-batch-legacy.csv,
+runs-legacy.csv, Zydis medians-sN.csv and samples-sN.csv).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

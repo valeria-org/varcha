@@ -1,0 +1,17 @@
+x86: the x87 heads apart leave the record cursor's head again
+
+Step 53's exit for the x87 heads apart (FLDZ and the like) in the cursor's
+plain head gained the per-mode record loops but cost every loop whose mode
+is a runtime value, which inlines the readers of all three modes: in cycles
+per record, `decode_inst` in such a loop (the benchmark's `inst` job)
+32.3 -> 34.3 on floating64, 29.3 -> 30.5 on mixed and 39.6 -> 41.5 on cpp,
+and the facade's record cursor 2 to 5% on the long-mode streams. Without
+it those loops are within 1.6% of 1069bb3, and the lead-66 heads and
+alignment padding stay in the head. FLDZ goes to `other_inst` again.
+
+Ten pairs against step 54, raw: inst-next floating64 1.027, sse 1.025,
+avx 1.014, cpp 1.012, mixed 1.007; the facade's stream 0.959 to 1.004 and
+`inst` 0.947 to 0.973 on the long-mode streams. Ten gate pairs against
+1069bb3: floating64 C1 1.012 (0.971-1.035) -> 0.945 (0.922-0.996).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

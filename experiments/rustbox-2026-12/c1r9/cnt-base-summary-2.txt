@@ -1,0 +1,15 @@
+summary mixed.bin records=282 instr=91.5 cycles=26.7 ipc=3.43 brmiss=-0.000
+summary backend.bin records=103117 instr=89.2 cycles=38.9 ipc=2.29 brmiss=0.496
+summary cpp.bin records=79790 instr=85.0 cycles=30.4 ipc=2.80 brmiss=0.228
+summary holdout.bin records=120891 instr=87.5 cycles=36.4 ipc=2.40 brmiss=0.435
+summary sse.bin records=357 instr=101.8 cycles=27.8 ipc=3.66 brmiss=0.001
+summary avx.bin records=448 instr=109.7 cycles=23.9 ipc=4.60 brmiss=0.004
+summary evex.bin records=465 instr=122.6 cycles=25.4 ipc=4.82 brmiss=0.005
+summary address16.bin records=981 instr=90.9 cycles=18.5 ipc=4.92 brmiss=0.003
+summary arithmetic16.bin records=511 instr=108.3 cycles=26.3 ipc=4.13 brmiss=0.016
+summary branch16.bin records=344 instr=92.1 cycles=21.1 ipc=4.37 brmiss=0.007
+summary compiler16.bin records=197 instr=107.8 cycles=23.1 ipc=4.66 brmiss=0.004
+summary address32.bin records=981 instr=77.3 cycles=16.8 ipc=4.61 brmiss=0.003
+summary arithmetic32.bin records=511 instr=120.6 cycles=28.0 ipc=4.31 brmiss=0.023
+summary branch32.bin records=344 instr=92.5 cycles=21.5 ipc=4.31 brmiss=0.007
+summary compiler32.bin records=258 instr=65.3 cycles=12.8 ipc=5.09 brmiss=0.005

@@ -1,0 +1,7 @@
+02c916e x86,relocate text 625347 ro 358060
+59b9cc5 x86,relocate text 632755 ro 443036
+02c916e build failed
+59b9cc5 build failed
+02c916e x86,encode text 566531 ro 314964
+59b9cc5 x86,encode text 565299 ro 315476
+done

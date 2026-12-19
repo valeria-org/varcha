@@ -1,0 +1,5 @@
+      1 test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 208.55s
+
+real	4m15.417s
+user	2m3.869s
+sys	0m8.666s

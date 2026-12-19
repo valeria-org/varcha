@@ -1,0 +1,12 @@
+RSI before 0xdeadbeef12345678, status flags loaded as 0x8d5 / 0x000
+shld esi, ecx, 0       RSI 0x0000000012345678  status after 0x8d5 / 0x000
+shld esi, ecx, 32      RSI 0x0000000012345678  status after 0x8d5 / 0x000
+shrd esi, ecx, 0       RSI 0x0000000012345678  status after 0x8d5 / 0x000
+shld esi, ecx, cl=0    RSI 0x0000000012345678  status after 0x8d5 / 0x000
+shld rsi, rcx, 0       RSI 0xdeadbeef12345678  status after 0x8d5 / 0x000
+shl esi, 0             RSI 0x0000000012345678  status after 0x8d5 / 0x000
+shld esi, ecx, 1       RSI 0x000000002468acf1  status after 0x000 / 0x000
+read-only memory shld0  faults (signal: 11 (SIGSEGV) (core dumped))
+read-only memory shrd0  faults (signal: 11 (SIGSEGV) (core dumped))
+read-only memory shld1  faults (signal: 11 (SIGSEGV) (core dumped))
+read-only memory load   completes

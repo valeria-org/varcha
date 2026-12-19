@@ -1,0 +1,10 @@
+floating64,inst-next,158.7,23.3,0.006
+mixed,inst-next,146.3,21.3,0.004
+cpp,inst-next,149.2,34.6,0.416
+floating64,inst,159.5,33.5,0.009
+mixed,inst,147.8,30.1,0.004
+cpp,inst,151.0,41.0,0.404
+sse,inst,181.2,33.9,0.006
+mixed,stream,151.7,21.2,0.004
+sse,stream,185.3,26.7,0.007
+address16,stream,174.5,24.5,0.045

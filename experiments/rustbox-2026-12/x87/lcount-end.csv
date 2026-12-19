@@ -1,0 +1,9 @@
+stream,job,instructions,cycles,branch-misses per record
+floating64,inst-next,203.0,29.3,0.008
+floating64,stream,211.0,29.4,0.014
+floating64,summary,171.4,28.2,0.036
+floating64,lengths,113.7,20.2,0.002
+mixed,inst-next,140.5,21.4,0.004
+mixed,stream,150.8,20.7,0.003
+mixed,summary,93.5,17.9,0.001
+mixed,lengths,82.1,16.5,0.011

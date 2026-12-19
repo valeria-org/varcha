@@ -1,0 +1,16 @@
+890c47,inst-next,166.4,23.5,0.001
+66890c47,inst-next,176.9,25.6,0.001
+4503144f,inst-next,166.9,23.4,0.001
+664503144f,inst-next,177.9,25.4,0.001
+d9ee,inst-next,150.8,23.4,0.007
+dec1,inst-next,148.9,22.5,0.001
+4889c3,inst-next,136.4,20.4,0.001
+c3,inst-next,114.0,19.9,0.002
+662e0f1f840000000000,inst-next,148.5,24.3,0.001
+66662e0f1f840000000000,inst-next,153.5,24.3,0.001
+660f58c1,inst-next,190.7,26.8,0.001
+Traceback (most recent call last):
+  File "/tmp/claude-1000/-home-claude-projects/bac70b2b-444b-4827-9440-9941275fbbe9/scratchpad/c1prefix/cnt.py", line 37, in <module>
+    d = [(y - x) / ((P2 - P1) * n) for x, y in zip(a, b)]
+                    ~~~~~~~~~~^~~
+TypeError: unsupported operand type(s) for *: 'int' and 'NoneType'

@@ -1,0 +1,55 @@
+E1 names F: feature accessors and fields named after the profile word, mnemonic()
+
+Naming decisions F1, F2 and F3 of 14 December (API.md).
+
+F1: each feature accessor is named after the profile word it is tested
+against and returns the bits that must all be set there.
+- A64 feature() -> options() on atomic::Form, branch64::Form, crypto::Op,
+  integer::Form, mte::Op, pauth::forms::Form and simd::mixed::Form;
+  option() -> options() on mops::Form and system::forms::Form;
+  extension() -> extensions() on load::Op, mops::Form, ordered::Form,
+  simd::mixed::Form and system::forms::Form. rcw::Form::extensions() and
+  system::operation::Operation::option() (barrier text) are unchanged.
+- x86 extension() -> extensions() on D3NowOp and PadLockOp,
+  extension() -> extensions_1() on CyrixOp, HistoricalOp and MsrOp,
+  AceOp::extension_2() -> extensions_2(). AmxOp and KeyLockerOp already
+  used extensions().
+
+F2: the A64 fields holding Profile::options bits are named options:
+feature -> options in atomic::Info, pauth::Info, simd::FpControls,
+simd::Saturation, simd::scalar::Status, sme::Info, sme::outer::Form,
+sve::Info and sve::fp::Description; streaming_feature -> streaming_options
+in sve::Info and sve::fp::Description; FpControls::extension -> extensions.
+The C mirrors follow in the 16 va_arm_* records that carry them (feature ->
+options, streaming_feature -> streaming_options,
+va_arm_fp_controls.extension -> extensions), with the Rust binding records,
+the C and C++ clients, the Python ctypes records and dataclasses, their tests,
+tools/check_sme.py and the docs. These are C name changes within ABI 6
+(raised in the group A commit); layouts are unchanged.
+
+F3: name() -> mnemonic() where it returns an assembler mnemonic: 16 A64
+types (branch64::Form, crypto::Op, integer::Form, lsui::Form, mops::Form,
+mte::Op, ordered::Form, pauth::forms::Form, simd::mixed::Operation and Form,
+sme::array::Arithmetic, sme::tiles::Form, sme::transfer::Transfer,
+sve::predicated::Arithmetic, system::forms::Form,
+system::operation::Operation) and 12 x86 types (AceOp, AmxOp, CyrixOp,
+DescriptorOp, Fixed01, HistoricalOp, KeyLockerOp, MaskOp, MpxOp, MsrOp,
+StateOp, SystemOp). name() stays for ledger names, Generation,
+system::Register::name(read) and VectorMnemonic. C records keep their
+va_name name fields.
+
+Method uses in compiled code (286) were rewritten from the compiler's
+reports of uses of temporarily deprecated shims, which were then removed;
+field uses (about 140) from the compiler's field errors. Dormant wip-arm32
+code is renamed by hand where it calls an active type (crypto::Op::options
+in crypto.rs and tests/wip/r_profile.rs, atomic::Info in atomic.rs); dormant
+types keep their own accessors. That code does not compile in any
+configuration, so those edits are unchecked.
+
+Checked: fmt, rustdoc -D warnings, clippy -D warnings, workspace tests with
+all features and without defaults, C and C++ clients (507 parity rows,
+512 profile bits), native and Rust ABI checks (ABI 6, 302 functions,
+119 records, 919 fields), Python tests, and cargo check/build of the arm/c5,
+fuzz, comparison, footprint, stages, inst and c4 workspaces.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

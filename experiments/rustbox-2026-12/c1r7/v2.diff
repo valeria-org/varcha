@@ -1,0 +1,32 @@
+diff --git a/backends/x86/src/read/compact.rs b/backends/x86/src/read/compact.rs
+index 27ce62b..5740a7c 100644
+--- a/backends/x86/src/read/compact.rs
++++ b/backends/x86/src/read/compact.rs
+@@ -170,6 +170,13 @@ impl CompactDecoder {
+                         usize::from(h.len),
+                     ));
+                 }
++                // Map 0F vector heads in this frame: the record's words stay
++                // in registers and the length need not return through it.
++                if p.extensions_hi & KNC == 0
++                    && let Some(h) = vex::recognize(p, w.bytes())
++                {
++                    return Ok((h.fill(w.bytes(), ip), h.len()));
++                }
+             } else if let Some((h, mr)) = index::legacy::recognize_merged(p, w)? {
+                 return Ok((h.fill::<false>(p, w.bytes(), ip, 0, mr), usize::from(h.len)));
+             }
+@@ -477,6 +484,13 @@ impl CompactDecoder {
+         if let Some(h) = index::plain_full(p, bytes, final_input)? {
+             return Ok(h.summary(p, ip, position));
+         }
++        // Map 0F vector heads inline, as in `decode_inst_len`.
++        if p.extensions_hi & KNC == 0
++            && let Some(w) = bytes.first_chunk()
++            && let Some(h) = vex::recognize(p, w)
++        {
++            return Ok(h.summary(ip, position));
++        }
+         let mut error = Error::Invalid;
+         self.long_brief(bytes, ip, position, final_input, &mut error)
+             .summary(ip, position, error)

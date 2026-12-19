@@ -1,0 +1,1 @@
+|11718 direct comparisons and 749 checked differences. 633 partial rows including 367 direct. 12213 agree at possible directions with unknown REP total size.

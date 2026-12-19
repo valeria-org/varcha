@@ -1,0 +1,233 @@
+diff --git a/backends/x86/src/read/compact.rs b/backends/x86/src/read/compact.rs
+index 27ce62b..bc490ad 100644
+--- a/backends/x86/src/read/compact.rs
++++ b/backends/x86/src/read/compact.rs
+@@ -474,14 +474,40 @@ impl CompactDecoder {
+                 .other_brief(bytes, ip, position, final_input, &mut error)
+                 .summary(ip, position, error);
+         }
+-        if let Some(h) = index::plain_full(p, bytes, final_input)? {
+-            return Ok(h.summary(p, ip, position));
++        if let Some(w) = bytes.first_chunk() {
++            let (len, rest) = self.long_plain(w);
++            if len != 0 {
++                return Ok(Summary {
++                    position,
++                    ip,
++                    len,
++                    advance: len as u64,
++                    code: rest as u32,
++                    flow: crate::inst::flow_from((rest >> 32) as u32),
++                    available: (rest >> 40) & 1 != 0,
++                });
++            }
+         }
+         let mut error = Error::Invalid;
+         self.long_brief(bytes, ip, position, final_input, &mut error)
+             .summary(ip, position, error)
+     }
+ 
++    /// The summary fields of a plain head in a complete long-mode window:
++    /// the length, or zero for any other head, and the form ID, flow and
++    /// availability in one word.
++    #[inline(never)]
++    fn long_plain(&self, w: &[u8; 16]) -> (usize, u64) {
++        let p = &self.profile;
++        match index::plain_with(p, Window::full(w, true), |h, _, _| h) {
++            Ok(Some(h)) => (
++                usize::from(h.len),
++                u64::from(h.code) | (h.flow as u64) << 32 | u64::from(h.available(p)) << 40,
++            ),
++            _ => (0, 0),
++        }
++    }
++
+     /// `long_summary` as a `Brief`, with any error in `error`.
+     #[inline(never)]
+     fn long_brief(
+diff --git a/backends/x86/src/read/compact/index.rs b/backends/x86/src/read/compact/index.rs
+index f7eee3f..a4c12d0 100644
+--- a/backends/x86/src/read/compact/index.rs
++++ b/backends/x86/src/read/compact/index.rs
+@@ -151,6 +151,77 @@ const CACHE: &[Entry; CAPACITY] = &{
+     keys
+ };
+ 
++/// Set in a `LENGTHS` byte for a head with ModRM.
++const HAS_MODRM: u8 = 0x80;
++
++/// For each opcode below 200h and each variant of `Entry::widths`, the
++/// bytes a plain head has after its opcode other than ModRM and its
++/// address, and `HAS_MODRM` for a head with ModRM: those of its form or,
++/// for a group, those its members share. Of F6 and F7 only TEST, /0 and
++/// /1, has an immediate (`TEST_TAILS`); the byte gives the others' tail.
++/// One load gives the length, so that the next instruction's start need
++/// not wait on the form's entry and a group member's after it.
++const LENGTHS: &[[u8; 4]; PRIMARY] = &{
++    let mut table = [[0; 4]; PRIMARY];
++    let mut raw = 0;
++    while raw < PRIMARY {
++        let e = CACHE[raw];
++        let mut v = 0;
++        while v < 3 {
++            table[raw][v] = match e.layout {
++                Some(layout) => e.widths[v].tail() as u8 | HAS_MODRM * layout.modrm() as u8,
++                None if e.key != 0 => group_tail(raw as u16, e.key as usize, v, false) | HAS_MODRM,
++                None => 0,
++            };
++            v += 1;
++        }
++        raw += 1;
++    }
++    table
++};
++
++/// The tails of TEST in F6 and F7 by variant, the only members of their
++/// groups with an immediate.
++const TEST_TAILS: [[u8; 3]; 2] = {
++    let mut table = [[0; 3]; 2];
++    let mut v = 0;
++    while v < 3 {
++        table[0][v] = group_tail(0xf6, CACHE[0xf6].key as usize, v, true);
++        table[1][v] = group_tail(0xf7, CACHE[0xf7].key as usize, v, true);
++        v += 1;
++    }
++    table
++};
++
++/// The tail of variant `v` that the members of the group of opcode `op`,
++/// whose entries start at `base`, share. For F6 and F7 `test` selects /0
++/// and /1, TEST, or the other members.
++const fn group_tail(op: u16, base: usize, v: usize, test: bool) -> u8 {
++    let split = matches!(op, 0xf6 | 0xf7);
++    assert!(split || !test);
++    let mut tail = None;
++    let mut g = 0;
++    while g < 8 {
++        let e = CACHE[base + g];
++        if let Some(layout) = e.layout {
++            assert!(layout.modrm());
++            let t = e.widths[v].tail() as u8;
++            if split && (g < 2) != test {
++                // The other part.
++            } else if let Some(shared) = tail {
++                assert!(shared == t);
++            } else {
++                tail = Some(t);
++            }
++        }
++        g += 1;
++    }
++    match tail {
++        Some(t) => t,
++        None => 0,
++    }
++}
++
+ // Includes ModRM itself, an optional SIB and any displacement known
+ // from ModRM alone. Only mod=00 with a SIB can add a further disp32.
+ pub(super) const ADDRESS: &[u8; 256] = &{
+@@ -577,6 +648,93 @@ fn recognize_any<T, const FULL: bool>(
+     }
+ }
+ 
++/// `recognize` in a complete window, where no read can fail. The next
++/// instruction's start waits on this head's length, so the opcode, ModRM
++/// and SIB bytes are chosen by the REX test between bytes read at fixed
++/// positions, rather than read at the position it gives, and the length
++/// comes from one `LENGTHS` byte rather than the form's entry.
++#[inline(always)]
++fn recognize_full<T, const OS: bool>(
++    p: &Profile,
++    w: &[u8; 16],
++    finish: impl FnOnce(Head, u8, u8) -> T,
++) -> Option<T> {
++    use core::hint::select_unpredictable as pick;
++    if (w[0] == 0x66) != OS {
++        return None;
++    }
++    let os = usize::from(OS);
++    // Eight bytes from the REX candidate in one word, so that the bytes
++    // from the opcode on are one value chosen by the REX test.
++    let Some(&bytes) = w[os..].first_chunk() else {
++        unreachable!()
++    };
++    let word = u64::from_le_bytes(bytes);
++    let is_rex = word & 0xf0 == 0x40;
++    let mut s = pick(is_rex, word >> 8, word);
++    // The position after the opcode.
++    let mut next = os + usize::from(is_rex) + 1;
++    let raw = if s & 0xff == 0x0f {
++        if OS {
++            return None;
++        }
++        s >>= 8;
++        next += 1;
++        0x100 | (s & 0xff) as usize
++    } else {
++        (s & 0xff) as usize
++    };
++    let mr = (s >> 8) as u8;
++    // The length first, from the fewest loads: the next start waits on
++    // it. REX.W, then an operand-size override, selects the variant.
++    let variant = if word & 0xf8 == 0x48 { 1 } else { os * 2 };
++    let lengths = LENGTHS[raw & (PRIMARY - 1)][variant];
++    let test = pick(
++        (raw | 1 == 0xf7) & (mr & 0x30 == 0),
++        TEST_TAILS[raw & 1][variant],
++        0,
++    );
++    // A SIB byte without a base after mod 00 adds a disp32.
++    let no_base = (s >> 8) & 0x07c7 == 0x0504;
++    let address = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
++    // The terms known first are added last.
++    let modrm = lengths & HAS_MODRM != 0;
++    let tail = usize::from(lengths & 15);
++    let full = (if modrm { address } else { 0 } + tail) + (next + usize::from(test));
++    // The form's entry, or a group member's, without a branch, and one
++    // test for every case left to the other readers, so that no value
++    // waits across a branch: a miss, the NOP group under reserved NOPs, a
++    // missing member, the 90h alias with REX.B and LEA with a register.
++    let top = &CACHE[raw];
++    let group = top.layout.is_none();
++    let g = (mr >> 3) & 7;
++    let member = &CACHE[(usize::from(top.key) + usize::from(g)) & (CAPACITY - 1)];
++    let e = pick(group, member, top);
++    let reserved = p.extensions_hi & FORCE_RESERVED_NOP != 0;
++    let miss = group & (usize::from(top.key) <= WIDE_NOP) & ((top.key == 0) | reserved)
++        | (raw == 0x90) & (word & 0xf1 == 0x41)
++        | (raw == 0x8d) & (mr >= 0xc0)
++        | OS & (e.flow != Flow::Next);
++    let layout = match e.layout {
++        Some(layout) if !miss => layout,
++        _ => return None,
++    };
++    let width = e.widths[variant];
++    debug_assert_eq!(width.tail(), usize::from(lengths & 15) + usize::from(test));
++    debug_assert_eq!(layout.modrm(), modrm);
++    debug_assert!(full <= 15);
++    let head = Head {
++        code: u32::from(e.key) | forms::size_bits(width.tag()),
++        len: full as u8,
++        offset: next as u8 - 1,
++        flow: e.flow,
++        layout,
++        modifiers: 0,
++        _abi: 0,
++    };
++    Some(finish(head, pick(is_rex, word as u8, 0), mr))
++}
++
+ /// Long-mode plain recognition. `OS` states whether the head starts with
+ /// an operand-size override; without it, a leading 66 returns None.
+ #[inline(always)]
+@@ -585,6 +743,9 @@ fn recognize<T, const FULL: bool, const OS: bool>(
+     w: Window<'_, FULL>,
+     finish: impl FnOnce(Head, u8, u8) -> T,
+ ) -> Result<Option<T>> {
++    if FULL {
++        return Ok(recognize_full::<_, OS>(p, w.bytes(), finish));
++    }
+     let first = w.next(0)?;
+     if (first == 0x66) != OS {
+         return Ok(None);

@@ -1,0 +1,39 @@
+E1 names A: Instruction::effects, Profile::extensions_1, C ABI 6
+
+Naming decisions A1 and A4 of 14 December (API.md), applied mechanically.
+
+A1: Instruction::rflags() -> Instruction::effects(). It returns the whole
+Effects record on every target.
+
+A4: the second extension word is numbered like the third.
+- Profile::extensions_hi / with_extensions_hi -> extensions_1 / with_extensions_1
+- x86 DEFAULT_EXTENSIONS_HI -> DEFAULT_EXTENSIONS_1,
+  EXTENSION_HI_MASK -> EXTENSION_1_MASK, Processor::extensions_hi -> extensions_1
+- arm::EXTENSIONS_HI -> EXTENSIONS_1
+- facade profile_extensions_hi -> profile_extensions_1
+- C va_profile.extensions_hi -> extensions_1, va_extension_hi_at -> va_extension_1_at
+- C++ extension_hi_bit -> extension_1_bit
+- Python profile_extensions_hi and Profile.extensions_hi -> _1
+
+A4 renames C names, so VA_ABI_VERSION goes from 5 to 6: header, va_version,
+Python _abi.ABI_VERSION, the C and C++ clients, the Python ABI tests and the
+binding, SDK and evidence pages. No layout, profile bit, form ID or ledger row
+changes. The SDK feature ledger's column labels name the profile words, so
+x86.extensions_hi and a64.extensions_hi become x86.extensions_1 and
+a64.extensions_1; every row is unchanged. The coverage CSVs keep their ext_hi
+column label, and the fuzz campaign summaries are historical records.
+
+The paired revision harnesses in benchmarks/comparison keep the old names on
+the archived-baseline side (old::, original::), which builds a pre-rename tree.
+
+Dormant wip-* code, consumers/wip, bindings/*/wip and wip/target-ids.patch are
+renamed textually. That code does not compile in any configuration, so those
+edits are unchecked.
+
+Checked: fmt, clippy -D warnings, workspace tests with all features and
+without defaults (1805 passed), C and C++ clients (507 parity rows, 512
+profile bits), native ABI check (ABI 6, 302 functions, 119 records,
+919 fields), check_rust_abi, Python tests (434), and cargo check/build of the
+c4, comparison, footprint, inst, stages, arm/c5 and fuzz workspaces.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

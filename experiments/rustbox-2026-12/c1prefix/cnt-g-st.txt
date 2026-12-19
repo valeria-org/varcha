@@ -1,0 +1,13 @@
+backend,stream,156.5,53.2,1.027
+holdout,stream,156.4,51.7,1.011
+sse,stream,186.2,26.5,0.006
+avx,stream,192.8,25.4,0.007
+evex,stream,211.1,28.1,0.015
+floating64,stream,164.9,23.0,0.006
+address16,stream,176.7,24.9,0.044
+arithmetic16,stream,179.6,27.9,0.017
+compiler16,stream,164.8,25.0,0.009
+floating16,stream,160.0,23.5,0.011
+address32,stream,161.8,22.8,0.044
+arithmetic32,stream,191.8,30.1,0.020
+branch32,stream,162.2,25.4,0.011

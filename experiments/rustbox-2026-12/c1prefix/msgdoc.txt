@@ -1,0 +1,11 @@
+benchmarks/inst: the eleventh round, prefixed long-mode heads; C1 closes
+
+Steps 53 to 56 with their pairs, the formulations tried and rejected and
+their costs, instructions per record, the standing on all 18 streams
+against 1069bb3, the ten gate pairs, the gate readings and the checks.
+C1 with inst-next passes on all 18 streams: every standing run at most
+0.98 (floating64 0.96-1.04 -> 0.97-0.98), every ten-pair median at most
+0.973 (floating64 1.014 -> 0.973). The full verification at 1934feb
+passed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

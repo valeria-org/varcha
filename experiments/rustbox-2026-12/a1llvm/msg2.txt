@@ -1,0 +1,16 @@
+check_selection: review the six reserved-bf16-sae XED witnesses
+
+Run on the XED inventory's witnesses.tsv from the A1 re-run, the XED part
+of the scalar selection census failed on counts from before 7c16162. That
+change made EVEX.b on the register form of VCVTTBF162IBS and
+VCVTTBF162IUBS (62f57f1868d3, 62f57f186ad3, in each mode) unavailable
+structural records, so the census saw ten structural rows instead of
+four, 93,521 vector candidates instead of 93,527 and 129,847 matching
+rows instead of 129,853. The decoder is unchanged.
+
+The census now counts the six by their bytes as reserved-bf16-sae, keeps
+structural for the four MONTMUL rows with 16-bit addressing, and requires
+every other structural row to be one of these. SCALAR-SELECT.md and the
+coverage row of the vector witness audit give the new figures.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

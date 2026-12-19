@@ -1,0 +1,5 @@
+ok 13713930 matching-errors 5804182 mismatches 0
+
+real	0m6.284s
+user	0m6.280s
+sys	0m0.003s

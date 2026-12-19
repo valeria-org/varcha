@@ -1,0 +1,11 @@
+stream,job,instructions,cycles,branch-misses per record
+floating16,inst-next,154.8,24.9,0.030
+floating16,summary,91.1,19.1,0.004
+floating16,lengths,98.7,14.7,0.005
+floating16,stream,161.8,24.1,0.010
+floating16,iced,139.7,25.2,0.011
+floating32,inst-next,126.6,18.4,0.010
+floating32,summary,69.8,13.8,0.003
+floating32,lengths,82.4,12.7,0.004
+floating32,stream,132.8,21.4,0.032
+floating32,iced,108.8,19.4,0.008

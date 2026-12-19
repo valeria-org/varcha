@@ -1,0 +1,10 @@
+== fmt
+fmt-ok
+== test all-features
+passed 1159 failed 0 ignored 196
+== test no-default
+passed 646 failed 0 ignored 32
+== clippy
+clippy-done
+== doc
+doc-done

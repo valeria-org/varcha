@@ -1,0 +1,8 @@
+E,mul dl,1048576,0,cabc82f189295b25
+E,imul cx/dx,7744,0,a49f7920c19f1225
+E,imul ecx/edx,7744,0,3fa519e282a55225
+E,imul rcx/rdx,7744,0,6156fadc62a89225
+E,shl dx/cl,90112,0,6432ec681563a325
+E,shl edx/cl,90112,0,6432ec681563a325
+E,shl rdx/cl,90112,0,816e0f2adae3a325
+E,shl word ptr [r8]/cl,90112,0,6432ec681563a325

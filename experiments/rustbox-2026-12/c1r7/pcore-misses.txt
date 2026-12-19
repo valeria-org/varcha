@@ -1,0 +1,12 @@
+base backend inst-next ins/rec 144.00 br/rec 16.01 miss/rec 1.0614 n=103117
+base backend summary ins/rec 88.68 br/rec 10.28 miss/rec 0.4860 n=103117
+base cpp inst-next ins/rec 142.33 br/rec 15.90 miss/rec 0.4524 n=79790
+base cpp summary ins/rec 87.37 br/rec 10.21 miss/rec 0.2482 n=79790
+base holdout inst-next ins/rec 144.29 br/rec 16.06 miss/rec 1.0484 n=120891
+base holdout summary ins/rec 88.00 br/rec 10.22 miss/rec 0.4660 n=120891
+final backend inst-next ins/rec 138.20 br/rec 15.29 miss/rec 1.0642 n=103117
+final backend summary ins/rec 87.01 br/rec 11.07 miss/rec 0.4851 n=103117
+final cpp inst-next ins/rec 136.63 br/rec 15.34 miss/rec 0.4493 n=79790
+final cpp summary ins/rec 85.64 br/rec 11.09 miss/rec 0.2662 n=79790
+final holdout inst-next ins/rec 138.88 br/rec 15.46 miss/rec 1.0537 n=120891
+final holdout summary ins/rec 86.66 br/rec 11.12 miss/rec 0.4542 n=120891

@@ -1,0 +1,119 @@
+diff --git a/backends/x86/src/read/compact/maps.rs b/backends/x86/src/read/compact/maps.rs
+index e45a010..a994eb8 100644
+--- a/backends/x86/src/read/compact/maps.rs
++++ b/backends/x86/src/read/compact/maps.rs
+@@ -504,6 +504,59 @@ const SUPPLEMENTAL_INDEX: &[u16; 8192] = &TABLES.supplemental_index;
+ const SUPPLEMENTAL: &[u64; SUPPLEMENTAL_LEN] = &TABLES.supplemental;
+ const REQS: &[u64; 64] = &TABLES.reqs;
+ 
++/// Whether a descriptor's pattern ends in an imm8.
++const fn immediate(fields: u32) -> bool {
++    fields & PATTERN >= REG_RM_IMM
++}
++
++// Every map 0F3A form here has an imm8 and no map 0F38 form has one, so a
++// head's length need not wait on its descriptor, which takes two
++// dependent loads.
++const _: () = {
++    let mut k = 0;
++    while k < 8192 {
++        let row = ROWS[INDEX[k] as usize];
++        let mut i = 0;
++        while i < 3 {
++            assert!(row[i] == 0 || immediate(row[i] as u32) == ((k >> 11) & 1 != 0));
++            i += 1;
++        }
++        k += 1;
++    }
++};
++
++/// Whether the supplemental forms of each opcode byte have an imm8, which
++/// every descriptor of a byte shares, for the same reason.
++const SUPPLEMENTAL_IMMEDIATES: &[u8; 256] = &{
++    let mut table = [0; 256];
++    let mut seen = [false; 256];
++    let mut k = 0;
++    while k < 8192 {
++        let e = SUPPLEMENTAL_INDEX[k];
++        let n = match (e & 3) as u8 {
++            BY_REG => 8,
++            BY_MOD => 2,
++            _ => 1,
++        };
++        let byte = (k >> 4) & 255;
++        let mut s = 0;
++        while e != 0 && s < n {
++            let d = SUPPLEMENTAL[(e >> 2) as usize + s];
++            if d == 0 {
++                // Unassigned.
++            } else if seen[byte] {
++                assert!(table[byte] == immediate(d as u32) as u8);
++            } else {
++                seen[byte] = true;
++                table[byte] = immediate(d as u32) as u8;
++            }
++            s += 1;
++        }
++        k += 1;
++    }
++    table
++};
++
+ /// A recognized form with its prefix fields.
+ #[derive(Clone, Copy)]
+ pub(super) struct Head {
+@@ -579,7 +632,7 @@ fn legacy(p: &Profile, w: &[u8; 16]) -> Option<Head> {
+         code: (d >> 32) as u32,
+         fields,
+         modifiers: 0,
+-        len: (offset + 1 + tail(w, offset, mr, fields)) as u8,
++        len: (offset + 1 + tail(w, offset, mr, SUPPLEMENTAL_IMMEDIATES[usize::from(w[offset & 15])], fields)) as u8,
+         offset: offset as u8,
+         available: available(p, fields, register),
+         r: (rex & 4) << 1,
+@@ -615,7 +668,7 @@ fn supplemental_vex(
+         code: (d >> 32) as u32,
+         fields,
+         modifiers: 0,
+-        len: (offset + 1 + tail(w, offset, mr, fields)) as u8,
++        len: (offset + 1 + tail(w, offset, mr, SUPPLEMENTAL_IMMEDIATES[usize::from(w[offset & 15])], fields)) as u8,
+         offset: offset as u8,
+         available: available(p, fields, register),
+         r: (!w[1] >> 4) & 8,
+@@ -625,13 +678,14 @@ fn supplemental_vex(
+     })
+ }
+ 
+-/// Length after the opcode at `at`: ModRM, SIB, displacement and an
+-/// optional imm8.
++/// Length after the opcode at `at`: ModRM, SIB, displacement and `imm`,
++/// the imm8 that `fields` gives.
+ #[inline(always)]
+-fn tail(w: &[u8; 16], at: usize, mr: u8, fields: u32) -> usize {
++fn tail(w: &[u8; 16], at: usize, mr: u8, imm: u8, fields: u32) -> usize {
++    debug_assert_eq!(imm, immediate(fields) as u8);
+     usize::from(index::ADDRESS[usize::from(mr)])
+         + 4 * usize::from(mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5)
+-        + usize::from(fields & PATTERN >= REG_RM_IMM)
++        + usize::from(imm)
+ }
+ 
+ #[inline(always)]
+@@ -686,7 +740,7 @@ fn vex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
+         code: (d >> 32) as u32,
+         fields,
+         modifiers: 0,
+-        len: (4 + tail(w, 3, mr, fields)) as u8,
++        len: (4 + tail(w, 3, mr, map, fields)) as u8,
+         offset: 3,
+         available: available(p, fields, register),
+         r: (!a >> 4) & 8,
+@@ -761,7 +815,7 @@ fn evex(p: &Profile, w: &[u8; 16]) -> Option<Head> {
+         code: (d >> 32) as u32,
+         fields,
+         modifiers,
+-        len: (5 + tail(w, 4, mr, fields)) as u8,
++        len: (5 + tail(w, 4, mr, map, fields)) as u8,
+         offset: 4,
+         available: available(p, fields, register),
+         r: (!a >> 4) & 8 | (!a & 16),

@@ -1,0 +1,964 @@
+backends/arm/src/arm32.rs:402:            i.effects.written = if op == 0 { N | Z } else { NZCV }
+backends/arm/src/arm32/data.rs:300:            i.effects.read |= C
+backends/arm/src/arm32/data.rs:305:            i.effects.read |= C
+backends/arm/src/arm32/data.rs:314:        i.effects.written |= C
+backends/arm/src/arm32/data.rs:434:        i.effects.read |= C
+backends/arm/src/arm32/data.rs:437:        i.effects.written = if logical { N | Z } else { NZCV };
+backends/arm/src/arm32/data.rs:440:                i.effects.set = C
+backends/arm/src/arm32/data.rs:442:                i.effects.cleared = C
+backends/arm/src/arm32/integer.rs:45:        i.effects.written = N | Z
+backends/arm/src/arm32/narrow.rs:17:                i.effects.written = N | Z;
+backends/arm/src/arm32/narrow.rs:27:                    i.effects.written = N | Z | C
+backends/arm/src/arm32/narrow.rs:76:                i.effects.read |= C
+backends/arm/src/arm32/narrow.rs:82:                        i.effects.read |= C;
+backends/arm/src/arm32/narrow.rs:83:                        N | Z | C
+backends/arm/src/arm32/narrow.rs:85:                    _ => N | Z,
+backends/arm/src/arm32/thumb_imm.rs:208:        i.effects.read |= C;
+backends/arm/src/arm32/thumb_imm.rs:214:            i.effects.written = N | Z;
+backends/arm/src/arm32/thumb_imm.rs:217:                    i.effects.set = C;
+backends/arm/src/arm32/thumb_imm.rs:219:                    i.effects.cleared = C;
+backends/arm/src/arm32/thumb_shift.rs:142:        i.effects.read |= C;
+backends/arm/src/arm32/thumb_shift.rs:147:        i.effects.written = if logical { N | Z } else { NZCV };
+backends/arm/src/load/selection.rs:31:            | [b'g' | b'G', b'c' | b'C', ..]
+backends/arm/src/loops.rs:213:                i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize];
+backends/arm/src/media.rs:213:                    i.effects.read |= C;
+backends/arm/src/media.rs:214:                    i.effects.written = N | Z | C;
+backends/arm/src/mve/complex.rs:133:            let carry = C << 9;
+backends/arm/src/mve/core32.rs:141:                i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize];
+backends/arm/src/print/out.rs:308:#[repr(C, align(16))]
+backends/arm/src/select/vector/data.rs:11:    Some(((n / N) as u32, (n % N) as u32))
+backends/arm/src/sve/fp.rs:314:    Z,
+backends/arm/src/sve/fp.rs:443:            VecReg(..) | Indexed(..) => Field::Z,
+backends/arm/src/system/numbered.rs:10:        assert!(N <= 100 && prefix.len() + 2 + suffix.len() <= 24);
+backends/arm/src/system/numbered.rs:13:        while n < N {
+backends/arm/src/vfp/data.rs:264:                i.effects.read |= [Z, V, N | V, N | V | Z][(w >> 20 & 3) as usize];
+backends/arm/src/vfp/data.rs:302:                i.effects.written |= Z << 9;
+backends/arm/src/vfp/data.rs:303:                i.effects.cleared |= (N | C | V) << 9;
+backends/arm/tests/wip/a32.rs:163:        (Z | C, N | Z | C, 22, 1)
+backends/arm/tests/wip/a32.rs:165:    assert_eq!(effects(0xe3b01102).set, C);
+backends/arm/tests/wip/a32.rs:166:    assert_eq!(effects(0xe3b01101).cleared, C);
+backends/arm/tests/wip/a32.rs:167:    assert_eq!(effects(0xe1a01062).read, C);
+backends/arm/tests/wip/a32.rs:168:    assert_eq!(effects(0xe7e21063).read, C);
+backends/arm/tests/wip/a32.rs:171:    assert_eq!(effects(0xe0921493).written, N | Z);
+backends/arm/tests/wip/a32.rs:180:        ("add", Z, 0)
+backends/arm/tests/wip/a32.rs:209:    assert_eq!(j.effects.read, C | N | V);
+backends/arm/tests/wip/a32.rs:217:    assert_eq!(k.effects.set, C);
+backends/arm/tests/wip/atomic32.rs:86:        assert_eq!((load.effects.read, store.effects.read), (Z, Z));
+backends/arm/tests/wip/atomic32.rs:147:    assert_eq!((condition(&i), i.effects.read), (Some(1), Z));
+backends/arm/tests/wip/atomic32.rs:158:        assert_eq!(gt.effects.read, N | V | Z);
+backends/arm/tests/wip/atomic32.rs:265:    assert_eq!(pair.effects.read, N | V | Z);
+backends/arm/tests/wip/cde.rs:13:const V: Profile = THUMB
+backends/arm/tests/wip/cde.rs:88:        let i = decode(V, &raw, 0, State::default(), true).unwrap().0;
+backends/arm/tests/wip/cde.rs:90:        let ordinary = decode(V.with_extensions_1(0), &raw, 0, State::default(), true)
+backends/arm/tests/wip/cde.rs:137:    assert_eq!((i.effects.read, i.effects.written), (Z, 0));
+backends/arm/tests/wip/cde.rs:138:    assert_eq!(decode(V, &b, 0, VPT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:173:        assert_eq!(decode(V, &raw, 0, IT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:175:            assert_eq!(decode(V, &raw, 0, VPT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:190:        let (i, next) = decode(V, b, 4 * j as u64, state, true).unwrap();
+backends/arm/tests/wip/cde.rs:213:            assert_eq!(x.op.assemble(V, i.ip, state, i.operands()).unwrap().1, next);
+backends/arm/tests/wip/cde.rs:276:            decode(V, &raw, 0, State::default(), true),
+backends/arm/tests/wip/cde.rs:290:        assert_eq!(op.assemble(V, 0, bad, i.operands()), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:308:        j.profile = V;
+backends/arm/tests/wip/cde.rs:312:        let d = decode(V, &out, 0, State::default(), true).unwrap().0;
+backends/arm/tests/wip/cde.rs:390:                            let result = decode(V, &b, 0, State::default(), true);
+backends/arm/tests/wip/control32.rs:161:                        assert_eq!(i.effects.read & Z, Z);
+backends/arm/tests/wip/control32.rs:174:                        assert_eq!(sample(p, &alt).effects.read & Z, Z);
+backends/arm/tests/wip/coprocessor.rs:137:        (4, 1, Z)
+backends/arm/tests/wip/coprocessor.rs:145:    assert_eq!((i.effects.read, i.effects.written), (Z, NZCV));
+backends/arm/tests/wip/loops.rs:108:        assert_eq!(i.effects.read, if op == Bfcsel { N | V | Z } else { 0 });
+backends/arm/tests/wip/loops.rs:160:                assert_eq!(j.effects.read, Z);
+backends/arm/tests/wip/mainline_control.rs:249:                assert_eq!(predicated.effects.read & Z, Z);
+backends/arm/tests/wip/media.rs:25:        (A32, 0x11031052, "qadd", 6, 1, Q | Z, Q),
+backends/arm/tests/wip/media.rs:39:        (THUMB, 0xfa12f103, "lsls", 6, 1, C, N | Z | C),
+backends/arm/tests/wip/media.rs:162:    assert_eq!(recondition(&i, Hi).unwrap().effects.read, Q | Z | C);
+backends/arm/tests/wip/media.rs:216:    assert_eq!(add.effects.read, Z);
+backends/arm/tests/wip/media.rs:224:    assert_eq!(select.effects.read, Z | GE);
+backends/arm/tests/wip/mstate.rs:132:                assert_ne!(it.effects.read & Z, 0);
+backends/arm/tests/wip/mve.rs:226:                Z | if shift == "uqrshll" { media::Q } else { 0 }
+backends/arm/tests/wip/mve.rs:243:        assert_eq!((i.effects.read, i.effects.reads), (C, 4));
+backends/arm/tests/wip/mve.rs:331:        let c = C << 9;
+backends/arm/tests/wip/mve_reduce.rs:303:            (State::default(), Z, false)
+backends/arm/tests/wip/neon.rs:213:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/neon_catalog.rs:76:                        assert_eq!(j.effects.read, i.effects.read | Z);
+backends/arm/tests/wip/predication.rs:15:const FLAGS: [u32; 8] = [Z, C, N, V, C | Z, N | V, N | V | Z, 0];
+backends/arm/tests/wip/predication.rs:335:    assert_eq!(mov.effects.written, N | Z);
+backends/arm/tests/wip/predication.rs:339:    assert_eq!((slot.effects.read, slot.effects.written), (Z, 0));
+backends/arm/tests/wip/prefetch.rs:221:        (0xf652_f060, "pli [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:222:        (0xf752_f060, "pld [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:223:        (0xf712_f060, "pldw [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:280:    assert_eq!((a.effects.read, b.effects.read), (Z, Z));
+backends/arm/tests/wip/prefetch.rs:518:    assert_eq!(a.effects.read, C | Z);
+backends/arm/tests/wip/status.rs:214:        (A32, 0x114f_0000, Z, 0, 2, 1),
+backends/arm/tests/wip/status.rs:215:        (A32, 0x1128_f000, Z, NZCV | media::Q, 2, 1),
+backends/arm/tests/wip/status.rs:240:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/structure.rs:341:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/thumb16.rs:231:        assert_eq!(i.effects.read, if cc.is_some() { Z } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:45:        assert_eq!((fx.read, fx.written, fx.reads, fx.writes), (0, N | Z, 0, 1));
+backends/arm/tests/wip/thumb_imm.rs:46:        assert_eq!(fx.set, if bits >= 1024 && v >> 31 != 0 { C } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:47:        assert_eq!(fx.cleared, if bits >= 1024 && v >> 31 == 0 { C } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:100:            assert_eq!(i.effects.read, if carry { C | Z } else { Z });
+backends/arm/tests/wip/thumb_imm.rs:111:                    N | Z
+backends/arm/tests/wip/thumb_imm.rs:116:            assert_eq!(i.effects.cleared, if logic { C } else { 0 });
+backends/arm/tests/wip/thumb_mem.rs:76:        assert_eq!(j.effects.read, Z);
+backends/arm/tests/wip/thumb_wide.rs:133:                                C
+backends/arm/tests/wip/thumb_wide.rs:143:                                (_, false, 0) => N | Z,
+backends/arm/tests/wip/thumb_wide.rs:144:                                _ => N | Z | C,
+backends/arm/tests/wip/thumb_wide.rs:180:    assert_eq!(inst.effects.read, Z);
+backends/arm/tests/wip/thumb_wide.rs:294:            (1 | 3 | 5 | 7, 0) => (6, 1, C, N | Z | C),
+backends/arm/tests/wip/transfer.rs:73:            (Flow::Return, Z, NZCV)
+backends/arm/tests/wip/transfer.rs:187:        assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/transfer.rs:255:        assert_eq!(i.effects.read, C);
+backends/arm/tests/wip/vfp.rs:134:                "vselgt" => assert_eq!(i.effects.read, N | V | Z),
+backends/arm/tests/wip/vfp.rs:136:                    assert_eq!(i.effects.written & vfp::FPSCR_NZCV, Z << 9);
+backends/arm/tests/wip/vfp.rs:137:                    assert_eq!(i.effects.cleared, (N | C | V) << 9);
+backends/arm/tests/wip/vfp.rs:363:    assert_eq!(pred.effects.read & NZCV, Z | C);
+benchmarks/arm/c5/Cargo.toml:9:# External reference engines live only in this benchmark workspace. LLVM-C
+benchmarks/arm/c5/src/bin/oracle.rs:335:        panic!("usage: oracle STREAMS INVENTORY OUT [--against BASE] [--random N] [--threads N]");
+benchmarks/arm/c5/src/bin/sample/windows.rs:20:#[repr(C, align(16))]
+benchmarks/arm/c5/src/capstone.rs:7:type Open = unsafe extern "C" fn(u32, u32, *mut usize) -> u32;
+benchmarks/arm/c5/src/capstone.rs:8:type Option_ = unsafe extern "C" fn(usize, u32, usize) -> u32;
+benchmarks/arm/c5/src/capstone.rs:9:type Malloc = unsafe extern "C" fn(usize) -> *mut Insn;
+benchmarks/arm/c5/src/capstone.rs:10:type Iter = unsafe extern "C" fn(usize, *mut *const u8, *mut usize, *mut u64, *mut Insn) -> bool;
+benchmarks/arm/c5/src/capstone.rs:11:type Free = unsafe extern "C" fn(*mut Insn, usize);
+benchmarks/arm/c5/src/capstone.rs:12:type Close = unsafe extern "C" fn(*mut usize) -> u32;
+benchmarks/arm/c5/src/capstone.rs:20:#[repr(C)]
+benchmarks/arm/c5/src/dl.rs:15:unsafe extern "C" {
+benchmarks/arm/c5/src/dl.rs:78:        Path::new("C:/LLVM21/bin/LLVM-C.dll")
+benchmarks/arm/c5/src/llvm.rs:7:type CreateCpuFeatures = unsafe extern "C" fn(
+benchmarks/arm/c5/src/llvm.rs:17:    unsafe extern "C" fn(*mut c_void, *const u8, u64, u64, *mut c_char, usize) -> usize;
+benchmarks/arm/c5/src/llvm.rs:18:type Dispose = unsafe extern "C" fn(*mut c_void);
+benchmarks/arm/c5/src/llvm.rs:19:type Init = unsafe extern "C" fn();
+bindings/c/Cargo.toml:11:# The Rust facade owns the varcha rustdoc path. C clients use include/varcha.h.
+bindings/c/src/arm_arranged.rs:16:#[repr(C)]
+bindings/c/src/arm_arranged.rs:165:pub unsafe extern "C" fn va_arm_select_arranged(
+bindings/c/src/arm_arranged.rs:219:pub unsafe extern "C" fn va_arm_arrangement_query(
+bindings/c/src/arm_arranged.rs:243:pub unsafe extern "C" fn va_arm_scalable_forms(
+bindings/c/src/arm_arranged.rs:298:pub unsafe extern "C" fn va_arm_sme_tile_index(id: u16, index: *mut u8) -> i32 {
+bindings/c/src/arm_arranged.rs:312:pub unsafe extern "C" fn va_arm_sme_accepts_length(
+bindings/c/src/arm_audit.rs:6:#[repr(C)]
+bindings/c/src/arm_audit.rs:50:pub unsafe extern "C" fn va_arm_audit(view: *const Instruction, out: *mut EffectAudit) -> i32 {
+bindings/c/src/arm_fp.rs:5:#[repr(C)]
+bindings/c/src/arm_fp.rs:16:pub unsafe extern "C" fn va_arm_fp_constant(view: u8, value: f64, out: *mut Operand) -> i32 {
+bindings/c/src/arm_fp.rs:28:pub unsafe extern "C" fn va_arm_fp_assemble(
+bindings/c/src/arm_fp.rs:96:pub unsafe extern "C" fn va_arm_fp_query(
+bindings/c/src/arm_fp.rs:119:#[repr(C)]
+bindings/c/src/arm_fp.rs:136:pub unsafe extern "C" fn va_arm_saturation_query(
+bindings/c/src/arm_fp.rs:161:#[repr(C)]
+bindings/c/src/arm_fp.rs:184:#[repr(C)]
+bindings/c/src/arm_fp.rs:201:#[repr(C)]
+bindings/c/src/arm_fp.rs:212:#[repr(C)]
+bindings/c/src/arm_fp.rs:226:pub unsafe extern "C" fn va_arm_fp_bf16_query(view: *const Instruction, out: *mut FpBf16) -> i32 {
+bindings/c/src/arm_fp.rs:244:pub unsafe extern "C" fn va_arm_fp_complex_query(
+bindings/c/src/arm_fp.rs:266:#[repr(C)]
+bindings/c/src/arm_fp.rs:281:pub unsafe extern "C" fn va_arm_fp_arithmetic_query(
+bindings/c/src/arm_fp.rs:304:#[repr(C)]
+bindings/c/src/arm_fp.rs:322:pub unsafe extern "C" fn va_arm_fp_conversion_query(
+bindings/c/src/arm_fp.rs:348:#[repr(C)]
+bindings/c/src/arm_fp.rs:362:pub unsafe extern "C" fn va_arm_fp_controls_query(
+bindings/c/src/arm_fp.rs:397:pub unsafe extern "C" fn va_arm_sve_fp_controls_query(
+bindings/c/src/arm_fp.rs:411:pub unsafe extern "C" fn va_arm_sme_fp_controls_query(
+bindings/c/src/arm_fp.rs:425:pub unsafe extern "C" fn va_arm_streaming_query(view: *const Instruction, out: *mut u32) -> i32 {
+bindings/c/src/arm_fp.rs:437:pub unsafe extern "C" fn va_arm_fp_status_query(
+bindings/c/src/arm_media.rs:16:#[repr(C)]
+bindings/c/src/arm_media.rs:26:pub unsafe extern "C" fn va_arm_media_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/arm_media.rs:48:pub unsafe extern "C" fn va_arm_coprocessor_at(
+bindings/c/src/arm_media.rs:70:pub unsafe extern "C" fn va_arm_coprocessor_make(
+bindings/c/src/arm_media.rs:93:#[repr(C)]
+bindings/c/src/arm_media.rs:105:pub unsafe extern "C" fn va_arm_vfp_at(mode: u32, index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media.rs:125:pub unsafe extern "C" fn va_arm_vfp_register(bits: u8, index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/arm_media.rs:142:pub unsafe extern "C" fn va_arm_vfp_query(view: *const Instruction, out: *mut VfpInfo) -> i32 {
+bindings/c/src/arm_media.rs:167:#[repr(C)]
+bindings/c/src/arm_media.rs:181:pub unsafe extern "C" fn va_arm_neon_at(mode: u32, index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media.rs:203:pub unsafe extern "C" fn va_arm_neon_register(bits: u8, index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/arm_media.rs:220:pub unsafe extern "C" fn va_arm_neon_query(view: *const Instruction, out: *mut NeonInfo) -> i32 {
+bindings/c/src/arm_media.rs:386:pub unsafe extern "C" fn va_arm_media_make(
+bindings/c/src/arm_media.rs:410:pub unsafe extern "C" fn va_arm_vfp_make(
+bindings/c/src/arm_media.rs:434:pub unsafe extern "C" fn va_arm_neon_make(
+bindings/c/src/arm_media.rs:445:#[repr(C)]
+bindings/c/src/arm_media.rs:453:pub unsafe extern "C" fn va_arm_thumb_imm_at(index: usize, out: *mut ThumbImmForm) -> i32 {
+bindings/c/src/arm_media.rs:471:pub unsafe extern "C" fn va_arm_thumb_imm_make(
+bindings/c/src/arm_media.rs:494:pub unsafe extern "C" fn va_arm_thumb_shift_at(index: usize, out: *mut ThumbImmForm) -> i32 {
+bindings/c/src/arm_media.rs:512:pub unsafe extern "C" fn va_arm_thumb_shift_make(
+bindings/c/src/arm_media/cde.rs:4:#[repr(C)]
+bindings/c/src/arm_media/cde.rs:24:pub unsafe extern "C" fn va_arm_cde_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media/cde.rs:38:pub unsafe extern "C" fn va_arm_cde_select(
+bindings/c/src/arm_media/cde.rs:62:pub unsafe extern "C" fn va_arm_cde_make(
+bindings/c/src/arm_media/cde.rs:74:pub unsafe extern "C" fn va_arm_cde_query(view: *const Instruction, out: *mut CdeInfo) -> i32 {
+bindings/c/src/arm_media/control.rs:8:#[repr(C)]
+bindings/c/src/arm_media/control.rs:28:pub unsafe extern "C" fn va_arm_thumb16_at(
+bindings/c/src/arm_media/control.rs:50:pub unsafe extern "C" fn va_arm_thumb16_make(
+bindings/c/src/arm_media/control.rs:85:pub unsafe extern "C" fn va_arm_control32_at(
+bindings/c/src/arm_media/control.rs:104:pub unsafe extern "C" fn va_arm_control32_from_code(
+bindings/c/src/arm_media/control.rs:121:pub unsafe extern "C" fn va_arm_control32_named(
+bindings/c/src/arm_media/control.rs:141:pub unsafe extern "C" fn va_arm_control32_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/arm_media/control.rs:156:#[repr(C)]
+bindings/c/src/arm_media/control.rs:168:pub unsafe extern "C" fn va_arm_r_barrier_query(
+bindings/c/src/arm_media/control.rs:201:pub unsafe extern "C" fn va_arm_control32_make(
+bindings/c/src/arm_media/control.rs:224:#[repr(C)]
+bindings/c/src/arm_media/control.rs:239:#[repr(C)]
+bindings/c/src/arm_media/control.rs:324:pub unsafe extern "C" fn va_arm_prefetch_select(
+bindings/c/src/arm_media/control.rs:347:pub unsafe extern "C" fn va_arm_prefetch_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/arm_media/control.rs:389:pub unsafe extern "C" fn va_arm_prefetch_make(
+bindings/c/src/arm_media/control.rs:423:pub unsafe extern "C" fn va_arm_adr32(
+bindings/c/src/arm_media/loops.rs:4:#[repr(C)]
+bindings/c/src/arm_media/loops.rs:24:pub unsafe extern "C" fn va_arm_loop_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media/loops.rs:38:pub unsafe extern "C" fn va_arm_loop_make(
+bindings/c/src/arm_media/loops.rs:50:pub unsafe extern "C" fn va_arm_loop_query(view: *const Instruction, out: *mut LoopInfo) -> i32 {
+bindings/c/src/arm_media/mcp.rs:4:#[repr(C)]
+bindings/c/src/arm_media/mcp.rs:19:pub unsafe extern "C" fn va_arm_mcp_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media/mcp.rs:33:pub unsafe extern "C" fn va_arm_mcp_select(
+bindings/c/src/arm_media/mcp.rs:62:pub unsafe extern "C" fn va_arm_mcp_make(
+bindings/c/src/arm_media/mcp.rs:74:pub unsafe extern "C" fn va_arm_mcp_query(view: *const Instruction, out: *mut McpInfo) -> i32 {
+bindings/c/src/arm_media/mstate.rs:4:#[repr(C)]
+bindings/c/src/arm_media/mstate.rs:31:pub unsafe extern "C" fn va_arm_mstate_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media/mstate.rs:45:pub unsafe extern "C" fn va_arm_mstate_make(
+bindings/c/src/arm_media/mstate.rs:57:pub unsafe extern "C" fn va_arm_mstate_query(
+bindings/c/src/arm_media/mve.rs:4:#[repr(C)]
+bindings/c/src/arm_media/mve.rs:21:pub unsafe extern "C" fn va_arm_mve_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/arm_media/mve.rs:34:pub unsafe extern "C" fn va_arm_mve_make(
+bindings/c/src/arm_media/mve.rs:46:pub unsafe extern "C" fn va_arm_mve_query(view: *const Instruction, out: *mut MveInfo) -> i32 {
+bindings/c/src/arm_media/predication.rs:5:pub unsafe extern "C" fn va_arm_branch32_make(
+bindings/c/src/arm_media/predication.rs:28:#[repr(C)]
+bindings/c/src/arm_media/predication.rs:40:pub unsafe extern "C" fn va_arm_predicate_query(
+bindings/c/src/arm_media/predication.rs:95:pub unsafe extern "C" fn va_arm_predicate_with_state(
+bindings/c/src/arm_media/predication.rs:125:pub unsafe extern "C" fn va_arm_predicate_encode_group(
+bindings/c/src/arm_media/status.rs:5:#[repr(C)]
+bindings/c/src/arm_media/status.rs:47:pub unsafe extern "C" fn va_arm_status_at(
+bindings/c/src/arm_media/status.rs:70:pub unsafe extern "C" fn va_arm_status_query(
+bindings/c/src/arm_media/status.rs:89:pub unsafe extern "C" fn va_arm_status_make(
+bindings/c/src/arm_media/structure.rs:5:#[repr(C)]
+bindings/c/src/arm_media/structure.rs:18:#[repr(C)]
+bindings/c/src/arm_media/structure.rs:107:pub unsafe extern "C" fn va_arm_structure_at(
+bindings/c/src/arm_media/structure.rs:125:pub unsafe extern "C" fn va_arm_structure_select(
+bindings/c/src/arm_media/structure.rs:141:pub unsafe extern "C" fn va_arm_structure_memory(
+bindings/c/src/arm_media/structure.rs:163:pub unsafe extern "C" fn va_arm_structure_make(
+bindings/c/src/arm_media/structure.rs:186:pub unsafe extern "C" fn va_arm_structure_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/arm_media/thumb_mem.rs:5:#[repr(C)]
+bindings/c/src/arm_media/thumb_mem.rs:98:#[repr(C)]
+bindings/c/src/arm_media/thumb_mem.rs:115:pub unsafe extern "C" fn va_arm_thumb_mem_make(
+bindings/c/src/arm_media/thumb_mem.rs:143:pub unsafe extern "C" fn va_arm_thumb_mem_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/arm_mixed.rs:31:#[repr(C)]
+bindings/c/src/arm_mixed.rs:38:pub unsafe extern "C" fn va_arm_fp_register(view: u8, index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/arm_mixed.rs:50:pub unsafe extern "C" fn va_arm_fp_identify(id: u16, out: *mut Register) -> i32 {
+bindings/c/src/arm_mixed.rs:66:#[repr(C)]
+bindings/c/src/arm_mixed.rs:125:pub unsafe extern "C" fn va_arm_mixed_at(index: usize, out: *mut Descriptor) -> i32 {
+bindings/c/src/arm_mixed.rs:139:pub unsafe extern "C" fn va_arm_mixed_from_code(code: u32, out: *mut Descriptor) -> i32 {
+bindings/c/src/arm_mixed.rs:152:pub unsafe extern "C" fn va_arm_mixed_extensions(code: u32, out: *mut u64) -> i32 {
+bindings/c/src/arm_mixed.rs:164:pub unsafe extern "C" fn va_arm_mixed_select(
+bindings/c/src/arm_mixed.rs:189:pub unsafe extern "C" fn va_arm_mixed_query(view: *const Instruction, out: *mut Descriptor) -> i32 {
+bindings/c/src/arm_mixed.rs:205:#[repr(C)]
+bindings/c/src/arm_mixed.rs:260:pub unsafe extern "C" fn va_arm_mixed_assemble(
+bindings/c/src/arm_mixed.rs:289:pub unsafe extern "C" fn va_arm_mixed_make(
+bindings/c/src/arm_scalar64.rs:5:#[repr(C)]
+bindings/c/src/arm_scalar64.rs:26:pub unsafe extern "C" fn va_arm_scalar64_query(
+bindings/c/src/arm_scalar64.rs:75:pub unsafe extern "C" fn va_arm_condition_holds(condition: u32, nzcv: u32, out: *mut u8) -> i32 {
+bindings/c/src/arm_scalar64.rs:91:pub unsafe extern "C" fn va_arm_condition(view: *const Instruction, out: *mut u32) -> i32 {
+bindings/c/src/detail.rs:5:pub unsafe extern "C" fn va_x86_conditional_move(
+bindings/c/src/detail.rs:24:#[repr(C)]
+bindings/c/src/detail.rs:44:pub unsafe extern "C" fn va_arm_vector_effects(
+bindings/c/src/detail.rs:62:#[repr(C)]
+bindings/c/src/detail.rs:70:pub unsafe extern "C" fn va_arm_system_register(
+bindings/c/src/detail.rs:90:pub unsafe extern "C" fn va_arm_system_pair_register(id: u16, out: *mut SystemRegister) -> i32 {
+bindings/c/src/detail.rs:106:pub unsafe extern "C" fn va_arm_system_register_named(
+bindings/c/src/detail.rs:130:pub unsafe extern "C" fn va_arm_system_register_for(
+bindings/c/src/detail.rs:155:#[repr(C)]
+bindings/c/src/detail.rs:184:pub unsafe extern "C" fn va_arm_sve_query(
+bindings/c/src/detail.rs:195:#[repr(C)]
+bindings/c/src/detail.rs:208:pub unsafe extern "C" fn va_arm_sve_query_ex(
+bindings/c/src/detail.rs:321:#[repr(C)]
+bindings/c/src/detail.rs:335:pub unsafe extern "C" fn va_arm_atomic_query(
+bindings/c/src/detail.rs:363:#[repr(C)]
+bindings/c/src/detail.rs:371:#[repr(C)]
+bindings/c/src/detail.rs:390:pub unsafe extern "C" fn va_arm_amx_effects(view: *const Instruction, out: *mut ArmAmx) -> i32 {
+bindings/c/src/detail.rs:414:pub unsafe extern "C" fn va_arm_amx_query(view: *const Instruction, out: *mut u32) -> i32 {
+bindings/c/src/detail.rs:431:pub unsafe extern "C" fn va_arm_amx_make(
+bindings/c/src/detail.rs:488:pub unsafe extern "C" fn va_arm_amx_transfer(
+bindings/c/src/detail.rs:516:pub unsafe extern "C" fn va_arm_system_id(
+bindings/c/src/detail.rs:534:#[repr(C)]
+bindings/c/src/detail.rs:542:pub unsafe extern "C" fn va_x86_conditional(
+bindings/c/src/evm.rs:4:#[repr(C)]
+bindings/c/src/evm.rs:15:pub unsafe extern "C" fn va_evm_opcode(profile: Profile, opcode: u8, out: *mut Op) -> i32 {
+bindings/c/src/evm.rs:35:pub unsafe extern "C" fn va_evm_make(
+bindings/c/src/evm.rs:66:pub unsafe extern "C" fn va_evm_dependency(view: *const Instruction, out: *mut u8) -> i32 {
+bindings/c/src/evm.rs:81:pub unsafe extern "C" fn va_evm_declare_jump(
+bindings/c/src/evm.rs:103:pub unsafe extern "C" fn va_evm_push(
+bindings/c/src/evm.rs:134:pub unsafe extern "C" fn va_evm_value(view: *const Instruction, out: *mut u8) -> i32 {
+bindings/c/src/evm.rs:149:pub unsafe extern "C" fn va_evm_is_jumpdest(
+bindings/c/src/format.rs:12:#[repr(C)]
+bindings/c/src/format.rs:145:        b: [B::B, B::C, B::Nae].get(usize::from(raw[0])).copied()?,
+bindings/c/src/format.rs:147:        e: if two(raw[2])? { E::Z } else { E::E },
+bindings/c/src/format.rs:265:pub unsafe extern "C" fn va_x86_format_defaults(syntax: u32, out: *mut X86FormatOptions) -> i32 {
+bindings/c/src/format.rs:303:pub unsafe extern "C" fn va_format_with(
+bindings/c/src/format.rs:341:pub unsafe extern "C" fn va_arm_inst_format(
+bindings/c/src/format.rs:369:pub unsafe extern "C" fn va_x86_inst_format_with(
+bindings/c/src/lib.rs:26:#[repr(C)]
+bindings/c/src/lib.rs:36:#[repr(C)]
+bindings/c/src/lib.rs:50:#[repr(C)]
+bindings/c/src/lib.rs:58:#[repr(C)]
+bindings/c/src/lib.rs:72:#[repr(C)]
+bindings/c/src/lib.rs:84:#[repr(C)]
+bindings/c/src/lib.rs:101:#[repr(C)]
+bindings/c/src/lib.rs:112:#[repr(C)]
+bindings/c/src/lib.rs:118:#[repr(C)]
+bindings/c/src/lib.rs:133:#[repr(C)]
+bindings/c/src/lib.rs:140:#[repr(C)]
+bindings/c/src/lib.rs:145:#[repr(C)]
+bindings/c/src/lib.rs:153:#[repr(C)]
+bindings/c/src/lib.rs:166:#[repr(C)]
+bindings/c/src/lib.rs:495:pub extern "C" fn va_version() -> u32 {
+bindings/c/src/lib.rs:499:pub extern "C" fn va_instruction_size() -> usize {
+bindings/c/src/lib.rs:503:pub extern "C" fn va_check_profile(profile: Profile) -> i32 {
+bindings/c/src/lib.rs:510:pub unsafe extern "C" fn va_default(target: u16, profile: *mut Profile) -> i32 {
+bindings/c/src/lib.rs:520:pub unsafe extern "C" fn va_preset_at(
+bindings/c/src/lib.rs:541:pub unsafe extern "C" fn va_option_at(
+bindings/c/src/lib.rs:550:pub unsafe extern "C" fn va_extension_at(
+bindings/c/src/lib.rs:559:pub unsafe extern "C" fn va_extension_1_at(
+bindings/c/src/lib.rs:568:pub unsafe extern "C" fn va_extension_2_at(
+bindings/c/src/lib.rs:608:#[repr(C)]
+bindings/c/src/lib.rs:622:#[repr(C)]
+bindings/c/src/lib.rs:805:pub unsafe extern "C" fn va_batch(
+bindings/c/src/lib.rs:825:pub unsafe extern "C" fn va_scan(
+bindings/c/src/lib.rs:845:pub unsafe extern "C" fn va_x86_scan_fields(
+bindings/c/src/lib.rs:865:pub unsafe extern "C" fn va_diagnose(
+bindings/c/src/lib.rs:903:pub unsafe extern "C" fn va_seek(
+bindings/c/src/lib.rs:939:pub unsafe extern "C" fn va_step(
+bindings/c/src/lib.rs:997:pub unsafe extern "C" fn va_format(
+bindings/c/src/lib.rs:1022:pub unsafe extern "C" fn va_encode(
+bindings/c/src/lib.rs:1042:pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instruction) -> i32 {
+bindings/c/src/lib.rs:1108:pub unsafe extern "C" fn va_check_item(profile: Profile, item: *const Item) -> i32 {
+bindings/c/src/lib.rs:1129:#[repr(C)]
+bindings/c/src/lib.rs:1140:pub unsafe extern "C" fn va_a64_veneer_info(
+bindings/c/src/lib.rs:1171:pub unsafe extern "C" fn va_layout(
+bindings/c/src/lib.rs:1194:pub unsafe extern "C" fn va_layout_ex(
+bindings/c/src/lib.rs:1221:pub unsafe extern "C" fn va_layout_pairs(
+bindings/c/src/lib.rs:1249:#[repr(C)]
+bindings/c/src/lib.rs:1261:pub unsafe extern "C" fn va_relocate(
+bindings/c/src/lib.rs:1589:pub unsafe extern "C" fn va_map_offset(
+bindings/c/src/lib.rs:1611:pub unsafe extern "C" fn va_stream_map_offset(
+bindings/c/src/mips16.rs:10:#[repr(C)]
+bindings/c/src/mips16.rs:19:#[repr(C)]
+bindings/c/src/mips16.rs:26:#[repr(C)]
+bindings/c/src/mips16.rs:33:#[repr(C)]
+bindings/c/src/mips16.rs:60:pub unsafe extern "C" fn va_mips16_form_at(index: usize, out: *mut FormInfo) -> i32 {
+bindings/c/src/mips16.rs:166:pub unsafe extern "C" fn va_mips16_make(
+bindings/c/src/mips16.rs:190:pub unsafe extern "C" fn va_mips16_branch(
+bindings/c/src/mips16.rs:215:pub unsafe extern "C" fn va_mips16_jump(
+bindings/c/src/mips16.rs:230:pub unsafe extern "C" fn va_mips16_register_jump(
+bindings/c/src/mips16.rs:252:pub unsafe extern "C" fn va_mips16_stack(
+bindings/c/src/mips16.rs:281:pub unsafe extern "C" fn va_mips16_with_slot(
+bindings/c/src/mips16.rs:331:pub unsafe extern "C" fn va_mips16_effects(view: *const Instruction, out: *mut Access) -> i32 {
+bindings/c/src/mips16/e2.rs:6:#[repr(C)]
+bindings/c/src/mips16/e2.rs:14:#[repr(C)]
+bindings/c/src/mips16/e2.rs:35:pub unsafe extern "C" fn va_mips16e2_form_at(index: usize, out: *mut FormInfo) -> i32 {
+bindings/c/src/mips16/e2.rs:56:pub unsafe extern "C" fn va_mips16e2_example(
+bindings/c/src/mips16/e2.rs:72:pub unsafe extern "C" fn va_mips16e2_effects(view: *const Instruction, out: *mut Detail) -> i32 {
+bindings/c/src/mips16/standard.rs:34:pub unsafe extern "C" fn va_mips_standard_make(
+bindings/c/src/mips16/standard.rs:58:pub unsafe extern "C" fn va_mips_pc_relative(
+bindings/c/src/mips16/standard.rs:79:pub unsafe extern "C" fn va_mips_bank_id(bank: u16, index: u8, out: *mut u16) -> i32 {
+bindings/c/src/mips16/standard.rs:93:pub unsafe extern "C" fn va_mips_bank_register(id: u16, bank: *mut u16, index: *mut u8) -> i32 {
+bindings/c/src/mips16/standard.rs:108:pub unsafe extern "C" fn va_mips_micro_make(
+bindings/c/src/mips16/standard.rs:131:pub unsafe extern "C" fn va_mips_micro_multiple(
+bindings/c/src/mips16/standard.rs:147:#[repr(C)]
+bindings/c/src/mips16/standard.rs:163:pub unsafe extern "C" fn va_mips_micro_effects(
+bindings/c/src/mips16/standard.rs:171:pub unsafe extern "C" fn va_mips_standard_effects(
+bindings/c/src/power.rs:11:#[repr(C)]
+bindings/c/src/power.rs:31:#[repr(C)]
+bindings/c/src/power.rs:42:#[repr(C)]
+bindings/c/src/power.rs:48:#[repr(C)]
+bindings/c/src/power.rs:63:#[repr(C)]
+bindings/c/src/power.rs:71:#[repr(C)]
+bindings/c/src/power.rs:202:#[repr(C)]
+bindings/c/src/power.rs:216:pub unsafe extern "C" fn va_power_classic_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/power.rs:225:pub unsafe extern "C" fn va_power_classic_select(
+bindings/c/src/power.rs:241:pub unsafe extern "C" fn va_power_classic_make(
+bindings/c/src/power.rs:258:pub unsafe extern "C" fn va_power_branch_query(
+bindings/c/src/power.rs:288:pub unsafe extern "C" fn va_power_alu_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/power.rs:293:pub unsafe extern "C" fn va_power_extended_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/power.rs:318:pub unsafe extern "C" fn va_power_alu_select(name: Name, out: *mut u32) -> i32 {
+bindings/c/src/power.rs:323:pub unsafe extern "C" fn va_power_extended_select(name: Name, out: *mut u32) -> i32 {
+bindings/c/src/power.rs:349:pub unsafe extern "C" fn va_power_alu_make(
+bindings/c/src/power.rs:366:pub unsafe extern "C" fn va_power_extended_make(
+bindings/c/src/power.rs:411:pub unsafe extern "C" fn va_power_extended_query(
+bindings/c/src/power.rs:447:pub unsafe extern "C" fn va_power_alu_query(view: *const Instruction, out: *mut AluInfo) -> i32 {
+bindings/c/src/power.rs:471:pub unsafe extern "C" fn va_power_vle_make(
+bindings/c/src/power.rs:502:pub unsafe extern "C" fn va_power_vle_branch(
+bindings/c/src/power.rs:537:pub unsafe extern "C" fn va_power_vle_context_query(
+bindings/c/src/power.rs:567:pub unsafe extern "C" fn va_power_atomic(
+bindings/c/src/power.rs:594:pub unsafe extern "C" fn va_power_move_acc(
+bindings/c/src/power.rs:615:pub unsafe extern "C" fn va_power_ger(
+bindings/c/src/power.rs:648:pub unsafe extern "C" fn va_power_atomic_query(
+bindings/c/src/power.rs:682:pub unsafe extern "C" fn va_power_mma_query(view: *const Instruction, out: *mut MmaInfo) -> i32 {
+bindings/c/src/power/system_api.rs:4:#[repr(C)]
+bindings/c/src/power/system_api.rs:22:#[repr(C)]
+bindings/c/src/power/system_api.rs:49:pub unsafe extern "C" fn va_power_system_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/power/system_api.rs:53:pub unsafe extern "C" fn va_power_system_select(name: Name, out: *mut u32) -> i32 {
+bindings/c/src/power/system_api.rs:57:pub unsafe extern "C" fn va_power_system_make(
+bindings/c/src/power/system_api.rs:73:pub unsafe extern "C" fn va_power_system_query(
+bindings/c/src/power/system_api.rs:106:pub unsafe extern "C" fn va_power_spr_at(index: usize, out: *mut Spr) -> i32 {
+bindings/c/src/power/system_api.rs:119:pub unsafe extern "C" fn va_power_spr_query(number: u16, out: *mut Spr) -> i32 {
+bindings/c/src/power/system_api.rs:130:pub unsafe extern "C" fn va_power_spr_select(name: Name, write: u8, out: *mut Spr) -> i32 {
+bindings/c/src/power/system_api.rs:143:pub unsafe extern "C" fn va_power_spr_make(
+bindings/c/src/python.rs:7:#[repr(C)]
+bindings/c/src/python.rs:13:#[repr(C)]
+bindings/c/src/python.rs:52:pub unsafe extern "C" fn va_python_make(
+bindings/c/src/python.rs:75:pub unsafe extern "C" fn va_python_select(
+bindings/c/src/python.rs:102:pub unsafe extern "C" fn va_python_canonical(
+bindings/c/src/python.rs:121:#[repr(C)]
+bindings/c/src/python.rs:129:pub unsafe extern "C" fn va_python_operand_spec(
+bindings/c/src/python.rs:151:#[repr(C)]
+bindings/c/src/python.rs:158:pub unsafe extern "C" fn va_python_compiler_window(
+bindings/c/src/python.rs:176:pub unsafe extern "C" fn va_python_compare(
+bindings/c/src/python.rs:194:pub unsafe extern "C" fn va_python_load_attr(
+bindings/c/src/python.rs:216:#[repr(C)]
+bindings/c/src/python.rs:223:pub unsafe extern "C" fn va_python_stack_io(
+bindings/c/src/python.rs:248:pub unsafe extern "C" fn va_python_opcode_info(
+bindings/c/src/python.rs:296:pub unsafe extern "C" fn va_python_monitoring_event(
+bindings/c/src/python.rs:339:pub unsafe extern "C" fn va_python_deoptimize(
+bindings/c/src/python.rs:358:pub unsafe extern "C" fn va_python_resolve_monitoring(
+bindings/c/src/python.rs:382:pub unsafe extern "C" fn va_python_deoptimize_stream(
+bindings/c/src/python.rs:403:#[repr(C)]
+bindings/c/src/python.rs:412:#[repr(C)]
+bindings/c/src/python.rs:421:#[repr(C)]
+bindings/c/src/python.rs:431:#[repr(C)]
+bindings/c/src/python.rs:438:#[repr(C)]
+bindings/c/src/python.rs:481:pub unsafe extern "C" fn va_python_read(
+bindings/c/src/python.rs:564:pub unsafe extern "C" fn va_python_remap(
+bindings/c/src/python.rs:629:#[repr(C)]
+bindings/c/src/python.rs:637:pub unsafe extern "C" fn va_python_splice(
+bindings/c/src/records.rs:9:#[repr(C)]
+bindings/c/src/records.rs:34:#[repr(C)]
+bindings/c/src/records.rs:71:pub unsafe extern "C" fn va_x86_decode(
+bindings/c/src/records.rs:91:pub unsafe extern "C" fn va_x86_inst_header(inst: *const X86Inst, out: *mut X86Header) -> i32 {
+bindings/c/src/records.rs:116:pub unsafe extern "C" fn va_x86_inst_operands(
+bindings/c/src/records.rs:138:pub unsafe extern "C" fn va_x86_inst_mnemonic(inst: *const X86Inst, out: *mut Name) -> i32 {
+bindings/c/src/records.rs:156:pub unsafe extern "C" fn va_x86_inst_expand(
+bindings/c/src/records.rs:196:pub unsafe extern "C" fn va_x86_inst_pack(view: *const Instruction, out: *mut X86Inst) -> i32 {
+bindings/c/src/records.rs:217:#[repr(C)]
+bindings/c/src/records.rs:230:#[repr(C)]
+bindings/c/src/records.rs:266:pub unsafe extern "C" fn va_arm_decode(
+bindings/c/src/records.rs:286:pub unsafe extern "C" fn va_arm_inst_header(inst: *const ArmInst, out: *mut ArmHeader) -> i32 {
+bindings/c/src/records.rs:310:pub unsafe extern "C" fn va_arm_inst_operands(
+bindings/c/src/records.rs:333:pub unsafe extern "C" fn va_arm_inst_mnemonic(inst: *const ArmInst, out: *mut Name) -> i32 {
+bindings/c/src/records.rs:351:pub unsafe extern "C" fn va_arm_inst_expand(
+bindings/c/src/render.rs:5:#[repr(C)]
+bindings/c/src/render.rs:12:#[repr(C)]
+bindings/c/src/render.rs:18:#[repr(C)]
+bindings/c/src/render.rs:28:#[repr(C)]
+bindings/c/src/render.rs:109:pub unsafe extern "C" fn va_render(
+bindings/c/src/render.rs:135:pub unsafe extern "C" fn va_render_with(
+bindings/c/src/sme.rs:9:#[repr(C)]
+bindings/c/src/sme.rs:41:#[repr(C)]
+bindings/c/src/sme.rs:47:#[repr(C)]
+bindings/c/src/sme.rs:56:pub unsafe extern "C" fn va_arm_sme_tile(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/sme.rs:68:pub unsafe extern "C" fn va_arm_sme_minimum_svl(view: *const Instruction, out: *mut u16) -> i32 {
+bindings/c/src/sme.rs:84:pub unsafe extern "C" fn va_arm_sme_transition(
+bindings/c/src/sme.rs:111:pub unsafe extern "C" fn va_arm_sme_query(
+bindings/c/src/sme.rs:120:pub unsafe extern "C" fn va_arm_sme_query_ex(
+bindings/c/src/sme/array.rs:5:#[repr(C)]
+bindings/c/src/sme/array.rs:46:pub unsafe extern "C" fn va_arm_sme_array_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sme/array.rs:60:pub unsafe extern "C" fn va_arm_sme_array_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sme/array.rs:72:pub unsafe extern "C" fn va_arm_sme_array_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/sme/array.rs:88:pub unsafe extern "C" fn va_arm_sme_array_select(
+bindings/c/src/sme/outer.rs:5:#[repr(C)]
+bindings/c/src/sme/outer.rs:35:#[repr(C)]
+bindings/c/src/sme/outer.rs:70:pub unsafe extern "C" fn va_arm_sme_outer_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sme/outer.rs:84:pub unsafe extern "C" fn va_arm_sme_outer_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sme/outer.rs:96:pub unsafe extern "C" fn va_arm_sme_outer_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/sme/outer.rs:112:pub unsafe extern "C" fn va_arm_sme_outer_make(
+bindings/c/src/sme/tiles.rs:8:#[repr(C)]
+bindings/c/src/sme/tiles.rs:48:pub unsafe extern "C" fn va_arm_sme_tile_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sme/tiles.rs:62:pub unsafe extern "C" fn va_arm_sme_tile_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sme/tiles.rs:73:pub unsafe extern "C" fn va_arm_sme_tile_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/sme/tiles.rs:89:pub unsafe extern "C" fn va_arm_sme_tile_select(
+bindings/c/src/sme/tiles.rs:125:pub unsafe extern "C" fn va_arm_sme_tile_example(code: u32, out: *mut Instruction) -> i32 {
+bindings/c/src/sme/transfer.rs:5:#[repr(C)]
+bindings/c/src/sme/transfer.rs:42:pub unsafe extern "C" fn va_arm_sme_transfer_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sme/transfer.rs:56:pub unsafe extern "C" fn va_arm_sme_transfer_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sme/transfer.rs:67:pub unsafe extern "C" fn va_arm_sme_transfer_query(
+bindings/c/src/sme/transfer.rs:86:pub unsafe extern "C" fn va_arm_sme_transfer_select(
+bindings/c/src/sme/transfer.rs:111:pub unsafe extern "C" fn va_arm_sme_transfer_memory(
+bindings/c/src/sme/transfer.rs:129:pub unsafe extern "C" fn va_arm_sme_transfer_build(
+bindings/c/src/sve.rs:23:pub unsafe extern "C" fn va_arm_sve_register(index: u8, predicate: u8, out: *mut Operand) -> i32 {
+bindings/c/src/sve.rs:49:pub unsafe extern "C" fn va_arm_sve_form(kind: u8, element_bits: u16, code: *mut u32) -> i32 {
+bindings/c/src/sve.rs:81:pub unsafe extern "C" fn va_arm_sve_extra_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve.rs:95:pub unsafe extern "C" fn va_arm_sve_unary_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve.rs:109:pub unsafe extern "C" fn va_arm_sve_unary_select(
+bindings/c/src/sve.rs:135:pub unsafe extern "C" fn va_arm_sve_make(
+bindings/c/src/sve.rs:147:pub unsafe extern "C" fn va_arm_sme_make(
+bindings/c/src/sve.rs:159:pub unsafe extern "C" fn va_arm_hint_make(
+bindings/c/src/sve.rs:185:#[repr(C)]
+bindings/c/src/sve.rs:209:pub unsafe extern "C" fn va_arm_hint_at(selector: u8, out: *mut Hint) -> i32 {
+bindings/c/src/sve.rs:222:pub unsafe extern "C" fn va_arm_hint_query(view: *const Instruction, out: *mut Hint) -> i32 {
+bindings/c/src/sve.rs:259:pub unsafe extern "C" fn va_arm_system64_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve.rs:272:pub unsafe extern "C" fn va_arm_system64_make(
+bindings/c/src/sve.rs:283:#[repr(C)]
+bindings/c/src/sve.rs:294:pub unsafe extern "C" fn va_arm_load_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve.rs:308:pub unsafe extern "C" fn va_arm_simd_make(
+bindings/c/src/sve.rs:320:pub unsafe extern "C" fn va_arm_crypto_make(
+bindings/c/src/sve.rs:332:pub unsafe extern "C" fn va_arm_saturation_make(
+bindings/c/src/sve.rs:344:pub unsafe extern "C" fn va_arm_fp_conversion_make(
+bindings/c/src/sve.rs:356:pub unsafe extern "C" fn va_arm_load_make(
+bindings/c/src/sve.rs:368:pub unsafe extern "C" fn va_arm_load_query(view: *const Instruction, out: *mut LoadInfo) -> i32 {
+bindings/c/src/sve.rs:390:#[repr(C)]
+bindings/c/src/sve.rs:399:pub unsafe extern "C" fn va_arm_load_address(
+bindings/c/src/sve.rs:425:#[repr(C)]
+bindings/c/src/sve.rs:447:pub unsafe extern "C" fn va_arm_integer_at(index: usize, out: *mut IntegerForm) -> i32 {
+bindings/c/src/sve.rs:462:pub unsafe extern "C" fn va_arm_integer_from_code(code: u32, out: *mut IntegerForm) -> i32 {
+bindings/c/src/sve.rs:474:#[repr(C)]
+bindings/c/src/sve.rs:494:pub unsafe extern "C" fn va_arm_crypto_at(index: usize, out: *mut CryptoForm) -> i32 {
+bindings/c/src/sve.rs:510:pub unsafe extern "C" fn va_arm_crypto_from_code(code: u32, out: *mut CryptoForm) -> i32 {
+bindings/c/src/sve.rs:522:pub unsafe extern "C" fn va_arm_integer_make(
+bindings/c/src/sve/arithmetic.rs:6:#[repr(C)]
+bindings/c/src/sve/arithmetic.rs:16:pub unsafe extern "C" fn va_arm_sve_arithmetic_info(code: u32, out: *mut ArithmeticInfo) -> i32 {
+bindings/c/src/sve/arithmetic.rs:42:pub unsafe extern "C" fn va_arm_sve_arithmetic_select(
+bindings/c/src/sve/arithmetic.rs:69:pub unsafe extern "C" fn va_arm_sve_arithmetic_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/atomic.rs:6:pub unsafe extern "C" fn va_arm_atomic_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/atomic.rs:21:pub unsafe extern "C" fn va_arm_atomic_select(
+bindings/c/src/sve/atomic.rs:47:pub unsafe extern "C" fn va_arm_atomic_make(
+bindings/c/src/sve/branch.rs:6:pub unsafe extern "C" fn va_arm_select(
+bindings/c/src/sve/branch.rs:30:#[repr(C)]
+bindings/c/src/sve/branch.rs:63:pub unsafe extern "C" fn va_arm_select_with(
+bindings/c/src/sve/branch.rs:142:#[repr(C)]
+bindings/c/src/sve/branch.rs:153:pub unsafe extern "C" fn va_arm_branch64_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sve/branch.rs:182:pub unsafe extern "C" fn va_arm_branch64_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sve/branch.rs:195:pub unsafe extern "C" fn va_arm_branch64_example(code: u32, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/branch.rs:207:pub unsafe extern "C" fn va_arm_branch64_make(
+bindings/c/src/sve/branch.rs:225:pub unsafe extern "C" fn va_arm_compare_branch(
+bindings/c/src/sve/fp.rs:5:#[repr(C)]
+bindings/c/src/sve/fp.rs:43:pub unsafe extern "C" fn va_arm_sve_fp_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sve/fp.rs:56:pub unsafe extern "C" fn va_arm_sve_fp_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sve/fp.rs:67:pub unsafe extern "C" fn va_arm_sve_fp_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/sve/fp.rs:82:pub unsafe extern "C" fn va_arm_sve_fp_make(
+bindings/c/src/sve/fpatomic.rs:6:#[repr(C)]
+bindings/c/src/sve/fpatomic.rs:48:pub unsafe extern "C" fn va_arm_fpatomic_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/fpatomic.rs:64:pub unsafe extern "C" fn va_arm_fpatomic_select(
+bindings/c/src/sve/fpatomic.rs:87:pub unsafe extern "C" fn va_arm_fpatomic_registers(
+bindings/c/src/sve/fpatomic.rs:121:pub unsafe extern "C" fn va_arm_fpatomic_make(
+bindings/c/src/sve/fpatomic.rs:133:pub unsafe extern "C" fn va_arm_fpatomic_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/intx.rs:6:pub unsafe extern "C" fn va_arm_sve_intx_select(
+bindings/c/src/sve/intx.rs:30:pub unsafe extern "C" fn va_arm_sve_intx_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/lsui.rs:5:#[repr(C)]
+bindings/c/src/sve/lsui.rs:37:pub unsafe extern "C" fn va_arm_lsui_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/lsui.rs:51:pub unsafe extern "C" fn va_arm_lsui_select(
+bindings/c/src/sve/lsui.rs:78:pub unsafe extern "C" fn va_arm_lsui_make(
+bindings/c/src/sve/lsui.rs:90:pub unsafe extern "C" fn va_arm_lsui_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/memory.rs:5:#[repr(C)]
+bindings/c/src/sve/memory.rs:46:pub unsafe extern "C" fn va_arm_sve_transfer_select(
+bindings/c/src/sve/memory.rs:64:pub unsafe extern "C" fn va_arm_sve_transfer_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/memory.rs:78:pub unsafe extern "C" fn va_arm_sve_memory(
+bindings/c/src/sve/memory.rs:97:pub unsafe extern "C" fn va_arm_sve_transfer_build(
+bindings/c/src/sve/mops.rs:6:#[repr(C)]
+bindings/c/src/sve/mops.rs:33:#[repr(C)]
+bindings/c/src/sve/mops.rs:54:#[repr(C)]
+bindings/c/src/sve/mops.rs:74:pub unsafe extern "C" fn va_arm_mops_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/mops.rs:88:pub unsafe extern "C" fn va_arm_mops_select(
+bindings/c/src/sve/mops.rs:128:pub unsafe extern "C" fn va_arm_mops_named(name: Name, out: *mut Form) -> i32 {
+bindings/c/src/sve/mops.rs:142:pub unsafe extern "C" fn va_arm_mops_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sve/mops.rs:153:pub unsafe extern "C" fn va_arm_mops_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/mops.rs:186:pub unsafe extern "C" fn va_arm_mops_make(
+bindings/c/src/sve/mops.rs:198:pub unsafe extern "C" fn va_arm_mops_build(
+bindings/c/src/sve/mops.rs:231:pub unsafe extern "C" fn va_arm_mops_sequence(
+bindings/c/src/sve/mops.rs:249:pub unsafe extern "C" fn va_arm_mops_decode_group(
+bindings/c/src/sve/mops.rs:296:pub unsafe extern "C" fn va_arm_mops_check_group(views: *const Instruction, count: usize) -> i32 {
+bindings/c/src/sve/mops.rs:310:pub unsafe extern "C" fn va_arm_mops_encode_group(
+bindings/c/src/sve/mops.rs:343:pub unsafe extern "C" fn va_arm_mops_scan(
+bindings/c/src/sve/movprfx.rs:5:#[repr(C)]
+bindings/c/src/sve/movprfx.rs:23:#[repr(C)]
+bindings/c/src/sve/movprfx.rs:73:pub unsafe extern "C" fn va_arm_movprfx_make(
+bindings/c/src/sve/movprfx.rs:94:pub unsafe extern "C" fn va_arm_movprfx_prepend(
+bindings/c/src/sve/movprfx.rs:112:pub unsafe extern "C" fn va_arm_movprfx_query(
+bindings/c/src/sve/movprfx.rs:128:pub unsafe extern "C" fn va_arm_movprfx_encode_pair(
+bindings/c/src/sve/mte.rs:5:#[repr(C)]
+bindings/c/src/sve/mte.rs:52:#[repr(C)]
+bindings/c/src/sve/mte.rs:68:pub unsafe extern "C" fn va_arm_mte_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/mte.rs:82:pub unsafe extern "C" fn va_arm_mte_select(kind: u8, mode: u8, out: *mut Form) -> i32 {
+bindings/c/src/sve/mte.rs:96:pub unsafe extern "C" fn va_arm_mte_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sve/mte.rs:108:pub unsafe extern "C" fn va_arm_mte_memory(
+bindings/c/src/sve/mte.rs:126:pub unsafe extern "C" fn va_arm_mte_make(
+bindings/c/src/sve/mte.rs:137:#[repr(C)]
+bindings/c/src/sve/mte.rs:148:pub unsafe extern "C" fn va_arm_mte_resolve(
+bindings/c/src/sve/mte.rs:177:pub unsafe extern "C" fn va_arm_mte_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/ordered.rs:5:#[repr(C)]
+bindings/c/src/sve/ordered.rs:22:pub unsafe extern "C" fn va_arm_ordered_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/ordered.rs:36:pub unsafe extern "C" fn va_arm_ordered_make(
+bindings/c/src/sve/ordered.rs:48:pub unsafe extern "C" fn va_arm_ordered_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/pauth.rs:5:#[repr(C)]
+bindings/c/src/sve/pauth.rs:30:#[repr(C)]
+bindings/c/src/sve/pauth.rs:37:#[repr(C)]
+bindings/c/src/sve/pauth.rs:53:pub unsafe extern "C" fn va_arm_pauth_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sve/pauth.rs:67:pub unsafe extern "C" fn va_arm_pauth_from_code(code: u32, out: *mut Form) -> i32 {
+bindings/c/src/sve/pauth.rs:79:pub unsafe extern "C" fn va_arm_pauth_named(name: Name, writeback: u8, out: *mut Form) -> i32 {
+bindings/c/src/sve/pauth.rs:96:pub unsafe extern "C" fn va_arm_pauth_hint_at(index: usize, out: *mut Hint) -> i32 {
+bindings/c/src/sve/pauth.rs:117:pub unsafe extern "C" fn va_arm_pauth_example(code: u32, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/pauth.rs:134:pub unsafe extern "C" fn va_arm_pauth_make(
+bindings/c/src/sve/pauth.rs:146:pub unsafe extern "C" fn va_arm_pauth_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/perm.rs:6:#[repr(C)]
+bindings/c/src/sve/perm.rs:16:pub unsafe extern "C" fn va_arm_sve_perm_info(code: u32, out: *mut PermInfo) -> i32 {
+bindings/c/src/sve/perm.rs:36:pub unsafe extern "C" fn va_arm_sve_perm_select(
+bindings/c/src/sve/perm.rs:66:pub unsafe extern "C" fn va_arm_sve_perm_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/rcw.rs:6:#[repr(C)]
+bindings/c/src/sve/rcw.rs:50:pub unsafe extern "C" fn va_arm_rcw_at(index: usize, out: *mut Instruction) -> i32 {
+bindings/c/src/sve/rcw.rs:66:pub unsafe extern "C" fn va_arm_rcw_registers(
+bindings/c/src/sve/rcw.rs:95:pub unsafe extern "C" fn va_arm_rcw_make(
+bindings/c/src/sve/rcw.rs:107:pub unsafe extern "C" fn va_arm_rcw_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/sve/system_op.rs:5:#[repr(C)]
+bindings/c/src/sve/system_op.rs:28:pub unsafe extern "C" fn va_arm_system_op_at(index: usize, out: *mut Form) -> i32 {
+bindings/c/src/sve/system_op.rs:42:pub unsafe extern "C" fn va_arm_system_op_query(view: *const Instruction, out: *mut Form) -> i32 {
+bindings/c/src/sve/system_op.rs:58:pub unsafe extern "C" fn va_arm_system_op_make(
+bindings/c/src/usage.rs:4:#[repr(C)]
+bindings/c/src/usage.rs:43:pub unsafe extern "C" fn va_x86_masked_memory_use(
+bindings/c/src/usage.rs:54:pub unsafe extern "C" fn va_x86_mvex_masked_memory_use(
+bindings/c/src/usage.rs:109:pub unsafe extern "C" fn va_x86_bit_string_use(
+bindings/c/src/usage.rs:137:#[repr(C)]
+bindings/c/src/usage.rs:147:pub unsafe extern "C" fn va_x86_virtual_address(
+bindings/c/src/usage.rs:189:#[repr(C)]
+bindings/c/src/usage.rs:199:pub unsafe extern "C" fn va_x86_usage(
+bindings/c/src/usage.rs:210:pub unsafe extern "C" fn va_x86_usage_with_stack(
+bindings/c/src/usage.rs:222:pub unsafe extern "C" fn va_x86_usage_with_repeat(
+bindings/c/src/usage.rs:248:pub unsafe extern "C" fn va_x86_inst_usage(
+bindings/c/src/vm.rs:11:#[repr(C)]
+bindings/c/src/vm.rs:26:#[repr(C)]
+bindings/c/src/vm/cil.rs:4:#[repr(C)]
+bindings/c/src/vm/cil.rs:19:#[repr(C)]
+bindings/c/src/vm/cil.rs:27:#[repr(C)]
+bindings/c/src/vm/cil.rs:38:pub unsafe extern "C" fn va_cil_read(
+bindings/c/src/vm/cil.rs:119:pub unsafe extern "C" fn va_cil_replace(
+bindings/c/src/vm/cil_asm.rs:7:#[repr(C)]
+bindings/c/src/vm/cil_asm.rs:19:pub unsafe extern "C" fn va_cil_operators(
+bindings/c/src/vm/cil_asm.rs:52:pub unsafe extern "C" fn va_cil_select(
+bindings/c/src/vm/cil_asm.rs:117:#[repr(C)]
+bindings/c/src/vm/cil_asm.rs:176:pub unsafe extern "C" fn va_cil_simple(p: Profile, code: u32, out: *mut Instruction) -> i32 {
+bindings/c/src/vm/cil_asm.rs:181:pub unsafe extern "C" fn va_cil_constant(
+bindings/c/src/vm/cil_asm.rs:202:pub unsafe extern "C" fn va_cil_variable(
+bindings/c/src/vm/cil_asm.rs:225:pub unsafe extern "C" fn va_cil_branch(
+bindings/c/src/vm/cil_asm.rs:262:pub unsafe extern "C" fn va_cil_reference(
+bindings/c/src/vm/cil_asm.rs:272:pub unsafe extern "C" fn va_cil_raw_prefix(
+bindings/c/src/vm/cil_asm.rs:297:pub unsafe extern "C" fn va_cil_prefixes(
+bindings/c/src/vm/cil_asm.rs:314:pub unsafe extern "C" fn va_cil_switch_targets(
+bindings/c/src/vm/cil_asm.rs:331:pub unsafe extern "C" fn va_cil_with_prefixes(
+bindings/c/src/vm/cil_asm.rs:368:pub unsafe extern "C" fn va_cil_with_tokens(
+bindings/c/src/vm/cil_asm.rs:489:pub unsafe extern "C" fn va_cil_switch(
+bindings/c/src/vm/cil_asm.rs:511:pub unsafe extern "C" fn va_cil_with_switch_targets(
+bindings/c/src/vm/cil_info.rs:4:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:17:pub unsafe extern "C" fn va_cil_mono_operator(
+bindings/c/src/vm/cil_info.rs:49:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:75:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:89:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:135:pub unsafe extern "C" fn va_cil_parse_signature(blob: Span, out: *mut Sig) -> i32 {
+bindings/c/src/vm/cil_info.rs:152:pub unsafe extern "C" fn va_cil_tokens(
+bindings/c/src/vm/cil_info.rs:182:pub unsafe extern "C" fn va_cil_token_sites(
+bindings/c/src/vm/cil_info.rs:212:pub unsafe extern "C" fn va_cil_method_token_sites(
+bindings/c/src/vm/cil_info.rs:245:pub unsafe extern "C" fn va_cil_method_replace_tokens(
+bindings/c/src/vm/cil_info.rs:274:pub unsafe extern "C" fn va_cil_effects(
+bindings/c/src/vm/cil_info.rs:308:pub unsafe extern "C" fn va_cil_method_tokens(
+bindings/c/src/vm/cil_info.rs:340:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:345:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:351:#[repr(C)]
+bindings/c/src/vm/cil_info.rs:358:pub unsafe extern "C" fn va_cil_analyze_stack(
+bindings/c/src/vm/jit.rs:5:#[repr(C)]
+bindings/c/src/vm/jit.rs:14:pub unsafe extern "C" fn va_jit_patch(runtime: Profile, word: u32, out: *mut PatchInfo) -> i32 {
+bindings/c/src/vm/jit.rs:33:pub unsafe extern "C" fn va_jit_recover_snapshot(
+bindings/c/src/vm/jit.rs:63:pub unsafe extern "C" fn va_jit_snapshot_for(
+bindings/c/src/vm/jit.rs:95:#[repr(C)]
+bindings/c/src/vm/jit.rs:109:#[repr(C)]
+bindings/c/src/vm/jit.rs:117:#[repr(C)]
+bindings/c/src/vm/jit.rs:124:#[repr(C)]
+bindings/c/src/vm/jit.rs:132:#[repr(C)]
+bindings/c/src/vm/jit.rs:144:#[repr(C)]
+bindings/c/src/vm/jit.rs:157:#[repr(C)]
+bindings/c/src/vm/jit.rs:164:#[repr(C)]
+bindings/c/src/vm/jit.rs:190:#[repr(C)]
+bindings/c/src/vm/jit.rs:278:pub unsafe extern "C" fn va_jit_read(
+bindings/c/src/vm/jit.rs:456:pub unsafe extern "C" fn va_jit_for_loop(
+bindings/c/src/vm/jit.rs:491:pub unsafe extern "C" fn va_jit_debug_locals(
+bindings/c/src/vm/jit.rs:536:pub unsafe extern "C" fn va_jit_splice(
+bindings/c/src/vm/jit.rs:568:pub unsafe extern "C" fn va_jit_splice_with_debug(
+bindings/c/src/vm/jit.rs:602:pub unsafe extern "C" fn va_jit_rewrite_with_debug(
+bindings/c/src/vm/lua.rs:5:#[repr(C)]
+bindings/c/src/vm/lua.rs:12:#[repr(C)]
+bindings/c/src/vm/lua.rs:18:#[repr(C)]
+bindings/c/src/vm/lua.rs:24:#[repr(C)]
+bindings/c/src/vm/lua.rs:30:#[repr(C)]
+bindings/c/src/vm/lua.rs:45:#[repr(C)]
+bindings/c/src/vm/lua.rs:53:#[repr(C)]
+bindings/c/src/vm/lua.rs:64:#[repr(C)]
+bindings/c/src/vm/lua.rs:85:#[repr(C)]
+bindings/c/src/vm/lua.rs:144:pub unsafe extern "C" fn va_lua_read(
+bindings/c/src/vm/lua.rs:236:pub unsafe extern "C" fn va_lua_capture_at(
+bindings/c/src/vm/lua.rs:263:pub unsafe extern "C" fn va_lua_arithmetic(
+bindings/c/src/vm/lua.rs:287:pub unsafe extern "C" fn va_lua_for_loop(
+bindings/c/src/vm/lua.rs:317:pub unsafe extern "C" fn va_lua_word_lines(
+bindings/c/src/vm/lua.rs:356:pub unsafe extern "C" fn va_lua_splice(
+bindings/c/src/vm/lua.rs:388:pub unsafe extern "C" fn va_lua_splice_with_debug(
+bindings/c/src/vm/lua.rs:422:pub unsafe extern "C" fn va_lua_rewrite_with_debug(
+bindings/c/src/vm/wasm.rs:11:#[repr(C)]
+bindings/c/src/vm/wasm.rs:17:#[repr(C)]
+bindings/c/src/vm/wasm.rs:25:#[repr(C)]
+bindings/c/src/vm/wasm.rs:35:#[repr(C)]
+bindings/c/src/vm/wasm.rs:47:pub unsafe extern "C" fn va_wasm_read(
+bindings/c/src/vm/wasm.rs:109:pub unsafe extern "C" fn va_wasm_check_body(profile: Profile, source: Span, index: u32) -> i32 {
+bindings/c/src/vm/wasm.rs:159:pub unsafe extern "C" fn va_wasm_validate(
+bindings/c/src/vm/wasm.rs:182:pub unsafe extern "C" fn va_wasm_replace(
+bindings/c/src/vm/wasm/exception.rs:4:#[repr(C)]
+bindings/c/src/vm/wasm/exception.rs:52:pub unsafe extern "C" fn va_wasm_catches(
+bindings/c/src/vm/wasm/exception.rs:70:pub unsafe extern "C" fn va_wasm_exception(
+bindings/c/src/vm/wasm/exception.rs:112:pub unsafe extern "C" fn va_wasm_tag_types(
+bindings/c/src/vm/wasm/exception.rs:130:pub unsafe extern "C" fn va_wasm_replace_tags(
+bindings/c/src/vm/wasm/gc.rs:8:#[repr(C)]
+bindings/c/src/vm/wasm/gc.rs:32:pub unsafe extern "C" fn va_wasm_gc(subopcode: u32, out: *mut Descriptor) -> i32 {
+bindings/c/src/vm/wasm/gc.rs:52:#[repr(C)]
+bindings/c/src/vm/wasm/gc.rs:104:#[repr(C)]
+bindings/c/src/vm/wasm/gc.rs:206:pub unsafe extern "C" fn va_wasm_gc_immediate_of(
+bindings/c/src/vm/wasm/gc.rs:232:pub unsafe extern "C" fn va_wasm_gc_make(
+bindings/c/src/vm/wasm/gc.rs:252:pub unsafe extern "C" fn va_wasm_ref_eq(
+bindings/c/src/vm/wasm/operands.rs:9:#[repr(C)]
+bindings/c/src/vm/wasm/operands.rs:21:pub unsafe extern "C" fn va_wasm_operators(
+bindings/c/src/vm/wasm/operands.rs:58:pub unsafe extern "C" fn va_wasm_select(
+bindings/c/src/vm/wasm/operands.rs:100:pub unsafe extern "C" fn va_wasm_from_encoding(
+bindings/c/src/vm/wasm/operands.rs:116:pub unsafe extern "C" fn va_wasm_depths(
+bindings/c/src/vm/wasm/operands.rs:141:#[repr(C)]
+bindings/c/src/vm/wasm/operands.rs:274:pub unsafe extern "C" fn va_wasm_br_table(
+bindings/c/src/vm/wasm/operands.rs:313:pub unsafe extern "C" fn va_wasm_with_depths(
+bindings/c/src/vm/wasm/operands.rs:338:pub unsafe extern "C" fn va_wasm_with_labels(
+bindings/c/src/vm/wasm/operands.rs:372:pub unsafe extern "C" fn va_wasm_remap(
+bindings/c/src/x86.rs:13:#[repr(C)]
+bindings/c/src/x86.rs:23:pub unsafe extern "C" fn va_x86_processor_at(index: usize, out: *mut Processor) -> i32 {
+bindings/c/src/x86.rs:28:pub unsafe extern "C" fn va_x86_processor_at_mode(
+bindings/c/src/x86.rs:66:#[repr(C)]
+bindings/c/src/x86.rs:80:pub unsafe extern "C" fn va_x86_padlock_query(
+bindings/c/src/x86.rs:88:pub unsafe extern "C" fn va_x86_padlock_features(
+bindings/c/src/x86.rs:112:pub unsafe extern "C" fn va_x86_padlock_query_for(
+bindings/c/src/x86.rs:148:#[repr(C)]
+bindings/c/src/x86.rs:156:pub unsafe extern "C" fn va_x86_legacy38_implicit(
+bindings/c/src/x86.rs:181:#[repr(C)]
+bindings/c/src/x86.rs:189:pub unsafe extern "C" fn va_x86_d3now_query(view: *const Instruction, out: *mut D3NowInfo) -> i32 {
+bindings/c/src/x86.rs:208:#[repr(C)]
+bindings/c/src/x86.rs:225:pub unsafe extern "C" fn va_x86_string_query(
+bindings/c/src/x86.rs:260:#[repr(C)]
+bindings/c/src/x86.rs:273:pub unsafe extern "C" fn va_x86_cpuid(
+bindings/c/src/x86.rs:283:pub unsafe extern "C" fn va_x86_cpuid_for(
+bindings/c/src/x86.rs:345:#[repr(C)]
+bindings/c/src/x86.rs:356:#[repr(C)]
+bindings/c/src/x86.rs:366:pub unsafe extern "C" fn va_x86_diagnose(
+bindings/c/src/x86.rs:375:pub unsafe extern "C" fn va_x86_diagnose_with(
+bindings/c/src/x86.rs:439:pub unsafe extern "C" fn va_x86_mnemonic_at(index: usize, name: *mut Name) -> i32 {
+bindings/c/src/x86.rs:454:pub unsafe extern "C" fn va_x86_gpr(index: u8, width: u16, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:466:pub unsafe extern "C" fn va_x86_high8(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:478:pub unsafe extern "C" fn va_x86_st(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:490:pub unsafe extern "C" fn va_x86_mm(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:502:pub unsafe extern "C" fn va_x86_tmm(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:514:pub unsafe extern "C" fn va_x86_cr(index: u8, width: u16, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:526:pub unsafe extern "C" fn va_x86_dr(index: u8, width: u16, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:538:pub unsafe extern "C" fn va_x86_tr(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:550:pub unsafe extern "C" fn va_x86_bnd(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:562:pub unsafe extern "C" fn va_x86_segment(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86.rs:574:pub unsafe extern "C" fn va_x86_select(
+bindings/c/src/x86.rs:610:#[repr(C)]
+bindings/c/src/x86.rs:622:pub unsafe extern "C" fn va_x87_condition(view: *const Instruction, out: *mut X87Condition) -> i32 {
+bindings/c/src/x86.rs:656:pub unsafe extern "C" fn va_x87_stack(view: *const Instruction, out: *mut u32) -> i32 {
+bindings/c/src/x86.rs:713:#[repr(C)]
+bindings/c/src/x86.rs:724:#[repr(C)]
+bindings/c/src/x86.rs:731:pub unsafe extern "C" fn va_x86_double_shift_overflow(
+bindings/c/src/x86.rs:742:pub unsafe extern "C" fn va_x86_double_shift_overflow_cl(
+bindings/c/src/x86.rs:783:pub unsafe extern "C" fn va_x86_observe(
+bindings/c/src/x86.rs:814:pub unsafe extern "C" fn va_x86_observe_result(
+bindings/c/src/x86.rs:856:#[repr(C)]
+bindings/c/src/x86.rs:881:pub unsafe extern "C" fn va_x86_observe_operand(
+bindings/c/src/x86.rs:938:#[repr(C)]
+bindings/c/src/x86.rs:965:pub unsafe extern "C" fn va_x86_details(
+bindings/c/src/x86/address.rs:8:#[repr(C)]
+bindings/c/src/x86/address.rs:40:pub unsafe extern "C" fn va_x86_address_operand(
+bindings/c/src/x86/address.rs:63:pub unsafe extern "C" fn va_x86_set_address(
+bindings/c/src/x86/address.rs:87:pub unsafe extern "C" fn va_x86_address_span(
+bindings/c/src/x86/audit.rs:6:#[repr(C)]
+bindings/c/src/x86/audit.rs:13:#[repr(C)]
+bindings/c/src/x86/audit.rs:89:pub unsafe extern "C" fn va_x86_audit(view: *const Instruction, out: *mut EffectAudit) -> i32 {
+bindings/c/src/x86/audit.rs:109:#[repr(C)]
+bindings/c/src/x86/audit.rs:119:pub unsafe extern "C" fn va_x86_mxcsr_query(view: *const Instruction, out: *mut Mxcsr) -> i32 {
+bindings/c/src/x86/audit.rs:135:#[repr(C)]
+bindings/c/src/x86/audit.rs:145:pub unsafe extern "C" fn va_x87_state_query(view: *const Instruction, out: *mut X87State) -> i32 {
+bindings/c/src/x86/builders.rs:21:pub unsafe extern "C" fn va_x86_push_flags(p: Profile, bits: u8, out: *mut Instruction) -> i32 {
+bindings/c/src/x86/builders.rs:26:pub unsafe extern "C" fn va_x86_pop_flags(p: Profile, bits: u8, out: *mut Instruction) -> i32 {
+bindings/c/src/x86/builders.rs:31:pub unsafe extern "C" fn va_x86_retf(
+bindings/c/src/x86/builders.rs:49:pub unsafe extern "C" fn va_x86_mov_moffs(
+bindings/c/src/x86/builders.rs:67:pub unsafe extern "C" fn va_x86_reserved_nop(
+bindings/c/src/x86/generation.rs:11:#[repr(C)]
+bindings/c/src/x86/generation.rs:19:pub unsafe extern "C" fn va_x86_generation_at(generation: u32, out: *mut GenerationInfo) -> i32 {
+bindings/c/src/x86/generation.rs:41:pub unsafe extern "C" fn va_x86_generation_query(
+bindings/c/src/x86/generation.rs:64:pub unsafe extern "C" fn va_x86_form_generation(
+bindings/c/src/x86/generation.rs:85:pub unsafe extern "C" fn va_x86_profile_generation(profile: Profile, generation: *mut u32) -> i32 {
+bindings/c/src/x86/generation.rs:101:#[repr(C)]
+bindings/c/src/x86/generation.rs:110:pub unsafe extern "C" fn va_x86_generation_model_at(
+bindings/c/src/x86/knc.rs:7:#[repr(C)]
+bindings/c/src/x86/knc.rs:16:#[repr(C)]
+bindings/c/src/x86/knc.rs:116:pub unsafe extern "C" fn va_x86_knc_at(index: usize, out: *mut Info) -> i32 {
+bindings/c/src/x86/knc.rs:129:pub unsafe extern "C" fn va_x86_knc_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/x86/knc.rs:147:pub unsafe extern "C" fn va_x86_knc_make(
+bindings/c/src/x86/knc.rs:180:pub unsafe extern "C" fn va_x86_select_knc(
+bindings/c/src/x86/knc.rs:219:pub unsafe extern "C" fn va_x86_zmm(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86/knc.rs:229:pub unsafe extern "C" fn va_x86_opmask(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86/opinfo.rs:13:#[repr(C)]
+bindings/c/src/x86/opinfo.rs:24:#[repr(C)]
+bindings/c/src/x86/opinfo.rs:243:pub unsafe extern "C" fn va_x86_forms(
+bindings/c/src/x86/opinfo.rs:271:pub unsafe extern "C" fn va_x86_op_info_from_code(
+bindings/c/src/x86/opinfo.rs:288:pub unsafe extern "C" fn va_x86_op_info_for(view: *const Instruction, out: *mut OpRecord) -> i32 {
+bindings/c/src/x86/opinfo.rs:344:pub unsafe extern "C" fn va_x86_op_code_string(
+bindings/c/src/x86/opinfo.rs:359:pub unsafe extern "C" fn va_x86_instruction_string(
+bindings/c/src/x86/opinfo.rs:375:pub unsafe extern "C" fn va_x86_op_cpuid(
+bindings/c/src/x86/opinfo.rs:393:pub unsafe extern "C" fn va_x86_representative(
+bindings/c/src/x86/opinfo.rs:414:pub unsafe extern "C" fn va_x86_form_name(
+bindings/c/src/x86/relative.rs:33:pub unsafe extern "C" fn va_x86_shorten(view: *const Instruction, out: *mut Instruction) -> i32 {
+bindings/c/src/x86/relative.rs:39:pub unsafe extern "C" fn va_x86_promote(view: *const Instruction, out: *mut Instruction) -> i32 {
+bindings/c/src/x86/relative.rs:45:pub unsafe extern "C" fn va_x86_set_relative_ip_width(
+bindings/c/src/x86/traits.rs:21:pub unsafe extern "C" fn va_x86_select_query(
+bindings/c/src/x86/traits.rs:46:pub unsafe extern "C" fn va_x86_operation(
+bindings/c/src/x86/traits.rs:83:#[repr(C)]
+bindings/c/src/x86/traits.rs:103:pub unsafe extern "C" fn va_x86_traits_query(view: *const Instruction, out: *mut Traits) -> i32 {
+bindings/c/src/x86/traits.rs:140:pub unsafe extern "C" fn va_x86_relative_target_bits(
+bindings/c/src/x86/traits.rs:158:#[repr(C)]
+bindings/c/src/x86/traits.rs:170:pub unsafe extern "C" fn va_x86_register_query(id: u16, out: *mut RegisterInfo) -> i32 {
+bindings/c/src/x86/traits.rs:193:pub unsafe extern "C" fn va_x86_encode_fields(
+bindings/c/src/x86/vector.rs:7:#[repr(C)]
+bindings/c/src/x86/vector.rs:52:#[repr(C)]
+bindings/c/src/x86/vector.rs:61:#[repr(C)]
+bindings/c/src/x86/vector.rs:104:pub unsafe extern "C" fn va_x86_vector_lookup(
+bindings/c/src/x86/vector.rs:136:pub unsafe extern "C" fn va_x86_vector_candidates(
+bindings/c/src/x86/vector.rs:158:pub unsafe extern "C" fn va_x86_vector_options_query(
+bindings/c/src/x86/vector.rs:183:pub unsafe extern "C" fn va_x86_select_vector(
+bindings/c/src/x86/vector.rs:233:#[repr(C)]
+bindings/c/src/x86/vector.rs:288:pub unsafe extern "C" fn va_x86_vector_at(index: usize, out: *mut Info) -> i32 {
+bindings/c/src/x86/vector.rs:301:pub unsafe extern "C" fn va_x86_vector_query(view: *const Instruction, out: *mut Info) -> i32 {
+bindings/c/src/x86/vector.rs:356:pub unsafe extern "C" fn va_x86_vector_make(
+bindings/c/src/x86/vector.rs:398:pub unsafe extern "C" fn va_x86_xmm(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86/vector.rs:402:pub unsafe extern "C" fn va_x86_ymm(index: u8, out: *mut Operand) -> i32 {
+bindings/c/src/x86/vector.rs:406:pub unsafe extern "C" fn va_x86_bsr0(out: *mut Operand) -> i32 {
+bindings/c/wip/detail.rs.inc:6:#[repr(C)]
+bindings/c/wip/detail.rs.inc:17:pub unsafe extern "C" fn va_mips_fcsr_effects(view: *const Instruction, out: *mut MipsFcsr) -> i32 {
+bindings/c/wip/detail.rs.inc:39:#[repr(C)]
+bindings/c/wip/detail.rs.inc:52:pub unsafe extern "C" fn va_mips_fp_effects(view: *const Instruction, out: *mut MipsFp) -> i32 {
+bindings/c/wip/detail.rs.inc:76:#[repr(C)]
+bindings/c/wip/detail.rs.inc:85:pub unsafe extern "C" fn va_mips_fp_register(id: u16, out: *mut MipsRegister) -> i32 {
+bindings/c/wip/detail.rs.inc:116:pub unsafe extern "C" fn va_mips_fpr(profile: Profile, index: u8, bits: u16, out: *mut u16) -> i32 {
+bindings/c/wip/detail.rs.inc:132:#[repr(C)]
+bindings/c/wip/detail.rs.inc:152:pub unsafe extern "C" fn va_arm_transfer_query(
+bindings/c/wip/detail.rs.inc:187:pub unsafe extern "C" fn va_arm_table_target(
+bindings/c/wip/detail.rs.inc:207:#[repr(C)]
+bindings/c/wip/detail.rs.inc:217:#[repr(C)]
+bindings/c/wip/detail.rs.inc:228:#[repr(C)]
+bindings/c/wip/detail.rs.inc:240:#[repr(C)]
+bindings/c/wip/detail.rs.inc:248:pub unsafe extern "C" fn va_power_integer_effects(
+bindings/c/wip/detail.rs.inc:271:pub unsafe extern "C" fn va_power_fp_effects(view: *const Instruction, out: *mut PowerFp) -> i32 {
+bindings/c/wip/detail.rs.inc:294:#[repr(C)]
+bindings/c/wip/detail.rs.inc:308:pub unsafe extern "C" fn va_power_vector_effects(
+bindings/c/wip/detail.rs.inc:358:pub unsafe extern "C" fn va_wasm_atomic(subopcode: u32, out: *mut AtomicOperator) -> i32 {
+bindings/c/wip/detail.rs.inc:381:pub unsafe extern "C" fn va_wasm_simd(subopcode: u32, out: *mut SimdOperator) -> i32 {
+bindings/c/wip/varcha.h.inc:531:/* V-register masks in A64. For AArch32 floating-point, Advanced SIMD
+consumers/examples/CMakeLists.txt:2:project(VarchaConsumer LANGUAGES C CXX)
+consumers/freestanding/src/main.rs:18:pub extern "C" fn _start() -> ! {
+crates/disasm/src/x86_asm.rs:99:impl<A: Argument, B: Argument, C: Argument> Arguments for (A, B, C) {
+crates/disasm/tests/arm_asm_llvm.rs:12:        A64, Assembler, Condition as C,
+crates/disasm/tests/arm_asm_llvm.rs:185:    a.b_cond(C::Eq, done).unwrap();
+crates/disasm/tests/arm_asm_llvm.rs:194:    a.b_cond(C::Ne, done).unwrap();
+crates/disasm/tests/arm_asm_llvm.rs:242:        (C::Eq, "eq"),
+crates/disasm/tests/arm_asm_llvm.rs:243:        (C::Ne, "ne"),
+crates/disasm/tests/arm_asm_llvm.rs:244:        (C::Hs, "hs"),
+crates/disasm/tests/arm_asm_llvm.rs:245:        (C::Lo, "lo"),
+crates/disasm/tests/arm_asm_llvm.rs:246:        (C::Mi, "mi"),
+crates/disasm/tests/arm_asm_llvm.rs:247:        (C::Pl, "pl"),
+crates/disasm/tests/arm_asm_llvm.rs:248:        (C::Vs, "vs"),
+crates/disasm/tests/arm_asm_llvm.rs:249:        (C::Vc, "vc"),
+crates/disasm/tests/arm_asm_llvm.rs:250:        (C::Hi, "hi"),
+crates/disasm/tests/arm_asm_llvm.rs:251:        (C::Ls, "ls"),
+crates/disasm/tests/arm_asm_llvm.rs:252:        (C::Ge, "ge"),
+crates/disasm/tests/arm_asm_llvm.rs:253:        (C::Lt, "lt"),
+crates/disasm/tests/arm_asm_llvm.rs:254:        (C::Gt, "gt"),
+crates/disasm/tests/arm_asm_llvm.rs:255:        (C::Le, "le"),
+crates/disasm/tests/arm_asm_llvm.rs:256:        (C::Al, "al"),
+crates/disasm/tests/arm_asm_llvm.rs:257:        (C::Nv, "nv"),
+crates/disasm/tests/arm_asm_llvm.rs:272:        ("b.ne", 1 << 20, 4, |a, l| a.b_cond(C::Ne, l)),
+crates/disasm/tests/wip/thumb16.rs:4:use arm::{Condition32 as C, thumb16::Op::*};
+crates/disasm/tests/wip/thumb16.rs:41:    let (b, _) = BCond.assemble(M, 0, C::Ne, S, &[To(4)]).unwrap();
+crates/disasm/tests/wip/thumb16.rs:42:    let (adr, _) = Adr.assemble(M, 2, C::Al, S, &[Reg(0), To(4)]).unwrap();
+crates/disasm/tests/wip/thumb16.rs:62:    let (header, state) = It.assemble(M, 0, C::Al, S, &[Imm(14), Imm(4)]).unwrap();
+crates/disasm/tests/wip/thumb16.rs:63:    let (bkpt, state) = Bkpt.assemble(M, 2, C::Al, state, &[Imm(5)]).unwrap();
+crates/disasm/tests/wip/thumb16.rs:65:        .assemble(M, 4, C::Al, state, &[Reg(1), Imm(3)])
+fuzz/src/bin/mishegos-filter.rs:20:    "mishegos-filter [--reference NAME] [--limit N] [--seconds S] [--stats FILE] [--dups FILE]";
+fuzz/src/bin/mishegos-filter.rs:77:        S_NONE => 'N',
+fuzz/src/bin/mishegos-filter.rs:80:        S_CRASH => 'C',
+fuzz/src/cpu.rs:14:    #[repr(C)]
+fuzz/src/cpu.rs:81:    #[repr(C)]
+fuzz/src/cpu.rs:88:    #[repr(C)]
+fuzz/src/cpu.rs:102:    #[repr(C)]
+fuzz/src/cpu.rs:112:    unsafe extern "C" {
+fuzz/src/llvm.rs:14:type CreateCpuFeatures = unsafe extern "C" fn(
+fuzz/src/llvm.rs:23:type SetOptions = unsafe extern "C" fn(*mut c_void, u64) -> i32;
+fuzz/src/llvm.rs:25:    unsafe extern "C" fn(*mut c_void, *const u8, u64, u64, *mut c_char, usize) -> usize;
+fuzz/src/llvm.rs:26:type Dispose = unsafe extern "C" fn(*mut c_void);
+fuzz/src/llvm.rs:27:type Init = unsafe extern "C" fn();
+fuzz/src/llvm.rs:32:pub const DEFAULT_DLL: &str = "C:/LLVM21/bin/LLVM-C.dll";
+fuzz/src/llvm.rs:76:    unsafe extern "C" {
+fuzz/src/main.rs:35:                [--seed N] [--iters N | --time SECONDS] [--threads N] [--out DIR]
+fuzz/src/main.rs:36:                [--corpus DIR] [--a64-corpus FILE[,FILE...]] [--stream-every N]
+fuzz/src/main.rs:37:                [--asm-batch N] [--no-asm] [--llvm-dll|--llvm-lib PATH]
+fuzz/src/main.rs:40:varcha-fuzz case --family x86|a64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
+fuzz/src/mishegos.rs:27:                     [--label NAME] [--limit N] [--samples N] [run options]
+fuzz/src/mishegos.rs:35:enum V {
+fuzz/src/mishegos.rs:42:impl V {
+fuzz/src/mishegos.rs:45:            V::Len(n) => format!("len{n}"),
+fuzz/src/mishegos.rs:46:            V::Reject => "reject".into(),
+fuzz/src/mishegos.rs:47:            V::Crash => "crash".into(),
+fuzz/src/mishegos.rs:48:            V::Other => "other".into(),
+fuzz/src/mishegos.rs:53:fn from_oracle(v: Verdict) -> V {
+fuzz/src/mishegos.rs:55:        Verdict::Len(n) => V::Len(n),
+fuzz/src/mishegos.rs:56:        Verdict::Reject | Verdict::Short => V::Reject,
+fuzz/src/mishegos.rs:60:fn agree(a: V, b: V) -> bool {
+fuzz/src/mishegos.rs:61:    matches!((a, b), (V::Reject, V::Reject)) || matches!((a, b), (V::Len(x), V::Len(y)) if x == y)
+fuzz/src/mishegos.rs:79:    fn verdict(&self) -> V {
+fuzz/src/mishegos.rs:81:            b'S' => V::Len(self.ndecoded),
+fuzz/src/mishegos.rs:82:            b'F' | b'P' => V::Reject,
+fuzz/src/mishegos.rs:83:            b'C' => V::Crash,
+fuzz/src/mishegos.rs:84:            _ => V::Other,
+fuzz/src/mishegos.rs:177:    v: V,
+fuzz/src/mishegos.rs:178:    strict: V,
+fuzz/src/mishegos.rs:180:    fuzz: [V; 4],
+fuzz/src/mishegos.rs:183:    iced_nic: V,
+fuzz/src/mishegos.rs:333:fn direction(v: V, w: V) -> &'static str {
+fuzz/src/mishegos.rs:335:        (_, V::Crash) => "worker-crashes",
+fuzz/src/mishegos.rs:336:        (V::Len(_), V::Reject) => "worker-rejects",
+fuzz/src/mishegos.rs:337:        (V::Reject, V::Len(_)) => "worker-accepts",
+fuzz/src/mishegos.rs:338:        (V::Len(_), V::Len(_)) => "worker-length",
+fuzz/src/mishegos.rs:346:    if !(matches!(f.v, V::Len(_)) && f.strict == V::Reject) {
+fuzz/src/mishegos.rs:363:fn xed_chip_category(f: &Facts<'_>, w: V) -> Option<&'static str> {
+fuzz/src/mishegos.rs:378:    (w == V::Len(f.bytes.len() - op.len() + short)).then_some("xed-chip-all-ud0-short")
+fuzz/src/mishegos.rs:396:fn prefix_token(f: &Facts<'_>, w: V) -> bool {
+fuzz/src/mishegos.rs:397:    let V::Len(n) = w else {
+fuzz/src/mishegos.rs:434:        w = V::Reject;
+fuzz/src/mishegos.rs:437:        w = V::Reject;
+fuzz/src/mishegos.rs:457:    if let V::Len(n) = w
+fuzz/src/mishegos.rs:471:    if matches!(w, V::Len(_))
+fuzz/src/mishegos.rs:478:    if matches!(w, V::Len(_)) && sixteen_bit_address(&field.text) {
+fuzz/src/mishegos.rs:481:    if let (Some(i), V::Len(n), V::Len(vn)) = (f.record(), w, f.v)
+fuzz/src/mishegos.rs:490:        && f.strict == V::Reject
+fuzz/src/mishegos.rs:492:        if w == V::Reject {
+fuzz/src/mishegos.rs:495:        if matches!(w, V::Len(_)) && f.fuzz[xi] == V::Reject && f.fuzz[ii] == V::Reject {
+fuzz/src/mishegos.rs:509:fn signature(f: &Facts<'_>, w: V) -> String {
+fuzz/src/mishegos.rs:627:        xed.as_ref().map_or(V::Other, |x| from_oracle(x.verdict)),
+fuzz/src/mishegos.rs:631:            .map_or(V::Reject, |(n, _)| V::Len(n)),
+fuzz/src/mishegos.rs:636:        Ok((i, _)) => V::Len(i.bytes.len()),
+fuzz/src/mishegos.rs:637:        Err(_) => V::Reject,
+fuzz/src/xed.rs:51:#[repr(C)]
+fuzz/src/xed.rs:59:#[repr(C, align(16))]
+fuzz/src/xed.rs:62:#[repr(C, align(8))]
+fuzz/src/xed.rs:66:type Init = unsafe extern "C" fn();
+fuzz/src/xed.rs:67:type ZeroSetMode = unsafe extern "C" fn(*mut c_void, *const State);
+fuzz/src/xed.rs:68:type Decode = unsafe extern "C" fn(*mut c_void, *const u8, u32, *mut c_void) -> i32;
+fuzz/src/xed.rs:69:type ChipFeatures = unsafe extern "C" fn(*mut c_void, i32);
+fuzz/src/xed.rs:70:type ModifyFeatures = unsafe extern "C" fn(*mut c_void, i32, u32);
+fuzz/src/xed.rs:71:type FromStr = unsafe extern "C" fn(*const c_char) -> i32;
+fuzz/src/xed.rs:72:type ToStr = unsafe extern "C" fn(i32) -> *const c_char;
+fuzz/src/xed.rs:73:type GetIclass = unsafe extern "C" fn(*const c_void) -> i32;
+fuzz/src/xed.rs:74:type Format = unsafe extern "C" fn(
+fuzz/src/xed.rs:83:type TableBase = unsafe extern "C" fn() -> *const u8;
+fuzz/src/xed.rs:84:type Version = unsafe extern "C" fn() -> *const c_char;
+fuzz/src/xed.rs:85:type IformTo = unsafe extern "C" fn(i32) -> i32;
+fuzz/src/xed.rs:127:    unsafe extern "C" {

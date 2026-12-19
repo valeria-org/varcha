@@ -1,0 +1,9 @@
+ignored rc=0 275s
+check_info rc=101 0s
+check_format rc=0 1s
+check_memory rc=0 0s
+check_stack rc=0 0s
+check_encoder rc=0 3s
+check_decoder rc=101 0s
+check_selection rc=101 2s
+ALLDONE

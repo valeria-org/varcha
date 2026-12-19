@@ -1,0 +1,9 @@
+vector-cpuid rc=0 7s
+vector-witnesses rc=0 21s
+scalar-cpuid rc=0 2s
+rex2-cpuid rc=0 2s
+xed rc=0 3s
+apx-census rc=0 1s
+xed-more rc=0 0s
+redundant rc=0 1s
+ALLDONE

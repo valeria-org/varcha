@@ -1,0 +1,27 @@
+cbuild rc=0 0s
+check_effects rc=0 11s
+check_amx rc=0 0s
+check_simd0f rc=0 6s
+check_system rc=101 2s
+check_xop rc=0 2s
+knc_check rc=0 7s
+check_map38 rc=0 6s
+check_map3a rc=0 2s
+check_fp16 rc=0 3s
+check_evex0f rc=0 3s
+check_prefixes rc=0 2s
+check_truncation rc=0 1s
+check_relax rc=0 3s
+check_opinfo rc=0 1s
+check_codeasm rc=0 2s
+check_generations rc=0 6s
+check_llvm_x86 rc=0 12s
+check_xed_effects rc=0 2s
+check_bddisasm_mxcsr rc=0 2s
+masked_memory rc=0 4s
+far_usage rc=0 0s
+x87_condition rc=0 1s
+xstate_rex2 rc=0 0s
+x86_addresses rc=0 1s
+x86_blocks rc=1 0s
+ALLDONE

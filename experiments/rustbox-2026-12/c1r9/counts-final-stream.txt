@@ -1,0 +1,15 @@
+stream mixed.bin records=282 instr=139.4 cycles=25.8 ipc=5.40 brmiss=0.006
+stream backend.bin records=103117 instr=143.6 cycles=56.9 ipc=2.52 brmiss=1.093
+stream cpp.bin records=79790 instr=141.7 cycles=38.4 ipc=3.69 brmiss=0.455
+stream holdout.bin records=120891 instr=143.8 cycles=56.0 ipc=2.57 brmiss=1.064
+stream sse.bin records=357 instr=171.6 cycles=28.4 ipc=6.05 brmiss=0.007
+stream avx.bin records=448 instr=195.1 cycles=28.9 ipc=6.75 brmiss=0.009
+stream evex.bin records=465 instr=212.9 cycles=31.9 ipc=6.67 brmiss=0.020
+stream address16.bin records=981 instr=175.3 cycles=25.1 ipc=6.99 brmiss=0.044
+stream arithmetic16.bin records=511 instr=182.3 cycles=30.2 ipc=6.04 brmiss=0.022
+stream branch16.bin records=344 instr=158.7 cycles=24.3 ipc=6.54 brmiss=0.011
+stream compiler16.bin records=197 instr=165.2 cycles=26.1 ipc=6.32 brmiss=0.008
+stream address32.bin records=981 instr=160.3 cycles=23.1 ipc=6.93 brmiss=0.045
+stream arithmetic32.bin records=511 instr=190.8 cycles=30.9 ipc=6.17 brmiss=0.025
+stream branch32.bin records=344 instr=160.1 cycles=25.0 ipc=6.39 brmiss=0.008
+stream compiler32.bin records=258 instr=129.8 cycles=20.6 ipc=6.30 brmiss=0.020

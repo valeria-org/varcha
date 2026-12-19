@@ -1,0 +1,9 @@
+stream,job,instructions,cycles,branch-misses per record
+compiler16,inst-next,162.2,26.4,0.004
+compiler16,summary,98.3,21.5,0.003
+compiler16,lengths,106.1,16.2,0.004
+compiler16,stream,165.2,26.2,0.008
+compiler32,inst-next,128.6,18.8,0.010
+compiler32,summary,70.1,13.4,0.002
+compiler32,lengths,75.2,14.2,0.006
+compiler32,stream,129.8,20.1,0.017

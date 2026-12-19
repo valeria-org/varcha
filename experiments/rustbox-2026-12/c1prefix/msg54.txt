@@ -1,0 +1,10 @@
+x86: SSE records with a lead 66 leave the cursor's lead-66 head at once
+
+Where `OPSIZE_HEADS` has no entry after a lead 66, the record cursor's
+head tries the alignment padding reader only for a 66 or 2E after the
+lead or 0F 1F, so that SSE records with a mandatory 66 go on to the
+vector heads without its tests. A repeated 66 0F 58 C1 takes 26.8 cycles
+per record (29.6 at step 53, 27.7 at 1069bb3). Ten pairs against step 53,
+raw: inst-next 0.996 to 1.004, the facade's stream 0.991 to 1.011.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

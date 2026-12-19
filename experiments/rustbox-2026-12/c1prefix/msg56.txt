@@ -1,0 +1,12 @@
+x86: the x87 heads apart in `other_inst`'s small frame
+
+`other_inst` reads the long-mode x87 heads apart (FLDZ and the like) in a
+complete window in its small frame, with the same record fill as the
+lead-66 heads and alignment padding, and `other_inst_rest` drops its x87
+test, which only `other_inst` reached. Every inline loop is byte-identical
+to step 55. Repeated shapes: FLDZ 42.8 -> 39.8 cycles per record, 66 C7
+40 08 01 00 47.5 -> 46.5, F0 FF 00 54.7 -> 52.9. Ten pairs against step
+55, raw: inst-next 0.989 to 1.005, the facade's stream 0.982 to 1.009,
+`inst` 0.994 to 1.001.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

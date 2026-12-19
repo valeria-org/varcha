@@ -1,0 +1,20 @@
+vector_select: count the two reserved-bf16-sae census literals as unavailable
+
+With the LLVM MC trees at a8d64261 now on rustbox, the extended vector
+selection check (VARCHA_AVX_CENSUS) ran for the first time since 7c16162
+made EVEX.b on the register form of VCVTTBF162IBS and VCVTTBF162IUBS an
+unavailable structural record. It still expected 1,115 checked inputs and
+none unavailable. The census TSV gives those two patterns their literal
+first examples 62f57f1868d3 and 62f57f186ad3, which now decode as the
+reviewed reserved-bf16-sae records, so the check sees 1,113 checked and 2
+unavailable. The decoder is unchanged. The test now expects these counts
+and requires that the unavailable rows are exactly those two literals,
+each with an invalid-operand diagnostic.
+
+The same change left two derived counts stale: the selection audit's
+total (54,927 -> 54,925 checked inputs) and the census's installed
+selector rebuilds (6,124 -> 6,122, 5,932 available census inputs plus 190
+additions, counted on an unchanged checker). VECTOR-SELECT.md, the x86
+evidence page and the two coverage rows now give the new figures.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

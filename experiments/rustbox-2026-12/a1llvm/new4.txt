@@ -1,0 +1,1 @@
+|installed mnemonic selector|6122|I|I|I|?|?|I|I|?|I|I|../../tools/check_avx_census.py ../../bindings/python/tests/test_vector_selection.py VECTOR-SELECT.md|Rebuild the 5932 available AVX10 samples and 190 additions by mnemonic. The two reserved EVEX.b samples are unavailable.

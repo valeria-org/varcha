@@ -1,0 +1,3322 @@
+    0.00 :   1463f0: push   %rbp
+    0.00 :   1463f1: push   %r15
+    0.00 :   1463f3: push   %r14
+    0.94 :   1463f5: push   %r13
+    0.00 :   1463f7: push   %r12
+    0.00 :   1463f9: push   %rbx
+    0.00 :   1463fa: sub    $0xf8,%rsp
+    1.54 :   146401: mov    0x28(%rdi),%r14d
+    0.00 :   146405: mov    0x18(%rdi),%r10
+    0.00 :   146409: cmp    $0x40000,%r14d
+    0.00 :   146410: setae  %al
+    2.17 :   146413: test   $0xffffffffffff00cf,%r10
+    0.00 :   14641a: setne  %r8b
+    0.00 :   14641e: or     %al,%r8b
+    0.00 :   146421: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.81 :   146423: mov    0x2c(%rdi),%r11d
+    0.00 :   146427: test   $0x4000000,%r11d
+    0.00 :   14642e: jne    146444 <varcha_x86::write::plain::encode_inst+0x54>
+    0.00 :   146430: xor    %eax,%eax
+    0.00 :   146432: add    $0xf8,%rsp
+    0.00 :   146439: pop    %rbx
+    0.00 :   14643a: pop    %r12
+    0.51 :   14643c: pop    %r13
+    0.00 :   14643e: pop    %r14
+    0.00 :   146440: pop    %r15
+    0.00 :   146442: pop    %rbp
+    0.56 :   146443: ret
+    0.00 :   146444: mov    %r14d,%ebp
+    0.00 :   146447: and    $0x3ff,%ebp
+    0.00 :   14644d: mov    %r14d,%ebx
+    0.00 :   146450: shr    $0xa,%ebx
+    0.00 :   146453: and    $0xf,%bl
+    0.70 :   146456: movzwl %bp,%eax
+    0.00 :   146459: cmp    $0x200,%ebp
+    0.00 :   14645f: jae    146479 <varcha_x86::write::plain::encode_inst+0x89>
+    0.00 :   146461: lea    -0xd347c(%rip),%r8        # 72fec <varcha_x86::write::plain::INDEX>
+    0.00 :   146468: movswq (%r8,%rax,2),%rax
+    0.94 :   14646d: test   %rax,%rax
+    0.51 :   146470: js     1464a0 <varcha_x86::write::plain::encode_inst+0xb0>
+    0.00 :   146472: cmp    $0x8,%bl
+    0.00 :   146475: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    1.17 :   146477: jmp    1464b1 <varcha_x86::write::plain::encode_inst+0xc1>
+    0.00 :   146479: cmp    $0x300,%eax
+    0.00 :   14647e: setae  %r8b
+    0.00 :   146482: cmp    $0x4,%bl
+    0.00 :   146485: setae  %r9b
+    0.00 :   146489: or     %r8b,%r9b
+    0.00 :   14648c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14648e: movzbl %al,%eax
+    0.00 :   146491: movzbl %bl,%r8d
+    0.00 :   146495: lea    (%r8,%rax,4),%eax
+    0.00 :   146499: add    $0x2a0,%eax
+    0.00 :   14649e: jmp    1464bc <varcha_x86::write::plain::encode_inst+0xcc>
+    0.00 :   1464a0: cmp    $0x7,%bl
+    0.00 :   1464a3: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1464a5: and    $0x7fff,%eax
+    0.00 :   1464aa: movzbl %bl,%r8d
+    0.10 :   1464ae: add    %r8,%rax
+    0.00 :   1464b1: cmp    $0x6a0,%eax
+    0.00 :   1464b6: jae    149568 <varcha_x86::write::plain::encode_inst+0x3178>
+    0.00 :   1464bc: lea    -0xd30d7(%rip),%r8        # 733ec <varcha_x86::write::plain::SLOTS>
+    0.00 :   1464c3: movzwl (%r8,%rax,2),%r9d
+    1.04 :   1464c8: test   %r9,%r9
+    0.00 :   1464cb: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1464d1: lea    -0x1(%r9),%rax
+    0.00 :   1464d5: cmp    $0x190,%r9d
+    0.00 :   1464dc: jae    149478 <varcha_x86::write::plain::encode_inst+0x3088>
+    0.00 :   1464e2: mov    %rdx,0xc8(%rsp)
+    0.37 :   1464ea: mov    %rcx,0xb8(%rsp)
+    0.00 :   1464f2: mov    %rax,0xa8(%rsp)
+    0.00 :   1464fa: lea    (%rax,%rax,2),%rax
+    0.00 :   1464fe: lea    0xbd9a3(%rip),%rcx        # 203ea8 <varcha_x86::write::plain::ENTRIES>
+    1.24 :   146505: lea    (%rcx,%rax,8),%r8
+    0.00 :   146509: lea    -0x5a(%r9),%edx
+    0.00 :   14650d: cmp    $0x2,%dx
+    0.00 :   146511: mov    %r9,0x10(%rsp)
+    1.23 :   146516: ja     1465ac <varcha_x86::write::plain::encode_inst+0x1bc>
+    0.00 :   14651c: mov    (%rcx,%rax,8),%rdx
+    0.00 :   146520: mov    %rdx,0xc0(%rsp)
+    0.00 :   146528: mov    0x8(%rcx,%rax,8),%rax
+    0.00 :   14652d: mov    %rax,0x60(%rsp)
+    0.00 :   146532: mov    %rdi,%r12
+    0.00 :   146535: mov    %r14d,0x7c(%rsp)
+    0.00 :   14653a: mov    %rsi,%r14
+    0.00 :   14653d: mov    %r10,%r15
+    0.00 :   146540: mov    %r8,0xb0(%rsp)
+    0.00 :   146548: mov    %r11,%r13
+    0.00 :   14654b: call   10d220 <<varcha_x86::inst::Inst>::mnemonic>
+    0.00 :   146550: mov    %r13,%r11
+    0.00 :   146553: mov    0xb0(%rsp),%r8
+    0.00 :   14655b: mov    %r15,%r10
+    0.00 :   14655e: mov    %r14,%rsi
+    0.00 :   146561: mov    0x7c(%rsp),%r14d
+    0.00 :   146566: mov    %r12,%rdi
+    0.00 :   146569: test   %rdx,%rdx
+    0.00 :   14656c: je     1465b5 <varcha_x86::write::plain::encode_inst+0x1c5>
+    0.00 :   14656e: mov    0x60(%rsp),%r15
+    0.00 :   146573: cmp    %r15,%rdx
+    0.00 :   146576: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14657c: cmp    $0x7,%r15
+    0.00 :   146580: jbe    146655 <varcha_x86::write::plain::encode_inst+0x265>
+    0.00 :   146586: mov    (%rax),%rcx
+    0.00 :   146589: mov    0xc0(%rsp),%rdx
+    0.00 :   146591: cmp    (%rdx),%rcx
+    0.00 :   146594: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14659a: mov    -0x8(%rax,%r15,1),%rax
+    0.00 :   14659f: cmp    -0x8(%rdx,%r15,1),%rax
+    0.00 :   1465a4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1465aa: jmp    1465b5 <varcha_x86::write::plain::encode_inst+0x1c5>
+    0.00 :   1465ac: cmp    $0x10a,%r9d
+    0.00 :   1465b3: ja     146603 <varcha_x86::write::plain::encode_inst+0x213>
+    0.00 :   1465b5: mov    %r14d,%r12d
+    0.00 :   1465b8: shr    $0xe,%r12d
+    0.00 :   1465bc: lea    -0x1(%r12),%eax
+    0.99 :   1465c1: mov    %r12d,%ecx
+    0.00 :   1465c4: xor    %al,%cl
+    0.00 :   1465c6: cmp    %al,%cl
+    0.00 :   1465c8: jbe    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1465ce: movzwl 0x10(%r8),%r15d
+    2.15 :   1465d3: mov    0x20(%rsi),%r9d
+    0.00 :   1465d7: mov    %r10,%r13
+    0.00 :   1465da: and    $0x10,%r13
+    0.00 :   1465de: jne    146633 <varcha_x86::write::plain::encode_inst+0x243>
+    0.00 :   1465e0: cmp    $0x40,%r9d
+    0.00 :   1465e4: jne    146687 <varcha_x86::write::plain::encode_inst+0x297>
+    1.83 :   1465ea: mov    0x10(%rsp),%rax
+    0.00 :   1465ef: add    $0xffffff4b,%eax
+    0.00 :   1465f4: cmp    $0xfff7,%ax
+    0.00 :   1465f8: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    1.10 :   1465fe: jmp    1466a1 <varcha_x86::write::plain::encode_inst+0x2b1>
+    0.00 :   146603: mov    0x8(%rsi),%rax
+    0.00 :   146607: mov    0x20(%rsi),%edx
+    0.00 :   14660a: mov    %rax,%rsi
+    0.00 :   14660d: mov    0xc8(%rsp),%rcx
+    0.00 :   146615: mov    0xb8(%rsp),%r9
+    0.00 :   14661d: add    $0xf8,%rsp
+    0.00 :   146624: pop    %rbx
+    0.00 :   146625: pop    %r12
+    0.00 :   146627: pop    %r13
+    0.00 :   146629: pop    %r14
+    0.00 :   14662b: pop    %r15
+    0.00 :   14662d: pop    %rbp
+    0.00 :   14662e: jmp    fa340 <varcha_x86::write::plain::vector::<varcha_x86::inst::Inst>>
+    0.00 :   146633: test   $0x1,%r15b
+    0.00 :   146637: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14663d: mov    %r11d,%ecx
+    0.00 :   146640: and    $0x7,%ecx
+    0.00 :   146643: xor    %eax,%eax
+    0.00 :   146645: mov    $0x5f,%edx
+    0.00 :   14664a: bt     %ecx,%edx
+    0.00 :   14664d: jb     146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.00 :   146653: jmp    1465e0 <varcha_x86::write::plain::encode_inst+0x1f0>
+    0.00 :   146655: cmp    $0x3,%r15
+    0.00 :   146659: mov    0xc0(%rsp),%r9
+    0.00 :   146661: jbe    1466e8 <varcha_x86::write::plain::encode_inst+0x2f8>
+    0.00 :   146667: mov    (%rax),%ecx
+    0.00 :   146669: cmp    (%r9),%ecx
+    0.00 :   14666c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146672: mov    -0x4(%rax,%r15,1),%eax
+    0.00 :   146677: cmp    -0x4(%r9,%r15,1),%eax
+    0.00 :   14667c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146682: jmp    1465b5 <varcha_x86::write::plain::encode_inst+0x1c5>
+    0.00 :   146687: xor    %eax,%eax
+    0.00 :   146689: cmp    $0x8,%r12d
+    0.00 :   14668d: je     146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.00 :   146693: cmpl   $0x32,0xa8(%rsp)
+    0.00 :   14669b: je     146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.00 :   1466a1: mov    0x10(%rsp),%rax
+    0.00 :   1466a6: add    $0xffffff8f,%eax
+    0.00 :   1466a9: cmp    $0xfff0,%ax
+    0.95 :   1466ad: jb     1466b9 <varcha_x86::write::plain::encode_inst+0x2c9>
+    0.00 :   1466af: testb  $0x10,0x19(%rsi)
+    0.00 :   1466b3: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1466b9: mov    0x10(%rsp),%rax
+    0.00 :   1466be: cmp    $0x106,%rax
+    0.00 :   1466c4: je     14671e <varcha_x86::write::plain::encode_inst+0x32e>
+    0.00 :   1466c6: cmp    $0x50,%eax
+    2.43 :   1466c9: jne    146728 <varcha_x86::write::plain::encode_inst+0x338>
+    0.00 :   1466cb: mov    %r11d,%eax
+    0.00 :   1466ce: shr    $0x3,%al
+    0.00 :   1466d1: and    $0x7,%al
+    0.00 :   1466d3: movzbl %al,%ecx
+    0.07 :   1466d6: xor    %eax,%eax
+    0.00 :   1466d8: mov    $0x5f,%edx
+    0.00 :   1466dd: bt     %ecx,%edx
+    0.00 :   1466e0: jb     146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.05 :   1466e6: jmp    146728 <varcha_x86::write::plain::encode_inst+0x338>
+    0.00 :   1466e8: movzbl (%rax),%ecx
+    0.00 :   1466eb: cmp    (%r9),%cl
+    0.00 :   1466ee: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1466f4: mov    %r15,%rcx
+    0.00 :   1466f7: shr    $1,%rcx
+    0.00 :   1466fa: movzbl (%rax,%rcx,1),%edx
+    0.00 :   1466fe: cmp    (%r9,%rcx,1),%dl
+    0.00 :   146702: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146708: movzbl -0x1(%rax,%r15,1),%eax
+    0.00 :   14670e: cmp    -0x1(%r9,%r15,1),%al
+    0.00 :   146713: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146719: jmp    1465b5 <varcha_x86::write::plain::encode_inst+0x1c5>
+    0.00 :   14671e: testb  $0x80,0xd(%rsi)
+    0.00 :   146722: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146728: mov    %r13,0xc0(%rsp)
+    0.00 :   146730: mov    0x18(%rsi),%r13
+    0.00 :   146734: test   %r13,%r13
+    1.73 :   146737: mov    %r8,0xb0(%rsp)
+    0.00 :   14673f: mov    %r9,0x60(%rsp)
+    0.00 :   146744: js     1467a4 <varcha_x86::write::plain::encode_inst+0x3b4>
+    0.00 :   146746: mov    %r9d,%eax
+    0.00 :   146749: shr    $0x5,%eax
+    1.74 :   14674c: cmp    $0x60,%r9d
+    0.00 :   146750: jae    149aa9 <varcha_x86::write::plain::encode_inst+0x36b9>
+    0.00 :   146756: movzbl 0x13(%r8,%rax,1),%edx
+    0.00 :   14675c: movzbl %r12b,%eax
+    0.00 :   146760: or     $0x100,%eax
+    0.83 :   146765: tzcnt  %eax,%ecx
+    0.00 :   146769: add    %cl,%cl
+    0.00 :   14676b: and    $0x6,%cl
+    0.93 :   14676e: shr    %cl,%dl
+    0.00 :   146770: and    $0x3,%dl
+    0.00 :   146773: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146779: mov    %r13,0xd0(%rsp)
+    0.00 :   146781: mov    %r15,0xd8(%rsp)
+    1.09 :   146789: xor    %eax,%eax
+    0.00 :   14678b: cmp    $0x2,%dl
+    0.00 :   14678e: sete   %al
+    0.00 :   146791: cmp    $0x3,%dl
+    0.84 :   146794: sete   %cl
+    0.00 :   146797: mov    %rcx,0xa8(%rsp)
+    2.30 :   14679f: jmp    14683c <varcha_x86::write::plain::encode_inst+0x44c>
+    0.00 :   1467a4: mov    %r13,0xd0(%rsp)
+    0.00 :   1467ac: mov    %r15,0xd8(%rsp)
+    0.00 :   1467b4: mov    %r11,0x18(%rsp)
+    0.00 :   1467b9: mov    %r10,%r15
+    0.00 :   1467bc: mov    %rdi,0x28(%rsp)
+    0.00 :   1467c1: movzbl %bl,%r13d
+    0.00 :   1467c5: movq   $0x0,0xa8(%rsp)
+    0.00 :   1467d1: mov    %rsi,0x58(%rsp)
+    0.00 :   1467d6: mov    %rsi,%rdi
+    0.00 :   1467d9: mov    %ebp,%esi
+    0.00 :   1467db: mov    %r13d,%edx
+    0.00 :   1467de: xor    %ecx,%ecx
+    0.00 :   1467e0: xor    %r8d,%r8d
+    0.00 :   1467e3: call   1280f0 <varcha_x86::forms::profile_size>
+    0.00 :   1467e8: cmp    %r12b,%al
+    0.00 :   1467eb: jne    1467f1 <varcha_x86::write::plain::encode_inst+0x401>
+    0.00 :   1467ed: xor    %eax,%eax
+    0.00 :   1467ef: jmp    146822 <varcha_x86::write::plain::encode_inst+0x432>
+    0.00 :   1467f1: movq   $0x0,0xa8(%rsp)
+    0.00 :   1467fd: mov    0x58(%rsp),%rdi
+    0.00 :   146802: mov    %ebp,%esi
+    0.00 :   146804: mov    %r13d,%edx
+    0.00 :   146807: mov    $0x1,%ecx
+    0.00 :   14680c: xor    %r8d,%r8d
+    0.00 :   14680f: call   1280f0 <varcha_x86::forms::profile_size>
+    0.00 :   146814: cmp    %r12b,%al
+    0.00 :   146817: jne    146a45 <varcha_x86::write::plain::encode_inst+0x655>
+    0.00 :   14681d: mov    $0x1,%eax
+    0.00 :   146822: mov    0x28(%rsp),%rdi
+    0.00 :   146827: mov    %r15,%r10
+    0.00 :   14682a: mov    0xb0(%rsp),%r8
+    0.00 :   146832: mov    0x60(%rsp),%r9
+    0.00 :   146837: mov    0x18(%rsp),%r11
+    0.00 :   14683c: cmp    $0x20,%r9
+    0.00 :   146840: setne  %cl
+    0.00 :   146843: shl    $0x4,%cl
+    1.25 :   146846: add    $0x10,%cl
+    0.00 :   146849: mov    %r10,%rdx
+    0.00 :   14684c: and    $0x20,%rdx
+    0.00 :   146850: mov    %rdx,0xe0(%rsp)
+    0.00 :   146858: movzbl %cl,%ecx
+    0.42 :   14685b: cmove  %r9d,%ecx
+    0.00 :   14685f: mov    %ecx,0x58(%rsp)
+    0.00 :   146863: xor    %ebp,%ebp
+    0.00 :   146865: cmp    $0x8,%bl
+    2.45 :   146868: movzbl %bl,%ecx
+    0.00 :   14686b: cmove  %ebp,%ecx
+    0.00 :   14686e: mov    %cl,0x4c(%rsp)
+    0.00 :   146872: movw   $0x0,0x4a(%rsp)
+    0.77 :   146879: movb   $0x0,0x48(%rsp)
+    0.00 :   14687e: movq   $0x0,0x40(%rsp)
+    0.00 :   146887: movq   $0x0,0x30(%rsp)
+    0.00 :   146890: movl   $0x0,0x4d(%rsp)
+    0.43 :   146898: movb   $0x0,0x51(%rsp)
+    0.00 :   14689d: movzbl 0x16(%r8),%esi
+    0.00 :   1468a2: movzbl %sil,%r13d
+    0.00 :   1468a6: lea    -0xe9f91(%rip),%rcx        # 5c91c <GCC_except_table151+0x1f954>
+    1.56 :   1468ad: movslq (%rcx,%r13,4),%rdx
+    0.00 :   1468b1: add    %rcx,%rdx
+    0.00 :   1468b4: mov    %rax,0xe8(%rsp)
+    0.00 :   1468bc: mov    %r10,0xf0(%rsp)
+    1.85 :   1468c4: mov    %r14d,0x7c(%rsp)
+    1.04 :   1468c9: jmp    *%rdx
+    0.00 :   1468cb: mov    %r11d,%eax
+    0.00 :   1468ce: and    $0x7,%eax
+    0.00 :   1468d1: cmp    $0x1,%eax
+    0.00 :   1468d4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1468da: mov    0x20(%rdi),%rax
+    0.24 :   1468de: mov    %eax,%ecx
+    0.00 :   1468e0: and    $0x1ff,%ecx
+    0.00 :   1468e6: cmp    $0x185,%ecx
+    0.00 :   1468ec: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1468f2: and    $0x1ff,%eax
+    0.00 :   1468f7: lea    -0xe30ee(%rip),%rbp        # 63810 <varcha_x86::write::REGISTERS>
+    0.07 :   1468fe: mov    0x0(%rbp,%rax,4),%eax
+    0.00 :   146902: test   $0x1000000,%eax
+    0.00 :   146907: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14690d: movzwl %ax,%edx
+    0.00 :   146910: mov    %r12d,%esi
+    0.00 :   146913: shl    $0x3,%esi
+    0.28 :   146916: cmp    %esi,%edx
+    0.00 :   146918: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14691e: mov    %r11,%r14
+    0.00 :   146921: movzwl %cx,%ebx
+    0.00 :   146924: lea    -0x81(%rbx),%ecx
+    0.01 :   14692a: mov    %ecx,0x10(%rsp)
+    0.00 :   14692e: cmp    $0x4,%cx
+    0.00 :   146932: setb   0x4b(%rsp)
+    0.22 :   146937: setb   0x27(%rsp)
+    0.00 :   14693c: add    $0xfffffffb,%ebx
+    0.00 :   14693f: cmp    $0x1c,%bx
+    0.12 :   146943: setb   0x26(%rsp)
+    0.00 :   146948: setb   0x4a(%rsp)
+    0.11 :   14694d: shr    $0x10,%eax
+    0.00 :   146950: and    $0x3f,%al
+    0.00 :   146952: mov    %al,0x4c(%rsp)
+    0.00 :   146956: cmp    $0xd,%r13d
+    0.00 :   14695a: je     147aeb <varcha_x86::write::plain::encode_inst+0x16fb>
+    0.07 :   146960: cmp    $0xc,%r13d
+    0.00 :   146964: je     147acd <varcha_x86::write::plain::encode_inst+0x16dd>
+    0.00 :   14696a: cmp    $0xb,%r13d
+    0.01 :   14696e: jne    147afd <varcha_x86::write::plain::encode_inst+0x170d>
+    0.00 :   146974: mov    $0x1,%r12b
+    0.00 :   146977: mov    %r14d,%eax
+    0.00 :   14697a: shr    $0x3,%eax
+    0.00 :   14697d: mov    %eax,%ecx
+    0.00 :   14697f: and    $0x7,%ecx
+    0.00 :   146982: lea    -0xe9f79(%rip),%rdx        # 5ca10 <GCC_except_table151+0x1fa48>
+    0.00 :   146989: movslq (%rdx,%rcx,4),%rcx
+    0.00 :   14698d: add    %rdx,%rcx
+    0.00 :   146990: jmp    *%rcx
+    0.00 :   146992: mov    %rdi,0x28(%rsp)
+    0.00 :   146997: mov    %r11,0x18(%rsp)
+    0.00 :   14699c: mov    %r11d,%eax
+    0.00 :   14699f: and    $0x7,%eax
+    0.14 :   1469a2: lea    -0xea019(%rip),%rcx        # 5c990 <GCC_except_table151+0x1f9c8>
+    0.00 :   1469a9: movslq (%rcx,%rax,4),%rax
+    0.00 :   1469ad: add    %rcx,%rax
+    0.43 :   1469b0: jmp    *%rax
+    0.00 :   1469b2: mov    0x18(%rsp),%rax
+    0.00 :   1469b7: mov    %eax,%ecx
+    0.00 :   1469b9: and    $0x7,%ecx
+    0.00 :   1469bc: xor    %eax,%eax
+    0.20 :   1469be: cmp    $0x7,%ecx
+    0.00 :   1469c1: ja     1469e6 <varcha_x86::write::plain::encode_inst+0x5f6>
+    0.00 :   1469c3: mov    $0xc2,%edx
+    0.00 :   1469c8: bt     %ecx,%edx
+    0.00 :   1469cb: jae    1469e6 <varcha_x86::write::plain::encode_inst+0x5f6>
+    0.51 :   1469cd: mov    0x28(%rsp),%rax
+    0.00 :   1469d2: movzwl 0x20(%rax),%eax
+    0.00 :   1469d6: and    $0x1ff,%eax
+    0.00 :   1469db: cmp    $0x185,%eax
+    0.00 :   1469e0: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1469e6: movzwl %ax,%ecx
+    0.00 :   1469e9: lea    -0xe31e0(%rip),%rax        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1469f0: mov    (%rax,%rcx,4),%eax
+    0.00 :   1469f3: test   $0x1000000,%eax
+    0.00 :   1469f8: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.46 :   1469fe: movzwl %ax,%edx
+    0.00 :   146a01: lea    0x0(,%r12,8),%esi
+    0.00 :   146a09: cmp    %esi,%edx
+    0.00 :   146a0b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146a11: lea    -0x81(%rcx),%edx
+    0.33 :   146a17: cmp    $0x4,%dx
+    0.00 :   146a1b: setb   0x4b(%rsp)
+    0.00 :   146a20: add    $0xfffffffb,%ecx
+    0.29 :   146a23: cmp    $0x1c,%cx
+    0.00 :   146a27: setb   0x4a(%rsp)
+    0.00 :   146a2c: shr    $0x10,%eax
+    0.08 :   146a2f: mov    %eax,%ecx
+    0.00 :   146a31: and    $0x3f,%cl
+    0.00 :   146a34: mov    %cl,0x4d(%rsp)
+    0.00 :   146a38: and    $0x7,%al
+    0.24 :   146a3a: or     $0xc0,%al
+    0.00 :   146a3c: mov    %al,0x50(%rsp)
+    0.15 :   146a40: jmp    147840 <varcha_x86::write::plain::encode_inst+0x1450>
+    0.00 :   146a45: mov    0x58(%rsp),%rdi
+    0.00 :   146a4a: mov    %ebp,%esi
+    0.00 :   146a4c: mov    %r13d,%edx
+    0.00 :   146a4f: xor    %ecx,%ecx
+    0.00 :   146a51: mov    $0x1,%r8d
+    0.00 :   146a57: call   1280f0 <varcha_x86::forms::profile_size>
+    0.00 :   146a5c: mov    %eax,%ecx
+    0.00 :   146a5e: xor    %eax,%eax
+    0.00 :   146a60: cmp    %r12b,%cl
+    0.00 :   146a63: mov    0x28(%rsp),%rdi
+    0.00 :   146a68: mov    0xb0(%rsp),%r8
+    0.00 :   146a70: mov    0x60(%rsp),%r9
+    0.00 :   146a75: mov    0x18(%rsp),%r11
+    0.00 :   146a7a: jne    146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.00 :   146a80: mov    %r15,%r10
+    0.00 :   146a83: mov    $0x1,%cl
+    0.00 :   146a85: jmp    146797 <varcha_x86::write::plain::encode_inst+0x3a7>
+    0.00 :   146a8a: mov    %r11d,%eax
+    0.00 :   146a8d: and    $0x7,%eax
+    0.00 :   146a90: cmp    $0x1,%eax
+    0.00 :   146a93: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146a99: mov    %rdi,%r15
+    0.00 :   146a9c: mov    0x20(%rdi),%rax
+    0.00 :   146aa0: mov    %eax,%ecx
+    0.00 :   146aa2: and    $0x1ff,%ecx
+    0.00 :   146aa8: cmp    $0x185,%ecx
+    0.00 :   146aae: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146ab4: and    $0x1ff,%eax
+    0.00 :   146ab9: lea    -0xe32b0(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   146ac0: mov    (%rdx,%rax,4),%eax
+    0.00 :   146ac3: test   $0x1000000,%eax
+    0.00 :   146ac8: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146ace: movzwl %ax,%edx
+    0.00 :   146ad1: lea    0x0(,%r12,8),%r13d
+    0.00 :   146ad9: cmp    %r13d,%edx
+    0.00 :   146adc: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146ae2: mov    %rsi,%rbp
+    0.00 :   146ae5: mov    %r11,%r14
+    0.00 :   146ae8: movzwl %cx,%ebx
+    0.00 :   146aeb: lea    -0x81(%rbx),%ecx
+    0.00 :   146af1: mov    %ecx,0x10(%rsp)
+    0.00 :   146af5: cmp    $0x4,%cx
+    0.00 :   146af9: setb   0x4b(%rsp)
+    0.00 :   146afe: setb   0x27(%rsp)
+    0.00 :   146b03: add    $0xfffffffb,%ebx
+    0.00 :   146b06: cmp    $0x1c,%bx
+    0.00 :   146b0a: setb   0x26(%rsp)
+    0.06 :   146b0f: setb   0x4a(%rsp)
+    0.00 :   146b14: shr    $0x10,%eax
+    0.00 :   146b17: and    $0x3f,%al
+    0.00 :   146b19: mov    %al,0x4c(%rsp)
+    0.00 :   146b1d: mov    %r14d,%eax
+    0.00 :   146b20: shr    $0x3,%eax
+    0.00 :   146b23: and    $0x7,%eax
+    0.00 :   146b26: lea    -0xea15d(%rip),%rcx        # 5c9d0 <GCC_except_table151+0x1fa08>
+    0.00 :   146b2d: movslq (%rcx,%rax,4),%rdx
+    0.00 :   146b31: add    %rcx,%rdx
+    0.02 :   146b34: jmp    *%rdx
+    0.00 :   146b36: xor    %ecx,%ecx
+    0.00 :   146b38: cmp    $0x7,%eax
+    0.00 :   146b3b: ja     146b60 <varcha_x86::write::plain::encode_inst+0x770>
+    0.00 :   146b3d: mov    $0xc2,%edx
+    0.02 :   146b42: bt     %eax,%edx
+    0.00 :   146b45: jae    146b60 <varcha_x86::write::plain::encode_inst+0x770>
+    0.00 :   146b47: mov    0x20(%r15),%ecx
+    0.00 :   146b4b: shr    $0x9,%ecx
+    0.00 :   146b4e: and    $0x1ff,%ecx
+    0.00 :   146b54: cmp    $0x185,%ecx
+    0.00 :   146b5a: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146b60: movzwl %cx,%ecx
+    0.00 :   146b63: lea    -0xe335a(%rip),%rax        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   146b6a: mov    (%rax,%rcx,4),%eax
+    0.00 :   146b6d: mov    %eax,%edx
+    0.00 :   146b6f: shr    $0x18,%edx
+    0.00 :   146b72: movzwl %ax,%esi
+    0.00 :   146b75: cmp    %r13d,%esi
+    0.01 :   146b78: sete   %sil
+    0.00 :   146b7c: test   %sil,%dl
+    0.00 :   146b7f: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146b85: cmp    $0x1c,%bx
+    0.00 :   146b89: setb   %dl
+    0.00 :   146b8c: cmpw   $0x4,0x10(%rsp)
+    0.00 :   146b92: setb   %sil
+    0.00 :   146b96: lea    -0x81(%rcx),%edi
+    0.00 :   146b9c: cmp    $0x4,%di
+    0.01 :   146ba0: setb   %dil
+    0.00 :   146ba4: or     %sil,%dil
+    0.00 :   146ba7: mov    %dil,0x4b(%rsp)
+    0.00 :   146bac: add    $0xfffffffb,%ecx
+    0.00 :   146baf: cmp    $0x1c,%cx
+    0.00 :   146bb3: setb   %cl
+    0.00 :   146bb6: or     %dl,%cl
+    0.01 :   146bb8: mov    %cl,0x4a(%rsp)
+    0.05 :   146bbc: shr    $0x10,%eax
+    0.00 :   146bbf: mov    %eax,%ecx
+    0.00 :   146bc1: and    $0x3f,%cl
+    0.05 :   146bc4: mov    %cl,0x4d(%rsp)
+    0.17 :   146bc8: and    $0x7,%al
+    0.00 :   146bca: or     $0xc0,%al
+    0.00 :   146bcc: mov    %al,0x50(%rsp)
+    0.00 :   146bd0: jmp    148e5e <varcha_x86::write::plain::encode_inst+0x2a6e>
+    0.00 :   146bd5: mov    %rdi,0x28(%rsp)
+    0.00 :   146bda: mov    %r11,0x18(%rsp)
+    0.00 :   146bdf: mov    %r11d,%eax
+    0.00 :   146be2: and    $0x7,%eax
+    0.00 :   146be5: lea    -0xea27c(%rip),%rcx        # 5c970 <GCC_except_table151+0x1f9a8>
+    0.00 :   146bec: movslq (%rcx,%rax,4),%rax
+    0.00 :   146bf0: add    %rcx,%rax
+    0.00 :   146bf3: jmp    *%rax
+    0.00 :   146bf5: mov    0x18(%rsp),%rax
+    0.00 :   146bfa: mov    %eax,%ecx
+    0.00 :   146bfc: and    $0x7,%ecx
+    0.00 :   146bff: xor    %eax,%eax
+    0.00 :   146c01: cmp    $0x7,%ecx
+    0.00 :   146c04: ja     146c29 <varcha_x86::write::plain::encode_inst+0x839>
+    0.00 :   146c06: mov    $0xc2,%edx
+    0.00 :   146c0b: bt     %ecx,%edx
+    0.00 :   146c0e: jae    146c29 <varcha_x86::write::plain::encode_inst+0x839>
+    0.00 :   146c10: mov    0x28(%rsp),%rax
+    0.00 :   146c15: movzwl 0x20(%rax),%eax
+    0.00 :   146c19: and    $0x1ff,%eax
+    0.00 :   146c1e: cmp    $0x185,%eax
+    0.00 :   146c23: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146c29: movzwl %ax,%ecx
+    0.00 :   146c2c: lea    -0xe3423(%rip),%rax        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   146c33: mov    (%rax,%rcx,4),%eax
+    0.00 :   146c36: test   $0x1000000,%eax
+    0.00 :   146c3b: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146c41: movzwl %ax,%edx
+    0.00 :   146c44: shl    $0x3,%r12d
+    0.00 :   146c48: cmp    %r12d,%edx
+    0.00 :   146c4b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146c51: lea    -0x81(%rcx),%edx
+    0.02 :   146c57: cmp    $0x4,%dx
+    0.00 :   146c5b: setb   0x4b(%rsp)
+    0.00 :   146c60: add    $0xfffffffb,%ecx
+    0.00 :   146c63: cmp    $0x1c,%cx
+    0.00 :   146c67: setb   0x4a(%rsp)
+    0.00 :   146c6c: shr    $0x10,%eax
+    0.00 :   146c6f: mov    %eax,%ecx
+    0.00 :   146c71: and    $0x3f,%cl
+    0.00 :   146c74: mov    %cl,0x4d(%rsp)
+    0.00 :   146c78: and    $0x7,%al
+    0.04 :   146c7a: or     $0xc0,%al
+    0.00 :   146c7c: mov    %al,0x50(%rsp)
+    0.00 :   146c80: jmp    147cb6 <varcha_x86::write::plain::encode_inst+0x18c6>
+    0.00 :   146c85: mov    %r11d,%eax
+    0.00 :   146c88: and    $0x7,%eax
+    0.00 :   146c8b: lea    -0xea222(%rip),%rcx        # 5ca70 <GCC_except_table151+0x1faa8>
+    0.00 :   146c92: movslq (%rcx,%rax,4),%rax
+    0.00 :   146c96: add    %rcx,%rax
+    0.00 :   146c99: jmp    *%rax
+    0.00 :   146c9b: mov    %r11,%rsi
+    0.00 :   146c9e: mov    $0x2,%eax
+    0.00 :   146ca3: jmp    14752c <varcha_x86::write::plain::encode_inst+0x113c>
+    0.00 :   146ca8: mov    %rdi,0x28(%rsp)
+    0.00 :   146cad: mov    %r11,0x18(%rsp)
+    0.00 :   146cb2: mov    %r11d,%eax
+    0.00 :   146cb5: and    $0x7,%eax
+    0.67 :   146cb8: lea    -0xea28f(%rip),%rcx        # 5ca30 <GCC_except_table151+0x1fa68>
+    0.00 :   146cbf: movslq (%rcx,%rax,4),%rax
+    0.00 :   146cc3: add    %rcx,%rax
+    0.65 :   146cc6: jmp    *%rax
+    0.00 :   146cc8: mov    0x18(%rsp),%rax
+    0.00 :   146ccd: mov    %eax,%ecx
+    0.00 :   146ccf: and    $0x7,%ecx
+    0.00 :   146cd2: xor    %eax,%eax
+    0.20 :   146cd4: cmp    $0x7,%ecx
+    0.00 :   146cd7: ja     146cfc <varcha_x86::write::plain::encode_inst+0x90c>
+    0.00 :   146cd9: mov    $0xc2,%edx
+    0.00 :   146cde: bt     %ecx,%edx
+    0.00 :   146ce1: jae    146cfc <varcha_x86::write::plain::encode_inst+0x90c>
+    0.24 :   146ce3: mov    0x28(%rsp),%rax
+    0.00 :   146ce8: movzwl 0x20(%rax),%eax
+    0.00 :   146cec: and    $0x1ff,%eax
+    0.00 :   146cf1: cmp    $0x185,%eax
+    0.00 :   146cf6: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.21 :   146cfc: movzwl %ax,%ecx
+    0.00 :   146cff: lea    -0xe34f6(%rip),%rax        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   146d06: mov    (%rax,%rcx,4),%eax
+    0.00 :   146d09: test   $0x1000000,%eax
+    0.00 :   146d0e: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.24 :   146d14: movzwl %ax,%edx
+    0.00 :   146d17: lea    0x0(,%r12,8),%esi
+    0.00 :   146d1f: cmp    %esi,%edx
+    0.00 :   146d21: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146d27: lea    -0x81(%rcx),%edx
+    0.51 :   146d2d: cmp    $0x4,%dx
+    0.00 :   146d31: setb   0x4b(%rsp)
+    0.00 :   146d36: add    $0xfffffffb,%ecx
+    0.61 :   146d39: cmp    $0x1c,%cx
+    0.00 :   146d3d: setb   0x4a(%rsp)
+    0.00 :   146d42: shr    $0x10,%eax
+    0.67 :   146d45: mov    %eax,%ecx
+    0.00 :   146d47: and    $0x3f,%cl
+    0.00 :   146d4a: mov    %cl,0x4d(%rsp)
+    0.00 :   146d4e: and    $0x7,%al
+    0.74 :   146d50: or     $0xc0,%al
+    0.00 :   146d52: mov    %al,0x50(%rsp)
+    0.29 :   146d56: jmp    148011 <varcha_x86::write::plain::encode_inst+0x1c21>
+    0.00 :   146d5b: mov    %r11d,%eax
+    0.00 :   146d5e: and    $0x7,%eax
+    0.00 :   146d61: cmp    $0x1,%eax
+    0.00 :   146d64: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146d6a: mov    0x20(%rdi),%rax
+    0.02 :   146d6e: mov    %eax,%ecx
+    0.00 :   146d70: and    $0x1ff,%ecx
+    0.00 :   146d76: cmp    $0x185,%ecx
+    0.00 :   146d7c: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146d82: and    $0x1ff,%eax
+    0.00 :   146d87: lea    -0xe357e(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   146d8e: mov    (%rdx,%rax,4),%eax
+    0.00 :   146d91: test   $0x1000000,%eax
+    0.00 :   146d96: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146d9c: movzwl %ax,%edx
+    0.00 :   146d9f: mov    %r12d,%esi
+    0.00 :   146da2: shl    $0x3,%esi
+    0.04 :   146da5: cmp    %esi,%edx
+    0.00 :   146da7: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146dad: mov    %r11,%r8
+    0.00 :   146db0: movzwl %cx,%ecx
+    0.00 :   146db3: lea    -0x81(%rcx),%edx
+    0.00 :   146db9: cmp    $0x4,%dx
+    0.00 :   146dbd: setb   0x4b(%rsp)
+    0.00 :   146dc2: add    $0xfffffffb,%ecx
+    0.00 :   146dc5: cmp    $0x1c,%cx
+    0.00 :   146dc9: setb   0x4a(%rsp)
+    0.00 :   146dce: shr    $0x10,%eax
+    0.00 :   146dd1: and    $0x3f,%al
+    0.00 :   146dd3: mov    %al,0x4d(%rsp)
+    0.00 :   146dd7: mov    %r8d,%eax
+    0.00 :   146dda: shr    $0x3,%al
+    0.04 :   146ddd: and    $0x7,%al
+    0.00 :   146ddf: movzbl %al,%eax
+    0.00 :   146de2: mov    $0xf3,%ecx
+    0.00 :   146de7: bt     %eax,%ecx
+    0.27 :   146dea: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146df0: cmp    $0x2,%eax
+    0.00 :   146df3: jne    148999 <varcha_x86::write::plain::encode_inst+0x25a9>
+    0.00 :   146df9: mov    %r8d,%eax
+    0.00 :   146dfc: and    $0x30,%eax
+    0.00 :   146dff: cmp    $0x10,%eax
+    0.00 :   146e02: jne    148ce6 <varcha_x86::write::plain::encode_inst+0x28f6>
+    0.00 :   146e08: test   $0x10000000,%r8d
+    0.00 :   146e0f: mov    0x10(%rdi),%rax
+    0.00 :   146e13: mov    %eax,%ecx
+    0.00 :   146e15: cmove  %rax,%rcx
+    0.01 :   146e19: mov    %rcx,0x10(%rsp)
+    0.14 :   146e1e: jmp    148d1e <varcha_x86::write::plain::encode_inst+0x292e>
+    0.00 :   146e23: mov    %r11d,%eax
+    0.00 :   146e26: and    $0x7,%eax
+    0.00 :   146e29: cmp    $0x1,%eax
+    0.00 :   146e2c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146e32: movzwl 0x20(%rdi),%eax
+    0.00 :   146e36: and    $0x1ff,%eax
+    0.00 :   146e3b: movzbl %r12b,%ecx
+    0.00 :   146e3f: or     $0x100,%ecx
+    0.00 :   146e45: tzcnt  %ecx,%ecx
+    0.00 :   146e49: shl    $0x5,%ecx
+    0.00 :   146e4c: inc    %ecx
+    0.00 :   146e4e: cmp    %cx,%ax
+    0.00 :   146e51: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146e57: mov    %r11,%rsi
+    0.00 :   146e5a: mov    %esi,%ecx
+    0.00 :   146e5c: shr    $0x3,%ecx
+    0.00 :   146e5f: and    $0x7,%ecx
+    0.00 :   146e62: lea    -0xea3d9(%rip),%rax        # 5ca90 <GCC_except_table151+0x1fac8>
+    0.00 :   146e69: movslq (%rax,%rcx,4),%rdx
+    0.00 :   146e6d: add    %rax,%rdx
+    0.00 :   146e70: jmp    *%rdx
+    0.00 :   146e72: mov    $0x2,%eax
+    0.00 :   146e77: jmp    148169 <varcha_x86::write::plain::encode_inst+0x1d79>
+    0.00 :   146e7c: mov    %r11d,%eax
+    0.00 :   146e7f: and    $0x7,%eax
+    0.00 :   146e82: cmp    $0x4,%eax
+    0.00 :   146e85: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146e8b: mov    0x8(%rdi),%rax
+    0.06 :   146e8f: mov    %rax,0x28(%rsp)
+    0.00 :   146e94: mov    $0x3,%r13d
+    0.00 :   146e9a: mov    $0x1,%bpl
+    0.00 :   146e9d: movq   $0x0,0x10(%rsp)
+    0.14 :   146ea6: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   146ea8: mov    %rsi,%r12
+    0.00 :   146eab: mov    %r13,0x10(%rsp)
+    0.00 :   146eb0: mov    %r13d,%ecx
+    0.01 :   146eb3: shr    %cl,%r11d
+    0.88 :   146eb6: test   $0x7,%r11b
+    0.00 :   146eba: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   146ec0: mov    0xf0(%rsp),%rax
+    0.01 :   146ec8: shr    $0x8,%rax
+    0.00 :   146ecc: mov    %rax,%r8
+    1.17 :   146ecf: add    $0xffffffda,%eax
+    0.00 :   146ed2: cmp    $0x3f,%eax
+    0.50 :   146ed5: ja     147497 <varcha_x86::write::plain::encode_inst+0x10a7>
+    0.00 :   146edb: movabs $0xc000000001010101,%rcx
+    0.00 :   146ee5: bt     %rax,%rcx
+    0.00 :   146ee9: jae    147497 <varcha_x86::write::plain::encode_inst+0x10a7>
+    0.00 :   146eef: movzbl 0x4c(%rsp),%eax
+    0.00 :   146ef4: movzbl 0x4e(%rsp),%esi
+    0.00 :   146ef9: movzbl 0x4d(%rsp),%ecx
+    0.48 :   146efe: mov    %esi,%edx
+    0.00 :   146f00: or     %al,%dl
+    0.00 :   146f02: or     %cl,%dl
+    0.00 :   146f04: cmp    $0x8,%dl
+    0.55 :   146f07: setae  %dil
+    0.00 :   146f0b: or     0xa8(%rsp),%dil
+    1.37 :   146f13: jne    14731b <varcha_x86::write::plain::encode_inst+0xf2b>
+    0.00 :   146f19: cmpb   $0x0,0x4a(%rsp)
+    0.57 :   146f1e: jne    14731b <varcha_x86::write::plain::encode_inst+0xf2b>
+    0.00 :   146f24: xor    %edi,%edi
+    0.00 :   146f26: mov    0xb8(%rsp),%rdx
+    0.00 :   146f2e: movb   $0xf0,(%rdx)
+    0.11 :   146f31: mov    0xc0(%rsp),%r9
+    0.77 :   146f39: shr    $0x4,%r9d
+    0.00 :   146f3d: mov    %r8b,(%rdx,%r9,1)
+    0.00 :   146f41: cmp    $0x1,%r8
+    0.08 :   146f45: sbb    $0xffffffffffffffff,%r9
+    1.15 :   146f49: movb   $0x66,(%rdx,%r9,1)
+    0.00 :   146f4e: mov    0xe8(%rsp),%r8
+    0.00 :   146f56: add    %r9,%r8
+    0.00 :   146f59: movb   $0x67,(%rdx,%r8,1)
+    0.68 :   146f5e: mov    %ecx,%r9d
+    0.62 :   146f61: shr    $0x3,%r9b
+    0.00 :   146f65: mov    0xa8(%rsp),%r11
+    0.00 :   146f6d: shl    $0x3,%r11b
+    0.41 :   146f71: mov    %eax,%r10d
+    1.14 :   146f74: shr    $1,%r10b
+    0.00 :   146f77: and    $0x4,%r10b
+    0.00 :   146f7b: or     %r11b,%r10b
+    0.21 :   146f7e: shr    $0x2,%sil
+    0.25 :   146f82: and    $0x2,%sil
+    0.00 :   146f86: or     %r10b,%sil
+    0.00 :   146f89: or     %r9b,%sil
+    0.41 :   146f8c: mov    0xe0(%rsp),%r9
+    0.69 :   146f94: shr    $0x5,%r9d
+    0.00 :   146f98: add    %r8,%r9
+    0.00 :   146f9b: or     $0x40,%sil
+    0.36 :   146f9f: mov    %sil,(%rdx,%r9,1)
+    0.80 :   146fa3: lea    (%rdi,%r9,1),%rsi
+    0.00 :   146fa7: movb   $0xf,(%rdx,%rsi,1)
+    0.00 :   146fab: mov    0xd8(%rsp),%rsi
+    0.40 :   146fb3: bt     $0x5,%esi
+    0.66 :   146fb7: adc    %rdi,%r9
+    0.00 :   146fba: and    $0x40,%esi
+    0.00 :   146fbd: and    $0x7,%cl
+    0.52 :   146fc0: test   %esi,%esi
+    0.91 :   146fc2: movzbl %cl,%ecx
+    0.00 :   146fc5: cmove  %esi,%ecx
+    0.00 :   146fc8: or     0x7c(%rsp),%ecx
+    0.56 :   146fcc: mov    %cl,(%rdx,%r9,1)
+    0.43 :   146fd0: shl    $0x3,%al
+    0.00 :   146fd3: and    $0x38,%al
+    0.02 :   146fd5: or     0x50(%rsp),%al
+    0.29 :   146fd9: mov    %al,0x1(%rdx,%r9,1)
+    0.27 :   146fde: inc    %r9
+    0.00 :   146fe1: mov    0xb0(%rsp),%rax
+    0.00 :   146fe9: cmpb   $0x8,0x16(%rax)
+    0.38 :   146fed: sbb    $0xffffffffffffffff,%r9
+    0.83 :   146ff1: movzbl 0x48(%rsp),%eax
+    0.00 :   146ff6: movzbl 0x49(%rsp),%ecx
+    0.00 :   146ffb: xor    %esi,%esi
+    0.28 :   146ffd: test   %rax,%rax
+    0.52 :   147000: cmovne %ecx,%esi
+    0.01 :   147003: mov    %sil,(%rdx,%r9,1)
+    0.00 :   147007: add    %rax,%r9
+    0.26 :   14700a: movzbl 0x51(%rsp),%r15d
+    0.51 :   147010: mov    %r9,%r14
+    0.00 :   147013: add    %r9,%r15
+    0.00 :   147016: movzbl %r12b,%r13d
+    0.58 :   14701a: lea    (%r15,%r13,1),%rbx
+    0.89 :   14701e: add    %rbx,0xc8(%rsp)
+    0.00 :   147026: cmpl   $0x1,0x30(%rsp)
+    1.19 :   14702b: jne    14706d <varcha_x86::write::plain::encode_inst+0xc7d>
+    0.00 :   14702d: mov    0x38(%rsp),%rsi
+    0.00 :   147032: movzbl 0x58(%rsp),%ecx
+    0.00 :   147037: lea    0x80(%rsp),%rdi
+    0.00 :   14703f: mov    0xc8(%rsp),%rdx
+    0.00 :   147047: mov    $0x4,%r8d
+    0.00 :   14704d: call   136990 <varcha_x86::write::delta>
+    0.00 :   147052: cmpl   $0xffffffff,0x80(%rsp)
+    0.00 :   14705a: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147060: mov    0x88(%rsp),%rax
+    0.02 :   147068: mov    %rax,0x40(%rsp)
+    0.00 :   14706d: test   %bpl,%bpl
+    0.75 :   147070: je     1470e9 <varcha_x86::write::plain::encode_inst+0xcf9>
+    0.00 :   147072: cmp    $0x1,%r12b
+    0.13 :   147076: je     1470ac <varcha_x86::write::plain::encode_inst+0xcbc>
+    0.00 :   147078: lea    0x0(,%r12,8),%eax
+    0.05 :   147080: cmp    $0x2,%r12b
+    0.00 :   147084: movzbl %al,%eax
+    0.00 :   147087: mov    $0x40,%ecx
+    0.00 :   14708c: mov    %eax,%edx
+    0.00 :   14708e: cmovne %ecx,%edx
+    0.00 :   147091: cmpq   $0x0,0xd0(%rsp)
+    0.00 :   14709a: cmovns %ecx,%edx
+    0.00 :   14709d: cmpl   $0x40,0x60(%rsp)
+    0.00 :   1470a2: cmovne %eax,%edx
+    0.00 :   1470a5: mov    %edx,%eax
+    0.00 :   1470a7: mov    %rax,0x60(%rsp)
+    0.01 :   1470ac: movzbl 0x60(%rsp),%ecx
+    0.00 :   1470b1: lea    0x80(%rsp),%rdi
+    0.00 :   1470b9: mov    0x28(%rsp),%rsi
+    0.36 :   1470be: mov    0xc8(%rsp),%rdx
+    0.00 :   1470c6: mov    %r13d,%r8d
+    0.18 :   1470c9: call   136990 <varcha_x86::write::delta>
+    0.00 :   1470ce: cmpl   $0xffffffff,0x80(%rsp)
+    0.00 :   1470d6: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1470dc: mov    0x88(%rsp),%rax
+    0.60 :   1470e4: mov    %rax,0x10(%rsp)
+    0.00 :   1470e9: mov    0x40(%rsp),%rcx
+    0.00 :   1470ee: mov    0xb8(%rsp),%rax
+    0.00 :   1470f6: mov    %rcx,(%rax,%r14,1)
+    1.49 :   1470fa: cmp    $0x11,%r15
+    0.00 :   1470fe: jae    1499cb <varcha_x86::write::plain::encode_inst+0x35db>
+    0.00 :   147104: mov    0xb8(%rsp),%rax
+    0.01 :   14710c: mov    0x10(%rsp),%rcx
+    0.00 :   147111: mov    %rcx,(%rax,%r15,1)
+    1.14 :   147115: cmp    $0xf,%rbx
+    0.00 :   147119: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14711f: mov    0xb8(%rsp),%rax
+    0.00 :   147127: mov    %rbx,0x18(%rax)
+    0.01 :   14712b: mov    $0x1,%al
+    2.17 :   14712d: jmp    146432 <varcha_x86::write::plain::encode_inst+0x42>
+    0.00 :   147132: mov    %r11d,%eax
+    0.00 :   147135: and    $0x7,%eax
+    0.00 :   147138: cmp    $0x1,%eax
+    0.00 :   14713b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147141: mov    0x20(%rdi),%rax
+    0.02 :   147145: mov    %eax,%ecx
+    0.00 :   147147: and    $0x1ff,%ecx
+    0.00 :   14714d: cmp    $0x185,%ecx
+    0.00 :   147153: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147159: and    $0x1ff,%eax
+    0.00 :   14715e: lea    -0xe3955(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.01 :   147165: mov    (%rdx,%rax,4),%eax
+    0.00 :   147168: test   $0x1000000,%eax
+    0.00 :   14716d: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147173: movzwl %ax,%edx
+    0.00 :   147176: shl    $0x3,%r12d
+    0.02 :   14717a: cmp    %r12d,%edx
+    0.00 :   14717d: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147183: movzwl %cx,%ecx
+    0.00 :   147186: lea    -0x81(%rcx),%edx
+    0.00 :   14718c: cmp    $0x4,%dx
+    0.05 :   147190: setb   0x4b(%rsp)
+    0.00 :   147195: add    $0xfffffffb,%ecx
+    0.00 :   147198: cmp    $0x1c,%cx
+    0.27 :   14719c: setb   0x4a(%rsp)
+    0.00 :   1471a1: shr    $0x10,%eax
+    0.00 :   1471a4: and    $0x3f,%al
+    0.05 :   1471a6: mov    %al,0x4d(%rsp)
+    0.00 :   1471aa: mov    $0x3,%r13d
+    0.00 :   1471b0: xor    %ebp,%ebp
+    0.00 :   1471b2: movq   $0x0,0x10(%rsp)
+    0.06 :   1471bb: xor    %r12d,%r12d
+    0.22 :   1471be: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   1471c3: mov    %r11d,%eax
+    0.00 :   1471c6: and    $0x7,%eax
+    0.00 :   1471c9: mov    $0xf3,%ecx
+    0.00 :   1471ce: bt     %eax,%ecx
+    0.00 :   1471d1: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1471d7: mov    %r11,%rdx
+    0.00 :   1471da: cmp    $0x2,%eax
+    0.00 :   1471dd: jne    14763f <varcha_x86::write::plain::encode_inst+0x124f>
+    0.00 :   1471e3: mov    %edx,%eax
+    0.00 :   1471e5: and    $0x6,%eax
+    0.00 :   1471e8: cmp    $0x2,%eax
+    0.00 :   1471eb: jne    147663 <varcha_x86::write::plain::encode_inst+0x1273>
+    0.00 :   1471f1: mov    0x10(%rdi),%rax
+    0.00 :   1471f5: mov    %rax,0x10(%rsp)
+    0.00 :   1471fa: test   $0x10000000,%edx
+    0.00 :   147200: jne    1481f3 <varcha_x86::write::plain::encode_inst+0x1e03>
+    0.00 :   147206: cmpq   $0x0,0x10(%rsp)
+    0.00 :   14720c: jns    1481ff <varcha_x86::write::plain::encode_inst+0x1e0f>
+    0.00 :   147212: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147217: mov    %r11d,%eax
+    0.00 :   14721a: and    $0x7,%eax
+    0.00 :   14721d: mov    $0xf3,%ecx
+    0.00 :   147222: bt     %eax,%ecx
+    0.00 :   147225: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14722b: mov    %r11,%rdx
+    0.00 :   14722e: cmp    $0x2,%eax
+    0.00 :   147231: jne    14767f <varcha_x86::write::plain::encode_inst+0x128f>
+    0.00 :   147237: mov    %edx,%eax
+    0.00 :   147239: and    $0x6,%eax
+    0.00 :   14723c: mov    $0x2,%r12b
+    0.00 :   14723f: mov    $0x3,%r13d
+    0.00 :   147245: cmp    $0x2,%eax
+    0.00 :   147248: jne    14766c <varcha_x86::write::plain::encode_inst+0x127c>
+    0.00 :   14724e: test   $0x10000000,%edx
+    0.00 :   147254: mov    0x10(%rdi),%rax
+    0.00 :   147258: mov    %eax,%ecx
+    0.00 :   14725a: cmove  %rax,%rcx
+    0.00 :   14725e: mov    %rcx,0x10(%rsp)
+    0.00 :   147263: cmp    $0x10000,%rcx
+    0.00 :   14726a: jb     14821a <varcha_x86::write::plain::encode_inst+0x1e2a>
+    0.00 :   147270: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147275: mov    %r11,0x18(%rsp)
+    0.00 :   14727a: mov    %r11d,%eax
+    0.00 :   14727d: and    $0x7,%eax
+    0.00 :   147280: lea    -0xea837(%rip),%rcx        # 5ca50 <GCC_except_table151+0x1fa88>
+    0.09 :   147287: movslq (%rcx,%rax,4),%rax
+    0.00 :   14728b: add    %rcx,%rax
+    0.02 :   14728e: jmp    *%rax
+    0.00 :   147290: mov    0x18(%rsp),%rax
+    0.00 :   147295: mov    %eax,%ecx
+    0.00 :   147297: and    $0x7,%ecx
+    0.00 :   14729a: xor    %eax,%eax
+    0.04 :   14729c: cmp    $0x7,%ecx
+    0.00 :   14729f: ja     1472bf <varcha_x86::write::plain::encode_inst+0xecf>
+    0.00 :   1472a1: mov    $0xc2,%edx
+    0.00 :   1472a6: bt     %ecx,%edx
+    0.00 :   1472a9: jae    1472bf <varcha_x86::write::plain::encode_inst+0xecf>
+    0.01 :   1472ab: movzwl 0x20(%rdi),%eax
+    0.00 :   1472af: and    $0x1ff,%eax
+    0.00 :   1472b4: cmp    $0x185,%eax
+    0.00 :   1472b9: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1472bf: movzwl %ax,%ecx
+    0.01 :   1472c2: lea    -0xe3ab9(%rip),%rax        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1472c9: mov    (%rax,%rcx,4),%eax
+    0.00 :   1472cc: test   $0x1000000,%eax
+    0.00 :   1472d1: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1472d7: movzwl %ax,%edx
+    0.05 :   1472da: shl    $0x3,%r12d
+    0.00 :   1472de: cmp    %r12d,%edx
+    0.00 :   1472e1: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1472e7: lea    -0x81(%rcx),%edx
+    0.00 :   1472ed: cmp    $0x4,%dx
+    0.01 :   1472f1: setb   0x4b(%rsp)
+    0.00 :   1472f6: add    $0xfffffffb,%ecx
+    0.00 :   1472f9: cmp    $0x1c,%cx
+    0.07 :   1472fd: setb   0x4a(%rsp)
+    0.00 :   147302: shr    $0x10,%eax
+    0.00 :   147305: mov    %eax,%ecx
+    0.24 :   147307: and    $0x3f,%cl
+    0.00 :   14730a: mov    %cl,0x4d(%rsp)
+    0.00 :   14730e: and    $0x7,%al
+    0.00 :   147310: or     $0xc0,%al
+    0.08 :   147312: mov    %al,0x50(%rsp)
+    0.16 :   147316: jmp    148353 <varcha_x86::write::plain::encode_inst+0x1f63>
+    0.00 :   14731b: cmpl   $0x40,0x60(%rsp)
+    0.00 :   147320: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147326: cmp    $0xf,%dl
+    0.00 :   147329: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.07 :   14732f: mov    $0x1,%edi
+    0.00 :   147334: cmpb   $0x0,0x4b(%rsp)
+    0.14 :   147339: je     146f26 <varcha_x86::write::plain::encode_inst+0xb36>
+    0.00 :   14733f: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147344: mov    0x18(%rsp),%rax
+    0.00 :   147349: and    $0x7,%eax
+    0.00 :   14734c: mov    0x28(%rsp),%rcx
+    0.00 :   147351: mov    0x20(%rcx),%r15
+    0.00 :   147355: xor    %edx,%edx
+    0.00 :   147357: movq   $0x0,0x10(%rsp)
+    0.00 :   147360: cmp    $0x7,%eax
+    0.00 :   147363: ja     147747 <varcha_x86::write::plain::encode_inst+0x1357>
+    0.00 :   147369: mov    $0xc2,%ecx
+    0.00 :   14736e: bt     %eax,%ecx
+    0.00 :   147371: jae    147747 <varcha_x86::write::plain::encode_inst+0x1357>
+    0.00 :   147377: mov    %r15d,%r14d
+    0.00 :   14737a: and    $0x1ff,%r14d
+    0.00 :   147381: xor    %edx,%edx
+    0.00 :   147383: movq   $0x0,0x10(%rsp)
+    0.00 :   14738c: jmp    14774a <varcha_x86::write::plain::encode_inst+0x135a>
+    0.00 :   147391: mov    0x28(%rsp),%rbp
+    0.00 :   147396: mov    0x20(%rbp),%rdx
+    0.00 :   14739a: mov    %rdx,%r14
+    0.00 :   14739d: shr    $0x1b,%r14
+    0.00 :   1473a1: and    $0x1ff,%r14d
+    0.00 :   1473a8: mov    0x18(%rsp),%rbx
+    0.00 :   1473ad: mov    %ebx,%eax
+    0.00 :   1473af: shr    $0x2,%eax
+    0.00 :   1473b2: mov    %ebx,%ecx
+    0.00 :   1473b4: not    %ecx
+    0.00 :   1473b6: shr    $1,%ecx
+    0.00 :   1473b8: and    %ebx,%eax
+    0.00 :   1473ba: and    %ecx,%eax
+    0.00 :   1473bc: and    $0x1249,%eax
+    0.00 :   1473c1: mov    %rdx,%r15
+    0.00 :   1473c4: shr    $0x24,%rdx
+    0.00 :   1473c8: and    $0x1ff,%edx
+    0.00 :   1473ce: test   %eax,%eax
+    0.00 :   1473d0: cmove  %eax,%r14d
+    0.00 :   1473d4: cmove  %eax,%edx
+    0.00 :   1473d7: mov    %rdx,0x10(%rsp)
+    0.00 :   1473dc: mov    %rbp,%rdi
+    0.00 :   1473df: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   1473e4: mov    0x8(%rbp),%rdx
+    0.00 :   1473e8: mov    %ebx,%esi
+    0.00 :   1473ea: shr    $0x1b,%esi
+    0.00 :   1473ed: and    $0x1,%esi
+    0.00 :   1473f0: jmp    14774e <varcha_x86::write::plain::encode_inst+0x135e>
+    0.00 :   1473f5: mov    0x18(%rsp),%rax
+    0.00 :   1473fa: and    $0x7,%eax
+    0.00 :   1473fd: mov    0x28(%rsp),%rcx
+    0.00 :   147402: mov    0x20(%rcx),%rbp
+    0.00 :   147406: xor    %edx,%edx
+    0.00 :   147408: xor    %ebx,%ebx
+    0.00 :   14740a: cmp    $0x7,%eax
+    0.00 :   14740d: ja     147bca <varcha_x86::write::plain::encode_inst+0x17da>
+    0.00 :   147413: mov    $0xc2,%ecx
+    0.00 :   147418: bt     %eax,%ecx
+    0.00 :   14741b: jae    147bca <varcha_x86::write::plain::encode_inst+0x17da>
+    0.00 :   147421: mov    %ebp,%r14d
+    0.00 :   147424: and    $0x1ff,%r14d
+    0.00 :   14742b: xor    %edx,%edx
+    0.00 :   14742d: xor    %ebx,%ebx
+    0.00 :   14742f: jmp    147bcd <varcha_x86::write::plain::encode_inst+0x17dd>
+    0.00 :   147434: mov    0x28(%rsp),%r13
+    0.00 :   147439: mov    0x20(%r13),%rbx
+    0.00 :   14743d: mov    %rbx,%r14
+    0.00 :   147440: shr    $0x1b,%r14
+    0.00 :   147444: and    $0x1ff,%r14d
+    0.00 :   14744b: mov    0x18(%rsp),%r15
+    0.00 :   147450: mov    %r15d,%eax
+    0.00 :   147453: shr    $0x2,%eax
+    0.00 :   147456: mov    %r15d,%ecx
+    0.00 :   147459: not    %ecx
+    0.00 :   14745b: shr    $1,%ecx
+    0.00 :   14745d: and    %r15d,%eax
+    0.00 :   147460: and    %ecx,%eax
+    0.00 :   147462: and    $0x1249,%eax
+    0.00 :   147467: mov    %rbx,%rbp
+    0.00 :   14746a: shr    $0x24,%rbx
+    0.00 :   14746e: and    $0x1ff,%ebx
+    0.00 :   147474: test   %eax,%eax
+    0.00 :   147476: cmove  %eax,%r14d
+    0.00 :   14747a: cmove  %eax,%ebx
+    0.00 :   14747d: mov    %r13,%rdi
+    0.00 :   147480: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   147485: mov    0x8(%r13),%rdx
+    0.00 :   147489: mov    %r15d,%esi
+    0.00 :   14748c: shr    $0x1b,%esi
+    0.00 :   14748f: and    $0x1,%esi
+    0.00 :   147492: jmp    147bd1 <varcha_x86::write::plain::encode_inst+0x17e1>
+    0.00 :   147497: test   %r8d,%r8d
+    1.03 :   14749a: je     146eef <varcha_x86::write::plain::encode_inst+0xaff>
+    0.00 :   1474a0: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1474a5: mov    %r11d,%eax
+    0.00 :   1474a8: shr    $0x2,%eax
+    0.00 :   1474ab: mov    %r11d,%ecx
+    0.00 :   1474ae: shr    $1,%ecx
+    0.00 :   1474b0: mov    %r11,%rsi
+    0.00 :   1474b3: or     %r11d,%ecx
+    0.00 :   1474b6: not    %ecx
+    0.00 :   1474b8: and    %eax,%ecx
+    0.00 :   1474ba: test   $0x1249,%ecx
+    0.00 :   1474c0: je     1479e2 <varcha_x86::write::plain::encode_inst+0x15f2>
+    0.00 :   1474c6: mov    0x8(%rdi),%rax
+    0.00 :   1474ca: mov    %rax,0x10(%rsp)
+    0.00 :   1474cf: mov    $0x6,%eax
+    0.00 :   1474d4: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   1474d9: mov    %r11,%rsi
+    0.00 :   1474dc: mov    %r11d,%ecx
+    0.00 :   1474df: and    $0x6,%ecx
+    0.00 :   1474e2: mov    $0x4,%eax
+    0.00 :   1474e7: cmp    $0x2,%ecx
+    0.00 :   1474ea: jne    147519 <varcha_x86::write::plain::encode_inst+0x1129>
+    0.00 :   1474ec: test   $0x10000000,%esi
+    0.00 :   1474f2: mov    0x10(%rdi),%rcx
+    0.00 :   1474f6: mov    %ecx,%edx
+    0.00 :   1474f8: cmove  %rcx,%rdx
+    0.00 :   1474fc: mov    %rdx,0x10(%rsp)
+    0.00 :   147501: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   147506: mov    %r11,%rsi
+    0.00 :   147509: mov    %r11d,%ecx
+    0.00 :   14750c: and    $0x6,%ecx
+    0.00 :   14750f: mov    $0x5,%eax
+    0.00 :   147514: cmp    $0x2,%ecx
+    0.00 :   147517: je     1474ec <varcha_x86::write::plain::encode_inst+0x10fc>
+    0.00 :   147519: movq   $0x0,0x10(%rsp)
+    0.00 :   147522: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   147527: mov    %r11,%rsi
+    0.00 :   14752a: xor    %eax,%eax
+    0.00 :   14752c: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   147531: mov    %r11,%rsi
+    0.00 :   147534: mov    %r11d,%ecx
+    0.00 :   147537: and    $0x7,%ecx
+    0.00 :   14753a: mov    $0x3,%eax
+    0.00 :   14753f: jmp    1475a8 <varcha_x86::write::plain::encode_inst+0x11b8>
+    0.00 :   147541: mov    0x18(%rsp),%rax
+    0.00 :   147546: and    $0x7,%eax
+    0.00 :   147549: mov    0x28(%rsp),%rcx
+    0.00 :   14754e: mov    0x20(%rcx),%rbp
+    0.00 :   147552: xor    %edx,%edx
+    0.00 :   147554: xor    %ebx,%ebx
+    0.00 :   147556: cmp    $0x7,%eax
+    0.00 :   147559: ja     147f23 <varcha_x86::write::plain::encode_inst+0x1b33>
+    0.00 :   14755f: mov    $0xc2,%ecx
+    0.00 :   147564: bt     %eax,%ecx
+    0.00 :   147567: jae    147f23 <varcha_x86::write::plain::encode_inst+0x1b33>
+    0.00 :   14756d: mov    %ebp,%r14d
+    0.00 :   147570: and    $0x1ff,%r14d
+    0.00 :   147577: xor    %edx,%edx
+    0.00 :   147579: xor    %ebx,%ebx
+    0.00 :   14757b: jmp    147f26 <varcha_x86::write::plain::encode_inst+0x1b36>
+    0.00 :   147580: mov    0x8(%rdi),%rax
+    0.00 :   147584: mov    %rax,0x10(%rsp)
+    0.00 :   147589: mov    %r11,%rsi
+    0.00 :   14758c: mov    %r11d,%eax
+    0.00 :   14758f: shr    $0x1b,%eax
+    0.00 :   147592: and    $0x1,%eax
+    0.00 :   147595: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   14759a: mov    %r11,%rsi
+    0.00 :   14759d: mov    %r11d,%ecx
+    0.00 :   1475a0: and    $0x7,%ecx
+    0.00 :   1475a3: mov    $0x9,%eax
+    0.00 :   1475a8: movq   $0x0,0x10(%rsp)
+    0.00 :   1475b1: cmp    $0x7,%ecx
+    0.00 :   1475b4: ja     1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   1475ba: mov    $0xc2,%edx
+    0.00 :   1475bf: bt     %ecx,%edx
+    0.00 :   1475c2: jae    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   1475c8: mov    0x20(%rdi),%rcx
+    0.00 :   1475cc: and    $0x1ff,%ecx
+    0.00 :   1475d2: mov    %rcx,0x10(%rsp)
+    0.00 :   1475d7: jmp    1479f0 <varcha_x86::write::plain::encode_inst+0x1600>
+    0.00 :   1475dc: mov    0x28(%rsp),%r13
+    0.00 :   1475e1: mov    0x20(%r13),%rbx
+    0.00 :   1475e5: mov    %rbx,%r14
+    0.00 :   1475e8: shr    $0x1b,%r14
+    0.01 :   1475ec: and    $0x1ff,%r14d
+    0.00 :   1475f3: mov    0x18(%rsp),%r15
+    0.00 :   1475f8: mov    %r15d,%eax
+    0.00 :   1475fb: shr    $0x2,%eax
+    0.00 :   1475fe: mov    %r15d,%ecx
+    0.00 :   147601: not    %ecx
+    0.01 :   147603: shr    $1,%ecx
+    0.00 :   147605: and    %r15d,%eax
+    0.00 :   147608: and    %ecx,%eax
+    0.00 :   14760a: and    $0x1249,%eax
+    0.00 :   14760f: mov    %rbx,%rbp
+    0.00 :   147612: shr    $0x24,%rbx
+    0.00 :   147616: and    $0x1ff,%ebx
+    0.00 :   14761c: test   %eax,%eax
+    0.05 :   14761e: cmove  %eax,%r14d
+    0.00 :   147622: cmove  %eax,%ebx
+    0.00 :   147625: mov    %r13,%rdi
+    0.01 :   147628: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   14762d: mov    0x8(%r13),%rdx
+    0.00 :   147631: mov    %r15d,%esi
+    0.00 :   147634: shr    $0x1b,%esi
+    0.00 :   147637: and    $0x1,%esi
+    0.00 :   14763a: jmp    147f2a <varcha_x86::write::plain::encode_inst+0x1b3a>
+    0.00 :   14763f: mov    %edx,%eax
+    0.00 :   147641: and    $0x6,%eax
+    0.00 :   147644: cmp    $0x2,%eax
+    0.00 :   147647: jne    147663 <varcha_x86::write::plain::encode_inst+0x1273>
+    0.00 :   147649: test   $0x10000000,%edx
+    0.00 :   14764f: mov    0x10(%rdi),%rax
+    0.00 :   147653: mov    %eax,%ecx
+    0.00 :   147655: cmove  %rax,%rcx
+    0.00 :   147659: mov    %rcx,0x10(%rsp)
+    0.00 :   14765e: jmp    1481ff <varcha_x86::write::plain::encode_inst+0x1e0f>
+    0.00 :   147663: mov    $0x1,%r12b
+    0.00 :   147666: mov    $0x3,%r13d
+    0.00 :   14766c: xor    %ebp,%ebp
+    0.00 :   14766e: movq   $0x0,0x10(%rsp)
+    0.00 :   147677: mov    %rdx,%r11
+    0.00 :   14767a: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   14767f: mov    %edx,%eax
+    0.00 :   147681: and    $0x6,%eax
+    0.00 :   147684: cmp    $0x2,%eax
+    0.00 :   147687: jne    147bb8 <varcha_x86::write::plain::encode_inst+0x17c8>
+    0.00 :   14768d: test   $0x10000000,%edx
+    0.00 :   147693: mov    0x10(%rdi),%rcx
+    0.00 :   147697: mov    %ecx,%eax
+    0.00 :   147699: cmove  %rcx,%rax
+    0.00 :   14769d: movswq %ax,%rcx
+    0.00 :   1476a1: cmp    %rax,%rcx
+    0.00 :   1476a4: je     147bba <varcha_x86::write::plain::encode_inst+0x17ca>
+    0.00 :   1476aa: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1476af: mov    0x18(%rsp),%rax
+    0.00 :   1476b4: and    $0x7,%eax
+    0.00 :   1476b7: mov    0x20(%rdi),%rbp
+    0.00 :   1476bb: xor    %edx,%edx
+    0.00 :   1476bd: xor    %ebx,%ebx
+    0.00 :   1476bf: cmp    $0x7,%eax
+    0.00 :   1476c2: ja     14825f <varcha_x86::write::plain::encode_inst+0x1e6f>
+    0.00 :   1476c8: mov    $0xc2,%ecx
+    0.00 :   1476cd: bt     %eax,%ecx
+    0.00 :   1476d0: jae    14825f <varcha_x86::write::plain::encode_inst+0x1e6f>
+    0.00 :   1476d6: mov    %ebp,%r14d
+    0.00 :   1476d9: and    $0x1ff,%r14d
+    0.00 :   1476e0: xor    %edx,%edx
+    0.00 :   1476e2: xor    %ebx,%ebx
+    0.00 :   1476e4: jmp    148262 <varcha_x86::write::plain::encode_inst+0x1e72>
+    0.00 :   1476e9: mov    %rdi,%r13
+    0.00 :   1476ec: mov    0x20(%rdi),%rbx
+    0.00 :   1476f0: mov    %rbx,%r14
+    0.00 :   1476f3: shr    $0x1b,%r14
+    0.00 :   1476f7: and    $0x1ff,%r14d
+    0.00 :   1476fe: mov    0x18(%rsp),%r15
+    0.00 :   147703: mov    %r15d,%eax
+    0.00 :   147706: shr    $0x2,%eax
+    0.00 :   147709: mov    %r15d,%ecx
+    0.00 :   14770c: not    %ecx
+    0.00 :   14770e: shr    $1,%ecx
+    0.00 :   147710: and    %r15d,%eax
+    0.00 :   147713: and    %ecx,%eax
+    0.00 :   147715: and    $0x1249,%eax
+    0.00 :   14771a: mov    %rbx,%rbp
+    0.00 :   14771d: shr    $0x24,%rbx
+    0.00 :   147721: and    $0x1ff,%ebx
+    0.00 :   147727: test   %eax,%eax
+    0.00 :   147729: cmove  %eax,%r14d
+    0.00 :   14772d: cmove  %eax,%ebx
+    0.00 :   147730: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   147735: mov    0x8(%r13),%rdx
+    0.00 :   147739: mov    %r15d,%esi
+    0.00 :   14773c: shr    $0x1b,%esi
+    0.00 :   14773f: and    $0x1,%esi
+    0.00 :   147742: jmp    148266 <varcha_x86::write::plain::encode_inst+0x1e76>
+    0.00 :   147747: xor    %r14d,%r14d
+    0.00 :   14774a: xor    %eax,%eax
+    0.00 :   14774c: xor    %esi,%esi
+    0.00 :   14774e: mov    %r15,%rcx
+    0.00 :   147751: shr    $0x30,%rcx
+    0.00 :   147755: lea    0x0(,%r12,8),%edi
+    0.00 :   14775d: cmp    %cx,%di
+    0.00 :   147760: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147766: shr    $0x2d,%r15
+    0.00 :   14776a: mov    %r15d,%ecx
+    0.00 :   14776d: and    $0x3,%cl
+    0.00 :   147770: mov    $0x1,%r8b
+    0.00 :   147773: shl    %cl,%r8b
+    0.00 :   147776: mov    %rsi,0x80(%rsp)
+    0.00 :   14777e: mov    %rdx,0x88(%rsp)
+    0.00 :   147786: mov    %rax,0x90(%rsp)
+    0.00 :   14778e: mov    %r14w,0x98(%rsp)
+    0.00 :   147797: mov    0x10(%rsp),%r9
+    0.00 :   14779c: mov    %r9w,0x9a(%rsp)
+    0.00 :   1477a5: mov    %di,0x9c(%rsp)
+    0.00 :   1477ad: mov    %r8b,0x9e(%rsp)
+    0.00 :   1477b5: cmpb   $0x10,0x58(%rsp)
+    0.00 :   1477ba: jne    1477f4 <varcha_x86::write::plain::encode_inst+0x1404>
+    0.00 :   1477bc: movl   $0x0,(%rsp)
+    0.00 :   1477c3: lea    0x30(%rsp),%rdi
+    0.00 :   1477c8: lea    0x80(%rsp),%rsi
+    0.00 :   1477d0: mov    $0x10,%edx
+    0.00 :   1477d5: mov    0x60(%rsp),%rcx
+    0.00 :   1477da: mov    $0x1,%r8d
+    0.00 :   1477e0: xor    %r9d,%r9d
+    0.00 :   1477e3: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   1477e8: cmp    $0xffffffffffffffff,%rax
+    0.00 :   1477ec: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1477f2: jmp    147840 <varcha_x86::write::plain::encode_inst+0x1450>
+    0.00 :   1477f4: mov    %rax,0x40(%rsp)
+    0.00 :   1477f9: test   %rsi,%rsi
+    0.00 :   1477fc: je     1478cf <varcha_x86::write::plain::encode_inst+0x14df>
+    0.00 :   147802: test   %cl,%cl
+    0.00 :   147804: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14780a: cmpl   $0x40,0x60(%rsp)
+    0.00 :   14780f: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147815: test   %r14w,%r14w
+    0.00 :   147819: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14781f: cmpw   $0x0,0x10(%rsp)
+    0.00 :   147825: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14782b: movq   $0x1,0x30(%rsp)
+    0.00 :   147834: mov    %rdx,0x38(%rsp)
+    0.00 :   147839: movw   $0x405,0x50(%rsp)
+    0.00 :   147840: cmp    $0x10,%r13d
+    0.17 :   147844: je     147954 <varcha_x86::write::plain::encode_inst+0x1564>
+    0.00 :   14784a: cmp    $0x11,%r13d
+    0.00 :   14784e: jne    147979 <varcha_x86::write::plain::encode_inst+0x1589>
+    0.00 :   147854: mov    0x18(%rsp),%rax
+    0.23 :   147859: shr    $0x3,%al
+    0.00 :   14785c: and    $0x7,%al
+    0.00 :   14785e: movzbl %al,%eax
+    0.00 :   147861: mov    $0xf3,%ecx
+    0.01 :   147866: bt     %eax,%ecx
+    0.00 :   147869: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14786f: cmp    $0x2,%eax
+    0.01 :   147872: jne    148854 <varcha_x86::write::plain::encode_inst+0x2464>
+    0.00 :   147878: mov    0x18(%rsp),%rax
+    0.00 :   14787d: and    $0x30,%eax
+    0.00 :   147880: cmp    $0x10,%eax
+    0.00 :   147883: jne    14888c <varcha_x86::write::plain::encode_inst+0x249c>
+    0.00 :   147889: mov    0x18(%rsp),%rcx
+    0.00 :   14788e: mov    %ecx,%eax
+    0.00 :   147890: shr    $1,%eax
+    0.00 :   147892: not    %ecx
+    0.00 :   147894: shr    $0x2,%ecx
+    0.00 :   147897: and    %eax,%ecx
+    0.00 :   147899: test   $0x1,%cl
+    0.00 :   14789c: jne    14887a <varcha_x86::write::plain::encode_inst+0x248a>
+    0.00 :   1478a2: mov    0x28(%rsp),%rax
+    0.00 :   1478a7: mov    0x10(%rax),%rax
+    0.00 :   1478ab: mov    %rax,0x10(%rsp)
+    0.00 :   1478b0: testl  $0x10000000,0x18(%rsp)
+    0.00 :   1478b8: jne    14957d <varcha_x86::write::plain::encode_inst+0x318d>
+    0.00 :   1478be: cmpq   $0x0,0x10(%rsp)
+    0.00 :   1478c4: jns    149335 <varcha_x86::write::plain::encode_inst+0x2f45>
+    0.00 :   1478ca: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1478cf: mov    %r15,%rbx
+    0.00 :   1478d2: test   %r14w,%r14w
+    0.00 :   1478d6: je     147dd0 <varcha_x86::write::plain::encode_inst+0x19e0>
+    0.00 :   1478dc: movzwl %r14w,%esi
+    0.00 :   1478e0: cmp    $0x185,%esi
+    0.00 :   1478e6: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1478ec: lea    -0xe40e3(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1478f3: mov    (%rdx,%rsi,4),%edx
+    0.00 :   1478f6: test   $0x1000000,%edx
+    0.00 :   1478fc: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147902: mov    0x58(%rsp),%edi
+    0.00 :   147906: and    $0xf8,%dil
+    0.00 :   14790a: movzwl %dx,%r8d
+    0.00 :   14790e: movzbl %dil,%edi
+    0.00 :   147912: cmp    %edi,%r8d
+    0.00 :   147915: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14791b: lea    -0x81(%rsi),%edi
+    0.00 :   147921: cmp    $0x4,%di
+    0.00 :   147925: setb   0x4b(%rsp)
+    0.00 :   14792a: setb   %r8b
+    0.00 :   14792e: add    $0xfffffffb,%esi
+    0.00 :   147931: cmp    $0x1c,%si
+    0.00 :   147935: setb   %dil
+    0.00 :   147939: setb   0x4a(%rsp)
+    0.00 :   14793e: shr    $0x10,%edx
+    0.00 :   147941: mov    %edx,%esi
+    0.00 :   147943: and    $0x3f,%sil
+    0.00 :   147947: mov    %sil,0x4d(%rsp)
+    0.00 :   14794c: and    $0x7,%dl
+    0.00 :   14794f: jmp    147dd7 <varcha_x86::write::plain::encode_inst+0x19e7>
+    0.00 :   147954: mov    0x18(%rsp),%rcx
+    0.00 :   147959: shr    $0x3,%ecx
+    0.00 :   14795c: and    $0x7,%ecx
+    0.00 :   14795f: lea    -0xeafb6(%rip),%rax        # 5c9b0 <GCC_except_table151+0x1f9e8>
+    0.00 :   147966: movslq (%rax,%rcx,4),%rdx
+    0.00 :   14796a: add    %rax,%rdx
+    0.00 :   14796d: jmp    *%rdx
+    0.00 :   14796f: mov    $0x2,%eax
+    0.00 :   147974: jmp    1488d2 <varcha_x86::write::plain::encode_inst+0x24e2>
+    0.00 :   147979: mov    0x18(%rsp),%rax
+    0.00 :   14797e: shr    $0x3,%al
+    0.00 :   147981: and    $0x7,%al
+    0.01 :   147983: movzbl %al,%eax
+    0.00 :   147986: mov    $0xf3,%ecx
+    0.00 :   14798b: bt     %eax,%ecx
+    0.00 :   14798e: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.02 :   147994: cmp    $0x2,%eax
+    0.00 :   147997: jne    148962 <varcha_x86::write::plain::encode_inst+0x2572>
+    0.00 :   14799d: mov    0x18(%rsp),%rax
+    0.00 :   1479a2: and    $0x30,%eax
+    0.00 :   1479a5: mov    $0x1,%r12b
+    0.10 :   1479a8: mov    $0x6,%r13d
+    0.00 :   1479ae: cmp    $0x10,%eax
+    0.00 :   1479b1: jne    148895 <varcha_x86::write::plain::encode_inst+0x24a5>
+    0.00 :   1479b7: mov    0x18(%rsp),%rcx
+    0.00 :   1479bc: mov    %ecx,%eax
+    0.00 :   1479be: shr    $1,%eax
+    0.00 :   1479c0: not    %ecx
+    0.00 :   1479c2: shr    $0x2,%ecx
+    0.00 :   1479c5: and    %eax,%ecx
+    0.00 :   1479c7: test   $0x1,%cl
+    0.00 :   1479ca: je     149349 <varcha_x86::write::plain::encode_inst+0x2f59>
+    0.00 :   1479d0: mov    0x28(%rsp),%rax
+    0.00 :   1479d5: mov    0x14(%rax),%eax
+    0.00 :   1479d8: mov    %rax,0x10(%rsp)
+    0.00 :   1479dd: jmp    149365 <varcha_x86::write::plain::encode_inst+0x2f75>
+    0.00 :   1479e2: movq   $0x0,0x10(%rsp)
+    0.00 :   1479eb: mov    $0x6,%eax
+    0.00 :   1479f0: sub    $0x2,%rax
+    0.00 :   1479f4: mov    $0x5,%ecx
+    0.00 :   1479f9: cmovae %rax,%rcx
+    0.00 :   1479fd: cmp    $0x8,%r12d
+    0.00 :   147a01: jne    147a32 <varcha_x86::write::plain::encode_inst+0x1642>
+    0.00 :   147a03: cmp    $0x3,%rcx
+    0.00 :   147a07: je     147aa9 <varcha_x86::write::plain::encode_inst+0x16b9>
+    0.00 :   147a0d: cmp    $0x2,%rcx
+    0.00 :   147a11: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147a17: mov    $0xffffffff,%eax
+    0.00 :   147a1c: add    $0xffffffff80000001,%rax
+    0.00 :   147a22: cmp    %rax,0x10(%rsp)
+    0.00 :   147a27: jb     147aba <varcha_x86::write::plain::encode_inst+0x16ca>
+    0.00 :   147a2d: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147a32: cmp    $0x2,%rcx
+    0.00 :   147a36: je     147a77 <varcha_x86::write::plain::encode_inst+0x1687>
+    0.00 :   147a38: cmp    $0x3,%rcx
+    0.00 :   147a3c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147a42: mov    %r12d,%ecx
+    0.00 :   147a45: neg    %cl
+    0.00 :   147a47: shl    $0x3,%cl
+    0.00 :   147a4a: mov    0x10(%rsp),%rdx
+    0.00 :   147a4f: mov    %rdx,%rax
+    0.00 :   147a52: shl    %cl,%rax
+    0.00 :   147a55: sar    %cl,%rax
+    0.00 :   147a58: cmp    %rdx,%rax
+    0.00 :   147a5b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147a61: and    $0x38,%cl
+    0.00 :   147a64: movzbl %cl,%ecx
+    0.00 :   147a67: mov    0x10(%rsp),%rax
+    0.00 :   147a6c: shl    %cl,%rax
+    0.00 :   147a6f: shr    %cl,%rax
+    0.00 :   147a72: mov    %rax,0x10(%rsp)
+    0.00 :   147a77: mov    $0x3,%r13d
+    0.00 :   147a7d: cmpl   $0x20000,0x7c(%rsp)
+    0.00 :   147a85: jae    148549 <varcha_x86::write::plain::encode_inst+0x2159>
+    0.00 :   147a8b: lea    0x0(,%r12,8),%ecx
+    0.00 :   147a93: mov    0x10(%rsp),%rax
+    0.00 :   147a98: shr    %cl,%rax
+    0.00 :   147a9b: test   %rax,%rax
+    0.00 :   147a9e: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147aa4: jmp    148549 <varcha_x86::write::plain::encode_inst+0x2159>
+    0.00 :   147aa9: mov    0x10(%rsp),%rcx
+    0.00 :   147aae: movslq %ecx,%rax
+    0.00 :   147ab1: cmp    %rcx,%rax
+    0.00 :   147ab4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147aba: mov    $0x4,%r12b
+    0.00 :   147abd: mov    $0x3,%r13d
+    0.00 :   147ac3: xor    %ebp,%ebp
+    0.00 :   147ac5: mov    %rsi,%r11
+    0.00 :   147ac8: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   147acd: mov    $0x2,%r12b
+    0.00 :   147ad0: mov    %r14d,%eax
+    0.00 :   147ad3: shr    $0x3,%eax
+    0.00 :   147ad6: mov    %eax,%ecx
+    0.00 :   147ad8: and    $0x7,%ecx
+    0.00 :   147adb: lea    -0xeb0d2(%rip),%rdx        # 5ca10 <GCC_except_table151+0x1fa48>
+    0.00 :   147ae2: movslq (%rdx,%rcx,4),%rcx
+    0.01 :   147ae6: add    %rdx,%rcx
+    0.05 :   147ae9: jmp    *%rcx
+    0.00 :   147aeb: movzbl %r12b,%eax
+    0.00 :   147aef: cmp    $0x4,%r12b
+    0.00 :   147af3: mov    $0x4,%r12d
+    0.00 :   147af9: cmovb  %eax,%r12d
+    0.00 :   147afd: mov    %r14d,%eax
+    0.00 :   147b00: shr    $0x3,%eax
+    0.00 :   147b03: mov    %eax,%ecx
+    0.00 :   147b05: and    $0x7,%ecx
+    0.05 :   147b08: lea    -0xeb0ff(%rip),%rdx        # 5ca10 <GCC_except_table151+0x1fa48>
+    0.00 :   147b0f: movslq (%rdx,%rcx,4),%rcx
+    0.00 :   147b13: add    %rdx,%rcx
+    0.09 :   147b16: jmp    *%rcx
+    0.00 :   147b18: and    $0x7,%eax
+    0.00 :   147b1b: xor    %ecx,%ecx
+    0.00 :   147b1d: cmp    $0x7,%eax
+    0.00 :   147b20: ja     147b44 <varcha_x86::write::plain::encode_inst+0x1754>
+    0.00 :   147b22: mov    $0xc2,%edx
+    0.00 :   147b27: bt     %eax,%edx
+    0.00 :   147b2a: jae    147b44 <varcha_x86::write::plain::encode_inst+0x1754>
+    0.00 :   147b2c: mov    0x20(%rdi),%ecx
+    0.04 :   147b2f: shr    $0x9,%ecx
+    0.00 :   147b32: and    $0x1ff,%ecx
+    0.00 :   147b38: cmp    $0x185,%ecx
+    0.00 :   147b3e: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147b44: movzwl %cx,%ecx
+    0.00 :   147b47: mov    0x0(%rbp,%rcx,4),%eax
+    0.00 :   147b4b: test   $0x1000000,%eax
+    0.00 :   147b50: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147b56: movzwl %ax,%edx
+    0.00 :   147b59: movzbl %r12b,%esi
+    0.02 :   147b5d: shl    $0x3,%esi
+    0.00 :   147b60: cmp    %esi,%edx
+    0.00 :   147b62: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147b68: cmp    $0x1c,%bx
+    0.00 :   147b6c: setb   %dl
+    0.00 :   147b6f: cmpw   $0x4,0x10(%rsp)
+    0.00 :   147b75: setb   %sil
+    0.00 :   147b79: lea    -0x81(%rcx),%edi
+    0.00 :   147b7f: cmp    $0x4,%di
+    0.26 :   147b83: setb   %dil
+    0.00 :   147b87: or     %sil,%dil
+    0.00 :   147b8a: mov    %dil,0x4b(%rsp)
+    0.00 :   147b8f: add    $0xfffffffb,%ecx
+    0.04 :   147b92: cmp    $0x1c,%cx
+    0.00 :   147b96: setb   %cl
+    0.00 :   147b99: or     %dl,%cl
+    0.00 :   147b9b: mov    %cl,0x4a(%rsp)
+    0.00 :   147b9f: shr    $0x10,%eax
+    0.00 :   147ba2: mov    %eax,%ecx
+    0.00 :   147ba4: and    $0x3f,%cl
+    0.00 :   147ba7: mov    %cl,0x4d(%rsp)
+    0.01 :   147bab: and    $0x7,%al
+    0.00 :   147bad: or     $0xc0,%al
+    0.01 :   147baf: mov    %al,0x50(%rsp)
+    0.00 :   147bb3: jmp    148ad5 <varcha_x86::write::plain::encode_inst+0x26e5>
+    0.00 :   147bb8: xor    %eax,%eax
+    0.00 :   147bba: movzwl %ax,%eax
+    0.00 :   147bbd: mov    %rax,0x10(%rsp)
+    0.00 :   147bc2: mov    $0x2,%r12b
+    0.00 :   147bc5: jmp    148214 <varcha_x86::write::plain::encode_inst+0x1e24>
+    0.00 :   147bca: xor    %r14d,%r14d
+    0.00 :   147bcd: xor    %eax,%eax
+    0.00 :   147bcf: xor    %esi,%esi
+    0.00 :   147bd1: mov    %rbp,%rdi
+    0.00 :   147bd4: shr    $0x30,%rdi
+    0.00 :   147bd8: shl    $0x3,%r12d
+    0.00 :   147bdc: cmp    %di,%r12w
+    0.00 :   147be0: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147be6: shr    $0x2d,%rbp
+    0.00 :   147bea: mov    %ebp,%ecx
+    0.00 :   147bec: and    $0x3,%cl
+    0.00 :   147bef: mov    $0x1,%r8b
+    0.00 :   147bf2: shl    %cl,%r8b
+    0.00 :   147bf5: mov    %rsi,0x80(%rsp)
+    0.00 :   147bfd: mov    %rdx,0x88(%rsp)
+    0.00 :   147c05: mov    %rax,0x90(%rsp)
+    0.00 :   147c0d: mov    %r14w,0x98(%rsp)
+    0.00 :   147c16: mov    %bx,0x9a(%rsp)
+    0.00 :   147c1e: mov    %di,0x9c(%rsp)
+    0.00 :   147c26: mov    %r8b,0x9e(%rsp)
+    0.00 :   147c2e: cmpb   $0x10,0x58(%rsp)
+    0.00 :   147c33: jne    147c6d <varcha_x86::write::plain::encode_inst+0x187d>
+    0.00 :   147c35: movl   $0x0,(%rsp)
+    0.00 :   147c3c: lea    0x30(%rsp),%rdi
+    0.00 :   147c41: lea    0x80(%rsp),%rsi
+    0.00 :   147c49: mov    $0x10,%edx
+    0.00 :   147c4e: mov    0x60(%rsp),%rcx
+    0.00 :   147c53: mov    $0x1,%r8d
+    0.00 :   147c59: xor    %r9d,%r9d
+    0.00 :   147c5c: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   147c61: cmp    $0xffffffffffffffff,%rax
+    0.00 :   147c65: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147c6b: jmp    147cb6 <varcha_x86::write::plain::encode_inst+0x18c6>
+    0.00 :   147c6d: mov    %rax,0x40(%rsp)
+    0.00 :   147c72: test   %rsi,%rsi
+    0.00 :   147c75: je     147d4b <varcha_x86::write::plain::encode_inst+0x195b>
+    0.00 :   147c7b: test   %cl,%cl
+    0.00 :   147c7d: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147c83: cmpl   $0x40,0x60(%rsp)
+    0.00 :   147c88: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147c8e: test   %r14w,%r14w
+    0.00 :   147c92: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147c98: test   %bx,%bx
+    0.00 :   147c9b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147ca1: movq   $0x1,0x30(%rsp)
+    0.00 :   147caa: mov    %rdx,0x38(%rsp)
+    0.00 :   147caf: movw   $0x405,0x50(%rsp)
+    0.00 :   147cb6: mov    0x10(%rsp),%rcx
+    0.00 :   147cbb: add    $0xffffff31,%ecx
+    0.00 :   147cc1: mov    0x18(%rsp),%rax
+    0.01 :   147cc6: and    $0x38,%eax
+    0.00 :   147cc9: cmp    $0xf,%cx
+    0.00 :   147ccd: ja     147cfe <varcha_x86::write::plain::encode_inst+0x190e>
+    0.00 :   147ccf: cmp    $0x10,%eax
+    0.00 :   147cd2: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147cd8: mov    0x18(%rsp),%rcx
+    0.00 :   147cdd: mov    %ecx,%eax
+    0.00 :   147cdf: shr    $1,%eax
+    0.00 :   147ce1: not    %ecx
+    0.00 :   147ce3: shr    $0x2,%ecx
+    0.00 :   147ce6: and    %eax,%ecx
+    0.00 :   147ce8: test   $0x1,%cl
+    0.00 :   147ceb: je     14863f <varcha_x86::write::plain::encode_inst+0x224f>
+    0.00 :   147cf1: mov    0x28(%rsp),%rax
+    0.00 :   147cf6: mov    0x14(%rax),%eax
+    0.00 :   147cf9: jmp    148656 <varcha_x86::write::plain::encode_inst+0x2266>
+    0.00 :   147cfe: cmp    $0x8,%eax
+    0.00 :   147d01: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147d07: mov    0x18(%rsp),%rsi
+    0.00 :   147d0c: mov    %esi,%eax
+    0.00 :   147d0e: shr    $0x2,%eax
+    0.25 :   147d11: mov    %esi,%ecx
+    0.00 :   147d13: shr    $1,%ecx
+    0.00 :   147d15: mov    %eax,%edx
+    0.00 :   147d17: or     %ecx,%edx
+    0.00 :   147d19: not    %edx
+    0.00 :   147d1b: and    %esi,%edx
+    0.00 :   147d1d: and    %eax,%ecx
+    0.00 :   147d1f: or     %edx,%ecx
+    0.00 :   147d21: mov    0x28(%rsp),%rax
+    0.00 :   147d26: mov    0x20(%rax),%rax
+    0.00 :   147d2a: xor    %edx,%edx
+    0.00 :   147d2c: test   $0x1,%cl
+    0.00 :   147d2f: setne  %dl
+    0.00 :   147d32: lea    (%rdx,%rdx,8),%ecx
+    0.00 :   147d35: shr    %cl,%rax
+    0.00 :   147d38: and    $0x1ff,%eax
+    0.00 :   147d3d: cmp    $0x2,%eax
+    0.00 :   147d40: je     148660 <varcha_x86::write::plain::encode_inst+0x2270>
+    0.00 :   147d46: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147d4b: mov    %rbp,%r15
+    0.00 :   147d4e: test   %r14w,%r14w
+    0.00 :   147d52: je     1483e3 <varcha_x86::write::plain::encode_inst+0x1ff3>
+    0.00 :   147d58: movzwl %r14w,%esi
+    0.00 :   147d5c: cmp    $0x185,%esi
+    0.00 :   147d62: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147d68: lea    -0xe455f(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   147d6f: mov    (%rdx,%rsi,4),%edx
+    0.00 :   147d72: test   $0x1000000,%edx
+    0.00 :   147d78: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147d7e: mov    0x58(%rsp),%edi
+    0.00 :   147d82: and    $0xf8,%dil
+    0.00 :   147d86: movzwl %dx,%r8d
+    0.00 :   147d8a: movzbl %dil,%edi
+    0.00 :   147d8e: cmp    %edi,%r8d
+    0.00 :   147d91: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147d97: lea    -0x81(%rsi),%edi
+    0.00 :   147d9d: cmp    $0x4,%di
+    0.00 :   147da1: setb   0x4b(%rsp)
+    0.00 :   147da6: setb   %r8b
+    0.00 :   147daa: add    $0xfffffffb,%esi
+    0.00 :   147dad: cmp    $0x1c,%si
+    0.00 :   147db1: setb   %dil
+    0.00 :   147db5: setb   0x4a(%rsp)
+    0.00 :   147dba: shr    $0x10,%edx
+    0.00 :   147dbd: mov    %edx,%esi
+    0.00 :   147dbf: and    $0x3f,%sil
+    0.00 :   147dc3: mov    %sil,0x4d(%rsp)
+    0.00 :   147dc8: and    $0x7,%dl
+    0.00 :   147dcb: jmp    1483ea <varcha_x86::write::plain::encode_inst+0x1ffa>
+    0.00 :   147dd0: xor    %edx,%edx
+    0.00 :   147dd2: xor    %edi,%edi
+    0.00 :   147dd4: xor    %r8d,%r8d
+    0.00 :   147dd7: cmpw   $0x0,0x10(%rsp)
+    0.00 :   147ddd: je     14847d <varcha_x86::write::plain::encode_inst+0x208d>
+    0.00 :   147de3: movzwl 0x10(%rsp),%r9d
+    0.00 :   147de9: cmp    $0x185,%r9d
+    0.00 :   147df0: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147df6: lea    -0xe45ed(%rip),%rsi        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   147dfd: mov    (%rsi,%r9,4),%esi
+    0.00 :   147e01: test   $0x1000000,%esi
+    0.00 :   147e07: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147e0d: mov    0x58(%rsp),%r10d
+    0.00 :   147e12: and    $0xf8,%r10b
+    0.00 :   147e16: movzwl %si,%r11d
+    0.00 :   147e1a: movzbl %r10b,%r10d
+    0.00 :   147e1e: cmp    %r10d,%r11d
+    0.00 :   147e21: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147e27: lea    -0x81(%r9),%r10d
+    0.00 :   147e2e: cmp    $0x4,%r10w
+    0.00 :   147e33: setb   %r10b
+    0.00 :   147e37: or     %r8b,%r10b
+    0.00 :   147e3a: mov    %r10b,0x4b(%rsp)
+    0.00 :   147e3f: add    $0xfffffffb,%r9d
+    0.00 :   147e43: cmp    $0x1c,%r9w
+    0.00 :   147e48: setb   %r8b
+    0.00 :   147e4c: or     %dil,%r8b
+    0.00 :   147e4f: mov    %r8b,0x4a(%rsp)
+    0.00 :   147e54: shr    $0x10,%esi
+    0.00 :   147e57: and    $0x3f,%sil
+    0.00 :   147e5b: mov    %sil,0x4e(%rsp)
+    0.00 :   147e60: cmp    $0x4,%sil
+    0.00 :   147e64: jne    14847f <varcha_x86::write::plain::encode_inst+0x208f>
+    0.00 :   147e6a: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147e6f: mov    %rsi,%rdx
+    0.00 :   147e72: mov    %edx,%eax
+    0.00 :   147e74: shr    $0x2,%eax
+    0.00 :   147e77: mov    %edx,%ecx
+    0.00 :   147e79: shr    $1,%ecx
+    0.00 :   147e7b: or     %edx,%ecx
+    0.00 :   147e7d: not    %ecx
+    0.00 :   147e7f: and    %eax,%ecx
+    0.00 :   147e81: test   $0x1248,%ecx
+    0.00 :   147e87: je     1484a4 <varcha_x86::write::plain::encode_inst+0x20b4>
+    0.00 :   147e8d: mov    0x8(%rdi),%rax
+    0.00 :   147e91: mov    %rax,0x10(%rsp)
+    0.00 :   147e96: mov    $0x6,%eax
+    0.00 :   147e9b: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   147ea0: and    $0x7,%eax
+    0.00 :   147ea3: mov    0x20(%rdi),%rcx
+    0.00 :   147ea7: mov    %rcx,0xa0(%rsp)
+    0.00 :   147eaf: xor    %edx,%edx
+    0.00 :   147eb1: movq   $0x0,0x68(%rsp)
+    0.00 :   147eba: cmp    $0x7,%eax
+    0.00 :   147ebd: ja     1489be <varcha_x86::write::plain::encode_inst+0x25ce>
+    0.00 :   147ec3: mov    $0xc2,%ecx
+    0.00 :   147ec8: bt     %eax,%ecx
+    0.00 :   147ecb: jae    1489be <varcha_x86::write::plain::encode_inst+0x25ce>
+    0.00 :   147ed1: mov    0xa0(%rsp),%rax
+    0.00 :   147ed9: shr    $0x9,%eax
+    0.00 :   147edc: and    $0x1ff,%eax
+    0.00 :   147ee1: mov    %rax,0x70(%rsp)
+    0.00 :   147ee6: xor    %edx,%edx
+    0.00 :   147ee8: movq   $0x0,0x68(%rsp)
+    0.00 :   147ef1: jmp    1489c7 <varcha_x86::write::plain::encode_inst+0x25d7>
+    0.00 :   147ef6: mov    %esi,%ecx
+    0.00 :   147ef8: and    $0x30,%ecx
+    0.00 :   147efb: mov    $0x4,%eax
+    0.00 :   147f00: cmp    $0x10,%ecx
+    0.00 :   147f03: jne    148159 <varcha_x86::write::plain::encode_inst+0x1d69>
+    0.00 :   147f09: test   $0x10000000,%esi
+    0.00 :   147f0f: mov    0x10(%rdi),%rcx
+    0.00 :   147f13: mov    %ecx,%edx
+    0.00 :   147f15: cmove  %rcx,%rdx
+    0.00 :   147f19: mov    %rdx,0x10(%rsp)
+    0.00 :   147f1e: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   147f23: xor    %r14d,%r14d
+    0.00 :   147f26: xor    %eax,%eax
+    0.00 :   147f28: xor    %esi,%esi
+    0.00 :   147f2a: mov    %rbp,%rcx
+    0.00 :   147f2d: shr    $0x30,%rcx
+    0.00 :   147f31: lea    0x0(,%r12,8),%edi
+    0.00 :   147f39: cmp    %cx,%di
+    0.00 :   147f3c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.07 :   147f42: shr    $0x2d,%rbp
+    0.00 :   147f46: mov    %ebp,%ecx
+    0.00 :   147f48: and    $0x3,%cl
+    0.00 :   147f4b: mov    $0x1,%r8b
+    0.05 :   147f4e: shl    %cl,%r8b
+    0.00 :   147f51: mov    %rsi,0x80(%rsp)
+    0.00 :   147f59: mov    %rdx,0x88(%rsp)
+    0.00 :   147f61: mov    %rax,0x90(%rsp)
+    0.00 :   147f69: mov    %r14w,0x98(%rsp)
+    0.00 :   147f72: mov    %bx,0x9a(%rsp)
+    0.00 :   147f7a: mov    %di,0x9c(%rsp)
+    0.01 :   147f82: mov    %r8b,0x9e(%rsp)
+    0.00 :   147f8a: cmpb   $0x10,0x58(%rsp)
+    0.05 :   147f8f: jne    147fc8 <varcha_x86::write::plain::encode_inst+0x1bd8>
+    0.00 :   147f91: movl   $0x0,(%rsp)
+    0.00 :   147f98: lea    0x30(%rsp),%rdi
+    0.00 :   147f9d: lea    0x80(%rsp),%rsi
+    0.00 :   147fa5: mov    $0x10,%edx
+    0.00 :   147faa: mov    0x60(%rsp),%rcx
+    0.00 :   147faf: mov    $0x1,%r8d
+    0.00 :   147fb5: xor    %r9d,%r9d
+    0.00 :   147fb8: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   147fbd: cmp    $0xffffffffffffffff,%rax
+    0.00 :   147fc1: je     148011 <varcha_x86::write::plain::encode_inst+0x1c21>
+    0.00 :   147fc3: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147fc8: mov    %rax,0x40(%rsp)
+    0.00 :   147fcd: test   %rsi,%rsi
+    0.09 :   147fd0: je     1480c1 <varcha_x86::write::plain::encode_inst+0x1cd1>
+    0.00 :   147fd6: test   %cl,%cl
+    0.00 :   147fd8: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147fde: cmpl   $0x40,0x60(%rsp)
+    0.00 :   147fe3: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147fe9: test   %r14w,%r14w
+    0.00 :   147fed: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147ff3: test   %bx,%bx
+    0.00 :   147ff6: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   147ffc: movq   $0x1,0x30(%rsp)
+    0.00 :   148005: mov    %rdx,0x38(%rsp)
+    0.00 :   14800a: movw   $0x405,0x50(%rsp)
+    0.00 :   148011: mov    0x18(%rsp),%rax
+    0.00 :   148016: and    $0x38,%eax
+    0.00 :   148019: cmp    $0x8,%eax
+    0.00 :   14801c: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.18 :   148022: mov    0x18(%rsp),%rsi
+    0.00 :   148027: mov    %esi,%eax
+    0.00 :   148029: shr    $0x2,%eax
+    0.00 :   14802c: mov    %esi,%ecx
+    0.00 :   14802e: shr    $1,%ecx
+    0.00 :   148030: mov    %eax,%edx
+    0.00 :   148032: or     %ecx,%edx
+    0.47 :   148034: not    %edx
+    0.00 :   148036: and    %esi,%edx
+    0.00 :   148038: and    %eax,%ecx
+    0.00 :   14803a: or     %edx,%ecx
+    0.14 :   14803c: mov    0x28(%rsp),%rax
+    0.00 :   148041: mov    0x20(%rax),%rax
+    0.00 :   148045: xor    %edx,%edx
+    0.00 :   148047: test   $0x1,%cl
+    0.33 :   14804a: setne  %dl
+    0.00 :   14804d: lea    (%rdx,%rdx,8),%ecx
+    0.00 :   148050: shr    %cl,%rax
+    0.47 :   148053: mov    %eax,%ecx
+    0.00 :   148055: and    $0x1ff,%ecx
+    0.00 :   14805b: cmp    $0x185,%ecx
+    0.00 :   148061: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148067: and    $0x1ff,%eax
+    0.00 :   14806c: lea    -0xe4863(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.32 :   148073: mov    (%rdx,%rax,4),%eax
+    0.00 :   148076: test   $0x1000000,%eax
+    0.00 :   14807b: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148081: movzwl %ax,%edx
+    0.00 :   148084: shl    $0x3,%r12d
+    0.51 :   148088: cmp    %r12d,%edx
+    0.00 :   14808b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148091: movzwl %cx,%ecx
+    0.00 :   148094: lea    -0x81(%rcx),%edx
+    0.00 :   14809a: cmp    $0x4,%dx
+    0.59 :   14809e: setb   %dl
+    0.00 :   1480a1: or     %dl,0x4b(%rsp)
+    0.00 :   1480a5: add    $0xfffffffb,%ecx
+    0.90 :   1480a8: cmp    $0x1c,%cx
+    0.00 :   1480ac: setb   %cl
+    0.00 :   1480af: or     %cl,0x4a(%rsp)
+    0.28 :   1480b3: shr    $0x10,%eax
+    0.00 :   1480b6: and    $0x3f,%al
+    0.00 :   1480b8: mov    %al,0x4c(%rsp)
+    1.19 :   1480bc: jmp    148660 <varcha_x86::write::plain::encode_inst+0x2270>
+    0.00 :   1480c1: mov    %rbp,%r15
+    0.00 :   1480c4: test   %r14w,%r14w
+    0.00 :   1480c8: je     14867e <varcha_x86::write::plain::encode_inst+0x228e>
+    0.00 :   1480ce: movzwl %r14w,%esi
+    0.04 :   1480d2: cmp    $0x185,%esi
+    0.00 :   1480d8: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1480de: lea    -0xe48d5(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1480e5: mov    (%rdx,%rsi,4),%edx
+    0.00 :   1480e8: test   $0x1000000,%edx
+    0.00 :   1480ee: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.04 :   1480f4: mov    0x58(%rsp),%edi
+    0.00 :   1480f8: and    $0xf8,%dil
+    0.00 :   1480fc: movzwl %dx,%r8d
+    0.00 :   148100: movzbl %dil,%edi
+    0.00 :   148104: cmp    %edi,%r8d
+    0.00 :   148107: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14810d: lea    -0x81(%rsi),%edi
+    0.00 :   148113: cmp    $0x4,%di
+    0.00 :   148117: setb   0x4b(%rsp)
+    0.00 :   14811c: setb   %r8b
+    0.00 :   148120: add    $0xfffffffb,%esi
+    0.00 :   148123: cmp    $0x1c,%si
+    0.00 :   148127: setb   %dil
+    0.00 :   14812b: setb   0x4a(%rsp)
+    0.00 :   148130: shr    $0x10,%edx
+    0.00 :   148133: mov    %edx,%esi
+    0.00 :   148135: and    $0x3f,%sil
+    0.00 :   148139: mov    %sil,0x4d(%rsp)
+    0.00 :   14813e: and    $0x7,%dl
+    0.04 :   148141: jmp    148685 <varcha_x86::write::plain::encode_inst+0x2295>
+    0.00 :   148146: mov    %esi,%ecx
+    0.00 :   148148: and    $0x30,%ecx
+    0.00 :   14814b: mov    $0x5,%eax
+    0.00 :   148150: cmp    $0x10,%ecx
+    0.00 :   148153: je     147f09 <varcha_x86::write::plain::encode_inst+0x1b19>
+    0.00 :   148159: movq   $0x0,0x10(%rsp)
+    0.00 :   148162: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   148167: xor    %eax,%eax
+    0.00 :   148169: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   14816e: mov    %rdi,%r13
+    0.00 :   148171: mov    0x20(%rdi),%rdx
+    0.00 :   148175: mov    %rdx,%rsi
+    0.00 :   148178: shr    $0x1b,%rsi
+    0.03 :   14817c: and    $0x1ff,%esi
+    0.00 :   148182: mov    %r14,%r15
+    0.00 :   148185: mov    %r15d,%eax
+    0.00 :   148188: shr    $0x2,%eax
+    0.00 :   14818b: mov    %r15d,%ecx
+    0.00 :   14818e: not    %ecx
+    0.28 :   148190: shr    $1,%ecx
+    0.00 :   148192: and    %r15d,%eax
+    0.00 :   148195: and    %ecx,%eax
+    0.00 :   148197: and    $0x1248,%eax
+    0.05 :   14819c: mov    %rdx,0xa0(%rsp)
+    0.00 :   1481a4: shr    $0x24,%rdx
+    0.00 :   1481a8: and    $0x1ff,%edx
+    0.00 :   1481ae: test   %eax,%eax
+    0.34 :   1481b0: cmove  %eax,%esi
+    0.00 :   1481b3: mov    %rsi,0x70(%rsp)
+    0.00 :   1481b8: cmove  %eax,%edx
+    0.00 :   1481bb: mov    %rdx,0x68(%rsp)
+    0.03 :   1481c0: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   1481c5: mov    0x8(%r13),%rdx
+    0.00 :   1481c9: shr    $0x1b,%r15d
+    0.00 :   1481cd: and    $0x1,%r15d
+    0.00 :   1481d1: jmp    1489cc <varcha_x86::write::plain::encode_inst+0x25dc>
+    0.00 :   1481d6: mov    $0x3,%eax
+    0.00 :   1481db: jmp    148229 <varcha_x86::write::plain::encode_inst+0x1e39>
+    0.00 :   1481dd: mov    0x8(%rdi),%rax
+    0.00 :   1481e1: mov    %rax,0x10(%rsp)
+    0.00 :   1481e6: mov    %esi,%eax
+    0.00 :   1481e8: shr    $0x1b,%eax
+    0.00 :   1481eb: and    $0x1,%eax
+    0.00 :   1481ee: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   1481f3: mov    0x10(%rsp),%rax
+    0.00 :   1481f8: mov    %eax,%eax
+    0.00 :   1481fa: mov    %rax,0x10(%rsp)
+    0.00 :   1481ff: mov    0x10(%rsp),%rcx
+    0.00 :   148204: movsbq %cl,%rax
+    0.00 :   148208: cmp    %rcx,%rax
+    0.00 :   14820b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148211: mov    $0x1,%r12b
+    0.00 :   148214: mov    $0x3,%r13d
+    0.00 :   14821a: xor    %ebp,%ebp
+    0.00 :   14821c: mov    %rdx,%r11
+    0.00 :   14821f: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   148224: mov    $0x9,%eax
+    0.00 :   148229: movq   $0x0,0x10(%rsp)
+    0.00 :   148232: cmp    $0x7,%ecx
+    0.00 :   148235: ja     1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   14823b: mov    $0xc2,%edx
+    0.00 :   148240: bt     %ecx,%edx
+    0.00 :   148243: jae    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   148249: mov    0x20(%rdi),%ecx
+    0.00 :   14824c: shr    $0x9,%ecx
+    0.00 :   14824f: and    $0x1ff,%ecx
+    0.00 :   148255: mov    %rcx,0x10(%rsp)
+    0.00 :   14825a: jmp    1484b2 <varcha_x86::write::plain::encode_inst+0x20c2>
+    0.00 :   14825f: xor    %r14d,%r14d
+    0.00 :   148262: xor    %eax,%eax
+    0.00 :   148264: xor    %esi,%esi
+    0.00 :   148266: mov    %rbp,%rcx
+    0.00 :   148269: shr    $0x30,%rcx
+    0.00 :   14826d: shl    $0x3,%r12d
+    0.00 :   148271: cmp    %cx,%r12w
+    0.00 :   148275: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14827b: shr    $0x2d,%rbp
+    0.00 :   14827f: mov    %ebp,%ecx
+    0.00 :   148281: and    $0x3,%cl
+    0.00 :   148284: mov    $0x1,%dil
+    0.00 :   148287: shl    %cl,%dil
+    0.00 :   14828a: mov    %rsi,0x80(%rsp)
+    0.00 :   148292: mov    %rdx,0x88(%rsp)
+    0.00 :   14829a: mov    %rax,0x90(%rsp)
+    0.00 :   1482a2: mov    %r14w,0x98(%rsp)
+    0.00 :   1482ab: mov    %bx,0x9a(%rsp)
+    0.00 :   1482b3: mov    %r12w,0x9c(%rsp)
+    0.00 :   1482bc: mov    %dil,0x9e(%rsp)
+    0.00 :   1482c4: cmpb   $0x10,0x58(%rsp)
+    0.00 :   1482c9: jne    14830e <varcha_x86::write::plain::encode_inst+0x1f1e>
+    0.00 :   1482cb: movl   $0x0,(%rsp)
+    0.00 :   1482d2: lea    0x30(%rsp),%rdi
+    0.00 :   1482d7: lea    0x80(%rsp),%rsi
+    0.00 :   1482df: xor    %ebp,%ebp
+    0.00 :   1482e1: mov    $0x10,%edx
+    0.00 :   1482e6: mov    0x60(%rsp),%rcx
+    0.00 :   1482eb: mov    $0x1,%r8d
+    0.00 :   1482f1: xor    %r9d,%r9d
+    0.00 :   1482f4: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   1482f9: cmp    $0xffffffffffffffff,%rax
+    0.00 :   1482fd: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148303: mov    $0x3,%r13d
+    0.00 :   148309: jmp    148668 <varcha_x86::write::plain::encode_inst+0x2278>
+    0.00 :   14830e: mov    %rax,0x40(%rsp)
+    0.00 :   148313: test   %rsi,%rsi
+    0.00 :   148316: je     14835e <varcha_x86::write::plain::encode_inst+0x1f6e>
+    0.00 :   148318: test   %cl,%cl
+    0.00 :   14831a: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148320: cmpl   $0x40,0x60(%rsp)
+    0.00 :   148325: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14832b: test   %r14w,%r14w
+    0.00 :   14832f: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148335: test   %bx,%bx
+    0.00 :   148338: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14833e: movq   $0x1,0x30(%rsp)
+    0.00 :   148347: mov    %rdx,0x38(%rsp)
+    0.00 :   14834c: movw   $0x405,0x50(%rsp)
+    0.00 :   148353: mov    $0x3,%r13d
+    0.02 :   148359: jmp    148666 <varcha_x86::write::plain::encode_inst+0x2276>
+    0.00 :   14835e: mov    %rbp,%r15
+    0.00 :   148361: test   %r14w,%r14w
+    0.00 :   148365: je     148718 <varcha_x86::write::plain::encode_inst+0x2328>
+    0.00 :   14836b: movzwl %r14w,%esi
+    0.00 :   14836f: cmp    $0x185,%esi
+    0.00 :   148375: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14837b: lea    -0xe4b72(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   148382: mov    (%rdx,%rsi,4),%edx
+    0.00 :   148385: test   $0x1000000,%edx
+    0.00 :   14838b: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148391: mov    0x58(%rsp),%edi
+    0.00 :   148395: and    $0xf8,%dil
+    0.00 :   148399: movzwl %dx,%r8d
+    0.00 :   14839d: movzbl %dil,%edi
+    0.00 :   1483a1: cmp    %edi,%r8d
+    0.00 :   1483a4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1483aa: lea    -0x81(%rsi),%edi
+    0.00 :   1483b0: cmp    $0x4,%di
+    0.00 :   1483b4: setb   0x4b(%rsp)
+    0.00 :   1483b9: setb   %r8b
+    0.00 :   1483bd: add    $0xfffffffb,%esi
+    0.00 :   1483c0: cmp    $0x1c,%si
+    0.00 :   1483c4: setb   %dil
+    0.00 :   1483c8: setb   0x4a(%rsp)
+    0.00 :   1483cd: shr    $0x10,%edx
+    0.00 :   1483d0: mov    %edx,%esi
+    0.00 :   1483d2: and    $0x3f,%sil
+    0.00 :   1483d6: mov    %sil,0x4d(%rsp)
+    0.00 :   1483db: and    $0x7,%dl
+    0.00 :   1483de: jmp    14871f <varcha_x86::write::plain::encode_inst+0x232f>
+    0.00 :   1483e3: xor    %edx,%edx
+    0.00 :   1483e5: xor    %edi,%edi
+    0.00 :   1483e7: xor    %r8d,%r8d
+    0.00 :   1483ea: test   %bx,%bx
+    0.00 :   1483ed: je     1487b2 <varcha_x86::write::plain::encode_inst+0x23c2>
+    0.00 :   1483f3: movzwl %bx,%r9d
+    0.00 :   1483f7: cmp    $0x185,%r9d
+    0.00 :   1483fe: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148404: lea    -0xe4bfb(%rip),%rsi        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   14840b: mov    (%rsi,%r9,4),%esi
+    0.00 :   14840f: test   $0x1000000,%esi
+    0.00 :   148415: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14841b: mov    0x58(%rsp),%r10d
+    0.00 :   148420: and    $0xf8,%r10b
+    0.00 :   148424: movzwl %si,%r11d
+    0.00 :   148428: movzbl %r10b,%r10d
+    0.00 :   14842c: cmp    %r10d,%r11d
+    0.00 :   14842f: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148435: lea    -0x81(%r9),%r10d
+    0.00 :   14843c: cmp    $0x4,%r10w
+    0.00 :   148441: setb   %r10b
+    0.00 :   148445: or     %r8b,%r10b
+    0.00 :   148448: mov    %r10b,0x4b(%rsp)
+    0.00 :   14844d: add    $0xfffffffb,%r9d
+    0.00 :   148451: cmp    $0x1c,%r9w
+    0.00 :   148456: setb   %r8b
+    0.00 :   14845a: or     %dil,%r8b
+    0.00 :   14845d: mov    %r8b,0x4a(%rsp)
+    0.00 :   148462: shr    $0x10,%esi
+    0.00 :   148465: and    $0x3f,%sil
+    0.00 :   148469: mov    %sil,0x4e(%rsp)
+    0.00 :   14846e: cmp    $0x4,%sil
+    0.00 :   148472: jne    1487b4 <varcha_x86::write::plain::encode_inst+0x23c4>
+    0.00 :   148478: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14847d: xor    %esi,%esi
+    0.00 :   14847f: test   %r14w,%r14w
+    0.00 :   148483: je     148b94 <varcha_x86::write::plain::encode_inst+0x27a4>
+    0.00 :   148489: test   %rax,%rax
+    0.00 :   14848c: jne    148bff <varcha_x86::write::plain::encode_inst+0x280f>
+    0.00 :   148492: cmp    $0x5,%dl
+    0.00 :   148495: je     148bff <varcha_x86::write::plain::encode_inst+0x280f>
+    0.00 :   14849b: xor    %eax,%eax
+    0.00 :   14849d: xor    %edi,%edi
+    0.00 :   14849f: jmp    149156 <varcha_x86::write::plain::encode_inst+0x2d66>
+    0.00 :   1484a4: movq   $0x0,0x10(%rsp)
+    0.00 :   1484ad: mov    $0x6,%eax
+    0.00 :   1484b2: sub    $0x2,%rax
+    0.00 :   1484b6: mov    $0x5,%ecx
+    0.00 :   1484bb: cmovae %rax,%rcx
+    0.00 :   1484bf: cmp    $0x8,%r12d
+    0.00 :   1484c3: jne    1484f0 <varcha_x86::write::plain::encode_inst+0x2100>
+    0.00 :   1484c5: cmp    $0x3,%rcx
+    0.00 :   1484c9: je     148553 <varcha_x86::write::plain::encode_inst+0x2163>
+    0.00 :   1484cf: cmp    $0x2,%rcx
+    0.00 :   1484d3: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1484d9: mov    $0xffffffff,%eax
+    0.00 :   1484de: add    $0xffffffff80000001,%rax
+    0.00 :   1484e4: cmp    %rax,0x10(%rsp)
+    0.00 :   1484e9: jb     148564 <varcha_x86::write::plain::encode_inst+0x2174>
+    0.00 :   1484eb: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1484f0: cmp    $0x2,%rcx
+    0.00 :   1484f4: je     148535 <varcha_x86::write::plain::encode_inst+0x2145>
+    0.00 :   1484f6: cmp    $0x3,%rcx
+    0.00 :   1484fa: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148500: mov    %r12d,%ecx
+    0.00 :   148503: neg    %cl
+    0.00 :   148505: shl    $0x3,%cl
+    0.00 :   148508: mov    0x10(%rsp),%rdx
+    0.00 :   14850d: mov    %rdx,%rax
+    0.00 :   148510: shl    %cl,%rax
+    0.00 :   148513: sar    %cl,%rax
+    0.00 :   148516: cmp    %rdx,%rax
+    0.00 :   148519: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14851f: and    $0x38,%cl
+    0.00 :   148522: movzbl %cl,%ecx
+    0.00 :   148525: mov    0x10(%rsp),%rax
+    0.00 :   14852a: shl    %cl,%rax
+    0.00 :   14852d: shr    %cl,%rax
+    0.00 :   148530: mov    %rax,0x10(%rsp)
+    0.00 :   148535: mov    $0x6,%r13d
+    0.00 :   14853b: cmpl   $0x20000,0x7c(%rsp)
+    0.00 :   148543: jb     147a8b <varcha_x86::write::plain::encode_inst+0x169b>
+    0.00 :   148549: xor    %ebp,%ebp
+    0.00 :   14854b: mov    %rsi,%r11
+    0.00 :   14854e: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   148553: mov    0x10(%rsp),%rcx
+    0.00 :   148558: movslq %ecx,%rax
+    0.00 :   14855b: cmp    %rcx,%rax
+    0.00 :   14855e: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148564: mov    $0x4,%r12b
+    0.00 :   148567: mov    $0x6,%r13d
+    0.00 :   14856d: jmp    147ac3 <varcha_x86::write::plain::encode_inst+0x16d3>
+    0.00 :   148572: mov    0x20(%r15),%rcx
+    0.00 :   148576: mov    %rcx,0xa0(%rsp)
+    0.00 :   14857e: xor    %edx,%edx
+    0.00 :   148580: movq   $0x0,0x68(%rsp)
+    0.00 :   148589: cmp    $0x7,%eax
+    0.00 :   14858c: ja     148d51 <varcha_x86::write::plain::encode_inst+0x2961>
+    0.00 :   148592: mov    $0xc2,%ecx
+    0.00 :   148597: bt     %eax,%ecx
+    0.00 :   14859a: jae    148d51 <varcha_x86::write::plain::encode_inst+0x2961>
+    0.00 :   1485a0: mov    0xa0(%rsp),%rax
+    0.00 :   1485a8: shr    $0x9,%eax
+    0.00 :   1485ab: and    $0x1ff,%eax
+    0.00 :   1485b0: mov    %rax,0x70(%rsp)
+    0.00 :   1485b5: xor    %edx,%edx
+    0.00 :   1485b7: movq   $0x0,0x68(%rsp)
+    0.00 :   1485c0: jmp    148d5a <varcha_x86::write::plain::encode_inst+0x296a>
+    0.00 :   1485c5: mov    0x20(%r15),%rdx
+    0.00 :   1485c9: mov    %r15,%rdi
+    0.00 :   1485cc: mov    %r15,0x28(%rsp)
+    0.00 :   1485d1: mov    %rdx,%rsi
+    0.00 :   1485d4: shr    $0x1b,%rsi
+    0.00 :   1485d8: and    $0x1ff,%esi
+    0.00 :   1485de: mov    %r14,%r8
+    0.00 :   1485e1: mov    %r14,0x18(%rsp)
+    0.00 :   1485e6: mov    %r8d,%eax
+    0.00 :   1485e9: shr    $0x2,%eax
+    0.00 :   1485ec: mov    %r8d,%ecx
+    0.00 :   1485ef: not    %ecx
+    0.00 :   1485f1: shr    $1,%ecx
+    0.00 :   1485f3: and    %r8d,%eax
+    0.00 :   1485f6: and    %ecx,%eax
+    0.00 :   1485f8: and    $0x1248,%eax
+    0.00 :   1485fd: mov    %rdx,0xa0(%rsp)
+    0.00 :   148605: shr    $0x24,%rdx
+    0.00 :   148609: and    $0x1ff,%edx
+    0.00 :   14860f: test   %eax,%eax
+    0.00 :   148611: cmove  %eax,%esi
+    0.00 :   148614: mov    %rsi,0x70(%rsp)
+    0.00 :   148619: cmove  %eax,%edx
+    0.00 :   14861c: mov    %rdx,0x68(%rsp)
+    0.00 :   148621: call   10d1e0 <<varcha_x86::inst::Inst>::memory_displacement>
+    0.00 :   148626: mov    0x28(%rsp),%rcx
+    0.00 :   14862b: mov    0x8(%rcx),%rdx
+    0.00 :   14862f: mov    0x18(%rsp),%rsi
+    0.00 :   148634: shr    $0x1b,%esi
+    0.00 :   148637: and    $0x1,%esi
+    0.00 :   14863a: jmp    148d5e <varcha_x86::write::plain::encode_inst+0x296e>
+    0.00 :   14863f: testl  $0x10000000,0x18(%rsp)
+    0.00 :   148647: mov    0x28(%rsp),%rax
+    0.00 :   14864c: mov    0x10(%rax),%rcx
+    0.00 :   148650: mov    %ecx,%eax
+    0.00 :   148652: cmove  %rcx,%rax
+    0.00 :   148656: cmp    $0x1,%rax
+    0.00 :   14865a: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148660: mov    $0x6,%r13d
+    0.00 :   148666: xor    %ebp,%ebp
+    0.00 :   148668: movq   $0x0,0x10(%rsp)
+    0.71 :   148671: xor    %r12d,%r12d
+    0.36 :   148674: mov    0x18(%rsp),%r11
+    0.57 :   148679: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   14867e: xor    %edx,%edx
+    0.00 :   148680: xor    %edi,%edi
+    0.00 :   148682: xor    %r8d,%r8d
+    0.00 :   148685: test   %bx,%bx
+    0.00 :   148688: je     148c16 <varcha_x86::write::plain::encode_inst+0x2826>
+    0.00 :   14868e: movzwl %bx,%r9d
+    0.00 :   148692: cmp    $0x185,%r9d
+    0.00 :   148699: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.01 :   14869f: lea    -0xe4e96(%rip),%rsi        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1486a6: mov    (%rsi,%r9,4),%esi
+    0.00 :   1486aa: test   $0x1000000,%esi
+    0.00 :   1486b0: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1486b6: mov    0x58(%rsp),%r10d
+    0.01 :   1486bb: and    $0xf8,%r10b
+    0.00 :   1486bf: movzwl %si,%r11d
+    0.00 :   1486c3: movzbl %r10b,%r10d
+    0.00 :   1486c7: cmp    %r10d,%r11d
+    0.00 :   1486ca: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.04 :   1486d0: lea    -0x81(%r9),%r10d
+    0.00 :   1486d7: cmp    $0x4,%r10w
+    0.00 :   1486dc: setb   %r10b
+    0.00 :   1486e0: or     %r8b,%r10b
+    0.00 :   1486e3: mov    %r10b,0x4b(%rsp)
+    0.00 :   1486e8: add    $0xfffffffb,%r9d
+    0.00 :   1486ec: cmp    $0x1c,%r9w
+    0.00 :   1486f1: setb   %r8b
+    0.01 :   1486f5: or     %dil,%r8b
+    0.00 :   1486f8: mov    %r8b,0x4a(%rsp)
+    0.00 :   1486fd: shr    $0x10,%esi
+    0.00 :   148700: and    $0x3f,%sil
+    0.01 :   148704: mov    %sil,0x4e(%rsp)
+    0.00 :   148709: cmp    $0x4,%sil
+    0.05 :   14870d: jne    148c18 <varcha_x86::write::plain::encode_inst+0x2828>
+    0.00 :   148713: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148718: xor    %edx,%edx
+    0.00 :   14871a: xor    %edi,%edi
+    0.00 :   14871c: xor    %r8d,%r8d
+    0.00 :   14871f: test   %bx,%bx
+    0.00 :   148722: je     148c3d <varcha_x86::write::plain::encode_inst+0x284d>
+    0.00 :   148728: movzwl %bx,%r9d
+    0.00 :   14872c: cmp    $0x185,%r9d
+    0.00 :   148733: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148739: lea    -0xe4f30(%rip),%rsi        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   148740: mov    (%rsi,%r9,4),%esi
+    0.00 :   148744: test   $0x1000000,%esi
+    0.00 :   14874a: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148750: mov    0x58(%rsp),%r10d
+    0.00 :   148755: and    $0xf8,%r10b
+    0.00 :   148759: movzwl %si,%r11d
+    0.00 :   14875d: movzbl %r10b,%r10d
+    0.00 :   148761: cmp    %r10d,%r11d
+    0.00 :   148764: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14876a: lea    -0x81(%r9),%r10d
+    0.00 :   148771: cmp    $0x4,%r10w
+    0.00 :   148776: setb   %r10b
+    0.00 :   14877a: or     %r8b,%r10b
+    0.00 :   14877d: mov    %r10b,0x4b(%rsp)
+    0.00 :   148782: add    $0xfffffffb,%r9d
+    0.00 :   148786: cmp    $0x1c,%r9w
+    0.00 :   14878b: setb   %r8b
+    0.00 :   14878f: or     %dil,%r8b
+    0.00 :   148792: mov    %r8b,0x4a(%rsp)
+    0.00 :   148797: shr    $0x10,%esi
+    0.00 :   14879a: and    $0x3f,%sil
+    0.00 :   14879e: mov    %sil,0x4e(%rsp)
+    0.00 :   1487a3: cmp    $0x4,%sil
+    0.00 :   1487a7: jne    148c3f <varcha_x86::write::plain::encode_inst+0x284f>
+    0.00 :   1487ad: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1487b2: xor    %esi,%esi
+    0.00 :   1487b4: test   %r14w,%r14w
+    0.00 :   1487b8: je     148c64 <varcha_x86::write::plain::encode_inst+0x2874>
+    0.00 :   1487be: test   %rax,%rax
+    0.00 :   1487c1: jne    148faa <varcha_x86::write::plain::encode_inst+0x2bba>
+    0.00 :   1487c7: cmp    $0x5,%dl
+    0.00 :   1487ca: je     148faa <varcha_x86::write::plain::encode_inst+0x2bba>
+    0.00 :   1487d0: xor    %eax,%eax
+    0.00 :   1487d2: xor    %edi,%edi
+    0.00 :   1487d4: jmp    1492c1 <varcha_x86::write::plain::encode_inst+0x2ed1>
+    0.00 :   1487d9: mov    0x18(%rsp),%rdx
+    0.00 :   1487de: mov    %edx,%eax
+    0.00 :   1487e0: shr    $0x2,%eax
+    0.00 :   1487e3: mov    %edx,%ecx
+    0.00 :   1487e5: shr    $1,%ecx
+    0.00 :   1487e7: or     %edx,%ecx
+    0.00 :   1487e9: not    %ecx
+    0.00 :   1487eb: and    %eax,%ecx
+    0.00 :   1487ed: test   $0x1249,%ecx
+    0.00 :   1487f3: je     148ccc <varcha_x86::write::plain::encode_inst+0x28dc>
+    0.00 :   1487f9: mov    0x28(%rsp),%rax
+    0.00 :   1487fe: mov    0x8(%rax),%rax
+    0.00 :   148802: mov    %rax,0x10(%rsp)
+    0.00 :   148807: mov    $0x6,%eax
+    0.00 :   14880c: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148811: mov    0x18(%rsp),%rax
+    0.00 :   148816: mov    %eax,%ecx
+    0.00 :   148818: and    $0x30,%ecx
+    0.00 :   14881b: mov    $0x4,%eax
+    0.00 :   148820: cmp    $0x10,%ecx
+    0.00 :   148823: jne    1488c2 <varcha_x86::write::plain::encode_inst+0x24d2>
+    0.00 :   148829: mov    0x18(%rsp),%rdx
+    0.00 :   14882e: mov    %edx,%ecx
+    0.00 :   148830: shr    $1,%ecx
+    0.00 :   148832: not    %edx
+    0.00 :   148834: shr    $0x2,%edx
+    0.00 :   148837: and    %ecx,%edx
+    0.00 :   148839: test   $0x1,%dl
+    0.00 :   14883c: je     148fc1 <varcha_x86::write::plain::encode_inst+0x2bd1>
+    0.00 :   148842: mov    0x28(%rsp),%rcx
+    0.00 :   148847: mov    0x14(%rcx),%ecx
+    0.00 :   14884a: mov    %rcx,0x10(%rsp)
+    0.00 :   14884f: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148854: mov    0x18(%rsp),%rax
+    0.00 :   148859: and    $0x30,%eax
+    0.00 :   14885c: cmp    $0x10,%eax
+    0.00 :   14885f: jne    14888c <varcha_x86::write::plain::encode_inst+0x249c>
+    0.21 :   148861: mov    0x18(%rsp),%rcx
+    0.00 :   148866: mov    %ecx,%eax
+    0.00 :   148868: shr    $1,%eax
+    0.00 :   14886a: not    %ecx
+    0.00 :   14886c: shr    $0x2,%ecx
+    0.01 :   14886f: and    %eax,%ecx
+    0.00 :   148871: test   $0x1,%cl
+    0.25 :   148874: je     149319 <varcha_x86::write::plain::encode_inst+0x2f29>
+    0.00 :   14887a: mov    0x28(%rsp),%rax
+    0.00 :   14887f: mov    0x14(%rax),%eax
+    0.00 :   148882: mov    %rax,0x10(%rsp)
+    0.00 :   148887: jmp    149335 <varcha_x86::write::plain::encode_inst+0x2f45>
+    0.00 :   14888c: mov    $0x1,%r12b
+    0.00 :   14888f: mov    $0x6,%r13d
+    0.00 :   148895: xor    %ebp,%ebp
+    0.00 :   148897: movq   $0x0,0x10(%rsp)
+    0.00 :   1488a0: mov    0x18(%rsp),%r11
+    0.00 :   1488a5: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   1488aa: mov    0x18(%rsp),%rax
+    0.00 :   1488af: mov    %eax,%ecx
+    0.00 :   1488b1: and    $0x30,%ecx
+    0.00 :   1488b4: mov    $0x5,%eax
+    0.00 :   1488b9: cmp    $0x10,%ecx
+    0.00 :   1488bc: je     148829 <varcha_x86::write::plain::encode_inst+0x2439>
+    0.00 :   1488c2: movq   $0x0,0x10(%rsp)
+    0.00 :   1488cb: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   1488d0: xor    %eax,%eax
+    0.00 :   1488d2: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   1488d7: mov    $0x3,%eax
+    0.00 :   1488dc: jmp    148901 <varcha_x86::write::plain::encode_inst+0x2511>
+    0.00 :   1488de: mov    0x28(%rsp),%rax
+    0.00 :   1488e3: mov    0x8(%rax),%rax
+    0.00 :   1488e7: mov    %rax,0x10(%rsp)
+    0.00 :   1488ec: mov    0x18(%rsp),%rax
+    0.00 :   1488f1: shr    $0x1b,%eax
+    0.00 :   1488f4: and    $0x1,%eax
+    0.00 :   1488f7: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   1488fc: mov    $0x9,%eax
+    0.00 :   148901: movq   $0x0,0x10(%rsp)
+    0.00 :   14890a: cmp    $0x7,%ecx
+    0.00 :   14890d: ja     148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148913: mov    $0xc2,%edx
+    0.00 :   148918: bt     %ecx,%edx
+    0.00 :   14891b: jae    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148921: mov    0x18(%rsp),%rdi
+    0.00 :   148926: mov    %edi,%ecx
+    0.00 :   148928: shr    $0x2,%ecx
+    0.00 :   14892b: mov    %edi,%edx
+    0.00 :   14892d: shr    $1,%edx
+    0.00 :   14892f: mov    %ecx,%esi
+    0.00 :   148931: or     %edx,%esi
+    0.00 :   148933: not    %esi
+    0.00 :   148935: and    %edi,%esi
+    0.00 :   148937: and    %ecx,%edx
+    0.00 :   148939: or     %esi,%edx
+    0.00 :   14893b: mov    0x28(%rsp),%rcx
+    0.00 :   148940: mov    0x20(%rcx),%rsi
+    0.00 :   148944: xor    %ecx,%ecx
+    0.00 :   148946: test   $0x1,%dl
+    0.00 :   148949: setne  %cl
+    0.00 :   14894c: lea    (%rcx,%rcx,8),%ecx
+    0.00 :   14894f: shr    %cl,%rsi
+    0.00 :   148952: and    $0x1ff,%esi
+    0.00 :   148958: mov    %rsi,0x10(%rsp)
+    0.00 :   14895d: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148962: mov    0x18(%rsp),%rax
+    0.00 :   148967: and    $0x30,%eax
+    0.00 :   14896a: cmp    $0x10,%eax
+    0.00 :   14896d: jne    148cdf <varcha_x86::write::plain::encode_inst+0x28ef>
+    0.00 :   148973: mov    0x18(%rsp),%rcx
+    0.00 :   148978: mov    %ecx,%eax
+    0.00 :   14897a: shr    $1,%eax
+    0.00 :   14897c: not    %ecx
+    0.00 :   14897e: shr    $0x2,%ecx
+    0.00 :   148981: and    %eax,%ecx
+    0.00 :   148983: test   $0x1,%cl
+    0.00 :   148986: je     149375 <varcha_x86::write::plain::encode_inst+0x2f85>
+    0.00 :   14898c: mov    0x28(%rsp),%rax
+    0.00 :   148991: mov    0x14(%rax),%eax
+    0.00 :   148994: jmp    14938c <varcha_x86::write::plain::encode_inst+0x2f9c>
+    0.00 :   148999: mov    %r8d,%eax
+    0.00 :   14899c: and    $0x30,%eax
+    0.00 :   14899f: cmp    $0x10,%eax
+    0.00 :   1489a2: jne    148cf1 <varcha_x86::write::plain::encode_inst+0x2901>
+    0.00 :   1489a8: test   $0x10000000,%r8d
+    0.00 :   1489af: mov    0x10(%rdi),%rax
+    0.00 :   1489b3: mov    %eax,%esi
+    0.00 :   1489b5: cmove  %rax,%rsi
+    0.00 :   1489b9: jmp    148cf3 <varcha_x86::write::plain::encode_inst+0x2903>
+    0.00 :   1489be: movq   $0x0,0x70(%rsp)
+    0.00 :   1489c7: xor    %eax,%eax
+    0.00 :   1489c9: xor    %r15d,%r15d
+    0.00 :   1489cc: mov    0xa0(%rsp),%rdi
+    0.00 :   1489d4: shr    $0x30,%rdi
+    0.00 :   1489d8: movzbl %r12b,%ecx
+    0.41 :   1489dc: shl    $0x3,%ecx
+    0.00 :   1489df: cmp    %di,%cx
+    0.00 :   1489e2: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1489e8: mov    0xa0(%rsp),%rcx
+    0.00 :   1489f0: shr    $0x2d,%rcx
+    0.30 :   1489f4: mov    %rcx,%r10
+    0.00 :   1489f7: and    $0x3,%cl
+    0.00 :   1489fa: mov    $0x1,%r8b
+    0.01 :   1489fd: shl    %cl,%r8b
+    0.00 :   148a00: mov    %r15,0x80(%rsp)
+    0.00 :   148a08: mov    %rdx,0x88(%rsp)
+    0.00 :   148a10: mov    %rax,0x90(%rsp)
+    0.07 :   148a18: mov    0x70(%rsp),%r9
+    0.00 :   148a1d: mov    %r9w,0x98(%rsp)
+    0.00 :   148a26: mov    0x68(%rsp),%r9
+    0.00 :   148a2b: mov    %r9w,0x9a(%rsp)
+    0.23 :   148a34: mov    %di,0x9c(%rsp)
+    0.00 :   148a3c: mov    %r8b,0x9e(%rsp)
+    0.00 :   148a44: cmpb   $0x10,0x58(%rsp)
+    0.01 :   148a49: jne    148a8b <varcha_x86::write::plain::encode_inst+0x269b>
+    0.00 :   148a4b: movl   $0x0,(%rsp)
+    0.00 :   148a52: lea    0x30(%rsp),%rdi
+    0.00 :   148a57: lea    0x80(%rsp),%rsi
+    0.00 :   148a5f: xor    %ebp,%ebp
+    0.00 :   148a61: mov    $0x10,%edx
+    0.00 :   148a66: mov    0x60(%rsp),%rcx
+    0.00 :   148a6b: mov    $0x1,%r8d
+    0.00 :   148a71: xor    %r9d,%r9d
+    0.00 :   148a74: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   148a79: cmp    $0xffffffffffffffff,%rax
+    0.00 :   148a7d: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148a83: mov    $0x6,%r13d
+    0.00 :   148a89: jmp    148add <varcha_x86::write::plain::encode_inst+0x26ed>
+    0.00 :   148a8b: mov    %rax,0x40(%rsp)
+    0.00 :   148a90: test   %r15,%r15
+    0.24 :   148a93: je     148af1 <varcha_x86::write::plain::encode_inst+0x2701>
+    0.00 :   148a95: test   %cl,%cl
+    0.00 :   148a97: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148a9d: cmpl   $0x40,0x60(%rsp)
+    0.00 :   148aa2: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148aa8: cmpw   $0x0,0x70(%rsp)
+    0.00 :   148aae: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148ab4: cmpw   $0x0,0x68(%rsp)
+    0.00 :   148aba: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148ac0: movq   $0x1,0x30(%rsp)
+    0.00 :   148ac9: mov    %rdx,0x38(%rsp)
+    0.00 :   148ace: movw   $0x405,0x50(%rsp)
+    0.00 :   148ad5: mov    $0x6,%r13d
+    0.00 :   148adb: xor    %ebp,%ebp
+    0.00 :   148add: movq   $0x0,0x10(%rsp)
+    0.08 :   148ae6: xor    %r12d,%r12d
+    0.00 :   148ae9: mov    %r14,%r11
+    0.10 :   148aec: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   148af1: cmpw   $0x0,0x70(%rsp)
+    0.00 :   148af7: je     1490b2 <varcha_x86::write::plain::encode_inst+0x2cc2>
+    0.00 :   148afd: movzwl 0x70(%rsp),%esi
+    0.24 :   148b02: cmp    $0x185,%esi
+    0.00 :   148b08: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148b0e: mov    0x0(%rbp,%rsi,4),%edx
+    0.00 :   148b12: test   $0x1000000,%edx
+    0.00 :   148b18: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148b1e: mov    0x58(%rsp),%edi
+    0.04 :   148b22: and    $0xf8,%dil
+    0.00 :   148b26: movzwl %dx,%r8d
+    0.00 :   148b2a: movzbl %dil,%edi
+    0.00 :   148b2e: cmp    %edi,%r8d
+    0.00 :   148b31: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.08 :   148b37: cmp    $0x1c,%bx
+    0.00 :   148b3b: setb   %dil
+    0.00 :   148b3f: cmpw   $0x4,0x10(%rsp)
+    0.00 :   148b45: setb   %r8b
+    0.00 :   148b49: lea    -0x81(%rsi),%r9d
+    0.00 :   148b50: cmp    $0x4,%r9w
+    0.00 :   148b55: setb   %r9b
+    0.00 :   148b59: or     %r8b,%r9b
+    0.22 :   148b5c: mov    %r9b,0x27(%rsp)
+    0.00 :   148b61: mov    %r9b,0x4b(%rsp)
+    0.00 :   148b66: add    $0xfffffffb,%esi
+    0.00 :   148b69: cmp    $0x1c,%si
+    0.27 :   148b6d: setb   %sil
+    0.00 :   148b71: or     %dil,%sil
+    0.00 :   148b74: mov    %sil,0x26(%rsp)
+    0.00 :   148b79: mov    %sil,0x4a(%rsp)
+    0.10 :   148b7e: shr    $0x10,%edx
+    0.00 :   148b81: mov    %edx,%esi
+    0.00 :   148b83: and    $0x3f,%sil
+    0.00 :   148b87: mov    %sil,0x4d(%rsp)
+    0.05 :   148b8c: and    $0x7,%dl
+    0.00 :   148b8f: jmp    1490b4 <varcha_x86::write::plain::encode_inst+0x2cc4>
+    0.00 :   148b94: xor    %edi,%edi
+    0.00 :   148b96: cmpb   $0x20,0x58(%rsp)
+    0.00 :   148b9b: sete   %r8b
+    0.00 :   148b9f: cmp    $0xffffffff80000000,%rax
+    0.00 :   148ba5: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148bab: mov    %r8b,%dil
+    0.00 :   148bae: shl    $0x1f,%edi
+    0.00 :   148bb1: or     $0x7fffffff,%rdi
+    0.00 :   148bb8: cmp    %rdi,%rax
+    0.00 :   148bbb: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148bc1: xor    %eax,%eax
+    0.00 :   148bc3: movb   $0x4,0x51(%rsp)
+    0.00 :   148bc8: mov    $0x5,%dil
+    0.00 :   148bcb: cmpw   $0x0,0x10(%rsp)
+    0.00 :   148bd1: jne    14917b <varcha_x86::write::plain::encode_inst+0x2d8b>
+    0.00 :   148bd7: test   %cl,%cl
+    0.00 :   148bd9: jne    14917b <varcha_x86::write::plain::encode_inst+0x2d8b>
+    0.00 :   148bdf: cmp    $0x4,%dl
+    0.00 :   148be2: je     14917b <varcha_x86::write::plain::encode_inst+0x2d8b>
+    0.00 :   148be8: cmpl   $0x40,0x60(%rsp)
+    0.00 :   148bed: jne    14955f <varcha_x86::write::plain::encode_inst+0x316f>
+    0.00 :   148bf3: movb   $0x4,0x50(%rsp)
+    0.00 :   148bf8: mov    $0x20,%al
+    0.00 :   148bfa: jmp    14919b <varcha_x86::write::plain::encode_inst+0x2dab>
+    0.00 :   148bff: movsbq %al,%rdi
+    0.00 :   148c03: cmp    %rax,%rdi
+    0.00 :   148c06: jne    149145 <varcha_x86::write::plain::encode_inst+0x2d55>
+    0.00 :   148c0c: mov    $0x1,%dil
+    0.00 :   148c0f: mov    $0x40,%al
+    0.00 :   148c11: jmp    149156 <varcha_x86::write::plain::encode_inst+0x2d66>
+    0.00 :   148c16: xor    %esi,%esi
+    0.00 :   148c18: test   %r14w,%r14w
+    0.00 :   148c1c: je     1491b2 <varcha_x86::write::plain::encode_inst+0x2dc2>
+    0.00 :   148c22: test   %rax,%rax
+    0.00 :   148c25: jne    149282 <varcha_x86::write::plain::encode_inst+0x2e92>
+    0.00 :   148c2b: cmp    $0x5,%dl
+    0.00 :   148c2e: je     149282 <varcha_x86::write::plain::encode_inst+0x2e92>
+    0.05 :   148c34: xor    %eax,%eax
+    0.00 :   148c36: xor    %edi,%edi
+    0.01 :   148c38: jmp    14949e <varcha_x86::write::plain::encode_inst+0x30ae>
+    0.00 :   148c3d: xor    %esi,%esi
+    0.00 :   148c3f: test   %r14w,%r14w
+    0.00 :   148c43: je     14921a <varcha_x86::write::plain::encode_inst+0x2e2a>
+    0.00 :   148c49: test   %rax,%rax
+    0.00 :   148c4c: jne    149299 <varcha_x86::write::plain::encode_inst+0x2ea9>
+    0.00 :   148c52: cmp    $0x5,%dl
+    0.00 :   148c55: je     149299 <varcha_x86::write::plain::encode_inst+0x2ea9>
+    0.00 :   148c5b: xor    %eax,%eax
+    0.00 :   148c5d: xor    %edi,%edi
+    0.00 :   148c5f: jmp    149507 <varcha_x86::write::plain::encode_inst+0x3117>
+    0.00 :   148c64: xor    %edi,%edi
+    0.00 :   148c66: cmpb   $0x20,0x58(%rsp)
+    0.00 :   148c6b: sete   %r8b
+    0.00 :   148c6f: cmp    $0xffffffff80000000,%rax
+    0.00 :   148c75: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148c7b: mov    %r8b,%dil
+    0.00 :   148c7e: shl    $0x1f,%edi
+    0.00 :   148c81: or     $0x7fffffff,%rdi
+    0.00 :   148c88: cmp    %rdi,%rax
+    0.00 :   148c8b: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148c91: xor    %eax,%eax
+    0.00 :   148c93: movb   $0x4,0x51(%rsp)
+    0.00 :   148c98: mov    $0x5,%dil
+    0.00 :   148c9b: test   %bx,%bx
+    0.00 :   148c9e: jne    1492e3 <varcha_x86::write::plain::encode_inst+0x2ef3>
+    0.00 :   148ca4: test   %cl,%cl
+    0.00 :   148ca6: jne    1492e3 <varcha_x86::write::plain::encode_inst+0x2ef3>
+    0.00 :   148cac: cmp    $0x4,%dl
+    0.00 :   148caf: je     1492e3 <varcha_x86::write::plain::encode_inst+0x2ef3>
+    0.00 :   148cb5: cmpl   $0x40,0x60(%rsp)
+    0.00 :   148cba: jne    1497b1 <varcha_x86::write::plain::encode_inst+0x33c1>
+    0.00 :   148cc0: movb   $0x4,0x50(%rsp)
+    0.00 :   148cc5: mov    $0x20,%al
+    0.00 :   148cc7: jmp    149300 <varcha_x86::write::plain::encode_inst+0x2f10>
+    0.00 :   148ccc: movq   $0x0,0x10(%rsp)
+    0.00 :   148cd5: mov    $0x6,%eax
+    0.00 :   148cda: jmp    148fdd <varcha_x86::write::plain::encode_inst+0x2bed>
+    0.00 :   148cdf: xor    %eax,%eax
+    0.00 :   148ce1: jmp    149399 <varcha_x86::write::plain::encode_inst+0x2fa9>
+    0.00 :   148ce6: movq   $0x0,0x10(%rsp)
+    0.00 :   148cef: jmp    148d1e <varcha_x86::write::plain::encode_inst+0x292e>
+    0.00 :   148cf1: xor    %esi,%esi
+    0.00 :   148cf3: mov    %r12d,%ecx
+    0.00 :   148cf6: neg    %cl
+    0.00 :   148cf8: shl    $0x3,%cl
+    0.00 :   148cfb: mov    %rsi,%rax
+    0.00 :   148cfe: shl    %cl,%rax
+    0.00 :   148d01: sar    %cl,%rax
+    0.00 :   148d04: cmp    %rsi,%rax
+    0.00 :   148d07: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148d0d: and    $0x38,%cl
+    0.00 :   148d10: movzbl %cl,%ecx
+    0.00 :   148d13: shl    %cl,%rsi
+    0.00 :   148d16: shr    %cl,%rsi
+    0.00 :   148d19: mov    %rsi,0x10(%rsp)
+    0.00 :   148d1e: mov    $0x6,%r13d
+    0.00 :   148d24: cmpl   $0x20000,0x7c(%rsp)
+    0.00 :   148d2c: jae    148d47 <varcha_x86::write::plain::encode_inst+0x2957>
+    0.00 :   148d2e: lea    0x0(,%r12,8),%ecx
+    0.00 :   148d36: mov    0x10(%rsp),%rax
+    0.00 :   148d3b: shr    %cl,%rax
+    0.00 :   148d3e: test   %rax,%rax
+    0.00 :   148d41: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148d47: xor    %ebp,%ebp
+    0.00 :   148d49: mov    %r8,%r11
+    0.15 :   148d4c: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   148d51: movq   $0x0,0x70(%rsp)
+    0.00 :   148d5a: xor    %eax,%eax
+    0.00 :   148d5c: xor    %esi,%esi
+    0.00 :   148d5e: mov    0xa0(%rsp),%rcx
+    0.00 :   148d66: shr    $0x30,%rcx
+    0.00 :   148d6a: cmp    %cx,%r13w
+    0.00 :   148d6e: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148d74: mov    0xa0(%rsp),%rcx
+    0.00 :   148d7c: shr    $0x2d,%rcx
+    0.00 :   148d80: mov    %rcx,%r10
+    0.00 :   148d83: and    $0x3,%cl
+    0.00 :   148d86: mov    $0x1,%dil
+    0.00 :   148d89: shl    %cl,%dil
+    0.00 :   148d8c: mov    %rsi,0x80(%rsp)
+    0.00 :   148d94: mov    %rdx,0x88(%rsp)
+    0.00 :   148d9c: mov    %rax,0x90(%rsp)
+    0.00 :   148da4: mov    0x70(%rsp),%r8
+    0.00 :   148da9: mov    %r8w,0x98(%rsp)
+    0.00 :   148db2: mov    0x68(%rsp),%r8
+    0.00 :   148db7: mov    %r8w,0x9a(%rsp)
+    0.00 :   148dc0: mov    %r13w,0x9c(%rsp)
+    0.00 :   148dc9: mov    %dil,0x9e(%rsp)
+    0.00 :   148dd1: cmpb   $0x10,0x58(%rsp)
+    0.00 :   148dd6: jne    148e10 <varcha_x86::write::plain::encode_inst+0x2a20>
+    0.00 :   148dd8: movl   $0x0,(%rsp)
+    0.00 :   148ddf: lea    0x30(%rsp),%rdi
+    0.00 :   148de4: lea    0x80(%rsp),%rsi
+    0.00 :   148dec: mov    $0x10,%edx
+    0.00 :   148df1: mov    0x60(%rsp),%rcx
+    0.00 :   148df6: mov    $0x1,%r8d
+    0.00 :   148dfc: xor    %r9d,%r9d
+    0.00 :   148dff: call   10e6b0 <<varcha_x86::write::Parts>::memory>
+    0.00 :   148e04: cmp    $0xffffffffffffffff,%rax
+    0.00 :   148e08: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e0e: jmp    148e5e <varcha_x86::write::plain::encode_inst+0x2a6e>
+    0.00 :   148e10: mov    %rax,0x40(%rsp)
+    0.00 :   148e15: test   %rsi,%rsi
+    0.00 :   148e18: je     148f01 <varcha_x86::write::plain::encode_inst+0x2b11>
+    0.00 :   148e1e: test   %cl,%cl
+    0.00 :   148e20: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e26: cmpl   $0x40,0x60(%rsp)
+    0.00 :   148e2b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e31: cmpw   $0x0,0x70(%rsp)
+    0.00 :   148e37: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e3d: cmpw   $0x0,0x68(%rsp)
+    0.00 :   148e43: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e49: movq   $0x1,0x30(%rsp)
+    0.00 :   148e52: mov    %rdx,0x38(%rsp)
+    0.00 :   148e57: movw   $0x405,0x50(%rsp)
+    0.00 :   148e5e: mov    %r14d,%ecx
+    0.00 :   148e61: shr    $0x6,%ecx
+    0.00 :   148e64: mov    %ecx,%eax
+    0.00 :   148e66: and    $0x7,%al
+    0.00 :   148e68: cmp    $0xe,%bpl
+    0.00 :   148e6c: jne    148e8b <varcha_x86::write::plain::encode_inst+0x2a9b>
+    0.00 :   148e6e: movzbl %al,%eax
+    0.00 :   148e71: lea    -0xec488(%rip),%rdx        # 5c9f0 <GCC_except_table151+0x1fa28>
+    0.00 :   148e78: movslq (%rdx,%rax,4),%rax
+    0.00 :   148e7c: add    %rdx,%rax
+    0.20 :   148e7f: jmp    *%rax
+    0.00 :   148e81: mov    $0x2,%eax
+    0.00 :   148e86: jmp    14965d <varcha_x86::write::plain::encode_inst+0x326d>
+    0.00 :   148e8b: movzbl %al,%eax
+    0.00 :   148e8e: mov    $0xf3,%ecx
+    0.00 :   148e93: bt     %eax,%ecx
+    0.00 :   148e96: jb     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148e9c: cmp    $0x2,%eax
+    0.00 :   148e9f: jne    149662 <varcha_x86::write::plain::encode_inst+0x3272>
+    0.00 :   148ea5: mov    %r14d,%eax
+    0.00 :   148ea8: and    $0x180,%eax
+    0.00 :   148ead: cmp    $0x80,%eax
+    0.00 :   148eb2: jne    1496a1 <varcha_x86::write::plain::encode_inst+0x32b1>
+    0.00 :   148eb8: mov    %r14,%rcx
+    0.00 :   148ebb: mov    %ecx,%eax
+    0.00 :   148ebd: not    %eax
+    0.00 :   148ebf: shr    $0x2,%eax
+    0.00 :   148ec2: shr    $1,%ecx
+    0.00 :   148ec4: and    %eax,%ecx
+    0.00 :   148ec6: and    $0x8,%ecx
+    0.00 :   148ec9: imul   $0x1249,%ecx,%eax
+    0.00 :   148ecf: test   $0x7000,%eax
+    0.00 :   148ed4: jne    149693 <varcha_x86::write::plain::encode_inst+0x32a3>
+    0.00 :   148eda: mov    0x10(%r15),%rax
+    0.00 :   148ede: mov    %rax,0x10(%rsp)
+    0.00 :   148ee3: test   $0x10000000,%r14d
+    0.00 :   148eea: jne    149a97 <varcha_x86::write::plain::encode_inst+0x36a7>
+    0.00 :   148ef0: cmpq   $0x0,0x10(%rsp)
+    0.00 :   148ef6: jns    1499fa <varcha_x86::write::plain::encode_inst+0x360a>
+    0.00 :   148efc: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148f01: cmpw   $0x0,0x70(%rsp)
+    0.00 :   148f07: je     1493b6 <varcha_x86::write::plain::encode_inst+0x2fc6>
+    0.00 :   148f0d: movzwl 0x70(%rsp),%esi
+    0.00 :   148f12: cmp    $0x185,%esi
+    0.00 :   148f18: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148f1e: lea    -0xe5715(%rip),%rdx        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   148f25: mov    (%rdx,%rsi,4),%edx
+    0.00 :   148f28: test   $0x1000000,%edx
+    0.00 :   148f2e: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148f34: mov    0x58(%rsp),%edi
+    0.00 :   148f38: and    $0xf8,%dil
+    0.00 :   148f3c: movzwl %dx,%r8d
+    0.00 :   148f40: movzbl %dil,%edi
+    0.00 :   148f44: cmp    %edi,%r8d
+    0.00 :   148f47: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   148f4d: cmp    $0x1c,%bx
+    0.00 :   148f51: setb   %dil
+    0.00 :   148f55: cmpw   $0x4,0x10(%rsp)
+    0.00 :   148f5b: setb   %r8b
+    0.00 :   148f5f: lea    -0x81(%rsi),%r9d
+    0.00 :   148f66: cmp    $0x4,%r9w
+    0.00 :   148f6b: setb   %r9b
+    0.00 :   148f6f: or     %r8b,%r9b
+    0.00 :   148f72: mov    %r9b,0x27(%rsp)
+    0.00 :   148f77: mov    %r9b,0x4b(%rsp)
+    0.00 :   148f7c: add    $0xfffffffb,%esi
+    0.00 :   148f7f: cmp    $0x1c,%si
+    0.00 :   148f83: setb   %sil
+    0.00 :   148f87: or     %dil,%sil
+    0.00 :   148f8a: mov    %sil,0x26(%rsp)
+    0.00 :   148f8f: mov    %sil,0x4a(%rsp)
+    0.00 :   148f94: shr    $0x10,%edx
+    0.00 :   148f97: mov    %edx,%esi
+    0.00 :   148f99: and    $0x3f,%sil
+    0.00 :   148f9d: mov    %sil,0x4d(%rsp)
+    0.00 :   148fa2: and    $0x7,%dl
+    0.00 :   148fa5: jmp    1493b8 <varcha_x86::write::plain::encode_inst+0x2fc8>
+    0.00 :   148faa: movsbq %al,%rdi
+    0.00 :   148fae: cmp    %rax,%rdi
+    0.00 :   148fb1: jne    1492b0 <varcha_x86::write::plain::encode_inst+0x2ec0>
+    0.00 :   148fb7: mov    $0x1,%dil
+    0.00 :   148fba: mov    $0x40,%al
+    0.00 :   148fbc: jmp    1492c1 <varcha_x86::write::plain::encode_inst+0x2ed1>
+    0.00 :   148fc1: testl  $0x10000000,0x18(%rsp)
+    0.00 :   148fc9: mov    0x28(%rsp),%rcx
+    0.00 :   148fce: mov    0x10(%rcx),%rcx
+    0.00 :   148fd2: mov    %ecx,%edx
+    0.00 :   148fd4: cmove  %rcx,%rdx
+    0.00 :   148fd8: mov    %rdx,0x10(%rsp)
+    0.00 :   148fdd: sub    $0x2,%rax
+    0.00 :   148fe1: mov    $0x5,%ecx
+    0.00 :   148fe6: cmovae %rax,%rcx
+    0.00 :   148fea: cmp    $0x8,%r12d
+    0.00 :   148fee: jne    14901f <varcha_x86::write::plain::encode_inst+0x2c2f>
+    0.00 :   148ff0: cmp    $0x3,%rcx
+    0.00 :   148ff4: je     149099 <varcha_x86::write::plain::encode_inst+0x2ca9>
+    0.00 :   148ffa: cmp    $0x2,%rcx
+    0.00 :   148ffe: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149004: mov    $0xffffffff,%eax
+    0.00 :   149009: add    $0xffffffff80000001,%rax
+    0.00 :   14900f: cmp    %rax,0x10(%rsp)
+    0.00 :   149014: jb     1490aa <varcha_x86::write::plain::encode_inst+0x2cba>
+    0.00 :   14901a: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14901f: cmp    $0x2,%rcx
+    0.00 :   149023: je     149064 <varcha_x86::write::plain::encode_inst+0x2c74>
+    0.00 :   149025: cmp    $0x3,%rcx
+    0.00 :   149029: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14902f: mov    %r12d,%ecx
+    0.00 :   149032: neg    %cl
+    0.00 :   149034: shl    $0x3,%cl
+    0.00 :   149037: mov    0x10(%rsp),%rdx
+    0.00 :   14903c: mov    %rdx,%rax
+    0.00 :   14903f: shl    %cl,%rax
+    0.00 :   149042: sar    %cl,%rax
+    0.00 :   149045: cmp    %rdx,%rax
+    0.00 :   149048: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14904e: and    $0x38,%cl
+    0.00 :   149051: movzbl %cl,%ecx
+    0.00 :   149054: mov    0x10(%rsp),%rax
+    0.00 :   149059: shl    %cl,%rax
+    0.00 :   14905c: shr    %cl,%rax
+    0.00 :   14905f: mov    %rax,0x10(%rsp)
+    0.00 :   149064: mov    $0x6,%r13d
+    0.00 :   14906a: cmpl   $0x20000,0x7c(%rsp)
+    0.00 :   149072: jae    14908d <varcha_x86::write::plain::encode_inst+0x2c9d>
+    0.00 :   149074: lea    0x0(,%r12,8),%ecx
+    0.00 :   14907c: mov    0x10(%rsp),%rax
+    0.00 :   149081: shr    %cl,%rax
+    0.00 :   149084: test   %rax,%rax
+    0.00 :   149087: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14908d: xor    %ebp,%ebp
+    0.00 :   14908f: mov    0x18(%rsp),%r11
+    0.00 :   149094: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   149099: mov    0x10(%rsp),%rcx
+    0.00 :   14909e: movslq %ecx,%rax
+    0.00 :   1490a1: cmp    %rcx,%rax
+    0.00 :   1490a4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1490aa: mov    $0x4,%r12b
+    0.00 :   1490ad: jmp    1493a4 <varcha_x86::write::plain::encode_inst+0x2fb4>
+    0.00 :   1490b2: xor    %edx,%edx
+    0.00 :   1490b4: cmpw   $0x0,0x68(%rsp)
+    0.00 :   1490ba: je     14944f <varcha_x86::write::plain::encode_inst+0x305f>
+    0.00 :   1490c0: movzwl 0x68(%rsp),%edi
+    0.00 :   1490c5: cmp    $0x185,%edi
+    0.00 :   1490cb: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1490d1: mov    0x0(%rbp,%rdi,4),%esi
+    0.00 :   1490d5: test   $0x1000000,%esi
+    0.00 :   1490db: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1490e1: mov    0x58(%rsp),%r8d
+    0.01 :   1490e6: and    $0xf8,%r8b
+    0.00 :   1490ea: movzwl %si,%r9d
+    0.00 :   1490ee: movzbl %r8b,%r8d
+    0.00 :   1490f2: cmp    %r8d,%r9d
+    0.00 :   1490f5: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1490fb: lea    -0x81(%rdi),%r8d
+    0.00 :   149102: cmp    $0x4,%r8w
+    0.00 :   149107: setb   %r8b
+    0.00 :   14910b: or     0x27(%rsp),%r8b
+    0.01 :   149110: mov    %r8b,0x4b(%rsp)
+    0.00 :   149115: add    $0xfffffffb,%edi
+    0.00 :   149118: cmp    $0x1c,%di
+    0.00 :   14911c: setb   %dil
+    0.00 :   149120: or     0x26(%rsp),%dil
+    0.00 :   149125: mov    %dil,0x4a(%rsp)
+    0.00 :   14912a: shr    $0x10,%esi
+    0.00 :   14912d: and    $0x3f,%sil
+    0.04 :   149131: mov    %sil,0x4e(%rsp)
+    0.00 :   149136: cmp    $0x4,%sil
+    0.00 :   14913a: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.01 :   149140: jmp    149451 <varcha_x86::write::plain::encode_inst+0x3061>
+    0.00 :   149145: movslq %eax,%rdi
+    0.00 :   149148: cmp    %rax,%rdi
+    0.00 :   14914b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149151: mov    $0x4,%dil
+    0.00 :   149154: mov    $0x80,%al
+    0.00 :   149156: mov    %dil,0x51(%rsp)
+    0.00 :   14915b: cmpw   $0x0,0x10(%rsp)
+    0.00 :   149161: jne    149179 <varcha_x86::write::plain::encode_inst+0x2d89>
+    0.00 :   149163: test   %cl,%cl
+    0.00 :   149165: jne    149179 <varcha_x86::write::plain::encode_inst+0x2d89>
+    0.00 :   149167: mov    %edx,%edi
+    0.00 :   149169: cmp    $0x4,%dl
+    0.00 :   14916c: je     14917b <varcha_x86::write::plain::encode_inst+0x2d8b>
+    0.00 :   14916e: or     %dl,%al
+    0.00 :   149170: mov    %al,0x50(%rsp)
+    0.00 :   149174: jmp    147840 <varcha_x86::write::plain::encode_inst+0x1450>
+    0.00 :   149179: mov    %edx,%edi
+    0.00 :   14917b: or     $0x4,%al
+    0.00 :   14917d: shl    $0x3,%sil
+    0.00 :   149181: and    $0x38,%sil
+    0.00 :   149185: cmpw   $0x0,0x10(%rsp)
+    0.00 :   14918b: mov    %al,0x50(%rsp)
+    0.00 :   14918f: movzbl %sil,%ecx
+    0.00 :   149193: mov    $0x20,%eax
+    0.00 :   149198: cmovne %ecx,%eax
+    0.00 :   14919b: or     %al,%dil
+    0.00 :   14919e: shl    $0x6,%bl
+    0.00 :   1491a1: or     %dil,%bl
+    0.00 :   1491a4: movb   $0x1,0x48(%rsp)
+    0.00 :   1491a9: mov    %bl,0x49(%rsp)
+    0.00 :   1491ad: jmp    147840 <varcha_x86::write::plain::encode_inst+0x1450>
+    0.00 :   1491b2: xor    %edi,%edi
+    0.00 :   1491b4: cmpb   $0x20,0x58(%rsp)
+    0.00 :   1491b9: sete   %r8b
+    0.00 :   1491bd: cmp    $0xffffffff80000000,%rax
+    0.00 :   1491c3: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1491c9: mov    %r8b,%dil
+    0.00 :   1491cc: shl    $0x1f,%edi
+    0.00 :   1491cf: or     $0x7fffffff,%rdi
+    0.00 :   1491d6: cmp    %rdi,%rax
+    0.00 :   1491d9: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1491df: xor    %eax,%eax
+    0.00 :   1491e1: movb   $0x4,0x51(%rsp)
+    0.00 :   1491e6: mov    $0x5,%dil
+    0.00 :   1491e9: test   %bx,%bx
+    0.00 :   1491ec: jne    1494c0 <varcha_x86::write::plain::encode_inst+0x30d0>
+    0.00 :   1491f2: test   %cl,%cl
+    0.00 :   1491f4: jne    1494c0 <varcha_x86::write::plain::encode_inst+0x30d0>
+    0.00 :   1491fa: cmp    $0x4,%dl
+    0.00 :   1491fd: je     1494c0 <varcha_x86::write::plain::encode_inst+0x30d0>
+    0.00 :   149203: cmpl   $0x40,0x60(%rsp)
+    0.00 :   149208: jne    1498b2 <varcha_x86::write::plain::encode_inst+0x34c2>
+    0.00 :   14920e: movb   $0x4,0x50(%rsp)
+    0.00 :   149213: mov    $0x20,%al
+    0.00 :   149215: jmp    1494dd <varcha_x86::write::plain::encode_inst+0x30ed>
+    0.00 :   14921a: xor    %edi,%edi
+    0.00 :   14921c: cmpb   $0x20,0x58(%rsp)
+    0.00 :   149221: sete   %r8b
+    0.00 :   149225: cmp    $0xffffffff80000000,%rax
+    0.00 :   14922b: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149231: mov    %r8b,%dil
+    0.00 :   149234: shl    $0x1f,%edi
+    0.00 :   149237: or     $0x7fffffff,%rdi
+    0.00 :   14923e: cmp    %rdi,%rax
+    0.00 :   149241: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149247: xor    %eax,%eax
+    0.00 :   149249: movb   $0x4,0x51(%rsp)
+    0.00 :   14924e: mov    $0x5,%dil
+    0.00 :   149251: test   %bx,%bx
+    0.00 :   149254: jne    149529 <varcha_x86::write::plain::encode_inst+0x3139>
+    0.00 :   14925a: test   %cl,%cl
+    0.00 :   14925c: jne    149529 <varcha_x86::write::plain::encode_inst+0x3139>
+    0.00 :   149262: cmp    $0x4,%dl
+    0.00 :   149265: je     149529 <varcha_x86::write::plain::encode_inst+0x3139>
+    0.00 :   14926b: cmpl   $0x40,0x60(%rsp)
+    0.00 :   149270: jne    1498bb <varcha_x86::write::plain::encode_inst+0x34cb>
+    0.00 :   149276: movb   $0x4,0x50(%rsp)
+    0.00 :   14927b: mov    $0x20,%al
+    0.00 :   14927d: jmp    149546 <varcha_x86::write::plain::encode_inst+0x3156>
+    0.00 :   149282: movsbq %al,%rdi
+    0.00 :   149286: cmp    %rax,%rdi
+    0.00 :   149289: jne    14948d <varcha_x86::write::plain::encode_inst+0x309d>
+    0.00 :   14928f: mov    $0x1,%dil
+    0.00 :   149292: mov    $0x40,%al
+    0.00 :   149294: jmp    14949e <varcha_x86::write::plain::encode_inst+0x30ae>
+    0.00 :   149299: movsbq %al,%rdi
+    0.00 :   14929d: cmp    %rax,%rdi
+    0.00 :   1492a0: jne    1494f6 <varcha_x86::write::plain::encode_inst+0x3106>
+    0.00 :   1492a6: mov    $0x1,%dil
+    0.00 :   1492a9: mov    $0x40,%al
+    0.00 :   1492ab: jmp    149507 <varcha_x86::write::plain::encode_inst+0x3117>
+    0.00 :   1492b0: movslq %eax,%rdi
+    0.00 :   1492b3: cmp    %rax,%rdi
+    0.00 :   1492b6: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1492bc: mov    $0x4,%dil
+    0.00 :   1492bf: mov    $0x80,%al
+    0.00 :   1492c1: mov    %dil,0x51(%rsp)
+    0.00 :   1492c6: test   %bx,%bx
+    0.00 :   1492c9: jne    1492e1 <varcha_x86::write::plain::encode_inst+0x2ef1>
+    0.00 :   1492cb: test   %cl,%cl
+    0.00 :   1492cd: jne    1492e1 <varcha_x86::write::plain::encode_inst+0x2ef1>
+    0.00 :   1492cf: mov    %edx,%edi
+    0.00 :   1492d1: cmp    $0x4,%dl
+    0.00 :   1492d4: je     1492e3 <varcha_x86::write::plain::encode_inst+0x2ef3>
+    0.00 :   1492d6: or     %dl,%al
+    0.00 :   1492d8: mov    %al,0x50(%rsp)
+    0.00 :   1492dc: jmp    147cb6 <varcha_x86::write::plain::encode_inst+0x18c6>
+    0.00 :   1492e1: mov    %edx,%edi
+    0.00 :   1492e3: or     $0x4,%al
+    0.00 :   1492e5: shl    $0x3,%sil
+    0.00 :   1492e9: and    $0x38,%sil
+    0.00 :   1492ed: test   %bx,%bx
+    0.00 :   1492f0: mov    %al,0x50(%rsp)
+    0.00 :   1492f4: movzbl %sil,%ecx
+    0.00 :   1492f8: mov    $0x20,%eax
+    0.00 :   1492fd: cmovne %ecx,%eax
+    0.00 :   149300: or     %al,%dil
+    0.00 :   149303: shl    $0x6,%r15b
+    0.00 :   149307: or     %dil,%r15b
+    0.00 :   14930a: movb   $0x1,0x48(%rsp)
+    0.00 :   14930f: mov    %r15b,0x49(%rsp)
+    0.00 :   149314: jmp    147cb6 <varcha_x86::write::plain::encode_inst+0x18c6>
+    0.00 :   149319: testl  $0x10000000,0x18(%rsp)
+    0.00 :   149321: mov    0x28(%rsp),%rax
+    0.00 :   149326: mov    0x10(%rax),%rax
+    0.04 :   14932a: mov    %eax,%ecx
+    0.00 :   14932c: cmove  %rax,%rcx
+    0.00 :   149330: mov    %rcx,0x10(%rsp)
+    0.00 :   149335: mov    0x10(%rsp),%rcx
+    0.01 :   14933a: movsbq %cl,%rax
+    0.00 :   14933e: cmp    %rcx,%rax
+    0.00 :   149341: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.08 :   149347: jmp    1493a1 <varcha_x86::write::plain::encode_inst+0x2fb1>
+    0.00 :   149349: testl  $0x10000000,0x18(%rsp)
+    0.00 :   149351: mov    0x28(%rsp),%rax
+    0.00 :   149356: mov    0x10(%rax),%rax
+    0.00 :   14935a: mov    %eax,%ecx
+    0.00 :   14935c: cmove  %rax,%rcx
+    0.00 :   149360: mov    %rcx,0x10(%rsp)
+    0.00 :   149365: cmpq   $0x100,0x10(%rsp)
+    0.15 :   14936e: jb     1493aa <varcha_x86::write::plain::encode_inst+0x2fba>
+    0.00 :   149370: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149375: testl  $0x10000000,0x18(%rsp)
+    0.00 :   14937d: mov    0x28(%rsp),%rax
+    0.00 :   149382: mov    0x10(%rax),%rcx
+    0.00 :   149386: mov    %ecx,%eax
+    0.00 :   149388: cmove  %rcx,%rax
+    0.00 :   14938c: movsbq %al,%rcx
+    0.00 :   149390: cmp    %rax,%rcx
+    0.00 :   149393: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149399: movzbl %al,%eax
+    0.00 :   14939c: mov    %rax,0x10(%rsp)
+    0.00 :   1493a1: mov    $0x1,%r12b
+    0.00 :   1493a4: mov    $0x6,%r13d
+    0.00 :   1493aa: xor    %ebp,%ebp
+    0.24 :   1493ac: mov    0x18(%rsp),%r11
+    0.26 :   1493b1: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   1493b6: xor    %edx,%edx
+    0.00 :   1493b8: cmpw   $0x0,0x68(%rsp)
+    0.00 :   1493be: je     149589 <varcha_x86::write::plain::encode_inst+0x3199>
+    0.00 :   1493c4: movzwl 0x68(%rsp),%edi
+    0.00 :   1493c9: cmp    $0x185,%edi
+    0.00 :   1493cf: ja     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1493d5: lea    -0xe5bcc(%rip),%rsi        # 63810 <varcha_x86::write::REGISTERS>
+    0.00 :   1493dc: mov    (%rsi,%rdi,4),%esi
+    0.00 :   1493df: test   $0x1000000,%esi
+    0.00 :   1493e5: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1493eb: mov    0x58(%rsp),%r8d
+    0.00 :   1493f0: and    $0xf8,%r8b
+    0.00 :   1493f4: movzwl %si,%r9d
+    0.00 :   1493f8: movzbl %r8b,%r8d
+    0.00 :   1493fc: cmp    %r8d,%r9d
+    0.00 :   1493ff: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149405: lea    -0x81(%rdi),%r8d
+    0.00 :   14940c: cmp    $0x4,%r8w
+    0.00 :   149411: setb   %r8b
+    0.00 :   149415: or     0x27(%rsp),%r8b
+    0.00 :   14941a: mov    %r8b,0x4b(%rsp)
+    0.00 :   14941f: add    $0xfffffffb,%edi
+    0.00 :   149422: cmp    $0x1c,%di
+    0.00 :   149426: setb   %dil
+    0.00 :   14942a: or     0x26(%rsp),%dil
+    0.00 :   14942f: mov    %dil,0x4a(%rsp)
+    0.00 :   149434: shr    $0x10,%esi
+    0.00 :   149437: and    $0x3f,%sil
+    0.00 :   14943b: mov    %sil,0x4e(%rsp)
+    0.00 :   149440: cmp    $0x4,%sil
+    0.00 :   149444: je     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14944a: jmp    14958b <varcha_x86::write::plain::encode_inst+0x319b>
+    0.00 :   14944f: xor    %esi,%esi
+    0.00 :   149451: cmpw   $0x0,0x70(%rsp)
+    0.00 :   149457: je     149746 <varcha_x86::write::plain::encode_inst+0x3356>
+    0.00 :   14945d: test   %rax,%rax
+    0.00 :   149460: jne    1497ba <varcha_x86::write::plain::encode_inst+0x33ca>
+    0.06 :   149466: cmp    $0x5,%dl
+    0.00 :   149469: je     1497ba <varcha_x86::write::plain::encode_inst+0x33ca>
+    0.00 :   14946f: xor    %eax,%eax
+    0.00 :   149471: xor    %edi,%edi
+    0.00 :   149473: jmp    14996d <varcha_x86::write::plain::encode_inst+0x357d>
+    0.00 :   149478: lea    0xbaa11(%rip),%rdx        # 203e90 <varcha_x86::print::fast::OPERAND+0x3450>
+    0.00 :   14947f: mov    $0x18f,%esi
+    0.00 :   149484: mov    %rax,%rdi
+    0.00 :   149487: call   *0xc47db(%rip)        # 20dc68 <_RNvNtCsc36rpYXAlPq_4core9panicking18panic_bounds_check$got>
+    0.00 :   14948d: movslq %eax,%rdi
+    0.00 :   149490: cmp    %rax,%rdi
+    0.00 :   149493: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149499: mov    $0x4,%dil
+    0.00 :   14949c: mov    $0x80,%al
+    0.00 :   14949e: mov    %dil,0x51(%rsp)
+    0.00 :   1494a3: test   %bx,%bx
+    0.22 :   1494a6: jne    1494be <varcha_x86::write::plain::encode_inst+0x30ce>
+    0.00 :   1494a8: test   %cl,%cl
+    0.00 :   1494aa: jne    1494be <varcha_x86::write::plain::encode_inst+0x30ce>
+    0.00 :   1494ac: mov    %edx,%edi
+    0.00 :   1494ae: cmp    $0x4,%dl
+    0.00 :   1494b1: je     1494c0 <varcha_x86::write::plain::encode_inst+0x30d0>
+    0.00 :   1494b3: or     %dl,%al
+    0.00 :   1494b5: mov    %al,0x50(%rsp)
+    0.00 :   1494b9: jmp    148011 <varcha_x86::write::plain::encode_inst+0x1c21>
+    0.00 :   1494be: mov    %edx,%edi
+    0.00 :   1494c0: or     $0x4,%al
+    0.00 :   1494c2: shl    $0x3,%sil
+    0.00 :   1494c6: and    $0x38,%sil
+    0.00 :   1494ca: test   %bx,%bx
+    0.00 :   1494cd: mov    %al,0x50(%rsp)
+    0.00 :   1494d1: movzbl %sil,%ecx
+    0.00 :   1494d5: mov    $0x20,%eax
+    0.00 :   1494da: cmovne %ecx,%eax
+    0.00 :   1494dd: or     %al,%dil
+    0.00 :   1494e0: shl    $0x6,%r15b
+    0.01 :   1494e4: or     %dil,%r15b
+    0.00 :   1494e7: movb   $0x1,0x48(%rsp)
+    0.00 :   1494ec: mov    %r15b,0x49(%rsp)
+    0.00 :   1494f1: jmp    148011 <varcha_x86::write::plain::encode_inst+0x1c21>
+    0.00 :   1494f6: movslq %eax,%rdi
+    0.00 :   1494f9: cmp    %rax,%rdi
+    0.00 :   1494fc: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149502: mov    $0x4,%dil
+    0.00 :   149505: mov    $0x80,%al
+    0.00 :   149507: mov    %dil,0x51(%rsp)
+    0.00 :   14950c: test   %bx,%bx
+    0.00 :   14950f: jne    149527 <varcha_x86::write::plain::encode_inst+0x3137>
+    0.00 :   149511: test   %cl,%cl
+    0.00 :   149513: jne    149527 <varcha_x86::write::plain::encode_inst+0x3137>
+    0.00 :   149515: mov    %edx,%edi
+    0.00 :   149517: cmp    $0x4,%dl
+    0.00 :   14951a: je     149529 <varcha_x86::write::plain::encode_inst+0x3139>
+    0.00 :   14951c: or     %dl,%al
+    0.00 :   14951e: mov    %al,0x50(%rsp)
+    0.00 :   149522: jmp    148353 <varcha_x86::write::plain::encode_inst+0x1f63>
+    0.00 :   149527: mov    %edx,%edi
+    0.00 :   149529: or     $0x4,%al
+    0.00 :   14952b: shl    $0x3,%sil
+    0.00 :   14952f: and    $0x38,%sil
+    0.00 :   149533: test   %bx,%bx
+    0.00 :   149536: mov    %al,0x50(%rsp)
+    0.00 :   14953a: movzbl %sil,%ecx
+    0.00 :   14953e: mov    $0x20,%eax
+    0.00 :   149543: cmovne %ecx,%eax
+    0.00 :   149546: or     %al,%dil
+    0.00 :   149549: shl    $0x6,%r15b
+    0.00 :   14954d: or     %dil,%r15b
+    0.00 :   149550: movb   $0x1,0x48(%rsp)
+    0.00 :   149555: mov    %r15b,0x49(%rsp)
+    0.00 :   14955a: jmp    148353 <varcha_x86::write::plain::encode_inst+0x1f63>
+    0.00 :   14955f: mov    $0x5,%dl
+    0.00 :   149561: xor    %eax,%eax
+    0.00 :   149563: jmp    14916e <varcha_x86::write::plain::encode_inst+0x2d7e>
+    0.00 :   149568: lea    0xba909(%rip),%rdx        # 203e78 <varcha_x86::print::fast::OPERAND+0x3438>
+    0.00 :   14956f: mov    $0x6a0,%esi
+    0.00 :   149574: mov    %rax,%rdi
+    0.00 :   149577: call   *0xc46eb(%rip)        # 20dc68 <_RNvNtCsc36rpYXAlPq_4core9panicking18panic_bounds_check$got>
+    0.00 :   14957d: mov    0x10(%rsp),%rax
+    0.00 :   149582: mov    %eax,%eax
+    0.00 :   149584: jmp    148882 <varcha_x86::write::plain::encode_inst+0x2492>
+    0.00 :   149589: xor    %esi,%esi
+    0.00 :   14958b: cmpw   $0x0,0x70(%rsp)
+    0.00 :   149591: je     1498c4 <varcha_x86::write::plain::encode_inst+0x34d4>
+    0.00 :   149597: test   %rax,%rax
+    0.00 :   14959a: jne    149945 <varcha_x86::write::plain::encode_inst+0x3555>
+    0.00 :   1495a0: cmp    $0x5,%dl
+    0.00 :   1495a3: je     149945 <varcha_x86::write::plain::encode_inst+0x3555>
+    0.00 :   1495a9: xor    %eax,%eax
+    0.00 :   1495ab: xor    %edi,%edi
+    0.00 :   1495ad: jmp    149a30 <varcha_x86::write::plain::encode_inst+0x3640>
+    0.00 :   1495b2: mov    %r14,%rdx
+    0.00 :   1495b5: mov    %edx,%eax
+    0.00 :   1495b7: shr    $0x2,%eax
+    0.00 :   1495ba: mov    %edx,%ecx
+    0.00 :   1495bc: shr    $1,%ecx
+    0.00 :   1495be: or     %edx,%ecx
+    0.00 :   1495c0: not    %ecx
+    0.00 :   1495c2: and    %eax,%ecx
+    0.00 :   1495c4: test   $0x1248,%ecx
+    0.00 :   1495ca: je     1497d1 <varcha_x86::write::plain::encode_inst+0x33e1>
+    0.00 :   1495d0: mov    0x8(%r15),%rax
+    0.00 :   1495d4: mov    %rax,0x10(%rsp)
+    0.00 :   1495d9: mov    $0x6,%eax
+    0.00 :   1495de: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   1495e3: and    $0x7,%ecx
+    0.00 :   1495e6: mov    $0x3,%eax
+    0.00 :   1495eb: jmp    1496dc <varcha_x86::write::plain::encode_inst+0x32ec>
+    0.00 :   1495f0: mov    %r14d,%ecx
+    0.00 :   1495f3: and    $0x180,%ecx
+    0.00 :   1495f9: mov    $0x4,%eax
+    0.00 :   1495fe: cmp    $0x80,%ecx
+    0.00 :   149604: jne    14964d <varcha_x86::write::plain::encode_inst+0x325d>
+    0.00 :   149606: mov    %r14,%rdx
+    0.00 :   149609: mov    %edx,%ecx
+    0.00 :   14960b: not    %ecx
+    0.00 :   14960d: shr    $0x2,%ecx
+    0.00 :   149610: shr    $1,%edx
+    0.00 :   149612: and    %ecx,%edx
+    0.00 :   149614: and    $0x8,%edx
+    0.00 :   149617: imul   $0x1249,%edx,%ecx
+    0.00 :   14961d: test   $0x7000,%ecx
+    0.00 :   149623: je     14992f <varcha_x86::write::plain::encode_inst+0x353f>
+    0.00 :   149629: mov    0x14(%r15),%ecx
+    0.00 :   14962d: mov    %rcx,0x10(%rsp)
+    0.00 :   149632: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   149637: mov    %r14d,%ecx
+    0.00 :   14963a: and    $0x180,%ecx
+    0.00 :   149640: mov    $0x5,%eax
+    0.00 :   149645: cmp    $0x80,%ecx
+    0.00 :   14964b: je     149606 <varcha_x86::write::plain::encode_inst+0x3216>
+    0.00 :   14964d: movq   $0x0,0x10(%rsp)
+    0.00 :   149656: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   14965b: xor    %eax,%eax
+    0.00 :   14965d: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   149662: mov    %r14d,%eax
+    0.00 :   149665: and    $0x180,%eax
+    0.00 :   14966a: cmp    $0x80,%eax
+    0.00 :   14966f: jne    1496a1 <varcha_x86::write::plain::encode_inst+0x32b1>
+    0.00 :   149671: mov    %r14,%rcx
+    0.00 :   149674: mov    %ecx,%eax
+    0.00 :   149676: not    %eax
+    0.00 :   149678: shr    $0x2,%eax
+    0.00 :   14967b: shr    $1,%ecx
+    0.00 :   14967d: and    %eax,%ecx
+    0.00 :   14967f: and    $0x8,%ecx
+    0.00 :   149682: imul   $0x1249,%ecx,%eax
+    0.00 :   149688: test   $0x7000,%eax
+    0.00 :   14968d: je     1499e4 <varcha_x86::write::plain::encode_inst+0x35f4>
+    0.00 :   149693: mov    0x14(%r15),%eax
+    0.00 :   149697: mov    %rax,0x10(%rsp)
+    0.00 :   14969c: jmp    1499fa <varcha_x86::write::plain::encode_inst+0x360a>
+    0.00 :   1496a1: mov    $0x1,%r12b
+    0.00 :   1496a4: mov    $0x9,%r13d
+    0.00 :   1496aa: xor    %ebp,%ebp
+    0.00 :   1496ac: movq   $0x0,0x10(%rsp)
+    0.00 :   1496b5: mov    %r14,%r11
+    0.00 :   1496b8: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   1496bd: mov    0x8(%r15),%rax
+    0.00 :   1496c1: mov    %rax,0x10(%rsp)
+    0.00 :   1496c6: mov    %r14d,%eax
+    0.00 :   1496c9: shr    $0x1b,%eax
+    0.00 :   1496cc: and    $0x1,%eax
+    0.00 :   1496cf: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   1496d4: and    $0x7,%ecx
+    0.00 :   1496d7: mov    $0x9,%eax
+    0.00 :   1496dc: movq   $0x0,0x10(%rsp)
+    0.00 :   1496e5: cmp    $0x7,%ecx
+    0.00 :   1496e8: ja     1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   1496ee: mov    $0xc2,%edx
+    0.00 :   1496f3: bt     %ecx,%edx
+    0.00 :   1496f6: jae    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   1496fc: mov    %r14,%rdi
+    0.00 :   1496ff: mov    %edi,%ecx
+    0.00 :   149701: and    $0x7ff9,%ecx
+    0.00 :   149707: mov    %ecx,%edx
+    0.00 :   149709: shr    $0x2,%edx
+    0.00 :   14970c: shr    $1,%ecx
+    0.00 :   14970e: mov    %edx,%esi
+    0.00 :   149710: or     %ecx,%esi
+    0.00 :   149712: not    %esi
+    0.00 :   149714: and    %edi,%esi
+    0.00 :   149716: and    %edx,%ecx
+    0.00 :   149718: or     %esi,%ecx
+    0.00 :   14971a: and    $0x9,%ecx
+    0.00 :   14971d: imul   $0x1249,%ecx,%ecx
+    0.00 :   149723: shr    $0xc,%ecx
+    0.00 :   149726: mov    0x20(%r15),%rdx
+    0.00 :   14972a: and    $0x7,%cl
+    0.00 :   14972d: movzbl %cl,%ecx
+    0.00 :   149730: lea    (%rcx,%rcx,8),%ecx
+    0.00 :   149733: shr    %cl,%rdx
+    0.00 :   149736: and    $0x1ff,%edx
+    0.00 :   14973c: mov    %rdx,0x10(%rsp)
+    0.00 :   149741: jmp    1497df <varcha_x86::write::plain::encode_inst+0x33ef>
+    0.00 :   149746: xor    %edi,%edi
+    0.00 :   149748: cmpb   $0x20,0x58(%rsp)
+    0.00 :   14974d: sete   %r8b
+    0.00 :   149751: cmp    $0xffffffff80000000,%rax
+    0.00 :   149757: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14975d: mov    %r8b,%dil
+    0.00 :   149760: shl    $0x1f,%edi
+    0.00 :   149763: or     $0x7fffffff,%rdi
+    0.00 :   14976a: cmp    %rdi,%rax
+    0.00 :   14976d: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149773: xor    %eax,%eax
+    0.00 :   149775: movb   $0x4,0x51(%rsp)
+    0.00 :   14977a: mov    $0x5,%dil
+    0.00 :   14977d: cmpw   $0x0,0x68(%rsp)
+    0.00 :   149783: jne    149992 <varcha_x86::write::plain::encode_inst+0x35a2>
+    0.00 :   149789: test   %cl,%cl
+    0.00 :   14978b: jne    149992 <varcha_x86::write::plain::encode_inst+0x35a2>
+    0.00 :   149791: cmp    $0x4,%dl
+    0.00 :   149794: je     149992 <varcha_x86::write::plain::encode_inst+0x35a2>
+    0.00 :   14979a: cmpl   $0x40,0x60(%rsp)
+    0.00 :   14979f: jne    149a8e <varcha_x86::write::plain::encode_inst+0x369e>
+    0.00 :   1497a5: movb   $0x4,0x50(%rsp)
+    0.00 :   1497aa: mov    $0x20,%al
+    0.00 :   1497ac: jmp    1499b2 <varcha_x86::write::plain::encode_inst+0x35c2>
+    0.00 :   1497b1: mov    $0x5,%dl
+    0.00 :   1497b3: xor    %eax,%eax
+    0.00 :   1497b5: jmp    1492d6 <varcha_x86::write::plain::encode_inst+0x2ee6>
+    0.00 :   1497ba: movsbq %al,%rdi
+    0.00 :   1497be: cmp    %rax,%rdi
+    0.00 :   1497c1: jne    14995c <varcha_x86::write::plain::encode_inst+0x356c>
+    0.00 :   1497c7: mov    $0x1,%dil
+    0.00 :   1497ca: mov    $0x40,%al
+    0.00 :   1497cc: jmp    14996d <varcha_x86::write::plain::encode_inst+0x357d>
+    0.00 :   1497d1: movq   $0x0,0x10(%rsp)
+    0.00 :   1497da: mov    $0x6,%eax
+    0.00 :   1497df: sub    $0x2,%rax
+    0.00 :   1497e3: mov    $0x5,%ecx
+    0.00 :   1497e8: cmovae %rax,%rcx
+    0.00 :   1497ec: cmp    $0x8,%r12d
+    0.00 :   1497f0: jne    149821 <varcha_x86::write::plain::encode_inst+0x3431>
+    0.00 :   1497f2: cmp    $0x3,%rcx
+    0.00 :   1497f6: je     149899 <varcha_x86::write::plain::encode_inst+0x34a9>
+    0.00 :   1497fc: cmp    $0x2,%rcx
+    0.00 :   149800: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149806: mov    $0xffffffff,%eax
+    0.00 :   14980b: add    $0xffffffff80000001,%rax
+    0.00 :   149811: cmp    %rax,0x10(%rsp)
+    0.00 :   149816: jb     1498aa <varcha_x86::write::plain::encode_inst+0x34ba>
+    0.00 :   14981c: jmp    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149821: cmp    $0x2,%rcx
+    0.00 :   149825: je     149866 <varcha_x86::write::plain::encode_inst+0x3476>
+    0.00 :   149827: cmp    $0x3,%rcx
+    0.00 :   14982b: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149831: mov    %r12d,%ecx
+    0.00 :   149834: neg    %cl
+    0.00 :   149836: shl    $0x3,%cl
+    0.00 :   149839: mov    0x10(%rsp),%rdx
+    0.00 :   14983e: mov    %rdx,%rax
+    0.00 :   149841: shl    %cl,%rax
+    0.00 :   149844: sar    %cl,%rax
+    0.00 :   149847: cmp    %rdx,%rax
+    0.00 :   14984a: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149850: and    $0x38,%cl
+    0.00 :   149853: movzbl %cl,%ecx
+    0.00 :   149856: mov    0x10(%rsp),%rax
+    0.00 :   14985b: shl    %cl,%rax
+    0.00 :   14985e: shr    %cl,%rax
+    0.00 :   149861: mov    %rax,0x10(%rsp)
+    0.00 :   149866: mov    $0x9,%r13d
+    0.00 :   14986c: cmpl   $0x20000,0x7c(%rsp)
+    0.00 :   149874: jae    14988f <varcha_x86::write::plain::encode_inst+0x349f>
+    0.00 :   149876: lea    0x0(,%r12,8),%ecx
+    0.00 :   14987e: mov    0x10(%rsp),%rax
+    0.00 :   149883: shr    %cl,%rax
+    0.00 :   149886: test   %rax,%rax
+    0.00 :   149889: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   14988f: xor    %ebp,%ebp
+    0.00 :   149891: mov    %r14,%r11
+    0.00 :   149894: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   149899: mov    0x10(%rsp),%rcx
+    0.00 :   14989e: movslq %ecx,%rax
+    0.00 :   1498a1: cmp    %rcx,%rax
+    0.00 :   1498a4: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1498aa: mov    $0x4,%r12b
+    0.00 :   1498ad: jmp    149a0f <varcha_x86::write::plain::encode_inst+0x361f>
+    0.00 :   1498b2: mov    $0x5,%dl
+    0.00 :   1498b4: xor    %eax,%eax
+    0.00 :   1498b6: jmp    1494b3 <varcha_x86::write::plain::encode_inst+0x30c3>
+    0.00 :   1498bb: mov    $0x5,%dl
+    0.00 :   1498bd: xor    %eax,%eax
+    0.00 :   1498bf: jmp    14951c <varcha_x86::write::plain::encode_inst+0x312c>
+    0.00 :   1498c4: xor    %edi,%edi
+    0.00 :   1498c6: cmpb   $0x20,0x58(%rsp)
+    0.00 :   1498cb: sete   %r8b
+    0.00 :   1498cf: cmp    $0xffffffff80000000,%rax
+    0.00 :   1498d5: jl     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1498db: mov    %r8b,%dil
+    0.00 :   1498de: shl    $0x1f,%edi
+    0.00 :   1498e1: or     $0x7fffffff,%rdi
+    0.00 :   1498e8: cmp    %rdi,%rax
+    0.00 :   1498eb: jg     146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   1498f1: xor    %eax,%eax
+    0.00 :   1498f3: movb   $0x4,0x51(%rsp)
+    0.00 :   1498f8: mov    $0x5,%dil
+    0.00 :   1498fb: cmpw   $0x0,0x68(%rsp)
+    0.00 :   149901: jne    149a55 <varcha_x86::write::plain::encode_inst+0x3665>
+    0.00 :   149907: test   %cl,%cl
+    0.00 :   149909: jne    149a55 <varcha_x86::write::plain::encode_inst+0x3665>
+    0.00 :   14990f: cmp    $0x4,%dl
+    0.00 :   149912: je     149a55 <varcha_x86::write::plain::encode_inst+0x3665>
+    0.00 :   149918: cmpl   $0x40,0x60(%rsp)
+    0.00 :   14991d: jne    149aa3 <varcha_x86::write::plain::encode_inst+0x36b3>
+    0.00 :   149923: movb   $0x4,0x50(%rsp)
+    0.00 :   149928: mov    $0x20,%al
+    0.00 :   14992a: jmp    149a75 <varcha_x86::write::plain::encode_inst+0x3685>
+    0.00 :   14992f: test   $0x10000000,%r14d
+    0.00 :   149936: mov    0x10(%r15),%rcx
+    0.00 :   14993a: mov    %ecx,%edx
+    0.00 :   14993c: cmove  %rcx,%rdx
+    0.00 :   149940: jmp    14973c <varcha_x86::write::plain::encode_inst+0x334c>
+    0.00 :   149945: movsbq %al,%rdi
+    0.00 :   149949: cmp    %rax,%rdi
+    0.00 :   14994c: jne    149a1f <varcha_x86::write::plain::encode_inst+0x362f>
+    0.00 :   149952: mov    $0x1,%dil
+    0.00 :   149955: mov    $0x40,%al
+    0.00 :   149957: jmp    149a30 <varcha_x86::write::plain::encode_inst+0x3640>
+    0.00 :   14995c: movslq %eax,%rdi
+    0.00 :   14995f: cmp    %rax,%rdi
+    0.00 :   149962: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149968: mov    $0x4,%dil
+    0.00 :   14996b: mov    $0x80,%al
+    0.00 :   14996d: mov    %dil,0x51(%rsp)
+    0.00 :   149972: cmpw   $0x0,0x68(%rsp)
+    0.07 :   149978: jne    149990 <varcha_x86::write::plain::encode_inst+0x35a0>
+    0.00 :   14997a: test   %cl,%cl
+    0.00 :   14997c: jne    149990 <varcha_x86::write::plain::encode_inst+0x35a0>
+    0.00 :   14997e: mov    %edx,%edi
+    0.00 :   149980: cmp    $0x4,%dl
+    0.00 :   149983: je     149992 <varcha_x86::write::plain::encode_inst+0x35a2>
+    0.00 :   149985: or     %dl,%al
+    0.00 :   149987: mov    %al,0x50(%rsp)
+    0.00 :   14998b: jmp    148ad5 <varcha_x86::write::plain::encode_inst+0x26e5>
+    0.00 :   149990: mov    %edx,%edi
+    0.00 :   149992: or     $0x4,%al
+    0.00 :   149994: shl    $0x3,%sil
+    0.00 :   149998: and    $0x38,%sil
+    0.00 :   14999c: cmpw   $0x0,0x68(%rsp)
+    0.00 :   1499a2: mov    %al,0x50(%rsp)
+    0.00 :   1499a6: movzbl %sil,%ecx
+    0.01 :   1499aa: mov    $0x20,%eax
+    0.00 :   1499af: cmovne %ecx,%eax
+    0.00 :   1499b2: or     %al,%dil
+    0.00 :   1499b5: shl    $0x6,%r10b
+    0.01 :   1499b9: or     %dil,%r10b
+    0.00 :   1499bc: movb   $0x1,0x48(%rsp)
+    0.00 :   1499c1: mov    %r10b,0x49(%rsp)
+    0.28 :   1499c6: jmp    148ad5 <varcha_x86::write::plain::encode_inst+0x26e5>
+    0.00 :   1499cb: lea    0x8(%r15),%rsi
+    0.00 :   1499cf: lea    0xb1342(%rip),%rcx        # 1fad18 <_TLS_MODULE_BASE_+0x1310>
+    0.00 :   1499d6: mov    $0x18,%edx
+    0.00 :   1499db: mov    %r15,%rdi
+    0.00 :   1499de: call   *0xc4254(%rip)        # 20dc38 <_RNvNtNtCsc36rpYXAlPq_4core5slice5index16slice_index_fail$got>
+    0.00 :   1499e4: test   $0x10000000,%r14d
+    0.00 :   1499eb: mov    0x10(%r15),%rax
+    0.00 :   1499ef: mov    %eax,%ecx
+    0.00 :   1499f1: cmove  %rax,%rcx
+    0.00 :   1499f5: mov    %rcx,0x10(%rsp)
+    0.00 :   1499fa: mov    0x10(%rsp),%rcx
+    0.00 :   1499ff: movsbq %cl,%rax
+    0.00 :   149a03: cmp    %rcx,%rax
+    0.00 :   149a06: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149a0c: mov    $0x1,%r12b
+    0.00 :   149a0f: mov    $0x9,%r13d
+    0.00 :   149a15: xor    %ebp,%ebp
+    0.00 :   149a17: mov    %r14,%r11
+    0.00 :   149a1a: jmp    146eb0 <varcha_x86::write::plain::encode_inst+0xac0>
+    0.00 :   149a1f: movslq %eax,%rdi
+    0.00 :   149a22: cmp    %rax,%rdi
+    0.00 :   149a25: jne    146430 <varcha_x86::write::plain::encode_inst+0x40>
+    0.00 :   149a2b: mov    $0x4,%dil
+    0.00 :   149a2e: mov    $0x80,%al
+    0.00 :   149a30: mov    %dil,0x51(%rsp)
+    0.00 :   149a35: cmpw   $0x0,0x68(%rsp)
+    0.00 :   149a3b: jne    149a53 <varcha_x86::write::plain::encode_inst+0x3663>
+    0.00 :   149a3d: test   %cl,%cl
+    0.00 :   149a3f: jne    149a53 <varcha_x86::write::plain::encode_inst+0x3663>
+    0.00 :   149a41: mov    %edx,%edi
+    0.00 :   149a43: cmp    $0x4,%dl
+    0.00 :   149a46: je     149a55 <varcha_x86::write::plain::encode_inst+0x3665>
+    0.00 :   149a48: or     %dl,%al
+    0.00 :   149a4a: mov    %al,0x50(%rsp)
+    0.00 :   149a4e: jmp    148e5e <varcha_x86::write::plain::encode_inst+0x2a6e>
+    0.00 :   149a53: mov    %edx,%edi
+    0.00 :   149a55: or     $0x4,%al
+    0.00 :   149a57: shl    $0x3,%sil
+    0.00 :   149a5b: and    $0x38,%sil
+    0.00 :   149a5f: cmpw   $0x0,0x68(%rsp)
+    0.00 :   149a65: mov    %al,0x50(%rsp)
+    0.00 :   149a69: movzbl %sil,%ecx
+    0.00 :   149a6d: mov    $0x20,%eax
+    0.00 :   149a72: cmovne %ecx,%eax
+    0.00 :   149a75: or     %al,%dil
+    0.00 :   149a78: shl    $0x6,%r10b
+    0.00 :   149a7c: or     %dil,%r10b
+    0.00 :   149a7f: movb   $0x1,0x48(%rsp)
+    0.00 :   149a84: mov    %r10b,0x49(%rsp)
+    0.00 :   149a89: jmp    148e5e <varcha_x86::write::plain::encode_inst+0x2a6e>
+    0.00 :   149a8e: mov    $0x5,%dl
+    0.00 :   149a90: xor    %eax,%eax
+    0.00 :   149a92: jmp    149985 <varcha_x86::write::plain::encode_inst+0x3595>
+    0.00 :   149a97: mov    0x10(%rsp),%rax
+    0.00 :   149a9c: mov    %eax,%eax
+    0.00 :   149a9e: jmp    149697 <varcha_x86::write::plain::encode_inst+0x32a7>
+    0.00 :   149aa3: mov    $0x5,%dl
+    0.00 :   149aa5: xor    %eax,%eax
+    0.00 :   149aa7: jmp    149a48 <varcha_x86::write::plain::encode_inst+0x3658>
+    0.00 :   149aa9: lea    0xb1250(%rip),%rdx        # 1fad00 <_TLS_MODULE_BASE_+0x12f8>
+    0.00 :   149ab0: mov    $0x3,%esi
+    0.00 :   149ab5: mov    %rax,%rdi
+    0.00 :   149ab8: call   *0xc41aa(%rip)        # 20dc68 <_RNvNtCsc36rpYXAlPq_4core9panicking18panic_bounds_check$got>

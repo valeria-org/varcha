@@ -1,0 +1,1030 @@
+//! Read-only cache of plain long-mode recipes. All entries are constant
+//! expressions over the normal explicit form, size and flow rules.
+//! Group offsets refer only to this private cache.
+use super::*;
+
+#[path = "legacy.rs"]
+pub(super) mod legacy;
+#[path = "lengths.rs"]
+pub(super) mod lengths;
+
+#[derive(Clone, Copy)]
+struct Entry {
+    // When layout is absent, a nonzero key points to eight group entries.
+    key: u16,
+    widths: [Width; 3],
+    flow: Flow,
+    layout: Option<Layout>,
+    prefixes: u8,
+}
+
+#[derive(Clone, Copy)]
+struct Width(u8);
+
+impl Width {
+    const fn new(size: u8, layout: Layout) -> Self {
+        let tag = forms::size_tag(size);
+        let tail = layout.tail(size);
+        assert!(tag < 16 && tail <= 8);
+        Self((tag << 4) | tail)
+    }
+
+    const fn tail(self) -> usize {
+        (self.0 & 15) as usize
+    }
+    const fn tag(self) -> u8 {
+        self.0 >> 4
+    }
+}
+
+const MISS: Entry = Entry {
+    key: 0,
+    widths: [Width(0); 3],
+    flow: Flow::Next,
+    layout: None,
+    prefixes: 0,
+};
+const PRIMARY: usize = 0x200;
+/// The first group: 0F 1F, whose /0 is the NOP of alignment padding. Its
+/// form follows `hints::decode` unless the profile forces reserved NOPs,
+/// which the readers test only for the first group.
+const WIDE_NOP: usize = PRIMARY;
+// A power of two, so that a masked group index needs no bounds check.
+const CAPACITY: usize = 1024;
+const _: () = assert!(PRIMARY + 21 * 8 < LEGACY_NOP);
+/// The group entry of 82, an alias of 80 outside long mode only. The
+/// shared entry at 82 is a miss, so that the long-mode readers leave its
+/// unavailable or rejected form to the general reader without a test.
+pub(super) const LEGACY_82: usize = CAPACITY - 1;
+/// A copy of the entry of 90 for a bare NOP outside long mode, whose width
+/// does not follow the operand size, so that other heads need no test.
+pub(super) const LEGACY_NOP: usize = CAPACITY - 2;
+
+const fn width(op: u16, g: u8, layout: Layout, os: bool, w: bool) -> Width {
+    // A branch with an override can depend on AMD_BRANCHES. It goes to
+    // the general reader, as do overrides which change the opcode map.
+    let size = match forms::branch_size(&Profile::new(Target::X86, 64), op, g, os, w) {
+        Some(s) => s,
+        None => forms::integer_size(64, op, g, os, w),
+    };
+    Width::new(size, layout)
+}
+
+const fn entry(op: u16, g: u8) -> Entry {
+    // The accumulator sign extensions are named by their width, so they
+    // have no plain recipe. `plain_name` names them from the form.
+    let (name, layout) = match recipe(op, g, 0) {
+        Some(recipe) => recipe,
+        None if matches!(op, 0x98 | 0x99) => ("cwde", Layout::Empty),
+        None => return MISS,
+    };
+    let key = forms::form_key(op, g);
+    assert!(key <= u16::MAX as u32);
+    Entry {
+        key: key as u16,
+        widths: [
+            width(op, g, layout, false, false),
+            width(op, g, layout, false, true),
+            width(op, g, layout, true, false),
+        ],
+        flow: forms::basic_flow(op, g, 0),
+        layout: Some(layout),
+        prefixes: legacy::prefix_policy(op, g, name),
+    }
+}
+
+/// The first entry of the group whose members start at `base`: their
+/// tails where every member with a layout has the same one under each
+/// operand size, so that a reader can measure the head before it reads the
+/// member's entry, or `UNEVEN` where they differ (the TEST forms of F6 and
+/// F7 have an immediate, the other members none).
+const fn group(keys: &[Entry; CAPACITY], base: usize) -> Entry {
+    let mut tails = [0u8; 3];
+    let mut seen = false;
+    let mut uneven = false;
+    let mut g = 0;
+    while g < 8 {
+        let m = keys[base + g];
+        if m.layout.is_some() {
+            let mut v = 0;
+            while v < 3 {
+                let tail = m.widths[v].tail() as u8;
+                if seen && tail != tails[v] {
+                    uneven = true;
+                }
+                tails[v] = tail;
+                v += 1;
+            }
+            seen = true;
+        }
+        g += 1;
+    }
+    Entry {
+        key: base as u16,
+        widths: if uneven {
+            [Width(0); 3]
+        } else {
+            [Width(tails[0]), Width(tails[1]), Width(tails[2])]
+        },
+        prefixes: if uneven { UNEVEN } else { 0 },
+        ..MISS
+    }
+}
+
+/// Packed legacy SSE with equal register and memory widths. Other prefix
+/// selectors, MMX and asymmetric widths require additional validation.
+const fn packed(raw: u16) -> Entry {
+    let op = 0x200 | (raw & 255);
+    let Ok(f) = vector::basic_recipe(op, 0, 16, false) else {
+        return MISS;
+    };
+    let layout = match f.slots {
+        [Slot::Reg(16), Slot::Rm(16), Slot::Empty] => Layout::RegRm,
+        [Slot::Rm(16), Slot::Reg(16), Slot::Empty] => Layout::RmReg,
+        _ => return MISS,
+    };
+    Entry {
+        key: forms::form_key(op, 0) as u16,
+        widths: [Width::new(16, layout); 3],
+        flow: forms::basic_flow(op, 0, 0),
+        prefixes: 0,
+        layout: Some(layout),
+    }
+}
+
+// Constant rather than static tables: inlined readers in other crates
+// address a promoted copy directly instead of through an import slot.
+const CACHE: &[Entry; CAPACITY] = &{
+    let mut keys = [MISS; CAPACITY];
+    // 0F 1F /0 as a group of one form.
+    keys[0x11f] = Entry {
+        key: WIDE_NOP as u16,
+        ..MISS
+    };
+    keys[WIDE_NOP] = entry(0x11f, 0);
+    let mut base = WIDE_NOP + 8;
+    let mut raw = 0;
+    while raw < PRIMARY {
+        let op = forms::canonical(raw as u16, 0);
+        if raw == 0x11f {
+            // Above.
+        } else if matches!(op, 0x110 | 0x111 | 0x114 | 0x115 | 0x128 | 0x129 | 0x151..=0x159 | 0x15b..=0x15f)
+        {
+            keys[raw] = packed(op);
+        } else if forms::grouped(op) {
+            let mut g = 0;
+            while g < 8 {
+                keys[base + g] = entry(op, g as u8);
+                g += 1;
+            }
+            keys[if raw == 0x82 { LEGACY_82 } else { raw }] = group(&keys, base);
+            base += 8;
+        } else {
+            keys[raw] = entry(op, forms::NONE);
+        }
+        raw += 1;
+    }
+    keys[LEGACY_NOP] = keys[0x90];
+    // The two plain heads that `recognize` tests apart: 90 with REX.B
+    // and LEA with a register operand. The legacy copy of 90 keeps the bit
+    // unread.
+    keys[0x90].prefixes |= APART;
+    keys[0x8d].prefixes |= APART;
+    keys
+};
+
+/// Marks the entries of 90 and 8D in `prefixes`, apart from the legacy
+/// prefix policy bits, so that `recognize` tests their operands behind one
+/// test of the entry.
+const APART: u8 = 0x80;
+/// Marks the first entry of a group whose members' tails differ, in
+/// `prefixes`, which a group's first entry has for nothing else.
+const UNEVEN: u8 = 0x40;
+const _: () = {
+    let mut n = 0;
+    while n < CAPACITY {
+        let e = CACHE[n];
+        assert!((e.prefixes & APART != 0) == (n == 0x90 || n == 0x8d));
+        assert!(e.prefixes & APART == 0 || e.layout.is_some());
+        n += 1;
+    }
+    // A lead 66 reads as an opcode byte whose entry is a miss, so that
+    // `recognize` needs no test of its own for it.
+    assert!(CACHE[0x66].key == 0 && CACHE[0x66].layout.is_none());
+    // The TEST forms make F6 and F7 uneven; 80 to 83 share their tails.
+    assert!(CACHE[0xf6].prefixes == UNEVEN && CACHE[0xf7].prefixes == UNEVEN);
+    assert!(CACHE[0x83].prefixes == 0 && CACHE[0x83].widths[0].tail() == 1);
+    let mut n = 0;
+    while n < CAPACITY {
+        let e = CACHE[n];
+        assert!(e.prefixes & UNEVEN == 0 || e.layout.is_none() && e.key != 0);
+        n += 1;
+    }
+};
+
+// VEX and EVEX leads find no plain head in long mode, so that the plain
+// head may leave at once for them (`VECTOR` in `LEADS`).
+const _: () = {
+    let mut b = 0;
+    while b < 3 {
+        let e = CACHE[[0x62, 0xc4, 0xc5][b]];
+        assert!(e.key == 0 && e.layout.is_none());
+        b += 1;
+    }
+};
+
+// Includes ModRM itself, an optional SIB and any displacement known
+// from ModRM alone. Only mod=00 with a SIB can add a further disp32.
+pub(super) const ADDRESS: &[u8; 256] = &{
+    let mut table = [1; 256];
+    let mut i = 0;
+    while i < 0xc0 {
+        let base = i as u8 & 7;
+        table[i] += (base == 4) as u8 + disp_size(i as u8 >> 6, base);
+        i += 1;
+    }
+    table
+};
+
+/// Up to sixteen input bytes. Every read masks its position, so no read
+/// needs a bounds check. A complete window (`FULL`) has at least sixteen
+/// bytes, which covers the longest instruction, and no read from it can be
+/// truncated. A short window copies its input into zero padding and checks
+/// the real length before reporting a field.
+#[derive(Clone, Copy)]
+pub(in crate::read) struct Window<'a, const FULL: bool> {
+    bytes: &'a [u8; 16],
+    len: usize,
+    last: bool,
+}
+
+impl<'a> Window<'a, true> {
+    #[inline(always)]
+    pub(in crate::read) const fn full(bytes: &'a [u8; 16], last: bool) -> Self {
+        Self {
+            bytes,
+            len: 16,
+            last,
+        }
+    }
+}
+
+impl<'a> Window<'a, false> {
+    /// Copy at most sixteen bytes of `bytes` into `buffer`.
+    #[inline(always)]
+    pub(in crate::read) fn short(buffer: &'a mut [u8; 16], bytes: &[u8], last: bool) -> Self {
+        let len = bytes.len().min(16);
+        buffer[..len].copy_from_slice(&bytes[..len]);
+        Self {
+            bytes: buffer,
+            len,
+            last,
+        }
+    }
+}
+
+impl<'a, const FULL: bool> Window<'a, FULL> {
+    #[inline(always)]
+    pub(in crate::read) const fn bytes(self) -> &'a [u8; 16] {
+        self.bytes
+    }
+    /// The byte at `i`, or zero past the end of a short input.
+    #[inline(always)]
+    pub(in crate::read) const fn at(self, i: usize) -> u8 {
+        self.bytes[i & 15]
+    }
+    #[inline(always)]
+    pub(in crate::read) const fn has(self, i: usize) -> bool {
+        FULL || i < self.len
+    }
+    #[inline(always)]
+    pub(in crate::read) fn get(self, i: usize) -> Option<u8> {
+        if self.has(i) { Some(self.at(i)) } else { None }
+    }
+    #[inline(always)]
+    pub(in crate::read) fn next(self, i: usize) -> Result<u8> {
+        if self.has(i) {
+            Ok(self.at(i))
+        } else {
+            Err(self.missing())
+        }
+    }
+    #[inline(always)]
+    const fn missing(self) -> Error {
+        if self.last {
+            Error::Truncated
+        } else {
+            Error::NeedMore(1)
+        }
+    }
+    /// As `varcha_core::require` for the first `end` bytes.
+    #[inline(always)]
+    pub(in crate::read) fn require(self, end: usize) -> Result<()> {
+        if FULL || end <= self.len {
+            Ok(())
+        } else if self.last {
+            Err(Error::Truncated)
+        } else {
+            Err(Error::NeedMore(end - self.len))
+        }
+    }
+}
+
+/// Whether the plain recipe of each opcode below 200h and group, bit
+/// `g << 9 | op`, is lockable: `forms::lockable` of its name. Groups
+/// 0 to 7 of grouped opcodes and 0F 1F, `forms::NONE` for the others.
+const LOCKABLE: &[u64; 128] = &{
+    let mut table = [0; 128];
+    let mut op = 0;
+    while op < 0x200 {
+        let grouped = forms::grouped(op) || op == 0x11f;
+        let mut g = if grouped { 0 } else { forms::NONE };
+        while g < if grouped { 8 } else { forms::NONE + 1 } {
+            if let Some((name, _)) = recipe(op, g, 0)
+                && forms::lockable(name)
+            {
+                let i = (g as usize) << 9 | op as usize;
+                table[i >> 6] |= 1 << (i & 63);
+            }
+            g += 1;
+        }
+        op += 1;
+    }
+    table
+};
+
+#[inline]
+fn memory_lock(key: u32, layout: Layout, mr: Option<&u8>) -> bool {
+    let op = forms::key(key);
+    let i = ((key >> 1) & 0x1e00) as usize | usize::from(op & 0x1ff);
+    op < 0x200
+        && layout.rm_first()
+        && mr.is_some_and(|mr| *mr < 0xc0)
+        && LOCKABLE[(i >> 6) & 127] >> (i & 63) & 1 != 0
+}
+
+/// `alignment` in a complete window: `66* [2E] 0F 1F /0`. A run of 66
+/// bytes can fill the window, so every read is masked and the length is
+/// checked against the 15-byte limit as in `alignment`.
+#[inline(always)]
+pub(in crate::read) fn alignment_full(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
+    if p.extensions_1 & FORCE_RESERVED_NOP != 0 {
+        return None;
+    }
+    let mut at = 0;
+    while at < 15 && w[at] == 0x66 {
+        at += 1;
+    }
+    let os = at != 0;
+    let cs = w[at & 15] == 0x2e;
+    at += usize::from(cs);
+    let mr = w[(at + 2) & 15];
+    if at > 12 || w[at & 15] != 0x0f || w[(at + 1) & 15] != 0x1f || mr & 0x38 != 0 {
+        return None;
+    }
+    let (op, g) = (0x11f, 0);
+    let no_base = mr & 0xc7 == 4 && w[(at + 3) & 15] & 7 == 5;
+    let len = at + 2 + usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    if len > 15 {
+        return None;
+    }
+    let size = forms::integer_size(64, op, g, os, false);
+    let head = Head {
+        code: forms::form_key(op, g) | forms::size_bits(forms::size_tag(size)),
+        len: len as u8,
+        offset: at as u8 + 1,
+        flow: forms::basic_flow(op, g, 0),
+        layout: forms::plain::WIDE_NOP.1,
+        modifiers: if cs { 0x2e << 8 } else { 0 },
+        _abi: 0,
+    };
+    let fields = |h: Head, mr: u8| (h.code, h.len, h.offset, h.modifiers, mr);
+    debug_assert!(alignment(p, w).is_some_and(|(a, _, m)| fields(a, m) == fields(head, mr)));
+    Some((head, 0, mr))
+}
+
+// Only the common complete long-mode alignment forms. Other prefixes,
+// reassigned groups, overlong fields and cuts go through full validation.
+// The head, no REX byte and the ModRM byte.
+fn alignment(p: &Profile, bytes: &[u8]) -> Option<(Head, u8, u8)> {
+    let source = &bytes[..bytes.len().min(15)];
+    let mut at = 0;
+    while source.get(at) == Some(&0x66) {
+        at += 1;
+    }
+    let os = at != 0;
+    let cs = source.get(at) == Some(&0x2e);
+    at += usize::from(cs);
+    let [0x0f, 0x1f, mr, tail @ ..] = &source[at..] else {
+        return None;
+    };
+    // `hints::decode` assigns 0F 1F /0 group 0 and no modifiers without a
+    // repeat prefix or REX.W, unless the profile forces reserved NOPs.
+    if p.extensions_1 & FORCE_RESERVED_NOP != 0 || mr & 0x38 != 0 {
+        return None;
+    }
+    let (op, g) = (0x11f, 0);
+    debug_assert_eq!(hints::decode(*p, op, *mr, os, false, 0), (op, g, 0));
+    let modifiers = if cs { 0x2e << 8 } else { 0 };
+    let mut len = at + 2 + usize::from(ADDRESS[usize::from(*mr)]);
+    if mr & 0xc7 == 4 && tail.first()? & 7 == 5 {
+        len += 4;
+    }
+    if len > source.len() {
+        return None;
+    }
+    let size = forms::integer_size(64, op, g, os, false);
+    let head = Head {
+        code: forms::form_key(op, g) | forms::size_bits(forms::size_tag(size)),
+        len: len as u8,
+        offset: at as u8 + 1,
+        flow: forms::basic_flow(op, g, 0),
+        layout: forms::plain::WIDE_NOP.1,
+        modifiers,
+        _abi: 0,
+    };
+    Some((head, 0, *mr))
+}
+
+// Keep the infrequent explicit-prefix checks out of the ordinary path.
+// Reuse the same form layouts and LOCK rules as the general reader.
+#[inline]
+pub(in crate::read) fn special(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    Ok(special_with(p, bytes, last)?.map(|(h, _, _)| h))
+}
+
+/// As `special`, with the REX byte or zero and the byte after the opcode,
+/// the ModRM byte of a ModRM layout, so that a complete window can be
+/// filled in place.
+#[inline]
+pub(in crate::read) fn special_with(
+    p: &Profile,
+    bytes: &[u8],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    if p.mode != 64 || p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    if bytes.first() != Some(&0xf0) {
+        // Plain heads with an operand-size override stay out of the
+        // inline readers, which reject a leading 66.
+        if bytes.first() == Some(&0x66) {
+            let found = match bytes.first_chunk() {
+                Some(w) => {
+                    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
+                }
+                None => recognize::<_, false, true>(
+                    p,
+                    Window::short(&mut [0; 16], bytes, last),
+                    |h, rex, mr| (h, rex, mr),
+                ),
+            }?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        return Ok(alignment(p, bytes));
+    }
+    let source = &bytes[1..];
+    if let Some(w) = source.first_chunk() {
+        return lock_full(p, w, last);
+    }
+    let strict = p.options & STRICT_ENCODING != 0;
+    // Fewer bytes read the same as a padded copy of sixteen.
+    let found = recognize_any(
+        p,
+        Window::short(&mut [0; 16], source, last),
+        |h, rex, mr| (h, rex, mr),
+    );
+    let (mut h, rex, mr) = match found {
+        Ok(Some(found)) => found,
+        // A strict reader can reject the prefix before reading all
+        // operands. Preserve the general reader's error precedence.
+        Err(_) if strict => return Ok(None),
+        Ok(None) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let allowed = memory_lock(h.code, h.layout, source.get(h.offset as usize + 1));
+    if strict && !allowed {
+        return Err(Error::Invalid);
+    }
+    h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
+    h.offset += 1;
+    h.len += 1;
+    Ok(Some((h, rex, mr)))
+}
+
+/// The LOCK head of `special_with` in long mode outside Knights Corner,
+/// for the complete window `w` after F0. The head, the REX byte or zero
+/// and the byte after the opcode.
+#[inline(always)]
+pub(in crate::read) fn lock_full(
+    p: &Profile,
+    w: &[u8; 16],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    debug_assert!(p.mode == 64 && p.extensions_1 & KNC == 0);
+    // A complete window has no incomplete field, so no error to order.
+    let Some((mut h, rex, mr)) =
+        recognize_any(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))?
+    else {
+        return Ok(None);
+    };
+    let allowed = memory_lock(h.code, h.layout, w.get(h.offset as usize + 1));
+    if p.options & STRICT_ENCODING != 0 && !allowed {
+        return Err(Error::Invalid);
+    }
+    h.modifiers = if allowed { LOCK } else { LOCK | INVALID_LOCK };
+    h.offset += 1;
+    h.len += 1;
+    Ok(Some((h, rex, mr)))
+}
+
+/// `F3 [REX] 0F B8, BC or BD` in a complete long-mode window: POPCNT, and
+/// TZCNT or LZCNT where the profile selects them over BSF and BSR with an
+/// ignored repeat prefix. A profile without the feature keeps the general
+/// reader, which owns the repeat hint and availability. The head, the REX
+/// byte or zero and the ModRM byte.
+#[inline(always)]
+pub(in crate::read) fn repeat(p: &Profile, w: &[u8; 16]) -> Option<(Head, u8, u8)> {
+    if w[0] != 0xf3 || p.extensions_1 & (HISTORICAL | KNC) != 0 {
+        return None;
+    }
+    let rex = if w[1] & 0xf0 == 0x40 { w[1] } else { 0 };
+    let at = 2 + usize::from(rex != 0);
+    if w[at - 1] != 0x0f {
+        return None;
+    }
+    let op = match w[at] {
+        0xb8 if p.options & POPCNT != 0 => forms::POP_COUNT,
+        0xbc if p.options & BMI1 != 0 => forms::TRAILING,
+        0xbd if p.options & LZCNT != 0 => forms::LEADING,
+        _ => return None,
+    };
+    let mr = w[at + 1];
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let len = at + 1 + usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    let size = forms::integer_size(64, op, forms::NONE, false, rex & 8 != 0);
+    let head = Head {
+        code: forms::form_key(op, forms::NONE) | forms::size_bits(forms::size_tag(size)),
+        len: len as u8,
+        offset: at as u8,
+        flow: Flow::Next,
+        layout: Layout::RegRm,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Some((head, rex, mr))
+}
+
+/// A plain head with an operand-size override in a complete long-mode
+/// window, which the inline readers leave to the out-of-line ones. The
+/// head, the REX byte or zero and the byte after the opcode.
+#[inline(always)]
+pub(in crate::read) fn plain66(
+    p: &Profile,
+    w: &[u8; 16],
+    last: bool,
+) -> Result<Option<(Head, u8, u8)>> {
+    if w[0] != 0x66 || p.mode != 64 || p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    recognize::<_, true, true>(p, Window::full(w, last), |h, rex, mr| (h, rex, mr))
+}
+
+/// Return None only when the general reader must make the decision. For
+/// fully determined layouts, report an incomplete field at the first
+/// missing component, even if a later immediate is also absent.
+#[inline]
+pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    if p.mode != 64 {
+        return legacy::plain(p, bytes, last);
+    }
+    if p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    match bytes.first_chunk() {
+        Some(w) => recognize_any(p, Window::full(w, last), |h, _, _| h),
+        None => recognize_any(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
+    }
+}
+
+/// `plain` for 16- and 32-bit modes only.
+#[inline]
+pub(in crate::read) fn legacy_plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    debug_assert_ne!(p.mode, 64);
+    legacy::plain(p, bytes, last)
+}
+
+/// `plain` for a complete long-mode window. Returns None for other modes
+/// and shorter inputs, which the caller must pass to `plain` on a separate
+/// out-of-line path. Merging the two results would force this head through
+/// memory along with the out-of-line one.
+#[inline(always)]
+pub(in crate::read) fn plain_full(p: &Profile, bytes: &[u8], last: bool) -> Result<Option<Head>> {
+    match bytes.first_chunk() {
+        Some(w) if p.mode == 64 => plain_with(p, Window::full(w, last), |h, _, _| h),
+        _ => Ok(None),
+    }
+}
+
+/// Long-mode plain recognition with a caller-selected result. The caller
+/// checks the mode. `finish` receives the head, the REX byte or zero and
+/// the byte after the opcode, the ModRM byte of a ModRM layout, so
+/// one-pass readers need not read them again.
+#[inline(always)]
+pub(in crate::read) fn plain_with<T, const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    debug_assert_eq!(p.mode, 64);
+    if p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    if FULL {
+        return recognize_full(p, w.bytes(), finish);
+    }
+    recognize::<_, FULL, false>(p, w, finish)
+}
+
+/// The length of a plain head of one opcode byte without REX.W, from the
+/// opcode and the byte after it: the opcode, its ModRM with any SIB and
+/// displacement, and its immediate and relative bytes, as `recognize`
+/// measures them, or anything where the cache has no head. A SIB without a
+/// base adds its disp32 apart. By the two bytes as a little-endian word,
+/// so that the length is one read from the bytes the REX test chooses,
+/// rather than a read of the entry, then its tail and the ModRM table.
+const SHORT_LENGTHS: &[u8; 65536] = &{
+    let mut t = [0; 65536];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[op];
+        let mut mr = 0;
+        while mr < 256 {
+            let e = if first.layout.is_some() || first.key == 0 {
+                first
+            } else {
+                CACHE[(first.key as usize + (mr >> 3 & 7)) & (CAPACITY - 1)]
+            };
+            if let Some(layout) = e.layout {
+                let address = if layout.modrm() { ADDRESS[mr] } else { 0 };
+                t[mr << 8 | op] = 1 + e.widths[0].tail() as u8 + address;
+            }
+            mr += 1;
+        }
+        op += 1;
+    }
+    t
+};
+
+/// By the opcode byte of a plain head, what REX.W adds to its length: the
+/// imm64 of MOV to a register. Every group member agrees.
+const WIDE_LENGTHS: &[u8; 256] = &{
+    let mut t = [0; 256];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[op];
+        let mut g = 0;
+        while g < 8 {
+            let e = if first.layout.is_some() || first.key == 0 {
+                first
+            } else {
+                CACHE[(first.key as usize + g) & (CAPACITY - 1)]
+            };
+            if e.layout.is_some() {
+                let d = e.widths[1].tail() as u8 - e.widths[0].tail() as u8;
+                assert!(g == 0 || first.layout.is_some() || d == t[op]);
+                t[op] = d;
+            }
+            g += 1;
+        }
+        op += 1;
+    }
+    assert!(t[0xb8] == 4 && t[0x81] == 0 && t[0xc7] == 0);
+    t
+};
+
+/// By a first byte: the byte if it is a REX prefix, `VECTOR` for a VEX
+/// or EVEX lead, or zero. The plain head takes its REX byte and its test
+/// for the vector leads from the same entry.
+const LEADS: &[u8; 256] = &{
+    let mut t = [0; 256];
+    let mut b = 0x40;
+    while b < 0x50 {
+        t[b] = b as u8;
+        b += 1;
+    }
+    t[0x62] = VECTOR;
+    t[0xc4] = VECTOR;
+    t[0xc5] = VECTOR;
+    t
+};
+/// A VEX or EVEX lead in `LEADS`. Its cache entry is a miss, so that a
+/// plain head never takes it for a REX byte.
+const VECTOR: u8 = 0x80;
+
+/// `recognize` without an operand-size override in a complete window,
+/// which no field can be missing from. The opcode and the bytes after it
+/// are chosen by the REX test between the window's first word and the
+/// same word from its second byte, not read at the position the test
+/// gives: the next instruction's start waits on this chain, and a select
+/// is shorter than a dependent read. The escape stays a branch, off the
+/// chain where it predicts.
+#[inline(always)]
+fn recognize_full<T>(
+    p: &Profile,
+    w: &[u8; 16],
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    // The REX byte from a table: a select between the byte and zero
+    // became a branch on the REX test, which the large streams mispredict.
+    // A VEX or EVEX lead leaves before the words are read, so that the
+    // vector heads after it read their bytes themselves rather than take
+    // them from the words, which kept them across the vector readers.
+    let b0 = w[0];
+    let rex = LEADS[usize::from(b0)];
+    if rex & VECTOR != 0 {
+        return Ok(None);
+    }
+    let w0 = u64::from_le_bytes(*w.first_chunk().unwrap());
+    let w1 = u64::from_le_bytes(*w[1..].first_chunk().unwrap());
+    let is_rex = b0 & 0xf0 == 0x40;
+    let x = core::hint::select_unpredictable(is_rex, w1, w0);
+    // REX.W by a compare of the first byte rather than from the table
+    // entry, whose read would come before the width's on the length's chain.
+    let wide = usize::from(b0 & 0xf8 == 0x48);
+    let mut at = usize::from(is_rex);
+    // The opcode in the low byte, then ModRM.
+    let mut y = x;
+    let mut raw = usize::from(x as u8);
+    let escape = raw == 0x0f;
+    if escape {
+        // Off the plain heads' path, so that the compiler keeps the branch.
+        core::hint::cold_path();
+        at += 1;
+        y = x >> 8;
+        raw = 0x100 | usize::from(y as u8);
+    }
+    let mr = (y >> 8) as u8;
+    let first = &CACHE[raw];
+    // The length takes the tail and ModRM from the first entry, which for
+    // a group holds what its members share, so that the next start does
+    // not wait on the member's entry. Every group member has ModRM.
+    let modrm = first.layout.is_none_or(|l| l.modrm());
+    let mut tail = first.widths[wide].tail();
+    let mut e = first;
+    if first.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(first.key) <= WIDE_NOP
+            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+        if first.prefixes & UNEVEN != 0 {
+            tail = e.widths[wide].tail();
+        }
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    debug_assert!(modrm == layout.modrm() && tail == e.widths[wide].tail());
+    // The 90h alias with REX.B and LEA with a register operand, behind one
+    // test of the entry.
+    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
+        return Ok(None);
+    }
+    // A read of the SIB byte rather than a shift keeps this a branch,
+    // which the fill's own SIB test follows.
+    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
+    let width = e.widths[wide];
+    let mut full = if escape {
+        let len = usize::from(ADDRESS[usize::from(mr)]);
+        // A select, not a branch: the large streams mispredict the layout.
+        at + 1 + tail + core::hint::select_unpredictable(modrm, len, 0)
+    } else {
+        // One read by the opcode and the byte after it, and the imm64 of
+        // a MOV with REX.W beside it.
+        let short = SHORT_LENGTHS[x as u16 as usize];
+        let wide = WIDE_LENGTHS[raw & 0xff] & 0u8.wrapping_sub(wide as u8);
+        at + usize::from(wide) + usize::from(short)
+    };
+    if modrm && no_base {
+        core::hint::cold_path();
+        full += 4;
+    }
+    debug_assert_eq!(
+        full,
+        at + 1
+            + tail
+            + if modrm {
+                usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base)
+            } else {
+                0
+            }
+    );
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr)))
+}
+
+/// `recognize` with or without a leading operand-size override.
+#[inline(always)]
+fn recognize_any<T, const FULL: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    if w.get(0) == Some(0x66) {
+        recognize::<_, FULL, true>(p, w, finish)
+    } else {
+        recognize::<_, FULL, false>(p, w, finish)
+    }
+}
+
+/// Long-mode plain recognition. `OS` states whether the head starts with
+/// an operand-size override; without it, a leading 66 returns None.
+#[inline(always)]
+fn recognize<T, const FULL: bool, const OS: bool>(
+    p: &Profile,
+    w: Window<'_, FULL>,
+    finish: impl FnOnce(Head, u8, u8) -> T,
+) -> Result<Option<T>> {
+    let first = w.next(0)?;
+    // Without OS a lead 66 is read as the opcode, whose entry is a miss.
+    if OS && first != 0x66 {
+        return Ok(None);
+    }
+    let os = OS;
+    let mut at = usize::from(os);
+    let b = if os { w.next(at)? } else { first };
+    // The opcode's position follows the REX test itself, not the REX
+    // value: the next instruction waits on this chain.
+    let is_rex = b & 0xf0 == 0x40;
+    let rex = if is_rex { b } else { 0 };
+    at += usize::from(is_rex);
+    let primary = w.next(at)?;
+    let raw = if primary == 0x0f {
+        if os {
+            return Ok(None);
+        }
+        at += 1;
+        0x100 | usize::from(w.next(at)?)
+    } else {
+        usize::from(primary)
+    };
+    let mut end = at + 1;
+    // Zero padding reads as a ModRM of zero and a SIB without a base.
+    let mr = w.at(end);
+    let mut e = &CACHE[raw];
+    if e.layout.is_none() {
+        // One test for a miss and the NOP group.
+        if usize::from(e.key) <= WIDE_NOP
+            && (e.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+        {
+            return Ok(None);
+        }
+        w.next(end)?;
+        let g = (mr >> 3) & 7;
+        e = &CACHE[(usize::from(e.key) + usize::from(g)) & (CAPACITY - 1)];
+    }
+    let Some(layout) = e.layout else {
+        return Ok(None);
+    };
+    if os && e.flow != Flow::Next {
+        return Ok(None);
+    }
+    // The 90h alias with REX.B and LEA with a register operand, behind one
+    // test of the entry.
+    if e.prefixes & APART != 0 && (raw == 0x90 && rex & 1 != 0 || raw == 0x8d && mr >= 0xc0) {
+        return Ok(None);
+    }
+    // Calculate the possible address width independently of layout.
+    // A missing ModRM contributes one required byte via ADDRESS[0].
+    // Group forms already asked for a real ModRM above. The incomplete
+    // path below handles missing SIBs before any displacement or tail.
+    let no_base = mr & 0xc7 == 4 && w.at(end + 1) & 7 == 5;
+    let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
+    end += if layout.modrm() { len } else { 0 };
+    let variant = if rex & 8 != 0 { 1 } else { usize::from(os) * 2 };
+    let width = e.widths[variant];
+    let full = end + width.tail();
+    if !FULL && !w.has(full - 1) {
+        if layout.modrm() && !w.has(at + 2) && w.has(at + 1) {
+            let mr = w.at(at + 1);
+            if mr & 7 == 4 && mr < 0xc0 {
+                // A missing SIB precedes even a fixed disp8 or disp32.
+                return Err(w.missing());
+            }
+        }
+        w.require(end)?;
+        w.require(full)?;
+    }
+    debug_assert!(full <= 15);
+    let head = Head {
+        code: u32::from(e.key) | forms::size_bits(width.tag()),
+        len: full as u8,
+        offset: at as u8,
+        flow: e.flow,
+        layout,
+        modifiers: 0,
+        _abi: 0,
+    };
+    Ok(Some(finish(head, rex, mr)))
+}
+
+// The full-window head reads what `recognize` reads, for every opcode and
+// ModRM byte after each kind of lead, under the profiles that change it.
+#[cfg(test)]
+#[test]
+fn full_heads_match_recognize() {
+    let profiles = [
+        DEFAULT,
+        DEFAULT.with_extensions_1(FORCE_RESERVED_NOP),
+        DEFAULT.with_options(NO_CMOV),
+    ];
+    let leads: [&[u8]; 8] = [
+        &[],
+        &[0x40],
+        &[0x41],
+        &[0x44],
+        &[0x48],
+        &[0x4c],
+        &[0x4f],
+        &[0x66],
+    ];
+    let key = |h: Head, rex: u8, mr: u8| {
+        (
+            h.code,
+            h.len,
+            h.offset,
+            h.flow,
+            h.layout,
+            h.modifiers,
+            rex,
+            mr,
+        )
+    };
+    let mut checked = 0;
+    for p in profiles {
+        for lead in leads {
+            for escape in [false, true] {
+                for op in 0..=255u8 {
+                    for mr in 0..=255u8 {
+                        for sib in [0x00, 0x25, 0xe5] {
+                            let mut w = [0x90; 16];
+                            let mut n = 0;
+                            for &b in lead {
+                                w[n] = b;
+                                n += 1;
+                            }
+                            if escape {
+                                w[n] = 0x0f;
+                                n += 1;
+                            }
+                            w[n] = op;
+                            w[n + 1] = mr;
+                            w[n + 2] = sib;
+                            w[n + 3] = 0x7f;
+                            let want = recognize::<_, true, false>(&p, Window::full(&w, true), key);
+                            let got = recognize_full(&p, &w, key);
+                            assert!(want == got, "{w:02x?}");
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 8 * 2 * 256 * 256 * 3);
+}
+
+// The lockable bits name the same forms as the recipes, for every key the
+// plain cache can give a head.
+#[cfg(test)]
+#[test]
+fn lockable_bits_match_the_recipes() {
+    let mut lockable = 0;
+    for e in CACHE.iter() {
+        let Some(layout) = e.layout else { continue };
+        let key = u32::from(e.key);
+        let (op, g) = (forms::key(key), ((key >> 10) & 15) as u8);
+        let want = op < 0x200
+            && layout.rm_first()
+            && recipe(op, g, 0).is_some_and(|(name, _)| forms::lockable(name));
+        assert_eq!(memory_lock(key, layout, Some(&0)), want, "{op:x} {g}");
+        assert!(!memory_lock(key, layout, Some(&0xc0)));
+        lockable += usize::from(want);
+    }
+    assert!(lockable > 20, "{lockable}");
+}

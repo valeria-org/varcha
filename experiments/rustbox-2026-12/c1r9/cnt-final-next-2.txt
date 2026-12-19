@@ -1,0 +1,15 @@
+inst-next mixed.bin records=282 instr=131.1 cycles=26.7 ipc=4.92 brmiss=0.005
+inst-next backend.bin records=103117 instr=137.2 cycles=58.1 ipc=2.36 brmiss=1.103
+inst-next cpp.bin records=79790 instr=136.2 cycles=40.7 ipc=3.34 brmiss=0.476
+inst-next holdout.bin records=120891 instr=136.1 cycles=58.2 ipc=2.34 brmiss=1.091
+inst-next sse.bin records=357 instr=159.9 cycles=28.2 ipc=5.66 brmiss=0.006
+inst-next avx.bin records=448 instr=187.6 cycles=29.6 ipc=6.35 brmiss=0.009
+inst-next evex.bin records=465 instr=206.7 cycles=32.7 ipc=6.32 brmiss=0.017
+inst-next address16.bin records=981 instr=172.6 cycles=25.5 ipc=6.76 brmiss=0.051
+inst-next arithmetic16.bin records=511 instr=178.5 cycles=29.5 ipc=6.04 brmiss=0.014
+inst-next branch16.bin records=344 instr=158.0 cycles=24.9 ipc=6.35 brmiss=0.007
+inst-next compiler16.bin records=197 instr=166.3 cycles=27.0 ipc=6.15 brmiss=0.002
+inst-next address32.bin records=981 instr=167.1 cycles=23.7 ipc=7.04 brmiss=0.051
+inst-next arithmetic32.bin records=511 instr=192.7 cycles=30.0 ipc=6.42 brmiss=0.017
+inst-next branch32.bin records=344 instr=162.0 cycles=25.3 ipc=6.39 brmiss=0.007
+inst-next compiler32.bin records=258 instr=128.6 cycles=18.9 ipc=6.79 brmiss=0.011

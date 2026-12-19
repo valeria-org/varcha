@@ -1,0 +1,1 @@
+For mnemonic selection, 54,925 vector samples checked the chosen form or a required width. Installed Python selected encodings on 6,122 AVX10 and ACE examples. These were 54,927 and 6,124 before the two `reserved-bf16-sae` census literals became unavailable (see [VECTOR-SELECT](VECTOR-SELECT.md#independent-inputs-and-reproducibility)).

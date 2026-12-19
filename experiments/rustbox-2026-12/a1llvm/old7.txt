@@ -1,0 +1,1 @@
+These controls check the decoder contract. Hardware execution and operating system state are outside the comparison.

@@ -1,0 +1,28 @@
+A1: XED inventory and LLVM-tree checkers re-run with the LLVM MC trees
+
+The user approved the LLVM MC test trees llvm/test/MC/X86 (666 files) and
+llvm/test/MC/Disassembler/X86 (190 files) at a8d64261, now on rustbox.
+At fa653b9, with the trees supplied:
+
+- check_xed_inventory.py read all 73,294 inputs from the pinned trees,
+  with no recorded inputs. LLVM_SHA, DIS_SHA and MC_SHA verified the LLVM
+  fixtures for the first time on this host. DB_SHA, SLOTS_SHA, POOL_SHA
+  and RESULT_SHA pass, every figure is reproduced and inputs.tsv is
+  byte-identical to the committed one. Its consumers (operand, family,
+  CPUID, vector witness, check_xed, APX census, check_xed_more without
+  --llvm, redundant selectors) and both Haruspex passes reproduce.
+- check_avx_census.py --llvm --llvm-dis reproduces its table.
+- check_xed_more.py --llvm reproduces 5,226/5,226 LLVM cases and 14,915
+  feature comparisons.
+- The llvm_x86_files_* and binutils_i386_files_* tests that
+  references.py --llvm-x86 adds pass (6 + 5), as do the other x86
+  ignored tests with LLVM MC 21.1.8.
+
+No decoder difference appeared. The two stale consumer counts are fixed
+in the previous two commits. check_info and check_decoder
+--fixed01-effects fail on the A3 effect refinements of 31b593a, already
+reviewed in the iced effects client; they are recorded as outside A1.
+XED-INVENTORY.md, AVX-CENSUS.md, XED-MORE.md, ACE.md, AVX10-AUX.md,
+AVX10-MATRIX.md and AVX10.md record the run.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

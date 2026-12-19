@@ -1,0 +1,370 @@
+vcvt2bf162bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162bf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162bf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162hf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162hf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162sns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162uf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162uf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2bf162uns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2ph2bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2ph2sns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvt2ph2uns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162bf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162bf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162hf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162hf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162sns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162uf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162uf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf162uns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf42hf8 (9)
+   xed : AVX512-E4NF noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4 N F
+vcvtbf62hf8 (9)
+   xed : AVX512-E7NM noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 7 N M
+vcvtbf82bf16 (9)
+   xed : AVX512-E2 noMXCSR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbf82bf4s (9)
+   xed : AVX512-E4NF noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4 N F
+vcvtbf82bf6s (9)
+   xed : AVX512-E7NM noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 7 N M
+vcvtbf82ps (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtbiasbf162bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasbf162bf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasbf162bf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasbf162hf8 (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasbf162hf8s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasph2bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_SR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtbiasps2bf8 (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtbiasps2bf8s (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtbiasps2hf8 (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtbiasps2hf8s (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvthf62hf8 (9)
+   xed : AVX512-E7NM noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 7 N M
+vcvthf82bf16 (9)
+   xed : AVX512-E2 noMXCSR avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvthf82bf4s (9)
+   xed : AVX512-E4NF noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4 N F
+vcvthf82hf6s (9)
+   xed : AVX512-E7NM noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 7 N M
+vcvthf82ps (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtph2bf4s (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtph2ibs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvtph2iubs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvtph2sns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtph2uns (9)
+   xed : AVX512-E4NF FIXED_ROUNDING_RNE avx10-3
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : ABSENT
+vcvtps2bf8 (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtps2bf8s (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtps2hf8 (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtps2hf8s (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtps2ibs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvtps2iubs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvtrops2hf8 (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvtrops2hf8s (9)
+   xed : AVX512-E4 noMXCSR avx10-2-aux
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : E 4
+vcvttph2ibs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvttph2iubs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvttps2ibs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vcvttps2iubs (9)
+   xed : AVX512-E2 MXCSR avx10-2
+   llvm: noraise MXCSR; noraise noMXCSR
+   bdd : IE|PE E2
+   zyd : E 2
+vexp223ps (1)
+   xed : ABSENT
+   llvm: ABSENT
+   bdd : ABSENT
+   zyd : N O N E
+vexp2pd (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|OE E2
+   zyd : E 2
+vexp2ps (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|OE E2
+   zyd : E 2
+vfrczpd (6)
+   xed : - MXCSR amdxop
+   llvm: noraise noMXCSR
+   bdd : - -
+   zyd : N O N E
+vfrczps (6)
+   xed : - MXCSR amdxop
+   llvm: noraise noMXCSR
+   bdd : - -
+   zyd : N O N E
+vfrczsd (3)
+   xed : - MXCSR SIMD_SCALAR amdxop
+   llvm: noraise noMXCSR
+   bdd : - -
+   zyd : N O N E
+vfrczss (3)
+   xed : - MXCSR SIMD_SCALAR amdxop
+   llvm: noraise noMXCSR
+   bdd : - -
+   zyd : N O N E
+vrcp28pd (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E2
+   zyd : E 2
+vrcp28ps (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E2
+   zyd : E 2
+vrcp28sd (3)
+   xed : AVX512-E3 MXCSR SIMD_SCALAR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E3
+   zyd : E 3
+vrcp28ss (3)
+   xed : AVX512-E3 MXCSR SIMD_SCALAR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E3
+   zyd : E 3
+vrsqrt28pd (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E2
+   zyd : E 2
+vrsqrt28ps (3)
+   xed : AVX512-E2 MXCSR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E2
+   zyd : E 2
+vrsqrt28sd (3)
+   xed : AVX512-E3 MXCSR SIMD_SCALAR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E3
+   zyd : E 3
+vrsqrt28ss (3)
+   xed : AVX512-E3 MXCSR SIMD_SCALAR knl
+   llvm: noraise MXCSR; raise MXCSR
+   bdd : IE|ZE E3
+   zyd : E 3

@@ -1,0 +1,12 @@
+:!benchmarks/comparison/check_streams.rs
+:!benchmarks/comparison/compare_revision.rs
+:!benchmarks/comparison/expand_pair.rs
+:!benchmarks/comparison/fields/paired.rs
+:!benchmarks/comparison/operand_pair.rs
+:!benchmarks/comparison/packed_pair.rs
+:!benchmarks/comparison/packed_selectors.rs
+:!benchmarks/comparison/prefix_controls.rs
+:!benchmarks/comparison/primary/replay.rs
+:!benchmarks/comparison/vector_matrix.rs
+:!benchmarks/comparison/vector_pair.rs
+:!benchmarks/arm/typed/paired.rs

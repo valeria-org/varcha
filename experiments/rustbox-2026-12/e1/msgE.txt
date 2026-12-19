@@ -1,0 +1,30 @@
+E1 names E: A64 SHA256, flag masks CF/VF/ZF/NF, system::NZCV
+
+Naming decisions E1, E2 and E3 of 14 December (API.md).
+
+- E1: the option bit for FEAT_SHA256 is SHA256 (was SHA2), and its discovery
+  name is sha256 (was sha2), like SHA1, SHA512, SHA3, SM3 and SM4. The bit
+  position (1024, a64.options bit 10) is unchanged; the SDK feature ledger
+  names it sha256, and tools/check_movprfx.py looks it up by the new name.
+  The LLVM attribute strings "+sha2" in tests/a64_profiles.rs are LLVM's
+  names and stay.
+- E2: root flag masks C, V, Z, N -> CF, VF, ZF, NF, as x86 names its flag
+  masks. Under `use varcha_arm::*` a single capital letter in a pattern
+  compared against the constant instead of binding a name. NZCV keeps its
+  name. The 221 uses in compiled code were rewritten from the compiler's own
+  reports of uses of temporarily deprecated aliases, which were then removed.
+- E3: system::FLAGS -> system::NZCV, the architectural register name.
+  system.rs now names the root mask crate::NZCV.
+
+Rust-only apart from the discovery name: no C record or function changes.
+
+Dormant wip-arm32 modules, backends/arm/tests/wip and STATUS32.md are
+renamed textually (flag masks outside comments). That code does not compile
+in any configuration, so those edits are unchecked.
+
+Checked: fmt, clippy -D warnings, workspace tests with all features and
+without defaults, C and C++ clients (507 parity rows, 512 profile bits),
+native and Rust ABI checks, Python tests, and cargo check/build of the
+arm/c5, fuzz, comparison and footprint workspaces.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

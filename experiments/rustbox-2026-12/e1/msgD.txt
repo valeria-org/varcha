@@ -1,0 +1,32 @@
+E1 names D: x86 register tests, selector variants, OpFlags, cpuid types
+
+Naming decisions D1, D2, D4, D5, D7, D8 and D10 of 14 December (API.md).
+D3, D6 and D9 keep their names.
+
+- D1: Register::high_byte() -> is_high8(), beside the constructor high8 and
+  the other is_ class tests. The C field va_x86_register.high_byte stays.
+- D2: new Register::is_xmm, is_ymm and is_zmm, with a test that every class
+  test agrees with its constructor over all register IDs.
+- D4: EvexCompare::{Eq8, Eq16, Eq32, Gt8, Gt16, Gt32} -> Pcmpeqb, Pcmpeqw,
+  Pcmpeqd, Pcmpgtb, Pcmpgtw, Pcmpgtd, the mnemonic without its V.
+- D5: Packed, EvexMove and ScalarFp variants spell the mnemonic as one word:
+  AddPs -> Addps, MovDqa32 -> Movdqa32, AddSs -> Addss and so on (44 variants).
+- D7: the 16 OpFlags constants are OpFlags values, contains takes an OpFlags,
+  and OpFlags implements BitOr. The raw bits stay in .0; C VA_X86_OP_* is
+  unchanged.
+- D8: cpuid::Test -> cpuid::CpuidTest, cpuid::Register -> cpuid::CpuidRegister.
+  Variants Eax to Edx stay. No C change.
+- D10: VectorForm::opcode_map and KncForm::opcode_map are const fn, with
+  forms::key and knc::map.
+
+Updated x86, its tests and examples, the C binding, PARITY.md, the x86
+README, benchmarks/comparison (check_opinfo now reads OpFlags values,
+map_check, operands) and fuzz/src/classify.rs. Rust-only: no C, C++ or
+Python name changes.
+
+Checked: fmt, clippy -D warnings, workspace tests with all features and
+without defaults, C and C++ clients, native and Rust ABI checks (ABI 6,
+302 functions, 119 records, 919 fields), Python tests, and cargo check/build
+of the comparison, c4, inst, stages, footprint and fuzz workspaces.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -1,0 +1,83 @@
+diff --git a/backends/x86/src/read/compact.rs b/backends/x86/src/read/compact.rs
+index e3beac3..e0a952c 100644
+--- a/backends/x86/src/read/compact.rs
++++ b/backends/x86/src/read/compact.rs
+@@ -1814,7 +1814,7 @@ const REG_IDS: &[[u16; 16]; 32] = &{
+ /// load instead of a row address and a field index. The size tag of the
+ /// x87 registers gives ST0, the fixed operand of an x87 register head,
+ /// whose ModRM.reg selects the operation.
+-const REG_FIELDS: &[u16; 2048] = &{
++static REG_FIELDS: [u16; 2048] = {
+     let mut table = [0; 2048];
+     let mut n = 0;
+     while n < 2048 {
+@@ -1837,7 +1837,7 @@ const _: () = assert!(REG_IDS[X87_TAG << 1][0] == 0 && REG_IDS[X87_TAG << 1 | 1]
+ /// the opcode, shifted up by one, with the REX byte's presence and B bits
+ /// in place: `tag << 7 | rex & 0x41 | (field & 7) << 1`. The size tag of
+ /// the x87 registers gives ST(i) of ModRM.rm, for the x87 register heads.
+-const LOW_FIELDS: &[u16; 2048] = &{
++static LOW_FIELDS: [u16; 2048] = {
+     let mut table = [0; 2048];
+     let mut n = 0;
+     while n < 2048 {
+diff --git a/backends/x86/src/read/compact/index.rs b/backends/x86/src/read/compact/index.rs
+index 4767a5b..8ed6a8c 100644
+--- a/backends/x86/src/read/compact/index.rs
++++ b/backends/x86/src/read/compact/index.rs
+@@ -237,9 +237,9 @@ const fn packed(raw: u16) -> Entry {
+     }
+ }
+ 
+-// Constant rather than static tables: inlined readers in other crates
+-// address a promoted copy directly instead of through an import slot.
+-const CACHE: &[Entry; CAPACITY] = &{
++// A static, as `SHORT_LENGTHS`: as a constant it was copied into each
++// crate whose code inlines the readers, 16 KB each time.
++static CACHE: [Entry; CAPACITY] = {
+     let mut keys = [MISS; CAPACITY];
+     // 0F 1F /0 as a group of one form.
+     keys[0x11f] = Entry {
+diff --git a/backends/x86/src/read/compact/legacy.rs b/backends/x86/src/read/compact/legacy.rs
+index 373a88d..c15c1b1 100644
+--- a/backends/x86/src/read/compact/legacy.rs
++++ b/backends/x86/src/read/compact/legacy.rs
+@@ -5,7 +5,7 @@ use super::*;
+ // Two widths indexed by effective operand size. A bare NOP has a distinct
+ // implicit width and is handled separately below. Avoid duplicating the keys,
+ // group offsets, flow fields or layouts from CACHE.
+-const WIDTHS: &[[Width; 2]; CAPACITY] = &{
++static WIDTHS: [[Width; 2]; CAPACITY] = {
+     let mut table = [[Width(0); 2]; CAPACITY];
+     let mut n = 0;
+     while n < CAPACITY {
+@@ -489,7 +489,7 @@ const X87_SHORT: u32 = 20;
+ const X87_AX: u32 = 1 << 24;
+ const X87_CODE: u32 = !(0x1ff << X87_LAYOUT);
+ const X87_LAYOUTS: [Layout; 4] = [Layout::Empty, Layout::Rm, Layout::RmReg, Layout::RegRm];
+-const X87_HEADS: &[u32; 2048] = &{
++static X87_HEADS: [u32; 2048] = {
+     use forms::Slot::{Empty, Fixed, Rm, Stack};
+     let mut table = [0; 2048];
+     let mut n = 0;
+diff --git a/backends/x86/src/read/compact/lengths.rs b/backends/x86/src/read/compact/lengths.rs
+index 4e0eedc..89a4925 100644
+--- a/backends/x86/src/read/compact/lengths.rs
++++ b/backends/x86/src/read/compact/lengths.rs
+@@ -75,7 +75,7 @@ const fn head(e: Entry, bytes: u8, wide: usize) -> u8 {
+ /// escapes, whose cache entries are misses, have the length of a ModRM
+ /// head where their group is valid for every ModRM.rm, as their heads
+ /// (`x87_record`) measure them, and WAIT its byte.
+-const HEADS: &[u8; 32768] = &{
++static HEADS: [u8; 32768] = {
+     let mut t = [0; 32768];
+     let mut raw = 0;
+     while raw < 512 {
+@@ -146,7 +146,7 @@ const HEADS: &[u8; 32768] = &{
+ /// bits of the next byte and ModRM, as `recognize` adds them: a SIB without
+ /// a base under mod 00 adds a disp32. The index is the two bytes after the
+ /// opcode, as they lie in a little-endian word, masked.
+-const ADDRESS_SIB: &[u8; 2048] = &{
++static ADDRESS_SIB: [u8; 2048] = {
+     let mut t = [0; 2048];
+     let mut i = 0;
+     while i < 2048 {

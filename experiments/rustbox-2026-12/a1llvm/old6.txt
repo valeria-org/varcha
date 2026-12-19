@@ -1,0 +1,1 @@
+The 18 disassembler and four assembly fixtures (`DIS_SHA`, `MC_SHA`) and the three LLVM files of the typed catalog check stay unverified until those trees are supplied. The table above was not re-run.

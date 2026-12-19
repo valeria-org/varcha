@@ -1,0 +1,1 @@
+The optional AVX10 check uses the first example for each of the 925 patterns in the [AVX census](AVX-CENSUS.md), 182 additional source cases and eight MOVRS literals from LLVM MC. Four separate AMX control cases are excluded. The three disjoint ID sets cover all 3,614 entries, with 54,927 checked inputs. No fixture is executed.

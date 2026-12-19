@@ -1,0 +1,31 @@
+Gates C4, C5 and C6 re-run on rustbox at 28e66ec
+
+Repeats each performance gate's rustbox measurement on current main
+with the protocol of the run it replaces, after the seventh to ninth
+x86 decode rounds, the E1 renames and the second B2/B3 round. No
+product code changes. Core 6, nice -20, one-minute load 2.3-4.7.
+
+C4 (pairs of 5905e5a and 28e66ec, every job): every gate row is below
+iced on all four streams. Packed Intel/MASM/NASM/GAS formatting
+0.71-0.89x, Fast through format_bytes 0.69-0.90x, InstEncoder
+0.78-0.84x, usage_inst 0.89-0.98x, relocation from bytes 0.64-0.78x.
+Against Zydis 5.0.0-dev b4ebc9a: Intel 0.73-0.93x, GAS 0.78-0.94x,
+encoding 0.17-0.29x. format_equal, encode_digest, relocate_digest and
+relocate_compare give the same results as at 5905e5a.
+
+C5 (pairs of 5ef5964 and 28e66ec): compact 0.48-0.94x and record
+0.48-0.93x fARM64; record+print 0.47-0.88x farm+print and 0.12-0.28x
+LLVM 21.1.8 on all ten streams. Adds a Capstone row: Capstone
+6.0.0-Alpha11 from the mishegos checkout, built out of tree, prints
+at 337-499 ns per word; record+print is 0.06-0.20x of it. The harness
+reads cs_version and takes Capstone 6's cs_insn layout and CS_OPT_ON.
+
+C6: the C batch is 0.89-1.06x the Rust packed loop on seven 64-bit
+streams; C decoding with header and operands is 0.34-0.51x Zydis's
+visible operands and 0.30-0.45x its full decoding. All 17 streams
+pass the Zydis gate with the 14 December audit.
+
+Raw outputs: benchmarks/arm/c5/results/main-28e66ec and
+benchmarks/zydis/rustbox/main-28e66ec.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

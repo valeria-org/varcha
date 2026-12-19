@@ -1,0 +1,1895 @@
+X <varcha_inst_bench::inst_next::protected>:
+push   %rbp
+push   %r15
+push   %r14
+push   %r13
+push   %r12
+push   %rbx
+sub    $N,%rsp
+movabs $0xX,%rax
+mov    %rax,N(%rsp)
+movabs $0xX,%rax
+mov    %rax,N(%rsp)
+movq   $N,N(%rsp)
+movabs $0xX,%rax
+mov    %rax,N(%rsp)
+movl   $N,N(%rsp)
+movw   $N,N(%rsp)
+mov    N(%rdi),%r13
+test   %r13,%r13
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rdi),%eax
+cmp    $N,%eax
+mov    $0xX,%ecx
+movabs $0xX,%rdx
+cmove  %rcx,%rdx
+cmp    $N,%eax
+mov    $N,%r10d
+cmovne %rdx,%r10
+mov    N(%rdi),%r12
+xor    %ebx,%ebx
+lea    N(%rsp),%rbp
+lea    N(%rsp),%r14
+lea    -0xX(%rip),%r8        # X <GCC_except_table146+N>
+xor    %r15d,%r15d
+mov    %r13,N(%rsp)
+mov    %r12,N(%rsp)
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %ebx,%ebx
+mov    %rbx,%rax
+add    $N,%rsp
+pop    %rbx
+pop    %r12
+pop    %r13
+pop    %r14
+pop    %r15
+pop    %rbp
+ret
+mov    %r10,%rdx
+mov    %r10,%rdi
+mov    %r10,%r9
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+mov    %ecx,%r11d
+shl    $N,%r11d
+mov    N(%rsp),%r8
+shl    $N,%r8d
+or     %r11d,%r8d
+movzbl N(%rsp),%r11d
+shl    $N,%r11d
+or     %r8d,%r11d
+or     %r10d,%r11d
+or     $0xX,%r11d
+mov    N(%rsp),%r10
+mov    %r10,%r8
+nopl   (%rax)
+add    %rcx,%r15
+add    %r10d,%ecx
+mov    %r8,N(%rsp)
+mov    %rdi,N(%rsp)
+mov    %rdx,N(%rsp)
+mov    %rax,N(%rsp)
+mov    %r9,N(%rsp)
+mov    %esi,N(%rsp)
+mov    %r11d,N(%rsp)
+mov    %esi,%eax
+xor    %r15,%rax
+add    %rax,%rbx
+mov    %rbp,N(%rsp)
+lea    N(%rsp),%rax
+mov    %rcx,%r10
+cmp    %r13,%r15
+lea    -0xX(%rip),%r8        # X <GCC_except_table146+N>
+jae    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r13,%rcx
+sub    %r15,%rcx
+lea    (%r12,%r15,1),%rdx
+cmp    $N,%rcx
+mov    %r10,N(%rsp)
+jb     X <varcha_inst_bench::inst_next::protected+N>
+movzbl (%rdx),%esi
+mov    (%r8,%rsi,4),%eax
+test   $0xX,%eax
+je     X <varcha_inst_bench::inst_next::protected+N>
+movzbl N(%rdx),%r10d
+mov    (%r8,%r10,4),%r9d
+test   $0xX,%r9d
+mov    %rdx,N(%rsp)
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+not    %edi
+shr    $N,%edi
+and    %eax,%edi
+movzwl %r9w,%esi
+or     %edi,%esi
+movzbl N(%rdx),%eax
+mov    (%r8,%rax,4),%edi
+test   $0xX,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+movzbl N(%rdx),%eax
+testl  $0xX,(%r8,%rax,4)
+mov    N(%rsp),%r10
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdx
+and    $0xX,%rdx
+or     $N,%rdx
+cmp    $N,%dl
+mov    %rdx,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+test   %rax,%rax
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %esi,%eax
+and    $N,%al
+cmp    $N,%al
+jne    X <varcha_inst_bench::inst_next::protected+N>
+and    $N,%esi
+or     $0xX,%esi
+mov    $N,%r11b
+mov    $N,%ecx
+movq   $N,N(%rsp)
+movq   $N,N(%rsp)
+xor    %eax,%eax
+mov    N(%rsp),%rdi
+and    $N,%edi
+movzbl (%rdx,%rdi,1),%edx
+movzbl %r11b,%edi
+shl    $N,%edi
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+add    %r9,%rdi
+and    $N,%edx
+movzwl (%rdi,%rdx,4),%r9d
+mov    $N,%r10d
+xor    %edx,%edx
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%esi
+sete   %dil
+mov    %eax,%esi
+and    $N,%esi
+and    $N,%eax
+shl    $N,%rax
+or     %rsi,%rax
+mov    $N,%edx
+mov    %r10d,%r11d
+mov    %edi,%esi
+xor    $N,%sil
+test   $0xX,%r9d
+je     X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%edx
+mov    %rdx,N(%rsp)
+mov    N(%rsp),%r10
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %rsi,%r11
+xor    %eax,%eax
+lea    N(%rax),%r9
+lea    -0xX(%rip),%rdi        # X <GCC_except_table146+N>
+lea    (%rdi,%rsi,8),%r10
+movzbl N(%rdi,%rsi,8),%r8d
+cmp    $N,%r8b
+je     X <varcha_inst_bench::inst_next::protected+N>
+movzbl (%rdx,%r9,1),%edi
+cmp    $N,%r8b
+jb     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r11d
+sete   %r11b
+cmp    $N,%dil
+setae  %bpl
+test   %bpl,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+lea    N(%rsp),%rbp
+mov    N(%rsp),%r10
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%esi
+jg     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%esi
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %rsi,%r11
+mov    $N,%eax
+cmp    $N,%esi
+je     X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%r8d
+shr    $N,%r8d
+not    %r8d
+mov    %esi,%r9d
+and    %r8d,%r9d
+lea    -0xX(%rip),%r8        # X <GCC_except_table146+N>
+movzwl %di,%esi
+or     %r9d,%esi
+mov    $N,%edx
+mov    %rdx,N(%rsp)
+mov    %esi,%edi
+and    $0xX,%edi
+mov    %esi,%edx
+and    $N,%edx
+shl    $N,%rdx
+or     %rdi,%rdx
+mov    %rdx,N(%rsp)
+shr    $N,%esi
+and    $N,%esi
+shl    $N,%eax
+or     %esi,%eax
+mov    %rax,%rdx
+cmp    $N,%dl
+mov    %rdx,N(%rsp)
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %rdx,%r11
+shr    $N,%r11
+movzbl %r11b,%r10d
+mov    %r10d,%eax
+mov    (%r8,%rax,4),%r9d
+mov    %edx,%edi
+mov    N(%rsp),%rax
+mov    N(%rsp),%rdx
+mov    %edi,%esi
+xor    $N,%sil
+test   $0xX,%r9d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r10,%rbp
+lea    N(%rdx),%r9
+lea    -0xX(%rip),%r11        # X <GCC_except_table146+N>
+lea    (%r11,%r10,8),%r14
+movzbl N(%r11,%r10,8),%r11d
+cmp    $N,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+movabs $0xX,%r12
+test   %r12,%rax
+je     X <varcha_inst_bench::inst_next::protected+N>
+test   $N,%al
+jne    X <varcha_inst_bench::inst_next::protected+N>
+bt     $N,%rax
+jae    X <varcha_inst_bench::inst_next::protected+N>
+testb  $N,N(%r14)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r11d,%r9d
+and    $N,%r9b
+cmp    $N,%r9b
+jne    X <varcha_inst_bench::inst_next::protected+N>
+movabs $0xX,%rdi
+test   %rdi,%rax
+jne    X <varcha_inst_bench::inst_next::protected+N>
+test   $N,%r11b
+lea    -0xX(%rip),%rcx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+lea    -0xX(%rip),%rdi        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+cmove  %rdi,%rcx
+movzbl %sil,%esi
+and    $N,%esi
+mov    (%rcx,%rsi,4),%esi
+lea    N(%rdx),%r9d
+movzbl %dl,%ecx
+or     $N,%ecx
+movq   $N,N(%rsp)
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzwl (%r14),%r10d
+test   %r10,%r10
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%r11d
+and    $N,%r11d
+lea    (%r12,%r15,1),%r8
+movzbl (%r8,%r11,1),%r11d
+shr    $N,%r11d
+and    $N,%r11d
+add    %r11d,%r10d
+and    $N,%r10d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+movzbl N(%r14,%r10,8),%r11d
+cmp    $N,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+lea    (%r14,%r10,8),%r14
+movabs $0xX,%r12
+test   %r12,%rax
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+setae  %r13b
+test   %r13b,%dil
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %ebp,%edi
+and    $0xX,%edi
+mov    %rax,%r12
+or     $N,%r12
+cmp    $N,%edi
+cmove  %r12,%rax
+cmp    $N,%rbp
+cmove  %r12,%rax
+cmp    $N,%rbp
+cmovb  %r12,%rax
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+movzbl (%r8,%rdi,1),%edi
+cmp    $N,%r11b
+mov    N(%rsp),%r13
+jb     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%ebp
+mov    N(%rsp),%r12
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+ja     X <varcha_inst_bench::inst_next::protected+N>
+test   $N,%al
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%ecx
+and    $N,%cl
+cmp    $N,%cl
+setne  %cl
+cmp    $N,%dil
+setae  %bpl
+or     %cl,%bpl
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    N(%rdx),%ecx
+and    $N,%ecx
+mov    N(%rsp),%r8
+movzbl (%r8,%rcx,1),%ecx
+and    $N,%cl
+lea    N(%rdx),%r12
+cmp    $N,%cl
+cmovne %r9,%r12
+cmp    $N,%dil
+cmovb  %r12,%r9
+lea    -0xX(%rip),%rcx        # X <GCC_except_table146+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r9d
+cmp    $N,%r9d
+jg     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r10,%rbp
+cmp    $N,%r9d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    N(%rsp),%rbp
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzwl (%r10),%esi
+test   %rsi,%rsi
+je     X <varcha_inst_bench::inst_next::protected+N>
+movzbl (%rdx,%r9,1),%edi
+shr    $N,%edi
+and    $N,%edi
+add    %edi,%esi
+and    $N,%esi
+lea    -0xX(%rip),%rdi        # X <GCC_except_table146+N>
+movzbl N(%rdi,%rsi,8),%r8d
+cmp    $N,%r8b
+je     X <varcha_inst_bench::inst_next::protected+N>
+lea    (%rdi,%rsi,8),%r10
+movzbl (%rdx,%r9,1),%edi
+cmp    $N,%r8b
+jae    X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl N(%r14),%r13d
+test   $N,%r13b
+mov    N(%rsp),%r12
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r13
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    N(%rsp),%rbp
+lea    N(%rsp),%r14
+mov    N(%rsp),%r10
+lea    (%r12,%r15,1),%rdx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%esi
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %rsi,%r11
+mov    $N,%eax
+cmp    $N,%esi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%r11d
+mov    $N,%esi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    N(%rsp),%rbp
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+test   $N,%dil
+mov    $N,%r8d
+cmove  %r8,%r10
+mov    $N,%ebp
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%ecx
+and    $N,%cl
+cmp    $N,%cl
+setne  %cl
+cmp    $N,%dil
+setae  %r11b
+or     %cl,%r11b
+lea    N(%rsp),%rbp
+jne    X <varcha_inst_bench::inst_next::protected+N>
+movzbl N(%rdx,%rax,1),%ecx
+and    $N,%cl
+lea    N(%rax),%r11
+cmp    $N,%cl
+cmovne %r9,%r11
+cmp    $N,%dil
+cmovb  %r11,%r9
+movzbl %dil,%ecx
+lea    -0xX(%rip),%r11        # X <GCC_except_table146+N>
+movzbl (%rcx,%r11,1),%ecx
+add    %rcx,%r9
+lea    -0xX(%rip),%rcx        # X <GCC_except_table146+N>
+movzbl N(%rcx,%rsi,2),%esi
+mov    %esi,%ecx
+and    $N,%cl
+movzwl (%r10),%r11d
+shl    $N,%esi
+and    $0xX,%esi
+or     %r11d,%esi
+add    %cl,%r9b
+movzbl N(%r10),%ecx
+mov    %rcx,N(%rsp)
+movzbl %r8b,%ecx
+shl    $N,%ecx
+or     %eax,%ecx
+xor    %eax,%eax
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r11b
+ja     X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r12d
+mov    $0xX,%r8d
+bt     %r12d,%r8d
+jae    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%r12d
+and    $N,%r12d
+mov    N(%rsp),%r8
+cmpb   $N,(%r8,%r12,1)
+ja     X <varcha_inst_bench::inst_next::protected+N>
+movabs $0xX,%r12
+add    $0xX,%r12
+test   %r12,%rax
+je     X <varcha_inst_bench::inst_next::protected+N>
+and    $N,%r13b
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r13
+mov    N(%rsp),%r12
+lea    N(%rsp),%rbp
+lea    N(%rsp),%r14
+mov    N(%rsp),%r10
+mov    N(%rsp),%rdx
+mov    %rbp,%rdi
+mov    %r14,%rsi
+mov    %r10,%r8
+mov    $N,%r9d
+call   *0xX(%rip)        # X <_RNvMNtNtCsaYm5DLVTBhu_10varcha_x864rXompactNtB2_14CompactDecoder10other_inst$got>
+mov    N(%rsp),%r8
+mov    N(%rsp),%rdi
+cmpb   $N,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdx
+mov    N(%rsp),%rax
+mov    N(%rsp),%r9
+mov    N(%rsp),%esi
+mov    N(%rsp),%r11d
+mov    %r11d,%ecx
+shr    $N,%ecx
+and    $N,%ecx
+mov    N(%rsp),%r10
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl N(%rdx),%esi
+or     $N,%rsi
+mov    $N,%eax
+mov    %rsi,%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%r11d
+mov    $N,%esi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+inc    %rdx
+mov    %edx,%r9d
+and    $N,%r9d
+lea    (%r12,%r15,1),%r8
+movzbl (%r8,%r9,1),%r10d
+or     $N,%r10
+test   $N,%dil
+je     X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+cmpb   $N,N(%r9,%r10,8)
+je     X <varcha_inst_bench::inst_next::protected+N>
+testb  $N,N(%r9,%r10,8)
+mov    %r10,%rbp
+je     X <varcha_inst_bench::inst_next::protected+N>
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%ebp
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%rcx        # X <GCC_except_table146+N>
+lea    N(%rsp),%rbp
+movzbl %dil,%r12d
+movzbl (%rcx,%r12,1),%ecx
+add    %rcx,%r9
+movzbl %sil,%ecx
+and    $N,%ecx
+lea    -0xX(%rip),%rsi        # X <GCC_except_table146+N>
+lea    (%rsi,%r10,2),%rsi
+movzbl (%rcx,%rsi,1),%esi
+mov    %esi,%ecx
+and    $N,%cl
+movzwl (%r14),%r10d
+shl    $N,%esi
+and    $0xX,%esi
+or     %r10d,%esi
+add    %cl,%r9b
+movzbl N(%r14),%ecx
+mov    %rcx,N(%rsp)
+movzbl %dl,%r8d
+movzbl %r11b,%ecx
+shl    $N,%ecx
+or     %r8d,%ecx
+mov    N(%rsp),%rdx
+movzwl %cx,%r10d
+shr    $N,%r10d
+mov    %esi,%r11d
+shr    $N,%r11d
+and    $N,%r11d
+movzbl %cl,%r8d
+movzbl %r9b,%ecx
+lea    N(%r8),%r14
+mov    %r8,N(%rsp)
+lea    N(%r8),%r9
+mov    %r9,N(%rsp)
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+movslq (%r9,%r10,4),%r12
+add    %r9,%r12
+mov    %r11d,%r9d
+jmp    *%r12
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+mov    %r11d,%r9d
+shl    $N,%r9d
+lea    -0xX(%rip),%r10        # X <GCC_except_table146+N>
+add    %r10,%r9
+movzbl %dil,%edi
+movzwl (%r9,%rdi,2),%r9d
+mov    $N,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r12
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%r10d
+and    $N,%r10b
+mov    %r11d,%r9d
+shl    $N,%r9d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+add    %r9,%r14
+movzbl %r10b,%r10d
+movzwl (%r14,%r10,2),%r10d
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+add    %r14,%r9
+movzbl %dil,%edi
+movzwl (%r9,%rdi,2),%edi
+mov    %edi,%r9d
+shl    $N,%r9d
+or     %r10,%r9
+test   %r10,%r10
+cmove  %rdi,%r9
+mov    $N,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r12
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%r9b
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -N(%r11),%edi
+mov    %r11d,%r9d
+xor    %dil,%r9b
+cmp    %dil,%r9b
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%edi
+tzcnt  %edi,%edi
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+movslq (%r9,%rdi,4),%rdi
+add    %r9,%rdi
+mov    N(%rsp),%r12
+jmp    *%rdi
+and    $N,%r14d
+movzbl (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%r9b
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%r10d
+and    $N,%r10b
+mov    %r11d,%r9d
+shl    $N,%r9d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+add    %r9,%r14
+movzbl %r10b,%r10d
+movzwl (%r14,%r10,2),%r14d
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+lea    -0xX(%rip),%rdx        # X <GCC_except_table146+N>
+add    %rdx,%r9
+movzbl %dil,%edx
+movzwl (%r9,%rdx,2),%edx
+shl    $N,%r14d
+or     %rdx,%r14
+mov    $N,%r10d
+xor    %edx,%edx
+xor    %edi,%edi
+mov    %r14,%r9
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movzbl (%rdx,%rdi,1),%r9d
+movzbl %r11b,%edi
+mov    %edi,%r10d
+shl    $N,%r10d
+lea    -0xX(%rip),%r12        # X <GCC_except_table146+N>
+add    %r12,%r10
+and    $N,%r9d
+movzwl (%r10,%r9,4),%r9d
+cmp    $N,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%r10d
+and    $N,%r10b
+mov    %r11d,%r9d
+shl    $N,%r9d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+add    %r9,%r14
+movzbl %r10b,%r10d
+movzwl (%r14,%r10,2),%r14d
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+lea    -0xX(%rip),%r11        # X <GCC_except_table146+N>
+add    %r11,%r9
+movzbl %dil,%edi
+movzwl (%r9,%rdi,2),%edi
+mov    %edi,%r9d
+shl    $N,%r9d
+or     %r14,%r9
+test   %r14,%r14
+cmove  %rdi,%r9
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -N(%r11),%edi
+mov    %r11d,%r9d
+xor    %dil,%r9b
+cmp    %dil,%r9b
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%edi
+tzcnt  %edi,%edi
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+movslq (%r9,%rdi,4),%rdi
+add    %r9,%rdi
+jmp    *%rdi
+and    $N,%r14d
+movzbl (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r9d
+cmp    $N,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+mov    N(%rsp),%r10
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movslq (%rdx,%r14,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+add    %r9,%r11
+movzbl %dil,%edi
+movzwl (%r11,%rdi,2),%r9d
+mov    $N,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%rdx        # X <GCC_except_table146+N>
+add    %rdx,%r11
+movzbl %dil,%edx
+movzwl (%r11,%rdx,2),%r9d
+or     $N,%r9
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+and    $N,%r14d
+movsbq (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r9d
+cmp    $N,%r9b
+mov    $N,%r10d
+cmovae %r10d,%r9d
+mov    %edi,%r10d
+and    $N,%r10b
+movzbl %r11b,%r11d
+shl    $N,%r11d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+add    %r14,%r11
+movzbl %r10b,%r10d
+movzwl (%r11,%r10,2),%r10d
+mov    %r10,N(%rsp)
+movzbl %r9b,%r11d
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%rdx        # X <GCC_except_table146+N>
+add    %rdx,%r11
+movzbl %dil,%edx
+movzwl (%r11,%rdx,2),%edx
+mov    %edx,%r9d
+shl    $N,%r9d
+mov    N(%rsp),%rdi
+or     %rdi,%r9
+test   %rdi,%rdi
+cmove  %rdx,%r9
+mov    $N,%r10d
+xor    %edx,%edx
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r14
+and    $N,%r14d
+movzbl (%rdx,%r14,1),%r14d
+mov    %r14,N(%rsp)
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+0xX>
+lea    (%r14,%rdi,8),%rdi
+mov    N(%rsp),%r14
+or     (%rdi,%r14,8),%r9
+lea    N(%rsp),%r14
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmpq   $N,N(%rsp)
+mov    $N,%edi
+mov    N(%rsp),%r10
+cmovae %rdi,%r10
+mov    %r10,N(%rsp)
+mov    N(%rsp),%rdi
+mov    (%rdx,%rdi,1),%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+add    $N,%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movzwl (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+add    %r9,%r11
+movzbl %dil,%edi
+movzwl (%r11,%rdi,2),%r9d
+mov    $N,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%rdx        # X <GCC_except_table146+N>
+add    %rdx,%r11
+movzbl %dil,%edx
+movzwl (%r11,%rdx,2),%r9d
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%dil
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+add    %dil,%dil
+and    $N,%dil
+shl    $N,%r11d
+lea    -0xX(%rip),%rdx        # X <GCC_except_table146+N>
+add    %rdx,%r11
+movzbl %dil,%edx
+movzwl (%r11,%rdx,2),%r9d
+mov    $N,%r10d
+mov    $N,%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%r9,1),%r10d
+shl    $N,%r10
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r8
+lea    N(%r8),%rbp
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+and    $N,%ebp
+movzbl (%rdx,%rbp,1),%r14d
+lea    -0xX(%rip),%r12        # X <GCC_except_table146+0xX>
+lea    (%r12,%rdi,8),%rdi
+or     (%rdi,%r14,8),%r9
+mov    N(%rsp),%rdi
+lea    N(%rdi),%rbp
+mov    N(%rsp),%r12
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+mov    (%rdx,%rdi,1),%edi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%r9,1),%r9d
+shl    $N,%r9
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r8
+lea    N(%r8),%rbp
+mov    %r10,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+0xX>
+mov    (%r14,%rdi,8),%r14
+test   $N,%r14b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r14d,%edi
+and    $N,%edi
+and    $N,%ebp
+movzbl (%rdx,%rbp,1),%r12d
+lea    -0xX(%rip),%rbp        # X <GCC_except_table146+0xX>
+lea    N(,%rdi,8),%rdi
+add    %rbp,%rdi
+or     (%rdi,%r12,8),%r14
+mov    N(%rsp),%rdi
+lea    N(%rdi),%rbp
+mov    N(%rsp),%r12
+mov    %r14d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+mov    (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+xor    %edi,%edi
+xor    %r9d,%r9d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r14,N(%rsp)
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r10d
+mov    %r10,N(%rsp)
+lea    -0xX(%rip),%r10        # X <GCC_except_table146+0xX>
+lea    (%r10,%rdi,8),%rdi
+mov    N(%rsp),%r10
+or     (%rdi,%r10,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+mov    (%rdx,%r10,1),%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%r9,1),%r9d
+shl    $N,%r9
+movzbl %dil,%edi
+test   $N,%al
+mov    %r14,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r11        # X <GCC_except_table146+0xX>
+mov    (%r11,%rdi,8),%r10
+test   $N,%r10b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r10d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+and    $N,%r11d
+movzbl (%rdx,%r11,1),%r14d
+lea    -0xX(%rip),%r12        # X <GCC_except_table146+0xX>
+lea    (%r12,%rdi,8),%rdi
+or     (%rdi,%r14,8),%r10
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    N(%rsp),%r12
+mov    %r10d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+mov    (%rdx,%rdi,1),%edi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+mov    N(%rsp),%r12
+add    %r11b,%r11b
+movzbl %r11b,%edi
+shl    $N,%edi
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+N>
+movzwl (%rdi,%r9,1),%r9d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%r9,1),%r10d
+shl    $N,%r10
+movzbl %dil,%edi
+test   $N,%al
+lea    N(%rsp),%r14
+mov    %r10,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r11d
+lea    -0xX(%rip),%r12        # X <GCC_except_table146+0xX>
+lea    (%r12,%rdi,8),%rdi
+or     (%rdi,%r11,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    N(%rsp),%r12
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+mov    (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r10d
+mov    %r10,N(%rsp)
+lea    -0xX(%rip),%r10        # X <GCC_except_table146+0xX>
+lea    (%r10,%rdi,8),%rdi
+mov    N(%rsp),%r10
+or     (%rdi,%r10,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+mov    (%rdx,%r10,1),%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%r9,1),%r10d
+shl    $N,%r10
+movzbl %dil,%edi
+test   $N,%al
+lea    N(%rsp),%r14
+mov    %r10,N(%rsp)
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r11d
+lea    -0xX(%rip),%r12        # X <GCC_except_table146+0xX>
+lea    (%r12,%rdi,8),%rdi
+or     (%rdi,%r11,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    N(%rsp),%r12
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+mov    (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r10d
+mov    %r10,N(%rsp)
+lea    -0xX(%rip),%r10        # X <GCC_except_table146+0xX>
+lea    (%r10,%rdi,8),%rdi
+mov    N(%rsp),%r10
+or     (%rdi,%r10,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+mov    (%rdx,%r10,1),%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %dil,%edi
+test   $N,%al
+mov    N(%rsp),%r12
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+test   $N,%r9b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    %r9d,%edi
+and    $N,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r10
+and    $N,%r10d
+movzbl (%rdx,%r10,1),%r10d
+mov    %r10,N(%rsp)
+lea    -0xX(%rip),%r10        # X <GCC_except_table146+0xX>
+lea    (%r10,%rdi,8),%rdi
+mov    N(%rsp),%r10
+or     (%rdi,%r10,8),%r9
+lea    N(%r8),%rdi
+mov    %rdi,N(%rsp)
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+mov    (%rdx,%r10,1),%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %ebp,%edi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+0xX>
+mov    (%r14,%rdi,8),%r14
+mov    %r14d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %ebp,%edi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movzwl (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+add    $N,%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmpq   $N,N(%rsp)
+mov    $N,%edi
+mov    N(%rsp),%r10
+cmovae %rdi,%r10
+mov    %r10,N(%rsp)
+mov    N(%rsp),%rdi
+movslq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movswq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+and    $N,%r14d
+movzbl (%rdx,%r14,1),%edx
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movswq (%rdx,%r14,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r11        # X <GCC_except_table146+0xX>
+mov    (%r11,%rdi,8),%r10
+mov    %r10d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movzwl (%rdx,%r10,1),%edi
+lea    -0xX(%rip),%rdx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%rdx,1),%edx
+shl    $N,%rdx
+and    $0xX,%r9
+or     %rdx,%r9
+add    N(%rsp),%r9
+mov    $N,%r10d
+xor    %edx,%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+and    $N,%r14d
+movsbq (%rdx,%r14,1),%rdi
+mov    N(%rsp),%r12
+mov    N(%rsp),%r10
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%rdi
+mov    N(%rsp),%r12
+add    %r10,%rdi
+add    %rcx,%rdi
+mov    %esi,%edx
+and    $N,%edx
+cmp    $N,%edx
+lea    N(%rsp),%r14
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %esi,%edx
+and    $N,%edx
+mov    %esi,%r10d
+shr    $N,%r10d
+and    $N,%r10d
+or     %edx,%r10d
+cmp    $N,%r10d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    %edi,%edi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r11b
+je     X <varcha_inst_bench::inst_next::protected+N>
+mov    $N,%r10d
+cmp    $N,%r9d
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r9d
+jne    X <varcha_inst_bench::inst_next::protected+N>
+test   $N,%al
+je     X <varcha_inst_bench::inst_next::protected+N>
+movzwl %di,%edi
+xor    %edx,%edx
+xor    %r9d,%r9d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+add    $N,%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+mov    N(%rsp),%r12
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+add    $N,%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+lea    -0xX(%rip),%r9        # X <GCC_except_table146+0xX>
+mov    (%r9,%rdi,8),%r9
+mov    %r9d,%edi
+and    $N,%edi
+cmp    $N,%rdi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+je     X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%edi
+jne    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+add    $N,%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r14d,%r14d
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r10d,%r10d
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movslq (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movzwl (%rdx,%r14,1),%edx
+mov    $N,%r10d
+xor    %edi,%edi
+xor    %r9d,%r9d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+mov    (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movslq (%rdx,%r14,1),%rdx
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%r14
+mov    $N,%edi
+cmovae %rdi,%r14
+movzwl (%rdx,%r14,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %edi,%edi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movslq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movswq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movzwl (%rdx,%rdi,1),%edi
+mov    $N,%r14d
+mov    N(%rsp),%r12
+add    %r14,%rbp
+mov    %rbp,N(%rsp)
+and    $0xX,%r9
+or     %r10,%r9
+mov    $N,%r10d
+lea    -N(%r11),%ebp
+mov    %r11d,%r14d
+xor    %bpl,%r14b
+cmp    %bpl,%r14b
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r11d
+tzcnt  %r11d,%r11d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+movslq (%r14,%r11,4),%r11
+add    %r14,%r11
+lea    N(%rsp),%rbp
+lea    N(%rsp),%r14
+jmp    *%r11
+mov    N(%rsp),%r11
+and    $N,%r11d
+movzbl (%rdx,%r11,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r14
+cmp    $N,%r14
+mov    $N,%r11d
+cmovae %r11,%r14
+mov    (%rdx,%r14,1),%rdx
+mov    $N,%r11d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r8
+cmp    $N,%r8
+mov    $N,%r11d
+cmovae %r11,%r8
+mov    (%rdx,%r8,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmpq   $N,N(%rsp)
+mov    $N,%r11d
+mov    N(%rsp),%r8
+cmovae %r11,%r8
+mov    %r8,N(%rsp)
+mov    N(%rsp),%r8
+movslq (%rdx,%r8,1),%rdx
+mov    $N,%r11d
+or     %r11d,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmpq   $N,N(%rsp)
+mov    $N,%r11d
+mov    N(%rsp),%r8
+cmovae %r11,%r8
+mov    %r8,N(%rsp)
+mov    N(%rsp),%r8
+movzwl (%rdx,%r8,1),%edx
+mov    $N,%r11d
+or     %r11d,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movslq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movswq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmp    $N,%rbp
+mov    $N,%edi
+cmovb  %rbp,%rdi
+movzwl (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+mov    N(%rsp),%r12
+add    %r10,%rbp
+mov    %rbp,N(%rsp)
+and    $0xX,%r14
+or     %r14,%r9
+add    N(%rsp),%r9
+mov    $N,%r10d
+lea    -N(%r11),%ebp
+mov    %r11d,%r14d
+xor    %bpl,%r14b
+cmp    %bpl,%r14b
+jbe    X <varcha_inst_bench::inst_next::protected+N>
+movzbl %r11b,%r11d
+tzcnt  %r11d,%r11d
+lea    -0xX(%rip),%r14        # X <GCC_except_table146+N>
+movslq (%r14,%r11,4),%r11
+add    %r14,%r11
+lea    N(%rsp),%rbp
+lea    N(%rsp),%r14
+jmp    *%r11
+mov    N(%rsp),%r11
+and    $N,%r11d
+movzbl (%rdx,%r11,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r14
+cmp    $N,%r14
+mov    $N,%r11d
+cmovae %r11,%r14
+mov    (%rdx,%r14,1),%rdx
+mov    $N,%r11d
+or     %r11d,%r10d
+lea    N(%rsp),%rbp
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r8
+cmp    $N,%r8
+mov    $N,%r11d
+cmovae %r11,%r8
+mov    (%rdx,%r8,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r8
+cmp    $N,%r8
+mov    $N,%r11d
+cmovae %r11,%r8
+movslq (%rdx,%r8,1),%rdx
+mov    $N,%r11d
+or     %r11d,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+cmpq   $N,N(%rsp)
+mov    $N,%r11d
+mov    N(%rsp),%r12
+cmovae %r11,%r12
+mov    %r12,N(%rsp)
+mov    N(%rsp),%r12
+mov    N(%rsp),%r11
+movzwl (%rdx,%r11,1),%edx
+mov    $N,%r11d
+or     %r11d,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movslq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movswq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movzwl (%rdx,%r10,1),%edi
+lea    -0xX(%rip),%rdx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%rdx,1),%edx
+shl    $N,%rdx
+and    $0xX,%r9
+or     %rdx,%r9
+add    N(%rsp),%r9
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movslq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movswq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+mov    %r11d,%edi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+mov    $N,%r14d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movzwl (%rdx,%rdi,1),%edi
+mov    $N,%r14d
+mov    N(%rsp),%r12
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r14d,%r14d
+xor    %edi,%edi
+mov    N(%rsp),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r14d,%r14d
+xor    %edi,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+add    %r14,%r11
+and    $0xX,%r10
+or     %r10,%r9
+add    N(%rsp),%r9
+mov    $N,%r10d
+lea    N(%rsp),%r14
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movslq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movswq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movslq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movswq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+mov    %r11d,%edi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movzwl (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+mov    N(%rsp),%r12
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movslq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movswq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movslq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movswq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r10d,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r10d,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+add    %r10,%r11
+and    $0xX,%r9
+or     N(%rsp),%r9
+mov    $N,%r10d
+and    $N,%r11d
+movsbq (%rdx,%r11,1),%rdx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movzwl (%rdx,%r10,1),%edi
+lea    -0xX(%rip),%rdx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%rdx,1),%edx
+shl    $N,%rdx
+and    $0xX,%r9
+or     %rdx,%r9
+or     $N,%r9
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r11
+mov    %r11d,%edi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r11
+cmp    $N,%r11
+mov    $N,%edi
+cmovb  %r11,%rdi
+movzwl (%rdx,%rdi,1),%edi
+mov    $N,%r10d
+mov    N(%rsp),%r12
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movzwl (%rdx,%r10,1),%edi
+lea    -0xX(%rip),%rdx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%rdx,1),%edx
+shl    $N,%rdx
+and    $0xX,%r9
+or     %rdx,%r9
+mov    $N,%r10d
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r10d,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r11
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+xor    %r10d,%r10d
+xor    %edi,%edi
+mov    N(%rsp),%r8
+lea    N(%r8),%r11
+add    %r10,%r11
+and    $0xX,%r9
+or     N(%rsp),%r9
+mov    $N,%r10d
+and    $N,%r11d
+movzbl (%rdx,%r11,1),%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movslq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movswq (%rdx,%r10,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+and    $N,%edi
+movsbq (%rdx,%rdi,1),%rdi
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    N(%rsp),%rdi
+lea    N(%rdi),%r10
+cmp    $N,%r10
+mov    $N,%edi
+cmovae %rdi,%r10
+movzwl (%rdx,%r10,1),%edi
+lea    -0xX(%rip),%rdx        # X <iced_x86::decoder::handlers::legacy::WITH_REX_PREFIX_MOV_REGISTERS+N>
+movzbl (%r11,%rdx,1),%edx
+shl    $N,%rdx
+and    $0xX,%r9
+or     %rdx,%r9
+mov    $N,%r10d
+mov    $N,%edx
+jmp    X <varcha_inst_bench::inst_next::protected+N>
+mov    %r8,N(%rsp)
+mov    %rdi,N(%rsp)
+lea    -0xX(%rip),%rdi        # X <GCC_except_table146+N>
+lea    0xX(%rip),%rcx        # X <_TLS_MODULE_BASE_+N>
+lea    0xX(%rip),%r8        # X <_TLS_MODULE_BASE_+N>
+lea    N(%rsp),%rdx
+mov    $N,%esi
+call   *0xX(%rip)        # X <_RNvNtCsiNekjdl96nZ_4core6result13unwrap_failed$got>

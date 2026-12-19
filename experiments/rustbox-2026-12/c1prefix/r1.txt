@@ -1,0 +1,128 @@
+jne    0x5555556559f0 <stream_records+272>
+cmp    $0x10,%rbx
+jae    0x555555655a60 <stream_records+384>
+mov    0xa8(%rsp),%rax
+cmp    $0x20,%eax
+je     0x555555655b81 <stream_records+673>
+cmp    $0x40,%eax
+jne    0x555555655c0a <stream_records+810>
+mov    %rbp,0x20(%rsp)
+movzbl (%r15),%r13d
+lea    -0xd6ee6(%rip),%rax        
+movzbl 0x0(%r13,%rax,1),%eax
+test   %al,%al
+mov    %r12,0x8(%rsp)
+js     0x555555655c84 <stream_records+932>
+mov    (%r15),%rdx
+mov    %r13d,%r8d
+and    $0xf0,%r8b
+cmp    $0x40,%r8b
+mov    0x1(%r15),%rcx
+cmovne %rdx,%rcx
+sete   %bpl
+and    $0xf8,%r13b
+movzbl %cl,%r9d
+cmp    $0xf,%r9
+je     0x55555565bd07 <stream_records+25639>
+movzwl %cx,%esi
+mov    0x12dc45(%rip),%rdi        
+movzbl (%rdi,%rsi,1),%esi
+lea    -0xd6e3a(%rip),%r10        
+lea    (%r10,%r9,8),%rdi
+movzbl 0x6(%r10,%r9,8),%r11d
+cmp    $0xff,%r11b
+je     0x555555655e80 <stream_records+1440>
+cmp    $0x8,%r11b
+setae  %r12b
+mov    %rcx,%r9
+shr    $0x8,%r9
+cmpb   $0x0,0x5(%rdi)
+js     0x555555655ec8 <stream_records+1512>
+mov    %rax,0x18(%rsp)
+xor    %eax,%eax
+mov    %bpl,%al
+xor    %edx,%edx
+cmp    $0x48,%r13b
+sete   %bpl
+mov    %rax,0x10(%rsp)
+add    %rax,%rsi
+mov    %r9d,%r10d
+and    $0xc7,%r10b
+cmp    $0x4,%r10b
+jne    0x555555655eef <stream_records+1551>
+mov    %ecx,%r10d
+and    $0xf8,%r10d
+cmp    $0xb8,%r10d
+je     0x555555655b58 <stream_records+632>
+mov    %bpl,%dl
+movzbl 0x2(%rdi,%rdx,1),%edx
+xor    %r13d,%r13d
+cmp    $0x40,%r8b
+sete   %r13b
+movzwl (%rdi),%ecx
+shl    $0xa,%edx
+and    $0x3c000,%edx
+or     %ecx,%edx
+inc    %r13
+mov    %r9,%rcx
+movzbl 0x7(%rdi),%r8d
+mov    %edx,%edi
+shr    $0xe,%edi
+movzbl %sil,%r10d
+add    %r14,%r10
+mov    %r10,0x28(%rsp)
+movzbl %sil,%r10d
+shl    $0xf,%r10d
+mov    0x10(%rsp),%rax
+mov    %eax,%ebp
+shl    $0x13,%ebp
+or     %r10d,%ebp
+shl    $0x17,%r8d
+or     %ebp,%r8d
+lea    0x2(%rax),%rbp
+movzbl %r11b,%r11d
+lea    -0xde316(%rip),%r12        
+movslq (%r12,%r11,4),%r10
+add    %r12,%r10
+jmp    *%r10
+cmp    $0x1,%dil
+je     0x555555659325 <stream_records+14917>
+movsbq (%r15,%r13,1),%rax
+mov    0x8(%rsp),%r12
+mov    0x20(%rsp),%rbp
+mov    0x28(%rsp),%rcx
+jmp    0x55555565933f <stream_records+14943>
+add    %rcx,%rax
+mov    $0x4,%r11d
+xor    %r10d,%r10d
+xor    %r9d,%r9d
+jmp    0x5555556592fe <stream_records+14878>
+or     %r11d,%r8d
+or     $0x4000000,%r8d
+xor    %r13d,%r13d
+jmp    0x55555565aebf <stream_records+21983>
+mov    %r14,%rcx
+lea    -0xd8025(%rip),%r11        
+lea    -0x1(%rsi),%rdi
+cmp    %rbx,%rdi
+jae    0x55555565bf1f <stream_records+26175>
+add    %rsi,%rbp
+jb     0x55555565bee6 <stream_records+26118>
+mov    %edx,%edi
+xor    %rbp,%rdi
+add    %rdi,%r12
+mov    %rcx,0x60(%rsp)
+mov    %rax,0x68(%rsp)
+mov    %r10,0x70(%rsp)
+mov    %r13,0x78(%rsp)
+mov    %r9,0x80(%rsp)
+mov    %edx,0x88(%rsp)
+mov    %r8d,0x8c(%rsp)
+add    %rsi,%r15
+add    %rsi,%r14
+mov    0xe0(%rsp),%r8
+and    %r8,%r14
+lea    0x60(%rsp),%rax
+mov    %rax,0xe8(%rsp)
+lea    0xe8(%rsp),%rax
+sub    %rsi,%rbx

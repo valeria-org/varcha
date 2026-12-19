@@ -1,0 +1,266 @@
+0d018400 0d018400 stl1 STL1 HasNEON,HasRCPC3 | stl1	{ v0.d }[0], [x0]
+0d418400 0d418400 ldap1 LDAP1 HasNEON,HasRCPC3 | ldap1	{ v0.d }[0], [x0]
+0e012c00 0e012c00 smov SMOVvi8to32_idx0 HasNEONandIsStreamingSafe | smov	w0, v0.b[0]
+0e013c00 0e013c00 umov UMOVvi8_idx0 HasNEONandIsStreamingSafe | umov	w0, v0.b[0]
+0e022c00 0e022c00 smov SMOVvi16to32_idx0 HasNEONandIsStreamingSafe | smov	w0, v0.h[0]
+0e023c00 0e023c00 umov UMOVvi16_idx0 HasNEONandIsStreamingSafe | umov	w0, v0.h[0]
+0e043c00 0e043c00 umov UMOVvi32_idx0 HasNEONandIsStreamingSafe | mov	w0, v0.s[0]
+1d000800 1d000800 stlur STLURbi HasNEON,HasRCPC3 | stlur	b0, [x0]
+1d400800 1d400800 ldapur LDAPURbi HasNEON,HasRCPC3 | ldapur	b0, [x0]
+1d800800 1d800800 stlur STLURqi HasNEON,HasRCPC3 | stlur	q0, [x0]
+1dc00800 1dc00800 ldapur LDAPURqi HasNEON,HasRCPC3 | ldapur	q0, [x0]
+1e6a0000 1e6a0000 fcvtns FCVTNSSDr HasFPRCVT,HasNEON | fcvtns	s0, d0
+1e6b0000 1e6b0000 fcvtnu FCVTNUSDr HasFPRCVT,HasNEON | fcvtnu	s0, d0
+1e720000 1e720000 fcvtps FCVTPSSDr HasFPRCVT,HasNEON | fcvtps	s0, d0
+1e730000 1e730000 fcvtpu FCVTPUSDr HasFPRCVT,HasNEON | fcvtpu	s0, d0
+1e740000 1e740000 fcvtms FCVTMSSDr HasFPRCVT,HasNEON | fcvtms	s0, d0
+1e750000 1e750000 fcvtmu FCVTMUSDr HasFPRCVT,HasNEON | fcvtmu	s0, d0
+1e760000 1e760000 fcvtzs FCVTZSSDr HasFPRCVT,HasNEON | fcvtzs	s0, d0
+1e770000 1e770000 fcvtzu FCVTZUSDr HasFPRCVT,HasNEON | fcvtzu	s0, d0
+1e7a0000 1e7a0000 fcvtas FCVTASSDr HasFPRCVT,HasNEON | fcvtas	s0, d0
+1e7b0000 1e7b0000 fcvtau FCVTAUSDr HasFPRCVT,HasNEON | fcvtau	s0, d0
+1e7c0000 1e7c0000 scvtf SCVTFDSr HasFPRCVT,HasNEON | scvtf	d0, s0
+1e7d0000 1e7d0000 ucvtf UCVTFDSr HasFPRCVT,HasNEON | ucvtf	d0, s0
+1eea0000 1eea0000 fcvtns FCVTNSSHr HasFPRCVT,HasNEON | fcvtns	s0, h0
+1eeb0000 1eeb0000 fcvtnu FCVTNUSHr HasFPRCVT,HasNEON | fcvtnu	s0, h0
+1ef20000 1ef20000 fcvtps FCVTPSSHr HasFPRCVT,HasNEON | fcvtps	s0, h0
+1ef30000 1ef30000 fcvtpu FCVTPUSHr HasFPRCVT,HasNEON | fcvtpu	s0, h0
+1ef40000 1ef40000 fcvtms FCVTMSSHr HasFPRCVT,HasNEON | fcvtms	s0, h0
+1ef50000 1ef50000 fcvtmu FCVTMUSHr HasFPRCVT,HasNEON | fcvtmu	s0, h0
+1ef60000 1ef60000 fcvtzs FCVTZSSHr HasFPRCVT,HasNEON | fcvtzs	s0, h0
+1ef70000 1ef70000 fcvtzu FCVTZUSHr HasFPRCVT,HasNEON | fcvtzu	s0, h0
+1efa0000 1efa0000 fcvtas FCVTASSHr HasFPRCVT,HasNEON | fcvtas	s0, h0
+1efb0000 1efb0000 fcvtau FCVTAUSHr HasFPRCVT,HasNEON | fcvtau	s0, h0
+1efc0000 1efc0000 scvtf SCVTFHSr HasFPRCVT,HasNEON | scvtf	h0, s0
+1efd0000 1efd0000 ucvtf UCVTFHSr HasFPRCVT,HasNEON | ucvtf	h0, s0
+3c200000 3c200000 ldbfadd LDBFADD HasLSFE | ldbfadd	h0, h0, [x0]
+3c204000 3c204000 ldbfmax LDBFMAX HasLSFE | ldbfmax	h0, h0, [x0]
+3c205000 3c205000 ldbfmin LDBFMIN HasLSFE | ldbfmin	h0, h0, [x0]
+3c206000 3c206000 ldbfmaxnm LDBFMAXNM HasLSFE | ldbfmaxnm	h0, h0, [x0]
+3c207000 3c207000 ldbfminnm LDBFMINNM HasLSFE | ldbfminnm	h0, h0, [x0]
+3c20801f 3c20801f stbfadd STBFADD HasLSFE | stbfadd	h0,  [x0]
+3c20c01f 3c20c01f stbfmax STBFMAX HasLSFE | stbfmax	h0,  [x0]
+3c20d01f 3c20d01f stbfmin STBFMIN HasLSFE | stbfmin	h0,  [x0]
+3c20e01f 3c20e01f stbfmaxnm STBFMAXNM HasLSFE | stbfmaxnm	h0,  [x0]
+3c20f01f 3c20f01f stbfminnm STBFMINNM HasLSFE | stbfminnm	h0,  [x0]
+3c600000 3c600000 ldbfaddl LDBFADDL HasLSFE | ldbfaddl	h0, h0, [x0]
+3c604000 3c604000 ldbfmaxl LDBFMAXL HasLSFE | ldbfmaxl	h0, h0, [x0]
+3c605000 3c605000 ldbfminl LDBFMINL HasLSFE | ldbfminl	h0, h0, [x0]
+3c606000 3c606000 ldbfmaxnml LDBFMAXNML HasLSFE | ldbfmaxnml	h0, h0, [x0]
+3c607000 3c607000 ldbfminnml LDBFMINNML HasLSFE | ldbfminnml	h0, h0, [x0]
+3c60801f 3c60801f stbfaddl STBFADDL HasLSFE | stbfaddl	h0,  [x0]
+3c60c01f 3c60c01f stbfmaxl STBFMAXL HasLSFE | stbfmaxl	h0,  [x0]
+3c60d01f 3c60d01f stbfminl STBFMINL HasLSFE | stbfminl	h0,  [x0]
+3c60e01f 3c60e01f stbfmaxnml STBFMAXNML HasLSFE | stbfmaxnml	h0,  [x0]
+3c60f01f 3c60f01f stbfminnml STBFMINNML HasLSFE | stbfminnml	h0,  [x0]
+3ca00000 3ca00000 ldbfadda LDBFADDA HasLSFE | ldbfadda	h0, h0, [x0]
+3ca04000 3ca04000 ldbfmaxa LDBFMAXA HasLSFE | ldbfmaxa	h0, h0, [x0]
+3ca05000 3ca05000 ldbfmina LDBFMINA HasLSFE | ldbfmina	h0, h0, [x0]
+3ca06000 3ca06000 ldbfmaxnma LDBFMAXNMA HasLSFE | ldbfmaxnma	h0, h0, [x0]
+3ca07000 3ca07000 ldbfminnma LDBFMINNMA HasLSFE | ldbfminnma	h0, h0, [x0]
+3ce00000 3ce00000 ldbfaddal LDBFADDAL HasLSFE | ldbfaddal	h0, h0, [x0]
+3ce04000 3ce04000 ldbfmaxal LDBFMAXAL HasLSFE | ldbfmaxal	h0, h0, [x0]
+3ce05000 3ce05000 ldbfminal LDBFMINAL HasLSFE | ldbfminal	h0, h0, [x0]
+3ce06000 3ce06000 ldbfmaxnmal LDBFMAXNMAL HasLSFE | ldbfmaxnmal	h0, h0, [x0]
+3ce07000 3ce07000 ldbfminnmal LDBFMINNMAL HasLSFE | ldbfminnmal	h0, h0, [x0]
+4e012c00 4e012c00 smov SMOVvi8to64_idx0 HasNEONandIsStreamingSafe | smov	x0, v0.b[0]
+4e022c00 4e022c00 smov SMOVvi16to64_idx0 HasNEONandIsStreamingSafe | smov	x0, v0.h[0]
+4e042c00 4e042c00 smov SMOVvi32to64_idx0 HasNEONandIsStreamingSafe | smov	x0, v0.s[0]
+4e083c00 4e083c00 umov UMOVvi64_idx0 HasNEONandIsStreamingSafe | mov	x0, v0.d[0]
+5d000800 5d000800 stlur STLURhi HasNEON,HasRCPC3 | stlur	h0, [x0]
+5d400800 5d400800 ldapur LDAPURhi HasNEON,HasRCPC3 | ldapur	h0, [x0]
+5e20dc00 5e20dc00 fmulx FMULX32 HasNEONandIsStreamingSafe | fmulx	s0, s0, s0
+5e20fc00 5e20fc00 frecps FRECPS32 HasNEONandIsStreamingSafe | frecps	s0, s0, s0
+5e21a800 5e21a800 fcvtns FCVTNSv1i32 HasNEONandIsStreamingSafe | fcvtns	s0, s0
+5e21b800 5e21b800 fcvtms FCVTMSv1i32 HasNEONandIsStreamingSafe | fcvtms	s0, s0
+5e21c800 5e21c800 fcvtas FCVTASv1i32 HasNEONandIsStreamingSafe | fcvtas	s0, s0
+5e21d800 5e21d800 scvtf SCVTFv1i32 HasNEONandIsStreamingSafe | scvtf	s0, s0
+5e401c00 5e401c00 fmulx FMULX16 HasFullFP16,HasNEONandIsStreamingSafe | fmulx	h0, h0, h0
+5e403c00 5e403c00 frecps FRECPS16 HasFullFP16,HasNEONandIsStreamingSafe | frecps	h0, h0, h0
+5e60dc00 5e60dc00 fmulx FMULX64 HasNEONandIsStreamingSafe | fmulx	d0, d0, d0
+5e60fc00 5e60fc00 frecps FRECPS64 HasNEONandIsStreamingSafe | frecps	d0, d0, d0
+5e61a800 5e61a800 fcvtns FCVTNSv1i64 HasNEONandIsStreamingSafe | fcvtns	d0, d0
+5e61b800 5e61b800 fcvtms FCVTMSv1i64 HasNEONandIsStreamingSafe | fcvtms	d0, d0
+5e61c800 5e61c800 fcvtas FCVTASv1i64 HasNEONandIsStreamingSafe | fcvtas	d0, d0
+5e61d800 5e61d800 scvtf SCVTFv1i64 HasNEONandIsStreamingSafe | scvtf	d0, d0
+5e79a800 5e79a800 fcvtns FCVTNSv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtns	h0, h0
+5e79b800 5e79b800 fcvtms FCVTMSv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtms	h0, h0
+5e79c800 5e79c800 fcvtas FCVTASv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtas	h0, h0
+5e79d800 5e79d800 scvtf SCVTFv1i16 HasFullFP16,HasNEONandIsStreamingSafe | scvtf	h0, h0
+5ea0fc00 5ea0fc00 frsqrts FRSQRTS32 HasNEONandIsStreamingSafe | frsqrts	s0, s0, s0
+5ea1a800 5ea1a800 fcvtps FCVTPSv1i32 HasNEONandIsStreamingSafe | fcvtps	s0, s0
+5ea1b800 5ea1b800 fcvtzs FCVTZSv1i32 HasNEONandIsStreamingSafe | fcvtzs	s0, s0
+5ea1d800 5ea1d800 frecpe FRECPEv1i32 HasNEONandIsStreamingSafe | frecpe	s0, s0
+5ea1f800 5ea1f800 frecpx FRECPXv1i32 HasNEONandIsStreamingSafe | frecpx	s0, s0
+5ec03c00 5ec03c00 frsqrts FRSQRTS16 HasFullFP16,HasNEONandIsStreamingSafe | frsqrts	h0, h0, h0
+5ee0fc00 5ee0fc00 frsqrts FRSQRTS64 HasNEONandIsStreamingSafe | frsqrts	d0, d0, d0
+5ee1a800 5ee1a800 fcvtps FCVTPSv1i64 HasNEONandIsStreamingSafe | fcvtps	d0, d0
+5ee1b800 5ee1b800 fcvtzs FCVTZSv1i64 HasNEONandIsStreamingSafe | fcvtzs	d0, d0
+5ee1d800 5ee1d800 frecpe FRECPEv1i64 HasNEONandIsStreamingSafe | frecpe	d0, d0
+5ee1f800 5ee1f800 frecpx FRECPXv1i64 HasNEONandIsStreamingSafe | frecpx	d0, d0
+5ef9a800 5ef9a800 fcvtps FCVTPSv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtps	h0, h0
+5ef9b800 5ef9b800 fcvtzs FCVTZSv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtzs	h0, h0
+5ef9d800 5ef9d800 frecpe FRECPEv1f16 HasFullFP16,HasNEONandIsStreamingSafe | frecpe	h0, h0
+5ef9f800 5ef9f800 frecpx FRECPXv1f16 HasFullFP16,HasNEONandIsStreamingSafe | frecpx	h0, h0
+5f10e400 5f10e400 scvtf SCVTFh HasFullFP16,HasNEON | scvtf	h0, h0, #16
+5f10fc00 5f10fc00 fcvtzs FCVTZSh HasFullFP16,HasNEON | fcvtzs	h0, h0, #16
+5f20e400 5f20e400 scvtf SCVTFs HasNEON | scvtf	s0, s0, #32
+5f20fc00 5f20fc00 fcvtzs FCVTZSs HasNEON | fcvtzs	s0, s0, #32
+5f40e400 5f40e400 scvtf SCVTFd HasNEON | scvtf	d0, d0, #64
+5f40fc00 5f40fc00 fcvtzs FCVTZSd HasNEON | fcvtzs	d0, d0, #64
+7c200000 7c200000 ldfadd LDFADDH HasLSFE | ldfadd	h0, h0, [x0]
+7c204000 7c204000 ldfmax LDFMAXH HasLSFE | ldfmax	h0, h0, [x0]
+7c205000 7c205000 ldfmin LDFMINH HasLSFE | ldfmin	h0, h0, [x0]
+7c206000 7c206000 ldfmaxnm LDFMAXNMH HasLSFE | ldfmaxnm	h0, h0, [x0]
+7c207000 7c207000 ldfminnm LDFMINNMH HasLSFE | ldfminnm	h0, h0, [x0]
+7c20801f 7c20801f stfadd STFADDH HasLSFE | stfadd	h0,  [x0]
+7c20c01f 7c20c01f stfmax STFMAXH HasLSFE | stfmax	h0,  [x0]
+7c20d01f 7c20d01f stfmin STFMINH HasLSFE | stfmin	h0,  [x0]
+7c20e01f 7c20e01f stfmaxnm STFMAXNMH HasLSFE | stfmaxnm	h0,  [x0]
+7c20f01f 7c20f01f stfminnm STFMINNMH HasLSFE | stfminnm	h0,  [x0]
+7c600000 7c600000 ldfaddl LDFADDLH HasLSFE | ldfaddl	h0, h0, [x0]
+7c604000 7c604000 ldfmaxl LDFMAXLH HasLSFE | ldfmaxl	h0, h0, [x0]
+7c605000 7c605000 ldfminl LDFMINLH HasLSFE | ldfminl	h0, h0, [x0]
+7c606000 7c606000 ldfmaxnml LDFMAXNMLH HasLSFE | ldfmaxnml	h0, h0, [x0]
+7c607000 7c607000 ldfminnml LDFMINNMLH HasLSFE | ldfminnml	h0, h0, [x0]
+7c60801f 7c60801f stfaddl STFADDLH HasLSFE | stfaddl	h0,  [x0]
+7c60c01f 7c60c01f stfmaxl STFMAXLH HasLSFE | stfmaxl	h0,  [x0]
+7c60d01f 7c60d01f stfminl STFMINLH HasLSFE | stfminl	h0,  [x0]
+7c60e01f 7c60e01f stfmaxnml STFMAXNMLH HasLSFE | stfmaxnml	h0,  [x0]
+7c60f01f 7c60f01f stfminnml STFMINNMLH HasLSFE | stfminnml	h0,  [x0]
+7ca00000 7ca00000 ldfadda LDFADDAH HasLSFE | ldfadda	h0, h0, [x0]
+7ca04000 7ca04000 ldfmaxa LDFMAXAH HasLSFE | ldfmaxa	h0, h0, [x0]
+7ca05000 7ca05000 ldfmina LDFMINAH HasLSFE | ldfmina	h0, h0, [x0]
+7ca06000 7ca06000 ldfmaxnma LDFMAXNMAH HasLSFE | ldfmaxnma	h0, h0, [x0]
+7ca07000 7ca07000 ldfminnma LDFMINNMAH HasLSFE | ldfminnma	h0, h0, [x0]
+7ce00000 7ce00000 ldfaddal LDFADDALH HasLSFE | ldfaddal	h0, h0, [x0]
+7ce04000 7ce04000 ldfmaxal LDFMAXALH HasLSFE | ldfmaxal	h0, h0, [x0]
+7ce05000 7ce05000 ldfminal LDFMINALH HasLSFE | ldfminal	h0, h0, [x0]
+7ce06000 7ce06000 ldfmaxnmal LDFMAXNMALH HasLSFE | ldfmaxnmal	h0, h0, [x0]
+7ce07000 7ce07000 ldfminnmal LDFMINNMALH HasLSFE | ldfminnmal	h0, h0, [x0]
+7e21a800 7e21a800 fcvtnu FCVTNUv1i32 HasNEONandIsStreamingSafe | fcvtnu	s0, s0
+7e21b800 7e21b800 fcvtmu FCVTMUv1i32 HasNEONandIsStreamingSafe | fcvtmu	s0, s0
+7e21c800 7e21c800 fcvtau FCVTAUv1i32 HasNEONandIsStreamingSafe | fcvtau	s0, s0
+7e21d800 7e21d800 ucvtf UCVTFv1i32 HasNEONandIsStreamingSafe | ucvtf	s0, s0
+7e61a800 7e61a800 fcvtnu FCVTNUv1i64 HasNEONandIsStreamingSafe | fcvtnu	d0, d0
+7e61b800 7e61b800 fcvtmu FCVTMUv1i64 HasNEONandIsStreamingSafe | fcvtmu	d0, d0
+7e61c800 7e61c800 fcvtau FCVTAUv1i64 HasNEONandIsStreamingSafe | fcvtau	d0, d0
+7e61d800 7e61d800 ucvtf UCVTFv1i64 HasNEONandIsStreamingSafe | ucvtf	d0, d0
+7e79a800 7e79a800 fcvtnu FCVTNUv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtnu	h0, h0
+7e79b800 7e79b800 fcvtmu FCVTMUv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtmu	h0, h0
+7e79c800 7e79c800 fcvtau FCVTAUv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtau	h0, h0
+7e79d800 7e79d800 ucvtf UCVTFv1i16 HasFullFP16,HasNEONandIsStreamingSafe | ucvtf	h0, h0
+7ea1a800 7ea1a800 fcvtpu FCVTPUv1i32 HasNEONandIsStreamingSafe | fcvtpu	s0, s0
+7ea1b800 7ea1b800 fcvtzu FCVTZUv1i32 HasNEONandIsStreamingSafe | fcvtzu	s0, s0
+7ea1d800 7ea1d800 frsqrte FRSQRTEv1i32 HasNEONandIsStreamingSafe | frsqrte	s0, s0
+7ee1a800 7ee1a800 fcvtpu FCVTPUv1i64 HasNEONandIsStreamingSafe | fcvtpu	d0, d0
+7ee1b800 7ee1b800 fcvtzu FCVTZUv1i64 HasNEONandIsStreamingSafe | fcvtzu	d0, d0
+7ee1d800 7ee1d800 frsqrte FRSQRTEv1i64 HasNEONandIsStreamingSafe | frsqrte	d0, d0
+7ef9a800 7ef9a800 fcvtpu FCVTPUv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtpu	h0, h0
+7ef9b800 7ef9b800 fcvtzu FCVTZUv1f16 HasFullFP16,HasNEONandIsStreamingSafe | fcvtzu	h0, h0
+7ef9d800 7ef9d800 frsqrte FRSQRTEv1f16 HasFullFP16,HasNEONandIsStreamingSafe | frsqrte	h0, h0
+7f009000 7f009000 fmulx FMULXv1i16_indexed HasFullFP16,HasNEON | fmulx	h0, h0, v0.h[0]
+7f10e400 7f10e400 ucvtf UCVTFh HasFullFP16,HasNEON | ucvtf	h0, h0, #16
+7f10fc00 7f10fc00 fcvtzu FCVTZUh HasFullFP16,HasNEON | fcvtzu	h0, h0, #16
+7f20e400 7f20e400 ucvtf UCVTFs HasNEON | ucvtf	s0, s0, #32
+7f20fc00 7f20fc00 fcvtzu FCVTZUs HasNEON | fcvtzu	s0, s0, #32
+7f40e400 7f40e400 ucvtf UCVTFd HasNEON | ucvtf	d0, d0, #64
+7f40fc00 7f40fc00 fcvtzu FCVTZUd HasNEON | fcvtzu	d0, d0, #64
+7f809000 7f809000 fmulx FMULXv1i32_indexed HasNEON | fmulx	s0, s0, v0.s[0]
+7fc09000 7fc09000 fmulx FMULXv1i64_indexed HasNEON | fmulx	d0, d0, v0.d[0]
+9d000800 9d000800 stlur STLURsi HasNEON,HasRCPC3 | stlur	s0, [x0]
+9d400800 9d400800 ldapur LDAPURsi HasNEON,HasRCPC3 | ldapur	s0, [x0]
+9e2a0000 9e2a0000 fcvtns FCVTNSDSr HasFPRCVT,HasNEON | fcvtns	d0, s0
+9e2b0000 9e2b0000 fcvtnu FCVTNUDSr HasFPRCVT,HasNEON | fcvtnu	d0, s0
+9e320000 9e320000 fcvtps FCVTPSDSr HasFPRCVT,HasNEON | fcvtps	d0, s0
+9e330000 9e330000 fcvtpu FCVTPUDSr HasFPRCVT,HasNEON | fcvtpu	d0, s0
+9e340000 9e340000 fcvtms FCVTMSDSr HasFPRCVT,HasNEON | fcvtms	d0, s0
+9e350000 9e350000 fcvtmu FCVTMUDSr HasFPRCVT,HasNEON | fcvtmu	d0, s0
+9e360000 9e360000 fcvtzs FCVTZSDSr HasFPRCVT,HasNEON | fcvtzs	d0, s0
+9e370000 9e370000 fcvtzu FCVTZUDSr HasFPRCVT,HasNEON | fcvtzu	d0, s0
+9e3a0000 9e3a0000 fcvtas FCVTASDSr HasFPRCVT,HasNEON | fcvtas	d0, s0
+9e3b0000 9e3b0000 fcvtau FCVTAUDSr HasFPRCVT,HasNEON | fcvtau	d0, s0
+9e3c0000 9e3c0000 scvtf SCVTFSDr HasFPRCVT,HasNEON | scvtf	s0, d0
+9e3d0000 9e3d0000 ucvtf UCVTFSDr HasFPRCVT,HasNEON | ucvtf	s0, d0
+9eea0000 9eea0000 fcvtns FCVTNSDHr HasFPRCVT,HasNEON | fcvtns	d0, h0
+9eeb0000 9eeb0000 fcvtnu FCVTNUDHr HasFPRCVT,HasNEON | fcvtnu	d0, h0
+9ef20000 9ef20000 fcvtps FCVTPSDHr HasFPRCVT,HasNEON | fcvtps	d0, h0
+9ef30000 9ef30000 fcvtpu FCVTPUDHr HasFPRCVT,HasNEON | fcvtpu	d0, h0
+9ef40000 9ef40000 fcvtms FCVTMSDHr HasFPRCVT,HasNEON | fcvtms	d0, h0
+9ef50000 9ef50000 fcvtmu FCVTMUDHr HasFPRCVT,HasNEON | fcvtmu	d0, h0
+9ef60000 9ef60000 fcvtzs FCVTZSDHr HasFPRCVT,HasNEON | fcvtzs	d0, h0
+9ef70000 9ef70000 fcvtzu FCVTZUDHr HasFPRCVT,HasNEON | fcvtzu	d0, h0
+9efa0000 9efa0000 fcvtas FCVTASDHr HasFPRCVT,HasNEON | fcvtas	d0, h0
+9efb0000 9efb0000 fcvtau FCVTAUDHr HasFPRCVT,HasNEON | fcvtau	d0, h0
+9efc0000 9efc0000 scvtf SCVTFHDr HasFPRCVT,HasNEON | scvtf	h0, d0
+9efd0000 9efd0000 ucvtf UCVTFHDr HasFPRCVT,HasNEON | ucvtf	h0, d0
+bc200000 bc200000 ldfadd LDFADDS HasLSFE | ldfadd	s0, s0, [x0]
+bc204000 bc204000 ldfmax LDFMAXS HasLSFE | ldfmax	s0, s0, [x0]
+bc205000 bc205000 ldfmin LDFMINS HasLSFE | ldfmin	s0, s0, [x0]
+bc206000 bc206000 ldfmaxnm LDFMAXNMS HasLSFE | ldfmaxnm	s0, s0, [x0]
+bc207000 bc207000 ldfminnm LDFMINNMS HasLSFE | ldfminnm	s0, s0, [x0]
+bc20801f bc20801f stfadd STFADDS HasLSFE | stfadd	s0,  [x0]
+bc20c01f bc20c01f stfmax STFMAXS HasLSFE | stfmax	s0,  [x0]
+bc20d01f bc20d01f stfmin STFMINS HasLSFE | stfmin	s0,  [x0]
+bc20e01f bc20e01f stfmaxnm STFMAXNMS HasLSFE | stfmaxnm	s0,  [x0]
+bc20f01f bc20f01f stfminnm STFMINNMS HasLSFE | stfminnm	s0,  [x0]
+bc600000 bc600000 ldfaddl LDFADDLS HasLSFE | ldfaddl	s0, s0, [x0]
+bc604000 bc604000 ldfmaxl LDFMAXLS HasLSFE | ldfmaxl	s0, s0, [x0]
+bc605000 bc605000 ldfminl LDFMINLS HasLSFE | ldfminl	s0, s0, [x0]
+bc606000 bc606000 ldfmaxnml LDFMAXNMLS HasLSFE | ldfmaxnml	s0, s0, [x0]
+bc607000 bc607000 ldfminnml LDFMINNMLS HasLSFE | ldfminnml	s0, s0, [x0]
+bc60801f bc60801f stfaddl STFADDLS HasLSFE | stfaddl	s0,  [x0]
+bc60c01f bc60c01f stfmaxl STFMAXLS HasLSFE | stfmaxl	s0,  [x0]
+bc60d01f bc60d01f stfminl STFMINLS HasLSFE | stfminl	s0,  [x0]
+bc60e01f bc60e01f stfmaxnml STFMAXNMLS HasLSFE | stfmaxnml	s0,  [x0]
+bc60f01f bc60f01f stfminnml STFMINNMLS HasLSFE | stfminnml	s0,  [x0]
+bca00000 bca00000 ldfadda LDFADDAS HasLSFE | ldfadda	s0, s0, [x0]
+bca04000 bca04000 ldfmaxa LDFMAXAS HasLSFE | ldfmaxa	s0, s0, [x0]
+bca05000 bca05000 ldfmina LDFMINAS HasLSFE | ldfmina	s0, s0, [x0]
+bca06000 bca06000 ldfmaxnma LDFMAXNMAS HasLSFE | ldfmaxnma	s0, s0, [x0]
+bca07000 bca07000 ldfminnma LDFMINNMAS HasLSFE | ldfminnma	s0, s0, [x0]
+bce00000 bce00000 ldfaddal LDFADDALS HasLSFE | ldfaddal	s0, s0, [x0]
+bce04000 bce04000 ldfmaxal LDFMAXALS HasLSFE | ldfmaxal	s0, s0, [x0]
+bce05000 bce05000 ldfminal LDFMINALS HasLSFE | ldfminal	s0, s0, [x0]
+bce06000 bce06000 ldfmaxnmal LDFMAXNMALS HasLSFE | ldfmaxnmal	s0, s0, [x0]
+bce07000 bce07000 ldfminnmal LDFMINNMALS HasLSFE | ldfminnmal	s0, s0, [x0]
+dd000800 dd000800 stlur STLURdi HasNEON,HasRCPC3 | stlur	d0, [x0]
+dd400800 dd400800 ldapur LDAPURdi HasNEON,HasRCPC3 | ldapur	d0, [x0]
+ec000000 ec000000 sttnp STTNPQi HasLSUI,HasNEON | sttnp	q0, q0, [x0]
+ec400001 ec400000 ldtnp LDTNPQi HasLSUI,HasNEON | ldtnp	q1, q0, [x0]
+ec800000 ec800000 sttp STTPQpost HasLSUI,HasNEON | sttp	q0, q0, [x0], #0
+ecc00001 ecc00000 ldtp LDTPQpost HasLSUI,HasNEON | ldtp	q1, q0, [x0], #0
+ed000000 ed000000 sttp STTPQi HasLSUI,HasNEON | sttp	q0, q0, [x0]
+ed400001 ed400000 ldtp LDTPQi HasLSUI,HasNEON | ldtp	q1, q0, [x0]
+ed800000 ed800000 sttp STTPQpre HasLSUI,HasNEON | sttp	q0, q0, [x0, #0]!
+edc00001 edc00000 ldtp LDTPQpre HasLSUI,HasNEON | ldtp	q1, q0, [x0, #0]!
+fc200000 fc200000 ldfadd LDFADDD HasLSFE | ldfadd	d0, d0, [x0]
+fc204000 fc204000 ldfmax LDFMAXD HasLSFE | ldfmax	d0, d0, [x0]
+fc205000 fc205000 ldfmin LDFMIND HasLSFE | ldfmin	d0, d0, [x0]
+fc206000 fc206000 ldfmaxnm LDFMAXNMD HasLSFE | ldfmaxnm	d0, d0, [x0]
+fc207000 fc207000 ldfminnm LDFMINNMD HasLSFE | ldfminnm	d0, d0, [x0]
+fc20801f fc20801f stfadd STFADDD HasLSFE | stfadd	d0,  [x0]
+fc20c01f fc20c01f stfmax STFMAXD HasLSFE | stfmax	d0,  [x0]
+fc20d01f fc20d01f stfmin STFMIND HasLSFE | stfmin	d0,  [x0]
+fc20e01f fc20e01f stfmaxnm STFMAXNMD HasLSFE | stfmaxnm	d0,  [x0]
+fc20f01f fc20f01f stfminnm STFMINNMD HasLSFE | stfminnm	d0,  [x0]
+fc600000 fc600000 ldfaddl LDFADDLD HasLSFE | ldfaddl	d0, d0, [x0]
+fc604000 fc604000 ldfmaxl LDFMAXLD HasLSFE | ldfmaxl	d0, d0, [x0]
+fc605000 fc605000 ldfminl LDFMINLD HasLSFE | ldfminl	d0, d0, [x0]
+fc606000 fc606000 ldfmaxnml LDFMAXNMLD HasLSFE | ldfmaxnml	d0, d0, [x0]
+fc607000 fc607000 ldfminnml LDFMINNMLD HasLSFE | ldfminnml	d0, d0, [x0]
+fc60801f fc60801f stfaddl STFADDLD HasLSFE | stfaddl	d0,  [x0]
+fc60c01f fc60c01f stfmaxl STFMAXLD HasLSFE | stfmaxl	d0,  [x0]
+fc60d01f fc60d01f stfminl STFMINLD HasLSFE | stfminl	d0,  [x0]
+fc60e01f fc60e01f stfmaxnml STFMAXNMLD HasLSFE | stfmaxnml	d0,  [x0]
+fc60f01f fc60f01f stfminnml STFMINNMLD HasLSFE | stfminnml	d0,  [x0]
+fca00000 fca00000 ldfadda LDFADDAD HasLSFE | ldfadda	d0, d0, [x0]
+fca04000 fca04000 ldfmaxa LDFMAXAD HasLSFE | ldfmaxa	d0, d0, [x0]
+fca05000 fca05000 ldfmina LDFMINAD HasLSFE | ldfmina	d0, d0, [x0]
+fca06000 fca06000 ldfmaxnma LDFMAXNMAD HasLSFE | ldfmaxnma	d0, d0, [x0]
+fca07000 fca07000 ldfminnma LDFMINNMAD HasLSFE | ldfminnma	d0, d0, [x0]
+fce00000 fce00000 ldfaddal LDFADDALD HasLSFE | ldfaddal	d0, d0, [x0]
+fce04000 fce04000 ldfmaxal LDFMAXALD HasLSFE | ldfmaxal	d0, d0, [x0]
+fce05000 fce05000 ldfminal LDFMINALD HasLSFE | ldfminal	d0, d0, [x0]
+fce06000 fce06000 ldfmaxnmal LDFMAXNMALD HasLSFE | ldfmaxnmal	d0, d0, [x0]
+fce07000 fce07000 ldfminnmal LDFMINNMALD HasLSFE | ldfminnmal	d0, d0, [x0]

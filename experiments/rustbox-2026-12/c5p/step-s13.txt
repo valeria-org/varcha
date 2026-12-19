@@ -1,0 +1,22 @@
+loads 6.44 6.72 6.72 6.44 6.72 6.58
+stream     job                 A        B    B/A  per-pair B/A
+backend    print           47.20    47.55  1.007  1.014 1.004 1.018
+backend    record+print    29.56    29.56  1.000  0.995 1.003 1.004
+isolated   print           46.96    47.30  1.007  1.017 1.007 1.015
+isolated   record+print    29.38    29.31  0.998  0.993 1.005 1.002
+mixed      print           44.15    44.35  1.005  1.020 1.005 1.009
+mixed      record+print    24.55    24.54  1.000  0.989 0.992 1.004
+simd       print           45.10    45.91  1.018  1.015 1.018 1.016
+simd       record+print    27.10    27.12  1.001  1.001 1.017 0.994
+sve        print           62.26    62.62  1.006  1.007 1.004 1.006
+sve        record+print    33.68    33.87  1.006  1.006 1.020 1.004
+sme        print           78.45    78.00  0.994  1.006 0.991 0.973
+sme        record+print    41.69    41.52  0.996  0.997 0.993 0.994
+inv-base   print           86.78    86.99  1.002  1.007 1.002 0.996
+inv-base   record+print    78.59    79.18  1.008  1.003 1.008 1.006
+inv-simd   print           73.07    74.07  1.014  1.016 1.014 1.013
+inv-simd   record+print    61.54    62.61  1.017  1.019 1.019 1.013
+inv-sve    print          162.69   155.81  0.958  0.957 0.949 0.960
+inv-sve    record+print    92.75    86.87  0.937  0.935 0.946 0.935
+inv-sme    print          169.30   170.58  1.008  1.009 1.005 0.945
+inv-sme    record+print   102.67   103.05  1.004  0.995 1.007 1.008

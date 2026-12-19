@@ -1,0 +1,5 @@
+AVX-CENSUS: limit the rustbox note to the census's own figures
+
+The census does not run the revision comparison further down the page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

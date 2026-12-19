@@ -1,0 +1,1 @@
+|additional AVX10 and ACE selections|1115|I|I|I|?|?|I|I|?|I|I|VECTOR-SELECT.md tests/vector_select/reference.rs ../../tools/check_avx_census.py|925 first examples in the pattern inventory plus 190 additional inputs cover all 504 further selectors.

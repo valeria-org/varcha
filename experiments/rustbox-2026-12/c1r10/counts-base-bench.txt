@@ -1,0 +1,15 @@
+inst-next mixed instr=130.6 cycles=27.0 ipc=4.84 brmiss=0.004
+inst-next backend instr=135.3 cycles=57.6 ipc=2.35 brmiss=1.091
+inst-next cpp instr=133.2 cycles=38.7 ipc=3.44 brmiss=0.421
+inst-next holdout instr=135.4 cycles=56.8 ipc=2.39 brmiss=1.060
+inst-next sse instr=162.4 cycles=29.4 ipc=5.53 brmiss=0.005
+inst-next avx instr=185.4 cycles=29.6 ipc=6.26 brmiss=0.008
+inst-next evex instr=203.2 cycles=32.0 ipc=6.35 brmiss=0.015
+inst-next address16 instr=171.9 cycles=25.2 ipc=6.83 brmiss=0.050
+inst-next arithmetic16 instr=176.6 cycles=29.8 ipc=5.92 brmiss=0.017
+inst-next branch16 instr=155.5 cycles=24.6 ipc=6.33 brmiss=0.007
+inst-next compiler16 instr=160.8 cycles=26.5 ipc=6.07 brmiss=0.004
+inst-next address32 instr=165.3 cycles=23.2 ipc=7.11 brmiss=0.050
+inst-next arithmetic32 instr=194.0 cycles=30.2 ipc=6.42 brmiss=0.016
+inst-next branch32 instr=164.0 cycles=25.8 ipc=6.36 brmiss=0.007
+inst-next compiler32 instr=128.0 cycles=18.8 ipc=6.79 brmiss=0.017

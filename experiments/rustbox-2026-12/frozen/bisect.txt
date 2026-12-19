@@ -1,0 +1,7 @@
+ce4c498 x86,relocate text 622195 ro 357860
+b3dbd32 x86,relocate text 626067 ro 392980
+2bdac15 x86,relocate text 629523 ro 441812
+446b804 x86,relocate text 629651 ro 442324
+c07efb2 x86,relocate text 629651 ro 442324
+2111bf6 x86,relocate text 629619 ro 442836
+done

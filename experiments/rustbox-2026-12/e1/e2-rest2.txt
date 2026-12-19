@@ -1,0 +1,120 @@
+backends/arm/src/arm32.rs:402:            i.effects.written = if op == 0 { N | Z } else { NZCV }
+backends/arm/src/arm32/data.rs:300:            i.effects.read |= C
+backends/arm/src/arm32/data.rs:305:            i.effects.read |= C
+backends/arm/src/arm32/data.rs:314:        i.effects.written |= C
+backends/arm/src/arm32/data.rs:434:        i.effects.read |= C
+backends/arm/src/arm32/data.rs:437:        i.effects.written = if logical { N | Z } else { NZCV };
+backends/arm/src/arm32/data.rs:440:                i.effects.set = C
+backends/arm/src/arm32/data.rs:442:                i.effects.cleared = C
+backends/arm/src/arm32/integer.rs:45:        i.effects.written = N | Z
+backends/arm/src/arm32/narrow.rs:17:                i.effects.written = N | Z;
+backends/arm/src/arm32/narrow.rs:27:                    i.effects.written = N | Z | C
+backends/arm/src/arm32/narrow.rs:76:                i.effects.read |= C
+backends/arm/src/arm32/narrow.rs:82:                        i.effects.read |= C;
+backends/arm/src/arm32/narrow.rs:83:                        N | Z | C
+backends/arm/src/arm32/narrow.rs:85:                    _ => N | Z,
+backends/arm/src/arm32/thumb_imm.rs:208:        i.effects.read |= C;
+backends/arm/src/arm32/thumb_imm.rs:214:            i.effects.written = N | Z;
+backends/arm/src/arm32/thumb_imm.rs:217:                    i.effects.set = C;
+backends/arm/src/arm32/thumb_imm.rs:219:                    i.effects.cleared = C;
+backends/arm/src/arm32/thumb_shift.rs:142:        i.effects.read |= C;
+backends/arm/src/arm32/thumb_shift.rs:147:        i.effects.written = if logical { N | Z } else { NZCV };
+backends/arm/src/load/selection.rs:31:            | [b'g' | b'G', b'c' | b'C', ..]
+backends/arm/src/loops.rs:213:                i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize];
+backends/arm/src/media.rs:213:                    i.effects.read |= C;
+backends/arm/src/media.rs:214:                    i.effects.written = N | Z | C;
+backends/arm/src/mve/complex.rs:133:            let carry = C << 9;
+backends/arm/src/mve/core32.rs:141:                i.effects.read |= [Z, C, N, V, C | Z, N | V, N | V | Z, 0][(cc >> 1) as usize];
+backends/arm/src/print/out.rs:308:#[repr(C, align(16))]
+backends/arm/src/select/vector/data.rs:11:    Some(((n / N) as u32, (n % N) as u32))
+backends/arm/src/sve/fp.rs:314:    Z,
+backends/arm/src/sve/fp.rs:443:            VecReg(..) | Indexed(..) => Field::Z,
+backends/arm/src/system/numbered.rs:10:        assert!(N <= 100 && prefix.len() + 2 + suffix.len() <= 24);
+backends/arm/src/system/numbered.rs:13:        while n < N {
+backends/arm/src/vfp/data.rs:264:                i.effects.read |= [Z, V, N | V, N | V | Z][(w >> 20 & 3) as usize];
+backends/arm/src/vfp/data.rs:302:                i.effects.written |= Z << 9;
+backends/arm/src/vfp/data.rs:303:                i.effects.cleared |= (N | C | V) << 9;
+backends/arm/tests/wip/a32.rs:163:        (Z | C, N | Z | C, 22, 1)
+backends/arm/tests/wip/a32.rs:165:    assert_eq!(effects(0xe3b01102).set, C);
+backends/arm/tests/wip/a32.rs:166:    assert_eq!(effects(0xe3b01101).cleared, C);
+backends/arm/tests/wip/a32.rs:167:    assert_eq!(effects(0xe1a01062).read, C);
+backends/arm/tests/wip/a32.rs:168:    assert_eq!(effects(0xe7e21063).read, C);
+backends/arm/tests/wip/a32.rs:171:    assert_eq!(effects(0xe0921493).written, N | Z);
+backends/arm/tests/wip/a32.rs:180:        ("add", Z, 0)
+backends/arm/tests/wip/a32.rs:209:    assert_eq!(j.effects.read, C | N | V);
+backends/arm/tests/wip/a32.rs:217:    assert_eq!(k.effects.set, C);
+backends/arm/tests/wip/atomic32.rs:86:        assert_eq!((load.effects.read, store.effects.read), (Z, Z));
+backends/arm/tests/wip/atomic32.rs:147:    assert_eq!((condition(&i), i.effects.read), (Some(1), Z));
+backends/arm/tests/wip/atomic32.rs:158:        assert_eq!(gt.effects.read, N | V | Z);
+backends/arm/tests/wip/atomic32.rs:265:    assert_eq!(pair.effects.read, N | V | Z);
+backends/arm/tests/wip/cde.rs:13:const V: Profile = THUMB
+backends/arm/tests/wip/cde.rs:88:        let i = decode(V, &raw, 0, State::default(), true).unwrap().0;
+backends/arm/tests/wip/cde.rs:90:        let ordinary = decode(V.with_extensions_1(0), &raw, 0, State::default(), true)
+backends/arm/tests/wip/cde.rs:137:    assert_eq!((i.effects.read, i.effects.written), (Z, 0));
+backends/arm/tests/wip/cde.rs:138:    assert_eq!(decode(V, &b, 0, VPT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:173:        assert_eq!(decode(V, &raw, 0, IT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:175:            assert_eq!(decode(V, &raw, 0, VPT, true), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:190:        let (i, next) = decode(V, b, 4 * j as u64, state, true).unwrap();
+backends/arm/tests/wip/cde.rs:213:            assert_eq!(x.op.assemble(V, i.ip, state, i.operands()).unwrap().1, next);
+backends/arm/tests/wip/cde.rs:276:            decode(V, &raw, 0, State::default(), true),
+backends/arm/tests/wip/cde.rs:290:        assert_eq!(op.assemble(V, 0, bad, i.operands()), Err(Error::Context));
+backends/arm/tests/wip/cde.rs:308:        j.profile = V;
+backends/arm/tests/wip/cde.rs:312:        let d = decode(V, &out, 0, State::default(), true).unwrap().0;
+backends/arm/tests/wip/cde.rs:390:                            let result = decode(V, &b, 0, State::default(), true);
+backends/arm/tests/wip/control32.rs:161:                        assert_eq!(i.effects.read & Z, Z);
+backends/arm/tests/wip/control32.rs:174:                        assert_eq!(sample(p, &alt).effects.read & Z, Z);
+backends/arm/tests/wip/coprocessor.rs:137:        (4, 1, Z)
+backends/arm/tests/wip/coprocessor.rs:145:    assert_eq!((i.effects.read, i.effects.written), (Z, NZCV));
+backends/arm/tests/wip/loops.rs:108:        assert_eq!(i.effects.read, if op == Bfcsel { N | V | Z } else { 0 });
+backends/arm/tests/wip/loops.rs:160:                assert_eq!(j.effects.read, Z);
+backends/arm/tests/wip/mainline_control.rs:249:                assert_eq!(predicated.effects.read & Z, Z);
+backends/arm/tests/wip/media.rs:25:        (A32, 0x11031052, "qadd", 6, 1, Q | Z, Q),
+backends/arm/tests/wip/media.rs:39:        (THUMB, 0xfa12f103, "lsls", 6, 1, C, N | Z | C),
+backends/arm/tests/wip/media.rs:162:    assert_eq!(recondition(&i, Hi).unwrap().effects.read, Q | Z | C);
+backends/arm/tests/wip/media.rs:216:    assert_eq!(add.effects.read, Z);
+backends/arm/tests/wip/media.rs:224:    assert_eq!(select.effects.read, Z | GE);
+backends/arm/tests/wip/mstate.rs:132:                assert_ne!(it.effects.read & Z, 0);
+backends/arm/tests/wip/mve.rs:226:                Z | if shift == "uqrshll" { media::Q } else { 0 }
+backends/arm/tests/wip/mve.rs:243:        assert_eq!((i.effects.read, i.effects.reads), (C, 4));
+backends/arm/tests/wip/mve.rs:331:        let c = C << 9;
+backends/arm/tests/wip/mve_reduce.rs:303:            (State::default(), Z, false)
+backends/arm/tests/wip/neon.rs:213:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/neon_catalog.rs:76:                        assert_eq!(j.effects.read, i.effects.read | Z);
+backends/arm/tests/wip/predication.rs:15:const FLAGS: [u32; 8] = [Z, C, N, V, C | Z, N | V, N | V | Z, 0];
+backends/arm/tests/wip/predication.rs:335:    assert_eq!(mov.effects.written, N | Z);
+backends/arm/tests/wip/predication.rs:339:    assert_eq!((slot.effects.read, slot.effects.written), (Z, 0));
+backends/arm/tests/wip/prefetch.rs:221:        (0xf652_f060, "pli [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:222:        (0xf752_f060, "pld [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:223:        (0xf712_f060, "pldw [r2, -r0, rrx]", C),
+backends/arm/tests/wip/prefetch.rs:280:    assert_eq!((a.effects.read, b.effects.read), (Z, Z));
+backends/arm/tests/wip/prefetch.rs:518:    assert_eq!(a.effects.read, C | Z);
+backends/arm/tests/wip/status.rs:214:        (A32, 0x114f_0000, Z, 0, 2, 1),
+backends/arm/tests/wip/status.rs:215:        (A32, 0x1128_f000, Z, NZCV | media::Q, 2, 1),
+backends/arm/tests/wip/status.rs:240:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/structure.rs:341:    assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/thumb16.rs:231:        assert_eq!(i.effects.read, if cc.is_some() { Z } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:45:        assert_eq!((fx.read, fx.written, fx.reads, fx.writes), (0, N | Z, 0, 1));
+backends/arm/tests/wip/thumb_imm.rs:46:        assert_eq!(fx.set, if bits >= 1024 && v >> 31 != 0 { C } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:47:        assert_eq!(fx.cleared, if bits >= 1024 && v >> 31 == 0 { C } else { 0 });
+backends/arm/tests/wip/thumb_imm.rs:100:            assert_eq!(i.effects.read, if carry { C | Z } else { Z });
+backends/arm/tests/wip/thumb_imm.rs:111:                    N | Z
+backends/arm/tests/wip/thumb_imm.rs:116:            assert_eq!(i.effects.cleared, if logic { C } else { 0 });
+backends/arm/tests/wip/thumb_mem.rs:76:        assert_eq!(j.effects.read, Z);
+backends/arm/tests/wip/thumb_wide.rs:133:                                C
+backends/arm/tests/wip/thumb_wide.rs:143:                                (_, false, 0) => N | Z,
+backends/arm/tests/wip/thumb_wide.rs:144:                                _ => N | Z | C,
+backends/arm/tests/wip/thumb_wide.rs:180:    assert_eq!(inst.effects.read, Z);
+backends/arm/tests/wip/thumb_wide.rs:294:            (1 | 3 | 5 | 7, 0) => (6, 1, C, N | Z | C),
+backends/arm/tests/wip/transfer.rs:73:            (Flow::Return, Z, NZCV)
+backends/arm/tests/wip/transfer.rs:187:        assert_eq!(i.effects.read, Z);
+backends/arm/tests/wip/transfer.rs:255:        assert_eq!(i.effects.read, C);
+backends/arm/tests/wip/vfp.rs:134:                "vselgt" => assert_eq!(i.effects.read, N | V | Z),
+backends/arm/tests/wip/vfp.rs:136:                    assert_eq!(i.effects.written & vfp::FPSCR_NZCV, Z << 9);
+backends/arm/tests/wip/vfp.rs:137:                    assert_eq!(i.effects.cleared, (N | C | V) << 9);
+backends/arm/tests/wip/vfp.rs:363:    assert_eq!(pred.effects.read & NZCV, Z | C);
+bindings/c/src/format.rs:145:        b: [B::B, B::C, B::Nae].get(usize::from(raw[0])).copied()?,
+bindings/c/src/format.rs:147:        e: if two(raw[2])? { E::Z } else { E::E },
+bindings/c/wip/varcha.h.inc:531:/* V-register masks in A64. For AArch32 floating-point, Advanced SIMD
+crates/disasm/src/x86_asm.rs:99:impl<A: Argument, B: Argument, C: Argument> Arguments for (A, B, C) {
+crates/disasm/tests/arm_asm_llvm.rs:12:        A64, Assembler, Condition as C,
+crates/disasm/tests/wip/thumb16.rs:4:use arm::{Condition32 as C, thumb16::Op::*};

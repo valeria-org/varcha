@@ -1,0 +1,4 @@
+backend,inst-next,140.4,53.4,1.032
+holdout,inst-next,140.1,52.2,1.015
+sse,inst-next,170.8,26.6,0.004
+avx,inst-next,177.6,25.5,0.007

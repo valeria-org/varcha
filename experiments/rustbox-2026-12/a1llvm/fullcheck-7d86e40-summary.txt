@@ -1,0 +1,40 @@
+commit 7d86e40 0 dirty
+verify rc=0 390s
+cbuild rc=0 0s
+c-client rc=0 2s
+cpp-client rc=0 3s
+native-abi rc=0 1s
+python rc=0 1s
+oracle-build rc=0 2s
+oracle baseline base.bin
+oracle rc=0 8s
+packed rc=0 17s
+fuzz-build rc=0 14s
+fuzz-replay rc=0 0s
+win-1.99.0-x86_64-pc-windows-msvc-all rc=0 8s
+win-1.99.0-x86_64-pc-windows-msvc-nodef rc=0 0s
+win-1.99.0-x86_64-pc-windows-gnu-all rc=0 7s
+win-1.99.0-x86_64-pc-windows-gnu-nodef rc=0 1s
+win-1.97.1-x86_64-pc-windows-msvc-all rc=0 9s
+win-1.97.1-x86_64-pc-windows-msvc-nodef rc=0 1s
+win-1.97.1-x86_64-pc-windows-gnu-all rc=0 8s
+win-1.97.1-x86_64-pc-windows-gnu-nodef rc=0 1s
+---
+Linked freestanding consumer for aarch64-unknown-none, 1895704 bytes
+Linked freestanding consumer for x86_64-unknown-none, 1760808 bytes
+verify tests passed 1890 failed 0
+Checked 507 parity rows
+Checked 512 profile bit positions
+Varcha C passed
+Checked 507 parity rows
+Checked 512 profile bit positions
+Varcha C++17 passed
+ABI 6, 303 functions, 119 records, 920 fields with compiler layout checks
+Ran 436 tests in 1.541s
+OK
+total: 5910594 cases, SHA-256 81e58656ba14ead87603d8bfe7210c4a374f3e689f947c4b397b3a8ebbb62497
+0 differences
+ok 13713930 matching-errors 5804182 mismatches 0
+74 reproducers: 0 still fail, 74 pass
+windows cross-check       8 rc=0
+ALLDONE

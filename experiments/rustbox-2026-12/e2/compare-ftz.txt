@@ -1,0 +1,125 @@
+differs: xed mode 16 profile 0 position 0x541
+differs: xed mode 16 profile 0 position 0x542
+differs: xed mode 16 profile 0 position 0x544
+differs: xed mode 16 profile 0 position 0x545
+differs: xed mode 16 profile 0 position 0x546
+differs: xed mode 16 profile 0 position 0x547
+differs: xed mode 16 profile 0 position 0x548
+differs: xed mode 16 profile 0 position 0x549
+differs: xed mode 16 profile 0 position 0x54a
+differs: xed mode 16 profile 0 position 0x54b
+differs: xed mode 16 profile 0 position 0x5be
+differs: xed mode 16 profile 0 position 0x5bf
+differs: xed mode 16 profile 0 position 0x5c0
+differs: xed mode 16 profile 0 position 0x5c1
+differs: xed mode 16 profile 0 position 0x5c2
+differs: xed mode 16 profile 0 position 0x5c3
+differs: xed mode 16 profile 0 position 0x5c4
+differs: xed mode 16 profile 0 position 0x5c5
+differs: xed mode 16 profile 0 position 0x5c6
+differs: xed mode 16 profile 0 position 0x5e2
+differs: xed mode 16 profile 0 position 0x5e3
+differs: xed mode 16 profile 0 position 0x5e4
+differs: xed mode 16 profile 0 position 0x5e5
+differs: xed mode 16 profile 0 position 0x5e6
+differs: xed mode 16 profile 0 position 0x5e7
+differs: xed mode 16 profile 0 position 0x5e8
+differs: xed mode 16 profile 0 position 0x5e9
+differs: xed mode 16 profile 0 position 0x5ea
+differs: xed mode 16 profile 0 position 0x5eb
+differs: xed mode 16 profile 0 position 0x5ec
+differs: xed mode 16 profile 0 position 0x5ed
+differs: xed mode 16 profile 0 position 0x5ee
+differs: xed mode 16 profile 0 position 0x5ef
+differs: xed mode 16 profile 0 position 0x5f0
+differs: xed mode 16 profile 0 position 0x5f1
+differs: xed mode 16 profile 0 position 0x5f2
+differs: xed mode 16 profile 0 position 0x5f3
+differs: xed mode 16 profile 0 position 0x5f4
+differs: xed mode 16 profile 0 position 0x5f5
+differs: xed mode 16 profile 0 position 0x5f6
+forms-memory	16	0	988
+forms-memory	16	1	988
+forms-memory	16	2	988
+forms-memory	16	3	988
+forms-memory	16	4	988
+forms-memory	16	5	988
+forms-memory	16	6	947
+forms-memory	16	7	988
+forms-memory	16	8	260
+forms-memory	16	9	988
+forms-memory	32	0	988
+forms-memory	32	1	988
+forms-memory	32	2	988
+forms-memory	32	3	988
+forms-memory	32	4	988
+forms-memory	32	5	988
+forms-memory	32	6	947
+forms-memory	32	7	988
+forms-memory	32	8	988
+forms-memory	64	0	1103
+forms-memory	64	1	1103
+forms-memory	64	2	1103
+forms-memory	64	3	1103
+forms-memory	64	4	1103
+forms-memory	64	5	1103
+forms-memory	64	6	203
+forms-memory	64	7	1103
+forms-register	16	0	972
+forms-register	16	1	972
+forms-register	16	2	972
+forms-register	16	3	972
+forms-register	16	4	972
+forms-register	16	5	972
+forms-register	16	6	931
+forms-register	16	7	972
+forms-register	16	8	258
+forms-register	16	9	972
+forms-register	32	0	972
+forms-register	32	1	972
+forms-register	32	2	972
+forms-register	32	3	972
+forms-register	32	4	972
+forms-register	32	5	972
+forms-register	32	6	931
+forms-register	32	7	972
+forms-register	32	8	972
+forms-register	64	0	1075
+forms-register	64	1	1075
+forms-register	64	2	1075
+forms-register	64	3	1075
+forms-register	64	4	1075
+forms-register	64	5	1075
+forms-register	64	6	179
+forms-register	64	7	1075
+xed	16	0	7913
+xed	16	1	7913
+xed	16	2	7913
+xed	16	3	7913
+xed	16	4	7913
+xed	16	5	7913
+xed	16	6	7913
+xed	16	7	7913
+xed	16	8	7913
+xed	16	9	7913
+xed	32	0	7913
+xed	32	1	7913
+xed	32	2	7913
+xed	32	3	7913
+xed	32	4	7913
+xed	32	5	7913
+xed	32	6	7913
+xed	32	7	7913
+xed	32	8	7913
+xed	32	9	7913
+xed	64	0	10821
+xed	64	1	10821
+xed	64	2	10821
+xed	64	3	10821
+xed	64	4	10821
+xed	64	5	10821
+xed	64	6	10821
+xed	64	7	10821
+xed	64	8	10821
+xed	64	9	10821
+15990780 records compared, 317732 differ, 0 key mismatches
