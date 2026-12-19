@@ -1937,3 +1937,147 @@ The round was merged into `main` at `8abf4e5`, whose product code is that of `19
 * `floating64` passes C1 with less margin than the other streams: 0.97–0.98 in the standing, single gate-pair runs up to 0.991, with iced bimodal on this stream (4.4 to 4.8 ns). What it still takes out of line: 3 FLDZ (39.8 cycles as a repeated shape, against about 22 for an x87 register form), whose form ID needs ModRM.rm; in the head they cost the loops whose mode is a runtime value (step 55). The 0F escapes (8 records, 25 to 28 cycles each) wait on the cache entry for their length, where the one-byte heads read `SHORT_LENGTHS`.
 * Heads with a lead 66 and an immediate of the operand size (66 C7, 66 81, 66 B8 to BF, 66 05 and the like: about 1.3% of backend's records, 0.5% of holdout's) stay in `other_inst` at about 46 cycles each. The short path would take them with the length adjusted by two.
 * The facade's `stream` straddles C1 on `compiler32` and `floating32`, as before; its one loop for every mode moves by a few percent with any change to the long-mode reader.
+
+## Twelfth round: sign-bit guard, 0F escape lengths, legacy bare NOP and per-mode C batch, 19 December 2026
+
+rustbox, from `main` at `7d357be` (product code of `8abf4e5`), on branch `owner/c1-round12`, merged into `main` at `e0316b6`. At the start all 18 streams passed C1 on `inst-next`, but `floating64` had the thinnest margin (0.959 median, single runs up to 0.991 against bimodal iced), the 0F escapes still waited on the cache entry for their length, and the facade's `stream` still straddled C1 on `floating32` (0.97–1.09) and `compiler32` (0.95–1.02). This round widens the margin on every one of the 18 streams, clears the facade's `stream` straddle on all 18 streams, and removes the per-mode gap in the C batch interface.
+
+### Method
+
+* Host, compiler and build as in the eleventh round: Intel Core Ultra 7 265, rustc 1.100.1 (verified in each timed binary's `.comment`), non-incremental release builds (`CARGO_INCREMENTAL=0`) via `benchmarks/gates/build.sh` on efficiency cores 8–19.
+* Timing ran on performance core 3 through `benchmarks/gates/pairs.sh` and `benchmarks/gates/measure.sh` (`run.sh` at nice −20) against a clean baseline build of `7d357be`. During the confirmation runs on merged `main` (`e0316b6`), one-minute load was 1.73–2.21 for the standing pairs, 1.52–1.67 for the ten gate pairs and 1.46–1.59 for C4 and C6.
+* Instructions, cycles and branch misses per record were counted on performance core 7 with `perf stat -e cpu_core/instructions/u,cpu_core/cycles/u,cpu_core/branch-misses/u` over `varcha-inst-bench` (difference between 3 and 13 rounds, minimum of 3 runs each).
+
+### 57. Sign-bit cold length guard in `SHORT_LENGTHS`
+
+In `recognize_full`, every one-byte-opcode long-mode head read `SHORT_LENGTHS` and then evaluated `modrm` from `CACHE[raw]` plus two byte tests (`mr & 0xc7 == 4 || raw & 0xf8 == 0xb8`) before branching to the cold length correction (SIB with mod 00 and base 5, or `B8..BF` under REX.W). Those two conditions depend only on the opcode and ModRM byte, so `SHORT_LENGTHS` now sets bit 7 (`COLD_LEN = 0x80`, zero extra table bytes; verified `< 0x80` in the `const` initializer) on entries that can add 4 bytes. The hot path adds `usize::from(short)` directly and tests `(short as i8) < 0` behind `cold_path()`, reading the SIB byte from `(x >> 16) as u8` inside the cold block instead of spilling the window pointer.
+
+### 58. `0F` escaped lengths from a 256-byte table and `ADDRESS_SIB`
+
+`escaped` previously waited on `CACHE[0x100 | op]` for `modrm` and `tail` (and checked `UNEVEN` on groups) before computing `full`. A `const` check over `0x100..0x200` confirms that every plain 0F entry has `UNEVEN == 0` and equal tails under `widths[0]` and `widths[1]`. A 256-byte `const ESCAPED_HEAD` table holds `(1 + tail) | 0x80` (bit 7 = ModRM), so `escaped` now computes `full` in parallel with `CACHE[raw]` using `ESCAPED_HEAD[op]` and the existing 2 KB `lengths::ADDRESS_SIB[(y >> 8) as usize & 0x7ff]` (no `[rsp]` SIB load and no second `first.layout` check).
+
+### 59. Direct bare legacy NOP, complete-window `address_end`, and smaller `legacy_decode`
+
+* In `backends/x86/src/read/compact/legacy.rs`, `head` takes `const UNPREFIXED: bool` (matching the existing separate unprefixed and prefixed call sites). Unprefixed `0x90` (29.5% of `compiler32` and 24.6% of `floating32`) returns a constant `Head` with `BARE_NOP_CODE` (verified at compile time against `CACHE[LEGACY_NOP]` and `WIDTHS[LEGACY_NOP]`) after the `0x40..0x4f` INC/DEC check, skipping `CACHE`, `WIDTHS`, and ModRM dispatch while prefixed copies omit the check at compile time.
+* In `address_end`, a complete window (`FULL = true`) uses `ADDRESS16[mr]` when 16-bit and otherwise `ADDRESS[mr]` with a single cold check `mr & 0xc7 == 4` for the mod-00 base-5 SIB disp32, eliminating SIB loads on `[esp+disp8]` and `[esp+disp32]`. A new unit test (`legacy_bare_nop_and_address_end_match_general_reader`) checks bare `0x90` with ten prefix combinations and every `(mode, addr_override, mr, sib)` combination against the general reader and `address_extent`.
+* In `backends/x86/src/read/compact.rs`, `CompactDecoder::legacy_decode` uses `recognize_merged` directly for complete 16-byte windows and delegates shorter inputs to `short_decode` (which already handles legacy mode via `plain`). That removes the `[0; 16]` stack buffer, `memcpy`, and three short-window copies of `head` from `legacy_decode`, shrinking it from 6,968 bytes (`0x1b38`) to 2,486 bytes (`0x09b6`).
+
+### 60. Per-mode loop specialization in `va_x86_decode`
+
+The legacy improvements accelerated Rust `inst` on `compiler32` by 13%, which pushed the C batch ratio `va_x86_decode / inst` to 1.142 (runs up to 1.155, over the 1.15 C6 limit). `X86Inst::visit` in `bindings/c/src/records.rs` previously ran all three modes (64-, 32-, and 16-bit, plus VEX/EVEX/maps) inside one 31.5 KB `visit_records` loop with runtime `p.mode`. Dispatching once per batch call to `visit_x86::<64>`, `visit_x86::<32>`, or `visit_x86::<16>` (each `#[inline(never)]`) keeps each mode's loop small (8.4 KB for 16- and 32-bit, 14.5 KB for 64-bit; total 31.4 KB, smaller than before) with a constant mode and address mask, unchanged ABI (v6), and cuts `compiler32` C batch from 1.142× to 0.905× Rust `inst` (`floating32` to 0.873×, `mixed` to 0.807×).
+
+### Tried and rejected in the twelfth round
+
+Cycles per record counted on performance core 7 in `varcha-inst-bench` unless noted.
+
+| Change | Result |
+|---|---|
+| Testing `(short as i8) < 0` before `at + len` and reading `w[(at + 2) & 15]` instead of `(x >> 16) as u8` | Slower across streams (`floating64` 23.3 vs 22.6, `stream` 22.7 vs 21.8, `mixed` 21.2 vs 20.6): reading `w` spilled `w` and placed `full` across the branch merge |
+| `wrapping_add` in `Packer::header` or moving `Head::fill::<true>` header packing to the end | `wrapping_add` lowered back to `or` with the same spills; packing at the end regressed `floating64` (23.4 vs 22.6), `stream` (22.8 vs 21.8) and `inst` (34.6 vs 33.3) |
+| Lead-66 heads with an operand-size immediate (`66 C7`, `66 81`, `66 B8..BF`) in `OPSIZE_HEADS` with a bit-7 length adjustment on `variant` | Functionally exact (`2,181,212` taken), but `variant & 3` and length adjustment on the shared path cost +1.2 cycles on `floating64` (22.5 → 23.7) and +0.9 on `mixed` (20.3 → 21.2) for only −0.2 on `backend` |
+| Branchless `u64` XOR + `trailing_zeros` in `alignment_full` | Shrank code ~200 B, but perturbed `66`-block register allocation and slowed `stream` by +0.5 to +1.0 cycle on `floating64`, `mixed`, `sse` and `floating32` |
+| Moving the `APART` check inside `Some(layout)` and deriving `at`/`wide` from `rex` in `escaped` | Nudged register allocation +0.3 cycles worse on `floating64`, `mixed` and `cpp` |
+| 64 KB `static ESCAPED_LENGTHS` instead of 256-byte `ESCAPED_HEAD` + `ADDRESS_SIB` | Gained 0.5–1.0 cycle on `backend`/`cpp`/`sse` `inst-next`, but added 64 KB `.rodata` and slowed `inst` by +0.7 to +0.9 cycles on `floating64`, `cpp`, `holdout` and `evex` |
+| Bare `0x90` shortcut in prefixed legacy copies or guarded by runtime `modifiers == 0` | Slowed `branch32 summary` (22.0 → 24.2) and `branch32 inst-next` (26.0 → 26.8); solved by `const UNPREFIXED: bool` |
+| `ADDRESS_SIB` in `legacy::address_end` instead of `ADDRESS` + `mr & 0xc7 == 4` | 0.5–1.5 cycles slower on `compiler32`, `floating32` and `address32` |
+| `cold_path()` on `raw == 0x8d` (all `LEA` instructions) in `legacy::head` | Sent every valid `LEA` out of line, regressing `inst+ops` across streams; removed |
+
+### Instructions and cycles per record
+
+`varcha-inst-bench`, `7d357be` → `e0316b6` on performance core 7:
+
+| Stream | Job | Instructions | Cycles | Branch misses |
+|---|---|---:|---:|---:|
+| mixed | inst-next | 136.4 → 128.8 | 21.1 → 20.3 | 0.004 → 0.001 |
+| backend | inst-next | 139.5 → 131.0 | 53.5 → 50.9 | 1.032 → 1.003 |
+| cpp | inst-next | 138.4 → 131.2 | 34.4 → 32.5 | 0.415 → 0.387 |
+| holdout | inst-next | 139.2 → 131.7 | 52.4 → 50.1 | 1.015 → 0.983 |
+| sse | inst-next | 170.3 → 163.7 | 27.0 → 25.7 | 0.006 → 0.000 |
+| avx | inst-next | 179.3 → 173.6 | 25.5 → 25.1 | 0.004 → 0.003 |
+| evex | inst-next | 197.7 → 191.9 | 28.3 → 28.0 | 0.014 → 0.011 |
+| floating64 | inst-next | 150.5 → 141.7 | 23.3 → 22.4 | 0.007 → 0.004 |
+| address16 | inst-next | 164.4 → 157.0 | 24.1 → 22.9 | 0.043 → 0.044 |
+| compiler16 | inst-next | 153.8 → 150.4 | 24.1 → 24.0 | 0.007 → 0.004 |
+| floating16 | inst-next | 149.3 → 145.6 | 22.6 → 22.1 | 0.011 → 0.004 |
+| address32 | inst-next | 159.7 → 154.1 | 23.0 → 21.5 | 0.050 → 0.044 |
+| branch32 | inst-next | 160.9 → 160.2 | 26.0 → 25.1 | 0.007 → 0.007 |
+| compiler32 | inst-next | 127.2 → 112.9 | 18.6 → 16.1 | 0.010 → 0.005 |
+| floating32 | inst-next | 127.0 → 114.8 | 18.7 → 16.2 | 0.013 → 0.006 |
+| mixed | stream | 142.1 → 139.8 | 20.6 → 19.9 | 0.004 → 0.002 |
+| cpp | stream | 144.6 → 142.0 | 34.6 → 33.2 | 0.442 → 0.424 |
+| floating64 | stream | 155.7 → 153.1 | 23.2 → 21.8 | 0.009 → 0.002 |
+| branch32 | stream | 162.7 → 164.2 | 25.3 → 24.5 | 0.008 → 0.011 |
+| compiler32 | stream | 131.7 → 121.5 | 19.5 → 17.6 | 0.023 → 0.008 |
+| floating32 | stream | 132.1 → 123.6 | 20.4 → 18.4 | 0.027 → 0.014 |
+| backend | summary | 98.6 → 81.5 | 34.8 → 31.7 | 0.519 → 0.484 |
+| cpp | summary | 97.2 → 80.5 | 25.4 → 24.0 | 0.222 → 0.203 |
+| holdout | summary | 98.2 → 81.2 | 33.8 → 31.3 | 0.494 → 0.461 |
+
+### Standing on main at `e0316b6`
+
+Three alternating pairs of `7d357be` and `e0316b6` (fresh non-incremental builds with rustc 1.100.1, five rounds of every job on all 18 streams, performance core 3, load 1.73–2.21). Each cell is the median of the three runs' medians in ns per instruction; iced and yaxpeax are from `e0316b6`. Gate columns show per-run ranges, start → end.
+
+| Stream | iced | yaxpeax | inst-next | stream | summary | lengths | compact | C1 inst-next | C1 stream | C2 | C3 lengths |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 4.54 | 4.97 | 4.09 → 3.95 | 4.01 → 3.89 | 3.53 → 3.50 | 3.26 → 3.21 | 4.59 → 4.59 | 0.84–0.91 → 0.83–0.88 | 0.82–0.90 → 0.81–0.87 | 0.84–0.91 → 0.83–0.88 | 0.66–0.73 → 0.68–0.72 |
+| backend | 11.52 | 12.97 | 10.29 → 9.83 | 10.09 → 9.87 | 6.73 → 6.22 | 3.75 → 3.74 | 8.10 → 7.75 | 0.89–0.90 → 0.85–0.86 | 0.87–0.88 → 0.86 | 0.89–0.90 → 0.85–0.86 | 0.32–0.33 → 0.32–0.33 |
+| cpp | 7.18 | 8.09 | 6.74 → 6.36 | 6.85 → 6.42 | 5.01 → 4.73 | 3.73 → 3.73 | 6.22 → 6.11 | 0.91–0.94 → 0.88–0.89 | 0.92–0.96 → 0.89–0.90 | 0.91–0.94 → 0.88–0.89 | 0.50–0.52 → 0.52 |
+| holdout | 11.60 | 13.05 | 10.17 → 9.69 | 9.95 → 9.75 | 6.58 → 6.11 | 3.57 → 3.57 | 7.68 → 7.36 | 0.88–0.89 → 0.82–0.84 | 0.86–0.87 → 0.83–0.84 | 0.88–0.89 → 0.82–0.84 | 0.31 → 0.30–0.31 |
+| sse | 6.80 | 6.70 | 5.24 → 5.00 | 5.24 → 4.98 | 4.43 → 4.27 | 3.42 → 3.44 | 8.46 → 7.99 | 0.78–0.80 → 0.74–0.75 | 0.79 → 0.74–0.75 | 0.73–0.77 → 0.72–0.74 | 0.48–0.51 → 0.50–0.51 |
+| avx | 6.01 | 7.41 | 4.94 → 4.86 | 4.90 → 4.74 | 3.69 → 3.60 | 3.68 → 3.70 | 8.71 → 8.76 | 0.82–0.85 → 0.81–0.83 | 0.81–0.84 → 0.78–0.81 | 0.82–0.85 → 0.81–0.83 | 0.61–0.63 → 0.62–0.64 |
+| evex | 6.27 | 10.98 | 5.54 → 5.46 | 5.46 → 5.29 | 3.95 → 3.87 | 3.87 → 3.83 | 12.32 → 12.16 | 0.88–0.92 → 0.86–0.89 | 0.87–0.91 → 0.84–0.85 | 0.88–0.92 → 0.86–0.89 | 0.62–0.64 → 0.61–0.63 |
+| floating64 | 4.65 | 5.75 | 4.44 → 4.30 | 4.51 → 4.28 | 3.78 → 3.81 | 3.10 → 3.11 | 5.03 → 5.24 | 0.91–0.98 → 0.89–0.95 | 0.91–1.00 → 0.88–0.93 | 0.91–0.98 → 0.89–0.95 | 0.64–0.69 → 0.66–0.68 |
+| address16 | 5.97 | 6.85 | 4.67 → 4.43 | 4.79 → 4.47 | 3.67 → 3.44 | 2.74 → 2.40 | 4.19 → 4.01 | 0.77–0.83 → 0.71–0.78 | 0.79–0.84 → 0.72–0.78 | 0.77–0.83 → 0.71–0.78 | 0.45–0.48 → 0.38–0.42 |
+| arithmetic16 | 6.84 | 7.24 | 5.46 → 5.38 | 5.39 → 5.40 | 5.12 → 5.14 | 3.51 → 3.53 | 5.24 → 5.52 | 0.74–0.81 → 0.78–0.80 | 0.74–0.80 → 0.78–0.80 | 0.74–0.81 → 0.78–0.80 | 0.48–0.52 → 0.51–0.52 |
+| branch16 | 5.47 | 6.58 | 4.55 → 4.49 | 4.54 → 4.51 | 4.13 → 4.14 | 3.16 → 3.15 | 4.33 → 4.56 | 0.78–0.83 → 0.80–0.84 | 0.78–0.83 → 0.81–0.84 | 0.78–0.83 → 0.80–0.84 | 0.55–0.58 → 0.57–0.59 |
+| compiler16 | 5.23 | 5.60 | 4.70 → 4.72 | 4.79 → 4.79 | 4.26 → 4.23 | 3.18 → 3.09 | 4.86 → 4.73 | 0.89–0.91 → 0.90–0.91 | 0.90–0.92 → 0.91–0.93 | 0.89–0.91 → 0.90–0.91 | 0.60–0.61 → 0.59–0.60 |
+| floating16 | 4.94 | 6.24 | 4.41 → 4.32 | 4.59 → 4.49 | 3.68 → 3.61 | 2.92 → 2.79 | 4.40 → 4.50 | 0.87–0.89 → 0.84–0.89 | 0.90–0.92 → 0.88–0.92 | 0.87–0.89 → 0.84–0.89 | 0.57–0.59 → 0.55–0.57 |
+| address32 | 5.47 | 5.57 | 4.43 → 4.15 | 4.45 → 4.16 | 3.10 → 3.08 | 2.18 → 2.07 | 4.03 → 3.54 | 0.80–0.87 → 0.75–0.81 | 0.80–0.87 → 0.75–0.82 | 0.79–0.87 → 0.74–0.81 | 0.39–0.43 → 0.37–0.41 |
+| arithmetic32 | 6.79 | 6.83 | 5.89 → 5.76 | 5.89 → 5.77 | 5.21 → 5.11 | 3.74 → 3.57 | 5.30 → 5.40 | 0.88 → 0.83–0.86 | 0.88 → 0.85 | 0.82–0.88 → 0.83–0.86 | 0.52–0.56 → 0.52–0.53 |
+| branch32 | 5.45 | 5.92 | 5.02 → 4.85 | 4.89 → 4.74 | 4.25 → 4.25 | 3.14 → 3.18 | 4.38 → 4.65 | 0.89–0.94 → 0.88–0.90 | 0.86–0.92 → 0.86–0.87 | 0.89–0.94 → 0.88–0.90 | 0.55–0.59 → 0.58 |
+| compiler32 | 4.01 | 5.01 | 3.60 → 3.13 | 3.80 → 3.41 | 2.59 → 2.44 | 2.40 → 2.18 | 3.70 → 3.51 | 0.90–0.96 → 0.77–0.81 | 0.95–1.02 → 0.84–0.89 | 0.90–0.96 → 0.77–0.81 | 0.60–0.64 → 0.53–0.57 |
+| floating32 | 4.00 | 5.43 | 3.66 → 3.13 | 3.98 → 3.54 | 2.61 → 2.39 | 2.51 → 2.31 | 3.65 → 3.52 | 0.91–0.97 → 0.76–0.82 | 0.99–1.05 → 0.86–0.92 | 0.91–0.97 → 0.76–0.82 | 0.62–0.67 → 0.55–0.61 |
+
+### Ten gate pairs on main at `e0316b6`
+
+Ten alternating pairs of `7d357be` and `e0316b6` (11 rounds, `iced,yaxpeax,inst-next`, core 3, load 1.52–1.67) give C1 medians start → end with `e0316b6`'s per-run range and raw `B/A` median ratio:
+
+* `floating64`: 0.962 → 0.930 (0.881–0.947), `B/A` 0.964
+* `compiler16`: 0.909 → 0.899 (0.884–0.925), `B/A` 0.992
+* `cpp`: 0.933 → 0.886 (0.876–0.892), `B/A` 0.946
+* `branch32`: 0.921 → 0.885 (0.871–0.917), `B/A` 0.968
+* `evex`: 0.898 → 0.879 (0.872–0.900), `B/A` 0.989
+* `mixed`: 0.912 → 0.874 (0.826–0.890), `B/A` 0.959
+* `floating16`: 0.894 → 0.866 (0.846–0.896), `B/A` 0.977
+* `backend`: 0.896 → 0.859 (0.852–0.864), `B/A` 0.960
+* `arithmetic32`: 0.879 → 0.856 (0.844–0.882), `B/A` 0.974
+* `holdout`: 0.879 → 0.843 (0.827–0.847), `B/A` 0.955
+* `avx`: 0.850 → 0.819 (0.798–0.835), `B/A` 0.980
+* `branch16`: 0.820 → 0.809 (0.803–0.841), `B/A` 0.987
+* `compiler32`: 0.910 → 0.795 (0.785–0.838), `B/A` 0.880
+* `arithmetic16`: 0.805 → 0.793 (0.785–0.799), `B/A` 0.987
+* `address32`: 0.840 → 0.790 (0.758–0.820), `B/A` 0.935
+* `floating32`: 0.907 → 0.776 (0.765–0.832), `B/A` 0.858
+* `address16`: 0.804 → 0.760 (0.728–0.780), `B/A` 0.948
+* `sse`: 0.790 → 0.753 (0.742–0.761), `B/A` 0.951
+
+Every stream is faster on `inst-next` (`B/A` 0.858–0.992), and every single run on every stream is at or below 0.947 (`floating64`, down from 0.991).
+
+### Gate readings on main at `e0316b6`
+
+* **C1** (`inst-next`): pass on all 18 streams — highest run 0.947, highest median 0.930 (`floating64`), over 5% margin on every run.
+* **C1** (facade `stream`): now passes on all 18 streams as well — highest run 0.932 (`floating64` 0.916, `compiler16` 0.916, `floating32` 0.900 [0.863–0.921], `compiler32` 0.850 [0.837–0.888]), with zero slower streams (`B/A` 0.889–1.000, 14 faster).
+* **C2**: pass on all 18 streams — highest run 0.947, highest median 0.930 (limit 1.25).
+* **C3** (`lengths`): pass on all 18 streams — highest run 0.716, highest median 0.707 (`mixed`, limit 0.80), with zero slower streams (`B/A` 0.876–1.009, 8 faster: `address16` 0.876, `compiler32` 0.908, `floating32` 0.920).
+* **C4** (3 runs, core 3, load 1.46–1.59): pass on all gate rows — highest run 0.967, highest median 0.964 (`backend info-inst`), `relocate-bytes` 0.651–0.738.
+* **C6** (3 rotations of `c_bench` against Rust `inst`, core 3, load 1.46–1.59): pass on all 18 streams — highest run 1.043, highest median 1.039 (`backend`, limit 1.15). All 15 non-large streams run below 1.00× Rust `inst` (`mixed` 0.807, `address32` 0.839, `branch32` 0.852, `floating32` 0.873, `compiler32` 0.905, `floating64` 0.925), and C decoding with header and operands drops to 13.16 ns on `floating32` and 13.44 ns on `compiler32` (15.71 ns on `floating64`).
+* **C7**: recorded in [benchmarks/footprint/README.md](../footprint/README.md#rustbox-after-the-twelfth-decode-round-19-december-2026) (`x86::Inst` 48 bytes, `arm::Inst` 32 bytes, `x86 decode` 298,736 bytes `.text` / 397,352 bytes read-only data).
+* **Other jobs**: `summary` (`B/A` 0.916–1.008, 11 faster), `visit` (`0.930–1.015`, 11 faster), `inst-scan` (`0.849–0.992`, 15 faster), `inst-widths` (`0.837–1.000`, 16 faster), `inst+access` (`0.930–1.004`), `inst+kinds` (`0.903–1.011`) and `full` (`0.991–1.008`) have zero slower streams.
+
+### Checks
+
+Full verification on merged `main` at `e0316b6` via `VARCHA_CPUS=8-19 bash tools/fullcheck.sh r12-main` printed `PASS`: `tools/verify.py` (rustfmt, rustdoc and clippy with warnings denied; 1,900 tests passed — 1,193 all-features, 663 no-default-features, 44 isolated-backend, 0 failed; freestanding links 2,046,976 bytes for `aarch64-unknown-none` and 1,909,864 for `x86_64-unknown-none`), C and C++17 clients (507 parity rows, 512 profile bit positions), native ABI 6 check (303 functions, 119 records, 920 fields with Clang 21 layout checks), 436 Python tests, A64 oracle (`81e58656…` over 5,910,594 cases, 0 differences), `check` (`13,713,930` records and `5,804,182` matching errors, 0 mismatches), `lengths` (`17,338,476` lengths and `370,920` errors, 0 mismatches), 74 fuzz reproducers, and 8 Windows cross-check clippy runs (Rust 1.99.0 and 1.97.1, `-msvc` and `-gnu`). `tools/eolcheck.sh` reported 0 line-ending changes.
+
+### Remaining work
+
+* FLDZ-type x87 forms whose form ID needs ModRM.rm remain in `other_inst`'s small frame (3 records in `floating64`), and lead-66 heads with an operand-size immediate (`66 C7`, `66 81`, `66 B8..BF`) remain in `other_inst` because adjusting their length on the shared path regressed `floating64` and `mixed`. With `floating64` now at 0.930 median (0.881–0.947) and every stream below 0.95×, C1 has at least 5% margin across the entire suite.

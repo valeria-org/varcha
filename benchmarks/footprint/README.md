@@ -337,3 +337,31 @@ The baseline probe is unchanged at 246,931 bytes of code and 23,492 of read-only
 * The eighth round's length scan and the A1 round leave every probe unchanged (the probes do not call `scan_lengths`), the A3 fix takes 16 bytes of code, and A64 is unchanged throughout.
 
 The freestanding links that [`tools/verify.py`](../../tools/verify.py) builds take 1,973,008 bytes for `aarch64-unknown-none` and 1,838,536 for `x86_64-unknown-none`, against 1,895,768 and 1,760,200 in the frozen-tree section. Built from exports at one path, so that the source paths in panic locations are the same length: 1,900,488 and 1,765,160 at `714eb3d`, 1,909,312 and 1,774,216 at `250c3f9` (before the tenth round), 2,174,504 and 2,039,736 at `75f4f76` (four copies of `SHORT_LENGTHS`), and 1,977,712 and 1,843,192 at `f0b2211`. The tenth round with step 52 adds 68 KB to each, nearly all of it the one table.
+
+## rustbox, after the twelfth decode round, 19 December 2026
+
+Measured on `main` at `e0316b6` (after the third through fifth x87 rounds, the eleventh round and the twelfth round) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, using the same harness and probes.
+
+### Record sizes
+
+Unchanged: `x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104.
+
+### Peak stack per call
+
+Bytes below the caller's frame, beyond an empty call (0 bytes). Against the tenth-round table, three x86 decode peaks moved (`x86::CompactDecoder::decode` 1,840 → 1,920 bytes, `x86::CompactDecoder::decode_inst` 2,624 → 2,720, `x86::decode` 3,008 → 3,024); every other entry point (`arm::format_inst` 3,576, `x86::InstFormatter::format_bytes` 2,840, `x86::op_info_for` 7,792, `relocate_owned` 5,944 on every stream) is unchanged.
+
+### Code size
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 298,736 | 397,352 | 696,088 |
+| x86 decode, format | 502,240 | 468,984 | 971,224 |
+| x86 decode, format, encode, info, relocate | 650,336 | 645,408 | 1,295,744 |
+| A64 decode | 174,784 | 47,536 | 222,320 |
+| A64 decode, format | 357,856 | 116,632 | 474,488 |
+| A64 decode, format, encode, info, relocate | 490,480 | 122,520 | 613,000 |
+| Both families, everything | 1,109,440 | 764,288 | 1,873,728 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Growth in read-only data since `f0b2211` reflects the third x87 round (doubling `CACHE` to 16 KB, copied into crates that inline the head), the eleventh round's `OPSIZE_HEADS` (256 bytes) and the twelfth round's `ESCAPED_HEAD` (256 bytes) and shared `ADDRESS_SIB` (2 KB); the twelfth round also shrank `CompactDecoder::legacy_decode` by 4.5 KB. A64 is unchanged.
+
+The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `e0316b6` take 2,046,976 bytes for `aarch64-unknown-none` and 1,909,864 for `x86_64-unknown-none` (against 2,042,744 and 1,907,760 at `8abf4e5`: +4,232 and +2,104 bytes).
