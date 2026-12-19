@@ -52,17 +52,37 @@ impl BatchRecord for X86Inst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
         if p.target != e::Target::X86 {
             return Err(e::Error::Unsupported);
         }
-        let reader = e::x86::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self::new(i));
-            Ok(())
-        })
+        // One specialized loop per mode so each keeps its own frame and
+        // constant address mask, matching the per-mode Rust readers.
+        match p.mode {
+            64 => visit_x86::<64>(p, bytes, at, last, limit, emit),
+            32 => visit_x86::<32>(p, bytes, at, last, limit, emit),
+            16 => visit_x86::<16>(p, bytes, at, last, limit, emit),
+            _ => Err(e::Error::Profile),
+        }
     }
+}
+
+#[inline(never)]
+fn visit_x86<const MODE: u32>(
+    p: e::Profile,
+    bytes: &[u8],
+    at: &mut e::Checkpoint,
+    last: bool,
+    limit: usize,
+    mut emit: impl FnMut(X86Inst),
+) -> e::Result<usize> {
+    let p = e::Profile { mode: MODE, ..p };
+    let reader = e::x86::CompactDecoder::new(p)?;
+    e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+        emit(X86Inst::new(i));
+        Ok(())
+    })
 }
 
 /// Decode packed records with the cursor, stride and partial-result rules
