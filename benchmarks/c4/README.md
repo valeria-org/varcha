@@ -127,6 +127,76 @@ Three more alternating pairs on core 6 at a one-minute load of about 8, with Zyd
 
 All three rows are below Zydis on all four streams, GAS on the mixed stream included (1.14–1.16 before the round). At this lower load Zydis varied less between runs than in the first session.
 
+## Instruction-info round, 19 December 2026
+
+Before this round, `info-inst` (`x86::usage_inst`) on `backend` was the thinnest C4 gate margin at 0.95–0.98× iced. Profiling `varcha-c4` on rustbox showed three costs in the packed visit: `width_of` branched on size tags (15.5% of branch misses), three inlined `operand`/`address` sites inflated `p_info` to 8.3 KB while materializing a 40-byte `Profile` copy per call, and 0.75–2.59% of stream instructions (`nop`, wide `0F 1F /0` NOP, `ud2`, `int3`, `bt`/`bts`/`btr`/`btc`, `bsf`/`bsr`, `bswap`, `popcnt`/`tzcnt`/`lzcnt` and legacy 0F SSE vector and `simd0f` forms) still expanded into the 304-byte `Instruction`.
+
+### Changes
+
+* **Streamlined packed visit (`301227d`, merged at `8d66567`):** [effects.rs](../../backends/x86/src/effects.rs), [usage.rs](../../backends/x86/src/usage.rs), [effects/packed.rs](../../backends/x86/src/effects/packed.rs), [usage/packed.rs](../../backends/x86/src/usage/packed.rs), [inst.rs](../../backends/x86/src/inst.rs). Made `width_of` a 16-entry `const` table derived from `forms::from_size_tag` and `Access::from_masks` branchless; padded `EFFECTS` to 64 32-byte rows carrying `stack` and `implicit` so `effects_inst` resolves `FIX_EQUAL`, `FIX_REGISTERS` and `FIX_CONDITION` branchlessly without a serial `RULES` load; collapsed the three operand/address sites in `usage_inst_with_stack` into one `address` site over raw operand kinds and slots (shrinking `p_info` from 8,290 to 4,859 bytes); kept `Packed` in registers by moving `implicit_cold`, `expanded_cold` (scalar `Profile` fields) and `explicit_delta` out of line; kept `Inst::address` unchanged so `varcha-inst-bench` `inst+ops` does not regress, putting branchless PC-relative displacement in `Inst::raw_address` only.
+* **Extended packed and fast coverage (`ea0c4ce`, merged at `8d66567`):** [effects/packed.rs](../../backends/x86/src/effects/packed.rs), [effects/fast.rs](../../backends/x86/src/effects/fast.rs), [usage/packed.rs](../../backends/x86/src/usage/packed.rs), [usage/fast.rs](../../backends/x86/src/usage/fast.rs). Added explicit rules for `nop` (`90` and `0F 1F /0`, preserving inert address-only memory handling), `ud2`, `int3` (with cold `SHIFT`/`INT3` sharing one upper-range compare and `IMPLICIT_INT3` clearing `stack_delta`), `bswap`, `bt`/`bts`/`btr`/`btc` (marking `UNKNOWN_MEMORY` on register-index memory forms), `bsf`/`bsr` (`ConditionalWrite`), `popcnt`/`tzcnt`/`lzcnt`, and the legacy 0F SSE `vector::basic_recipe` and 16-byte `simd0f` forms derived directly from their `const` recipes. Enforced `subop == 0` in `select_usage` with a single mask (`code & 0xf800_03ff`) and promoted `INDEX` (12 KB) and `EFFECTS` (8 KB) to `static` (single copy across crates, 30M fewer instructions on `info-inst`).
+
+### Verification and standing on main at `8d66567`
+
+* Unit tests compare packed and general queries across all dialects and variants: `effects::packed::tests::packed_agrees` (7,028,272 packed records, 3,295,989 on the fast rules, 0 mismatches), `effects::fast::tests::paths_agree` (15,758 fast representatives, 32,143,506 usage comparisons, 0 mismatches), `effects::packed::tests::index_matches_kinds` (covering `subop` 0 and 1), `effects::fast::tests::recipes`, `effects::packed::tests::extended_fast_forms_use_packed_path` and `effects_ledger`.
+* Hardware counters on P-core 7 across a 2M-instruction `info-inst` pass (`main-a7875e3` → `8d66567`): `cpu_core/instructions` fell from 18.35B to 17.54B (−806M), `cpu_core/cycles` from 3.73B to 3.57B (−163M).
+
+Five alternating pairs of `main` before (`a7875e3`) and after (`8d66567`) on P-core 3 at nice −20 (load 1.50–1.55, `info` and `info-inst`, five rounds of ≥200,000 instructions, raw samples in `target/gates/r14-c4info-pairs`):
+
+| Stream | Row | `a7875e3` ns | `8d66567` ns | Varcha B/A (range) | `8d66567` / iced (range) |
+|---|---|---:|---:|---:|---:|
+| mixed | info-inst | 7.76 | 6.92 | 0.885 (0.878–0.899) | 0.818 (0.794–0.830) |
+| backend | info-inst | 13.54 | 10.94 | 0.808 (0.806–0.810) | 0.773 (0.765–0.775) |
+| cpp | info-inst | 10.95 | 9.73 | 0.889 (0.878–0.895) | 0.798 (0.795–0.809) |
+| holdout | info-inst | 13.06 | 11.34 | 0.870 (0.864–0.878) | 0.782 (0.772–0.788) |
+| mixed | info (reported) | 23.28 | 20.34 | 0.869 (0.863–0.881) | 2.409 (2.326–2.435) |
+| backend | info (reported) | 29.20 | 27.26 | 0.939 (0.921–0.944) | 1.917 (1.907–1.943) |
+| cpp | info (reported) | 27.89 | 24.42 | 0.876 (0.856–0.885) | 2.004 (1.974–2.029) |
+| holdout | info (reported) | 29.07 | 27.71 | 0.951 (0.947–0.962) | 1.903 (1.892–1.909) |
+
+Five full C4 confirmation runs on `main` at `8d66567` (`benchmarks/gates/measure.sh`, P-core 3, nice −20, load 1.59–1.98, raw samples in `target/gates/out-main-8d66567-c4`). Verdict: **`C4 (gate rows against iced): pass (highest run 0.922, highest median 0.898, limit 1.00)`**.
+
+| Stream | Row | Varcha / iced ns, ratio range (median) |
+|---|---|---:|
+| mixed | format-intel-inst | 20.4 / 25.7, 0.78–0.79 (0.779) |
+| mixed | format-masm-inst | 20.3 / 26.2, 0.77–0.80 (0.779) |
+| mixed | format-nasm-inst | 20.1 / 25.1, 0.79–0.81 (0.802) |
+| mixed | format-gas-inst | 21.3 / 24.7, 0.85–0.88 (0.874) |
+| mixed | format-fast-inst (reported) | 7.2 / 8.4, 0.79–0.87 (0.855) |
+| mixed | format-fast-bytes | 6.0 / 8.4, 0.70–0.74 (0.714) |
+| mixed | encode-inst | 9.0 / 10.9, 0.82–0.84 (0.820) |
+| mixed | info-inst | 7.0 / 8.7, 0.80–0.83 (0.807) |
+| mixed | relocate-bytes | 44.0 / 59.2, 0.73–0.75 (0.744) |
+| backend | format-intel-inst | 31.3 / 40.5, 0.77–0.78 (0.773) |
+| backend | format-masm-inst | 31.8 / 42.5, 0.74–0.76 (0.751) |
+| backend | format-nasm-inst | 31.4 / 40.5, 0.77–0.79 (0.774) |
+| backend | format-gas-inst | 31.3 / 41.5, 0.75–0.76 (0.751) |
+| backend | format-fast-inst (reported) | 16.8 / 14.8, 1.12–1.15 (1.133) |
+| backend | format-fast-bytes | 11.2 / 14.8, 0.75–0.78 (0.751) |
+| backend | encode-inst | 18.1 / 21.6, 0.83–0.84 (0.839) |
+| backend | info-inst | 10.9 / 14.1, 0.76–0.78 (0.775) |
+| backend | relocate-bytes | 85.7 / 118.4, 0.72–0.73 (0.724) |
+| cpp | format-intel-inst | 27.5 / 36.1, 0.75–0.77 (0.760) |
+| cpp | format-masm-inst | 27.8 / 37.7, 0.73–0.75 (0.738) |
+| cpp | format-nasm-inst | 27.4 / 35.9, 0.76–0.78 (0.764) |
+| cpp | format-gas-inst | 26.9 / 36.1, 0.74–0.76 (0.753) |
+| cpp | format-fast-inst (reported) | 12.9 / 12.2, 1.05–1.09 (1.054) |
+| cpp | format-fast-bytes | 11.0 / 12.2, 0.89–0.92 (0.898) |
+| cpp | encode-inst | 13.4 / 16.1, 0.82–0.84 (0.825) |
+| cpp | info-inst | 9.7 / 12.2, 0.78–0.80 (0.792) |
+| cpp | relocate-bytes | 70.8 / 94.0, 0.74–0.76 (0.755) |
+| holdout | format-intel-inst | 32.3 / 40.7, 0.79–0.81 (0.793) |
+| holdout | format-masm-inst | 32.8 / 42.3, 0.77–0.78 (0.774) |
+| holdout | format-nasm-inst | 32.3 / 40.6, 0.79–0.80 (0.795) |
+| holdout | format-gas-inst | 31.9 / 41.5, 0.76–0.77 (0.770) |
+| holdout | format-fast-inst (reported) | 16.9 / 15.2, 1.08–1.13 (1.110) |
+| holdout | format-fast-bytes | 11.5 / 15.2, 0.75–0.77 (0.756) |
+| holdout | encode-inst | 18.1 / 22.0, 0.80–0.83 (0.822) |
+| holdout | info-inst | 11.4 / 14.6, 0.78–0.78 (0.781) |
+| holdout | relocate-bytes | 77.1 / 118.0, 0.65–0.66 (0.649) |
+
+Three alternating standing pairs of `varcha-inst-bench` against `a7875e3` (`target/gates/r14-inst-pairs`) confirm C1–C3 non-regression across all 18 streams (`C1` max run 0.918 / median 0.895, `C2` 0.918 / 0.895, `C3` 0.708 / 0.678; `inst-next` B/A 0.993–1.006, `inst+ops` 0.987–1.013), while full `x86::decode` sped up 1.2–6.1% across all 18 streams (B/A 0.939–0.988) from the extended `effects::fast` coverage.
+
 ## rustbox, current main, 15 December 2026
 
 On 15 December 2026 the user decided that rustbox alone decides the performance gates; the Windows figures stay as history. The [sixth round's standing](#sixth-round-standing-on-rustbox) and the [comparison with Zydis](#fifth-round-comparison-with-zydis) measured trees older than current `main`. Since then the seventh, eighth and ninth x86 decode rounds, the E1 renames, A4's NASM round and the second B2/B3 round have changed product code. This section repeats every rustbox gate row on `28e66ec`, current `main`, with the sixth round's protocol. Nothing in the product changed for it.

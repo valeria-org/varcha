@@ -381,3 +381,39 @@ Measured on `main` at `a7875e3` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`. Re
 | Both families, everything | 1,108,224 | 764,160 | 1,872,384 |
 
 The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `a7875e3` take 2,045,752 bytes for `aarch64-unknown-none` (−1,224 bytes vs `e0316b6`) and 1,908,464 for `x86_64-unknown-none` (−1,400 bytes).
+
+## rustbox, after the instruction-info round, 19 December 2026
+
+Measured on `main` at `8d66567` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, using the same harness and probes. Record sizes are unchanged (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104).
+
+### Peak stack per call
+
+Bytes below the caller's frame, beyond an empty call (0 bytes). Against the twelfth-round table, peak stack dropped for A64 decoding (from the SME decode round) and slightly for x86 effects, encode and `op_info_for`:
+
+| Entry point | Previous peak | `8d66567` peak | Reached by |
+|---|---:|---:|---|
+| `arm::CompactDecoder::decode_inst` | 1312 | 840 | prfb (8400c000) |
+| `arm::CompactDecoder::read` | 1296 | 824 | prfb (8400c000) |
+| `arm::Inst::to_instruction` | 2848 | 2808 | prfb (8400c000) |
+| `arm::audit::audit` | 1776 | 1664 | ldtadd (19200400) |
+| `arm::decode` | 2368 | 2328 | prfb (8400c000) |
+| `arm::encode` | 2432 | 2392 | prfb (8400c000) |
+| `x86::analyze (effects)` | 512 | 496 | 64-bit vprefetchnta (c5f81803) |
+| `x86::encode` | 1408 | 1392 | 64-bit vprefetchnta (c5f81803) |
+| `x86::op_info_for` | 7792 | 7776 | 64-bit vprefetchnta (c5f81803) |
+
+Every other entry point (`arm::format_inst` 3,576, `format_into` 2,520–3,288, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,720, `x86::InstFormatter::format_bytes` 2,840, `x86::decode` 3,024, `relocate_owned` 5,944 on every stream) is unchanged.
+
+### Code size
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 299,072 | 397,400 | 696,472 |
+| x86 decode, format | 502,224 | 469,032 | 971,256 |
+| x86 decode, format, encode, info, relocate | 650,064 | 645,456 | 1,295,520 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,688 | 116,504 | 473,192 |
+| A64 decode, format, encode, info, relocate | 489,264 | 122,392 | 611,656 |
+| Both families, everything | 1,107,952 | 764,208 | 1,872,160 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Making `effects::packed::{INDEX, EFFECTS}` `static` keeps a single copy across crates; the `x86 everything` and combined probes shrank by 224 bytes vs `a7875e3`. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `8d66567` take 2,046,360 bytes for `aarch64-unknown-none` (+608 bytes vs `a7875e3`, −616 vs `e0316b6`) and 1,913,504 for `x86_64-unknown-none` (+5,040 bytes vs `a7875e3`, from padding `EFFECTS` to 64×32-byte rows).
