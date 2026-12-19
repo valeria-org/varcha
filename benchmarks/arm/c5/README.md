@@ -106,6 +106,36 @@ fARM64's own decoding and printing (`farm+print`) is faster than Varcha's `print
 
 **Decision, 14 December 2026.** The user ruled that fARM64's formatter counts as a reference. (Since 15 December 2026 rustbox alone decides the performance gates, by the user's decision; the requirement on both hosts below no longer applies, and C5 passes on [current main](#rustbox-current-main-15-december-2026).) C5 therefore stays Partial until Varcha's printing is at or below fARM64's decoding and printing on every stream, on both hosts. The [printing round](#printing-round-14-december-2026) compares the two texts and adds `record+print`, which is below fARM64 on all ten streams here.
 
+## SME decode round, 19 December 2026
+
+On `e0316b6` (after the twelfth x86 decode round), Gate C5 had its thinnest margin on the Clang SME2 stream (`sme`, 0.94–0.97× fARM64 across five runs, with a disturbed single-run spike to 1.142) and on the SME inventory (`inv-sme`, 0.922×). Two changes merged at `a7875e3` widen those margins without adding code or data:
+
+1. **In-place SME recipe and precomputed index flag** (`48ecc5b`). `sme::Form` now records `indexed: bool` at construction so `Form::modifiers` skips its five-element runtime scan. `sme::recipe` returns each lookup's `Option<Form>` directly in place (the SVE2.1-shared `Alternative::Sve2p1` flag is set inside `vector::memory` and `matrix::extra`), splits `0xc1` on the disjoint mask `w & 0x20_8000 == 0x20_8000` instead of `Option::or_else`, splits `0xc0` lookup tables on their disjoint encoding condition, and replaces the runtime division in `Product::build` with a power-of-two shift.
+2. **Single-test scalable/SME selector and direct `SMSTART`/`SMSTOP`** (`103a726`). Primary SME words (`bit 31 = 1, bits 28:25 = 0000`) and SVE words (`bits 28:25 = 0010`) both satisfy `w & 0x1a00_0000 == 0`. `CompactDecoder::recognize` now selects `base::scalable` with that single `test` (one instruction fewer than `sve::matches(w)`), and `base::scalable` routes SVE-space SME words (`sme::claims_scalable`) and primary SME words directly to `sme::brief` without bouncing through `CompactDecoder::extended` and `CompactDecoder::scalable`, while the remaining `op0 = 0, op1 = 0000` words (`UDF`) go to `integer::brief`. `CompactDecoder::extended` handles `SMSTART`/`SMSTOP` (`w & !0x700 == 0xd503_407f`) directly when the mask is nonzero and drops the now-dead `CompactDecoder::scalable` helper.
+
+Verification: the [equality oracle](#equality-oracle) reproduced `81e58656ba14ead87603d8bfe7210c4a374f3e689f947c4b397b3a8ebbb62497` over all 5,910,594 cases with 0 differences (`format_inst: 0 texts differ`), and the exhaustive [sweep](#equality-oracle) checked 2,214,592,512 words across all four affected encoding subspaces (`9e000000/80000000`, `9e000000/00000000`, `1e000000/04000000`, `ff000000/d5000000`) with 0 differences. On performance core 7 (`perf stat`), every stream executes fewer instructions (−0.49% to −2.03% on the non-SME streams, −14.1% on `sme`, −20.3% on `inv-sme`), with cycle counts down 18.2–19.8% on `sme` decode, 7.3% on `sme record+print`, 18.4–19.0% on `inv-sme` decode and 17.8% on `inv-sme record+print`. A64 code and read-only data shrank by 1,312–1,344 bytes across the [footprint](../../footprint/README.md#rustbox-after-the-sme-decode-round-19-december-2026) probes.
+
+### Standing on main at `a7875e3`
+
+Five alternating pairs against `e0316b6` on performance core 3 at nice −20 (seven rounds of 300,000 words, one-minute load 1.22–1.52) gave `B/A` medians of 0.735 (`compact`), 0.747 (`record`), 0.923 (`print`) and 0.928 (`record+print`) on `sme`, and 0.780 (`compact`), 0.791 (`record`), 0.818 (`print`) and 0.815 (`record+print`) on `inv-sme`, with the other eight streams at 0.987–1.011× (0.992–1.013× for the references) and a five-run gate reading of `pass` (highest run 0.868, highest median 0.866).
+
+Three confirmation runs of the fresh `a7875e3` build after full verification (`benchmarks/gates/measure.sh ... c5`, core 3, nice −20, seven rounds of 300,000 words, load 1.35–1.54). Cells are medians of the three runs in ns per word, and ratios are per-run ranges against the same run's reference:
+
+| Stream | `compact` | `record` | `print` | `record+print` | `farm` | `farm+print` | `llvm` | `compact` / `farm` | `record` / `farm` | `record+print` / `farm+print` | `record+print` / `llvm` | `print` / `farm+print` | `print` / `llvm` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| backend | 7.32 | 7.23 | 46.32 | 28.67 | 11.47 | 50.72 | 183.74 | 0.64 | 0.62–0.64 | 0.56–0.57 | 0.16 | 0.90–0.92 | 0.25 |
+| isolated | 7.16 | 7.06 | 46.12 | 28.40 | 11.28 | 50.24 | 183.29 | 0.63–0.64 | 0.62–0.63 | 0.56–0.57 | 0.15–0.16 | 0.90–0.92 | 0.25 |
+| mixed | 2.80 | 2.80 | 43.22 | 23.48 | 5.75 | 49.43 | 187.98 | 0.48–0.49 | 0.48–0.49 | 0.47–0.48 | 0.12 | 0.86–0.88 | 0.23 |
+| simd | 3.30 | 3.32 | 44.10 | 25.75 | 5.92 | 45.53 | 189.48 | 0.55–0.56 | 0.54–0.56 | 0.56–0.57 | 0.13–0.14 | 0.96–0.97 | 0.23 |
+| sve | 4.29 | 4.26 | 60.87 | 32.45 | 6.21 | 54.60 | 195.93 | 0.68–0.70 | 0.68–0.69 | 0.59–0.60 | 0.17 | 1.11–1.12 | 0.31 |
+| sme | 5.13 | 5.14 | 69.82 | 37.24 | 7.40 | 46.51 | 205.67 | 0.68–0.70 | 0.69–0.70 | 0.79–0.80 | 0.18 | 1.49–1.50 | 0.34 |
+| inv-base | 18.91 | 18.84 | 85.07 | 76.45 | 24.91 | 96.40 | 274.15 | 0.76 | 0.76 | 0.79–0.80 | 0.28 | 0.88–0.89 | 0.31 |
+| inv-simd | 21.79 | 21.88 | 71.99 | 59.95 | 26.79 | 85.21 | 255.77 | 0.81 | 0.81–0.82 | 0.70–0.71 | 0.23–0.24 | 0.84–0.85 | 0.28 |
+| inv-sve | 28.09 | 28.01 | 153.66 | 83.51 | 32.03 | 127.36 | 332.66 | 0.88 | 0.87–0.88 | 0.66 | 0.25 | 1.20–1.22 | 0.46 |
+| inv-sme | 26.07 | 26.14 | 136.50 | 82.55 | 36.57 | 154.44 | 420.27 | 0.71 | 0.71–0.72 | 0.53–0.54 | 0.20 | 0.88–0.89 | 0.32–0.33 |
+
+**C5 passes on main at `a7875e3`** with a highest single run of 0.880 and highest median of 0.877 (`inv-sve`, limit 1.00): `sme` drops to 0.68–0.70× fARM64 (`record+print` 0.79–0.80×) and `inv-sme` to 0.71–0.72× (`record+print` 0.53–0.54×, and even the 304-byte expansion `print` drops below `farm+print` at 0.88–0.89×).
+
 ## rustbox, current main, 15 December 2026
 
 On 15 December 2026 the user decided that rustbox alone decides the performance gates; the Windows figures stay as history. The [printing round's standing](#rustbox-standing) and its confirmation run measured `5ef5964`. Since then the E1 renames, the second B2/B3 round (A64 streaming legality and FP status, literal expansion beyond 1 MiB, every form by name) and the seventh to ninth x86 decode rounds have changed product code. This section repeats the rustbox measurement on `28e66ec`, current `main`, and adds a Capstone row. Nothing in the product changed for it.

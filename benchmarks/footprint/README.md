@@ -365,3 +365,19 @@ Bytes below the caller's frame, beyond an empty call (0 bytes). Against the tent
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Growth in read-only data since `f0b2211` reflects the third x87 round (doubling `CACHE` to 16 KB, copied into crates that inline the head), the eleventh round's `OPSIZE_HEADS` (256 bytes) and the twelfth round's `ESCAPED_HEAD` (256 bytes) and shared `ADDRESS_SIB` (2 KB); the twelfth round also shrank `CompactDecoder::legacy_decode` by 4.5 KB. A64 is unchanged.
 
 The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `e0316b6` take 2,046,976 bytes for `aarch64-unknown-none` and 1,909,864 for `x86_64-unknown-none` (against 2,042,744 and 1,907,760 at `8abf4e5`: +4,232 and +2,104 bytes).
+
+## rustbox, after the SME decode round, 19 December 2026
+
+Measured on `main` at `a7875e3` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`. Record sizes and x86 probes are unchanged. Removing `CompactDecoder::scalable`, precomputing `sme::Form::indexed` and simplifying the SME recipe lookups shrank the A64 and combined probes by 1,296–1,344 bytes:
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 298,736 | 397,352 | 696,088 |
+| x86 decode, format | 502,240 | 468,984 | 971,224 |
+| x86 decode, format, encode, info, relocate | 650,336 | 645,408 | 1,295,744 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,688 | 116,504 | 473,192 |
+| A64 decode, format, encode, info, relocate | 489,264 | 122,392 | 611,656 |
+| Both families, everything | 1,108,224 | 764,160 | 1,872,384 |
+
+The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `a7875e3` take 2,045,752 bytes for `aarch64-unknown-none` (−1,224 bytes vs `e0316b6`) and 1,908,464 for `x86_64-unknown-none` (−1,400 bytes).
