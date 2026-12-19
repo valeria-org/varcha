@@ -54,8 +54,18 @@ pub fn width(i: &Instruction<'_>) -> u16 {
     width_of(i.code)
 }
 /// Operand width in bits of form `code`, as [width].
+#[inline(always)]
 pub(crate) const fn width_of(code: u32) -> u16 {
-    forms::from_size_tag(((code >> 14) & 15) as u8) as u16 * 8
+    const BITS: [u16; 16] = {
+        let mut t = [0u16; 16];
+        let mut tag = 0;
+        while tag < 16 {
+            t[tag] = forms::from_size_tag(tag as u8) as u16 * 8;
+            tag += 1;
+        }
+        t
+    };
+    BITS[((code >> 14) & 15) as usize]
 }
 
 /// The effects describe possible updates. Count, privilege and system

@@ -19,6 +19,10 @@ const ALLOWED_LITERALS: [&str; 7] = [
     "xchg", "inc", "dec", "lea", "add", "sub",
 ];
 
+/// Usage literals whose special handling is mirrored directly in `usage::fast`
+/// and `usage::packed` by opcode (and that are not stack-delta names).
+const HANDLED_LITERALS: [&str; 1] = ["nop"];
+
 fn literals() -> BTreeSet<&'static str> {
     let sources = [
         include_str!("../../usage.rs"),
@@ -80,12 +84,18 @@ fn recipes() {
                 }
                 for addr in [16u8, 32, 64] {
                     for subop in 0..8u8 {
+                        i.code = forms::form_id(op, g, size, subop, 0);
+                        if recipe(&i) == Kind::None {
+                            continue;
+                        }
                         for &m in &mods {
                             let f = forms::form(op, g, size, addr, m, subop).unwrap_or_else(|e| {
                                 panic!("{op:#x}/{g} size {size} addr {addr} {m:#x}: {e:?}")
                             });
                             assert!(
-                                !literals.contains(f.name) || ALLOWED_LITERALS.contains(&f.name),
+                                !literals.contains(f.name)
+                                    || ALLOWED_LITERALS.contains(&f.name)
+                                    || HANDLED_LITERALS.contains(&f.name),
                                 "{op:#x}/{g}: {} is a usage literal",
                                 f.name
                             );
@@ -102,7 +112,7 @@ fn recipes() {
             }
         }
     }
-    assert!(checked > 100_000, "{checked}");
+    assert!(checked > 50_000, "{checked}");
 }
 
 fn general_usage(

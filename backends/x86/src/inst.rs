@@ -556,6 +556,39 @@ impl Inst {
         }
     }
 
+    /// Packed operand-kind bits for slots 0 through 4 (`3 * n` bits each).
+    #[inline(always)]
+    pub(crate) const fn raw_kinds(&self) -> u32 {
+        self.meta & 0x7fff
+    }
+
+    /// Raw register/index slot `slot` (0 through 4) without recomputing slot order.
+    #[inline(always)]
+    pub(crate) const fn raw_slot(&self, slot: u32) -> u16 {
+        self.slot(slot)
+    }
+
+    /// Memory operand assuming the instruction has one (`OpKind::Memory`).
+    #[inline(always)]
+    pub(crate) fn raw_address(&self) -> Memory {
+        let target = self.meta & PCREL != 0;
+        let rel = self.disp.wrapping_sub(self.next_ip()) as i32 as i64;
+        Memory {
+            base: self.slot(BASE_SLOT),
+            index: self.slot(INDEX_SLOT),
+            scale: 1 << ((self.regs >> SCALE_SHIFT) & 3),
+            displacement: if target { rel } else { self.disp as i64 },
+            width: (self.regs >> WIDTH_SHIFT) as u16,
+            target: if target { Some(self.disp) } else { None },
+        }
+    }
+
+    /// First immediate assuming an immediate operand exists.
+    #[inline(always)]
+    pub(crate) const fn first_imm(&self) -> u64 {
+        self.immediate_at(0)
+    }
+
     fn address(&self, next_ip: u64) -> Memory {
         let target = self.meta & PCREL != 0;
         Memory {

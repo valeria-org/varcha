@@ -45,13 +45,69 @@ pub(crate) enum Kind {
     Shift,
     /// Jcc, CMOVcc and SETcc.
     Condition,
+    /// NOP (90 and 0F 1F /0) and UD2 (0F 0B).
     Nop,
+    /// INT3 (CC).
+    Int3,
+    /// BSWAP (0F C8+r).
+    Bswap,
+    /// BT, BTS, BTR and BTC (0F A3/AB/B3/BB and 0F BA /4..7).
+    BitTest,
+    /// BSF and BSR (0F BC/BD).
+    BitScan,
+    /// POPCNT (F3 0F B8).
+    PopCount,
+    /// TZCNT and LZCNT (F3 0F BC/BD).
+    BitCount,
     /// PUSH, CALL, JMP, RET, CBW and CWD forms without flag effects.
     Plain,
-    /// MOVUPS, MOVUPD, MOVSS, MOVSD, MOVAPS and MOVAPD without VEX.
+    /// Legacy 0F SSE vector moves and conversions without VEX.
     VectorMove,
-    /// XORPS and XORPD without VEX.
+    /// Legacy 0F SSE XOR and integer subtract forms with zero-idiom rule.
     VectorXor,
+    /// Legacy 0F SSE read-modify-write vector operations without VEX.
+    VectorAlu,
+    /// Legacy 0F SSE COMISS/COMISD/UCOMISS/UCOMISD without VEX.
+    VectorCompare,
+}
+
+/// Whether `(op, g)` is a legacy 0F `simd0f` 16-byte form whose `usage`
+/// needs no special narrowing, mask, string or sub-operation rule.
+pub(crate) const fn is_simd0f_fast(op: u16, g: u8) -> bool {
+    if op < 0x200 || op >= 0x300 || g >= 8 {
+        return false;
+    }
+    let b = op as u8;
+    if matches!(b, 0x12 | 0x16 | 0x71..=0x73 | 0xae | 0xc3 | 0xc4 | 0xf7) {
+        return false;
+    }
+    simd0f::opcode(b) && simd0f::form(op, g, 16, 0).is_ok()
+}
+
+/// Whether a legacy 0F `simd0f` fast form reads its destination operand.
+pub(crate) const fn simd0f_reads_dst(op: u16) -> bool {
+    matches!(
+        op,
+        0x22a | 0x263 | 0x278 | 0x279 | 0x27c | 0x27d | 0x2c2 | 0x2c6 | 0x2d0
+    )
+}
+
+/// Whether a legacy 0F `vector::basic_recipe` form overwrites its destination
+/// without reading the old lanes (other than scalar `MOVSS/MOVSD` reg-reg).
+pub(crate) const fn vector_is_move(op: u16, g: u8) -> bool {
+    matches!(
+        op as u8,
+        0x10 | 0x11 | 0x28 | 0x29 | 0x6f | 0x70 | 0x7f | 0x5b | 0xe6
+    ) || (matches!(op as u8, 0x51..=0x53 | 0x5a) && g < 2)
+}
+
+/// Whether a legacy 0F `vector::basic_recipe` form has the zero-idiom rule
+/// when both source and destination are the same register.
+pub(crate) const fn vector_is_zero_idiom(op: u16) -> bool {
+    matches!(
+        op as u8,
+        0x57 | 0xd8 | 0xd9 | 0xe8 | 0xe9 | 0xef | 0xf8..=0xfb
+    )
 }
 
 const fn kind(op: u16) -> Kind {
@@ -70,12 +126,42 @@ const fn kind(op: u16) -> Kind {
         0x80 | 0x81 | 0x83 => Kind::Group1,
         0x84 | 0x85 | 0xa8 | 0xa9 => Kind::Test,
         0x8d => Kind::Lea,
-        0x90 => Kind::Nop,
+        0x90 | 0x10b | 0x11f => Kind::Nop,
         0xc0 | 0xc1 | 0xd0..=0xd3 => Kind::Shift,
+        0xcc => Kind::Int3,
         0xf6 | 0xf7 => Kind::Group3,
         0xfe | 0xff => Kind::Group5,
-        0x210 | 0x211 | 0x228 | 0x229 => Kind::VectorMove,
-        0x257 => Kind::VectorXor,
+        0x1a3 | 0x1ab | 0x1b3 | 0x1ba | 0x1bb => Kind::BitTest,
+        0x1bc | 0x1bd => Kind::BitScan,
+        0x1c8 => Kind::Bswap,
+        forms::POP_COUNT => Kind::PopCount,
+        forms::TRAILING | forms::LEADING => Kind::BitCount,
+        0x22e | 0x22f => Kind::VectorCompare,
+        0x200..=0x2ff if vector::is_vector(op) && op != 0x277 => {
+            if vector_is_zero_idiom(op) {
+                Kind::VectorXor
+            } else if matches!(
+                op as u8,
+                0x10 | 0x11 | 0x28 | 0x29 | 0x51..=0x53 | 0x5a | 0x5b | 0x6f | 0x70 | 0x7f | 0xe6
+            ) {
+                Kind::VectorMove
+            } else {
+                Kind::VectorAlu
+            }
+        }
+        0x200..=0x2ff
+            if simd0f::opcode(op as u8)
+                && !matches!(
+                    op as u8,
+                    0x12 | 0x16 | 0x71..=0x73 | 0xae | 0xc3 | 0xc4 | 0xf7
+                ) =>
+        {
+            if simd0f_reads_dst(op) {
+                Kind::VectorAlu
+            } else {
+                Kind::VectorMove
+            }
+        }
         _ => Kind::None,
     }
 }
@@ -91,8 +177,9 @@ const KINDS: [Kind; 0x300] = {
 };
 
 /// The fast kind of an instruction, or `Kind::None`. Group 0xC6/0xC7 is
-/// fast only for MOV (/0), not XABORT or XBEGIN. The 8-byte width of a
-/// 0F map vector opcode selects MMX rules, which stay general.
+/// fast only for MOV (/0), 0x11F only for wide NOP (/0), and 0x1BA only
+/// for BT/BTS/BTR/BTC (/4..7). The 8-byte width of a 0F map vector opcode
+/// selects MMX rules, which stay general.
 #[inline]
 pub(crate) fn select(i: &Instruction<'_>) -> Kind {
     let op = forms::key(i.code);
@@ -100,41 +187,59 @@ pub(crate) fn select(i: &Instruction<'_>) -> Kind {
         return Kind::None;
     }
     let k = KINDS[op as usize];
+    let g = ((i.code >> 10) & 15) as u8;
     match k {
-        Kind::Move if matches!(op, 0xc6 | 0xc7) && (i.code >> 10) & 15 != 0 => Kind::None,
-        Kind::VectorMove | Kind::VectorXor if (i.code >> 14) & 15 != 3 => Kind::None,
+        Kind::Move if matches!(op, 0xc6 | 0xc7) && g != 0 => Kind::None,
+        Kind::Nop if op == 0x11f && g != 0 => Kind::None,
+        Kind::BitTest if op == 0x1ba && !matches!(g, 4..=7) => Kind::None,
+        Kind::VectorMove | Kind::VectorXor | Kind::VectorAlu | Kind::VectorCompare => {
+            if (i.code >> 14) & 15 != 3 {
+                return Kind::None;
+            }
+            if vector::is_vector(op) {
+                if vector::basic_recipe(op, g, 16, false).is_err() {
+                    return Kind::None;
+                }
+                if k == Kind::VectorMove && !vector_is_move(op, g) {
+                    return Kind::VectorAlu;
+                }
+            } else if !is_simd0f_fast(op, g) {
+                return Kind::None;
+            }
+            k
+        }
         _ => k,
     }
 }
 
 /// The fast kind of an instruction whose form ID names a recipe, so that
 /// `usage` can skip the recipe lookup. `forms::form` accepts these opcode
-/// keys with any address size, sub-operation and fast modifier when the
-/// group and width below hold. None of their names is special to `usage`.
-/// An empty mnemonic, which `usage` resolves from the recipe, is excluded.
+/// keys with any address size and fast modifier when the group, width and
+/// zero sub-operation below hold. An empty mnemonic, which `usage` resolves
+/// from the recipe, is excluded.
 #[inline]
 pub(crate) fn recipe(i: &Instruction<'_>) -> Kind {
+    if (i.code >> 27) & 7 != 0 {
+        return Kind::None;
+    }
     let k = select(i);
+    let op = forms::key(i.code);
     let g = (i.code >> 10) & 15;
     let grouped = match k {
-        // A NOP memory operand is an address only, by name.
-        Kind::None | Kind::Nop => return Kind::None,
+        Kind::None => return Kind::None,
         Kind::Group1 | Kind::Shift | Kind::Group3 => g < 8,
-        Kind::VectorMove => {
-            g < if forms::key(i.code) & 0xf0 == 0x10 {
-                4
-            } else {
-                2
-            }
-        }
-        Kind::VectorXor => g < 2,
-        Kind::Group5 => g < if forms::key(i.code) == 0xfe { 2 } else { 7 },
-        Kind::Move if matches!(forms::key(i.code), 0xc6 | 0xc7) => g == 0,
+        Kind::VectorMove | Kind::VectorXor | Kind::VectorAlu | Kind::VectorCompare => true,
+        Kind::Group5 => g < if op == 0xfe { 2 } else { 7 },
+        Kind::Move if matches!(op, 0xc6 | 0xc7) => g == 0,
+        Kind::Nop if op == 0x11f => g == 0,
+        Kind::BitTest if op == 0x1ba => (4..8).contains(&g),
         _ => g == u32::from(forms::NONE),
     };
+    let tag = (i.code >> 14) & 15;
     let sized = match k {
-        Kind::VectorMove | Kind::VectorXor => true,
-        _ => matches!((i.code >> 14) & 15, 1 | 2 | 4 | 8),
+        Kind::VectorMove | Kind::VectorXor | Kind::VectorAlu | Kind::VectorCompare => true,
+        Kind::Nop if op == 0x11f => matches!(tag, 2 | 4 | 8),
+        _ => matches!(tag, 1 | 2 | 4 | 8),
     };
     if grouped && sized && !i.mnemonic.is_empty() {
         k
@@ -206,8 +311,36 @@ pub(crate) fn effects(i: &Instruction<'_>, k: Kind, cl: Option<u8>) -> Effects {
             e.reads = 0;
             e.writes = 0
         }
+        Kind::Int3 => {
+            e.writes = 0;
+            e.read = STATUS | IF | DF | AC;
+            e.cleared = IF | if i.profile.mode == 16 { AC } else { 0 };
+        }
+        Kind::Bswap | Kind::VectorAlu => {}
+        Kind::BitTest => {
+            if op == 0x1a3 || op == 0x1ba && g == 4 {
+                e.writes = 0;
+            }
+            e.written = CF;
+            e.undefined = OF | SF | AF | PF;
+        }
+        Kind::BitScan => {
+            e.reads = 2;
+            e.written = ZF;
+            e.undefined = STATUS & !ZF;
+        }
+        Kind::PopCount => {
+            e.reads = 2;
+            e.written = ZF;
+            e.cleared = STATUS & !ZF;
+        }
+        Kind::BitCount => {
+            e.reads = 2;
+            e.written = CF | ZF;
+            e.undefined = STATUS & !(CF | ZF);
+        }
         Kind::Plain | Kind::None => e.writes = 0,
-        // The 0F vector arm. g holds the mandatory prefix.
+        // The 0F vector arm. g holds the mandatory prefix (and W for simd0f).
         Kind::VectorMove => {
             let scalar_registers = matches!(op, 0x210 | 0x211)
                 && g >= 2
@@ -223,6 +356,11 @@ pub(crate) fn effects(i: &Instruction<'_>, k: Kind, cl: Option<u8>) -> Effects {
             if equal_registers(i, 0) {
                 e.reads = 0
             }
+        }
+        Kind::VectorCompare => {
+            e.writes = 0;
+            e.written = CF | PF | ZF;
+            e.cleared = OF | SF | AF;
         }
     }
     e
