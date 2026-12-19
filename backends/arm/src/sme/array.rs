@@ -249,8 +249,9 @@ impl Product {
                 D => SME_I16I64,
                 _ => 0,
             };
-        let limit = if vgx == 0 { 16 } else { 8 };
-        let off = Number(Field(limit / u32::from(slices) - 1), slices);
+        let limit: u32 = if vgx == 0 { 16 } else { 8 };
+        // `slices` is always 1, 2, or 4, so `slices >> 1` is log2(slices).
+        let off = Number(Field((limit >> (slices >> 1)) - 1), slices);
         let args = [W(13, 8), off, left, right, lane];
         let reads = if matches!(right, End) { 5 } else { 13 };
         let extension = match (fp8, za) {

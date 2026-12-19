@@ -81,44 +81,48 @@ pub(super) fn extra(w: u32) -> Option<Form> {
         );
     }
     if w & !0x1fff == 0x052e_8000 {
-        return Some(form(
+        let mut f = form(
             "revd",
             SME,
             [vec(Q, 0), P(10, Merge), vec(Q, 5), End, End],
             7,
             1,
-        ));
+        );
+        f.alternative = Alternative::Sve2p1;
+        return Some(f);
     }
     if w & !0xdf_07ff == 0x4400_c000 {
         let size = (w >> 22 & 3) as u8;
-        return Some(form(
+        let mut f = form(
             if w & 0x400 == 0 { "sclamp" } else { "uclamp" },
             SME,
             [vec(size, 0), vec(size, 5), vec(size, 16), End, End],
             7,
             1,
-        ));
+        );
+        f.alternative = Alternative::Sve2p1;
+        return Some(f);
     }
     if w & !0xdf_3def == 0x2520_4000 {
         let tsz = Field(0xdc_0000).get(w);
         let s = tsz.trailing_zeros() as u8;
         let mask = *[0xd8_0000, 0xd0_0000, 0xc0_0000, 0x80_0000].get(s as usize)?;
-        return Some(
-            form(
-                "psel",
-                SME,
-                [
-                    P(0, Plain),
-                    P(10, Plain),
-                    P(5, Typed(s)),
-                    W(16, 12),
-                    Number(Field(mask), 1),
-                ],
-                0b1110,
-                1,
-            )
-            .shape(Kind::SelectPredicate, SM),
-        );
+        let mut f = form(
+            "psel",
+            SME,
+            [
+                P(0, Plain),
+                P(10, Plain),
+                P(5, Typed(s)),
+                W(16, 12),
+                Number(Field(mask), 1),
+            ],
+            0b1110,
+            1,
+        )
+        .shape(Kind::SelectPredicate, SM);
+        f.alternative = Alternative::Sve2p1;
+        return Some(f);
     }
     if w >> 24 == 0x25 {
         return predicate(w);
@@ -130,67 +134,66 @@ pub(super) fn extra(w: u32) -> Option<Form> {
 fn predicate(w: u32) -> Option<Form> {
     let s = (w >> 22 & 3) as u8;
     let pn = CounterSized(s, false);
-    let args = match w & !0xc0_0000 {
-        0x2520_7810..=0x2520_7817 => {
-            return Some(form("ptrue", SME2, [P(0, pn), End, End, End, End], 0, 1));
+    let mut f = match w & !0xc0_0000 {
+        0x2520_7810..=0x2520_7817 => form("ptrue", SME2, [P(0, pn), End, End, End, End], 0, 1),
+        0x2520_8200..=0x2520_87ff if w & 0x200 != 0 => form(
+            "cntp",
+            SME2,
+            [
+                X(0, false),
+                P(5, CounterSized(s, true)),
+                Length(10),
+                End,
+                End,
+            ],
+            2,
+            1,
+        ),
+        0x2520_7010..=0x2520_73ff if w & 16 != 0 => form(
+            "pext",
+            SME2,
+            [
+                P(0, Typed(s)),
+                P(5, Counter),
+                Number(Field(0x300), 1),
+                End,
+                End,
+            ],
+            2,
+            1,
+        ),
+        0x2520_7410..=0x2520_75ff if w & 16 != 0 => form(
+            "pext",
+            SME2,
+            [
+                P(0, WrappingPair(s)),
+                P(5, Counter),
+                Number(Field(0x100), 1),
+                End,
+                End,
+            ],
+            2,
+            1,
+        ),
+        _ => {
+            let args = if w & !0xdf_2fef == 0x2520_4010 {
+                [P(0, pn), X(5, false), X(16, false), Length(13), End]
+            } else if w & !0xdf_0fef == 0x2520_5010 {
+                [P(0, Pair(s)), X(5, false), X(16, false), End, End]
+            } else {
+                return None;
+            };
+            let low = if w & 0x1000 == 0 { w >> 3 } else { w };
+            let op = ((w >> 9 & 6) | (low & 1)) as usize;
+            let name = (&[
+                "whilege", "whilegt", "whilelt", "whilele", "whilehs", "whilehi", "whilelo",
+                "whilels",
+            ])[op];
+            form(name, SME2, args, 6, 1)
         }
-        0x2520_8200..=0x2520_87ff if w & 0x200 != 0 => {
-            return Some(form(
-                "cntp",
-                SME2,
-                [
-                    X(0, false),
-                    P(5, CounterSized(s, true)),
-                    Length(10),
-                    End,
-                    End,
-                ],
-                2,
-                1,
-            ));
-        }
-        0x2520_7010..=0x2520_73ff if w & 16 != 0 => {
-            return Some(form(
-                "pext",
-                SME2,
-                [
-                    P(0, Typed(s)),
-                    P(5, Counter),
-                    Number(Field(0x300), 1),
-                    End,
-                    End,
-                ],
-                2,
-                1,
-            ));
-        }
-        0x2520_7410..=0x2520_75ff if w & 16 != 0 => {
-            return Some(form(
-                "pext",
-                SME2,
-                [
-                    P(0, WrappingPair(s)),
-                    P(5, Counter),
-                    Number(Field(0x100), 1),
-                    End,
-                    End,
-                ],
-                2,
-                1,
-            ));
-        }
-        _ if w & !0xdf_2fef == 0x2520_4010 => {
-            [P(0, pn), X(5, false), X(16, false), Length(13), End]
-        }
-        _ if w & !0xdf_0fef == 0x2520_5010 => [P(0, Pair(s)), X(5, false), X(16, false), End, End],
-        _ => return None,
     };
-    let low = if w & 0x1000 == 0 { w >> 3 } else { w };
-    let op = ((w >> 9 & 6) | (low & 1)) as usize;
-    let name = (&[
-        "whilege", "whilegt", "whilelt", "whilele", "whilehs", "whilehi", "whilelo", "whilels",
-    ])[op];
-    Some(form(name, SME2, args, 6, 1))
+    f.alternative = Alternative::Sve2p1;
+    Some(f)
 }
 
 pub(super) fn predicated(w: u32) -> Option<Form> {
@@ -371,7 +374,13 @@ pub(super) fn movement(w: u32) -> Option<Form> {
         return Some(form("movt", SME2, args, reads, 1).shape(Kind::MoveTable, ZA_ENABLED));
     }
     if w & 0x80000 != 0 {
-        return lookup_table(w).or_else(|| lookup::table(w));
+        // ZT0 lookup_table (0xc0ca..=0xc0cf and 0xc08a..=0xc08f with bit 14 or 15)
+        // is disjoint from lookup::table.
+        return if w & 0x90_0000 == 0x80_0000 && ((w >> 16) & 0xf) >= 0xa && w & 0x40_c000 != 0 {
+            lookup_table(w)
+        } else {
+            lookup::table(w)
+        };
     }
     if w & 0x380000 != 0 {
         return None;
