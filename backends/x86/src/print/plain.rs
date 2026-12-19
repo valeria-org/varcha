@@ -197,11 +197,11 @@ pub(super) fn eligible<'a, V: View<'a>>(i: &V) -> Option<(u16, u16, u8)> {
         return None;
     }
     let key = forms::key(code);
-    if SPECIAL.has(key) {
+    let group = ((code >> 10) & 15) as u8;
+    if SPECIAL.has(key) && !(key == 0x11f && group == 0) {
         return None;
     }
     let size = code_width(code);
-    let group = ((code >> 10) & 15) as u8;
     if IMPLICIT.has(key)
         && ((i.mode() == 16) != (size == 16) || key == 0xff && matches!(group, 3 | 5))
     {

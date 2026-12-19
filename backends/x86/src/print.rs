@@ -191,6 +191,7 @@ impl<'a> InstFormatter<'a> {
     /// [`Error::Capacity`] with the length of the text when `out` is
     /// shorter than it, and [`Error::Unsupported`] where
     /// [`format`](Self::format) fails.
+    #[inline]
     pub fn format_bytes(
         &mut self,
         inst: &Inst,
@@ -198,31 +199,32 @@ impl<'a> InstFormatter<'a> {
         out: &mut [u8],
     ) -> varcha_core::Result<usize> {
         let form = self.names.get(inst);
-        let v = Packed::new(inst, source, form);
-        if self.minimal {
-            if let Some(len) = fast::fast_bytes(&v, out) {
-                return Ok(len);
-            }
-            // A short destination takes a line built on the stack.
-            let mut line = [0; fast::LINE];
-            if out.len() < fast::LINE
-                && let Some(len) = fast::fast_bytes(&v, &mut line)
-            {
-                let dst = out
-                    .get_mut(..len)
-                    .ok_or(varcha_core::Error::Capacity(len))?;
-                dst.copy_from_slice(&line[..len]);
-                return Ok(len);
-            }
+        if self.minimal
+            && let Some(buf) = out.first_chunk_mut::<{ fast::LINE }>()
+            && let Some(len) = fast::fast_bytes_packed(inst, form, buf)
+        {
+            return Ok(len);
         }
-        let mut sink = Bytes { out, len: 0 };
-        packed(&v, &self.options, self.minimal, &mut sink)
-            .map_err(|_| varcha_core::Error::Unsupported)?;
-        if sink.len > sink.out.len() {
-            return Err(varcha_core::Error::Capacity(sink.len));
-        }
-        Ok(sink.len)
+        format_bytes_slow(&self.options, self.minimal, form, inst, source, out)
     }
+}
+
+#[inline(never)]
+fn format_bytes_slow(
+    options: &FormatOptions<'_>,
+    minimal: bool,
+    form: &view::Form,
+    inst: &Inst,
+    source: &[u8],
+    out: &mut [u8],
+) -> varcha_core::Result<usize> {
+    let v = Packed::new(inst, source, form);
+    let mut sink = Bytes { out, len: 0 };
+    packed(&v, options, minimal, &mut sink).map_err(|_| varcha_core::Error::Unsupported)?;
+    if sink.len > sink.out.len() {
+        return Err(varcha_core::Error::Capacity(sink.len));
+    }
+    Ok(sink.len)
 }
 
 /// A byte destination that counts the text it cannot hold.

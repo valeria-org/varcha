@@ -556,6 +556,13 @@ impl Inst {
         }
     }
 
+    /// Raw non-zero mode tag (`1..=3`) for cache keys without decoding to 16/32/64.
+    #[cfg(feature = "format")]
+    #[inline(always)]
+    pub(crate) const fn raw_mode(&self) -> u32 {
+        ((self.meta >> MODE_SHIFT) & 3) + 1
+    }
+
     /// Packed operand-kind bits for slots 0 through 4 (`3 * n` bits each).
     #[inline(always)]
     pub(crate) const fn raw_kinds(&self) -> u32 {
@@ -587,6 +594,29 @@ impl Inst {
     #[inline(always)]
     pub(crate) const fn first_imm(&self) -> u64 {
         self.immediate_at(0)
+    }
+
+    /// Raw displacement or branch target word without checking operand kinds.
+    #[cfg(feature = "format")]
+    #[inline(always)]
+    pub(crate) const fn raw_disp(&self) -> u64 {
+        self.disp
+    }
+
+    /// Memory operand fields for Fast formatting without computing PC-relative
+    /// displacement (Fast prints the absolute `target` when `PCREL` is set).
+    #[cfg(feature = "format")]
+    #[inline(always)]
+    pub(crate) const fn raw_fast_memory(&self) -> Memory {
+        let target = self.meta & PCREL != 0;
+        Memory {
+            base: self.slot(BASE_SLOT),
+            index: self.slot(INDEX_SLOT),
+            scale: 1 << ((self.regs >> SCALE_SHIFT) & 3),
+            displacement: self.disp as i64,
+            width: (self.regs >> WIDTH_SHIFT) as u16,
+            target: if target { Some(self.disp) } else { None },
+        }
     }
 
     fn address(&self, next_ip: u64) -> Memory {
