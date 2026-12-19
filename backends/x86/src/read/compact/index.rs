@@ -373,8 +373,31 @@ impl<'a> Window<'a, false> {
     /// Copy at most sixteen bytes of `bytes` into `buffer`.
     #[inline(always)]
     pub(in crate::read) fn short(buffer: &'a mut [u8; 16], bytes: &[u8], last: bool) -> Self {
-        let len = bytes.len().min(16);
-        buffer[..len].copy_from_slice(&bytes[..len]);
+        let len = bytes.len();
+        if let Some(chunk) = bytes.first_chunk::<16>() {
+            *buffer = *chunk;
+            return Self {
+                bytes: buffer,
+                len: 16,
+                last,
+            };
+        }
+        let mut i = 0;
+        if let Some(c) = bytes.first_chunk::<8>() {
+            buffer[..8].copy_from_slice(c);
+            i = 8;
+        }
+        if let Some(c) = bytes[i..].first_chunk::<4>() {
+            buffer[i..i + 4].copy_from_slice(c);
+            i += 4;
+        }
+        if let Some(c) = bytes[i..].first_chunk::<2>() {
+            buffer[i..i + 2].copy_from_slice(c);
+            i += 2;
+        }
+        if i < len {
+            buffer[i] = bytes[i];
+        }
         Self {
             bytes: buffer,
             len,
@@ -707,6 +730,20 @@ pub(in crate::read) fn plain(p: &Profile, bytes: &[u8], last: bool) -> Result<Op
         Some(w) => recognize_any(p, Window::full(w, last), |h, _, _| h),
         None => recognize_any(p, Window::short(&mut [0; 16], bytes, last), |h, _, _| h),
     }
+}
+
+/// `plain` for a short long-mode window, with the REX and ModRM bytes so
+/// `other_inst` fills the record from the same padded buffer.
+#[inline(always)]
+pub(in crate::read) fn plain_short(
+    p: &Profile,
+    w: Window<'_, false>,
+) -> Result<Option<(Head, u8, u8)>> {
+    debug_assert_eq!(p.mode, 64);
+    if p.extensions_1 & KNC != 0 {
+        return Ok(None);
+    }
+    recognize_any(p, w, |h, rex, mr| (h, rex, mr))
 }
 
 /// `plain` for 16- and 32-bit modes only.
