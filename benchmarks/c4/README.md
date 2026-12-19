@@ -127,6 +127,94 @@ Three more alternating pairs on core 6 at a one-minute load of about 8, with Zyd
 
 All three rows are below Zydis on all four streams, GAS on the mixed stream included (1.14–1.16 before the round). At this lower load Zydis varied less between runs than in the first session.
 
+## Fast byte formatting round, 19 December 2026
+
+After the instruction-info round, `cpp format-fast-bytes` (`x86::InstFormatter::format_bytes` under `Syntax::Fast`) became the thinnest C4 gate margin at 0.898 median / 0.922 max run vs iced, against 0.71–0.76 on the other three streams. Profiling `varcha-c4` on rustbox showed four causes:
+
+* **Fallback rate on `cpp`:** 1,757 of 79,790 instructions (2.20%) bypassed `fast_bytes` into the general formatter (`704` `lock dec`, `535` unprefixed and `396` `cs:`-prefixed `0F 1F /0` wide `nop`, `71` `lock inc`, `33` three-operand `imul`, `16` three-operand SSE shuffles, `1` `mov gs:`), against 0.10–0.71% on the other streams.
+* **Out-of-line call and closure boundaries:** `InstFormatter::format_bytes` stayed out of line (6.3% of cycles), and the `mem` and `signed` closures inside `shaped_bytes` stayed out of line (11.3% and 2.5% of cycles).
+* **Register, cache-key and hex codegen:** `Names::get` decoded `Inst::mode()` through a 10-instruction branch/cmov sequence on every lookup and straddled cache lines (56-byte `Entry`); `Name` lookups paid bounds checks and separate byte/length reads; and `write_hex` shared one `<= u32::MAX` branch between 64-bit branch/RIP-relative targets (`0x1_4000_xxxx`) and 32-bit-biased immediates/displacements, while adjacent 64-bit `hex8` stores triggered SSE2 `bswap` emulation.
+* **Redundant checks:** `Line` checked buffer capacity on every piece, `KEYWORDS` branched on `shown`, and `Packed::memory` / `Packed::target` called `Inst::memory_target` / `Inst::address` through `has_memory()` scans.
+
+### Changes (`42e7701`, merged at `4c9f5cd`)
+
+* [inst.rs](../../backends/x86/src/inst.rs): added `#[cfg(feature = "format")]` `raw_mode` (1..=3 non-zero tag), `raw_disp` and `raw_fast_memory` (leaving `Inst::address` untouched).
+* [print/names.rs](../../backends/x86/src/print/names.rs): kept `Name { bytes: [u8; 8], len: u8 }` unchanged for `Text::name` and added a 512-entry `static PACKED: [u64; 512]` table (4 KB, built in a `const` block from `TABLE`) packing the 7 ASCII bytes and length into one `u64` indexed directly by 9-bit register slots.
+* [print/plain.rs](../../backends/x86/src/print/plain.rs) and [print/view.rs](../../backends/x86/src/print/view.rs): admitted wide `0F 1F /0` `nop` into `plain::eligible`; aligned `Names` entries to 64 bytes keyed by packed `(code, raw_mode)` and `modifiers`; cached `fast_meta` (`padded` with `"lock "` pre-baked, `fast_len`, `fast_flags` carrying the 3-bit segment override index and `fast_width`, and `fast_size`, rejecting branch hints, `notrack`, `umonitor` and `SIZE_RULES` with `show_width`); removed unused `View::padded`.
+* [print/fast.rs](../../backends/x86/src/print/fast.rs) and [print.rs](../../backends/x86/src/print.rs): marked `InstFormatter::format_bytes` `#[inline]` over `out.first_chunk_mut::<128>()` into `fast_bytes_packed`, moving the `Bytes` fallback into `#[inline(never)] fn format_bytes_slow`; handled 18 shapes (`0, R, I, S, T, M, RR, RI, RS, RM, MR, MI, MS, RRR, RRI, RRS, RMI, RMS`), dispatching the six hot non-memory shapes directly and sharing one `write_memory` body for memory and three-operand shapes; made `KEYWORDS` branchless (`KEYWORDS[0] = ""`), wrote registers and segment overrides in single fixed-width stores with statically provable bounds inside 128 bytes, separated 64-bit-biased `write_hex_target` from 32-bit-biased `write_hex` (with out-of-line `write_hex64_cold`), and split `write_hex64` into overlapping scalar `hi`/`lo` `hex8` stores so LLVM keeps hardware `bswap`. This covers 1,756 of the 1,757 prior fallbacks on `cpp` (2.20% → 0.001%), 304 of 394 on `backend` (0.38% → 0.09%), 63 of 116 on `holdout` (0.10% → 0.04%) and 2 of 2 on `mixed` (0.71% → 0.00%).
+
+### Verification and standing on main at `4c9f5cd`
+
+* `format_equal` reproduces every listing of `3ba599e` across all 523,962 decodes (four 64-bit streams plus 73,294 XED witnesses in 16/32/64-bit modes) in all six syntaxes and four render variants, and lists all 494,838 packed records (including wide and exact-length `format_bytes` buffers) with 0 differences.
+* Unit tests: `print::fast::tests::fast_bytes_extended_cases` (asserting direct `fast_bytes_packed` coverage for `lock`, `0F 1F /0`, `cs:`/`fs:`/`gs:` overrides, three-operand forms, 64-bit `movabs` and high-IP targets, fallback for `notrack` and branch hints, and exact/short buffers), `shapes_match_operand_loop` and `bytes_match_text`.
+* Hardware counters on P-core 7 across a `format-fast-bytes` pass (`3 400000`, `main-8d66567` → `main-4c9f5cd`, including iced's unchanged half): `cpu_core/instructions` fell from 4.778B to 3.960B (−818.7M), `cpu_core/cycles` from 1.352B to 1.217B (−135.7M), `cpu_core/branches` from 614.9M to 513.1M (−101.8M) and `cpu_core/L1-dcache-load-misses` from 1.370M to 1.194M (−175.8K).
+
+Five alternating C4 pairs of `main` before (`8d66567`) and after (`4c9f5cd`) on P-core 3 at nice −20 (load 0.82–0.98, five rounds of ≥200,000 instructions, raw samples in `target/gates/r15-c4fb-pairs`):
+
+| Stream | Row | `8d66567` ns | `4c9f5cd` ns | Varcha B/A (range) | `4c9f5cd` / iced (range) |
+|---|---|---:|---:|---:|---:|
+| mixed | format-fast-bytes | 5.85 | 3.60 | 0.612 (0.573–0.622) | 0.427 (0.402–0.434) |
+| backend | format-fast-bytes | 11.20 | 7.94 | 0.712 (0.699–0.717) | 0.533 (0.530–0.536) |
+| cpp | format-fast-bytes | 10.88 | 6.17 | 0.566 (0.563–0.572) | 0.505 (0.501–0.508) |
+| holdout | format-fast-bytes | 11.38 | 8.28 | 0.731 (0.716–0.734) | 0.542 (0.541–0.547) |
+| mixed | format-fast-inst (reported) | 7.12 | 7.00 | 0.978 (0.963–0.993) | 0.827 (0.812–0.850) |
+| backend | format-fast-inst (reported) | 16.93 | 16.55 | 0.976 (0.972–0.979) | 1.109 (1.101–1.111) |
+| cpp | format-fast-inst (reported) | 12.95 | 12.19 | 0.940 (0.935–0.957) | 0.998 (0.981–1.001) |
+| holdout | format-fast-inst (reported) | 16.71 | 16.51 | 0.987 (0.947–0.993) | 1.083 (1.074–1.086) |
+| mixed | format-intel-inst | 20.33 | 20.00 | 0.986 (0.971–0.995) | 0.799 (0.787–0.823) |
+| backend | format-intel-inst | 31.29 | 30.98 | 0.990 (0.989–0.992) | 0.775 (0.773–0.779) |
+| cpp | format-intel-inst | 27.42 | 26.87 | 0.980 (0.971–0.989) | 0.751 (0.747–0.753) |
+| holdout | format-intel-inst | 32.33 | 31.98 | 0.989 (0.981–1.002) | 0.801 (0.799–0.807) |
+| mixed | format-gas-inst | 21.25 | 21.30 | 1.006 (0.979–1.009) | 0.860 (0.853–0.868) |
+| backend | format-gas-inst | 31.15 | 30.90 | 0.992 (0.981–1.001) | 0.740 (0.735–0.745) |
+| cpp | format-gas-inst | 26.77 | 26.27 | 0.979 (0.977–0.994) | 0.726 (0.723–0.735) |
+| holdout | format-gas-inst | 32.06 | 31.59 | 0.985 (0.974–0.996) | 0.755 (0.752–0.761) |
+
+The packed MASM and NASM rows also gained 0.5–2.4% in median time (`cpp format-masm-inst` 27.61 → 27.04 ns, B/A 0.979; `cpp format-nasm-inst` 27.46 → 26.77 ns, B/A 0.976), while `encode-inst`, `info-inst` and `relocate-bytes` stayed unchanged (B/A 0.991–1.006 on the three large streams).
+
+Five full C4 confirmation runs on `main` at `4c9f5cd` (`benchmarks/gates/measure.sh`, P-core 3, nice −20, load 0.70–0.81, raw samples in `target/gates/out-main-4c9f5cd-c4`). Verdict: **`C4 (gate rows against iced): pass (highest run 0.929, highest median 0.855, limit 1.00)`**. (An earlier five-run confirmation batch at load 1.02–1.10 hit a transient core-3 clock drop on run 5's `mixed format-masm-inst` at 35.6 / 35.1 ns against 19.9–20.4 / 24.7–25.8 ns in runs 1–4, and was repeated cleanly.)
+
+| Stream | Row | Varcha / iced ns, ratio range (median) |
+|---|---|---:|
+| mixed | format-intel-inst | 19.8 / 25.1, 0.78–0.90 (0.790) |
+| mixed | format-masm-inst | 20.1 / 25.4, 0.77–0.93 (0.801) |
+| mixed | format-nasm-inst | 20.0 / 25.0, 0.78–0.90 (0.800) |
+| mixed | format-gas-inst | 21.3 / 24.9, 0.84–0.92 (0.855) |
+| mixed | format-fast-inst (reported) | 7.0 / 8.4, 0.82–0.85 (0.830) |
+| mixed | format-fast-bytes | 3.4 / 8.4, 0.40–0.43 (0.402) |
+| mixed | encode-inst | 9.0 / 11.0, 0.81–0.85 (0.818) |
+| mixed | info-inst | 7.0 / 8.4, 0.82–0.83 (0.820) |
+| mixed | relocate-bytes | 43.5 / 59.8, 0.72–0.74 (0.729) |
+| backend | format-intel-inst | 31.0 / 39.8, 0.77–0.78 (0.777) |
+| backend | format-masm-inst | 31.5 / 42.2, 0.74–0.77 (0.748) |
+| backend | format-nasm-inst | 31.0 / 40.8, 0.76–0.78 (0.763) |
+| backend | format-gas-inst | 30.9 / 41.6, 0.74–0.75 (0.742) |
+| backend | format-fast-inst (reported) | 16.4 / 14.9, 1.10–1.11 (1.101) |
+| backend | format-fast-bytes | 8.0 / 14.9, 0.53–0.54 (0.534) |
+| backend | encode-inst | 18.1 / 21.5, 0.84–0.85 (0.843) |
+| backend | info-inst | 11.0 / 14.0, 0.78–0.79 (0.784) |
+| backend | relocate-bytes | 85.0 / 118.2, 0.72–0.72 (0.721) |
+| cpp | format-intel-inst | 26.8 / 35.7, 0.74–0.77 (0.749) |
+| cpp | format-masm-inst | 27.1 / 37.5, 0.72–0.75 (0.724) |
+| cpp | format-nasm-inst | 27.0 / 35.8, 0.75–0.76 (0.751) |
+| cpp | format-gas-inst | 26.2 / 36.2, 0.72–0.74 (0.723) |
+| cpp | format-fast-inst (reported) | 12.3 / 12.2, 0.99–1.01 (1.004) |
+| cpp | format-fast-bytes | 6.2 / 12.2, 0.50–0.51 (0.505) |
+| cpp | encode-inst | 13.3 / 16.0, 0.83–0.84 (0.835) |
+| cpp | info-inst | 9.8 / 12.1, 0.79–0.81 (0.808) |
+| cpp | relocate-bytes | 70.0 / 93.7, 0.74–0.76 (0.750) |
+| holdout | format-intel-inst | 32.1 / 40.0, 0.80–0.81 (0.802) |
+| holdout | format-masm-inst | 32.6 / 42.3, 0.77–0.78 (0.773) |
+| holdout | format-nasm-inst | 32.1 / 40.4, 0.79–0.81 (0.800) |
+| holdout | format-gas-inst | 31.6 / 41.8, 0.75–0.76 (0.758) |
+| holdout | format-fast-inst (reported) | 16.5 / 15.3, 1.08–1.09 (1.082) |
+| holdout | format-fast-bytes | 8.3 / 15.2, 0.54–0.55 (0.545) |
+| holdout | encode-inst | 18.1 / 21.9, 0.80–0.83 (0.826) |
+| holdout | info-inst | 11.4 / 14.4, 0.78–0.80 (0.789) |
+| holdout | relocate-bytes | 76.4 / 117.5, 0.64–0.65 (0.650) |
+
+Three alternating standing pairs of `varcha-inst-bench` against `8d66567` (`target/gates/r15-inst-pairs`) confirm C1–C3 non-regression across all 18 streams (`C1` max run 0.954 / median 0.929, `C2` 0.954 / 0.929, `C3` 0.723 / 0.704; `inst-next` B/A 0.995–1.007, `lengths` 0.995–1.010, `full` 1.000–1.007). `Inst::operands` has byte-identical machine code at the same address (`0x1b43a0`, `0x74b` bytes) in both binaries, and P-core 7 `perf stat` on `inst+ops` confirms 0 regression (3.734B → 3.726B instructions, 1.023B → 0.990B cycles; core-3 `inst+ops` spread came from bimodal turbo levels between runs).
+
 ## Instruction-info round, 19 December 2026
 
 Before this round, `info-inst` (`x86::usage_inst`) on `backend` was the thinnest C4 gate margin at 0.95–0.98× iced. Profiling `varcha-c4` on rustbox showed three costs in the packed visit: `width_of` branched on size tags (15.5% of branch misses), three inlined `operand`/`address` sites inflated `p_info` to 8.3 KB while materializing a 40-byte `Profile` copy per call, and 0.75–2.59% of stream instructions (`nop`, wide `0F 1F /0` NOP, `ud2`, `int3`, `bt`/`bts`/`btr`/`btc`, `bsf`/`bsr`, `bswap`, `popcnt`/`tzcnt`/`lzcnt` and legacy 0F SSE vector and `simd0f` forms) still expanded into the 304-byte `Instruction`.

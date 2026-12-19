@@ -417,3 +417,21 @@ Every other entry point (`arm::format_inst` 3,576, `format_into` 2,520–3,288, 
 | Both families, everything | 1,107,952 | 764,208 | 1,872,160 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Making `effects::packed::{INDEX, EFFECTS}` `static` keeps a single copy across crates; the `x86 everything` and combined probes shrank by 224 bytes vs `a7875e3`. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `8d66567` take 2,046,360 bytes for `aarch64-unknown-none` (+608 bytes vs `a7875e3`, −616 vs `e0316b6`) and 1,913,504 for `x86_64-unknown-none` (+5,040 bytes vs `a7875e3`, from padding `EFFECTS` to 64×32-byte rows).
+
+## rustbox, after the fast byte formatting round, 19 December 2026
+
+Measured on `main` at `4c9f5cd` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, using the same harness and probes. Record sizes (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104) and every peak-stack reading (`x86::InstFormatter::format_bytes` 2,840 bytes, `format_into` 2,520–3,288, `arm::format_inst` 3,576, `x86::op_info_for` 7,776, `relocate_owned` 5,944) are unchanged from `8d66567`.
+
+### Code size
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 299,072 | 397,400 | 696,472 |
+| x86 decode, format | 503,376 | 473,208 | 976,584 |
+| x86 decode, format, encode, info, relocate | 649,952 | 649,640 | 1,299,592 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,688 | 116,504 | 473,192 |
+| A64 decode, format, encode, info, relocate | 489,264 | 122,392 | 611,656 |
+| Both families, everything | 1,107,840 | 768,392 | 1,876,232 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `8d66567`, `.text` shrank by 112 bytes on the `x86 everything` and combined probes while the 512-entry `static PACKED: [u64; 512]` register table added 4,096 bytes (+88 bytes padding/metadata) to read-only data (+4,072 bytes total); `x86 decode` and all A64 probes are unchanged. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `4c9f5cd` take 2,045,368 bytes for `aarch64-unknown-none` (−992 bytes vs `8d66567`) and 1,914,016 for `x86_64-unknown-none` (+512 bytes).
