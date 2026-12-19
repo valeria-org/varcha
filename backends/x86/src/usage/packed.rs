@@ -10,8 +10,8 @@
 //! the end, so that no aggregate is stored and reloaded field by field.
 use super::*;
 use effects::packed::{
-    self as rules, IMPLICIT_DIVIDE, IMPLICIT_MULTIPLY, IMPLICIT_NONE, IMPLICIT_SPLIT,
-    IMPLICIT_WIDEN, STACK_NONE, STACK_PUSH,
+    self as rules, IMPLICIT_DIVIDE, IMPLICIT_INT3, IMPLICIT_MULTIPLY, IMPLICIT_NONE,
+    IMPLICIT_SPLIT, IMPLICIT_WIDEN, STACK_NONE, STACK_PUSH,
 };
 
 /// Uses of a packed record. Equals [usage] on
@@ -75,7 +75,7 @@ pub fn usage_inst_with_stack(
         },
         stack_kind,
         implicit_kind,
-    ) = rules::effects_inst(e, i, n, None);
+    ) = rules::effects_inst(e, i, n, profile.mode, None);
     let mut u = Packed {
         visit: &mut visit,
         op: (code & 0x3ff) as u16,
@@ -107,8 +107,8 @@ pub fn usage_inst_with_stack(
         };
         if (slot == 0)
             & (read_op | write)
-            & (u.op.wrapping_sub(0x140) < 16)
-            & !((width_of(code) == 32) & (u.mode == 64))
+            & (((u.op.wrapping_sub(0x140) < 16) & !((width_of(code) == 32) & (u.mode == 64)))
+                | ((u.op & !1) == 0x1bc))
         {
             access = ConditionalWrite;
         }
@@ -137,6 +137,9 @@ pub fn usage_inst_with_stack(
     }
     if implicit_kind != IMPLICIT_NONE {
         u.unknown = implicit_cold(implicit_kind, width_of(code), u.mode, u.unknown, u.visit)?;
+        if implicit_kind == IMPLICIT_INT3 {
+            stack_delta = None;
+        }
     }
     let invalid = if i.is_available() && modifiers & (INVALID_LOCK | INVALID_ENCODING) == 0 {
         0
@@ -331,9 +334,10 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
             Read
         };
         // CMOV r32 clears the high half even on a failed condition.
+        // BSF and BSR leave the destination undefined on a zero source.
         if (N == 0)
-            & (self.op.wrapping_sub(0x140) < 16)
-            & !((width_of(code) == 32) & (self.mode == 64))
+            & (((self.op.wrapping_sub(0x140) < 16) & !((width_of(code) == 32) & (self.mode == 64)))
+                | ((self.op & !1) == 0x1bc))
         {
             a = ConditionalWrite;
         }
@@ -409,6 +413,8 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
                 self.reg_with_write(r, Read, false, UseRole::AddressIndex, index);
             }
             None
+        } else if self.op == 0x11f || self.op == 0x90 {
+            None
         } else {
             let mut default = R::DS;
             if m.base != 0 {
@@ -421,6 +427,9 @@ impl<F: FnMut(Usage)> Packed<'_, F> {
             if m.index != 0 {
                 let r = R::from_id(m.index)?;
                 self.reg_with_write(r, Read, false, UseRole::AddressIndex, index);
+            }
+            if (self.op & !0x18) == 0x1a3 {
+                self.unknown |= UNKNOWN_MEMORY;
             }
             let s = match (self.modifiers & SEGMENT_MASK) >> 8 {
                 0 => default,
@@ -542,6 +551,9 @@ fn implicit_cold(
                 emit(acc, ReadWrite);
                 emit(data, ReadWrite);
             }
+        }
+        IMPLICIT_INT3 => {
+            unknown |= UNKNOWN_STACK | UNKNOWN_REGISTERS | UNKNOWN_MEMORY;
         }
         _ => {}
     }

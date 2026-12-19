@@ -571,7 +571,16 @@ impl Inst {
     /// Memory operand assuming the instruction has one (`OpKind::Memory`).
     #[inline(always)]
     pub(crate) fn raw_address(&self) -> Memory {
-        self.address(self.next_ip())
+        let target = self.meta & PCREL != 0;
+        let rel = self.disp.wrapping_sub(self.next_ip()) as i32 as i64;
+        Memory {
+            base: self.slot(BASE_SLOT),
+            index: self.slot(INDEX_SLOT),
+            scale: 1 << ((self.regs >> SCALE_SHIFT) & 3),
+            displacement: if target { rel } else { self.disp as i64 },
+            width: (self.regs >> WIDTH_SHIFT) as u16,
+            target: if target { Some(self.disp) } else { None },
+        }
     }
 
     /// First immediate assuming an immediate operand exists.
@@ -582,12 +591,16 @@ impl Inst {
 
     fn address(&self, next_ip: u64) -> Memory {
         let target = self.meta & PCREL != 0;
-        let rel = self.disp.wrapping_sub(next_ip) as i32 as i64;
         Memory {
             base: self.slot(BASE_SLOT),
             index: self.slot(INDEX_SLOT),
             scale: 1 << ((self.regs >> SCALE_SHIFT) & 3),
-            displacement: if target { rel } else { self.disp as i64 },
+            displacement: if target {
+                // PC-relative displacements are always 32-bit fields.
+                self.disp.wrapping_sub(next_ip) as i32 as i64
+            } else {
+                self.disp as i64
+            },
             width: (self.regs >> WIDTH_SHIFT) as u16,
             target: if target { Some(self.disp) } else { None },
         }

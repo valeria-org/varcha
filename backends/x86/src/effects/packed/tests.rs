@@ -25,18 +25,33 @@ fn index_matches_kinds() {
     for op in 0..0x300u16 {
         for g in 0..16u8 {
             for tag in 0..16u8 {
-                for &m in &mods {
-                    let mut i = Instruction::new(DEFAULT, 0, &[], 0, "x");
-                    i.code = forms::form_key(op, g) | u32::from(tag) << 14;
-                    i.modifiers = m;
-                    let e = select(i.code, m);
-                    let k = fast::select(&i);
-                    assert_eq!(e != 0, k != Kind::None, "{op:#x}/{g} tag {tag} {m:#x}");
-                    let usage = k != Kind::None
-                        && fast::recipe(&i) != Kind::None
-                        && !(op == 0xff && matches!(g, 3 | 5));
-                    assert_eq!(e & USAGE != 0, usage, "{op:#x}/{g} tag {tag} {m:#x}");
-                    fast_forms += usize::from(e != 0);
+                for subop in [0u32, 1] {
+                    for &m in &mods {
+                        let mut i = Instruction::new(DEFAULT, 0, &[], 0, "x");
+                        i.code = forms::form_key(op, g) | u32::from(tag) << 14 | subop << 27;
+                        i.modifiers = m;
+                        let e = select(i.code, m);
+                        let k = fast::select(&i);
+                        assert_eq!(
+                            e != 0,
+                            k != Kind::None,
+                            "{op:#x}/{g} tag {tag} sub {subop} {m:#x}"
+                        );
+                        let usage = k != Kind::None
+                            && fast::recipe(&i) != Kind::None
+                            && !(op == 0xff && matches!(g, 3 | 5));
+                        assert_eq!(
+                            e & USAGE != 0,
+                            usage,
+                            "{op:#x}/{g} tag {tag} sub {subop} {m:#x}"
+                        );
+                        assert_eq!(
+                            select_usage(i.code, m) != 0,
+                            usage,
+                            "{op:#x}/{g} tag {tag} sub {subop} {m:#x}"
+                        );
+                        fast_forms += usize::from(e != 0);
+                    }
                 }
             }
         }
@@ -123,4 +138,57 @@ fn packed_agrees() {
     }
     std::eprintln!("{packed} packed records, {fast_records} on the fast rules");
     assert!(fast_records > 50_000, "{fast_records}");
+}
+
+#[test]
+fn extended_fast_forms_use_packed_path() {
+    // Representative byte sequences covering the extended fast forms:
+    // NOP (90, 0F 1F /0 with memory), UD2, INT3, BSWAP, BT/BTS reg+mem and imm,
+    // BSF/BSR, POPCNT/TZCNT/LZCNT, and legacy 0F SSE vector + simd0f forms.
+    let samples: &[(&str, u32, &[u8])] = &[
+        ("nop90", 64, &[0x90]),
+        ("nop66", 64, &[0x66, 0x90]),
+        ("nop1f_mem", 64, &[0x0f, 0x1f, 0x44, 0x00, 0x00]),
+        ("nop1f_16", 64, &[0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00]),
+        ("ud2", 64, &[0x0f, 0x0b]),
+        ("int3_64", 64, &[0xcc]),
+        ("int3_32", 32, &[0xcc]),
+        ("int3_16", 16, &[0xcc]),
+        ("bswap", 64, &[0x0f, 0xc8]),
+        ("bt_reg", 64, &[0x0f, 0xa3, 0xc8]),
+        ("bt_mem", 64, &[0x0f, 0xa3, 0x08]),
+        ("bts_mem", 64, &[0x0f, 0xab, 0x08]),
+        ("bt_imm_mem", 64, &[0x0f, 0xba, 0x20, 0x03]),
+        ("bts_imm_reg", 64, &[0x0f, 0xba, 0xe8, 0x03]),
+        ("bsf_32", 64, &[0x0f, 0xbc, 0xc1]),
+        ("bsr_64", 64, &[0x48, 0x0f, 0xbd, 0xc1]),
+        ("popcnt", 64, &[0xf3, 0x0f, 0xb8, 0xc1]),
+        ("tzcnt", 64, &[0xf3, 0x0f, 0xbc, 0xc1]),
+        ("lzcnt", 64, &[0xf3, 0x0f, 0xbd, 0xc1]),
+        ("movdqa_load", 64, &[0x66, 0x0f, 0x6f, 0x00]),
+        ("movdqu_store", 64, &[0xf3, 0x0f, 0x7f, 0x00]),
+        ("pxor_same", 64, &[0x66, 0x0f, 0xef, 0xc0]),
+        ("pxor_diff", 64, &[0x66, 0x0f, 0xef, 0xc1]),
+        ("ucomisd", 64, &[0x66, 0x0f, 0x2e, 0xc1]),
+        ("pcmpeqb", 64, &[0x66, 0x0f, 0x74, 0xc1]),
+        ("pshuflw", 64, &[0xf2, 0x0f, 0x70, 0xc1, 0x1b]),
+        ("movd_to_xmm", 64, &[0x66, 0x0f, 0x6e, 0xc0]),
+        ("movq_from_xmm", 64, &[0x66, 0x48, 0x0f, 0x7e, 0xc0]),
+        ("movmskps", 64, &[0x0f, 0x50, 0xc1]),
+        ("pmovmskb", 64, &[0x66, 0x0f, 0xd7, 0xc1]),
+        ("shufps", 64, &[0x0f, 0xc6, 0xc1, 0x00]),
+    ];
+    for &(label, mode, bytes) in samples {
+        let mut p = DEFAULT;
+        p.mode = mode;
+        let (inst, _) =
+            crate::decode(p, bytes, 0x1000, crate::State::default(), true).expect(label);
+        let packed = Inst::from_instruction(&inst).expect(label);
+        assert_ne!(
+            select_usage(packed.code(), packed.modifiers()),
+            0,
+            "{label}: expected fast usage path"
+        );
+        assert!(compare(&inst), "{label}");
+    }
 }

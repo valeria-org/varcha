@@ -11,7 +11,9 @@
 //! query on `Inst::to_instruction`. The unit tests compare both on every
 //! fast form representative and variant, and the effects digest compares
 //! them on every decoded record.
-use super::fast::MODIFIERS;
+use super::fast::{
+    MODIFIERS, is_simd0f_fast, simd0f_reads_dst, vector_is_move, vector_is_zero_idiom,
+};
 use super::*;
 
 /// No operand-dependent adjustment.
@@ -43,16 +45,18 @@ pub(crate) const IMPLICIT_SPLIT: u8 = 2;
 pub(crate) const IMPLICIT_MULTIPLY: u8 = 3;
 /// DIV and IDIV.
 pub(crate) const IMPLICIT_DIVIDE: u8 = 4;
+/// INT3 (dynamic stack and unknown registers and memory).
+pub(crate) const IMPLICIT_INT3: u8 = 5;
 
-/// The template of one fast rule. Flag masks hold RFLAGS bits 0 to 15.
-/// The explicit masks apply to all operands, `(1 << n) - 1`.
+/// The template of one fast rule.
+/// The explicit masks apply to all operands, `(1 << n) - 1` (except fixed `reads == 2`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Rule {
-    pub(crate) read: u16,
-    pub(crate) written: u16,
-    pub(crate) cleared: u16,
-    pub(crate) set: u16,
-    pub(crate) undefined: u16,
+    pub(crate) read: u32,
+    pub(crate) written: u32,
+    pub(crate) cleared: u32,
+    pub(crate) set: u32,
+    pub(crate) undefined: u32,
     pub(crate) reads: u8,
     pub(crate) writes: u8,
     pub(crate) fix: u8,
@@ -60,16 +64,17 @@ pub(crate) struct Rule {
     pub(crate) implicit: u8,
 }
 
-const S: u16 = STATUS as u16;
-const C: u16 = CF as u16;
-const P: u16 = PF as u16;
-const A: u16 = AF as u16;
-const Z: u16 = ZF as u16;
-const N: u16 = SF as u16;
-const O: u16 = OF as u16;
+const S: u32 = STATUS;
+const C: u32 = CF;
+const P: u32 = PF;
+const A: u32 = AF;
+const Z: u32 = ZF;
+const N: u32 = SF;
+const O: u32 = OF;
 
 // Rule identifiers. Zero is not a fast form. A rule with FIX_EQUAL or
-// FIX_REGISTERS is followed by its alternative.
+// FIX_REGISTERS is followed by its alternative. JCC/SETCC form an aligned
+// pair, and cold rules (SHIFT, INT3) sit at the top so one compare checks both.
 const ADD: u8 = 1;
 const LOGIC: u8 = 2;
 const CARRY: u8 = 3;
@@ -91,14 +96,21 @@ const PUSH: u8 = 21;
 const RET: u8 = 22;
 const WIDEN: u8 = 23;
 const SPLIT: u8 = 24;
-const SHIFT: u8 = 25;
-const NOP: u8 = 26;
-const VECTOR_MOVE: u8 = 27;
+const NOP: u8 = 25;
+const VECTOR_MOVE: u8 = 26;
+const UCOMI: u8 = 27;
 const SCALAR_MOVE: u8 = 28;
 const VECTOR_XOR: u8 = 30;
 const JCC: u8 = 32;
 const SETCC: u8 = 33;
-const RULE_COUNT: usize = 34;
+const BT: u8 = 34;
+const BT_WRITE: u8 = 35;
+const BITSCAN: u8 = 36;
+const POPCNT: u8 = 37;
+const TZCNT: u8 = 38;
+const SHIFT: u8 = 39;
+const INT3: u8 = 40;
+const RULE_COUNT: usize = 41;
 
 /// Index bit: the fast `usage` visit applies, given a size condition.
 pub(crate) const USAGE: u8 = 0x80;
@@ -203,6 +215,11 @@ const fn rule(id: u8) -> Rule {
             r.reads = 0;
             r.writes = 0;
         }
+        UCOMI => {
+            r.writes = 0;
+            r.written = C | P | Z;
+            r.cleared = O | N | A;
+        }
         SCALAR_MOVE => {
             r.reads = 0xfe;
             r.fix = FIX_REGISTERS;
@@ -215,6 +232,34 @@ const fn rule(id: u8) -> Rule {
         SETCC => {
             r.reads = 0;
             r.fix = FIX_CONDITION;
+        }
+        BT | BT_WRITE => {
+            if id == BT {
+                r.writes = 0;
+            }
+            r.written = C;
+            r.undefined = O | N | A | P;
+        }
+        BITSCAN => {
+            r.reads = 2;
+            r.written = Z;
+            r.undefined = S & !Z;
+        }
+        POPCNT => {
+            r.reads = 2;
+            r.written = Z;
+            r.cleared = S & !Z;
+        }
+        TZCNT => {
+            r.reads = 2;
+            r.written = C | Z;
+            r.undefined = S & !(C | Z);
+        }
+        INT3 => {
+            r.writes = 0;
+            r.read = S | IF | DF | AC;
+            r.cleared = IF;
+            r.implicit = IMPLICIT_INT3;
         }
         _ => {}
     }
@@ -273,9 +318,10 @@ const fn entry(op: u16, g: u8) -> u8 {
         0x80 | 0x81 | 0x83 => (alu(g), g < 8),
         0x84 | 0x85 | 0xa8 | 0xa9 => (TEST, g == none),
         0x8d => (LEA, g == none),
-        // A NOP memory operand is an address only, by name.
-        0x90 => (NOP, false),
+        0x90 | 0x10b => (NOP, g == none),
+        0x11f if g == 0 => (NOP, true),
         0xc0 | 0xc1 | 0xd0..=0xd3 => (SHIFT, g < 8),
+        0xcc => (INT3, g == none),
         0xf6 | 0xf7 => (
             match g {
                 0 | 1 => TEST,
@@ -300,19 +346,47 @@ const fn entry(op: u16, g: u8) -> u8 {
                 g < 7 && g != 3 && g != 5
             },
         ),
-        0x210 | 0x211 => (if g >= 2 { SCALAR_MOVE } else { VECTOR_MOVE }, g < 4),
-        0x228 | 0x229 => (VECTOR_MOVE, g < 2),
-        0x257 => (VECTOR_XOR, g < 2),
+        0x1a3 => (BT, g == none),
+        0x1ab | 0x1b3 | 0x1bb => (BT_WRITE, g == none),
+        0x1ba if g >= 4 && g < 8 => (if g == 4 { BT } else { BT_WRITE }, true),
+        0x1bc | 0x1bd => (BITSCAN, g == none),
+        0x1c8 => (NOT, g == none),
+        forms::POP_COUNT => (POPCNT, g == none),
+        forms::TRAILING | forms::LEADING => (TZCNT, g == none),
+        0x200..=0x2ff
+            if vector::is_vector(op) && vector::basic_recipe(op, g, 16, false).is_ok() =>
+        {
+            let id = if matches!(op, 0x22e | 0x22f) {
+                UCOMI
+            } else if vector_is_zero_idiom(op) {
+                VECTOR_XOR
+            } else if matches!(op, 0x210 | 0x211) && g >= 2 {
+                SCALAR_MOVE
+            } else if vector_is_move(op, g) {
+                VECTOR_MOVE
+            } else {
+                NOT
+            };
+            (id, true)
+        }
+        0x200..=0x2ff if is_simd0f_fast(op, g) => (
+            if simd0f_reads_dst(op) {
+                NOT
+            } else {
+                VECTOR_MOVE
+            },
+            true,
+        ),
         _ => (0, false),
     };
     if id == 0 {
         return 0;
     }
-    let vector = matches!(op, 0x210 | 0x211 | 0x228 | 0x229 | 0x257);
+    let vector = op >= 0x200 && !matches!(op, forms::POP_COUNT | forms::TRAILING | forms::LEADING);
     id | if usage { USAGE } else { 0 } | if vector { VECTOR } else { 0 }
 }
 
-const INDEX: [u8; 0x3000] = {
+static INDEX: [u8; 0x3000] = {
     let mut t = [0u8; 0x3000];
     let mut k = 0;
     while k < 0x3000 {
@@ -331,14 +405,16 @@ pub(crate) fn select(code: u32, modifiers: u64) -> u8 {
     if op >= 0x300 || modifiers & !MODIFIERS != 0 {
         return 0;
     }
+    let scalar_mask = if op == 0x11f { 0x0114u32 } else { 0x0116u32 };
     let e = INDEX[(op as usize) << 4 | ((code >> 10) & 15) as usize];
     let tag = (code >> 14) & 15;
+    let subop0 = (code >> 27) & 7 == 0;
     if e & VECTOR != 0 {
         if tag != 3 {
             return 0;
         }
-        e
-    } else if matches!(tag, 1 | 2 | 4 | 8) {
+        if subop0 { e } else { e & !USAGE }
+    } else if ((scalar_mask >> tag) & 1) != 0 && subop0 {
         e
     } else {
         e & !USAGE
@@ -349,16 +425,17 @@ pub(crate) fn select(code: u32, modifiers: u64) -> u8 {
 /// computed without branching on the vector bit.
 #[inline(always)]
 pub(crate) fn select_usage(code: u32, modifiers: u64) -> u8 {
-    let op = code & 0xc000_03ff;
+    let op = code & 0xf800_03ff;
     if op >= 0x300 || modifiers & !MODIFIERS != 0 {
         return 0;
     }
+    let scalar_mask = if op == 0x11f { 0x0114u32 } else { 0x0116u32 };
     let e = INDEX[(op as usize) << 4 | ((code >> 10) & 15) as usize];
     let tag = (code >> 14) & 15;
     let mask = if e & VECTOR != 0 {
         0x0008u32
     } else {
-        0x0116u32
+        scalar_mask
     };
     let ok = ((e & USAGE) != 0) & (((mask >> tag) & 1) != 0);
     if ok { e } else { 0 }
@@ -381,7 +458,7 @@ pub(crate) struct Row {
     pub(crate) implicit: u8,
 }
 
-const EFFECTS: [[Row; 4]; 64] = {
+static EFFECTS: [[Row; 4]; 64] = {
     let empty = Row {
         read: 0,
         written: 0,
@@ -400,7 +477,7 @@ const EFFECTS: [[Row; 4]; 64] = {
         let mut n = 0;
         while n < 4 {
             let all = (1u8 << n) - 1;
-            let mut reads = all & r.reads;
+            let mut reads = if r.reads == 2 { 2 } else { all & r.reads };
             let mut writes = all & r.writes;
             if r.fix == FIX_PRODUCT {
                 if n == 1 {
@@ -411,11 +488,11 @@ const EFFECTS: [[Row; 4]; 64] = {
                 }
             }
             t[id][n] = Row {
-                read: r.read as u32,
-                written: r.written as u32,
-                cleared: r.cleared as u32,
-                set: r.set as u32,
-                undefined: r.undefined as u32,
+                read: r.read,
+                written: r.written,
+                cleared: r.cleared,
+                set: r.set,
+                undefined: r.undefined,
                 reads,
                 writes,
                 stack: r.stack,
@@ -446,7 +523,13 @@ const FIX_EQUAL_MASK: u64 = {
 /// adjustment except the rare shift rule is branchless and avoids any serial
 /// `RULES` load before `EFFECTS`.
 #[inline(always)]
-pub(crate) fn effects_inst(e: u8, i: &Inst, n: usize, cl: Option<u8>) -> (Effects, u8, u8) {
+pub(crate) fn effects_inst(
+    e: u8,
+    i: &Inst,
+    n: usize,
+    mode: u32,
+    cl: Option<u8>,
+) -> (Effects, u8, u8) {
     let base_id = (e & ID) as usize;
     let both = (i.raw_kinds() & 0o77) == 0o11;
     let same = both & (i.raw_slot(0) == i.raw_slot(1));
@@ -454,8 +537,8 @@ pub(crate) fn effects_inst(e: u8, i: &Inst, n: usize, cl: Option<u8>) -> (Effect
     let is_reg = base_id == usize::from(SCALAR_MOVE);
     let id = (base_id + usize::from((is_eq & same) | (is_reg & both))) & 63;
     let t = &EFFECTS[id][n & 3];
-    if base_id == usize::from(SHIFT) {
-        return (shift_inst(t.reads, t.writes, i, n, cl), t.stack, t.implicit);
+    if base_id >= usize::from(SHIFT) {
+        return cold_effects(base_id, t, i, n, mode, cl);
     }
     let is_cond = (base_id & !1) == usize::from(JCC);
     let cond_read = u32::from(CONDITION_READS[((i.code() & 15) >> 1) as usize]);
@@ -484,26 +567,52 @@ pub(crate) fn effects_inst(e: u8, i: &Inst, n: usize, cl: Option<u8>) -> (Effect
 
 #[cold]
 #[inline(never)]
-fn shift_inst(reads: u8, writes: u8, i: &Inst, n: usize, cl: Option<u8>) -> Effects {
-    let mut out = Effects {
-        reads,
-        writes,
-        ..Effects::default()
+fn cold_effects(
+    base_id: usize,
+    t: &Row,
+    i: &Inst,
+    n: usize,
+    mode: u32,
+    cl: Option<u8>,
+) -> (Effects, u8, u8) {
+    let out = if base_id == usize::from(SHIFT) {
+        let mut out = Effects {
+            reads: t.reads,
+            writes: t.writes,
+            ..Effects::default()
+        };
+        let code = i.code();
+        let last = n.checked_sub(1).map(|k| i.operand(k));
+        let g = ((code >> 10) & 15) as u8;
+        shift_by(count_of(code, last, cl), width_of(code), g, &mut out);
+        out
+    } else {
+        Effects {
+            read: t.read,
+            cleared: t.cleared | if mode == 16 { AC } else { 0 },
+            reads: t.reads,
+            ..Effects::default()
+        }
     };
-    let code = i.code();
-    let last = n.checked_sub(1).map(|k| i.operand(k));
-    let g = ((code >> 10) & 15) as u8;
-    shift_by(count_of(code, last, cl), width_of(code), g, &mut out);
-    out
+    (out, t.stack, t.implicit)
 }
 
 /// [condition_reads] by condition code pair.
-const CONDITION_READS: [u16; 8] = [O, C, Z, C | Z, N, P, N | O, N | O | Z];
+const CONDITION_READS: [u16; 8] = [
+    O as u16,
+    C as u16,
+    Z as u16,
+    (C | Z) as u16,
+    N as u16,
+    P as u16,
+    (N | O) as u16,
+    (N | O | Z) as u16,
+];
 
 /// Effects of a packed record. Equals [analyze] on
 /// `i.to_instruction(profile, &[])`: `profile` supplies the decoding
 /// options and mode, as for the expanded record. The common integer and
-/// SSE move forms are computed from the packed fields. The others expand
+/// SSE forms are computed from the packed fields. The others expand
 /// the record.
 #[inline]
 pub fn analyze_inst(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
@@ -517,7 +626,7 @@ pub fn analyze_inst(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
     let n = usize::from(kinds & 7 != 0)
         + usize::from((kinds >> 3) & 7 != 0)
         + usize::from(kinds >> 6 != 0);
-    effects_inst(e, i, n, cl).0
+    effects_inst(e, i, n, profile.mode, cl).0
 }
 
 #[cold]

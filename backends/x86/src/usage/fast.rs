@@ -65,7 +65,11 @@ impl<F: FnMut(Usage)> Fast<'_, F> {
             let e = &self.summary.effects;
             let mut access = Access::from_masks(e.reads & (1 << n) != 0, e.writes & (1 << n) != 0);
             // CMOV r32 clears the high half even on a failed condition.
-            if access.is_some() && n == 0 && matches!(self.op, 0x140..=0x14f) && !wide32 {
+            // BSF and BSR leave the destination undefined on a zero source.
+            if access.is_some()
+                && n == 0
+                && (matches!(self.op, 0x140..=0x14f) && !wide32 || matches!(self.op, 0x1bc | 0x1bd))
+            {
                 access = Some(ConditionalWrite);
             }
             match (*operand, access) {
@@ -129,6 +133,18 @@ impl<F: FnMut(Usage)> Fast<'_, F> {
         } else {
             64
         };
+        if matches!(self.op, 0x90 | 0x11f) {
+            self.mem(MemoryUse {
+                memory: m,
+                access: Address,
+                role: UseRole::Operand,
+                operand: index,
+                segment: None,
+                address_bits: self.bits,
+                vsib_bits,
+            });
+            return Ok(());
+        }
         for (id, role) in [
             (m.base, UseRole::AddressBase),
             (m.index, UseRole::AddressIndex),
@@ -144,6 +160,9 @@ impl<F: FnMut(Usage)> Fast<'_, F> {
                 r = R::gpr(r.index(), width(self.i))?;
             }
             self.reg(r, Read, role, index);
+        }
+        if matches!(self.op, 0x1a3 | 0x1ab | 0x1b3 | 0x1bb) {
+            self.summary.unknown |= UNKNOWN_MEMORY;
         }
         let segment = if self.op == 0x8d {
             None
@@ -317,6 +336,10 @@ impl<F: FnMut(Usage)> Fast<'_, F> {
                     self.reg(acc, ReadWrite, implicit, None);
                     self.reg(data, ReadWrite, implicit, None);
                 }
+            }
+            (0xcc, _) => {
+                self.summary.stack_delta = None;
+                self.summary.unknown |= UNKNOWN_STACK | UNKNOWN_REGISTERS | UNKNOWN_MEMORY;
             }
             _ => {}
         }
