@@ -928,3 +928,61 @@ fn legacy_bare_nop_and_address_end_match_general_reader() {
         }
     }
 }
+
+// Short buffers (lengths 0..=16) through `Window::short` and `other_inst`
+// match `decode_inner` across modes 16, 32 and 64, including fixed-register
+// x87 escapes, historical forms, WAIT, NO_X87 and plain instructions.
+#[cfg(test)]
+#[test]
+fn short_windows_match_general_reader() {
+    let samples: [&[u8]; 14] = [
+        &[0x90],
+        &[0xc3],
+        &[0x48, 0x89, 0xd8, 0xc3],
+        &[0x66, 0x05, 0x34, 0x12],
+        &[0xd9, 0xee],
+        &[0x48, 0xd9, 0xee],
+        &[0x66, 0xd9, 0xee],
+        &[0xdf, 0xe0],
+        &[0x41, 0xdf, 0xe0],
+        &[0xd9, 0xef],
+        &[0xdb, 0xe5],
+        &[0xdf, 0xe1],
+        &[0x9b],
+        &[0x48, 0x8b, 0x44, 0x24, 0x20, 0x5d, 0xc3],
+    ];
+    for mode in [16, 32, 64] {
+        let base = Profile { mode, ..DEFAULT };
+        for p in [base, base.with_options(ALL_FEATURES | NO_X87)] {
+            let d = CompactDecoder::new(p).unwrap();
+            for sample in samples {
+                let mut buf = [0x90u8; 16];
+                buf[..sample.len()].copy_from_slice(sample);
+                for len in 0..=16 {
+                    let bytes = &buf[..len];
+                    for last in [false, true] {
+                        let mut slot = None;
+                        let want = decode_inner(p, bytes, 0x1000, last, &mut slot)
+                            .map(|(i, _)| *i)
+                            .and_then(|i| Inst::from_instruction(&i));
+                        assert_eq!(
+                            d.decode_inst(bytes, 0x1000, last),
+                            want,
+                            "{mode} {p:?} len={len} last={last} {bytes:02x?}"
+                        );
+                        let (mut at, mut ip) = (0, 0x1000);
+                        let got_next = d.decode_inst_next(bytes, &mut at, &mut ip, last);
+                        assert_eq!(
+                            got_next, want,
+                            "next {mode} len={len} last={last} {bytes:02x?}"
+                        );
+                        if let Ok(inst) = want {
+                            assert_eq!(at, inst.len());
+                            assert_eq!(ip, p.next_ip(0x1000, inst.len() as u64));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

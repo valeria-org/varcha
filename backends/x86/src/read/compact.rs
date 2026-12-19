@@ -226,19 +226,38 @@ impl CompactDecoder {
     #[inline(never)]
     fn other_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = &self.profile;
-        if p.mode == 64
-            && let Some(w) = bytes.first_chunk()
-            && let Some((h, rex, mr)) = if w[0] != 0x66 {
-                index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
-            } else if matches!(w[1], 0x66 | 0x2e | 0x0f) {
-                index::alignment_full(p, w)
-            } else {
-                index::opsize_full(p, w)
+        if let Some(w) = bytes.first_chunk() {
+            if p.mode == 64
+                && let Some((h, rex, mr)) = if w[0] != 0x66 {
+                    index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
+                } else if matches!(w[1], 0x66 | 0x2e | 0x0f) {
+                    index::alignment_full(p, w)
+                } else {
+                    index::opsize_full(p, w)
+                }
+            {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr));
             }
-        {
-            return Ok(h.fill::<true>(p, w, ip, rex, mr));
+        } else if p.mode == 64 {
+            let mut buffer = [0; 16];
+            let w = Window::short(&mut buffer, bytes, final_input);
+            if let Some((h, rex, mr)) = index::plain_short(p, w)? {
+                return Ok(h.fill::<true>(p, w.bytes(), ip, rex, mr));
+            }
+        } else if let Some(inst) = self.other_legacy_short(bytes, ip, final_input)? {
+            return Ok(inst);
         }
         self.other_inst_rest(bytes, ip, final_input)
+    }
+
+    #[inline(never)]
+    fn other_legacy_short(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Option<Inst>> {
+        let p = &self.profile;
+        debug_assert_ne!(p.mode, 64);
+        let mut buffer = [0; 16];
+        let w = Window::short(&mut buffer, bytes, final_input);
+        Ok(index::legacy::recognize_merged(p, w)?
+            .map(|(h, mr)| h.fill::<false>(p, w.bytes(), ip, 0, mr)))
     }
 
     // The other records of `other_inst`: the same readers as `decode` and
