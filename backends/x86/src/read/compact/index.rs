@@ -848,6 +848,12 @@ pub(in crate::read) fn x87_record<T>(
 /// ModRM table. A `static` rather than a constant, unlike the smaller
 /// tables here: a constant was copied into each crate whose code inlines
 /// the head, 64 KB each time.
+/// Marks a `SHORT_LENGTHS` entry whose length can grow by four bytes:
+/// a ModRM head with a SIB under mod 00 (`mr & 0xc7 == 4`), or a MOV to
+/// a register (`B8..BF`) under REX.W. Testing this sign bit replaces both
+/// checks and the `modrm` test on the plain path.
+const COLD_LEN: u8 = 0x80;
+
 static SHORT_LENGTHS: [u8; 65536] = {
     let mut t = [0; 65536];
     let mut op = 0;
@@ -862,7 +868,10 @@ static SHORT_LENGTHS: [u8; 65536] = {
             };
             if let Some(layout) = e.layout {
                 let address = if layout.modrm() { ADDRESS[mr] } else { 0 };
-                t[mr << 8 | op] = 1 + e.widths[0].tail() as u8 + address;
+                let len = 1 + e.widths[0].tail() as u8 + address;
+                let cold = layout.modrm() && mr & 0xc7 == 4 || op & 0xf8 == 0xb8;
+                assert!(len < COLD_LEN);
+                t[mr << 8 | op] = len | if cold { COLD_LEN } else { 0 };
                 let wide = e.widths[1].tail() - e.widths[0].tail();
                 assert!(wide == if op & 0xf8 == 0xb8 { 4 } else { 0 });
             }
@@ -1015,9 +1024,8 @@ fn recognize_full<T, const OPSIZE: bool>(
     let mr = (x >> 8) as u8;
     // One read by the opcode and the byte after it, while the entry is read
     // for the form: the next start waits on this read alone.
-    let short = usize::from(SHORT_LENGTHS[x as u16 as usize]);
+    let short = SHORT_LENGTHS[x as u16 as usize];
     let first = &CACHE[raw];
-    let modrm = first.layout.is_none_or(|l| l.modrm());
     let mut e = first;
     if first.layout.is_none() {
         // One test for a miss and the NOP group.
@@ -1038,18 +1046,18 @@ fn recognize_full<T, const OPSIZE: bool>(
         return Ok(None);
     }
     let width = e.widths[if OPSIZE { variant } else { usize::from(wide) }];
-    let mut full = at + short;
+    let mut full = at + usize::from(short);
     // A SIB without a base and its disp32, and the imm64 of a MOV with
-    // REX.W, apart from the table, behind a branch that keeps the next
-    // start off them. Its guard tests only the bytes, the ModRM pattern of
-    // a SIB and the MOV opcodes; the full tests inside cost the plain
-    // heads several instructions as a guard. A read of the SIB byte rather
-    // than a shift keeps the SIB test a branch, which the fill's own SIB
-    // test follows.
-    let no_base = mr & 0xc7 == 4 && modrm && w[(at + 2) & 15] & 7 == 5;
-    if mr & 0xc7 == 4 || raw & 0xf8 == 0xb8 {
+    // REX.W, apart from the table, behind the entry's sign bit.
+    if (short as i8) < 0 {
         core::hint::cold_path();
-        if no_base || wide && raw & 0xf8 == 0xb8 {
+        full -= usize::from(COLD_LEN);
+        let extra = if raw & 0xf8 == 0xb8 {
+            wide
+        } else {
+            ((x >> 16) as u8) & 7 == 5
+        };
+        if extra {
             full += 4;
         }
     }
@@ -1057,7 +1065,8 @@ fn recognize_full<T, const OPSIZE: bool>(
         full,
         at + 1
             + width.tail()
-            + if modrm {
+            + if layout.modrm() {
+                let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
                 usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base)
             } else {
                 0
@@ -1076,49 +1085,83 @@ fn recognize_full<T, const OPSIZE: bool>(
     Ok(Some(finish(head, rex, mr, full)))
 }
 
+/// By the second opcode byte of a 0F escape: `1 + tail`, with bit 7 set
+/// when the opcode has a ModRM byte. Every 0F plain entry has equal tails
+/// under REX.W and across group members, so length calculation does not
+/// wait on `CACHE[0x100 | op]`.
+const ESCAPED_MODRM: u8 = 0x80;
+const ESCAPED_HEAD: &[u8; 256] = &{
+    let mut t = [0u8; 256];
+    let mut op = 0;
+    while op < 256 {
+        let first = CACHE[0x100 | op];
+        assert!(first.prefixes & UNEVEN == 0);
+        if let Some(layout) = first.layout {
+            let tail = first.widths[0].tail();
+            assert!(tail == first.widths[1].tail());
+            t[op] = (1 + tail as u8) | if layout.modrm() { ESCAPED_MODRM } else { 0 };
+        } else if first.key != 0 {
+            let tail = first.widths[0].tail();
+            assert!(tail == first.widths[1].tail());
+            t[op] = (1 + tail as u8) | ESCAPED_MODRM;
+        }
+        op += 1;
+    }
+    t
+};
+
 /// `recognize_full` after the 0F escape at `at - 1`, with `y` holding the
 /// bytes from the opcode on.
 #[inline(always)]
 fn escaped<T>(
     p: &Profile,
-    w: &[u8; 16],
+    _w: &[u8; 16],
     rex: u8,
     wide: usize,
     at: usize,
     y: u64,
     finish: impl FnOnce(Head, u8, u8, usize) -> T,
 ) -> Result<Option<T>> {
-    let raw = 0x100 | usize::from(y as u8);
+    let op = usize::from(y as u8);
+    let raw = 0x100 | op;
     let mr = (y >> 8) as u8;
+    // Measure the head in parallel with the cache read, from the 256-byte
+    // escape table and the ModRM+SIB table indexed directly from `y`.
+    let info = ESCAPED_HEAD[op];
+    let addr = usize::from(lengths::ADDRESS_SIB[(y >> 8) as usize & 0x7ff]);
+    let full =
+        at + usize::from(info & 15) + core::hint::select_unpredictable((info as i8) < 0, addr, 0);
     let first = &CACHE[raw];
-    // The length takes the tail and ModRM from the first entry, which for
-    // a group holds what its members share. Every group member has ModRM.
-    let modrm = first.layout.is_none_or(|l| l.modrm());
-    let mut tail = first.widths[wide].tail();
-    let mut e = first;
-    if first.layout.is_none() {
-        // One test for a miss and the NOP group.
-        if usize::from(first.key) <= WIDE_NOP
-            && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
-        {
-            return Ok(None);
+    let (e, layout) = match first.layout {
+        Some(layout) => (first, layout),
+        None => {
+            // One test for a miss and the NOP group.
+            if usize::from(first.key) <= WIDE_NOP
+                && (first.key == 0 || p.extensions_1 & FORCE_RESERVED_NOP != 0)
+            {
+                return Ok(None);
+            }
+            let g = (mr >> 3) & 7;
+            let m = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
+            let Some(layout) = m.layout else {
+                return Ok(None);
+            };
+            (m, layout)
         }
-        let g = (mr >> 3) & 7;
-        e = &CACHE[(usize::from(first.key) + usize::from(g)) & (CAPACITY - 1)];
-        if first.prefixes & UNEVEN != 0 {
-            tail = e.widths[wide].tail();
-        }
-    }
-    let Some(layout) = e.layout else {
-        return Ok(None);
     };
-    debug_assert!(modrm == layout.modrm() && tail == e.widths[wide].tail());
+    debug_assert_eq!(
+        full,
+        at + 1
+            + e.widths[wide].tail()
+            + if layout.modrm() {
+                let no_base = mr & 0xc7 == 4 && _w[(at + 2) & 15] & 7 == 5;
+                usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base)
+            } else {
+                0
+            }
+    );
     debug_assert!(e.prefixes & APART == 0);
-    let no_base = mr & 0xc7 == 4 && w[(at + 2) & 15] & 7 == 5;
-    let len = usize::from(ADDRESS[usize::from(mr)]) + 4 * usize::from(no_base);
     let width = e.widths[wide];
-    // A select, not a branch: the large streams mispredict the layout.
-    let full = at + 1 + tail + core::hint::select_unpredictable(modrm, len, 0);
     debug_assert!(full <= 15);
     let head = Head {
         code: u32::from(e.key) | forms::size_bits(width.tag()),
