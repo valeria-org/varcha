@@ -2,7 +2,7 @@
 //! directly. A packed record supplies its fields through the public
 //! accessors and expands into a general record only for the rare rules
 //! that inspect one.
-use super::super::{DEFAULT, Inst, OpKind};
+use super::super::{DEFAULT, Inst, LOCK, OpKind, SEGMENT_MASK, forms};
 use core::ops::Deref;
 use varcha_core::{Instruction, Memory, Operand, Profile, Target};
 
@@ -102,11 +102,6 @@ pub(super) trait View<'a> {
     {
         super::fast_width(self, key)
     }
-    /// The mnemonic padded with zeros to sixteen bytes, when it fits.
-    #[inline(always)]
-    fn padded(&self) -> Option<[u8; 16]> {
-        None
-    }
     /// The operand kinds of a packed record, as `Inst::kinds`, which
     /// select its shape in one step. `None` for a general record.
     #[inline(always)]
@@ -195,15 +190,70 @@ pub(super) fn profile(inst: &Inst) -> Profile {
 #[derive(Clone, Copy)]
 pub(super) struct Form {
     pub name: &'static str,
-    /// The name padded with zeros to sixteen bytes, which Fast copies in
-    /// one move, or zeros for a longer name.
+    /// The mnemonic (with `"lock "` prepended when `LOCK` is set) padded
+    /// with zeros to sixteen bytes, which `format_bytes` copies in one move.
     pub padded: [u8; 16],
     /// The plain-path key, width and group, or `None` for the general path.
     pub plain: Option<(u16, u16, u8)>,
+    /// Operation width in bits for the Fast byte path.
+    pub fast_size: u16,
+    /// Length of `padded` when eligible for the Fast byte path, or zero.
+    pub fast_len: u8,
+    /// Fast byte path flags: bits 0..3 = segment index (0..=6), bit 3 = `fast_width`.
+    pub fast_flags: u8,
     /// `fast_width` of a plain form, which depends on the form alone.
     pub fast_width: bool,
     /// The plain path's facts of a plain form.
     pub facts: u8,
+}
+
+fn fast_meta(v: &Packed<'_, '_>, inst: &Inst, name: &str) -> ([u8; 16], u8, u8, u16) {
+    let code = inst.code();
+    let mods = inst.modifiers();
+    if mods & !(LOCK | SEGMENT_MASK) != 0 || (code >> 27) & 7 == u32::from(crate::hints::FORCED) {
+        return ([0; 16], 0, 0, 0);
+    }
+    let key = forms::key(code);
+    let group = ((code >> 10) & 15) as u8;
+    if super::plain::SPECIAL.has(key) && !(key == 0x11f && group == 0) {
+        return ([0; 16], 0, 0, 0);
+    }
+    let size = super::code_width(code);
+    if super::plain::IMPLICIT.has(key)
+        && ((inst.mode() == 16) != (size == 16) || key == 0xff && matches!(group, 3 | 5))
+    {
+        return ([0; 16], 0, 0, 0);
+    }
+    let seg = match (mods & SEGMENT_MASK) >> 8 {
+        0 => 0u8,
+        0x26 => 1,
+        0x2e => 2,
+        0x36 => 3,
+        0x3e => 4,
+        0x64 => 5,
+        0x65 => 6,
+        _ => return ([0; 16], 0, 0, 0),
+    };
+    if seg != 0 && (matches!(key, 0x70..=0x7f | 0x180..=0x18f | 0xff) || name == "umonitor") {
+        return ([0; 16], 0, 0, 0);
+    }
+    let lock = mods & LOCK != 0;
+    let prefix = if lock { 5 } else { 0 };
+    let total = prefix + name.len();
+    if total == 0 || total > 16 {
+        return ([0; 16], 0, 0, 0);
+    }
+    let show_width = super::fast_width(v, key);
+    if show_width && super::plain::SIZE_RULES.has(key) {
+        return ([0; 16], 0, 0, 0);
+    }
+    let mut padded = [0u8; 16];
+    if lock {
+        padded[..5].copy_from_slice(b"lock ");
+    }
+    padded[prefix..total].copy_from_slice(name.as_bytes());
+    let flags = seg | if show_width { 8 } else { 0 };
+    (padded, total as u8, flags, size)
 }
 
 impl Form {
@@ -215,6 +265,9 @@ impl Form {
             name,
             padded: [0; 16],
             plain: None,
+            fast_size: 0,
+            fast_len: 0,
+            fast_flags: 0,
             fast_width: false,
             facts: 0,
         };
@@ -224,14 +277,14 @@ impl Form {
             form: &bare,
         };
         let plain = super::plain::eligible(&v);
-        let mut padded = [0; 16];
-        if let Some(text) = padded.get_mut(..name.len()) {
-            text.copy_from_slice(name.as_bytes());
-        }
+        let (padded, fast_len, fast_flags, fast_size) = fast_meta(&v, inst, name);
         Form {
             name,
             padded,
             plain,
+            fast_size,
+            fast_len,
+            fast_flags,
             fast_width: plain.is_some_and(|(key, ..)| super::fast_width(&v, key)),
             facts: plain.map_or(0, |(key, _, group)| super::plain::facts(name, key, group)),
         }
@@ -407,10 +460,6 @@ impl<'a> View<'a> for Packed<'_, 'a> {
         Some(self.inst.kinds())
     }
     #[inline(always)]
-    fn padded(&self) -> Option<[u8; 16]> {
-        (self.form.name.len() <= 16).then_some(self.form.padded)
-    }
-    #[inline(always)]
     fn register(&self, slot: u32) -> u16 {
         self.inst.register_slot(slot)
     }
@@ -420,39 +469,35 @@ impl<'a> View<'a> for Packed<'_, 'a> {
     }
     #[inline(always)]
     fn target(&self) -> u64 {
-        // A target kind always has its target.
-        self.inst.branch_target().unwrap_or_default()
+        self.inst.raw_disp()
     }
     #[inline(always)]
     fn memory(&self) -> Memory {
-        Memory {
-            base: self.inst.memory_base(),
-            index: self.inst.memory_index(),
-            scale: self.inst.memory_scale(),
-            displacement: self.inst.memory_displacement(),
-            width: self.inst.memory_width(),
-            target: self.inst.memory_target(),
-        }
+        self.inst.raw_fast_memory()
     }
 }
 
 #[derive(Clone, Copy)]
+#[repr(align(64))]
 struct Entry {
-    code: u32,
-    /// Zero marks an empty entry. Valid modes are 16, 32 and 64.
-    mode: u32,
+    /// `code | (raw_mode << 32)`; zero marks an empty entry (`raw_mode` is `1..=3`).
+    key: u64,
     modifiers: u64,
     form: Form,
 }
 
+const _: () = assert!(core::mem::size_of::<Entry>() == 64);
+
 const EMPTY: Entry = Entry {
-    code: 0,
-    mode: 0,
+    key: 0,
     modifiers: 0,
     form: Form {
         name: "",
         padded: [0; 16],
         plain: None,
+        fast_size: 0,
+        fast_len: 0,
+        fast_flags: 0,
         fast_width: false,
         facts: 0,
     },
@@ -473,12 +518,13 @@ impl Names {
     }
     #[inline(always)]
     pub fn get(&mut self, inst: &Inst) -> &Form {
-        let (code, modifiers, mode) = (inst.code(), inst.modifiers(), inst.mode());
+        let (code, modifiers, mode) = (inst.code(), inst.modifiers(), inst.raw_mode());
+        let key = u64::from(code) | (u64::from(mode) << 32);
         let mix = code ^ (modifiers as u32) ^ ((modifiers >> 32) as u32) ^ mode;
         let slot = (mix.wrapping_mul(0x9e37_79b1) >> 22) as usize % SLOTS;
         let e = &mut self.0[slot];
-        if !(e.code == code && e.modifiers == modifiers && e.mode == mode) {
-            miss(e, inst);
+        if e.key != key || e.modifiers != modifiers {
+            miss(e, key, modifiers, inst);
         }
         &e.form
     }
@@ -486,11 +532,10 @@ impl Names {
 
 #[cold]
 #[inline(never)]
-fn miss(e: &mut Entry, inst: &Inst) {
+fn miss(e: &mut Entry, key: u64, modifiers: u64, inst: &Inst) {
     *e = Entry {
-        code: inst.code(),
-        mode: inst.mode(),
-        modifiers: inst.modifiers(),
+        key,
+        modifiers,
         form: Form::of(inst),
     };
 }

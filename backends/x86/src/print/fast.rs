@@ -5,7 +5,7 @@
 //! goes straight to the writer, so no line buffer needs a UTF-8 check.
 use super::names::{COUNT, TABLE};
 use super::plain::SIZE_RULES;
-use super::view::View;
+use super::view::{Form, View};
 use super::*;
 
 /// Width of one entry in the compile-time text blobs.
@@ -127,13 +127,101 @@ pub(super) fn fast<'a, V: View<'a>, W: Write + ?Sized>(i: &V, out: &mut W) -> Op
     Some(write(i, i.count(), key, size, out))
 }
 
-/// As [fast] into the bytes of `out`, which must hold [LINE] bytes, for a
-/// packed record of a shape that [shaped] lists: the length of the text.
-/// Returns `None` without a meaningful write for any other record.
-#[inline]
-pub(super) fn fast_bytes<'a, V: View<'a>>(i: &V, out: &mut [u8]) -> Option<usize> {
-    let (key, size, _) = i.eligible()?;
-    shaped_bytes(i, i.kinds()?, key, size, out.get_mut(..LINE)?)
+/// As [fast] into a 128-byte buffer for a packed record whose cached `form`
+/// qualifies for the Fast byte path (`fast_len != 0`) and whose operand shape
+/// is in `FAST_SHAPES`. Every write stays within `LINE = 128` bytes by
+/// construction so no piece checks buffer bounds or branches on length.
+#[inline(always)]
+pub(super) fn fast_bytes_packed(inst: &Inst, form: &Form, out: &mut [u8; LINE]) -> Option<usize> {
+    let mlen = usize::from(form.fast_len);
+    if mlen == 0 {
+        return None;
+    }
+    let kinds = inst.raw_kinds();
+    out[..16].copy_from_slice(&form.padded);
+    let len = mlen.min(16);
+    match kinds {
+        0 => Some(len),
+        R => Some(write_register(out, len, b' ', inst.raw_slot(0))),
+        T => {
+            out[len] = b' ';
+            Some(write_hex_target(out, len + 1, inst.raw_disp()))
+        }
+        RR => {
+            let len = write_register(out, len, b' ', inst.raw_slot(0));
+            Some(write_register(out, len, b',', inst.raw_slot(1)))
+        }
+        RI => {
+            let len = write_register(out, len, b' ', inst.raw_slot(0));
+            out[len] = b',';
+            Some(write_hex(out, len + 1, inst.first_imm()))
+        }
+        RS => {
+            let len = write_register(out, len, b' ', inst.raw_slot(0));
+            Some(write_signed(
+                out,
+                len,
+                b',',
+                inst.first_imm() as i64,
+                form.fast_size,
+            ))
+        }
+        _ => fast_bytes_other(inst, form, kinds, out, len),
+    }
+}
+
+/// Memory and three-operand shapes for `fast_bytes_packed`, sharing one
+/// `write_memory` body to keep code size compact.
+#[inline(always)]
+fn fast_bytes_other(
+    inst: &Inst,
+    form: &Form,
+    kinds: u32,
+    out: &mut [u8; LINE],
+    mut len: usize,
+) -> Option<usize> {
+    if kinds >= 512 || FAST_SHAPES[(kinds >> 6) as usize] & (1u64 << (kinds & 63)) == 0 {
+        return None;
+    }
+    let k0 = kinds & 7;
+    let k1 = (kinds >> 3) & 7;
+    let k2 = kinds >> 6;
+    let mut reg_slot = 0u32;
+    if k0 == R {
+        len = write_register(out, len, b' ', inst.raw_slot(0));
+        reg_slot = 1;
+    }
+    if k0 == M || k1 == M {
+        let sep = if k0 == M { b' ' } else { b',' };
+        len = write_memory(out, len, sep, form.fast_flags, inst.raw_fast_memory());
+    }
+    if k1 == R {
+        len = write_register(out, len, b',', inst.raw_slot(reg_slot));
+        reg_slot += 1;
+    }
+    if k2 == R {
+        len = write_register(out, len, b',', inst.raw_slot(reg_slot));
+    }
+    let tail = if k2 == I || k2 == S {
+        k2
+    } else if k1 == I || k1 == S {
+        k1
+    } else if k0 == I || k0 == S {
+        k0
+    } else {
+        0
+    };
+    if tail != 0 {
+        let sep = if k0 == tail { b' ' } else { b',' };
+        if tail == I {
+            let at = len.min(94);
+            out[at] = sep;
+            len = write_hex(out, at + 1, inst.first_imm());
+        } else {
+            len = write_signed(out, len, sep, inst.first_imm() as i64, form.fast_size);
+        }
+    }
+    Some(len)
 }
 
 /// Operand kinds of a packed record, as `Inst::kinds` holds them.
@@ -150,6 +238,26 @@ const RM: u32 = R | M << 3;
 const MR: u32 = M | R << 3;
 const MI: u32 = M | I << 3;
 const MS: u32 = M | S << 3;
+/// The kinds of three operands handled directly by `fast_bytes_packed`.
+const RRR: u32 = R | R << 3 | R << 6;
+const RRI: u32 = R | R << 3 | I << 6;
+const RRS: u32 = R | R << 3 | S << 6;
+const RMI: u32 = R | M << 3 | I << 6;
+const RMS: u32 = R | M << 3 | S << 6;
+
+const FAST_SHAPES: [u64; 8] = {
+    let shapes = [
+        0, R, I, S, T, M, RR, RI, RS, RM, MR, MI, MS, RRR, RRI, RRS, RMI, RMS,
+    ];
+    let mut bits = [0u64; 8];
+    let mut k = 0;
+    while k < shapes.len() {
+        let s = shapes[k] as usize;
+        bits[s >> 6] |= 1u64 << (s & 63);
+        k += 1;
+    }
+    bits
+};
 
 /// A packed record by its operand kinds. One dispatch on all five kinds
 /// selects the writers of the shapes that compiled code uses most, where
@@ -251,111 +359,16 @@ fn shaped<'a, V: View<'a>, W: Write + ?Sized>(
     Some(text(out))
 }
 
-/// As [shaped], into the bytes of `out`, which must hold [LINE] bytes, or
-/// `None` for another shape. The pieces of [Line] give the text of the
-/// writers of [shaped].
-///
-/// A shape builds its line with fixed-size moves, so that no piece
-/// branches on its length.
-#[inline(always)]
-fn shaped_bytes<'a, V: View<'a>>(
-    i: &V,
-    kinds: u32,
-    key: u16,
-    size: u16,
-    out: &mut [u8],
-) -> Option<usize> {
-    const SHAPES: u64 = 1 << 0
-        | 1 << R
-        | 1 << T
-        | 1 << M
-        | 1 << RR
-        | 1 << RI
-        | 1 << RS
-        | 1 << RM
-        | 1 << MR
-        | 1 << MI
-        | 1 << MS;
-    let padded = i.padded();
-    if kinds >= 64 || SHAPES & 1 << kinds == 0 || padded.is_none() {
-        return None;
-    }
-    let mut line = Line::new(out);
-    line.mnemonic(i.mnemonic().len(), padded.unwrap_or_default());
-    let reg = |line: &mut Line<'_>, slot, separator| line.register(separator, i.register(slot));
-    let mem = |line: &mut Line<'_>, separator| {
-        let m = i.memory();
-        line.memory(separator, m.width != 0 && size_shown(i, key, &m), m)
-    };
-    let imm = |line: &mut Line<'_>| {
-        line.byte(b',');
-        line.hex(i.immediate())
-    };
-    let signed = |line: &mut Line<'_>| {
-        line.byte(b',');
-        line.signed(i.immediate() as i64, size)
-    };
-    match kinds {
-        R => reg(&mut line, 0, b' '),
-        T => {
-            line.byte(b' ');
-            line.hex(i.target())
-        }
-        M => mem(&mut line, b' '),
-        RR => {
-            reg(&mut line, 0, b' ');
-            reg(&mut line, 1, b',')
-        }
-        RI => {
-            reg(&mut line, 0, b' ');
-            imm(&mut line)
-        }
-        RS => {
-            reg(&mut line, 0, b' ');
-            signed(&mut line)
-        }
-        RM => {
-            reg(&mut line, 0, b' ');
-            mem(&mut line, b',')
-        }
-        MR => {
-            mem(&mut line, b' ');
-            reg(&mut line, 0, b',')
-        }
-        MI => {
-            mem(&mut line, b' ');
-            imm(&mut line)
-        }
-        MS => {
-            mem(&mut line, b' ');
-            signed(&mut line)
-        }
-        _ => (),
-    }
-    // No line of these shapes is this long for a buffer of LINE bytes.
-    (!line.full).then_some(line.len)
-}
-
-/// Room for the longest line of a shape, about 85 bytes, and for the
-/// widest move past its end. [Line] writes bytes past the end of the
-/// line, which later pieces overwrite or which lie after the text.
+/// Room for the longest line of a shape (at most 114 bytes including the
+/// widest move past its end) inside a 128-byte buffer. Every write in
+/// `fast_bytes_packed` stays within `LINE` by construction.
 pub(super) const LINE: usize = 128;
 
-/// A Fast line in a byte buffer. Every piece is one or two fixed-size
-/// moves of ASCII from a table or a register, and the line advances by the
-/// piece's length, so that no piece branches on its length. A line never
-/// needs a UTF-8 check: every piece is ASCII.
-struct Line<'b> {
-    buf: &'b mut [u8],
-    len: usize,
-    /// A piece found no room, which no shape's line needs.
-    full: bool,
-}
-
-/// The keyword and bracket of a memory operand by width in bytes, padded
-/// to sixteen, with its length. Other widths read `? ptr [`.
+/// The keyword of a memory operand by width in bytes (without `[`), padded
+/// to sixteen, with its length. Other widths read `? ptr `.
 const KEYWORDS: [([u8; 16], u8); 66] = {
     const fn entry(text: &[u8]) -> ([u8; 16], u8) {
+        assert!(text.len() <= 12);
         let mut padded = [0; 16];
         let mut k = 0;
         while k < text.len() {
@@ -364,170 +377,181 @@ const KEYWORDS: [([u8; 16], u8); 66] = {
         }
         (padded, text.len() as u8)
     }
-    let mut t = [entry(b"? ptr ["); 66];
-    t[1] = entry(b"byte ptr [");
-    t[2] = entry(b"word ptr [");
-    t[4] = entry(b"dword ptr [");
-    t[6] = entry(b"fword ptr [");
-    t[8] = entry(b"qword ptr [");
-    t[10] = entry(b"tbyte ptr [");
-    t[16] = entry(b"xmmword ptr [");
-    t[32] = entry(b"ymmword ptr [");
-    t[64] = entry(b"zmmword ptr [");
+    let mut t = [entry(b"? ptr "); 66];
+    t[0] = entry(b"");
+    t[1] = entry(b"byte ptr ");
+    t[2] = entry(b"word ptr ");
+    t[4] = entry(b"dword ptr ");
+    t[6] = entry(b"fword ptr ");
+    t[8] = entry(b"qword ptr ");
+    t[10] = entry(b"tbyte ptr ");
+    t[16] = entry(b"xmmword ptr ");
+    t[32] = entry(b"ymmword ptr ");
+    t[64] = entry(b"zmmword ptr ");
     t
 };
 
-/// Sixteen upper-case hexadecimal digits of `n`, most significant first,
-/// computed eight digits at a time in a register.
+/// Segment override prefixes (`es:`..`gs:`) by 3-bit index in `Form::fast_flags`.
+const SEGMENTS: [[u8; 4]; 8] = [
+    [0; 4], *b"es:\0", *b"cs:\0", *b"ss:\0", *b"ds:\0", *b"fs:\0", *b"gs:\0", [0; 4],
+];
+
+/// Eight upper-case hexadecimal digits of `x`, most significant first.
 #[inline(always)]
-fn digits16(n: u64) -> [u8; 16] {
-    let half = |x: u64| -> [u8; 8] {
-        // Spread the eight nibbles of `x` into the bytes, the least
-        // significant nibble in the lowest byte.
-        let x = (x | x << 16) & 0x0000_ffff_0000_ffff;
-        let x = (x | x << 8) & 0x00ff_00ff_00ff_00ff;
-        let x = (x | x << 4) & 0x0f0f_0f0f_0f0f_0f0f;
-        // Digits from 10 take seven more to reach `A`.
-        let letters = (x + 0x0606_0606_0606_0606) >> 4 & 0x0101_0101_0101_0101;
-        (x + 0x3030_3030_3030_3030 + letters * 7).to_be_bytes()
-    };
-    let (high, low) = (half(n >> 32), half(n & 0xffff_ffff));
-    let mut text = [0; 16];
-    text[..8].copy_from_slice(&high);
-    text[8..].copy_from_slice(&low);
-    text
+fn hex8(x: u32) -> [u8; 8] {
+    let x = u64::from(x);
+    let x = (x | x << 16) & 0x0000_ffff_0000_ffff;
+    let x = (x | x << 8) & 0x00ff_00ff_00ff_00ff;
+    let x = (x | x << 4) & 0x0f0f_0f0f_0f0f_0f0f;
+    let letters = (x + 0x0606_0606_0606_0606) >> 4 & 0x0101_0101_0101_0101;
+    (x + 0x3030_3030_3030_3030 + letters * 7).to_be_bytes()
 }
 
-impl<'b> Line<'b> {
-    #[inline(always)]
-    fn new(buf: &'b mut [u8]) -> Self {
-        Self {
-            buf,
-            len: 0,
-            full: false,
+/// Write `separator` followed by register `id` in one 8-byte store.
+#[inline(always)]
+fn write_register(out: &mut [u8; LINE], at: usize, separator: u8, id: u16) -> usize {
+    let at = at.min(LINE - 8);
+    let raw = super::names::packed(id);
+    let word = u64::from(separator) | (raw << 8);
+    out[at..at + 8].copy_from_slice(&word.to_le_bytes());
+    at + 1 + (((raw >> 56) as usize) & 7)
+}
+
+/// Write Fast hex (`0` before leading `A..F`, upper-case digits, `h` suffix),
+/// biased toward 32-bit immediates and displacements.
+#[inline(always)]
+fn write_hex(out: &mut [u8; LINE], at: usize, n: u64) -> usize {
+    let at = at.min(LINE - 18);
+    out[at] = b'0';
+    if n <= 0xffff_ffff {
+        write_hex32(out, at, n as u32)
+    } else {
+        write_hex64_cold(out, at, n)
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn write_hex64_cold(out: &mut [u8; LINE], at: usize, n: u64) -> usize {
+    write_hex64(out, at, n)
+}
+
+/// Write Fast hex for branch targets and RIP-relative addresses (usually > 32
+/// bits in 64-bit code), kept separate from `write_hex` so their branch
+/// predictors do not interfere.
+#[inline(always)]
+fn write_hex_target(out: &mut [u8; LINE], at: usize, n: u64) -> usize {
+    let at = at.min(LINE - 18);
+    out[at] = b'0';
+    if n > 0xffff_ffff {
+        write_hex64(out, at, n)
+    } else {
+        write_hex32(out, at, n as u32)
+    }
+}
+
+#[inline(always)]
+fn write_hex32(out: &mut [u8; LINE], at: usize, x: u32) -> usize {
+    let at = at.min(LINE - 18);
+    let digits = ((35 - (x | 1).leading_zeros()) / 4) as usize;
+    let shifted = x << ((8 - digits) * 4);
+    let lead = usize::from(shifted >= 0xa000_0000);
+    out[at + lead..at + lead + 8].copy_from_slice(&hex8(shifted));
+    out[at + lead + digits] = b'h';
+    at + lead + digits + 1
+}
+
+/// Write a 64-bit value with `n > 0xffff_ffff` as two scalar `hex8` stores
+/// (high non-zero digits overlapping low 8 digits) to avoid SSE2 `bswap` bloat.
+#[inline(always)]
+fn write_hex64(out: &mut [u8; LINE], at: usize, n: u64) -> usize {
+    let at = at.min(LINE - 18);
+    let hi = (n >> 32) as u32;
+    let hi_digits = ((35 - hi.leading_zeros()) / 4) as usize;
+    let hi_shifted = hi << ((8 - hi_digits) * 4);
+    let lead = usize::from(hi_shifted >= 0xa000_0000);
+    out[at + lead..at + lead + 8].copy_from_slice(&hex8(hi_shifted));
+    out[at + lead + hi_digits..at + lead + hi_digits + 8].copy_from_slice(&hex8(n as u32));
+    out[at + lead + hi_digits + 8] = b'h';
+    at + lead + hi_digits + 9
+}
+
+#[inline(always)]
+fn write_signed(out: &mut [u8; LINE], at: usize, sep: u8, v: i64, size: u16) -> usize {
+    let at = at.min(94);
+    out[at] = sep;
+    let mut len = at + 1;
+    let val = if (1..=64).contains(&size) {
+        v as u64 & (u64::MAX >> (64 - size))
+    } else {
+        if v < 0 {
+            out[len] = b'-';
+            len += 1;
         }
-    }
+        v.unsigned_abs()
+    };
+    write_hex(out, len, val)
+}
 
-    /// The `N` bytes from the end of the line, if the buffer holds them.
-    #[inline(always)]
-    fn room<const N: usize>(&mut self) -> Option<&mut [u8; N]> {
-        let room = self
-            .buf
-            .get_mut(self.len..)
-            .and_then(<[u8]>::first_chunk_mut::<N>);
-        self.full |= room.is_none();
-        room
+/// Write a memory operand for `fast_bytes_packed`, including optional size
+/// keyword and segment override prefix, with all bounds statically provable.
+#[inline(always)]
+fn write_memory(out: &mut [u8; LINE], at: usize, separator: u8, flags: u8, m: Memory) -> usize {
+    let mut len = at.min(24);
+    out[len] = separator;
+    len += 1;
+    let width = usize::from(m.width);
+    let raw_idx = if width & 7 == 0 && width <= 512 {
+        width >> 3
+    } else {
+        65
+    };
+    let (keyword, kw_len) = KEYWORDS[if flags & 8 != 0 { raw_idx } else { 0 }];
+    out[len..len + 16].copy_from_slice(&keyword);
+    len += usize::from(kw_len).min(12);
+    let seg = usize::from(flags & 7);
+    out[len..len + 4].copy_from_slice(&SEGMENTS[seg]);
+    len += if seg != 0 { 3 } else { 0 };
+    out[len] = b'[';
+    len += 1;
+    if let Some(target) = m.target {
+        len = write_hex_target(out, len, target);
+        out[len] = b']';
+        return len + 1;
     }
-
-    #[inline(always)]
-    fn byte(&mut self, b: u8) {
-        if let Some(dst) = self.room::<1>() {
-            dst[0] = b;
-            self.len += 1;
-        }
+    let base = m.base != 0;
+    let index = m.index != 0;
+    if base {
+        let b_raw = super::names::packed(m.base);
+        out[len..len + 8].copy_from_slice(&b_raw.to_le_bytes());
+        len += ((b_raw >> 56) as usize) & 7;
     }
-
-    /// The `len` bytes of a padded name.
-    #[inline(always)]
-    fn mnemonic(&mut self, len: usize, padded: [u8; 16]) {
-        if let Some(dst) = self.room::<16>() {
-            *dst = padded;
-            self.len += len;
-        }
-    }
-
-    /// `separator` and register `id`, as `operand_register` writes them.
-    #[inline(always)]
-    fn register(&mut self, separator: u8, id: u16) {
-        let name = super::names::register(id);
-        if let Some(dst) = self.room::<9>() {
-            dst[0] = separator;
-            dst[1..].copy_from_slice(&name.bytes);
-            self.len += 1 + usize::from(name.len);
-        }
-    }
-
-    /// As [hex]: a zero before a leading letter, the digits and `h`.
-    #[inline(always)]
-    fn hex(&mut self, n: u64) {
-        let digits = ((67 - (n | 1).leading_zeros()) / 4) as usize;
-        let lead = usize::from((n >> ((digits - 1) * 4)) & 15 > 9);
-        // The digits shifted to the front of all sixteen.
-        let text = digits16(n << ((16 - digits) * 4));
-        if let Some(dst) = self.room::<18>() {
-            dst[0] = b'0';
-            if let Some(body) = dst[lead..].first_chunk_mut::<16>() {
-                *body = text;
-            }
-            dst[lead + digits] = b'h';
-            self.len += lead + digits + 1;
-        }
-    }
-
-    /// As [signed].
-    #[inline(always)]
-    fn signed(&mut self, v: i64, size: u16) {
-        if (1..=64).contains(&size) {
-            self.hex(v as u64 & (u64::MAX >> (64 - size)))
+    if index {
+        let x_raw = super::names::packed(m.index);
+        let word = if base {
+            u64::from(b'+') | (x_raw << 8)
         } else {
-            if v < 0 {
-                self.byte(b'-');
-            }
-            self.hex(v.unsigned_abs())
+            x_raw
+        };
+        out[len..len + 8].copy_from_slice(&word.to_le_bytes());
+        len += usize::from(base) + (((x_raw >> 56) as usize) & 7);
+        if m.scale > 1 || !base {
+            out[len] = b'*';
+            out[len + 1] = b'0' + (m.scale.max(1) & 15);
+            len += 2;
         }
     }
-
-    /// As [memory] with `shown` for `size_shown`. Each part is written,
-    /// and the line advances past it only where the operand has it.
-    #[inline(always)]
-    fn memory(&mut self, separator: u8, shown: bool, m: Memory) {
-        let width = usize::from(m.width);
-        let (keyword, len) = KEYWORDS[if width % 8 == 0 && width <= 512 {
-            width / 8
-        } else {
-            65
-        }];
-        let Some(dst) = self.room::<17>() else {
-            return;
-        };
-        dst[0] = separator;
-        dst[1..].copy_from_slice(&keyword);
-        // Without the keyword, only its bracket.
-        let skip = if shown { usize::from(len) - 1 } else { 0 };
-        dst[1 + skip] = b'[';
-        self.len += 2 + skip;
-        if let Some(target) = m.target {
-            // Fast lists the absolute address of a PC-relative operand.
-            self.hex(target);
-            return self.byte(b']');
+    let term = base | index;
+    let d = m.displacement;
+    if d != 0 || !term {
+        if term || d < 0 {
+            out[len] = if d < 0 { b'-' } else { b'+' };
+            len += 1;
         }
-        let (base, index) = (m.base != 0, m.index != 0);
-        let Some(dst) = self.room::<20>() else {
-            return;
-        };
-        let b = super::names::register(m.base);
-        dst[..8].copy_from_slice(&b.bytes);
-        let mut at = usize::from(base) * usize::from(b.len);
-        // An index follows a base after a plus.
-        let x = super::names::register(m.index);
-        dst[at] = b'+';
-        let plus = usize::from(base);
-        dst[at + plus..at + plus + 8].copy_from_slice(&x.bytes);
-        at += usize::from(index) * (plus + usize::from(x.len));
-        dst[at] = b'*';
-        dst[at + 1] = b'0' + m.scale.max(1) % 10;
-        at += 2 * usize::from(index && (m.scale > 1 || !base));
-        self.len += at;
-        let term = base || index;
-        let d = m.displacement;
-        if d != 0 || !term {
-            if term || d < 0 {
-                self.byte(if d < 0 { b'-' } else { b'+' });
-            }
-            self.hex(d.unsigned_abs());
-        }
-        self.byte(b']')
+        len = write_hex(out, len, d.unsigned_abs());
     }
+    out[len] = b']';
+    len + 1
 }
 
 #[inline(always)]
@@ -821,6 +845,87 @@ mod tests {
                         Err(_) => assert_eq!(got, Err(varcha_core::Error::Unsupported)),
                     }
                 }
+            }
+        }
+    }
+
+    /// `fast_bytes_packed` handles `LOCK`, wide `NOP`, segment overrides,
+    /// three-operand forms and 64-bit immediates/targets directly, while
+    /// falling back for branch hints and `notrack`.
+    #[test]
+    fn fast_bytes_extended_cases() {
+        use crate::{CompactDecoder, DEFAULT, InstFormatter};
+        let direct: &[&[u8]] = &[
+            &[0xf0, 0xff, 0x08],                            // lock dec dword ptr [rax]
+            &[0xf0, 0x48, 0xff, 0x00],                      // lock inc qword ptr [rax]
+            &[0xf0, 0x01, 0x08],                            // lock add [rax],ecx
+            &[0x0f, 0x1f, 0x44, 0x00, 0x00],                // nop dword ptr [rax+rax+0h]
+            &[0x2e, 0x0f, 0x1f, 0x84, 0x00, 0, 0, 0, 0],    // nop word ptr cs:[rax+rax+0h]
+            &[0x64, 0x48, 0x8b, 0x04, 0x25, 0x28, 0, 0, 0], // mov rax,fs:[28h]
+            &[0x65, 0x48, 0x8b, 0x00],                      // mov rax,gs:[rax]
+            &[0x48, 0x6b, 0xc0, 0x0a],                      // imul rax,rax,0Ah
+            &[0x48, 0x69, 0x44, 0x24, 0x10, 0, 1, 0, 0],    // imul rax,[rsp+10h],100h
+            &[0x0f, 0xc6, 0xc1, 0x1b],                      // shufps xmm0,xmm1,1Bh
+            &[0x66, 0x0f, 0x70, 0xc1, 0xe4],                // pshufd xmm0,xmm1,0E4h
+            &[0xf2, 0x0f, 0x70, 0xc1, 0x4e],                // pshuflw xmm0,xmm1,4Eh
+            &[0x48, 0x0f, 0xa4, 0xc8, 0x04],                // shld rax,rcx,4h
+            &[0x48, 0x0f, 0xa5, 0xc8],                      // shld rax,rcx,cl
+            &[0x48, 0xb8, 0xf0, 0xde, 0xbc, 0x9a, 0x78, 0x56, 0x34, 0x12], // movabs 64-bit
+            &[0x48, 0xb8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], // movabs u64::MAX
+            &[0x48, 0x8b, 0x04, 0x85, 0x10, 0, 0, 0],       // scaled index without base
+            &[0x48, 0x8b, 0x40, 0xf0],                      // negative disp
+            &[0x48, 0x8d, 0x05, 0x10, 0, 0, 0],             // RIP-relative memory
+            &[0xe8, 0x10, 0, 0, 0],                         // relative call target
+        ];
+        let fallback: &[&[u8]] = &[
+            &[0x3e, 0xff, 0xe0], // notrack jmp rax
+            &[0x2e, 0x74, 0x10], // branch-not-taken hint
+        ];
+        let d = CompactDecoder::new(DEFAULT).unwrap();
+        let mut f = InstFormatter::with_syntax(Syntax::Fast);
+        for ip in [0x1000u64, 0x1_4000_1000, 0x000a_0000_0000] {
+            for bytes in direct {
+                let inst = d.decode_inst(bytes, ip, true).unwrap();
+                let form = Form::of(&inst);
+                let mut raw = [0u8; LINE];
+                let fast_len = fast_bytes_packed(&inst, &form, &mut raw).unwrap_or_else(|| {
+                    panic!("expected direct fast_bytes_packed for {bytes:02x?}")
+                });
+                let record = inst.to_instruction(DEFAULT, bytes);
+                let mut general = String::new();
+                super::super::format(&record, Syntax::Fast, &mut general).unwrap();
+                assert_eq!(
+                    &raw[..fast_len],
+                    general.as_bytes(),
+                    "{bytes:02x?} @{ip:#x}"
+                );
+                let mut buf = [0u8; 256];
+                let got = f.format_bytes(&inst, bytes, &mut buf).unwrap();
+                assert_eq!(&buf[..got], general.as_bytes(), "{bytes:02x?} @{ip:#x}");
+                let short = general.len() - 1;
+                assert_eq!(
+                    f.format_bytes(&inst, bytes, &mut buf[..short]),
+                    Err(varcha_core::Error::Capacity(general.len()))
+                );
+                assert_eq!(
+                    f.format_bytes(&inst, bytes, &mut buf[..general.len()]),
+                    Ok(general.len())
+                );
+            }
+            for bytes in fallback {
+                let inst = d.decode_inst(bytes, ip, true).unwrap();
+                let form = Form::of(&inst);
+                let mut raw = [0u8; LINE];
+                assert!(
+                    fast_bytes_packed(&inst, &form, &mut raw).is_none(),
+                    "expected fallback for {bytes:02x?}"
+                );
+                let record = inst.to_instruction(DEFAULT, bytes);
+                let mut general = String::new();
+                super::super::format(&record, Syntax::Fast, &mut general).unwrap();
+                let mut buf = [0u8; 256];
+                let got = f.format_bytes(&inst, bytes, &mut buf).unwrap();
+                assert_eq!(&buf[..got], general.as_bytes(), "{bytes:02x?} @{ip:#x}");
             }
         }
     }

@@ -22,6 +22,19 @@ impl Name {
             len: text.len() as u8,
         }
     }
+    const fn word(self) -> u64 {
+        assert!(self.len <= 7);
+        u64::from_le_bytes([
+            self.bytes[0],
+            self.bytes[1],
+            self.bytes[2],
+            self.bytes[3],
+            self.bytes[4],
+            self.bytes[5],
+            self.bytes[6],
+            self.len,
+        ])
+    }
     // A short stem followed by a decimal register number below 100.
     const fn numbered(stem: &[u8], k: u8, suffix: &[u8]) -> Self {
         let mut name = Self::new(stem);
@@ -125,12 +138,30 @@ pub(super) const TABLE: [Name; COUNT] = table();
 static NAMES: [Name; COUNT] = TABLE;
 static UNKNOWN: Name = Name::new(b"?");
 
+/// Packed 64-bit register spellings (7 ASCII bytes + `len` in byte 7),
+/// indexed by the 9-bit slot ID (`0..512`) so lookups need no clamp.
+static PACKED: [u64; 512] = {
+    assert!(COUNT < 512);
+    let mut t = [Name::new(b"?").word(); 512];
+    let mut i = 0;
+    while i < COUNT {
+        t[i] = TABLE[i].word();
+        i += 1;
+    }
+    t
+};
+
 pub(super) fn valid(id: u16) -> bool {
     id != 0 && usize::from(id) < COUNT
 }
 
 pub(super) fn register(id: u16) -> &'static Name {
     NAMES.get(usize::from(id)).unwrap_or(&UNKNOWN)
+}
+
+#[inline(always)]
+pub(super) fn packed(id: u16) -> u64 {
+    PACKED[usize::from(id.min(511))]
 }
 
 #[cfg(test)]
