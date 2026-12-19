@@ -221,8 +221,9 @@ const fn rule(id: u8) -> Rule {
     r
 }
 
-pub(crate) const RULES: [Rule; RULE_COUNT] = {
-    let mut t = [rule(0); RULE_COUNT];
+// Padded to 64 entries so `(e & ID)` and `(id + 1) & 63` need no bounds checks.
+pub(crate) const RULES: [Rule; 64] = {
+    let mut t = [rule(0); 64];
     let mut id = 0;
     while id < RULE_COUNT {
         t[id] = rule(id as u8);
@@ -326,7 +327,7 @@ const INDEX: [u8; 0x3000] = {
 /// Equals `fast::select` for the rule and `fast::recipe` for [USAGE].
 #[inline(always)]
 pub(crate) fn select(code: u32, modifiers: u64) -> u8 {
-    let op = forms::key(code);
+    let op = code & 0xc000_03ff;
     if op >= 0x300 || modifiers & !MODIFIERS != 0 {
         return 0;
     }
@@ -344,10 +345,44 @@ pub(crate) fn select(code: u32, modifiers: u64) -> u8 {
     }
 }
 
-/// The effects of every rule with zero to three operands: the template
-/// masks applied to the operand count, and the product forms resolved.
-const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
-    let none = Effects {
+/// Fast `usage` entry: nonzero iff `select(code, modifiers) & USAGE != 0`,
+/// computed without branching on the vector bit.
+#[inline(always)]
+pub(crate) fn select_usage(code: u32, modifiers: u64) -> u8 {
+    let op = code & 0xc000_03ff;
+    if op >= 0x300 || modifiers & !MODIFIERS != 0 {
+        return 0;
+    }
+    let e = INDEX[(op as usize) << 4 | ((code >> 10) & 15) as usize];
+    let tag = (code >> 14) & 15;
+    let mask = if e & VECTOR != 0 {
+        0x0008u32
+    } else {
+        0x0116u32
+    };
+    let ok = ((e & USAGE) != 0) & (((mask >> tag) & 1) != 0);
+    if ok { e } else { 0 }
+}
+
+/// Pre-baked effects and visit tags for one `(rule, operand_count)` pair.
+/// 24 bytes (padded to 32) so `[id][n]` is a pure shift and carries `stack`
+/// and `implicit` in the same cache line, with `FIX_PRODUCT` resolved.
+#[derive(Clone, Copy)]
+#[repr(align(32))]
+pub(crate) struct Row {
+    pub(crate) read: u32,
+    pub(crate) written: u32,
+    pub(crate) cleared: u32,
+    pub(crate) set: u32,
+    pub(crate) undefined: u32,
+    pub(crate) reads: u8,
+    pub(crate) writes: u8,
+    pub(crate) stack: u8,
+    pub(crate) implicit: u8,
+}
+
+const EFFECTS: [[Row; 4]; 64] = {
+    let empty = Row {
         read: 0,
         written: 0,
         cleared: 0,
@@ -355,10 +390,10 @@ const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
         undefined: 0,
         reads: 0,
         writes: 0,
-        pop: None,
-        push: None,
+        stack: STACK_NONE,
+        implicit: IMPLICIT_NONE,
     };
-    let mut t = [[none; 4]; RULE_COUNT];
+    let mut t = [[empty; 4]; 64];
     let mut id = 0;
     while id < RULE_COUNT {
         let r = RULES[id];
@@ -375,7 +410,7 @@ const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
                     reads = 6;
                 }
             }
-            t[id][n] = Effects {
+            t[id][n] = Row {
                 read: r.read as u32,
                 written: r.written as u32,
                 cleared: r.cleared as u32,
@@ -383,8 +418,8 @@ const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
                 undefined: r.undefined as u32,
                 reads,
                 writes,
-                pop: None,
-                push: None,
+                stack: r.stack,
+                implicit: r.implicit,
             };
             n += 1;
         }
@@ -393,65 +428,70 @@ const EFFECTS: [[Effects; 4]; RULE_COUNT] = {
     t
 };
 
-/// The effects of fast entry `e` on a packed record with `n` operands,
-/// at most three. `flow`, `pair`, whether operands 0 and 1 are registers
-/// and the same register, and `last`, the last operand, are read only for
-/// the rules that test them. Equals `fast::effects` on the expanded record.
+/// Bitmask of rule IDs whose `fix` is `FIX_EQUAL`.
+const FIX_EQUAL_MASK: u64 = {
+    let mut m = 0u64;
+    let mut id = 0;
+    while id < RULE_COUNT {
+        if RULES[id].fix == FIX_EQUAL {
+            m |= 1u64 << id;
+        }
+        id += 1;
+    }
+    m
+};
+
+/// The effects of fast entry `e` on a packed record with `n` operands (at most
+/// three), together with the rule's stack and implicit-use tags. Every
+/// adjustment except the rare shift rule is branchless and avoids any serial
+/// `RULES` load before `EFFECTS`.
 #[inline(always)]
-pub(crate) fn effects<'a>(
-    e: u8,
-    code: u32,
-    n: usize,
-    flow: impl FnOnce() -> Flow,
-    pair: impl FnOnce() -> (bool, bool),
-    last: impl FnOnce() -> Option<Operand<'a>>,
-    cl: Option<u8>,
-) -> Effects {
-    let mut id = (e & ID) as usize;
-    let fix = RULES[id].fix;
-    if fix == FIX_EQUAL || fix == FIX_REGISTERS {
-        let (registers, equal) = pair();
-        id += usize::from(if fix == FIX_REGISTERS {
-            registers
-        } else {
-            equal
-        });
-    }
+pub(crate) fn effects_inst(e: u8, i: &Inst, n: usize, cl: Option<u8>) -> (Effects, u8, u8) {
+    let base_id = (e & ID) as usize;
+    let both = (i.raw_kinds() & 0o77) == 0o11;
+    let same = both & (i.raw_slot(0) == i.raw_slot(1));
+    let is_eq = ((FIX_EQUAL_MASK >> base_id) & 1) != 0;
+    let is_reg = base_id == usize::from(SCALAR_MOVE);
+    let id = (base_id + usize::from((is_eq & same) | (is_reg & both))) & 63;
     let t = &EFFECTS[id][n & 3];
-    if fix == FIX_SHIFT {
-        return shift(t, code, last(), cl);
+    if base_id == usize::from(SHIFT) {
+        return (shift_inst(t.reads, t.writes, i, n, cl), t.stack, t.implicit);
     }
-    // One aggregate built from scalars: a field stored over a wider copy
-    // would be reloaded across two stores.
-    let (read, writes) = if fix == FIX_CONDITION {
-        let read = u32::from(CONDITION_READS[((code & 15) / 2) as usize]);
-        (
-            read,
-            if flow() == Flow::Conditional {
-                0
-            } else {
-                t.writes
-            },
-        )
+    let is_cond = (base_id & !1) == usize::from(JCC);
+    let cond_read = u32::from(CONDITION_READS[((i.code() & 15) >> 1) as usize]);
+    let read = if is_cond { cond_read } else { t.read };
+    let writes = if is_cond & (i.flow() == Flow::Conditional) {
+        0
     } else {
-        (t.read, t.writes)
+        t.writes
     };
-    Effects {
-        read,
-        written: t.written,
-        cleared: t.cleared,
-        set: t.set,
-        undefined: t.undefined,
-        reads: t.reads,
-        writes,
-        pop: None,
-        push: None,
-    }
+    (
+        Effects {
+            read,
+            written: t.written,
+            cleared: t.cleared,
+            set: t.set,
+            undefined: t.undefined,
+            reads: t.reads,
+            writes,
+            pop: None,
+            push: None,
+        },
+        t.stack,
+        t.implicit,
+    )
 }
 
+#[cold]
 #[inline(never)]
-fn shift(t: &Effects, code: u32, last: Option<Operand<'_>>, cl: Option<u8>) -> Effects {
-    let mut out = *t;
+fn shift_inst(reads: u8, writes: u8, i: &Inst, n: usize, cl: Option<u8>) -> Effects {
+    let mut out = Effects {
+        reads,
+        writes,
+        ..Effects::default()
+    };
+    let code = i.code();
+    let last = n.checked_sub(1).map(|k| i.operand(k));
     let g = ((code >> 10) & 15) as u8;
     shift_by(count_of(code, last, cl), width_of(code), g, &mut out);
     out
@@ -459,18 +499,6 @@ fn shift(t: &Effects, code: u32, last: Option<Operand<'_>>, cl: Option<u8>) -> E
 
 /// [condition_reads] by condition code pair.
 const CONDITION_READS: [u16; 8] = [O, C, Z, C | Z, N, P, N | O, N | O | Z];
-
-/// The rule of entry `e` for the visit: stack and implicit uses.
-#[inline(always)]
-pub(crate) fn rule_of(e: u8) -> &'static Rule {
-    &RULES[(e & ID) as usize]
-}
-
-/// The last of `n` operands.
-#[inline(always)]
-pub(crate) fn last(i: &Inst, n: usize) -> Option<Operand<'static>> {
-    n.checked_sub(1).map(|k| i.operand(k))
-}
 
 /// Effects of a packed record. Equals [analyze] on
 /// `i.to_instruction(profile, &[])`: `profile` supplies the decoding
@@ -482,24 +510,20 @@ pub fn analyze_inst(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
     let code = i.code();
     let e = select(code, i.modifiers());
     // The templates hold up to three operands.
-    let n = i.operand_count();
-    if e == 0 || n > 3 {
-        return expanded(i, &profile, cl);
+    let kinds = i.raw_kinds();
+    if e == 0 || kinds >= 512 {
+        return expanded(i, profile, cl);
     }
-    effects(e, code, n, || i.flow(), || registers(i), || last(i, n), cl)
+    let n = usize::from(kinds & 7 != 0)
+        + usize::from((kinds >> 3) & 7 != 0)
+        + usize::from(kinds >> 6 != 0);
+    effects_inst(e, i, n, cl).0
 }
 
-/// Whether operands 0 and 1 are registers, and whether they are the same
-/// register, as `Operand::Reg` compares them.
-#[inline(always)]
-pub(crate) fn registers(i: &Inst) -> (bool, bool) {
-    let both = i.op_kind(0) == OpKind::Register && i.op_kind(1) == OpKind::Register;
-    (both, both && i.op_register(0) == i.op_register(1))
-}
-
+#[cold]
 #[inline(never)]
-fn expanded(i: &Inst, profile: &Profile, cl: Option<u8>) -> Effects {
-    analyze(&i.to_instruction(*profile, &[]), cl)
+fn expanded(i: &Inst, profile: Profile, cl: Option<u8>) -> Effects {
+    analyze(&i.to_instruction(profile, &[]), cl)
 }
 
 #[cfg(test)]

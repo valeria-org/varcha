@@ -300,13 +300,16 @@ impl Access {
         }
     }
 
+    #[inline(always)]
     fn from_masks(read: bool, write: bool) -> Option<Self> {
-        match (read, write) {
-            (true, true) => Some(ReadWrite),
-            (true, false) => Some(Read),
-            (false, true) => Some(Write),
-            _ => None,
+        if !(read | write) {
+            return None;
         }
+        Some(if write {
+            if read { ReadWrite } else { Write }
+        } else {
+            Read
+        })
     }
 }
 
