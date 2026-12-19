@@ -353,12 +353,18 @@ struct Form {
     kind: Kind,
     state: u8,
     alternative: Alternative,
+    indexed: bool,
     // Union of the operand fields, computed where the arguments are built
     // so that constant arguments fold.
     mask: u32,
 }
 #[inline(always)]
 fn form(name: &'static str, feature: u64, args: [Arg; 5], reads: u8, writes: u8) -> Form {
+    let indexed = matches!(args[0], Address(fields::Address::Index(..)))
+        || matches!(args[1], Address(fields::Address::Index(..)))
+        || matches!(args[2], Address(fields::Address::Index(..)))
+        || matches!(args[3], Address(fields::Address::Index(..)))
+        || matches!(args[4], Address(fields::Address::Index(..)));
     Form {
         name,
         feature,
@@ -370,6 +376,7 @@ fn form(name: &'static str, feature: u64, args: [Arg; 5], reads: u8, writes: u8)
         kind: Kind::Simple,
         state: SM,
         alternative: Alternative::None,
+        indexed,
     }
 }
 impl Form {
@@ -413,16 +420,7 @@ impl Form {
         Ok(w)
     }
     fn modifiers(&self) -> u64 {
-        MATRIX
-            | if self
-                .args
-                .iter()
-                .any(|a| matches!(a, Address(fields::Address::Index(..))))
-            {
-                INDEXED
-            } else {
-                0
-            }
+        MATRIX | if self.indexed { INDEXED } else { 0 }
     }
     fn non_streaming(&self, p: Profile) -> bool {
         self.alternative == Alternative::Sve2p1
@@ -493,20 +491,18 @@ pub(crate) fn claims_scalable(w: u32) -> bool {
     matrix::claims_scalable(w)
 }
 fn recipe(w: u32) -> Option<Form> {
-    let mut f = match w >> 24 {
+    // Each lookup returns directly in place, and sets Alternative::Sve2p1
+    // itself when the form is shared with SVE2.1.
+    match w >> 24 {
         0xa0 | 0xa1 if w & (1 << 23) == 0 => vector::memory(w),
         0x80 | 0x81 | 0xa0 | 0xa1 => outer::recipe(w),
         0xe0 | 0xe1 => matrix::transfer(w),
         0xc0 => matrix::movement(w),
-        0xc1 => array::lookup(w).or_else(|| vector::lookup(w)),
+        // In 0xc1, vector::lookup and array::lookup are disjoint on bits 21 and 15.
+        0xc1 if w & 0x20_8000 == 0x20_8000 => vector::lookup(w),
+        0xc1 => array::lookup(w),
         _ => matrix::extra(w),
-    }?;
-    // Only the contiguous multi-vector transfers are shared. Strided
-    // transfers (0xa1), ZA and grouped arithmetic still require SME.
-    if matches!(w >> 24, 0x05 | 0x25 | 0x44) || w & 0xff80_0000 == 0xa000_0000 {
-        f.alternative = Alternative::Sve2p1;
     }
-    Some(f)
 }
 /// The variable-field mask of the recipe for a word, for the selection
 /// catalog walk. A form ID is a word whose mask bits are all clear.

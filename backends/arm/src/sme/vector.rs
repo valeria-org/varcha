@@ -41,7 +41,7 @@ pub(super) fn memory(w: u32) -> Option<Form> {
         }
         list(size, 0, count)
     };
-    Some(form(
+    let mut f = form(
         name[size as usize],
         SME2,
         [
@@ -53,7 +53,12 @@ pub(super) fn memory(w: u32) -> Option<Form> {
         ],
         if store { 3 } else { 6 },
         if store { 4 } else { 1 },
-    ))
+    );
+    // Only contiguous multi-vector transfers (0xa0) are shared with SVE2.1.
+    if !strided {
+        f.alternative = Alternative::Sve2p1;
+    }
+    Some(f)
 }
 
 fn list(size: u8, at: u8, count: u8) -> Arg {

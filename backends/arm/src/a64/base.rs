@@ -277,15 +277,21 @@ pub(crate) fn select(p: &Profile, w: u32) -> Result<Option<Head>> {
     Ok(Some(h))
 }
 
-/// [select] for an SVE word, which has no common layout: the SVE form of a
-/// word that SME does not claim. Words that SME claims are left to the
-/// extension reader, which tries SME first as the general reader does.
+/// [select] for `w & 0x1a00_0000 == 0`: SVE (bits 28:25 == 0010, with SME
+/// checked first where SME claims an SVE encoding), primary SME (bit 31 == 1,
+/// bits 28:25 == 0000), and the remaining op0=0 op1=0000 encodings (UDF).
 #[inline(never)]
 pub(crate) fn scalable(p: &Profile, w: u32) -> Result<Option<Head>> {
-    if crate::sme::claims_scalable(w) {
-        return Ok(None);
+    if w & 0x0400_0000 != 0 {
+        if crate::sme::claims_scalable(w) {
+            return crate::sme::brief(p, w);
+        }
+        return crate::sve::brief(p, w).map(Some);
     }
-    crate::sve::brief(p, w).map(Some)
+    if (w as i32) < 0 {
+        return crate::sme::brief(p, w);
+    }
+    integer::brief(p, w)
 }
 
 impl Kind {

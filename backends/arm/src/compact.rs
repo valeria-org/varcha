@@ -109,10 +109,10 @@ impl CompactDecoder {
             let (head, next) = self.legacy(source, w, ip, state)?;
             return Ok((source, head, next));
         }
-        // SVE words skip the common selector, which has no SVE layout.
-        // Choosing the function keeps one call site and no branch in the
-        // inlined reader.
-        let selector: fn(&Profile, u32) -> Result<Option<Head>> = if sve::matches(w) {
+        // SVE (bits 28:25 == 0010) and primary SME (bit 31 == 1, bits 28:25
+        // == 0000) both have `w & 0x1a00_0000 == 0` and have no common layout.
+        // One test picks the function with one call site and no branch here.
+        let selector: fn(&Profile, u32) -> Result<Option<Head>> = if w & 0x1a00_0000 == 0 {
             base::scalable
         } else {
             base::select
@@ -127,12 +127,19 @@ impl CompactDecoder {
 
     #[inline(never)]
     fn extended(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
-        // The SVE words that SME claims, the SME groups (op0 1, op1 0000)
-        // and SMSTART and SMSTOP: with the SVE words of base::scalable,
-        // exactly the words for which sme::matches or sve::matches holds.
-        // None of them is an Advanced SIMD word.
-        if sve::matches(w) || w & 0x9e00_0000 == 0x8000_0000 || w >> 24 == 0xd5 && sme::matches(w) {
-            return self.scalable(source, w, ip);
+        // SMSTART and SMSTOP live in the system space (0xd5). A zero mask
+        // names an unallocated PSTATE field and falls through to `remainder`.
+        if w & !0x700 == 0xd503_407f {
+            if w & 0x600 != 0 {
+                return Ok(Head::of(
+                    Kind::Matrix,
+                    w & !0x600,
+                    MATRIX,
+                    Flow::Next,
+                    self.profile.options & (SME | SME2) != 0,
+                ));
+            }
+            return self.remainder(source, w, ip);
         }
         if let Some(h) = a64::simd::brief(&self.profile, w)? {
             return Ok(h);
@@ -141,21 +148,6 @@ impl CompactDecoder {
             return head;
         }
         self.remainder(source, w, ip)
-    }
-
-    // Kept apart so that the recipe's frame stays off the path of the
-    // other extensions.
-    #[inline(never)]
-    fn scalable(&self, source: &[u8], w: u32, ip: u64) -> Result<Head> {
-        // The Advanced SIMD group never overlaps these, so the order of
-        // the general reader reduces to SME before SVE.
-        if !sme::matches(w) {
-            return sve::brief(&self.profile, w);
-        }
-        match sme::brief(&self.profile, w)? {
-            Some(h) => Ok(h),
-            None => self.remainder(source, w, ip),
-        }
     }
 
     #[inline(never)]
@@ -411,6 +403,77 @@ mod tests {
                 v.expand(),
                 decode(A64, &b, 0, State::default(), true).unwrap().0
             );
+        }
+    }
+
+    #[test]
+    fn scalable_and_smstart_dispatch_matches_general_reader() {
+        for options in [0, SME, SME2, SVE | SME | SME2] {
+            let p = A64.with_options(options);
+            let d = CompactDecoder::new(p).unwrap();
+            for word in [
+                // UDF and unallocated op0=0, op1=0000 encodings under w & 0x1a00_0000 == 0
+                0x0000_0000u32,
+                0x0000_ffff,
+                0x0001_0000,
+                0x2000_0000,
+                0x6100_0000,
+                // Primary SME (valid and unallocated)
+                0x8080_0000,
+                0xa000_0000,
+                0xc000_0000,
+                0xc08a_4000,
+                0xc100_0000,
+                0xc120_8000,
+                0xe000_0000,
+                0x8000_0000,
+                // SVE-space SME and neighboring SVE encodings
+                0x04bf_5800,
+                0x0420_5800,
+                0x052e_8000,
+                0x2520_4000,
+                0x2520_7810,
+                0x4400_c000,
+                0x0420_0000,
+                0x8400_0000,
+                // SMSTART / SMSTOP: zero-mask unallocated and valid masks
+                0xd503_407f,
+                0xd503_417f,
+                0xd503_427f,
+                0xd503_437f,
+                0xd503_467f,
+                0xd503_477f,
+            ] {
+                let b = word.to_le_bytes();
+                let compact = d.read(&b, 0x1000, State::default(), true);
+                let general = decode(p, &b, 0x1000, State::default(), true);
+                match (compact, general) {
+                    (Ok((v, n1)), Ok((full, n2))) => {
+                        assert_eq!(n1, n2, "{word:#010x} opt {options:#x}");
+                        assert_eq!(v.code(), full.code, "{word:#010x} opt {options:#x}");
+                        assert_eq!(
+                            v.modifiers(),
+                            full.modifiers,
+                            "{word:#010x} opt {options:#x}"
+                        );
+                        assert_eq!(v.flow(), full.flow, "{word:#010x} opt {options:#x}");
+                        assert_eq!(
+                            v.is_available(),
+                            full.available,
+                            "{word:#010x} opt {options:#x}"
+                        );
+                        assert_eq!(v.expand(), full, "{word:#010x} opt {options:#x}");
+                    }
+                    (Err(e1), Err(e2)) => {
+                        assert_eq!(e1, e2, "{word:#010x} opt {options:#x}");
+                    }
+                    (c, g) => panic!(
+                        "{word:#010x} opt {options:#x}: compact={:?} general={:?}",
+                        c.map(|(v, _)| v.code()),
+                        g.map(|(f, _)| f.code),
+                    ),
+                }
+            }
         }
     }
 }
