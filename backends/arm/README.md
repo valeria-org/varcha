@@ -1,14 +1,14 @@
 # Varcha Arm
 
-The active backend is A64. Instructions have little-endian byte order and four-byte-aligned addresses. Use `A64` or a profile derived from it, with `State::default()`. Normal builds reject A32 and Thumb profiles at the decoder, encoder and assembler boundaries.
+The backend supports A64 (`A64`, little-endian, four-byte-aligned addresses, `State::default()`), A32 (`A32`, `A32_R`, four-byte-aligned, LE or `BIG_ENDIAN`), and Thumb (`THUMB`, `THUMB_R`, M-profile Mainline/Baseline, MVE and CDE; two-byte-aligned, LE or `BIG_ENDIAN`, with sequential `ITSTATE`/`VPTSTATE` in `State`). Profile word masks are separated in [`opt`](src/opt.rs), [`ext`](src/ext.rs) and [`ext_1`](src/ext_1.rs).
 
-The A32 and Thumb work is archived in the repository. See the [scope notes](../../WIP.md).
+See the [AArch32 implementation notes](WIP32.md) and the append-only [AArch32 form-ID lock](FORMS32.psv) alongside the A64 [`FORMS.psv`](FORMS.psv) and [`EFFECTS.psv`](EFFECTS.psv) locks.
 
 The [independent inventory](INVENTORY.md) compares A64 records from Arm against examples accepted by LLVM. It identifies missing instruction families separately from the family-specific checks below.
 
 ## Compact decoding
 
-Construct one `CompactDecoder` per profile. Its `read` method returns a borrowed instruction and the outgoing state. Use `scan` with the same starting state and a byte position when only a summary is needed. Earlier views remain valid as long as their decoder and bytes do. Each [view occupies 40 bytes](../../benchmarks/arm/word/README.md) on 64-bit hosts. The four-byte input can be unaligned in host memory. The instruction address still requires four-byte alignment. On failure, keep the same input position, address and state for a retry.
+Construct one `CompactDecoder` per profile. Its `read` method returns a borrowed instruction and the outgoing state. Use `scan` with the same starting state and a byte position when only a summary is needed. Earlier views remain valid as long as their decoder and bytes do. Each [view occupies 40 bytes](../../benchmarks/arm/word/README.md) on 64-bit hosts (`Span::Two` for narrow Thumb16 and `Span::Four` for four-byte A64/A32/wide-T32). The four-byte input can be unaligned in host memory. The instruction address still requires four-byte alignment. On failure, keep the same input position, address and state for a retry.
 
 ```rust
 use varcha_arm::{A64, CompactDecoder};

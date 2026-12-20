@@ -149,12 +149,14 @@ fn identify(t: bool, w: u32) -> Option<u32> {
 }
 
 impl Op {
+    /// Iterate over control form keys supported by `p`.
     pub fn all(p: Profile) -> impl Iterator<Item = Self> {
         OPS.iter()
             .chain(mainline::FORMS)
             .copied()
             .filter(move |f| f.code(p).is_some())
     }
+    /// Return the canonical form ID for `p`, if supported.
     pub fn code(self, p: Profile) -> Option<u32> {
         if p.target != Target::Arm || self.fields == FullBarrier && p.extensions_1 & R_PROFILE == 0
         {
@@ -193,6 +195,7 @@ impl Op {
             Some(key)
         }
     }
+    /// Base assembler mnemonic.
     pub fn name(self) -> &'static str {
         self.name
     }
@@ -200,6 +203,7 @@ impl Op {
     pub fn named(p: Profile, name: &str, arity: usize) -> Option<Self> {
         Self::all(p).find(|f| f.name.eq_ignore_ascii_case(name) && f.arity() == arity)
     }
+    /// Number of explicit operands.
     pub fn arity(self) -> usize {
         match self.fields {
             Mainline => mainline::arity(self.thumb),
@@ -209,12 +213,14 @@ impl Op {
             _ => 1,
         }
     }
+    /// Resolve a form key for `p`.
     pub fn from_code(p: Profile, key: u32) -> Option<Self> {
         OPS.iter()
             .chain(mainline::FORMS)
             .copied()
             .find(|f| f.code(p) == Some(key))
     }
+    /// Recover the control form of a decoded instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(i.profile, i.code)
     }
@@ -236,6 +242,7 @@ impl Op {
             && (self.fields == Hint
                 || self.fields == Mainline && mainline::no_effect(p, self.thumb))
     }
+    /// Whether A32 condition codes or Thumb IT are allowed.
     pub fn allows_predicate(self) -> bool {
         if matches!(self.fields, Barrier | FullBarrier) || self.name == "clrex" {
             return self.thumb != 0;

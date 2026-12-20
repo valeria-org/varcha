@@ -1,6 +1,5 @@
 //! Frozen LLVM MC 21.1.0 examples and independent Arm operand rules.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use varcha_arm::{
     mte::{self, Address::*, Block, DataWrite, Op::*, Tags},

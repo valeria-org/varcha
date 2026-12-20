@@ -16,144 +16,98 @@ pub use select::{
     select_with,
 };
 pub mod apple;
-pub mod audit;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 mod arm32;
+pub mod audit;
 mod compact;
 pub use compact::{CompactDecoder, CompactInstruction};
 mod inst;
 pub use inst::Inst;
 pub mod atomic;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod branch32;
 pub mod branch64;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod cde;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod control32;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod coprocessor;
 pub mod crypto;
 pub mod ext;
+pub mod ext_1;
 pub mod fpatomic;
 pub mod integer;
 pub mod load;
-pub mod opt;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod loops;
 pub mod lsui;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod mcp;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod media;
 pub mod mops;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod mstate;
 pub mod mte;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod mve;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod neon;
+pub mod opt;
 pub mod ordered;
 #[cfg(feature = "encode")]
 pub mod page;
 pub mod pauth;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod predication;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod r_profile;
 pub mod rcw;
 pub mod scalar64;
 pub mod simd;
 pub mod sme;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod status;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod structure;
 pub mod sve;
 pub mod system;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod thumb16;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod transfer;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub mod vfp;
-#[cfg(feature = "wip-arm32")]
 pub use arm32::{A32Data, A32Op, A32Rhs, Condition32, Shift32};
-#[cfg(all(feature = "asm", feature = "wip-arm32"))]
+#[cfg(feature = "asm")]
 pub use arm32::{adr32, recondition};
-#[cfg(feature = "wip-arm32")]
 pub use arm32::{prefetch, thumb_imm, thumb_mem, thumb_shift};
 #[cfg(feature = "format")]
 mod print;
 #[cfg(feature = "format")]
 pub use print::{format, format_inst, render};
 
-// Shared renderers still recognize the reserved modifier and profile bits.
-#[cfg(feature = "wip-arm32")]
 pub use legacy_bits::*;
-#[cfg(not(feature = "wip-arm32"))]
-use legacy_bits::*;
 mod legacy_bits {
-    /// Select Armv8-R AArch32 DDI0568A.b in Profile::extensions_1.
+    /// Select Armv8-R AArch32 DDI0568A.b in `Profile::extensions_1`.
     pub const R_PROFILE: u64 = 1 << 5;
-    #[cfg(any(feature = "format", feature = "wip-arm32"))]
+    /// Select M-profile Thumb (Armv8-M / Armv8.1-M) in `Profile::options`.
     pub const M_PROFILE: u64 = 2;
+    /// Modifier bit: Thumb instruction executes inside an IT block.
     pub const IN_IT: u64 = 1 << 12;
+    /// Modifier bit: MVE instruction executes inside a VPT/VPST block.
     pub const IN_VPT: u64 = 1 << 13;
     /// Subtract the A32 index after shifting it.
-    #[cfg(any(feature = "format", feature = "wip-arm32"))]
     pub const SUBTRACT_INDEX: u64 = 1 << 29;
     /// A32 LDM/STM targeting the User register bank.
-    #[cfg(any(feature = "format", feature = "wip-arm32"))]
     pub const USER_BANK: u64 = 1 << 38;
     /// LDM with SPSR restore, or RFE with CPSR restored from memory.
-    #[cfg(any(feature = "format", feature = "wip-arm32"))]
     pub const EXCEPTION_RETURN: u64 = 1 << 39;
     /// SRS uses the SP of an explicitly encoded mode.
-    #[cfg(any(feature = "format", feature = "wip-arm32"))]
     pub const BANKED_SP: u64 = 1 << 41;
 }
 
 /// AArch64 (A64) with every feature word clear: the base architecture,
 /// including floating point and Advanced SIMD, without optional extensions.
 pub const A64: Profile = Profile::new(Target::Arm, 64);
-#[cfg(feature = "wip-arm32")]
+/// AArch32 A32 instruction set (Armv8-A) with default little-endian options.
 pub const A32: Profile = Profile::new(Target::Arm, 32);
-#[cfg(feature = "wip-arm32")]
+/// AArch32 Thumb (T32 and 16-bit Thumb) instruction set with default options.
 pub const THUMB: Profile = Profile::new(Target::Arm, 16);
-/// Armv8-R AArch32, Arm instruction set. Requires `wip-arm32`.
-#[cfg(feature = "wip-arm32")]
+/// Armv8-R AArch32, Arm instruction set.
 pub const A32_R: Profile = A32.with_extensions_1(R_PROFILE);
-/// Armv8-R AArch32, Thumb instruction set. Requires `wip-arm32`.
-#[cfg(feature = "wip-arm32")]
+/// Armv8-R AArch32, Thumb instruction set.
 pub const THUMB_R: Profile = THUMB.with_extensions_1(R_PROFILE);
 /// Armv8-R single-precision-only FP with D0-D15 and no Advanced SIMD.
-#[cfg(feature = "wip-arm32")]
 pub const R_SP_ONLY: u64 = 1 << 6;
 /// The default profile, [`A64`].
 pub const DEFAULT: Profile = A64;
-#[cfg(feature = "wip-arm32")]
+/// Big-endian instruction word/halfword order for A32 and Thumb.
 pub const BIG_ENDIAN: u64 = 1;
-#[cfg(feature = "wip-arm32")]
+/// Enable Armv8.1-M M-profile Vector Extension (MVE). Implies [`DSP`].
 pub const MVE: u64 = 4;
 /// Profile option bit for FEAT_SVE, the base Scalable Vector Extension forms.
 pub const SVE: u64 = 8;
@@ -240,13 +194,10 @@ pub const FLAGM: u64 = 1 << 43;
 /// Alternate floating-point flag conversions. Also enables FLAGM.
 pub const FLAGM2: u64 = 1 << 44;
 /// Optional Mainline DSP extension for M-profile Thumb. MVE implies DSP.
-#[cfg(feature = "wip-arm32")]
 pub const DSP: u64 = 1 << 45;
 /// M-profile scalar single-precision FP with a D16 register bank.
-#[cfg(feature = "wip-arm32")]
 pub const M_FP: u64 = 1 << 46;
 /// M-profile scalar double-precision FP. Includes M_FP.
-#[cfg(feature = "wip-arm32")]
 pub const M_FP64: u64 = 1 << 47;
 /// A64 FEAT_PAuth, including pointer-authenticated loads and branches.
 pub const PAUTH: u64 = 1 << 62;
@@ -317,7 +268,6 @@ pub const APPLE_M1_LLVM: Profile = A64
     .with_extensions(ext::SB | ext::UAO | ext::PAN | ext::SSBS | ext::DIT);
 const VECTOR_EXT: u64 =
     SVE | SVE2 | F32MM | F64MM | MATRIX_EXT | CRYPTO_EXT | RDM | DOTPROD | BF16 | I8MM | FCMA | FHM;
-#[cfg(feature = "wip-arm32")]
 const NEON_EXT: u64 = CRYPTO | RDM | DOTPROD | I8MM | FCMA | FHM;
 // Register IDs. W0 to W30 are 0 to 30 and X0 to X30 are 32 to 62.
 /// Register ID of the 64-bit stack pointer SP.
@@ -345,7 +295,7 @@ pub const NF: u32 = 8;
 pub const WRITEBACK: u64 = 1 << 8;
 /// Modifier bit: post-index addressing, together with [`WRITEBACK`].
 pub const POST_INDEX: u64 = 1 << 9;
-#[cfg(feature = "wip-arm32")]
+/// Modifier bit: A32/T32 branch or exchange capable of switching instruction set state.
 pub const INTERWORK: u64 = 1 << 10;
 /// Modifier bit: ADRP, which forms the address of a 4 KiB page.
 pub const PAGE: u64 = 1 << 11;
@@ -380,11 +330,13 @@ const PRED: u64 = 1 << 7;
 pub fn condition(i: &Instruction<'_>) -> Option<u8> {
     (i.modifiers & PRED != 0).then_some((i.modifiers & 15) as u8)
 }
-#[cfg(feature = "wip-arm32")]
+/// For an MVE instruction inside a VPT block, returns `Some(true)` for a `T`
+/// (then) slot and `Some(false)` for an `E` (else) slot.
 pub fn vector_then(i: &Instruction<'_>) -> Option<bool> {
     (i.modifiers & IN_VPT != 0).then_some(i.modifiers & (1 << 20) == 0)
 }
-#[cfg(feature = "wip-arm32")]
+/// Incoming Thumb `ITSTATE` (`State.a`) or MVE `VPTSTATE` (`State.b`) recorded
+/// when `i` was decoded, or [`State::default`] outside predicate blocks.
 pub fn predicate_state(i: &Instruction<'_>) -> State {
     let s = (i.modifiers >> 16) & 255;
     if i.modifiers & IN_IT != 0 {
@@ -425,11 +377,6 @@ fn memory(base: u16, displacement: i64, width: u16) -> Memory {
     }
 }
 /// Arm options in `Profile::extensions_1` shared with the runtime facade.
-/// A64 defines none.
-#[cfg(not(feature = "wip-arm32"))]
-pub const EXTENSIONS_1: u64 = 0;
-/// Arm options in Profile::extensions_1 shared with the runtime facade.
-#[cfg(feature = "wip-arm32")]
 pub const EXTENSIONS_1: u64 = mve::FLOAT
     | mve::MAIN
     | status::SECURITY
@@ -439,7 +386,6 @@ pub const EXTENSIONS_1: u64 = mve::FLOAT
     | R_PROFILE
     | R_SP_ONLY;
 
-#[cfg(feature = "wip-arm32")]
 fn invalid_legacy_profile(p: Profile) -> bool {
     p.extensions_1 & !EXTENSIONS_1 != 0
         || p.extensions_1 & R_PROFILE != 0
@@ -488,7 +434,7 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || match p.mode {
             64 => {
                 p.extensions_1 != 0
-                    || p.options & !opt::MASK != 0
+                    || p.options & !opt::A64_MASK != 0
                     || p.options & NO_FP != 0 && p.options & (FP16 | JSCVT | FRINTTS | FPRCVT) != 0
                     || p.options & NO_FP != 0 && p.extensions & ext::LSFE != 0
                     || p.extensions & ext::HALF_SIMD != 0 && p.options & (NO_FP | NO_ASIMD) != 0
@@ -499,7 +445,6 @@ pub fn check_profile(p: Profile) -> Result<()> {
                     || p.options & (SME_B16B16 | SME_F16F16) != 0 && p.options & SME2 == 0
                     || p.options & (SVE_B16B16 | SVE_BFSCALE) != 0 && p.options & (SVE2 | SME2) == 0
             }
-            #[cfg(feature = "wip-arm32")]
             16 | 32 => invalid_legacy_profile(p),
             _ => true,
         }
@@ -514,11 +459,10 @@ fn validate(p: Profile, ip: u64) -> Result<()> {
 }
 #[inline]
 fn check_ip(p: &Profile, ip: u64) -> Result<()> {
-    let thumb = cfg!(feature = "wip-arm32") && p.mode == 16;
-    if ip & if thumb { 1 } else { 3 } != 0 {
+    if ip & if p.mode == 16 { 1 } else { 3 } != 0 {
         return Err(Error::Alignment);
     }
-    if cfg!(feature = "wip-arm32") && p.mode != 64 && ip > u32::MAX as u64 {
+    if p.mode != 64 && ip > u32::MAX as u64 {
         return Err(Error::Range);
     }
     Ok(())
@@ -564,7 +508,6 @@ pub fn decode(
     check_profile(p)?;
     let (source, w) = word(&p, bytes, ip, state, final_input)?;
     let mut i = Instruction::new(p, ip, source, 0, "");
-    #[cfg(feature = "wip-arm32")]
     if p.mode != 64 {
         let next = legacy(&mut i, w, state)?;
         return Ok((i, next));
@@ -572,7 +515,6 @@ pub fn decode(
     a64::decode(&mut i, w)?;
     Ok((i, state))
 }
-#[cfg(feature = "wip-arm32")]
 fn legacy(i: &mut Instruction<'_>, w: u32, state: State) -> Result<State> {
     if i.profile.mode == 32 {
         arm32::arm(i, w)?;
@@ -581,12 +523,6 @@ fn legacy(i: &mut Instruction<'_>, w: u32, state: State) -> Result<State> {
         arm32::thumb(i, w, state)
     }
 }
-// A64 borrows exactly one word. Carry its width in the type so retained
-// instructions need only one pointer to the input.
-#[cfg(not(feature = "wip-arm32"))]
-type EncodedWord = [u8; 4];
-#[cfg(feature = "wip-arm32")]
-type EncodedWord = [u8];
 
 #[inline]
 fn word<'a>(
@@ -595,50 +531,46 @@ fn word<'a>(
     ip: u64,
     state: State,
     final_input: bool,
-) -> Result<(&'a EncodedWord, u32)> {
+) -> Result<(&'a [u8], u32)> {
     check_ip(p, ip)?;
-    if (!cfg!(feature = "wip-arm32") || p.mode != 16) && state != State::default() {
+    if p.mode != 16 && state != State::default() {
         return Err(Error::Context);
     }
-    #[cfg(not(feature = "wip-arm32"))]
-    {
+    if p.mode == 64 {
         require(bytes, 4, final_input)?;
-        let b = bytes.first_chunk().expect("checked four-byte input");
-        Ok((b, u32::from_le_bytes(*b)))
+        let b = bytes.first_chunk::<4>().expect("checked four-byte input");
+        return Ok((&b[..], u32::from_le_bytes(*b)));
     }
-    #[cfg(feature = "wip-arm32")]
-    {
-        let big = p.options & BIG_ENDIAN != 0;
-        let half = |a, b| {
-            if big {
-                u16::from_be_bytes([a, b]) as u32
-            } else {
-                u16::from_le_bytes([a, b]) as u32
-            }
-        };
-        let (w, n) = if p.mode == 16 {
-            require(bytes, 2, final_input)?;
-            let hi = half(bytes[0], bytes[1]);
-            if hi >= 0xe800 {
-                require(bytes, 4, final_input)?;
-                ((hi << 16) | half(bytes[2], bytes[3]), 4)
-            } else {
-                (hi, 2)
-            }
+    let big = p.options & BIG_ENDIAN != 0;
+    let half = |a, b| {
+        if big {
+            u16::from_be_bytes([a, b]) as u32
         } else {
+            u16::from_le_bytes([a, b]) as u32
+        }
+    };
+    let (w, n) = if p.mode == 16 {
+        require(bytes, 2, final_input)?;
+        let hi = half(bytes[0], bytes[1]);
+        if hi >= 0xe800 {
             require(bytes, 4, final_input)?;
-            let b = [bytes[0], bytes[1], bytes[2], bytes[3]];
-            (
-                if big {
-                    u32::from_be_bytes(b)
-                } else {
-                    u32::from_le_bytes(b)
-                },
-                4,
-            )
-        };
-        Ok((&bytes[..n], w))
-    }
+            ((hi << 16) | half(bytes[2], bytes[3]), 4)
+        } else {
+            (hi, 2)
+        }
+    } else {
+        require(bytes, 4, final_input)?;
+        let b = [bytes[0], bytes[1], bytes[2], bytes[3]];
+        (
+            if big {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            },
+            4,
+        )
+    };
+    Ok((&bytes[..n], w))
 }
 #[cfg(feature = "encode")]
 fn r(o: Operand<'_>) -> Result<u32> {
@@ -677,30 +609,53 @@ fn offset(d: i64, shift: u32, bits: u32) -> Result<u32> {
     }
     Ok((d as u32) & ((1 << bits) - 1))
 }
-/// A64 MOPS sequences may only move as a unit.
+/// Check whether an Arm instruction may move to a different address on its own.
+/// A64 MOPS sequences, Thumb IT/VPT blocks and fixed-PC forms may only move as a unit.
 pub fn check_move(i: &Instruction<'_>) -> Result<()> {
     if mops::Form::of(i).is_some() {
         return Err(Error::Context);
     }
-    #[cfg(not(feature = "wip-arm32"))]
-    if i.profile.mode != 64 {
-        return Err(Error::Profile);
+    if i.profile.mode == 64 {
+        return Ok(());
     }
-    #[cfg(feature = "wip-arm32")]
+    transfer::check_position(i)?;
+    if vfp::fixed_pc(i) || prefetch::fixed_pc(i) {
+        return Err(Error::Context);
+    }
+    if i.profile.mode == 16
+        && (i.code == 0xbf01 || mve::starts_group(i) || i.modifiers & (IN_IT | IN_VPT) != 0)
     {
-        transfer::check_position(i)?;
-        if vfp::fixed_pc(i) || prefetch::fixed_pc(i) {
-            return Err(Error::Context);
-        }
-        if i.profile.mode == 16
-            && (i.code == 0xbf01 || mve::starts_group(i) || i.modifiers & (IN_IT | IN_VPT) != 0)
-        {
-            return Err(Error::Context);
-        }
+        return Err(Error::Context);
     }
     Ok(())
 }
-/// Encode `i` at address `ip` into `out` and return the length, four bytes.
+pub(crate) fn pack_word(p: Profile, w: u32, len: usize) -> ([u8; 4], usize) {
+    let big = p.options & BIG_ENDIAN != 0;
+    let raw = if len == 2 && big {
+        w << 16
+    } else if len == 4 && p.mode == 16 && !big {
+        w.rotate_left(16)
+    } else {
+        w
+    };
+    let b = if big {
+        raw.to_be_bytes()
+    } else {
+        raw.to_le_bytes()
+    };
+    (b, len)
+}
+#[cfg(feature = "encode")]
+pub(crate) fn encode_bytes(i: &Instruction<'_>, ip: u64) -> Result<([u8; 4], usize, State)> {
+    let (w, len) = match i.profile.mode {
+        64 => (a64::encode(i, ip)?, 4),
+        32 => (arm32::encode_arm(i, ip)?, 4),
+        _ => arm32::encode_thumb(i, ip)?,
+    };
+    let (b, len) = pack_word(i.profile, w, len);
+    Ok((b, len, predicate_state(i)))
+}
+/// Encode `i` at address `ip` into `out` and return the encoded length in bytes.
 ///
 /// The word is built from the edited fields and decoded again to check that
 /// it reproduces the form ID, modifiers and operands.
@@ -709,9 +664,9 @@ pub fn check_move(i: &Instruction<'_>) -> Result<()> {
 ///
 /// Returns the profile and alignment errors of [`decode`] for the profile and
 /// `ip`, [`Error::Context`] when `ip` differs from `i.ip` for an instruction
-/// that cannot move (such as a MOPS stage), [`Error::Operand`] when the word
-/// does not reproduce the instruction, [`Error::Profile`] for an unavailable
-/// SIMD form, and [`Error::Capacity`] when `out` holds fewer than four bytes.
+/// that cannot move (such as a MOPS stage or IT/VPT slot), [`Error::Operand`]
+/// when the word does not reproduce the instruction, [`Error::Profile`] for an
+/// unavailable SIMD form, and [`Error::Capacity`] when `out` is too small.
 /// Field encoders can also return [`Error::Range`] or [`Error::Alignment`].
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
@@ -719,30 +674,7 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if ip != i.ip {
         check_move(i)?
     }
-    #[cfg(not(feature = "wip-arm32"))]
-    let (b, len, state) = (a64::encode(i, ip)?.to_le_bytes(), 4, State::default());
-    #[cfg(feature = "wip-arm32")]
-    let (b, len, state) = {
-        let (w, len) = match i.profile.mode {
-            64 => (a64::encode(i, ip)?, 4),
-            32 => (arm32::encode_arm(i, ip)?, 4),
-            _ => arm32::encode_thumb(i, ip)?,
-        };
-        let big = i.profile.options & BIG_ENDIAN != 0;
-        let raw = if len == 2 && big {
-            w << 16
-        } else if len == 4 && i.profile.mode == 16 && !big {
-            w.rotate_left(16)
-        } else {
-            w
-        };
-        let b = if big {
-            raw.to_be_bytes()
-        } else {
-            raw.to_le_bytes()
-        };
-        (b, len, predicate_state(i))
-    };
+    let (b, len, state) = encode_bytes(i, ip)?;
     // Validate edited register classes, reserved bits and every operand before committing.
     let (check, _) = decode(i.profile, &b[..len], ip, state, true)?;
     if check.code != i.code || check.modifiers != i.modifiers || check.operands != i.operands {
@@ -756,36 +688,29 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     varcha_core::emit(out, &b[..len])
 }
 
-/// Encode an owned A64 record at `ip` under `profile`, without asking the
+/// Encode an owned Arm record at `ip` under `profile`, without asking the
 /// caller to expand it first. Checks the profile, address and PC-relative
 /// reach just like [`encode`].
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
     validate(profile, ip)?;
-    if profile.mode != 64 {
+    if profile.mode != inst.mode() {
         return Err(Error::Profile);
     }
-    let bytes = inst.word().to_le_bytes();
-    encode(&inst.to_instruction(profile, &bytes), ip, out)
+    let (bytes, len) = pack_word(profile, inst.word(), inst.len());
+    encode(&inst.to_instruction(profile, &bytes[..len]), ip, out)
 }
 
-/// Encode a complete A64 MOPS group. Reject missing, extra or reordered slots.
+/// Encode a complete A64 MOPS or Thumb IT/VPT group. Reject missing, extra or reordered slots.
 #[cfg(feature = "encode")]
 pub fn encode_group(group: &[Instruction<'_>], ip: u64, out: &mut [u8]) -> Result<usize> {
     let first = group.first().ok_or(Error::Context)?;
     if first.profile.mode == 64 {
         return mops::encode_group(group, ip, out);
     }
-    #[cfg(feature = "wip-arm32")]
-    {
-        encode_thumb_group(group, ip, out)
-    }
-    #[cfg(not(feature = "wip-arm32"))]
-    {
-        Err(Error::Profile)
-    }
+    encode_thumb_group(group, ip, out)
 }
-#[cfg(all(feature = "encode", feature = "wip-arm32"))]
+#[cfg(feature = "encode")]
 fn encode_thumb_group(group: &[Instruction<'_>], ip: u64, out: &mut [u8]) -> Result<usize> {
     let first = &group[0];
     if first.profile.mode != 16
@@ -834,20 +759,34 @@ fn encode_thumb_group(group: &[Instruction<'_>], ip: u64, out: &mut [u8]) -> Res
     }
     varcha_core::emit(out, &buffer[..used])
 }
-/// Validate an A64 instruction's current form and operands and return an
+/// Validate an Arm instruction's current form and operands and return an
 /// independent, editable value. Discard its original bytes and recompute
 /// derived metadata. Retain the original for byte-exact replay.
 #[cfg(feature = "asm")]
 pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     validate(i.profile, i.ip)?;
-    if i.profile.mode != 64 || !i.available {
+    if !i.available {
         return Err(Error::Profile);
     }
     let mut template = *i;
     template.bytes = &[];
-    let word = a64::encode(&template, i.ip)?;
+    let (word, len) = match i.profile.mode {
+        64 => (a64::encode(&template, i.ip)?, 4),
+        32 => (arm32::encode_arm(&template, i.ip)?, 4),
+        16 => arm32::encode_thumb(&template, i.ip)?,
+        _ => return Err(Error::Profile),
+    };
+    let state = if i.profile.mode == 16 {
+        predicate_state(i)
+    } else {
+        State::default()
+    };
     let mut checked = Instruction::new(i.profile, i.ip, &[], 0, "");
-    a64::decode(&mut checked, word)?;
+    if i.profile.mode == 64 {
+        a64::decode(&mut checked, word)?;
+    } else {
+        legacy(&mut checked, word, state)?;
+    }
     if checked.code != i.code || checked.modifiers != i.modifiers || checked.operands != i.operands
     {
         return Err(Error::Operand);
@@ -855,7 +794,7 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     if !checked.available {
         return Err(Error::Profile);
     }
-    checked.advance = 4;
+    checked.advance = len as u64;
     Ok(checked)
 }
 
@@ -864,7 +803,7 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Profile`] for a mode other than 64, and the errors of
+/// Returns [`Error::Profile`] for an invalid profile, and the errors of
 /// [`encode`], such as [`Error::Range`] for a target out of reach or
 /// [`Error::Alignment`] for a misaligned target.
 #[cfg(feature = "asm")]
@@ -872,13 +811,9 @@ pub fn branch(p: Profile, ip: u64, target: u64, link: bool) -> Result<Instructio
     let c = match (p.mode, link) {
         (64, false) => 0x14000000,
         (64, true) => 0x94000000,
-        #[cfg(feature = "wip-arm32")]
         (32, false) => 0x0a000000,
-        #[cfg(feature = "wip-arm32")]
         (32, true) => 0x0b000000,
-        #[cfg(feature = "wip-arm32")]
         (16, false) => 0xf0009000,
-        #[cfg(feature = "wip-arm32")]
         (16, true) => 0xf000d000,
         _ => return Err(Error::Profile),
     };

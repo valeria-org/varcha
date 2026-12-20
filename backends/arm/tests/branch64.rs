@@ -1,5 +1,4 @@
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     branch64::{self, Form},

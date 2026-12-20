@@ -1,6 +1,5 @@
 //! A64 pointer authentication. These are static instruction words.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     pauth::{self, Form, info},

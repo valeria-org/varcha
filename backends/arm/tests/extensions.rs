@@ -1,7 +1,5 @@
 //! LLVM MC 21.1.0 examples and architectural access/operand checks.
 #![cfg(all(feature = "asm", feature = "format"))]
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
 
 use varcha_arm::*;
 use varcha_core::{Error, Flow, Instruction, Operand::*, Profile, State, Syntax};
@@ -73,7 +71,6 @@ fn aes_sha_polynomial_and_crc() {
         0x9ac24c20,
         "crc32x w0, w1, x2",
     );
-    #[cfg(feature = "wip-arm32")]
     {
         let p = A32.with_options(CRYPTO | CRC32);
         let thumb = THUMB.with_options(CRYPTO | CRC32);
@@ -268,20 +265,13 @@ fn registers_system_operations_and_control() {
 
 #[test]
 fn barriers_and_thumb_it_state() {
-    let cases = [
-        (A64, 0xd5033bbf),
-        #[cfg(feature = "wip-arm32")]
-        (A32, 0xf57ff05b),
-        #[cfg(feature = "wip-arm32")]
-        (THUMB, 0xf3bf8f5b),
-    ];
+    let cases = [(A64, 0xd5033bbf), (A32, 0xf57ff05b), (THUMB, 0xf3bf8f5b)];
     for (p, w) in cases {
         let expected = verify(p, w, "dmb ish");
         let i = system::barrier(p, 0, system::Barrier::DataMemory, 11).unwrap();
         assert_eq!((i.operands, i.code), (expected.operands, expected.code));
         assert!(system::barrier(p, 0, system::Barrier::DataMemory, 16).is_err());
     }
-    #[cfg(feature = "wip-arm32")]
     for (it, last, line) in [
         (8, 0x5f, "dmbeq sy"),
         (0x18, 0x2f, "clrexne"),

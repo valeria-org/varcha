@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A32/T32 NEON structure load/store form key.
 pub struct Op {
     key: u32,
     meta: Info,
@@ -22,6 +23,7 @@ impl Op {
         }
         Self::from_code(i.code)
     }
+    /// Return the canonical form ID for `p`.
     pub const fn code(self, p: Profile) -> u32 {
         let prefix = if p.mode == 16 {
             0xf900_0000

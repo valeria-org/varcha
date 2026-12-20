@@ -4,60 +4,115 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
+/// VFP scalar floating-point operation selector.
 pub enum Scalar {
+    /// VFP `Mla` scalar operation.
     Mla = 0xee000000,
+    /// VFP `Mls` scalar operation.
     Mls = 0xee000040,
+    /// VFP `Nmls` scalar operation.
     Nmls = 0xee100000,
+    /// VFP `Nmla` scalar operation.
     Nmla = 0xee100040,
+    /// VFP `Mul` scalar operation.
     Mul = 0xee200000,
+    /// VFP `Nmul` scalar operation.
     Nmul = 0xee200040,
+    /// VFP `Add` scalar operation.
     Add = 0xee300000,
+    /// VFP `Sub` scalar operation.
     Sub = 0xee300040,
+    /// VFP `Div` scalar operation.
     Div = 0xee800000,
+    /// VFP `Fnms` scalar operation.
     Fnms = 0xee900000,
+    /// VFP `Fnma` scalar operation.
     Fnma = 0xee900040,
+    /// VFP `Fma` scalar operation.
     Fma = 0xeea00000,
+    /// VFP `Fms` scalar operation.
     Fms = 0xeea00040,
+    /// VFP `SelectEq` scalar operation.
     SelectEq = 0xfe000000,
+    /// VFP `SelectVs` scalar operation.
     SelectVs = 0xfe100000,
+    /// VFP `SelectGe` scalar operation.
     SelectGe = 0xfe200000,
+    /// VFP `SelectGt` scalar operation.
     SelectGt = 0xfe300000,
+    /// VFP `MaxNum` scalar operation.
     MaxNum = 0xfe800000,
+    /// VFP `MinNum` scalar operation.
     MinNum = 0xfe800040,
+    /// VFP `Move` scalar operation.
     Move = 0xeeb00040,
+    /// VFP `Absolute` scalar operation.
     Absolute = 0xeeb000c0,
+    /// VFP `Negate` scalar operation.
     Negate = 0xeeb10040,
+    /// VFP `Sqrt` scalar operation.
     Sqrt = 0xeeb100c0,
+    /// VFP `Compare` scalar operation.
     Compare = 0xeeb40040,
+    /// VFP `CompareException` scalar operation.
     CompareException = 0xeeb400c0,
+    /// VFP `CompareZero` scalar operation.
     CompareZero = 0xeeb50040,
+    /// VFP `CompareZeroException` scalar operation.
     CompareZeroException = 0xeeb500c0,
+    /// VFP `RoundCurrent` scalar operation.
     RoundCurrent = 0xeeb60040,
+    /// VFP `RoundZero` scalar operation.
     RoundZero = 0xeeb600c0,
+    /// VFP `RoundExact` scalar operation.
     RoundExact = 0xeeb70040,
+    /// VFP `RoundAway` scalar operation.
     RoundAway = 0xfeb80040,
+    /// VFP `RoundEven` scalar operation.
     RoundEven = 0xfeb90040,
+    /// VFP `RoundPlus` scalar operation.
     RoundPlus = 0xfeba0040,
+    /// VFP `RoundMinus` scalar operation.
     RoundMinus = 0xfebb0040,
+    /// VFP `FromUnsigned` scalar operation.
     FromUnsigned = 0xeeb80040,
+    /// VFP `FromSigned` scalar operation.
     FromSigned = 0xeeb800c0,
+    /// VFP `ToUnsignedCurrent` scalar operation.
     ToUnsignedCurrent = 0xeebc0040,
+    /// VFP `ToSignedCurrent` scalar operation.
     ToSignedCurrent = 0xeebd0040,
+    /// VFP `ToUnsignedZero` scalar operation.
     ToUnsignedZero = 0xeebc00c0,
+    /// VFP `ToSignedZero` scalar operation.
     ToSignedZero = 0xeebd00c0,
+    /// VFP `ToUnsignedAway` scalar operation.
     ToUnsignedAway = 0xfebc0040,
+    /// VFP `ToSignedAway` scalar operation.
     ToSignedAway = 0xfebc00c0,
+    /// VFP `ToUnsignedEven` scalar operation.
     ToUnsignedEven = 0xfebd0040,
+    /// VFP `ToSignedEven` scalar operation.
     ToSignedEven = 0xfebd00c0,
+    /// VFP `ToUnsignedPlus` scalar operation.
     ToUnsignedPlus = 0xfebe0040,
+    /// VFP `ToSignedPlus` scalar operation.
     ToSignedPlus = 0xfebe00c0,
+    /// VFP `ToUnsignedMinus` scalar operation.
     ToUnsignedMinus = 0xfebf0040,
+    /// VFP `ToSignedMinus` scalar operation.
     ToSignedMinus = 0xfebf00c0,
+    /// VFP `FromHalfBottom` scalar operation.
     FromHalfBottom = 0xeeb20040,
+    /// VFP `FromHalfTop` scalar operation.
     FromHalfTop = 0xeeb200c0,
+    /// VFP `ToHalfBottom` scalar operation.
     ToHalfBottom = 0xeeb30040,
+    /// VFP `ToHalfTop` scalar operation.
     ToHalfTop = 0xeeb300c0,
+    /// VFP `ChangePrecision` scalar operation.
     ChangePrecision = 0xeeb700c0,
+    /// VFP `Immediate` scalar operation.
     Immediate = 0xeeb00000,
 }
 
@@ -95,10 +150,15 @@ impl Precision {
     }
 }
 impl Op {
+    /// VFP `MOVE_HIGH` scalar operation.
     pub const MOVE_HIGH: Self = Self(0xfeb00a40);
+    /// VFP `INSERT_HIGH` scalar operation.
     pub const INSERT_HIGH: Self = Self(0xfeb00ac0);
+    /// VFP `BFLOAT_BOTTOM` scalar operation.
     pub const BFLOAT_BOTTOM: Self = Self(0xeeb30940);
+    /// VFP `BFLOAT_TOP` scalar operation.
     pub const BFLOAT_TOP: Self = Self(0xeeb309c0);
+    /// VFP `JAVASCRIPT` scalar operation.
     pub const JAVASCRIPT: Self = Self(0xeeb90bc0);
 }
 

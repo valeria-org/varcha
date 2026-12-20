@@ -14,24 +14,43 @@ pub const SBZ: u64 = 1 << 47;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Op {
+    /// `Wls` low-overhead loop or branch-future form.
     Wls = 0xf040_c001,
+    /// `Dls` low-overhead loop or branch-future form.
     Dls = 0xf040_e001,
+    /// `Le` low-overhead loop or branch-future form.
     Le = 0xf00f_c001,
+    /// `LeForever` low-overhead loop or branch-future form.
     LeForever = 0xf02f_c001,
+    /// `Wlstp8` low-overhead loop or branch-future form.
     Wlstp8 = 0xf000_c001,
+    /// `Wlstp16` low-overhead loop or branch-future form.
     Wlstp16 = 0xf010_c001,
+    /// `Wlstp32` low-overhead loop or branch-future form.
     Wlstp32 = 0xf020_c001,
+    /// `Wlstp64` low-overhead loop or branch-future form.
     Wlstp64 = 0xf030_c001,
+    /// `Dlstp8` low-overhead loop or branch-future form.
     Dlstp8 = 0xf000_e001,
+    /// `Dlstp16` low-overhead loop or branch-future form.
     Dlstp16 = 0xf010_e001,
+    /// `Dlstp32` low-overhead loop or branch-future form.
     Dlstp32 = 0xf020_e001,
+    /// `Dlstp64` low-overhead loop or branch-future form.
     Dlstp64 = 0xf030_e001,
+    /// `Letp` low-overhead loop or branch-future form.
     Letp = 0xf01f_c001,
+    /// `Lctp` low-overhead loop or branch-future form.
     Lctp = 0xf00f_e001,
+    /// `Bf` low-overhead loop or branch-future form.
     Bf = 0xf0c0_e001,
+    /// `Bfx` low-overhead loop or branch-future form.
     Bfx = 0xf0e0_e001,
+    /// `Bfl` low-overhead loop or branch-future form.
     Bfl = 0xf080_c001,
+    /// `Bflx` low-overhead loop or branch-future form.
     Bflx = 0xf0f0_e001,
+    /// `Bfcsel` low-overhead loop or branch-future form.
     Bfcsel = 0xf080_e001,
 }
 use Op::*;
@@ -43,6 +62,7 @@ const LO: u32 = 0x0ffe;
 const SIZE: u32 = 3 << 20;
 const RN: u32 = 15 << 16;
 
+/// Return all 19 Armv8.1-M low-overhead loop and branch-future forms.
 pub const fn forms() -> [Op; 19] {
     [
         Wls, Dls, Le, LeForever, Wlstp8, Wlstp16, Wlstp32, Wlstp64, Dlstp8, Dlstp16, Dlstp32,
@@ -84,12 +104,15 @@ pub(super) fn identify(w: u32) -> Option<Op> {
 }
 
 impl Op {
+    /// Resolve a canonical form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         identify(code).filter(|op| op.code() == code)
     }
+    /// Return the canonical form ID.
     pub const fn code(self) -> u32 {
         self as u32
     }
+    /// Recover the loop or branch-future form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm
             || i.profile.mode != 16
@@ -99,6 +122,7 @@ impl Op {
         }
         Self::from_code(i.code)
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Wls => "wls",
@@ -131,9 +155,11 @@ impl Op {
             _ => 0,
         }
     }
+    /// Whether this form requires [`MVE`].
     pub const fn needs_mve(self) -> bool {
         self.element_bits() != 0 || matches!(self, Letp | Lctp)
     }
+    /// Whether Thumb IT predication is permitted.
     pub const fn predicable(self) -> bool {
         matches!(self, Bf | Bfx | Bfl | Bflx | Lctp)
     }
@@ -210,7 +236,8 @@ impl Op {
                     0,
                 );
                 // bcond chooses a cache entry. It does not predicate BFCSEL itself.
-                i.effects.read |= [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize];
+                i.effects.read |=
+                    [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize];
             }
             _ if self.while_loop() => {
                 set(
@@ -350,30 +377,43 @@ impl Op {
 #[repr(u8)]
 pub enum Cache {
     #[default]
+    /// No loop or branch cache interaction.
     None,
+    /// Counted low-overhead loop cache entry.
     Counted,
+    /// Unbounded low-overhead loop cache entry.
     Forever,
     /// Invalidate a loop entry only, preserving a pending Branch Future.
     ClearLoop,
+    /// Branch-future cache entry.
     Future,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// Metadata extracted from a low-overhead loop or branch-future instruction.
 pub struct Info {
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
     /// Potential writes at this instruction, excluding deferred links.
     pub gpr_written: u16,
+    /// Bitmask of general-purpose registers conditionally written.
     pub conditional_gpr_write: u16,
+    /// Loop/branch cache entry kind affected.
     pub cache: Cache,
+    /// Whether the loop/branch cache state is read.
     pub cache_read: bool,
+    /// Whether `LTPSIZE` is read.
     pub ltpsize_read: bool,
+    /// Element-size value written to `LTPSIZE`, if any.
     pub ltpsize_write: Option<u8>,
+    /// Whether `LTPSIZE` is conditionally updated.
     pub conditional_ltpsize_write: bool,
     /// A later branch can set LR to the fallback point plus this byte count
     /// and the Thumb bit. Zero means no deferred link.
     pub link_bytes: u8,
     /// Request BTI on a future exchange when supported and enabled.
     pub set_bti: bool,
+    /// Whether the encoding has constrained register operands.
     pub constrained: bool,
 }
 

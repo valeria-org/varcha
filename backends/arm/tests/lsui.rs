@@ -1,6 +1,5 @@
 //! LSUI operand, qualification and ordering checks independent of formatting.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use varcha_arm::{
     lsui::{Form, Operation::*, Order::*, PairAddress::*, Size::*, forms, info},

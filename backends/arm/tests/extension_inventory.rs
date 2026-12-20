@@ -1,7 +1,6 @@
 //! Independent assembly checks for crypto, CRC and A64 system registers.
 #![cfg(all(feature = "encode", feature = "format"))]
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -133,7 +132,6 @@ fn samples(p: Profile) -> Vec<([u8; 4], String)> {
 #[test]
 fn profiles_and_register_fields() {
     samples(A64);
-    #[cfg(feature = "wip-arm32")]
     for p in [A32, THUMB] {
         samples(p);
         samples(p.with_options(BIG_ENDIAN));
@@ -145,9 +143,7 @@ fn profiles_and_register_fields() {
 fn llvm_crypto() {
     let cases = [
         (A64, "aarch64", "-mattr=+crypto,+sha3,+sm4,+crc"),
-        #[cfg(feature = "wip-arm32")]
         (A32, "armv8a", "-mattr=+crypto,+crc,+db"),
-        #[cfg(feature = "wip-arm32")]
         (THUMB, "thumbv8a", "-mattr=+crypto,+crc,+db"),
     ];
     for (p, triple, attr) in cases {

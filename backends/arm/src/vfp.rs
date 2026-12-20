@@ -31,15 +31,21 @@ pub const FPSCR_EXCEPTIONS: u32 = 1 << 14;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+/// VFP scalar floating-point precision.
 pub enum Precision {
+    /// IEEE-754 half precision (16-bit).
     F16 = 1,
+    /// IEEE-754 single precision (32-bit).
     F32 = 2,
+    /// IEEE-754 double precision (64-bit).
     F64 = 3,
 }
 impl Precision {
+    /// Construct the Varcha register ID for index `n`.
     pub fn reg(self, n: u8) -> Result<u16> {
         self.view().reg(n)
     }
+    /// Width in bits (16, 32 or 64).
     pub const fn bits(self) -> u16 {
         8 << self as u8
     }
@@ -96,6 +102,7 @@ impl Op {
         let op = describe(c)?.op;
         (op.0 == c).then_some(op)
     }
+    /// Return the canonical form ID for `p`'s execution state.
     pub const fn code(self, p: Profile) -> u32 {
         if p.mode == 32 && self.0 >> 28 == 14 {
             self.0 & 0x0fff_ffff
@@ -110,7 +117,7 @@ impl Op {
     /// Additional A-profile requirement (FP16, BF16 or JSCVT), or zero
     /// for a base form. The bank-disable switches and M-profile limits
     /// are evaluated separately for the selected operands.
-    pub fn feature(self) -> u64 {
+    pub fn options(self) -> u64 {
         describe(self.0).map_or(0, |f| f.feature)
     }
 }

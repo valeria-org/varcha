@@ -5,10 +5,79 @@ use super::*;
 use a64::base::{self, Head, Kind};
 use varcha_core::Summary;
 
-/// A reusable AArch64 reader.
+/// A reusable Arm reader for A64, A32, T32 and 16-bit Thumb.
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
     profile: Profile,
+}
+
+/// Encoded word view plus compact metadata. Both variants fit in 16 bytes so
+/// [`CompactInstruction`] stays within 40 bytes in safe Rust.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Span<'a> {
+    Two {
+        bytes: &'a [u8; 2],
+        code: u32,
+        // ITSTATE fits eight bits and VPTSTATE fits five. Bit 15 marks unavailability.
+        context: u16,
+        flow: Flow,
+    },
+    Four {
+        bytes: &'a [u8; 4],
+        code: u32,
+        context: u16,
+        // Low 3 bits hold Flow (0..=7); upper 5 bits hold Kind (0..=23).
+        meta: u8,
+    },
+}
+
+#[inline]
+const fn pack_meta(flow: Flow, kind: Kind) -> u8 {
+    (flow as u8) | ((kind as u8) << 3)
+}
+
+#[inline]
+const fn unpack_flow(meta: u8) -> Flow {
+    match meta & 7 {
+        0 => Flow::Next,
+        1 => Flow::Branch,
+        2 => Flow::Conditional,
+        3 => Flow::Call,
+        4 => Flow::Return,
+        5 => Flow::Indirect,
+        6 => Flow::Trap,
+        _ => Flow::Stop,
+    }
+}
+
+#[inline]
+const fn unpack_kind(meta: u8) -> Kind {
+    match meta >> 3 {
+        0 => Kind::Branch,
+        1 => Kind::Cond,
+        2 => Kind::Compare,
+        3 => Kind::Test,
+        4 => Kind::Indirect,
+        5 => Kind::Address,
+        6 => Kind::Add,
+        7 => Kind::Shift,
+        8 => Kind::Mask,
+        9 => Kind::Bitfield,
+        10 => Kind::Extract,
+        11 => Kind::Move,
+        12 => Kind::Triple,
+        13 => Kind::Select,
+        14 => Kind::FlagCompare,
+        15 => Kind::Multiply,
+        16 => Kind::Transfer,
+        17 => Kind::FpTransfer,
+        18 => Kind::Integer,
+        19 => Kind::FpScalar,
+        20 => Kind::Simd,
+        21 => Kind::Extended,
+        22 => Kind::Scalable,
+        _ => Kind::Matrix,
+    }
 }
 
 /// An immutable view borrowing one instruction and its decoder. The source
@@ -16,15 +85,9 @@ pub struct CompactDecoder {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompactInstruction<'a> {
     profile: &'a Profile,
-    bytes: &'a EncodedWord,
     ip: u64,
     modifiers: u64,
-    code: u32,
-    // ITSTATE fits eight bits and VPTSTATE fits five. Store both without
-    // deriving them from instruction modifiers. Bit 15 marks unavailability.
-    context: u16,
-    flow: Flow,
-    kind: Kind,
+    span: Span<'a>,
 }
 
 const UNAVAILABLE: u16 = 1 << 15;
@@ -50,22 +113,24 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (source, h, next) = self.recognize(bytes, ip, state, final_input)?;
-        debug_assert!(state.a <= 255 && state.b <= 31);
-        let context =
-            state.a as u16 | (state.b as u16) << 8 | if h.available() { 0 } else { UNAVAILABLE };
+        if self.profile.mode != 64 {
+            return self.read_legacy(bytes, ip, state, final_input);
+        }
+        let (source, h) = self.recognize(bytes, ip, state, final_input)?;
+        let context = if h.available() { 0 } else { UNAVAILABLE };
         Ok((
             CompactInstruction {
                 profile: &self.profile,
-                bytes: source,
                 ip,
                 modifiers: h.modifiers,
-                code: h.code(),
-                context,
-                flow: h.flow(),
-                kind: h.kind(),
+                span: Span::Four {
+                    bytes: source,
+                    code: h.code(),
+                    context,
+                    meta: pack_meta(h.flow(), h.kind()),
+                },
             },
-            next,
+            state,
         ))
     }
 
@@ -79,7 +144,10 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (source, h, next) = self.recognize(bytes, ip, state, final_input)?;
+        if self.profile.mode != 64 {
+            return self.scan_legacy(bytes, ip, state, position, final_input);
+        }
+        let (source, h) = self.recognize(bytes, ip, state, final_input)?;
         let len = source.len();
         Ok((
             Summary {
@@ -91,7 +159,7 @@ impl CompactDecoder {
                 flow: h.flow(),
                 available: h.available(),
             },
-            next,
+            state,
         ))
     }
 
@@ -102,13 +170,17 @@ impl CompactDecoder {
         ip: u64,
         state: State,
         final_input: bool,
-    ) -> Result<(&'a EncodedWord, Head, State)> {
-        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
-        #[cfg(feature = "wip-arm32")]
-        if self.profile.mode != 64 {
-            let (head, next) = self.legacy(source, w, ip, state)?;
-            return Ok((source, head, next));
+    ) -> Result<(&'a [u8; 4], Head)> {
+        if ip & 3 != 0 {
+            return Err(Error::Alignment);
         }
+        if state != State::default() {
+            return Err(Error::Context);
+        }
+        require(bytes, 4, final_input)?;
+        // A64 forbids BIG_ENDIAN in check_profile, so the word is always LE.
+        let source = bytes.first_chunk::<4>().expect("checked four-byte input");
+        let w = u32::from_le_bytes(*source);
         // SVE (bits 28:25 == 0010) and primary SME (bit 31 == 1, bits 28:25
         // == 0000) both have `w & 0x1a00_0000 == 0` and have no common layout.
         // One test picks the function with one call site and no branch here.
@@ -122,7 +194,7 @@ impl CompactDecoder {
             None => self.extended(source, w, ip)?,
         };
         // A64 requires and keeps the empty state.
-        Ok((source, head, state))
+        Ok((source, head))
     }
 
     #[inline(never)]
@@ -157,13 +229,72 @@ impl CompactDecoder {
         Ok(Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow))
     }
 
-    #[cfg(feature = "wip-arm32")]
     #[inline(never)]
-    fn legacy(&self, source: &[u8], w: u32, ip: u64, state: State) -> Result<(Head, State)> {
+    fn read_legacy<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(CompactInstruction<'a>, State)> {
+        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
         let mut i = Instruction::new(self.profile, ip, source, 0, "");
         let next = legacy(&mut i, w, state)?;
+        debug_assert!(state.a <= 255 && state.b <= 31);
+        let context =
+            state.a as u16 | (state.b as u16) << 8 | if i.available { 0 } else { UNAVAILABLE };
+        let span = if let Some(b2) = source.first_chunk::<2>().filter(|_| source.len() == 2) {
+            Span::Two {
+                bytes: b2,
+                code: i.code,
+                context,
+                flow: i.flow,
+            }
+        } else {
+            let b4 = source
+                .first_chunk::<4>()
+                .expect("validated four-byte Arm input");
+            Span::Four {
+                bytes: b4,
+                code: i.code,
+                context,
+                meta: pack_meta(i.flow, Kind::Extended),
+            }
+        };
         Ok((
-            Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow),
+            CompactInstruction {
+                profile: &self.profile,
+                ip,
+                modifiers: i.modifiers,
+                span,
+            },
+            next,
+        ))
+    }
+
+    #[inline(never)]
+    fn scan_legacy(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
+        let mut i = Instruction::new(self.profile, ip, source, 0, "");
+        let next = legacy(&mut i, w, state)?;
+        let len = source.len();
+        Ok((
+            Summary {
+                position,
+                ip,
+                len,
+                advance: len as u64,
+                code: i.code,
+                flow: i.flow,
+                available: i.available,
+            },
             next,
         ))
     }
@@ -178,21 +309,29 @@ impl<'a> CompactInstruction<'a> {
     pub const fn ip(&self) -> u64 {
         self.ip
     }
-    /// The encoded bytes, borrowed from the input. A64 uses four.
+    /// The encoded bytes, borrowed from the input. Two for narrow Thumb, four otherwise.
     pub const fn bytes(&self) -> &'a [u8] {
-        self.bytes
+        match self.span {
+            Span::Two { bytes, .. } => bytes,
+            Span::Four { bytes, .. } => bytes,
+        }
     }
-    /// Encoded length in bytes, four for A64.
+    /// Encoded length in bytes: two for narrow Thumb, four otherwise.
     pub const fn len(&self) -> usize {
-        self.bytes().len()
+        match self.span {
+            Span::Two { .. } => 2,
+            Span::Four { .. } => 4,
+        }
     }
     /// Always false. A decoded instruction has at least one byte.
     pub const fn is_empty(&self) -> bool {
-        self.bytes().is_empty()
+        false
     }
     /// Form ID.
     pub const fn code(&self) -> u32 {
-        self.code
+        match self.span {
+            Span::Two { code, .. } | Span::Four { code, .. } => code,
+        }
     }
     /// Decoder modifiers.
     pub const fn modifiers(&self) -> u64 {
@@ -200,17 +339,26 @@ impl<'a> CompactInstruction<'a> {
     }
     /// Structural control flow.
     pub const fn flow(&self) -> Flow {
-        self.flow
+        match self.span {
+            Span::Two { flow, .. } => flow,
+            Span::Four { meta, .. } => unpack_flow(meta),
+        }
+    }
+    const fn context(&self) -> u16 {
+        match self.span {
+            Span::Two { context, .. } | Span::Four { context, .. } => context,
+        }
     }
     /// Whether the decoding profile supports this form.
     pub const fn is_available(&self) -> bool {
-        self.context & UNAVAILABLE == 0
+        self.context() & UNAVAILABLE == 0
     }
-    /// State before this instruction. A64 requires empty state.
+    /// State before this instruction. A64 and A32 require empty state.
     pub const fn state(&self) -> State {
+        let context = self.context();
         State {
-            a: (self.context & 255) as u64,
-            b: ((self.context >> 8) & 31) as u64,
+            a: (context & 255) as u64,
+            b: ((context >> 8) & 31) as u64,
         }
     }
 
@@ -223,17 +371,17 @@ impl<'a> CompactInstruction<'a> {
             ip: self.ip,
             len: self.len(),
             advance: self.len() as u64,
-            code: self.code,
-            flow: self.flow,
+            code: self.code(),
+            flow: self.flow(),
             available: self.is_available(),
         }
     }
 
-    /// Build a view from the fields of an owned record.
+    /// Build a view from the fields of an owned A64 record.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_parts(
         profile: &'a Profile,
-        bytes: &'a EncodedWord,
+        bytes: &'a [u8; 4],
         ip: u64,
         modifiers: u64,
         code: u32,
@@ -243,42 +391,121 @@ impl<'a> CompactInstruction<'a> {
     ) -> Self {
         Self {
             profile,
-            bytes,
             ip,
             modifiers,
-            code,
-            context: if available { 0 } else { UNAVAILABLE },
-            flow,
-            kind,
+            span: Span::Four {
+                bytes,
+                code,
+                context: if available { 0 } else { UNAVAILABLE },
+                meta: pack_meta(flow, kind),
+            },
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts_two(
+        profile: &'a Profile,
+        bytes: &'a [u8; 2],
+        ip: u64,
+        modifiers: u64,
+        code: u32,
+        state: State,
+        flow: Flow,
+        available: bool,
+    ) -> Self {
+        let context =
+            state.a as u16 | (state.b as u16) << 8 | if available { 0 } else { UNAVAILABLE };
+        Self {
+            profile,
+            ip,
+            modifiers,
+            span: Span::Two {
+                bytes,
+                code,
+                context,
+                flow,
+            },
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_parts_four_legacy(
+        profile: &'a Profile,
+        bytes: &'a [u8; 4],
+        ip: u64,
+        modifiers: u64,
+        code: u32,
+        state: State,
+        flow: Flow,
+        kind: Kind,
+        available: bool,
+    ) -> Self {
+        let context =
+            state.a as u16 | (state.b as u16) << 8 | if available { 0 } else { UNAVAILABLE };
+        Self {
+            profile,
+            ip,
+            modifiers,
+            span: Span::Four {
+                bytes,
+                code,
+                context,
+                meta: pack_meta(flow, kind),
+            },
         }
     }
 
     pub(crate) const fn kind(&self) -> Kind {
-        self.kind
+        match self.span {
+            Span::Two { .. } => Kind::Extended,
+            Span::Four { meta, .. } => unpack_kind(meta),
+        }
     }
 
     pub(crate) fn a64_word(&self) -> u32 {
         // A64 instructions always use little-endian byte order.
-        #[cfg(not(feature = "wip-arm32"))]
-        let bytes = *self.bytes;
-        #[cfg(feature = "wip-arm32")]
-        let bytes = self.bytes.try_into().expect("validated A64 word");
-        u32::from_le_bytes(bytes)
+        match self.span {
+            Span::Four { bytes, .. } => u32::from_le_bytes(*bytes),
+            Span::Two { .. } => unreachable!("validated A64 word"),
+        }
+    }
+
+    pub(crate) fn legacy_word(&self) -> u32 {
+        let big = self.profile.options & BIG_ENDIAN != 0;
+        match self.span {
+            Span::Two { bytes, .. } => {
+                if big {
+                    u16::from_be_bytes(*bytes) as u32
+                } else {
+                    u16::from_le_bytes(*bytes) as u32
+                }
+            }
+            Span::Four { bytes, .. } => {
+                if big {
+                    u32::from_be_bytes(*bytes)
+                } else if self.profile.mode == 16 {
+                    u32::from_le_bytes(*bytes).rotate_left(16)
+                } else {
+                    u32::from_le_bytes(*bytes)
+                }
+            }
+        }
     }
     /// Mnemonic in lower case. Extension forms decode the word again to
     /// find it.
     pub fn mnemonic(&self) -> &'static str {
-        if self.kind == Kind::Extended {
+        let kind = self.kind();
+        if kind == Kind::Extended {
             self.extended_name()
         } else {
-            self.kind.name(self.a64_word())
+            kind.name(self.a64_word())
         }
     }
 
     /// Operand slots in architectural order. Common integer, branch and
     /// transfer layouts extract operands directly from the word and IP.
     pub fn operands(&self) -> [Operand<'a>; 5] {
-        match self.kind {
+        match self.kind() {
             Kind::Extended => self.expanded_operands(),
             k => {
                 let mut out = [Operand::None; 5];
@@ -305,15 +532,16 @@ impl<'a> CompactInstruction<'a> {
     /// Obtain the editable record and ordinary effects. Expand once if
     /// repeatedly using operands or analysis on an extension form.
     pub fn expand(&self) -> Instruction<'a> {
-        if matches!(self.kind, Kind::Extended | Kind::Scalable | Kind::Matrix) {
+        let kind = self.kind();
+        if matches!(kind, Kind::Extended | Kind::Scalable | Kind::Matrix) {
             return self.replay();
         }
-        let mut i = Instruction::new(*self.profile, self.ip, self.bytes, 0, "");
+        let mut i = Instruction::new(*self.profile, self.ip, self.bytes(), 0, "");
         let h = Head::of(
-            self.kind,
-            self.code,
+            kind,
+            self.code(),
             self.modifiers,
-            self.flow,
+            self.flow(),
             self.is_available(),
         );
         h.fill(&mut i, self.a64_word())
@@ -323,17 +551,15 @@ impl<'a> CompactInstruction<'a> {
 
     #[inline(never)]
     fn replay(&self) -> Instruction<'a> {
-        let mut i = Instruction::new(*self.profile, self.ip, self.bytes, 0, "");
-        #[cfg(feature = "wip-arm32")]
+        let mut i = Instruction::new(*self.profile, self.ip, self.bytes(), 0, "");
         if self.profile.mode != 64 {
             let state = self.state();
-            let (_, w) =
-                word(self.profile, self.bytes, self.ip, state, true).expect("validated Arm bytes");
+            let w = self.legacy_word();
             legacy(&mut i, w, state).expect("validated Arm instruction");
             return i;
         }
         let w = self.a64_word();
-        match self.kind {
+        match self.kind() {
             Kind::Scalable => sve::decode(&mut i, w),
             Kind::Matrix => sme::decode(&mut i, w),
             _ => a64::extended(&mut i, w),
@@ -368,7 +594,7 @@ mod tests {
             ] {
                 let b = word.to_le_bytes();
                 let (v, _) = d.read(&b, 4, State::default(), true).unwrap();
-                assert_eq!(v.kind, Kind::Simd);
+                assert_eq!(v.kind(), Kind::Simd);
                 assert_eq!(v.is_available(), options == 0);
                 assert_eq!(v.mnemonic(), expected);
                 let full = decode(p, &b, 4, State::default(), true).unwrap().0;
@@ -398,7 +624,7 @@ mod tests {
         ] {
             let b = word.to_le_bytes();
             let (v, _) = d.read(&b, 0, State::default(), true).unwrap();
-            assert_ne!(v.kind, Kind::Simd);
+            assert_ne!(v.kind(), Kind::Simd);
             assert_eq!(
                 v.expand(),
                 decode(A64, &b, 0, State::default(), true).unwrap().0

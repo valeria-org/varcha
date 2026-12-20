@@ -29,11 +29,15 @@ pub const FPSCR_QC: u32 = 1 << 15;
 /// Dn and Qn use different register IDs. Sn is the narrow FHM source view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum View {
+    /// 64-bit doubleword register view (`D0`–`D31`).
     D,
+    /// 128-bit quadword register view (`Q0`–`Q15`).
     Q,
+    /// 32-bit singleword scalar view (`S0`–`S31`).
     S,
 }
 impl View {
+    /// Construct the Varcha register ID for register index `n`.
     pub fn reg(self, n: u8) -> Result<u16> {
         match self {
             D => FpView::D.reg(n),
@@ -59,15 +63,23 @@ impl View {
 /// Common same-width integer operations, with element width in bits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Integer {
+    /// Vector integer add.
     Add,
+    /// Vector integer subtract.
     Sub,
+    /// Vector integer multiply.
     Mul,
+    /// Vector integer multiply-accumulate.
     Mla,
+    /// Vector integer multiply-subtract.
     Mls,
+    /// Vector integer compare equal.
     Eq,
+    /// Vector integer bitwise test.
     Test,
 }
 impl Integer {
+    /// Resolve the matching NEON form key.
     pub fn op(self, view: View, bits: u8) -> Result<Op> {
         let base = match self {
             Self::Add => 0xf2000800,
@@ -92,20 +104,32 @@ impl Integer {
 #[cfg(feature = "encode")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Constant {
+    /// 8-bit immediate `VMOV`.
     Move8,
+    /// 16-bit immediate `VMOV`.
     Move16,
+    /// 32-bit immediate `VMOV`.
     Move32,
+    /// 64-bit immediate `VMOV`.
     Move64,
+    /// 32-bit floating-point immediate `VMOV`.
     Float32,
+    /// 16-bit immediate `VMVN`.
     Invert16,
+    /// 32-bit immediate `VMVN`.
     Invert32,
+    /// 16-bit immediate `VORR`.
     Or16,
+    /// 32-bit immediate `VORR`.
     Or32,
+    /// 16-bit immediate `VBIC`.
     Clear16,
+    /// 32-bit immediate `VBIC`.
     Clear32,
 }
 #[cfg(feature = "encode")]
 impl Constant {
+    /// Resolve the matching NEON form key.
     pub fn op(self, view: View, value: u64) -> Result<Op> {
         if view == S {
             return Err(Error::Operand);
@@ -147,6 +171,7 @@ impl Op {
         let op = describe(w)?.op;
         (op.0 == w).then_some(op)
     }
+    /// Return the canonical form ID for `p`'s execution state.
     pub const fn code(self, p: Profile) -> u32 {
         if p.mode == 16 && self.0 & 0xfe00_0000 == 0xf200_0000 {
             0xef00_0000 | (self.0 & 0x00ff_ffff) | (self.0 & 0x0100_0000) << 4
@@ -155,7 +180,7 @@ impl Op {
         }
     }
     /// Required option bits beyond A-profile Advanced SIMD.
-    pub fn feature(self) -> u64 {
+    pub fn options(self) -> u64 {
         describe(self.0).map_or(0, |f| f.feature)
     }
     /// Whether this T32 form is permitted inside an IT block.

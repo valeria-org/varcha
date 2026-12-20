@@ -31,91 +31,177 @@ pub(crate) fn baseline_wide(w: u32) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
 pub enum Op {
+    /// 16-bit Thumb `LslImm` form.
     LslImm = 0,
+    /// 16-bit Thumb `LsrImm` form.
     LsrImm = 0x0800,
+    /// 16-bit Thumb `AsrImm` form.
     AsrImm = 0x1000,
+    /// 16-bit Thumb `AddLow` form.
     AddLow = 0x1800,
+    /// 16-bit Thumb `SubLow` form.
     SubLow = 0x1a00,
+    /// 16-bit Thumb `AddImm3` form.
     AddImm3 = 0x1c00,
+    /// 16-bit Thumb `SubImm3` form.
     SubImm3 = 0x1e00,
+    /// 16-bit Thumb `MovImm` form.
     MovImm = 0x2000,
+    /// 16-bit Thumb `CmpImm` form.
     CmpImm = 0x2800,
+    /// 16-bit Thumb `AddImm8` form.
     AddImm8 = 0x3000,
+    /// 16-bit Thumb `SubImm8` form.
     SubImm8 = 0x3800,
+    /// 16-bit Thumb `And` form.
     And = 0x4000,
+    /// 16-bit Thumb `Eor` form.
     Eor = 0x4040,
+    /// 16-bit Thumb `LslReg` form.
     LslReg = 0x4080,
+    /// 16-bit Thumb `LsrReg` form.
     LsrReg = 0x40c0,
+    /// 16-bit Thumb `AsrReg` form.
     AsrReg = 0x4100,
+    /// 16-bit Thumb `Adc` form.
     Adc = 0x4140,
+    /// 16-bit Thumb `Sbc` form.
     Sbc = 0x4180,
+    /// 16-bit Thumb `Ror` form.
     Ror = 0x41c0,
+    /// 16-bit Thumb `Tst` form.
     Tst = 0x4200,
+    /// 16-bit Thumb `Rsb` form.
     Rsb = 0x4240,
+    /// 16-bit Thumb `CmpLow` form.
     CmpLow = 0x4280,
+    /// 16-bit Thumb `Cmn` form.
     Cmn = 0x42c0,
+    /// 16-bit Thumb `Orr` form.
     Orr = 0x4300,
+    /// 16-bit Thumb `Mul` form.
     Mul = 0x4340,
+    /// 16-bit Thumb `Bic` form.
     Bic = 0x4380,
+    /// 16-bit Thumb `Mvn` form.
     Mvn = 0x43c0,
+    /// 16-bit Thumb `AddReg` form.
     AddReg = 0x4400,
+    /// 16-bit Thumb `CmpHigh` form.
     CmpHigh = 0x4500,
+    /// 16-bit Thumb `MovReg` form.
     MovReg = 0x4600,
+    /// 16-bit Thumb `Bx` form.
     Bx = 0x4700,
+    /// 16-bit Thumb `Bxns` form.
     Bxns = 0x4704,
+    /// 16-bit Thumb `Blx` form.
     Blx = 0x4780,
+    /// 16-bit Thumb `Blxns` form.
     Blxns = 0x4784,
+    /// 16-bit Thumb `LdrLiteral` form.
     LdrLiteral = 0x4800,
+    /// 16-bit Thumb `StrReg` form.
     StrReg = 0x5000,
+    /// 16-bit Thumb `StrhReg` form.
     StrhReg = 0x5200,
+    /// 16-bit Thumb `StrbReg` form.
     StrbReg = 0x5400,
+    /// 16-bit Thumb `LdrsbReg` form.
     LdrsbReg = 0x5600,
+    /// 16-bit Thumb `LdrReg` form.
     LdrReg = 0x5800,
+    /// 16-bit Thumb `LdrhReg` form.
     LdrhReg = 0x5a00,
+    /// 16-bit Thumb `LdrbReg` form.
     LdrbReg = 0x5c00,
+    /// 16-bit Thumb `LdrshReg` form.
     LdrshReg = 0x5e00,
+    /// 16-bit Thumb `Str` form.
     Str = 0x6000,
+    /// 16-bit Thumb `Ldr` form.
     Ldr = 0x6800,
+    /// 16-bit Thumb `Strb` form.
     Strb = 0x7000,
+    /// 16-bit Thumb `Ldrb` form.
     Ldrb = 0x7800,
+    /// 16-bit Thumb `Strh` form.
     Strh = 0x8000,
+    /// 16-bit Thumb `Ldrh` form.
     Ldrh = 0x8800,
+    /// 16-bit Thumb `StrSp` form.
     StrSp = 0x9000,
+    /// 16-bit Thumb `LdrSp` form.
     LdrSp = 0x9800,
+    /// 16-bit Thumb `Adr` form.
     Adr = 0xa000,
+    /// 16-bit Thumb `AddSpImm` form.
     AddSpImm = 0xa800,
+    /// 16-bit Thumb `AddSp` form.
     AddSp = 0xb000,
+    /// 16-bit Thumb `SubSp` form.
     SubSp = 0xb080,
+    /// 16-bit Thumb `Cbz` form.
     Cbz = 0xb100,
+    /// 16-bit Thumb `Sxth` form.
     Sxth = 0xb200,
+    /// 16-bit Thumb `Sxtb` form.
     Sxtb = 0xb240,
+    /// 16-bit Thumb `Uxth` form.
     Uxth = 0xb280,
+    /// 16-bit Thumb `Uxtb` form.
     Uxtb = 0xb2c0,
+    /// 16-bit Thumb `Push` form.
     Push = 0xb400,
+    /// 16-bit Thumb `Setpan` form.
     Setpan = 0xb610,
+    /// 16-bit Thumb `Setend` form.
     Setend = 0xb650,
+    /// 16-bit Thumb `Cpsie` form.
     Cpsie = 0xb660,
+    /// 16-bit Thumb `Cpsid` form.
     Cpsid = 0xb670,
+    /// 16-bit Thumb `Cbnz` form.
     Cbnz = 0xb900,
+    /// 16-bit Thumb `Rev` form.
     Rev = 0xba00,
+    /// 16-bit Thumb `Rev16` form.
     Rev16 = 0xba40,
+    /// 16-bit Thumb `Hlt` form.
     Hlt = 0xba80,
+    /// 16-bit Thumb `Revsh` form.
     Revsh = 0xbac0,
+    /// 16-bit Thumb `Pop` form.
     Pop = 0xbc00,
+    /// 16-bit Thumb `Bkpt` form.
     Bkpt = 0xbe00,
+    /// 16-bit Thumb `Nop` form.
     Nop = 0xbf00,
+    /// 16-bit Thumb `It` form.
     It = 0xbf01,
+    /// 16-bit Thumb `Yield` form.
     Yield = 0xbf10,
+    /// 16-bit Thumb `Wfe` form.
     Wfe = 0xbf20,
+    /// 16-bit Thumb `Wfi` form.
     Wfi = 0xbf30,
+    /// 16-bit Thumb `Sev` form.
     Sev = 0xbf40,
+    /// 16-bit Thumb `Sevl` form.
     Sevl = 0xbf50,
+    /// 16-bit Thumb `Hint` form.
     Hint = 0xbf60,
+    /// 16-bit Thumb `Stm` form.
     Stm = 0xc000,
+    /// 16-bit Thumb `Ldm` form.
     Ldm = 0xc800,
+    /// 16-bit Thumb `BCond` form.
     BCond = 0xd000,
+    /// 16-bit Thumb `Udf` form.
     Udf = 0xde00,
+    /// 16-bit Thumb `Svc` form.
     Svc = 0xdf00,
+    /// 16-bit Thumb `B` form.
     B = 0xe000,
 }
 use Op::*;
@@ -137,14 +223,17 @@ pub fn forms(p: Profile) -> impl Iterator<Item = Op> {
     ALL.iter().copied().filter(move |op| valid && op.enabled(p))
 }
 impl Op {
+    /// Return the canonical 16-bit Thumb form ID.
     pub const fn code(self) -> u32 {
         self as u32
     }
+    /// Resolve a canonical 16-bit Thumb form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         ALL.binary_search_by_key(&code, |op| op.code())
             .ok()
             .map(|pos| ALL[pos])
     }
+    /// Recover the 16-bit Thumb form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 16 {
             return None;

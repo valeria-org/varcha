@@ -5,34 +5,63 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
+/// Wide Thumb shifted-register data-processing form key.
 pub enum Op {
+    /// Wide Thumb shifted-register `and` form.
     And = 0xea00_0000,
+    /// Wide Thumb shifted-register `ands` form.
     Ands = 0xea10_0000,
+    /// Wide Thumb shifted-register `tst` form.
     Tst = 0xea10_0f00,
+    /// Wide Thumb shifted-register `bic` form.
     Bic = 0xea20_0000,
+    /// Wide Thumb shifted-register `bics` form.
     Bics = 0xea30_0000,
+    /// Wide Thumb shifted-register `orr` form.
     Orr = 0xea40_0000,
+    /// Wide Thumb shifted-register `orrs` form.
     Orrs = 0xea50_0000,
+    /// Wide Thumb shifted-register `mov` form.
     Mov = 0xea4f_0000,
+    /// Wide Thumb shifted-register `movs` form.
     Movs = 0xea5f_0000,
+    /// Wide Thumb shifted-register `orn` form.
     Orn = 0xea60_0000,
+    /// Wide Thumb shifted-register `orns` form.
     Orns = 0xea70_0000,
+    /// Wide Thumb shifted-register `mvn` form.
     Mvn = 0xea6f_0000,
+    /// Wide Thumb shifted-register `mvns` form.
     Mvns = 0xea7f_0000,
+    /// Wide Thumb shifted-register `eor` form.
     Eor = 0xea80_0000,
+    /// Wide Thumb shifted-register `eors` form.
     Eors = 0xea90_0000,
+    /// Wide Thumb shifted-register `teq` form.
     Teq = 0xea90_0f00,
+    /// Wide Thumb shifted-register `add` form.
     Add = 0xeb00_0000,
+    /// Wide Thumb shifted-register `adds` form.
     Adds = 0xeb10_0000,
+    /// Wide Thumb shifted-register `cmn` form.
     Cmn = 0xeb10_0f00,
+    /// Wide Thumb shifted-register `adc` form.
     Adc = 0xeb40_0000,
+    /// Wide Thumb shifted-register `adcs` form.
     Adcs = 0xeb50_0000,
+    /// Wide Thumb shifted-register `sbc` form.
     Sbc = 0xeb60_0000,
+    /// Wide Thumb shifted-register `sbcs` form.
     Sbcs = 0xeb70_0000,
+    /// Wide Thumb shifted-register `sub` form.
     Sub = 0xeba0_0000,
+    /// Wide Thumb shifted-register `subs` form.
     Subs = 0xebb0_0000,
+    /// Wide Thumb shifted-register `cmp` form.
     Cmp = 0xebb0_0f00,
+    /// Wide Thumb shifted-register `rsb` form.
     Rsb = 0xebc0_0000,
+    /// Wide Thumb shifted-register `rsbs` form.
     Rsbs = 0xebd0_0000,
 }
 use Op::*;
@@ -70,15 +99,18 @@ pub const FORMS: [(Op, &str); 28] = [
 ];
 
 impl Op {
+    /// Resolve a canonical form key.
     pub fn from_code(code: u32) -> Option<Self> {
         lookup(code).map(|p| p.0)
     }
+    /// Recover the form key of a decoded instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 16 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the canonical form ID.
     pub const fn code(self) -> u32 {
         self as u32
     }
@@ -177,6 +209,7 @@ pub(crate) fn encode_bits(i: &Instruction<'_>) -> Result<u32> {
 /// for MOV/MVN. All other operations require both registers.
 #[cfg(feature = "asm")]
 impl Op {
+    /// Construct and encode a wide Thumb shifted-register instruction.
     pub fn build(
         self,
         p: Profile,
@@ -215,10 +248,15 @@ impl Op {
 /// ASR ranges from 1 through 32. Use ROR with amount zero for RRX.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Args {
+    /// Destination register (`None` for flag-only forms).
     pub rd: Option<u8>,
+    /// First source register (`None` for unary `MOV`/`MVN`).
     pub rn: Option<u8>,
+    /// Shifted source register number.
     pub rm: u8,
+    /// Barrel-shift operation applied to `rm`.
     pub shift: Shift32,
+    /// Immediate shift count.
     pub amount: u8,
 }
 

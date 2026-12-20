@@ -1,6 +1,5 @@
 //! LLVM MC 21.1.0 words and DDI0602 register and flag constraints.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use varcha_arm::{
     rcw::{self, Form, Operation::*, Order::*},

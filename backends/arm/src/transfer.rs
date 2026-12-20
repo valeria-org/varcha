@@ -12,9 +12,13 @@ pub use assembly::*;
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Address {
+    /// Decrement after each transfer (`DA`).
     DecrementAfter,
+    /// Increment after each transfer (`IA`).
     IncrementAfter,
+    /// Decrement before each transfer (`DB`).
     DecrementBefore,
+    /// Increment before each transfer (`IB`).
     IncrementBefore,
 }
 use Address::*;
@@ -35,20 +39,30 @@ impl Address {
 /// registers with User mode. The execution mode is not inferred here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// Multiple-transfer addressing mode.
     pub addressing: Address,
+    /// Base register number.
     pub base: u8,
     /// Only SRS has a base from a named bank. Its SP is omitted from the
     /// current-mode masks below. The base is read and optionally updated.
     pub banked_sp: Option<u8>,
+    /// Whether memory is loaded into registers.
     pub load: bool,
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Bitmask of User-bank registers read.
     pub user_read: u16,
+    /// Bitmask of User-bank registers written.
     pub user_written: u16,
     /// Bit of the base register when STM stores an UNKNOWN word for it.
     pub unknown_store: u16,
+    /// Whether `SPSR` is read.
     pub reads_spsr: bool,
+    /// Whether `CPSR` is restored from `SPSR` or memory.
     pub restores_cpsr: bool,
+    /// Number of bytes transferred.
     pub bytes: u8,
     /// Byte offset of the lowest-addressed word relative to the old base.
     pub first_offset: i8,

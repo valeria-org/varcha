@@ -1,7 +1,6 @@
 //! Offline A64 memory operation tests. Sequence bytes were assembled by
 //! LLVM MC 21.1.0, except the separately pinned LLVM SETGO witnesses.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     mops::{self, Access::*, Form, Operation::*, Registers, Sequence, Stage::*},

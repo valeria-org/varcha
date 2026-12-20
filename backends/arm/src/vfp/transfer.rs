@@ -1,17 +1,25 @@
 //! VMOV/VDUP, register lists, base-relative and PC-relative transfers.
 use super::*;
 
+/// VFP floating-point system register.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum System {
+    /// Floating-point System ID Register (`FPSID`).
     Fpsid = 0,
+    /// Floating-point Status and Control Register (`FPSCR`).
     Fpscr = 1,
+    /// Media and VFP Feature Register 2 (`MVFR2`).
     Mvfr2 = 5,
+    /// Media and VFP Feature Register 1 (`MVFR1`).
     Mvfr1 = 6,
+    /// Media and VFP Feature Register 0 (`MVFR0`).
     Mvfr0 = 7,
+    /// Floating-point Exception Control Register (`FPEXC`).
     Fpexc = 8,
 }
 impl System {
+    /// Resolve a VFP system register from its 4-bit encoding.
     pub fn from_selector(n: u8) -> Option<Self> {
         Some(match n {
             0 => Self::Fpsid,
@@ -23,6 +31,7 @@ impl System {
             _ => return None,
         })
     }
+    /// Architectural register name.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Fpsid => "fpsid",

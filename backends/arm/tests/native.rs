@@ -1,10 +1,6 @@
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
-
 use varcha_arm::*;
 #[cfg(feature = "encode")]
 #[test]
-#[cfg(feature = "wip-arm32")]
 fn move_complete_predicate_groups() {
     for (p, bytes) in [
         (THUMB, &[0x14, 0xbf, 8, 0x46, 0x41, 0xf2, 0x34, 0x23][..]),
@@ -57,11 +53,8 @@ fn supported_words_rebuild() {
     let mut seed = 0x1af6_a9f5u32;
     let profiles = [
         A64.with_options(SVE),
-        #[cfg(feature = "wip-arm32")]
         A32,
-        #[cfg(feature = "wip-arm32")]
         THUMB.with_options(MVE | M_PROFILE),
-        #[cfg(feature = "wip-arm32")]
         THUMB.with_options(BIG_ENDIAN),
     ];
     for p in profiles {
@@ -94,7 +87,6 @@ fn supported_words_rebuild() {
                     assert_eq!(raw, [0; 4]);
                     continue;
                 }
-                #[cfg(feature = "wip-arm32")]
                 if !i.available
                     && let Some(meta) = mcp::info(&i)
                 {
@@ -108,7 +100,6 @@ fn supported_words_rebuild() {
                     assert_eq!(raw, [0; 4]);
                     continue;
                 }
-                #[cfg(feature = "wip-arm32")]
                 if !i.available
                     && let Some(meta) = thumb_mem::info(&i)
                 {
@@ -120,7 +111,6 @@ fn supported_words_rebuild() {
                     assert_eq!(raw, [0; 4]);
                     continue;
                 }
-                #[cfg(feature = "wip-arm32")]
                 if !i.available
                     && let Some(meta) = loops::info(&i)
                 {
@@ -131,7 +121,6 @@ fn supported_words_rebuild() {
                     assert_eq!(raw, [0; 4]);
                     continue;
                 }
-                #[cfg(feature = "wip-arm32")]
                 if !i.available
                     && let Some(meta) = mve::info(&i)
                 {
@@ -153,13 +142,12 @@ fn supported_words_rebuild() {
                     }
                     continue;
                 }
-                #[cfg(feature = "wip-arm32")]
                 let i = if !i.available
                     && let Some(op) = neon::Op::of(&i)
                 {
                     assert_eq!(encode(&i, i.ip, &mut raw), Err(Error::Profile));
                     assert_eq!(raw, [0; 4]);
-                    let enabled = p.with_options(p.options | op.feature());
+                    let enabled = p.with_options(p.options | op.options());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -173,7 +161,7 @@ fn supported_words_rebuild() {
                     assert_eq!(raw, [0; 4]);
                     // A-profile has the full D bank. MVE lane aliases can
                     // change the register view but preserve the form key.
-                    let enabled = p.with_options(p.options & BIG_ENDIAN | op.feature());
+                    let enabled = p.with_options(p.options & BIG_ENDIAN | op.options());
                     let candidate = decode(enabled, &bytes, i.ip, State::default(), true)
                         .unwrap()
                         .0;
@@ -558,7 +546,6 @@ fn sve_register_group() {
     }
 }
 #[test]
-#[cfg(feature = "wip-arm32")]
 fn arm32_and_interworking() {
     one(A32, &[0x1e, 0xff, 0x2f, 0xe1]);
     one(A32.with_options(BIG_ENDIAN), &[0xe3, 0xa0, 0, 1]);
@@ -586,7 +573,6 @@ fn arm32_and_interworking() {
     );
 }
 #[test]
-#[cfg(feature = "wip-arm32")]
 fn predication_split_everywhere() {
     for (p, head, first, last) in [
         (
@@ -655,13 +641,7 @@ fn page_and_literal_moves() {
 #[test]
 #[cfg(feature = "asm")]
 fn checked_branches() {
-    let profiles = [
-        A64,
-        #[cfg(feature = "wip-arm32")]
-        A32,
-        #[cfg(feature = "wip-arm32")]
-        THUMB,
-    ];
+    let profiles = [A64, A32, THUMB];
     for p in profiles {
         for link in [true, false] {
             let b = branch(p, 0x1000, 0x3000, link).unwrap();

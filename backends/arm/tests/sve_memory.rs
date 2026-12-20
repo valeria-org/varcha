@@ -1,6 +1,5 @@
 //! LLVM MC 21.1.0 examples with independently stated footprints and register roles.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::A32;
 
 use varcha_arm::{
     sve::{

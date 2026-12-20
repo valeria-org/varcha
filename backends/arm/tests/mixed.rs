@@ -1,6 +1,5 @@
 //! LLVM MC 21.1.0 examples and A64 DDI0602 SIMD&FP boundary checks.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     simd::mixed::{Destination, Form, Shape, forms},

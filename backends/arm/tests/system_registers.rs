@@ -1,5 +1,4 @@
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::THUMB;
 
 use varcha_arm::{system::Register, *};
 use varcha_core::{Error, State};

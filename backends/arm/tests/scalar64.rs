@@ -1,7 +1,6 @@
 //! Explicit A64 register aliases, condition truth tables and independent
 //! single-instruction observations. See SCALAR64.md for scope and sources.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::A32;
 
 use varcha_arm::{
     scalar64::{self, Info},
@@ -247,7 +246,6 @@ fn catalog_acceptance() {
 #[test]
 fn scope() {
     for (p, w) in [
-        #[cfg(feature = "wip-arm32")]
         (A32, 0xeaff_fffeu32),
         (A64, 0xd503_201fu32), // NOP
         (A64, 0xd503_20df),    // DGH

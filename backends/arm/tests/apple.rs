@@ -2,8 +2,7 @@
 //! opcode assignments by Corsix and Johnson and the register fields in XNU,
 //! Linux and Asahi m1n1. No test executes an instruction.
 #![cfg(all(feature = "asm", feature = "format"))]
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     apple::{self, Access, AmxOp::*, BANK_X, BANK_Y, BANK_Z},

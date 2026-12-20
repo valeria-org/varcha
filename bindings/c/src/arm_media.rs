@@ -92,7 +92,7 @@ pub unsafe extern "C" fn va_arm_coprocessor_make(
 
 #[repr(C)]
 pub struct VfpInfo {
-    feature: u64,
+    options: u64,
     immediate: f64,
     writeback: i16,
     predicable: u8,
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn va_arm_vfp_query(view: *const Instruction, out: *mut Vf
         let value = arm::fp_immediate(&i);
         let delta = vfp::writeback(&i);
         out.write(VfpInfo {
-            feature: op.feature(),
+            options: op.options(),
             immediate: value.unwrap_or_default(),
             writeback: delta.unwrap_or_default(),
             predicable: op.predicable() as u8,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn va_arm_vfp_query(view: *const Instruction, out: *mut Vf
 #[repr(C)]
 pub struct NeonInfo {
     suffix: Name,
-    feature: u64,
+    options: u64,
     immediate: f64,
     a32_code: u32,
     t32_code: u32,
@@ -230,7 +230,7 @@ pub unsafe extern "C" fn va_arm_neon_query(view: *const Instruction, out: *mut N
         let value = arm::fp_immediate(&i);
         out.write(NeonInfo {
             suffix: op.spelling().1.into(),
-            feature: op.feature(),
+            options: op.options(),
             immediate: value.unwrap_or_default(),
             a32_code: op.code(arm::A32),
             t32_code: op.code(arm::THUMB),

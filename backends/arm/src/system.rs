@@ -220,7 +220,6 @@ const SPSEL: u32 = 0xd500_40bf;
 const ERET: u32 = 0xd69f_03e0;
 const DRPS: u32 = 0xd6bf_03e0;
 
-#[cfg(feature = "wip-arm32")]
 fn barrier32(mode: u32, w: u32) -> Option<(u32, &'static str)> {
     let base = if mode == 16 { 0xf3bf_8f00 } else { 0xf57f_f000 };
     if w == base | if mode == 16 { 0x2f } else { 0x1f } {
@@ -238,7 +237,6 @@ fn barrier32(mode: u32, w: u32) -> Option<(u32, &'static str)> {
     Some((w & !15, name))
 }
 
-#[cfg(feature = "wip-arm32")]
 pub(crate) fn decode32(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     let (code, name) = barrier32(i.profile.mode, w)?;
     if i.modifiers & IN_VPT != 0 {
@@ -260,7 +258,6 @@ pub(crate) fn decode32(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     Some(Ok(()))
 }
 #[cfg(feature = "encode")]
-#[cfg(feature = "wip-arm32")]
 pub(crate) fn encode32(i: &Instruction<'_>) -> Option<Result<u32>> {
     let (code, name) = barrier32(i.profile.mode, i.code)?;
     Some(if name == "clrex" {
@@ -436,7 +433,6 @@ pub fn barrier(p: Profile, ip: u64, kind: Barrier, option: u8) -> Result<Instruc
             return Err(Error::Invalid);
         }
     }
-    #[cfg(feature = "wip-arm32")]
     if p.mode != 64 {
         let base = if p.mode == 32 {
             0xf57f_f000

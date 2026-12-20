@@ -10,24 +10,39 @@ const CP_TAG: u32 = 12 << 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+/// Generic M-profile coprocessor instruction kind.
 pub enum Kind {
+    /// Coprocessor data processing (`CDP`/`CDP2`).
     Cdp,
+    /// Move to coprocessor from register (`MCR`/`MCR2`).
     Mcr,
+    /// Move to register from coprocessor (`MRC`/`MRC2`).
     Mrc,
+    /// Move to coprocessor from register pair (`MCRR`/`MCRR2`).
     Mcrr,
+    /// Move to register pair from coprocessor (`MRRC`/`MRRC2`).
     Mrrc,
+    /// Load coprocessor (`LDC`/`LDC2`).
     Ldc,
+    /// Store coprocessor (`STC`/`STC2`).
     Stc,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+/// Operand/addressing shape of a generic coprocessor instruction.
 pub enum Address {
+    /// Register-only transfer (no memory operand).
     Registers,
+    /// Immediate offset without writeback.
     Offset,
+    /// Pre-indexed addressing with writeback.
     Pre,
+    /// Post-indexed addressing with writeback.
     Post,
+    /// Unindexed option form.
     Unindexed,
+    /// PC-relative literal addressing.
     Literal,
 }
 
@@ -62,6 +77,7 @@ pub fn forms() -> impl Iterator<Item = Op> {
 }
 
 impl Op {
+    /// Construct a generic coprocessor form descriptor, if valid.
     pub const fn new(kind: Kind, second: bool, long: bool, address: Address) -> Option<Self> {
         use Address::*;
         use Kind::*;
@@ -91,6 +107,7 @@ impl Op {
             long,
         })
     }
+    /// Coprocessor operation kind.
     pub const fn kind(self) -> Kind {
         use Transfer::*;
         match self.transfer {
@@ -103,6 +120,7 @@ impl Op {
             Some(StcOffset | StcOption | StcPre | StcPost) => Kind::Stc,
         }
     }
+    /// Addressing mode.
     pub const fn address(self) -> Address {
         use Transfer::*;
         match self.transfer {
@@ -114,21 +132,26 @@ impl Op {
             _ => Address::Registers,
         }
     }
+    /// Whether this is the `2`-suffixed encoding variant.
     pub const fn second(self) -> bool {
         self.second
     }
+    /// Whether the `L` (long transfer) bit is set.
     pub const fn long(self) -> bool {
         self.long
     }
+    /// Whether the base register is updated.
     pub const fn writeback(self) -> bool {
         matches!(self.address(), Address::Pre | Address::Post)
     }
+    /// Number of explicit operands.
     pub const fn arity(self) -> usize {
         match self.transfer {
             None => 5,
             Some(t) => t.arity(),
         }
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         use Kind::*;
         let names = match self.kind() {
@@ -166,12 +189,14 @@ impl Op {
             long,
         })
     }
+    /// Resolve a canonical form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         if code & 0xec00_0f00 != 0xec00_0000 | CP_TAG {
             return None;
         }
         Self::select(code).filter(|op| op.code() == code)
     }
+    /// Recover the generic coprocessor form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm
             || i.profile.mode != 16
@@ -253,6 +278,7 @@ impl Op {
         Ok((i, next))
     }
     #[cfg(feature = "asm")]
+    /// Return an available representative instruction at address zero.
     pub fn example(self) -> Result<Instruction<'static>> {
         use Kind::*;
         let p = THUMB.with_options(M_PROFILE);
@@ -338,13 +364,20 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<bool> {
 /// base only on valid encodings. MRC to APSR_NZCV uses the flag masks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// Generic coprocessor form descriptor.
     pub op: Op,
+    /// Coprocessor number.
     pub coprocessor: u8,
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Whether the encoding violates operand constraints.
     pub constrained: bool,
+    /// Whether the coprocessor number is reserved.
     pub reserved_cp: bool,
 }
+/// Extract generic coprocessor metadata from `i`.
 pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let op = Op::of(i)?;
     if i.operands().len() != op.arity() {
