@@ -591,9 +591,7 @@ fn gpr(r: u16) -> Option<u32> {
     })
 }
 /// FPCR, FPMR and FPSR use of an SME floating-point form, following the
-/// same per-element rules as [sve::fp_controls]. None for other forms and
-/// for the widening and non-widening BF16 outer products and BF16
-/// arithmetic without widening, whose element semantics are unclassified.
+/// same per-element rules as [sve::fp_controls]. None for other forms.
 pub fn fp_controls(i: &Instruction<'_>) -> Option<simd::FpControls> {
     sve::fpstatus::sme_controls(i, &info(i)?)
 }

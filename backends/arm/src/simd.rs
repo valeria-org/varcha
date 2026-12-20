@@ -150,47 +150,60 @@ pub fn effects(i: &Instruction<'_>) -> Option<Effects> {
 /// Independent of the current PSTATE.SM and of profile availability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Streaming {
-    /// Legal in Streaming SVE mode. Scalar floating point and single or
-    /// pair SIMD&FP loads and stores check only that FP is enabled. So do
-    /// SMOV and UMOV from lane 0, scalar FMULX, FRECPS and FRSQRTS, and
-    /// scalar FRECPE, FRSQRTE and FRECPX.
+    /// Legal in Streaming SVE mode (`AArch64_CheckFPEnabled()`). Scalar
+    /// floating point (including FEAT_FPRCVT cross-width conversions), single
+    /// or pair SIMD&FP loads and stores (including FEAT_LSUI unprivileged
+    /// pairs), FEAT_LSFE floating-point atomics, SMOV and UMOV from lane 0,
+    /// scalar FMULX, FRECPS and FRSQRTS, and scalar FRECPE, FRSQRTE and
+    /// FRECPX.
     Legal,
-    /// Advanced SIMD. Illegal in Streaming SVE mode unless FEAT_SME_FA64
-    /// is implemented and enabled.
+    /// Advanced SIMD (`AArch64_CheckFPAdvSIMDEnabled()`). Illegal in
+    /// Streaming SVE mode unless FEAT_SME_FA64 is implemented and enabled.
+    /// Includes FJCVTZS and the FEAT_LRCPC3 SIMD&FP ordered transfers
+    /// (LDAPUR, STLUR, LDAP1 and STL1).
     RequiresFa64,
-    /// Scalar Advanced SIMD SCVTF, UCVTF, FCVTZS and FCVTZU between
-    /// integer and floating-point values of one width. Illegal in Streaming
-    /// SVE mode unless FEAT_SME_FA64 is enabled or FEAT_SME2p2 is
-    /// implemented.
+    /// Retained for 0.1 API and C ABI v6 stability. Previously returned for
+    /// scalar Advanced SIMD SCVTF, UCVTF, FCVTZS and FCVTZU based on LLVM
+    /// 21's draft SME2p2 streaming predicate. Arm's published 2025-12 and
+    /// 2026-03 ASL gates all 36 single-width scalar Advanced SIMD
+    /// integer/FP conversions (including FCVTAS..FCVTPU) on FEAT_SME_FA64
+    /// or FEAT_FPRCVT, not FEAT_SME2p2, so [`streaming`] now returns `None`
+    /// for those 36 forms until 0.2 adds a FEAT_FPRCVT-gated variant.
     RequiresFa64OrSme2p2,
 }
 
 /// Classify an A64 scalar FP or fixed-width SIMD instruction for Streaming
-/// SVE mode. SMOV and UMOV are legal from lane 0 only. Returns None for
-/// other instructions and where legality stays unresolved because the
-/// references disagree or none on the checking host implements the form:
-/// FJCVTZS, scalar Advanced SIMD FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS,
-/// FCVTNU, FCVTPS and FCVTPU, the FEAT_FPRCVT conversions and the SIMD&FP
-/// forms of the LSFE, LRCPC3 and LSUI transfers.
+/// SVE mode from Arm's 2026-03 A64 ISA XML (`AArch64_CheckFPEnabled()` vs
+/// `AArch64_CheckFPAdvSIMDEnabled()`). SMOV and UMOV are legal from lane 0
+/// only. Returns `None` for other instructions and for the 36 single-width
+/// scalar Advanced SIMD integer/FP conversions (SCVTF, UCVTF, FCVTZS,
+/// FCVTZU, FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS and
+/// FCVTPU), whose published ASL gates Streaming SVE execution on
+/// FEAT_SME_FA64 or FEAT_FPRCVT; [`Streaming`] cannot represent that gate
+/// within the frozen 0.1 enum.
 pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     if i.profile.target != Target::Arm || i.profile.mode != 64 {
         return None;
     }
     effects(i)?;
-    // FEAT_FPRCVT conversions between SIMD&FP registers of different widths
-    // share the scalar FP encoding class but not its streaming legality.
-    // QEMU traps FJCVTZS in Streaming SVE mode and LLVM permits it.
-    if scalar::status(i).is_some_and(|s| s.options & FPRCVT != 0) || i.code == FJCVTZS {
-        return None;
+    // fjcvtzs.xml calls AArch64_CheckFPAdvSIMDEnabled(), matching QEMU 10.2.
+    if i.code == FJCVTZS {
+        return Some(Streaming::RequiresFa64);
     }
+    // FEAT_FPRCVT cross-width conversions (*_sisd.xml) and ordinary scalar FP
+    // and single/pair transfers call AArch64_CheckFPEnabled().
     if scalar::info(i).is_some() || a64::fp_transfer(i) && !a64::fp_structure(i.code) {
         return Some(Streaming::Legal);
     }
-    if fpatomic::Form::of(i).is_some()
-        || lsui::Form::of(i).is_some()
-        || ordered::Form::of(i).is_some()
-    {
-        return None;
+    // FEAT_LSFE floating-point atomics and FEAT_LSUI unprivileged SIMD&FP
+    // pairs call AArch64_CheckFPEnabled().
+    if fpatomic::Form::of(i).is_some() || lsui::Form::of(i).is_some() {
+        return Some(Streaming::Legal);
+    }
+    // FEAT_LRCPC3 SIMD&FP ordered transfers (LDAPUR, STLUR, LDAP1, STL1) call
+    // AArch64_CheckFPAdvSIMDEnabled().
+    if ordered::Form::of(i).is_some() {
+        return Some(Streaming::RequiresFa64);
     }
     if matches!(i.mnemonic, "smov" | "umov") {
         return Some(if i.operands[2] == Imm(0) {
@@ -201,17 +214,18 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     }
     // Scalar three-same and two-register miscellaneous classes. The by-element
     // and shift-by-immediate classes, including FMULX by element and the
-    // fixed-point conversions, need FA64 like other Advanced SIMD.
+    // fixed-point conversions, call AArch64_CheckFPAdvSIMDEnabled()
+    // unconditionally.
     if matches!(i.code >> 24, 0x5e | 0x7e) {
         match i.mnemonic {
             "fmulx" | "frecps" | "frsqrts" | "frecpe" | "frsqrte" | "frecpx" => {
                 return Some(Streaming::Legal);
             }
-            "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu" => {
-                return Some(Streaming::RequiresFa64OrSme2p2);
-            }
-            "fcvtas" | "fcvtau" | "fcvtms" | "fcvtmu" | "fcvtns" | "fcvtnu" | "fcvtps"
-            | "fcvtpu" => return None,
+            // Arm 2025-12/2026-03 ASL gates all 36 single-width forms on
+            // `elements == 1 && IsFeatureImplemented(FEAT_FPRCVT)` rather than
+            // FEAT_SME2p2. Return None until 0.2 adds that Streaming variant.
+            "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu" | "fcvtas" | "fcvtau" | "fcvtms" | "fcvtmu"
+            | "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" => return None,
             _ => {}
         }
     }

@@ -6,8 +6,10 @@
 //! are possible. BF16 arithmetic without widening uses the FP32 exponent
 //! range, so FPCR.FZ flushes its inputs with an Input Denormal exception.
 //! SME instructions that write ZA generate no floating-point exception and
-//! leave the FPSR cumulative flags unchanged. BFSCALE, BF16 to FP8
-//! narrowing and BFMMLA without widening are not classified.
+//! leave the FPSR cumulative flags unchanged. BFSCALE and non-widening
+//! BFMMLA use the FP32 exponent range (`rounded(32)`), and BF16 to FP8
+//! narrowing (`BFCVT`, `BFCVTN`) delegates to `FPConvertFP8{8, 32}` (disabling
+//! denormal flushing and reading the full 8-bit `FPMR.NSCALE`).
 use super::*;
 use crate::simd::{
     FpControls, fpmr,
@@ -110,11 +112,22 @@ pub(crate) fn classify(name: &str, dst: u16, src: u16) -> Option<(FpcrRead, u8, 
             let flags = if half { IOC | UFC | IXC } else { IOC };
             return Some((Always, flags, field));
         }
+        // BFConvertFP8 calls FPConvertFP8{8, 32}(op :: Zeros{16}, fpcr, fpmr),
+        // which disables input/output flushing and reads full 8-bit FPMR.NSCALE.
+        "bfcvt" | "bfcvtn" if dst == 8 && src == 16 => {
+            return Some((Always, IOC | OFC | UFC | IXC, fp8_narrow(32)));
+        }
         // BF16 narrowing rounds like an FP32 operation.
         "bfcvt" | "bfcvtnt" | "bfcvtn" if dst == 16 && src == 32 => rounded(32),
         // BF16 elements have the FP32 exponent range, so FPCR.FZ flushes
-        // their subnormal inputs with IDC. The outer products target ZA.
-        "bfadd" | "bfsub" | "bfmul" | "bfmla" | "bfmls" if dst == 16 && src == 16 => rounded(32),
+        // their subnormal inputs with IDC. BFScale and non-widening
+        // BFMatMulAdd also run with fpexc = TRUE in FP32 range. The outer
+        // products target ZA.
+        "bfadd" | "bfsub" | "bfmul" | "bfmla" | "bfmls" | "bfscale" | "bfmmla"
+            if dst == 16 && src == 16 =>
+        {
+            rounded(32)
+        }
         "bfmopa" | "bfmops" | "bfmop4a" | "bfmop4s" | "bftmopa" if src == 16 => rounded(32),
         "bfmax" | "bfmin" if dst == 16 => input(32),
         "bfmaxnm" | "bfminnm" | "bfclamp" if dst == 16 => input(32) | UFC | IXC,
@@ -147,8 +160,7 @@ fn widths(bits: &[u16]) -> Option<(u16, u16)> {
     Some((dst, nonzero.next_back().unwrap_or(dst)))
 }
 
-/// FP controls of an SVE floating-point form. None for other instructions
-/// and for the unclassified forms listed in the module documentation.
+/// FP controls of an SVE floating-point form. None for other instructions.
 /// `merge_operand` is always None. SVE predication does not use FPCR.NEP.
 pub fn fp_controls(i: &Instruction<'_>) -> Option<FpControls> {
     if !floating(i.mnemonic) {
