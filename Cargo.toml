@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/layout", "crates/disasm", "backends/x86", "backends/arm", "bindings/c"]
+members = ["crates/core", "crates/layout", "crates/disasm", "backends/x86", "backends/arm", "backends/cil", "bindings/c"]
 
 [workspace.package]
 version = "0.2.0"

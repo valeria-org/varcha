@@ -48,15 +48,19 @@
 #![warn(missing_docs)]
 #[cfg(feature = "format")]
 pub mod printing;
-/// Native instruction sets. Numeric IDs 3 through 9 are reserved.
+/// Native and bytecode instruction sets. Numeric IDs 3 through 8 are reserved.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
 #[non_exhaustive]
 pub enum Target {
     /// x86 in 16-, 32- or 64-bit mode, selected by [`Profile::mode`].
     X86 = 1,
-    /// Arm. The active backend decodes AArch64 (A64) with `mode` 64.
+    /// Arm: A64 (`mode` 64), A32 (`mode` 32), and T32/Thumb (`mode` 16,
+    /// covering 16-bit and 32-bit Thumb encodings).
     Arm = 2,
+    /// Common Intermediate Language (ECMA-335 `mode` 335 and pinned Mono
+    /// private-opcode dialects).
+    Cil = 9,
 }
 /// The configuration of one decode, encode or format request: the target,
 /// its mode and four independent words of target-local feature bits.
@@ -76,7 +80,8 @@ pub struct Profile {
     pub extensions_1: u64,
     /// Third target-local extension word. Independent of options and the first two masks.
     pub extensions_2: u64,
-    /// Execution mode in bits: 16, 32 or 64 for x86, and 64 for A64.
+    /// Execution mode in bits or dialect selector: 16, 32 or 64 for x86; 16,
+    /// 32 or 64 for Arm (Thumb, A32, A64); and 335 or a Mono snapshot ID for CIL.
     pub mode: u32,
     /// Target-local feature and option bits, independent of the extension words.
     pub options: u64,
@@ -89,6 +94,7 @@ impl Profile {
         match self.target {
             Target::X86 if self.mode == 16 => next & 0xffff,
             Target::X86 if self.mode == 32 => next & 0xffff_ffff,
+            Target::Arm if self.mode != 64 => next & 0xffff_ffff,
             _ => next,
         }
     }
@@ -129,8 +135,9 @@ impl Profile {
 ///
 /// Pass the state returned by one decode to the next decode of the same
 /// stream, and [`State::default`] at the start. The fields are target-defined.
-/// The active backends keep no state: x86 returns the state it was given, and
-/// A64 rejects any state other than the default with [`Error::Context`].
+/// Thumb uses `a` for IT predicate state and `b` for MVE VPT state; x86 and
+/// CIL return the state unchanged, and A64 and A32 reject nondefault state
+/// with [`Error::Context`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
     /// First target-defined state word.
@@ -326,11 +333,11 @@ pub struct Effects {
     pub reads: u8,
     /// Explicit operands the instruction writes. Bit `n` stands for operand slot `n`.
     pub writes: u8,
-    /// Evaluation-stack entries consumed, for stack-machine targets. `None` on
-    /// x86 and A64.
+    /// Evaluation-stack entries consumed, for stack-machine targets such as
+    /// CIL. `None` when unknown or on register machines.
     pub pop: Option<u16>,
-    /// Evaluation-stack entries produced, for stack-machine targets. `None` on
-    /// x86 and A64.
+    /// Evaluation-stack entries produced, for stack-machine targets such as
+    /// CIL. `None` when unknown or on register machines.
     pub push: Option<u16>,
 }
 /// The complete, expanded form of one instruction: the interchange record
@@ -473,6 +480,7 @@ impl TryFrom<u16> for Target {
         match value {
             1 => Ok(Self::X86),
             2 => Ok(Self::Arm),
+            9 => Ok(Self::Cil),
             _ => Err(Error::Unsupported),
         }
     }
