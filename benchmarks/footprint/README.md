@@ -499,3 +499,19 @@ What changed:
 | Both families, everything | 1,125,504 | 768,760 | 1,894,264 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `6751731`, `x86 decode` and `x86 decode, format` are unchanged, `A64 decode, format` shrank by 144 bytes, `A64 everything` shrank by 64 bytes, and `x86 everything` / combined grew by 3,512 / 4,424 bytes (3,360 / 4,272 text and 152 read-only data) from the outlined helpers in `opinfo` and `relocate` plus 8 bytes of read-only data from the settled MXCSR rules. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `c7c688c` take 2,047,816 bytes for `aarch64-unknown-none` (+120 bytes vs `6751731`) and 1,909,872 for `x86_64-unknown-none` (−8 bytes).
+
+## rustbox, after the Arm 2026-03 ASL round, 20 December 2026
+
+Measured on `main` at `beca49b` (merging `owner/b1b2-arm`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`. Record sizes (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104) and every measured peak stack frame (`arm::audit::audit` 1,664, `x86::CompactDecoder::scan_lengths` 5,288–6,752, `x86::op_info_for` 6,960, `relocate_owned` 3,240–3,968, `relocate` 3,320–4,128, `arm::format_inst` 3,480) are unchanged from `c7c688c`.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 666,704 | 650,008 | 1,316,712 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,544 | 116,504 | 473,048 |
+| A64 decode, format, encode, info, relocate | 489,328 | 122,392 | 611,720 |
+| Both families, everything | 1,125,632 | 768,760 | 1,894,392 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `c7c688c`, only `A64 everything` and the combined probe moved (+128 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `beca49b` take 2,047,720 bytes for `aarch64-unknown-none` (−96 bytes vs `c7c688c`) and 1,910,408 for `x86_64-unknown-none` (+536 bytes).
