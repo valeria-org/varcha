@@ -1105,6 +1105,8 @@ fn mark_groups(engine: &impl Engine, blocks: &[Block<'_>], map: &mut [Mapping]) 
     Ok(explicit)
 }
 
+#[cold]
+#[inline(never)]
 fn emit_group(
     engine: &impl Engine,
     blocks: &[Block<'_>],
@@ -1425,6 +1427,27 @@ impl<'o> Initial<'o> {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn promote_candidate(
+    engine: &impl Engine,
+    i: &Instruction<'_>,
+    mut point: Mapping,
+    branches: BranchPolicy,
+) -> Option<Mapping> {
+    let mut copy = *i;
+    if !point.widened && point.expansion == Expansion::None && promote(engine, &mut copy, branches)
+    {
+        point.widened = true;
+        return Some(point);
+    }
+    if let Some(kind) = engine.expansion(&copy, point.expansion, branches.expansion_policy()) {
+        point.expansion = kind;
+        return Some(point);
+    }
+    None
+}
+
 /// [layout_with] after it has built the map: the wrap checks, the groups,
 /// the sizing passes, the final checks and the emission.
 fn settle(
@@ -1475,6 +1498,8 @@ fn settle(
     let reusable = |m: &Mapping| {
         m.scratch.has(Scratch::FIXED) && m.expansion == Expansion::None && !m.widened && !relax
     };
+    // Reuse one instruction edit slot across the sizing passes and emission.
+    let mut scratch = None;
     // A branch can widen once, then expand. Recompute sizes and alignment
     // before promotion so an unsettled preceding statement cannot force it.
     for _ in 0..count.saturating_mul(8).saturating_add(4) {
@@ -1499,7 +1524,6 @@ fn settle(
         let mut changed = false;
         let mut pending = None;
         let mut candidate = None;
-        let mut scratch = None;
         for (n, s) in items(blocks) {
             if map[n].group_len != 0 {
                 if map[n].group_index == 0 {
@@ -1577,23 +1601,9 @@ fn settle(
                     if (reason == Error::Range || engine.widens_alignment(i))
                         && options.branches != BranchPolicy::Exact
                         && candidate.is_none()
+                        && let Some(point) = promote_candidate(engine, i, map[n], options.branches)
                     {
-                        let mut i = *i;
-                        let mut point = map[n];
-                        if !point.widened
-                            && point.expansion == Expansion::None
-                            && promote(engine, &mut i, options.branches)
-                        {
-                            point.widened = true;
-                            candidate = Some((n, point));
-                        } else if let Some(kind) = engine.expansion(
-                            &i,
-                            point.expansion,
-                            options.branches.expansion_policy(),
-                        ) {
-                            point.expansion = kind;
-                            candidate = Some((n, point));
-                        }
+                        candidate = Some((n, point));
                     }
                     continue;
                 }
@@ -1683,7 +1693,6 @@ fn settle(
         // Every instruction that this pass encoded holds the encoding of
         // its final place, and every fixed one that it skipped holds that
         // of an earlier pass, which does not depend on the place.
-        let mut scratch = None;
         for (n, s) in items(blocks) {
             let m = &map[n];
             if m.group_len != 0 {

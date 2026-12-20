@@ -198,7 +198,7 @@ fn plain_len(w: &[u8; 16]) -> usize {
 /// How far ahead of the true chain the second chain starts, at most. The
 /// third starts twice as far, less `MARGIN`, so that the second chain's
 /// last steps and the third's first ones overlap and meet.
-const AHEAD: usize = 288;
+const AHEAD: usize = 255;
 const MARGIN: usize = 24;
 /// The fewest bytes ahead that start the other chains.
 const NEAR: usize = 8;
@@ -208,15 +208,15 @@ const NEAR: usize = 8;
 /// the first, at most `AHEAD`.
 const REACH: usize = 1024;
 const BLOCK: usize = REACH + 16;
-const STEPS: usize = 512;
-const _: () = assert!(AHEAD < STEPS && 3 * AHEAD + 16 < REACH);
+const STEPS: usize = 256;
+const _: () = assert!(AHEAD < STEPS && AHEAD <= u8::MAX as usize && 3 * AHEAD + 16 < REACH);
 
 /// The steps of a speculative chain: the length, zero where the head reader
 /// cannot measure the head, the offset, and by offset the step's index. An
 /// index is taken from the map only when its step has that offset, so
 /// stale entries need no clearing.
 struct Trail {
-    map: [u16; REACH],
+    map: [u8; REACH],
     offsets: [u16; STEPS],
     lens: [u8; STEPS],
 }
@@ -228,7 +228,7 @@ impl Trail {
     fn step(&mut self, i: usize, o: usize, len: usize) -> usize {
         self.lens[i & (STEPS - 1)] = len as u8;
         self.offsets[i & (STEPS - 1)] = o as u16;
-        self.map[o & (REACH - 1)] = i as u16;
+        self.map[o & (REACH - 1)] = i as u8;
         o + (len | usize::from(len == 0))
     }
 
@@ -252,7 +252,19 @@ impl Trail {
     }
 }
 
-/// The window at `o` in a block. Offsets stay below `REACH`; the mask
+/// Copies the input's last bytes (`rest.len() < BLOCK`) into a zero-padded
+/// block buffer without reserving a second by-value `[u8; BLOCK]` temporary
+/// in `scan_chains`'s frame.
+#[cold]
+#[inline(never)]
+fn pad_block<'a>(pad: &'a mut Option<[u8; BLOCK]>, rest: &[u8]) -> &'a [u8; BLOCK] {
+    let buf = pad.get_or_insert_with(|| [0; BLOCK]);
+    buf[..rest.len()].copy_from_slice(rest);
+    buf
+}
+
+/// A block's positions are offsets below `REACH` from its start, and the
+/// window at `o` lies in `[u8; BLOCK]`. Offsets stay below `REACH`; the mask
 /// lets the compiler see that.
 #[inline(always)]
 fn window(block: &[u8; BLOCK], o: usize) -> &[u8; 16] {
@@ -405,12 +417,7 @@ pub(in crate::read) fn scan_chains(
             let base = a;
             let block = match bytes[base..].first_chunk() {
                 Some(block) => block,
-                None => {
-                    let rest = &bytes[base..];
-                    let pad = pad.get_or_insert([0; BLOCK]);
-                    pad[..rest.len()].copy_from_slice(rest);
-                    pad
-                }
+                None => pad_block(&mut pad, &bytes[base..]),
             };
             // The last offset with a complete window in the block. The
             // other chains may step past it, and their steps there are

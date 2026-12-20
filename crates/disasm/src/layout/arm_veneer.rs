@@ -188,6 +188,7 @@ fn landing(i: &Instruction<'_>, call: bool) -> bool {
     }
 }
 
+#[inline(never)]
 pub(super) fn validate(
     driver: &Driver<'_>,
     blocks: &[Block<'_>],

@@ -109,6 +109,7 @@ impl PagePair {
 /// an emitted ADRP pair or MOPS triplet. Check the final placement after
 /// all expansions have settled.
 #[cfg(feature = "arm")]
+#[inline(never)]
 pub(super) fn check_entries(
     driver: &Driver<'_>,
     blocks: &[Block<'_>],

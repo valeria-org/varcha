@@ -220,7 +220,9 @@ impl varcha_layout::Engine for Driver<'_> {
         #[cfg(any(feature = "wip-cil", feature = "wip-cpython", feature = "wip-lua"))]
         vm_bounds::validate(_blocks, _map, _options.symbols)?;
         #[cfg(feature = "arm")]
-        page::check_entries(self, _blocks, _map, _options)?;
+        if self.groups || !self.pairs.is_empty() {
+            page::check_entries(self, _blocks, _map, _options)?;
+        }
         #[cfg(feature = "wip-arm32")]
         arm_predication::check_entries(self, _blocks, _map, _options)?;
         #[cfg(feature = "arm")]
@@ -581,6 +583,7 @@ pub fn assemble_owned_with(
 
 /// Allocate the packed output and map of [assemble_with_pairs].
 #[cfg(feature = "alloc")]
+#[inline(never)]
 pub fn assemble_owned_with_pairs(
     blocks: &[Block<'_>],
     options: Options<'_>,

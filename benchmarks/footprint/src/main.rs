@@ -407,10 +407,40 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
         println!("| `{name}` | {peak} | {calls} | {what} |");
     }
 
-    // Whole-stream relocation, once per stream.
-    println!("\n| Relocation of a whole stream | Peak bytes | Instructions |\n|---|---:|---:|");
+    // Whole-stream relocation and length scanning, once per stream.
+    let d64 = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
+    println!("\n| Whole-stream scan and relocation | Peak bytes | Instructions |\n|---|---:|---:|");
     let big = measure_n::<{ BIG / 8 }>(&mut || {});
     for (name, b) in &streams {
+        let mut lens = vec![0u8; b.len().max(1)];
+        let mut pos = 0usize;
+        let mut scanned = 0usize;
+        let used = measure_n::<{ BIG / 8 }>(&mut || {
+            pos = 0;
+            scanned = d64
+                .scan_lengths(black_box(b), &mut pos, true, black_box(&mut lens))
+                .unwrap_or(0);
+        });
+        assert!(used + 65536 < BIG, "scan_lengths: paint region too small");
+        println!(
+            "| `x86::CompactDecoder::scan_lengths` ({name}) | {} | {scanned} |",
+            used.saturating_sub(big)
+        );
+        // Also scan a short tail slice so the padded-block path runs.
+        let tail = &b[..b.len().min(300)];
+        let mut tail_lens = vec![0u8; tail.len().max(1)];
+        let mut tpos = 0usize;
+        let mut tscanned = 0usize;
+        let used = measure_n::<{ BIG / 8 }>(&mut || {
+            tpos = 0;
+            tscanned = d64
+                .scan_lengths(black_box(tail), &mut tpos, true, black_box(&mut tail_lens))
+                .unwrap_or(0);
+        });
+        println!(
+            "| `x86::CompactDecoder::scan_lengths` ({name} tail) | {} | {tscanned} |",
+            used.saturating_sub(big)
+        );
         let code = CodeBlock {
             profile: x86::DEFAULT,
             bytes: b,
@@ -424,6 +454,24 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
         assert!(used + 65536 < BIG, "relocation: paint region too small");
         println!(
             "| `relocate_owned` ({name}) | {} | {count} |",
+            used.saturating_sub(big)
+        );
+        let mut slots = vec![Statement::Data(&[]); count.max(1)];
+        let mut map = vec![Mapping::default(); count.max(1)];
+        let mut out = vec![0u8; b.len() + 64];
+        let mut rcount = 0;
+        let used = measure_n::<{ BIG / 8 }>(&mut || {
+            rcount = relocate(
+                black_box(code),
+                black_box(&mut slots),
+                black_box(&mut map),
+                black_box(&mut out),
+            )
+            .map_or(0, |r| r.instructions);
+        });
+        assert!(used + 65536 < BIG, "relocate: paint region too small");
+        println!(
+            "| `relocate` ({name}) | {} | {rcount} |",
             used.saturating_sub(big)
         );
     }

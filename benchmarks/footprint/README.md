@@ -457,3 +457,45 @@ Measured on `main` at `6751731` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, us
 | Both families, everything | 1,121,232 | 768,608 | 1,889,840 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `4c9f5cd`, inlining the unrolled `Window::short` fixed-width copies and the short-tail fills in `other_inst` and `other_legacy_short` added 13,200 bytes of code and 256 bytes of read-only data to `x86 decode` (+13,456 bytes total), and +13,392 / +216 (+13,608 bytes total) to `x86 everything` and the combined probe; all A64 probes are unchanged. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `6751731` take 2,047,696 bytes for `aarch64-unknown-none` (+2,328 bytes vs `4c9f5cd`) and 1,909,880 for `x86_64-unknown-none` (−4,136 bytes).
+
+## rustbox, after the stack-footprint round, 19 December 2026
+
+Measured on `owner/c7-stack` (based on `b647ce2`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, keeping zero heap allocation in all `no_std` core and backend crates. The harness now also measures `x86::CompactDecoder::scan_lengths` (full stream and a 300-byte tail that exercises the padded-block path) and zero-heap `relocate` (with caller-owned buffers allocated outside the measured closure). Record sizes are unchanged (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104).
+
+### Peak stack per call
+
+Bytes below the caller's frame, beyond an empty call (0 bytes). A known 10,000-byte frame measures 10,016. Every entry point not listed below (`arm::CompactDecoder::decode_inst` 840, `read` 824, `arm::Inst::to_instruction` 2,808, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `format_into` 2,520–3,288, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392) is unchanged from `6751731`.
+
+| Entry point | Before (`b647ce2`) | After (`owner/c7-stack`) | Delta | Reached by |
+|---|---:|---:|---:|---|
+| `x86::CompactDecoder::scan_lengths` (backend, holdout) | 10336 | 6752 | −3584 (−34.7%) | 103,117 / 120,891 insts |
+| `x86::CompactDecoder::scan_lengths` (cpp) | 10320 | 6736 | −3584 (−34.7%) | 79,790 insts |
+| `x86::CompactDecoder::scan_lengths` (mixed) | 8872 | 5288 | −3584 (−40.4%) | 282 insts |
+| `x86::CompactDecoder::scan_lengths` (tail, 300 B) | 8872–8968 | 5288–5384 | −3584 (−40.0..−40.4%) | 57–94 insts |
+| `x86::op_info_for` | 7776 | 6960 | −816 (−10.5%) | `64-bit undoc (62f2690872cb)` |
+| `relocate_owned` (mixed) | 5944 | 3240 | −2704 (−45.5%) | 282 insts |
+| `relocate_owned` (cpp, holdout) | 5944 | 3384 | −2560 (−43.1%) | 79,790 / 120,891 insts |
+| `relocate_owned` (backend) | 5944 | 3968 | −1976 (−33.2%) | 103,117 insts |
+| `relocate` (mixed) | 4216 | 3320 | −896 (−21.3%) | 282 insts |
+| `relocate` (backend, cpp, holdout) | 4216 | 4128 | −88 (−2.1%) | 79,790–120,891 insts |
+| `arm::format_inst` | 3576 | 3480 | −96 (−2.7%) | `fcpy (0550c000)` |
+
+What changed:
+* `backends/x86/src/read/compact/lengths.rs`: kept the flat `scan_chains` loop, narrowed `Trail.map` to `[u8; REACH]`, lowered `AHEAD = 255` and `STEPS = 256` (keeping `REACH = 1024`, `BLOCK = 1040`, halving each `Trail` by 1,792 bytes), and moved tail-block initialization into `#[cold] #[inline(never)] pad_block` via `Option::get_or_insert_with` so `scan_chains` avoids a second by-value `[u8; BLOCK]` temporary.
+* `backends/x86/src/opinfo/{derive,sample}.rs`: outlined `sample::build`, `probe`, `probe_head`, `w_bit`, `length`, `prefixes`, `with_mods`, `address_selects`, `modes`, small property helpers and `build_samples` so `reg`/`mem` leave `derive::info`'s frame before probing, and switched `probe`/`probe_head` from full `x86::decode` to `CompactDecoder::decode`.
+* `crates/layout/src/lib.rs`, `crates/disasm/src/{relocate,layout}.rs` and `crates/disasm/src/layout/{page,arm_veneer}.rs`: outlined `emit_group`, `promote_candidate`, the relocation decode helpers, `assemble_owned_with_pairs`, `page::check_entries` (guarded when `!self.groups && self.pairs.is_empty()`) and `arm_veneer::validate`, and reused one `scratch` slot across `settle`.
+* `backends/arm/src/print.rs`: unified `listing`'s `Kind::Extended` and general fallback into one `#[inline(never)] listing_expanded` frame with a single `Instruction` local.
+
+### Code size
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 666,704 | 650,000 | 1,316,704 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,544 | 116,504 | 473,048 |
+| A64 decode, format, encode, info, relocate | 489,200 | 122,392 | 611,592 |
+| Both families, everything | 1,125,504 | 768,752 | 1,894,256 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `6751731`, `x86 decode` and `x86 decode, format` are unchanged, `A64 decode, format` shrank by 144 bytes, `A64 everything` shrank by 64 bytes, and `x86 everything` / combined grew by 3,504 / 4,416 bytes from the outlined helpers in `opinfo` and `relocate`.
