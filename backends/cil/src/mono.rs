@@ -11,48 +11,91 @@ use varcha_core::{Instruction, Operand};
 /// Semantic identity, independent of the subopcode in a particular profile.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
+    /// 1-argument conversion helper (`mono_func1`).
     Func1,
+    /// 2-argument conversion helper (`mono_func2`).
     Func2,
+    /// 2-argument void conversion helper (`mono_proc2`).
     Proc2,
+    /// 3-argument void conversion helper (`mono_proc3`).
     Proc3,
+    /// Release temporary conversion value (`mono_free`).
     Free,
+    /// Direct internal call (`mono_icall`).
     Icall,
+    /// Load address of object payload (`mono_objaddr`).
     Objaddr,
+    /// Load runtime pointer constant (`mono_ldptr`).
     Ldptr,
+    /// Load value-type address (`mono_vtaddr`).
     Vtaddr,
+    /// Allocate runtime object (`mono_newobj`).
     Newobj,
+    /// Return value-type object (`mono_retobj`).
     Retobj,
+    /// Load native object representation (`mono_ldnativeobj`).
     Ldnativeobj,
+    /// Historical checked `isinst` (`mono_cisinst`).
     Cisinst,
+    /// Historical checked `castclass` (`mono_ccastclass`).
     Ccastclass,
+    /// Save last-managed-frame marker (`mono_save_lmf`).
     SaveLmf,
+    /// Restore last-managed-frame marker (`mono_restore_lmf`).
     RestoreLmf,
+    /// Load `MonoClass*` constant (`mono_classconst`).
     Classconst,
+    /// Branch-not-taken hint (`mono_not_taken`).
     NotTaken,
+    /// Load thread-local slot (`mono_tls`).
     Tls,
+    /// Load internal-call entry address (`mono_icall_addr`).
     IcallAddr,
+    /// Dynamic call consuming two stack inputs (`mono_dyn_call`).
     DynCall,
+    /// Emit memory barrier (`mono_memory_barrier`).
     MemoryBarrier,
+    /// Attach thread to JIT (June 2018 `mono_jit_attach`).
     JitAttach,
+    /// Detach thread from JIT (June 2018 `mono_jit_detach`).
     JitDetach,
+    /// Load JIT internal-call entry address (`mono_jit_icall_addr`).
     JitIcallAddr,
+    /// Load interruption-request flag address (`mono_ldptr_int_req_flag`).
     LdptrIntReqFlag,
+    /// Load GC card-table address (`mono_ldptr_card_table`).
     LdptrCardTable,
+    /// Load GC nursery start address (`mono_ldptr_nursery_start`).
     LdptrNurseryStart,
+    /// Load GC nursery bitmask (`mono_ldptr_nursery_bits`).
     LdptrNurseryBits,
+    /// Indirect call with extra runtime argument (`mono_calli_extra_arg`).
     CalliExtraArg,
+    /// Load current app domain (`mono_lddomain`).
     Lddomain,
+    /// Atomic 32-bit integer store (`mono_atomic_store_i4`).
     AtomicStoreI4,
+    /// Push last OS error code (2018 `mono_get_last_error`).
     GetLastError,
+    /// Save last OS error code (`mono_save_last_error`).
     SaveLastError,
+    /// Load RGCTX generic context argument (`mono_get_rgctx_arg`).
     GetRgctxArg,
+    /// Load profiler allocation-count pointer (`mono_ldptr_profiler_allocation_count`).
     LdptrProfilerAllocationCount,
+    /// Load delegate target method pointer (`mono_ld_delegate_method_ptr`).
     LdDelegateMethodPtr,
+    /// Rethrow exception operand (`mono_rethrow`).
     Rethrow,
+    /// Load current stack pointer (`mono_get_sp`).
     GetSp,
+    /// Load `MonoMethod*` constant (`mono_methodconst`).
     Methodconst,
+    /// Load P/Invoke address cache entry (`mono_pinvoke_addr_cache`).
     PinvokeAddrCache,
+    /// Remap overflow exception (`mono_remap_ovf_exc`).
     RemapOvfExc,
+    /// Load virtual function pointer for delegate (`mono_ldvirtftn_delegate`).
     LdvirtftnDelegate,
 }
 
@@ -62,16 +105,24 @@ use Operation::*;
 /// runtime-specific values. They are never resolved as ECMA metadata tokens.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
+    /// No operand bytes follow `F0 sub`.
     None,
+    /// One-byte unsigned conversion identifier.
     Conversion,
+    /// Four-byte opaque runtime-specific index or flag word.
     Index,
 }
 
+/// Descriptor of one assigned Mono `F0` subopcode in a specific profile.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Operator {
+    /// Profile-independent semantic operation identity.
     pub operation: Operation,
+    /// Mnemonic spelling from Mono's `opcode.def`.
     pub name: &'static str,
+    /// Operand encoding shape following `F0 sub`.
     pub kind: Kind,
+    /// Effective control-flow class observed in Mono's JIT.
     pub flow: Flow,
     /// Effective fixed pop and push counts, absent for variable calls.
     /// See [Self::declared_stack] for the opcode.def declaration.
@@ -268,6 +319,7 @@ impl Operation {
         (0..=0x24).find(|&n| identity(profile, n) == Some(self))
     }
 
+    /// Return Mono's canonical mnemonic spelling for this operation.
     pub const fn name(self) -> &'static str {
         match self {
             Func1 => "mono_func1",
@@ -317,11 +369,15 @@ impl Operation {
     }
 }
 
+/// Typed operand passed to [`assemble`] for a Mono `F0` operation.
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Argument {
+    /// No operand.
     None,
+    /// One-byte conversion identifier.
     Conversion(u8),
+    /// Four-byte runtime-private index or flag value.
     Index(u32),
 }
 

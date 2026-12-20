@@ -6,9 +6,13 @@ use varcha_core::{Error, Result};
 /// additional to parameters. An explicit receiver is already counted in them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Signature {
+    /// Declared parameter count, including an explicit receiver when `explicit_this` is true.
     pub parameters: u16,
+    /// Whether the calling convention sets `HASTHIS` (0x20).
     pub has_this: bool,
+    /// Whether the calling convention sets `EXPLICITTHIS` (0x40).
     pub explicit_this: bool,
+    /// Whether the return type is non-`void`.
     pub returns_value: bool,
 }
 

@@ -8,210 +8,392 @@ use varcha_core::{Error, Instruction, Operand, Profile, Result};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum Simple {
+    /// ECMA-335 `nop`.
     Nop = 0x00,
+    /// ECMA-335 `break`.
     Break,
+    /// ECMA-335 `ldnull`.
     Ldnull = 0x14,
+    /// ECMA-335 `dup`.
     Dup = 0x25,
+    /// ECMA-335 `pop`.
     Pop,
+    /// ECMA-335 `ret`.
     Ret = 0x2a,
+    /// ECMA-335 `ldind.i1`.
     LdindI1 = 0x46,
+    /// ECMA-335 `ldind.u1`.
     LdindU1,
+    /// ECMA-335 `ldind.i2`.
     LdindI2,
+    /// ECMA-335 `ldind.u2`.
     LdindU2,
+    /// ECMA-335 `ldind.i4`.
     LdindI4,
+    /// ECMA-335 `ldind.u4`.
     LdindU4,
+    /// ECMA-335 `ldind.i8`.
     LdindI8,
+    /// ECMA-335 `ldind.i`.
     LdindI,
+    /// ECMA-335 `ldind.r4`.
     LdindR4,
+    /// ECMA-335 `ldind.r8`.
     LdindR8,
+    /// ECMA-335 `ldind.ref`.
     LdindRef,
+    /// ECMA-335 `stind.ref`.
     StindRef,
+    /// ECMA-335 `stind.i1`.
     StindI1,
+    /// ECMA-335 `stind.i2`.
     StindI2,
+    /// ECMA-335 `stind.i4`.
     StindI4,
+    /// ECMA-335 `stind.i8`.
     StindI8,
+    /// ECMA-335 `stind.r4`.
     StindR4,
+    /// ECMA-335 `stind.r8`.
     StindR8,
+    /// ECMA-335 `add`.
     Add,
+    /// ECMA-335 `sub`.
     Sub,
+    /// ECMA-335 `mul`.
     Mul,
+    /// ECMA-335 `div`.
     Div,
+    /// ECMA-335 `div.un`.
     DivUn,
+    /// ECMA-335 `rem`.
     Rem,
+    /// ECMA-335 `rem.un`.
     RemUn,
+    /// ECMA-335 `and`.
     And,
+    /// ECMA-335 `or`.
     Or,
+    /// ECMA-335 `xor`.
     Xor,
+    /// ECMA-335 `shl`.
     Shl,
+    /// ECMA-335 `shr`.
     Shr,
+    /// ECMA-335 `shr.un`.
     ShrUn,
+    /// ECMA-335 `neg`.
     Neg,
+    /// ECMA-335 `not`.
     Not,
+    /// ECMA-335 `conv.i1`.
     ConvI1,
+    /// ECMA-335 `conv.i2`.
     ConvI2,
+    /// ECMA-335 `conv.i4`.
     ConvI4,
+    /// ECMA-335 `conv.i8`.
     ConvI8,
+    /// ECMA-335 `conv.r4`.
     ConvR4,
+    /// ECMA-335 `conv.r8`.
     ConvR8,
+    /// ECMA-335 `conv.u4`.
     ConvU4,
+    /// ECMA-335 `conv.u8`.
     ConvU8,
+    /// ECMA-335 `conv.r.un`.
     ConvRUn = 0x76,
+    /// ECMA-335 `throw`.
     Throw = 0x7a,
+    /// ECMA-335 `conv.ovf.i1.un`.
     ConvOvfI1Un = 0x82,
+    /// ECMA-335 `conv.ovf.i2.un`.
     ConvOvfI2Un,
+    /// ECMA-335 `conv.ovf.i4.un`.
     ConvOvfI4Un,
+    /// ECMA-335 `conv.ovf.i8.un`.
     ConvOvfI8Un,
+    /// ECMA-335 `conv.ovf.u1.un`.
     ConvOvfU1Un,
+    /// ECMA-335 `conv.ovf.u2.un`.
     ConvOvfU2Un,
+    /// ECMA-335 `conv.ovf.u4.un`.
     ConvOvfU4Un,
+    /// ECMA-335 `conv.ovf.u8.un`.
     ConvOvfU8Un,
+    /// ECMA-335 `conv.ovf.i.un`.
     ConvOvfIUn,
+    /// ECMA-335 `conv.ovf.u.un`.
     ConvOvfUUn,
+    /// ECMA-335 `ldlen`.
     Ldlen = 0x8e,
+    /// ECMA-335 `ldelem.i1`.
     LdelemI1 = 0x90,
+    /// ECMA-335 `ldelem.u1`.
     LdelemU1,
+    /// ECMA-335 `ldelem.i2`.
     LdelemI2,
+    /// ECMA-335 `ldelem.u2`.
     LdelemU2,
+    /// ECMA-335 `ldelem.i4`.
     LdelemI4,
+    /// ECMA-335 `ldelem.u4`.
     LdelemU4,
+    /// ECMA-335 `ldelem.i8`.
     LdelemI8,
+    /// ECMA-335 `ldelem.i`.
     LdelemI,
+    /// ECMA-335 `ldelem.r4`.
     LdelemR4,
+    /// ECMA-335 `ldelem.r8`.
     LdelemR8,
+    /// ECMA-335 `ldelem.ref`.
     LdelemRef,
+    /// ECMA-335 `stelem.i`.
     StelemI,
+    /// ECMA-335 `stelem.i1`.
     StelemI1,
+    /// ECMA-335 `stelem.i2`.
     StelemI2,
+    /// ECMA-335 `stelem.i4`.
     StelemI4,
+    /// ECMA-335 `stelem.i8`.
     StelemI8,
+    /// ECMA-335 `stelem.r4`.
     StelemR4,
+    /// ECMA-335 `stelem.r8`.
     StelemR8,
+    /// ECMA-335 `stelem.ref`.
     StelemRef,
+    /// ECMA-335 `conv.ovf.i1`.
     ConvOvfI1 = 0xb3,
+    /// ECMA-335 `conv.ovf.u1`.
     ConvOvfU1,
+    /// ECMA-335 `conv.ovf.i2`.
     ConvOvfI2,
+    /// ECMA-335 `conv.ovf.u2`.
     ConvOvfU2,
+    /// ECMA-335 `conv.ovf.i4`.
     ConvOvfI4,
+    /// ECMA-335 `conv.ovf.u4`.
     ConvOvfU4,
+    /// ECMA-335 `conv.ovf.i8`.
     ConvOvfI8,
+    /// ECMA-335 `conv.ovf.u8`.
     ConvOvfU8,
+    /// ECMA-335 `ckfinite`.
     Ckfinite = 0xc3,
+    /// ECMA-335 `conv.u2`.
     ConvU2 = 0xd1,
+    /// ECMA-335 `conv.u1`.
     ConvU1,
+    /// ECMA-335 `conv.i`.
     ConvI,
+    /// ECMA-335 `conv.ovf.i`.
     ConvOvfI,
+    /// ECMA-335 `conv.ovf.u`.
     ConvOvfU,
+    /// ECMA-335 `add.ovf`.
     AddOvf,
+    /// ECMA-335 `add.ovf.un`.
     AddOvfUn,
+    /// ECMA-335 `mul.ovf`.
     MulOvf,
+    /// ECMA-335 `mul.ovf.un`.
     MulOvfUn,
+    /// ECMA-335 `sub.ovf`.
     SubOvf,
+    /// ECMA-335 `sub.ovf.un`.
     SubOvfUn,
+    /// ECMA-335 `endfinally`.
     Endfinally,
+    /// ECMA-335 `stind.i`.
     StindI = 0xdf,
+    /// ECMA-335 `conv.u`.
     ConvU,
+    /// ECMA-335 `arglist`.
     Arglist = 0xfe00,
+    /// ECMA-335 `ceq`.
     Ceq,
+    /// ECMA-335 `cgt`.
     Cgt,
+    /// ECMA-335 `cgt.un`.
     CgtUn,
+    /// ECMA-335 `clt`.
     Clt,
+    /// ECMA-335 `clt.un`.
     CltUn,
+    /// ECMA-335 `localloc`.
     Localloc = 0xfe0f,
+    /// ECMA-335 `endfilter`.
     Endfilter = 0xfe11,
+    /// ECMA-335 `cpblk`.
     Cpblk = 0xfe17,
+    /// ECMA-335 `initblk`.
     Initblk,
+    /// ECMA-335 `rethrow`.
     Rethrow = 0xfe1a,
+    /// ECMA-335 `refanytype`.
     Refanytype = 0xfe1d,
 }
 
 /// Use f32::to_bits / f64::to_bits for an exact floating representation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Constant {
+    /// 32-bit signed integer (`ldc.i4.m1`..`ldc.i4.8`, `ldc.i4.s`, or `ldc.i4`).
     I4(i32),
+    /// 64-bit signed integer (`ldc.i8`).
     I8(i64),
+    /// Exact IEEE-754 single-precision bit pattern (`ldc.r4`).
     R4(u32),
+    /// Exact IEEE-754 double-precision bit pattern (`ldc.r8`).
     R8(u64),
 }
 
+/// Argument and local-variable access family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Variable {
+    /// Load argument (`ldarg.0`..`ldarg.3`, `ldarg.s`, or `ldarg`).
     Ldarg,
+    /// Load argument address (`ldarga.s` or `ldarga`).
     Ldarga,
+    /// Store argument (`starg.s` or `starg`).
     Starg,
+    /// Load local (`ldloc.0`..`ldloc.3`, `ldloc.s`, or `ldloc`).
     Ldloc,
+    /// Load local address (`ldloca.s` or `ldloca`).
     Ldloca,
+    /// Store local (`stloc.0`..`stloc.3`, `stloc.s`, or `stloc`).
     Stloc,
 }
 
+/// Direct branch and `leave` instruction family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Branch {
+    /// Unconditional branch (`br.s` / `br`).
     Br = 0x2b,
+    /// Branch if zero/false/null (`brfalse.s` / `brfalse`).
     Brfalse,
+    /// Branch if non-zero/true/non-null (`brtrue.s` / `brtrue`).
     Brtrue,
+    /// Branch if equal (`beq.s` / `beq`).
     Beq,
+    /// Branch if greater than or equal (`bge.s` / `bge`).
     Bge,
+    /// Branch if greater than (`bgt.s` / `bgt`).
     Bgt,
+    /// Branch if less than or equal (`ble.s` / `ble`).
     Ble,
+    /// Branch if less than (`blt.s` / `blt`).
     Blt,
+    /// Branch if not equal or unordered (`bne.un.s` / `bne.un`).
     BneUn,
+    /// Branch if unsigned greater than or equal (`bge.un.s` / `bge.un`).
     BgeUn,
+    /// Branch if unsigned greater than (`bgt.un.s` / `bgt.un`).
     BgtUn,
+    /// Branch if unsigned less than or equal (`ble.un.s` / `ble.un`).
     BleUn,
+    /// Branch if unsigned less than (`blt.un.s` / `blt.un`).
     BltUn,
+    /// Exit a protected region (`leave.s` / `leave`).
     Leave = 0xde,
 }
 
+/// Displacement width requested when constructing a [`Branch`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BranchWidth {
+    /// One-byte signed relative displacement.
     Short,
+    /// Four-byte signed relative displacement.
     Long,
 }
 
+/// Metadata-token-bearing instruction family (excluding `constrained.`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum Reference {
+    /// ECMA-335 `jmp`.
     Jmp = 0x27,
+    /// ECMA-335 `call`.
     Call,
+    /// ECMA-335 `calli`.
     Calli,
+    /// ECMA-335 `callvirt`.
     Callvirt = 0x6f,
+    /// ECMA-335 `cpobj`.
     Cpobj,
+    /// ECMA-335 `ldobj`.
     Ldobj,
+    /// ECMA-335 `ldstr`.
     Ldstr,
+    /// ECMA-335 `newobj`.
     Newobj,
+    /// ECMA-335 `castclass`.
     Castclass,
+    /// ECMA-335 `isinst`.
     Isinst,
+    /// ECMA-335 `unbox`.
     Unbox = 0x79,
+    /// ECMA-335 `ldfld`.
     Ldfld = 0x7b,
+    /// ECMA-335 `ldflda`.
     Ldflda,
+    /// ECMA-335 `stfld`.
     Stfld,
+    /// ECMA-335 `ldsfld`.
     Ldsfld,
+    /// ECMA-335 `ldsflda`.
     Ldsflda,
+    /// ECMA-335 `stsfld`.
     Stsfld,
+    /// ECMA-335 `stobj`.
     Stobj,
+    /// ECMA-335 `box`.
     Box = 0x8c,
+    /// ECMA-335 `newarr`.
     Newarr,
+    /// ECMA-335 `ldelema`.
     Ldelema = 0x8f,
+    /// ECMA-335 `ldelem`.
     Ldelem = 0xa3,
+    /// ECMA-335 `stelem`.
     Stelem,
+    /// ECMA-335 `unbox.any`.
     UnboxAny,
+    /// ECMA-335 `refanyval`.
     Refanyval = 0xc2,
+    /// ECMA-335 `mkrefany`.
     Mkrefany = 0xc6,
+    /// ECMA-335 `ldtoken`.
     Ldtoken = 0xd0,
+    /// ECMA-335 `ldftn`.
     Ldftn = 0xfe06,
+    /// ECMA-335 `ldvirtftn`.
     Ldvirtftn,
+    /// ECMA-335 `initobj`.
     Initobj = 0xfe15,
+    /// ECMA-335 `sizeof`.
     Sizeof = 0xfe1c,
 }
 
+/// ECMA-335 instruction prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Prefix {
+    /// `unaligned.` with alignment `1`, `2`, or `4`.
     Unaligned(u8),
+    /// `volatile.` memory access modifier.
     Volatile,
+    /// `tail.` call modifier.
     Tail,
+    /// `constrained.` with a `TypeDef`, `TypeRef`, or `TypeSpec` token.
     Constrained(u32),
+    /// `no.` check-omission mask (`1..=7`, ECMA-335 III.2.2).
     No(u8),
+    /// `readonly.` address-load modifier.
     Readonly,
 }
 
@@ -221,6 +403,7 @@ fn build(p: Profile, code: u32, op: Operand<'static>) -> Result<Instruction<'sta
     Ok(i)
 }
 
+/// Construct an operand-free ECMA-335 instruction from [`Simple`].
 pub fn simple(p: Profile, op: Simple) -> Result<Instruction<'static>> {
     build(p, op as u32, Operand::None)
 }
@@ -238,6 +421,7 @@ pub fn simple_code(p: Profile, code: u32) -> Result<Instruction<'static>> {
     Ok(i)
 }
 
+/// Construct a constant-load instruction using the smallest applicable encoding.
 pub fn constant(p: Profile, value: Constant) -> Result<Instruction<'static>> {
     match value {
         Constant::I4(n @ -1..=8) => build(p, (0x16 + n) as u32, Operand::None),
@@ -251,6 +435,7 @@ pub fn constant(p: Profile, value: Constant) -> Result<Instruction<'static>> {
     }
 }
 
+/// Construct an argument or local access using the smallest applicable encoding.
 pub fn variable(p: Profile, op: Variable, slot: u16) -> Result<Instruction<'static>> {
     if slot < 4 {
         let start = match op {
@@ -283,6 +468,7 @@ pub fn branch(
     Ok(i)
 }
 
+/// Construct a metadata-token-bearing instruction after checking the token tag.
 pub fn token(p: Profile, op: Reference, value: u32) -> Result<Instruction<'static>> {
     token_code(p, op as u32, value)
 }

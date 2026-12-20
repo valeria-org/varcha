@@ -61,4 +61,23 @@ The nine Windows x64 assemblies above matched with .NET SDK 10.0.402. Counts are
 | newobj | 49,590 |
 | ret | 172,967 |
 
+The seven .NET 10 assemblies were also verified on Linux x64 with .NET SDK 10.0.405 (runtime 10.0.16), with zero signature errors and zero stack errors:
+
+| Measurement | Matched |
+|---|---:|
+| MethodDef signatures | 87,243 |
+| Method MemberRef signatures | 17,352 |
+| Standalone method signatures | 17 |
+| Total signatures | 104,612 |
+| MethodSpec links | 7,175 |
+| Method bodies | 83,321 |
+| Exception clauses | 5,073 |
+| Physical instructions | 1,709,793 |
+| Grouped instructions, all reachable in this sample | 1,705,032 |
+| Metadata references including locals and catch types | 572,339 |
+| call and callvirt | 305,085 |
+| calli | 33 |
+| newobj | 28,442 |
+| ret | 101,895 |
+
 This is a positive corpus comparison. It skips methods without an IL body and relies on well-formed metadata. It tests stack height and signature arity without verifying assignability, generic constraints, exception nesting legality, local variable types or execution behavior. The backend tests cover malformed inputs and unreachable code separately.

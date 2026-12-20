@@ -16,9 +16,23 @@ SNAPSHOTS = (
     ("mono-2004-03", 200403, 12, "mono-march2004-opcode.def", "8ff91f89bb7fa56e9caa51ebb3840e665acb47ad"),
     ("mono-2004-05", 200405, 15, "mono-may2004-opcode.def", "0c933fa75ccf23ad62b766aaa0d31299fbf55d3f"),
     ("mono-2018-06", 201806, 31, "mono-opcode-history-audit.tsv", "6b76a425625a981de375b49146f8663f893b13f9"),
-    ("mono-2018-09", 201809, 30, "mono-legacy-getter-opcode.def", "ff5973b4d93925255390ed7a5c755f06ef22bc76"),
+    # Exact upstream blob at mono/mono 2cee7211 is 99e7be81...; ff5973b4... has one extra trailing LF.
+    ("mono-2018-09", 201809, 30, "mono-legacy-getter-opcode.def",
+     ("99e7be8195aeb5ff1878522120069c9a652919ed", "ff5973b4d93925255390ed7a5c755f06ef22bc76")),
     ("mono-runtime-b9bafb9d", 1000, 35, "mono-opcode.def", "049c0500b66bd198161b03eeb07273ede99b6cd2"),
 )
+
+FALLBACKS = {
+    "mono-opcode-history-audit.tsv": ("mono-june2018-opcode.def", "ecf7e26c4090198c4176a3d4dd277ccb42a0ab57"),
+}
+
+
+def resolve(directory, filename, expected):
+    path = directory / filename
+    if not path.exists() and filename in FALLBACKS:
+        fallback, digest = FALLBACKS[filename]
+        return directory / fallback, digest
+    return path, expected
 
 
 def arity(signature):
@@ -28,9 +42,10 @@ def arity(signature):
 
 
 def table(path, expected):
+    allowed = (expected,) if isinstance(expected, str) else expected
     data = path.read_bytes().replace(b"\r\n", b"\n")
     digest = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    if digest != expected:
+    if digest not in allowed:
         raise ValueError(f"{path} differs from pinned source ({digest})")
     result = {}
     for line in data.decode().splitlines():
@@ -104,7 +119,7 @@ def main():
     for preset, mode, count, filename, blob in SNAPSHOTS:
         profile = Profile.named(Target.CIL, preset)
         assert profile == Profile(Target.CIL, mode)
-        listing = table(args.research / filename, blob)
+        listing = table(*resolve(args.research, filename, blob))
         assert len(listing) == count
         names.update(row[0] for row in listing.values())
         compare(profile, listing)

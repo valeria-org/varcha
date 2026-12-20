@@ -9,9 +9,13 @@ use {crate::Signature, varcha_core::Effects};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum TokenKind {
+    /// `TypeDef`, `TypeRef`, or `TypeSpec` token.
     Type = 1,
+    /// `MethodDef`, `MemberRef`, or `MethodSpec` token.
     Method,
+    /// `Field` or `MemberRef` token.
     Field,
+    /// User-string (`#US`) heap token.
     String,
     /// StandAloneSig at a calli site.
     Signature,
@@ -21,9 +25,12 @@ pub enum TokenKind {
     LocalSignature,
 }
 
+/// Validated metadata token paired with its operand-implied [`TokenKind`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Token {
+    /// Raw 32-bit metadata token or `#US` offset.
     pub value: u32,
+    /// Expected token category implied by the referencing site.
     pub kind: TokenKind,
 }
 
@@ -31,7 +38,9 @@ pub struct Token {
 /// complete method body for [crate::method::MethodBody::visit_token_sites].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TokenSite {
+    /// Byte offset of the token's first byte from the instruction or method start.
     pub offset: usize,
+    /// Metadata token at `offset`.
     pub token: Token,
 }
 

@@ -20,28 +20,38 @@ pub use stack::StackMap;
 pub enum Header {
     /// Implicit maximum stack of eight, no locals and no exception tables.
     Tiny,
+    /// Explicit twelve-byte ECMA-335 fat method header.
     Fat {
+        /// Declared maximum evaluation-stack depth.
         max_stack: u16,
+        /// Whether locals are zero-initialized on entry (`CorILMethod_InitLocals`).
         init_locals: bool,
+        /// `StandAloneSig` metadata token for locals, or zero if none.
         local_signature: u32,
     },
 }
 
+/// Exception-handler clause kind from ECMA-335 II.25.4.6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
     /// Metadata token of the caught type.
     Catch(u32),
     /// Offset to the first filter instruction.
     Filter(u32),
+    /// Cleanup handler executed on normal exit or unwind.
     Finally,
+    /// Cleanup handler executed only on abnormal unwind.
     Fault,
 }
 
 /// Decoded small or fat exception clause. Both ranges are half-open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clause {
+    /// Code-relative half-open byte range of the protected `try` block.
     pub protected: Range<u32>,
+    /// Code-relative half-open byte range of the handler block.
     pub handler: Range<u32>,
+    /// Exception-clause kind and type token or filter offset.
     pub kind: Handler,
 }
 
@@ -125,15 +135,18 @@ impl<'a> Section<'a> {
         require(b, size, true)?;
         Ok(Self(&b[..size]))
     }
+    /// Raw bytes of this exception-table section, including its header.
     pub fn bytes(self) -> &'a [u8] {
         self.0
     }
+    /// Whether this section uses 24-byte fat clause records rather than 12-byte small records.
     pub fn is_fat(self) -> bool {
         self.0[0] & 0x40 != 0
     }
     fn records(self) -> core::slice::ChunksExact<'a, u8> {
         self.0[4..].chunks_exact(if self.is_fat() { 24 } else { 12 })
     }
+    /// Iterate over decoded exception clauses in wire order.
     pub fn clauses(self) -> impl ExactSizeIterator<Item = Clause> + 'a {
         self.records()
             .map(|b| clause(b, u32::MAX).expect("validated exception clause"))
@@ -199,9 +212,11 @@ impl<'a> MethodBody<'a> {
             header,
         })
     }
+    /// Parsed tiny or fat header fields.
     pub fn header(self) -> Header {
         self.header
     }
+    /// Raw CIL instruction bytes, excluding header, padding and exception tables.
     pub fn code(self) -> &'a [u8] {
         self.code
     }
@@ -209,6 +224,7 @@ impl<'a> MethodBody<'a> {
     pub fn bytes(self) -> &'a [u8] {
         self.bytes
     }
+    /// Iterate over chained exception-table sections in wire order.
     pub fn sections(self) -> impl Iterator<Item = Section<'a>> + 'a {
         let mut rest = self.tables;
         core::iter::from_fn(move || {
@@ -220,6 +236,7 @@ impl<'a> MethodBody<'a> {
             Some(section)
         })
     }
+    /// Iterate over all exception clauses across every section in wire order.
     pub fn clauses(self) -> impl Iterator<Item = Clause> + 'a {
         self.sections().flat_map(Section::clauses)
     }

@@ -8,6 +8,7 @@ use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State};
 const CELL: usize = 6;
 const END: u32 = u32::MAX;
 
+/// Incoming evaluation-stack heights for reachable grouped instructions.
 #[derive(Debug)]
 pub struct StackMap<'a> {
     /// Largest observed stack height, including seeded exception edges.

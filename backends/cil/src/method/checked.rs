@@ -203,7 +203,9 @@ impl MethodBody<'_> {
 #[cfg(feature = "encode")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offset {
+    /// Byte offset relative to the start of the original method's code.
     pub old: u32,
+    /// Byte offset relative to the start of the replacement method's code.
     pub new: u32,
 }
 
