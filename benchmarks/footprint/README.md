@@ -515,3 +515,19 @@ Measured on `main` at `beca49b` (merging `owner/b1b2-arm`) with rustc 1.100.1 an
 | Both families, everything | 1,125,632 | 768,760 | 1,894,392 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `c7c688c`, only `A64 everything` and the combined probe moved (+128 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `beca49b` take 2,047,720 bytes for `aarch64-unknown-none` (−96 bytes vs `c7c688c`) and 1,910,408 for `x86_64-unknown-none` (+536 bytes).
+
+## rustbox, Varcha 0.2.0 and ABI 7, 20 December 2026
+
+Measured on `main` at `495e7e8` (merging `owner/v02-unknowns`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`. Record sizes (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104) and every measured peak stack frame (`arm::audit::audit` 1,664, `x86::CompactDecoder::scan_lengths` 5,288–6,752, `x86::op_info_for` 6,960, `relocate_owned` 3,240–3,968, `relocate` 3,320–4,128, `arm::format_inst` 3,480) are unchanged from `c7c688c` and `beca49b`.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 666,704 | 650,008 | 1,316,712 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,544 | 116,504 | 473,048 |
+| A64 decode, format, encode, info, relocate | 489,536 | 122,392 | 611,928 |
+| Both families, everything | 1,125,840 | 768,760 | 1,894,600 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `beca49b`, only `A64 everything` and the combined probe moved (+208 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `495e7e8` take 2,047,360 bytes for `aarch64-unknown-none` (−360 bytes vs `beca49b`) and 1,910,776 for `x86_64-unknown-none` (+368 bytes).
