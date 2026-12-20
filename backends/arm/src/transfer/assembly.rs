@@ -4,24 +4,37 @@ use super::*;
 /// instruction whenever it preserves all requested registers and writeback.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Width {
+    /// Pick the narrowest legal encoding.
     Auto,
+    /// Force a 16-bit Thumb encoding.
     Narrow,
+    /// Force a 32-bit Thumb-2 encoding.
     Wide,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Multiple-register transfer operation kind.
 pub enum ListOp {
+    /// Ordinary load-multiple (`LDM`/`POP`).
     Load,
+    /// Ordinary store-multiple (`STM`/`PUSH`).
     Store,
+    /// User-bank load-multiple (`LDM ^`).
     LoadUser,
+    /// User-bank store-multiple (`STM ^`).
     StoreUser,
+    /// Exception-return load-multiple (`LDM ..., {..., pc}^`).
     ExceptionReturn,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Addressing writeback mode.
 pub enum Index {
+    /// Immediate or register offset without writeback.
     Offset,
+    /// Pre-indexed addressing with writeback.
     Pre,
+    /// Post-indexed addressing with writeback.
     Post,
 }
 
@@ -29,24 +42,39 @@ pub enum Index {
 /// unshifted register and ROR by zero for RRX.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Offset {
+    /// Signed immediate byte displacement.
     Immediate(i32),
+    /// Shifted index register offset.
     Register {
+        /// Index register or writeback mode.
         index: u8,
+        /// Whether the index register is subtracted.
         subtract: bool,
+        /// Shift operation applied to `index`.
         shift: Shift32,
+        /// Immediate shift count.
         amount: u8,
     },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Unprivileged single-register transfer opcode.
 pub enum Unprivileged {
+    /// `LDRT` unprivileged transfer.
     Ldrt,
+    /// `LDRBT` unprivileged transfer.
     Ldrbt,
+    /// `LDRHT` unprivileged transfer.
     Ldrht,
+    /// `LDRSBT` unprivileged transfer.
     Ldrsbt,
+    /// `LDRSHT` unprivileged transfer.
     Ldrsht,
+    /// `STRT` unprivileged transfer.
     Strt,
+    /// `STRBT` unprivileged transfer.
     Strbt,
+    /// `STRHT` unprivileged transfer.
     Strht,
 }
 
@@ -54,46 +82,81 @@ pub enum Unprivileged {
 /// List bits follow architectural register numbering, including PC at bit 15.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
+    /// Multiple-register transfer (`LDM`/`STM`/`PUSH`/`POP`).
     List {
+        /// Transfer operation kind.
         op: ListOp,
+        /// Multiple-transfer addressing mode.
         address: Address,
+        /// Base register number.
         base: u8,
+        /// 16-bit register list mask.
         registers: u16,
+        /// Whether the base register is updated.
         writeback: bool,
+        /// Requested Thumb encoding width.
         width: Width,
     },
+    /// Return from exception (`RFE`).
     Rfe {
+        /// Multiple-transfer addressing mode.
         address: Address,
+        /// Base register number.
         base: u8,
+        /// Whether the base register is updated.
         writeback: bool,
     },
+    /// Store return state (`SRS`).
     Srs {
+        /// Multiple-transfer addressing mode.
         address: Address,
+        /// Target processor mode encoding for `SRS`.
         mode: u8,
+        /// Whether the base register is updated.
         writeback: bool,
     },
+    /// Table branch (`TBB`/`TBH`).
     Table {
+        /// Base register number.
         base: u8,
+        /// Index register or writeback mode.
         index: u8,
+        /// True for `TBH`, false for `TBB`.
         halfword: bool,
     },
+    /// Dual-register load or store (`LDRD`/`STRD`).
     Pair {
+        /// True for `LDRD`, false for `STRD`.
         load: bool,
+        /// First transfer register.
         first: u8,
+        /// Second transfer register.
         second: u8,
+        /// Base register number.
         base: u8,
+        /// Index register or writeback mode.
         index: Index,
+        /// Offset operand.
         offset: Offset,
     },
+    /// PC-relative dual-register literal load (`LDRD` literal).
     PairLiteral {
+        /// First transfer register.
         first: u8,
+        /// Second transfer register.
         second: u8,
+        /// Resolved 32-bit target address.
         target: u32,
     },
+    /// Unprivileged single-register transfer opcode.
     Unprivileged {
+        /// Transfer operation kind.
         op: Unprivileged,
+        /// Transferred register number.
         reg: u8,
+        /// Base register number.
         base: u8,
+        /// Offset operand.
         offset: Offset,
     },
 }

@@ -5,43 +5,78 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
+/// Wide Thumb immediate data-processing form key.
 pub enum Op {
+    /// Wide Thumb `and` immediate form.
     And = 0xf000_0000,
+    /// Wide Thumb `ands` immediate form.
     Ands = 0xf010_0000,
+    /// Wide Thumb `tst` immediate form.
     Tst = 0xf010_0f00,
+    /// Wide Thumb `bic` immediate form.
     Bic = 0xf020_0000,
+    /// Wide Thumb `bics` immediate form.
     Bics = 0xf030_0000,
+    /// Wide Thumb `orr` immediate form.
     Orr = 0xf040_0000,
+    /// Wide Thumb `orrs` immediate form.
     Orrs = 0xf050_0000,
+    /// Wide Thumb `mov` immediate form.
     Mov = 0xf04f_0000,
+    /// Wide Thumb `movs` immediate form.
     Movs = 0xf05f_0000,
+    /// Wide Thumb `orn` immediate form.
     Orn = 0xf060_0000,
+    /// Wide Thumb `orns` immediate form.
     Orns = 0xf070_0000,
+    /// Wide Thumb `mvn` immediate form.
     Mvn = 0xf06f_0000,
+    /// Wide Thumb `mvns` immediate form.
     Mvns = 0xf07f_0000,
+    /// Wide Thumb `eor` immediate form.
     Eor = 0xf080_0000,
+    /// Wide Thumb `eors` immediate form.
     Eors = 0xf090_0000,
+    /// Wide Thumb `teq` immediate form.
     Teq = 0xf090_0f00,
+    /// Wide Thumb `add` immediate form.
     Add = 0xf100_0000,
+    /// Wide Thumb `adds` immediate form.
     Adds = 0xf110_0000,
+    /// Wide Thumb `cmn` immediate form.
     Cmn = 0xf110_0f00,
+    /// Wide Thumb `adc` immediate form.
     Adc = 0xf140_0000,
+    /// Wide Thumb `adcs` immediate form.
     Adcs = 0xf150_0000,
+    /// Wide Thumb `sbc` immediate form.
     Sbc = 0xf160_0000,
+    /// Wide Thumb `sbcs` immediate form.
     Sbcs = 0xf170_0000,
+    /// Wide Thumb `sub` immediate form.
     Sub = 0xf1a0_0000,
+    /// Wide Thumb `subs` immediate form.
     Subs = 0xf1b0_0000,
+    /// Wide Thumb `cmp` immediate form.
     Cmp = 0xf1b0_0f00,
+    /// Wide Thumb `rsb` immediate form.
     Rsb = 0xf1c0_0000,
+    /// Wide Thumb `rsbs` immediate form.
     Rsbs = 0xf1d0_0000,
+    /// Wide Thumb `addw` immediate form.
     Addw = 0xf200_0000,
+    /// Wide Thumb `subw` immediate form.
     Subw = 0xf2a0_0000,
+    /// Wide Thumb `adr` immediate form.
     Adr = 0xf20f_0000,
+    /// Wide Thumb `movw` immediate form.
     Movw = 0xf240_0000,
+    /// Wide Thumb `movt` immediate form.
     Movt = 0xf2c0_0000,
 }
 use Op::*;
 
+/// All supported wide Thumb immediate form keys and mnemonics.
 pub const FORMS: [(Op, &str); 33] = [
     (And, "and"),
     (Ands, "ands"),
@@ -79,15 +114,18 @@ pub const FORMS: [(Op, &str); 33] = [
 ];
 
 impl Op {
+    /// Resolve a canonical form key.
     pub fn from_code(code: u32) -> Option<Self> {
         lookup(code).map(|p| p.0)
     }
+    /// Recover the form key of a decoded instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm || i.profile.mode != 16 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the canonical form ID.
     pub fn code(self) -> u32 {
         self as u32
     }

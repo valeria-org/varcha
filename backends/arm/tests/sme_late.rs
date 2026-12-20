@@ -1,6 +1,5 @@
 //! Explicit MC examples checked independently of the optional LLVM sweeps.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     sme::{self, Orientation, SM, ZA_ENABLED},

@@ -134,9 +134,6 @@ pub fn fp_immediate(i: &Instruction<'_>) -> Option<f64> {
         return None;
     }
     if i.profile.mode != 64 {
-        #[cfg(not(feature = "wip-arm32"))]
-        return None;
-        #[cfg(feature = "wip-arm32")]
         return vfp::immediate(i)
             .or_else(|| neon::immediate(i))
             .or_else(|| mve::immediate(i));

@@ -1,7 +1,5 @@
 //! Compare preferred and underlying forms independently of replay.
 #![cfg(all(feature = "asm", feature = "format"))]
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
 
 use varcha_arm::*;
 use varcha_core::{
@@ -46,13 +44,7 @@ fn hints_barriers_and_registers() {
         }
     }
     assert_eq!(Hint::from_immediate(128), None);
-    let profiles = [
-        #[cfg(feature = "wip-arm32")]
-        A32,
-        #[cfg(feature = "wip-arm32")]
-        THUMB,
-        A64,
-    ];
+    let profiles = [A32, THUMB, A64];
     for p in profiles {
         for (immediate, name) in [(0, "ssbb"), (4, "pssbb")] {
             let i = system::barrier(p, 0, Barrier::DataSynchronization, immediate).unwrap();

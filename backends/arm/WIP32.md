@@ -1,6 +1,6 @@
 # AArch32 work in progress
 
-Historical implementation notes. The current workspace has no AArch32 feature or public API. Commands below describe the archived development configuration. See [the scope notes](../../WIP.md).
+Active AArch32 implementation notes (`A32`, `THUMB`, `A32_R`, `THUMB_R`, M-profile Mainline/Baseline, MVE and CDE are enabled unconditionally in `varcha-arm`).
 
 A32 requires four-byte IP alignment and Thumb requires two. `BIG_ENDIAN` selects big-endian A32 words or Thumb halfwords. `M_PROFILE` restricts Thumb interworking and permits DSP or [MVE](MVE.md). [Armv8-R AArch32](R_PROFILE.md) covers the experimental `a32-r` and `t32-r` presets.
 
@@ -16,7 +16,7 @@ A32 requires four-byte IP alignment and Thumb requires two. `BIG_ENDIAN` selects
 Use `thumb_imm::FORMS` to enumerate 33 wide forms. Each entry supplies an `Op` and a mnemonic. The operation's code is also its form key. Pass a register followed by an unsigned constant for a move or comparison. Other arithmetic operations take destination, source and constant. ADR takes a destination and an absolute target. Supply the incoming IT state to `thumb_imm::assemble`. A single predicated instruction cannot move outside its group.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # {
 use varcha_arm::{THUMB, encode, thumb_imm::{self, Op}};
 use varcha_core::{Operand::{Imm, Reg}, State};
@@ -33,7 +33,7 @@ assert_eq!(bytes, [0x03, 0xf0, 0x80, 0x32]);
 - [ADDW and SUBW](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/add_i.html) use unsigned twelve-bit constants. MOVW and MOVT use unsigned sixteen-bit constants. MOVT reads the old destination. The [Mainline M-profile rules](https://community.arm.com/cfs-file/__key/communityserver-discussions-components-files/471/DDI0553B_5F00_y_5F00_armv8m_5F00_arm.pdf#page=473) exclude the three replicated zeros and restrict R13. The SP-based forms of ADD and SUB permit an SP destination.
 - [ADR](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/adr.html) uses the word-aligned value of PC+4 and an offset from −4095 through +4095. Both signs of zero share one form. An unchanged negative zero survives encoding. A new zero is positive. Layout retains data targets unless the caller supplies a label. Outside IT, widening can promote a narrow ADR when its unsigned scaled field cannot reach the data or would lose low bits. Branch alignment remains mandatory.
 
-The [tests](tests/thumb_imm.rs) exercise every modified immediate, both signs of all 4,096 ADR offsets in both byte orders and each form in IT. Run `cargo test --frozen -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test thumb_imm -- --include-ignored` with LLVM MC 21.1.0. It assembles 262,059 examples, including all 4,093 distinct modified constants on 28 operations, both plain arithmetic operations, MOVW and MOVT and all 8,191 signed ADR offsets. The checker converts ADR targets to offsets for LLVM. The other cases use the formatter directly. Register choices are fixed for the assembly comparison.
+The [tests](tests/thumb_imm.rs) exercise every modified immediate, both signs of all 4,096 ADR offsets in both byte orders and each form in IT. Run `cargo test --frozen -p varcha-arm --features asm,format,info,relocate --test thumb_imm -- --include-ignored` with LLVM MC 21.1.0. It assembles 262,059 examples, including all 4,093 distinct modified constants on 28 operations, both plain arithmetic operations, MOVW and MOVT and all 8,191 signed ADR offsets. The checker converts ADR targets to offsets for LLVM. The other cases use the formatter directly. Register choices are fixed for the assembly comparison.
 
 ## A32 and Thumb exclusive and ordered transfers
 
@@ -48,7 +48,7 @@ The [register checks](tests/atomic32.rs) cover every doubleword transfer registe
 The [LLVM MC 21.1.0 comparison](tests/atomic32_inventory.rs) uses three register sets and every condition, including unconditional execution. It also checks all 256 offsets for each Thumb word-exclusive transfer. Each byte order has 990 A32, 1,502 Thumb A-profile and 1,322 Thumb M-profile transfers. The Thumb checks include an additional 924 and 756 single-slot IT prefixes respectively. Every sample is rebuilt using typed assembly and reassembled with LLVM. LLVM disassembly also matches the little-endian words. The big-endian check uses the assembler only because this LLVM MC version reads the disassembler input as little-endian under both Arm triples.
 
 ```sh
-cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test atomic32 --test atomic32_inventory -- --include-ignored --nocapture
+cargo test -p varcha-arm --features asm,format,info,relocate --test atomic32 --test atomic32_inventory -- --include-ignored --nocapture
 ```
 
 ## AArch32 scalar floating point
@@ -66,7 +66,7 @@ The [VFP module](src/vfp.rs) supports scalar F16, F32 and F64 multiply, add, sub
 Unavailable operations retain their operands and effects with `available = false` and return `Error::Profile` on checked encoding. Invalid fields and forbidden predicates fail decoding. A32 conditional instructions and T32 IT members use the normal predicate state. The [VSEL](https://documentation-service.arm.com/static/6245c734b059dc5ff9a8bdab#page=637) condition selects an operand using APSR, so it remains part of the mnemonic. A-profile full FP16, [VJCVT](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vjcvt.html) and the unconditional FE encodings reject predicates. The same conservative IT restriction applies on M-profile. BF16 narrowing and ordinary halfword conversions have their own rules.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # {
 use varcha_arm::{A32, Condition32, encode, vfp::{self, Precision::F32, Scalar}};
 use varcha_core::Operand::Reg;
@@ -83,7 +83,7 @@ assert_eq!(out, [0x20, 0x0a, 0x32, 0xee]);
 - `simd::effects` resolves overlapping S and Q operands into D masks, including surviving register halves and entire lists. The compact masks `vfp::FPSCR_NZCV`, `FPSCR_CONTROL` and `FPSCR_EXCEPTIONS` separate FP state from APSR. Comparison writes FP condition flags. VMRS to `vfp::APSR_NZCV` (register 704) copies them into APSR. FP control and cumulative exception masks are conservative groups. System operands are explicit selectors of type `Index`. A-profile covers FPSID, FPSCR, FPEXC and MVFR0–2 reads, and [the architecturally defined writes](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vmsr.html), including the ignored FPSID write. M-profile models only FPSCR here.
 - VLDR/VSTR have a register and a memory operand. Literal loads use base 15, zero displacement and an absolute target, relative to PC+8 in A32 or aligned PC+4 in Thumb with 32-bit wrap. Exact encoding retains negative zero from input bytes. A new construction uses positive zero. [Register lists](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vldm.html) carry a memory operand, first register and count. Displacement locates the lowest-addressed transfer and width counts transferred bits. `vfp::writeback` includes the additional four-byte skip in the [legacy padded format](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/fstmx.html). PC-based A32 lists cannot move. Thumb PC stores are excluded.
 
-The [LLVM MC 21.1.0 check](tests/vfp_inventory.rs) assembles independent source first, decodes every word, reconstructs the operands through the Rust builder, and reassembles the rendered text. The 4,336 A-profile cases cover 240 keys per execution state in both byte orders. Mainline adds 1,982 cases across five option sets in both byte orders. With scalar FP or MVE, these include [FLDMDBX and FLDMIAX](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=643) and [FSTMDBX and FSTMIAX](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=645). These deprecated transfers reserve a padding word beyond the register payload. The [offline checks](tests/vfp.rs) cover all 3,072 immediate and 6,144 literal encodings across those A-profile configurations, along with status effects, truncation, invalid edits and group movement. Run `cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test vfp --test vfp_inventory -- --include-ignored --nocapture`.
+The [LLVM MC 21.1.0 check](tests/vfp_inventory.rs) assembles independent source first, decodes every word, reconstructs the operands through the Rust builder, and reassembles the rendered text. The 4,336 A-profile cases cover 240 keys per execution state in both byte orders. Mainline adds 1,982 cases across five option sets in both byte orders. With scalar FP or MVE, these include [FLDMDBX and FLDMIAX](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=643) and [FSTMDBX and FSTMIAX](https://documentation-service.arm.com/static/642174c42c42b25bcaeb08cd#page=645). These deprecated transfers reserve a padding word beyond the register payload. The [offline checks](tests/vfp.rs) cover all 3,072 immediate and 6,144 literal encodings across those A-profile configurations, along with status effects, truncation, invalid edits and group movement. Run `cargo test -p varcha-arm --features asm,format,info,relocate --test vfp --test vfp_inventory -- --include-ignored --nocapture`.
 
 The AARCHMRS 2026-03_rel build 751 inventory in `tools/check_aarchmrs.py` has 187 matching VFP-related records in each state with FP16, BF16 and JSCVT selected. These are witness counts. Several records allow multiple signedness, list or lane combinations. This scope excludes general vector arithmetic, VPT predication for these transfers, earlier VFP vector modes, M-profile context registers, exact dynamic FP exceptions and runtime privilege or trap checks.
 
@@ -106,13 +106,13 @@ With missing features, `NO_FP` or `NO_ASIMD`, the decoder keeps these forms with
 
 Enumerate the 1,048 A-profile data processing selectors with `neon::forms()`. Each `op.example(profile)` supplies editable operands and reports profile availability. The catalog covers 131 base mnemonics. Of these selectors 172 need optional features and 853 permit Thumb IT. The [catalog tests](tests/neon_catalog.rs) check both states and byte orders. LLVM MC separately reassembles the 4,192 examples and 1,706 permitted IT members.
 
-Use `neon::Integer::Add.op(neon::View::Q, 32)` to select VADD.I32 and `neon::View::Q.reg(n)` to construct a checked register number. `neon::Op::of` and `from_code` preserve the form across operand edits. `op.code(profile)` converts the key between A32 and T32. Pass the selector and operands to `neon::assemble`, or supply the incoming IT state to `neon::assemble_thumb`. `op.spelling()` returns the mnemonic and suffix before aliases. `op.feature()` returns the additional option bits.
+Use `neon::Integer::Add.op(neon::View::Q, 32)` to select VADD.I32 and `neon::View::Q.reg(n)` to construct a checked register number. `neon::Op::of` and `from_code` preserve the form across operand edits. `op.code(profile)` converts the key between A32 and T32. Pass the selector and operands to `neon::assemble`, or supply the incoming IT state to `neon::assemble_thumb`. `op.spelling()` returns the mnemonic and suffix before aliases. `op.options()` returns the additional option bits.
 
 - Vector scalar lanes follow their source register as a separate unsigned immediate. [VCMLA by element](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vcmla_s.html) takes the rotation in degrees after the lane. The F32 pair fills its D register and has index zero. VEXT uses bytes. [VTBL and VTBX](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vtbl.html) take destination, first table register, register count and index register. Lists extending past D31 are rejected as unpredictable.
 - VMOVL, shifting VSHLL and maximum-width VSHLL have distinct selectors. Shift counts and fractional bits are positive magnitudes where a right shift is encoded. `neon::Constant` selects a canonical modified immediate from its expanded element value, before VMVN or VBIC complement it. A decoded key retains its original immediate class, even for repeated encodings of zero. VMOV.F32 uses an IEEE bit pattern and `fp_immediate` recovers the numeric value. VORR with equal inputs prints the VMOV alias by default.
 - `simd::effects` includes the D-register masks for tables, both sides of permutations, [narrow FHM inputs](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vfmal_s.html) and destructive accumulators. `neon::undefined_registers` identifies arbitrary results for aliased [VZIP](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vzip.html), VUZP, VTRN and VSWP. Saturating forms read and may set `neon::FPSCR_QC`, a separate status bit from integer APSR.Q. FPSCR transfers include this bit. FP control and sticky exception masks are conservative. BF16 VDOT and VMMLA do not update exception status.
 
-Run `cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test neon --test neon_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/neon_inventory.rs) probes 5,968 selector combinations in each state and byte order. It checks 3,512 vector examples per configuration across 1,048 distinct form keys and 131 base mnemonics. The 14,048 accepted examples pass typed reconstruction and reassembly of the printed text. This count excludes crypto. Each configuration records 20 exact LLVM disassembly results with out-of-range table lists that Varcha rejects. LLVM also accepts some F16 [VCVT fixed-point](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vcvt_xs.html) counts above 16. The probe set excludes those combinations and the [offline tests](tests/neon.rs) check rejection and all 63,488 modified-immediate combinations across the four configurations.
+Run `cargo test -p varcha-arm --features asm,format,info,relocate --test neon --test neon_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/neon_inventory.rs) probes 5,968 selector combinations in each state and byte order. It checks 3,512 vector examples per configuration across 1,048 distinct form keys and 131 base mnemonics. The 14,048 accepted examples pass typed reconstruction and reassembly of the printed text. This count excludes crypto. Each configuration records 20 exact LLVM disassembly results with out-of-range table lists that Varcha rejects. LLVM also accepts some F16 [VCVT fixed-point](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/vcvt_xs.html) counts above 16. The probe set excludes those combinations and the [offline tests](tests/neon.rs) check rejection and all 63,488 modified-immediate combinations across the four configurations.
 
 The AARCHMRS 2026-03_rel build 751 cross-check covers 321 vector data-processing records per execution state. Each has a matching LLVM mnemonic and exact reconstructed word. The 281 principal and 40 coprocessor-space records include FHM with LLVM `+fp16fml`, the B/T suffix on VFMA.BF16 and valid half-width fixed-point samples. Record counts overlap the separate selector sweep. This scope excludes full MVE coverage, per-lane value simulation, dynamic exception behavior and privilege or trap checks.
 
@@ -134,7 +134,7 @@ Use `structure::Op::from_code` or `Op::of` to preserve a selector. The key fixes
 
 For example, little-endian A32 `e0 8b a1 f4` and Thumb `a1 f9 e0 8b` both render as `vld4.32 {d8[1], d10[1], d12[1], d14[1]}, [r1:128], r0`. The selectors are `0xf4a00b60` and `0xf9a00b60`. Both read and write D mask `0x5500`, read R1 and R0, and write R1. The transfer consumes 16 bytes.
 
-Run `cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test structure --test neon_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/neon_inventory.rs) checks all type, size, lane and alignment fields with both load/store directions, all three Rm roles and two choices of register bank. Per state and byte order 3,060 of 6,144 probes match an exact LLVM encoding. The 1,320 whole-register, 1,488 lane and 252 replicate examples per configuration also match the disassembly text and reassemble to the original bytes. [Offline tests](tests/structure.rs) cover all starting D registers for 978 typed selectors, every base and Rm pair, predication, edits and operand token links. The separate AARCHMRS 2026-03_rel build 751 inventory matched all 132 structure records per state.
+Run `cargo test -p varcha-arm --features asm,format,info,relocate --test structure --test neon_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/neon_inventory.rs) checks all type, size, lane and alignment fields with both load/store directions, all three Rm roles and two choices of register bank. Per state and byte order 3,060 of 6,144 probes match an exact LLVM encoding. The 1,320 whole-register, 1,488 lane and 252 replicate examples per configuration also match the disassembly text and reassemble to the original bytes. [Offline tests](tests/structure.rs) cover all starting D registers for 978 typed selectors, every base and Rm pair, predication, edits and operand token links. The separate AARCHMRS 2026-03_rel build 751 inventory matched all 132 structure records per state.
 
 ## AArch32 hints, state and exceptions
 
@@ -165,7 +165,7 @@ Mainline has 35 control forms. [Mainline tests](tests/mainline_control.rs) reass
 [Literal LDC](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/ldc_l.html) records a target relative to the aligned architectural PC. Encoding at another address preserves the target with a signed, word-scaled displacement of up to 1,020 bytes in either direction. A32 unindexed PC-relative LDC has no displacement to adjust and cannot move. Source bytes retain the sign on zero offsets. Fresh instructions use positive zero.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # {
 use varcha_arm::{A32, Condition32, coprocessor::{Op, assemble}, encode};
 use varcha_core::{Operand::{Imm, Index, Reg}, State};
@@ -194,7 +194,7 @@ For example, little-endian A32 `60 f0 52 f7` is `pld [r2, -r0, rrx]` (key `0xf75
 
 `adr32(profile, ip, condition, rd, target)` accepts R0–R14 and an absolute address representable by one rotated immediate added to or subtracted from PC+8. Use `thumb_imm::assemble` with `Op::Adr` for the wide Thumb form. [Arm's preferred spelling](https://kib.kiev.ua/x86docs/ARM/XML/2026-09/ISA_AArch32_xml_A_profile_2025-09_96-2025-09_ASL1/xhtml/adr.html) uses ADR except for an all-zero subtract payload. Explicit printing (`no_aliases`) uses ADD or SUB with PC, or ADDW or SUBW for wide Thumb. This reproduces the operations LLVM disassembles for the A32 inventory words `92 24 4f 92` and `92 24 8f 92`. Exact encoding preserves redundant A32 rotations. Fresh assembly can choose a shorter rotation for the same value.
 
-Run `cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test prefetch --test prefetch_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/prefetch_inventory.rs) checks assembly, canonical operand text, exact encoding, typed construction and reassembly for 4,556 A32, 519 Thumb A-profile and 459 Thumb Mainline hints in each byte order. LLVM needs `+mp` to assemble PLDW on Mainline. Additional comparisons cover 504 complete single-slot IT groups across the two Thumb profiles and both byte orders, plus 20 explicit PC arithmetic examples. [Internal checks](tests/prefetch.rs) cover 199,680 immediate hint encodings and 32,768 ADR payloads including collisions at the Thumb PC base, wraparound and redundant rotations.
+Run `cargo test -p varcha-arm --features asm,format,info,relocate --test prefetch --test prefetch_inventory -- --include-ignored --nocapture`. The [LLVM MC 21.1.0 comparison](tests/prefetch_inventory.rs) checks assembly, canonical operand text, exact encoding, typed construction and reassembly for 4,556 A32, 519 Thumb A-profile and 459 Thumb Mainline hints in each byte order. LLVM needs `+mp` to assemble PLDW on Mainline. Additional comparisons cover 504 complete single-slot IT groups across the two Thumb profiles and both byte orders, plus 20 explicit PC arithmetic examples. [Internal checks](tests/prefetch.rs) cover 199,680 immediate hint encodings and 32,768 ADR payloads including collisions at the Thumb PC base, wraparound and redundant rotations.
 
 ## A32 and Thumb integer instructions
 
@@ -220,7 +220,7 @@ The [media operations](src/media/forms.rs) have 115 A32 and 123 wide Thumb form 
 Use `media::Op::of(&ins)` for the operation behind a form key, or `media::Op::named` with a lowercase mnemonic without condition or width suffixes. With `asm`, pass typed `media::Args` in assembly order. A non-AL predicate on Thumb builds one member requiring a preceding IT. Use `in_it` for the exact incoming state from a longer group. Move the complete group with `encode_group`.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # {
 use varcha_arm::{A32, Condition32, Shift32, encode, media::{Args, Op, Q}};
 let sat = Op::named("ssat").unwrap();
@@ -237,7 +237,7 @@ assert_eq!(out, [0x52, 0x10, 0xa6, 0xe6]);
 - `media::Q` is bit 4 of the compact status mask. Potential sticky Q updates read and write it. This conservative classification covers saturating scalar operations and selected overflow-reporting products, including [SMUAD but excluding SMUSD](https://documentation-service.arm.com/static/61efd5522b845d1c28eb3d77#page=144). `media::GE` occupies bits 5–8 in ascending byte order. Ordinary parallel operations such as [SADD16](https://documentation-service.arm.com/static/6245c734b059dc5ff9a8bdab#page=302) write GE, SEL reads GE, and halving or [packed saturating](https://documentation-service.arm.com/static/6245c734b059dc5ff9a8bdab#page=278) operations leave both masks alone. Predicate reads are additional. Long accumulates read and write both destination registers.
 - A32 and Thumb A-profile assume Armv8-A including DSP. Thumb `M_PROFILE` models Mainline without optional DSP here. Its 33 base operations remain enabled and 90 DSP operations decode with `available = false` and fail checked assembly and encoding. `M_PROFILE | MVE` includes [the DSP extension](https://documentation-service.arm.com/static/606dac635e70d934bc69d71d#page=176). `M_PROFILE | DSP` selects DSP without MVE, as supported on a [Cortex-M33 with the DSP option](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Technical_Introduction_to_Cortex-M23_and_Cortex-M33.pdf#page=7). The named profiles are `t32-m`, `t32-dsp` and `t32-mve`. These forms reject PC and reject SP on M-profile. Distinct long-product destinations and matching duplicated reverse/CLZ source fields are required. UDF uses an unconditional 16-bit payload and trap flow.
 
-The [reference check](tests/media_inventory.rs) uses LLVM MC 21.1.0, three register and immediate patterns and all 15 predicate choices where permitted. Each byte order has 5,133 A32, 5,493 Thumb A-profile, 1,443 Thumb Mainline, 5,493 Thumb Cortex-M33 with DSP and 5,493 Thumb Cortex-M55 cases plus 16,716 IT prefixes. All 46,110 emitted instructions reassemble to the same bytes. The little-endian A32, Thumb A-profile and Mainline triples also match LLVM disassembly text. The [offline checks](tests/media.rs) exercise status masks, reserved fields, both byte orders, edited operands and group movement. Run `cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test media --test media_inventory -- --include-ignored --nocapture`.
+The [reference check](tests/media_inventory.rs) uses LLVM MC 21.1.0, three register and immediate patterns and all 15 predicate choices where permitted. Each byte order has 5,133 A32, 5,493 Thumb A-profile, 1,443 Thumb Mainline, 5,493 Thumb Cortex-M33 with DSP and 5,493 Thumb Cortex-M55 cases plus 16,716 IT prefixes. All 46,110 emitted instructions reassemble to the same bytes. The little-endian A32, Thumb A-profile and Mainline triples also match LLVM disassembly text. The [offline checks](tests/media.rs) exercise status masks, reserved fields, both byte orders, edited operands and group movement. Run `cargo test -p varcha-arm --features asm,format,info,relocate --test media --test media_inventory -- --include-ignored --nocapture`.
 
 The independent `tools/check_aarchmrs.py` inventory uses AARCHMRS 2026-03_rel build 751 with LLVM witnesses. All 88 A32 media records matched the saved inventory, including separate ASR and LSL records for SSAT and USAT. A witness per record does not cover every register combination, execution behavior or hardware revision.
 
@@ -246,7 +246,7 @@ The independent `tools/check_aarchmrs.py` inventory uses AARCHMRS 2026-03_rel bu
 With `asm` enabled, construct a predicated A32 operation using `A32Data`. The two optional registers follow the shape of the instruction. Tests omit `rd` and set flags. MOV and MVN omit `rn`. The example builds `andseq r1, r2, r3, ror r4` and changes its condition.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # {
 use varcha_arm::{A32, A32Data, A32Op, A32Rhs, Condition32, Shift32, recondition};
 let op = A32Data {
@@ -273,7 +273,7 @@ assert_ne!(eq.effects.read, ge.effects.read);
 The [Armv8-A A32](https://fooptrvoid.github.io/arm-mra-2024-12-isa-aarch32/a32_encindex.html) and [Thumb](https://fooptrvoid.github.io/arm-mra-2024-12-isa-aarch32/t32_encindex.html) rules here use the December 2024 AArch32 ISA reference. `transfer::Op` supplies typed inputs with `asm`. Call `assemble(profile, ip, condition)` for A32 or `assemble_thumb(profile, ip, state)` for Thumb. The latter returns the instruction and next IT state.
 
 ```rust
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # fn run() -> varcha_core::Result<()> {
 use varcha_arm::{THUMB, transfer::{self, Address, ListOp, Op, Width}};
 let push = Op::List {
@@ -290,7 +290,7 @@ assert_eq!((i.mnemonic, i.advance), ("push", 2));
 assert_eq!((details.gpr_read, details.writeback), (0x6003, -12));
 # Ok(())
 # }
-# #[cfg(all(feature = "asm", feature = "wip-arm32"))]
+# #[cfg(feature = "asm")]
 # run().unwrap();
 ```
 
@@ -304,7 +304,7 @@ assert_eq!((details.gpr_read, details.writeback), (0x6003, -12));
 The [transfer tests](tests/transfer.rs) sweep all 65,536 register lists at R3 for five encodings. Of 327,680 candidates, 167,905 decoded and re-encoded. This is an internal field test. The [independent comparison](tests/transfer_inventory.rs) uses LLVM MC 21.1.0 to disassemble and reassemble 1,366 A32, 5,834 Thumb A-profile and 5,714 Thumb Armv8-M Mainline samples, plus 1,232 IT prefixes. It reassembles the same inputs for the three big-endian triples. These samples cover 74, 38 and 30 distinct form codes respectively, including previously supported forms. The Thumb sweeps include every encoded immediate on the eight unprivileged operations and every nonduplicate signed doubleword offset for both directions and all three index modes. The comparison excludes negative zero, PC-relative literals and runtime execution.
 
 ```sh
-cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test transfer --test transfer_inventory -- --include-ignored --nocapture
+cargo test -p varcha-arm --features asm,format,info,relocate --test transfer --test transfer_inventory -- --include-ignored --nocapture
 ```
 
 ### A32 and Thumb checks
@@ -316,7 +316,7 @@ Where permitted, PC can supply the input to an A32 arithmetic operation or the b
 With `llvm-mc` on PATH the optional inventory also reassembles Varcha's text and compares bytes. LLVM MC 21.1.0 matched 10,080 A32 shifted operations across all ordinary predicates, 480 A32 transfers, 560 wide Thumb shifted operations and 38,400 narrow Thumb operations including all HLT immediates. The 49,520 checks cover selected operand combinations and do not establish complete ISA coverage or runtime behavior.
 
 ```sh
-cargo test -p varcha-arm --features asm,format,info,relocate,wip-arm32 --test a32_inventory -- --include-ignored --nocapture
+cargo test -p varcha-arm --features asm,format,info,relocate --test a32_inventory -- --include-ignored --nocapture
 ```
 
 ## Crypto and checksums

@@ -3,21 +3,37 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+/// A32 four-bit condition code.
 pub enum Condition32 {
+    /// Equal (`Z == 1`).
     Eq,
+    /// Not equal (`Z == 0`).
     Ne,
+    /// Unsigned higher or same / carry set (`C == 1`).
     Hs,
+    /// Unsigned lower / carry clear (`C == 0`).
     Lo,
+    /// Minus / negative (`N == 1`).
     Mi,
+    /// Plus / non-negative (`N == 0`).
     Pl,
+    /// Overflow set (`V == 1`).
     Vs,
+    /// Overflow clear (`V == 0`).
     Vc,
+    /// Unsigned higher (`C == 1 && Z == 0`).
     Hi,
+    /// Unsigned lower or same (`C == 0 || Z == 1`).
     Ls,
+    /// Signed greater than or equal (`N == V`).
     Ge,
+    /// Signed less than (`N != V`).
     Lt,
+    /// Signed greater than (`Z == 0 && N == V`).
     Gt,
+    /// Signed less than or equal (`Z == 1 || N != V`).
     Le,
+    /// Always / unconditional.
     Al,
 }
 
@@ -34,10 +50,15 @@ impl TryFrom<u8> for Condition32 {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+/// Barrel-shifter operation for A32/T32 register operands.
 pub enum Shift32 {
+    /// Logical shift left.
     Lsl,
+    /// Logical shift right.
     Lsr,
+    /// Arithmetic shift right.
     Asr,
+    /// Rotate right.
     Ror,
 }
 
@@ -45,31 +66,53 @@ pub enum Shift32 {
 /// architectural values. Use 32 for LSR/ASR by 32 and Rrx for rotate extended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum A32Rhs {
+    /// A32 rotated 8-bit immediate value.
     Immediate(u32),
+    /// Unshifted register operand.
     Reg(u8),
+    /// Register shifted by an immediate count `(rm, shift, amount)`.
     Shifted(u8, Shift32, u8),
+    /// Register shifted by a register count `(rm, shift, rs)`.
     ByRegister(u8, Shift32, u8),
+    /// Register rotated right by one through carry.
     Rrx(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+/// A32 data-processing opcode.
 pub enum A32Op {
+    /// Bitwise AND.
     And,
+    /// Bitwise exclusive OR.
     Eor,
+    /// Subtract.
     Sub,
+    /// Reverse subtract.
     Rsb,
+    /// Add.
     Add,
+    /// Add with carry.
     Adc,
+    /// Subtract with carry.
     Sbc,
+    /// Reverse subtract with carry.
     Rsc,
+    /// Test bits (AND, flags only).
     Tst,
+    /// Test equivalence (EOR, flags only).
     Teq,
+    /// Compare (SUB, flags only).
     Cmp,
+    /// Compare negative (ADD, flags only).
     Cmn,
+    /// Bitwise OR.
     Orr,
+    /// Move.
     Mov,
+    /// Bit clear (`rn & !rhs`).
     Bic,
+    /// Bitwise NOT.
     Mvn,
 }
 
@@ -78,10 +121,15 @@ pub enum A32Op {
 /// uses ADR separately. PC may be read as an input except in a register-controlled shift.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct A32Data {
+    /// Data-processing operation.
     pub op: A32Op,
+    /// Whether the `S` bit updates APSR flags.
     pub set_flags: bool,
+    /// Destination register (`None` for flag-only tests and compares).
     pub rd: Option<u8>,
+    /// First source register (`None` for unary `MOV`/`MVN`).
     pub rn: Option<u8>,
+    /// Second operand (immediate or shifted register).
     pub rhs: A32Rhs,
 }
 
@@ -116,6 +164,7 @@ pub fn recondition(i: &Instruction<'_>, cc: Condition32) -> Result<Instruction<'
 
 #[cfg(feature = "asm")]
 impl A32Data {
+    /// Encode this data-processing instruction at `ip` with condition `cc`.
     pub fn assemble(self, p: Profile, ip: u64, cc: Condition32) -> Result<Instruction<'static>> {
         let reg = |n: u8| {
             if n < 15 {

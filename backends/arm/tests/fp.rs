@@ -1,6 +1,4 @@
 //! Hand-selected LLVM MC 21.1.0 examples and independent operand checks.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
 
 use varcha_arm::*;
 use varcha_core::{

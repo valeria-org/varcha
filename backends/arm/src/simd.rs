@@ -30,7 +30,6 @@ pub struct Effects {
     pub gpr_written: u32,
 }
 fn list_position(i: &Instruction<'_>) -> Option<(usize, usize)> {
-    #[cfg(feature = "wip-arm32")]
     if i.profile.mode != 64 {
         return neon::table(i).then_some((1, 2));
     }
@@ -55,32 +54,28 @@ fn index(id: u16) -> Option<u32> {
 /// registers and writeback. Lane-level partial writes mark the register as
 /// both read and written. Returns None for unrelated instructions.
 pub fn effects(i: &Instruction<'_>) -> Option<Effects> {
-    #[cfg(feature = "wip-arm32")]
+    if let Some(e) = mstate::effects(i) {
+        return Some(e);
+    }
+    if let Some(info) = cde::info(i) {
+        return info.vector_effects();
+    }
+    if structure::matches(i.profile, i.code) {
+        return structure::effects(i);
+    }
+    if i.profile.mode != 64
+        && let Some(e) = vfp::effects(i)
     {
-        if let Some(e) = mstate::effects(i) {
-            return Some(e);
-        }
-        if let Some(info) = cde::info(i) {
-            return info.vector_effects();
-        }
-        if structure::matches(i.profile, i.code) {
-            return structure::effects(i);
-        }
-        if i.profile.mode != 64
-            && let Some(e) = vfp::effects(i)
-        {
-            return Some(e);
-        }
+        return Some(e);
     }
     // A scalar SVE reduction also accesses scalable and predicate registers.
     // Return its complete effects from sve::info instead.
     if i.modifiers & SCALABLE != 0 {
         return None;
     }
-    if i.profile.target != Target::Arm || (!cfg!(feature = "wip-arm32") && i.profile.mode != 64) {
+    if i.profile.target != Target::Arm {
         return None;
     }
-    #[cfg(feature = "wip-arm32")]
     if i.profile.mode != 64 && crypto::operation(i).is_none() && neon::Op::of(i).is_none() {
         return None;
     }

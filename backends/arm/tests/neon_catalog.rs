@@ -17,8 +17,8 @@ fn selectors_cover_both_states() {
     let mut in_it = 0;
     for op in neon::forms() {
         names.insert(op.spelling().0);
-        extra |= op.feature();
-        gated += usize::from(op.feature() != 0);
+        extra |= op.options();
+        gated += usize::from(op.options() != 0);
         in_it += usize::from(op.allows_it());
         for (p, ids) in [A32, THUMB].into_iter().zip(&mut keys) {
             assert!(ids.insert(op.code(p)));
@@ -28,13 +28,13 @@ fn selectors_cover_both_states() {
             assert_eq!(i.advance, 4);
             assert_eq!(i.code, op.code(p));
             assert_eq!(i.mnemonic, op.spelling().0);
-            assert_eq!(i.available, op.feature() == 0);
+            assert_eq!(i.available, op.options() == 0);
             assert_eq!(neon::Op::of(&i), Some(op));
             assert_eq!(neon::undefined_registers(&i), Some(0));
             assert!(vfp::Op::of(&i).is_none());
             assert!(!op.example(p.with_options(NO_ASIMD)).unwrap().available);
             assert!(!op.example(p.with_options(NO_FP)).unwrap().available);
-            assert!(op.example(p.with_options(op.feature())).unwrap().available);
+            assert!(op.example(p.with_options(op.options())).unwrap().available);
         }
         assert_eq!(op.example(A64), Err(Error::Profile));
         assert_eq!(
@@ -52,7 +52,7 @@ fn examples_are_checked_assembly_inputs() {
     for mode in [A32, THUMB] {
         for endian in [0, BIG_ENDIAN] {
             for op in neon::forms() {
-                let p = mode.with_options(op.feature() | endian);
+                let p = mode.with_options(op.options() | endian);
                 let example = op.example(p).unwrap();
                 let args = example.operands();
                 let made = neon::assemble(p, 0, op, args).unwrap();

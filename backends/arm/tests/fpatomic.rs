@@ -1,7 +1,6 @@
 //! A64 LSFE forms, order, effects and malformed operands. Example words from
 //! llvm-mc 21.1.0, register and FP control rules from DDI0602.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use varcha_arm::{
     fpatomic::{self, Access::*, Form, Operation::*, Order, Precision::*},

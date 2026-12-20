@@ -5,16 +5,24 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+/// Thumb predication block or slot classification.
 pub enum Kind {
+    /// Scalar `IT` block header.
     It = 1,
+    /// MVE `VPT` block header.
     Vpt,
+    /// MVE `VPST` block header.
     Vpst,
+    /// Instruction predicated by an active `IT` block.
     Scalar,
+    /// Instruction predicated by an active `VPT`/`VPST` block.
     Vector,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Predication state transition for one Thumb instruction.
 pub struct Info {
+    /// Predication role of the instruction.
     pub kind: Kind,
     /// Incoming state, empty for an introducer.
     pub before: State,

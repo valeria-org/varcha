@@ -1,6 +1,5 @@
 #![cfg(all(feature = "encode", feature = "format", feature = "asm"))]
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::BIG_ENDIAN;
 
 use std::collections::BTreeSet;
 use varcha_arm::{

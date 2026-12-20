@@ -30,6 +30,7 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Update {
+    /// No base-register update.
     None = 0,
     /// Add the transfer size in bytes.
     Immediate = 1,
@@ -64,11 +65,15 @@ impl Update {
 /// `register_mask` represents Dn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// Structure load/store kind.
     pub kind: Kind,
+    /// Post-index base update mode.
     pub update: Update,
+    /// Whether the transfer loads from memory.
     pub load: bool,
     /// Elements per structure. This is the digit in the mnemonic.
     pub fields: u8,
+    /// Element width in bits.
     pub element_bits: u8,
     /// Physical D registers, possibly more than the number of fields.
     pub registers: u8,
@@ -78,6 +83,7 @@ pub struct Info {
     pub alignment_bits: u16,
     /// Total memory traffic for the entire instruction, in bytes.
     pub transfer_bytes: u8,
+    /// Bitmask of D registers accessed.
     pub register_mask: u32,
 }
 

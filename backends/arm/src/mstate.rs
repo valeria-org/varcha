@@ -17,17 +17,26 @@ const RN: u32 = 15 << 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+/// M-profile floating-point status or context special register.
 pub enum Register {
+    /// Floating-point Status and Control Register (`FPSCR`).
     Fpscr = 1,
+    /// `FPSCR_nzcvqc` condition and saturation view.
     FpscrNzcvqc = 2,
+    /// MVE Vector Predication Register (`VPR`).
     Vpr = 12,
+    /// MVE `P0` predicate mask view of `VPR`.
     P0 = 13,
+    /// Non-secure FP context (`FPCXT_NS`).
     FpcxtNs = 14,
+    /// Secure FP context (`FPCXT_S`).
     FpcxtS = 15,
 }
 use Register::*;
 impl Register {
+    /// All supported M-profile FP status/context register selectors.
     pub const ALL: [Self; 6] = [Fpscr, FpscrNzcvqc, Vpr, P0, FpcxtNs, FpcxtS];
+    /// Resolve a register from its encoded 4-bit selector.
     pub fn from_selector(selector: u8) -> Option<Self> {
         Some(match selector {
             1 => Fpscr,
@@ -39,6 +48,7 @@ impl Register {
             _ => return None,
         })
     }
+    /// Architectural register name.
     pub const fn name(self) -> &'static str {
         match self {
             Fpscr => "fpscr",
@@ -49,6 +59,7 @@ impl Register {
             FpcxtS => "fpcxts",
         }
     }
+    /// Operand representation of this register.
     pub const fn operand(self) -> Operand<'static> {
         Index(self as u32)
     }
@@ -70,13 +81,18 @@ impl Register {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
+/// Addressing mode for system `VLDR`/`VSTR` context transfers.
 pub enum Address {
+    /// Immediate offset without writeback.
     Offset = PRE,
+    /// Pre-indexed addressing with writeback.
     Pre = PRE | WB,
+    /// Post-indexed addressing with writeback.
     Post = WB,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// M-profile FP status or context instruction form key.
 pub struct Op(u32);
 
 fn m_profile(p: Profile) -> bool {
@@ -133,15 +149,18 @@ impl Op {
     pub const fn lazy(load: bool, extended: bool) -> Self {
         Self(0xec20_0a00 | (load as u32) << 20 | (extended as u32) << 7)
     }
+    /// Resolve a canonical form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         identify(code).filter(|x| x.0 == code)
     }
+    /// Recover the status/context form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if !m_profile(i.profile) {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the canonical form ID.
     pub const fn code(self) -> u32 {
         self.0
     }
@@ -157,6 +176,7 @@ impl Op {
     fn load(self) -> bool {
         self.0 & LOAD != 0
     }
+    /// Target status/context register, if applicable.
     pub fn register(self) -> Option<Register> {
         if self.core() {
             Register::from_selector((self.0 >> 16 & 15) as u8)
@@ -166,6 +186,7 @@ impl Op {
             None
         }
     }
+    /// Architectural register name.
     pub fn name(self) -> &'static str {
         match (self.core(), self.memory(), self.load()) {
             (true, _, true) => "vmrs",
@@ -177,6 +198,7 @@ impl Op {
             _ => "vlstm",
         }
     }
+    /// Whether Armv8.1-M is required.
     pub fn requires_v81(self) -> bool {
         self.memory()
             || self.clear()
@@ -186,6 +208,7 @@ impl Op {
                 self.0 & 128 != 0
             }
     }
+    /// Whether this operation is restricted to Secure state.
     pub fn secure_only(self) -> bool {
         matches!(self.register(), None | Some(FpcxtNs | FpcxtS))
     }
@@ -204,6 +227,7 @@ impl Op {
         }
     }
     #[cfg(feature = "asm")]
+    /// Return an available representative instruction at address zero.
     pub fn example(self) -> Result<Instruction<'static>> {
         let p = THUMB
             .with_options(M_PROFILE | MVE)
@@ -321,27 +345,47 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
 /// A lazy frame size is an upper bound, not a contiguous transfer length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 pub struct Info {
+    /// Target status/context register, if applicable.
     pub register: Option<Register>,
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Bitmask of S-view registers read.
     pub s_read: u32,
+    /// Bitmask of S-view registers written.
     pub s_written: u32,
+    /// Bitmask of `FPSCR` bits read.
     pub fpscr_read: u32,
+    /// Bitmask of `FPSCR` bits written.
     pub fpscr_written: u32,
+    /// Bitmask of `VPR` bits read.
     pub vpr_read: u32,
+    /// Bitmask of `VPR` bits written.
     pub vpr_written: u32,
+    /// Whether `FPCCR.SFPA` is read.
     pub sfpa_read: bool,
+    /// Whether `FPCCR.SFPA` is written.
     pub sfpa_written: bool,
+    /// Whether `FPDSCR_NS` is read.
     pub fpdscr_ns_read: bool,
+    /// Whether memory is read.
     pub memory_read: bool,
+    /// Whether memory is written.
     pub memory_written: bool,
+    /// Memory transfer size (or upper bound for lazy frames) in bytes.
     pub memory_bytes: u16,
+    /// Whether this operation is restricted to Secure state.
     pub secure_only: bool,
+    /// Whether execution requires privileged mode.
     pub privileged: bool,
+    /// Whether Armv8.1-M is required.
     pub requires_v81: bool,
+    /// Whether behavior depends on security/FP context state.
     pub context_dependent: bool,
     /// Available secure operation with no FP or MVE register bank.
     pub inactive_nop: bool,
+    /// Whether the encoding has constrained register operands.
     pub constrained: bool,
 }
 

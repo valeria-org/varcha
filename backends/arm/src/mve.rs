@@ -202,6 +202,7 @@ pub(crate) fn immediate(i: &Instruction<'_>) -> Option<f64> {
         1,
     )))
 }
+/// Whether `i` opens an MVE `VPT`/`VPST` predication block.
 pub fn starts_group(i: &Instruction<'_>) -> bool {
     Op::of(i).is_some_and(Op::starts_group)
 }
@@ -283,6 +284,7 @@ impl Op {
         i.advance = 4;
         Ok(i)
     }
+    /// Resolve a canonical MVE form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         let w = match code {
             VPNOT => VPST,
@@ -291,6 +293,7 @@ impl Op {
         };
         identify(w).filter(|x| x.code == code)
     }
+    /// Recover the MVE form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm
             || i.profile.mode != 16
@@ -303,18 +306,23 @@ impl Op {
     pub(super) fn supports(self, p: Profile) -> bool {
         p.options & MVE != 0 || p.extensions_1 & MAIN != 0 && matches!(self.form, Form::Core(_))
     }
+    /// Return the canonical form ID.
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         self.name
     }
+    /// Active vector element width in bits.
     pub const fn element_bits(self) -> u8 {
         self.bits
     }
+    /// Whether this form requires the MVE floating-point extension.
     pub const fn floating_point(self) -> bool {
         self.fp
     }
+    /// Whether `i` opens an MVE `VPT`/`VPST` predication block.
     pub const fn starts_group(self) -> bool {
         matches!(self.form, Form::Start | Form::Compare { group: true, .. })
     }
@@ -520,18 +528,30 @@ impl Op {
 /// merging predicate reads its destination. A predicated load zeros inactive lanes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 pub struct Info {
+    /// Bitmask of Q registers read.
     pub q_read: u8,
+    /// Bitmask of Q registers written.
     pub q_written: u8,
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Whether `P0` is read.
     pub p0_read: bool,
+    /// Whether `P0` is written.
     pub p0_written: bool,
+    /// Whether execution may set `FPSCR.QC`.
     pub may_set_qc: bool,
+    /// Whether this form requires the MVE floating-point extension.
     pub floating_point: bool,
+    /// Incoming `VPTSTATE` predicate mask.
     pub mask_before: u8,
+    /// Outgoing `VPTSTATE` predicate mask.
     pub mask_after: u8,
+    /// Whether the encoding has constrained register operands.
     pub constrained: bool,
 }
+/// Extract MVE register and predicate metadata from `i`.
 pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let f = Op::of(i)?;
     let before = predicate_state(i).b as u8;

@@ -1,6 +1,5 @@
 //! LLVM MC 21.1.0 examples and A64 instruction reference constraints.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, THUMB};
 
 use varcha_arm::{
     atomic::{self, Form, Operation::*, Order::*, Size::*},

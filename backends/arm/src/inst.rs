@@ -1,25 +1,28 @@
-//! Owned A64 records.
+//! Owned Arm records.
 //!
-//! An `Inst` keeps the 32-bit instruction word, its address, form ID,
-//! modifiers, flow and availability in 32 bytes. It borrows neither the input
-//! nor a decoder. Operands, the mnemonic, effects and the expanded record are
-//! rebuilt from the word on request.
+//! An `Inst` keeps the instruction word (or zero-extended 16-bit Thumb
+//! halfword), its address, form ID, modifiers, flow, availability, profile
+//! tag and incoming Thumb IT/VPT state in 32 bytes. It borrows neither the
+//! input nor a decoder. Operands, the mnemonic, effects and the expanded
+//! record are rebuilt from the word on request.
 //!
-//! The decoded form, mnemonic and operands of a word do not depend on the
-//! profile: profiles only decide acceptance and availability. The record
-//! therefore stores availability and rebuilds everything else under a profile
-//! with every extension enabled. `tests/inst.rs` checks this for every preset.
+//! For A64 (`tag == 0`), the decoded form, mnemonic and operands of a word do
+//! not depend on the profile: profiles only decide acceptance and
+//! availability. For A32, T32 and 16-bit Thumb (`tag != 0`), `tag` records
+//! ISA/width, byte order and profile family (including M-profile MVE, CDE and
+//! Mainline bits) so `mnemonic()` and `operands()` reproduce accurately.
 use super::*;
 use crate::compact::CompactInstruction;
 use a64::base::Kind;
 
-/// Profile used to rebuild operands and names. Every extension is enabled
+/// Profile used to rebuild A64 operands and names. Every extension is enabled
 /// so that no supported word is rejected.
 const FULL: Profile = A64.with_extensions(ext::MASK);
 
-/// An owned A64 instruction of 32 bytes. It stores the instruction word,
-/// address, form ID, modifiers, flow and availability, and rebuilds operands,
-/// the mnemonic and effects from the word on request.
+/// An owned Arm instruction of 32 bytes. It stores the instruction word (or
+/// zero-extended 16-bit Thumb halfword), address, form ID, modifiers, flow,
+/// availability, compact profile tag and incoming IT/VPT state, and rebuilds
+/// operands, the mnemonic and effects from the word on request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inst {
     ip: u64,
@@ -29,18 +32,123 @@ pub struct Inst {
     kind: Kind,
     flow: Flow,
     available: bool,
+    // 0 for A64 (keeping to_bits()/from_bits() identical with bits[3] >> 17 == 0).
+    // Nonzero: bits 0..=1 ISA/len (1=A32, 2=T16 len 2, 3=T32 len 4),
+    // bit 2 = BIG_ENDIAN, bits 3..=4 family (0=A, 1=R, 2=M-Mainline, 3=M-Baseline),
+    // and for family 2 only: bit 5 = MVE, bit 6 = CDE, bit 7 = MAIN.
+    tag: u8,
+    it: u8,
+    vpt: u8,
+}
+
+fn tag_of(profile: Profile, len: usize) -> u8 {
+    if profile.mode == 64 {
+        return 0;
+    }
+    let isa = if profile.mode == 32 {
+        1
+    } else if len == 2 {
+        2
+    } else {
+        3
+    };
+    let be = if profile.options & BIG_ENDIAN != 0 {
+        4
+    } else {
+        0
+    };
+    let fam = if profile.extensions_1 & R_PROFILE != 0 {
+        1 << 3
+    } else if thumb16::baseline(profile) {
+        3 << 3
+    } else if profile.options & M_PROFILE != 0 {
+        2 << 3
+    } else {
+        0
+    };
+    let extra = if fam == 2 << 3 {
+        (if profile.options & MVE != 0 { 0x20 } else { 0 })
+            | (if profile.extensions_1 & cde::MASK != 0 {
+                0x40
+            } else {
+                0
+            })
+            | (if profile.extensions_1 & mve::MAIN != 0 {
+                0x80
+            } else {
+                0
+            })
+    } else {
+        0
+    };
+    isa | be | fam | extra
+}
+
+fn valid_tag(tag: u8) -> bool {
+    if tag == 0 {
+        return true;
+    }
+    let isa = tag & 3;
+    let fam = (tag >> 3) & 3;
+    if isa == 0 || (isa == 1 && fam >= 2) {
+        return false;
+    }
+    fam == 2 || (tag & 0xe0) == 0
+}
+
+fn replay_profile(tag: u8) -> Profile {
+    if tag == 0 {
+        return FULL;
+    }
+    let mode = if tag & 3 == 1 { 32 } else { 16 };
+    let be = if tag & 4 != 0 { BIG_ENDIAN } else { 0 };
+    match (tag >> 3) & 3 {
+        0 => Profile::new(Target::Arm, mode).with_options(
+            be | CRYPTO | CRC32 | FP16 | BF16 | JSCVT | RDM | DOTPROD | I8MM | FCMA | FHM,
+        ),
+        1 => Profile::new(Target::Arm, mode)
+            .with_options(be | CRYPTO | CRC32)
+            .with_extensions_1(R_PROFILE),
+        2 => {
+            let mve = if tag & 0x20 != 0 { MVE } else { 0 };
+            let cde = if tag & 0x40 != 0 { cde::MASK } else { 0 };
+            let main = if tag & 0x80 != 0 { mve::MAIN } else { 0 };
+            let pac = if mve != 0 || main != 0 {
+                status::PACBTI
+            } else {
+                0
+            };
+            let mve_fp = if mve != 0 { mve::FLOAT } else { 0 };
+            THUMB
+                .with_options(be | M_PROFILE | mve | DSP | M_FP | M_FP64 | FP16)
+                .with_extensions_1(main | mve_fp | status::SECURITY | pac | cde)
+        }
+        _ => THUMB
+            .with_options(be | M_PROFILE)
+            .with_extensions_1(thumb16::BASELINE | status::SECURITY),
+    }
 }
 
 impl Inst {
     pub(crate) fn from_view(v: &CompactInstruction<'_>) -> Self {
+        let p = *v.profile();
+        let state = v.state();
+        let word = if p.mode == 64 {
+            v.a64_word()
+        } else {
+            v.legacy_word()
+        };
         Self {
             ip: v.ip(),
             modifiers: v.modifiers(),
-            word: v.a64_word(),
+            word,
             code: v.code(),
             kind: v.kind(),
             flow: v.flow(),
             available: v.is_available(),
+            tag: tag_of(p, v.len()),
+            it: state.a as u8,
+            vpt: state.b as u8,
         }
     }
 
@@ -51,18 +159,57 @@ impl Inst {
         profile: &Profile,
         f: impl FnOnce(&CompactInstruction<'_>) -> T,
     ) -> T {
-        let bytes = self.word.to_le_bytes();
-        let view = CompactInstruction::from_parts(
-            profile,
-            &bytes,
-            self.ip,
-            self.modifiers,
-            self.code,
-            self.flow,
-            self.kind,
-            self.available,
-        );
-        f(&view)
+        if self.tag == 0 {
+            let bytes = self.word.to_le_bytes();
+            let view = CompactInstruction::from_parts(
+                profile,
+                &bytes,
+                self.ip,
+                self.modifiers,
+                self.code,
+                self.flow,
+                self.kind,
+                self.available,
+            );
+            return f(&view);
+        }
+        let (bytes, len) = pack_word(*profile, self.word, self.len());
+        let state = self.state();
+        if len == 2 {
+            let b2 = [bytes[0], bytes[1]];
+            let view = CompactInstruction::from_parts_two(
+                profile,
+                &b2,
+                self.ip,
+                self.modifiers,
+                self.code,
+                state,
+                self.flow,
+                self.available,
+            );
+            f(&view)
+        } else {
+            let view = CompactInstruction::from_parts_four_legacy(
+                profile,
+                &bytes,
+                self.ip,
+                self.modifiers,
+                self.code,
+                state,
+                self.flow,
+                self.kind,
+                self.available,
+            );
+            f(&view)
+        }
+    }
+
+    pub(crate) const fn mode(&self) -> u32 {
+        match self.tag & 3 {
+            0 => 64,
+            1 => 32,
+            _ => 16,
+        }
     }
 
     /// Address of the instruction.
@@ -70,17 +217,17 @@ impl Inst {
     pub const fn ip(&self) -> u64 {
         self.ip
     }
-    /// Encoded length, always four bytes.
+    /// Encoded length in bytes: two for narrow Thumb, four otherwise.
     #[inline]
     pub const fn len(&self) -> usize {
-        4
+        if self.tag & 3 == 2 { 2 } else { 4 }
     }
-    /// Always false. A64 instructions are never empty.
+    /// Always false. Arm instructions are never empty.
     #[inline]
     pub const fn is_empty(&self) -> bool {
         false
     }
-    /// The little-endian instruction word.
+    /// The canonical instruction word, or zero-extended 16-bit halfword for narrow Thumb.
     #[inline]
     pub const fn word(&self) -> u32 {
         self.word
@@ -105,20 +252,34 @@ impl Inst {
     pub const fn is_available(&self) -> bool {
         self.available
     }
-    /// Address following the instruction.
+    /// Incoming Thumb `ITSTATE` (`a`) and MVE `VPTSTATE` (`b`). Always default for A64 and A32.
+    #[inline]
+    pub const fn state(&self) -> State {
+        State {
+            a: self.it as u64,
+            b: self.vpt as u64,
+        }
+    }
+    /// Address following the instruction, wrapping at 32 bits for A32 and Thumb.
     #[inline]
     pub const fn next_ip(&self) -> u64 {
-        self.ip.wrapping_add(4)
+        if self.tag == 0 {
+            self.ip.wrapping_add(4)
+        } else {
+            (self.ip as u32).wrapping_add(self.len() as u32) as u64
+        }
     }
 
     /// Mnemonic in lower case.
     pub fn mnemonic(&self) -> &'static str {
-        self.with_view(&FULL, |v| v.mnemonic())
+        let p = replay_profile(self.tag);
+        self.with_view(&p, |v| v.mnemonic())
     }
 
     /// Explicit operands followed by `Operand::None`.
     pub fn operands(&self) -> [Operand<'static>; 5] {
-        self.with_view(&FULL, |v| v.operands().map(detach))
+        let p = replay_profile(self.tag);
+        self.with_view(&p, |v| v.operands().map(detach))
     }
 
     /// Explicit operand `n`, or `Operand::None` past the last one.
@@ -139,26 +300,50 @@ impl Inst {
     }
 
     /// The general record under `profile`, including the ordinary effects.
-    /// `source` supplies the original word when available and is truncated
-    /// to four bytes. Pass an empty slice for an edited record.
+    /// `source` supplies the original bytes when available and is truncated
+    /// to the instruction length. Pass an empty slice for an edited record.
     pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        let expanded = self.with_view(&profile, |v| {
-            let i = v.expand();
-            (
-                i.mnemonic,
-                i.operands.map(detach),
-                i.effects,
-                i.opcode_offset,
-            )
-        });
-        let bytes = &source[..source.len().min(4)];
-        let mut i = Instruction::new(profile, self.ip, bytes, self.code, expanded.0);
-        i.advance = 4;
-        i.opcode_offset = expanded.3;
-        i.operands = expanded.1;
-        i.modifiers = self.modifiers;
-        i.flow = self.flow;
-        i.effects = expanded.2;
+        if self.tag == 0 {
+            let expanded = self.with_view(&profile, |v| {
+                let i = v.expand();
+                (
+                    i.mnemonic,
+                    i.operands.map(detach),
+                    i.effects,
+                    i.opcode_offset,
+                )
+            });
+            let bytes = &source[..source.len().min(4)];
+            let mut i = Instruction::new(profile, self.ip, bytes, self.code, expanded.0);
+            i.advance = 4;
+            i.opcode_offset = expanded.3;
+            i.operands = expanded.1;
+            i.modifiers = self.modifiers;
+            i.flow = self.flow;
+            i.effects = expanded.2;
+            i.available = self.available;
+            return i;
+        }
+        let len = self.len();
+        let bytes = &source[..source.len().min(len)];
+        let mut i = Instruction::new(profile, self.ip, bytes, 0, "");
+        let ok = profile.target == Target::Arm
+            && profile.mode == self.mode()
+            && check_profile(profile).is_ok()
+            && legacy(&mut i, self.word, self.state()).is_ok();
+        if !ok {
+            let fallback = replay_profile(self.tag);
+            let mut tmp = Instruction::new(fallback, self.ip, &[], 0, "");
+            legacy(&mut tmp, self.word, self.state()).expect("validated Arm instruction");
+            i.code = tmp.code;
+            i.mnemonic = tmp.mnemonic;
+            i.operands = tmp.operands;
+            i.modifiers = tmp.modifiers;
+            i.flow = tmp.flow;
+            i.effects = tmp.effects;
+            i.opcode_offset = tmp.opcode_offset;
+        }
+        i.advance = len as u64;
         i.available = self.available;
         i
     }
@@ -168,13 +353,22 @@ impl Inst {
     /// leaves the record unchanged.
     #[cfg(feature = "encode")]
     pub fn set_operand(&mut self, profile: Profile, n: usize, value: Operand<'_>) -> Result<()> {
+        validate(profile, self.ip)?;
+        if profile.mode != self.mode() {
+            return Err(Error::Profile);
+        }
         let mut i = self.to_instruction(profile, &[]);
         let slot = i.operands.get_mut(n).ok_or(Error::Operand)?;
         *slot = detach(value);
         let mut out = [0; 4];
-        encode(&i, self.ip, &mut out)?;
+        let len = encode(&i, self.ip, &mut out)?;
         let d = CompactDecoder::new(profile)?;
-        let (v, _) = d.read(&out, self.ip, State::default(), true)?;
+        let state = if profile.mode == 16 {
+            self.state()
+        } else {
+            State::default()
+        };
+        let (v, _) = d.read(&out[..len], self.ip, state, true)?;
         let next = Self::from_view(&v);
         if next.code != self.code {
             return Err(Error::Operand);
@@ -190,7 +384,12 @@ impl Inst {
             self.ip,
             self.modifiers,
             self.word as u64 | (self.code as u64) << 32,
-            self.kind as u64 | (self.flow as u64) << 8 | (self.available as u64) << 16,
+            self.kind as u64
+                | (self.flow as u64) << 8
+                | (self.available as u64) << 16
+                | (self.tag as u64) << 17
+                | (self.it as u64) << 25
+                | (self.vpt as u64) << 33,
         ]
     }
 
@@ -199,7 +398,22 @@ impl Inst {
     /// only values obtained from `to_bits`.
     pub fn from_bits(bits: [u64; 4]) -> Option<Self> {
         let meta = bits[3];
-        if meta >> 17 != 0 {
+        if meta >> 41 != 0 {
+            return None;
+        }
+        let kind = *KINDS.get((meta & 0xff) as usize)?;
+        let flow = *FLOWS.get(((meta >> 8) & 0xff) as usize)?;
+        let available = meta & (1 << 16) != 0;
+        let tag = ((meta >> 17) & 0xff) as u8;
+        let it = ((meta >> 25) & 0xff) as u8;
+        let vpt = ((meta >> 33) & 0xff) as u8;
+        if !valid_tag(tag)
+            || (tag == 0 && (it != 0 || vpt != 0))
+            || (tag != 0 && kind != Kind::Extended)
+            || (tag & 3 == 1 && (it != 0 || vpt != 0))
+            || (it != 0 && vpt != 0)
+            || vpt > 31
+        {
             return None;
         }
         Some(Self {
@@ -207,13 +421,16 @@ impl Inst {
             modifiers: bits[1],
             word: bits[2] as u32,
             code: (bits[2] >> 32) as u32,
-            kind: *KINDS.get((meta & 0xff) as usize)?,
-            flow: *FLOWS.get(((meta >> 8) & 0xff) as usize)?,
-            available: meta & (1 << 16) != 0,
+            kind,
+            flow,
+            available,
+            tag,
+            it,
+            vpt,
         })
     }
 
-    /// Pack an expanded A64 instruction into an owned 32-byte record.
+    /// Pack an expanded Arm instruction into an owned 32-byte record.
     /// Ordinary effects are not stored; they are rebuilt by
     /// [`to_instruction`](Self::to_instruction). Uses `i.bytes` directly when
     /// they already decode to the exact same instruction; otherwise re-encodes
@@ -223,20 +440,27 @@ impl Inst {
     ///
     /// Returns [`Error::Unsupported`] for non-Arm targets or when an edited
     /// instruction needs the `encode` feature, [`Error::Profile`] for
-    /// non-A64 modes or invalid profiles, [`Error::Alignment`] for unaligned
-    /// addresses, and [`Error::Operand`] when the encoded word does not
-    /// reproduce the instruction.
+    /// invalid profiles, [`Error::Alignment`] for unaligned addresses, and
+    /// [`Error::Operand`] when the encoded word does not reproduce the
+    /// instruction.
     pub fn from_instruction(i: &Instruction<'_>) -> Result<Self> {
         if i.profile.target != Target::Arm {
             return Err(Error::Unsupported);
         }
         validate(i.profile, i.ip)?;
-        if i.profile.mode != 64 {
-            return Err(Error::Profile);
-        }
         let decoder = CompactDecoder::new(i.profile)?;
-        if i.bytes.len() == 4
-            && let Ok((view, _)) = decoder.read(i.bytes, i.ip, State::default(), true)
+        let state = if i.profile.mode == 16 {
+            predicate_state(i)
+        } else {
+            State::default()
+        };
+        let valid_len = match i.profile.mode {
+            64 | 32 => i.bytes.len() == 4,
+            16 => matches!(i.bytes.len(), 2 | 4),
+            _ => false,
+        };
+        if valid_len
+            && let Ok((view, _)) = decoder.read(i.bytes, i.ip, state, true)
             && view.code() == i.code
             && view.modifiers() == i.modifiers
             && (i.mnemonic.is_empty() || view.mnemonic() == i.mnemonic)
@@ -248,8 +472,8 @@ impl Inst {
         }
         #[cfg(feature = "encode")]
         {
-            let bytes = a64::encode(i, i.ip)?.to_le_bytes();
-            let (view, _) = decoder.read(&bytes, i.ip, State::default(), true)?;
+            let (bytes, len, enc_state) = encode_bytes(i, i.ip)?;
+            let (view, _) = decoder.read(&bytes[..len], i.ip, enc_state, true)?;
             if view.code() != i.code
                 || view.modifiers() != i.modifiers
                 || (!i.mnemonic.is_empty() && view.mnemonic() != i.mnemonic)
@@ -365,6 +589,221 @@ mod tests {
     fn size_and_full_profile() {
         assert_eq!(core::mem::size_of::<Inst>(), 32);
         assert!(check_profile(FULL).is_ok());
+        for tag in 0..=255u8 {
+            if valid_tag(tag) {
+                assert!(check_profile(replay_profile(tag)).is_ok(), "tag={tag:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a32_t32_thumb16_round_trips() {
+        // A32 LE & BE: add r0, r1, #1
+        for p in [A32, A32.with_options(BIG_ENDIAN)] {
+            let w = 0xe281_0001u32;
+            let bytes = if p.options & BIG_ENDIAN != 0 {
+                w.to_be_bytes()
+            } else {
+                w.to_le_bytes()
+            };
+            let d = CompactDecoder::new(p).unwrap();
+            let inst = d.decode_inst(&bytes, 0xffff_fffc, true).unwrap();
+            assert_eq!(inst.len(), 4);
+            assert_eq!(inst.next_ip(), 0);
+            assert_eq!(inst.word(), w);
+            assert_eq!(inst.mnemonic(), "add");
+            assert_eq!(inst.to_bits()[3] >> 17, u64::from(inst.tag));
+            assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+            let expanded = inst.to_instruction(p, &bytes);
+            assert_eq!(
+                expanded,
+                decode(p, &bytes, 0xffff_fffc, State::default(), true)
+                    .unwrap()
+                    .0
+            );
+            assert_eq!(Inst::from_instruction(&expanded).unwrap(), inst);
+            #[cfg(feature = "format")]
+            {
+                let mut a = alloc_free_buf();
+                let mut b = alloc_free_buf();
+                format_inst(&inst, p, &mut a).unwrap();
+                format(&expanded, varcha_core::Syntax::Default, &mut b).unwrap();
+                assert_eq!(a.as_str(), "add r0, r1, #1");
+                assert_eq!(a.as_str(), b.as_str());
+                assert!(format_inst(&inst, A64, &mut alloc_free_buf()).is_err());
+            }
+            #[cfg(feature = "encode")]
+            {
+                let mut out = [0u8; 4];
+                assert_eq!(encode_inst(&inst, p, 0x1000, &mut out), Ok(4));
+                assert_eq!(out, bytes);
+                assert_eq!(
+                    encode_inst(&inst, A64, 0x1000, &mut out),
+                    Err(Error::Profile)
+                );
+                let mut edited = inst;
+                edited.set_operand(p, 2, Operand::Imm(2)).unwrap();
+                assert_eq!(edited.word(), 0xe281_0002);
+            }
+            #[cfg(feature = "asm")]
+            {
+                let ex = exact(&expanded).unwrap();
+                assert_eq!(ex.operands, expanded.operands);
+                assert_eq!(ex.bytes, &[]);
+            }
+        }
+
+        // Thumb16 LE & BE inside IT block, plus wrap at 0xffff_fffe.
+        for big in [0, BIG_ENDIAN] {
+            let p = THUMB.with_options(big);
+            let pair = if big != 0 {
+                0xbf18_2001u32.to_be_bytes()
+            } else {
+                0xbf18_2001u32.rotate_left(16).to_le_bytes()
+            };
+            let d = CompactDecoder::new(p).unwrap();
+            let (it_v, st) = d.read(&pair, 0x1000, State::default(), true).unwrap();
+            let it_inst = it_v.inst();
+            assert_eq!(it_inst.len(), 2);
+            assert_eq!(it_inst.next_ip(), 0x1002);
+            assert_eq!(it_inst.state(), State::default());
+            assert_eq!(Inst::from_bits(it_inst.to_bits()), Some(it_inst));
+
+            let (slot_v, after) = d.read(&pair[2..], 0x1002, st, true).unwrap();
+            assert_eq!(after, State::default());
+            let slot = slot_v.inst();
+            assert_eq!(slot.len(), 2);
+            assert_eq!(slot.state(), State { a: 0x18, b: 0 });
+            assert_eq!(slot.word(), 0x2001);
+            assert_eq!(Inst::from_bits(slot.to_bits()), Some(slot));
+            let expanded = slot.to_instruction(p, &pair[2..]);
+            assert_eq!(expanded, decode(p, &pair[2..], 0x1002, st, true).unwrap().0);
+            assert_eq!(Inst::from_instruction(&expanded).unwrap(), slot);
+            #[cfg(feature = "format")]
+            {
+                let mut text = alloc_free_buf();
+                format_inst(&slot, p, &mut text).unwrap();
+                assert_eq!(text.as_str(), "movne r0, #1");
+            }
+            #[cfg(feature = "encode")]
+            {
+                let mut out = [0u8; 4];
+                assert_eq!(encode_inst(&slot, p, 0x1002, &mut out), Ok(2));
+                assert_eq!(&out[..2], &pair[2..]);
+                let mut edited = slot;
+                edited.set_operand(p, 1, Operand::Imm(7)).unwrap();
+                assert_eq!(edited.word(), 0x2007);
+                assert_eq!(edited.state(), State { a: 0x18, b: 0 });
+            }
+            #[cfg(feature = "asm")]
+            {
+                let ex = exact(&expanded).unwrap();
+                assert_eq!(ex.advance, 2);
+                assert_eq!(predicate_state(&ex), st);
+            }
+        }
+
+        // Wide T32 MVE inside VPT block (LE & BE).
+        for big in [0, BIG_ENDIAN] {
+            let p = THUMB.with_options(M_PROFILE | MVE | big);
+            let raw = if big != 0 {
+                0xef22_0844u32.to_be_bytes()
+            } else {
+                0xef22_0844u32.rotate_left(16).to_le_bytes()
+            };
+            let vpt = State { a: 0, b: 8 };
+            let d = CompactDecoder::new(p).unwrap();
+            let (v, after) = d.read(&raw, 0x2004, vpt, true).unwrap();
+            assert_eq!(after, State::default());
+            let inst = v.inst();
+            assert_eq!(inst.len(), 4);
+            assert_eq!(inst.state(), vpt);
+            assert_eq!(inst.word(), 0xef22_0844);
+            assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+            assert_eq!(inst.mnemonic(), v.mnemonic());
+            assert_eq!(inst.operands(), v.operands().map(detach));
+            let expanded = inst.to_instruction(p, &raw);
+            assert_eq!(Inst::from_instruction(&expanded).unwrap(), inst);
+            #[cfg(feature = "format")]
+            {
+                let mut a = alloc_free_buf();
+                let mut b = alloc_free_buf();
+                format_inst(&inst, p, &mut a).unwrap();
+                format(&expanded, varcha_core::Syntax::Default, &mut b).unwrap();
+                assert_eq!(a.as_str(), b.as_str());
+            }
+            #[cfg(feature = "encode")]
+            {
+                let mut out = [0u8; 4];
+                assert_eq!(encode_inst(&inst, p, 0x2004, &mut out), Ok(4));
+                assert_eq!(out, raw);
+            }
+        }
+
+        // Distinguish NEON vs MVE / R-profile / M-Baseline / CDE tags.
+        let r_p = A32_R;
+        let r_d = CompactDecoder::new(r_p).unwrap();
+        let dsb_dfb = 0xf57f_f04cu32.to_le_bytes(); // dfb on R-profile
+        let r_inst = r_d.decode_inst(&dsb_dfb, 0x100, true).unwrap();
+        assert_eq!(
+            r_inst.mnemonic(),
+            decode(r_p, &dsb_dfb, 0x100, State::default(), true)
+                .unwrap()
+                .0
+                .mnemonic
+        );
+        assert_eq!(Inst::from_bits(r_inst.to_bits()), Some(r_inst));
+
+        let m_base = THUMB
+            .with_options(M_PROFILE)
+            .with_extensions_1(thumb16::BASELINE);
+        let b_d = CompactDecoder::new(m_base).unwrap();
+        let b_bytes = 0x2001u16.to_le_bytes();
+        let b_inst = b_d.decode_inst(&b_bytes, 0x100, true).unwrap();
+        assert_eq!(b_inst.len(), 2);
+        assert_eq!(b_inst.mnemonic(), "movs");
+        assert_eq!(Inst::from_bits(b_inst.to_bits()), Some(b_inst));
+
+        // Invalid tag/state combinations rejected by from_bits.
+        let mut bits = b_inst.to_bits();
+        bits[3] |= 1 << 41;
+        assert_eq!(Inst::from_bits(bits), None);
+        let mut a64_bits = CompactDecoder::new(A64)
+            .unwrap()
+            .decode_inst(&0xd503_201fu32.to_le_bytes(), 0, true)
+            .unwrap()
+            .to_bits();
+        assert_eq!(a64_bits[3] >> 17, 0);
+        a64_bits[3] |= 1 << 25; // nonzero it on tag == 0
+        assert_eq!(Inst::from_bits(a64_bits), None);
+    }
+
+    #[cfg(feature = "format")]
+    fn alloc_free_buf() -> Buf {
+        Buf([0; 64], 0)
+    }
+
+    #[cfg(feature = "format")]
+    struct Buf([u8; 64], usize);
+
+    #[cfg(feature = "format")]
+    impl Buf {
+        fn as_str(&self) -> &str {
+            core::str::from_utf8(&self.0[..self.1]).unwrap()
+        }
+    }
+
+    #[cfg(feature = "format")]
+    impl core::fmt::Write for Buf {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let end = self.1 + s.len();
+            self.0
+                .get_mut(self.1..end)
+                .ok_or(core::fmt::Error)?
+                .copy_from_slice(s.as_bytes());
+            self.1 = end;
+            Ok(())
+        }
     }
 
     #[test]

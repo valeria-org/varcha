@@ -11,8 +11,11 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Kind {
+    /// Data memory barrier (`DMB`).
     Dmb = 0,
+    /// Data synchronization barrier (`DSB`).
     Dsb = 1,
+    /// Armv8-R full barrier alias (`DFB`).
     Dfb = 2,
 }
 
@@ -20,9 +23,13 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Domain {
+    /// Non-shareable domain.
     NonShareable = 0,
+    /// Inner shareable domain.
     InnerShareable = 1,
+    /// Outer shareable domain.
     OuterShareable = 2,
+    /// Full-system domain.
     FullSystem = 3,
 }
 
@@ -30,8 +37,11 @@ pub enum Domain {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Access {
+    /// Orders reads/loads only.
     Reads = 1,
+    /// Orders writes/stores only.
     Writes = 2,
+    /// Orders both reads and writes.
     All = 3,
 }
 
@@ -48,6 +58,7 @@ pub enum Scope {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Decoded Armv8-R barrier descriptor.
 pub struct Barrier {
     /// DFB remains identifiable even where it behaves as DSB SY.
     pub kind: Kind,
@@ -57,8 +68,11 @@ pub struct Barrier {
     pub reserved: bool,
     /// Support for this particular option is implementation-defined.
     pub optional: bool,
+    /// Shareability domain.
     pub domain: Domain,
+    /// Memory access types ordered by the barrier.
     pub access: Access,
+    /// Barrier kind (`DMB`, `DSB` or `DFB`).
     pub scope: Scope,
 }
 

@@ -4,25 +4,40 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
+/// A32 and wide Thumb branch form key.
 pub enum Op {
+    /// `B` branch form.
     B = 0x0a00_0000,
+    /// `Bl` branch form.
     Bl = 0x0b00_0000,
+    /// `BlxImmediate` branch form.
     BlxImmediate = 0xfa00_0000,
+    /// `Bx` branch form.
     Bx = 0x012f_ff10,
+    /// `Blx` branch form.
     Blx = 0x012f_ff30,
+    /// `Bxj` branch form.
     Bxj = 0x012f_ff20,
+    /// `BCondWide` branch form.
     BCondWide = 0xf000_8000,
+    /// `BWide` branch form.
     BWide = 0xf000_9000,
+    /// `BlThumb` branch form.
     BlThumb = 0xf000_d000,
+    /// `BlxThumb` branch form.
     BlxThumb = 0xf000_c000,
+    /// `BxjThumb` branch form.
     BxjThumb = 0xf3c0_8f00,
 }
 use Op::*;
 
 impl Op {
+    /// All A32 branch form keys.
     pub const A32_FORMS: [Self; 6] = [B, Bl, BlxImmediate, Bx, Blx, Bxj];
+    /// All wide Thumb branch form keys.
     pub const THUMB_FORMS: [Self; 5] = [BCondWide, BWide, BlThumb, BlxThumb, BxjThumb];
 
+    /// Resolve a form key for `p`'s execution state.
     pub fn from_code(p: Profile, code: u32) -> Option<Self> {
         if p.target != Target::Arm {
             return None;
@@ -34,6 +49,7 @@ impl Op {
         };
         forms.iter().copied().find(|&op| op as u32 == code)
     }
+    /// Recover the branch form of a decoded instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(i.profile, i.code)
     }

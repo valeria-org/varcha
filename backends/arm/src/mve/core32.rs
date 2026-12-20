@@ -138,7 +138,8 @@ impl Kind {
                     (u8::from(n != Reg(ZR)) * 2) | (u8::from(m != Reg(ZR)) * 4),
                     1,
                 );
-                i.effects.read |= [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize];
+                i.effects.read |=
+                    [ZF, CF, NF, VF, CF | ZF, NF | VF, NF | VF | ZF, 0][(cc >> 1) as usize];
             }
             ShortImm => set(i, key, name, &[r(w >> 16), amount], 1, 1),
             ShortReg => set(i, key, name, &[r(w >> 16), m], 3, 1),

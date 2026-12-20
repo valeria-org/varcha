@@ -66,9 +66,11 @@ impl Op {
             .flatten()
             .copied()
     }
+    /// Look up an A32/T32 media or DSP form by mnemonic.
     pub fn named(name: &str) -> Option<Self> {
         Self::all().find(|f| f.name == name)
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         self.name
     }
@@ -83,10 +85,12 @@ impl Op {
             _ => None,
         }
     }
+    /// Recover the media or DSP form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         let f = find(i.code, i.profile.mode == 16)?;
         (f.code(i.profile) == Some(i.code)).then_some(f)
     }
+    /// Whether M-profile requires [`DSP`] (or [`MVE`]) for this form.
     pub fn requires_dsp(self) -> bool {
         match self.shape {
             Ge | Parallel | Select | Qadd | Pack | Sat16 | ExtendAdd | ProductQ | AccQ => true,

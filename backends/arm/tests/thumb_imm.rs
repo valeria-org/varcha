@@ -42,9 +42,15 @@ fn every_modified_immediate_and_carry() {
         assert_eq!(i.operands(), [Reg(2), Imm(v.into())]);
         assert_eq!(Op::of(&i), Some(Movs));
         let fx = i.effects;
-        assert_eq!((fx.read, fx.written, fx.reads, fx.writes), (0, NF | ZF, 0, 1));
+        assert_eq!(
+            (fx.read, fx.written, fx.reads, fx.writes),
+            (0, NF | ZF, 0, 1)
+        );
         assert_eq!(fx.set, if bits >= 1024 && v >> 31 != 0 { CF } else { 0 });
-        assert_eq!(fx.cleared, if bits >= 1024 && v >> 31 == 0 { CF } else { 0 });
+        assert_eq!(
+            fx.cleared,
+            if bits >= 1024 && v >> 31 == 0 { CF } else { 0 }
+        );
         assert_eq!(
             read(THUMB.with_options(M_PROFILE), &raw).is_err(),
             matches!(bits, 256 | 512 | 768)

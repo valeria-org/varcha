@@ -5,8 +5,6 @@
 use super::*;
 use Operation::*;
 use Order::*;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
 pub(crate) mod aarch32;
 
 /// The transfer or read-modify-write operation of a [`Form`].
@@ -204,7 +202,6 @@ impl Form {
     /// constraints are checked separately during assembly.
     pub fn code_for(self, p: Profile) -> Result<u32> {
         check_profile(p)?;
-        #[cfg(feature = "wip-arm32")]
         if p.mode != 64 {
             return aarch32::code(self, p.mode);
         }
@@ -413,7 +410,6 @@ pub fn form(i: &Instruction<'_>) -> Option<Form> {
     if i.profile.target != Target::Arm {
         return None;
     }
-    #[cfg(feature = "wip-arm32")]
     if matches!(i.profile.mode, 16 | 32) {
         return aarch32::form(i);
     }
@@ -627,7 +623,6 @@ pub(super) fn properties(f: Form, i: &Instruction<'_>) -> Info {
 /// After editing use the encoder for full validation of operand classes.
 pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let f = form(i)?;
-    #[cfg(feature = "wip-arm32")]
     if i.profile.mode != 64 {
         return Some(Info {
             operation: f.operation,
@@ -872,7 +867,7 @@ pub fn assemble(
 
 /// Assemble a Thumb transfer in a caller-supplied stream state. Returns the
 /// correctly predicated instruction and the state for the next instruction.
-#[cfg(all(feature = "asm", feature = "wip-arm32"))]
+#[cfg(feature = "asm")]
 pub fn assemble_thumb(
     p: Profile,
     ip: u64,
@@ -903,9 +898,6 @@ fn build(
     let mut bytes = [0; 4];
     crate::encode(&trial, ip, &mut bytes)?;
     let mut result = Instruction::new(p, ip, &[], 0, "");
-    #[cfg(not(feature = "wip-arm32"))]
-    let word = u32::from_le_bytes(bytes);
-    #[cfg(feature = "wip-arm32")]
     let word = if p.options & BIG_ENDIAN != 0 {
         u32::from_be_bytes(bytes)
     } else if p.mode == 16 {
@@ -915,9 +907,7 @@ fn build(
     };
     result.advance = 4;
     match p.mode {
-        #[cfg(feature = "wip-arm32")]
         32 => arm32::arm(&mut result, word)?,
-        #[cfg(feature = "wip-arm32")]
         16 => {
             let next = arm32::thumb(&mut result, word, state)?;
             return Ok((result, next));

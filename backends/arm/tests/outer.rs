@@ -1,6 +1,5 @@
 //! Independent register, profile and streaming-state assertions for A64 outer products.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN, THUMB};
 
 use std::collections::BTreeSet;
 use varcha_arm::{

@@ -77,7 +77,7 @@ fn arithmetic_and_register_aliases() {
             let i = decode(p, &bytes, 0, State::default(), true).unwrap().0;
             let op = Op::of(&i).unwrap();
             assert!(i.available);
-            assert_eq!(op.feature(), feature);
+            assert_eq!(op.options(), feature);
             assert_eq!(op.spelling().0, i.mnemonic);
             assert_eq!(Op::from_code(i.code), Some(op));
             assert_eq!((i.effects.reads, i.effects.writes), (read, write));

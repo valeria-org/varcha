@@ -4,7 +4,9 @@ use super::*;
 /// Direction and source class of the transfer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
+    /// Read a status/special register (`MRS`).
     Read,
+    /// Write a status/special register (`MSR`).
     Write,
     /// A32 MSR with an expanded immediate value.
     Immediate,
@@ -15,9 +17,13 @@ pub enum Action {
 /// selector in bit 5. [Register::Mainline] takes the M-profile SYSm number.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Register {
+    /// Current Program Status Register (`CPSR`/`APSR`).
     Current,
+    /// Saved Program Status Register (`SPSR`).
     Saved,
+    /// Banked register selector.
     Banked(u8),
+    /// Armv8-M Mainline `SYSm` special register selector.
     Mainline(u8),
 }
 
@@ -229,21 +235,26 @@ impl Op {
             .ok_or(Error::Operand)
     }
 
+    /// Transfer direction (`MRS` or `MSR`).
     pub const fn action(self) -> Action {
         self.action
     }
+    /// Target status or special register.
     pub const fn register(self) -> Register {
         self.register
     }
+    /// Field write mask for `MSR`.
     pub const fn mask(self) -> u8 {
         self.mask
     }
+    /// Base mnemonic (`mrs` or `msr`).
     pub const fn mnemonic(self) -> &'static str {
         match self.action {
             Action::Read => "mrs",
             _ => "msr",
         }
     }
+    /// Encoded register selector value.
     pub fn id(self) -> u16 {
         match self.register {
             Register::Current => FIRST + u16::from(self.mask),
@@ -255,16 +266,20 @@ impl Op {
             Register::Mainline(n) => special(n).unwrap_or(M + u16::from(n)),
         }
     }
+    /// Architectural register spelling.
     pub fn name(self) -> &'static str {
         register_name(self.id(), true).unwrap_or("")
     }
+    /// Whether [`DSP`] (or [`MVE`]) is required.
     pub fn requires_dsp(self) -> bool {
         matches!(self.register, Register::Mainline(_)) && self.mask & 1 != 0
     }
 
+    /// Whether M-profile Security Extension is required.
     pub fn requires_security(self) -> bool {
         matches!(self.register, Register::Mainline(128..))
     }
+    /// Whether M-profile PACBTI Extension is required.
     pub fn requires_pacbti(self) -> bool {
         matches!(self.register, Register::Mainline(32..=39 | 160..=167))
     }
@@ -351,6 +366,7 @@ impl Op {
         let op = identify(p, code)?.ok()?;
         (op.code(p) == Some(code)).then_some(op)
     }
+    /// Recover the status transfer form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(i.profile, i.code)
     }

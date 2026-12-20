@@ -35,7 +35,7 @@ def configure(path):
     lib.LLVMGetVersion.restype = None
     version = [C.c_uint() for _ in range(3)]
     lib.LLVMGetVersion(*version)
-    require(tuple(x.value for x in version) == (21, 1, 0), "need LLVM-C 21.1.0")
+    require((version[0].value, version[1].value) == (21, 1), "need LLVM-C 21.1.x")
     for step in ("TargetInfo", "Target", "TargetMC", "Disassembler", "AsmPrinter"):
         f = getattr(lib, "LLVMInitializeARM" + step)
         f.argtypes = []

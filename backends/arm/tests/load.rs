@@ -1,5 +1,4 @@
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
+use varcha_arm::{A32, BIG_ENDIAN};
 
 use varcha_arm::{load::*, *};
 #[cfg(feature = "asm")]

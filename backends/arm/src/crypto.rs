@@ -104,11 +104,8 @@ const fn crc_index(op: Op) -> usize {
 
 // Split register indices D:Vd, N:Vn and M:Vm are D numbers in AArch32.
 // A Q operand must begin on an even D.
-#[cfg(feature = "wip-arm32")]
 const DM: u32 = 0x0040_f02f;
-#[cfg(feature = "wip-arm32")]
 const DNM: u32 = DM | 0x000f_0080;
-#[cfg(feature = "wip-arm32")]
 const A32_OPS: [(u32, Op, &str); 15] = [
     (0xf3b0_0300, AESE, "aese.8"),
     (0xf3b0_0340, AESD, "aesd.8"),
@@ -126,7 +123,6 @@ const A32_OPS: [(u32, Op, &str); 15] = [
     (0xf310_0c40, SHA256H2, "sha256h2.32"),
     (0xf320_0c40, SHA256SU1, "sha256su1.32"),
 ];
-#[cfg(feature = "wip-arm32")]
 fn t32(code: u32) -> u32 {
     0xef00_0000 | code & 0x00ff_ffff | (code & 1 << 24) << 4
 }
@@ -161,7 +157,6 @@ impl Op {
         }
         match p.mode {
             64 => Some(self.0),
-            #[cfg(feature = "wip-arm32")]
             32 | 16 if self.options() == CRC32 => {
                 let k = crc_index(self) as u32;
                 if k & 3 == 3 {
@@ -173,7 +168,6 @@ impl Op {
                     0xfac0_f080 | (k & 3) << 4 | (k & 4) << 18
                 })
             }
-            #[cfg(feature = "wip-arm32")]
             32 | 16 => A32_OPS
                 .iter()
                 .find(|r| r.1 == self)
@@ -196,7 +190,6 @@ impl Op {
 }
 
 /// Construct an AArch32 crypto Q operand. The VFP D views use [FpView::D].
-#[cfg(feature = "wip-arm32")]
 pub fn q32(n: u8) -> Result<Operand<'static>> {
     if n < 16 {
         Ok(Reg(160 + u16::from(n)))
@@ -264,7 +257,6 @@ pub(crate) fn lookup64(w: u32) -> Option<Op> {
     .then_some(op)
 }
 
-#[cfg(feature = "wip-arm32")]
 fn lookup32(mode: u32, w: u32) -> Option<Op> {
     let arm = match (mode, w >> 24) {
         (32, 0xe1) if w & 0xff90_0df0 == 0xe100_0040 => {
@@ -288,7 +280,6 @@ fn lookup32(mode: u32, w: u32) -> Option<Op> {
 fn lookup(p: Profile, w: u32) -> Option<Op> {
     match p.mode {
         64 => lookup64(w),
-        #[cfg(feature = "wip-arm32")]
         16 | 32 => lookup32(p.mode, w),
         _ => None,
     }
@@ -324,14 +315,12 @@ pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Option<Result<()>> {
     if i.modifiers & (IN_IT | IN_VPT) != 0 {
         return Some(Err(Error::Context));
     }
-    #[cfg(feature = "wip-arm32")]
     if i.profile.mode != 64 {
         return Some(decode32(i, w, op));
     }
     Some(decode64(i, w, op))
 }
 
-#[cfg(feature = "wip-arm32")]
 fn decode32(i: &mut Instruction<'_>, w: u32, op: Op) -> Result<()> {
     let code = op.code(i.profile).ok_or(Error::Unsupported)?;
     if op.options() == CRC32 {
@@ -506,11 +495,6 @@ fn pack(i: &Instruction<'_>, op: Op) -> Result<u32> {
         };
         return Ok(i.code | r(a)? | r(b)? << 5 | if op.pair() { 0 } else { r(c)? << 16 } | extra);
     }
-    #[cfg(not(feature = "wip-arm32"))]
-    {
-        Err(Error::Profile)
-    }
-    #[cfg(feature = "wip-arm32")]
     {
         if op.options() == CRC32 {
             return Ok(i.code

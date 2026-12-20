@@ -1,6 +1,4 @@
 //! Explicit checks independent of the archived decoder.
-#[cfg(not(feature = "wip-arm32"))]
-include!("common/rejected_profiles.rs");
 
 use varcha_arm::*;
 use varcha_core::{
@@ -347,7 +345,6 @@ fn indexed_integer_width_scale_and_range_hint() {
     }
 }
 
-#[cfg(feature = "wip-arm32")]
 fn thumb_bytes(p: Profile, w: u32) -> [u8; 4] {
     if p.options & BIG_ENDIAN != 0 {
         w.to_be_bytes()
@@ -356,7 +353,6 @@ fn thumb_bytes(p: Profile, w: u32) -> [u8; 4] {
     }
 }
 
-#[cfg(feature = "wip-arm32")]
 #[test]
 fn saved_state_survives_later_reads() {
     for big in [0, BIG_ENDIAN] {
@@ -385,7 +381,6 @@ fn saved_state_survives_later_reads() {
 
 #[test]
 fn error_order_and_mixed_endian_words() {
-    #[cfg(feature = "wip-arm32")]
     for p in [A32, A32.with_options(BIG_ENDIAN)] {
         let d = CompactDecoder::new(p).unwrap();
         let word = 0xeaff_fffeu32;
@@ -413,7 +408,6 @@ fn error_order_and_mixed_endian_words() {
         CompactDecoder::new(A64.with_options(BIG_ENDIAN)),
         Err(Error::Profile)
     ));
-    #[cfg(feature = "wip-arm32")]
     {
         let t = CompactDecoder::new(THUMB).unwrap();
         let bytes = [0, 0xf0, 0];

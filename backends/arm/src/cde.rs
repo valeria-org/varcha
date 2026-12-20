@@ -16,15 +16,21 @@ pub const fn extension(cp: u8) -> u64 {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Bank {
+    /// Single core general-purpose register.
     Core,
+    /// Even/odd pair of core destination registers.
     Pair,
+    /// Single-precision floating-point register (`S0`–`S31`).
     S,
+    /// Double-precision floating-point register (`D0`–`D15`).
     D,
+    /// 128-bit vector register (`Q0`–`Q7`).
     Q,
 }
 use Bank::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Custom Datapath Extension operation descriptor.
 pub struct Op {
     bank: Bank,
     class: u8,
@@ -49,27 +55,34 @@ impl Op {
             acc: accumulate,
         })
     }
+    /// CDE instruction class (1, 2 or 3).
     pub const fn class(self) -> u8 {
         self.class
     }
+    /// Target register bank.
     pub const fn bank(self) -> Bank {
         self.bank
     }
+    /// Whether the destination register is also read and accumulated.
     pub const fn accumulate(self) -> bool {
         self.acc
     }
+    /// Number of explicit operands.
     pub const fn arity(self) -> usize {
         self.class as usize + 2
     }
+    /// Whether this form is permitted inside a Thumb IT block.
     pub const fn allows_it(self) -> bool {
         self.core() && self.acc
     }
+    /// Whether this form is permitted inside an MVE VPT block.
     pub const fn allows_vpt(self) -> bool {
         matches!(self.bank, Q)
     }
     const fn core(self) -> bool {
         matches!(self.bank, Core | Pair)
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         let names = match self.bank {
             Core => [["cx1", "cx1a"], ["cx2", "cx2a"], ["cx3", "cx3a"]],
@@ -100,9 +113,11 @@ impl Op {
         };
         field | bank | (self.acc as u32) << 28
     }
+    /// Resolve a canonical CDE form ID.
     pub fn from_code(code: u32) -> Option<Self> {
         Self::select(code).filter(|x| x.code() == code)
     }
+    /// Recover the CDE operation from a decoded instruction.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Arm
             || i.profile.mode != 16
@@ -182,6 +197,7 @@ impl Op {
             (false, _) => [(4, 1), (20, 2), (24, q), (0, 0)],
         }
     }
+    /// Bit width of the encoded custom immediate selector.
     pub const fn immediate_bits(self) -> u8 {
         let [a, b, c, d] = self.fragments();
         a.1 + b.1 + c.1 + d.1
@@ -386,19 +402,31 @@ pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<bool> {
 /// and Qn occupies four bits beginning at 4n. Flags use Instruction::effects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Info {
+    /// CDE operation descriptor.
     pub op: Op,
+    /// Target coprocessor number (0..=7).
     pub coprocessor: u8,
+    /// Encoded custom opcode selector immediate.
     pub immediate: u16,
+    /// Bitmask of general-purpose registers read.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Bitmask of S-view registers read.
     pub s_read: u32,
+    /// Bitmask of S-view registers written.
     pub s_written: u32,
+    /// Incoming VPT predicate mask before this instruction.
     pub mask_before: u8,
+    /// Outgoing VPT predicate mask after this instruction.
     pub mask_after: u8,
+    /// Whether the MVE `P0` predicate mask is read.
     pub p0_read: bool,
+    /// Whether the encoding has a constrained register assignment.
     pub constrained: bool,
 }
 
+/// Extract CDE operand and predicate metadata from `i`.
 pub fn info(i: &Instruction<'_>) -> Option<Info> {
     let op = Op::of(i)?;
     let args = i.operands();

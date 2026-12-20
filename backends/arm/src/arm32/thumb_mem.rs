@@ -5,26 +5,40 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
+/// Wide Thumb scalar memory transfer kind.
 pub enum Kind {
+    /// Wide Thumb `STRB` transfer.
     Strb,
+    /// Wide Thumb `LDRB` transfer.
     Ldrb,
+    /// Wide Thumb `STRH` transfer.
     Strh,
+    /// Wide Thumb `LDRH` transfer.
     Ldrh,
+    /// Wide Thumb `STR` transfer.
     Str,
+    /// Wide Thumb `LDR` transfer.
     Ldr,
+    /// Wide Thumb `LDRSB` transfer.
     Ldrsb,
+    /// Wide Thumb `LDRSH` transfer.
     Ldrsh,
+    /// Wide Thumb `STRD` transfer.
     Strd,
+    /// Wide Thumb `LDRD` transfer.
     Ldrd,
 }
 use Kind::*;
 
 impl Kind {
+    /// Every wide Thumb scalar transfer kind.
     pub const ALL: [Kind; 10] = [Strb, Ldrb, Strh, Ldrh, Str, Ldr, Ldrsb, Ldrsh, Strd, Ldrd];
 
+    /// Whether this transfer loads from memory.
     pub const fn load(self) -> bool {
         matches!(self, Ldrb | Ldrh | Ldr | Ldrsb | Ldrsh | Ldrd)
     }
+    /// Access size in bytes (1, 2, 4 or 8).
     pub const fn bytes(self) -> u8 {
         match self {
             Strb | Ldrb | Ldrsb => 1,
@@ -33,6 +47,7 @@ impl Kind {
             Strd | Ldrd => 8,
         }
     }
+    /// Whether loads sign-extend to 32 bits.
     pub const fn signed(self) -> bool {
         matches!(self, Ldrsb | Ldrsh)
     }
@@ -93,16 +108,53 @@ impl Kind {
 /// down to a word boundary. LDRD literal in M-profile also requires aligned IP.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Address {
-    Offset { base: u8, displacement: i32 },
-    Pre { base: u8, displacement: i32 },
-    Post { base: u8, displacement: i32 },
-    Register { base: u8, index: u8, lsl: u8 },
-    Unprivileged { base: u8, offset: u8 },
-    Literal { target: u32 },
+    /// Immediate offset without writeback.
+    Offset {
+        /// Base register number.
+        base: u8,
+        /// Signed byte displacement.
+        displacement: i32,
+    },
+    /// Pre-indexed immediate addressing with writeback.
+    Pre {
+        /// Base register number.
+        base: u8,
+        /// Signed byte displacement.
+        displacement: i32,
+    },
+    /// Post-indexed immediate addressing with writeback.
+    Post {
+        /// Base register number.
+        base: u8,
+        /// Signed byte displacement.
+        displacement: i32,
+    },
+    /// Base plus optionally left-shifted index register.
+    Register {
+        /// Base register number.
+        base: u8,
+        /// Index register number.
+        index: u8,
+        /// Left shift count (0..=3).
+        lsl: u8,
+    },
+    /// Unprivileged immediate offset (`LDRT`/`STRT` family).
+    Unprivileged {
+        /// Base register number.
+        base: u8,
+        /// Unsigned byte offset (0..=255).
+        offset: u8,
+    },
+    /// PC-relative literal pool address.
+    Literal {
+        /// Resolved 32-bit target address.
+        target: u32,
+    },
 }
 use Address::*;
 
 impl Address {
+    /// Base register number (`15` for literal addressing).
     pub const fn base(self) -> u8 {
         match self {
             Offset { base, .. }
@@ -113,6 +165,7 @@ impl Address {
             Literal { .. } => 15,
         }
     }
+    /// Writeback displacement if the base register is updated.
     pub const fn writeback(self) -> Option<i32> {
         match self {
             Pre { displacement, .. } | Post { displacement, .. } => Some(displacement),
@@ -131,27 +184,38 @@ impl Address {
     }
 }
 
+/// Normalized wide Thumb scalar memory operation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Op {
+    /// Transfer width, direction and signedness.
     pub kind: Kind,
+    /// Primary data register number.
     pub rt: u8,
     /// Present exactly for LDRD and STRD. The registers are independent.
     pub rt2: Option<u8>,
+    /// Addressing mode and offset.
     pub address: Address,
 }
 
+/// Single-register `PUSH` or `POP` stack alias.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stack {
+    /// Pre-indexed store to SP (`PUSH`).
     Push,
+    /// Post-indexed load from SP (`POP`).
     Pop,
 }
 
+/// Decoded wide Thumb scalar transfer metadata.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// Normalized transfer description.
     pub op: Op,
     /// Bit n denotes Rn including SP, LR and PC at bits 13, 14 and 15.
     pub gpr_read: u16,
+    /// Bitmask of general-purpose registers written.
     pub gpr_written: u16,
+    /// Corresponding `PUSH`/`POP` stack alias, if any.
     pub stack: Option<Stack>,
     /// Original subtract encoding with magnitude zero. Fresh construction
     /// uses addition for zero. Encoding a decoded record preserves its sign.

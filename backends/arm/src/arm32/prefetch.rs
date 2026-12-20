@@ -6,9 +6,13 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+/// Prefetch hint kind.
 pub enum Hint {
+    /// Preload data for read (`PLD`).
     Pld,
+    /// Preload data for write (`PLDW`).
     Pldw,
+    /// Preload instruction (`PLI`).
     Pli,
 }
 use Hint::*;
@@ -33,36 +37,51 @@ impl Hint {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Addressing mode for a prefetch hint.
 pub enum Address {
+    /// Base register plus signed immediate displacement.
     Immediate {
+        /// Base register number.
         base: u8,
+        /// Signed byte offset from `base`.
         displacement: i16,
     },
     /// The absolute address is relative to aligned PC+4 in Thumb, or
     /// PC+8 in A32. Both additions wrap in the 32-bit address space.
     Literal {
+        /// Resolved 32-bit PC-relative target address.
         target: u32,
     },
     /// T32 supports LSL by 0 to 3 with addition. A32 supports all
     /// immediate shift types. ROR by zero is RRX.
     Register {
+        /// Base register number.
         base: u8,
+        /// Index register number.
         index: u8,
+        /// Whether the index register is subtracted from `base`.
         subtract: bool,
+        /// Shift operation applied to `index`.
         shift: Shift32,
+        /// Immediate shift count.
         amount: u8,
     },
 }
 use Address::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Decoded or requested prefetch hint and address.
 pub struct Op {
+    /// Prefetch operation kind.
     pub hint: Hint,
+    /// Target addressing mode.
     pub address: Address,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Metadata extracted from a prefetch instruction.
 pub struct Info {
+    /// Normalized prefetch operation and addressing mode.
     pub op: Op,
     /// Bit n denotes Rn, including PC at bit 15.
     pub gpr_read: u16,

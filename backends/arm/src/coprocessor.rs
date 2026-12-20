@@ -11,27 +11,42 @@ use vfp::transfer::pc;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Op {
+    /// `Mcr` coprocessor transfer form.
     Mcr = 0x0e00_0e10,
+    /// `Mrc` coprocessor transfer form.
     Mrc = 0x0e10_0e10,
+    /// `Mcrr` coprocessor transfer form.
     Mcrr = 0x0c40_0e00,
+    /// `Mrrc` coprocessor transfer form.
     Mrrc = 0x0c50_0e00,
+    /// `LdcLiteral` coprocessor transfer form.
     LdcLiteral = 0x0d1f_5e00,
+    /// `LdcOffset` coprocessor transfer form.
     LdcOffset = 0x0d10_5e00,
+    /// `LdcPre` coprocessor transfer form.
     LdcPre = 0x0d30_5e00,
+    /// `LdcPost` coprocessor transfer form.
     LdcPost = 0x0c30_5e00,
+    /// `LdcOption` coprocessor transfer form.
     LdcOption = 0x0c90_5e00,
+    /// `StcOffset` coprocessor transfer form.
     StcOffset = 0x0d00_5e00,
+    /// `StcPre` coprocessor transfer form.
     StcPre = 0x0d20_5e00,
+    /// `StcPost` coprocessor transfer form.
     StcPost = 0x0c20_5e00,
+    /// `StcOption` coprocessor transfer form.
     StcOption = 0x0c80_5e00,
 }
 use Op::*;
 
 impl Op {
+    /// All supported A32/T32 CP14 and CP15 transfer forms.
     pub const ALL: [Self; 13] = [
         Mcr, Mrc, Mcrr, Mrrc, LdcLiteral, LdcOffset, LdcPre, LdcPost, LdcOption, StcOffset, StcPre,
         StcPost, StcOption,
     ];
+    /// Return the canonical form ID for `p`, if supported.
     pub fn code(self, p: Profile) -> Option<u32> {
         if p.target != Target::Arm || p.options & M_PROFILE != 0 {
             return Option::None;
@@ -42,9 +57,11 @@ impl Op {
             _ => Option::None,
         }
     }
+    /// Recover the coprocessor transfer form of `i`.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         Self::from_code(i.profile, i.code)
     }
+    /// Resolve a form key for `p`.
     pub fn from_code(p: Profile, code: u32) -> Option<Self> {
         if code & 0x0c00_0e00 != 0x0c00_0e00 {
             return Option::None;
@@ -74,6 +91,7 @@ impl Op {
             &args[..self.arity()],
         )
     }
+    /// Base assembler mnemonic.
     pub const fn name(self) -> &'static str {
         match self {
             Mcr => "mcr",
@@ -84,6 +102,7 @@ impl Op {
             _ => "stc",
         }
     }
+    /// Number of explicit operands.
     pub const fn arity(self) -> usize {
         match self {
             Mcr | Mrc | Mcrr | Mrrc => 5,
@@ -95,6 +114,7 @@ impl Op {
     pub const fn system_read(self) -> bool {
         matches!(self, Mrc | Mrrc | StcOffset | StcPre | StcPost | StcOption)
     }
+    /// Whether this transfer updates its base register.
     pub const fn writeback(self) -> bool {
         matches!(self, StcPre | LdcPre | StcPost | LdcPost)
     }
