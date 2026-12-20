@@ -90,6 +90,20 @@ The `llvm-mc` rows of [DIFFERENCES.psv](DIFFERENCES.psv) record each reviewed ca
 
 The local `llvm-project` checkout at `4f3eb803` (June 2026) cannot be read by the 21.1.0 TableGen because `Target.td` sorts `Implies` with `!sort`. Replacing that one expression by the unsorted list dumps its records. Compared with 21.1.0 they keep 20,662 disassembler records. The 457 new names and 472 removed names are almost entirely renames, such as the AVX10.2 VNNI `VPDPB*Z*m` records that became `rm`. The real changes are the removal of the 36 AMX-TRANSPOSE records and new `IBHF`, `PCMPESTRIQ`, `PCMPESTRMQ`, `VPCMPESTRIQ` and `VPCMPESTRMQ` records, which Varcha already decodes. The 21.1.0 `llvm-mc` cannot assemble the renamed records, so the inventory above uses 21.1.0.
 
+## LLVM 23.1.5 inventory on rustbox, 20 December 2026
+
+With `llvm-tblgen` and `llvm-mc` from `LLVM-23.1.5-Linux-X64` and `llvmorg-23.1.5` TableGen sources dumped to `x86-llvm23.json` (SHA-256 `8a32be567c607b4f6533b35faa325aef59a029e835520d658d393e1a7272e84f`), `tools/llvm_x86_inventory.py` with XED `65b44abb` (`v2026.11.29`) produced `inventory-23.1.5.tsv` (56,945 lines, SHA-256 `b1828104648f173094bea325346ddf709ed81aa8e33f893d46055c59b3236076`).
+
+Comparing non-pseudo, non-codegen-only, non-asm-parser-only `Instruction` records between `21.1.0` (`x86-llvm21.json`, SHA-256 `a8d1d6b7fd81c55fe7a744e802453e302c731eccd59f0f66530885ba1009f1c2`, 20,213 records) and `23.1.5` (20,251 records) yields 19,740 common, 511 added and 473 removed. Aside from renames (432 `VPDP*` VNNI records, 12 `TCVTROW*`/`TILEMOVROW`, 4 `AESKEYGENASSIST`/`VAESKEYGENASSIST`) and the removal of 36 `AMX-TRANSPOSE` records, the additions are `IBHF`, `PCMPESTRIQ`/`PCMPESTRMQ`/`VPCMPESTRIQ`/`VPCMPESTRMQ`, `VBITREVB` (18 records), `VBMACOR16X16X16` (18 records) and `VBMACXOR16X16X16` (18 records).
+
+Running `check_llvm_x86 --llvm23` finds **zero product bugs** and **zero unexplained rows** across all three modes (including all 1,914 APX, 40 AMX, 2,320/2,272 AVX10.2 and 12,381/12,298 AVX-512 rows, plus 100% agreement with XED on every row XED decodes: 0 unexplained). All three differences from `21.1.0` are LLVM `23.1.5` deviations where Intel's published specification and XED agree with Varcha:
+
+* **`llvm-vbmac-mask-broadcast` (28 per mode, 84 total):** `X86InstrAVX512.td:13839-13853` instantiates `VBMACORZ*` and `VBMACXORZ*` via `VNNI_rmb`, wrongly permitting `EVEX.b` broadcast (`{1to16}`/`{1to32}`) and `k`/`z` write-masking. ACE v2 / AVX10.3 v0.9.2.4 §§6.1.1–6.1.2 and §6.2.1 explicitly forbid both (class `E4NF`), and XED `65b44abb` rejects all 84 encodings. The 12 unmasked non-broadcast `VBMAC*` rows decode, encode, assemble and match XED directly.
+* **`vbitrevb` spelling (18 per mode, 54 total):** `X86InstrAVX512.td:13831` spells `EVEX.NP.MAP6.W0 81` as `vbitrevb`. ACE v2 / AVX10.3 §§6.1.3 and 6.2.1 and XED `65b44abb` name it `VBITREV`.
+* **`pcmpestriq`/`pcmpestrmq`/`vpcmpestriq`/`vpcmpestrmq` spelling (8 rows, 64-bit mode):** `X86InstrSSE.td:6751-6754` uses a `q` suffix for the `W=1` forms. XED `65b44abb` and Varcha spell them `pcmpestri64`/`pcmpestrm64`/`vpcmpestri64`/`vpcmpestrm64`.
+
+The `DIFFERENCES.psv` counts remain pinned to `21.1.0` (`inventory.tsv`); `check_llvm_x86` passes with 0 unexplained rows on both `21.1.0` (default) and `23.1.5` (`--llvm23`).
+
 ## Limits
 
 One encoding per record and mode exercises one register and addressing choice, plus a high-register variant where the assembler accepts it. It does not exhaust operand combinations, prefixes or reserved fields. LLVM's records are a second opinion, not an architectural reference. Where LLVM, XED and Intel's documents disagree, the ledger cites the document.
