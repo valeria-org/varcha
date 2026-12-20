@@ -553,3 +553,51 @@ Counters summed over the three generators. `FAIL.*` rows are the unexplained fin
 | `varcha.error.Truncated` | 904,018 | 621,733 | 231,365 |  |
 | `varcha.error.Unsupported` | 3,178,472 | 2,345,461 | 532,413 | 19,342,789 |
 | `varcha.unavailable` | 1,679,390 | 864,063 | 231,827 | 413,439 |
+
+## Varcha 0.2.0 re-run on rustbox, 20 December 2026
+
+Re-ran the 300,000,000-input `mishegos` x86-64 campaign on Varcha `0.2.0` (`8f51f0a`, C ABI 7) with the same 11 mishegos workers and `taskset -c 8-19` pinning via [campaign.py](mishegos/campaign.py), followed by `varcha-fuzz mishegos` triage (12 threads, pinned to E-cores `8-19`, XED `v2026.11.29` and LLVM `21.1.8`). Compressed records, duplicate tables, per-mode stats and triage reports are preserved in `target/mishegos/campaign-0.2` (2.1 GB), replacing the raw records deleted on 15 December.
+
+| Mode | Inputs | Divergent | Records | mishegos wall seconds | mishegos and workers CPU-hours | Filter and zstd CPU-hours | Triage CPU-hours | Records bytes (zstd) | Unexplained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sliding | 100,000,000 | 24,376,861 | 24,376,861 | 183.9 | 0.1800 | 0.0265 | 0.1992 | 881,411,356 | 0 |
+| havoc | 100,000,000 | 22,761,728 | 14,225,701 | 105.4 | 0.1539 | 0.0208 | 0.1030 | 398,795,062 | 0 |
+| structured | 100,000,000 | 25,656,844 | 24,733,396 | 216.4 | 0.1760 | 0.0255 | 0.1646 | 852,264,704 | 0 |
+| **Total** | **300,000,000** | **72,795,433** | **63,335,958** | **505.7** | **0.5099** | **0.0728** | **0.4668** | **2,132,471,122** | **0** |
+
+The campaign used 1.05 CPU-hours in total (`0.5099` mishegos tree, `0.0728` filter and zstd, `0.4668` triage over 10,308 `llvm-mc` runs). Every mode balanced to 100,000,000 inputs (`varcha` + `varcha-strict`), with 0 crashes (`S_CRASH`), 0 worker panics, 0 fuzzer findings and 0 unexplained disagreements (`unexplained.txt` is 0 bytes in all three modes).
+
+### Workers against Varcha (`8f51f0a`)
+
+Occurrences summed over all three modes (`target/mishegos/campaign-0.2/run-{sliding,havoc,structured}.tsv`):
+
+| Worker | Agree, same length | Agree, both reject | Disagree | Varcha accepts, worker rejects | Varcha rejects, worker accepts | Different length | Unexplained |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bfd | 137,794,053 | 121,370,773 | 40,835,174 | 13,085,673 | 26,165,134 | 1,584,367 | 0 |
+| capstone | 126,409,762 | 145,600,082 | 27,990,156 | 25,947,727 | 1,935,825 | 106,604 | 0 |
+| dynamorio | 126,239,455 | 128,418,063 | 45,342,482 | 26,224,597 | 19,117,844 | 41 | 0 |
+| fadec | 126,827,847 | 147,535,866 | 25,636,287 | 25,636,246 | 41 | 0 | 0 |
+| xed | 127,288,344 | 147,520,780 | 25,190,876 | 25,125,343 | 15,127 | 50,406 | 0 |
+| zydis | 126,709,898 | 147,532,260 | 25,757,842 | 25,754,195 | 3,647 | 0 | 0 |
+| bddisasm | 127,337,343 | 147,512,876 | 25,149,781 | 25,126,750 | 23,031 | 0 | 0 |
+| iced | 126,384,056 | 147,535,907 | 26,080,037 | 26,080,037 | 0 | 0 | 0 |
+| yaxpeax | 125,999,965 | 147,304,558 | 26,695,477 | 26,464,128 | 231,349 | 0 | 0 |
+| ghidra | 125,426,062 | 129,762,668 | 44,811,270 | 26,779,156 | 17,773,239 | 258,875 | 0 |
+| llvm | 129,859,397 | 129,321,305 | 40,819,298 | 15,406,586 | 18,214,602 | 7,198,110 | 0 |
+| varcha-strict | 126,998,942 | 147,535,907 | 25,465,151 | 25,465,151 | 0 | 0 | 0 |
+
+`varcha-strict` rejected 25,082,169 structural occurrences and 382,982 reserved hints (`strict.structural` and `strict.reserved-hint`), never accepting an input rejected by default decoding and never changing a length.
+
+### Multi-mode `varcha-fuzz` pass (`8f51f0a`)
+
+Also ran 6,000,000 `varcha-fuzz` iterations (campaign seed `0x1352964` / `20261220`, 12 threads on E-cores `8-19`), covering A64 and 16/32-bit x86 with XED `v2026.11.29` and LLVM `21.1.8` (`target/fuzz/r20-*/summary-*.md`):
+
+| Family | Mode | Generator | Cases | Wall seconds | CPU-hours | Agreements | Encode identical | Replay exact | Failures | Reproducers |
+|---|---|---|---:|---:|---:|---|---:|---:|---:|---:|
+| A64 | 64 | structured | 2,000,000 | 2.6 | 0.0083 | LLVM 1,984,023 | 700,306 | 715,827 | 0 | 0 |
+| A64 | 64 | random | 2,000,000 | 3.3 | 0.0105 | LLVM 1,972,509 | 775,798 | 805,678 | 0 | 0 |
+| x86 | 16 | mix | 1,000,000 | 70.8 | 0.2168 | XED 953,420; iced 953,417; LLVM 901,167 | 668,851 | 806,317 | 0 | 0 |
+| x86 | 32 | mix | 1,000,000 | 7.0 | 0.0223 | XED 953,528; iced 953,525; LLVM 902,045 | 665,503 | 803,120 | 0 | 0 |
+| **Total** | | | **6,000,000** | **83.7** | **0.2579** | | **2,810,458** | **3,130,942** | **0** | **0** |
+
+No panic, API inconsistency, encoding failure, stream failure or unexplained difference occurred. All 74 reproducers in `regressions/` replay as passing (verified by `fullcheck.sh r20-v02`).

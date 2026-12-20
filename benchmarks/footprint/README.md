@@ -531,3 +531,19 @@ Measured on `main` at `495e7e8` (merging `owner/v02-unknowns`) with rustc 1.100.
 | Both families, everything | 1,125,840 | 768,760 | 1,894,600 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `beca49b`, only `A64 everything` and the combined probe moved (+208 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `495e7e8` take 2,047,360 bytes for `aarch64-unknown-none` (−360 bytes vs `beca49b`) and 1,910,776 for `x86_64-unknown-none` (+368 bytes).
+
+## rustbox, after LLVM 23.1.5 audit and 0.2.0 usability round, 20 December 2026
+
+Measured on `main` at `8f51f0a` (merging `owner/x86-llvm23` and `owner/v02-usability`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`. Record sizes (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104) and every measured peak stack frame (`arm::CompactDecoder::decode_inst` 840, `read` 824, `arm::Inst::to_instruction` 2,808, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `arm::format_inst` 3,480, `format_into` 2,520–3,288, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::Inst::mnemonic` 592, `x86::Inst::to_instruction` 1,008, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392, `x86::op_info_for` 6,960, `x86::CompactDecoder::scan_lengths` 5,288–6,752 and tail 5,288–5,384, `relocate_owned` 3,240–3,968, `relocate` 3,320–4,128) are unchanged from `c7c688c`, `beca49b` and `495e7e8`.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 666,704 | 650,008 | 1,316,712 |
+| A64 decode | 173,600 | 47,408 | 221,008 |
+| A64 decode, format | 356,544 | 116,504 | 473,048 |
+| A64 decode, format, encode, info, relocate | 489,136 | 122,392 | 611,528 |
+| Both families, everything | 1,125,440 | 768,760 | 1,894,200 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `495e7e8`, only `A64 everything` and the combined probe moved (−400 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `8f51f0a` take 2,045,296 bytes for `aarch64-unknown-none` (−2,064 bytes vs `495e7e8`) and 1,910,320 for `x86_64-unknown-none` (−456 bytes).
