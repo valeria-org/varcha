@@ -1086,6 +1086,10 @@ inline status expand(const profile &p, const arm_inst &inst, va_instruction &out
 }
 // Format the record without expanding it. The text matches the listing
 // of the record that expand gives under the same profile.
+// Pack the current fields of a general A64 record. Effects are rebuilt on expand.
+inline status pack(const instruction &view, arm_inst &out) noexcept {
+    return va_arm_inst_pack(&view.view(), &out);
+}
 inline status format(const profile &p, const arm_inst &inst, std::string &text) {
     std::size_t n = 0;
     auto code = va_arm_inst_format(p, &inst, nullptr, 0, &n);

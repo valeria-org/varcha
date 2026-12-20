@@ -195,6 +195,127 @@ impl NativeRecord {
             Self::Arm(i) => i.operands(),
         }
     }
+    /// Pack an expanded instruction into its target-specific owned record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] when the target is not enabled or the
+    /// record cannot be packed, plus the validation errors of the backend's
+    /// `Inst::from_instruction`.
+    pub fn from_instruction(i: &Instruction<'_>) -> Result<Self> {
+        #[allow(unreachable_patterns)]
+        match i.profile.target {
+            #[cfg(feature = "x86")]
+            Target::X86 => x86::Inst::from_instruction(i).map(Self::X86),
+            #[cfg(feature = "arm")]
+            Target::Arm => arm::Inst::from_instruction(i).map(Self::Arm),
+            _ => Err(Error::Unsupported),
+        }
+    }
+    /// Address immediately following the instruction.
+    pub fn next_ip(&self) -> u64 {
+        self.ip().wrapping_add(self.len() as u64)
+    }
+    /// Explicit operand `n`, or [`Operand::None`] past the last one.
+    pub fn operand(&self, n: usize) -> Operand<'static> {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.operand(n),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.operand(n),
+        }
+    }
+    /// Number of explicit operands.
+    pub fn operand_count(&self) -> usize {
+        self.operands()
+            .iter()
+            .position(|o| matches!(o, Operand::None))
+            .unwrap_or(5)
+    }
+    /// Ordinary effects of the record under `profile`. For x86 this leaves
+    /// shift/rotate count `CL` unknown; call [`x86_effects`] to supply it.
+    pub fn effects(&self, profile: Profile) -> Result<Effects> {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => x86_effects(profile, i, None),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => arm_effects(profile, i),
+        }
+    }
+    /// Format the record directly without expanding it to [`Instruction`].
+    /// `source` supplies the original x86 bytes (or an empty slice for an
+    /// edited or A64 record).
+    #[cfg(feature = "format")]
+    pub fn format(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        check_extensions(profile).map_err(|_| core::fmt::Error)?;
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => {
+                if profile.target != Target::X86 || profile.mode != i.mode() {
+                    return Err(core::fmt::Error);
+                }
+                x86::format_inst(i, source, syntax, out)
+            }
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => {
+                let _ = (source, syntax);
+                arm::format_inst(i, profile, out)
+            }
+        }
+    }
+    /// Format the record directly into a caller-supplied UTF-8 buffer without
+    /// expanding it or allocating.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Profile`] for invalid profiles or target/mode
+    /// mismatches, [`Error::Capacity`] with the required byte length when
+    /// `out` is too short, and [`Error::Unsupported`] if formatting fails.
+    #[cfg(feature = "format")]
+    pub fn format_into<'a>(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: Syntax,
+        out: &'a mut [u8],
+    ) -> Result<&'a str> {
+        check_extensions(profile)?;
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => {
+                if profile.target != Target::X86 || profile.mode != i.mode() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "arm")]
+            Self::Arm(_) => {
+                if profile.target != Target::Arm || profile.mode != 64 {
+                    return Err(Error::Profile);
+                }
+            }
+        }
+        let mut sink = Buffer::new(out);
+        self.format(profile, source, syntax, &mut sink)
+            .map_err(|_| Error::Unsupported)?;
+        sink.finish()
+    }
+    /// Encode the record directly at `ip` under `profile`, returning the byte
+    /// length written.
+    #[cfg(feature = "encode")]
+    pub fn encode(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => x86::encode_inst(i, profile, ip, out),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => arm::encode_inst(i, profile, ip, out),
+        }
+    }
     /// The general record under `profile`. `source` supplies the original
     /// bytes, or an empty slice for an edited record. x86 records leave the
     /// effects empty; use `x86_effects` for them.
@@ -246,4 +367,125 @@ pub fn x86_effects(profile: Profile, record: &x86::Inst, cl: Option<u8>) -> Resu
     }
     // Equal to `analyze` on the expansion, without expanding common forms.
     Ok(x86::analyze_inst(record, profile, cl))
+}
+
+/// Ordinary effects of an owned A64 record under `profile`.
+#[cfg(feature = "arm")]
+pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
+    arm::check_profile(profile)?;
+    if profile.mode != 64 {
+        return Err(Error::Profile);
+    }
+    Ok(record.to_instruction(profile, &[]).effects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(all(feature = "x86", feature = "arm"))]
+    #[test]
+    fn native_record_helpers_and_display_adapters() {
+        let x86_bytes = [0x48u8, 0x89, 0xd8]; // mov rax, rbx
+        let (x_full, _) =
+            x86::decode(x86::DEFAULT, &x86_bytes, 0x1000, State::default(), true).unwrap();
+        let x_rec = NativeRecord::from_instruction(&x_full).unwrap();
+        assert_eq!(x_rec.next_ip(), 0x1003);
+        assert_eq!(x_rec.operand_count(), 2);
+        assert_eq!(x_rec.operand(0), x_full.operands[0]);
+        assert_eq!(x_rec.operand(9), Operand::None);
+        assert_eq!(x_rec.effects(x86::DEFAULT), Ok(x_full.effects));
+        assert_eq!(x_rec.effects(arm::A64), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let mut buf = [0u8; 64];
+            let s = x_rec
+                .format_into(x86::DEFAULT, &x86_bytes, Syntax::Intel, &mut buf)
+                .unwrap();
+            assert_eq!(s, "mov rax, rbx");
+            assert!(matches!(
+                x_rec.format_into(x86::DEFAULT, &x86_bytes, Syntax::Intel, &mut buf[..4]),
+                Err(Error::Capacity(12))
+            ));
+            let NativeRecord::X86(ref xi) = x_rec else {
+                unreachable!()
+            };
+            let mut out = [0u8; 64];
+            let mut sink = Buffer::new(&mut out);
+            core::fmt::Write::write_fmt(
+                &mut sink,
+                format_args!("{}", X86InstText(xi, &x86_bytes, Syntax::Intel)),
+            )
+            .unwrap();
+            assert_eq!(sink.finish().unwrap(), "mov rax, rbx");
+            let mut sink2 = Buffer::new(&mut out);
+            core::fmt::Write::write_fmt(
+                &mut sink2,
+                format_args!(
+                    "{}",
+                    NativeRecordText(&x_rec, x86::DEFAULT, &x86_bytes, Syntax::Intel)
+                ),
+            )
+            .unwrap();
+            assert_eq!(sink2.finish().unwrap(), "mov rax, rbx");
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut enc = [0u8; 15];
+            assert_eq!(x_rec.encode(x86::DEFAULT, 0x2000, &mut enc), Ok(3));
+            assert_eq!(&enc[..3], &x86_bytes);
+        }
+
+        let arm_bytes = 0x9100_0420u32.to_le_bytes(); // add x0, x1, #1
+        let (a_full, _) =
+            arm::decode(arm::A64, &arm_bytes, 0x4000, State::default(), true).unwrap();
+        let a_rec = NativeRecord::from_instruction(&a_full).unwrap();
+        assert_eq!(a_rec.next_ip(), 0x4004);
+        assert_eq!(a_rec.operand_count(), 4);
+        assert_eq!(a_rec.operand(2), Operand::Imm(1));
+        assert_eq!(a_rec.operand(5), Operand::None);
+        assert_eq!(a_rec.effects(arm::A64), Ok(a_full.effects));
+        assert_eq!(
+            arm_effects(
+                x86::DEFAULT,
+                match a_rec {
+                    NativeRecord::Arm(ref ai) => ai,
+                    _ => unreachable!(),
+                }
+            ),
+            Err(Error::Profile)
+        );
+        #[cfg(feature = "format")]
+        {
+            let mut buf = [0u8; 64];
+            let s = a_rec
+                .format_into(arm::A64, &[], Syntax::Default, &mut buf)
+                .unwrap();
+            assert_eq!(s, "add x0, x1, #1");
+            let NativeRecord::Arm(ref ai) = a_rec else {
+                unreachable!()
+            };
+            let mut out = [0u8; 64];
+            let mut sink = Buffer::new(&mut out);
+            core::fmt::Write::write_fmt(&mut sink, format_args!("{}", ArmInstText(ai, arm::A64)))
+                .unwrap();
+            assert_eq!(sink.finish().unwrap(), "add x0, x1, #1");
+            let mut sink2 = Buffer::new(&mut out);
+            core::fmt::Write::write_fmt(
+                &mut sink2,
+                format_args!(
+                    "{}",
+                    NativeRecordText(&a_rec, arm::A64, &[], Syntax::Default)
+                ),
+            )
+            .unwrap();
+            assert_eq!(sink2.finish().unwrap(), "add x0, x1, #1");
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut enc = [0u8; 4];
+            assert_eq!(a_rec.encode(arm::A64, 0x5000, &mut enc), Ok(4));
+            assert_eq!(enc, arm_bytes);
+        }
+    }
 }

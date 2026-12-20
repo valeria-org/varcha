@@ -174,6 +174,25 @@ static int check_packed_records(void) {
         CHECK(va_arm_inst_format(x,&arows[0],b,sizeof(b),&nb)==VA_PROFILE);
         CHECK(va_arm_inst_format(arm,NULL,b,sizeof(b),&nb)==VA_ARGUMENT);
     }
+    {
+        va_arm_inst repacked;
+        va_arm_header rh;
+        full.size=sizeof(full);
+        CHECK(!va_arm_inst_expand(arm,&arows[0],words,4,NULL,&full) &&
+              !va_arm_inst_pack(&full,&repacked) &&
+              !va_arm_inst_header(&repacked,&rh) &&
+              rh.word==0x91000420u && rh.code==full.code && rh.available);
+        full.operands[2].value=2;
+        CHECK(!va_arm_inst_pack(&full,&repacked) &&
+              !va_arm_inst_header(&repacked,&rh) &&
+              rh.word==0x91000820u);
+        va_instruction xfull;
+        xfull.size=sizeof(xfull);
+        uint8_t nop[]={0x90};
+        va_cursor xt={0};
+        CHECK(!va_step(x,nop,1,1,&xt,&xfull,&count) &&
+              va_arm_inst_pack(&xfull,&repacked)==VA_UNSUPPORTED);
+    }
     va_arm_inst forged=arows[0];
     forged.bits[3]|=0xff;
     CHECK(va_arm_inst_header(&forged,&ah)==VA_INVALID);
