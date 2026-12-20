@@ -159,6 +159,14 @@ const VERDICTS: &[(&[&str], &str, &str, &str)] = &[
          exceed 65504. bddisasm gives OE and PE to VCVTSI2SH and to the other conversions of \
          integers wider than a signed word to half precision.",
     ),
+    (
+        &["vfrczpd", "vfrczps", "vfrczsd", "vfrczss"],
+        "IE|DE|UE|PE",
+        "-",
+        "Varcha right: AMD64 APM Vol. 4 (26568 rev. 3.18, pp. 659-666) specifies IE, DE, UE and \
+         PE, with MXCSR.RC, DAZ and FZ. bddisasm's XOP table lists no exceptions on any XOP \
+         floating-point form; XED 65b44abb marks MXCSR.",
+    ),
 ];
 
 fn set_text(bits: u8) -> String {

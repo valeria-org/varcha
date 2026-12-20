@@ -26,7 +26,7 @@ Release gate A3 requires register, memory, stack, flag and x87/MXCSR effects for
 
 ## Totals
 
-The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,295 forms have no unknown category and 1,122 keep a documented one. [Evidence limits](#evidence-limits-of-the-unknowns) says which of them a reference on this host could settle.
+The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit mode, the union of the eleven dialect profiles of the [metadata round trip](OPINFO.md#every-form-encodes-and-decodes-back). Each row names the first dialect that has the form. 16,803 forms have no unknown category and 614 keep a documented one. [Evidence limits](#evidence-limits-of-the-unknowns) explains the remaining unknowns.
 
 | Category | None | Known | Unknown |
 |---|---:|---:|---:|
@@ -35,7 +35,7 @@ The ledger lists 17,417 form IDs: 4,598, 4,597 and 8,222 in 16-, 32- and 64-bit 
 | Stack | 17,097 | 185 | 135 |
 | Flags | 13,747 | 3,576 | 94 |
 | x87 | 16,282 | 1,109 | 26 |
-| MXCSR | 13,789 | 3,120 | 508 |
+| MXCSR | 14,224 | 3,193 | 0 |
 
 ## Explicit unknowns
 
@@ -43,7 +43,6 @@ Counts are forms over all three modes. A form can have several unknown categorie
 
 | Gap | Forms | Categories | Reason |
 |---|---:|---|---|
-| `mxcsr-class` | 508 | MXCSR | The AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, including the saturating BF16 and FP16 forms, the AVX-512ER approximations with the Knights Corner VEXP223PS, and XOP VFRCZ. Of the [independent references](#classification-with-independent-references), only XED has the conversions and gives VFRCZ an MXCSR use, and only bddisasm gives the AVX-512ER exception set, with no RC or DAZ. |
 | `historical` | 118 | registers, memory, x87, stack | LOADALL, STOREALL, ALTINST, JMPE, XBTS, IBTS, the Cyrix and undocumented operations, and the 8087, 287XL and 387SL x87 controls FNENI, FNDISI, FNSETPM, FNSTDW, FNSTSG and FRSTPM. See [HISTORICAL.md](HISTORICAL.md) and [CYRIX.md](CYRIX.md). |
 | `padlock` | 99 | memory | PadLock and Zhaoxin control words, key schedules and pointer tables. See [VENDOR.md](VENDOR.md). |
 | `vm-transfer` | 82 | registers, memory, flags, stack | VMX, SVM and TDX entry and exit, VMCS and VMCB pointers and VMFUNC leaves. Guest and host state replace the stack pointer and segment state. The flags are known for the VM entries VMLAUNCH, VMRESUME and VMRUN (below). The other transitions keep RFLAGS under this gap. |
@@ -65,24 +64,25 @@ Counts are forms over all three modes. A form can have several unknown categorie
 | `smm` | 4 | registers, memory, flags, stack | RSM restores the SMRAM state save map. |
 | `msr-list` | 4 | memory | RDMSRLIST and WRMSRLIST tables of MSR addresses and values. |
 
-The F2-on-string (`repeat-f2`) and `unclassified` reasons are defined but no form has them. The ledger test rejects `unclassified`.
+The `mxcsr-class`, F2-on-string (`repeat-f2`) and `unclassified` reasons are defined in the frozen 0.1 API / C ABI v6 `Gap` enum, and no form has them. The ledger test rejects `unclassified`.
 
 ## Evidence limits of the unknowns
 
-Release gate A3 accepts a documented unknown. The 1,122 fall into three groups by what could settle them: 508 MXCSR forms that a document or a processor could settle, 217 historical and vendor forms, and 397 forms whose effects depend on run-time state. The references on rustbox are the pinned XED 65b44abb datafiles, the LLVM 21.1.0 TableGen sources and the LLVM 21.1.8 tools, the bddisasm 3.1.2 and Zydis b4ebc9a tables of the D1 fuzzing workers, the libLISA data in this repository and the host's Intel Core Ultra 7 265.
+Release gate A3 accepts a documented unknown. All 508 former `mxcsr-class` forms have now been settled from their primary specifications, leaving 614 unknowns: 217 historical and vendor forms, and 397 forms whose effects depend on run-time state. Zero forms wait on a specification.
 
-| Unknowns | Forms | What the references on rustbox give | What would settle them |
+| Unknowns | Forms | What the references give | Status |
 |---|---:|---|---|
-| AVX10.3 FP8, FP6 and FP4 conversions | 288 | Only XED has them: no MXCSR attribute, class E4NF with fixed RNE or stochastic rounding, but E2 for VCVTBF82BF16 and VCVTHF82BF16. LLVM 21, bddisasm and Zydis lack them | Intel's AVX10.3 specification, or a processor with AVX10.3 |
-| AVX10_V2_AUX conversions | 171 | Only XED: no MXCSR attribute, class E4, E4NF or E7NM. Zydis has XED's classes, but it compares its tables with XED's and records MXCSR only as the operand of (V)LDMXCSR and (V)STMXCSR. LLVM 21 and bddisasm lack them | Intel's specification of the auxiliary conversions, or a processor with them |
-| AVX-512ER VEXP2, VRCP28 and VRSQRT28 | 30 | LLVM 21 and XED agree that they read MXCSR and raise exceptions. Only bddisasm gives the set (IE and OE, or IE and ZE). None states whether RC and DAZ apply | Intel's Xeon Phi instruction reference, or a Knights Landing or Knights Mill processor |
-| Knights Corner VEXP223PS | 1 | No MXCSR data: XED, LLVM and bddisasm lack it, and Zydis records no MXCSR use | The Knights Corner instruction reference |
-| XOP VFRCZ | 18 | Only XED gives an MXCSR use, without an exception class. LLVM 21's XOP records and bddisasm's XOP table annotate no floating-point form | AMD's APM Vol. 4, or a Bulldozer-family processor |
-| `historical` | 118 | No reference has the effects of LOADALL, STOREALL, ALTINST, JMPE, XBTS, IBTS, the Cyrix and undocumented operations or the 8087, 287XL and 387SL controls | The original processors. Measurement here would show only what this processor does with the bytes |
-| `padlock` | 99 | XED and iced give the registers and the source and destination pointers. The control word, key schedule and pointer tables are read at run time, and their extent follows their contents | A VIA or Zhaoxin processor would show single cases, not a fixed extent |
-| System, VM, enclave and far transitions, interrupts, bit strings, XSAVE, tiles, shadow stacks and the other run-time gaps | 397 | The effects follow descriptors, gates, the VMCS or VMCB, the hypervisor, XCR0 and IA32_XSS, MSRs, the tile configuration and operand values. `usage`, `analyze` and `audit` name the open part | Nothing static: these are functions of state the instruction bytes do not carry, and the privileged forms cannot run in a user process |
+| `historical` | 118 | No reference has the effects of LOADALL, STOREALL, ALTINST, JMPE, XBTS, IBTS, the Cyrix and undocumented operations or the 8087, 287XL and 387SL controls | Open: requires the original processors. Measurement here would show only what this processor does with the bytes |
+| `padlock` | 99 | XED and iced give the registers and the source and destination pointers. The control word, key schedule and pointer tables are read at run time, and their extent follows their contents | Open: a VIA or Zhaoxin processor would show single cases, not a fixed extent |
+| System, VM, enclave and far transitions, interrupts, bit strings, XSAVE, tiles, shadow stacks and the other run-time gaps | 397 | The effects follow descriptors, gates, the VMCS or VMCB, the hypervisor, XCR0 and IA32_XSS, MSRs, the tile configuration and operand values. `usage`, `analyze` and `audit` name the open part | Open (inherent): these are functions of state the instruction bytes do not carry, and the privileged forms cannot run in a user process |
 
-None of the 508 `mxcsr-class` forms runs on the Core Ultra 7 265: CPUID reports no AVX-512F (leaf 7 EBX bit 16), AVX-512ER (bit 27), AVX10 (leaf 7.1 EDX bit 19) or XOP (leaf 80000001h ECX bit 11). The documents they need are not on rustbox, and fetching one is a download that needs approval. The other 614 do not wait for a reference: 397 depend on run-time state, and the 217 historical and vendor forms rest on hidden state, vendor text and processors that no machine-readable reference covers.
+The 508 former `mxcsr-class` forms (plus 24 additional Knights Corner floating-point forms) were classified from five primary specifications:
+
+* **ACE v1 Specification** (v1.16.3.1, 22 October 2026), §§8.5 and 9.2–9.7: the 171 `AVX10_V2_AUX` FP8, FP6 and FP4 conversions neither consult nor update MXCSR and raise no SIMD floating-point exceptions.
+* **ACE v2 / AVX10.3 Architecture Specification** (v0.9.2.4, 22 October 2026), §§3.1–3.2, 4.1, 10.1 and Rounding Modes (p. 57): none of the 288 AVX10.3 FP8, FP6, FP4 and INT4 conversions consults MXCSR or raises SIMD floating-point exceptions (only TOP1PS and TOP1PD do, via `ace_mxcsr`).
+* **Intel Architecture Instruction Set Extensions Programming Reference** (`319433-024`, February 2016), pp. 7-3–7-22: the 30 AVX-512ER forms raise IE and OE (VEXP2PD, VEXP2PS) or IE and ZE (VRCP28*, VRSQRT28*), ignore MXCSR.DAZ, MXCSR.FZ and MXCSR.RC, and suppress their exceptions with `{sae}`.
+* **Intel Xeon Phi Coprocessor ISA Reference Manual** (`327364-001`, September 2012), §4.6.1.1 and Chapter 6 (pp. 108–623): KNC VEXP223PS raises OE only, ignores DAZ and RC, flushes tiny results unconditionally (`Flush Tiny Results To Zero: YES`, distinct from the 38 `(MXCSR.FZ)? YES : NO` instructions) and suppresses OE with MVEX `{sae}`. The 24 other KNC-specific floating-point forms (`VADDN*`, `VADDSETSPS`, `VSCALEPS`, `VSUBR*`, `VGMAX*`, `VGMIN*`, `VFIXUPNAN*`, `VLOG2PS`, `VRCP23PS`, `VRSQRT23PS`, `VRNDFXPNT*` and `VCVTFXPNT*`) follow the same manual, and MVEX embedded rounding and SAE are handled independently (`EH=1`, `SSS`).
+* **AMD64 Architecture Programmer's Manual, Volume 4** (Publication 26568, rev. 3.18, October 2013), pp. 659–666: the 18 XOP `VFRCZ{PD,PS,SD,SS}` forms raise IE, DE, UE and PE and consult MXCSR.RC, DAZ and FZ.
 
 ## MXCSR
 
@@ -100,14 +100,21 @@ The classes follow the Intel SDM's per-instruction "SIMD Floating-Point Exceptio
 
 | Class | Forms | Exceptions | RC |
 |---|---|---|---|
-| Arithmetic | ADD, SUB, MUL, ADDSUB, HADD, HSUB, DPPS, DPPD, SCALEF, FMA and FMA4, the FP16 complex products, V4FMADD | IE, DE, OE, UE, PE | Yes |
+| Arithmetic | ADD, SUB, MUL, ADDSUB, HADD, HSUB, DPPS, DPPD, SCALEF, FMA and FMA4, the FP16 complex products, V4FMADD, KNC VADDN, VADDSETS, VSCALE and VSUBR | IE, DE, OE, UE, PE | Yes |
 | Division | DIV | IE, DE, ZE, OE, UE, PE | Yes |
 | Square root | SQRT | IE, DE, PE | Yes |
-| Comparison | MIN, MAX, MINMAX, RANGE, CMP, COMI, UCOMI, COMX, UCOMX | IE, DE | No |
+| Comparison | MIN, MAX, MINMAX, RANGE, CMP, COMI, UCOMI, COMX, UCOMX, KNC VGMAX, VGMAXABS and VGMIN | IE, DE | No |
+| Fractional | XOP VFRCZ | IE, DE, UE, PE | Yes |
 | Rounding | ROUND, RNDSCALE, REDUCE | IE, PE unless imm8 bit 3, UE for VRNDSCALEPH and VRNDSCALESH | imm8 bit 2 |
+| KNC rounding | VRNDFXPNT | IE, PE | No (imm8[1:0]) |
 | Extraction | GETEXP, GETMANT | IE, DE | No |
 | Fixup | FIXUPIMM | IE, ZE | No |
+| KNC NaN fixup | VFIXUPNAN | IE | No |
 | Approximation | RCP14, RSQRT14 | None, DAZ applies | No |
+| AVX-512ER exponential | VEXP2 | IE, OE (DAZ and FTZ ignored) | No |
+| AVX-512ER and KNC reciprocal | VRCP28, VRSQRT28, VLOG2PS, VRCP23PS, VRSQRT23PS | IE, ZE (DAZ and FTZ ignored) | No |
+| KNC exponential | VEXP223PS | OE (DAZ and FTZ ignored) | No |
+| KNC fixed-point conversions | VCVTFXPNT{DQ,UDQ}2PS / VCVTFXPNT{PS,PD}2{DQ,UDQ} | PE / IE, PE | Yes (unless MVEX `{r}`) / No (imm8[1:0]) |
 | Floating point to integer | CVT(T)xx2DQ, QQ, UDQ, UQQ, SI, USI, PI, W, UW, IBS, IUBS | IE, PE | Unless truncating |
 | Integer to floating point | CVTxx2PS, PD, SS, SD, PH, SH | PE, and OE for a half-precision result from any integer but a signed word | Yes |
 | Narrowing | CVTPD2PS, CVTSD2SS, CVTPS2PH(X), CVTPD2PH, CVTSx2SH | IE, DE, OE, UE, PE | Yes |
@@ -118,9 +125,9 @@ Conversions of a 32-bit integer to double precision (CVTDQ2PD, CVTUDQ2PD, CVTPI2
 
 Three rules come from the [bddisasm comparison](#comparison-with-bddisasm) and the [measurement](#measured-on-the-core-ultra-7-265) rather than the SDM tables. A half-precision result overflows above 65504, which every integer source except a signed word can exceed, so VCVTDQ2PH, VCVTUDQ2PH, VCVTQQ2PH, VCVTUQQ2PH, VCVTUW2PH, VCVTSI2SH and VCVTUSI2SH add OE. VRNDSCALEPH and VRNDSCALESH can return 2^-15, below the smallest half-precision normal, so they add UE. VRNDSCALEPS and the REDUCE forms cannot underflow. The F16C VCVTPH2PS sets only IE and ignores DAZ on this host's processor, and bddisasm gives IE to both of its encodings. The AVX-512 FP16 form VCVTPH2PSX keeps IE and DE.
 
-### Classification with independent references
+### Classification with independent references and primary specifications
 
-The `mxcsr-class` families have no SDM page in this repository. Three independent machine-readable references stand in for it. The LLVM 21.1.0 X86 instruction definitions give `mayRaiseFPException` and `Uses = [MXCSR]`, dumped with `llvm-tblgen -dump-json` from the `llvmorg-21.1.0` tag as in [the LLVM inventory](../../tools/llvm_x86_inventory.py). The pinned XED 65b44abb (v2026.11.29) records give the `MXCSR` attribute and an exception class: AVX512-E2 and E3 report SIMD floating-point exceptions, E4 and E4NF do not. The bddisasm 3.1.2 (8d4420c) instruction tables, the D1 fuzzing worker's, list the exceptions of each encoding in their `x:` field, which their isagenerator README also describes as the MXCSR flags accessed. Calibrated on classified forms, all three mark CVTTPS2DQ, GETEXP and CVTPS2PH as raising, and RCP14 and RSQRT14 as raising nothing. LLVM and XED also mark RCP14 and RSQRT14 as reading MXCSR. bddisasm agrees with `mxcsr` on 405 of 426 mnemonics, and every difference has a reviewed verdict ([below](#comparison-with-bddisasm)). A family is classified where two references agree on its MXCSR use and exceptions, and a dissent from the third is contradicted by that reference's own records. A family that only one reference has stays a gap.
+Earlier rounds classified the AVX10.2 families from three independent machine-readable references (LLVM 21.1.0 TableGen, XED 65b44abb and bddisasm 3.1.2). The remaining 508 `mxcsr-class` forms (plus 24 additional Knights Corner floating-point forms) were subsequently settled from the five primary specifications cited above.
 
 | Families | Forms | LLVM 21 | XED 65b44abb (pinned) | bddisasm 3.1.2 | Result |
 |---|---:|---|---|---|---|
@@ -129,19 +136,19 @@ The `mxcsr-class` families have no SDM page in this repository. Three independen
 | VDPPHPS | 9 | No exception, no MXCSR | No MXCSR, E4 | None, E4 | No MXCSR use |
 | VCVT[BIAS]PH2{BF8,HF8}[S], VCVT2PH2{BF8,HF8}[S] | 108 | No exception, no MXCSR | No MXCSR, E4NF | IE, DE, OE, UE, PE, under the names before the AVX10.2 renaming | No MXCSR use, since 65b44abb |
 | VCVTHF82PH | 9 | No exception, no MXCSR | No MXCSR, E4 | DE, E2, before the renaming | No MXCSR use, since 65b44abb |
-| VCVT[T]{PS,PH}2I[U]BS | 72 | Base records: no exception, no MXCSR. Embedded-rounding and SAE records: MXCSR | MXCSR, E2 | IE, PE, E2 | Classified in this round: IE and PE, DAZ, RC unless truncating |
-| XOP VFRCZ | 18 | No annotation on any XOP form | MXCSR, no class | No annotation on any XOP form | Gap: only XED gives a use, and none gives exceptions |
-| AVX-512ER VEXP2, VRCP28, VRSQRT28 | 30 | Raises, MXCSR | MXCSR, E2 or E3 | IE and OE (VEXP2), IE and ZE (VRCP28, VRSQRT28) | Gap: only bddisasm gives the exception set, and none gives RC or DAZ |
-| Knights Corner VEXP223PS | 1 | Absent | Absent | Absent | Gap: no reference |
-| AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, including the saturating BF16 and FP16 forms | 459 | Absent | No MXCSR; E4NF or E4, E7NM for FP6, E2 for VCVT{BF8,HF8}2BF16 | Absent | Gap: only XED has them |
+| VCVT[T]{PS,PH}2I[U]BS | 72 | Base records: no exception, no MXCSR. Embedded-rounding and SAE records: MXCSR | MXCSR, E2 | IE, PE, E2 | IE and PE, DAZ, RC unless truncating |
+| XOP VFRCZ | 18 | No annotation on any XOP form | MXCSR, no class | No annotation on any XOP form | Settled from AMD64 APM Vol. 4 (26568 rev. 3.18, pp. 659–666): IE, DE, UE, PE, RC, DAZ, FTZ |
+| AVX-512ER VEXP2, VRCP28, VRSQRT28 | 30 | Raises, MXCSR | MXCSR, E2 or E3 | IE and OE (VEXP2), IE and ZE (VRCP28, VRSQRT28) | Settled from Intel `319433-024` (pp. 7-3–7-22): IE/OE or IE/ZE; ignores RC, DAZ, FTZ; `{sae}` suppresses exceptions |
+| Knights Corner VEXP223PS | 1 | Absent | Absent | Absent | Settled from Intel `327364-001` (pp. 190–191): OE only; ignores RC, DAZ, FTZ; MVEX `{sae}` suppresses OE |
+| AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, including the saturating BF16 and FP16 forms | 459 | Absent | No MXCSR; E4NF or E4, E7NM for FP6, E2 for VCVT{BF8,HF8}2BF16 | Absent | Settled from ACE v1 (1.16.3.1, §§8.5, 9.2–9.7) and ACE v2 (0.9.2.4, §§3.1–3.2, 4.1, p. 57): no MXCSR use |
 
 The saturating truncations differ from CVTT only in returning the saturated value instead of the integer indefinite. Their exception set is taken from the non-saturating forms, and bddisasm gives the same set.
 
 The IBS conversions VCVT[T]{PS,PH}2I[U]BS saturate each element to a byte. XED and bddisasm agree that they raise IE and PE. LLVM's base records carry neither an MXCSR use nor `mayRaiseFPException`, but they come from a new multiclass, `avx10_sat_cvt_rmb`, that sets neither attribute for any form. The same records have embedded-rounding (VCVTPS2IBS) and SAE (VCVTTPS2IBS) variants with `Uses = [MXCSR]`, exactly as LLVM marks the rounding and SAE variants of CVTPS2DQ and CVTTPS2DQ. In LLVM's AVX-512 definitions an embedded-rounding variant accompanies a form that otherwise rounds by MXCSR.RC, and an SAE variant a form that can raise exceptions. LLVM's base records therefore state no contrary rule, and the family takes the class of the other floating-point-to-integer conversions.
 
-XED 65b44abb dropped the MXCSR attribute of the 13 AVX10.2 FP8 conversion classes, which XED 2025.06.08 listed, and moved VCVTHF82PH from E2 to E4. With LLVM 21 in agreement, those 117 forms report no MXCSR use. bddisasm still lists exceptions for them under their names from before the AVX10.2 renaming, as XED 2025.06.08 listed MXCSR, and lists none for VCVTBIASPH2BF8. The AVX10.3 and AVX10_V2_AUX conversions keep the gap: only XED has them, and its exception classes are not uniform.
+XED 65b44abb dropped the MXCSR attribute of the 13 AVX10.2 FP8 conversion classes, which XED 2025.06.08 listed, and moved VCVTHF82PH from E2 to E4. With LLVM 21 in agreement, those 117 forms report no MXCSR use. bddisasm still lists exceptions for them under their names from before the AVX10.2 renaming, as XED 2025.06.08 listed MXCSR, and lists none for VCVTBIASPH2BF8. The 459 AVX10.3 and AVX10_V2_AUX conversions likewise report no MXCSR use per ACE v1 and ACE v2.
 
-The [`fp_state`](tests/fp_state.rs) test checks XED witnesses of the FP8 classes, of the IBS conversions and of the families that stay in the gap, the classes taken from bddisasm and the measured forms. Against `ce4c498`, the effects digest changes 19,392 of 15,990,780 records, all in the changed families: the IBS conversions (1,200 form representatives and 11,040 XED witness inputs), the integer-to-half conversions (878 and 3,740), VRNDSCALEPH and VRNDSCALESH (200 and 910) and VCVTPH2PS (254 and 1,170). The 15,660,821 packed records still equal the record queries. The ledger rows of the 72 IBS forms change from `?mxcsr-class` to `mxcsr`.
+The [`fp_state`](tests/fp_state.rs) test checks XED witnesses of the FP8 classes, the IBS conversions, the AVX10.3 and `AVX10_V2_AUX` conversions, XOP `VFRCZPS`, AVX-512ER (`VEXP2PS`, `VRCP28PS`, `VRSQRT28PS` with and without `{sae}`), the Knights Corner floating-point classes (with MVEX `{rz}` and `{sae}`), the classes taken from bddisasm and the measured forms. Against `b647ce2`, the effects digest changes 37,464 of 15,990,780 records (0 key mismatches), and all 15,660,821 packed records still equal the record queries. In the ledger, 532 rows changed: 459 `?mxcsr-class` rows became `-`, 49 `?mxcsr-class` rows became `mxcsr`, and 24 additional KNC floating-point rows became `mxcsr`.
 
 ### Comparison with bddisasm
 
@@ -152,7 +159,7 @@ cargo run --frozen --release -p varcha-x86 --all-features --example check_bddisa
     <bddisasm>/isagenerator/instructions
 ```
 
-426 mnemonics are compared and 405 agree. 14 `mxcsr-class` mnemonics have bddisasm rows (VFRCZ without exceptions, AVX-512ER with them), and 55 have none: the 51 AVX10.3 and AVX10_V2_AUX conversions, VEXP223PS, VFMADD233PS, TOP1PS and TOP1PD. The 21 differences fall in seven reviewed classes:
+440 mnemonics are compared and 415 agree. 0 `mxcsr-class` mnemonics remain, and 28 have no bddisasm row (the Knights Corner instructions, VFMADD233PS, TOP1PS and TOP1PD). The 25 differences fall in eight reviewed classes:
 
 | Mnemonics | `mxcsr` | bddisasm | Verdict |
 |---|---|---|---|
@@ -163,6 +170,7 @@ cargo run --frozen --release -p varcha-x86 --all-features --example check_bddisa
 | CVTPI2PD | None | PE | Varcha right: exact, and measured without flags or MXCSR fields. XED's class MMX_NOFP raises no floating-point exception |
 | VCVTPH2PD | IE, DE | IE, PE | Varcha right on PE: half to double precision is exact. bddisasm gives IE and DE to VCVTPH2PSX, VCVTSH2SS and VCVTSH2SD |
 | VCVTUSI2SH | OE, PE | IE, PE | Varcha right: an integer has no invalid operand, and bddisasm gives OE and PE to VCVTSI2SH and the other integer-to-half conversions |
+| VFRCZ{PD,PS,SD,SS} | IE, DE, UE, PE | None | Varcha right: AMD64 APM Vol. 4 (26568 rev. 3.18, pp. 659–666) specifies IE, DE, UE, PE, RC, DAZ and FZ. bddisasm's XOP table lists no FP exceptions; XED 65b44abb marks MXCSR |
 
 Before this round's changes the client found 30 differing mnemonics. Nine were Varcha's: the seven integer-to-half conversions lacked OE, VRNDSCALEPH and VRNDSCALESH lacked UE, and VCVTPH2PS listed DE.
 
@@ -252,14 +260,14 @@ The same client compares `mxcsr` with XED's MXCSR and MXCSR_RD attributes and MX
 
 | MXCSR result | Witnesses | Verdict |
 |---|---:|---|
-| Both report a use | 25,327 | |
-| Neither reports a use | 101,088 | |
-| XED only, `mxcsr-class` gap | 504 | AVX-512ER and VFRCZ |
-| XED none, `mxcsr-class` gap | 2,312 | The AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, which LLVM 21 and bddisasm lack |
-| XED only, no use in Varcha | 544 | CVTSI2SD from a 32-bit source and CVTPI2PD are exact, and measured without flags or MXCSR fields. Integer-source conversions with EVEX embedded rounding consult nothing, and neither does the EVEX VCVTPH2PS with SAE, which ignores DAZ. FPCLASS lists no SIMD floating-point exception in the SDM or bddisasm, but LLVM and XED both list MXCSR. Uncertain |
+| Both report a use | 25,675 | |
+| Neither reports a use | 103,400 | |
+| XED only, `mxcsr-class` gap | 0 | Settled from the primary specifications above |
+| XED none, `mxcsr-class` gap | 0 | Settled from the primary specifications above |
+| XED only, no use in Varcha | 700 | CVTSI2SD from a 32-bit source and CVTPI2PD are exact. Integer-source conversions with EVEX embedded rounding consult nothing, and neither do EVEX VCVTPH2PS or AVX-512ER VEXP2*, VRCP28* and VRSQRT28* with `{sae}` (Intel `319433-024`, pp. 7-3–7-22). FPCLASS lists no SIMD floating-point exception in the SDM or bddisasm, but LLVM and XED both list MXCSR. Uncertain |
 | Varcha only | 72 | FXSAVE, FXRSTOR and the XSAVE family transfer MXCSR (SDM Vol. 1 10.5 and 13.7–13.8). XED marks only the XMM state |
 
-XED 65b44abb agrees on MXCSR for 126,415 of 129,847 witnesses. 2,816 of the others are documented `mxcsr-class` unknowns and 616 have a reviewed verdict. Every LDMXCSR, STMXCSR, VLDMXCSR and VSTMXCSR image transfer agrees. The [classification with independent references](#classification-with-independent-references) moved 1,090 witnesses of the saturating truncations from the gap into agreement, and the BF16-to-integer conversions and VDPPHPS, which have no MXCSR use in XED, out of the gap. With the pinned datafiles it also moves the 1,364 witnesses of the AVX10.2 FP8 conversions into agreement, and with bddisasm the 960 witnesses of the IBS conversions. Of those, 945 agree; the 15 EVEX VCVTPH2PS witnesses with SAE moved from agreement to the reviewed no-use class. Before the IBS conversions were classified, XED 2025.06.08 agreed for 123,710 of 127,139 witnesses. It still lists MXCSR for the FP8 conversions, so they count as XED-only there. Those datafiles are not on rustbox, so that figure was not repeated.
+XED 65b44abb agrees on MXCSR for 129,075 of 129,847 witnesses (`0` `mxcsr-class` unknowns and 772 with a reviewed verdict). Every LDMXCSR, STMXCSR, VLDMXCSR and VSTMXCSR image transfer agrees. The 156 AVX-512ER `{sae}` witnesses moved into the reviewed no-use class because `{sae}` suppresses IE/OE or IE/ZE while DAZ, FZ and RC are ignored.
 
 Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,039 differ only in two expected ways: Varcha reads the control word on every computational form (exception masks, and RC and PC where it rounds, SDM Vol. 1 8.1.5) and makes the exception-status write conditional (8.1.3). The other 1,051 differences favor the SDM: MMX forms mark every tag valid and reset TOP (9.5.1), the XSAVE family depends on the state mask, FNSTENV stores and then masks, FLDENV loads the tag word, WAIT reads the status and EMMS writes only tags. In the remaining classes XED's status write stands for C0–C3 or TOP, which `x87_condition` and `x87_stack` report.
 
@@ -267,7 +275,6 @@ Of 2,164 witnesses where either side declares x87 state, 74 are identical and 1,
 
 * VM exits and the TDX and SEV transitions (VMCALL, VMMCALL, VMGEXIT, TDCALL, SEAMCALL, SEAMRET, SEAMOPS) keep RFLAGS under the `vm-transfer` gap: the flags after the hypervisor resumes the guest are its choice.
 * GETSEC's EAX and EBX outputs and SEAMCALL's RAX status are under the `enclave` and `vm-transfer` gaps. BNDLDX and BNDSTX table entries stay unknown.
-* The 508 `mxcsr-class` forms need a document or a processor that rustbox does not have ([evidence limits](#evidence-limits-of-the-unknowns)): Intel's AVX10.3 and auxiliary conversion specifications, the Xeon Phi and Knights Corner references, and AMD's APM Vol. 4. None of these forms runs on the Core Ultra 7 265.
 
 ## Scope
 
