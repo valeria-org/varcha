@@ -2,11 +2,11 @@
 
 Use `Target.X86` for x86 in 16-, 32- or 64-bit mode, or `Target.ARM` for A64. These targets keep ABI IDs 1 and 2. A wheel includes the same native engine as the C and C++ packages. Python 3.10 or later with ctypes can use the installed package without Cargo, external Python packages or a separate native installation.
 
-This preview uses [ABI 6](../README.md). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–5. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version.
+This preview uses [ABI 7](../README.md). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–6. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version.
 
-A library from an earlier ABI 6 build may lack functions added later. The loader raises `ImportError` with the library path and the missing names. An explicit `VARCHA_LIBRARY` override takes precedence over the bundled library. If it fails, update it or unset it to use the wheel's library. Keep the native library and Python package from the same build.
+A library from an earlier ABI 7 build may lack functions added later. The loader raises `ImportError` with the library path and the missing names. An explicit `VARCHA_LIBRARY` override takes precedence over the bundled library. If it fails, update it or unset it to use the wheel's library. Keep the native library and Python package from the same build.
 
-The [isolated wheel check](../../tools/check_wheel.py) runs the binding suite and stream comparisons under a second interpreter, including the embeddable Windows distribution. From the repository root, run `python -I -B tools/check_wheel.py dist/varcha-0.1.0-py3-none-win_amd64.whl --python path/to/python.exe`.
+The [isolated wheel check](../../tools/check_wheel.py) runs the binding suite and stream comparisons under a second interpreter, including the embeddable Windows distribution. From the repository root, run `python -I -B tools/check_wheel.py dist/varcha-0.2.0-py3-none-win_amd64.whl --python path/to/python.exe`.
 
 Feature discovery returns one dictionary per target and word. Keep the word together with each mask, as bit zero can name different features in different words. Discovery raises `ValueError` on duplicate names, repeated masks within one word or incompatible profile rows from a native library. Use a matching wheel and library if this occurs.
 

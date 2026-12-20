@@ -76,9 +76,9 @@ class ArmEffectsTests(unittest.TestCase):
         self.assertEqual(fadd.fp_status.source, v.ArmEffectSource.FP_CONTROLS)
         self.assertEqual(fadd.matrix.source, v.ArmEffectSource.STREAMING)
         scalar = self.decode(0x5E21B800).arm_audit()  # fcvtms s0, s0
-        self.assertEqual(scalar.matrix, v.ArmCoverage(v.ArmCoverageKind.UNKNOWN,
-                                                      gap=v.ArmEffectGap.STREAMING_LEGALITY))
-        self.assertFalse(scalar.complete)
+        self.assertEqual(scalar.matrix, v.ArmCoverage(v.ArmCoverageKind.KNOWN,
+                                                      v.ArmEffectSource.STREAMING))
+        self.assertTrue(scalar.complete)
         sme = self.decode(0x80800000).arm_audit()  # fmopa za0.s
         self.assertEqual(sme.fp_status.source, v.ArmEffectSource.SME_FP_CONTROLS)
         bf16 = self.decode(0x81800000).arm_audit()  # bfmopa
@@ -128,11 +128,14 @@ class ArmEffectsTests(unittest.TestCase):
         self.assertEqual(self.decode(0x0E012C00).arm_streaming(), v.ArmStreaming.LEGAL)  # smov b[0]
         self.assertEqual(self.decode(0x0E032C00).arm_streaming(), v.ArmStreaming.REQUIRES_FA64)
         self.assertEqual(self.decode(0x5E20DC00).arm_streaming(), v.ArmStreaming.LEGAL)  # fmulx s
-        # ABI v6 retains REQUIRES_FA64_OR_SME2P2; Arm 2025-12/2026-03 ASL gates
-        # these 36 forms on FEAT_SME_FA64 or FEAT_FPRCVT, so streaming() returns None.
-        self.assertEqual(v.ArmStreaming.REQUIRES_FA64_OR_SME2P2, 3)
-        self.assertIsNone(self.decode(0x5E21D800).arm_streaming())  # scvtf s0, s0
-        self.assertIsNone(self.decode(0x5E21B800).arm_streaming())  # fcvtms s0, s0
+        # Arm 2025-12/2026-03 ASL gates these 36 forms on FEAT_SME_FA64 or FEAT_FPRCVT.
+        self.assertEqual(v.ArmStreaming.REQUIRES_FA64_OR_FPRCVT, 3)
+        for word in (0x5E21D800, 0x5E21B800):  # scvtf s0, s0; fcvtms s0, s0
+            inst = self.decode(word)
+            self.assertEqual(inst.arm_streaming(), v.ArmStreaming.REQUIRES_FA64_OR_FPRCVT)
+            audit = inst.arm_audit()
+            self.assertTrue(audit.complete)
+            self.assertEqual(audit.matrix.source, v.ArmEffectSource.STREAMING)
         self.assertEqual(self.decode(0x1E7E0000).arm_streaming(),  # fjcvtzs
                          v.ArmStreaming.REQUIRES_FA64)
         self.assertEqual(self.decode(0x3C200000).arm_streaming(), v.ArmStreaming.LEGAL)  # ldbfadd
@@ -144,6 +147,17 @@ class ArmEffectsTests(unittest.TestCase):
         self.assertEqual(self.decode(0x0D418400).arm_streaming(),  # ldap1 advsimd
                          v.ArmStreaming.REQUIRES_FA64)
         self.assertIsNone(self.decode(0xD503201F).arm_streaming())
+
+    def test_chkfeat_and_amx_vendor_gap(self):
+        chkfeat = self.decode(0xD503251F)
+        info = chkfeat.arm_scalar64_info()
+        self.assertEqual((info.x_read, info.x_written), (1 << 16, 1 << 16))
+        self.assertEqual(chkfeat.arm_audit().registers.gap, v.ArmEffectGap.HINT)
+        self.assertEqual(v.ArmEffectGap.VENDOR, 4)
+        self.assertEqual(v.ArmEffectGap.UNCLASSIFIED, 5)
+        amx = v.decode(v.Profile.named(v.Target.ARM, "apple-m1-max"),
+                       struct.pack("<I", 0x00201140))
+        self.assertEqual(amx.arm_audit().fp_status.gap, v.ArmEffectGap.VENDOR)
 
     def test_unallocated_pstate(self):
         i = self.decode(0xD501449F)

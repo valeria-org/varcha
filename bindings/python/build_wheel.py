@@ -1,4 +1,4 @@
-"""Assemble a local platform wheel from the Python sources and an existing ABI 6 library."""
+"""Assemble a local platform wheel from the Python sources and an existing ABI 7 library."""
 from __future__ import annotations
 
 import argparse

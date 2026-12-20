@@ -10,7 +10,7 @@ import sys
 U8, U16, U32, U64 = C.c_uint8, C.c_uint16, C.c_uint32, C.c_uint64
 I32, I64, Size, Ptr = C.c_int32, C.c_int64, C.c_size_t, C.c_void_p
 P = C.POINTER
-ABI_VERSION = 6
+ABI_VERSION = 7
 LIBRARY = {"win32": "varcha.dll", "darwin": "libvarcha.dylib"}.get(sys.platform, "libvarcha.so")
 
 

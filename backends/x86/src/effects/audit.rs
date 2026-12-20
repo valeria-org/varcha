@@ -121,16 +121,13 @@ pub enum Gap {
     Knc,
     /// CLZERO's cache-line size.
     CacheLine,
-    /// AVX10.3 and AVX10_V2_AUX FP8, FP6 and FP4 conversions, the AVX10.2
-    /// IBS and IUBS conversions, AVX-512ER approximations and XOP VFRCZ.
-    MxcsrClass,
     /// Not documented. The ledger test rejects it.
     Unclassified,
 }
 
 impl Gap {
     /// Every gap, including `Unclassified`.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 22] = [
         Self::Interrupt,
         Self::FarTransfer,
         Self::SystemCall,
@@ -152,7 +149,6 @@ impl Gap {
         Self::RepeatF2,
         Self::Knc,
         Self::CacheLine,
-        Self::MxcsrClass,
         Self::Unclassified,
     ];
     /// Lower-case, hyphenated name of the gap, as used in EFFECTS.psv.
@@ -179,7 +175,6 @@ impl Gap {
             Self::RepeatF2 => "repeat-f2",
             Self::Knc => "knc",
             Self::CacheLine => "cache-line",
-            Self::MxcsrClass => "mxcsr-class",
             Self::Unclassified => "unclassified",
         }
     }
@@ -388,8 +383,6 @@ pub fn audit(i: &Instruction<'_>) -> Result<Audit> {
     };
     let mxcsr = if mxcsr(i).is_some() {
         Coverage::Known(Source::Mxcsr)
-    } else if op >= 0x200 && mxcsr::unclassified(name) {
-        Coverage::Unknown(Gap::MxcsrClass)
     } else {
         Coverage::None
     };

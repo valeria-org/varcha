@@ -103,10 +103,11 @@ pub const fn condition_holds(cond: u8, nzcv: u8) -> Option<bool> {
 
 /// Nominal effects for a decoded or assembled A64 instruction. Covers the
 /// common integer, address and branch layouts, [integer], [branch64], [load::Op], CRC32,
-/// and [system] forms with general-register operands. For the latter only
-/// the encoded GPR roles and known NZCV effects are modeled. Access to the
-/// system register itself remains in the operand masks. This query does
-/// not infer privileges, traps or system resources from the selector.
+/// and [system] forms with general-register operands, plus `CHKFEAT X16`
+/// (which reads and writes `X16`). For other system forms only the encoded
+/// GPR roles and known NZCV effects are modeled. Access to the system
+/// register itself remains in the operand masks. This query does not infer
+/// privileges, traps or system resources from the selector.
 /// Integer transfer register masks include address inputs even for prefetch.
 /// For memory spans and overlap constraints see [load::effects]. Unavailable
 /// forms retain nominal effects. Without FEAT_RPRFM a range hint is a no-op.
@@ -166,6 +167,10 @@ fn analyze(i: &Instruction<'_>, nzcv: Option<u8>) -> Option<Info> {
     } else if let Some(form) = branch64::Form::of(i) {
         out.pc_relative = true;
         form.uses_condition()
+    } else if system::Hint::of(i).is_some_and(|h| h.immediate() == 40) {
+        out.x_read = 1 << 16;
+        out.x_written = 1 << 16;
+        return Some(out);
     } else if let Some(form) = system::Form::of(i) {
         gpr_slots = form.gpr_slots()?;
         false

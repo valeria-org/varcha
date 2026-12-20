@@ -426,8 +426,25 @@ static int check_arm_effects(void) {
         CHECK(va_arm_sme_fp_controls_query(&i,&fc)==VA_UNSUPPORTED);
     }
     {
-        const uint8_t hole[]={0x9f,0x44,0x01,0xd5}, nop[]={0x90};
+        const uint8_t scvtf[]={0x00,0xd8,0x21,0x5e}, fcvtms[]={0x00,0xb8,0x21,0x5e},
+                      chkfeat[]={0x1f,0x25,0x03,0xd5}, hole[]={0x9f,0x44,0x01,0xd5}, nop[]={0x90};
         va_arm_effect_audit audit;
+        va_arm_scalar64_info s64;
+        uint32_t legality=0;
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,scvtf,4,1,&at,&i,&n) && !va_arm_streaming_query(&i,&legality) &&
+              legality==VA_ARM_STREAMING_REQUIRES_FA64_OR_FPRCVT && !va_arm_audit(&i,&audit) &&
+              audit.complete && audit.detail[VA_ARM_EFFECT_MATRIX]==VA_ARM_SOURCE_STREAMING);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,fcvtms,4,1,&at,&i,&n) && !va_arm_streaming_query(&i,&legality) &&
+              legality==VA_ARM_STREAMING_REQUIRES_FA64_OR_FPRCVT && !va_arm_audit(&i,&audit) &&
+              audit.complete && audit.detail[VA_ARM_EFFECT_MATRIX]==VA_ARM_SOURCE_STREAMING);
+        memset(&at,0,sizeof(at));
+        CHECK(!va_step(a,chkfeat,4,1,&at,&i,&n) && !va_arm_scalar64_query(&i,-1,&s64) &&
+              s64.x_read==(1u<<16) && s64.x_written==(1u<<16) &&
+              !va_arm_audit(&i,&audit) &&
+              audit.coverage[VA_ARM_EFFECT_REGISTERS]==VA_ARM_COVERAGE_UNKNOWN &&
+              audit.detail[VA_ARM_EFFECT_REGISTERS]==VA_ARM_GAP_HINT);
         memset(&at,0,sizeof(at));
         CHECK(!va_step(a,hole,4,1,&at,&i,&n) && i.code==VA_ARM_UNALLOCATED_PSTATE &&
               !i.available && i.flow==VA_TRAP && i.operands[3].kind==VA_REG);
@@ -1274,7 +1291,7 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==6 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==7 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
           offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&

@@ -38,14 +38,12 @@ const SOURCES: [Source; 16] = [
     Source::SmeFp,
     Source::Apple,
 ];
-const GAPS: [Gap; 7] = [
+const GAPS: [Gap; 5] = [
     Gap::Exception,
     Gap::SystemOperation,
     Gap::Hint,
-    Gap::SveFpStatus,
-    Gap::SmeFpStatus,
-    Gap::StreamingLegality,
     Gap::Vendor,
+    Gap::Unclassified,
 ];
 
 fn cell(c: Coverage) -> String {
@@ -123,6 +121,7 @@ fn every_form_has_effects_or_an_explicit_unknown() {
         let a = audit(&i).unwrap();
         complete += usize::from(a.complete());
         for (k, &c) in Category::ALL.iter().enumerate() {
+            assert_ne!(a.get(c), Coverage::Unknown(Gap::Unclassified), "{line}");
             totals[k][match a.get(c) {
                 Coverage::None => 0,
                 Coverage::Known(_) => 1,
@@ -133,6 +132,18 @@ fn every_form_has_effects_or_an_explicit_unknown() {
     let forms = ledger().len();
     eprintln!("{forms} forms, {complete} complete, [none, known, unknown] {totals:?}");
     assert_eq!(forms, 7648);
+    assert_eq!(complete, 7620);
+    assert_eq!(
+        totals,
+        [
+            [12, 7619, 17],
+            [5695, 1950, 3],
+            [7112, 536, 0],
+            [5480, 2160, 8],
+            [5645, 2003, 0],
+            [1631, 6017, 0],
+        ]
+    );
 }
 
 #[test]
@@ -453,7 +464,7 @@ fn llvm_implicit_state() {
         let ours = match simd::streaming(&i) {
             Some(simd::Streaming::Legal) => "legal",
             Some(simd::Streaming::RequiresFa64) => "fa64",
-            Some(simd::Streaming::RequiresFa64OrSme2p2) => "fa64-sme2p2",
+            Some(simd::Streaming::RequiresFa64OrFprcvt) => "fa64-fprcvt",
             None if simd::effects(&i).is_some() => "unresolved",
             None => "",
         };
@@ -475,11 +486,28 @@ fn llvm_implicit_state() {
                         || lsui::Form::of(&i).is_some()
                         || fpatomic::Form::of(&i).is_some()
                 }
-                ("unresolved", "sme2p2") => {
+                ("fa64-fprcvt", "safe" | "sme2p2") => {
                     matches!(i.code >> 24, 0x5e | 0x7e)
-                        && matches!(i.mnemonic, "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu")
+                        && matches!(
+                            i.mnemonic,
+                            "scvtf"
+                                | "ucvtf"
+                                | "fcvtzs"
+                                | "fcvtzu"
+                                | "fcvtas"
+                                | "fcvtau"
+                                | "fcvtms"
+                                | "fcvtmu"
+                                | "fcvtns"
+                                | "fcvtnu"
+                                | "fcvtps"
+                                | "fcvtpu"
+                        )
                 }
-                ("legal", "sme2p2") | ("fa64", "sme2p2") | ("fa64-sme2p2", _) => false,
+                ("unresolved", _)
+                | ("legal", "sme2p2")
+                | ("fa64", "sme2p2")
+                | ("fa64-fprcvt", _) => false,
                 _ => true,
             };
             assert!(asl_deviation, "{line} {ours} {}", i.mnemonic);
@@ -542,12 +570,12 @@ fn llvm_implicit_state() {
                 ("fa64", "-", 845),
                 ("fa64", "fp", 12),
                 ("fa64", "neon", 7681),
+                ("fa64-fprcvt", "safe", 200),
+                ("fa64-fprcvt", "sme2p2", 100),
                 ("legal", "-", 2322),
                 ("legal", "fp", 2548),
                 ("legal", "neon", 664),
                 ("legal", "safe", 180),
-                ("unresolved", "safe", 200),
-                ("unresolved", "sme2p2", 100),
             ]
         );
         assert_eq!(
@@ -810,7 +838,7 @@ fn qemu_streaming_legality() {
         let ours = match simd::streaming(&i) {
             Some(simd::Streaming::Legal) => "legal",
             Some(simd::Streaming::RequiresFa64) => "fa64",
-            Some(simd::Streaming::RequiresFa64OrSme2p2) => "fa64-sme2p2",
+            Some(simd::Streaming::RequiresFa64OrFprcvt) => "fa64-fprcvt",
             None => "unresolved",
         };
         let qemu = match (f[1], f[2], f[3]) {
@@ -826,7 +854,7 @@ fn qemu_streaming_legality() {
         }
         let expected = match ours {
             "legal" => "legal",
-            "fa64" | "fa64-sme2p2" => "illegal",
+            "fa64" | "fa64-fprcvt" => "illegal",
             _ => qemu,
         };
         assert!(qemu == "unimplemented" || qemu == expected, "{line} {ours}");
@@ -835,6 +863,10 @@ fn qemu_streaming_legality() {
         println!("{key:?}: {n} words in {} forms", forms[key].len());
     }
     println!("unresolved: {unresolved:?}");
+    assert!(
+        unresolved.is_empty(),
+        "unresolved forms remain: {unresolved:?}"
+    );
     if inventory_present() {
         let counts: Vec<_> = tally
             .iter()
@@ -848,9 +880,9 @@ fn qemu_streaming_legality() {
 const QEMU_STREAMING: [(&str, &str, usize, usize); 5] = [
     ("fa64", "illegal", 8011, 1974),
     ("fa64", "unimplemented", 577, 71),
+    ("fa64-fprcvt", "illegal", 300, 36),
     ("legal", "legal", 3610, 391),
     ("legal", "unimplemented", 2104, 176),
-    ("unresolved", "illegal", 300, 36),
 ];
 
 /// Observed FPSR exception flags of every SVE and SME floating-point word
@@ -1018,26 +1050,45 @@ fn settled_b2_asl_rules() {
             i.mnemonic
         );
     }
-    // Single-width scalar AdvSIMD conversions gated on FA64 || FEAT_FPRCVT
-    // return None until 0.2 adds that Streaming variant.
+    // All 36 single-width scalar AdvSIMD conversions are gated on FA64 || FEAT_FPRCVT.
+    assert!(
+        !LEDGER
+            .lines()
+            .skip(1)
+            .any(|line| line.ends_with("|?streaming"))
+    );
     let mut fprcvt_gated = std::collections::BTreeSet::new();
+    let mut fprcvt_count = 0usize;
     for line in LEDGER.lines().skip(1) {
-        if !line.ends_with("|?streaming") {
-            continue;
-        }
         let word = u32::from_str_radix(&line[9..17], 16).unwrap();
         let bytes = word.to_le_bytes();
         let i = dec(&bytes);
-        assert_eq!(simd::streaming(&i), None, "{word:08x} {}", i.mnemonic);
-        assert!(matches!(i.code >> 24, 0x5e | 0x7e), "{word:08x}");
-        fprcvt_gated.insert(i.mnemonic);
+        if simd::streaming(&i) == Some(simd::Streaming::RequiresFa64OrFprcvt) {
+            assert!(matches!(i.code >> 24, 0x5e | 0x7e), "{word:08x}");
+            assert!(audit(&i).unwrap().complete(), "{word:08x}");
+            fprcvt_gated.insert(i.mnemonic);
+            fprcvt_count += 1;
+        }
     }
+    assert_eq!(fprcvt_count, 36);
     assert_eq!(
         fprcvt_gated.into_iter().collect::<Vec<_>>(),
         [
             "fcvtas", "fcvtau", "fcvtms", "fcvtmu", "fcvtns", "fcvtnu", "fcvtps", "fcvtpu",
             "fcvtzs", "fcvtzu", "scvtf", "ucvtf",
         ]
+    );
+    // CHKFEAT X16 reads and writes X16 in scalar64::info while HINT stays a Gap::Hint in audit().
+    let chkfeat_bytes = 0xd503_251fu32.to_le_bytes();
+    let chkfeat = dec(&chkfeat_bytes);
+    let chkfeat_info = scalar64::info(&chkfeat).unwrap();
+    assert_eq!(
+        (chkfeat_info.x_read, chkfeat_info.x_written),
+        (1 << 16, 1 << 16)
+    );
+    assert_eq!(
+        audit(&chkfeat).unwrap().registers,
+        Coverage::Unknown(Gap::Hint)
     );
     // Scalable FP status: BFSCALE, non-widening vs widening BFMMLA, and BF16->FP8.
     let bf16_all = IOC | IDC | OFC | UFC | IXC;

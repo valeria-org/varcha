@@ -27,7 +27,7 @@ The eighth C1/C3 round, on 15 December 2026, added one row and one export: the x
 
 The A4 round added one Rust-only row: the x86 per-operand options provider, `OperandOptionsProvider` with `format_with_provider` and `render_with_provider`. It added no export. Before it the table had 138 rows: 125 bound in all three languages and 13 Rust-only.
 
-On 15 December 2026 the B2 and B3 round added enumeration values only: `VA_A64_LITERAL_PAGE`, `VA_A64_LITERAL_IP0`, `VA_A64_LITERAL_IP1` and `VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2`, with their Python members. The function, record and field counts are unchanged. `va_arm_select_with` and `va_arm_select_arranged`, which the B3 row of the release ledger still listed as missing, have been bound in all three languages since the closing round.
+On 20 December 2026 Varcha 0.2.0 / ABI 7 replaced `VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2` with `VA_ARM_STREAMING_REQUIRES_FA64_OR_FPRCVT`, shrank `va_arm_effect_gap` to 5 values (removing `SVE_FP_STATUS`, `SME_FP_STATUS` and `STREAMING_LEGALITY`, adding `UNCLASSIFIED`), removed `VA_X86_GAP_MXCSR_CLASS`, and added the Rust-only per-word x86 feature modules `x86::{opt, ext, ext_1, ext_2}`. Earlier, on 15 December 2026 the B2 and B3 round added `VA_A64_LITERAL_PAGE`, `VA_A64_LITERAL_IP0`, `VA_A64_LITERAL_IP1` and `VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2` (superseded in 0.2.0), with their Python members. The function, record and field counts are unchanged. `va_arm_select_with` and `va_arm_select_arranged`, which the B3 row of the release ledger still listed as missing, have been bound in all three languages since the closing round.
 
 The C5 printing round added one row and one export: `arm::format_inst`, bound as `va_arm_inst_format`, `arm::format` and `ArmInst.format`. Before it the table had 137 rows: 124 bound in all three languages and 13 Rust-only, and the C ABI had 301 functions.
 
@@ -224,7 +224,7 @@ A64 has no per-form metadata query comparable to `x86::op_info` in Rust. Each fa
 | `simd::effects`, `load::effects` | `va_arm_vector_effects`, `va_arm_load_query` | yes | yes | |
 | `simd::info`, `status`, `fp_controls`, `fp_arithmetic`, `fp_bf16`, `fp_complex`, `fp_conversion`, `saturation` | `va_arm_fp_query` and the other `va_arm_fp_*_query` calls, `va_arm_saturation_query` | yes | yes | |
 | `sve::fp_controls`, `sme::fp_controls` | `va_arm_sve_fp_controls_query`, `va_arm_sme_fp_controls_query` | `instruction::arm_sve_fp_controls`, `arm_sme_fp_controls` | `Instruction.arm_sve_fp_controls`, `arm_sme_fp_controls` | Added in this audit. |
-| `simd::streaming`, `Streaming` | `va_arm_streaming_query` | `instruction::arm_streaming` | `Instruction.arm_streaming`, `ArmStreaming` | Added in this audit. `RequiresFa64OrSme2p2` (3) was added on 15 December 2026 in all three. |
+| `simd::streaming`, `Streaming` | `va_arm_streaming_query` | `instruction::arm_streaming` | `Instruction.arm_streaming`, `ArmStreaming` | Added in this audit. `RequiresFa64OrFprcvt` (3) replaced `RequiresFa64OrSme2p2` in Varcha 0.2.0 / ABI 7 on 20 December 2026 in all three. |
 | `sve::info` | `va_arm_sve_query`, `va_arm_sve_query_ex` | yes | yes | |
 | `sme::info`, `transition`, `minimum_svl` | `va_arm_sme_query`, `_query_ex`, `va_arm_sme_transition`, `va_arm_sme_minimum_svl` | yes | yes | |
 | `atomic::info`, `ordered`, `lsui`, `rcw`, `fpatomic`, `mte`, `mops`, `pauth` queries | the matching `_query` calls | yes | yes | |

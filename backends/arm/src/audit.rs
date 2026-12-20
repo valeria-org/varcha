@@ -117,26 +117,14 @@ pub enum Gap {
     /// Guarded Control Stack side effects of SYS, SYSL and SYSP operations.
     SystemOperation,
     /// The generic HINT form includes extension hints with implicit effects,
-    /// such as CHKFEAT on X16 and ESB on DISR_EL1. [pauth::info] resolves
-    /// only the pointer authentication selectors of this form.
+    /// such as ESB on DISR_EL1 and unallocated hint selectors. [pauth::info]
+    /// resolves its pointer authentication selectors and [scalar64::info]
+    /// resolves CHKFEAT X16.
     Hint,
-    /// Retained for 0.1 API and C ABI v6 stability. All SVE floating-point
-    /// forms in the current A64 form ledger are classified by
-    /// [sve::fp_controls].
-    SveFpStatus,
-    /// Retained for 0.1 API and C ABI v6 stability. All SME floating-point
-    /// forms in the current A64 form ledger are classified by
-    /// [sme::fp_controls].
-    SmeFpStatus,
-    /// Streaming SVE mode legality for the 36 single-width scalar Advanced
-    /// SIMD integer/FP conversions (SCVTF, UCVTF, FCVTZS, FCVTZU, FCVTAS,
-    /// FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS and FCVTPU) whose Arm
-    /// 2025-12 and 2026-03 ASL gates execution on FEAT_SME_FA64 or
-    /// FEAT_FPRCVT; the frozen 0.1 [simd::Streaming] enum lacks that variant.
-    /// See [simd::streaming].
-    StreamingLegality,
     /// Floating-point controls and exceptions of Apple AMX operations.
     Vendor,
+    /// Not documented. The ledger test rejects it.
+    Unclassified,
 }
 
 impl Gap {
@@ -146,10 +134,8 @@ impl Gap {
             Self::Exception => "exception",
             Self::SystemOperation => "system-operation",
             Self::Hint => "hint",
-            Self::SveFpStatus => "sve-fp",
-            Self::SmeFpStatus => "sme-fp",
-            Self::StreamingLegality => "streaming",
             Self::Vendor => "vendor",
+            Self::Unclassified => "unclassified",
         }
     }
 }
@@ -285,7 +271,7 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
         } else if sme::fp_controls(i).is_some() {
             Known(Source::SmeFp)
         } else if floating(i.mnemonic) {
-            Unknown(Gap::SmeFpStatus)
+            Unknown(Gap::Unclassified)
         } else {
             Absent
         };
@@ -310,7 +296,7 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             fp_status: if sve::fp_controls(i).is_some() {
                 Known(Source::SveFp)
             } else if floating(i.mnemonic) {
-                Unknown(Gap::SveFpStatus)
+                Unknown(Gap::Unclassified)
             } else {
                 Absent
             },
@@ -387,7 +373,7 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             matrix: match simd::streaming(i) {
                 Some(simd::Streaming::Legal) => Absent,
                 Some(_) => Known(Source::Streaming),
-                None => Unknown(Gap::StreamingLegality),
+                None => Unknown(Gap::Unclassified),
             },
             ..NONE
         });
@@ -411,7 +397,7 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             matrix: match simd::streaming(i) {
                 Some(simd::Streaming::Legal) if !matches!(i.mnemonic, "smov" | "umov") => Absent,
                 Some(_) => Known(Source::Streaming),
-                None => Unknown(Gap::StreamingLegality),
+                None => Unknown(Gap::Unclassified),
             },
             ..NONE
         });

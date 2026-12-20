@@ -201,6 +201,19 @@ static bool check_arm_effects() {
     decoder sme(a,{0,0,0x80,0x80}); // fmopa za0.s, p0/m, p0/m, z0.s, z0.s
     if (sme.next(i) || i.arm_sme_fp_controls(controls) || controls.fpcr_read!=VA_ARM_FPCR_ALWAYS)
         return false;
+    for (bytes word : {bytes{0x00,0xd8,0x21,0x5e}, bytes{0x00,0xb8,0x21,0x5e}}) {
+        decoder conv(a,word);
+        if (conv.next(i) || i.arm_streaming(legality) ||
+            legality!=VA_ARM_STREAMING_REQUIRES_FA64_OR_FPRCVT ||
+            i.arm_audit(audit) || !audit.complete ||
+            audit.detail[VA_ARM_EFFECT_MATRIX]!=VA_ARM_SOURCE_STREAMING) return false;
+    }
+    va_arm_scalar64_info s64{};
+    decoder chkfeat(a,{0x1f,0x25,0x03,0xd5});
+    if (chkfeat.next(i) || i.arm_scalar64_info(s64) ||
+        s64.x_read!=(1u<<16) || s64.x_written!=(1u<<16) ||
+        i.arm_audit(audit) || audit.coverage[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_COVERAGE_UNKNOWN ||
+        audit.detail[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_GAP_HINT) return false;
     decoder hole(a,{0x9f,0x44,0x01,0xd5});
     if (hole.next(i) || i.view().code!=VA_ARM_UNALLOCATED_PSTATE || i.view().available ||
         i.arm_audit(audit) || audit.coverage[VA_ARM_EFFECT_REGISTERS]!=VA_ARM_COVERAGE_UNKNOWN ||
@@ -762,7 +775,7 @@ static bool check_detached() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==6 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+    static_assert(VA_ABI_VERSION==7 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
                   offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());

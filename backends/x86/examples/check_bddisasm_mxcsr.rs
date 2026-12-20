@@ -244,7 +244,6 @@ fn load(dir: &Path) -> BTreeMap<String, Bdd> {
 
 #[cfg(feature = "encode")]
 fn varcha() -> BTreeMap<&'static str, (u8, bool, bool)> {
-    use varcha_x86::audit::{Coverage, Gap, audit};
     use varcha_x86::{DEFAULT, EVEX, KNIGHTS_CORNER, OperandShape, ROUNDING, forms, mxcsr};
     // Per mnemonic: union of exceptions, any use reported, gap reported.
     let mut out: BTreeMap<&'static str, (u8, bool, bool)> = BTreeMap::new();
@@ -265,7 +264,7 @@ fn varcha() -> BTreeMap<&'static str, (u8, bool, bool)> {
                     continue;
                 }
                 let m = mxcsr(&i);
-                let gap = audit(&i).is_ok_and(|a| a.mxcsr == Coverage::Unknown(Gap::MxcsrClass));
+                let gap = false;
                 let e = out.entry(i.mnemonic).or_default();
                 if let Some(m) = m
                     && m.image.is_none()

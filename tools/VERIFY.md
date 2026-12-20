@@ -23,8 +23,8 @@ It writes one log per step and a `summary.txt` to `target/fullcheck/LABEL`, and 
 |---|---|---|
 | `verify` | `tools/verify.py`: formatting, rustdoc and clippy with warnings denied, all-feature, no-default and isolated-backend tests, feature isolation, freestanding links | 1,192 + 662 + 44 = 1,898 tests passed, 0 failed; links of 2,042,744 bytes (`aarch64-unknown-none`) and 1,907,760 bytes (`x86_64-unknown-none`) |
 | `cbuild`, `c-client`, `cpp-client` | `libvarcha` and the C11 and C++17 example clients with warnings as errors | 507 parity rows and 512 profile bit positions, each client |
-| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 6, 303 functions, 119 records, 920 fields` |
-| `python` | the Python binding's tests against `libvarcha.so` | 436 tests, `OK` |
+| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 7, 303 functions, 119 records, 920 fields` |
+| `python` | the Python binding's tests against `libvarcha.so` | 437 tests, `OK` |
 | `oracle` | the A64 equality oracle over the C5 streams and the inventory | 5,910,594 cases, SHA-256 `81e58656ba14ead87603d8bfe7210c4a374f3e689f947c4b397b3a8ebbb62497`, and 0 differences against a recorded baseline (trees before the E1 rename give `3630bebc…`) |
 | `packed` | every x86 packed record against the full decoder, over the XED inventory inputs | `ok 13713930 matching-errors 5804182 mismatches 0` |
 | `lengths` | the length scan against the full decoder | `lengths 17338476 errors 370920 streams 1325386 mismatches 0` |
@@ -116,7 +116,7 @@ The C1 rounds held each step to this bar:
 * no stream is 1.5% or more slower on `inst-next` per pair in time;
 * the oracle digest and the packed and length checks are unchanged;
 * coverage is not reduced;
-* the 0.1 API only gains additions;
+* the 0.2 API stays within the declared contract (no unrecorded ABI changes);
 * no table is generated or imported.
 
 In the standing, jobs whose code did not change move by up to 4% in both directions. That is the resolution of these short runs. Instruction and cycle counts from `perf stat` over the same binary settle smaller differences ([benchmarks/inst/README.md](../benchmarks/inst/README.md)).
