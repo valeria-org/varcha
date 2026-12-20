@@ -459,18 +459,30 @@ fn llvm_implicit_state() {
         };
         if !ours.is_empty() {
             *streaming.entry((ours, f[7].to_owned())).or_default() += 1;
-            // LLVM's NEON predicate marks Advanced SIMD that needs FA64 in
-            // Streaming SVE mode. Its streaming-safe and scalar FP
-            // predicates mark legal instructions. Neither may contradict.
-            // LLVM's SME2p2 streaming patterns select exactly the
-            // instructions that need FA64 or SME2p2.
-            assert!(
-                !matches!(
-                    (ours, f[7]),
-                    ("legal", "neon" | "sme2p2") | ("fa64", "safe" | "fp" | "sme2p2")
-                ) && (ours == "fa64-sme2p2") == (f[7] == "sme2p2"),
-                "{line} {ours}"
-            );
+            // LLVM's streaming predicates must agree except for the four
+            // published Arm 2026-03 ASL cases where LLVM 21.1.0 differs:
+            // FJCVTZS calls AArch64_CheckFPAdvSIMDEnabled(), SIMD&FP LDAPUR/
+            // STLUR call AArch64_CheckFPAdvSIMDEnabled(), FEAT_FPRCVT/LSUI/
+            // LSFE call AArch64_CheckFPEnabled(), and the 12 scalar AdvSIMD
+            // integer/FP conversions are gated on FEAT_FPRCVT, not SME2p2.
+            let asl_deviation = match (ours, f[7]) {
+                ("fa64", "fp") => i.mnemonic == "fjcvtzs",
+                ("fa64", "safe") => {
+                    matches!(i.mnemonic, "ldapur" | "stlur") && ordered::Form::of(&i).is_some()
+                }
+                ("legal", "neon") => {
+                    simd::scalar::status(&i).is_some_and(|s| s.options & FPRCVT != 0)
+                        || lsui::Form::of(&i).is_some()
+                        || fpatomic::Form::of(&i).is_some()
+                }
+                ("unresolved", "sme2p2") => {
+                    matches!(i.code >> 24, 0x5e | 0x7e)
+                        && matches!(i.mnemonic, "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu")
+                }
+                ("legal", "sme2p2") | ("fa64", "sme2p2") | ("fa64-sme2p2", _) => false,
+                _ => true,
+            };
+            assert!(asl_deviation, "{line} {ours} {}", i.mnemonic);
         }
         for (k, (ours, theirs)) in pairs.into_iter().enumerate() {
             let (Some(ours), Some(theirs)) = (ours, theirs) else {
@@ -528,15 +540,14 @@ fn llvm_implicit_state() {
             counts,
             [
                 ("fa64", "-", 845),
-                ("fa64", "neon", 7535),
-                ("fa64-sme2p2", "sme2p2", 100),
-                ("legal", "-", 882),
+                ("fa64", "fp", 12),
+                ("fa64", "neon", 7681),
+                ("legal", "-", 2322),
                 ("legal", "fp", 2548),
+                ("legal", "neon", 664),
                 ("legal", "safe", 180),
-                ("unresolved", "-", 1440),
-                ("unresolved", "fp", 12),
-                ("unresolved", "neon", 810),
                 ("unresolved", "safe", 200),
+                ("unresolved", "sme2p2", 100),
             ]
         );
         assert_eq!(
@@ -544,9 +555,9 @@ fn llvm_implicit_state() {
             [
                 [49913, 26, 61],
                 [49968, 4, 28],
-                [43061, 6813, 20],
-                [48406, 1265, 223],
-                [49894, 0, 0],
+                [43083, 6871, 20],
+                [48418, 1333, 223],
+                [49974, 0, 0],
                 [50000, 0, 0],
                 [50000, 0, 0],
                 [20735, 0, 962],
@@ -567,7 +578,7 @@ const REVIEWED: [(&str, &str); 10] = [
         "fp-exceptions varcha",
         concat!(
             "bf1cvt bf1cvtl bf1cvtl2 bf1cvtlt bf2cvt bf2cvtl bf2cvtl2 bf2cvtlt bfclamp bfcvt ",
-            "bfcvtn bfmax bfmaxnm bfmin bfminnm bfmul f1cvt f1cvtl f1cvtl2 f1cvtlt f2cvt ",
+            "bfcvtn bfmax bfmaxnm bfmin bfminnm bfmul bfscale f1cvt f1cvtl f1cvtl2 f1cvtlt f2cvt ",
             "f2cvtl f2cvtl2 f2cvtlt famax famin fclamp fcvt fcvtl fcvtn fcvtn2 fcvtnb fcvtnt ",
             "fcvtzs fcvtzu fmax fmaxnm fmin fminnm fmul frinta frintm frintn frintp fscale ",
             "scvtf ucvtf",
@@ -579,7 +590,7 @@ const REVIEWED: [(&str, &str); 10] = [
         concat!(
             "bfadd bfclamp bfcvt bfcvtn bfcvtnt bfdot bfmax bfmaxnm bfmin bfminnm bfmla ",
             "bfmlal bfmlalb bfmlalt bfmls bfmlsl bfmlslb bfmlslt bfmmla bfmopa bfmops bfmul ",
-            "bfsub bfvdot fabd fabs facge facgt fadd fadda faddp faddqv faddv famax famin ",
+            "bfscale bfsub bfvdot fabd fabs facge facgt fadd fadda faddp faddqv faddv famax famin ",
             "fcadd fccmp fccmpe fclamp fcmeq fcmge fcmgt fcmla fcmle fcmlt fcmne fcmuo fcvt ",
             "fcvtl fcvtlt fcvtn fcvtnt fcvtx fcvtxnt fcvtzs fcvtzu fdiv fdivr fdot flogb fmad ",
             "fmax fmaxnm fmaxnmp fmaxnmqv fmaxnmv fmaxp fmaxqv fmaxv fmin fminnm fminnmp ",
@@ -834,13 +845,12 @@ fn qemu_streaming_legality() {
 }
 
 /// Classification, QEMU outcome, words and forms of [qemu_streaming_legality].
-const QEMU_STREAMING: [(&str, &str, usize, usize); 6] = [
-    ("fa64", "illegal", 7999, 1973),
-    ("fa64", "unimplemented", 431, 59),
-    ("fa64-sme2p2", "illegal", 100, 12),
+const QEMU_STREAMING: [(&str, &str, usize, usize); 5] = [
+    ("fa64", "illegal", 8011, 1974),
+    ("fa64", "unimplemented", 577, 71),
     ("legal", "legal", 3610, 391),
-    ("unresolved", "illegal", 212, 25),
-    ("unresolved", "unimplemented", 2250, 188),
+    ("legal", "unimplemented", 2104, 176),
+    ("unresolved", "illegal", 300, 36),
 ];
 
 /// Observed FPSR exception flags of every SVE and SME floating-point word
@@ -955,4 +965,119 @@ const QEMU_DEVIATIONS: [(&str, u64, u8); 3] = [
 /// Words, executed words, forms, SME forms, undefined words, runs and
 /// exact words of [qemu_scalable_fp_status].
 const QEMU_FP_STATUS: (usize, usize, usize, usize, usize, usize, usize) =
-    (6786, 4105, 566, 216, 2681, 197040, 3557);
+    (6878, 4105, 566, 216, 2773, 197040, 3557);
+
+#[test]
+fn settled_b2_asl_rules() {
+    use simd::{
+        Streaming::{Legal, RequiresFa64},
+        fpmr,
+        scalar::{
+            FpcrRead::Always,
+            fpsr::{IDC, IOC, IXC, OFC, UFC},
+        },
+    };
+    fn dec(bytes: &[u8; 4]) -> Instruction<'_> {
+        decode(FULL, bytes, 0, State::default(), true).unwrap().0
+    }
+    // Streaming SVE legality from Arm 2026-03 ISA XML.
+    for w in [0x3c20_0000u32, 0x7c20_0000, 0xbc20_0000] {
+        // FEAT_LSFE floating-point atomics call AArch64_CheckFPEnabled().
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        assert_eq!(simd::streaming(&i), Some(Legal), "{w:08x} {}", i.mnemonic);
+        assert_eq!(audit(&i).unwrap().matrix, Coverage::None, "{w:08x}");
+    }
+    for w in [0x1e74_0000u32, 0x1e7c_0000, 0x9ef4_0000, 0x9efc_0000] {
+        // FEAT_FPRCVT cross-width conversions call AArch64_CheckFPEnabled().
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        assert_eq!(simd::streaming(&i), Some(Legal), "{w:08x} {}", i.mnemonic);
+    }
+    for w in [0xec80_0000u32, 0xecc0_0001, 0xed00_0000] {
+        // FEAT_LSUI unprivileged SIMD&FP pairs call AArch64_CheckFPEnabled().
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        assert_eq!(simd::streaming(&i), Some(Legal), "{w:08x} {}", i.mnemonic);
+    }
+    for w in [
+        0x1d00_0800u32,
+        0x1d40_0800,
+        0x0d01_8400,
+        0x0d41_8400,
+        0x1e7e_0000,
+    ] {
+        // FEAT_LRCPC3 SIMD&FP ordered transfers and FJCVTZS call
+        // AArch64_CheckFPAdvSIMDEnabled().
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        assert_eq!(
+            simd::streaming(&i),
+            Some(RequiresFa64),
+            "{w:08x} {}",
+            i.mnemonic
+        );
+    }
+    // Single-width scalar AdvSIMD conversions gated on FA64 || FEAT_FPRCVT
+    // return None until 0.2 adds that Streaming variant.
+    let mut fprcvt_gated = std::collections::BTreeSet::new();
+    for line in LEDGER.lines().skip(1) {
+        if !line.ends_with("|?streaming") {
+            continue;
+        }
+        let word = u32::from_str_radix(&line[9..17], 16).unwrap();
+        let bytes = word.to_le_bytes();
+        let i = dec(&bytes);
+        assert_eq!(simd::streaming(&i), None, "{word:08x} {}", i.mnemonic);
+        assert!(matches!(i.code >> 24, 0x5e | 0x7e), "{word:08x}");
+        fprcvt_gated.insert(i.mnemonic);
+    }
+    assert_eq!(
+        fprcvt_gated.into_iter().collect::<Vec<_>>(),
+        [
+            "fcvtas", "fcvtau", "fcvtms", "fcvtmu", "fcvtns", "fcvtnu", "fcvtps", "fcvtpu",
+            "fcvtzs", "fcvtzu", "scvtf", "ucvtf",
+        ]
+    );
+    // Scalable FP status: BFSCALE, non-widening vs widening BFMMLA, and BF16->FP8.
+    let bf16_all = IOC | IDC | OFC | UFC | IXC;
+    for w in [0x6509_8000u32, 0x64e0_e000] {
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        let c = sve::fp_controls(&i).unwrap();
+        assert_eq!(
+            (c.fpcr_read, c.fpsr_may_set, c.fpmr_read),
+            (Always, Some(bf16_all), 0)
+        );
+    }
+    // Widening BFMMLA (dst=32, src=16) consults FPCR.EBF and reports no exception.
+    let wide_bytes = 0x6460_e400u32.to_le_bytes();
+    let wide = sve::fp_controls(&dec(&wide_bytes)).unwrap();
+    assert_eq!(
+        (wide.fpcr_read, wide.fpsr_may_set, wide.fpmr_read),
+        (Always, Some(0), 0)
+    );
+    for w in [0xc120_a180u32, 0xc120_a980, 0xc120_b180, 0xc120_b980] {
+        let bytes = w.to_le_bytes();
+        let i = dec(&bytes);
+        let c = sme::fp_controls(&i).unwrap();
+        assert_eq!(
+            (c.fpcr_read, c.fpsr_may_set, c.fpmr_read),
+            (Always, Some(bf16_all), 0)
+        );
+    }
+    // BFConvertFP8 -> FPConvertFP8{8, 32}: no IDC, full 8-bit FPMR.NSCALE.
+    let bf8_fpmr = fpmr::NSCALE | fpmr::OSC | fpmr::OSM | fpmr::F8D;
+    let sve_bf8_bytes = 0x650a_3800u32.to_le_bytes();
+    let sve_bf8 = sve::fp_controls(&dec(&sve_bf8_bytes)).unwrap();
+    assert_eq!(
+        (sve_bf8.fpcr_read, sve_bf8.fpsr_may_set, sve_bf8.fpmr_read),
+        (Always, Some(IOC | OFC | UFC | IXC), bf8_fpmr)
+    );
+    let sme_bf8_bytes = 0xc164_e000u32.to_le_bytes();
+    let sme_bf8 = sme::fp_controls(&dec(&sme_bf8_bytes)).unwrap();
+    assert_eq!(
+        (sme_bf8.fpcr_read, sme_bf8.fpsr_may_set, sme_bf8.fpmr_read),
+        (Always, Some(IOC | OFC | UFC | IXC), bf8_fpmr)
+    );
+}

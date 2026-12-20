@@ -120,19 +120,20 @@ pub enum Gap {
     /// such as CHKFEAT on X16 and ESB on DISR_EL1. [pauth::info] resolves
     /// only the pointer authentication selectors of this form.
     Hint,
-    /// FPCR use and FPSR updates of SVE floating-point forms whose element
-    /// semantics [sve::fp_controls] does not classify: BFSCALE, BF16 to FP8
-    /// narrowing and BFMMLA without widening.
+    /// Retained for 0.1 API and C ABI v6 stability. All SVE floating-point
+    /// forms in the current A64 form ledger are classified by
+    /// [sve::fp_controls].
     SveFpStatus,
-    /// FPCR use and FPSR updates of SME floating-point forms that
-    /// [sme::fp_controls] does not classify: BFSCALE and BF16 to FP8
-    /// narrowing.
+    /// Retained for 0.1 API and C ABI v6 stability. All SME floating-point
+    /// forms in the current A64 form ledger are classified by
+    /// [sme::fp_controls].
     SmeFpStatus,
-    /// Streaming SVE mode legality where the references disagree or none
-    /// on the checking host implements the form: FJCVTZS, the scalar
-    /// Advanced SIMD FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS
-    /// and FCVTPU, the FEAT_FPRCVT conversions and the SIMD&FP forms of
-    /// LSFE, LRCPC3 and LSUI transfers. See [simd::streaming].
+    /// Streaming SVE mode legality for the 36 single-width scalar Advanced
+    /// SIMD integer/FP conversions (SCVTF, UCVTF, FCVTZS, FCVTZU, FCVTAS,
+    /// FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS and FCVTPU) whose Arm
+    /// 2025-12 and 2026-03 ASL gates execution on FEAT_SME_FA64 or
+    /// FEAT_FPRCVT; the frozen 0.1 [simd::Streaming] enum lacks that variant.
+    /// See [simd::streaming].
     StreamingLegality,
     /// Floating-point controls and exceptions of Apple AMX operations.
     Vendor,
@@ -383,7 +384,11 @@ pub fn audit(i: &Instruction<'_>) -> Option<Audit> {
             memory: Known(Source::Load),
             flags,
             fp_status: Known(Source::FpAtomic),
-            matrix: Unknown(Gap::StreamingLegality),
+            matrix: match simd::streaming(i) {
+                Some(simd::Streaming::Legal) => Absent,
+                Some(_) => Known(Source::Streaming),
+                None => Unknown(Gap::StreamingLegality),
+            },
             ..NONE
         });
     }

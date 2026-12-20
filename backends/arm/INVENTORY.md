@@ -61,7 +61,7 @@ The [unavailable ledger](UNAVAILABLE.psv) lists all 186 words with their Arm rec
 | Repeated pair destination | 12 | `Unpredictable_LDPOVERLAP` | LDIAPP, LDAP and LDAPP load the same register twice. Takes precedence over a writeback overlap. |
 | Unallocated PSTATE selector | 10 | UNDEFINED | MSR (immediate) with an op1, op2 and CRm combination absent from Arm's `<pstatefield>` grammar. The operation pseudocode ends in UNDEFINED. Varcha keeps the word as `system::UNALLOCATED_PSTATE` with `Flow::Trap` and LLVM's generic `msr s0_<op1>_c4_c<CRm>_<op2>, xzr` spelling. |
 
-The 176 constrained words are CONSTRAINED UNPREDICTABLE. Varcha reports their nominal operation and `load::effects` marks them constrained. The pinned AARCHMRS release omits the operation pseudocode. The constraint names come from the Arm Architecture Reference Manual. The machine check covers the register condition that triggers each constraint.
+The 176 constrained words are CONSTRAINED UNPREDICTABLE. Varcha reports their nominal operation and `load::effects` marks them constrained. The pinned AARCHMRS JSON release omits the operation pseudocode; the separate Arm `2026-03` A64 ISA XML release (`ISA_A64_xml_A_profile_FAT-2026-03`) supplies the ASL operation pseudocode used to settle Gate B2 effects in [EFFECTS.md](EFFECTS.md). The constraint names come from the Arm Architecture Reference Manual. The machine check covers the register condition that triggers each constraint.
 
 ### Offline reproduction
 

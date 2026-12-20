@@ -84,7 +84,9 @@ class ArmEffectsTests(unittest.TestCase):
         bf16 = self.decode(0x81800000).arm_audit()  # bfmopa
         self.assertEqual(bf16.fp_status.source, v.ArmEffectSource.SME_FP_CONTROLS)
         bfscale = self.decode(0x65098000).arm_audit()  # bfscale z0.h, p0/m, z0.h, z0.h
-        self.assertEqual(bfscale.get(v.ArmEffectCategory.FP_STATUS).gap, v.ArmEffectGap.SVE_FP_STATUS)
+        self.assertEqual(bfscale.get(v.ArmEffectCategory.FP_STATUS).source,
+                         v.ArmEffectSource.SVE_FP_CONTROLS)
+        self.assertTrue(bfscale.complete)
         x86 = v.decode(v.Profile.default(v.Target.X86), b"\x90")
         self.assertIsNone(x86.arm_audit())
 
@@ -101,9 +103,24 @@ class ArmEffectsTests(unittest.TestCase):
         # SME instructions that write ZA set no FPSR flag.
         self.assertEqual(self.decode(0x81800000).arm_sme_fp_controls().fpsr_may_set, v.ArmFpsr(0))
         self.assertEqual(self.decode(0x80800000).arm_sme_fp_controls().fpsr_may_set, v.ArmFpsr(0))
+        bf16_all = (v.ArmFpsr.IOC | v.ArmFpsr.IDC | v.ArmFpsr.OFC
+                    | v.ArmFpsr.UFC | v.ArmFpsr.IXC)
         bfadd = self.decode(0x65000000).arm_sve_fp_controls()  # bfadd z0.h, z0.h, z0.h
-        self.assertEqual(bfadd.fpsr_may_set, v.ArmFpsr.IOC | v.ArmFpsr.IDC | v.ArmFpsr.OFC
-                         | v.ArmFpsr.UFC | v.ArmFpsr.IXC)
+        self.assertEqual(bfadd.fpsr_may_set, bf16_all)
+        self.assertEqual(self.decode(0x65098000).arm_sve_fp_controls().fpsr_may_set, bf16_all)
+        self.assertEqual(self.decode(0x65098000).arm_sve_fp_controls().fpmr_read, v.ArmFpmr(0))
+        self.assertEqual(self.decode(0xC120A180).arm_sme_fp_controls().fpsr_may_set, bf16_all)
+        self.assertEqual(self.decode(0xC120A180).arm_sme_fp_controls().fpmr_read, v.ArmFpmr(0))
+        bfmmla = self.decode(0x64E0E000).arm_sve_fp_controls()  # non-widening bfmmla .h
+        self.assertEqual(bfmmla.fpsr_may_set, bf16_all)
+        self.assertEqual(bfmmla.fpmr_read, v.ArmFpmr(0))
+        bf8_flags = v.ArmFpsr.IOC | v.ArmFpsr.OFC | v.ArmFpsr.UFC | v.ArmFpsr.IXC
+        bf8_fpmr = v.ArmFpmr.NSCALE | v.ArmFpmr.OSC | v.ArmFpmr.OSM | v.ArmFpmr.F8D
+        for word, fn in ((0xC164E000, "arm_sme_fp_controls"), (0x650A3800, "arm_sve_fp_controls")):
+            ctrl = getattr(self.decode(word), fn)()
+            self.assertEqual(ctrl.fpcr_read, v.ArmFpcrRead.ALWAYS)
+            self.assertEqual(ctrl.fpsr_may_set, bf8_flags)
+            self.assertEqual(ctrl.fpmr_read, bf8_fpmr)
         self.assertEqual(self.decode(0x651AA000).arm_sve_fp_controls().fpsr_may_set,  # flogb .h
                          v.ArmFpsr.IOC)
         self.assertEqual(self.decode(0x4E20D400).arm_streaming(), v.ArmStreaming.REQUIRES_FA64)
@@ -111,10 +128,21 @@ class ArmEffectsTests(unittest.TestCase):
         self.assertEqual(self.decode(0x0E012C00).arm_streaming(), v.ArmStreaming.LEGAL)  # smov b[0]
         self.assertEqual(self.decode(0x0E032C00).arm_streaming(), v.ArmStreaming.REQUIRES_FA64)
         self.assertEqual(self.decode(0x5E20DC00).arm_streaming(), v.ArmStreaming.LEGAL)  # fmulx s
-        self.assertEqual(self.decode(0x5E21D800).arm_streaming(),  # scvtf s0, s0
-                         v.ArmStreaming.REQUIRES_FA64_OR_SME2P2)
+        # ABI v6 retains REQUIRES_FA64_OR_SME2P2; Arm 2025-12/2026-03 ASL gates
+        # these 36 forms on FEAT_SME_FA64 or FEAT_FPRCVT, so streaming() returns None.
+        self.assertEqual(v.ArmStreaming.REQUIRES_FA64_OR_SME2P2, 3)
+        self.assertIsNone(self.decode(0x5E21D800).arm_streaming())  # scvtf s0, s0
         self.assertIsNone(self.decode(0x5E21B800).arm_streaming())  # fcvtms s0, s0
-        self.assertIsNone(self.decode(0x1E7E0000).arm_streaming())  # fjcvtzs
+        self.assertEqual(self.decode(0x1E7E0000).arm_streaming(),  # fjcvtzs
+                         v.ArmStreaming.REQUIRES_FA64)
+        self.assertEqual(self.decode(0x3C200000).arm_streaming(), v.ArmStreaming.LEGAL)  # ldbfadd
+        self.assertEqual(self.decode(0x3C200000).arm_audit().matrix.kind, v.ArmCoverageKind.NONE)
+        self.assertEqual(self.decode(0x1E740000).arm_streaming(), v.ArmStreaming.LEGAL)  # fcvtms fprcvt
+        self.assertEqual(self.decode(0xECC00001).arm_streaming(), v.ArmStreaming.LEGAL)  # ldtp fpsimd
+        self.assertEqual(self.decode(0x1D400800).arm_streaming(),  # ldapur fpsimd
+                         v.ArmStreaming.REQUIRES_FA64)
+        self.assertEqual(self.decode(0x0D418400).arm_streaming(),  # ldap1 advsimd
+                         v.ArmStreaming.REQUIRES_FA64)
         self.assertIsNone(self.decode(0xD503201F).arm_streaming())
 
     def test_unallocated_pstate(self):

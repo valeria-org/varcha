@@ -136,7 +136,7 @@ def record(name, p, source, table, diagnostics, cpu=None):
     assert mixed == expected_mixed, (name, mixed)
     if p.target == Target.ARM:
         assert not counts["shorter"]
-        assert failures == {w.to_bytes(4, "little").hex(): "UNSUPPORTED" for w in arm.UNASSIGNED_PSTATE}
+        assert not failures
     elif cpu or name in {"x86-16", "x86-32", "x86-64"}:
         # The short UD0 dialect is deliberately absent from the general presets.
         if cpu and cpu.vendor == "AMD" and p.mode == 64:
