@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define VA_ABI_VERSION 6u
+#define VA_ABI_VERSION 7u
 /* Link and load the library supplied with these headers. Check
    va_version()==VA_ABI_VERSION first, then
    va_instruction_size()==sizeof(va_instruction) before exchanging structures.
@@ -654,7 +654,7 @@ enum va_x86_effect_gap {
  VA_X86_GAP_TRANSACTION, VA_X86_GAP_SNP, VA_X86_GAP_MSR_LIST, VA_X86_GAP_BOUNDS_TABLE,
  VA_X86_GAP_BIT_STRING, VA_X86_GAP_TILE, VA_X86_GAP_LWP, VA_X86_GAP_HIDDEN_STATE,
  VA_X86_GAP_SHADOW_STACK, VA_X86_GAP_PADLOCK, VA_X86_GAP_HISTORICAL, VA_X86_GAP_REPEAT_F2,
- VA_X86_GAP_KNC, VA_X86_GAP_CACHE_LINE, VA_X86_GAP_MXCSR_CLASS, VA_X86_GAP_UNCLASSIFIED
+ VA_X86_GAP_KNC, VA_X86_GAP_CACHE_LINE, VA_X86_GAP_UNCLASSIFIED
 };
 typedef struct { uint8_t kind,detail; } va_x86_coverage;
 typedef struct {
@@ -771,11 +771,12 @@ int32_t va_arm_sme_fp_controls_query(const va_instruction *view,va_arm_fp_contro
    PSTATE.SM and availability. LEGAL covers scalar FP, single or pair SIMD&FP
    transfers, SMOV and UMOV from lane 0, and scalar FMULX, FRECPS, FRSQRTS,
    FRECPE, FRSQRTE and FRECPX. Other Advanced SIMD requires FEAT_SME_FA64.
-   The scalar SCVTF, UCVTF, FCVTZS and FCVTZU between integer and FP values of
-   one width also become legal with FEAT_SME2p2. VA_UNSUPPORTED means another
-   class or an unresolved form such as FJCVTZS (backends/arm/EFFECTS.md). */
+   The 36 single-width scalar Advanced SIMD integer/FP conversions (SCVTF,
+   UCVTF, FCVTZS, FCVTZU, FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU,
+   FCVTPS and FCVTPU) also become legal with FEAT_FPRCVT. VA_UNSUPPORTED means
+   another class (backends/arm/EFFECTS.md). */
 enum va_arm_streaming { VA_ARM_STREAMING_LEGAL=1, VA_ARM_STREAMING_REQUIRES_FA64=2,
- VA_ARM_STREAMING_REQUIRES_FA64_OR_SME2P2=3 };
+ VA_ARM_STREAMING_REQUIRES_FA64_OR_FPRCVT=3 };
 int32_t va_arm_streaming_query(const va_instruction *view,uint32_t *out);
 /* Fixed-width A64 SIMD saturation, including scalar forms. fpsr_may_set
    is VA_ARM_FPSR_QC or zero. Prior QC is preserved. Use available before
@@ -1753,8 +1754,7 @@ enum va_arm_effect_source {
 };
 enum va_arm_effect_gap {
  VA_ARM_GAP_EXCEPTION=1, VA_ARM_GAP_SYSTEM_OPERATION, VA_ARM_GAP_HINT,
- VA_ARM_GAP_SVE_FP_STATUS, VA_ARM_GAP_SME_FP_STATUS, VA_ARM_GAP_STREAMING_LEGALITY,
- VA_ARM_GAP_VENDOR
+ VA_ARM_GAP_VENDOR, VA_ARM_GAP_UNCLASSIFIED
 };
 typedef struct { uint8_t coverage[6],detail[6],complete,reserved[3]; } va_arm_effect_audit;
 int32_t va_arm_audit(const va_instruction *view,va_arm_effect_audit *out);
@@ -2125,7 +2125,7 @@ int32_t va_render(const va_instruction *instruction,const va_format_options *opt
    conditions byte selects a spelling of b, ae, e, ne, be, a, p, np, l, ge, le
    and g in that order: 0 is the name shown, 1 the second spelling (c, nb, z,
    nz, na, nbe, pe, po, nge, nl, ng, nle) and 2 the third (nae, nc). Reserved
-   fields are zero. A later ABI 6 library may append fields behind a larger
+   fields are zero. A later ABI 7 library may append fields behind a larger
    size and will accept this one. */
 #define VA_X86_FMT_UPPERCASE_PREFIXES (1ull<<0)
 #define VA_X86_FMT_UPPERCASE_MNEMONICS (1ull<<1)

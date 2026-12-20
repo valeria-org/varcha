@@ -123,14 +123,6 @@ fn wide(t: &str) -> u8 {
     }
 }
 
-/// Families whose MXCSR behaviour this query does not classify. Every
-/// previously unclassified family is now settled against its primary
-/// specification (ACE v1/v2, Intel 319433-024, Intel 327364-001, and AMD64
-/// APM Vol. 4 26568). See EFFECTS.md.
-pub(crate) fn unclassified(_name: &str) -> bool {
-    false
-}
-
 /// Families without MXCSR use on which LLVM 21 (no `mayRaiseFPException`,
 /// no MXCSR use) and XED (no MXCSR attribute, exception class E4 or E4NF)
 /// agree: the AVX10.2 BF16-to-integer conversions VCVT[T]BF162I[U]BS,
@@ -244,8 +236,7 @@ fn form_name(i: &Instruction<'_>) -> Option<&'static str> {
 }
 
 /// MXCSR uses of a recognized form, or `None` for a form that neither
-/// reads nor writes MXCSR. Forms listed as unclassified in EFFECTS.md also
-/// return `None`; `audit` reports them as unknown.
+/// reads nor writes MXCSR.
 pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
     if i.profile.target != Target::X86 {
         return None;
@@ -280,7 +271,7 @@ pub fn mxcsr(i: &Instruction<'_>) -> Option<Mxcsr> {
         });
     }
     // Vector maps only: the string CMPSD and MOVSD share names.
-    if op < 0x200 || unclassified(name) {
+    if op < 0x200 {
         return None;
     }
     let s = name.strip_prefix('v').unwrap_or(name);

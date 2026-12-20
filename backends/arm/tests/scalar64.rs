@@ -249,14 +249,22 @@ fn scope() {
     for (p, w) in [
         #[cfg(feature = "wip-arm32")]
         (A32, 0xeaff_fffeu32),
-        (A64, 0xd503_201fu32),
-        (A64, 0x3dc0_0020), // LDR Q0, [X1] uses the vector bank
+        (A64, 0xd503_201fu32), // NOP
+        (A64, 0xd503_20df),    // DGH
+        (A64, 0x3dc0_0020),    // LDR Q0, [X1] uses the vector bank
         (A64, 0x1e22_2820),
     ] {
         let b = w.to_le_bytes();
         let (i, _) = decode(p, &b, 0, State::default(), true).unwrap();
         assert_eq!(scalar64::info(&i), None);
     }
+    let chkfeat = 0xd503_251fu32.to_le_bytes();
+    let (i, _) = decode(A64, &chkfeat, 0, State::default(), true).unwrap();
+    let info = scalar64::info(&i).unwrap();
+    assert_eq!(
+        (info.w_read, info.x_read, info.w_written, info.x_written),
+        (0, 1 << 16, 0, 1 << 16)
+    );
     #[cfg(feature = "asm")]
     {
         let i = branch(A64, 0x2000, 0x2010, true).unwrap();

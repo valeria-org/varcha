@@ -127,6 +127,8 @@ mod usage;
 pub use usage::*;
 mod evex;
 mod far;
+mod features;
+pub use features::{ext, ext_1, ext_2, opt};
 mod fixed01;
 pub use fixed01::{
     CLZERO, FRED, Fixed01, INVLPGB, MCOMMIT, MONITOR, MONITORX, MSRLIST, OSS, PCONFIG, PKU, RDPRU,

@@ -420,8 +420,8 @@ pub unsafe extern "C" fn va_arm_sme_fp_controls_query(
 }
 
 /// Streaming SVE mode legality of a fixed-width SIMD&FP form: 1 legal,
-/// 2 requires FEAT_SME_FA64, 3 requires FEAT_SME_FA64 or FEAT_SME2p2.
-/// Unsupported for other and unresolved forms.
+/// 2 requires FEAT_SME_FA64, 3 requires FEAT_SME_FA64 or FEAT_FPRCVT.
+/// Unsupported for other instruction classes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_streaming_query(view: *const Instruction, out: *mut u32) -> i32 {
     unsafe {
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn va_arm_streaming_query(view: *const Instruction, out: *
             Some(match simd::streaming(i)? {
                 simd::Streaming::Legal => 1,
                 simd::Streaming::RequiresFa64 => 2,
-                simd::Streaming::RequiresFa64OrSme2p2 => 3,
+                simd::Streaming::RequiresFa64OrFprcvt => 3,
             })
         })
     }

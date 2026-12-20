@@ -162,25 +162,20 @@ pub enum Streaming {
     /// Includes FJCVTZS and the FEAT_LRCPC3 SIMD&FP ordered transfers
     /// (LDAPUR, STLUR, LDAP1 and STL1).
     RequiresFa64,
-    /// Retained for 0.1 API and C ABI v6 stability. Previously returned for
-    /// scalar Advanced SIMD SCVTF, UCVTF, FCVTZS and FCVTZU based on LLVM
-    /// 21's draft SME2p2 streaming predicate. Arm's published 2025-12 and
-    /// 2026-03 ASL gates all 36 single-width scalar Advanced SIMD
-    /// integer/FP conversions (including FCVTAS..FCVTPU) on FEAT_SME_FA64
-    /// or FEAT_FPRCVT, not FEAT_SME2p2, so [`streaming`] now returns `None`
-    /// for those 36 forms until 0.2 adds a FEAT_FPRCVT-gated variant.
-    RequiresFa64OrSme2p2,
+    /// Illegal in Streaming SVE mode unless FEAT_SME_FA64 or FEAT_FPRCVT is
+    /// implemented and enabled (`elements == 1 && IsFeatureImplemented(FEAT_FPRCVT)`).
+    /// Covers the 36 single-width scalar Advanced SIMD integer/FP conversions
+    /// (SCVTF, UCVTF, FCVTZS, FCVTZU, FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS,
+    /// FCVTNU, FCVTPS and FCVTPU) per Arm's 2025-12 and 2026-03 A64 ISA XML.
+    RequiresFa64OrFprcvt,
 }
 
 /// Classify an A64 scalar FP or fixed-width SIMD instruction for Streaming
 /// SVE mode from Arm's 2026-03 A64 ISA XML (`AArch64_CheckFPEnabled()` vs
-/// `AArch64_CheckFPAdvSIMDEnabled()`). SMOV and UMOV are legal from lane 0
-/// only. Returns `None` for other instructions and for the 36 single-width
-/// scalar Advanced SIMD integer/FP conversions (SCVTF, UCVTF, FCVTZS,
-/// FCVTZU, FCVTAS, FCVTAU, FCVTMS, FCVTMU, FCVTNS, FCVTNU, FCVTPS and
-/// FCVTPU), whose published ASL gates Streaming SVE execution on
-/// FEAT_SME_FA64 or FEAT_FPRCVT; [`Streaming`] cannot represent that gate
-/// within the frozen 0.1 enum.
+/// `AArch64_CheckFPAdvSIMDEnabled()`, plus the FEAT_FPRCVT gate on the 36
+/// single-width scalar Advanced SIMD integer/FP conversions). SMOV and UMOV
+/// are legal from lane 0 only. Returns `None` for instructions outside A64
+/// scalar FP and fixed-width SIMD.
 pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
     if i.profile.target != Target::Arm || i.profile.mode != 64 {
         return None;
@@ -222,10 +217,11 @@ pub fn streaming(i: &Instruction<'_>) -> Option<Streaming> {
                 return Some(Streaming::Legal);
             }
             // Arm 2025-12/2026-03 ASL gates all 36 single-width forms on
-            // `elements == 1 && IsFeatureImplemented(FEAT_FPRCVT)` rather than
-            // FEAT_SME2p2. Return None until 0.2 adds that Streaming variant.
+            // `elements == 1 && IsFeatureImplemented(FEAT_FPRCVT)`.
             "scvtf" | "ucvtf" | "fcvtzs" | "fcvtzu" | "fcvtas" | "fcvtau" | "fcvtms" | "fcvtmu"
-            | "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" => return None,
+            | "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" => {
+                return Some(Streaming::RequiresFa64OrFprcvt);
+            }
             _ => {}
         }
     }

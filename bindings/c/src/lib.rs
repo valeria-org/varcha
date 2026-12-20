@@ -493,7 +493,7 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> e::Result<&'a mut [u8]> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_version() -> u32 {
-    6
+    7
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_instruction_size() -> usize {

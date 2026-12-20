@@ -1023,7 +1023,7 @@ class ArmStreaming(IntEnum):
     """Legality of a fixed-width SIMD&FP form in Streaming SVE mode."""
     LEGAL = 1
     REQUIRES_FA64 = 2
-    REQUIRES_FA64_OR_SME2P2 = 3
+    REQUIRES_FA64_OR_FPRCVT = 3
 
 
 class ArmEffectCategory(IntEnum):
@@ -1067,10 +1067,8 @@ class ArmEffectGap(IntEnum):
     EXCEPTION = 1
     SYSTEM_OPERATION = 2
     HINT = 3
-    SVE_FP_STATUS = 4
-    SME_FP_STATUS = 5
-    STREAMING_LEGALITY = 6
-    VENDOR = 7
+    VENDOR = 4
+    UNCLASSIFIED = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -1157,8 +1155,7 @@ class X86EffectGap(IntEnum):
     REPEAT_F2 = 19
     KNC = 20
     CACHE_LINE = 21
-    MXCSR_CLASS = 22
-    UNCLASSIFIED = 23
+    UNCLASSIFIED = 22
 
 
 @dataclass(frozen=True, slots=True)

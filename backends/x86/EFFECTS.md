@@ -64,7 +64,7 @@ Counts are forms over all three modes. A form can have several unknown categorie
 | `smm` | 4 | registers, memory, flags, stack | RSM restores the SMRAM state save map. |
 | `msr-list` | 4 | memory | RDMSRLIST and WRMSRLIST tables of MSR addresses and values. |
 
-The `mxcsr-class`, F2-on-string (`repeat-f2`) and `unclassified` reasons are defined in the frozen 0.1 API / C ABI v6 `Gap` enum, and no form has them. The ledger test rejects `unclassified`.
+In Varcha 0.2.0 / ABI 7, `mxcsr-class` (`Gap::MxcsrClass`) and dead `mxcsr::unclassified` were removed. The F2-on-string (`repeat-f2`, returned at runtime for `F2`-prefixed non-comparing string operations) and `unclassified` reasons remain in the 22-variant `Gap` enum, and no ledger form has them. The ledger test rejects `unclassified`.
 
 ## Evidence limits of the unknowns
 

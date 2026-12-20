@@ -55,8 +55,7 @@ fn gap(g: Gap) -> u8 {
         Gap::RepeatF2 => 19,
         Gap::Knc => 20,
         Gap::CacheLine => 21,
-        Gap::MxcsrClass => 22,
-        Gap::Unclassified => 23,
+        Gap::Unclassified => 22,
     }
 }
 

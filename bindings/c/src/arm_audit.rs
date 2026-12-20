@@ -37,10 +37,8 @@ fn gap(g: Gap) -> u8 {
         Gap::Exception => 1,
         Gap::SystemOperation => 2,
         Gap::Hint => 3,
-        Gap::SveFpStatus => 4,
-        Gap::SmeFpStatus => 5,
-        Gap::StreamingLegality => 6,
-        Gap::Vendor => 7,
+        Gap::Vendor => 4,
+        Gap::Unclassified => 5,
     }
 }
 
