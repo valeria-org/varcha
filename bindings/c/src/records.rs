@@ -405,3 +405,25 @@ pub unsafe extern "C" fn va_arm_inst_expand(
         Ok(0)
     })
 }
+
+/// Pack the current fields of a general A64 record into an owned 32-byte
+/// record. Ordinary effects are rebuilt on expansion.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_inst_pack(view: *const Instruction, out: *mut ArmInst) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).import()?;
+        if i.profile.target != e::Target::Arm {
+            return Err(e::Error::Unsupported);
+        }
+        out.write(ArmInst {
+            bits: e::arm::Inst::from_instruction(&i)?.to_bits(),
+        });
+        Ok(0)
+    })
+}

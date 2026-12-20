@@ -4175,6 +4175,15 @@ class Instruction:
             raise VarchaError(Status(status))
         return X86Inst._copy(out)
 
+    def arm_pack(self) -> ArmInst:
+        """Pack the current A64 fields into a 32-byte record. Effects are rebuilt on expand."""
+        buffers = abi.Buffers()
+        out = abi.ArmInst()
+        status = abi.lib().va_arm_inst_pack(self._raw(buffers), out)
+        if status:
+            raise VarchaError(Status(status))
+        return ArmInst._copy(out)
+
     def arm_hint(self) -> ArmHint | None:
         """The HINT selector and spelling of an A64 hint instruction, or None."""
         out = abi.ArmHint()

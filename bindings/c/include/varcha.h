@@ -1944,6 +1944,8 @@ int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_
 /* Pack the edited fields of a general record, keeping its IP and byte length.
    Effects are not retained. VA_OPERAND means no exact packed form exists. */
 int32_t va_x86_inst_pack(const va_instruction *instruction,va_x86_inst *out);
+/* Pack the current fields of a general A64 record into an owned 32-byte record. */
+int32_t va_arm_inst_pack(const va_instruction *instruction,va_arm_inst *out);
 /* Decoded x86 modifier bits in va_instruction.modifiers and va_x86_header.
    They differ from the va_x86_select_flags request bits. SEGMENT holds the
    segment or hint prefix byte. The EVEX mask register, zeroing, broadcast

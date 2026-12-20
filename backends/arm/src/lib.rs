@@ -43,6 +43,7 @@ pub mod ext;
 pub mod fpatomic;
 pub mod integer;
 pub mod load;
+pub mod opt;
 #[cfg(feature = "wip-arm32")]
 #[rustfmt::skip]
 pub mod loops;
@@ -487,34 +488,7 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || match p.mode {
             64 => {
                 p.extensions_1 != 0
-                    || p.options
-                        & !(VECTOR_EXT
-                            | MIXED_EXT
-                            | FPRCVT
-                            | NO_FP
-                            | NO_ASIMD
-                            | FP16
-                            | JSCVT
-                            | FRINTTS
-                            | CRC32
-                            | LSE
-                            | LOR
-                            | LRCPC
-                            | LRCPC2
-                            | LSE128
-                            | MTE
-                            | MTE2
-                            | CPA
-                            | CMPBR
-                            | PAUTH
-                            | PAUTH_LR
-                            | HBC
-                            | CSSC
-                            | FLAGM
-                            | FLAGM2
-                            | APPLE_M1_SYS
-                            | APPLE_AMX)
-                        != 0
+                    || p.options & !opt::MASK != 0
                     || p.options & NO_FP != 0 && p.options & (FP16 | JSCVT | FRINTTS | FPRCVT) != 0
                     || p.options & NO_FP != 0 && p.extensions & ext::LSFE != 0
                     || p.extensions & ext::HALF_SIMD != 0 && p.options & (NO_FP | NO_ASIMD) != 0
@@ -780,6 +754,19 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         return Err(Error::Profile);
     }
     varcha_core::emit(out, &b[..len])
+}
+
+/// Encode an owned A64 record at `ip` under `profile`, without asking the
+/// caller to expand it first. Checks the profile, address and PC-relative
+/// reach just like [`encode`].
+#[cfg(feature = "encode")]
+pub fn encode_inst(inst: &Inst, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+    validate(profile, ip)?;
+    if profile.mode != 64 {
+        return Err(Error::Profile);
+    }
+    let bytes = inst.word().to_le_bytes();
+    encode(&inst.to_instruction(profile, &bytes), ip, out)
 }
 
 /// Encode a complete A64 MOPS group. Reject missing, extra or reordered slots.

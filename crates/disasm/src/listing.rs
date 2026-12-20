@@ -42,6 +42,37 @@ impl fmt::Display for InstructionText<'_> {
     }
 }
 
+/// A display adapter for a packed [`x86::Inst`] without expanding it.
+/// Pass the encoded source bytes, or an empty slice for an edited record.
+#[cfg(feature = "x86")]
+pub struct X86InstText<'a>(pub &'a x86::Inst, pub &'a [u8], pub Syntax);
+#[cfg(feature = "x86")]
+impl fmt::Display for X86InstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        x86::format_inst(self.0, self.1, self.2, out)
+    }
+}
+
+/// A display adapter for an owned [`arm::Inst`] without expanding it.
+#[cfg(feature = "arm")]
+pub struct ArmInstText<'a>(pub &'a arm::Inst, pub Profile);
+#[cfg(feature = "arm")]
+impl fmt::Display for ArmInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        arm::format_inst(self.0, self.1, out)
+    }
+}
+
+/// A display adapter for a [`NativeRecord`] without expanding it.
+#[cfg(any(feature = "x86", feature = "arm"))]
+pub struct NativeRecordText<'a>(pub &'a NativeRecord, pub Profile, pub &'a [u8], pub Syntax);
+#[cfg(any(feature = "x86", feature = "arm"))]
+impl fmt::Display for NativeRecordText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.format(self.1, self.2, self.3, out)
+    }
+}
+
 /// The lexical class of a [`Token`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {

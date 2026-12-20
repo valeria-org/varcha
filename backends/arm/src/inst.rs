@@ -213,6 +213,60 @@ impl Inst {
         })
     }
 
+    /// Pack an expanded A64 instruction into an owned 32-byte record.
+    /// Ordinary effects are not stored; they are rebuilt by
+    /// [`to_instruction`](Self::to_instruction). Uses `i.bytes` directly when
+    /// they already decode to the exact same instruction; otherwise re-encodes
+    /// with the `encode` feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] for non-Arm targets or when an edited
+    /// instruction needs the `encode` feature, [`Error::Profile`] for
+    /// non-A64 modes or invalid profiles, [`Error::Alignment`] for unaligned
+    /// addresses, and [`Error::Operand`] when the encoded word does not
+    /// reproduce the instruction.
+    pub fn from_instruction(i: &Instruction<'_>) -> Result<Self> {
+        if i.profile.target != Target::Arm {
+            return Err(Error::Unsupported);
+        }
+        validate(i.profile, i.ip)?;
+        if i.profile.mode != 64 {
+            return Err(Error::Profile);
+        }
+        let decoder = CompactDecoder::new(i.profile)?;
+        if i.bytes.len() == 4
+            && let Ok((view, _)) = decoder.read(i.bytes, i.ip, State::default(), true)
+            && view.code() == i.code
+            && view.modifiers() == i.modifiers
+            && (i.mnemonic.is_empty() || view.mnemonic() == i.mnemonic)
+            && view.operands() == i.operands
+        {
+            let mut out = Self::from_view(&view);
+            out.available = i.available;
+            return Ok(out);
+        }
+        #[cfg(feature = "encode")]
+        {
+            let bytes = a64::encode(i, i.ip)?.to_le_bytes();
+            let (view, _) = decoder.read(&bytes, i.ip, State::default(), true)?;
+            if view.code() != i.code
+                || view.modifiers() != i.modifiers
+                || (!i.mnemonic.is_empty() && view.mnemonic() != i.mnemonic)
+                || view.operands() != i.operands
+            {
+                return Err(Error::Operand);
+            }
+            let mut out = Self::from_view(&view);
+            out.available = i.available;
+            Ok(out)
+        }
+        #[cfg(not(feature = "encode"))]
+        {
+            Err(Error::Unsupported)
+        }
+    }
+
     /// Set the address. PC-relative operands keep their absolute targets,
     /// so their encoded offsets change when re-encoded.
     #[inline]
@@ -311,5 +365,60 @@ mod tests {
     fn size_and_full_profile() {
         assert_eq!(core::mem::size_of::<Inst>(), 32);
         assert!(check_profile(FULL).is_ok());
+    }
+
+    #[test]
+    fn from_instruction_and_encode_inst() {
+        // Decoded instruction packs without re-encoding.
+        let add = 0x9100_0420u32.to_le_bytes();
+        let (decoded, _) = decode(A64, &add, 0x1000, State::default(), true).unwrap();
+        let packed = Inst::from_instruction(&decoded).unwrap();
+        assert_eq!(packed.word(), 0x9100_0420);
+        assert_eq!(packed.ip(), 0x1000);
+        assert_eq!(packed.mnemonic(), "add");
+        assert!(packed.is_available());
+
+        // Unavailable form (UNALLOCATED_PSTATE) preserves availability.
+        let hole = 0xd501_449fu32.to_le_bytes();
+        let (bad, _) = decode(A64, &hole, 0x2000, State::default(), true).unwrap();
+        assert!(!bad.available);
+        let bad_packed = Inst::from_instruction(&bad).unwrap();
+        assert_eq!(bad_packed.code(), system::UNALLOCATED_PSTATE);
+        assert!(!bad_packed.is_available());
+
+        // Wrong target rejected.
+        let mut wrong = decoded;
+        wrong.profile = Profile::new(Target::X86, 64);
+        assert_eq!(Inst::from_instruction(&wrong), Err(Error::Unsupported));
+
+        // Tampered operand without matching bytes fails under non-encode builds
+        // or re-encodes when `encode` is enabled.
+        #[cfg(feature = "encode")]
+        {
+            let mut edited = decoded;
+            edited.operands[2] = Operand::Imm(2);
+            let repacked = Inst::from_instruction(&edited).unwrap();
+            assert_eq!(repacked.word(), 0x9100_0820);
+            let mut out = [0u8; 4];
+            assert_eq!(encode_inst(&repacked, A64, 0x3000, &mut out), Ok(4));
+            assert_eq!(out, 0x9100_0820u32.to_le_bytes());
+
+            // PC-relative branch relocates cleanly via encode_inst.
+            let b_bytes = 0x1400_0004u32.to_le_bytes(); // b 0x1010 from 0x1000
+            let (b_inst, _) = decode(A64, &b_bytes, 0x1000, State::default(), true).unwrap();
+            let b_packed = Inst::from_instruction(&b_inst).unwrap();
+            assert_eq!(encode_inst(&b_packed, A64, 0x1008, &mut out), Ok(4));
+            assert_eq!(out, 0x1400_0002u32.to_le_bytes()); // b 0x1010 from 0x1008
+            // Out-of-range PC-relative move fails.
+            assert_eq!(
+                encode_inst(&b_packed, A64, 0x2000_0000, &mut out),
+                Err(Error::Range)
+            );
+            // Wrong profile mode rejected.
+            assert_eq!(
+                encode_inst(&b_packed, Profile::new(Target::X86, 64), 0x1000, &mut out),
+                Err(Error::Profile)
+            );
+        }
     }
 }

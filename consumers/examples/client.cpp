@@ -96,6 +96,16 @@ static bool check_packed_records() {
         return false;
     va_instruction full2{};
     std::string listing;
+    arm_inst repacked{};
+    instruction expanded{};
+    decoder a64_one(a,{0x20,0x04,0x00,0x91},0x4000);
+    if (arm::expand(a,arows[0],full2) || a64_one.next(expanded)) return false;
+    if (arm::pack(expanded,repacked) || arm::header(repacked,ah) || ah.word!=0x91000420u) return false;
+    expanded.edit().operands[2].value=2;
+    if (arm::pack(expanded,repacked) || arm::header(repacked,ah) || ah.word!=0x91000820u) return false;
+    decoder x_one(x,{0x90});
+    instruction xinst{};
+    if (x_one.next(xinst) || arm::pack(xinst,repacked)!=VA_UNSUPPORTED) return false;
     return !arm::expand(a,arows[0],full2) && std::string_view(full2.mnemonic)=="add" &&
            !arm::format(a,arows[0],listing) && listing=="add x0, x1, #1";
 }

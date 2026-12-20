@@ -159,6 +159,22 @@ class ArmEffectsTests(unittest.TestCase):
                        struct.pack("<I", 0x00201140))
         self.assertEqual(amx.arm_audit().fp_status.gap, v.ArmEffectGap.VENDOR)
 
+    def test_arm_pack(self):
+        inst = self.decode(0x91000420)  # add x0, x1, #1
+        packed = inst.arm_pack()
+        self.assertEqual((packed.word, packed.code, packed.available), (0x91000420, inst.code, True))
+        self.assertEqual(packed.format(self.p), "add x0, x1, #1")
+        ops = list(inst.operands)
+        ops[2] = v.Operand.imm(2)
+        edited = replace(inst, operands=tuple(ops))
+        repacked = edited.arm_pack()
+        self.assertEqual(repacked.word, 0x91000820)
+        self.assertEqual(repacked.format(self.p), "add x0, x1, #2")
+        nop = v.decode(v.Profile.default(v.Target.X86), b"\x90")
+        with self.assertRaises(v.VarchaError) as caught:
+            nop.arm_pack()
+        self.assertEqual(caught.exception.status, v.Status.UNSUPPORTED)
+
     def test_unallocated_pstate(self):
         i = self.decode(0xD501449F)
         self.assertEqual((i.code, i.available, i.flow), (v.ARM_UNALLOCATED_PSTATE, False, v.Flow.TRAP))

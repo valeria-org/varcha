@@ -794,7 +794,7 @@ REQUIRED_SYMBOLS = (
     "va_arm_scalar64_query",
     "va_arm_select_with", "va_arm_audit", "va_arm_sve_fp_controls_query",
     "va_arm_sme_fp_controls_query", "va_arm_streaming_query",
-    "va_x86_inst_pack", "va_x86_shorten", "va_x86_promote", "va_x86_set_relative_ip_width",
+    "va_x86_inst_pack", "va_arm_inst_pack", "va_x86_shorten", "va_x86_promote", "va_x86_set_relative_ip_width",
     "va_arm_crypto_at", "va_arm_crypto_from_code", "va_arm_integer_from_code",
     "va_arm_branch64_from_code", "va_arm_branch64_example", "va_arm_condition",
     "va_map_offset", "va_stream_map_offset",
@@ -1099,6 +1099,7 @@ def lib() -> C.CDLL:
     dll.va_arm_streaming_query.argtypes = [P(Instruction), P(U32)]
     dll.va_arm_streaming_query.restype = I32
     dll.va_x86_inst_pack.argtypes = [P(Instruction), P(X86Inst)]
+    dll.va_arm_inst_pack.argtypes = [P(Instruction), P(ArmInst)]
     for fn in (dll.va_x86_shorten, dll.va_x86_promote):
         fn.argtypes = [P(Instruction), P(Instruction)]
     dll.va_x86_set_relative_ip_width.argtypes = [P(Instruction), U8, P(Instruction)]
@@ -1118,7 +1119,7 @@ def lib() -> C.CDLL:
     for fn in (dll.va_arm_hint_at, dll.va_arm_hint_query, dll.va_arm_amx_query,
                dll.va_arm_amx_make):
         fn.restype = I32
-    for fn in (dll.va_x86_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
+    for fn in (dll.va_x86_inst_pack, dll.va_arm_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
                dll.va_x86_set_relative_ip_width, dll.va_arm_crypto_at, dll.va_arm_crypto_from_code,
                dll.va_arm_integer_from_code, dll.va_arm_branch64_from_code,
                dll.va_arm_branch64_example, dll.va_arm_condition, dll.va_map_offset,

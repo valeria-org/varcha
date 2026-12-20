@@ -169,6 +169,8 @@ pub use native::{NativeDecoder, NativeView};
 mod records;
 #[cfg(any(feature = "x86", feature = "arm"))]
 pub use records::NativeRecord;
+#[cfg(feature = "arm")]
+pub use records::arm_effects;
 #[cfg(feature = "x86")]
 pub use records::x86_effects;
 pub use records::{RecordReader, visit_records};

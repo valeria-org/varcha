@@ -1,5 +1,7 @@
 //! A64 extension bits in `Profile::extensions`. Keep these separate from
 //! the feature flags in `Profile::options`.
+/// The `Profile::extensions` bits of [`crate::DEFAULT`]: none.
+pub const DEFAULT: u64 = 0;
 /// FEAT_WFxT: WFET and WFIT, wait with timeout.
 pub const WFXT: u64 = 1;
 /// FEAT_SB: the SB speculation barrier.
