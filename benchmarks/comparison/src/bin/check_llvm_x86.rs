@@ -336,6 +336,12 @@ fn same_mnemonic(llvm: &str, varcha: &str) -> bool {
             "popfd" | "popfq" => "popf",
             "pushfd" | "pushfq" => "pushf",
             "xstorerng" => "xstore",
+            // LLVM 23.1.5 spells VBITREV as vbitrevb and the W=1 PCMPESTR*64 forms with a q suffix.
+            "vbitrevb" => "vbitrev",
+            "pcmpestriq" => "pcmpestri64",
+            "pcmpestrmq" => "pcmpestrm64",
+            "vpcmpestriq" => "vpcmpestri64",
+            "vpcmpestrmq" => "vpcmpestrm64",
             other => other,
         };
         s.to_string()
@@ -344,7 +350,13 @@ fn same_mnemonic(llvm: &str, varcha: &str) -> bool {
 }
 
 /// Reviewed decoder outcomes for records Varcha does not decode as LLVM does.
-fn decode_category(record: &str, bytes: &[u8], e: varcha::Error) -> Option<&'static str> {
+fn decode_category(
+    record: &str,
+    bytes: &[u8],
+    e: varcha::Error,
+    llvm23: bool,
+    xed_empty: bool,
+) -> Option<&'static str> {
     use varcha::Error::*;
     // Standalone prefixes are records in LLVM, not instructions.
     if record.ends_with("_PREFIX")
@@ -352,14 +364,30 @@ fn decode_category(record: &str, bytes: &[u8], e: varcha::Error) -> Option<&'sta
     {
         return (e == Truncated).then_some("llvm-prefix-record");
     }
+    // LLVM 23.1.5 instantiates VBMACOR16X16X16/VBMACXOR16X16X16 with VNNI_rmb,
+    // erroneously allowing EVEX.b broadcast and k/z write-masking. ACE v2 /
+    // AVX10.3 §§6.1.1–6.1.2 (class E4NF) and XED 65b44abb forbid both.
+    if llvm23
+        && xed_empty
+        && e == Invalid
+        && (record.starts_with("VBMACORZ") || record.starts_with("VBMACXORZ"))
+        && (record.contains("rmb") || record.ends_with('k') || record.ends_with("kz"))
+    {
+        return Some("llvm-vbmac-mask-broadcast");
+    }
     let _ = bytes;
     None
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let path = args.get(1).expect("pass inventory.tsv");
+    let path = args
+        .iter()
+        .skip(1)
+        .find(|a| !a.starts_with("--"))
+        .expect("pass inventory.tsv");
     let details = args.iter().any(|a| a == "--details");
+    let llvm23 = args.iter().any(|a| a == "--llvm23");
     let text = std::fs::read_to_string(path).expect("read inventory");
     let mut lines = text.lines();
     let header: Vec<_> = lines.next().unwrap().split('\t').collect();
@@ -436,7 +464,9 @@ fn main() {
                 continue;
             }
             Err(e) => {
-                if let Some(id) = decode_category(f[c_record], &bytes, e) {
+                if let Some(id) =
+                    decode_category(f[c_record], &bytes, e, llvm23, f[c_xed_form].is_empty())
+                {
                     g.reviewed += 1;
                     if !tally.0.contains_key(id) {
                         examples.push(format!(
@@ -631,8 +661,20 @@ fn main() {
         println!("not built: {k} {n}");
     }
     println!("compared after normalization: {kinds}");
+    let mut extra_bad = 0;
+    if llvm23 {
+        let vbmac = tally.0.remove("llvm-vbmac-mask-broadcast");
+        if vbmac != Some([28, 28, 28]) {
+            println!("llvm-vbmac-mask-broadcast: expected [28, 28, 28], found {vbmac:?}");
+            extra_bad += 1;
+        } else {
+            println!(
+                "  llvm-vbmac-mask-broadcast [28, 28, 28] (LLVM 23.1.5 VNNI_rmb bug; ACE v2 and XED reject)"
+            );
+        }
+    }
     let rows = ledger::read(&ledger::default_path());
-    let bad = tally.check(&rows, "llvm-mc");
+    let bad = tally.check(&rows, "llvm-mc") + extra_bad;
     for (id, counts) in &tally.0 {
         println!("  {id} {counts:?}");
     }
