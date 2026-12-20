@@ -2,26 +2,42 @@
 //! reading order. Never reinterpret an F0 identity under a different profile.
 use super::*;
 
+/// Expected operand role for exact mnemonic construction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Argument {
+    /// No operand.
     None,
+    /// Signed integer constant (`Operand::Signed`).
     Signed,
+    /// IEEE-754 floating-point bit pattern (`Operand::Imm`).
     FloatBits,
+    /// Argument or local variable slot (`Operand::Index`).
     Variable,
+    /// Absolute branch target (`Operand::Target`).
     Target,
+    /// Zero or more absolute `switch` arm targets (`Operand::Target`).
     Switch,
+    /// Tagged ECMA-335 metadata token (`Operand::Index`).
     Token,
+    /// `unaligned.` alignment value (`Operand::Imm`: 1, 2, or 4).
     Alignment,
+    /// `no.` check-omission mask (`Operand::Imm`: 1..=7).
     Checks,
+    /// One-byte Mono conversion identifier (`Operand::Imm`).
     Conversion,
+    /// Four-byte opaque Mono runtime index (`Operand::Index`).
     RuntimeIndex,
 }
 
+/// Profile-specific descriptor for one assigned opcode identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Operator {
+    /// Opcode bytes in reading order (e.g., `0xfe01` for `ceq`).
     pub code: u32,
+    /// Exact mnemonic spelling in the queried profile.
     pub mnemonic: &'static str,
+    /// Required operand shape for exact construction.
     pub argument: Argument,
     /// Fixed bytes after the opcode. For switch this is just the count.
     pub width: u8,
@@ -29,6 +45,7 @@ pub struct Operator {
     pub token: Option<TokenKind>,
     /// A prefix can be emitted alone only in RAW_PREFIXES mode.
     pub prefix: bool,
+    /// Whether this operator can be decoded or constructed standalone in this profile.
     pub standalone: bool,
 }
 
@@ -73,6 +90,7 @@ pub fn operators(p: Profile) -> Result<impl Iterator<Item = Operator> + Clone> {
     Ok(slots().filter_map(move |code| describe(p, code)))
 }
 
+/// Look up a single assigned operator descriptor by opcode ID `code` in `p`.
 pub fn operator(p: Profile, code: u32) -> Result<Operator> {
     check(p)?;
     describe(p, code).ok_or(Error::Unsupported)

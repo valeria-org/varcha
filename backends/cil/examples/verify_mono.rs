@@ -10,7 +10,7 @@ use std::{
 use varcha_cil::*;
 use varcha_core::{Error, Flow, Operand, Profile, State};
 
-fn pinned(path: &Path, id: &str) -> String {
+fn pinned(path: &Path, ids: &[&str]) -> String {
     let source = fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
         .replace("\r\n", "\n");
@@ -28,10 +28,11 @@ fn pinned(path: &Path, id: &str) -> String {
         .unwrap();
     let result = child.wait_with_output().unwrap();
     assert!(result.status.success());
-    assert_eq!(
-        String::from_utf8(result.stdout).unwrap().trim(),
-        id,
-        "{}",
+    let actual = String::from_utf8(result.stdout).unwrap();
+    let actual = actual.trim();
+    assert!(
+        ids.contains(&actual),
+        "{}: got {actual}, expected one of {ids:?}",
         path.display()
     );
     source
@@ -185,45 +186,72 @@ fn verify(p: Profile, text: &str, expected: usize, names: &mut BTreeSet<String>)
 fn main() {
     let dir = env::args_os().nth(1).expect("path to fNET/research");
     let mut names = BTreeSet::new();
-    for (p, file, blob, assigned) in [
+    for (p, candidates, assigned) in [
         (
             MONO_JUL_2002,
-            "mono-july2002-opcode.def",
-            "de1d7893ef12fb12e359c52f532c6e046fbe78c0",
+            &[(
+                "mono-july2002-opcode.def",
+                &["de1d7893ef12fb12e359c52f532c6e046fbe78c0"][..],
+            )][..],
             7,
         ),
         (
             MONO_MAR_2004,
-            "mono-march2004-opcode.def",
-            "8ff91f89bb7fa56e9caa51ebb3840e665acb47ad",
+            &[(
+                "mono-march2004-opcode.def",
+                &["8ff91f89bb7fa56e9caa51ebb3840e665acb47ad"][..],
+            )][..],
             12,
         ),
         (
             MONO_MAY_2004,
-            "mono-may2004-opcode.def",
-            "0c933fa75ccf23ad62b766aaa0d31299fbf55d3f",
+            &[(
+                "mono-may2004-opcode.def",
+                &["0c933fa75ccf23ad62b766aaa0d31299fbf55d3f"][..],
+            )][..],
             15,
         ),
         (
             MONO_JUN_2018,
-            "mono-opcode-history-audit.tsv",
-            "6b76a425625a981de375b49146f8663f893b13f9",
+            &[
+                (
+                    "mono-opcode-history-audit.tsv",
+                    &["6b76a425625a981de375b49146f8663f893b13f9"][..],
+                ),
+                (
+                    "mono-june2018-opcode.def",
+                    &["ecf7e26c4090198c4176a3d4dd277ccb42a0ab57"][..],
+                ),
+            ][..],
             31,
         ),
         (
             MONO_SEP_2018,
-            "mono-legacy-getter-opcode.def",
-            "ff5973b4d93925255390ed7a5c755f06ef22bc76",
+            &[(
+                "mono-legacy-getter-opcode.def",
+                // Exact upstream blob at mono/mono 2cee7211 is 99e7be81...;
+                // ff5973b4... differs solely by one extra trailing newline.
+                &[
+                    "99e7be8195aeb5ff1878522120069c9a652919ed",
+                    "ff5973b4d93925255390ed7a5c755f06ef22bc76",
+                ][..],
+            )][..],
             30,
         ),
         (
             MONO_RUNTIME,
-            "mono-opcode.def",
-            "049c0500b66bd198161b03eeb07273ede99b6cd2",
+            &[(
+                "mono-opcode.def",
+                &["049c0500b66bd198161b03eeb07273ede99b6cd2"][..],
+            )][..],
             35,
         ),
     ] {
-        let source = pinned(&Path::new(&dir).join(file), blob);
+        let (file, blobs) = candidates
+            .iter()
+            .find(|(file, _)| Path::new(&dir).join(file).exists())
+            .unwrap_or(&candidates[0]);
+        let source = pinned(&Path::new(&dir).join(file), blobs);
         verify(p, &source, assigned, &mut names);
     }
     assert_eq!(names.len(), 43);

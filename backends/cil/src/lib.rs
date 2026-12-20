@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! ECMA-335 instructions and method bodies. Metadata-aware checks are opt-in.
 use varcha_core::*;
 #[cfg(feature = "asm")]
@@ -14,11 +15,28 @@ mod signature;
 pub use metadata::effects_with;
 pub use metadata::{Token, TokenKind, TokenSite, token_sites, tokens};
 pub use signature::Signature;
+/// Default ECMA-335 profile (mode `335`, grouped prefixes, strict rules).
 pub const DEFAULT: Profile = Profile::new(Target::Cil, 335);
+/// Emit and decode ECMA-335 prefix opcodes as standalone records instead of
+/// grouping them onto the following opcode.
 pub const RAW_PREFIXES: u64 = 1;
 /// .NET's ECMA-335 augmentation for static virtual interface calls. The
 /// caller resolves metadata to establish method and implementor legality.
 pub const STATIC_VIRTUAL: u64 = 2;
+
+/// CIL option bits in [`varcha_core::Profile::options`].
+///
+/// Mirrors `varcha_x86::opt` and `varcha_arm::opt` so callers can discover
+/// accepted option bits without mixing constants across targets.
+pub mod opt {
+    pub use crate::{RAW_PREFIXES, STATIC_VIRTUAL};
+
+    /// The `Profile::options` bits of [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+
+    /// Every accepted CIL bit of `Profile::options`.
+    pub const MASK: u64 = RAW_PREFIXES | STATIC_VIRTUAL;
+}
 /// Mono private F0 opcodes as of dotnet/runtime v9.0.0.
 pub const MONO: Profile = Profile::new(Target::Cil, 900);
 /// Older Mono uses the same identities through mono_get_sp.
@@ -321,7 +339,7 @@ fn check(p: Profile) -> Result<()> {
             p.mode,
             335 | 612 | 900 | 1000 | 200207 | 200403 | 200405 | 201806 | 201809
         )
-        && p.options & !(RAW_PREFIXES | STATIC_VIRTUAL) == 0
+        && p.options & !opt::MASK == 0
     {
         Ok(())
     } else {
@@ -433,6 +451,7 @@ fn check_prefixes(profile: Profile, mut b: &[u8], code: u32) -> Result<()> {
     Ok(())
 }
 
+/// Construct a standard ECMA-335 instruction under [`DEFAULT`].
 pub fn instruction(code: u32, operand: Operand<'_>) -> Result<Instruction<'_>> {
     construct(DEFAULT, code, operand)
 }
@@ -440,6 +459,7 @@ pub fn instruction(code: u32, operand: Operand<'_>) -> Result<Instruction<'_>> {
 fn read_mask(i: &Instruction<'_>) -> u8 {
     (1 << i.operands().len()) - 1
 }
+/// Construct an instruction record for `code` and `operand` in `p`.
 pub fn construct(p: Profile, code: u32, operand: Operand<'_>) -> Result<Instruction<'_>> {
     check(p)?;
     dialect(p, code)?;
@@ -547,6 +567,11 @@ pub fn construct(p: Profile, code: u32, operand: Operand<'_>) -> Result<Instruct
     }
     Ok(i)
 }
+/// Decode one CIL instruction from `b` at instruction address `ip`.
+///
+/// When `f` is false, incomplete inputs return [`Error::NeedMore`]; when true,
+/// they return [`Error::Truncated`]. By default valid prefixes are grouped onto
+/// the following opcode unless [`RAW_PREFIXES`] is set.
 pub fn decode(
     p: Profile,
     b: &[u8],
@@ -613,6 +638,7 @@ pub fn decode(
     }
     Ok((i, s))
 }
+/// Resolve every `switch` arm to its absolute target address relative to the table end.
 pub fn switch_targets<'a>(i: &Instruction<'a>) -> Result<impl ExactSizeIterator<Item = u64> + 'a> {
     check(i.profile)?;
     let Operand::Bytes(b) = i.operands[0] else {
@@ -631,6 +657,7 @@ pub fn switch_targets<'a>(i: &Instruction<'a>) -> Result<impl ExactSizeIterator<
         .iter()
         .map(move |d| base.wrapping_add_signed(i32::from_le_bytes(*d) as i64)))
 }
+/// Widen a short branch or `leave.s` to its four-byte displacement form.
 #[cfg(feature = "encode")]
 pub fn promote(i: &mut Instruction<'_>) -> bool {
     i.code = match i.code {
@@ -641,10 +668,12 @@ pub fn promote(i: &mut Instruction<'_>) -> bool {
     i.mnemonic = name(i.code).unwrap_or("");
     true
 }
+/// Encode `i` at address `ip` into `out`, returning the number of bytes written.
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     encode_mapped(i, ip, out, Ok)
 }
+/// Encode `i` at address `ip`, remapping direct and `switch` targets via `resolve`.
 #[cfg(feature = "encode")]
 pub fn encode_mapped(
     i: &Instruction<'_>,
@@ -744,6 +773,7 @@ pub fn encode_mapped(
     }
     Ok(len)
 }
+/// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -753,6 +783,7 @@ pub fn format(
     render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
 }
 
+/// Render `i` into a structured [`varcha_core::printing::Printer`].
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,
@@ -860,5 +891,21 @@ fn argument<'s>(
             out.write_char(')')
         }
         _ => Err(core::fmt::Error),
+    }
+}
+
+#[cfg(test)]
+mod opt_tests {
+    use super::*;
+
+    #[test]
+    fn opt_module_matches_profile_check() {
+        assert_eq!(opt::DEFAULT, DEFAULT.options);
+        assert_eq!(opt::RAW_PREFIXES, RAW_PREFIXES);
+        assert_eq!(opt::STATIC_VIRTUAL, STATIC_VIRTUAL);
+        assert_eq!(opt::MASK, RAW_PREFIXES | STATIC_VIRTUAL);
+        assert!(check(DEFAULT.with_options(opt::DEFAULT)).is_ok());
+        assert!(check(DEFAULT.with_options(opt::MASK)).is_ok());
+        assert_eq!(check(DEFAULT.with_options(1 << 2)), Err(Error::Profile));
     }
 }

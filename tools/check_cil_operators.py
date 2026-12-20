@@ -195,7 +195,7 @@ def main():
     assert standard == {c: row for c, row in newer.items() if c >> 8 != 0xf0}
     inventory = emit()
     assert set(inventory) == set(standard)
-    listings.update((mode, (config.research / name, digest))
+    listings.update((mode, mono.resolve(config.research, name, digest))
                     for _, mode, _, name, digest in mono.SNAPSHOTS)
     private = {mode: mono.table(*row) for mode, row in listings.items()}
     names = {op[0] for table in private.values() for op in table.values()}
