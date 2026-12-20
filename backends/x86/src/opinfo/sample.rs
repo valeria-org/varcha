@@ -196,6 +196,7 @@ fn attempt(p: Profile, code: u32, mods: u64, ops: &[Operand<'_>]) -> Option<Inst
 /// modifiers are the form's own. A writemask, a repeat prefix or 67h is
 /// added only if the form needs it, and `wide` tries 67h first. Returns
 /// None if no candidate passes the checked constructor and the encoder.
+#[inline(never)]
 pub(super) fn build(
     p: Profile,
     f: Form,

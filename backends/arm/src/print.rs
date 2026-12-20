@@ -272,30 +272,37 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
 /// The text of a view, from its layout without the expansion's effects
 /// where the layout allows.
 fn listing(v: &CompactInstruction<'_>, o: &mut out::Text<'_>) -> Fmt {
-    use a64::base::{Head, Kind};
+    use a64::base::Kind;
     let w = v.a64_word();
     match v.kind() {
         Kind::Scalable => sve::listing(w, o),
         Kind::Matrix => sme::listing(w, o),
-        Kind::Extended => {
-            // The expansion's record, built here rather than returned.
-            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
-            a64::extended(&mut i, w).map_err(|_| core::fmt::Error)?;
-            body(&i, o)
-        }
-        kind => {
-            let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
-            Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
-                .fill(&mut i, w)
-                .map_err(|_| core::fmt::Error)?;
-            if matches!(kind, Kind::Simd | Kind::FpScalar)
-                && let Some(r) = layout::vector(&i, o)
-            {
-                return r;
-            }
-            body(&i, o)
-        }
+        _ => listing_expanded(v, o),
     }
+}
+
+/// Expanded fallback for views outside the SVE/SME direct printers.
+/// Kept out of line with one `Instruction` slot so both `Extended` and general
+/// forms share a single frame outside `format_inst`'s fast path.
+#[inline(never)]
+fn listing_expanded(v: &CompactInstruction<'_>, o: &mut out::Text<'_>) -> Fmt {
+    use a64::base::{Head, Kind};
+    let w = v.a64_word();
+    let kind = v.kind();
+    let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+    if matches!(kind, Kind::Extended) {
+        a64::extended(&mut i, w).map_err(|_| core::fmt::Error)?;
+        return body(&i, o);
+    }
+    Head::of(kind, v.code(), v.modifiers(), v.flow(), v.is_available())
+        .fill(&mut i, w)
+        .map_err(|_| core::fmt::Error)?;
+    if matches!(kind, Kind::Simd | Kind::FpScalar)
+        && let Some(r) = layout::vector(&i, o)
+    {
+        return r;
+    }
+    body(&i, o)
 }
 
 /// Render through a printer with the shared options. Spans, operand slots

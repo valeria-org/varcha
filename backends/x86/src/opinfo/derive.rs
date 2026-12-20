@@ -118,16 +118,18 @@ fn escapes(bytes: &[u8]) -> Option<OpcodeMap> {
 // Decode a variant. Only a complete, recognized decode counts. A Knights
 // Corner field the reader marks as reserved, such as VEX.L=1 on the mask
 // and scalar VEX forms, keeps the form ID but does not select it.
+#[inline(never)]
 fn probe(p: Profile, bytes: &[u8]) -> Option<u32> {
-    let (i, _) = decode(p, bytes, 0, State::default(), true).ok()?;
+    let d = CompactDecoder::new(p).ok()?;
+    let i = d.decode(bytes, 0, true).ok()?;
     let reserved = INVALID_ENCODING
         | INVALID_LOCK
-        | if knc::contains(forms::key(i.code)) {
+        | if knc::contains(forms::key(i.code())) {
             knc::BAD_FIELD
         } else {
             0
         };
-    (i.bytes.len() == bytes.len() && i.modifiers & reserved == 0).then_some(i.code)
+    (i.len() == bytes.len() && i.modifiers() & reserved == 0).then_some(i.code())
 }
 
 fn same_form(a: u32, b: u32) -> bool {
@@ -162,6 +164,7 @@ fn with_byte(l: &Layout, at: usize, value: u8) -> [u8; 15] {
     b
 }
 
+#[inline(never)]
 fn w_bit(p: Profile, l: &Layout, code: u32) -> Option<WBit> {
     let wide = widen_vex(l);
     let at = match wide.header {
@@ -182,6 +185,7 @@ fn w_bit(p: Profile, l: &Layout, code: u32) -> Option<WBit> {
     }
 }
 
+#[inline(never)]
 fn length(p: Profile, l: &Layout, code: u32) -> Option<VectorLength> {
     let lengths = [VectorLength::L128, VectorLength::L256, VectorLength::L512];
     match l.header {
@@ -256,19 +260,22 @@ fn remove(l: &Layout, at: usize) -> ([u8; 15], usize) {
 
 // Decode the head of a variant whose immediate width can change. Pad
 // with zeros and keep the operation, ignoring the length.
+#[inline(never)]
 fn probe_head(p: Profile, bytes: &[u8]) -> Option<(u32, &'static str, bool)> {
     let mut padded = [0; 15];
     let n = bytes.len().min(15);
     padded[..n].copy_from_slice(&bytes[..n]);
-    let (i, _) = decode(p, &padded, 0, State::default(), true).ok()?;
-    (i.modifiers & (INVALID_ENCODING | INVALID_LOCK) == 0).then_some((
-        i.code,
-        i.mnemonic,
-        i.available,
+    let d = CompactDecoder::new(p).ok()?;
+    let i = d.decode(&padded, 0, true).ok()?;
+    (i.modifiers() & (INVALID_ENCODING | INVALID_LOCK) == 0).then_some((
+        i.code(),
+        i.mnemonic(),
+        i.is_available(),
     ))
 }
 
 /// Mandatory prefix and the operand size that 66h or REX.W select.
+#[inline(never)]
 fn prefixes(p: Profile, l: &Layout, f: Form, code: u32) -> (MandatoryPrefix, Option<u8>) {
     let rex_w = match l.header {
         Header::Rex(rex) => rex & 8 != 0,
@@ -470,6 +477,7 @@ fn kind(
 
 // Rebuild a representative with additional modifiers. A broadcast
 // changes the memory width of the ModRM operand to one element.
+#[inline(never)]
 fn with_mods(f: Form, i: &Instruction<'_>, extra: u64) -> Option<Instruction<'static>> {
     let mods = i.modifiers | extra;
     let mut ops = i.operands;
@@ -499,6 +507,126 @@ fn address_dependent(f: Form, mods: u64, mode: u32) -> bool {
 }
 
 // 67h selects another form of the same opcode, as for MONITOR or VMRUN.
+#[inline(never)]
+fn has_mods(f: Form, i: &Instruction<'_>, extra: u64) -> bool {
+    with_mods(f, i, extra).is_some()
+}
+
+#[inline(never)]
+fn hle_with(f: Form, i: &Instruction<'_>, extra: u64) -> Option<Hle> {
+    with_mods(f, i, extra).and_then(|s| hle(&s))
+}
+
+#[inline(never)]
+fn broadcast_info(f: Form, i: &Instruction<'_>) -> (bool, u16) {
+    let Some(b) = with_mods(f, i, BROADCAST) else {
+        return (false, 0);
+    };
+    let bits = b
+        .operands()
+        .iter()
+        .find_map(|o| match o {
+            Operand::Mem(m) => Some(m.width),
+            _ => None,
+        })
+        .unwrap_or(0);
+    (true, bits)
+}
+
+#[inline(never)]
+fn mvex_control(f: Form, i: &Instruction<'_>, sss: u64) -> Option<(bool, bool)> {
+    match with_mods(f, i, knc::E | (sss << 40))
+        .and_then(|s| mvex_options(&s))
+        .map(|o| o.transform)?
+    {
+        MvexTransform::Control { rounding, sae } => Some((rounding.is_some(), sae)),
+        _ => None,
+    }
+}
+
+#[inline(never)]
+fn repeat_with(f: Form, i: &Instruction<'_>, extra: u64) -> Option<Repeat> {
+    with_mods(f, i, extra).and_then(|s| {
+        string_info(&s)
+            .map(|s| s.repeat)
+            .or_else(|| padlock_info(&s).map(|s| s.repeat))
+    })
+}
+
+#[inline(never)]
+fn derive_flags(
+    f: Form,
+    mods: u64,
+    prefix: MandatoryPrefix,
+    reg: Option<&Instruction<'_>>,
+    mem: Option<&Instruction<'_>>,
+) -> (u32, u16) {
+    let mut flags = 0;
+    let mut set = |flag: OpFlags, on: bool| {
+        if on {
+            flags |= flag.0
+        }
+    };
+    let any = reg.or(mem);
+    let mut broadcast_bits = 0;
+    if let Some(m) = mem {
+        set(OpFlags::LOCK, has_mods(f, m, LOCK));
+        set(
+            OpFlags::XACQUIRE,
+            hle_with(f, m, LOCK | HINT_F2) == Some(Hle::Xacquire)
+                || hle_with(f, m, HINT_F2) == Some(Hle::Xacquire),
+        );
+        set(
+            OpFlags::XRELEASE,
+            hle_with(f, m, LOCK | HINT_F3) == Some(Hle::Xrelease)
+                || hle_with(f, m, HINT_F3) == Some(Hle::Xrelease),
+        );
+        let (has_bcst, bits) = broadcast_info(f, m);
+        set(OpFlags::BROADCAST, has_bcst);
+        broadcast_bits = bits;
+    }
+    if let Some(r) = reg {
+        set(OpFlags::ROUNDING, has_mods(f, r, 1 << 21));
+        set(OpFlags::SAE, has_mods(f, r, 5 << 21));
+        // MVEX register forms select rounding or SAE with EH and SSS.
+        for sss in 0..8 {
+            if let Some((rounding, sae)) = mvex_control(f, r, sss) {
+                set(OpFlags::ROUNDING, rounding);
+                set(OpFlags::SAE, sae);
+            }
+        }
+    }
+    if let Some(i) = any {
+        // A string operation or PadLock XSTORE repeats under F3. A mandatory
+        // F3, as on REP XSHA1, selects the form instead.
+        set(
+            OpFlags::REP,
+            prefix != MandatoryPrefix::PF3
+                && i.modifiers & HINT_F3 == 0
+                && matches!(repeat_with(f, i, HINT_F3), Some(Repeat::Rep | Repeat::Repe)),
+        );
+        set(
+            OpFlags::REPNE,
+            repeat_with(f, i, HINT_F2) == Some(Repeat::Repne),
+        );
+        set(OpFlags::BND, hints::bnd_form(f.op, f.g));
+        let required = i.modifiers & MASK != 0;
+        set(OpFlags::MASK_REQUIRED, required);
+        set(OpFlags::MASK, required || has_mods(f, i, 1 << 16));
+        let z = if required { ZEROING } else { ZEROING | 1 << 16 };
+        set(OpFlags::ZEROING, has_mods(f, i, z));
+        set(
+            OpFlags::PRIVILEGED,
+            diagnostics(i, Some(3)).is_ok_and(|d| d.requires_ring0),
+        );
+    }
+    set(OpFlags::NDD, mods & NDD != 0);
+    set(OpFlags::NF, mods & NF != 0);
+    set(OpFlags::ZU, mods & ZU != 0);
+    (flags, broadcast_bits)
+}
+
+#[inline(never)]
 fn address_selects(p: Profile, l: &Layout, code: u32) -> bool {
     let toggled = match l.bytes[..l.legacy].iter().position(|&b| b == 0x67) {
         Some(at) => Some(remove(l, at)),
@@ -507,6 +635,7 @@ fn address_selects(p: Profile, l: &Layout, code: u32) -> bool {
     toggled.is_some_and(|(v, n)| probe(p, &v[..n]).is_some_and(|c| c != code && same_form(c, code)))
 }
 
+#[inline(never)]
 fn modes(p: Profile, code: u32) -> u8 {
     let mut bits = 0;
     for (k, m) in [16, 32, 64].into_iter().enumerate() {
@@ -521,20 +650,77 @@ fn modes(p: Profile, code: u32) -> u8 {
     bits
 }
 
+struct Sampled {
+    main: Instruction<'static>,
+    operands: [OperandKind; 5],
+    count: usize,
+    embedded: bool,
+    memory_bits: u16,
+    broadcast_bits: u16,
+    flags: u32,
+}
+
+#[inline(never)]
+fn build_samples(
+    q: Profile,
+    f: Form,
+    code: u32,
+    mods: u64,
+    wide: bool,
+    shape: OperandShape,
+) -> Result<Sampled> {
+    let reg = sample::build(q, f, code, mods, OperandShape::Register, wide);
+    let mem = sample::build(q, f, code, mods, OperandShape::Memory, wide);
+    // Requirements can depend on the shape, as for VBROADCASTSS.
+    let main = *match shape {
+        OperandShape::Memory => mem.as_ref().or(reg.as_ref()),
+        OperandShape::Register => reg.as_ref().or(mem.as_ref()),
+    }
+    .ok_or(Error::Operand)?;
+    let count = main.operands().len();
+    let src = sources(f, mods, count);
+    let embedded = src[..count]
+        .iter()
+        .any(|s| matches!(s, Some(Source::Slot(Slot::Embedded))));
+    let mut operands = [OperandKind::Immediate(0); 5];
+    for k in 0..count {
+        let source = src[k].ok_or(Error::Operand)?;
+        let r = reg.as_ref().map(|i| i.operands[k]);
+        let m = mem.as_ref().map(|i| i.operands[k]);
+        operands[k] = kind(f, source, r, m).ok_or(Error::Operand)?;
+    }
+    let memory_bits = mem
+        .as_ref()
+        .or(reg.as_ref())
+        .and_then(|i| {
+            i.operands().iter().find_map(|o| match o {
+                Operand::Mem(m) => Some(m.width),
+                _ => None,
+            })
+        })
+        .unwrap_or(0);
+    // Mandatory prefix F3 is applied by `info` after `prefixes()` runs.
+    let (flags, broadcast_bits) =
+        derive_flags(f, mods, MandatoryPrefix::None, reg.as_ref(), mem.as_ref());
+    Ok(Sampled {
+        main,
+        operands,
+        count,
+        embedded,
+        memory_bits,
+        broadcast_bits,
+        flags,
+    })
+}
+
 /// `modifiers` are an instruction's own: 67h and the short-branch operand
 /// size select an address or target width without changing the form ID.
 pub(super) fn info(p: Profile, code: u32, modifiers: u64, shape: OperandShape) -> Result<OpInfo> {
     let (f, mods) = opinfo::resolve(p, code)?;
     let q = opinfo::enabled(p);
     let wide = modifiers & ADDR_OVERRIDE != 0;
-    let reg = sample::build(q, f, code, mods, OperandShape::Register, wide);
-    let mem = sample::build(q, f, code, mods, OperandShape::Memory, wide);
-    // Requirements can depend on the shape, as for VBROADCASTSS.
-    let main = match shape {
-        OperandShape::Memory => mem.or(reg),
-        OperandShape::Register => reg.or(mem),
-    }
-    .ok_or(Error::Operand)?;
+    let sampled = build_samples(q, f, code, mods, wide, shape)?;
+    let main = sampled.main;
     let mut bytes = [0; 15];
     let (n, fields) = encode_fields(&main, 0, &mut bytes)?;
     let mut l = parse(q, &bytes[..n], fields).ok_or(Error::Invalid)?;
@@ -599,110 +785,13 @@ pub(super) fn info(p: Profile, code: u32, modifiers: u64, shape: OperandShape) -
         }
         _ => (None, None, None),
     };
-    let count = main.operands().len();
-    let src = sources(f, mods, count);
-    if src[..count]
-        .iter()
-        .any(|s| matches!(s, Some(Source::Slot(Slot::Embedded))))
-    {
+    if sampled.embedded {
         opcode &= !7;
     }
-    let mut operands = [OperandKind::Immediate(0); 5];
-    for k in 0..count {
-        let source = src[k].ok_or(Error::Operand)?;
-        let r = reg.map(|i| i.operands[k]);
-        let m = mem.map(|i| i.operands[k]);
-        operands[k] = kind(f, source, r, m).ok_or(Error::Operand)?;
+    let mut flags = sampled.flags;
+    if prefix == MandatoryPrefix::PF3 {
+        flags &= !OpFlags::REP.0;
     }
-    let memory_bits = mem
-        .or(reg)
-        .and_then(|i| {
-            i.operands().iter().find_map(|o| match o {
-                Operand::Mem(m) => Some(m.width),
-                _ => None,
-            })
-        })
-        .unwrap_or(0);
-
-    let mut flags = 0;
-    let mut set = |flag: OpFlags, on: bool| {
-        if on {
-            flags |= flag.0
-        }
-    };
-    let any = reg.or(mem);
-    if let Some(m) = &mem {
-        set(OpFlags::LOCK, with_mods(f, m, LOCK).is_some());
-        let elision = |extra| with_mods(f, m, extra).and_then(|i| hle(&i));
-        set(
-            OpFlags::XACQUIRE,
-            elision(LOCK | HINT_F2) == Some(Hle::Xacquire)
-                || elision(HINT_F2) == Some(Hle::Xacquire),
-        );
-        set(
-            OpFlags::XRELEASE,
-            elision(LOCK | HINT_F3) == Some(Hle::Xrelease)
-                || elision(HINT_F3) == Some(Hle::Xrelease),
-        );
-    }
-    let broadcast = mem.and_then(|m| with_mods(f, &m, BROADCAST));
-    set(OpFlags::BROADCAST, broadcast.is_some());
-    let broadcast_bits = broadcast
-        .and_then(|i| {
-            i.operands().iter().find_map(|o| match o {
-                Operand::Mem(m) => Some(m.width),
-                _ => None,
-            })
-        })
-        .unwrap_or(0);
-    if let Some(r) = &reg {
-        set(OpFlags::ROUNDING, with_mods(f, r, 1 << 21).is_some());
-        set(OpFlags::SAE, with_mods(f, r, 5 << 21).is_some());
-        // MVEX register forms select rounding or SAE with EH and SSS.
-        for sss in 0..8 {
-            let control = with_mods(f, r, knc::E | (sss << 40))
-                .and_then(|i| mvex_options(&i))
-                .map(|o| o.transform);
-            if let Some(MvexTransform::Control { rounding, sae }) = control {
-                set(OpFlags::ROUNDING, rounding.is_some());
-                set(OpFlags::SAE, sae);
-            }
-        }
-    }
-    if let Some(i) = any {
-        // A string operation or PadLock XSTORE repeats under F3. A mandatory
-        // F3, as on REP XSHA1, selects the form instead.
-        let repeat = |extra| {
-            with_mods(f, &i, extra).and_then(|s| {
-                string_info(&s)
-                    .map(|s| s.repeat)
-                    .or_else(|| padlock_info(&s).map(|s| s.repeat))
-            })
-        };
-        set(
-            OpFlags::REP,
-            prefix != MandatoryPrefix::PF3
-                && i.modifiers & HINT_F3 == 0
-                && matches!(repeat(HINT_F3), Some(Repeat::Rep | Repeat::Repe)),
-        );
-        set(OpFlags::REPNE, repeat(HINT_F2) == Some(Repeat::Repne));
-        set(OpFlags::BND, hints::bnd_form(f.op, f.g));
-        let required = i.modifiers & MASK != 0;
-        set(OpFlags::MASK_REQUIRED, required);
-        set(
-            OpFlags::MASK,
-            required || with_mods(f, &i, 1 << 16).is_some(),
-        );
-        let z = if required { ZEROING } else { ZEROING | 1 << 16 };
-        set(OpFlags::ZEROING, with_mods(f, &i, z).is_some());
-        set(
-            OpFlags::PRIVILEGED,
-            diagnostics(&i, Some(3)).is_ok_and(|d| d.requires_ring0),
-        );
-    }
-    set(OpFlags::NDD, mods & NDD != 0);
-    set(OpFlags::NF, mods & NF != 0);
-    set(OpFlags::ZU, mods & ZU != 0);
 
     // LOOP and JCXZ select CX, ECX or RCX by address size.
     let address_size = (address_dependent(f, mods, p.mode)
@@ -725,10 +814,10 @@ pub(super) fn info(p: Profile, code: u32, modifiers: u64, shape: OperandShape) -
         address_size,
         w,
         l: vector_length,
-        operands,
-        operand_count: count as u8,
-        memory_bits,
-        broadcast_bits,
+        operands: sampled.operands,
+        operand_count: sampled.count as u8,
+        memory_bits: sampled.memory_bits,
+        broadcast_bits: sampled.broadcast_bits,
         modes: modes(p, code),
         flags: OpFlags(flags),
         sample: main,

@@ -257,6 +257,55 @@ pub fn relocate_with<'a>(
     relocate_with_pairs(input, slots, map, out, options, &[])
 }
 
+#[cfg(feature = "x86")]
+#[inline(never)]
+fn relocate_x86_with_pairs<'a>(
+    input: CodeBlock<'a>,
+    slots: &mut [Statement<'a>],
+    map: &mut [Mapping],
+    out: &mut [u8],
+    options: Options<'_>,
+    pairs: &[PagePair],
+) -> Outcome<Relocated> {
+    let (mut built, engine) = layout::builder(pairs, input.profile, options);
+    let (b, rejected) = decode_x86_built(&input, slots, map, options, &mut built, &engine)?;
+    precede(pairs, rejected)?;
+    let profile = (!b.statements.is_empty()).then_some(input.profile);
+    let bytes = layout::assemble_built(&[b], map, out, options, pairs, profile, built)?;
+    Ok(Relocated {
+        bytes,
+        instructions: b.statements.len(),
+    })
+}
+
+#[cfg(feature = "x86")]
+#[inline(never)]
+fn decode_x86_built<'a, 'b>(
+    input: &CodeBlock<'a>,
+    slots: &'b mut [Statement<'a>],
+    map: &mut [Mapping],
+    options: Options<'_>,
+    built: &mut varcha_layout::Builder<'_>,
+    engine: &impl varcha_layout::Engine,
+) -> Outcome<(Block<'b>, Option<usize>)>
+where
+    'a: 'b,
+{
+    input.decode_checked(slots, options, false, |s| built.push(engine, s, map))
+}
+
+#[inline(never)]
+fn decode_generic_checked<'a, 'b>(
+    input: &CodeBlock<'a>,
+    slots: &'b mut [Statement<'a>],
+    options: Options<'_>,
+) -> Outcome<(Block<'b>, Option<usize>)>
+where
+    'a: 'b,
+{
+    input.decode_checked(slots, options, false, |_| ())
+}
+
 /// Relocate one stream with explicit A64 page associations. Statement indices
 /// count decoded instructions. Use [PagePair::source] for moving targets.
 pub fn relocate_with_pairs<'a>(
@@ -272,18 +321,9 @@ pub fn relocate_with_pairs<'a>(
     // over the slots.
     #[cfg(feature = "x86")]
     if input.profile.target == Target::X86 {
-        let (mut built, engine) = layout::builder(pairs, input.profile, options);
-        let (b, rejected) =
-            input.decode_checked(slots, options, false, |s| built.push(&engine, s, map))?;
-        precede(pairs, rejected)?;
-        let profile = (!b.statements.is_empty()).then_some(input.profile);
-        let bytes = layout::assemble_built(&[b], map, out, options, pairs, profile, built)?;
-        return Ok(Relocated {
-            bytes,
-            instructions: b.statements.len(),
-        });
+        return relocate_x86_with_pairs(input, slots, map, out, options, pairs);
     }
-    let (b, rejected) = input.decode_checked(slots, options, false, |_| ())?;
+    let (b, rejected) = decode_generic_checked(&input, slots, options)?;
     precede(pairs, rejected)?;
     let profile = (!b.statements.is_empty()).then_some(input.profile);
     let bytes = layout::assemble_checked(&[b], map, out, options, pairs, profile)?;
@@ -331,6 +371,44 @@ pub fn relocate_owned_with(
     relocate_owned_with_pairs(inputs, options, &[])
 }
 
+#[cfg(all(feature = "alloc", feature = "x86"))]
+#[inline(never)]
+fn decode_owned_x86<'a>(
+    input: &CodeBlock<'a>,
+    data: &mut alloc::vec::Vec<Statement<'a>>,
+) -> Outcome<()> {
+    let mut count = data.len();
+    input.decode_x86(
+        |_, record, rest| {
+            data.push(Statement::Instruction(
+                record.to_instruction(input.profile, rest),
+            ))
+        },
+        &mut count,
+    )
+}
+
+#[cfg(feature = "alloc")]
+#[inline(never)]
+fn decode_owned_generic<'a>(
+    input: &CodeBlock<'a>,
+    data: &mut alloc::vec::Vec<Statement<'a>>,
+) -> Outcome<()> {
+    let start = data.len();
+    let d = input.decoder().map_err(|f| Failure {
+        statement: start,
+        reason: f.reason,
+    })?;
+    for result in d {
+        let i = result.map_err(|f| Failure {
+            statement: data.len(),
+            reason: f.error,
+        })?;
+        data.push(Statement::Instruction(i.edit()))
+    }
+    Ok(())
+}
+
 /// Relocate multiple streams. Page-pair indices count all decoded instructions
 /// across the input slice. Both members must be in the same stream.
 #[cfg(feature = "alloc")]
@@ -346,29 +424,11 @@ pub fn relocate_owned_with_pairs(
         // The statements stay internal, so x86 skips effects as above.
         #[cfg(feature = "x86")]
         if input.profile.target == Target::X86 {
-            let mut count = start;
-            input.decode_x86(
-                |_, record, rest| {
-                    data.push(Statement::Instruction(
-                        record.to_instruction(input.profile, rest),
-                    ))
-                },
-                &mut count,
-            )?;
+            decode_owned_x86(input, &mut data)?;
             ranges.push((input.base, start..data.len()));
             continue;
         }
-        let d = input.decoder().map_err(|f| Failure {
-            statement: start,
-            reason: f.reason,
-        })?;
-        for result in d {
-            let i = result.map_err(|f| Failure {
-                statement: data.len(),
-                reason: f.error,
-            })?;
-            data.push(Statement::Instruction(i.edit()))
-        }
+        decode_owned_generic(input, &mut data)?;
         ranges.push((input.base, start..data.len()))
     }
     let blocks: alloc::vec::Vec<_> = ranges
