@@ -458,15 +458,15 @@ Measured on `main` at `6751731` with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, us
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `4c9f5cd`, inlining the unrolled `Window::short` fixed-width copies and the short-tail fills in `other_inst` and `other_legacy_short` added 13,200 bytes of code and 256 bytes of read-only data to `x86 decode` (+13,456 bytes total), and +13,392 / +216 (+13,608 bytes total) to `x86 everything` and the combined probe; all A64 probes are unchanged. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `6751731` take 2,047,696 bytes for `aarch64-unknown-none` (+2,328 bytes vs `4c9f5cd`) and 1,909,880 for `x86_64-unknown-none` (−4,136 bytes).
 
-## rustbox, after the stack-footprint round, 19 December 2026
+## rustbox, after the stack-footprint round, 20 December 2026
 
-Measured on `owner/c7-stack` (based on `b647ce2`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, keeping zero heap allocation in all `no_std` core and backend crates. The harness now also measures `x86::CompactDecoder::scan_lengths` (full stream and a 300-byte tail that exercises the padded-block path) and zero-heap `relocate` (with caller-owned buffers allocated outside the measured closure). Record sizes are unchanged (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104).
+Measured on `main` at `c7c688c` (merging `owner/a3-mxcsr-specs` and `owner/c7-stack`) with rustc 1.100.1 and `CARGO_INCREMENTAL=0`, keeping zero heap allocation in all `no_std` core and backend crates. The harness now also measures `x86::CompactDecoder::scan_lengths` (full stream and a 300-byte tail that exercises the padded-block path) and zero-heap `relocate` (with caller-owned buffers allocated outside the measured closure). Record sizes are unchanged (`x86::Inst` 48 bytes, `arm::Inst` 32, `Mapping` 104).
 
 ### Peak stack per call
 
 Bytes below the caller's frame, beyond an empty call (0 bytes). A known 10,000-byte frame measures 10,016. Every entry point not listed below (`arm::CompactDecoder::decode_inst` 840, `read` 824, `arm::Inst::to_instruction` 2,808, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `format_into` 2,520–3,288, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392) is unchanged from `6751731`.
 
-| Entry point | Before (`b647ce2`) | After (`owner/c7-stack`) | Delta | Reached by |
+| Entry point | Before (`b647ce2`) | After (`c7c688c`) | Delta | Reached by |
 |---|---:|---:|---:|---|
 | `x86::CompactDecoder::scan_lengths` (backend, holdout) | 10336 | 6752 | −3584 (−34.7%) | 103,117 / 120,891 insts |
 | `x86::CompactDecoder::scan_lengths` (cpp) | 10320 | 6736 | −3584 (−34.7%) | 79,790 insts |
@@ -492,10 +492,10 @@ What changed:
 |---|---:|---:|---:|
 | x86 decode | 312,272 | 397,656 | 709,928 |
 | x86 decode, format | 516,672 | 473,424 | 990,096 |
-| x86 decode, format, encode, info, relocate | 666,704 | 650,000 | 1,316,704 |
+| x86 decode, format, encode, info, relocate | 666,704 | 650,008 | 1,316,712 |
 | A64 decode | 173,600 | 47,408 | 221,008 |
 | A64 decode, format | 356,544 | 116,504 | 473,048 |
 | A64 decode, format, encode, info, relocate | 489,200 | 122,392 | 611,592 |
-| Both families, everything | 1,125,504 | 768,752 | 1,894,256 |
+| Both families, everything | 1,125,504 | 768,760 | 1,894,264 |
 
-Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `6751731`, `x86 decode` and `x86 decode, format` are unchanged, `A64 decode, format` shrank by 144 bytes, `A64 everything` shrank by 64 bytes, and `x86 everything` / combined grew by 3,504 / 4,416 bytes from the outlined helpers in `opinfo` and `relocate`.
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `6751731`, `x86 decode` and `x86 decode, format` are unchanged, `A64 decode, format` shrank by 144 bytes, `A64 everything` shrank by 64 bytes, and `x86 everything` / combined grew by 3,512 / 4,424 bytes (3,360 / 4,272 text and 152 read-only data) from the outlined helpers in `opinfo` and `relocate` plus 8 bytes of read-only data from the settled MXCSR rules. The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `c7c688c` take 2,047,816 bytes for `aarch64-unknown-none` (+120 bytes vs `6751731`) and 1,909,872 for `x86_64-unknown-none` (−8 bytes).
