@@ -461,125 +461,129 @@ fn fp8_conversions_with_the_pinned_xed() {
     );
     let exp2_sae = witness("vexp2ps", &[0x62, 0xf2, 0x7d, 0x5b, 0xc8, 0xd3]);
     assert_eq!(mxcsr(&exp2_sae), None);
-    // KNC VEXP223PS raises OE only, flushes tiny results unconditionally, and
-    // suppresses OE when MVEX {sae} (E=1, SSS=4) is set.
-    let knc_exp2 = representative(KNIGHTS_CORNER, 0xd001_85c8, OperandShape::Register).unwrap();
-    assert_eq!(knc_exp2.mnemonic, "vexp223ps");
-    assert_eq!(
-        mxcsr(&knc_exp2),
-        Some(Mxcsr {
-            rounding: false,
-            daz: false,
-            ftz: false,
-            exceptions: MXCSR_OE,
-            image: None,
-        })
-    );
-    assert_eq!(
-        audit(&knc_exp2).unwrap().mxcsr,
-        Coverage::Known(Source::Mxcsr)
-    );
-    let mut knc_bytes = [0u8; 15];
-    let n = encode(&knc_exp2, 0, &mut knc_bytes).unwrap();
-    // MVEX byte 3: bit 7 is E (EH), bits 6:4 are SSS (100b = {sae} when E=1).
-    knc_bytes[3] |= 0xc0;
-    let (knc_exp2_sae, _) =
-        decode(KNIGHTS_CORNER, &knc_bytes[..n], 0, State::default(), true).unwrap();
-    assert_eq!(mxcsr(&knc_exp2_sae), None);
-    // Remaining KNC floating-point classes (Intel 327364-001).
-    let addsets = representative(KNIGHTS_CORNER, 0xd001_85cc, OperandShape::Register).unwrap();
-    assert_eq!(
-        mxcsr(&addsets),
-        Some(Mxcsr {
-            rounding: true,
-            daz: true,
-            ftz: true,
-            exceptions: ARITH,
-            image: None,
-        })
-    );
-    let mut b = [0u8; 15];
-    let n = encode(&addsets, 0, &mut b).unwrap();
-    // MVEX {rz} (E=1, SSS=3 -> 0xb0) keeps exceptions and clears rounding;
-    // {rz-sae} (E=1, SSS=7 -> 0xf0) clears both while keeping DAZ and FTZ.
-    b[3] = (b[3] & 0x0f) | 0xb0;
-    let (addsets_rz, _) = decode(KNIGHTS_CORNER, &b[..n], 0, State::default(), true).unwrap();
-    assert_eq!(
-        mxcsr(&addsets_rz),
-        Some(Mxcsr {
-            rounding: false,
-            daz: true,
-            ftz: true,
-            exceptions: ARITH,
-            image: None,
-        })
-    );
-    b[3] = (b[3] & 0x0f) | 0xf0;
-    let (addsets_rz_sae, _) = decode(KNIGHTS_CORNER, &b[..n], 0, State::default(), true).unwrap();
-    assert_eq!(
-        mxcsr(&addsets_rz_sae),
-        Some(Mxcsr {
-            rounding: false,
-            daz: true,
-            ftz: true,
-            exceptions: 0,
-            image: None,
-        })
-    );
-    for (code, expected) in [
-        (
-            0xd801_81cb,
-            Mxcsr {
+    #[cfg(feature = "encode")]
+    {
+        // KNC VEXP223PS raises OE only, flushes tiny results unconditionally, and
+        // suppresses OE when MVEX {sae} (E=1, SSS=4) is set.
+        let knc_exp2 = representative(KNIGHTS_CORNER, 0xd001_85c8, OperandShape::Register).unwrap();
+        assert_eq!(knc_exp2.mnemonic, "vexp223ps");
+        assert_eq!(
+            mxcsr(&knc_exp2),
+            Some(Mxcsr {
+                rounding: false,
+                daz: false,
+                ftz: false,
+                exceptions: MXCSR_OE,
+                image: None,
+            })
+        );
+        assert_eq!(
+            audit(&knc_exp2).unwrap().mxcsr,
+            Coverage::Known(Source::Mxcsr)
+        );
+        let mut knc_bytes = [0u8; 15];
+        let n = encode(&knc_exp2, 0, &mut knc_bytes).unwrap();
+        // MVEX byte 3: bit 7 is E (EH), bits 6:4 are SSS (100b = {sae} when E=1).
+        knc_bytes[3] |= 0xc0;
+        let (knc_exp2_sae, _) =
+            decode(KNIGHTS_CORNER, &knc_bytes[..n], 0, State::default(), true).unwrap();
+        assert_eq!(mxcsr(&knc_exp2_sae), None);
+        // Remaining KNC floating-point classes (Intel 327364-001).
+        let addsets = representative(KNIGHTS_CORNER, 0xd001_85cc, OperandShape::Register).unwrap();
+        assert_eq!(
+            mxcsr(&addsets),
+            Some(Mxcsr {
                 rounding: true,
-                daz: false,
-                ftz: false,
-                exceptions: MXCSR_PE,
+                daz: true,
+                ftz: true,
+                exceptions: ARITH,
                 image: None,
-            },
-        ),
-        (
-            0xd801_85cb,
-            Mxcsr {
+            })
+        );
+        let mut b = [0u8; 15];
+        let n = encode(&addsets, 0, &mut b).unwrap();
+        // MVEX {rz} (E=1, SSS=3 -> 0xb0) keeps exceptions and clears rounding;
+        // {rz-sae} (E=1, SSS=7 -> 0xf0) clears both while keeping DAZ and FTZ.
+        b[3] = (b[3] & 0x0f) | 0xb0;
+        let (addsets_rz, _) = decode(KNIGHTS_CORNER, &b[..n], 0, State::default(), true).unwrap();
+        assert_eq!(
+            mxcsr(&addsets_rz),
+            Some(Mxcsr {
                 rounding: false,
                 daz: true,
-                ftz: false,
-                exceptions: MXCSR_IE | MXCSR_PE,
+                ftz: true,
+                exceptions: ARITH,
                 image: None,
-            },
-        ),
-        (
-            0xd801_8552,
-            Mxcsr {
+            })
+        );
+        b[3] = (b[3] & 0x0f) | 0xf0;
+        let (addsets_rz_sae, _) =
+            decode(KNIGHTS_CORNER, &b[..n], 0, State::default(), true).unwrap();
+        assert_eq!(
+            mxcsr(&addsets_rz_sae),
+            Some(Mxcsr {
                 rounding: false,
                 daz: true,
-                ftz: false,
-                exceptions: MXCSR_IE | MXCSR_PE,
+                ftz: true,
+                exceptions: 0,
                 image: None,
-            },
-        ),
-        (
-            0xd001_8555,
-            Mxcsr {
-                rounding: false,
-                daz: true,
-                ftz: false,
-                exceptions: MXCSR_IE,
-                image: None,
-            },
-        ),
-        (
-            0xd001_85cb,
-            Mxcsr {
-                rounding: false,
-                daz: false,
-                ftz: false,
-                exceptions: MXCSR_IE | MXCSR_ZE,
-                image: None,
-            },
-        ),
-    ] {
-        let i = representative(KNIGHTS_CORNER, code, OperandShape::Register).unwrap();
-        assert_eq!(mxcsr(&i), Some(expected), "{code:08x} {}", i.mnemonic);
+            })
+        );
+        for (code, expected) in [
+            (
+                0xd801_81cb,
+                Mxcsr {
+                    rounding: true,
+                    daz: false,
+                    ftz: false,
+                    exceptions: MXCSR_PE,
+                    image: None,
+                },
+            ),
+            (
+                0xd801_85cb,
+                Mxcsr {
+                    rounding: false,
+                    daz: true,
+                    ftz: false,
+                    exceptions: MXCSR_IE | MXCSR_PE,
+                    image: None,
+                },
+            ),
+            (
+                0xd801_8552,
+                Mxcsr {
+                    rounding: false,
+                    daz: true,
+                    ftz: false,
+                    exceptions: MXCSR_IE | MXCSR_PE,
+                    image: None,
+                },
+            ),
+            (
+                0xd001_8555,
+                Mxcsr {
+                    rounding: false,
+                    daz: true,
+                    ftz: false,
+                    exceptions: MXCSR_IE,
+                    image: None,
+                },
+            ),
+            (
+                0xd001_85cb,
+                Mxcsr {
+                    rounding: false,
+                    daz: false,
+                    ftz: false,
+                    exceptions: MXCSR_IE | MXCSR_ZE,
+                    image: None,
+                },
+            ),
+        ] {
+            let i = representative(KNIGHTS_CORNER, code, OperandShape::Register).unwrap();
+            assert_eq!(mxcsr(&i), Some(expected), "{code:08x} {}", i.mnemonic);
+        }
     }
 }
 
