@@ -635,30 +635,7 @@ pub fn select<'a>(
 /// Validate current operands and refresh derived fields without changing
 /// the original span. A direct branch is checked for range at placement.
 pub fn checked<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
-    if !i.available {
-        return Err(Error::Profile);
-    }
-    let mut rebuilt = construct(i.profile, i.code, i.operands[0])?;
-    let probe_ip = match i.operands[0] {
-        Operand::Target(t) => t,
-        _ => i.ip,
-    };
-    let len = match crate::encode(i, probe_ip, &mut []) {
-        Err(Error::Capacity(n)) => n,
-        Err(e) => return Err(e),
-        Ok(_) => return Err(Error::Invalid),
-    };
-    let pre = metadata::prefixes(i)?;
-    rebuilt.operands = i.operands;
-    rebuilt.ip = i.ip;
-    rebuilt.bytes = i.bytes;
-    rebuilt.opcode_offset = pre.len();
-    rebuilt.advance = len as u64;
-    #[cfg(feature = "info")]
-    {
-        rebuilt.effects.reads = crate::read_mask(&rebuilt);
-    }
-    Ok(rebuilt)
+    crate::rebuild(i, true)
 }
 
 /// Typed prefix records in wire order. A standalone raw prefix contributes

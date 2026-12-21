@@ -467,6 +467,140 @@ pub fn instruction(code: u32, operand: Operand<'_>) -> Result<Instruction<'_>> {
 fn read_mask(i: &Instruction<'_>) -> u8 {
     (1 << i.operands().len()) - 1
 }
+pub(crate) fn profile_tag(p: Profile) -> u8 {
+    let mode = match p.mode {
+        335 => 0,
+        612 => 1,
+        900 => 2,
+        1000 => 3,
+        200207 => 4,
+        200403 => 5,
+        200405 => 6,
+        201806 => 7,
+        201809 => 8,
+        _ => unreachable!("validated CIL profile mode"),
+    };
+    let opts = ((p.options & opt::MASK) as u8) << 4;
+    mode | opts
+}
+pub(crate) const fn profile_from_tag(tag: u8) -> Profile {
+    let mode = match tag & 0x0f {
+        0 => 335,
+        1 => 612,
+        2 => 900,
+        3 => 1000,
+        4 => 200207,
+        5 => 200403,
+        6 => 200405,
+        7 => 201806,
+        _ => 201809,
+    };
+    let options = ((tag >> 4) & 3) as u64;
+    Profile::new(Target::Cil, mode).with_options(options)
+}
+pub(crate) fn flow_of(p: Profile, code: u32) -> Flow {
+    if (0xf000..=0xf0ff).contains(&code) {
+        return mono::operator(p, code as u8).map_or(Flow::Next, |d| d.flow);
+    }
+    match code {
+        0x2b | 0x38 | 0xdd | 0xde => Flow::Branch,
+        0x2c..=0x37 | 0x39..=0x45 => Flow::Conditional,
+        0x27 => Flow::Indirect,
+        0x28 | 0x29 | 0x6f | 0x73 => Flow::Call,
+        0x2a | 0xdc | 0xfe11 => Flow::Return,
+        0x7a | 0xfe1a => Flow::Trap,
+        _ => Flow::Next,
+    }
+}
+pub(crate) fn decode_raw(p: Profile, b: &[u8], f: bool) -> Result<(usize, usize, u32, usize, u64)> {
+    check(p)?;
+    let mut off = 0;
+    let (c, n) = loop {
+        let (c, n) = header(p, &b[off..], f)?;
+        if !prefix(c) || p.options & RAW_PREFIXES != 0 {
+            break (c, n);
+        }
+        off += n;
+        if off > 20 {
+            return Err(Error::Invalid);
+        }
+    };
+    check_prefixes(p, &b[..off], c)?;
+    let mut len = off + n;
+    let w = n - 1 - usize::from(c > 255);
+    let mut v = [0; 8];
+    v[..w].copy_from_slice(&b[len - w..len]);
+    let value = u64::from_le_bytes(v);
+    if c == 0x45 {
+        len = (value as usize)
+            .checked_mul(4)
+            .and_then(|v| len.checked_add(v))
+            .ok_or(Error::Overflow)?;
+        require(b, len, f)?;
+    }
+    Ok((len, off, c, w, value))
+}
+pub(crate) fn operand_of<'a>(
+    b: &'a [u8],
+    ip: u64,
+    len: usize,
+    off: usize,
+    c: u32,
+    w: usize,
+    value: u64,
+) -> Operand<'a> {
+    match c {
+        0x45 => Operand::Bytes(&b[off + 5..len]),
+        0x2b..=0x37 | 0xde => Operand::Target(
+            ip.wrapping_add(len as u64)
+                .wrapping_add_signed(value as i8 as i64),
+        ),
+        0x38..=0x44 | 0xdd => Operand::Target(
+            ip.wrapping_add(len as u64)
+                .wrapping_add_signed(value as i32 as i64),
+        ),
+        0x1f => Operand::Signed(value as i8 as i64),
+        0x20 => Operand::Signed(value as i32 as i64),
+        0x21 => Operand::Signed(value as i64),
+        0x22 | 0x23 | 0xfe12 | 0xfe19 => Operand::Imm(value),
+        0xf000..=0xf0ff if w == 1 => Operand::Imm(value),
+        _ if w != 0 => Operand::Index(value as u32),
+        _ => Operand::None,
+    }
+}
+pub(crate) fn encode_scalar(c: u32, w: usize, op: Operand<'_>) -> Result<u64> {
+    match (c, op) {
+        (0x1f..=0x21, Operand::Signed(v)) => {
+            if (w == 1 && i8::try_from(v).is_err()) || (w == 4 && i32::try_from(v).is_err()) {
+                return Err(Error::Range);
+            }
+            Ok(v as u64)
+        }
+        (0x22 | 0x23 | 0xfe12 | 0xfe19, Operand::Imm(v)) => {
+            if (c == 0xfe12 && !matches!(v, 1 | 2 | 4))
+                || (c == 0xfe19 && v > 7)
+                || (c == 0x22 && v > u32::MAX as u64)
+            {
+                return Err(Error::Range);
+            }
+            Ok(v)
+        }
+        (0x1f..=0x23 | 0x2b..=0x45 | 0xdd | 0xde | 0xfe12 | 0xfe19, _) => Err(Error::Operand),
+        (0xf000..=0xf0ff, Operand::Imm(v)) if w == 1 => {
+            u8::try_from(v).map_err(|_| Error::Range)?;
+            Ok(v)
+        }
+        (0xf000..=0xf0ff, _) if w == 1 => Err(Error::Operand),
+        (_, Operand::Index(v)) if w > 0 => {
+            if (w == 1 && v > 255) || (w == 2 && v > 65535) {
+                return Err(Error::Range);
+            }
+            Ok(v as u64)
+        }
+        (_, Operand::None) if w == 0 => Ok(0),
+        _ => Err(Error::Operand),
+    }
+}
 /// Construct an instruction record for `code` and `operand` in `p`.
 pub fn construct(p: Profile, code: u32, operand: Operand<'_>) -> Result<Instruction<'_>> {
     check(p)?;
@@ -489,15 +623,7 @@ pub fn construct(p: Profile, code: u32, operand: Operand<'_>) -> Result<Instruct
     }
     let mut i = Instruction::new(p, 0, &[], code, lookup(p, code).ok_or(Error::Invalid)?);
     i.operands[0] = operand;
-    i.flow = match code {
-        0x2b | 0x38 | 0xdd | 0xde => Flow::Branch,
-        0x2c..=0x37 | 0x39..=0x45 => Flow::Conditional,
-        0x27 => Flow::Indirect,
-        0x28 | 0x29 | 0x6f | 0x73 => Flow::Call,
-        0x2a | 0xdc | 0xfe11 => Flow::Return,
-        0x7a | 0xfe1a => Flow::Trap,
-        _ => Flow::Next,
-    };
+    i.flow = flow_of(p, code);
     #[cfg(feature = "info")]
     {
         i.effects.reads = read_mask(&i);
@@ -587,50 +713,8 @@ pub fn decode(
     s: State,
     f: bool,
 ) -> Result<(Instruction<'_>, State)> {
-    check(p)?;
-    let mut off = 0;
-    let (c, n) = loop {
-        let (c, n) = header(p, &b[off..], f)?;
-        if !prefix(c) || p.options & RAW_PREFIXES != 0 {
-            break (c, n);
-        }
-        off += n;
-        if off > 20 {
-            return Err(Error::Invalid);
-        }
-    };
-    check_prefixes(p, &b[..off], c)?;
-    let mut len = off + n;
-    let w = n - 1 - usize::from(c > 255);
-    let mut v = [0; 8];
-    v[..w].copy_from_slice(&b[len - w..len]);
-    let value = u64::from_le_bytes(v);
-    let op = match c {
-        0x45 => {
-            let start = len;
-            len = (value as usize)
-                .checked_mul(4)
-                .and_then(|v| len.checked_add(v))
-                .ok_or(Error::Overflow)?;
-            require(b, len, f)?;
-            Operand::Bytes(&b[start..len])
-        }
-        0x2b..=0x37 | 0xde => Operand::Target(
-            ip.wrapping_add(len as u64)
-                .wrapping_add_signed(value as i8 as i64),
-        ),
-        0x38..=0x44 | 0xdd => Operand::Target(
-            ip.wrapping_add(len as u64)
-                .wrapping_add_signed(value as i32 as i64),
-        ),
-        0x1f => Operand::Signed(value as i8 as i64),
-        0x20 => Operand::Signed(value as i32 as i64),
-        0x21 => Operand::Signed(value as i64),
-        0x22 | 0x23 | 0xfe12 | 0xfe19 => Operand::Imm(value),
-        0xf000..=0xf0ff if w == 1 => Operand::Imm(value),
-        _ if w != 0 => Operand::Index(value as u32),
-        _ => Operand::None,
-    };
+    let (len, off, c, w, value) = decode_raw(p, b, f)?;
+    let op = operand_of(b, ip, len, off, c, w, value);
     let mut i = construct(p, c, op)?;
     i.ip = ip;
     i.profile = p;
@@ -727,37 +811,7 @@ pub fn encode_mapped(
             }
             d as u64
         }
-        (0x1f..=0x21, Operand::Signed(v)) => {
-            if (w == 1 && i8::try_from(v).is_err()) || (w == 4 && i32::try_from(v).is_err()) {
-                return Err(Error::Range);
-            }
-            v as u64
-        }
-        (0x22 | 0x23 | 0xfe12 | 0xfe19, Operand::Imm(v)) => {
-            if (c == 0xfe12 && !matches!(v, 1 | 2 | 4))
-                || (c == 0xfe19 && v > 7)
-                || (c == 0x22 && v > u32::MAX as u64)
-            {
-                return Err(Error::Range);
-            }
-            v
-        }
-        (0x1f..=0x23 | 0x2b..=0x45 | 0xdd | 0xde | 0xfe12 | 0xfe19, _) => {
-            return Err(Error::Operand);
-        }
-        (0xf000..=0xf0ff, Operand::Imm(v)) if w == 1 => {
-            u8::try_from(v).map_err(|_| Error::Range)?;
-            v
-        }
-        (0xf000..=0xf0ff, _) if w == 1 => return Err(Error::Operand),
-        (_, Operand::Index(v)) if w > 0 => {
-            if (w == 1 && v > 255) || (w == 2 && v > 65535) {
-                return Err(Error::Range);
-            }
-            v as u64
-        }
-        (_, Operand::None) if w == 0 => 0,
-        _ => return Err(Error::Operand),
+        _ => encode_scalar(c, w, op)?,
     };
     if out.len() < len {
         return Err(Error::Capacity(len));
@@ -780,6 +834,45 @@ pub fn encode_mapped(
         }
     }
     Ok(len)
+}
+#[cfg(feature = "encode")]
+pub(crate) fn rebuild<'a>(i: &Instruction<'a>, keep_bytes: bool) -> Result<Instruction<'a>> {
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    let mut rebuilt = construct(i.profile, i.code, i.operands[0])?;
+    let probe_ip = match i.operands[0] {
+        Operand::Target(t) => t,
+        _ => i.ip,
+    };
+    let len = match encode(i, probe_ip, &mut []) {
+        Err(Error::Capacity(n)) => n,
+        Err(e) => return Err(e),
+        Ok(_) => return Err(Error::Invalid),
+    };
+    let pre = metadata::prefixes(i)?;
+    rebuilt.operands = i.operands;
+    rebuilt.ip = i.ip;
+    rebuilt.bytes = if keep_bytes { i.bytes } else { &[] };
+    rebuilt.opcode_offset = pre.len();
+    rebuilt.advance = len as u64;
+    #[cfg(feature = "info")]
+    {
+        rebuilt.effects.reads = read_mask(&rebuilt);
+    }
+    Ok(rebuilt)
+}
+/// Validate `i` against its effective profile, opcode, operands, prefixes and
+/// metadata tokens, refresh derived fields, and detach `bytes`.
+///
+/// Returns [`Error::Profile`] when `i.available` is `false` or the profile is
+/// invalid. Direct branch range is checked at the target address so unplaced
+/// instructions validate independently of `ip`.
+#[cfg(feature = "encode")]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    let rebuilt = rebuild(i, false)?;
+    let _ = tokens(&rebuilt)?;
+    Ok(rebuilt)
 }
 /// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
@@ -901,6 +994,15 @@ fn argument<'s>(
         _ => Err(core::fmt::Error),
     }
 }
+
+mod compact;
+mod inst;
+pub use compact::{CompactDecoder, CompactInstruction};
+pub use inst::Inst;
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
 
 #[cfg(test)]
 mod opt_tests {
