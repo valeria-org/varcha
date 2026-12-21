@@ -25,9 +25,12 @@ using x86_field_summary = va_x86_field_summary;
 // Packed x86 record. Copy and store freely. Read it with the x86:: helpers.
 using x86_inst = va_x86_inst;
 using x86_header = va_x86_header;
-// Owned A64 record. Read it with the arm:: helpers.
+// Owned Arm record (A64, A32, T32 and Thumb-16). Read it with the arm:: helpers.
 using arm_inst = va_arm_inst;
 using arm_header = va_arm_header;
+// Owned 32-byte CIL record. Read it with the cil:: helpers.
+using cil_inst = va_cil_inst;
+using cil_header = va_cil_header;
 
 class mvex_memory_context {
     friend class instruction;
@@ -946,9 +949,13 @@ public:
     status decode_x86(std::vector<x86_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_X86 ? limit : 0, va_x86_decode);
     }
-    // Owned A64 records. No record retains the input.
+    // Owned Arm records (A64, A32, T32 and Thumb-16). No record retains the input.
     status decode_arm(std::vector<arm_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_ARM ? limit : 0, va_arm_decode);
+    }
+    // Owned 32-byte CIL records. No record retains the input.
+    status decode_cil(std::vector<cil_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_CIL ? limit : 0, va_cil_decode);
     }
     class iterator {
         decoder *source_;
@@ -1217,7 +1224,7 @@ inline status expand(const profile &p, const arm_inst &inst, va_instruction &out
 }
 // Format the record without expanding it. The text matches the listing
 // of the record that expand gives under the same profile.
-// Pack the current fields of a general A64 record. Effects are rebuilt on expand.
+// Pack the current fields of a general Arm record. Effects are rebuilt on expand.
 inline status pack(const instruction &view, arm_inst &out) noexcept {
     return va_arm_inst_pack(&view.view(), &out);
 }
@@ -3028,6 +3035,48 @@ struct cil {
     static status parse_local_signature(const bytes &blob, std::uint16_t &local_count) noexcept {
         return va_cil_parse_local_signature({blob.data(),blob.size()}, &local_count);
     }
+    static status header(const cil_inst &inst, cil_header &out) noexcept {
+        return va_cil_inst_header(&inst, &out);
+    }
+    static std::size_t operands(const cil_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_cil_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const cil_inst &inst) noexcept {
+        va_name name{};
+        if (va_cil_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const cil_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+        out.size = sizeof(out);
+        return va_cil_inst_expand(p, &inst, source, len, nullptr, &out);
+    }
+    static status pack(const instruction &view, cil_inst &out) noexcept {
+        return va_cil_inst_pack(&view.view(), &out);
+    }
+    static status format(const cil_inst &inst, std::string &text) {
+        std::size_t n = 0;
+        auto code = va_cil_inst_format(&inst, nullptr, 0, &n);
+        if (code != VA_CAPACITY && code != VA_OK) return code;
+        std::string staged(n, '\0');
+        code = va_cil_inst_format(&inst, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
+        if (code == VA_OK) text = std::move(staged);
+        return code;
+    }
+    static status encode(const cil_inst &inst, std::uint64_t ip, bytes &out) {
+        std::size_t n = 0;
+        auto code = va_cil_inst_encode(&inst, ip, nullptr, 0, &n);
+        if (code != VA_CAPACITY && code != VA_OK) return code;
+        bytes staged(n);
+        code = va_cil_inst_encode(&inst, ip, staged.data(), staged.size(), &n);
+        if (code == VA_OK) {
+            staged.resize(n);
+            out = std::move(staged);
+        }
+        return code;
+    }
     class assembler : public varcha::detail::block_builder {
     public:
         explicit assembler(profile p) noexcept : block_builder(p) {
@@ -3248,6 +3297,26 @@ struct cil_pe {
         auto run=[&]() {
             return va_cil_pe_analyze_method(dialect,detail::span(data),token_or_rid,
                                             staged.entries.data(),staged.entries.size(),&stack);
+        };
+        auto rc=run();
+        if (rc==VA_CAPACITY) {
+            staged.entries.resize(stack.reachable);
+            rc=run();
+        }
+        if (rc==VA_OK) {
+            staged.maximum=stack.maximum;
+            out=std::move(staged);
+        }
+        return rc;
+    }
+    status verify_method(profile dialect, std::uint32_t token_or_rid, cil_stack &out,
+                         bool strict = false) const {
+        va_cil_stack stack{};
+        cil_stack staged;
+        auto run=[&]() {
+            return va_cil_pe_verify_method(dialect,detail::span(data),token_or_rid,
+                                           strict ? 1 : 0,staged.entries.data(),
+                                           staged.entries.size(),&stack);
         };
         auto rc=run();
         if (rc==VA_CAPACITY) {

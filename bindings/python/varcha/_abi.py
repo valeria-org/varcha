@@ -746,6 +746,18 @@ class ArmHeader(C.Structure):
     ]
 
 
+class CilInst(C.Structure):
+    _fields_ = [("words", U64 * 4)]
+
+
+class CilHeader(C.Structure):
+    _fields_ = [
+        ("size", U32), ("code", U32), ("ip", U64), ("advance", U64),
+        ("len", U8), ("opcode_offset", U8), ("flow", U8), ("available", U8),
+        ("operand_count", U8), ("reserved", U8 * 3),
+    ]
+
+
 class X86Header(C.Structure):
     _fields_ = [
         ("size", U32), ("code", U32), ("ip", U64), ("modifiers", U64),
@@ -1018,7 +1030,7 @@ REQUIRED_SYMBOLS = (
     "va_arm_control32_at", "va_arm_control32_named", "va_arm_control32_from_code",
     "va_arm_control32_query", "va_arm_control32_make", "va_arm_r_barrier_query",
     "va_arm_adr32", "va_arm_prefetch_select", "va_arm_prefetch_query", "va_arm_prefetch_make",
-    "va_cil_mono_operator", "va_cil_operators", "va_cil_select", "va_cil_simple", "va_cil_constant", "va_cil_variable", "va_cil_reference", "va_cil_branch", "va_cil_raw_prefix", "va_cil_switch", "va_cil_with_switch_targets", "va_cil_with_prefixes", "va_cil_with_tokens", "va_cil_switch_targets", "va_cil_prefixes", "va_cil_parse_signature", "va_cil_parse_local_signature", "va_cil_pe_methods", "va_cil_pe_method_body", "va_cil_pe_token_name", "va_cil_pe_analyze_method", "va_cil_tokens", "va_cil_method_tokens", "va_cil_token_sites", "va_cil_method_token_sites", "va_cil_method_replace_tokens", "va_cil_analyze_stack", "va_cil_analyze_stack_locals", "va_cil_effects", "va_cil_read", "va_cil_replace",
+    "va_cil_mono_operator", "va_cil_operators", "va_cil_select", "va_cil_simple", "va_cil_constant", "va_cil_variable", "va_cil_reference", "va_cil_branch", "va_cil_raw_prefix", "va_cil_switch", "va_cil_with_switch_targets", "va_cil_with_prefixes", "va_cil_with_tokens", "va_cil_switch_targets", "va_cil_prefixes", "va_cil_parse_signature", "va_cil_parse_local_signature", "va_cil_pe_methods", "va_cil_pe_method_body", "va_cil_pe_token_name", "va_cil_pe_analyze_method", "va_cil_pe_verify_method", "va_cil_decode", "va_cil_inst_header", "va_cil_inst_operands", "va_cil_inst_mnemonic", "va_cil_inst_expand", "va_cil_inst_pack", "va_cil_inst_format", "va_cil_inst_encode", "va_cil_tokens", "va_cil_method_tokens", "va_cil_token_sites", "va_cil_method_token_sites", "va_cil_method_replace_tokens", "va_cil_analyze_stack", "va_cil_analyze_stack_locals", "va_cil_effects", "va_cil_read", "va_cil_replace",
 )
 
 
@@ -1540,7 +1552,8 @@ def lib() -> C.CDLL:
     dll.va_seek.restype = I32
     dll.va_step.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(Instruction), P(Size)]
     for fn, row in ((dll.va_scan, Summary), (dll.va_batch, Instruction),
-                    (dll.va_x86_scan_fields, X86FieldSummary), (dll.va_x86_decode, X86Inst), (dll.va_arm_decode, ArmInst)):
+                    (dll.va_x86_scan_fields, X86FieldSummary), (dll.va_x86_decode, X86Inst),
+                    (dll.va_arm_decode, ArmInst), (dll.va_cil_decode, CilInst)):
         fn.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(row), Size, Size, P(Size), P(Size)]
         fn.restype = I32
     dll.va_x86_scan_lengths.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(U8), Size, P(Size), P(Size)]
@@ -1563,6 +1576,20 @@ def lib() -> C.CDLL:
     dll.va_arm_inst_expand.restype = I32
     dll.va_arm_inst_format.argtypes = [Profile, P(ArmInst), Ptr, Size, P(Size)]
     dll.va_arm_inst_format.restype = I32
+    dll.va_cil_inst_header.argtypes = [P(CilInst), P(CilHeader)]
+    dll.va_cil_inst_header.restype = I32
+    dll.va_cil_inst_operands.argtypes = [P(CilInst), P(Operand), Size, P(Size)]
+    dll.va_cil_inst_operands.restype = I32
+    dll.va_cil_inst_mnemonic.argtypes = [P(CilInst), P(Name)]
+    dll.va_cil_inst_mnemonic.restype = I32
+    dll.va_cil_inst_expand.argtypes = [Profile, P(CilInst), Ptr, Size, P(Cursor), P(Instruction)]
+    dll.va_cil_inst_expand.restype = I32
+    dll.va_cil_inst_pack.argtypes = [P(Instruction), P(CilInst)]
+    dll.va_cil_inst_pack.restype = I32
+    dll.va_cil_inst_format.argtypes = [P(CilInst), Ptr, Size, P(Size)]
+    dll.va_cil_inst_format.restype = I32
+    dll.va_cil_inst_encode.argtypes = [P(CilInst), U64, Ptr, Size, P(Size)]
+    dll.va_cil_inst_encode.restype = I32
     dll.va_x86_form_name.argtypes = [Profile, U32, U64, P(Name)]
     dll.va_x86_forms.argtypes = [Profile, P(U32), Size, P(Size)]
     dll.va_x86_op_info_from_code.argtypes = [Profile, U32, P(X86OpInfo)]

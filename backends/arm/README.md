@@ -8,7 +8,7 @@ The [independent inventory](INVENTORY.md) compares A64 records from Arm against 
 
 ## Compact decoding
 
-Construct one `CompactDecoder` per profile. Its `read` method returns a borrowed instruction and the outgoing state. Use `scan` with the same starting state and a byte position when only a summary is needed. Earlier views remain valid as long as their decoder and bytes do. Each [view occupies 40 bytes](../../benchmarks/arm/word/README.md) on 64-bit hosts (`Span::Two` for narrow Thumb16 and `Span::Four` for four-byte A64/A32/wide-T32). The four-byte input can be unaligned in host memory. The instruction address still requires four-byte alignment. On failure, keep the same input position, address and state for a retry.
+Construct one `CompactDecoder` per profile. Its `read` method returns a borrowed instruction and the outgoing state. Use `scan` with the same starting state and a byte position when only a summary is needed. Earlier views remain valid as long as their decoder and bytes do. Each [view occupies 40 bytes](../../benchmarks/arm/word/README.md) on 64-bit hosts (`Span::Two` for narrow Thumb16 and `Span::Four` for four-byte A64/A32/wide-T32). Owned 32-byte `arm::Inst` records expose `mode()` (`64`, `32` or `16`) and `len()` (`2` for narrow Thumb-16, `4` otherwise), and work across A64, A32, T32 and Thumb-16 through `varcha::arm_effects`, `NativeRecord` (`format`/`format_into`), `va_arm_decode`/`va_arm_inst_*`, C++17 `arm::*`, and Python `ArmInst` (whose `len` property reflects `2` vs `4`). The four-byte input can be unaligned in host memory. The instruction address still requires four-byte alignment. On failure, keep the same input position, address and state for a retry.
 
 ```rust
 use varcha_arm::{A64, CompactDecoder};

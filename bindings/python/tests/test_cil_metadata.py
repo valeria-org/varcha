@@ -1,12 +1,13 @@
 import struct
 import unittest
 
-from varcha import (CilAssembler, CilBranch, CilConstant, CilMethod, CilPeImage, CilSignature,
-                    CilStack, CilToken, CilTokenKind, CilVariable, Instruction, Operand, Status,
-                    Target, VarchaError, cil_parse_local_signature, decode)
+from varcha import (CilAssembler, CilBranch, CilConstant, CilInst, CilMethod, CilPeImage,
+                    CilSignature, CilStack, CilToken, CilTokenKind, CilVariable, Decoder, Flow,
+                    Instruction, Operand, Profile, Status, Target, VarchaError,
+                    cil_parse_local_signature, decode)
 
 
-def _minimal_pe32() -> bytes:
+def _minimal_pe32(il: bytes = bytes([0x16, 0x0a, 0x06, 0x26, 0x2a]), init_locals: bool = True) -> bytes:
     strings = b"\x00Test.dll\x00Program\x00Demo\x00Main\x00"
     s_mod, s_prog, s_ns, s_main = 1, 10, 18, 23
     sig_void = b"\x00\x00\x01"
@@ -50,9 +51,9 @@ def _minimal_pe32() -> bytes:
         cur += len(data)
     meta += body
 
-    # Fat method body: 1 local (0x11000001), code = ldc.i4.0; stloc.0; ldloc.0; pop; ret (5 bytes)
-    il = bytes([0x16, 0x0a, 0x06, 0x26, 0x2a])
-    method = struct.pack("<HHII", 0x3003, 4, len(il), 0x1100_0001) + il
+    # Fat method body: 1 local (0x11000001)
+    flags = 0x3013 if init_locals else 0x3003
+    method = struct.pack("<HHII", flags, 4, len(il), 0x1100_0001) + il
     text_va, text_raw = 0x2000, 0x200
     meta_rva = method_rva + ((len(method) + 3) & ~3)
     text = bytearray((meta_rva - text_va) + len(meta))
@@ -175,3 +176,46 @@ class CilMetadataTests(unittest.TestCase):
         built = asm.assemble()
         self.assertEqual(built.data[:2], bytes([0x02, 0x39]))
         self.assertEqual(built.data[-2:], bytes([0x1d, 0x2a]))
+
+    def test_verify_method_and_cil_inst(self):
+        pe_init = CilPeImage.parse(_minimal_pe32(init_locals=True))
+        self.assertEqual(pe_init.verify_method(0x0600_0001, strict=False).maximum, 1)
+        self.assertEqual(pe_init.verify_method(0x0600_0001, strict=True).maximum, 1)
+
+        pe_skip = CilPeImage.parse(_minimal_pe32(init_locals=False))
+        self.assertEqual(pe_skip.verify_method(0x0600_0001, strict=False).maximum, 1)
+        with self.assertRaises(VarchaError) as err:
+            pe_skip.verify_method(0x0600_0001, strict=True)
+        self.assertEqual(err.exception.status, Status.INVALID)
+
+        # ldc.i4.1; ldc.r8 1.0; add; pop; ret
+        bad_il = bytes([0x17, 0x23]) + struct.pack("<d", 1.0) + bytes([0x58, 0x26, 0x2a])
+        pe_bad = CilPeImage.parse(_minimal_pe32(il=bad_il, init_locals=True))
+        for strict in (False, True):
+            with self.assertRaises(VarchaError) as err:
+                pe_bad.verify_method(0x0600_0001, strict=strict)
+            self.assertEqual(err.exception.status, Status.INVALID)
+
+        wire = bytes([0xfe, 0x13, 0x4a, 0x45, 0x00, 0x00, 0x00, 0x00])
+        dec = Decoder(Target.CIL, wire, 0)
+        with self.assertRaises(VarchaError) as err:
+            dec.decode_cil()
+        self.assertEqual(err.exception.status, Status.UNSUPPORTED)
+        self.assertEqual(len(err.exception.partial), 1)
+        rec = err.exception.partial[0]
+        self.assertIsInstance(rec, CilInst)
+        self.assertEqual((rec.ip, rec.len, rec.advance, rec.opcode_offset, rec.code), (0, 3, 3, 2, 0x4a))
+        self.assertEqual(rec.flow, Flow.NEXT)
+        self.assertEqual(rec.mnemonic, "ldind.i4")
+        self.assertEqual(rec.operands, ())
+        self.assertEqual(rec.encode(), wire[:3])
+        self.assertEqual(rec.format(), "volatile. ldind.i4")
+        full = rec.expand(Target.CIL, wire[:3])
+        self.assertEqual(full.cil_pack(), rec)
+        with self.assertRaises(VarchaError) as err:
+            Decoder(Target.X86, b"\x90").decode_cil()
+        self.assertEqual(err.exception.status, Status.UNSUPPORTED)
+        mono = Profile.named(Target.CIL, "mono900")
+        with self.assertRaises(VarchaError) as err:
+            rec.expand(mono)
+        self.assertEqual(err.exception.status, Status.PROFILE)

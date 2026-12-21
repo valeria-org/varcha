@@ -14,9 +14,9 @@ pub use operators::{Argument, Operator, named, operator, operators};
 mod signature;
 #[cfg(feature = "info")]
 pub use metadata::effects_with;
+pub use metadata::{Token, TokenKind, TokenSite, token_sites, tokens};
 #[cfg(feature = "info")]
 pub use method::VerifyMode;
-pub use metadata::{Token, TokenKind, TokenSite, token_sites, tokens};
 pub use signature::{
     LocalSignature, Signature, parse_method_spec_arity, validate_field_signature,
     validate_type_spec,

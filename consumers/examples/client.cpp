@@ -1323,7 +1323,32 @@ int main(int argc, char **argv) {
                 built.output[5]!=0x38 || built.output.back()!=0x2a) return 425;
             cil_pe bad{{0,1,2,3}};
             std::vector<cil_method_info> infos;
-            if (bad.methods(infos)!=VA_INVALID) return 426;
+            cil_stack vstack;
+            if (bad.methods(infos)!=VA_INVALID || bad.verify_method(p,1,vstack)!=VA_INVALID) return 426;
+            bytes cil_wire{0xfe,0x13,0x4a, 0x45,0,0,0,0};
+            decoder cdec(p,cil_wire,0);
+            std::vector<cil_inst> cinsts;
+            if (cdec.decode_cil(cinsts)!=VA_UNSUPPORTED || cinsts.size()!=1) return 427;
+            cil_header ch{};
+            instruction cfull;
+            cil_inst cpacked{};
+            std::string ctext;
+            bytes cenc;
+            if (cil::header(cinsts[0],ch) || ch.len!=3 || ch.opcode_offset!=2 ||
+                cil::mnemonic(cinsts[0])!="ldind.i4" || cil::format(cinsts[0],ctext) ||
+                cil::encode(cinsts[0],0,cenc) || cenc!=bytes{0xfe,0x13,0x4a} ||
+                cil::expand(p,cinsts[0],cfull.edit(),cil_wire.data(),3)) return 428;
+            if (cil::pack(cfull,cpacked)) return 429;
+            profile t32{};
+            bytes th16{0x01,0x20, 0x70,0x47};
+            std::vector<arm_inst> tinsts;
+            if (named_profile(VA_ARM,"t32",t32)) return 430;
+            decoder tdec(t32,th16,0);
+            if (tdec.decode_arm(tinsts) || tinsts.size()!=2) return 431;
+            va_instruction tex{};
+            std::string tfmt;
+            if (arm::expand(t32,tinsts[0],tex,th16.data(),2) || tex.len!=2 ||
+                arm::format(t32,tinsts[0],tfmt) || tfmt.empty()) return 432;
         }
     }
 

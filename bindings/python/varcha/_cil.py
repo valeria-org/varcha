@@ -585,6 +585,21 @@ class CilPeImage:
         vm.check(fn(*args, entries, len(entries), summary))
         return CilStack(summary.maximum, tuple((e.offset, e.height) for e in entries))
 
+    def verify_method(self, token_or_rid: int, profile: Profile | None = None, *,
+                      strict: bool = False) -> CilStack:
+        p = _dialect(profile)
+        buffers = abi.Buffers()
+        summary = vm.CilStack()
+        fn = abi.lib().va_cil_pe_verify_method
+        args = (p._raw(), vm.span(self.data, buffers), _uint(token_or_rid, 32), int(bool(strict)))
+        rc = fn(*args, None, 0, summary)
+        if rc != Status.CAPACITY:
+            vm.check(rc)
+            return CilStack(summary.maximum, ())
+        entries = (vm.CilEntry * summary.reachable)()
+        vm.check(fn(*args, entries, len(entries), summary))
+        return CilStack(summary.maximum, tuple((e.offset, e.height) for e in entries))
+
 
 class CilAssembler(Assembler):
     """Build CIL blocks with label-bound branches and typed instruction helpers."""

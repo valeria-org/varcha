@@ -1,7 +1,7 @@
 """Owned A64 records through the native ABI."""
 import unittest
 
-from varcha import ArmInst, Decoder, Flow, Kind, NeedMore, Status, Target, VarchaError
+from varcha import ArmInst, Decoder, Flow, Kind, NeedMore, Profile, Status, Target, VarchaError
 
 # add x0,x1,#1; b.eq +8; ret
 WORDS = bytes([0x20, 0x04, 0x00, 0x91, 0x40, 0x00, 0x00, 0x54, 0xC0, 0x03, 0x5F, 0xD6])
@@ -48,6 +48,33 @@ class ArmInstTests(unittest.TestCase):
         with self.assertRaises(VarchaError) as caught:
             Decoder(Target.X86, bytes(8)).decode_arm()
         self.assertEqual(caught.exception.status, Status.UNSUPPORTED)
+
+    def test_a32_t32_and_thumb16_records(self):
+        a32 = Profile.named(Target.ARM, "a32")
+        t32 = Profile.named(Target.ARM, "t32")
+        a32_bytes = bytes.fromhex("010081e2")  # add r0, r1, #1
+        a32_recs = Decoder(a32, a32_bytes, 0x1000).decode_arm()
+        self.assertEqual(len(a32_recs), 1)
+        self.assertEqual(a32_recs[0].len, 4)
+        a32_full = a32_recs[0].expand(a32, a32_bytes)
+        self.assertEqual(a32_recs[0].format(a32), a32_full.format())
+        self.assertEqual(a32_full.arm_pack(), a32_recs[0])
+        with self.assertRaises(VarchaError) as caught:
+            a32_recs[0].format(t32)
+        self.assertEqual(caught.exception.status, Status.PROFILE)
+
+        # movs r0, #1 (2B); bx lr (2B); add.w r0, r1, #1 (4B)
+        th_bytes = bytes.fromhex("0120704701f10100")
+        th_recs = Decoder(t32, th_bytes, 0x2000).decode_arm()
+        self.assertEqual([r.len for r in th_recs], [2, 2, 4])
+        off = 0
+        for r in th_recs:
+            chunk = th_bytes[off:off + r.len]
+            full = r.expand(t32, chunk)
+            self.assertEqual(full.len, r.len)
+            self.assertEqual(r.format(t32), full.format())
+            self.assertEqual(full.arm_pack(), r)
+            off += r.len
 
 
 if __name__ == "__main__":

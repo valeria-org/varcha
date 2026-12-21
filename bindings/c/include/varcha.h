@@ -861,6 +861,10 @@ int32_t va_cil_pe_method_body(va_span pe,uint32_t token_or_rid,va_span *body_out
 int32_t va_cil_pe_token_name(va_span pe,va_cil_token token,va_name *name_out);
 int32_t va_cil_pe_analyze_method(va_profile profile,va_span pe,uint32_t token_or_rid,
  va_cil_entry *entries,size_t cap,va_cil_stack *stack);
+/* Verify ECMA-335 Partition III evaluation-stack types for a MethodDef row.
+   strict 0 checks execution-engine validity; strict 1 requires verifiable IL. */
+int32_t va_cil_pe_verify_method(va_profile profile,va_span pe,uint32_t token_or_rid,
+ uint8_t strict,va_cil_entry *entries,size_t cap,va_cil_stack *stack);
 /* Supply local_count in 0..=65535 to check local slot bounds, or -1 if unknown. */
 int32_t va_cil_analyze_stack_locals(va_profile profile,va_span input,const va_cil_signature *owner,
  int32_t local_count,const va_cil_resolution *resolutions,size_t count,
@@ -2458,7 +2462,7 @@ int32_t va_x86_inst_expand(va_profile profile,const va_x86_inst *inst,const uint
    have the record's mode. stack_bits zero selects the code width. */
 int32_t va_x86_inst_usage(va_profile profile,const va_x86_inst *inst,uint32_t stack_bits,
  va_x86_usage_info *info,va_x86_use *out,size_t capacity,size_t *needed);
-/* Owned A64 record. The four words come from the library. Decode with
+/* Owned Arm record (A64, A32, T32 and Thumb-16). The four words come from the library. Decode with
    va_arm_decode, which follows the cursor, stride and partial-result rules of
    va_scan, then read it with the va_arm_inst_* accessors. Records that the
    library did not produce return VA_INVALID. */
@@ -2489,8 +2493,33 @@ int32_t va_x86_form_name(va_profile profile,uint32_t code,uint64_t modifiers,va_
 /* Pack the edited fields of a general record, keeping its IP and byte length.
    Effects are not retained. VA_OPERAND means no exact packed form exists. */
 int32_t va_x86_inst_pack(const va_instruction *instruction,va_x86_inst *out);
-/* Pack the current fields of a general A64 record into an owned 32-byte record. */
+/* Pack the current fields of a general Arm record into an owned 32-byte record. */
 int32_t va_arm_inst_pack(const va_instruction *instruction,va_arm_inst *out);
+/* Owned 32-byte CIL record for any non-switch ECMA-335 or Mono instruction.
+   The four words come from the library. Decode with va_cil_decode, which
+   follows the cursor, stride and partial-result rules of va_scan. Records
+   that the library did not produce return VA_INVALID. */
+typedef struct { uint64_t words[4]; } va_cil_inst;
+typedef struct {
+ uint32_t size,code;
+ uint64_t ip,advance;
+ uint8_t len,opcode_offset,flow,available,operand_count,reserved[3];
+} va_cil_header;
+int32_t va_cil_decode(va_profile profile,const uint8_t *bytes,size_t len,uint8_t final_input,
+ va_cursor *cursor,va_cil_inst *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_cil_inst_header(const va_cil_inst *inst,va_cil_header *out);
+int32_t va_cil_inst_operands(const va_cil_inst *inst,va_operand *out,size_t capacity,size_t *count);
+int32_t va_cil_inst_mnemonic(const va_cil_inst *inst,va_name *out);
+/* Expand into the general record with effects. Set out->size first. */
+int32_t va_cil_inst_expand(va_profile profile,const va_cil_inst *inst,const uint8_t *bytes,size_t len,
+ const va_cursor *origin,va_instruction *out);
+/* Pack a non-switch general CIL record into an owned 32-byte record. */
+int32_t va_cil_inst_pack(const va_instruction *instruction,va_cil_inst *out);
+/* Format an owned CIL record directly from its packed fields. */
+int32_t va_cil_inst_format(const va_cil_inst *inst,uint8_t *out,size_t cap,size_t *needed);
+/* Encode an owned CIL record at ip. Returns VA_CAPACITY if cap is too small. */
+int32_t va_cil_inst_encode(const va_cil_inst *inst,uint64_t ip,uint8_t *out,size_t cap,
+ size_t *written);
 /* Decoded x86 modifier bits in va_instruction.modifiers and va_x86_header.
    They differ from the va_x86_select_flags request bits. SEGMENT holds the
    segment or hint prefix byte. The EVEX mask register, zeroing, broadcast

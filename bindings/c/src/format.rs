@@ -334,9 +334,9 @@ pub unsafe extern "C" fn va_format_with(
     })
 }
 
-/// Format an owned A64 record with the default options of `va_format`,
+/// Format an owned Arm record with the default options of `va_format`,
 /// without expanding it. The profile names system registers, as for
-/// `va_arm_inst_expand`, and must target Arm.
+/// `va_arm_inst_expand`, and must match the record's Arm mode.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_inst_format(
     profile: Profile,
@@ -351,13 +351,36 @@ pub unsafe extern "C" fn va_arm_inst_format(
     guard(|| unsafe {
         needed.write(0);
         let p: e::Profile = profile.try_into()?;
-        if p.target != e::Target::Arm {
+        e::arm::check_profile(p)?;
+        let i = (*inst).get()?;
+        if p.mode != i.mode() {
             return Err(e::Error::Profile);
         }
-        let i = (*inst).get()?;
         staged_output::<128>(out, cap, needed, |dst| {
             let mut sink = e::Buffer::new(dst);
             e::arm::format_inst(&i, p, &mut sink).map_err(|_| e::Error::Unsupported)?;
+            sink.finish().map(str::len)
+        })
+    })
+}
+
+/// Format an owned CIL record directly from its packed fields without source bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_inst_format(
+    inst: *const records::CilInst,
+    out: *mut u8,
+    cap: usize,
+    needed: *mut usize,
+) -> i32 {
+    if inst.is_null() || needed.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        needed.write(0);
+        let i = (*inst).get()?;
+        staged_output::<128>(out, cap, needed, |dst| {
+            let mut sink = e::Buffer::new(dst);
+            e::cil::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
             sink.finish().map(str::len)
         })
     })

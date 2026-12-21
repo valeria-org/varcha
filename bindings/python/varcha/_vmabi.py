@@ -32,6 +32,7 @@ def configure(dll: C.CDLL, path: Path) -> None:
         ("va_cil_pe_method_body", [Span, U32, P(Span)]),
         ("va_cil_pe_token_name", [Span, CilToken, P(Name)]),
         ("va_cil_pe_analyze_method", [Profile, Span, U32, P(CilEntry), Size, P(CilStack)]),
+        ("va_cil_pe_verify_method", [Profile, Span, U32, U8, P(CilEntry), Size, P(CilStack)]),
         ("va_cil_tokens", [P(Instruction), P(CilToken), Size, P(Size)]),
         ("va_cil_method_tokens", [Profile, Span, P(CilToken), Size, P(Size)]),
         ("va_cil_token_sites", [P(Instruction), P(CilTokenSite), Size, P(Size)]),

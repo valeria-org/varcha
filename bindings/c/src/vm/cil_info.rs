@@ -333,6 +333,40 @@ pub unsafe extern "C" fn va_cil_pe_analyze_method(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_pe_verify_method(
+    profile: Profile,
+    pe: Span,
+    token_or_rid: u32,
+    strict: u8,
+    entries: *mut Entry,
+    cap: usize,
+    stack: *mut Stack,
+) -> i32 {
+    if pe.invalid() || strict > 1 || invalid(entries, cap) || stack.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        stack.write(Stack::default());
+        let p = profile.try_into()?;
+        let image = cil::container::PeImage::parse(pe.read()?)?;
+        let rid = method_rid(token_or_rid)?;
+        let Some(body) = image.method_def_body(rid)? else {
+            return Err(e::Error::Unsupported);
+        };
+        let mode = if strict == 0 {
+            cil::VerifyMode::Valid
+        } else {
+            cil::VerifyMode::Verifiable
+        };
+        let mut tmp = buffer(body.verify_scratch()?)?;
+        let Some(map) = image.verify_method(p, rid, mode, &mut tmp)? else {
+            return Err(e::Error::Unsupported);
+        };
+        write_stack_map(body.code().len(), &map, entries, cap, stack)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cil_tokens(
     view: *const Instruction,
     out: *mut Token,

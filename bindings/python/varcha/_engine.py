@@ -4176,13 +4176,22 @@ class Instruction:
         return X86Inst._copy(out)
 
     def arm_pack(self) -> ArmInst:
-        """Pack the current A64 fields into a 32-byte record. Effects are rebuilt on expand."""
+        """Pack the current Arm fields into a 32-byte record. Effects are rebuilt on expand."""
         buffers = abi.Buffers()
         out = abi.ArmInst()
         status = abi.lib().va_arm_inst_pack(self._raw(buffers), out)
         if status:
             raise VarchaError(Status(status))
         return ArmInst._copy(out)
+
+    def cil_pack(self) -> CilInst:
+        """Pack a non-switch CIL instruction into a 32-byte owned record."""
+        buffers = abi.Buffers()
+        out = abi.CilInst()
+        status = abi.lib().va_cil_inst_pack(self._raw(buffers), out)
+        if status:
+            raise VarchaError(Status(status))
+        return CilInst._copy(out)
 
     def arm_hint(self) -> ArmHint | None:
         """The HINT selector and spelling of an A64 hint instruction, or None."""
@@ -5405,7 +5414,7 @@ class X86FieldSummary(Summary):
 
 @dataclass(frozen=True, slots=True)
 class ArmInst:
-    """Owned A64 record holding the instruction word. It retains no input.
+    """Owned Arm record (A64, A32, T32 and Thumb-16) holding the instruction word.
 
     Header fields are read once. Operands, the mnemonic and the expanded
     instruction with effects are computed on request.
@@ -5422,7 +5431,7 @@ class ArmInst:
 
     @property
     def len(self) -> int:
-        return 4
+        return 2 if ((int.from_bytes(self._raw[24:32], "little") >> 17) & 3) == 2 else 4
 
     @classmethod
     def _copy(cls, row: abi.ArmInst) -> ArmInst:
@@ -5481,6 +5490,92 @@ class ArmInst:
         if status:
             raise VarchaError(Status(status), needed=needed.value)
         return out.raw[:needed.value].decode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
+class CilInst:
+    """Owned 32-byte CIL record for any non-switch ECMA-335 or Mono instruction."""
+
+    ip: int
+    advance: int
+    len: int
+    opcode_offset: int
+    code: int
+    flow: Flow
+    available: bool
+    operand_count: int
+    _raw: bytes = field(repr=False, compare=True)
+
+    @classmethod
+    def _copy(cls, row: abi.CilInst) -> CilInst:
+        h = abi.CilHeader()
+        status = abi.lib().va_cil_inst_header(row, h)
+        if status:
+            raise VarchaError(Status(status))
+        return cls(h.ip, h.advance, h.len, h.opcode_offset, h.code, Flow(h.flow),
+                   bool(h.available), h.operand_count, bytes(row))
+
+    def _native(self) -> abi.CilInst:
+        return abi.CilInst.from_buffer_copy(self._raw)
+
+    @property
+    def operands(self) -> tuple[Operand, ...]:
+        rows = (abi.Operand * 5)()
+        count = abi.Size()
+        status = abi.lib().va_cil_inst_operands(self._native(), rows, 5, count)
+        if status:
+            raise VarchaError(Status(status))
+        return tuple(Operand._copy(rows[k]) for k in range(count.value))
+
+    @property
+    def mnemonic(self) -> str:
+        name = abi.Name()
+        status = abi.lib().va_cil_inst_mnemonic(self._native(), name)
+        if status:
+            raise VarchaError(Status(status))
+        return C.string_at(name.data, name.len).decode()
+
+    def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
+        """Expand into the general instruction record. Pass original bytes when available."""
+        p = _profile(profile)
+        owner = abi.Buffers()
+        source = b"" if data is None else _freeze(data)
+        address = owner.address(source, 0) if source else None
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        status = abi.lib().va_cil_inst_expand(p._raw(), self._native(), address, len(source), None, out)
+        if status:
+            raise VarchaError(Status(status))
+        c = out.origin
+        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+
+    def format(self) -> str:
+        """Format directly from the packed fields without source bytes."""
+        native = self._native()
+        fn = abi.lib().va_cil_inst_format
+        needed = abi.Size()
+        out = C.create_string_buffer(96)
+        status = fn(native, out, len(out), needed)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(needed.value)
+            status = fn(native, out, len(out), needed)
+        if status:
+            raise VarchaError(Status(status), needed=needed.value)
+        return out.raw[:needed.value].decode("utf-8")
+
+    def encode(self, ip: int | None = None) -> bytes:
+        """Encode the owned record at ``ip`` (defaulting to its stored IP)."""
+        at = self.ip if ip is None else _uint(ip)
+        native = self._native()
+        fn = abi.lib().va_cil_inst_encode
+        written = abi.Size()
+        out = C.create_string_buffer(32)
+        status = fn(native, at, out, len(out), written)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(written.value)
+            status = fn(native, at, out, len(out), written)
+        if status:
+            raise VarchaError(Status(status))
+        return out.raw[:written.value]
 
 
 @dataclass(frozen=True, slots=True)
@@ -6630,8 +6725,12 @@ class Decoder(Iterator[Instruction]):
         return self._batch(limit, "x86")
 
     def decode_arm(self, limit: int = 256) -> tuple[ArmInst, ...]:
-        """Advance as in scan(), returning owned A64 records. Requires Arm."""
+        """Advance as in scan(), returning owned Arm records. Requires Arm."""
         return self._batch(limit, "arm")
+
+    def decode_cil(self, limit: int = 256) -> tuple[CilInst, ...]:
+        """Advance as in scan(), returning owned 32-byte CIL records. Requires CIL."""
+        return self._batch(limit, "cil")
 
     @overload
     def _batch(self, limit: int, projection: Literal["batch"]) -> tuple[Instruction, ...]: ...
@@ -6648,13 +6747,20 @@ class Decoder(Iterator[Instruction]):
     @overload
     def _batch(self, limit: int, projection: Literal["arm"]) -> tuple[ArmInst, ...]: ...
 
+    @overload
+    def _batch(self, limit: int, projection: Literal["cil"]) -> tuple[CilInst, ...]: ...
+
     def _batch(self, limit: int, projection: str) -> tuple[Instruction | Summary, ...]:
         remaining = len(self._data) - self.position
         capacity = min(_uint(limit, C.sizeof(abi.Size) * 8), max(1, remaining))
-        if not capacity and projection not in ("fields", "x86", "arm"):
+        if not capacity and projection not in ("fields", "x86", "arm", "cil"):
             return ()
         dll = abi.lib()
-        if projection == "arm":
+        if projection == "cil":
+            if self.profile.target != Target.CIL:
+                capacity = 0
+            fn, slot = dll.va_cil_decode, abi.CilInst
+        elif projection == "arm":
             if self.profile.target != Target.ARM:
                 capacity = 0
             fn, slot = dll.va_arm_decode, abi.ArmInst
@@ -6685,6 +6791,8 @@ class Decoder(Iterator[Instruction]):
             complete = tuple(X86Inst._copy(views[k]) for k in range(count.value))
         elif projection == "arm":
             complete = tuple(ArmInst._copy(views[k]) for k in range(count.value))
+        elif projection == "cil":
+            complete = tuple(CilInst._copy(views[k]) for k in range(count.value))
         elif projection == "scan":
             complete = tuple(Summary._copy(views[k]) for k in range(count.value))
         else:

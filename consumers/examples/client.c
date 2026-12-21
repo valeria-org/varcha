@@ -4249,6 +4249,66 @@ int main(int argc, char **argv) {
             CHECK(va_cil_pe_method_body(bad_pe,1,&body_out)==VA_INVALID);
             CHECK(va_cil_pe_token_name(bad_pe,qtok,&tname)==VA_INVALID);
             CHECK(va_cil_pe_analyze_method(p,bad_pe,1,entries,4,&stack)==VA_INVALID);
+            CHECK(va_cil_pe_verify_method(p,bad_pe,1,0,entries,4,&stack)==VA_INVALID);
+            CHECK(va_cil_pe_verify_method(p,bad_pe,1,2,entries,4,&stack)==VA_ARGUMENT);
+        }
+        {
+            /* Owned CIL records: grouped prefix + ldind.i4, switch stops batch with VA_UNSUPPORTED. */
+            const uint8_t cil_bytes[]={0xfe,0x13,0x4a, 0x45,0x00,0x00,0x00,0x00};
+            va_cil_inst crows[2];
+            va_cil_header ch={0};
+            va_cursor cur={0};
+            va_instruction expanded={0};
+            va_cil_inst packed={0}, forged={0};
+            va_name mn={0};
+            uint8_t fmt[64], enc[32];
+            size_t nf=0, ne=0, nw=0, nd=0, oc=0;
+            va_operand c_ops[5]={{0}};
+            va_profile x={0};
+            CHECK(!va_default(VA_X86,&x));
+            CHECK(va_cil_decode(x,cil_bytes,sizeof(cil_bytes),1,&cur,NULL,sizeof(crows[0]),0,&nw,&nd)==VA_UNSUPPORTED);
+            CHECK(va_cil_decode(p,cil_bytes,sizeof(cil_bytes),1,&cur,crows,sizeof(crows[0]),2,&nw,&nd)==VA_UNSUPPORTED);
+            CHECK(nw==1 && cur.position==3 && cur.ip==3);
+            CHECK(!va_cil_inst_header(&crows[0],&ch) && ch.size==sizeof(ch) && ch.code==0x4a &&
+                  ch.len==3 && ch.advance==3 && ch.opcode_offset==2 && ch.available && !ch.operand_count);
+            CHECK(!va_cil_inst_operands(&crows[0],c_ops,5,&oc) && oc==0);
+            CHECK(!va_cil_inst_mnemonic(&crows[0],&mn) && mn.len==8 && !memcmp(mn.data,"ldind.i4",8));
+            CHECK(!va_cil_inst_format(&crows[0],fmt,sizeof(fmt),&nf) && nf>0);
+            CHECK(!va_cil_inst_encode(&crows[0],0,enc,sizeof(enc),&ne) && ne==3 && !memcmp(enc,cil_bytes,3));
+            expanded.size=sizeof(expanded);
+            CHECK(!va_cil_inst_expand(p,&crows[0],cil_bytes,3,NULL,&expanded) && expanded.code==0x4a);
+            CHECK(!va_cil_inst_pack(&expanded,&packed) && !memcmp(&packed,&crows[0],sizeof(packed)));
+            forged=crows[0];
+            forged.words[3]^=UINT64_C(1)<<63;
+            CHECK(va_cil_inst_header(&forged,&ch)==VA_INVALID);
+        }
+        {
+            /* Owned Arm records on A32 and narrow Thumb-16. */
+            va_profile a32={0}, t32={0};
+            const uint8_t a32_code[]={0x01,0x00,0x81,0xe2}; /* add r0, r1, #1 */
+            const uint8_t th16_code[]={0x01,0x20, 0x70,0x47}; /* movs r0, #1; bx lr */
+            va_arm_inst rows32[2];
+            va_cursor c32={0};
+            va_instruction ex32={0};
+            va_arm_inst p32={0};
+            uint8_t f1[64], f2[64];
+            size_t n1=0, n2=0, nw=0, nd=0;
+            CHECK(preset_named(VA_ARM,"a32",&a32));
+            CHECK(preset_named(VA_ARM,"t32",&t32));
+            CHECK(!va_arm_decode(a32,a32_code,4,1,&c32,rows32,sizeof(rows32[0]),1,&nw,&nd) && nw==1);
+            ex32.size=sizeof(ex32);
+            CHECK(!va_arm_inst_expand(a32,&rows32[0],a32_code,4,NULL,&ex32));
+            CHECK(va_arm_inst_expand(t32,&rows32[0],NULL,0,NULL,&ex32)==VA_PROFILE);
+            CHECK(!va_format(&ex32,VA_DEFAULT,f1,sizeof(f1),&n1) &&
+                  !va_arm_inst_format(a32,&rows32[0],f2,sizeof(f2),&n2) && n1==n2 && !memcmp(f1,f2,n1));
+            CHECK(!va_arm_inst_pack(&ex32,&p32));
+            c32=(va_cursor){0};
+            CHECK(!va_arm_decode(t32,th16_code,4,1,&c32,rows32,sizeof(rows32[0]),2,&nw,&nd) && nw==2 && c32.position==4);
+            ex32.size=sizeof(ex32);
+            CHECK(!va_arm_inst_expand(t32,&rows32[0],th16_code,2,NULL,&ex32) && ex32.len==2);
+            CHECK(!va_format(&ex32,VA_DEFAULT,f1,sizeof(f1),&n1) &&
+                  !va_arm_inst_format(t32,&rows32[0],f2,sizeof(f2),&n2) && n1==n2 && !memcmp(f1,f2,n1));
+            CHECK(!va_arm_inst_pack(&ex32,&p32));
         }
     }
 
