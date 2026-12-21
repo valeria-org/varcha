@@ -134,7 +134,7 @@ pub enum NativeRecord {
     /// A packed x86 record.
     #[cfg(feature = "x86")]
     X86(x86::Inst),
-    /// An owned A64 record.
+    /// An owned Arm record.
     #[cfg(feature = "arm")]
     Arm(arm::Inst),
 }
@@ -150,8 +150,8 @@ impl NativeRecord {
             Self::Arm(i) => i.ip(),
         }
     }
-    /// Length of the encoding in bytes: always four on A64, and zero for a
-    /// constructed x86 record.
+    /// Length of the encoding in bytes: four for A64, A32, and wide T32, two
+    /// for narrow Thumb, and zero for a constructed x86 record.
     pub fn len(&self) -> usize {
         match self {
             #[cfg(feature = "x86")]
@@ -267,7 +267,7 @@ impl NativeRecord {
     }
     /// Format the record directly without expanding it to [`Instruction`].
     /// `source` supplies the original x86 bytes (or an empty slice for an
-    /// edited or A64 record).
+    /// edited or Arm record).
     #[cfg(feature = "format")]
     pub fn format(
         &self,
@@ -287,6 +287,10 @@ impl NativeRecord {
             }
             #[cfg(feature = "arm")]
             Self::Arm(i) => {
+                if profile.target != Target::Arm || profile.mode != i.mode() {
+                    return Err(core::fmt::Error);
+                }
+                arm::check_profile(profile).map_err(|_| core::fmt::Error)?;
                 let _ = (source, syntax);
                 arm::format_inst(i, profile, out)
             }
@@ -317,8 +321,8 @@ impl NativeRecord {
                 }
             }
             #[cfg(feature = "arm")]
-            Self::Arm(_) => {
-                if profile.target != Target::Arm || !matches!(profile.mode, 16 | 32 | 64) {
+            Self::Arm(i) => {
+                if profile.target != Target::Arm || profile.mode != i.mode() {
                     return Err(Error::Profile);
                 }
                 arm::check_profile(profile)?;
@@ -393,11 +397,11 @@ pub fn x86_effects(profile: Profile, record: &x86::Inst, cl: Option<u8>) -> Resu
     Ok(x86::analyze_inst(record, profile, cl))
 }
 
-/// Ordinary effects of an owned A64 record under `profile`.
+/// Ordinary effects of an owned Arm record under `profile`.
 #[cfg(feature = "arm")]
 pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
     arm::check_profile(profile)?;
-    if profile.mode != 64 {
+    if profile.mode != record.mode() {
         return Err(Error::Profile);
     }
     Ok(record.to_instruction(profile, &[]).effects)
@@ -517,6 +521,136 @@ mod tests {
             let mut enc = [0u8; 4];
             assert_eq!(a_rec.encode(arm::A64, 0x5000, &mut enc), Ok(4));
             assert_eq!(enc, arm_bytes);
+        }
+    }
+
+    #[cfg(all(feature = "x86", feature = "arm"))]
+    #[test]
+    fn native_record_a32_t32_thumb16_and_x86_16() {
+        let mut wide_bytes = [0u8; 4];
+        wide_bytes[0..2].copy_from_slice(&0xf101u16.to_le_bytes());
+        wide_bytes[2..4].copy_from_slice(&0x0001u16.to_le_bytes());
+        let arm_cases: &[(Profile, &[u8], Profile)] = &[
+            (arm::A32, &0xe281_0001u32.to_le_bytes(), arm::A64),
+            (arm::THUMB, &0x2001u16.to_le_bytes(), arm::A32),
+            (arm::THUMB, &wide_bytes, arm::A64),
+        ];
+        for &(profile, bytes, wrong_profile) in arm_cases {
+            let dec = NativeDecoder::new(profile).unwrap();
+            let at = Checkpoint {
+                position: 0,
+                ip: 0x1000,
+                state: State::default(),
+            };
+            let (rec, len, advance, _next) = dec.record_at(bytes, at, true).unwrap();
+            assert_eq!(len, bytes.len());
+            assert_eq!(advance, bytes.len() as u64);
+            assert_eq!(rec.len(), bytes.len());
+            let (full, _) = arm::decode(profile, bytes, at.ip, at.state, true).unwrap();
+            assert_eq!(NativeRecord::from_instruction(&full).unwrap(), rec);
+            assert_eq!(rec.to_instruction(profile, bytes), full);
+            assert_eq!(rec.effects(profile), Ok(full.effects));
+            assert_eq!(rec.effects(wrong_profile), Err(Error::Profile));
+            let NativeRecord::Arm(ref ai) = rec else {
+                unreachable!()
+            };
+            assert_eq!(arm_effects(profile, ai), Ok(full.effects));
+            assert_eq!(arm_effects(wrong_profile, ai), Err(Error::Profile));
+            #[cfg(feature = "format")]
+            {
+                let mut a = [0u8; 64];
+                let mut b = [0u8; 64];
+                let got = rec
+                    .format_into(profile, &[], Syntax::Default, &mut a)
+                    .unwrap();
+                let exp = format_into(&full, Syntax::Default, &mut b).unwrap();
+                assert_eq!(got, exp);
+                assert_eq!(
+                    rec.format_into(wrong_profile, &[], Syntax::Default, &mut a),
+                    Err(Error::Profile)
+                );
+                let mut sink = Buffer::new(&mut a);
+                assert!(
+                    rec.format(wrong_profile, &[], Syntax::Default, &mut sink)
+                        .is_err()
+                );
+            }
+            #[cfg(feature = "encode")]
+            {
+                let mut enc = [0u8; 4];
+                assert_eq!(rec.encode(profile, 0x2000, &mut enc), Ok(bytes.len()));
+                assert_eq!(&enc[..bytes.len()], bytes);
+                assert_eq!(
+                    rec.encode(wrong_profile, 0x2000, &mut enc),
+                    Err(Error::Profile)
+                );
+            }
+        }
+
+        let x86_16 = Profile::new(Target::X86, 16)
+            .with_options(x86::ALL_FEATURES & !x86::APX)
+            .with_extensions(x86::ALL_EXTENSIONS)
+            .with_extensions_1(x86::DEFAULT_EXTENSIONS_1);
+        let x16_bytes = [0x89u8, 0xd8]; // mov ax, bx
+        let dec16 = NativeDecoder::new(x86_16).unwrap();
+        let at16 = Checkpoint {
+            position: 0,
+            ip: 0x100,
+            state: State::default(),
+        };
+        let (x16_rec, len, advance, _) = dec16.record_at(&x16_bytes, at16, true).unwrap();
+        assert_eq!((len, advance, x16_rec.len()), (2, 2, 2));
+        let (x16_full, _) = x86::decode(x86_16, &x16_bytes, 0x100, State::default(), true).unwrap();
+        assert_eq!(NativeRecord::from_instruction(&x16_full).unwrap(), x16_rec);
+        let mut x16_no_effects = x16_full;
+        x16_no_effects.effects = Effects::default();
+        assert_eq!(x16_rec.to_instruction(x86_16, &x16_bytes), x16_no_effects);
+        assert_eq!(x16_rec.effects(x86_16), Ok(x16_full.effects));
+        assert_eq!(x16_rec.effects(x86::DEFAULT), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let mut buf = [0u8; 64];
+            let s = x16_rec
+                .format_into(x86_16, &x16_bytes, Syntax::Intel, &mut buf)
+                .unwrap();
+            assert_eq!(s, "mov ax, bx");
+            assert_eq!(
+                x16_rec.format_into(x86::DEFAULT, &x16_bytes, Syntax::Intel, &mut buf),
+                Err(Error::Profile)
+            );
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut enc = [0u8; 15];
+            assert_eq!(x16_rec.encode(x86_16, 0x200, &mut enc), Ok(2));
+            assert_eq!(&enc[..2], &x16_bytes);
+        }
+    }
+
+    #[cfg(feature = "cil")]
+    #[test]
+    fn cil_effects_match_full_decode() {
+        let cases: &[(Profile, &[u8])] = &[
+            (cil::DEFAULT, &[0x58]),                               // add
+            (cil::DEFAULT, &[0x20, 0x01, 0x00, 0x00, 0x00]),       // ldc.i4 1
+            (cil::DEFAULT, &[0xfe, 0x13, 0xfe, 0x12, 0x02, 0x4a]), // volatile. unaligned.2 ldind.i4
+        ];
+        for &(profile, bytes) in cases {
+            let dec = cil::CompactDecoder::new(profile).unwrap();
+            let inst = dec.decode_inst(bytes, 0x10, true).unwrap();
+            let (full, _) = cil::decode(profile, bytes, 0x10, State::default(), true).unwrap();
+            let expected = inst.to_instruction(profile, &[]).effects;
+            assert_eq!(cil_effects(&inst), expected);
+            assert_eq!(cil_effects(&inst).pop, full.effects.pop);
+            assert_eq!(cil_effects(&inst).push, full.effects.push);
+            // `cil_effects` expands with `&[]`, omitting grouped prefix `Operand::Bytes` from `reads`.
+            assert_eq!(
+                inst.to_instruction(profile, bytes).effects.reads,
+                full.effects.reads
+            );
+            if inst.opcode_offset() == 0 {
+                assert_eq!(cil_effects(&inst).reads, full.effects.reads);
+            }
         }
     }
 }

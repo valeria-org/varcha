@@ -246,7 +246,8 @@ impl Inst {
         }
     }
 
-    pub(crate) const fn mode(&self) -> u32 {
+    /// Execution-state width in bits: 64 for A64, 32 for A32, and 16 for T32/Thumb.
+    pub const fn mode(&self) -> u32 {
         match self.tag & 3 {
             0 => 64,
             1 => 32,
@@ -835,6 +836,132 @@ mod tests {
         assert_eq!(a64_bits[3] >> 17, 0);
         a64_bits[3] |= 1 << 25; // nonzero it on tag == 0
         assert_eq!(Inst::from_bits(a64_bits), None);
+    }
+
+    #[test]
+    fn a64_a32_t32_mode_len_and_it_block() {
+        // A64: add x0, x1, #1
+        let a64_bytes = 0x9100_0420u32.to_le_bytes();
+        let a64_inst = CompactDecoder::new(A64)
+            .unwrap()
+            .decode_inst(&a64_bytes, 0x1000, true)
+            .unwrap();
+        assert_eq!(a64_inst.mode(), 64);
+        assert_eq!(a64_inst.len(), 4);
+        assert_eq!(Inst::from_bits(a64_inst.to_bits()), Some(a64_inst));
+        let a64_exp = a64_inst.to_instruction(A64, &a64_bytes);
+        assert_eq!(
+            a64_exp,
+            decode(A64, &a64_bytes, 0x1000, State::default(), true)
+                .unwrap()
+                .0
+        );
+        #[cfg(feature = "format")]
+        {
+            let mut text = alloc_free_buf();
+            format_inst(&a64_inst, A64, &mut text).unwrap();
+            assert_eq!(text.as_str(), "add x0, x1, #1");
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut out = [0u8; 4];
+            assert_eq!(encode_inst(&a64_inst, A64, 0x1000, &mut out), Ok(4));
+            assert_eq!(out, a64_bytes);
+        }
+
+        // A32: add r0, r1, #1
+        let a32_bytes = 0xe281_0001u32.to_le_bytes();
+        let a32_inst = CompactDecoder::new(A32)
+            .unwrap()
+            .decode_inst(&a32_bytes, 0x2000, true)
+            .unwrap();
+        assert_eq!(a32_inst.mode(), 32);
+        assert_eq!(a32_inst.len(), 4);
+        assert_eq!(Inst::from_bits(a32_inst.to_bits()), Some(a32_inst));
+        let a32_exp = a32_inst.to_instruction(A32, &a32_bytes);
+        assert_eq!(
+            a32_exp,
+            decode(A32, &a32_bytes, 0x2000, State::default(), true)
+                .unwrap()
+                .0
+        );
+        #[cfg(feature = "format")]
+        {
+            let mut text = alloc_free_buf();
+            format_inst(&a32_inst, A32, &mut text).unwrap();
+            assert_eq!(text.as_str(), "add r0, r1, #1");
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut out = [0u8; 4];
+            assert_eq!(encode_inst(&a32_inst, A32, 0x2000, &mut out), Ok(4));
+            assert_eq!(out, a32_bytes);
+        }
+
+        // T32: itt ne; movne r0, #1 (2 bytes); addne.w r0, r1, #1 (4 bytes)
+        let mut t32_seq = [0u8; 8];
+        t32_seq[0..2].copy_from_slice(&0xbf1cu16.to_le_bytes());
+        t32_seq[2..4].copy_from_slice(&0x2001u16.to_le_bytes());
+        t32_seq[4..6].copy_from_slice(&0xf101u16.to_le_bytes());
+        t32_seq[6..8].copy_from_slice(&0x0001u16.to_le_bytes());
+        let d = CompactDecoder::new(THUMB).unwrap();
+        let (it_v, st1) = d.read(&t32_seq, 0x3000, State::default(), true).unwrap();
+        let it_inst = it_v.inst();
+        assert_eq!(it_inst.mode(), 16);
+        assert_eq!(it_inst.len(), 2);
+        assert_eq!(Inst::from_bits(it_inst.to_bits()), Some(it_inst));
+
+        let (narrow_v, st2) = d.read(&t32_seq[2..], 0x3002, st1, true).unwrap();
+        let narrow = narrow_v.inst();
+        assert_eq!(narrow.mode(), 16);
+        assert_eq!(narrow.len(), 2);
+        assert_eq!(narrow.state(), st1);
+        assert_eq!(Inst::from_bits(narrow.to_bits()), Some(narrow));
+        let narrow_exp = narrow.to_instruction(THUMB, &t32_seq[2..4]);
+        assert_eq!(
+            narrow_exp,
+            decode(THUMB, &t32_seq[2..4], 0x3002, st1, true).unwrap().0
+        );
+
+        let (wide_v, st3) = d.read(&t32_seq[4..], 0x3004, st2, true).unwrap();
+        assert_eq!(st3, State::default());
+        let wide = wide_v.inst();
+        assert_eq!(wide.mode(), 16);
+        assert_eq!(wide.len(), 4);
+        assert_eq!(wide.state(), st2);
+        assert_eq!(Inst::from_bits(wide.to_bits()), Some(wide));
+        let wide_exp = wide.to_instruction(THUMB, &t32_seq[4..8]);
+        assert_eq!(
+            wide_exp,
+            decode(THUMB, &t32_seq[4..8], 0x3004, st2, true).unwrap().0
+        );
+        #[cfg(feature = "format")]
+        {
+            let mut a = alloc_free_buf();
+            let mut b = alloc_free_buf();
+            format_inst(&narrow, THUMB, &mut a).unwrap();
+            format(&narrow_exp, varcha_core::Syntax::Default, &mut b).unwrap();
+            assert_eq!(a.as_str(), "movne r0, #1");
+            assert_eq!(a.as_str(), b.as_str());
+
+            let mut c = alloc_free_buf();
+            let mut d_buf = alloc_free_buf();
+            format_inst(&wide, THUMB, &mut c).unwrap();
+            format(&wide_exp, varcha_core::Syntax::Default, &mut d_buf).unwrap();
+            assert_eq!(c.as_str(), d_buf.as_str());
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut out = [0u8; 4];
+            assert_eq!(encode_inst(&narrow, THUMB, 0x3002, &mut out), Ok(2));
+            assert_eq!(&out[..2], &t32_seq[2..4]);
+            assert_eq!(encode_inst(&wide, THUMB, 0x3004, &mut out), Ok(4));
+            assert_eq!(&out[..4], &t32_seq[4..8]);
+            assert_eq!(
+                encode_inst(&wide, A32, 0x3004, &mut out),
+                Err(Error::Profile)
+            );
+        }
     }
 
     #[cfg(feature = "format")]
