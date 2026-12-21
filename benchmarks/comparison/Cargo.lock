@@ -45,6 +45,7 @@ name = "varcha"
 version = "0.2.0"
 dependencies = [
  "varcha-arm",
+ "varcha-cil",
  "varcha-core",
  "varcha-layout",
  "varcha-x86",
@@ -52,6 +53,13 @@ dependencies = [
 
 [[package]]
 name = "varcha-arm"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-cil"
 version = "0.2.0"
 dependencies = [
  "varcha-core",

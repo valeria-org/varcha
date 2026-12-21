@@ -3,9 +3,6 @@ use super::*;
 mod cil;
 mod cil_asm;
 mod cil_info;
-mod jit;
-mod lua;
-mod wasm;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -53,14 +50,6 @@ fn size(encode: &mut impl FnMut(&mut [u8]) -> e::Result<usize>) -> e::Result<usi
         Err(err) => Err(err),
         _ => Err(e::Error::Context),
     }
-}
-pub(super) fn staged(mut encode: impl FnMut(&mut [u8]) -> e::Result<usize>) -> e::Result<Vec<u8>> {
-    let n = size(&mut encode)?;
-    let mut out = buffer(n)?;
-    if n != 0 && encode(&mut out)? != n {
-        return Err(e::Error::Context);
-    }
-    Ok(out)
 }
 
 // The caller checks all pointers before entering the guard. Use an owned

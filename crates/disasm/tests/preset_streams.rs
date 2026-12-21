@@ -261,7 +261,7 @@ fn independent_preset_streams() {
     // incomplete reads even when every final instruction is unchanged.
     let reviewed = [
         (224_375, 1_654_318, 1_182_667),
-        (556_548, 2_782_740, 2_226_192),
+        (662_274, 3_297_338, 2_635_064),
     ];
     for (counts, expected) in sets.iter().zip(reviewed) {
         if counts.inputs > 0 {

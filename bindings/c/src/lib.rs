@@ -6,6 +6,7 @@ use engine as e;
 mod arm_arranged;
 mod arm_audit;
 mod arm_fp;
+mod arm_media;
 mod arm_mixed;
 mod arm_scalar64;
 mod detail;
@@ -15,6 +16,7 @@ mod render;
 mod sme;
 mod sve;
 mod usage;
+mod vm;
 mod x86;
 use std::{
     mem::size_of,
@@ -233,7 +235,7 @@ fn guard(f: impl FnOnce() -> e::Result<i32>) -> i32 {
 }
 fn active_target(value: u16) -> e::Result<e::Target> {
     match value.try_into()? {
-        t @ (e::Target::X86 | e::Target::Arm) => Ok(t),
+        t @ (e::Target::X86 | e::Target::Arm | e::Target::Cil) => Ok(t),
         _ => Err(e::Error::Unsupported),
     }
 }
@@ -346,11 +348,13 @@ impl Instruction {
     }
 
     unsafe fn printable(&self) -> e::Result<e::Instruction<'_>> {
-        if self.len == 0 && self.profile.target == e::Target::Arm as u16 && self.profile.mode == 64
-        {
+        if self.len == 0 && self.profile.target == e::Target::Arm as u16 {
             let i = unsafe { self.import()? };
             // Byte-free queries accept every checked form, including Apple AMX.
             return e::arm::exact(&i);
+        }
+        if self.len == 0 && self.profile.target == e::Target::Cil as u16 {
+            return e::cil::asm::checked(&unsafe { self.import()? });
         }
         if self.len == 0 && self.profile.target == e::Target::X86 as u16 {
             // A constructed instruction can name an unresolved target. Validate
@@ -439,6 +443,16 @@ impl Instruction {
         for (slot, o) in i.operands.iter_mut().zip(&self.operands) {
             *slot = unsafe { o.import()? };
         }
+        if i.profile.target == e::Target::Arm
+            && i.profile.mode == 16
+            && e::arm::predicate_state(&i)
+                != (e::State {
+                    a: self.origin.a,
+                    b: self.origin.b,
+                })
+        {
+            return Err(e::Error::Context);
+        }
         Ok(i)
     }
 }
@@ -493,7 +507,7 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> e::Result<&'a mut [u8]> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_version() -> u32 {
-    7
+    8
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_instruction_size() -> usize {
@@ -1147,9 +1161,19 @@ pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instructio
             }
             _ => return Err(e::Error::Unsupported),
         };
-        let origin = Cursor {
-            ip: checked.ip,
-            ..Cursor::default()
+        let origin = if checked.profile.target == e::Target::Arm && checked.profile.mode == 16 {
+            let state = e::arm::predicate_state(&checked);
+            Cursor {
+                ip: checked.ip,
+                a: state.a,
+                b: state.b,
+                ..Cursor::default()
+            }
+        } else {
+            Cursor {
+                ip: checked.ip,
+                ..Cursor::default()
+            }
         };
         out.write(Instruction::export(checked, origin)?);
         Ok(0)
@@ -1723,9 +1747,12 @@ mod staged_tests {
 
     #[test]
     fn active_results_commit_only_on_success() {
+        let mut switch = vec![0x45, 80, 0, 0, 0];
+        switch.resize(5 + 80 * 4, 0);
         for (profile, data) in [
             (e::x86::DEFAULT, &[0x48, 0x01, 0xd8][..]),
             (e::arm::A64, &[0x1f, 0x20, 0x03, 0xd5]),
+            (e::cil::DEFAULT, &switch),
         ] {
             let (i, _) = e::step(profile, data, 0, e::State::default(), true).unwrap();
             let view = Instruction::export(i, Cursor::default()).unwrap();

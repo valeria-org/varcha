@@ -143,7 +143,7 @@ pub mod arm {
     pub use crate::arm_asm::*;
     pub use ::arm::*;
 }
-#[cfg(feature = "wip-cil")]
+#[cfg(feature = "cil")]
 pub use cil;
 #[cfg(feature = "wip-cpython")]
 pub use cpython;
@@ -228,7 +228,7 @@ pub fn backend(target: Target) -> Result<(Profile, Step)> {
         Target::CPython => Ok((cpython::DEFAULT, cpython::decode)),
         #[cfg(feature = "wip-wasm")]
         Target::Wasm => Ok((wasm::DEFAULT, wasm::decode)),
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         Target::Cil => Ok((cil::DEFAULT, cil::decode)),
         _ => Err(Error::Unsupported),
     }
@@ -272,6 +272,8 @@ pub fn check_profile(p: Profile) -> Result<()> {
         Target::X86 => x86::check_profile(p),
         #[cfg(feature = "arm")]
         Target::Arm => arm::check_profile(p),
+        #[cfg(feature = "cil")]
+        Target::Cil => cil::check_profile(p),
         _ => {
             backend(p.target)?;
             check_extensions(p)
@@ -470,7 +472,7 @@ fn ip_mask(p: Profile) -> u64 {
 #[cfg(test)]
 #[test]
 fn ip_mask_matches_next_ip() {
-    for target in [Target::X86, Target::Arm] {
+    for target in [Target::X86, Target::Arm, Target::Cil] {
         for mode in [0, 8, 16, 32, 64, 128] {
             let p = Profile::new(target, mode);
             let mask = ip_mask(p);
@@ -655,7 +657,18 @@ pub fn checkpoint_at(
                 position,
                 last,
             ),
-            _ => Err(Error::Unsupported),
+            _ => {
+                let next = reader(profile)?;
+                while at.position < position {
+                    let bytes = &input[at.position..];
+                    let (_, after) = decode_at(next, profile, bytes, at, final_input, |_, _| ())?;
+                    if after.position > position {
+                        return Err(Error::Alignment);
+                    }
+                    at = after;
+                }
+                Ok(())
+            }
         }
     })();
     result.map(|()| at).map_err(|error| Fault { at, error })
@@ -881,7 +894,7 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         Target::Lua => lua::encode(i, ip, out),
         #[cfg(feature = "wip-wasm")]
         Target::Wasm => wasm::encode(i, ip, out),
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         Target::Cil => cil::encode(i, ip, out),
         #[cfg(feature = "wip-cpython")]
         Target::CPython => cpython::encode(i, ip, out),
@@ -928,7 +941,7 @@ pub fn render(i: &Instruction<'_>, out: &mut printing::Printer<'_, '_>) -> core:
         Target::Lua => lua::render(i, out),
         #[cfg(feature = "wip-wasm")]
         Target::Wasm => wasm::render(i, out),
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         Target::Cil => cil::render(i, out),
         #[cfg(feature = "wip-cpython")]
         Target::CPython => cpython::render(i, out),

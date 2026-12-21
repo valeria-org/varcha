@@ -1,8 +1,8 @@
 //! Low-overhead control uses fixed-width Thumb targets. BF records deferred
 //! control edges even though immediate execution falls through.
-#![cfg(all(feature = "wip-arm32", feature = "asm", feature = "relocate"))]
+#![cfg(all(feature = "arm", feature = "asm", feature = "relocate"))]
 use Operand::{Imm, Reg, Target as Addr};
-use arm::loops::Op::*;
+use varcha::arm::loops::Op::*;
 use varcha::*;
 
 const P: Profile = arm::THUMB.with_options(arm::M_PROFILE | arm::MVE);

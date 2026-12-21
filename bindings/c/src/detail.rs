@@ -566,3 +566,76 @@ pub unsafe extern "C" fn va_x86_conditional(
         Ok(0)
     })
 }
+
+#[repr(C)]
+pub struct ArmTransferInfo {
+    gpr_read: u16,
+    gpr_written: u16,
+    user_read: u16,
+    user_written: u16,
+    unknown_store: u16,
+    addressing: u8,
+    base: u8,
+    banked_sp: u8,
+    load: u8,
+    reads_spsr: u8,
+    restores_cpsr: u8,
+    bytes: u8,
+    first_offset: i8,
+    writeback: i8,
+    reserved: u8,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_transfer_query(
+    view: *const Instruction,
+    out: *mut ArmTransferInfo,
+) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        let f = e::arm::transfer::info(&i).ok_or(e::Error::Unsupported)?;
+        out.write(ArmTransferInfo {
+            gpr_read: f.gpr_read,
+            gpr_written: f.gpr_written,
+            user_read: f.user_read,
+            user_written: f.user_written,
+            unknown_store: f.unknown_store,
+            addressing: f.addressing as u8,
+            base: f.base,
+            banked_sp: f.banked_sp.unwrap_or(u8::MAX),
+            load: u8::from(f.load),
+            reads_spsr: u8::from(f.reads_spsr),
+            restores_cpsr: u8::from(f.restores_cpsr),
+            bytes: f.bytes,
+            first_offset: f.first_offset,
+            writeback: f.writeback,
+            reserved: 0,
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_arm_table_target(
+    view: *const Instruction,
+    entry: u16,
+    out: *mut u32,
+) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        out.write(e::arm::transfer::table_target(&i, entry)?);
+        Ok(0)
+    })
+}

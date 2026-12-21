@@ -45,14 +45,14 @@ fn public_feature_names_match_the_sdk_ledger() {
         lines.next(),
         Some(concat!(
             "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,",
-            "a64.options,a64.extensions,a64.extensions_1,a64.extensions_2"
+            "arm.options,arm.extensions,arm.extensions_1,arm.extensions_2,cil.options,cil.extensions,cil.extensions_1,cil.extensions_2"
         ))
     );
     let rows: Vec<_> = lines
         .enumerate()
         .map(|(bit, line)| {
             let cells = line.split(',').collect::<Vec<_>>();
-            assert_eq!(cells.len(), 9, "{line}");
+            assert_eq!(cells.len(), 13, "{line}");
             assert_eq!(cells[0], bit.to_string());
             cells
         })
@@ -60,7 +60,11 @@ fn public_feature_names_match_the_sdk_ledger() {
     assert_eq!(rows.len(), 64);
 
     let words = |p: Profile| [p.options, p.extensions, p.extensions_1, p.extensions_2];
-    for (target, column, total, outside) in [(Target::X86, 1, 207, 42), (Target::Arm, 5, 113, 76)] {
+    for (target, column, total, outside) in [
+        (Target::X86, 1, 207, 42),
+        (Target::Arm, 5, 134, 91),
+        (Target::Cil, 9, 2, 1),
+    ] {
         let mut names = BTreeSet::new();
         let mut unselected = 0;
         for (index, entries) in [

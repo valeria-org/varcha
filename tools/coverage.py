@@ -49,7 +49,7 @@ def read_ledger(path):
 
 def inventory():
     directory = ROOT / "coverage"
-    return [entry for name in ("arm", "x86")
+    return [entry for name in ("arm", "x86", "cil")
             for entry in read_ledger(directory / f"{name}.psv")]
 
 

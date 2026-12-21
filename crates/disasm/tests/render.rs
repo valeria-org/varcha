@@ -78,7 +78,7 @@ fn branches_resolve_but_equal_immediates_do_not() {
     assert_eq!(count, 1);
 }
 
-#[cfg(all(feature = "alloc", feature = "wip-cil"))]
+#[cfg(all(feature = "alloc", feature = "cil"))]
 #[test]
 fn repeated_switch_destinations_have_distinct_indexes() {
     let bytes = [0x45, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

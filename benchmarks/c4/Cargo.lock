@@ -20,6 +20,7 @@ name = "varcha"
 version = "0.2.0"
 dependencies = [
  "varcha-arm",
+ "varcha-cil",
  "varcha-core",
  "varcha-layout",
  "varcha-x86",
@@ -38,6 +39,13 @@ version = "0.0.0"
 dependencies = [
  "iced-x86",
  "varcha",
+]
+
+[[package]]
+name = "varcha-cil"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
 ]
 
 [[package]]

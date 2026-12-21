@@ -785,7 +785,7 @@ static bool check_detached() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==7 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+    static_assert(VA_ABI_VERSION==8 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
                   offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());
@@ -1185,6 +1185,386 @@ int main(int argc, char **argv) {
             prefix[0].view().origin.position!=1 || stream.cursor().position!=2) return 37;
     }
     if (prefix[0].format(text) || text!="ret") return 38;
+    {
+        profile p{};
+        instruction item;
+        bytes code, encoded;
+        result moved;
+        operand mem{}, x = arm::w(0);
+        std::size_t n = 0;
+    {
+        static_assert(sizeof(va_arm_mcp_info)==12);
+        instruction item;
+        va_arm_mcp_info info{};
+        std::uint32_t key{};
+        bytes code;
+        for (std::size_t k=0;k<46;++k) {
+            if (arm_mcp_at(k,item) || item.arm_mcp_info(info) ||
+                arm_mcp_select(info.kind,info.second!=0,info.long_transfer!=0,info.address,key) ||
+                item.view().code!=key || item.encode(0,code) || code.size()!=4) return 371;
+        }
+        profile mainline{};
+        if (arm_mcp_at(46,item)!=VA_END || named_profile(VA_ARM,"t32-m",mainline) ||
+            arm_mcp_select(VA_ARM_MCP_LDC,true,true,VA_ARM_MCP_LITERAL,key)) return 372;
+        operand cp{},crd{},literal{};
+        cp.kind=crd.kind=VA_INDEX;
+        cp.value=2; crd.value=13;
+        literal.kind=VA_MEM; literal.base=15; literal.width=32;
+        literal.has_target=1; literal.value=8;
+        if (arm_mcp_make(mainline,key,{cp,crd,literal},item) || item.arm_mcp_info(info) ||
+            info.gpr_read!=0x8000 || !info.long_transfer || info.writeback ||
+            item.encode(8,code) || code!=bytes{0x5f,0xfd,0x01,0xd2}) return 373;
+    }
+    {
+        static_assert(sizeof(va_arm_cde_info)==24);
+        instruction item;
+        va_arm_cde_info info{};
+        std::uint32_t key{};
+        bytes code;
+        for (std::size_t k=0;k<30;++k) {
+            if (arm_cde_at(k,item) || item.arm_cde_info(info) ||
+                arm_cde_select(info.bank,info.class_id,info.accumulate!=0,key) ||
+                item.view().code!=key || item.encode(0,code) || code.size()!=4) return 361;
+        }
+        profile mainline{};
+        if (arm_cde_at(30,item)!=VA_END || named_profile(VA_ARM,"t32-m",mainline) ||
+            extension_1_bit(VA_ARM,"cdecp7",mainline.extensions_1) ||
+            arm_cde_select(VA_ARM_CDE_PAIR,3,true,key)) return 362;
+        operand cp{},lo{},rn{},flags{},imm{};
+        cp.kind=VA_INDEX; cp.value=7;
+        lo.kind=rn.kind=flags.kind=VA_REG;
+        lo.value=10; rn.value=5; flags.value=VA_ARM_APSR_NZCV;
+        imm.kind=VA_IMM; imm.value=63;
+        if (arm_cde_make(mainline,key,{cp,lo,rn,flags,imm},item) || item.arm_cde_info(info) ||
+            info.gpr_read!=0xc20 || info.gpr_written!=0xc00 || item.view().effects.read!=15 ||
+            item.encode(0,code) || code!=bytes{0xf5,0xfe,0xfa,0xf7}) return 363;
+    }
+
+    if (defaults(VA_CIL,p)) return 40;
+    cil_method method{p,{0x0e,0x2b,0,0x2a}}, edited;
+    cil_metadata info;
+    if (method.read(info) || info.method.instructions!=2 || info.method.max_stack!=8 ||
+        method.replace_code({0x2b,0,0,0x2a},{{0,0},{2,3}},edited,VA_CIL_REMAP) ||
+        edited.data!=bytes{0x12,0x2b,1,0,0x2a}) return 41;
+    if (method.replace_code({0x2b,0xff}, {},edited)!=VA_ALIGNMENT ||
+        edited.data!=bytes{0x12,0x2b,1,0,0x2a}) return 42;
+
+    {
+        if (defaults(VA_CIL,p)) return 68;
+        cil_method body{p,{0x22,0x17,0x28,1,0,0,6,0x26,0x2a}};
+        {
+            std::vector<va_cil_token_site> sites;
+            auto copy=body;
+            if (copy.token_sites(sites) || sites.size()!=1 || sites[0].offset!=3 ||
+                copy.replace_tokens({0x0a000009},copy) || copy.data[3]!=9 || body.data[3]!=1 ||
+                copy.replace_tokens({0x02000001},copy)!=VA_INVALID || copy.data[3]!=9) return 417;
+            instruction item;
+            bytes wire;
+            for (std::size_t j=0;j<sizeof(cil_modes)/sizeof(cil_modes[0]);++j) {
+                auto raw=p;
+                raw.mode=cil_modes[j];
+                raw.options=1;
+                std::vector<va_cil_operator> ops;
+                if (cil::operators(raw,ops) || ops.size()!=219+cil_private[j]) return 418;
+                for (const auto &op:ops) {
+                    std::vector<operand> args(2);
+                    args.resize(parity_cil_args(&op,args.data()));
+                    std::string_view name(reinterpret_cast<const char*>(op.name.data),op.name.len);
+                    if (cil::select(raw,name,args,item,19) || item.view().code!=op.code ||
+                        item.encode(19,wire) || wire.size()!=item.view().advance) return 419;
+                }
+            }
+            if (decoder(p,{0xfe,0x16,1,0,0,2,0x6f,1,0,0,6}).next(item) ||
+                item.with_cil_tokens({0x01000005,0x0a000002},item) ||
+                item.with_cil_tokens({0},item)!=VA_INVALID || item.cil_token_sites(sites) ||
+                sites.size()!=2 || sites[0].offset!=2 || sites[1].offset!=7 ||
+                item.view().bytes[2]!=1 || item.encode(0,wire) ||
+                wire!=bytes{0xfe,0x16,5,0,0,1,0x6f,2,0,0,10}) return 420;
+        }
+        va_cil_signature owner{},callee{};
+        std::vector<va_cil_token> refs;
+        cil_stack heights;
+        if (cil_parse_signature({0,1,8,8},callee) || body.tokens(refs) ||
+            refs.size()!=1 || refs[0].kind!=VA_CIL_METHOD || refs[0].value!=0x06000001 ||
+            body.analyze_stack(owner,heights,{{refs[0].value,callee}}) ||
+            heights.maximum!=1 || heights.entries.size()!=4 || heights.entries[2].offset!=6 ||
+            heights.entries[2].height!=1 || body.analyze_stack(owner,heights)!=VA_CONTEXT ||
+            heights.entries.size()!=4) return 69;
+        decoder call(p,{0x28,1,0,0,6});
+        instruction item;
+        va_effects fx{};
+        if (call.next(item) || item.cil_tokens(refs) || refs.size()!=1 ||
+            item.cil_effects(fx,&callee,&owner,1) || fx.pop!=1 || fx.push!=1) return 70;
+        item.edit().operands[0].value=0x06000002;
+        if (item.cil_tokens(refs) || refs.size()!=1 || refs[0].value!=0x06000002) return 73;
+    }
+
+        if (arm_coprocessor_at(32,0,item) || named_profile(VA_ARM,"a32",p)) return 285;
+        auto cp_args=item.view().operands;
+        if (arm_coprocessor_make(p,item.view().code,
+                {cp_args[0],cp_args[1],cp_args[2],cp_args[3],cp_args[4]},item,1) ||
+            item.encode(0,code) || code!=bytes{0xd5,0x3e,0x44,0x1e}) return 286;
+        va_arm_vfp_info fp{};
+        n=0;
+        while (arm_vfp_at(32,n,item)==VA_OK) {
+            if (item.arm_vfp_info(fp) || item.encode(0,code) || code.size()!=4) return 231;
+            ++n;
+        }
+        operand s{};
+        if (n!=240 || arm_vfp_register(32,0,s) || named_profile(VA_ARM,"a32",p) ||
+            arm_vfp_make(p,0x0e300a00,{s,s,s},item) || item.encode(0,code) ||
+            code!=bytes{0,0x0a,0x30,0xee}) return 232;
+        va_arm_mve_info vec_pred{};
+        n=0;
+        while (arm_mve_at(n,item)==VA_OK) {
+            if (item.arm_mve_info(vec_pred) || item.encode(0,code) || code.size()!=4) return 250;
+            ++n;
+        }
+        profile mve{};
+        if (n!=846 || named_profile(VA_ARM,"t32-mve",mve) ||
+            arm_mve_make(mve,0xfe710f4d,{},item) || item.arm_mve_info(vec_pred) ||
+            !vec_pred.p0_read || !vec_pred.p0_written || item.encode(0,code) ||
+            code!=bytes{0x31,0xfe,0x4d,0x0f}) return 251;
+        {
+            va_arm_loop_info loop{};
+            if (item.arm_loop_info(loop)!=VA_UNSUPPORTED) return 252;
+            n=0;
+            while (arm_loop_at(n,item)==VA_OK) {
+                if (item.arm_loop_info(loop) || loop.constrained || item.encode(0,code) ||
+                    code.size()!=4) return 253;
+                ++n;
+            }
+            operand point{},rn{};
+            point.kind=VA_TARGET; point.value=8;
+            rn.kind=VA_REG; rn.value=14;
+            if (n!=19 || arm_loop_at(n,item)!=VA_END ||
+                arm_loop_make(mve,0xf0f0e001,{point,rn},item) || item.arm_loop_info(loop) ||
+                loop.cache!=VA_ARM_LOOP_FUTURE || loop.link_bytes!=2 || !loop.set_bti ||
+                loop.gpr_read!=(1u<<14) || loop.gpr_written || item.encode(0,code) ||
+                code!=bytes{0x7e,0xf1,1,0xe0}) return 254;
+        }
+        {
+            profile thumb{};
+            instruction head,member;
+            va_arm_predicate_info info{};
+            operand cc{},mask{},dest{};
+            cc.kind=mask.kind=VA_IMM; cc.value=1; mask.value=8;
+            dest.kind=VA_TARGET; dest.value=0x100;
+            if (named_profile(VA_ARM,"t32",thumb) ||
+                arm_thumb16_make(thumb,0xbf01,{cc,mask},head) || head.arm_predicate(info) ||
+                info.kind!=VA_ARM_PRED_IT || info.next.a!=0x18 || info.next.ip!=2 ||
+                arm_branch32_make(thumb,VA_ARM_BRANCH32_B_W,dest,member,14,info.next) ||
+                member.arm_predicate(info) || info.condition!=1 || info.slots_after ||
+                arm_predicate_encode_group({head,member},0,code) ||
+                code!=bytes{0x18,0xbf,0,0xf0,0x7d,0xb8} ||
+                member.with_arm_predicate(8,0,member) ||
+                arm_predicate_encode_group({head,member},0,code)!=VA_CONTEXT ||
+                code!=bytes{0x18,0xbf,0,0xf0,0x7d,0xb8}) return 255;
+            head.edit().operands[0].value=0;
+            if (arm_predicate_encode_group({head,member},0,code) || code.front()!=8) return 255;
+        }
+        {
+            profile thumb_base{};
+            if (named_profile(VA_ARM,"t32-m",thumb_base) ||
+                extension_1_bit(VA_ARM,"m-baseline",thumb_base.extensions_1)) return 255;
+            n=0;
+            while (arm_thumb16_at(thumb_base,n,item)==VA_OK) {
+                if (item.encode(0,code) || code.size()!=2) return 255;
+                ++n;
+            }
+            operand dest{};
+            dest.kind=VA_TARGET; dest.value=8;
+            if (n!=79 || arm_thumb16_at(thumb_base,n,item)!=VA_END ||
+                arm_thumb16_make(thumb_base,0xd000,{dest},item,1) ||
+                arm_thumb16_make(thumb_base,0xd000,{dest},item)!=VA_OPERAND ||
+                item.encode(0,code) || code!=bytes{2,0xd1}) return 255;
+        }
+        va_arm_neon_info neon{};
+        n=0;
+        while (arm_neon_at(32,n,item)==VA_OK) {
+            if (item.arm_neon_info(neon) || neon.a32_code!=item.view().code ||
+                item.encode(0,code) || code.size()!=4) return 246;
+            ++n;
+        }
+        operand q{};
+        if (n!=1048 || arm_neon_at(32,n,item)!=VA_END || arm_neon_register(128,2,q) ||
+            arm_neon_make(p,0xf3b601c0,{q,q},item) || item.arm_neon_info(neon) ||
+            neon.undefined_registers!=0x30 || item.encode(0,code) ||
+            code!=bytes{0xc4,0x41,0xb6,0xf3}) return 247;
+        if (arm_neon_make(p,neon.a32_code,{q,s},item)!=VA_OPERAND ||
+            item.view().code!=neon.a32_code) return 248;
+        va_arm_structure_info transfer{};
+        n=0;
+        while (arm_structure_at(32,n,item)==VA_OK) {
+            if (item.arm_structure_info(transfer) || transfer.a32_code!=item.view().code ||
+                item.encode(0,code) || code.size()!=4) return 249;
+            ++n;
+        }
+        const va_arm_structure_form whole{64,VA_ARM_STRUCTURE_MULTIPLE,VA_ARM_STRUCTURE_IMMEDIATE,
+                                           1,2,16,4,1,{}};
+        std::uint32_t key=0;
+        operand first{},count{};
+        count.kind=VA_IMM;
+        count.value=4;
+        if (n!=978 || arm_structure_select(32,whole,key) || arm_neon_register(64,8,first) ||
+            arm_structure_memory(key,1,mem) || mem.displacement!=32 ||
+            arm_structure_make(p,key,{first,count,mem},item) || item.arm_structure_info(transfer) ||
+            transfer.register_mask!=0xf00 || item.encode(0,code) ||
+            code!=bytes{0x5d,0x83,0x21,0xf4}) return 250;
+        va_arm_status_form psr{};
+        n=0;
+        while (arm_status_at(p,n,psr)==VA_OK) ++n;
+        operand status_register{},constant{};
+        status_register.kind=VA_REG;
+        status_register.value=744;
+        constant.kind=VA_IMM;
+        constant.value=0x80000000u;
+        if (n!=128 || arm_status_make(p,0x0328f000,{status_register,constant},item,1) ||
+            item.arm_status_info(psr) || psr.mask!=8 || psr.action!=VA_ARM_STATUS_IMMEDIATE ||
+            psr.bank!=VA_ARM_STATUS_CURRENT || item.view().effects.set!=8 ||
+            item.encode(0,code) || code!=bytes{0x02,0xf1,0x28,0x13}) return 252;
+        va_arm_thumb_imm_form wide{};
+        n=0;
+        while (arm_thumb_imm_at(n,wide)==VA_OK) ++n;
+        operand reg{},value{};
+        reg.kind=VA_REG;
+        reg.value=4;
+        value.kind=VA_IMM;
+        value.value=0xbeef;
+        if (n!=33 || named_profile(VA_ARM,"t32",p) ||
+            arm_thumb_imm_make(p,0xf2c00000,{reg,value},item,{2,0x18,0,0}) ||
+            item.view().origin.a!=0x18 || item.view().effects.reads!=1 ||
+            item.encode(2,code) || code!=bytes{0xcb,0xf6,0xef,0x64} ||
+            item.encode(4,code)!=VA_CONTEXT) return 251;
+        va_arm_thumb_mem_op access{};
+        va_arm_thumb_mem_info meta{};
+        access.kind=VA_ARM_TM_LDRD;
+        access.address=VA_ARM_TM_LITERAL;
+        access.rt=8;
+        access.rt2=4;
+        access.target=0x101c;
+        if (arm_thumb_mem_make(p,access,item,{0x1000,0,0,0}) || item.arm_thumb_mem_info(meta) ||
+            meta.gpr_read!=0x8000 || meta.gpr_written!=0x110 || meta.updates_base || meta.bytes!=8 ||
+            !meta.load || meta.constrained || item.encode(0x1020,code) ||
+            code!=bytes{0x5f,0xe9,2,0x84}) return 383;
+        access.rt2=8;
+        if (arm_thumb_mem_make(p,access,item,{0x1000,0,0,0})!=VA_OPERAND ||
+            item.arm_thumb_mem_info(meta) || meta.op.rt2!=4) return 384;
+        va_arm_media_form form{};
+        n=0;
+        while (arm_media_at(n,form)==VA_OK) ++n;
+        if (n!=123 || named_profile(VA_ARM,"a32",p)) return 228;
+        operand a=x,b=x,c=x;
+        a.value=1;
+        b.value=2;
+        c.value=3;
+        if (arm_media_make(p,0x01000050,{a,b,c},item,1) || item.encode(0,code) ||
+            code!=bytes{0x52,0x10,3,0x11} || item.view().effects.written!=VA_ARM_Q) return 229;
+
+    {
+        va_arm_control32_form form{};
+        va_arm_r_barrier effect{};
+        instruction item;
+        bytes code;
+        std::uint64_t bit=0;
+        if (named_profile(VA_ARM,"t32-r",p) || extension_1_bit(VA_ARM,"r-profile",bit) ||
+            p.extensions_1!=bit || arm_control32_named(p,"dfb",0,form) || !form.allows_predicate ||
+            arm_control32_make(p,form.code,{},item,14,{2,8,0,0}) || item.encode(2,code) ||
+            code!=bytes{0xbf,0xf3,0x4c,0x8f} || item.arm_r_barrier(2,3,true,effect) ||
+            effect.kind!=VA_ARM_R_DFB || effect.scope!=VA_ARM_R_ALL_LEVELS ||
+            item.arm_r_barrier(1,0,false,effect) || effect.scope!=VA_ARM_R_SAME_VMID ||
+            extension_1_bit(VA_ARM,"r-sp-only",bit) || !bit) return 252;
+    }
+    {
+        va_arm_control32_form form{},found{};
+        va_arm_prefetch_info hint{};
+        instruction item;
+        bytes code;
+        std::uint32_t key=0;
+        if (named_profile(VA_ARM,"t32",p)) return 252;
+        for (std::size_t k=0;k<41;++k) {
+            if (arm_control32_at(p,k,form) || arm_control32_from_code(p,form.code,found) ||
+                form.arity!=found.arity) return 252;
+        }
+        if (arm_control32_at(p,41,form)!=VA_END || arm_control32_named(p,"wfi.w",0,form) ||
+            !form.allows_predicate || arm_control32_make(p,form.code,{},item,14,{2,8,0,0}) ||
+            item.arm_control32_form(found) || found.code!=form.code ||
+            item.encode(2,code) || code!=bytes{0xaf,0xf3,3,0x80}) return 252;
+        auto literal=arm_prefetch_literal(VA_ARM_PLD,0xfe4);
+        if (arm_prefetch_select(p,literal,key) || key!=0xf81ff000 ||
+            arm_prefetch_make(p,literal,item,{0x1002,0,0,0}) || item.arm_prefetch_info(hint) ||
+            hint.gpr_read!=0x8000 || hint.op.target!=literal.target || item.encode(0x1006,code) ||
+            code!=bytes{0x1f,0xf8,0x24,0xf0} ||
+            arm_prefetch_make(p,arm_prefetch_immediate(VA_ARM_PLI,2,-256),item)!=VA_RANGE ||
+            item.view().code!=key || named_profile(VA_ARM,"a32",p)) return 253;
+        auto rrx=arm_prefetch_register(VA_ARM_PLD,2,0,true,VA_ARM_ROR);
+        if (arm_prefetch_make(p,rrx,item) || item.arm_prefetch_info(hint) || hint.gpr_read!=5 ||
+            arm_adr32(p,1,0x1014,item,1,{0x1000,0,0,0}) || item.encode(0x1000,code) ||
+            code!=bytes{0x0c,0x10,0x8f,0x12}) return 254;
+    }
+
+    {
+        if (named_profile(VA_ARM,"t32",p)) return 131;
+        decoder transfers(p,{0x2d,0xe8,0x13,0xc0,0xd4,0xe8,0x13,0xf0},0x1000);
+        instruction item;
+        va_arm_transfer_info info{};
+        std::uint32_t target{};
+        if (transfers.next(item) || item.arm_transfer_info(info) || info.banked_sp!=19 ||
+            info.addressing!=VA_ARM_DECREMENT_BEFORE || info.writeback!=-8 || !info.reads_spsr ||
+            info.gpr_read!=0x4000 || !(item.view().modifiers & VA_ARM_BANKED_SP)) return 132;
+        if (transfers.next(item) || item.arm_transfer_info(info)!=VA_UNSUPPORTED ||
+            item.arm_table_target(0x8000,target) || target!=0x11008) return 133;
+    }
+
+    {
+        if (defaults(VA_CIL,p)) return 110;
+        profile mono;
+        va_cil_mono_info private_op{};
+        if (named_profile(VA_CIL,"mono900",mono) ||
+            cil::mono_operator(mono,15,private_op) || private_op.flow!=VA_CALL ||
+            private_op.declared_flow!=VA_NEXT || private_op.pop!=2 || private_op.push ||
+            private_op.declared_pop || private_op.declared_push!=1 ||
+            cil::mono_operator(mono,0,private_op) || private_op.pop!=-1 ||
+            private_op.push!=-1 || private_op.width!=4) return 178;
+        instruction value,call,prefixed,table,edited,done;
+        if (cil::simple(p,0x2a,done) || cil::variable(p,VA_CIL_LDLOC,3,value) ||
+            value.view().code!=9 || cil::constant(p,VA_CIL_R4,0x7fc00123,value) ||
+            value.encode(0,encoded) || encoded!=bytes{0x22,0x23,1,0xc0,0x7f}) return 111;
+        if (cil::branch(p,VA_CIL_LEAVE,VA_CIL_LONG,42,value) || value.view().code!=0xdd ||
+            cil::token(p,VA_CIL_CALLVIRT,0x06000001,call)) return 112;
+        if (call.with_cil_prefixes({{VA_CIL_CONSTRAINED,0x02000001},{VA_CIL_TAIL,0}},prefixed))
+            return 113;
+        auto saved=prefixed;
+        if (prefixed.with_cil_prefixes({{VA_CIL_TAIL,0}},prefixed) ||
+            prefixed.with_cil_prefixes({{VA_CIL_UNALIGNED,2}},prefixed)!=VA_INVALID) return 114;
+        std::vector<va_cil_prefix> prefixes;
+        if (saved.cil_prefixes(prefixes) || prefixes.size()!=2 || prefixes[0].value!=0x02000001 ||
+            prefixed.cil_prefixes(prefixes) || prefixes.size()!=1 || prefixes[0].code!=VA_CIL_TAIL)
+            return 115;
+        std::vector<std::uint64_t> targets(64,0x1020),actual;
+        if (cil::switch_table(p,0x1000,targets,table)) return 116;
+        targets.clear();
+        if (table.cil_switch_targets(actual) || actual.size()!=64 || actual[63]!=0x1020 ||
+            table.encode(0x1000,encoded) || encoded.size()!=261) return 117;
+        if (assemble({{0x1000,{item::emit(table)}}},moved)!=VA_CONTEXT ||
+            assemble({{0x2000,{item::emit(table)}}},moved) || moved.output.size()!=261) return 117;
+        {
+            decoder source(p,{0x45,1,0,0,0,0,0,0,0,0x2a},0x1000);
+            if (source.next(edited) || source.next(done) ||
+                edited.with_cil_switch_targets({0x1009,0x1009},edited)) return 118;
+        }
+        block program{0x2000,{item::emit(edited),item::emit(done)}};
+        edited=instruction{};
+        done=instruction{};
+        if (assemble({program},moved) || moved.output!=bytes{0x45,2,0,0,0,0,0,0,0,0,0,0,0,0x2a} ||
+            moved.map[0].source_len!=9 || moved.map[0].len!=13 || moved.records.size()!=4 ||
+            moved.records[1].target!=0x200d || moved.records[2].target!=0x200d) return 119;
+        p.options=1;
+        if (cil::raw_prefix(p,{VA_CIL_READONLY,0},value) || value.cil_prefixes(prefixes) ||
+            prefixes.size()!=1 || prefixes.front().code!=VA_CIL_READONLY) return 120;
+    }
+
+    }
     if (argc > 1 && parity_check(argv[1])) return 39;
     if (argc > 2 && parity_bits(argv[2])) return 39;
     va_arm_vector masks{};

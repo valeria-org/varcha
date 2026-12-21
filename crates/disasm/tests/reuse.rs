@@ -58,7 +58,7 @@ fn scalar_and_vector_records_survive_retry() {
     compare_reuse(strict, &data, 1, Err(Error::Invalid));
 }
 
-#[cfg(feature = "wip-arm32")]
+#[cfg(feature = "arm")]
 #[test]
 fn thumb_commits_state_before_reusing_slot() {
     let at = compare_reuse(

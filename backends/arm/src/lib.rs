@@ -386,6 +386,8 @@ pub const EXTENSIONS_1: u64 = mve::FLOAT
     | R_PROFILE
     | R_SP_ONLY;
 
+#[cold]
+#[inline(never)]
 fn invalid_legacy_profile(p: Profile) -> bool {
     p.extensions_1 & !EXTENSIONS_1 != 0
         || p.extensions_1 & R_PROFILE != 0
@@ -426,6 +428,7 @@ fn invalid_legacy_profile(p: Profile) -> bool {
 }
 
 /// Validate mode and option combinations independent of a byte address.
+#[inline]
 pub fn check_profile(p: Profile) -> Result<()> {
     if p.target != Target::Arm
         || p.extensions & !ext::MASK != 0
@@ -515,6 +518,8 @@ pub fn decode(
     a64::decode(&mut i, w)?;
     Ok((i, state))
 }
+#[cold]
+#[inline(never)]
 fn legacy(i: &mut Instruction<'_>, w: u32, state: State) -> Result<State> {
     if i.profile.mode == 32 {
         arm32::arm(i, w)?;

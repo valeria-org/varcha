@@ -200,7 +200,7 @@ fn errors_are_sticky_for_iteration() {
     assert!(d.next().is_none());
     assert_eq!(d.position(), 1);
 }
-#[cfg(feature = "wip-arm32")]
+#[cfg(feature = "arm")]
 #[test]
 fn predicate_retries() {
     let bytes = [0x14, 0xbf, 8, 0x46, 0x41, 0xf2, 0x34, 0x23];
@@ -302,7 +302,7 @@ fn apx_roundtrip() {
         assert_eq!(j.modifiers & x86::NF != 0, nf)
     }
 }
-#[cfg(feature = "wip-cil")]
+#[cfg(feature = "cil")]
 #[test]
 fn switch_remaps_internal_only() {
     let b = [0x45, 2, 0, 0, 0, 0, 0, 0, 0, 0x64, 0, 0, 0, 0x2a];

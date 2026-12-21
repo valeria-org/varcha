@@ -3,7 +3,7 @@
     feature = "relocate",
     any(
         feature = "x86",
-        feature = "wip-arm32",
+        feature = "arm",
         feature = "wip-mips",
         feature = "wip-power"
     )
@@ -125,11 +125,11 @@ fn wrapped_source_overlap_is_rejected_and_explicit_references_rebind() {
     assert_eq!(&out[..len], &[0x74, 3, 0xb8, 0x33, 0x44]);
 }
 
-#[cfg(any(feature = "wip-arm32", feature = "wip-mips", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "wip-mips", feature = "wip-power"))]
 #[test]
 fn variable_length_32_bit_profiles_reject_a_source_in_the_low_halfword() {
     let cases: &[(Profile, [u8; 4], [u8; 2])] = &[
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         (arm::THUMB, [0, 0xf0, 0, 0xb8], [0, 0xbf]),
         #[cfg(feature = "wip-mips")]
         (
@@ -195,12 +195,12 @@ fn output_placement_and_64_bit_overflow_remain_checked() {
     }
 }
 
-#[cfg(any(feature = "wip-arm32", feature = "wip-mips", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "wip-mips", feature = "wip-power"))]
 #[test]
 fn branch_to_a_wrapped_low_halfword_requires_context() {
     let cases: &[(Profile, u64, &[u8])] = &[
         // B.w -2, with PC = 2.
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         (arm::THUMB, 0xffff_fffe, &[0xff, 0xf7, 0xff, 0xbf]),
         // B16 +2 into the second halfword of a 32-bit delay slot.
         #[cfg(feature = "wip-mips")]
@@ -239,7 +239,7 @@ fn branch_to_a_wrapped_low_halfword_requires_context() {
     }
 }
 
-#[cfg(feature = "wip-arm32")]
+#[cfg(feature = "arm")]
 #[test]
 fn a_low_data_address_is_not_an_implicit_branch() {
     let adr = step(

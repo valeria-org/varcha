@@ -85,7 +85,6 @@ fn llvm_direct_branches() {
     }
     assert_eq!(samples.len(), 4238);
     compare("aarch64", &samples);
-    #[cfg(feature = "wip-arm32")]
     for (opts, triple) in [
         (0, "thumbv8a"),
         (arm::BIG_ENDIAN, "thumbebv8a"),

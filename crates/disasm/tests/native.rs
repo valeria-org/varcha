@@ -33,6 +33,11 @@ fn checked_before_input() {
             );
         }
     }
+    #[cfg(feature = "cil")]
+    assert_eq!(
+        NativeDecoder::new(Profile::new(Target::Cil, 0)).unwrap_err(),
+        Error::Unsupported
+    );
 }
 
 fn compare(p: Profile, bytes: &[u8], ip: u64) {
@@ -196,6 +201,10 @@ fn named_profiles_every_cut() {
         let mut fields = line.split('|');
         let id = fields.next().unwrap().parse::<u16>().unwrap();
         let p = named_profile(Target::try_from(id).unwrap(), fields.next().unwrap()).unwrap();
+        if p.target == Target::Cil {
+            assert_eq!(NativeDecoder::new(p).unwrap_err(), Error::Unsupported);
+            continue;
+        }
         let hex = fields.next().unwrap();
         let raw: Vec<_> = (0..hex.len())
             .step_by(2)

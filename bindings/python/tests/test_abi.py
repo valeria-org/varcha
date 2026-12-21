@@ -14,7 +14,7 @@ from varcha import _abi as abi
 
 class ProfileAbiTests(unittest.TestCase):
     def test_native_layout_and_version(self):
-        self.assertEqual(abi_version(), 7)
+        self.assertEqual(abi_version(), 8)
         self.assertEqual(instruction_size(), C.sizeof(abi.Instruction))
         self.assertEqual(C.sizeof(abi.Profile), 40)
         self.assertEqual([getattr(abi.Profile, key).offset for key in
@@ -36,7 +36,7 @@ class ProfileAbiTests(unittest.TestCase):
             stale = Mock()
             stale.va_version.return_value = version
             with patch.object(abi.C, "CDLL", return_value=stale):
-                with self.assertRaisesRegex(ImportError, f"Expected 7, got {version}"):
+                with self.assertRaisesRegex(ImportError, f"Expected 8, got {version}"):
                     abi.lib.__wrapped__()  # fresh load without changing the cache
             stale.va_instruction_size.assert_not_called()
             stale.va_default.assert_not_called()
@@ -70,7 +70,7 @@ class ProfileAbiTests(unittest.TestCase):
             with patch.object(abi.C, "CDLL", return_value=dll):
                 with self.assertRaises(ImportError) as caught:
                     abi.lib.__wrapped__()
-        for part in ("ABI 7", path, "va_exact", "va_check_item", "va_arm_select",
+        for part in ("ABI 8", path, "va_exact", "va_check_item", "va_arm_select",
                      "va_x86_scan_fields", "VARCHA_LIBRARY"):
             self.assertIn(part, str(caught.exception))
         dll.va_instruction_size.assert_not_called()
@@ -132,7 +132,7 @@ class ProfileAbiTests(unittest.TestCase):
         high = profile_extensions_1(Target.X86)
         self.assertEqual(high["lkgs"], 1)
         self.assertNotIn("lkgs", profile_extensions(Target.X86))
-        self.assertEqual(profile_extensions_1(Target.ARM), {})
+        self.assertEqual(len(profile_extensions_1(Target.ARM)), 15)
         self.assertEqual(profile_extensions_2(Target.ARM), {})
         self.assertEqual(Profile(Target.X86, 64).extensions_1, 0)
         for name, preset in presets(Target.X86).items():
@@ -188,7 +188,7 @@ class ProfileAbiTests(unittest.TestCase):
         for profile in (replace(p, extensions=1 << 63),
                         replace(p, extensions_2=1 << 63),
                         replace(Profile.default(Target.ARM), extensions_2=1),
-                        replace(Profile.default(Target.ARM), extensions_1=1),
+                        replace(Profile.default(Target.ARM), extensions_1=1 << 63),
                         replace(Profile.default(Target.ARM), extensions=1 << 63)):
             with self.assertRaises(VarchaError) as caught:
                 decode(profile, b"\x00")

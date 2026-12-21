@@ -183,6 +183,7 @@ fn all_named_presets_match_shared_rows() {
                 &i,
                 &case,
             ),
+            Target::Cil => {}
             _ => panic!("{case}: unsupported target"),
         }
         assert_eq!(i.profile, profile, "{case}");
@@ -241,17 +242,14 @@ fn all_named_presets_match_shared_rows() {
     }
 
     let mut expected = BTreeSet::new();
-    for target in [Target::X86, Target::Arm] {
+    for target in [Target::X86, Target::Arm, Target::Cil] {
         let id = target as u16;
-        for &(name, profile) in presets(target) {
-            if target == Target::Arm && profile.mode != 64 {
-                continue;
-            }
+        for &(name, _profile) in presets(target) {
             expected.insert((id, name));
         }
     }
-    assert_eq!(expected.len(), 17, "update the shared preset corpus");
-    assert_eq!(inputs.len(), 507);
+    assert_eq!(expected.len(), 38, "update the shared preset corpus");
+    assert_eq!(inputs.len(), 685);
     assert_eq!(seen, expected, "parity.psv must cover every named preset");
 }
 

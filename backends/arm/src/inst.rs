@@ -130,18 +130,50 @@ fn replay_profile(tag: u8) -> Profile {
 }
 
 impl Inst {
+    #[inline(always)]
+    pub(crate) const fn from_a64(ip: u64, word: u32, h: a64::base::Head) -> Self {
+        Self {
+            ip,
+            modifiers: h.modifiers,
+            word,
+            code: h.code(),
+            kind: h.kind(),
+            flow: h.flow(),
+            available: h.available(),
+            tag: 0,
+            it: 0,
+            vpt: 0,
+        }
+    }
+
+    #[inline]
     pub(crate) fn from_view(v: &CompactInstruction<'_>) -> Self {
-        let p = *v.profile();
-        let state = v.state();
-        let word = if p.mode == 64 {
-            v.a64_word()
-        } else {
-            v.legacy_word()
-        };
+        if v.profile().mode != 64 {
+            return Self::from_legacy_view(v);
+        }
         Self {
             ip: v.ip(),
             modifiers: v.modifiers(),
-            word,
+            word: v.a64_word(),
+            code: v.code(),
+            kind: v.kind(),
+            flow: v.flow(),
+            available: v.is_available(),
+            tag: 0,
+            it: 0,
+            vpt: 0,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn from_legacy_view(v: &CompactInstruction<'_>) -> Self {
+        let p = *v.profile();
+        let state = v.state();
+        Self {
+            ip: v.ip(),
+            modifiers: v.modifiers(),
+            word: v.legacy_word(),
             code: v.code(),
             kind: v.kind(),
             flow: v.flow(),
@@ -154,6 +186,7 @@ impl Inst {
 
     // A view over a local copy of the word. Only the profile and the word
     // are borrowed, and only for the duration of the caller.
+    #[inline]
     pub(crate) fn with_view<T>(
         &self,
         profile: &Profile,
@@ -173,6 +206,16 @@ impl Inst {
             );
             return f(&view);
         }
+        self.with_legacy_view(profile, f)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn with_legacy_view<T>(
+        &self,
+        profile: &Profile,
+        f: impl FnOnce(&CompactInstruction<'_>) -> T,
+    ) -> T {
         let (bytes, len) = pack_word(*profile, self.word, self.len());
         let state = self.state();
         if len == 2 {
@@ -197,7 +240,6 @@ impl Inst {
                 self.code,
                 state,
                 self.flow,
-                self.kind,
                 self.available,
             );
             f(&view)
@@ -303,27 +345,33 @@ impl Inst {
     /// `source` supplies the original bytes when available and is truncated
     /// to the instruction length. Pass an empty slice for an edited record.
     pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        if self.tag == 0 {
-            let expanded = self.with_view(&profile, |v| {
-                let i = v.expand();
-                (
-                    i.mnemonic,
-                    i.operands.map(detach),
-                    i.effects,
-                    i.opcode_offset,
-                )
-            });
-            let bytes = &source[..source.len().min(4)];
-            let mut i = Instruction::new(profile, self.ip, bytes, self.code, expanded.0);
-            i.advance = 4;
-            i.opcode_offset = expanded.3;
-            i.operands = expanded.1;
-            i.modifiers = self.modifiers;
-            i.flow = self.flow;
-            i.effects = expanded.2;
-            i.available = self.available;
-            return i;
+        if self.tag != 0 {
+            return self.expand_legacy(profile, source);
         }
+        let expanded = self.with_view(&profile, |v| {
+            let i = v.expand();
+            (
+                i.mnemonic,
+                i.operands.map(detach),
+                i.effects,
+                i.opcode_offset,
+            )
+        });
+        let bytes = &source[..source.len().min(4)];
+        let mut i = Instruction::new(profile, self.ip, bytes, self.code, expanded.0);
+        i.advance = 4;
+        i.opcode_offset = expanded.3;
+        i.operands = expanded.1;
+        i.modifiers = self.modifiers;
+        i.flow = self.flow;
+        i.effects = expanded.2;
+        i.available = self.available;
+        i
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn expand_legacy<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
         let len = self.len();
         let bytes = &source[..source.len().min(len)];
         let mut i = Instruction::new(profile, self.ip, bytes, 0, "");
@@ -563,11 +611,22 @@ impl CompactInstruction<'_> {
 }
 
 impl CompactDecoder {
-    /// Decode one A64 instruction into an owned record. Errors match `read`.
-    #[inline]
+    /// Decode one instruction into an owned record with default incoming state.
+    /// Errors match `read`.
+    #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        let (v, _) = self.read(bytes, ip, State::default(), final_input)?;
-        Ok(Inst::from_view(&v))
+        if self.profile().mode != 64 {
+            return self.decode_inst_legacy(bytes, ip, final_input);
+        }
+        let (source, h) = self.recognize(bytes, ip, State::default(), final_input)?;
+        Ok(Inst::from_a64(ip, u32::from_le_bytes(*source), h))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn decode_inst_legacy(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        let (v, _) = self.read_legacy(bytes, ip, State::default(), final_input)?;
+        Ok(Inst::from_legacy_view(&v))
     }
 }
 

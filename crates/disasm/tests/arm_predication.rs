@@ -1,4 +1,4 @@
-#![cfg(all(feature = "wip-arm32", feature = "asm", feature = "relocate"))]
+#![cfg(all(feature = "arm", feature = "asm", feature = "relocate"))]
 use Statement::{Instruction as Ins, Reference};
 use varcha::*;
 

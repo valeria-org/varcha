@@ -25,7 +25,7 @@ class MonoEffects(unittest.TestCase):
     def test_unassigned_and_invalid(self):
         for mode in (335, 200207, 200403, 200405):
             self.assertIsNone(cil_mono_operator(15, Profile(Target.CIL, mode)))
-        for p in (Profile(Target.CIL, 900, 4), Profile(Target.CIL, 999), Profile(Target.LUA, 54)):
+        for p in (Profile(Target.CIL, 900, 4), Profile(Target.CIL, 999), Profile(Target.X86, 64)):
             with self.assertRaises(VarchaError) as err:
                 cil_mono_operator(15, p)
             self.assertEqual(err.exception.status, Status.PROFILE)

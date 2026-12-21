@@ -137,7 +137,7 @@ fn cached_forward_label_after_the_jump() {
 }
 
 #[test]
-#[cfg(feature = "wip-arm32")]
+#[cfg(feature = "arm")]
 fn adr_keeps_an_absolute_data_address_until_explicitly_labeled() {
     // Both ADRs originally name the following NOP at 0x1008. Moving the
     // block down by 16 bytes must not rebind the address automatically.
@@ -163,7 +163,7 @@ fn addiupc_preserves_data_addresses_in_both_micro_encodings() {
     }
 }
 
-#[cfg(any(feature = "wip-arm32", feature = "wip-mips"))]
+#[cfg(any(feature = "arm", feature = "wip-mips"))]
 fn check_data_address(profile: Profile, addr: &[u8], nop: &[u8]) {
     let a = view(profile, addr, 0x1000);
     assert_eq!(a.operands[1], Operand::Target(0x1008));

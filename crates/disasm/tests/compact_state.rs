@@ -59,13 +59,11 @@ fn arm_streams_preserve_context_and_address_width() {
             ][..],
         ),
         (arm::A64, 0x1000, &[0x1f, 0x20, 3, 0xd5, 0, 0, 0, 0x54]),
-        #[cfg(feature = "wip-arm32")]
         (
             arm::A32,
             0xffff_fffc,
             &[0xfe, 0xff, 0xff, 0xea, 0, 0, 0xa0, 0xe1],
         ),
-        #[cfg(feature = "wip-arm32")]
         (
             arm::THUMB,
             0xffff_fffe,
@@ -85,7 +83,6 @@ fn arm_streams_preserve_context_and_address_width() {
     }
 }
 
-#[cfg(feature = "wip-arm32")]
 #[test]
 fn thumb_context() {
     let p = arm::THUMB.with_options(arm::M_PROFILE | arm::MVE);
@@ -131,7 +128,6 @@ fn inactive_a64_simd_replays_without_authorizing_checked_emission() {
     }
 }
 
-#[cfg(feature = "wip-arm32")]
 #[test]
 fn it_retry_commits_only_accepted_slots() {
     let reader = arm::CompactDecoder::new(arm::THUMB).unwrap();

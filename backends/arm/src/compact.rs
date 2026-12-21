@@ -11,73 +11,32 @@ pub struct CompactDecoder {
     profile: Profile,
 }
 
-/// Encoded word view plus compact metadata. Both variants fit in 16 bytes so
+/// Encoded word view plus compact metadata. Every variant fits in 16 bytes so
 /// [`CompactInstruction`] stays within 40 bytes in safe Rust.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Span<'a> {
-    Two {
-        bytes: &'a [u8; 2],
-        code: u32,
-        // ITSTATE fits eight bits and VPTSTATE fits five. Bit 15 marks unavailability.
-        context: u16,
-        flow: Flow,
-    },
-    Four {
+    A64 {
         bytes: &'a [u8; 4],
         code: u32,
-        context: u16,
-        // Low 3 bits hold Flow (0..=7); upper 5 bits hold Kind (0..=23).
-        meta: u8,
+        flow: Flow,
+        kind: Kind,
+        available: bool,
     },
-}
-
-#[inline]
-const fn pack_meta(flow: Flow, kind: Kind) -> u8 {
-    (flow as u8) | ((kind as u8) << 3)
-}
-
-#[inline]
-const fn unpack_flow(meta: u8) -> Flow {
-    match meta & 7 {
-        0 => Flow::Next,
-        1 => Flow::Branch,
-        2 => Flow::Conditional,
-        3 => Flow::Call,
-        4 => Flow::Return,
-        5 => Flow::Indirect,
-        6 => Flow::Trap,
-        _ => Flow::Stop,
-    }
-}
-
-#[inline]
-const fn unpack_kind(meta: u8) -> Kind {
-    match meta >> 3 {
-        0 => Kind::Branch,
-        1 => Kind::Cond,
-        2 => Kind::Compare,
-        3 => Kind::Test,
-        4 => Kind::Indirect,
-        5 => Kind::Address,
-        6 => Kind::Add,
-        7 => Kind::Shift,
-        8 => Kind::Mask,
-        9 => Kind::Bitfield,
-        10 => Kind::Extract,
-        11 => Kind::Move,
-        12 => Kind::Triple,
-        13 => Kind::Select,
-        14 => Kind::FlagCompare,
-        15 => Kind::Multiply,
-        16 => Kind::Transfer,
-        17 => Kind::FpTransfer,
-        18 => Kind::Integer,
-        19 => Kind::FpScalar,
-        20 => Kind::Simd,
-        21 => Kind::Extended,
-        22 => Kind::Scalable,
-        _ => Kind::Matrix,
-    }
+    Legacy4 {
+        bytes: &'a [u8; 4],
+        code: u32,
+        flow: Flow,
+        it: u8,
+        // Bits 0..=4 hold VPTSTATE (0..=31); bit 7 marks unavailability.
+        vpt_unavail: u8,
+    },
+    Legacy2 {
+        bytes: &'a [u8; 2],
+        code: u32,
+        flow: Flow,
+        it: u8,
+        vpt_unavail: u8,
+    },
 }
 
 /// An immutable view borrowing one instruction and its decoder. The source
@@ -90,22 +49,24 @@ pub struct CompactInstruction<'a> {
     span: Span<'a>,
 }
 
-const UNAVAILABLE: u16 = 1 << 15;
+const UNAVAILABLE: u8 = 1 << 7;
 
 impl CompactDecoder {
     /// A reader for `profile`. Returns [`Error::Profile`] when
     /// [`check_profile`] rejects it.
+    #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check_profile(profile)?;
         Ok(Self { profile })
     }
     /// The profile this reader decodes with.
+    #[inline]
     pub const fn profile(&self) -> Profile {
         self.profile
     }
 
     /// Decode one instruction, preserving the caller's state on failure.
-    #[inline]
+    #[inline(always)]
     pub fn read<'a>(
         &'a self,
         bytes: &'a [u8],
@@ -113,24 +74,30 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        if self.profile.mode != 64 {
-            return self.read_legacy(bytes, ip, state, final_input);
-        }
-        let (source, h) = self.recognize(bytes, ip, state, final_input)?;
-        let context = if h.available() { 0 } else { UNAVAILABLE };
+        let (modifiers, span, next) = if self.profile.mode == 64 {
+            let (source, h) = self.recognize(bytes, ip, state, final_input)?;
+            (
+                h.modifiers,
+                Span::A64 {
+                    bytes: source,
+                    code: h.code(),
+                    flow: h.flow(),
+                    kind: h.kind(),
+                    available: h.available(),
+                },
+                state,
+            )
+        } else {
+            self.legacy_span(bytes, ip, state, final_input)?
+        };
         Ok((
             CompactInstruction {
                 profile: &self.profile,
                 ip,
-                modifiers: h.modifiers,
-                span: Span::Four {
-                    bytes: source,
-                    code: h.code(),
-                    context,
-                    meta: pack_meta(h.flow(), h.kind()),
-                },
+                modifiers,
+                span,
             },
-            state,
+            next,
         ))
     }
 
@@ -164,7 +131,7 @@ impl CompactDecoder {
     }
 
     #[inline(always)]
-    fn recognize<'a>(
+    pub(crate) fn recognize<'a>(
         &self,
         bytes: &'a [u8],
         ip: u64,
@@ -229,49 +196,66 @@ impl CompactDecoder {
         Ok(Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow))
     }
 
+    #[cold]
     #[inline(never)]
-    fn read_legacy<'a>(
+    fn legacy_span<'a>(
+        &self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(u64, Span<'a>, State)> {
+        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
+        let mut i = Instruction::new(self.profile, ip, source, 0, "");
+        let next = legacy(&mut i, w, state)?;
+        debug_assert!(state.a <= 255 && state.b <= 31);
+        let it = state.a as u8;
+        let vpt_unavail = (state.b as u8) | if i.available { 0 } else { UNAVAILABLE };
+        let span = if let Some(b2) = source.first_chunk::<2>().filter(|_| source.len() == 2) {
+            Span::Legacy2 {
+                bytes: b2,
+                code: i.code,
+                flow: i.flow,
+                it,
+                vpt_unavail,
+            }
+        } else {
+            let b4 = source
+                .first_chunk::<4>()
+                .expect("validated four-byte Arm input");
+            Span::Legacy4 {
+                bytes: b4,
+                code: i.code,
+                flow: i.flow,
+                it,
+                vpt_unavail,
+            }
+        };
+        Ok((i.modifiers, span, next))
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn read_legacy<'a>(
         &'a self,
         bytes: &'a [u8],
         ip: u64,
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
-        let mut i = Instruction::new(self.profile, ip, source, 0, "");
-        let next = legacy(&mut i, w, state)?;
-        debug_assert!(state.a <= 255 && state.b <= 31);
-        let context =
-            state.a as u16 | (state.b as u16) << 8 | if i.available { 0 } else { UNAVAILABLE };
-        let span = if let Some(b2) = source.first_chunk::<2>().filter(|_| source.len() == 2) {
-            Span::Two {
-                bytes: b2,
-                code: i.code,
-                context,
-                flow: i.flow,
-            }
-        } else {
-            let b4 = source
-                .first_chunk::<4>()
-                .expect("validated four-byte Arm input");
-            Span::Four {
-                bytes: b4,
-                code: i.code,
-                context,
-                meta: pack_meta(i.flow, Kind::Extended),
-            }
-        };
+        let (modifiers, span, next) = self.legacy_span(bytes, ip, state, final_input)?;
         Ok((
             CompactInstruction {
                 profile: &self.profile,
                 ip,
-                modifiers: i.modifiers,
+                modifiers,
                 span,
             },
             next,
         ))
     }
 
+    #[cold]
     #[inline(never)]
     fn scan_legacy(
         &self,
@@ -302,69 +286,90 @@ impl CompactDecoder {
 
 impl<'a> CompactInstruction<'a> {
     /// The decoder's profile.
+    #[inline]
     pub const fn profile(&self) -> &'a Profile {
         self.profile
     }
     /// Address of the instruction.
+    #[inline]
     pub const fn ip(&self) -> u64 {
         self.ip
     }
     /// The encoded bytes, borrowed from the input. Two for narrow Thumb, four otherwise.
+    #[inline]
     pub const fn bytes(&self) -> &'a [u8] {
         match self.span {
-            Span::Two { bytes, .. } => bytes,
-            Span::Four { bytes, .. } => bytes,
+            Span::A64 { bytes, .. } | Span::Legacy4 { bytes, .. } => bytes,
+            Span::Legacy2 { bytes, .. } => bytes,
         }
     }
     /// Encoded length in bytes: two for narrow Thumb, four otherwise.
+    #[inline]
     pub const fn len(&self) -> usize {
         match self.span {
-            Span::Two { .. } => 2,
-            Span::Four { .. } => 4,
+            Span::Legacy2 { .. } => 2,
+            Span::A64 { .. } | Span::Legacy4 { .. } => 4,
         }
     }
     /// Always false. A decoded instruction has at least one byte.
+    #[inline]
     pub const fn is_empty(&self) -> bool {
         false
     }
     /// Form ID.
+    #[inline]
     pub const fn code(&self) -> u32 {
         match self.span {
-            Span::Two { code, .. } | Span::Four { code, .. } => code,
+            Span::A64 { code, .. } | Span::Legacy4 { code, .. } | Span::Legacy2 { code, .. } => {
+                code
+            }
         }
     }
     /// Decoder modifiers.
+    #[inline]
     pub const fn modifiers(&self) -> u64 {
         self.modifiers
     }
     /// Structural control flow.
+    #[inline]
     pub const fn flow(&self) -> Flow {
         match self.span {
-            Span::Two { flow, .. } => flow,
-            Span::Four { meta, .. } => unpack_flow(meta),
-        }
-    }
-    const fn context(&self) -> u16 {
-        match self.span {
-            Span::Two { context, .. } | Span::Four { context, .. } => context,
+            Span::A64 { flow, .. } | Span::Legacy4 { flow, .. } | Span::Legacy2 { flow, .. } => {
+                flow
+            }
         }
     }
     /// Whether the decoding profile supports this form.
+    #[inline]
     pub const fn is_available(&self) -> bool {
-        self.context() & UNAVAILABLE == 0
+        match self.span {
+            Span::A64 { available, .. } => available,
+            Span::Legacy4 { vpt_unavail, .. } | Span::Legacy2 { vpt_unavail, .. } => {
+                vpt_unavail & UNAVAILABLE == 0
+            }
+        }
     }
     /// State before this instruction. A64 and A32 require empty state.
+    #[inline]
     pub const fn state(&self) -> State {
-        let context = self.context();
-        State {
-            a: (context & 255) as u64,
-            b: ((context >> 8) & 31) as u64,
+        match self.span {
+            Span::A64 { .. } => State { a: 0, b: 0 },
+            Span::Legacy4 {
+                it, vpt_unavail, ..
+            }
+            | Span::Legacy2 {
+                it, vpt_unavail, ..
+            } => State {
+                a: it as u64,
+                b: (vpt_unavail & 31) as u64,
+            },
         }
     }
 
     /// The summary of this view, equal to what [`CompactDecoder::scan`]
     /// returns for the same input. `position` is the instruction's offset
     /// in the caller's input.
+    #[inline]
     pub fn summary(&self, position: usize) -> Summary {
         Summary {
             position,
@@ -378,6 +383,7 @@ impl<'a> CompactInstruction<'a> {
     }
 
     /// Build a view from the fields of an owned A64 record.
+    #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_parts(
         profile: &'a Profile,
@@ -393,15 +399,17 @@ impl<'a> CompactInstruction<'a> {
             profile,
             ip,
             modifiers,
-            span: Span::Four {
+            span: Span::A64 {
                 bytes,
                 code,
-                context: if available { 0 } else { UNAVAILABLE },
-                meta: pack_meta(flow, kind),
+                flow,
+                kind,
+                available,
             },
         }
     }
 
+    #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_parts_two(
         profile: &'a Profile,
@@ -413,21 +421,23 @@ impl<'a> CompactInstruction<'a> {
         flow: Flow,
         available: bool,
     ) -> Self {
-        let context =
-            state.a as u16 | (state.b as u16) << 8 | if available { 0 } else { UNAVAILABLE };
+        let it = state.a as u8;
+        let vpt_unavail = (state.b as u8) | if available { 0 } else { UNAVAILABLE };
         Self {
             profile,
             ip,
             modifiers,
-            span: Span::Two {
+            span: Span::Legacy2 {
                 bytes,
                 code,
-                context,
                 flow,
+                it,
+                vpt_unavail,
             },
         }
     }
 
+    #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_parts_four_legacy(
         profile: &'a Profile,
@@ -437,50 +447,52 @@ impl<'a> CompactInstruction<'a> {
         code: u32,
         state: State,
         flow: Flow,
-        kind: Kind,
         available: bool,
     ) -> Self {
-        let context =
-            state.a as u16 | (state.b as u16) << 8 | if available { 0 } else { UNAVAILABLE };
+        let it = state.a as u8;
+        let vpt_unavail = (state.b as u8) | if available { 0 } else { UNAVAILABLE };
         Self {
             profile,
             ip,
             modifiers,
-            span: Span::Four {
+            span: Span::Legacy4 {
                 bytes,
                 code,
-                context,
-                meta: pack_meta(flow, kind),
+                flow,
+                it,
+                vpt_unavail,
             },
         }
     }
 
+    #[inline]
     pub(crate) const fn kind(&self) -> Kind {
         match self.span {
-            Span::Two { .. } => Kind::Extended,
-            Span::Four { meta, .. } => unpack_kind(meta),
+            Span::A64 { kind, .. } => kind,
+            Span::Legacy4 { .. } | Span::Legacy2 { .. } => Kind::Extended,
         }
     }
 
+    #[inline]
     pub(crate) fn a64_word(&self) -> u32 {
         // A64 instructions always use little-endian byte order.
         match self.span {
-            Span::Four { bytes, .. } => u32::from_le_bytes(*bytes),
-            Span::Two { .. } => unreachable!("validated A64 word"),
+            Span::A64 { bytes, .. } | Span::Legacy4 { bytes, .. } => u32::from_le_bytes(*bytes),
+            Span::Legacy2 { .. } => unreachable!("validated A64 word"),
         }
     }
 
     pub(crate) fn legacy_word(&self) -> u32 {
         let big = self.profile.options & BIG_ENDIAN != 0;
         match self.span {
-            Span::Two { bytes, .. } => {
+            Span::Legacy2 { bytes, .. } => {
                 if big {
                     u16::from_be_bytes(*bytes) as u32
                 } else {
                     u16::from_le_bytes(*bytes) as u32
                 }
             }
-            Span::Four { bytes, .. } => {
+            Span::Legacy4 { bytes, .. } | Span::A64 { bytes, .. } => {
                 if big {
                     u32::from_be_bytes(*bytes)
                 } else if self.profile.mode == 16 {

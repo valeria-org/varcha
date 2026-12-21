@@ -1,6 +1,6 @@
 # Native preset identity
 
-[The reviewed CSV](native-presets.csv) records a regression check for all five x86 and twelve A64 named profiles. [The offline Rust test](../crates/disasm/tests/preset_identity.rs) verifies the exact target, mode, options and three extension words for each profile. The [external comparison](../tools/check_preset_identity.py) also checks the observed form identities on 780,923 input and profile combinations. Every instruction is treated as data.
+[The reviewed CSV](native-presets.csv) records a regression check for all 28 native named profiles (5 x86, 12 A64, 3 A32 and 8 T32). [The offline Rust test](../crates/disasm/tests/preset_identity.rs) verifies the exact target, mode, options and three extension words for each profile. The [external comparison](../tools/check_preset_identity.py) also checks the observed form identities on 886,649 input and profile combinations (224,375 x86 and 662,274 Arm). Every instruction is treated as data.
 
 ## Feature names and reserved positions
 
@@ -8,12 +8,13 @@ A saved feature setting needs its target, profile word and one-bit mask. Enumera
 
 | Target | Assigned | Reserved | Assigned but absent from every named ISA preset |
 |---|---:|---:|---:|
-| x86 | 201 | 55 | 36 |
-| A64 | 113 | 143 | 76 |
+| x86 | 207 | 49 | 42 |
+| Arm | 134 | 122 | 91 |
+| CIL | 2 | 254 | 1 |
 
 The starting assignments come from ABI 5 discovery. This checks compatibility of the public mapping. Independent opcode examples below check the meaning of four names. The count outside presets excludes processor-specific profiles. Many names select dialects or disable functionality. A named bit can still require other features or a particular mode.
 
-The [Rust check](../crates/disasm/tests/preset_identity.rs) verifies all 512 cells and the preset counts. The [C and C++17 clients](../consumers/examples/parity.h) compare every advertised bit and use the C++ name lookups. The [Python tests](../bindings/python/tests/test_profile_identity.py) compare the four dictionaries and check that malformed discovery data is rejected. Setting any reserved bit on the target default must fail profile validation. Review a new assignment by updating its reserved cell, affected counts and independent controls together.
+The [Rust check](../crates/disasm/tests/preset_identity.rs) verifies all 768 cells (12 feature columns across x86, Arm and CIL) and the preset counts. The [C and C++17 clients](../consumers/examples/parity.h) compare every advertised bit and use the C++ name lookups. The [Python tests](../bindings/python/tests/test_profile_identity.py) compare the four dictionaries and check that malformed discovery data is rejected. Setting any reserved bit on the target default must fail profile validation. Review a new assignment by updating its reserved cell, affected counts and independent controls together.
 
 Two pairs of neighboring `extensions` bits have no named ISA preset coverage. The controls enable neither, each separately and both together.
 
@@ -30,7 +31,9 @@ These counts describe how this version behaves on independently sourced inputs. 
 
 ## Distinguishing form codes from mnemonics
 
-The current sample has 103,389 distinct preset and code pairs. Four have two mnemonics. In the general x86 profiles and Knights Corner, code 24803 denotes the count-register branch. Address size selects JCXZ, JECXZ or JRCXZ. The checker verifies that each of the 130,583 distinct preset, code and modifier combinations in this sample selects one mnemonic. These are sample counts. They include operand-dependent modifiers. They neither enumerate the entire instruction set nor imply that two different encodings with the same mnemonic are interchangeable. Keep the profile, operands and modifiers with the code when storing an editable instruction. Retain the original bytes for exact replay.
+Across the 28 native presets, the checker confirms zero multi-mnemonic `(code, modifiers)` collisions on all x86, A64 and A32 presets (with code `24803` selecting `jcxz`, `jecxz` or `jrcxz` by address size on x86). On `t32*` presets, only `(code=0, modifiers=0)` maps to `{'lsls', 'movs'}`, reflecting the Thumb-16 architectural alias `LSLS #0` / `MOVS`. Keep the profile, operands and modifiers with the code when storing an editable instruction. Retain the original bytes for exact replay.
+
+On 20 December 2026 `native-presets.csv` was regenerated for the 11 promoted A32/T32 presets and to reflect the two previously reviewed `reserved-bf16-sae` x86 witnesses (`62f57f1868d3` `VCVTTBF162IBS` and `62f57f186ad3` `VCVTTBF162IUBS` with `EVEX.b`, moving `x86-16`, `x86-32` and `x86-64` by `-2` available / `+2` unavailable; all 12 A64 rows, `x86-16-early` and `x86-knc` stayed byte-identical). `x86-processors.csv` kept identical counts and `source_sha256` across all 27 rows, refreshing `identity_sha256` for locked 486 CMPXCHG (`ffc5131`) and REX2 PAUSE (`17f9d03`) form IDs.
 
 ## Inputs and known differences
 
@@ -64,8 +67,8 @@ Both Ryzen profiles apply the operand-size override to 88 near relative branches
 | Presets | Inputs | Split positions | Non-final requests for more bytes |
 |---|---:|---:|---:|
 | x86 | 224,375 | 1,654,318 | 1,182,667 |
-| A64 | 556,548 | 2,782,740 | 2,226,192 |
-| All | 780,923 | 4,437,058 | 3,408,859 |
+| Arm (A64, A32, T32) | 662,274 | 3,297,338 | 2,635,064 |
+| All | 886,649 | 4,951,656 | 3,817,731 |
 
 The check compares full, compact and summary visitors, including exact errors, uncommitted cursors on failure, instruction lengths, wrapped addresses and outgoing state. It compares compact projections with the expanded record and reopens detached snapshots. A non-final success must match the complete input. A complete shorter prefix can legitimately decode differently once it is declared final. These checks cover consistency and retry behavior. The inventory digests above separately pin the complete input results.
 

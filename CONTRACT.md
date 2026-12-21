@@ -1,6 +1,6 @@
 # Backend contract
 
-This contract covers x86 and AArch64. Other architectures remain [disabled work in progress](WIP.md). Each active backend uses the [shared types](crates/core/src/lib.rs), `#![no_std]` and `#![forbid(unsafe_code)]`. The engine accepts caller storage. Keep allocation in explicit convenience layers, unsafe pointer handling in the C binding and external comparisons outside the product dependency graph.
+This contract covers x86, Arm (A64, A32 and T32) and CIL. Other architectures remain [disabled work in progress](WIP.md). Each active backend uses the [shared types](crates/core/src/lib.rs), `#![no_std]` and `#![forbid(unsafe_code)]`. The engine accepts caller storage. Keep allocation in explicit convenience layers, unsafe pointer handling in the C binding and external comparisons outside the product dependency graph.
 
 The [performance requirements](PERFORMANCE.md) are part of this contract. Test architecture-specific compact records and lazy analysis before stabilizing the public interfaces. Keep the following expanded operations available for consumers that need them.
 

@@ -25,7 +25,7 @@ NATIVE = {
     "char": C.c_char, "size_t": C.c_size_t, "double": C.c_double,
     "uint8_t": C.c_uint8, "uint16_t": C.c_uint16,
     "uint32_t": C.c_uint32, "uint64_t": C.c_uint64,
-    "int8_t": C.c_int8, "int32_t": C.c_int32, "int64_t": C.c_int64,
+    "int8_t": C.c_int8, "int16_t": C.c_int16, "int32_t": C.c_int32, "int64_t": C.c_int64,
 }
 STRUCT = re.compile(r"typedef\s+struct\s*(?:\w+\s*)?\{([^}]+)\}\s*(va_\w+)\s*;")
 FUNC = re.compile(r"(\w+)\s+(va_\w+)\s*\(([^;]*)\);")
@@ -111,6 +111,8 @@ def check(header, clang):
     records = classes([m[2] for m in STRUCT.finditer(raw)])
     require(len(records) == raw.count("typedef struct"), "unparsed C record")
     types = NATIVE | records
+    for orig, alias in re.findall(r"typedef\s+(va_\w+)\s+(va_\w+)\s*;", raw):
+        types[alias] = types[orig]
     fields = layouts(raw, types, records, clang, header)
     functions = set()
     for ret, name, args in FUNC.findall(raw):

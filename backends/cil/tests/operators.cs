@@ -8,8 +8,8 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 
-if (Environment.Version != new Version(10, 0, 13))
-    throw new Exception($"Expected .NET 10.0.13, got {Environment.Version}");
+if (Environment.Version.Major != 10 || Environment.Version.Minor != 0 || Environment.Version.Build < 13)
+    throw new Exception($"Expected .NET 10.0.13 or newer 10.0.x, got {Environment.Version}");
 int n = 0;
 foreach (var op in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
                                 .Select(f => (OpCode)f.GetValue(null)!)

@@ -1310,7 +1310,7 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==7 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==8 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
           offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&
@@ -4099,6 +4099,551 @@ int main(int argc, char **argv) {
         block.items=&marker; block.count=1; block.base=0x1000;
         CHECK(va_layout(&block,1,&mapping,1,NULL,0,&result)==VA_OK && result.size==0 &&
               result.mappings==1 && mapping.ip==block.base && mapping.len==0);
+    }
+    {
+        va_profile p = {0};
+        va_instruction i = {0};
+        va_result result = {0};
+        uint8_t out[512];
+        size_t n = 0, k = 0;
+        i.size = sizeof(i);
+    {
+        va_instruction cp={0};
+        va_arm_mcp_info info={0};
+        va_profile mainline={0};
+        va_cursor slot={0};
+        va_operand args[5]={{0}};
+        uint32_t key=0;
+        size_t k;
+        cp.size=sizeof(cp);
+        CHECK(sizeof(info)==12 && parity_profile(VA_ARM,"t32-m",&mainline)==VA_OK);
+        for (k=0;k<46;++k) {
+            CHECK(va_arm_mcp_at(k,&cp)==VA_OK && cp.available);
+            CHECK(va_arm_mcp_query(&cp,&info)==VA_OK && !info.coprocessor);
+            CHECK(va_arm_mcp_select(info.kind,info.second,info.long_transfer,info.address,&key)==VA_OK);
+            CHECK(key==cp.code && va_encode(&cp,0,out,sizeof(out),&n)==VA_OK && n==4);
+        }
+        CHECK(va_arm_mcp_at(46,&cp)==VA_END);
+        CHECK(va_arm_mcp_select(VA_ARM_MCP_MRC,0,0,VA_ARM_MCP_REGISTERS,&key)==VA_OK);
+        args[0].kind=VA_INDEX;
+        args[1].kind=VA_IMM; args[1].value=2;
+        args[2].kind=VA_REG; args[2].value=VA_ARM_APSR_NZCV;
+        args[3].kind=VA_INDEX; args[3].value=0x56;
+        args[4].kind=VA_IMM; args[4].value=7;
+        CHECK(va_arm_mcp_make(mainline,slot,key,args,5,&cp)==VA_OK && cp.effects.written==15);
+        CHECK(va_arm_mcp_query(&cp,&info)==VA_OK && !info.gpr_written && !info.constrained);
+        CHECK(va_encode(&cp,0,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x55\xee\xf6\xf0",4));
+        mainline.extensions_1|=UINT64_C(1)<<8;
+        CHECK(va_arm_mcp_make(mainline,slot,key,args,5,&cp)==VA_PROFILE);
+    }
+    {
+        va_instruction custom={0};
+        va_profile mainline={0};
+        va_cursor slot={0};
+        va_arm_cde_info info={0};
+        va_operand args[3]={{0}};
+        uint32_t key=0;
+        size_t k;
+        custom.size=sizeof(custom);
+        CHECK(sizeof(info)==24 && parity_profile(VA_ARM,"t32-mve",&mainline)==VA_OK);
+        for (k=0;k<30;++k) {
+            CHECK(va_arm_cde_at(k,&custom)==VA_OK && custom.available);
+            CHECK(va_arm_cde_query(&custom,&info)==VA_OK && !info.coprocessor);
+            CHECK(va_arm_cde_select(info.bank,info.class_id,info.accumulate,&key)==VA_OK &&
+                  key==custom.code && va_encode(&custom,0,out,sizeof(out),&n)==VA_OK && n==4);
+        }
+        CHECK(va_arm_cde_at(30,&custom)==VA_END);
+        CHECK(va_arm_cde_select(VA_ARM_CDE_Q,1,0,&key)==VA_OK);
+        args[0].kind=VA_INDEX;
+        args[1].kind=VA_REG; args[1].value=163;
+        args[2].kind=VA_IMM; args[2].value=4;
+        slot.b=8;
+        CHECK(va_arm_cde_make(mainline,slot,key,args,3,&custom)==VA_PROFILE);
+        mainline.extensions_1|=UINT64_C(1)<<8;
+        CHECK(va_arm_cde_make(mainline,slot,key,args,3,&custom)==VA_OK);
+        CHECK(va_arm_cde_query(&custom,&info)==VA_OK && info.p0_read &&
+              info.mask_before==8 && !info.mask_after && info.s_read==0xf000 && info.s_written==0xf000);
+        CHECK(va_encode(&custom,0,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x20\xec\x44\x60",4));
+    }
+
+    uint8_t tiny[]={0x0e,0x2b,0,0x2a,0xff}, new_il[]={0x2b,0,0,0x2a};
+    va_span method={tiny,sizeof(tiny)},code={new_il,sizeof(new_il)};
+    va_cil_method meta={0};
+    meta.size=sizeof(meta);
+    CHECK(va_default(VA_CIL,&p)==VA_OK);
+    CHECK(va_cil_read(p,method,&meta,NULL,0,NULL,0)==VA_OK);
+    CHECK(meta.len==4 && meta.code_offset==1 && meta.instructions==2 && !meta.fat);
+    va_offset il_map[]={{0,0},{2,3}};
+    out[0]=0xaa;
+    CHECK(va_cil_replace(p,method,code,il_map,2,VA_CIL_REMAP,out,4,&n)==VA_CAPACITY);
+    CHECK(n==5 && out[0]==0xaa);
+    CHECK(va_cil_replace(p,method,code,il_map,2,VA_CIL_REMAP,out,5,&n)==VA_OK);
+    CHECK(n==5 && out[0]==0x12 && out[2]==1 && out[4]==0x2a);
+
+    uint8_t sw[]={0x45,2,0,0,0,0,0,0,0,1,0,0,0};
+    va_cursor switch_cursor={0};
+    CHECK(va_default(VA_CIL,&p)==VA_OK);
+    CHECK(va_step(p,sw,sizeof(sw),1,&switch_cursor,&i,&n)==VA_OK);
+
+    {
+        uint8_t raw[]={0x22,0x17,0x28,1,0,0,6,0x26,0x2a};
+        uint8_t signature[]={0,1,8,8};
+        va_span body={raw,sizeof(raw)}, blob={signature,sizeof(signature)};
+        va_cil_signature owner={0};
+        va_cil_resolution rows[2]={{0}};
+        va_cil_entry entries[4]={{99,99}};
+        va_cil_stack stack={0};
+        va_cil_token token={0};
+        va_cursor at={0};
+        va_effects effect={0};
+        CHECK(va_default(VA_CIL,&p)==VA_OK);
+        CHECK(va_cil_parse_signature(blob,&rows[0].signature)==VA_OK);
+        CHECK(rows[0].signature.parameters==1 && rows[0].signature.returns_value);
+        CHECK(va_cil_method_tokens(p,body,&token,1,&n)==VA_OK && n==1 &&
+              token.kind==VA_CIL_METHOD && token.value==0x06000001);
+        rows[0].token=token.value;
+        rows[1]=rows[0];
+        CHECK(va_cil_analyze_stack(p,body,&owner,NULL,0,NULL,0,&stack)==VA_CONTEXT);
+        CHECK(va_cil_analyze_stack(p,body,&owner,rows,2,NULL,0,&stack)==VA_ARGUMENT);
+        CHECK(va_cil_analyze_stack(p,body,&owner,rows,1,entries,3,&stack)==VA_CAPACITY);
+        CHECK(stack.maximum==1 && stack.reachable==4 && entries[0].offset==99);
+        CHECK(va_cil_analyze_stack(p,body,&owner,rows,1,entries,4,&stack)==VA_OK);
+        CHECK(entries[2].offset==6 && entries[2].height==1 && entries[3].height==0);
+        CHECK(va_step(p,raw+2,5,1,&at,&i,&n)==VA_OK);
+        CHECK(va_cil_tokens(&i,&token,1,&n)==VA_OK && n==1 && token.value==rows[0].token);
+        CHECK(va_cil_effects(&i,&rows[0].signature,&owner,1,&effect)==VA_OK &&
+              effect.pop==1 && effect.push==1);
+        i.operands[0].value=0x06000002;
+        CHECK(va_cil_tokens(&i,&token,1,&n)==VA_OK && token.value==0x06000002);
+        i.len=0;
+        i.bytes=NULL;
+        CHECK(va_cil_tokens(&i,&token,1,&n)==VA_OK && token.value==0x06000002);
+    }
+
+        va_arm_media_form form;
+        va_operand regs[3]={{0}};
+        va_cursor pred={0};
+        for (k=0;k<3;++k) {
+            regs[k].kind=VA_REG;
+            regs[k].value=k+1;
+        }
+        k=0;
+        do {
+            CHECK(va_arm_media_at(k++,&form)==VA_OK);
+        } while(form.name.len!=6 || memcmp(form.name.data,"sadd16",6));
+        CHECK(form.requires_dsp && form.a32_code && form.t32_code);
+        pred.ip=2;
+        pred.a=8;
+        CHECK(parity_profile(VA_ARM,"t32-m",&p)==VA_OK);
+        CHECK(va_arm_media_make(p,pred,form.t32_code,14,regs,3,&i)==VA_UNSUPPORTED);
+        CHECK(parity_profile(VA_ARM,"t32-dsp",&p)==VA_OK);
+        CHECK(va_arm_media_make(p,pred,form.t32_code,14,regs,3,&i)==VA_OK &&
+              i.effects.written==VA_ARM_GE && i.origin.a==8);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x92\xfa\x03\xf1",4));
+        CHECK(va_encode(&i,4,out,sizeof(out),&n)==VA_CONTEXT);
+        CHECK(parity_profile(VA_ARM,"t32",&p)==VA_OK);
+        for (k=0;k<13;++k) CHECK(va_arm_coprocessor_at(16,k,&i)==VA_OK);
+        CHECK(va_arm_coprocessor_at(16,13,&i)==VA_END);
+        CHECK(va_arm_coprocessor_at(16,0,&i)==VA_OK && i.code==0xee000e10);
+        va_operand cp_args[5];
+        memcpy(cp_args,i.operands,sizeof(cp_args));
+        CHECK(va_arm_coprocessor_make(p,pred,i.code,14,cp_args,5,&i)==VA_OK);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x44\xee\xd5\x3e",4));
+        va_arm_vfp_info vf;
+        CHECK(parity_profile(VA_ARM,"t32-m-fp",&p)==VA_OK);
+        CHECK(va_arm_vfp_register(32,0,&regs[0])==VA_OK);
+        CHECK(va_arm_vfp_register(32,4,&regs[1])==VA_OK);
+        CHECK(va_arm_vfp_register(32,1,&regs[2])==VA_OK);
+        CHECK(va_arm_vfp_make(p,pred,0xee300a00,14,regs,3,&i)==VA_OK);
+        CHECK(va_arm_vfp_query(&i,&vf)==VA_OK && vf.predicable && !vf.has_immediate &&
+              !vf.has_list && i.effects.written==VA_ARM_FPSCR_EXCEPTIONS);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x32\xee\x20\x0a",4));
+        va_arm_mve_info vec_pred={0};
+        va_profile mve={0};
+        va_cursor vect={0};
+        CHECK(va_arm_mve_query(&i,&vec_pred)==VA_UNSUPPORTED);
+        for (k=0;k<846;++k) {
+            CHECK(va_arm_mve_at(k,&i)==VA_OK && !i.len && i.available);
+            CHECK(va_arm_mve_query(&i,&vec_pred)==VA_OK && !vec_pred.mask_before);
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4);
+        }
+        CHECK(va_arm_mve_at(k,&i)==VA_END && parity_profile(VA_ARM,"t32-mve",&mve)==VA_OK);
+        {
+            va_arm_loop_info loop={0};
+            va_operand operands[3]={0};
+            for (k=0;k<19;++k) {
+                CHECK(va_arm_loop_at(k,&i)==VA_OK && !i.len && i.advance==4);
+                CHECK(va_arm_loop_query(&i,&loop)==VA_OK && !loop.constrained);
+                CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4);
+            }
+            CHECK(va_arm_loop_at(k,&i)==VA_END);
+            operands[0].kind=VA_REG; operands[0].value=14;
+            operands[1].kind=VA_REG; operands[1].value=2;
+            operands[2].kind=VA_TARGET; operands[2].value=12;
+            CHECK(va_arm_loop_make(mve,vect,0xf020c001,operands,3,&i)==VA_OK);
+            CHECK(va_arm_loop_query(&i,&loop)==VA_OK && loop.gpr_read==4 &&
+                  loop.conditional_gpr_write==(1u<<14) && loop.ltpsize_write==2 &&
+                  loop.element_bits==32 && loop.needs_mve && !loop.allows_it);
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 &&
+                  !memcmp(out,"\x22\xf0\x05\xc0",4));
+            i.operands[1].value=13;
+            CHECK(va_arm_loop_query(&i,&loop)==VA_OPERAND && loop.gpr_read==4);
+        }
+        {
+            va_instruction group[2]={{0}};
+            va_arm_predicate_info info={0};
+            va_operand fields[2]={{0}},branch={0};
+            va_cursor start={0};
+            va_profile thumb={0};
+            group[0].size=group[1].size=sizeof(va_instruction);
+            fields[0].kind=fields[1].kind=VA_IMM;
+            fields[0].value=1; fields[1].value=8;
+            branch.kind=VA_TARGET; branch.value=0x100;
+            CHECK(parity_profile(VA_ARM,"t32",&thumb)==VA_OK);
+            CHECK(va_arm_thumb16_make(thumb,start,0xbf01,14,fields,2,group)==VA_OK);
+            CHECK(va_arm_predicate_query(group,&info)==VA_OK && info.kind==VA_ARM_PRED_IT &&
+                  info.slots_after==1 && info.next.a==0x18 && info.next.ip==2 && info.next.position==2);
+            CHECK(va_arm_branch32_make(thumb,info.next,VA_ARM_BRANCH32_B_W,14,&branch,1,&group[1])==VA_OK);
+            CHECK(va_arm_predicate_query(&group[1],&info)==VA_OK && info.kind==VA_ARM_PRED_SCALAR &&
+                  info.condition==1 && !info.slots_after && info.next.position==6);
+            CHECK(va_arm_predicate_encode_group(group,2,0,NULL,0,&n)==VA_CAPACITY && n==6);
+            CHECK(va_arm_predicate_encode_group(group,2,0,out,sizeof(out),&n)==VA_OK &&
+                  n==6 && !memcmp(out,"\x18\xbf\x00\xf0\x7d\xb8",6));
+            CHECK(va_arm_predicate_with_state(&group[1],8,0,&group[1])==VA_OK);
+            CHECK(va_arm_predicate_encode_group(group,2,0,out,sizeof(out),&n)==VA_CONTEXT && n==0);
+            group[0].operands[0].value=0;
+            CHECK(va_arm_predicate_encode_group(group,2,0,out,sizeof(out),&n)==VA_OK && out[0]==8);
+        }
+        {
+            va_profile thumb_base={0};
+            va_operand destination={0};
+            CHECK(parity_profile(VA_ARM,"t32-m",&thumb_base)==VA_OK);
+            thumb_base.extensions_1=UINT64_C(1)<<4;
+            for (k=0;k<79;++k) {
+                CHECK(va_arm_thumb16_at(thumb_base,k,&i)==VA_OK && !i.len && i.advance==2);
+                CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==2);
+            }
+            CHECK(va_arm_thumb16_at(thumb_base,k,&i)==VA_END);
+            destination.kind=VA_TARGET; destination.value=8;
+            CHECK(va_arm_thumb16_make(thumb_base,vect,0xd000,1,&destination,1,&i)==VA_OK);
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==2 &&
+                  out[0]==2 && out[1]==0xd1);
+            CHECK(va_arm_thumb16_make(thumb_base,vect,0xd000,14,&destination,1,&i)==VA_OPERAND);
+            CHECK(va_arm_thumb16_make(thumb_base,vect,0xbf01,14,NULL,0,&i)==VA_PROFILE);
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==2 && out[1]==0xd1);
+        }
+        CHECK(va_arm_mve_make(mve,vect,0xfe710f4d,NULL,0,&i)==VA_OK);
+        CHECK(va_arm_mve_query(&i,&vec_pred)==VA_OK && vec_pred.p0_read && vec_pred.p0_written);
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x31\xfe\x4d\x0f",4));
+        va_arm_neon_info neon;
+        va_arm_vector masks;
+        CHECK(va_arm_neon_query(&i,&neon)==VA_UNSUPPORTED);
+        for (k=0;k<1048;++k) {
+            CHECK(va_arm_neon_at(16,k,&i)==VA_OK && !i.len && i.available);
+            CHECK(va_arm_neon_query(&i,&neon)==VA_OK && neon.t32_code==i.code &&
+                  !neon.undefined_registers && !(neon.options & ~i.profile.options));
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4);
+        }
+        CHECK(va_arm_neon_at(16,k,&i)==VA_END && i.code==neon.t32_code);
+        CHECK(va_arm_neon_at(64,0,&i)==VA_PROFILE && va_arm_neon_at(16,0,NULL)==VA_ARGUMENT);
+        CHECK(va_arm_neon_register(128,16,&regs[0])==VA_OPERAND);
+        for (k=0;k<3;++k) CHECK(va_arm_neon_register(128,(uint8_t)k,&regs[k])==VA_OK);
+        CHECK(parity_profile(VA_ARM,"t32",&p)==VA_OK);
+        CHECK(va_arm_neon_make(p,pred,0xef200840,regs,3,&i)==VA_OK);
+        CHECK(va_arm_neon_query(&i,&neon)==VA_OK && neon.a32_code==0xf2200840 &&
+              neon.allows_it && !neon.options && neon.suffix.len==3 &&
+              !memcmp(neon.suffix.data,"i32",3) && i.origin.a==8);
+        CHECK(va_arm_vector_effects(&i,&masks)==VA_OK && masks.vector_read==60 &&
+              masks.vector_written==3);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x22\xef\x44\x08",4));
+        CHECK(va_encode(&i,4,out,sizeof(out),&n)==VA_CONTEXT);
+        CHECK(va_arm_neon_make(p,pred,neon.a32_code,regs,3,&i)==VA_UNSUPPORTED);
+        CHECK(va_arm_neon_make(p,pred,neon.t32_code,NULL,3,&i)==VA_ARGUMENT);
+        CHECK(va_arm_neon_make(p,pred,neon.t32_code,regs,2,&i)==VA_OPERAND);
+        CHECK(i.code==neon.t32_code && i.origin.a==8);
+        va_arm_structure_info transfer;
+        uint32_t selector=0;
+        CHECK(va_arm_structure_query(&i,&transfer)==VA_UNSUPPORTED);
+        for (k=0;k<978;++k) {
+            CHECK(va_arm_structure_at(16,k,&i)==VA_OK && !i.len && i.available);
+            CHECK(va_arm_structure_query(&i,&transfer)==VA_OK && transfer.t32_code==i.code);
+            CHECK(va_arm_structure_select(16,&transfer.form,&selector)==VA_OK && selector==i.code);
+            CHECK(transfer.transfer_bytes*8==i.operands[2].width);
+            CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4);
+        }
+        CHECK(va_arm_structure_at(16,k,&i)==VA_END && i.code==selector);
+        CHECK(va_arm_structure_at(64,0,&i)==VA_PROFILE && va_arm_structure_at(16,0,NULL)==VA_ARGUMENT);
+        va_arm_structure_form lane={128,VA_ARM_STRUCTURE_LANE,VA_ARM_STRUCTURE_REGISTER,1,4,32,4,2,{0}};
+        CHECK(va_arm_structure_select(16,&lane,&selector)==VA_OK);
+        va_operand operands[4]={{0}};
+        CHECK(va_arm_neon_register(64,8,&operands[0])==VA_OK);
+        operands[1].kind=operands[3].kind=VA_IMM;
+        operands[1].value=4;
+        operands[3].value=1;
+        CHECK(va_arm_structure_memory(selector,1,-1,&operands[2])==VA_OPERAND);
+        CHECK(va_arm_structure_memory(selector,1,0,&operands[2])==VA_OK &&
+              operands[2].scale==1 && !operands[2].index);
+        CHECK(va_arm_structure_make(p,pred,selector,operands,4,&i)==VA_OK);
+        CHECK(va_arm_structure_query(&i,&transfer)==VA_OK && transfer.register_mask==0x5500 &&
+              transfer.transfer_bytes==16 && transfer.form.stride==2 && i.origin.a==8);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\xa1\xf9\xe0\x8b",4));
+        CHECK(va_encode(&i,4,out,sizeof(out),&n)==VA_CONTEXT);
+        lane.reserved[2]=1;
+        CHECK(va_arm_structure_select(16,&lane,&selector)==VA_OPERAND && i.code==selector);
+        operands[3].value=2;
+        CHECK(va_arm_structure_make(p,pred,selector,operands,4,&i)==VA_RANGE && i.code==selector);
+        va_arm_status_form psr;
+        CHECK(va_arm_status_query(&i,&psr)==VA_UNSUPPORTED);
+        for (k=0;k<98;++k) CHECK(va_arm_status_at(p,k,&psr)==VA_OK && psr.name.len);
+        CHECK(va_arm_status_at(p,k,&psr)==VA_END && va_arm_status_at(p,0,NULL)==VA_ARGUMENT);
+        va_operand bank[2]={{0}};
+        bank[0].kind=bank[1].kind=VA_REG;
+        bank[0].value=4;
+        bank[1].value=770;
+        CHECK(va_arm_status_make(p,pred,0xf3e08020u|(2u<<16),14,bank,2,&i)==VA_OK);
+        CHECK(va_arm_status_query(&i,&psr)==VA_OK && psr.bank==VA_ARM_STATUS_BANKED &&
+              psr.action==VA_ARM_STATUS_READ && psr.register_id==770 && psr.selector==2);
+        CHECK(va_encode(&i,2,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\xe2\xf3\x20\x84",4));
+        bank[1].value=769;
+        CHECK(va_arm_status_make(p,pred,psr.code,14,bank,2,&i)==VA_OPERAND && i.code==psr.code);
+        va_arm_thumb_imm_form wide;
+        for (k=0;k<33;++k) CHECK(va_arm_thumb_imm_at(k,&wide)==VA_OK && wide.name.len);
+        CHECK(va_arm_thumb_imm_at(k,&wide)==VA_END && va_arm_thumb_imm_at(0,NULL)==VA_ARGUMENT);
+        regs[0].value=3;
+        regs[1].kind=VA_TARGET;
+        regs[1].value=0x1210;
+        pred.ip=0x1002;
+        pred.a=0;
+        CHECK(va_arm_thumb_imm_make(p,pred,0xf20f0000,regs,2,&i)==VA_OK);
+        CHECK(va_encode(&i,0x1110,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x0f\xf2\xfc\x03",4));
+        regs[1].kind=VA_IMM;
+        CHECK(va_arm_thumb_imm_make(p,pred,i.code,regs,2,&i)==VA_OPERAND);
+        va_arm_thumb_mem_op access={0};
+        va_arm_thumb_mem_info meminfo={0};
+        CHECK(sizeof(access)==16 && sizeof(meminfo)==32);
+        CHECK(va_arm_thumb_mem_query(&i,&meminfo)==VA_UNSUPPORTED);
+        access.kind=VA_ARM_TM_LDR;
+        access.address=VA_ARM_TM_POST;
+        access.rt=15;
+        access.base=13;
+        access.displacement=4;
+        CHECK(va_arm_thumb_mem_make(p,pred,&access,&i)==VA_OK && i.flow==VA_RETURN);
+        CHECK(va_arm_thumb_mem_query(&i,&meminfo)==VA_OK && !meminfo.constrained &&
+              meminfo.gpr_read==0x2000 && meminfo.gpr_written==0xa000 && meminfo.bytes==4 &&
+              meminfo.stack==VA_ARM_TM_POP && meminfo.updates_base && meminfo.writeback==4);
+        CHECK(va_encode(&i,0x1004,out,sizeof(out),&n)==VA_OK && n==4 &&
+              !memcmp(out,"\x5d\xf8\x04\xfb",4));
+        access.rt=13;
+        CHECK(va_arm_thumb_mem_make(p,pred,&access,&i)==VA_OPERAND && i.flow==VA_RETURN);
+        access.reserved=1;
+        CHECK(va_arm_thumb_mem_make(p,pred,&access,&i)==VA_OPERAND);
+        CHECK(va_arm_thumb_mem_make(p,pred,NULL,&i)==VA_ARGUMENT);
+        CHECK(va_arm_thumb_mem_query(&i,NULL)==VA_ARGUMENT);
+
+    {
+        va_cursor at={0};
+        va_arm_control32_form form={0};
+        va_arm_r_barrier effect={0};
+        va_name dfb={(const uint8_t *)"dfb",3};
+        CHECK(parity_profile(VA_ARM,"a32-r",&p)==VA_OK);
+        CHECK(va_arm_control32_named(p,dfb,0,&form)==VA_OK && form.available && !form.allows_predicate);
+        CHECK(va_arm_control32_make(p,at,form.code,14,NULL,0,&i)==VA_OK);
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x4c\xf0\x7f\xf5",4));
+        CHECK(va_arm_r_barrier_query(&i,2,0,0,&effect)==VA_OK && effect.kind==VA_ARM_R_DFB &&
+              effect.domain==VA_ARM_R_SY && effect.scope==VA_ARM_R_ALL_LEVELS && effect.option==12);
+        CHECK(va_arm_r_barrier_query(&i,3,0,1,&effect)==VA_RANGE && effect.scope==VA_ARM_R_ALL_LEVELS);
+        CHECK(va_arm_r_barrier_query(&i,0,1,1,&effect)==VA_OK && effect.scope==VA_ARM_R_SAME_VMID);
+        CHECK(va_arm_r_barrier_query(&i,0,0,1,NULL)==VA_ARGUMENT);
+    }
+    {
+        va_cursor at={0};
+        va_arm_control32_form form={0},found={0};
+        va_arm_prefetch_op op={0};
+        va_arm_prefetch_info hint={0};
+        va_name name={(const uint8_t *)"CPSIE",5};
+        const char adr_text[]="adrne r1, 0x1014";
+        va_operand args[2]={{0}};
+        uint32_t key=0;
+        size_t k;
+        CHECK(sizeof(op)==16 && sizeof(hint)==20 && parity_profile(VA_ARM,"a32",&p)==VA_OK);
+        for (k=0;k<29;k++) {
+            CHECK(va_arm_control32_at(p,k,&form)==VA_OK && form.name.len);
+            CHECK(va_arm_control32_from_code(p,form.code,&found)==VA_OK && form.arity==found.arity);
+            CHECK(va_arm_control32_named(p,form.name,form.arity,&found)==VA_OK && form.code==found.code);
+        }
+        CHECK(va_arm_control32_at(p,k,&form)==VA_END && va_arm_control32_at(p,0,NULL)==VA_ARGUMENT);
+        CHECK(va_arm_control32_from_code(p,0,&found)==VA_UNSUPPORTED);
+        CHECK(va_arm_control32_named(p,name,2,&form)==VA_OK && form.arity==2 && !form.allows_predicate);
+        name.data=NULL;
+        CHECK(va_arm_control32_named(p,name,2,&found)==VA_ARGUMENT);
+        args[0].kind=args[1].kind=VA_IMM;
+        args[0].value=3;
+        args[1].value=19;
+        CHECK(va_arm_control32_make(p,at,form.code,14,args,2,&i)==VA_OK && !i.len);
+        CHECK(va_arm_control32_query(&i,&found)==VA_OK && found.code==form.code);
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\xd3\x00\x0a\xf1",4));
+        CHECK(va_arm_control32_make(p,at,form.code,1,args,2,&i)!=VA_OK && i.code==found.code);
+        CHECK(va_arm_control32_make(p,at,form.code,14,NULL,2,&i)==VA_ARGUMENT);
+        CHECK(va_arm_prefetch_query(&i,&hint)==VA_UNSUPPORTED);
+        op.hint=VA_ARM_PLD;
+        op.address=VA_ARM_PREFETCH_REGISTER;
+        op.base=2;
+        op.subtract=1;
+        op.shift=VA_ARM_ROR;
+        CHECK(va_arm_prefetch_select(p,&op,&key)==VA_OK && key==0xf750f000);
+        CHECK(va_arm_prefetch_make(p,at,&op,&i)==VA_OK && !i.len && i.code==key);
+        CHECK(va_arm_prefetch_query(&i,&hint)==VA_OK && hint.gpr_read==5 && !hint.negative_zero &&
+              hint.op.subtract==1 && hint.op.index==0 && hint.op.shift==VA_ARM_ROR);
+        CHECK(va_encode(&i,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x60\xf0\x52\xf7",4));
+        op.reserved=1;
+        CHECK(va_arm_prefetch_make(p,at,&op,&i)==VA_OPERAND && i.code==key);
+        CHECK(va_arm_prefetch_query(NULL,&hint)==VA_ARGUMENT);
+        CHECK(va_arm_control32_query(&i,&form)==VA_UNSUPPORTED);
+        at.ip=0x1000;
+        CHECK(va_arm_adr32(p,at,1,1,0x1014,&i)==VA_OK && !i.len && i.operands[1].value==0x1014);
+        CHECK(va_format(&i,VA_DEFAULT,out,sizeof(out),&n)==VA_OK &&
+              n==sizeof(adr_text)-1 && !memcmp(out,adr_text,n));
+        CHECK(va_encode(&i,at.ip,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x0c\x10\x8f\x12",4));
+        CHECK(va_arm_adr32(p,at,14,15,0x1014,&i)==VA_OPERAND && i.operands[1].value==0x1014);
+        i.operands[2].kind=VA_IMM;
+        CHECK(va_format(&i,VA_DEFAULT,out,sizeof(out),&n)==VA_OPERAND);
+    }
+
+    {
+        const uint8_t transfers[]={3,0xb5,0xdf,0xe8,3,0xf0};
+        va_cursor at={0};
+        va_arm_transfer_info info={0};
+        uint32_t target=0;
+        CHECK(parity_profile(VA_ARM,"t32",&p)==VA_OK);
+        CHECK(va_step(p,transfers,sizeof(transfers),1,&at,&i,&n)==VA_OK);
+        CHECK(va_arm_transfer_query(&i,&info)==VA_OK && info.base==13 && info.banked_sp==UINT8_MAX &&
+              info.addressing==VA_ARM_DECREMENT_BEFORE && info.first_offset==-12 && info.writeback==-12 &&
+              info.gpr_read==0x6003 && info.gpr_written==0x2000 && !info.load);
+        CHECK(va_arm_table_target(&i,0,&target)==VA_UNSUPPORTED);
+        CHECK(va_step(p,transfers+2,sizeof(transfers)-2,1,&at,&i,&n)==VA_OK);
+        CHECK(va_arm_table_target(&i,5,&target)==VA_OK && target==16);
+        CHECK(va_arm_table_target(&i,256,&target)==VA_RANGE && target==16);
+    }
+
+    {
+        va_instruction part={0},built={0},changed={0};
+        part.size=built.size=changed.size=sizeof(va_instruction);
+        CHECK(va_default(VA_CIL,&p)==VA_OK);
+        {
+            va_cil_operator ops[254];
+            uint8_t storage[8];
+            for (size_t j=0;j<sizeof(cil_modes)/sizeof(cil_modes[0]);++j) {
+                va_profile raw={VA_CIL,0,cil_modes[j],1,0,0,0};
+                const size_t total=219+cil_private[j];
+                ops[0].code=99;
+                CHECK(va_cil_operators(raw,ops,total-1,&n)==VA_CAPACITY && n==total && ops[0].code==99);
+                CHECK(va_cil_operators(raw,ops,254,&n)==VA_OK && n==total);
+                for (size_t k=0;k<total;++k) {
+                    va_operand args[2]={{0}};
+                    size_t count=parity_cil_args(&ops[k],args);
+                    CHECK(ops[k].standalone && (!k || ops[k].code>ops[k-1].code));
+                    CHECK(va_cil_select(raw,ops[k].name,19,args,count,storage,sizeof(storage),
+                                        &n,&part)==VA_OK && part.code==ops[k].code && !part.len);
+                    CHECK(part.origin.ip==19 && part.effects.reads==(ops[k].width!=0));
+                    CHECK(va_encode(&part,19,out,sizeof(out),&n)==VA_OK && part.advance==n);
+                }
+            }
+        }
+        va_profile mono=p;
+        mono.mode=612;
+        va_cil_mono_info private_op={0};
+        CHECK(va_cil_mono_operator(mono,15,&private_op)==VA_OK &&
+              private_op.flow==VA_CALL && private_op.pop==2 && !private_op.push &&
+              private_op.declared_flow==VA_NEXT && !private_op.declared_pop &&
+              private_op.declared_push==1 && private_op.width==0);
+        CHECK(va_cil_mono_operator(p,15,&private_op)==VA_UNSUPPORTED && private_op.pop==2);
+        CHECK(va_cil_mono_operator(mono,15,NULL)==VA_ARGUMENT);
+        CHECK(va_cil_constant(p,VA_CIL_I4,(uint64_t)-1,&part)==VA_OK && part.code==0x15);
+        CHECK(va_cil_constant(p,VA_CIL_I4,UINT64_C(0x80000000),&part)==VA_RANGE && part.code==0x15);
+        CHECK(va_cil_variable(p,VA_CIL_LDLOC,256,&part)==VA_OK && part.code==0xfe0c);
+        CHECK(va_cil_variable(p,VA_CIL_LDLOC,65536,&part)==VA_RANGE);
+        CHECK(va_cil_branch(p,VA_CIL_BR,VA_CIL_SHORT,0x10000,&part)==VA_OK);
+        CHECK(va_format(&part,VA_DEFAULT,out,sizeof(out),&n)==VA_OK && n==13);
+        CHECK(va_encode(&part,0,out,sizeof(out),&n)==VA_RANGE);
+        CHECK(va_cil_simple(p,0x2a,&part)==VA_OK && part.flow==VA_RETURN);
+        CHECK(va_cil_reference(p,VA_CIL_CALLVIRT,0x04000001,&part)==VA_INVALID);
+        CHECK(va_cil_reference(p,VA_CIL_CALLVIRT,0x06000001,&part)==VA_OK);
+        va_cil_prefix prefixes[]={{VA_CIL_CONSTRAINED,0x02000001},{VA_CIL_TAIL,0}};
+        va_cil_prefix picked[2]={{0}};
+        uint8_t prefix_bytes[8]={0xaa};
+        CHECK(va_cil_with_prefixes(&part,prefixes,2,prefix_bytes,7,&n,&built)==VA_CAPACITY);
+        CHECK(n==8 && prefix_bytes[0]==0xaa && built.code==0);
+        CHECK(va_cil_with_prefixes(&part,prefixes,2,prefix_bytes,8,&n,&built)==VA_OK);
+        CHECK(built.opcode_offset==8 && built.operands[1].data==prefix_bytes && !built.len);
+        {
+            const uint32_t values[]={0x01000005,0x0a000002};
+            const uint8_t source[]={0x1a,0x28,1,0,0,6,0x2a};
+            va_span body={source,sizeof(source)};
+            va_cil_token_site sites[2]={{0}};
+            uint8_t changed_bytes[8]={91};
+            CHECK(va_cil_token_sites(&built,sites,2,&n)==VA_OK && n==2 &&
+                  sites[0].offset==2 && sites[1].offset==9 && sites[1].token.kind==VA_CIL_METHOD);
+            CHECK(va_cil_with_tokens(&built,values,2,changed_bytes,7,&n,&changed)==VA_CAPACITY &&
+                  n==8 && changed_bytes[0]==91 && !changed.code);
+            CHECK(va_cil_with_tokens(&built,values,2,changed_bytes,8,&n,&changed)==VA_OK &&
+                  n==8 && changed_bytes[2]==5 && changed.operands[0].value==values[1]);
+            CHECK(va_cil_method_token_sites(p,body,sites,2,&n)==VA_OK && n==1 &&
+                  sites[0].offset==2 && sites[0].token.value==0x06000001);
+            CHECK(va_cil_method_replace_tokens(p,body,values,1,NULL,0,&n)==VA_INVALID && !n);
+            CHECK(va_cil_method_replace_tokens(p,body,values+1,1,out,sizeof(out),&n)==VA_OK &&
+                  n==sizeof(source) && out[2]==2 && out[5]==10 && out[6]==0x2a);
+            memset(&changed,0,sizeof(changed));
+            changed.size=sizeof(changed);
+        }
+        CHECK(va_cil_prefixes(&built,picked,1,&n)==VA_CAPACITY && n==2 && picked[0].code==0);
+        CHECK(va_cil_prefixes(&built,picked,2,&n)==VA_OK && !memcmp(picked,prefixes,sizeof(picked)));
+        CHECK(va_cil_with_prefixes(&built,NULL,0,NULL,0,&n,&changed)==VA_OK && !n);
+        CHECK(va_encode(&changed,0,out,sizeof(out),&n)==VA_OK && n==5 && out[0]==0x6f);
+        va_profile raw=p;
+        raw.options=1;
+        CHECK(va_cil_raw_prefix(raw,prefixes[1],&part)==VA_OK && part.code==VA_CIL_TAIL);
+        CHECK(va_cil_raw_prefix(p,prefixes[1],&part)==VA_PROFILE);
+        uint64_t targets[64],actual[64]={0};
+        uint8_t table[256]={0xcc},wire[261];
+        for (size_t k=0;k<64;++k) targets[k]=0x1000+k;
+        CHECK(va_cil_switch(p,0x1000,targets,64,table,255,&n,&built)==VA_CAPACITY);
+        CHECK(n==256 && table[0]==0xcc && built.code==VA_CIL_CALLVIRT);
+        CHECK(va_cil_switch(p,0x1000,targets,64,table,sizeof(table),&n,&built)==VA_OK);
+        CHECK(built.advance==261 && built.operands[0].data==table);
+        CHECK(va_cil_switch_targets(&built,actual,63,&n)==VA_CAPACITY && n==64 && !actual[0]);
+        CHECK(va_cil_switch_targets(&built,actual,64,&n)==VA_OK && !memcmp(actual,targets,sizeof(targets)));
+        CHECK(va_encode(&built,0x1000,wire,sizeof(wire),&n)==VA_OK && n==261);
+        CHECK(wire[0]==0x45 && wire[1]==64 && wire[5]==0xfb && wire[6]==0xfe);
+        {
+            /* Targets are absolute for fresh tables. At 0x1000 this table
+               would branch into its own fields. At 0x2000 they are external. */
+            va_item source={0};
+            va_mapping placed={0};
+            va_block one={0x1000,&source,1};
+            source.instruction=&built;
+            CHECK(va_layout(&one,1,&placed,1,NULL,0,&result)==VA_CONTEXT);
+            one.base=0x2000;
+            CHECK(va_layout(&one,1,&placed,1,NULL,0,&result)==VA_CAPACITY && result.size==261);
+            CHECK(va_layout(&one,1,&placed,1,wire,sizeof(wire),&result)==VA_OK);
+        }
+        CHECK(va_cil_with_switch_targets(&built,NULL,0,NULL,0,&n,&changed)==VA_OK && !n);
+        CHECK(va_cil_switch_targets(&changed,NULL,0,&n)==VA_OK && !n && changed.advance==5);
+        targets[0]=UINT64_C(1)<<43;
+        out[0]=0xaa;
+        CHECK(va_cil_with_switch_targets(&built,targets,1,out,sizeof(out),&n,&changed)==VA_RANGE);
+        CHECK(out[0]==0xaa && changed.advance==5);
+    }
+
     }
     if (argc > 1 && parity_check(argv[1])) return 1;
     if (argc > 2 && parity_bits(argv[2])) return 1;

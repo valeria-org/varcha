@@ -136,7 +136,7 @@ pub fn profile_extensions(target: Target) -> &'static [(&'static str, u64)] {
 /// word. Bit numbers are relative to that word.
 pub fn profile_extensions_1(target: Target) -> &'static [(&'static str, u64)] {
     match target {
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         Target::Arm => {
             const {
                 &[
@@ -296,13 +296,9 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             const ARM: &[(&str, Profile)] = &[
                 ("a64", arm::A64),
                 ("apple-m1-max", arm::APPLE_M1_MAX),
-                #[cfg(feature = "wip-arm32")]
                 ("a32", arm::A32),
-                #[cfg(feature = "wip-arm32")]
                 ("t32", arm::THUMB),
-                #[cfg(feature = "wip-arm32")]
                 ("a32-r", arm::A32_R),
-                #[cfg(feature = "wip-arm32")]
                 ("t32-r", arm::THUMB_R),
                 ("a64-fp16", arm::A64.with_options(arm::FP16)),
                 ("a64-sme", arm::A64.with_options(arm::SME)),
@@ -339,34 +335,27 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
                     ),
                 ),
                 ("apple-m1-llvm", arm::APPLE_M1_LLVM),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "a32-crypto",
                     arm::A32.with_options(arm::CRYPTO | arm::CRC32),
                 ),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "t32-crypto",
                     arm::THUMB.with_options(arm::CRYPTO | arm::CRC32),
                 ),
-                #[cfg(feature = "wip-arm32")]
                 ("t32-m", arm::THUMB.with_options(arm::M_PROFILE)),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "t32-m-fp",
                     arm::THUMB.with_options(arm::M_PROFILE | arm::M_FP),
                 ),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "t32-m-fp64",
                     arm::THUMB.with_options(arm::M_PROFILE | arm::M_FP64),
                 ),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "t32-dsp",
                     arm::THUMB.with_options(arm::M_PROFILE | arm::DSP),
                 ),
-                #[cfg(feature = "wip-arm32")]
                 (
                     "t32-mve",
                     arm::THUMB.with_options(arm::M_PROFILE | arm::MVE),
@@ -506,7 +495,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             WASM
         }
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         Target::Cil => {
             const CIL: &[(&str, Profile)] = &[
                 ("ecma335", cil::DEFAULT),
@@ -602,17 +591,11 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
         ],
         #[cfg(feature = "arm")]
         Target::Arm => &[
-            #[cfg(feature = "wip-arm32")]
             ("big-endian", arm::BIG_ENDIAN),
-            #[cfg(feature = "wip-arm32")]
             ("m-profile", arm::M_PROFILE),
-            #[cfg(feature = "wip-arm32")]
             ("mve", arm::MVE),
-            #[cfg(feature = "wip-arm32")]
             ("dsp", arm::DSP),
-            #[cfg(feature = "wip-arm32")]
             ("m-fp", arm::M_FP),
-            #[cfg(feature = "wip-arm32")]
             ("m-fp64", arm::M_FP64),
             ("sve", arm::SVE),
             ("sve2", arm::SVE2),
@@ -726,7 +709,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("extended-const", wasm::EXTENDED_CONST),
             ("gc", wasm::GC),
         ],
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         Target::Cil => &[
             ("raw-prefixes", cil::RAW_PREFIXES),
             ("static-virtual", cil::STATIC_VIRTUAL),

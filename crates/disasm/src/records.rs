@@ -98,7 +98,8 @@ impl RecordReader for arm::CompactDecoder {
         final_input: bool,
     ) -> Result<(arm::Inst, usize, u64, State)> {
         let (view, state) = self.read(bytes, at.ip, at.state, final_input)?;
-        Ok((view.inst(), 4, 4, state))
+        let len = view.len();
+        Ok((view.inst(), len, len as u64, state))
     }
 }
 
@@ -295,9 +296,10 @@ impl NativeRecord {
             }
             #[cfg(feature = "arm")]
             Self::Arm(_) => {
-                if profile.target != Target::Arm || profile.mode != 64 {
+                if profile.target != Target::Arm || !matches!(profile.mode, 16 | 32 | 64) {
                     return Err(Error::Profile);
                 }
+                arm::check_profile(profile)?;
             }
         }
         let mut sink = Buffer::new(out);
@@ -381,6 +383,7 @@ pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(feature = "x86", feature = "arm"))]
     use super::*;
 
     #[cfg(all(feature = "x86", feature = "arm"))]

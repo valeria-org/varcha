@@ -9,16 +9,17 @@ publish.workspace = true
 [features]
 default = []
 all = ["targets", "format", "info", "asm", "relocate"]
-targets = ["x86", "arm"]
+targets = ["x86", "arm", "cil"]
 x86 = ["dep:x86"]
 arm = ["dep:arm"]
+cil = ["dep:cil"]
 
-format = ["varcha-core/format","x86?/format","arm?/format"]
-info = ["x86?/info","arm?/info"]
-encode = ["x86?/encode","arm?/encode"]
+format = ["varcha-core/format","x86?/format","arm?/format","cil?/format"]
+info = ["x86?/info","arm?/info","cil?/info"]
+encode = ["x86?/encode","arm?/encode","cil?/encode"]
 layout = ["dep:varcha-layout", "encode"]
-asm = ["layout","x86?/asm","arm?/asm"]
-relocate = ["layout","x86?/relocate","arm?/relocate"]
+asm = ["layout","x86?/asm","arm?/asm","cil?/asm"]
+relocate = ["layout","x86?/relocate","arm?/relocate","cil?/relocate"]
 alloc = []
 std = ["alloc"]
 
@@ -27,7 +28,8 @@ varcha-core.workspace = true
 varcha-layout = { workspace = true, optional = true }
 x86 = { package="varcha-x86", path="../../backends/x86", optional=true }
 arm = { package="varcha-arm", path="../../backends/arm", optional=true }
+cil = { package="varcha-cil", path="../../backends/cil", optional=true }
 
 # Reserve names for dormant code without exposing selectable Cargo features.
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("wip-arm32", "wip-mips", "wip-power", "wip-evm", "wip-lua", "wip-cpython", "wip-wasm", "wip-cil"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("wip-mips", "wip-power", "wip-evm", "wip-lua", "wip-cpython", "wip-wasm"))'] }

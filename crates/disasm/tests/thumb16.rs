@@ -1,7 +1,7 @@
 //! Thumb-16 declared labels, grouped predicates and data addresses.
-#![cfg(all(feature = "wip-arm32", feature = "asm", feature = "relocate"))]
+#![cfg(all(feature = "arm", feature = "asm", feature = "relocate"))]
 use Operand::{Imm, Reg, Target as To};
-use arm::{Condition32 as C, thumb16::Op::*};
+use varcha::arm::{Condition32 as C, thumb16::Op::*};
 use varcha::*;
 
 const M: Profile = arm::THUMB

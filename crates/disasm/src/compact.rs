@@ -159,7 +159,7 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
         let profile = self.decoder.profile();
         let limit = match profile.target {
             Target::X86 => Snapshot::MAX_LEN,
-            Target::Arm if entry.len == 4 => 4,
+            Target::Arm if entry.len == 4 || (profile.mode == 16 && entry.len == 2) => 4,
             Target::Arm => return Err(Error::Invalid),
             _ => return Err(Error::Unsupported),
         };

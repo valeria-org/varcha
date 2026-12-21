@@ -3,7 +3,7 @@ use varcha::*;
 
 #[test]
 fn validate_without_consuming_a_byte() {
-    for target in [Target::X86, Target::Arm] {
+    for target in [Target::X86, Target::Arm, Target::Cil] {
         let Ok(profile) = default_profile(target) else {
             assert_eq!(
                 check_profile(Profile::new(target, 64)),
@@ -55,6 +55,11 @@ fn validate_without_consuming_a_byte() {
             reject(profile.with_options(arm::NO_FP | arm::FP16));
             reject(profile.with_options(arm::SME_I16I64));
             reject(profile.with_options(arm::F32MM));
+        }
+        #[cfg(feature = "cil")]
+        if target == Target::Cil {
+            reject(profile.with_options(1u64 << 63));
+            reject(profile.with_extensions(1));
         }
     }
 }

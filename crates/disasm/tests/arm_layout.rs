@@ -110,7 +110,6 @@ fn case(
 fn direct_pairs_and_thumb_widening() {
     use BranchPolicy::*;
     let a = arm::A64;
-    #[cfg(feature = "wip-arm32")]
     let t = arm::THUMB;
     for (p, raw, want) in [
         (
@@ -128,11 +127,8 @@ fn direct_pairs_and_thumb_widening() {
             &[3, 0, 0x68, 0xb7],
             &[0x43, 0, 0x68, 0xb6, 0xff, 0xff, 7, 0x14],
         ),
-        #[cfg(feature = "wip-arm32")]
         (t, &[0, 0xd1], &[0, 0xf0, 2, 0x80, 0xff, 0xf1, 0xfc, 0xbf]),
-        #[cfg(feature = "wip-arm32")]
         (t, &[3, 0xb1], &[0x0b, 0xb9, 0xff, 0xf1, 0xfd, 0xbf]),
-        #[cfg(feature = "wip-arm32")]
         (
             t.with_options(arm::BIG_ENDIAN),
             &[0xb1, 3],
@@ -147,7 +143,6 @@ fn direct_pairs_and_thumb_widening() {
             assert_eq!(m.widened, raw == [0, 0xd1]);
         }
     }
-    #[cfg(feature = "wip-arm32")]
     for (opcode, last) in [(0xd0, 0x87), (0xe0, 0xbf)] {
         let raw = [0, opcode];
         assert_eq!(case(t, &raw, 4096, Exact).unwrap_err().reason, Error::Range);
@@ -164,9 +159,7 @@ fn every_condition_and_test_bit_preserves_its_inputs() {
         for (p, raw) in [
             (arm::A64, &[cc, 0, 0, 0x54][..]),
             (arm::A64.with_options(arm::HBC), &[cc | 16, 0, 0, 0x54]),
-            #[cfg(feature = "wip-arm32")]
             (arm::THUMB, &[0, 0xd0 | cc]),
-            #[cfg(feature = "wip-arm32")]
             (arm::THUMB.with_options(arm::M_PROFILE), &[0, 0xd0 | cc]),
         ] {
             let (out, _) = case(p, raw, FAR, BranchPolicy::Direct).unwrap();
@@ -191,16 +184,13 @@ fn every_condition_and_test_bit_preserves_its_inputs() {
 fn range_alignment_and_always_conditions() {
     use BranchPolicy::*;
     let a = arm::A64;
-    #[cfg(feature = "wip-arm32")]
     let t = arm::THUMB;
     // The signed immediate of the second branch is measured from its own PC.
     for (p, raw, pc, reach, step) in [
         (a, &[0, 0, 0, 0x54][..], 4u64, 1 << 27, 4),
         (a, &[3, 0, 0, 0xb4], 4, 1 << 27, 4),
         (a, &[3, 0, 0x68, 0xb7], 4, 1 << 27, 4),
-        #[cfg(feature = "wip-arm32")]
         (t, &[0, 0xd0], 8, 1 << 24, 2),
-        #[cfg(feature = "wip-arm32")]
         (t, &[0, 0xb1], 6, 1 << 24, 2),
     ] {
         let max = pc + reach - step;
@@ -226,14 +216,12 @@ fn range_alignment_and_always_conditions() {
             Error::Range
         );
     }
-    #[cfg(feature = "wip-arm32")]
     assert_eq!(
         case(t, &[0, 0xb1], 1 << 32, Direct).unwrap_err().reason,
         Error::Range
     );
 }
 
-#[cfg(feature = "wip-arm32")]
 #[test]
 fn relocation_rebinds_only_the_external_edge() {
     let p = arm::THUMB;
@@ -281,7 +269,6 @@ fn relocation_rebinds_only_the_external_edge() {
     assert_eq!(out, old);
 }
 
-#[cfg(feature = "wip-arm32")]
 #[test]
 fn thumb_address_widening_covers_unaligned_data_without_relaxing_branches() {
     use BranchPolicy::*;

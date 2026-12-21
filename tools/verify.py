@@ -8,8 +8,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHES = ("x86", "arm")
-RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha")
+ARCHES = ("x86", "arm", "cil")
+RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha-cil", "varcha")
 ACTIVE = (*RUST, "varcha-c")
 
 
@@ -66,7 +66,7 @@ def main():
                 "wip-" in line.rsplit(")", 1)[-1] for line in tree.splitlines()
             ):
                 raise SystemExit("unexpected release feature or dependency " + tree)
-        print("Release graph includes only x86 and AArch64")
+        print("Release graph includes only x86, Arm and CIL")
         rust = [arg for name in RUST for arg in ("-p", name)]
         cargo("fmt", "--all", "--check")
         cargo("doc", "--frozen", "--workspace", "--all-features", "--no-deps")
@@ -75,11 +75,17 @@ def main():
         cargo("test", "--frozen", "--workspace", "--all-features")
         cargo("test", "--frozen", *rust, "--no-default-features")
         for arch in ARCHES:
+            arch_tests = ["--test", "scope", "--test", "seek", "--test", "diagnostic"]
+            if arch in ("x86", "arm"):
+                arch_tests.extend(["--test", "snapshot", "--test", "native"])
             cargo("test", "--frozen", "-p", "varcha", "--no-default-features",
-                  "--features", arch, "--test", "snapshot", "--test", "scope", "--test", "seek",
-                  "--test", "native", "--test", "diagnostic")
-            assembly_tests = ["--test", "selector", "--test", "processor_identity"] if arch == "x86" else [
-                "--test", "arm_asm", "--test", "mops_layout"]
+                  "--features", arch, *arch_tests)
+            if arch == "x86":
+                assembly_tests = ["--test", "selector", "--test", "processor_identity"]
+            elif arch == "arm":
+                assembly_tests = ["--test", "arm_asm", "--test", "mops_layout"]
+            else:
+                assembly_tests = ["--test", "cil_layout"]
             cargo("test", "--frozen", "-p", "varcha", "--no-default-features",
                   "--features", arch + ",asm", *assembly_tests)
             check_isolation(cargo, arch)
@@ -120,7 +126,7 @@ def check_isolation(cargo, arch):
 
 def freestanding(cargo, output, target):
     manifest = "consumers/freestanding/Cargo.toml"
-    for features in ("x86", "x86,asm", "arm", "arm,asm", "all,alloc"):
+    for features in ("x86", "x86,asm", "arm", "arm,asm", "cil", "cil,asm", "all,alloc"):
         cargo("check", "--frozen", "--target", target, "-p", "varcha",
               "--no-default-features", "--features", features)
     tree = cargo("tree", "--frozen", "--manifest-path", manifest, "--target", target,

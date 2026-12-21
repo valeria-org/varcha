@@ -35,10 +35,12 @@ pub(super) fn validate(blocks: &[Block<'_>], map: &[Mapping], symbols: &[Symbol]
             continue;
         };
         // The facade enforces a single ISA and VM dialect throughout.
-        if !matches!(
-            i.profile.target,
-            Target::Cil | Target::CPython | Target::Lua
-        ) {
+        let vm = i.profile.target == Target::Cil;
+        #[cfg(feature = "wip-cpython")]
+        let vm = vm || i.profile.target == Target::CPython;
+        #[cfg(feature = "wip-lua")]
+        let vm = vm || i.profile.target == Target::Lua;
+        if !vm {
             break;
         }
         let fail = |reason| Failure { statement, reason };
@@ -51,7 +53,7 @@ pub(super) fn validate(blocks: &[Block<'_>], map: &[Mapping], symbols: &[Symbol]
                 Ok(address)
             }
         };
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         if i.profile.target == Target::Cil && i.code == 0x45 {
             // The CIL backend computes the signed offsets relative to the
             // complete table end with wrapping 64-bit arithmetic.

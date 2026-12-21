@@ -330,6 +330,10 @@ fn lookup(p: Profile, code: u32) -> Option<&'static str> {
     };
     names.get((code - start) as usize).copied()
 }
+/// Validate a CIL profile independently of any input bytes.
+pub fn check_profile(p: Profile) -> Result<()> {
+    check(p)
+}
 fn check(p: Profile) -> Result<()> {
     if p.target == Target::Cil
         && p.extensions == 0

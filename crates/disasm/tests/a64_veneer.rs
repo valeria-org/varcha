@@ -144,7 +144,6 @@ fn explicit_authority_only_and_no_interworking() {
             );
         }
     }
-    #[cfg(feature = "wip-arm32")]
     for policy in [A64VeneerIp0, A64VeneerIp1, A64BtiIp0, A64BtiIp1] {
         for (profile, raw) in [
             (arm::THUMB, &[0x00, 0xe0][..]),

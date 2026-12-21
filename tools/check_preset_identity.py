@@ -50,24 +50,33 @@ def a64(path, llvm23):
         raise ValueError("use AARCHMRS 2026-03_rel build 751 Instructions.json")
     if "LLVM version 21.1.0" not in subprocess.check_output(["llvm-mc", "--version"], text=True):
         raise ValueError("requires LLVM MC 21.1.0")
-    tree, = (t for t in json.loads(data)["instructions"] if t["name"] == "A64")
-    rows = list(arm.inventory(tree))
-    assert len(rows) == len({n["name"] for _, n in rows}) == 4349
-    samples = [list(arm.probes("A64", n)) for _, n in rows]
-    candidates = dict.fromkeys(raw for group in samples for raw in group)
-    verified = arm.oracle("A64", candidates)
-    arm.oracle23(llvm23, "A64", rows, samples, verified)
-    # A word can have more than one corroborating source node. Preserve each
-    # association in the fingerprint. Decode the actual word once per preset.
-    associations = []
-    for (_, node), group in zip(rows, samples, strict=True):
-        allowed = set(arm.names(node))
-        matching = {raw for raw in group if allowed.intersection(verified.get(raw, ()))}
-        assert matching, node["name"]
-        for raw in matching:
-            associations.append((raw.hex(), node["name"], "-", "-"))
-    assert len({r[0] for r in associations}) == 46379
-    return {64: sorted(associations)}
+    trees = {t["name"]: t for t in json.loads(data)["instructions"]}
+    out = {}
+    for mode_name, width, want_rows, want_words in (
+        ("A64", 64, 4349, 46379),
+        ("A32", 32, 1099, 9242),
+        ("T32", 16, 1121, 9750),
+    ):
+        rows = list(arm.inventory(trees[mode_name]))
+        assert len(rows) == len({n["name"] for _, n in rows}) == want_rows
+        samples = [list(arm.probes(mode_name, n)) for _, n in rows]
+        candidates = dict.fromkeys(raw for group in samples for raw in group)
+        verified = arm.oracle(mode_name, candidates)
+        if mode_name in ("A64", "T32"):
+            arm.oracle23(llvm23, mode_name, rows, samples, verified)
+        associations = []
+        for (_, node), group in zip(rows, samples, strict=True):
+            allowed = set(arm.names(node))
+            matching = {
+                raw for raw in group
+                if any(arm.matches(mode_name, op, allowed) for op in verified.get(raw, ()))
+            }
+            assert matching, (mode_name, node["name"])
+            for raw in matching:
+                associations.append((raw.hex(), node["name"], "-", "-"))
+        assert len({r[0] for r in associations}) == want_words, (mode_name, len({r[0] for r in associations}))
+        out[width] = sorted(associations)
+    return out
 
 
 def observe(profile, data):
@@ -120,7 +129,11 @@ def record(name, p, source, table, diagnostics, cpu=None):
                 code, mnemonic, modifiers = row[1], row[5], row[8]
                 key = (code, modifiers)
                 other = identities.setdefault(key, mnemonic)
-                assert other == mnemonic, (name, hx, key, other, mnemonic)
+                if other != mnemonic:
+                    assert (
+                        p.target == Target.ARM and p.mode == 16 and key == (0, 0)
+                        and {other, mnemonic} == {"lsls", "movs"}
+                    ), (name, hx, key, other, mnemonic)
                 names[code].add(mnemonic)
             if row[0] == "shorter" and cpu:
                 shorter[hx] = row
@@ -133,8 +146,10 @@ def record(name, p, source, table, diagnostics, cpu=None):
     expected_mixed = {}
     if cpu or name in {"x86-16", "x86-32", "x86-64", "x86-knc"}:
         expected_mixed[24803] = {"jecxz", "jrcxz" if p.mode == 64 else "jcxz"}
+    elif p.target == Target.ARM and p.mode == 16:
+        expected_mixed[0] = {"lsls", "movs"}
     assert mixed == expected_mixed, (name, mixed)
-    if p.target == Target.ARM:
+    if p.target == Target.ARM and p.mode == 64:
         assert not counts["shorter"]
         assert not failures
     elif cpu or name in {"x86-16", "x86-32", "x86-64"}:

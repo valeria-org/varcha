@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ._arm_mixed import ArmMixedForm
     from ._x86_info import X86OpInfo
     from ._arm_mops import ArmMopsInfo
+    from ._cil import CilPrefix, CilSignature, CilToken, CilTokenSite
 
 Buffer = bytes | bytearray | memoryview
 
@@ -40,6 +41,7 @@ class Status(IntEnum):
 class Target(IntEnum):
     X86 = 1
     ARM = 2
+    CIL = 9
 
 
 class X87C1Source(IntEnum):
@@ -695,8 +697,6 @@ class Profile:
 
     def _raw(self) -> abi.Profile:
         mode = _uint(self.mode, 32)
-        if self.target == Target.ARM and mode != 64:
-            raise VarchaError(Status.PROFILE)
         return abi.Profile(Target(self.target), 0, mode, _uint(self.options),
                            _uint(self.extensions), _uint(self.extensions_1), _uint(self.extensions_2))
 
@@ -3778,7 +3778,7 @@ class Instruction:
         rc = dll.va_exact(self._raw(buffers), out)
         if rc:
             raise VarchaError(Status(rc))
-        return Instruction._copy(out, self.profile, Cursor(out.origin.ip))
+        return Instruction._copy(out, self.profile, Cursor(out.origin.ip, out.origin.a, out.origin.b, out.origin.position))
 
     def normalized(self, ip: int | None = None) -> Instruction:
         """Recompute all metadata from the edited encoding at its new location."""
@@ -4374,6 +4374,313 @@ class Instruction:
         if not self._arm_query("va_arm_streaming_query", out):
             return None
         return ArmStreaming(out.value)
+
+    def cil_switch_targets(self) -> tuple[int, ...]:
+        """Read every switch arm as an absolute destination at this IP."""
+        from ._cil import _switch_targets
+        return _switch_targets(self)
+
+    def with_cil_switch_targets(self, targets: Iterable[int]) -> Instruction:
+        """Replace switch arms, keeping the original source span for relocation."""
+        from ._cil import _with_targets
+        return _with_targets(self, targets)
+
+    def cil_prefixes(self) -> tuple[CilPrefix, ...]:
+        """Inspect grouped prefixes in wire order, or a single standalone prefix."""
+        from ._cil import _prefixes
+        return _prefixes(self)
+
+    def with_cil_prefixes(self, prefixes: Iterable[CilPrefix]) -> Instruction:
+        """Attach or replace grouped prefixes. An empty iterable removes the group."""
+        from ._cil import _with_prefixes
+        return _with_prefixes(self, prefixes)
+
+    def cil_token_sites(self) -> tuple[CilTokenSite, ...]:
+        """Offsets relative to the effective instruction, including grouped prefixes."""
+        from ._cil import _sites
+        return _sites(self)
+
+    def with_cil_tokens(self, values: Iterable[int]) -> Instruction:
+        """Replace references in cil_tokens() order, preserving the original span."""
+        from ._cil import _with_tokens
+        return _with_tokens(self, values)
+
+    def cil_tokens(self) -> tuple[CilToken, ...]:
+        """Validate metadata references and enumerate them in wire order."""
+        from . import _vmabi as vm
+        from ._cil import CilToken, CilTokenKind
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        count = abi.Size()
+        fn = abi.lib().va_cil_tokens
+        rc = fn(view, None, 0, count)
+        if rc != Status.CAPACITY:
+            vm.check(rc)
+            return ()
+        out = (vm.CilToken * count.value)()
+        vm.check(fn(view, out, len(out), count))
+        return tuple(CilToken(t.value, CilTokenKind(t.kind)) for t in out)
+
+    def cil_effects(self, callee: CilSignature | None = None, *,
+                    owner: CilSignature | None = None, height: int | None = None) -> Effects:
+        """Resolve stack counts using supplied call-site, return or leave context."""
+        from . import _vmabi as vm
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        out = abi.Effects()
+        vm.check(abi.lib().va_cil_effects(view, callee._raw() if callee is not None else None,
+                                         owner._raw() if owner is not None else None,
+                                         -1 if height is None else _uint(height, 16), out))
+        return Effects._copy(out)
+
+    def arm_vfp_info(self) -> ArmVfpInfo | None:
+        """AArch32 FP and transfer metadata, including a signed byte count on list transfers."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmVfpInfo()
+        status = abi.lib().va_arm_vfp_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmVfpInfo(f.options, bool(f.predicable),
+                          f.immediate if f.has_immediate else None, f.writeback if f.has_list else None)
+
+    def arm_neon_info(self) -> ArmNeonInfo | None:
+        """AArch32 Advanced SIMD data processing, dispatch keys and undefined D-registers."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmNeonInfo()
+        status = abi.lib().va_arm_neon_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        suffix = C.string_at(f.suffix.data, f.suffix.len).decode()
+        return ArmNeonInfo(suffix, f.options, f.a32_code, f.t32_code, bool(f.allows_it),
+                           f.undefined_registers, f.immediate if f.has_immediate else None)
+
+    def arm_status_info(self) -> ArmStatusForm | None:
+        """Describe MRS/MSR selectors and byte masks in the current execution state."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmStatusForm()
+        status = abi.lib().va_arm_status_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmStatusForm._copy(f)
+
+    def arm_structure_info(self) -> ArmStructureInfo | None:
+        """Describe VLD1–VLD4 and VST1–VST4 lists, alignment, memory and writeback."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmStructureInfo()
+        status = abi.lib().va_arm_structure_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        m = f.form
+        form = ArmStructureForm(ArmStructureKind(m.kind), bool(m.load), m.fields, m.element_bits,
+                                m.registers, m.stride, m.alignment_bits, ArmStructureUpdate(m.update))
+        return ArmStructureInfo(form, f.a32_code, f.t32_code, f.register_mask, f.transfer_bytes)
+
+    def arm_r_barrier(self, el: int, hcr_bsu: int, implemented: bool) -> ArmRBarrier | None:
+        """Supply EL (0..2), HCR.BSU (0..3) and optional barrier support on Armv8-R."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.ArmRBarrier()
+        rc = abi.lib().va_arm_r_barrier_query(
+            source._raw(buffers), _uint(el, 8), _uint(hcr_bsu, 8), _uint(implemented, 8), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return ArmRBarrier(ArmRBarrierKind(out.kind), out.option, bool(out.reserved_option),
+                           bool(out.optional), ArmRDomain(out.domain), ArmRAccess(out.access),
+                           ArmRScope(out.scope))
+
+    def arm_control32_form(self) -> ArmControl32Form | None:
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.ArmControl32Form()
+        rc = abi.lib().va_arm_control32_query(source._raw(buffers), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        return ArmControl32Form._copy(out)
+
+    def arm_thumb_mem_info(self) -> ArmThumbMemInfo | None:
+        """Inspect one wide Thumb integer load or store, including the paired forms."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.ArmThumbMemInfo()
+        rc = abi.lib().va_arm_thumb_mem_query(source._raw(buffers), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        f = out.op
+        kind = ArmThumbMemKind(f.kind)
+        pair = kind in (ArmThumbMemKind.LDRD, ArmThumbMemKind.STRD)
+        op = ArmThumbMemOp(kind, f.rt, ArmThumbMemAddress(f.address), f.base, f.displacement,
+                           f.rt2 if pair else None, f.index, f.lsl, f.target)
+        return ArmThumbMemInfo(op, out.gpr_read, out.gpr_written,
+                               out.writeback if out.updates_base else None,
+                               out.bytes, bool(out.load), bool(out.signed_load),
+                               ArmThumbMemStack(out.stack), bool(out.negative_zero), bool(out.constrained))
+
+    def arm_prefetch_info(self) -> ArmPrefetchInfo | None:
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.ArmPrefetchInfo()
+        rc = abi.lib().va_arm_prefetch_query(source._raw(buffers), out)
+        if rc == Status.UNSUPPORTED:
+            return None
+        if rc:
+            raise VarchaError(Status(rc))
+        f = out.op
+        op = ArmPrefetchOp(ArmPrefetchHint(f.hint), ArmPrefetchAddress(f.address), f.base,
+                           f.index, bool(f.subtract), ArmShift32(f.shift), f.amount,
+                           f.displacement, f.target)
+        return ArmPrefetchInfo(op, out.gpr_read, bool(out.negative_zero))
+
+    def arm_loop_info(self) -> ArmLoopInfo | None:
+        """Return the effective low-overhead loop or Branch Future effects."""
+        buffers = abi.Buffers()
+        f = abi.ArmLoopInfo()
+        status = abi.lib().va_arm_loop_query(self._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmLoopInfo(f.gpr_read, f.gpr_written, f.conditional_gpr_write, ArmLoopCache(f.cache),
+                           bool(f.cache_read), bool(f.ltpsize_read),
+                           None if f.ltpsize_write == 255 else f.ltpsize_write,
+                           bool(f.conditional_ltpsize_write), f.link_bytes, bool(f.set_bti),
+                           bool(f.constrained), f.element_bits, bool(f.needs_mve), bool(f.allows_it))
+
+    def arm_mstate_info(self) -> ArmMstateInfo | None:
+        """Return Thumb M-profile status and context masks, including disabled forms."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmMstateInfo()
+        status = abi.lib().va_arm_mstate_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmMstateInfo(ArmMstateRegister(f.selector) if f.selector else None,
+                             f.s_read, f.s_written, f.fpscr_read, f.fpscr_written, f.vpr_read, f.vpr_written,
+                             f.gpr_read, f.gpr_written, f.memory_bytes, bool(f.sfpa_read), bool(f.sfpa_written),
+                             bool(f.fpdscr_ns_read), bool(f.memory_read), bool(f.memory_written),
+                             bool(f.secure_only), bool(f.privileged), bool(f.requires_v81),
+                             bool(f.context_dependent), bool(f.inactive_nop), bool(f.constrained))
+
+    def arm_mcp_info(self) -> ArmMcpInfo | None:
+        """Generic coprocessor selectors, register masks and unavailable field reasons."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmMcpInfo()
+        status = abi.lib().va_arm_mcp_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmMcpInfo(f.coprocessor, ArmMcpKind(f.kind), ArmMcpAddress(f.address),
+                          bool(f.second), bool(f.long_transfer), bool(f.writeback),
+                          f.gpr_read, f.gpr_written, bool(f.constrained), bool(f.reserved_cp))
+
+    def arm_cde_info(self) -> ArmCdeInfo | None:
+        """CDEv1 selectors and masks. Custom result values are implementation-defined."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmCdeInfo()
+        status = abi.lib().va_arm_cde_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmCdeInfo(f.coprocessor, ArmCdeBank(f.bank), f.class_id, bool(f.accumulate),
+                          f.immediate, f.immediate_bits, f.gpr_read, f.gpr_written, f.s_read,
+                          f.s_written, f.mask_before, f.mask_after, bool(f.p0_read), bool(f.constrained))
+
+    def arm_predicate(self) -> ArmPredicateInfo | None:
+        """Inspect the current Thumb group state, including validated operand edits."""
+        buffers = abi.Buffers()
+        f = abi.ArmPredicateInfo()
+        status = abi.lib().va_arm_predicate_query(self._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        after = Cursor(f.next.ip, f.next.a, f.next.b, f.next.position)
+        return ArmPredicateInfo(after, ArmPredicateKind(f.kind), f.slots_after,
+                                None if f.condition == 255 else f.condition,
+                                None if f.vector_then == 255 else bool(f.vector_then), bool(f.invert_p0))
+
+    def with_arm_predicate(self, it: int = 0, vpt: int = 0) -> Instruction:
+        """Reinterpret this Thumb slot under a new incoming IT or VPT state."""
+        buffers = abi.Buffers()
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        origin = replace(self.origin, a=_uint(it), b=_uint(vpt))
+        status = abi.lib().va_arm_predicate_with_state(self._raw(buffers), origin.a, origin.b, out)
+        if status:
+            raise VarchaError(Status(status))
+        rebuilt = self._copy(out, self.profile, origin)
+        if not self._pristine:
+            object.__setattr__(rebuilt, "_pristine", False)
+        return rebuilt
+
+    def arm_mve_info(self) -> ArmMveInfo | None:
+        """Return MVE register masks and predicate state for a supported instruction."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        f = abi.ArmMveInfo()
+        status = abi.lib().va_arm_mve_query(source._raw(buffers), f)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmMveInfo(f.gpr_read, f.gpr_written, f.q_read, f.q_written, bool(f.p0_read), bool(f.p0_written),
+                          bool(f.may_set_qc), bool(f.floating_point), f.mask_before, f.mask_after,
+                          bool(f.constrained), f.element_bits)
+
+    def arm_transfer_info(self) -> ArmTransferInfo | None:
+        """Return AArch32 LDM, STM, PUSH, POP, RFE or SRS transfer details."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        out = abi.ArmTransferInfo()
+        status = abi.lib().va_arm_transfer_query(view, out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return ArmTransferInfo(
+            ArmTransferAddress(out.addressing), out.base,
+            None if out.banked_sp == 255 else out.banked_sp, bool(out.load),
+            out.gpr_read, out.gpr_written, out.user_read, out.user_written, out.unknown_store,
+            bool(out.reads_spsr), bool(out.restores_cpsr), out.bytes, out.first_offset, out.writeback)
+
+    def arm_table_target(self, entry: int) -> int | None:
+        """Compute a TBB/TBH target from a supplied entry without reading target memory."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        out = abi.U32()
+        status = abi.lib().va_arm_table_target(view, _uint(entry, 16), out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return out.value
+
 
     def arm_audit(self) -> ArmEffectAudit | None:
         """Which query reports each effect category of the A64 form, or None for x86."""
@@ -5281,6 +5588,966 @@ class X86Inst:
         return X86Usage(Effects._copy(summary.effects), tuple(X86Use._copy(e) for e in entries),
                         summary.stack_delta if summary.has_stack_delta else None,
                         X86Unknown(summary.unknown))
+
+
+@dataclass(frozen=True, slots=True)
+class ArmVfpInfo:
+    """Optional feature, predicate support, numerical constant and signed list update."""
+    options: int
+    predicable: bool
+    immediate: float | None
+    writeback: int | None
+
+
+def arm_vfp_register(bits: int, index: int) -> Operand:
+    """Return an S (16 or 32 bits) or D (64 bits) register operand."""
+    out = abi.Operand()
+    rc = abi.lib().va_arm_vfp_register(_uint(bits, 8), _uint(index, 8), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Operand._copy(out)
+
+
+def arm_coprocessor_examples(mode: int) -> dict[int, Instruction]:
+    """Editable CP14 and CP15 transfers for A32 (32) or wide Thumb (16)."""
+    return _arm32_examples(mode, abi.lib().va_arm_coprocessor_at)
+
+
+def arm_coprocessor_make(profile: Profile, code: int, *args: Operand, condition: int = 14,
+                         origin: Cursor = Cursor()) -> Instruction:
+    """MCR/MRC operand 3 is Operand.index((CRn << 4) | CRm)."""
+    return _arm_conditional_make(abi.lib().va_arm_coprocessor_make, profile, code, args,
+                                 condition, origin)
+
+
+def arm_vfp_examples(mode: int) -> dict[int, Instruction]:
+    """Editable A-profile examples for A32 (32) or wide Thumb (16)."""
+    return _arm32_examples(mode, abi.lib().va_arm_vfp_at)
+
+
+def _arm32_examples(mode: int, read) -> dict[int, Instruction]:
+    entries = {}
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    at = 0
+    while True:
+        rc = read(_uint(mode, 32), at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        entries[out.code] = Instruction._copy(out, Profile._from_abi(out.profile), Cursor())
+        at += 1
+
+
+def arm_vfp_make(profile: Profile, code: int, *args: Operand, condition: int = 14,
+                 origin: Cursor = Cursor()) -> Instruction:
+    """Use a form code in the selected execution state. For Thumb IT pass the incoming cursor."""
+    return _arm_conditional_make(abi.lib().va_arm_vfp_make, profile, code, args, condition, origin)
+
+
+def _arm_conditional_make(build, profile: Profile, code: int, args: tuple[Operand, ...],
+                          condition: int, origin: Cursor) -> Instruction:
+    buffers = abi.Buffers()
+    operands = (abi.Operand * len(args))(*(a._raw(buffers) for a in args))
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = build(profile._raw(), origin._raw(), _uint(code, 32), _uint(condition, 8),
+               operands, len(args), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+class ArmStatusAction(IntEnum):
+    READ = 0
+    WRITE = 1
+    IMMEDIATE = 2
+
+
+class ArmStatusBank(IntEnum):
+    CURRENT = 0
+    SAVED = 1
+    BANKED = 2
+    MAINLINE = 3
+
+
+@dataclass(frozen=True, slots=True)
+class ArmStatusForm:
+    """A32 or Thumb MRS/MSR form, including its fixed register view."""
+    name: str
+    code: int
+    register_id: int
+    action: ArmStatusAction
+    bank: ArmStatusBank
+    selector: int
+    mask: int
+    requires_dsp: bool
+    requires_security: bool = False
+    requires_pacbti: bool = False
+
+    @classmethod
+    def _copy(cls, f: abi.ArmStatusForm) -> ArmStatusForm:
+        name = C.string_at(f.name.data, f.name.len).decode()
+        return cls(name, f.code, f.register_id, ArmStatusAction(f.action),
+                   ArmStatusBank(f.bank), f.selector, f.mask, bool(f.requires_dsp),
+                   bool(f.requires_security), bool(f.requires_pacbti))
+
+    def make(self, profile: Profile, value: Operand, *, condition: int = 14,
+             origin: Cursor = Cursor()) -> Instruction:
+        """Insert the fixed status register around a GPR or expanded A32 immediate."""
+        reg = Operand.reg(self.register_id)
+        args = (value, reg) if self.action == ArmStatusAction.READ else (reg, value)
+        return arm_status_make(profile, self.code, *args, condition=condition, origin=origin)
+
+
+def arm_status_forms(profile: Profile) -> dict[int, ArmStatusForm]:
+    """Profile-specific keys, including Mainline writes that require DSP."""
+    entries = {}
+    out = abi.ArmStatusForm()
+    p = profile._raw()
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_status_at(p, at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        entries[out.code] = ArmStatusForm._copy(out)
+        at += 1
+
+
+def arm_status_make(profile: Profile, code: int, *args: Operand, condition: int = 14,
+                    origin: Cursor = Cursor()) -> Instruction:
+    """Supply both operands in assembly order. Thumb takes its condition from origin."""
+    return _arm_conditional_make(abi.lib().va_arm_status_make, profile, code, args, condition, origin)
+
+
+ARM_FPSCR_QC = 1 << 15
+
+
+@dataclass(frozen=True, slots=True)
+class ArmNeonInfo:
+    """Data-processing selector and D-register mask for arbitrary outcomes."""
+    suffix: str
+    options: int
+    a32_code: int
+    t32_code: int
+    allows_it: bool
+    undefined_registers: int
+    immediate: float | None
+
+
+def arm_neon_register(bits: int, index: int) -> Operand:
+    """Select S (32), D (64) or Q (128) by register width and index."""
+    out = abi.Operand()
+    rc = abi.lib().va_arm_neon_register(_uint(bits, 8), _uint(index, 8), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Operand._copy(out)
+
+
+def arm_neon_examples(mode: int) -> dict[int, Instruction]:
+    """Editable A-profile Advanced SIMD data processing examples for mode 32 or 16."""
+    return _arm32_examples(mode, abi.lib().va_arm_neon_at)
+
+
+class ArmLoopCache(IntEnum):
+    """Potential change to LO_BRANCH_INFO, conditional on execution state."""
+    NONE = 0
+    COUNTED = 1
+    FOREVER = 2
+    CLEAR_LOOP = 3
+    FUTURE = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ArmLoopInfo:
+    """Physical register masks and potential branch cache and FPSCR state changes."""
+    gpr_read: int
+    gpr_written: int
+    conditional_gpr_write: int
+    cache: ArmLoopCache
+    cache_read: bool
+    ltpsize_read: bool
+    ltpsize_write: int | None
+    conditional_ltpsize_write: bool
+    link_bytes: int
+    set_bti: bool
+    constrained: bool
+    element_bits: int
+    needs_mve: bool
+    allows_it: bool
+
+
+def arm_loop_examples() -> dict[int, Instruction]:
+    """Low-overhead loops and deferred branches, keyed by Thumb form code."""
+    return _instruction_examples(abi.lib().va_arm_loop_at)
+
+
+class ArmBranch32(IntEnum):
+    """A32 branch forms followed by the five wide Thumb forms."""
+
+    B = 0x0A000000
+    BL = 0x0B000000
+    BLX_IMM = 0xFA000000
+    BX = 0x012FFF10
+    BLX = 0x012FFF30
+    BXJ = 0x012FFF20
+    B_COND_W = 0xF0008000
+    B_W = 0xF0009000
+    BL_T = 0xF000D000
+    BLX_T = 0xF000C000
+    BXJ_T = 0xF3C08F00
+
+
+class ArmPredicateKind(IntEnum):
+    IT = 1
+    VPT = 2
+    VPST = 3
+    SCALAR = 4
+    VECTOR = 5
+
+
+@dataclass(frozen=True, slots=True)
+class ArmPredicateInfo:
+    next: Cursor
+    kind: ArmPredicateKind
+    slots_after: int
+    condition: int | None
+    vector_then: bool | None
+    invert_p0: bool
+
+
+def arm_branch32_make(profile: Profile, code: int, arg: Operand, *, condition: int = 14,
+                      origin: Cursor = Cursor()) -> Instruction:
+    """Build an A32 or wide T32 branch from a target address or a register."""
+    return _arm_conditional_make(abi.lib().va_arm_branch32_make, profile, code, (arg,), condition, origin)
+
+
+def arm_predicate_encode_group(group: Iterable[Instruction], ip: int | None = None) -> bytes:
+    """Validate and encode one complete IT, VPT or VPST group."""
+    buffers = abi.Buffers()
+    items = tuple(i._raw(buffers) for i in group)
+    views = (abi.Instruction * len(items))(*items)
+    if ip is None:
+        ip = views[0].origin.ip if views else 0
+    out = C.create_string_buffer(20)
+    needed = abi.Size()
+    rc = abi.lib().va_arm_predicate_encode_group(views, len(views), _uint(ip), out, len(out), needed)
+    if rc:
+        raise VarchaError(Status(rc), needed=needed.value)
+    return out.raw[:needed.value]
+
+
+def arm_thumb16_examples(profile: Profile) -> dict[int, Instruction]:
+    """Return one editable example per available two-byte Thumb form at IP zero."""
+    raw = profile._raw()
+    return _instruction_examples(lambda n, out: abi.lib().va_arm_thumb16_at(raw, n, out))
+
+
+def arm_thumb16_make(profile: Profile, code: int, *args: Operand, condition: int = 14,
+                     origin: Cursor = Cursor()) -> Instruction:
+    """Use condition 0..13 for B (0xd000), 14 otherwise. IT takes two immediates."""
+    return _arm_conditional_make(abi.lib().va_arm_thumb16_make, profile, code, args, condition, origin)
+
+
+def arm_loop_make(profile: Profile, code: int, *args: Operand,
+                  origin: Cursor = Cursor()) -> Instruction:
+    """Use absolute even target addresses. BFCSEL's final operand is a condition in 0..13."""
+    return _arm32_make(abi.lib().va_arm_loop_make, profile, code, args, origin)
+
+
+class ArmMstateRegister(IntEnum):
+    FPSCR = 1
+    FPSCR_NZCVQC = 2
+    VPR = 12
+    P0 = 13
+    FPCXT_NS = 14
+    FPCXT_S = 15
+
+
+@dataclass(frozen=True, slots=True)
+class ArmMstateInfo:
+    """M-profile context effects. Lazy memory_bytes is an upper bound."""
+    register: ArmMstateRegister | None
+    s_read: int
+    s_written: int
+    fpscr_read: int
+    fpscr_written: int
+    vpr_read: int
+    vpr_written: int
+    gpr_read: int
+    gpr_written: int
+    memory_bytes: int
+    sfpa_read: bool
+    sfpa_written: bool
+    fpdscr_ns_read: bool
+    memory_read: bool
+    memory_written: bool
+    secure_only: bool
+    privileged: bool
+    requires_v81: bool
+    context_dependent: bool
+    inactive_nop: bool
+    constrained: bool
+
+
+def arm_mstate_examples() -> dict[int, Instruction]:
+    """Typed Thumb M-profile status and context examples indexed by form code."""
+    return _instruction_examples(abi.lib().va_arm_mstate_at)
+
+
+def arm_mstate_make(profile: Profile, code: int, *args: Operand,
+                    origin: Cursor = Cursor()) -> Instruction:
+    """Build a status or context instruction with optional IT state in origin.a."""
+    return _arm32_make(abi.lib().va_arm_mstate_make, profile, code, args, origin)
+
+
+ARM_APSR_NZCV = 704
+
+
+class ArmMcpKind(IntEnum):
+    CDP = 0
+    MCR = 1
+    MRC = 2
+    MCRR = 3
+    MRRC = 4
+    LDC = 5
+    STC = 6
+
+
+class ArmMcpAddress(IntEnum):
+    REGISTERS = 0
+    OFFSET = 1
+    PRE = 2
+    POST = 3
+    UNINDEXED = 4
+    LITERAL = 5
+
+
+@dataclass(frozen=True, slots=True)
+class ArmMcpInfo:
+    """Mainline generic coprocessor fields. Memory counts are implementation-defined."""
+    coprocessor: int
+    kind: ArmMcpKind
+    address: ArmMcpAddress
+    second: bool
+    long_transfer: bool
+    writeback: bool
+    gpr_read: int
+    gpr_written: int
+    constrained: bool
+    reserved_cp: bool
+
+
+def arm_mcp_examples() -> dict[int, Instruction]:
+    """Editable examples using generic coprocessor zero."""
+    return _instruction_examples(abi.lib().va_arm_mcp_at)
+
+
+def arm_mcp_select(kind: ArmMcpKind, second: bool = False, long_transfer: bool = False,
+                   address: ArmMcpAddress = ArmMcpAddress.REGISTERS) -> int:
+    """Select the operation, optional 2 and L suffixes and transfer address kind."""
+    code = abi.U32()
+    status = abi.lib().va_arm_mcp_select(_uint(kind, 8), _uint(second, 8),
+                                          _uint(long_transfer, 8), _uint(address, 8), code)
+    if status:
+        raise VarchaError(Status(status))
+    return code.value
+
+
+def arm_mcp_make(profile: Profile, code: int, *args: Operand,
+                 origin: Cursor = Cursor()) -> Instruction:
+    """Begin with index(cp). Use index((CRn << 4) | CRm) for CDP and MCR/MRC."""
+    return _arm32_make(abi.lib().va_arm_mcp_make, profile, code, args, origin)
+
+
+class ArmCdeBank(IntEnum):
+    CORE = 0
+    PAIR = 1
+    S = 2
+    D = 3
+    Q = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ArmCdeInfo:
+    """CDEv1 operands and physical masks. Each S bit is one 32-bit register."""
+    coprocessor: int
+    bank: ArmCdeBank
+    class_id: int
+    accumulate: bool
+    immediate: int
+    immediate_bits: int
+    gpr_read: int
+    gpr_written: int
+    s_read: int
+    s_written: int
+    mask_before: int
+    mask_after: int
+    p0_read: bool
+    constrained: bool
+
+
+def arm_cde_examples() -> dict[int, Instruction]:
+    """Editable CDEv1 examples using coprocessor zero."""
+    return _instruction_examples(abi.lib().va_arm_cde_at)
+
+
+def arm_cde_select(bank: ArmCdeBank, class_id: int, accumulate: bool = False) -> int:
+    """Select CX or VCX class 1, 2 or 3. PAIR uses one even destination operand."""
+    code = abi.U32()
+    status = abi.lib().va_arm_cde_select(_uint(bank, 8), _uint(class_id, 8), _uint(accumulate, 8), code)
+    if status:
+        raise VarchaError(Status(status))
+    return code.value
+
+
+def arm_cde_make(profile: Profile, code: int, *args: Operand,
+                 origin: Cursor = Cursor()) -> Instruction:
+    """Pass index(cp), destination, optional source registers and imm(selector)."""
+    return _arm32_make(abi.lib().va_arm_cde_make, profile, code, args, origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmMveInfo:
+    """Physical register masks and incoming and outgoing predicate state."""
+    gpr_read: int
+    gpr_written: int
+    q_read: int
+    q_written: int
+    p0_read: bool
+    p0_written: bool
+    may_set_qc: bool
+    floating_point: bool
+    mask_before: int
+    mask_after: int
+    constrained: bool
+    element_bits: int
+
+
+def arm_mve_examples() -> dict[int, Instruction]:
+    """Typed MVE examples indexed by form code."""
+    return _instruction_examples(abi.lib().va_arm_mve_at)
+
+
+def arm_mve_make(profile: Profile, code: int, *args: Operand,
+                 origin: Cursor = Cursor()) -> Instruction:
+    """Build a Thumb MVE instruction. Pass the incoming VPT state in origin.b."""
+    return _arm32_make(abi.lib().va_arm_mve_make, profile, code, args, origin)
+
+
+def arm_neon_make(profile: Profile, code: int, *args: Operand,
+                  origin: Cursor = Cursor()) -> Instruction:
+    """Use a state-specific form key. Pass a Thumb IT predicate in the incoming cursor."""
+    return _arm32_make(abi.lib().va_arm_neon_make, profile, code, args, origin)
+
+
+def _arm32_make(build, profile: Profile, code: int, args: tuple[Operand, ...],
+                origin: Cursor) -> Instruction:
+    buffers = abi.Buffers()
+    operands = (abi.Operand * len(args))(*(a._raw(buffers) for a in args))
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = build(profile._raw(), origin._raw(), _uint(code, 32), operands, len(args), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+class ArmStructureKind(IntEnum):
+    MULTIPLE = 0
+    LANE = 1
+    REPLICATE = 2
+
+
+class ArmStructureUpdate(IntEnum):
+    NONE = 0
+    IMMEDIATE = 1
+    REGISTER = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ArmStructureForm:
+    """VLDn or VSTn selector. Registers and stride count D registers."""
+    kind: ArmStructureKind
+    load: bool
+    fields: int
+    element_bits: int
+    registers: int
+    stride: int = 1
+    alignment_bits: int = 0
+    update: ArmStructureUpdate = ArmStructureUpdate.NONE
+
+    def code(self, mode: int) -> int:
+        """Check the shape and select the form ID for mode 32 or 16."""
+        f = abi.ArmStructureForm(
+            _uint(self.alignment_bits, 16), _uint(self.kind, 8), _uint(self.update, 8),
+            _uint(self.load, 8), _uint(self.fields, 8), _uint(self.element_bits, 8),
+            _uint(self.registers, 8), _uint(self.stride, 8))
+        out = abi.U32()
+        rc = abi.lib().va_arm_structure_select(_uint(mode, 32), f, out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
+    def make(self, profile: Profile, first: int, base: int, *, index: int | None = None,
+             lane: int | None = None, origin: Cursor = Cursor()) -> Instruction:
+        """Supply the first D number, base GPR number and any post-index GPR or lane."""
+        code = self.code(profile.mode)
+        args = (arm_neon_register(64, first), Operand.imm(self.registers),
+                arm_structure_memory(code, base, index))
+        if lane is not None:
+            args += (Operand.imm(lane),)
+        return arm_structure_make(profile, code, *args, origin=origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmStructureInfo:
+    """Register-list geometry, state-specific keys and total memory traffic."""
+    form: ArmStructureForm
+    a32_code: int
+    t32_code: int
+    register_mask: int
+    transfer_bytes: int
+
+
+def arm_structure_examples(mode: int) -> dict[int, Instruction]:
+    """Editable A-profile Advanced SIMD structure transfers, keyed by form ID."""
+    return _arm32_examples(mode, abi.lib().va_arm_structure_at)
+
+
+def arm_structure_memory(code: int, base: int, index: int | None = None) -> Operand:
+    """Select the transfer width and writeback. Pass index=0 for register R0."""
+    out = abi.Operand()
+    rm = -1 if index is None else _uint(index, 8)
+    rc = abi.lib().va_arm_structure_memory(_uint(code, 32), _uint(base, 8), rm, out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Operand._copy(out)
+
+
+def arm_structure_make(profile: Profile, code: int, *args: Operand,
+                       origin: Cursor = Cursor()) -> Instruction:
+    """Assemble from first D, count, memory and optional lane operands."""
+    return _arm32_make(abi.lib().va_arm_structure_make, profile, code, args, origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmThumbImmForm:
+    """Wide Thumb integer data-processing operation with an immediate."""
+    name: str
+    code: int
+
+    def make(self, profile: Profile, *args: Operand, origin: Cursor = Cursor()) -> Instruction:
+        return arm_thumb_imm_make(profile, self.code, *args, origin=origin)
+
+
+def arm_thumb_imm_forms() -> dict[str, ArmThumbImmForm]:
+    """Enumerate wide Thumb immediate forms by their unpredicated spelling."""
+    out = abi.ArmThumbImmForm()
+    entries = {}
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_thumb_imm_at(at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        name = C.string_at(out.name.data, out.name.len).decode()
+        entries[name] = ArmThumbImmForm(name, out.code)
+        at += 1
+
+
+def arm_thumb_imm_make(profile: Profile, code: int, *args: Operand,
+                       origin: Cursor = Cursor()) -> Instruction:
+    """Use an absolute target for ADR.W and expanded unsigned immediates otherwise."""
+    return _arm32_make(abi.lib().va_arm_thumb_imm_make, profile, code, args, origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmThumbShiftForm:
+    """Wide Thumb data processing with an optional immediate shift on Rm."""
+    name: str
+    code: int
+
+    def make(self, profile: Profile, *args: Operand, origin: Cursor = Cursor()) -> Instruction:
+        return arm_thumb_shift_make(profile, self.code, *args, origin=origin)
+
+
+def arm_thumb_shift_forms() -> dict[str, ArmThumbShiftForm]:
+    """List base operations. The MOV and MOVS entries include shift aliases."""
+    out = abi.ArmThumbImmForm()
+    entries = {}
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_thumb_shift_at(at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        name = C.string_at(out.name.data, out.name.len).decode()
+        entries[name] = ArmThumbShiftForm(name, out.code)
+        at += 1
+
+
+def arm_thumb_shift_make(profile: Profile, code: int, *args: Operand,
+                         origin: Cursor = Cursor()) -> Instruction:
+    """Pass registers, then optional kind and count immediates. RRX uses (3, 0)."""
+    return _arm32_make(abi.lib().va_arm_thumb_shift_make, profile, code, args, origin)
+
+
+class ArmRBarrierKind(IntEnum):
+    DMB = 0
+    DSB = 1
+    DFB = 2
+
+
+class ArmRDomain(IntEnum):
+    NSH = 0
+    ISH = 1
+    OSH = 2
+    SY = 3
+
+
+class ArmRAccess(IntEnum):
+    READS = 1
+    WRITES = 2
+    ALL = 3
+
+
+class ArmRScope(IntEnum):
+    SAME_VMID = 0
+    EL2 = 1
+    ALL_LEVELS = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ArmRBarrier:
+    """Encoded selector and effective ordering if this Armv8-R barrier executes."""
+    kind: ArmRBarrierKind
+    option: int
+    reserved_option: bool
+    optional: bool
+    domain: ArmRDomain
+    access: ArmRAccess
+    scope: ArmRScope
+
+
+@dataclass(frozen=True, slots=True)
+class ArmControl32Form:
+    """A control, exception or hint encoding selected for one execution state."""
+    name: str
+    code: int
+    arity: int
+    allows_predicate: bool
+    available: bool = True
+    no_effect: bool = False
+
+    @classmethod
+    def _copy(cls, raw: abi.ArmControl32Form) -> ArmControl32Form:
+        return cls(C.string_at(raw.name.data, raw.name.len).decode(), raw.code,
+                   raw.arity, bool(raw.allows_predicate), bool(raw.available), bool(raw.no_effect))
+
+    def make(self, profile: Profile, *args: Operand, condition: int = 14,
+             origin: Cursor = Cursor()) -> Instruction:
+        return arm_control32_make(profile, self.code, *args, condition=condition, origin=origin)
+
+
+def arm_control32_forms(profile: Profile) -> dict[int, ArmControl32Form]:
+    """Index by form key because CPSIE and CPSID have more than one arity."""
+    result = {}
+    out = abi.ArmControl32Form()
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_control32_at(profile._raw(), at, out)
+        if rc == Status.END:
+            return result
+        if rc:
+            raise VarchaError(Status(rc))
+        result[out.code] = ArmControl32Form._copy(out)
+        at += 1
+
+
+def arm_control32_named(profile: Profile, name: str, arity: int = 0) -> ArmControl32Form:
+    """Select by case-insensitive spelling including any width suffix and operand count."""
+    out = abi.ArmControl32Form()
+    data = name.encode()
+    key = abi.Name(C.cast(C.c_char_p(data), abi.Ptr), len(data))
+    rc = abi.lib().va_arm_control32_named(profile._raw(), key, _uint(arity, C.sizeof(abi.Size)*8), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmControl32Form._copy(out)
+
+
+def arm_control32_from_code(profile: Profile, code: int) -> ArmControl32Form:
+    out = abi.ArmControl32Form()
+    rc = abi.lib().va_arm_control32_from_code(profile._raw(), _uint(code, 32), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return ArmControl32Form._copy(out)
+
+
+def arm_control32_make(profile: Profile, code: int, *args: Operand, condition: int = 14,
+                       origin: Cursor = Cursor()) -> Instruction:
+    """Pass an A32 condition or supply the incoming Thumb IT state in origin.a."""
+    buffers = abi.Buffers()
+    operands = (abi.Operand * len(args))(*(a._raw(buffers) for a in args))
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = abi.lib().va_arm_control32_make(profile._raw(), origin._raw(), _uint(code, 32),
+                                        _uint(condition, 8), operands, len(args), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+def arm_adr32(profile: Profile, rd: int, target: int, *, condition: int = 14,
+              origin: Cursor = Cursor()) -> Instruction:
+    """Assemble A32 ADR from R0–R14 and an absolute 32-bit target."""
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = abi.lib().va_arm_adr32(profile._raw(), origin._raw(), _uint(condition, 8),
+                               _uint(rd, 8), _uint(target, 32), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+class ArmThumbMemKind(IntEnum):
+    STRB = 0
+    LDRB = 1
+    STRH = 2
+    LDRH = 3
+    STR = 4
+    LDR = 5
+    LDRSB = 6
+    LDRSH = 7
+    STRD = 8
+    LDRD = 9
+
+
+class ArmThumbMemAddress(IntEnum):
+    OFFSET = 0
+    PRE = 1
+    POST = 2
+    REGISTER = 3
+    UNPRIVILEGED = 4
+    LITERAL = 5
+
+
+class ArmThumbMemStack(IntEnum):
+    NONE = 0
+    PUSH = 1
+    POP = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ArmThumbMemOp:
+    """Wide Thumb integer transfer. Use byte displacements or an absolute literal target."""
+    kind: ArmThumbMemKind
+    rt: int
+    address: ArmThumbMemAddress = ArmThumbMemAddress.OFFSET
+    base: int = 0
+    displacement: int = 0
+    rt2: int | None = None
+    index: int = 0
+    lsl: int = 0
+    target: int = 0
+
+    def _raw(self) -> abi.ArmThumbMemOp:
+        pair = self.kind in (ArmThumbMemKind.LDRD, ArmThumbMemKind.STRD)
+        if pair != (self.rt2 is not None):
+            raise ValueError("rt2 must be supplied exactly for LDRD or STRD")
+        d = index(self.displacement)
+        if not -(1 << 31) <= d < 1 << 31:
+            raise OverflowError(f"{d} does not fit i32")
+        return abi.ArmThumbMemOp(_uint(self.kind, 8), _uint(self.address, 8), _uint(self.rt, 8),
+                                 0 if self.rt2 is None else _uint(self.rt2, 8), _uint(self.base, 8),
+                                 _uint(self.index, 8), _uint(self.lsl, 8), 0, d, _uint(self.target, 32))
+
+    def make(self, profile: Profile, *, origin: Cursor = Cursor()) -> Instruction:
+        return arm_thumb_mem_make(profile, self, origin=origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmThumbMemInfo:
+    """GPR masks include SP and PC. None for writeback means no base update."""
+    op: ArmThumbMemOp
+    gpr_read: int
+    gpr_written: int
+    writeback: int | None
+    bytes: int
+    load: bool
+    signed_load: bool
+    stack: ArmThumbMemStack
+    negative_zero: bool
+    constrained: bool
+
+
+def arm_thumb_mem_make(profile: Profile, op: ArmThumbMemOp, *, origin: Cursor = Cursor()) -> Instruction:
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = abi.lib().va_arm_thumb_mem_make(profile._raw(), origin._raw(), op._raw(), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+class ArmPrefetchHint(IntEnum):
+    PLD = 0
+    PLDW = 1
+    PLI = 2
+
+
+class ArmPrefetchAddress(IntEnum):
+    IMMEDIATE = 0
+    LITERAL = 1
+    REGISTER = 2
+
+
+class ArmShift32(IntEnum):
+    LSL = 0
+    LSR = 1
+    ASR = 2
+    ROR = 3
+
+
+@dataclass(frozen=True, slots=True)
+class ArmPrefetchOp:
+    """Zero unused fields. A32 ROR by zero is RRX. Literal targets are absolute."""
+    hint: ArmPrefetchHint
+    address: ArmPrefetchAddress
+    base: int = 0
+    index: int = 0
+    subtract: bool = False
+    shift: ArmShift32 = ArmShift32.LSL
+    amount: int = 0
+    displacement: int = 0
+    target: int = 0
+
+    @classmethod
+    def immediate(cls, hint: ArmPrefetchHint, base: int, displacement: int = 0) -> ArmPrefetchOp:
+        return cls(hint, ArmPrefetchAddress.IMMEDIATE, base, displacement=displacement)
+
+    @classmethod
+    def literal(cls, hint: ArmPrefetchHint, target: int) -> ArmPrefetchOp:
+        return cls(hint, ArmPrefetchAddress.LITERAL, target=target)
+
+    @classmethod
+    def register(cls, hint: ArmPrefetchHint, base: int, index: int, *, subtract: bool = False,
+                 shift: ArmShift32 = ArmShift32.LSL, amount: int = 0) -> ArmPrefetchOp:
+        return cls(hint, ArmPrefetchAddress.REGISTER, base, index, subtract, shift, amount)
+
+    def _raw(self) -> abi.ArmPrefetchOp:
+        displacement = index(self.displacement)
+        if not -(1 << 31) <= displacement < 1 << 31:
+            raise OverflowError(f"{displacement} does not fit i32")
+        return abi.ArmPrefetchOp(_uint(self.hint, 8), _uint(self.address, 8),
+                                 _uint(self.base, 8), _uint(self.index, 8),
+                                 _uint(self.subtract, 8), _uint(self.shift, 8),
+                                 _uint(self.amount, 8), 0, displacement, _uint(self.target, 32))
+
+    def code(self, profile: Profile) -> int:
+        """Check the form. Literal distance depends on origin and is checked by make."""
+        out = abi.U32()
+        rc = abi.lib().va_arm_prefetch_select(profile._raw(), self._raw(), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return out.value
+
+    def make(self, profile: Profile, *, origin: Cursor = Cursor()) -> Instruction:
+        return arm_prefetch_make(profile, self, origin=origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmPrefetchInfo:
+    """Each gpr_read bit selects Rn. Bit 15 denotes PC. Fresh assembly uses positive zero."""
+    op: ArmPrefetchOp
+    gpr_read: int
+    negative_zero: bool
+
+
+def arm_prefetch_make(profile: Profile, op: ArmPrefetchOp, *, origin: Cursor = Cursor()) -> Instruction:
+    out = abi.Instruction(size=C.sizeof(abi.Instruction))
+    rc = abi.lib().va_arm_prefetch_make(profile._raw(), origin._raw(), op._raw(), out)
+    if rc:
+        raise VarchaError(Status(rc))
+    return Instruction._copy(out, profile, origin)
+
+
+@dataclass(frozen=True, slots=True)
+class ArmMediaForm:
+    """A32 and wide T32 integer media, multiply, saturation and bitfield forms."""
+    name: str
+    a32_code: int | None
+    t32_code: int
+    requires_dsp: bool
+
+    def make(self, profile: Profile, *args: Operand, condition: int = 14,
+             origin: Cursor = Cursor()) -> Instruction:
+        """Use an A32 condition or supply the incoming Thumb IT state via origin."""
+        code = self.a32_code if profile.mode == 32 else self.t32_code
+        if code is None:
+            raise VarchaError(Status.UNSUPPORTED)
+        buffers = abi.Buffers()
+        operands = (abi.Operand * len(args))(*(a._raw(buffers) for a in args))
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        rc = abi.lib().va_arm_media_make(profile._raw(), origin._raw(), _uint(code, 32),
+                                          _uint(condition, 8), operands, len(args), out)
+        if rc:
+            raise VarchaError(Status(rc))
+        return Instruction._copy(out, profile, origin)
+
+
+def arm_media_forms() -> dict[str, ArmMediaForm]:
+    """Operations by base name, independent of execution state and condition."""
+    entries = {}
+    out = abi.ArmMediaForm()
+    at = 0
+    while True:
+        rc = abi.lib().va_arm_media_at(at, out)
+        if rc == Status.END:
+            return entries
+        if rc:
+            raise VarchaError(Status(rc))
+        name = C.string_at(out.name.data, out.name.len).decode()
+        entries[name] = ArmMediaForm(name, out.a32_code or None, out.t32_code, bool(out.requires_dsp))
+        at += 1
+
+
+ARM_USER_BANK = 1 << 38
+
+
+ARM_EXCEPTION_RETURN = 1 << 39
+
+
+ARM_BANKED_SP = 1 << 41
+
+
+class ArmTransferAddress(IntEnum):
+    DECREMENT_AFTER = 0
+    INCREMENT_AFTER = 1
+    DECREMENT_BEFORE = 2
+    INCREMENT_BEFORE = 3
+
+
+@dataclass(frozen=True, slots=True)
+class ArmTransferInfo:
+    """AArch32 register lists and exception state transfers.
+
+    Bit n is register n. User-mode accesses are separate logical masks.
+    SRS uses the SP of banked_sp. Offsets and writeback are in bytes.
+    """
+    addressing: ArmTransferAddress
+    base: int
+    banked_sp: int | None
+    load: bool
+    gpr_read: int
+    gpr_written: int
+    user_read: int
+    user_written: int
+    unknown_store: int
+    reads_spsr: bool
+    restores_cpsr: bool
+    bytes: int
+    first_offset: int
+    writeback: int
 
 
 class Decoder(Iterator[Instruction]):

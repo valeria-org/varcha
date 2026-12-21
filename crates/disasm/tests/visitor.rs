@@ -198,7 +198,7 @@ fn summary_visitors_stop_at_the_same_uncommitted_byte() {
 }
 
 #[test]
-#[cfg(feature = "wip-arm32")]
+#[cfg(feature = "arm")]
 fn thumb_summary_retry_preserves_predication() {
     let bytes = [0x14, 0xbf, 8, 0x46, 0x41, 0xf2, 0x34, 0x23];
     let mut d = Decoder::with_ip(arm::THUMB, &bytes, 0x1000).unwrap();

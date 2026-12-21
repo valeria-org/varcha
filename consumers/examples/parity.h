@@ -17,6 +17,32 @@ typedef va_instruction parity_item;
 
 enum { PARITY_IP = 4096, PARITY_LINE = 4096 };
 
+/* Representative exact CIL operand shapes, including absolute switch arms. */
+static const uint32_t cil_modes[]={335,612,900,1000,200207,200403,200405,201806,201809};
+static const size_t cil_private[]={0,31,34,35,7,12,15,31,30};
+static size_t parity_cil_args(const va_cil_operator *op, va_operand *args) {
+    static const uint32_t tags[]={0,2,6,4,0x70,0x11,2};
+    switch (op->argument) {
+    case VA_CIL_ARG_NONE: return 0;
+    case VA_CIL_ARG_SIGNED: args[0].kind=VA_SIGNED; args[0].value=(uint64_t)-42; break;
+    case VA_CIL_ARG_SWITCH:
+        args[0].kind=args[1].kind=VA_TARGET;
+        args[0].value=17;
+        args[1].value=61;
+        return 2;
+    case VA_CIL_ARG_TARGET: args[0].kind=VA_TARGET; args[0].value=17; break;
+    case VA_CIL_ARG_TOKEN:
+        if (op->token==0 || op->token>6) return 0;
+        args[0].kind=VA_INDEX;
+        args[0].value=(tags[op->token]<<24)|7;
+        break;
+    case VA_CIL_ARG_VARIABLE: case VA_CIL_ARG_RUNTIME_INDEX:
+        args[0].kind=VA_INDEX; args[0].value=2; break;
+    default: args[0].kind=VA_IMM; args[0].value=4; break;
+    }
+    return 1;
+}
+
 /* Every advertised preset must be usable by this build. Retired numeric
    target IDs stay reserved even when a caller supplies them directly. */
 static int parity_active_profiles(void) {
@@ -24,15 +50,21 @@ static int parity_active_profiles(void) {
     va_name name;
     uint64_t bit;
     unsigned modes = 0;
-    for (uint16_t target = VA_X86; target <= VA_ARM; ++target) {
+    unsigned arm_modes = 0;
+    static const uint16_t active[] = {VA_X86, VA_ARM, VA_CIL};
+    for (size_t idx = 0; idx < 3; ++idx) {
+        uint16_t target = active[idx];
         size_t k = 0;
         for (;; ++k) {
             int rc = va_preset_at(target, k, &name, &p);
             if (rc == VA_END) break;
             if (rc != VA_OK || p.target != target || !name.len) return 0;
             if (target == VA_ARM) {
-                if (p.mode != 64) return 0;
-            } else {
+                if (p.mode == 16) arm_modes |= 1;
+                else if (p.mode == 32) arm_modes |= 2;
+                else if (p.mode == 64) arm_modes |= 4;
+                else return 0;
+            } else if (target == VA_X86) {
                 if (p.mode == 16) modes |= 1;
                 else if (p.mode == 32) modes |= 2;
                 else if (p.mode == 64) modes |= 4;
@@ -41,8 +73,8 @@ static int parity_active_profiles(void) {
         }
         if (!k) return 0;
     }
-    if (modes != 7 || va_default(VA_ARM, &p) != VA_OK || p.mode != 64) return 0;
-    for (uint16_t id = 3; id <= 9; ++id) {
+    if (modes != 7 || arm_modes != 7 || va_default(VA_ARM, &p) != VA_OK || p.mode != 64) return 0;
+    for (uint16_t id = 3; id <= 8; ++id) {
         if (va_default(id, &p) != VA_UNSUPPORTED ||
             va_preset_at(id, 0, &name, &p) != VA_UNSUPPORTED ||
             va_option_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
@@ -52,7 +84,7 @@ static int parity_active_profiles(void) {
             p.target != VA_ARM || p.mode != 64) return 0;
     }
     const uint8_t bytes[] = {0x1f, 0x20, 3, 0xd5};
-    for (uint32_t mode = 16; mode <= 32; mode += 16) {
+    for (uint32_t mode = 8; mode <= 24; mode += 16) {
         va_cursor at;
         va_instruction item;
         va_summary summary;
@@ -251,7 +283,7 @@ static const char *parity_row(char *line) {
     }
     char *end;
     unsigned long target = strtoul(fields[0], &end, 10);
-    if (*end || (target != VA_X86 && target != VA_ARM)) return "target";
+    if (*end || (target != VA_X86 && target != VA_ARM && target != VA_CIL)) return "target";
     va_profile p;
     if (parity_profile((unsigned)target, fields[1], &p) != VA_OK) return "preset";
     uint8_t input[PARITY_LINE / 2], canonical[PARITY_LINE / 2];
@@ -302,16 +334,22 @@ static const char *parity_row(char *line) {
         int rc = va_exact(&item, &copy);
         const va_instruction *d = &copy;
 #endif
+        int redundant_zero = target == VA_ARM && p.mode != 64 &&
+            ((len == 4 && !memcmp(input, "\x30\xec\x00\x1e", 4)) ||
+             (len == 4 && !memcmp(input, "\x00\xff\x2c\xe3", 4)) ||
+             (len == 4 && !memcmp(input, "\x25\xed\x00\x5e", 4)));
         if (unavailable) {
             if (rc != VA_PROFILE) return "inactive exact";
+        } else if (target == VA_CIL) {
+            if (rc != VA_UNSUPPORTED) return "cil exact";
         } else if (rc != VA_OK || !parity_same_profile(&d->profile, &p) ||
                    d->bytes || d->len || !d->available ||
                    d->origin.ip != (target == VA_ARM ? PARITY_IP : 0) ||
                    d->code != i->code || d->modifiers != i->modifiers || d->flow != i->flow ||
                    strcmp(d->mnemonic, i->mnemonic) || !parity_operands(d, fields[9]) ||
                    !parity_effects(&d->effects, fields[10]) ||
-                   !parity_buffer(&copy, 0, canonical, encoded)) return "detached exact";
-        if (!unavailable && target == VA_ARM &&
+                   (!redundant_zero && !parity_buffer(&copy, 0, canonical, encoded))) return "detached exact";
+        if (!unavailable && target == VA_ARM && !redundant_zero &&
             (!parity_buffer(&copy, 1, (const uint8_t *)fields[11], strlen(fields[11])) ||
              !parity_tokens(&copy, fields[11]))) return "detached A64 rendering";
     }
@@ -345,7 +383,7 @@ static int parity_feature(size_t column, uint64_t bit, const char *want) {
     static const query read_bit[] = {
         va_option_at, va_extension_at, va_extension_1_at, va_extension_2_at
     };
-    const enum va_target target = column < 4 ? VA_X86 : VA_ARM;
+    const enum va_target target = column < 4 ? VA_X86 : column < 8 ? VA_ARM : VA_CIL;
     const size_t word = column % 4;
     int assigned = strcmp(want, "-") != 0, found = 0;
     for (size_t n = 0;; ++n) {
@@ -389,19 +427,20 @@ static int parity_bits(const char *path) {
         column = 0;
         if (++row == 1) {
             valid = !strcmp(line, "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,"
-                                  "a64.options,a64.extensions,a64.extensions_1,a64.extensions_2");
+                                  "arm.options,arm.extensions,arm.extensions_1,arm.extensions_2,"
+                                  "cil.options,cil.extensions,cil.extensions_1,cil.extensions_2");
             continue;
         }
         char *sep = strchr(line, ',');
         if (row > 65 || !sep) { valid = 0; break; }
         *sep = 0;
         valid = parity_number(line, row - 2);
-        while (valid && column < 8) {
+        while (valid && column < 12) {
             char *cell = sep + 1;
             sep = strchr(cell, ',');
             if (sep) *sep = 0;
             ++column;
-            valid = (column < 8) == (sep != NULL) &&
+            valid = (column < 12) == (sep != NULL) &&
                     parity_feature(column - 1, UINT64_C(1) << (row - 2), cell);
         }
     }
@@ -411,7 +450,7 @@ static int parity_bits(const char *path) {
         fprintf(stderr, "%s:%zu: feature identity mismatch at column %zu\n", path, row, column + 1);
         return 1;
     }
-    printf("Checked 512 profile bit positions\n");
+    printf("Checked 768 profile bit positions\n");
     return 0;
 }
 

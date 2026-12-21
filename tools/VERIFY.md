@@ -19,12 +19,12 @@ VARCHA_CPUS=8-19 bash tools/fullcheck.sh LABEL
 
 It writes one log per step and a `summary.txt` to `target/fullcheck/LABEL`, and exits 0 only on a pass. It takes about 10 minutes on twelve cores. The variables `VARCHA_ROOT`, `VARCHA_DATA`, `VARCHA_LOGS`, `VARCHA_CPUS`, `VARCHA_WINDOWS_TOOLCHAINS`, `VARCHA_TOOLCHAIN` and `VARCHA_ORACLE_SHA` are described at the top of the script. `VARCHA_CPUS` keeps the builds off the cores used for timing.
 
-| Step | What it runs | A pass at `22727b6` |
+| Step | What it runs | A pass (ABI 8, Arm32 + CIL) |
 |---|---|---|
-| `verify` | `tools/verify.py`: formatting, rustdoc and clippy with warnings denied, all-feature, no-default and isolated-backend tests, feature isolation, freestanding links | 1,192 + 662 + 44 = 1,898 tests passed, 0 failed; links of 2,042,744 bytes (`aarch64-unknown-none`) and 1,907,760 bytes (`x86_64-unknown-none`) |
-| `cbuild`, `c-client`, `cpp-client` | `libvarcha` and the C11 and C++17 example clients with warnings as errors | 507 parity rows and 512 profile bit positions, each client |
-| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 7, 304 functions, 119 records, 920 fields` |
-| `python` | the Python binding's tests against `libvarcha.so` | 437 tests, `OK` |
+| `verify` | `tools/verify.py`: formatting, rustdoc and clippy with warnings denied, all-feature, no-default and isolated-backend tests, feature isolation, freestanding links | 1,453 + 774 + 53 = 2,280 tests passed, 0 failed; links of 2,447,840 bytes (`aarch64-unknown-none`) and 2,273,272 bytes (`x86_64-unknown-none`) |
+| `cbuild`, `c-client`, `cpp-client` | `libvarcha` and the C11 and C++17 example clients with warnings as errors | 685 parity rows and 768 profile bit positions, each client |
+| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 8, 390 functions, 152 records, 1170 fields` |
+| `python` | the Python binding's tests against `libvarcha.so` | 536 tests, `OK` |
 | `oracle` | the A64 equality oracle over the C5 streams and the inventory | 5,910,594 cases, SHA-256 `81e58656ba14ead87603d8bfe7210c4a374f3e689f947c4b397b3a8ebbb62497`, and 0 differences against a recorded baseline (trees before the E1 rename give `3630bebc…`) |
 | `packed` | every x86 packed record against the full decoder, over the XED inventory inputs | `ok 13713930 matching-errors 5804182 mismatches 0` |
 | `lengths` | the length scan against the full decoder | `lengths 17338476 errors 370920 streams 1325386 mismatches 0` |
@@ -48,6 +48,22 @@ bash tools/fetch-llvm-mc.sh ../llvm-mc-a8d64261
 ```
 
 The script makes a shallow, sparse fetch of `llvm/test/MC/X86` (666 files) and `llvm/test/MC/Disassembler/X86` (190 files) at llvm-project `a8d64261bc4d45209be621bd01a4349aa99e50dd`, and nothing else. Pass `--llvm` and `--llvm-dis` with those two paths to `tools/check_xed_inventory.py` ([XED inventory](../backends/x86/XED-INVENTORY.md)), the AVX census and `tools/check_xed_more.py`.
+
+## Arm32 and CIL live reference checks
+
+With `VARCHA_LIBRARY=$PWD/target/release/libvarcha.so PYTHONPATH=bindings/python PATH="/home/claude/projects/refs/llvm-21.1.0-bin/bin:/home/claude/projects/refs/dotnet-10:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1` (use `python3 -B`, not `-I`, so `PYTHONPATH` resolves):
+
+```sh
+python3 -B tools/check_aarchmrs.py /home/claude/projects/refs/aarchmrs-2026-03/Instructions.json --all-words --typed --llvm23-bin /home/claude/projects/refs/llvm-23.1.5-bin/bin
+python3 -B tools/check_a32_aliases.py /home/claude/projects/refs/aarchmrs-2026-03/Instructions.json
+python3 -B tools/check_thumb16.py --llvm-mc /home/claude/projects/refs/llvm-21.1.0-bin/bin/llvm-mc --llvm-lib /usr/lib/llvm-21/lib/libLLVM.so.21.1
+python3 -B tools/check_mainline.py
+python3 -B tools/check_mve.py /home/claude/projects/refs/llvm-mc-arm-21.1.0
+python3 -B tools/check_cil.py /home/claude/projects/refs/cil/mono-6.12.0.182-opcode.def /home/claude/projects/refs/cil/v9.0.0-opcode.def
+python3 -B tools/check_mono.py /home/claude/projects/refs/cil
+python3 -B tools/check_mono_jit.py /home/claude/projects/refs/cil
+python3 -B tools/check_cil_operators.py /home/claude/projects/refs/cil/mono-6.12.0.182-opcode.def /home/claude/projects/refs/cil/v9.0.0-opcode.def /home/claude/projects/refs/cil
+```
 
 ## Line endings: `tools/eolcheck.sh`
 

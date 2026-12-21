@@ -1,5 +1,6 @@
 //! Packed record streams follow the compact stream's cursor, retry and
 //! error rules, and their on-request effects match the full decoder.
+#[cfg(any(feature = "x86", feature = "arm"))]
 use varcha::*;
 
 #[cfg(feature = "x86")]

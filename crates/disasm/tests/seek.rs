@@ -3,7 +3,7 @@ use varcha::*;
 
 #[test]
 fn empty_validates_profile_and_range() {
-    for target in [Target::Arm, Target::X86] {
+    for target in [Target::Arm, Target::X86, Target::Cil] {
         let start = Checkpoint {
             position: 0,
             ip: 15,
@@ -27,7 +27,7 @@ fn empty_validates_profile_and_range() {
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
 fn compare(profile: Profile, data: &[u8], base: u64) {
     for n in 0..=data.len() {
         let input = &data[..n];
@@ -132,4 +132,13 @@ fn arm_wrap_alignment_and_incomplete_word() {
     for ip in [0, 2, u64::MAX - 3] {
         compare(arm::A64, &words, ip);
     }
+}
+
+#[cfg(feature = "cil")]
+#[test]
+fn cil_truncation_and_switch() {
+    let stream = [
+        0x00, 0x45, 2, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 0xfe, 0x06, 1, 0, 0, 0x06, 0xfe,
+    ];
+    compare(cil::DEFAULT, &stream, 0x1000);
 }

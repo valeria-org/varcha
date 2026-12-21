@@ -1,7 +1,6 @@
 //! T32 branch widening and direct A64/T32 conditional transfers.
 use super::*;
 
-#[cfg(feature = "wip-arm32")]
 pub(super) fn promote(i: &mut Instruction<'_>) -> bool {
     if i.profile.mode != 16 || i.modifiers & (arm::IN_IT | arm::IN_VPT) != 0 {
         return false;

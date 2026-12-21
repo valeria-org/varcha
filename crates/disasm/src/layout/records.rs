@@ -135,7 +135,7 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
                     Statement::Instruction(i) | Statement::Reference(i, ..) => {
                         match i.profile.target {
                             Target::Arm if page::grouped(i, *m) => 2,
-                            #[cfg(feature = "wip-cil")]
+                            #[cfg(feature = "cil")]
                             Target::Cil if i.code == 0x45 => 1 + cil::switch_targets(i)?.len(),
                             #[cfg(feature = "wip-evm")]
                             Target::Evm => {
@@ -356,13 +356,13 @@ fn instruction(
                 })
         )
     });
-    #[cfg(feature = "wip-cil")]
+    #[cfg(feature = "cil")]
     let has_addr = has_addr || (i.profile.target == Target::Cil && i.code == 0x45);
     if !has_addr {
         return Ok(());
     }
     let state = match i.profile.target {
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         Target::Arm => arm::predicate_state(i),
         _ => State::default(),
     };
@@ -370,9 +370,9 @@ fn instruction(
     if fresh.bytes.len() != data.len() {
         return Err(Error::Context);
     }
-    #[cfg(feature = "wip-cil")]
+    #[cfg(feature = "cil")]
     let base = p.ip.wrapping_add(p.len as u64);
-    #[cfg(feature = "wip-cil")]
+    #[cfg(feature = "cil")]
     if i.profile.target == Target::Cil && i.code == 0x45 {
         for (index, target) in cil::switch_targets(&fresh)?.enumerate() {
             visit(Record::Fixup(Fixup {
@@ -396,9 +396,9 @@ fn instruction(
             }) => *t,
             _ => continue,
         };
-        #[cfg(not(feature = "wip-cil"))]
+        #[cfg(not(feature = "cil"))]
         let (kind, offset, len, base) = (FieldKind::Instruction, p.offset, p.len, p.ip);
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         let (kind, offset, len, base) = if i.profile.target == Target::Cil {
             let head = fresh.opcode_offset + 1;
             (FieldKind::Relative, p.offset + head, p.len - head, base)

@@ -3,7 +3,7 @@
     feature = "layout",
     any(
         feature = "x86",
-        feature = "wip-arm32",
+        feature = "arm",
         feature = "wip-power",
         feature = "wip-mips"
     )
@@ -53,7 +53,7 @@ fn narrow_instructions_cover_low_output_bytes() {
         2,
         4,
     );
-    #[cfg(feature = "wip-arm32")]
+    #[cfg(feature = "arm")]
     check_tail(arm::THUMB, &[0xaf, 0xf3, 0, 0x80], 0xffff_fffe, 2, 4);
     #[cfg(feature = "wip-mips")]
     check_tail(
@@ -70,11 +70,11 @@ fn narrow_instructions_cover_low_output_bytes() {
     }
 }
 
-#[cfg(any(feature = "wip-arm32", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "wip-power"))]
 #[test]
 fn final_width_controls_overlap_after_expansion() {
     let cases: &[(Profile, &[u8], u64, usize)] = &[
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         (arm::THUMB, &[0, 0xb1], 0xffff_fffc, 6),
         #[cfg(feature = "wip-power")]
         (

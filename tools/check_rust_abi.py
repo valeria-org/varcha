@@ -59,10 +59,15 @@ def c_api(source):
         records[name] = [item for line in body.split(";") if line.strip()
                          for item in c_fields(line)]
     require(len(records) == text.count("typedef struct"), "duplicate or unparsed C record")
+    aliases = {alias: orig for orig, alias in re.findall(r"typedef\s+(va_\w+)\s+(va_\w+)\s*;", text)}
+    def resolve_alias(kind):
+        for alias, orig in aliases.items():
+            kind = re.sub(rf"\b{alias}\b", orig, kind)
+        return kind
     for result, name, args in C_FUNCTION.findall(text):
         require(name not in functions, f"duplicate C declaration {name}")
         args = [] if args.strip() == "void" else args.split(",")
-        functions[name] = c_type(result), [kind for arg in args for _, kind in c_fields(arg, True)]
+        functions[name] = resolve_alias(c_type(result)), [resolve_alias(kind) for arg in args for _, kind in c_fields(arg, True)]
     require(set(functions) == set(re.findall(r"\b(va_\w+)\s*\(", text)), "unparsed C export")
     return records, functions
 
@@ -93,7 +98,7 @@ def match_records(sources, header):
     require(header["va_span"] == header["va_name"], "va_span differs from va_name")
     signatures = {}
     for name, fields in header.items():
-        if name != "va_span":
+        if name not in ("va_span", "va_name"):
             key = tuple(f for f, _ in fields)
             require(key not in signatures, f"ambiguous C record {name}")
             signatures[key] = name
@@ -105,9 +110,14 @@ def match_records(sources, header):
             fields = list(rust_fields(body))
             if (module, name) == ("x86", "CpuidTest"):
                 fields = [("reg" if n == "register" else n, t) for n, t in fields]
-            key = tuple(f for f, _ in fields)
-            require(key in signatures, f"unmatched {module}::{name} fields {key}")
-            mapping[module, name] = signatures.pop(key)
+            if (module, name) == ("lib", "Name"):
+                mapping[module, name] = "va_name"
+            elif (module, name) == ("vm", "Span"):
+                mapping[module, name] = "va_span"
+            else:
+                key = tuple(f for f, _ in fields)
+                require(key in signatures, f"unmatched {module}::{name} fields {key}")
+                mapping[module, name] = signatures.pop(key)
             bodies[module, name] = fields
     require(not signatures, f"missing Rust records {list(signatures.values())}")
     return mapping, bodies

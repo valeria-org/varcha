@@ -254,9 +254,7 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
         return Err(core::fmt::Error);
     }
     if profile.mode != 64 {
-        check_profile(profile).map_err(|_| core::fmt::Error)?;
-        let i = inst.to_instruction(profile, &[]);
-        return format(&i, varcha_core::Syntax::Default, out);
+        return format_inst_legacy(inst, profile, out);
     }
     inst.with_view(&profile, |v| {
         let mut text = out::Text::new(out);
@@ -267,6 +265,14 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
         };
         text.finish(r)
     })
+}
+
+#[cold]
+#[inline(never)]
+fn format_inst_legacy(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
+    check_profile(profile).map_err(|_| core::fmt::Error)?;
+    let i = inst.to_instruction(profile, &[]);
+    format(&i, varcha_core::Syntax::Default, out)
 }
 
 /// The text of a view, from its layout without the expansion's effects

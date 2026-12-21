@@ -7,8 +7,7 @@ pub use varcha_layout::{
 mod arm_branch;
 #[cfg(feature = "arm")]
 mod arm_literal;
-#[cfg(feature = "wip-arm32")]
-#[rustfmt::skip]
+#[cfg(feature = "arm")]
 mod arm_predication;
 #[cfg(feature = "arm")]
 mod arm_veneer;
@@ -25,7 +24,7 @@ mod page;
 mod power_branch;
 pub use page::{PagePair, PageTarget};
 mod records;
-#[cfg(any(feature = "wip-cil", feature = "wip-cpython", feature = "wip-lua"))]
+#[cfg(any(feature = "cil", feature = "wip-cpython", feature = "wip-lua"))]
 #[rustfmt::skip]
 mod vm_bounds;
 pub use records::*;
@@ -45,7 +44,7 @@ impl varcha_layout::Engine for Driver<'_> {
         output: &mut [u8],
         _map: &[Mapping],
     ) -> Result<usize> {
-        #[cfg(feature = "wip-cil")]
+        #[cfg(feature = "cil")]
         if i.profile.target == Target::Cil && i.code == 0x45 && !i.bytes.is_empty() {
             return cil::encode_mapped(i, ip, output, |t| varcha_layout::resolve(_map, t));
         }
@@ -79,17 +78,14 @@ impl varcha_layout::Engine for Driver<'_> {
                 if self.veneers {
                     arm_veneer::promote_always(i)
                 } else {
-                    #[cfg(feature = "wip-arm32")]
-                    return arm_branch::promote(i);
-                    #[cfg(not(feature = "wip-arm32"))]
-                    false
+                    arm_branch::promote(i)
                 }
             }
             #[cfg(feature = "wip-power")]
             Target::Power => power_branch::promote(i),
             #[cfg(feature = "x86")]
             Target::X86 => x86::promote(i),
-            #[cfg(feature = "wip-cil")]
+            #[cfg(feature = "cil")]
             Target::Cil => cil::promote(i),
             _ => false,
         }
@@ -217,13 +213,13 @@ impl varcha_layout::Engine for Driver<'_> {
     ) -> Outcome<()> {
         #[cfg(feature = "wip-evm")]
         evm_control::validate(_blocks, _map, _options.symbols)?;
-        #[cfg(any(feature = "wip-cil", feature = "wip-cpython", feature = "wip-lua"))]
+        #[cfg(any(feature = "cil", feature = "wip-cpython", feature = "wip-lua"))]
         vm_bounds::validate(_blocks, _map, _options.symbols)?;
         #[cfg(feature = "arm")]
         if self.groups || !self.pairs.is_empty() {
             page::check_entries(self, _blocks, _map, _options)?;
         }
-        #[cfg(feature = "wip-arm32")]
+        #[cfg(feature = "arm")]
         arm_predication::check_entries(self, _blocks, _map, _options)?;
         #[cfg(feature = "arm")]
         if self.veneers {
@@ -291,7 +287,7 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Mips if i.code >> 26 == 59 => false, // PCREL computes data addresses.
             #[cfg(feature = "wip-evm")]
             Target::Evm => evm_control::declared(i),
-            Target::X86 => true,
+            Target::X86 | Target::Cil => true,
             _ => false,
         }
     }
@@ -302,7 +298,7 @@ impl varcha_layout::Engine for Driver<'_> {
         match i.profile.target {
             #[cfg(feature = "arm")]
             Target::Arm if i.profile.mode == 64 => return arm::mops::group_len(i),
-            #[cfg(feature = "wip-arm32")]
+            #[cfg(feature = "arm")]
             Target::Arm if i.profile.mode == 16 => {
                 if i.code == 0xbf01 || arm::mve::starts_group(i) {
                     let members = _tail
@@ -451,7 +447,9 @@ pub(crate) fn rejects(
     i: &Instruction<'_>,
     options: Options<'_>,
 ) -> bool {
-    let incompatible = previous.is_some_and(|p| p.target != i.profile.target);
+    let incompatible = previous.is_some_and(|p| {
+        p.target != i.profile.target || (p.target == Target::Cil && p != i.profile)
+    });
     let wrong_isa = options.branches.a64_scratch().is_some()
         && (!cfg!(feature = "arm") || i.profile.target != Target::Arm || i.profile.mode != 64);
     !i.available || incompatible || wrong_isa

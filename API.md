@@ -7,7 +7,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 | Layer | Crate | Contents |
 |---|---|---|
 | Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, the generic `Instruction` and the printing contract |
-| Backends | `varcha-x86`, `varcha-arm` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
+| Backends | `varcha-x86`, `varcha-arm`, `varcha-cil` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
 | Layout | `varcha-layout` | Statements, labels, mappings and block layout shared by both families |
 | Facade | `varcha` | Feature selection, runtime dispatch, streams, cursors, snapshots, layout and relocation |
 | C ABI | `varcha-c` | The only crate allowed to use `unsafe` |
@@ -18,8 +18,8 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 |---|---:|---|---|---|---|
 | `x86::Inst` | 48 bytes | Yes | Packed, readable without decoding again | On request via `x86::analyze_inst`, `x86::usage_inst` and the facade's `x86_effects` | Default x86 record. Store, edit and stream it. |
 | `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
-| `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word | Included in `to_instruction` | Default A64 record. Store, edit and stream it. |
-| `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word | Through `expand` | Scanning |
+| `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word/halfword and tag | Included in `to_instruction` | Default Arm record (A64, A32, T32, Thumb-16). Store, edit and stream it. |
+| `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word/halfword | Through `expand` | Scanning |
 | `Instruction` | 304 bytes | Borrows its source bytes | Expanded | Stored in the record | Interchange for encoding, formatting and layout |
 
 The packed record has no profile and no source bytes. Its mode is stored in two bits and its mnemonic is rebuilt from the form ID on request. Converting to `Instruction` and back is lossless, which the equality check verifies over 24.6 million decodes.
@@ -160,7 +160,7 @@ These rules apply from the 0.1.0 release.
 
 **Records.** `x86::Inst`, `arm::Inst`, `Snapshot` and the C records `va_x86_inst` and `va_arm_inst` are in-memory values, not a storage format. Their layout, including the output of `arm::Inst::to_bits`, can change in any release. To keep an instruction, store its bytes, profile and address.
 
-**C, C++ and Python.** Callers check `va_version() == VA_ABI_VERSION` before using the library, so a header always pairs with the library it came with. The ABI version, now 7, increases whenever a function, record or enum value changes or disappears. A 0.1.x release only adds exports and keeps the version. [`tools/verify.py`](tools/verify.py) runs [`check_rust_abi.py`](tools/check_rust_abi.py), which compares the header with the Rust definitions. [`check_native_abi.py`](tools/check_native_abi.py) separately compares the layouts a C compiler gives the header with the library's. The C++ header and the Python package follow the C ABI version they load.
+**C, C++ and Python.** Callers check `va_version() == VA_ABI_VERSION` before using the library, so a header always pairs with the library it came with. The ABI version, now 8, increases whenever a function, record or enum value changes or disappears. A 0.1.x release only adds exports and keeps the version. [`tools/verify.py`](tools/verify.py) runs [`check_rust_abi.py`](tools/check_rust_abi.py), which compares the header with the Rust definitions. [`check_native_abi.py`](tools/check_native_abi.py) separately compares the layouts a C compiler gives the header with the library's. The C++ header and the Python package follow the C ABI version they load.
 
 ## 0.2 and ABI 7, 20 December 2026
 
@@ -172,3 +172,11 @@ The `0.1` API freeze ended to open `0.2.0` and C ABI version `7`, settling the r
 4. **A64 `CHKFEAT X16`.** `varcha_arm::scalar64::info` now reports `x_read = 1 << 16` and `x_written = 1 << 16` for `CHKFEAT X16` (`0xd503_251f`, `system::Hint` selector 40). `audit()` keeps the shared `HINT_ID` form as `Gap::Hint` because `ESB` and unallocated hint selectors share that form ID.
 5. **x86 per-word feature modules.** `varcha_x86::{opt, ext, ext_1, ext_2}` re-export every single-bit constant for `Profile::options`, `extensions`, `extensions_1` and `extensions_2` alongside `DEFAULT` and `MASK` (and group masks `CYRIX`, `HISTORICAL`, `EARLY_16`, `GENERATIONS`), closing Row C1's `0.2` usability note. Flat root `varcha_x86::*` constants stay unchanged.
 6. **A64 feature module & owned-record symmetry (additive within ABI 7).** `varcha_arm::opt` (with `DEFAULT` and `MASK`, matching `varcha_arm::ext::DEFAULT`) mirrors `varcha_x86::opt`. `arm::Inst::from_instruction`, `arm::encode_inst`, `varcha::arm_effects`, `NativeRecord::{from_instruction, next_ip, operand, operand_count, effects, format, format_into, encode}`, and the zero-heap `fmt::Display` adapters `X86InstText`, `ArmInstText` and `NativeRecordText` complete owned-record ergonomics. C ABI 7 adds `va_arm_inst_pack` (`304` functions, `119` records, `920` fields), wrapped as `arm::pack` in C++17 and `Instruction.arm_pack()` in Python.
+
+## Arm32 (A32/T32/Thumb-16), CIL and ABI 8, 20 December 2026
+
+Promoted Arm A32 (`mode == 32`), T32 (`mode == 16`, including 16-bit Thumb and Armv8.1-M MVE/Mainline) in `varcha-arm` (`Target::Arm = 2`) and CIL (ECMA-335 and Mono `F0` dialects) in `varcha-cil` (`Target::Cil = 9`) to first-class active targets:
+
+1. **Workspace & C ABI 8.** Seven active workspace crates (`varcha-core`, `varcha-layout`, `varcha-x86`, `varcha-arm`, `varcha-cil`, `varcha`, `varcha-c`), zero external dependencies. `VA_ABI_VERSION` moves to `8u` (`va_version() == 8`, Python `ABI_VERSION = 8`) with **390 functions, 152 records and 1,170 fields**. Dormant target IDs `3..=8` remain reserved in [`WIP.md`](WIP.md).
+2. **Arm A32/T32/Thumb-16.** Added `varcha_arm::ext_1` (for `Profile::extensions_1`), renamed `vfp`/`neon` `feature` fields to `options`, kept `arm::Inst` at 32 bytes and `arm::CompactInstruction` at 40 bytes (splitting `Span` into plain 16-byte `A64`/`Legacy4`/`Legacy2` variants with zero bit-packing and keeping legacy paths `#[cold] #[inline(never)]` so A64 hot paths stay isolated), added `CompactStream::try_snapshot` support for 2-byte Thumb instructions, and locked **7,866** A32/T32 form IDs in `backends/arm/FORMS32.psv` (alongside the **7,648** A64 IDs in `backends/arm/FORMS.psv`).
+3. **CIL.** Added `varcha::cil` (`varcha-cil`, `Target::Cil = 9`) with `cil::opt`, `cil::check_profile`, `#![warn(missing_docs)]` (304 documented items), ECMA-335 and Mono `F0` dialects (10 presets), `checkpoint_at` support for non-compact active readers, and **414** locked form IDs in `backends/cil/FORMS.psv` (219 ECMA-335 + 195 Mono `F0`). `va_exact` returns `VA_UNSUPPORTED` for `VA_CIL` because CIL instructions can borrow `Operand::Bytes` spans.

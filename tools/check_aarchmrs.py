@@ -845,15 +845,20 @@ def main():
         raise ValueError("the witness comparison requires LLVM MC 21.1.0")
     assert sorted(tree["name"] for tree in db["instructions"]) == sorted(TOTALS)
     for tree in db["instructions"]:
-        if tree["name"] != "A64":
-            continue
-        extra = args.llvm23_bin
-        mode, counts, digest = check(tree, args.details and not extra, all_words=args.all_words and not extra)
+        extra = args.llvm23_bin if tree["name"] in ("A64", "T32") else None
+        mode, counts, digest = check(
+            tree, args.details and not extra,
+            all_words=args.all_words and not extra,
+            typed=args.typed and tree["name"] == "A64" and not extra,
+        )
         assert counts == EXPECTED[mode], (mode, counts, EXPECTED[mode])
         assert digest == CLASSIFICATIONS[mode], (mode, digest, CLASSIFICATIONS[mode])
         if extra:
             print(f"Supplementing {mode} with LLVM 23.1.5 for {counts['no-witness']} record(s)")
-            _, counts, digest = check(tree, args.details, extra.resolve(strict=True), args.all_words, args.typed)
+            _, counts, digest = check(
+                tree, args.details, extra.resolve(strict=True),
+                args.all_words, args.typed and mode == "A64",
+            )
             want = Counter(matched=1121) if mode == "T32" else COMBINED
             sha = T32_COMBINED_DIGEST if mode == "T32" else COMBINED_DIGEST
             assert counts == want, (mode, counts, want)

@@ -28,7 +28,7 @@ fn token_offsets_and_symbols() {
     assert_eq!(annotated, format!("{text} <done>"))
 }
 #[test]
-#[cfg(all(feature = "alloc", feature = "wip-arm32"))]
+#[cfg(all(feature = "alloc", feature = "arm"))]
 fn detached_predicate() {
     let snapshot = {
         let mut bytes = [0x14, 0xbf, 8, 0x46];

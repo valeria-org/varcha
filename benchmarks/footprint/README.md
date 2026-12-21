@@ -547,3 +547,19 @@ Measured on `main` at `8f51f0a` (merging `owner/x86-llvm23` and `owner/v02-usabi
 | Both families, everything | 1,125,440 | 768,760 | 1,894,200 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Against `495e7e8`, only `A64 everything` and the combined probe moved (−400 bytes `.text`, 0 read-only data). The freestanding links of [`tools/verify.py`](../../tools/verify.py) at `8f51f0a` take 2,045,296 bytes for `aarch64-unknown-none` (−2,064 bytes vs `495e7e8`) and 1,910,320 for `x86_64-unknown-none` (−456 bytes).
+
+## rustbox, after promoting Arm32 (A32/T32/Thumb-16) and CIL (ABI 8), 20 December 2026
+
+Measured after promoting Arm A32/T32/Thumb-16 and CIL with A64 hot-path isolation (rustc 1.100.1, `CARGO_INCREMENTAL=0`). Record sizes are unchanged (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104), with zero heap allocations. Peak stack frames: `arm::CompactDecoder::decode_inst` 872, `read` 840, `arm::Inst::to_instruction` 2,856, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `arm::format_inst` 3,496, `format_into` 2,536 (x86) / 3,272 (A64), `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::Inst::mnemonic` 592, `x86::Inst::to_instruction` 1,008, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392, `x86::op_info_for` 6,960, `x86::CompactDecoder::scan_lengths` 5,288–6,752 (tail 5,288–5,384), `relocate_owned` 4,952, `relocate` 4,152–4,304.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 312,272 | 397,656 | 709,928 |
+| x86 decode, format | 516,672 | 473,424 | 990,096 |
+| x86 decode, format, encode, info, relocate | 666,592 | 650,008 | 1,316,600 |
+| Arm decode (A64, A32, T32) | 287,280 | 67,848 | 355,128 |
+| Arm decode, format | 512,704 | 140,224 | 652,928 |
+| Arm decode, format, encode, info, relocate | 700,576 | 146,920 | 847,496 |
+| x86 + Arm, everything | 1,337,056 | 793,488 | 2,130,544 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Freestanding links of [`tools/verify.py`](../../tools/verify.py) (which include x86, Arm and CIL) take 2,447,840 bytes for `aarch64-unknown-none` and 2,273,272 bytes for `x86_64-unknown-none`.

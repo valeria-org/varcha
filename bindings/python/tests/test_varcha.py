@@ -169,7 +169,8 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(err.exception.status, Status.PROFILE)
         self.assertEqual(profile_options(Target.X86)["avx512f"], 64)
         self.assertEqual(len(presets(Target.X86)), 5)
-        self.assertEqual(len(presets(Target.ARM)), 12)
+        self.assertEqual(len(presets(Target.ARM)), 23)
+        self.assertEqual(len(presets(Target.CIL)), 10)
 
     def test_extended_profiles(self):
         for target, name, data, text in [
@@ -348,7 +349,7 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(updated.fixups[0].target, 0x3000)
 
     def test_abi(self):
-        self.assertEqual(abi_version(), 7)
+        self.assertEqual(abi_version(), 8)
         self.assertGreater(instruction_size(), 0)
         for t in Target:
             self.assertEqual(Profile.default(t).target, t)
