@@ -14,6 +14,12 @@ pub use checked::{BranchHandling, Offset};
 mod stack;
 #[cfg(feature = "info")]
 pub use stack::StackMap;
+#[cfg(feature = "info")]
+mod verify;
+#[cfg(feature = "info")]
+pub use verify::VerifyMode;
+#[cfg(feature = "info")]
+pub(crate) use verify::{CallSite, FieldSite, ReceiverKind, StackType, VerifyEnv, verify_body};
 
 /// Header fields, excluding lengths and section flags derived from the body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

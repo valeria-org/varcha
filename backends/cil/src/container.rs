@@ -6,7 +6,12 @@ use crate::{
 use varcha_core::{Error, Result};
 
 #[cfg(feature = "info")]
-use crate::method::{Header, StackMap};
+use crate::method::{
+    CallSite, FieldSite, Header, ReceiverKind, StackMap, StackType, VerifyEnv, VerifyMode,
+    verify_body,
+};
+#[cfg(feature = "info")]
+use crate::signature::{TypeSig, generic_type_arg, method_spec_arg, type_arg_sig, type_spec_type};
 #[cfg(feature = "info")]
 use varcha_core::Profile;
 
@@ -905,6 +910,519 @@ impl<'a> Metadata<'a> {
             _ => None,
         }
     }
+
+    /// Binary-search `TypeDef.method_list` to locate the owning `TypeDef` RID
+    /// for a 1-based `MethodDef` RID in O(log N) with zero heap allocation.
+    #[cfg(feature = "info")]
+    fn find_owner_typedef(&self, method_def_rid: u32) -> Result<Option<u32>> {
+        let total_methods = self.table_rows(T_METHODDEF);
+        if method_def_rid == 0 || method_def_rid > total_methods {
+            return Err(Error::Range);
+        }
+        let type_count = self.table_rows(T_TYPEDEF);
+        if type_count == 0 {
+            return Ok(None);
+        }
+        let mut lo = 1u32;
+        let mut hi = type_count;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let td = self.type_def(mid)?;
+            let next_start = if mid < type_count {
+                self.type_def(mid + 1)?.method_list
+            } else {
+                total_methods.saturating_add(1)
+            };
+            if method_def_rid < td.method_list {
+                hi = mid - 1;
+            } else if method_def_rid >= next_start {
+                lo = mid + 1;
+            } else {
+                return Ok(Some(mid));
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(feature = "info")]
+    fn is_system_type(&self, token: u32, target_name: &str) -> Result<bool> {
+        let table = (token >> 24) as u8;
+        let rid = token & 0x00ff_ffff;
+        match table {
+            T_TYPEREF => {
+                let tr = self.type_ref(rid)?;
+                Ok(tr.namespace == "System" && tr.name == target_name)
+            }
+            T_TYPEDEF => {
+                let td = self.type_def(rid)?;
+                Ok(td.namespace == "System" && td.name == target_name)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    #[cfg(feature = "info")]
+    fn enum_underlying_type(&self, typedef_rid: u32, td: &TypeDef<'a>) -> Result<StackType> {
+        let total_types = self.table_rows(T_TYPEDEF);
+        let next_field = if typedef_rid < total_types {
+            self.type_def(typedef_rid + 1)?.field_list
+        } else {
+            self.table_rows(T_FIELD).saturating_add(1)
+        };
+        let mut fid = td.field_list;
+        while fid < next_field {
+            let f = self.field_def(fid)?;
+            if f.flags & 0x0010 == 0 {
+                let ty = crate::signature::field_type(f.signature)?;
+                return match ty {
+                    TypeSig::Int32 => Ok(StackType::INT32),
+                    TypeSig::Int64 => Ok(StackType::INT64),
+                    TypeSig::NativeInt => Ok(StackType::NATIVE_INT),
+                    _ => Err(Error::Invalid),
+                };
+            }
+            fid += 1;
+        }
+        Err(Error::Invalid)
+    }
+
+    #[cfg(feature = "info")]
+    fn classify_type_def(&self, rid: u32) -> Result<StackType> {
+        let td = self.type_def(rid)?;
+        if let Some(prim) = primitive_by_name(td.namespace, td.name) {
+            return Ok(prim);
+        }
+        if td.namespace == "System" && matches!(td.name, "Enum" | "ValueType") {
+            return Ok(StackType::OBJ_REF);
+        }
+        if td.extends == 0 {
+            return Ok(StackType::OBJ_REF);
+        }
+        if self.is_system_type(td.extends, "Enum")? {
+            return self.enum_underlying_type(rid, &td);
+        }
+        if self.is_system_type(td.extends, "ValueType")? {
+            return Ok(StackType::value_type_def(rid));
+        }
+        Ok(StackType::OBJ_REF)
+    }
+
+    #[cfg(feature = "info")]
+    fn find_system_handle(&self, name: &str) -> Result<StackType> {
+        let typedefs = self.table_rows(T_TYPEDEF);
+        for rid in 1..=typedefs {
+            let td = self.type_def(rid)?;
+            if td.namespace == "System" && td.name == name {
+                return Ok(StackType::value_type_def(rid));
+            }
+        }
+        let typerefs = self.table_rows(T_TYPEREF);
+        for rid in 1..=typerefs {
+            let tr = self.type_ref(rid)?;
+            if tr.namespace == "System" && tr.name == name {
+                return Ok(StackType::external_value(rid));
+            }
+        }
+        Ok(StackType::value_type_def(0))
+    }
+
+    /// Validate all tokens and verify ECMA-335 Partition III evaluation-stack
+    /// types for `body` in the context of `owner_typedef_rid` and `method_sig`.
+    #[cfg(feature = "info")]
+    pub fn verify_method_body<'s>(
+        &self,
+        p: Profile,
+        owner_typedef_rid: Option<u32>,
+        method_sig: &[u8],
+        body: MethodBody<'_>,
+        mode: VerifyMode,
+        scratch: &'s mut [u8],
+    ) -> Result<StackMap<'s>> {
+        let (local_sig_blob, local_count) = match body.header() {
+            Header::Tiny
+            | Header::Fat {
+                local_signature: 0, ..
+            } => (None, 0u16),
+            Header::Fat {
+                local_signature, ..
+            } => {
+                let token = Token::new(TokenKind::LocalSignature, local_signature)?;
+                let blob = self.stand_alone_sig(token.value & 0x00ff_ffff)?;
+                let count = LocalSignature::parse(blob)?.count;
+                (Some(blob), count)
+            }
+        };
+        body.visit_tokens(p, |t| self.validate_token(t))?;
+        let mut env = MetadataVerifyEnv {
+            meta: self,
+            handles: [None; 4],
+        };
+        verify_body(
+            p,
+            body,
+            owner_typedef_rid,
+            method_sig,
+            local_sig_blob,
+            local_count,
+            mode,
+            &mut env,
+            scratch,
+        )
+    }
+}
+
+#[cfg(feature = "info")]
+fn primitive_by_name(namespace: &str, name: &str) -> Option<StackType> {
+    if namespace != "System" {
+        return None;
+    }
+    Some(match name {
+        "Boolean" | "Char" | "SByte" | "Byte" | "Int16" | "UInt16" | "Int32" | "UInt32" => {
+            StackType::INT32
+        }
+        "Int64" | "UInt64" => StackType::INT64,
+        "IntPtr" | "UIntPtr" => StackType::NATIVE_INT,
+        "Single" | "Double" => StackType::FLOAT,
+        "TypedReference" => StackType::TYPED_BY_REF,
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "info")]
+fn is_known_ref_system_type(namespace: &str, name: &str) -> bool {
+    namespace == "System"
+        && matches!(
+            name,
+            "Object"
+                | "String"
+                | "Array"
+                | "Delegate"
+                | "MulticastDelegate"
+                | "Enum"
+                | "ValueType"
+                | "Exception"
+                | "Type"
+        )
+}
+
+#[cfg(feature = "info")]
+const HANDLE_TYPE: usize = 0;
+#[cfg(feature = "info")]
+const HANDLE_METHOD: usize = 1;
+#[cfg(feature = "info")]
+const HANDLE_FIELD: usize = 2;
+#[cfg(feature = "info")]
+const HANDLE_ARG: usize = 3;
+
+#[cfg(feature = "info")]
+struct MetadataVerifyEnv<'m, 'a> {
+    meta: &'m Metadata<'a>,
+    handles: [Option<StackType>; 4],
+}
+
+#[cfg(feature = "info")]
+impl<'a> MetadataVerifyEnv<'_, 'a> {
+    fn handle(&mut self, slot: usize, name: &str) -> Result<StackType> {
+        if let Some(st) = self.handles[slot] {
+            return Ok(st);
+        }
+        let st = self.meta.find_system_handle(name)?;
+        self.handles[slot] = Some(st);
+        Ok(st)
+    }
+
+    fn receiver_for_typedef(&self, rid: Option<u32>) -> Result<ReceiverKind> {
+        let Some(rid) = rid else {
+            return Ok(ReceiverKind::Any);
+        };
+        let st = self.meta.classify_type_def(rid)?;
+        Ok(if st.is_value_category() {
+            ReceiverKind::ValueType
+        } else {
+            ReceiverKind::ObjRef
+        })
+    }
+
+    fn resolve_parent_type_spec(&self, ts_rid: u32) -> Result<(&'a [u8], ReceiverKind, StackType)> {
+        let ts = self.meta.type_spec(ts_rid)?;
+        let st = self.resolve_type_sig(type_spec_type(ts)?, None, None, 0)?;
+        let receiver = if st.is_value_category() || st.is_external_value() {
+            ReceiverKind::ValueType
+        } else if st == StackType::OBJ_REF {
+            ReceiverKind::ObjRef
+        } else {
+            ReceiverKind::Any
+        };
+        Ok((ts, receiver, st))
+    }
+
+    fn resolve_call_inner(
+        &self,
+        table: u8,
+        rid: u32,
+        method_args: Option<&'a [u8]>,
+    ) -> Result<CallSite<'a>> {
+        match table {
+            T_METHODDEF => {
+                let md = self.meta.method_def(rid)?;
+                let owner_td = self.meta.find_owner_typedef(rid)?;
+                let receiver = self.receiver_for_typedef(owner_td)?;
+                let newobj_result = match owner_td {
+                    Some(td_rid) => Some(self.meta.classify_type_def(td_rid)?),
+                    None => Some(StackType::OBJ_REF),
+                };
+                Ok(CallSite {
+                    sig: md.signature,
+                    type_args: None,
+                    method_args,
+                    receiver,
+                    newobj_result,
+                })
+            }
+            T_MEMBERREF => {
+                let mr = self.meta.member_ref(rid)?;
+                if mr.signature.first() == Some(&0x06) {
+                    return Err(Error::Invalid);
+                }
+                let pt = (mr.parent >> 24) as u8;
+                let prid = mr.parent & 0x00ff_ffff;
+                let (type_args, receiver, newobj_result) = match pt {
+                    T_TYPEDEF => (
+                        None,
+                        self.receiver_for_typedef(Some(prid))?,
+                        Some(self.meta.classify_type_def(prid)?),
+                    ),
+                    T_TYPEREF => {
+                        let tr = self.meta.type_ref(prid)?;
+                        if let Some(prim) = primitive_by_name(tr.namespace, tr.name) {
+                            (None, ReceiverKind::ValueType, Some(prim))
+                        } else if is_known_ref_system_type(tr.namespace, tr.name) {
+                            (None, ReceiverKind::ObjRef, Some(StackType::OBJ_REF))
+                        } else {
+                            (
+                                None,
+                                ReceiverKind::ExternalTypeRef(prid),
+                                Some(StackType::constructed_ref(prid)),
+                            )
+                        }
+                    }
+                    T_TYPESPEC => {
+                        let (ts, rx, st) = self.resolve_parent_type_spec(prid)?;
+                        (Some(ts), rx, Some(st))
+                    }
+                    _ => (None, ReceiverKind::Any, Some(StackType::OBJ_REF)),
+                };
+                Ok(CallSite {
+                    sig: mr.signature,
+                    type_args,
+                    method_args,
+                    receiver,
+                    newobj_result,
+                })
+            }
+            T_METHODSPEC => {
+                let ms = self.meta.method_spec(rid)?;
+                let mt = (ms.method >> 24) as u8;
+                let mrid = ms.method & 0x00ff_ffff;
+                if !matches!(mt, T_METHODDEF | T_MEMBERREF) {
+                    return Err(Error::Invalid);
+                }
+                self.resolve_call_inner(mt, mrid, Some(ms.instantiation))
+            }
+            T_STANDALONESIG => Ok(CallSite {
+                sig: self.meta.stand_alone_sig(rid)?,
+                type_args: None,
+                method_args: None,
+                receiver: ReceiverKind::Any,
+                newobj_result: None,
+            }),
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+
+#[cfg(feature = "info")]
+impl VerifyEnv for MetadataVerifyEnv<'_, '_> {
+    fn owner_this_type(&self, typedef_rid: Option<u32>) -> Result<StackType> {
+        let Some(rid) = typedef_rid else {
+            return Ok(StackType::OBJ_REF);
+        };
+        let st = self.meta.classify_type_def(rid)?;
+        Ok(if st.is_value_category() {
+            StackType::BY_REF
+        } else {
+            StackType::OBJ_REF
+        })
+    }
+
+    fn resolve_type_sig(
+        &self,
+        sig: TypeSig,
+        type_args: Option<&[u8]>,
+        method_args: Option<&[u8]>,
+        depth: u8,
+    ) -> Result<StackType> {
+        if depth > 16 {
+            return Err(Error::Unsupported);
+        }
+        match sig {
+            TypeSig::Void => Err(Error::Invalid),
+            TypeSig::Int32 => Ok(StackType::INT32),
+            TypeSig::Int64 => Ok(StackType::INT64),
+            TypeSig::NativeInt => Ok(StackType::NATIVE_INT),
+            TypeSig::Float => Ok(StackType::FLOAT),
+            TypeSig::Ptr => Ok(StackType::PTR),
+            TypeSig::ByRef => Ok(StackType::BY_REF),
+            TypeSig::ObjRef => Ok(StackType::OBJ_REF),
+            TypeSig::TypedByRef => Ok(StackType::TYPED_BY_REF),
+            TypeSig::ValueType(token) => {
+                let table = (token >> 24) as u8;
+                let rid = token & 0x00ff_ffff;
+                match table {
+                    T_TYPEDEF => self.meta.classify_type_def(rid),
+                    T_TYPEREF => {
+                        let tr = self.meta.type_ref(rid)?;
+                        if let Some(prim) = primitive_by_name(tr.namespace, tr.name) {
+                            Ok(prim)
+                        } else if is_known_ref_system_type(tr.namespace, tr.name) {
+                            Ok(StackType::OBJ_REF)
+                        } else {
+                            Ok(StackType::external_value(rid))
+                        }
+                    }
+                    T_TYPESPEC => {
+                        let ts = self.meta.type_spec(rid)?;
+                        self.resolve_type_sig(
+                            type_spec_type(ts)?,
+                            type_args,
+                            method_args,
+                            depth + 1,
+                        )
+                    }
+                    _ => Err(Error::Invalid),
+                }
+            }
+            TypeSig::Var(n) => {
+                if let Some(blob) = type_args
+                    && let Some(arg) = generic_type_arg(blob, n)?
+                {
+                    return self.resolve_type_sig(type_arg_sig(arg)?, None, None, depth + 1);
+                }
+                Ok(StackType::type_var(n))
+            }
+            TypeSig::MVar(m) => {
+                if let Some(blob) = method_args
+                    && let Some(arg) = method_spec_arg(blob, m)?
+                {
+                    return self.resolve_type_sig(type_arg_sig(arg)?, None, None, depth + 1);
+                }
+                Ok(StackType::method_var(m))
+            }
+        }
+    }
+
+    fn resolve_type_token(&self, token: u32) -> Result<StackType> {
+        let table = (token >> 24) as u8;
+        let rid = token & 0x00ff_ffff;
+        match table {
+            T_TYPEDEF => self.meta.classify_type_def(rid),
+            T_TYPEREF => {
+                let tr = self.meta.type_ref(rid)?;
+                if let Some(prim) = primitive_by_name(tr.namespace, tr.name) {
+                    Ok(prim)
+                } else if is_known_ref_system_type(tr.namespace, tr.name) {
+                    Ok(StackType::OBJ_REF)
+                } else {
+                    Ok(StackType::constructed_ref(rid))
+                }
+            }
+            T_TYPESPEC => {
+                let ts = self.meta.type_spec(rid)?;
+                self.resolve_type_sig(type_spec_type(ts)?, None, None, 0)
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    fn resolve_call_site(&self, token: Token) -> Result<CallSite<'_>> {
+        let table = (token.value >> 24) as u8;
+        let rid = token.value & 0x00ff_ffff;
+        self.resolve_call_inner(table, rid, None)
+    }
+
+    fn resolve_field_site(&self, token: Token) -> Result<FieldSite> {
+        let table = (token.value >> 24) as u8;
+        let rid = token.value & 0x00ff_ffff;
+        match table {
+            T_FIELD => {
+                let f = self.meta.field_def(rid)?;
+                let ft = crate::signature::field_type(f.signature)?;
+                Ok(FieldSite {
+                    field_type: self.resolve_type_sig(ft, None, None, 0)?,
+                    owner: ReceiverKind::Any,
+                })
+            }
+            T_MEMBERREF => {
+                let mr = self.meta.member_ref(rid)?;
+                if mr.signature.first() != Some(&0x06) {
+                    return Err(Error::Invalid);
+                }
+                let pt = (mr.parent >> 24) as u8;
+                let prid = mr.parent & 0x00ff_ffff;
+                let (type_args, owner) = match pt {
+                    T_TYPEDEF => (None, self.receiver_for_typedef(Some(prid))?),
+                    T_TYPEREF => {
+                        let tr = self.meta.type_ref(prid)?;
+                        if primitive_by_name(tr.namespace, tr.name).is_some() {
+                            (None, ReceiverKind::ValueType)
+                        } else if is_known_ref_system_type(tr.namespace, tr.name) {
+                            (None, ReceiverKind::ObjRef)
+                        } else {
+                            (None, ReceiverKind::ExternalTypeRef(prid))
+                        }
+                    }
+                    T_TYPESPEC => {
+                        let (ts, rx, _) = self.resolve_parent_type_spec(prid)?;
+                        (Some(ts), rx)
+                    }
+                    _ => (None, ReceiverKind::Any),
+                };
+                let ft = crate::signature::field_type(mr.signature)?;
+                Ok(FieldSite {
+                    field_type: self.resolve_type_sig(ft, type_args, None, 0)?,
+                    owner,
+                })
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    fn runtime_handle(&mut self, token: Token) -> Result<StackType> {
+        let table = (token.value >> 24) as u8;
+        let rid = token.value & 0x00ff_ffff;
+        match table {
+            T_TYPEDEF | T_TYPEREF | T_TYPESPEC => self.handle(HANDLE_TYPE, "RuntimeTypeHandle"),
+            T_METHODDEF | T_METHODSPEC => self.handle(HANDLE_METHOD, "RuntimeMethodHandle"),
+            T_FIELD => self.handle(HANDLE_FIELD, "RuntimeFieldHandle"),
+            T_MEMBERREF => {
+                let mr = self.meta.member_ref(rid)?;
+                if mr.signature.first() == Some(&0x06) {
+                    self.handle(HANDLE_FIELD, "RuntimeFieldHandle")
+                } else {
+                    self.handle(HANDLE_METHOD, "RuntimeMethodHandle")
+                }
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    fn runtime_type_handle(&mut self) -> Result<StackType> {
+        self.handle(HANDLE_TYPE, "RuntimeTypeHandle")
+    }
+
+    fn runtime_arg_handle(&mut self) -> Result<StackType> {
+        self.handle(HANDLE_ARG, "RuntimeArgumentHandle")
+    }
 }
 
 /// Borrowed PE32/PE32+ image containing an ECMA-335 CLI header and metadata.
@@ -1070,6 +1588,33 @@ impl<'a> PeImage<'a> {
             owner,
             locals,
             |t| self.metadata.resolve_call_signature(t).map(Some),
+            scratch,
+        )?;
+        Ok(Some(map))
+    }
+
+    /// Validate all tokens and verify ECMA-335 Partition III evaluation-stack
+    /// types for a 1-based `MethodDef` row, returning `Ok(None)` for methods
+    /// without a CIL body.
+    #[cfg(feature = "info")]
+    pub fn verify_method<'s>(
+        &self,
+        p: Profile,
+        rid: u32,
+        mode: VerifyMode,
+        scratch: &'s mut [u8],
+    ) -> Result<Option<StackMap<'s>>> {
+        let method = self.metadata.method_def(rid)?;
+        let Some(body) = self.method_def_body(rid)? else {
+            return Ok(None);
+        };
+        let owner_typedef_rid = self.metadata.find_owner_typedef(rid)?;
+        let map = self.metadata.verify_method_body(
+            p,
+            owner_typedef_rid,
+            method.signature,
+            body,
+            mode,
             scratch,
         )?;
         Ok(Some(map))
