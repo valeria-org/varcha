@@ -122,3 +122,52 @@ fn a64_diagnostics_use_complete_words_and_preserve_ip() {
     );
     assert!(misaligned.evidence.is_empty());
 }
+
+#[cfg(feature = "cil")]
+#[test]
+fn cil_diagnostics_bound_evidence_and_report_prefix_failures() {
+    let p = cil::DEFAULT;
+    let at = Checkpoint {
+        position: 2,
+        ip: 0x102,
+        ..Default::default()
+    };
+    assert_eq!(diagnose(p, &[0x00], at, false), None);
+
+    // Truncated FE escape and truncated switch payload.
+    let fe = diagnose(p, &[0xfe], at, false).unwrap();
+    assert_eq!(fe.fault.error, Error::NeedMore(1));
+    assert_eq!(fe.evidence, &[0xfe]);
+
+    let fe_last = diagnose(p, &[0xfe], at, true).unwrap();
+    assert_eq!(fe_last.fault.error, Error::Truncated);
+    assert_eq!(fe_last.evidence, &[0xfe]);
+
+    let sw = [0x45, 2, 0, 0, 0, 1, 2];
+    let d_sw = diagnose(p, &sw, at, false).unwrap();
+    assert_eq!(d_sw.fault.error, Error::NeedMore(6));
+    assert_eq!(d_sw.evidence, &sw);
+
+    // Invalid opcode, F0 under DEFAULT, bad unaligned., incompatible volatile. nop, >20-byte prefix chain.
+    let bad_op = diagnose(p, &[0x24, 0x00, 0x00], at, true).unwrap();
+    assert_eq!(bad_op.fault.error, Error::Invalid);
+    assert_eq!(bad_op.evidence, &[0x24]);
+
+    let f0 = diagnose(p, &[0xf0, 0x01, 0x00], at, true).unwrap();
+    assert_eq!(f0.fault.error, Error::Unsupported);
+    assert_eq!(f0.evidence, &[0xf0]);
+
+    let bad_align = diagnose(p, &[0xfe, 0x12, 0x03, 0x4a], at, true).unwrap();
+    assert_eq!(bad_align.fault.error, Error::Invalid);
+    assert_eq!(bad_align.evidence, &[0xfe, 0x12, 0x03]);
+
+    let bad_pair = diagnose(p, &[0xfe, 0x13, 0x00, 0x2a], at, true).unwrap();
+    assert_eq!(bad_pair.fault.error, Error::Invalid);
+    assert_eq!(bad_pair.evidence, &[0xfe, 0x13, 0x00]);
+
+    let chain = [0xfe, 0x13].repeat(16);
+    let too_long = diagnose(p, &chain, at, true).unwrap();
+    assert_eq!(too_long.fault.error, Error::Invalid);
+    assert!(too_long.evidence.len() <= 32);
+    assert_eq!(diagnose(p, too_long.evidence, at, false), Some(too_long));
+}

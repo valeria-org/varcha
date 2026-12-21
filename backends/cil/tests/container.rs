@@ -343,9 +343,21 @@ fn offline_pe_metadata_signatures_and_analysis() {
     assert_eq!(md.user_string(0x0600_0001).unwrap_err(), Error::Invalid);
 
     let tr = md.type_ref(1).unwrap();
-    assert_eq!((tr.resolution_scope, tr.name, tr.namespace), (0x0000_0001, "Object", "System"));
+    assert_eq!(
+        (tr.resolution_scope, tr.name, tr.namespace),
+        (0x0000_0001, "Object", "System")
+    );
     let td = md.type_def(1).unwrap();
-    assert_eq!((td.name, td.namespace, td.extends, td.field_list, td.method_list), ("Program", "Demo", 0x0100_0001, 1, 1));
+    assert_eq!(
+        (
+            td.name,
+            td.namespace,
+            td.extends,
+            td.field_list,
+            td.method_list
+        ),
+        ("Program", "Demo", 0x0100_0001, 1, 1)
+    );
     assert_eq!(md.field_def(1).unwrap().name, "Count");
     assert_eq!(md.method_def(1).unwrap().name, "Main");
     assert_eq!(md.member_ref(1).unwrap().parent, 0x0100_0001);
@@ -356,39 +368,67 @@ fn offline_pe_metadata_signatures_and_analysis() {
     assert_eq!(md.method_def(4).unwrap_err(), Error::Range);
 
     // Token validation: valid + swapped MemberRef/StandAloneSig + bad MethodSpec.
-    assert!(md.validate_token(Token::new(TokenKind::Field, 0x0a00_0001).unwrap()).is_ok());
-    assert!(md.validate_token(Token::new(TokenKind::Handle, 0x0a00_0001).unwrap()).is_ok());
-    assert_eq!(
-        md.validate_token(Token::new(TokenKind::Method, 0x0a00_0001).unwrap()).unwrap_err(),
-        Error::Invalid
+    assert!(
+        md.validate_token(Token::new(TokenKind::Field, 0x0a00_0001).unwrap())
+            .is_ok()
     );
-    assert!(md.validate_token(Token::new(TokenKind::Method, 0x0a00_0002).unwrap()).is_ok());
-    assert!(md.validate_token(Token::new(TokenKind::Handle, 0x0a00_0002).unwrap()).is_ok());
-    assert_eq!(
-        md.validate_token(Token::new(TokenKind::Field, 0x0a00_0002).unwrap()).unwrap_err(),
-        Error::Invalid
-    );
-    assert!(md.validate_token(Token::new(TokenKind::LocalSignature, 0x1100_0001).unwrap()).is_ok());
-    assert_eq!(
-        md.validate_token(Token::new(TokenKind::Signature, 0x1100_0001).unwrap()).unwrap_err(),
-        Error::Invalid
-    );
-    assert!(md.validate_token(Token::new(TokenKind::Signature, 0x1100_0002).unwrap()).is_ok());
-    assert_eq!(
-        md.validate_token(Token::new(TokenKind::LocalSignature, 0x1100_0002).unwrap()).unwrap_err(),
-        Error::Invalid
-    );
-    assert!(md.validate_token(Token::new(TokenKind::Method, 0x2b00_0001).unwrap()).is_ok());
-    assert_eq!(
-        md.validate_token(Token::new(TokenKind::Method, 0x2b00_0002).unwrap()).unwrap_err(),
-        Error::Invalid
+    assert!(
+        md.validate_token(Token::new(TokenKind::Handle, 0x0a00_0001).unwrap())
+            .is_ok()
     );
     assert_eq!(
-        md.validate_token(Token::new(TokenKind::Method, 0x2b00_0003).unwrap()).unwrap_err(),
+        md.validate_token(Token::new(TokenKind::Method, 0x0a00_0001).unwrap())
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert!(
+        md.validate_token(Token::new(TokenKind::Method, 0x0a00_0002).unwrap())
+            .is_ok()
+    );
+    assert!(
+        md.validate_token(Token::new(TokenKind::Handle, 0x0a00_0002).unwrap())
+            .is_ok()
+    );
+    assert_eq!(
+        md.validate_token(Token::new(TokenKind::Field, 0x0a00_0002).unwrap())
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert!(
+        md.validate_token(Token::new(TokenKind::LocalSignature, 0x1100_0001).unwrap())
+            .is_ok()
+    );
+    assert_eq!(
+        md.validate_token(Token::new(TokenKind::Signature, 0x1100_0001).unwrap())
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert!(
+        md.validate_token(Token::new(TokenKind::Signature, 0x1100_0002).unwrap())
+            .is_ok()
+    );
+    assert_eq!(
+        md.validate_token(Token::new(TokenKind::LocalSignature, 0x1100_0002).unwrap())
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert!(
+        md.validate_token(Token::new(TokenKind::Method, 0x2b00_0001).unwrap())
+            .is_ok()
+    );
+    assert_eq!(
+        md.validate_token(Token::new(TokenKind::Method, 0x2b00_0002).unwrap())
+            .unwrap_err(),
         Error::Invalid
     );
     assert_eq!(
-        md.resolve_call_signature(Token::new(TokenKind::Method, 0x2b00_0001).unwrap()).unwrap(),
+        md.validate_token(Token::new(TokenKind::Method, 0x2b00_0003).unwrap())
+            .unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        md.resolve_call_signature(Token::new(TokenKind::Method, 0x2b00_0001).unwrap())
+            .unwrap(),
         Signature {
             parameters: 1,
             has_this: false,
@@ -397,25 +437,41 @@ fn offline_pe_metadata_signatures_and_analysis() {
         }
     );
     assert_eq!(
-        md.resolve_call_signature(Token::new(TokenKind::Method, 0x2b00_0002).unwrap()).unwrap_err(),
+        md.resolve_call_signature(Token::new(TokenKind::Method, 0x2b00_0002).unwrap())
+            .unwrap_err(),
         Error::Invalid
     );
     assert_eq!(
-        md.resolve_call_signature(Token::new(TokenKind::Method, 0x0a00_0001).unwrap()).unwrap_err(),
+        md.resolve_call_signature(Token::new(TokenKind::Method, 0x0a00_0001).unwrap())
+            .unwrap_err(),
         Error::Invalid
     );
 
-    assert_eq!(md.token_name(Token::new(TokenKind::Method, 0x2b00_0001).unwrap()), Some("Id"));
-    assert_eq!(md.token_name(Token::new(TokenKind::Type, 0x0100_0001).unwrap()), Some("Object"));
-    assert_eq!(md.token_name(Token::new(TokenKind::Type, 0x0200_0001).unwrap()), Some("Program"));
-    assert_eq!(md.token_name(Token::new(TokenKind::Field, 0x0400_0001).unwrap()), Some("Count"));
+    assert_eq!(
+        md.token_name(Token::new(TokenKind::Method, 0x2b00_0001).unwrap()),
+        Some("Id")
+    );
+    assert_eq!(
+        md.token_name(Token::new(TokenKind::Type, 0x0100_0001).unwrap()),
+        Some("Object")
+    );
+    assert_eq!(
+        md.token_name(Token::new(TokenKind::Type, 0x0200_0001).unwrap()),
+        Some("Program")
+    );
+    assert_eq!(
+        md.token_name(Token::new(TokenKind::Field, 0x0400_0001).unwrap()),
+        Some("Count")
+    );
 
     #[cfg(feature = "format")]
     {
         let body = img.method_def_body(1).unwrap().unwrap();
-        let (call_ins, _) = varcha_cil::decode(DEFAULT, &body.code()[3..], 3, Default::default(), true).unwrap();
+        let (call_ins, _) =
+            varcha_cil::decode(DEFAULT, &body.code()[3..], 3, Default::default(), true).unwrap();
         let mut out = String::new();
-        let mut printer = varcha_core::printing::Printer::plain(&mut out, varcha_core::Syntax::Default);
+        let mut printer =
+            varcha_core::printing::Printer::plain(&mut out, varcha_core::Syntax::Default);
         varcha_cil::render_with_tokens(&call_ins, &mut printer, |t| md.token_name(t)).unwrap();
         assert_eq!(out, "call Id");
     }
@@ -424,16 +480,25 @@ fn offline_pe_metadata_signatures_and_analysis() {
     {
         let body = img.method_def_body(1).unwrap().unwrap();
         let mut scratch = vec![0; body.stack_scratch().unwrap()];
-        let map = img.analyze_method(DEFAULT, 1, &mut scratch).unwrap().unwrap();
+        let map = img
+            .analyze_method(DEFAULT, 1, &mut scratch)
+            .unwrap()
+            .unwrap();
         assert_eq!(map.maximum, 1);
     }
 
     // Reject uncompressed `#-` stream without `#~`.
     let uncompressed = build_metadata(&[0], &[0], &[], &[0], &[0; 24], b"#-\0");
-    assert_eq!(Metadata::parse(&uncompressed).unwrap_err(), Error::Unsupported);
+    assert_eq!(
+        Metadata::parse(&uncompressed).unwrap_err(),
+        Error::Unsupported
+    );
     // Reject truncated/invalid metadata.
     assert!(Metadata::parse(&f.meta[..8]).is_err());
-    assert_eq!(Metadata::parse(b"NOPE012345678901").unwrap_err(), Error::Invalid);
+    assert_eq!(
+        Metadata::parse(b"NOPE012345678901").unwrap_err(),
+        Error::Invalid
+    );
     // Reject nonzero FieldPtr (0x03).
     let mut ptr_t = vec![0u8; 4];
     ptr_t.extend_from_slice(&[2, 0, 0, 1]);
@@ -456,14 +521,27 @@ fn offline_pe_metadata_signatures_and_analysis() {
     assert_eq!(Metadata::parse(&dup_meta).unwrap_err(), Error::Invalid);
     // Reject malformed `#US` payload whose length is even (missing terminal byte parity).
     let bad_us = [0x00u8, 0x02, b'a', 0x00];
-    let bad_us_meta = build_metadata(&[0], &bad_us, &[], &[0], &{
-        let mut s = vec![0u8; 4];
-        s.extend_from_slice(&[2, 0, 0, 1]);
-        s.extend_from_slice(&0u64.to_le_bytes());
-        s.extend_from_slice(&0u64.to_le_bytes());
-        s
-    }, b"#~\0");
-    assert_eq!(Metadata::parse(&bad_us_meta).unwrap().user_string(0x7000_0001).unwrap_err(), Error::Invalid);
+    let bad_us_meta = build_metadata(
+        &[0],
+        &bad_us,
+        &[],
+        &[0],
+        &{
+            let mut s = vec![0u8; 4];
+            s.extend_from_slice(&[2, 0, 0, 1]);
+            s.extend_from_slice(&0u64.to_le_bytes());
+            s.extend_from_slice(&0u64.to_le_bytes());
+            s
+        },
+        b"#~\0",
+    );
+    assert_eq!(
+        Metadata::parse(&bad_us_meta)
+            .unwrap()
+            .user_string(0x7000_0001)
+            .unwrap_err(),
+        Error::Invalid
+    );
 }
 
 #[test]
@@ -472,9 +550,9 @@ fn signature_validators_cover_edge_cases() {
     assert_eq!(LocalSignature::parse(&[0x07, 0x00]).unwrap().count, 0);
     assert_eq!(
         LocalSignature::parse(&[
-            0x07, 0x04,
-            0x45, 0x10, 0x08, // pinned int32&
-            0x20, 0x05, 0x45, 0x1f, 0x09, 0x10, 0x20, 0x05, 0x08, // modopt pinned modreq int32& modopt
+            0x07, 0x04, 0x45, 0x10, 0x08, // pinned int32&
+            0x20, 0x05, 0x45, 0x1f, 0x09, 0x10, 0x20, 0x05,
+            0x08, // modopt pinned modreq int32& modopt
             0x16, // typedbyref
             0x0e, // string
         ])
@@ -482,31 +560,70 @@ fn signature_validators_cover_edge_cases() {
         .count,
         4
     );
-    assert_eq!(Signature::parse_local_count(&[0x07, 0x01, 0x08]).unwrap(), 1);
+    assert_eq!(
+        Signature::parse_local_count(&[0x07, 0x01, 0x08]).unwrap(),
+        1
+    );
     // Duplicate PINNED, VOID, trailing byte, wrong calling convention.
-    assert_eq!(LocalSignature::parse(&[0x07, 0x01, 0x45, 0x45, 0x08]).unwrap_err(), Error::Invalid);
-    assert_eq!(LocalSignature::parse(&[0x07, 0x01, 0x01]).unwrap_err(), Error::Invalid);
-    assert_eq!(LocalSignature::parse(&[0x07, 0x01, 0x08, 0x00]).unwrap_err(), Error::Invalid);
-    assert_eq!(LocalSignature::parse(&[0x06, 0x08]).unwrap_err(), Error::Invalid);
+    assert_eq!(
+        LocalSignature::parse(&[0x07, 0x01, 0x45, 0x45, 0x08]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        LocalSignature::parse(&[0x07, 0x01, 0x01]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        LocalSignature::parse(&[0x07, 0x01, 0x08, 0x00]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        LocalSignature::parse(&[0x06, 0x08]).unwrap_err(),
+        Error::Invalid
+    );
 
     // Field signatures (including .NET ref field).
     assert!(validate_field_signature(&[0x06, 0x08]).is_ok());
     assert!(validate_field_signature(&[0x06, 0x20, 0x05, 0x10, 0x1f, 0x09, 0x08]).is_ok());
-    assert_eq!(validate_field_signature(&[0x06, 0x01]).unwrap_err(), Error::Invalid);
-    assert_eq!(validate_field_signature(&[0x06, 0x08, 0x00]).unwrap_err(), Error::Invalid);
-    assert_eq!(validate_field_signature(&[0x07, 0x00]).unwrap_err(), Error::Invalid);
+    assert_eq!(
+        validate_field_signature(&[0x06, 0x01]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        validate_field_signature(&[0x06, 0x08, 0x00]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        validate_field_signature(&[0x07, 0x00]).unwrap_err(),
+        Error::Invalid
+    );
 
     // TypeSpec.
     assert!(validate_type_spec(&[0x1d, 0x08]).is_ok());
     assert!(validate_type_spec(&[0x15, 0x12, 0x05, 0x01, 0x08]).is_ok());
     assert_eq!(validate_type_spec(&[0x01]).unwrap_err(), Error::Invalid);
-    assert_eq!(validate_type_spec(&[0x08, 0x08]).unwrap_err(), Error::Invalid);
+    assert_eq!(
+        validate_type_spec(&[0x08, 0x08]).unwrap_err(),
+        Error::Invalid
+    );
 
     // MethodSpec arity.
-    assert_eq!(parse_method_spec_arity(&[0x0a, 0x02, 0x08, 0x0e]).unwrap(), 2);
-    assert_eq!(parse_method_spec_arity(&[0x0a, 0x00]).unwrap_err(), Error::Invalid);
-    assert_eq!(parse_method_spec_arity(&[0x0a, 0x01, 0x08, 0x00]).unwrap_err(), Error::Invalid);
-    assert_eq!(parse_method_spec_arity(&[0x06, 0x01, 0x08]).unwrap_err(), Error::Invalid);
+    assert_eq!(
+        parse_method_spec_arity(&[0x0a, 0x02, 0x08, 0x0e]).unwrap(),
+        2
+    );
+    assert_eq!(
+        parse_method_spec_arity(&[0x0a, 0x00]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        parse_method_spec_arity(&[0x0a, 0x01, 0x08, 0x00]).unwrap_err(),
+        Error::Invalid
+    );
+    assert_eq!(
+        parse_method_spec_arity(&[0x06, 0x01, 0x08]).unwrap_err(),
+        Error::Invalid
+    );
 }
 
 #[test]
@@ -518,7 +635,10 @@ fn dotnet10_shared_runtime_assemblies() {
                 .to_path_buf()
         });
     if !dir.is_dir() {
-        eprintln!("skipping dotnet10_shared_runtime_assemblies: {} absent", dir.display());
+        eprintln!(
+            "skipping dotnet10_shared_runtime_assemblies: {} absent",
+            dir.display()
+        );
         return;
     }
     let assemblies = [
@@ -552,7 +672,9 @@ fn dotnet10_shared_runtime_assemblies() {
                 continue;
             };
             total_bodies += 1;
-            if let varcha_cil::method::Header::Fat { local_signature, .. } = body.header()
+            if let varcha_cil::method::Header::Fat {
+                local_signature, ..
+            } = body.header()
                 && local_signature != 0
             {
                 let _ = md.resolve_local_count(local_signature).unwrap();

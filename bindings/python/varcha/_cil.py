@@ -10,6 +10,7 @@ from . import _abi as abi
 from . import _vmabi as vm
 from ._engine import (Buffer, Cursor, Decoder, Flow, Instruction, Operand, Profile, Status, Target,
                       VarchaError, _freeze, _signed, _uint)
+from ._layout import Assembler, Label
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,17 +468,19 @@ class CilMethod:
         return CilMethod.parse(data, self.profile)
 
     def analyze_stack(self, owner: CilSignature,
-                      signatures: Mapping[int, CilSignature] | None = None) -> CilStack:
+                      signatures: Mapping[int, CilSignature] | None = None, *,
+                      locals: int | None = None) -> CilStack:
         """Check reachable stack heights using call-site signatures keyed by token."""
+        local_count = -1 if locals is None else _uint(locals, 16)
         buffers = abi.Buffers()
         source = vm.span(self.data, buffers)
         pairs = sorted((_uint(k, 32), sig) for k, sig in
                        (signatures.items() if signatures is not None else ()))
         table = (vm.CilResolution * len(pairs))(
             *(vm.CilResolution(k, sig._raw()) for k, sig in pairs))
-        args = (self.profile._raw(), source, owner._raw(), table, len(table))
+        args = (self.profile._raw(), source, owner._raw(), local_count, table, len(table))
         summary = vm.CilStack()
-        fn = abi.lib().va_cil_analyze_stack
+        fn = abi.lib().va_cil_analyze_stack_locals
         rc = fn(*args, None, 0, summary)
         if rc != Status.CAPACITY:
             vm.check(rc)
@@ -502,3 +505,137 @@ class CilMethod:
                               vm.span(self.data, buffers), vm.span(_freeze(code), buffers),
                               table, len(table), int(bool(remap_branches)))
         return CilMethod.parse(data, self.profile)
+
+
+def cil_parse_local_signature(blob: Buffer) -> int:
+    """Return the declared local variable count from an ECMA-335 LOCAL_SIG blob."""
+    buffers = abi.Buffers()
+    count = abi.U16()
+    vm.check(abi.lib().va_cil_parse_local_signature(vm.span(_freeze(blob), buffers), count))
+    return int(count.value)
+
+
+@dataclass(frozen=True, slots=True)
+class CilMethodInfo:
+    """One MethodDef row extracted from a PE32/PE32+ ECMA-335 image."""
+    token: int
+    rva: int
+    impl_flags: int
+    method_flags: int
+    name: str
+    signature: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class CilPeImage:
+    """Read-only ECMA-335 PE32/PE32+ image wrapper."""
+    data: bytes
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "data", _freeze(self.data))
+        self.methods()
+
+    @classmethod
+    def parse(cls, data: Buffer) -> CilPeImage:
+        """Validate and snapshot a PE32/PE32+ ECMA-335 image."""
+        return cls(_freeze(data))
+
+    def methods(self) -> tuple[CilMethodInfo, ...]:
+        buffers = abi.Buffers()
+        raw = _entries(abi.lib().va_cil_pe_methods, abi.CilMethodDef, vm.span(self.data, buffers))
+        return tuple(
+            CilMethodInfo(
+                r.token,
+                r.rva,
+                r.impl_flags,
+                r.method_flags,
+                C.string_at(r.name.data, r.name.len).decode("utf-8"),
+                C.string_at(r.signature.data, r.signature.len),
+            )
+            for r in raw
+        )
+
+    def method_body(self, token_or_rid: int) -> bytes:
+        buffers = abi.Buffers()
+        out = abi.Span()
+        vm.check(abi.lib().va_cil_pe_method_body(vm.span(self.data, buffers), _uint(token_or_rid, 32), out))
+        return C.string_at(out.data, out.len)
+
+    def method(self, token_or_rid: int, profile: Profile | None = None) -> CilMethod:
+        return CilMethod.parse(self.method_body(token_or_rid), profile)
+
+    def token_name(self, token: CilToken) -> str:
+        buffers = abi.Buffers()
+        out = abi.Name()
+        raw_tok = vm.CilToken(_uint(token.value, 32), int(CilTokenKind(token.kind)))
+        vm.check(abi.lib().va_cil_pe_token_name(vm.span(self.data, buffers), raw_tok, out))
+        return C.string_at(out.data, out.len).decode("utf-8")
+
+    def analyze_method(self, token_or_rid: int, profile: Profile | None = None) -> CilStack:
+        p = _dialect(profile)
+        buffers = abi.Buffers()
+        summary = vm.CilStack()
+        fn = abi.lib().va_cil_pe_analyze_method
+        args = (p._raw(), vm.span(self.data, buffers), _uint(token_or_rid, 32))
+        rc = fn(*args, None, 0, summary)
+        if rc != Status.CAPACITY:
+            vm.check(rc)
+            return CilStack(summary.maximum, ())
+        entries = (vm.CilEntry * summary.reachable)()
+        vm.check(fn(*args, entries, len(entries), summary))
+        return CilStack(summary.maximum, tuple((e.offset, e.height) for e in entries))
+
+
+class CilAssembler(Assembler):
+    """Build CIL blocks with label-bound branches and typed instruction helpers."""
+
+    def __init__(self, profile: Profile | None = None) -> None:
+        super().__init__()
+        self.profile = _dialect(profile)
+        cil_simple(0x00, self.profile)
+
+    def _append_call(self, fn, *args, **kwargs) -> None:
+        try:
+            item = fn(*args, profile=self.profile, **kwargs)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.emit(item)
+
+    def simple(self, code: int) -> None:
+        self._append_call(cil_simple, code)
+
+    def constant(self, kind: CilConstant, value: int) -> None:
+        self._append_call(cil_constant, kind, value)
+
+    def variable(self, kind: CilVariable, slot: int) -> None:
+        self._append_call(cil_variable, kind, slot)
+
+    def token(self, kind: CilReference, value: int) -> None:
+        self._append_call(cil_token, kind, value)
+
+    def raw_prefix(self, prefix: CilPrefix) -> None:
+        self._append_call(cil_raw_prefix, prefix)
+
+    def select(self, mnemonic: str, *args: Operand, ip: int = 0) -> None:
+        try:
+            item = cil_select(self.profile, mnemonic, *args, ip=ip)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.emit(item)
+
+    def prefixed(self, instruction: Instruction, prefixes: Iterable[CilPrefix]) -> None:
+        self._check_profile(instruction)
+        try:
+            item = instruction.with_cil_prefixes(prefixes)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.emit(item)
+
+    def branch(self, kind: CilBranch, label: Label, *, long: bool = False) -> None:
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        try:
+            item = cil_branch(kind, 0, self.profile, long=long)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.reference(item, 0, label)

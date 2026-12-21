@@ -340,18 +340,16 @@ static const char *parity_row(char *line) {
              (len == 4 && !memcmp(input, "\x25\xed\x00\x5e", 4)));
         if (unavailable) {
             if (rc != VA_PROFILE) return "inactive exact";
-        } else if (target == VA_CIL) {
-            if (rc != VA_UNSUPPORTED) return "cil exact";
         } else if (rc != VA_OK || !parity_same_profile(&d->profile, &p) ||
                    d->bytes || d->len || !d->available ||
-                   d->origin.ip != (target == VA_ARM ? PARITY_IP : 0) ||
+                   d->origin.ip != ((target == VA_ARM || target == VA_CIL) ? PARITY_IP : 0) ||
                    d->code != i->code || d->modifiers != i->modifiers || d->flow != i->flow ||
                    strcmp(d->mnemonic, i->mnemonic) || !parity_operands(d, fields[9]) ||
                    !parity_effects(&d->effects, fields[10]) ||
                    (!redundant_zero && !parity_buffer(&copy, 0, canonical, encoded))) return "detached exact";
-        if (!unavailable && target == VA_ARM && !redundant_zero &&
+        if (!unavailable && (target == VA_ARM || target == VA_CIL) && !redundant_zero &&
             (!parity_buffer(&copy, 1, (const uint8_t *)fields[11], strlen(fields[11])) ||
-             !parity_tokens(&copy, fields[11]))) return "detached A64 rendering";
+             !parity_tokens(&copy, fields[11]))) return "detached rendering";
     }
     if (unavailable || replay_only) {
         size_t n = 0;

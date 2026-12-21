@@ -161,6 +161,7 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
             Target::X86 => Snapshot::MAX_LEN,
             Target::Arm if entry.len == 4 || (profile.mode == 16 && entry.len == 2) => 4,
             Target::Arm => return Err(Error::Invalid),
+            Target::Cil if entry.len <= Snapshot::MAX_LEN => Snapshot::MAX_LEN,
             _ => return Err(Error::Unsupported),
         };
         if entry.len > limit
@@ -262,7 +263,7 @@ pub fn visit_compact<'a, D: CompactReader>(
 
 // Forward the shared read-only interface without exposing each target's
 // private fields. These adapters contain no encoding or recognition rules.
-#[cfg(any(feature = "x86", feature = "arm", feature = "wip-evm"))]
+#[cfg(any(feature = "x86", feature = "arm", feature = "cil", feature = "wip-evm"))]
 macro_rules! compact_view {
     ($target:ident) => {
         impl<'a> CompactView<'a> for $target::CompactInstruction<'a> {
@@ -354,7 +355,31 @@ impl CompactReader for arm::CompactDecoder {
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(feature = "cil")]
+compact_view!(cil);
+#[cfg(feature = "cil")]
+impl CompactReader for cil::CompactDecoder {
+    type View<'a> = cil::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
 pub(super) fn seek<D: CompactReader>(
     d: &D,
     input: &[u8],
@@ -374,7 +399,7 @@ pub(super) fn seek<D: CompactReader>(
     Ok(())
 }
 
-#[cfg(any(feature = "x86", feature = "arm", feature = "wip-evm"))]
+#[cfg(any(feature = "x86", feature = "arm", feature = "cil", feature = "wip-evm"))]
 #[inline]
 pub(super) fn summaries<D: CompactReader>(
     d: &D,

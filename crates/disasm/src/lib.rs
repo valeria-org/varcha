@@ -130,10 +130,18 @@ extern crate alloc;
 extern crate std;
 #[cfg(all(feature = "arm", feature = "asm"))]
 mod arm_asm;
-#[cfg(all(feature = "asm", any(feature = "arm", feature = "x86")))]
+#[cfg(all(
+    feature = "asm",
+    any(feature = "arm", feature = "x86", feature = "cil")
+))]
 mod block_asm;
-#[cfg(all(feature = "asm", any(feature = "arm", feature = "x86")))]
+#[cfg(all(
+    feature = "asm",
+    any(feature = "arm", feature = "x86", feature = "cil")
+))]
 pub use block_asm::Builder as BlockAssembler;
+#[cfg(all(feature = "cil", feature = "asm"))]
+mod cil_asm;
 #[cfg(feature = "format")]
 mod listing;
 #[cfg(feature = "arm")]
@@ -144,7 +152,12 @@ pub mod arm {
     pub use ::arm::*;
 }
 #[cfg(feature = "cil")]
-pub use cil;
+pub mod cil {
+    //! ECMA-335 instructions, container metadata, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::cil_asm::*;
+    pub use ::cil::*;
+}
 #[cfg(feature = "wip-cpython")]
 pub use cpython;
 #[cfg(feature = "wip-evm")]
@@ -171,6 +184,8 @@ mod records;
 pub use records::NativeRecord;
 #[cfg(feature = "arm")]
 pub use records::arm_effects;
+#[cfg(feature = "cil")]
+pub use records::cil_effects;
 #[cfg(feature = "x86")]
 pub use records::x86_effects;
 pub use records::{RecordReader, visit_records};
@@ -341,6 +356,13 @@ impl<'a> Decoded<'a> {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot::capture(self.profile, self.1, self.bytes)
     }
+    /// Detach the original bytes when they fit inside [`Snapshot`] (at most 15 bytes).
+    ///
+    /// Returns [`Error::Unsupported`] for variable-length instructions longer than 15
+    /// bytes, such as multi-arm CIL `switch` tables or oversized prefix groups.
+    pub fn try_snapshot(&self) -> Result<Snapshot> {
+        Snapshot::try_capture(self.profile, self.1, self.bytes)
+    }
     /// The instruction as a separate, editable value without a replay method.
     /// Encode an edited value with `encode`.
     pub const fn edit(self) -> Instruction<'a> {
@@ -386,6 +408,13 @@ impl Snapshot {
             profile,
             at,
         }
+    }
+
+    fn try_capture(profile: Profile, at: Checkpoint, bytes: &[u8]) -> Result<Self> {
+        if bytes.len() > Self::MAX_LEN {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self::capture(profile, at, bytes))
     }
 
     /// The profile the instruction was decoded with.
@@ -608,6 +637,12 @@ pub fn visit_summaries(
     {
         return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
     }
+    #[cfg(feature = "cil")]
+    if p.target == Target::Cil
+        && let Ok(d) = cil::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
     #[cfg(feature = "wip-evm")]
     if p.target == Target::Evm
         && let Ok(d) = evm::CompactDecoder::new(p)
@@ -652,6 +687,14 @@ pub fn checkpoint_at(
             #[cfg(feature = "arm")]
             (Target::Arm, cursor, last) => compact::seek(
                 &arm::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "cil")]
+            (Target::Cil, cursor, last) => compact::seek(
+                &cil::CompactDecoder::new(profile)?,
                 input,
                 cursor,
                 position,
@@ -764,8 +807,25 @@ impl<'a> Decoder<'a> {
         self.consume(|i, at| Decoded(*i, at))
     }
     /// Retain the next instruction without allocating or borrowing the input.
+    ///
+    /// Returns [`Error::Unsupported`] without advancing the cursor if the next
+    /// instruction exceeds 15 bytes.
     pub fn try_snapshot(&mut self) -> Result<Option<Snapshot>> {
-        self.consume(|i, at| Snapshot::capture(i.profile, at, i.bytes))
+        let bytes = self.remaining();
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let (saved, after) = decode_at(
+            self.next,
+            self.profile,
+            bytes,
+            self.cursor,
+            true,
+            |i, at| Snapshot::try_capture(i.profile, at, i.bytes),
+        )?;
+        let saved = saved?;
+        self.cursor = after;
+        Ok(Some(saved))
     }
     /// Decode the next instruction into `slot`. Returns `false`, leaving the
     /// slot unchanged, at the end of the input. Errors as for

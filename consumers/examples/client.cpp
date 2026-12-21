@@ -1297,6 +1297,34 @@ int main(int argc, char **argv) {
             item.cil_effects(fx,&callee,&owner,1) || fx.pop!=1 || fx.push!=1) return 70;
         item.edit().operands[0].value=0x06000002;
         if (item.cil_tokens(refs) || refs.size()!=1 || refs[0].value!=0x06000002) return 73;
+        {
+            std::uint16_t locals=0;
+            if (cil::parse_local_signature({0x07,0x02,0x08,0x45,0x08},locals) || locals!=2) return 421;
+            cil_method fat{p,{0x03,0x30,0x04,0x00,0x07,0x00,0x00,0x00,0x01,0x00,0x00,0x11,
+                              0x16,0x13,0x01,0x11,0x01,0x26,0x2a}};
+            if (fat.analyze_stack(owner,heights,{},1)!=VA_RANGE ||
+                fat.analyze_stack(owner,heights,{},2) || heights.entries.size()!=5) return 422;
+            instruction sw, detached;
+            bytes wire;
+            if (cil::switch_table(p,0,{9,9},sw) || sw.exact(detached) ||
+                detached.view().bytes || detached.view().len ||
+                detached.encode(0,wire) || wire.size()!=13) return 423;
+            cil::assembler asm_cil(p);
+            const std::uint32_t skip=0, done=1;
+            if (asm_cil.variable(VA_CIL_LDARG,0) ||
+                asm_cil.branch(VA_CIL_BRFALSE,skip) ||
+                asm_cil.constant(VA_CIL_I4,42) ||
+                asm_cil.branch(VA_CIL_BR,done) ||
+                asm_cil.bind(skip)) return 424;
+            for (int k=0;k<130;++k) if (asm_cil.simple(0x00)) return 424;
+            if (asm_cil.constant(VA_CIL_I4,7) || asm_cil.bind(done) || asm_cil.simple(0x2a)) return 424;
+            result built;
+            if (asm_cil.assemble(0,built) || built.output[0]!=0x02 || built.output[1]!=0x2c ||
+                built.output[5]!=0x38 || built.output.back()!=0x2a) return 425;
+            cil_pe bad{{0,1,2,3}};
+            std::vector<cil_method_info> infos;
+            if (bad.methods(infos)!=VA_INVALID) return 426;
+        }
     }
 
         if (arm_coprocessor_at(32,0,item) || named_profile(VA_ARM,"a32",p)) return 285;

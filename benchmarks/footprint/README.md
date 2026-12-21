@@ -563,3 +563,7 @@ Measured after promoting Arm A32/T32/Thumb-16 and CIL with A64 hot-path isolatio
 | x86 + Arm, everything | 1,337,056 | 793,488 | 2,130,544 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes. Freestanding links of [`tools/verify.py`](../../tools/verify.py) (which include x86, Arm and CIL) take 2,447,840 bytes for `aarch64-unknown-none` and 2,273,272 bytes for `x86_64-unknown-none`.
+
+## rustbox, after CIL completion (PE reader, compact/Inst, block assembler, ABI 8 additive), 21 December 2026
+
+Measured after merging `owner/cil-container` (`4018e1e`) and `owner/cil-records` (`bba5893`) and wiring the CIL facade and additive ABI 8 exports (rustc 1.100.1, `CARGO_INCREMENTAL=0`). Every measured record size (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104) is unchanged, with zero heap allocations. Both new CIL records (`cil::CompactInstruction` and `cil::Inst`) are static-asserted at 32 bytes. Every measured peak stack frame is unchanged except `relocate` on the three large streams (`4,304 -> 4,320` bytes, +16 bytes). Freestanding links of [`tools/verify.py`](../../tools/verify.py) (x86, Arm and CIL) take 2,449,168 bytes for `aarch64-unknown-none` (+1,328 bytes) and 2,273,680 bytes for `x86_64-unknown-none` (+408 bytes).

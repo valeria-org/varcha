@@ -219,10 +219,10 @@ fn catch_finally_and_filter_entries() {
 fn local_slot_bounds_and_header_consistency() {
     // Tiny header forbids all local accesses even when locals is None.
     for code in [
-        &[0x06, 0x26, 0x2a][..],       // ldloc.0
-        &[0x16, 0x0a, 0x2a][..],       // stloc.0
-        &[0x11, 0x00, 0x26, 0x2a][..], // ldloc.s 0
-        &[0x16, 0x13, 0x00, 0x2a][..], // stloc.s 0
+        &[0x06, 0x26, 0x2a][..],             // ldloc.0
+        &[0x16, 0x0a, 0x2a][..],             // stloc.0
+        &[0x11, 0x00, 0x26, 0x2a][..],       // ldloc.s 0
+        &[0x16, 0x13, 0x00, 0x2a][..],       // stloc.s 0
         &[0xfe, 0x0c, 0, 0, 0x26, 0x2a][..], // ldloc 0
     ] {
         let mut tiny = vec![((code.len() as u8) << 2) | 2];
@@ -328,7 +328,12 @@ fn mono_runtime_stack_analysis() {
     let body = MethodBody::parse(&fixed).unwrap();
     let mut scratch = vec![0; body.stack_scratch().unwrap()];
     let map = body
-        .analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
+        .analyze_stack(
+            MONO_RUNTIME,
+            Signature::default(),
+            |_| Ok(None),
+            &mut scratch,
+        )
         .unwrap();
     assert_eq!((map.maximum, map.reachable), (1, 4));
     assert_eq!(map.height(2), Some(1));
@@ -338,8 +343,13 @@ fn mono_runtime_stack_analysis() {
     let body = MethodBody::parse(&reachable_icall).unwrap();
     let mut scratch = vec![0; body.stack_scratch().unwrap()];
     assert_eq!(
-        body.analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
-            .unwrap_err(),
+        body.analyze_stack(
+            MONO_RUNTIME,
+            Signature::default(),
+            |_| Ok(None),
+            &mut scratch
+        )
+        .unwrap_err(),
         Error::Context
     );
 
@@ -348,7 +358,12 @@ fn mono_runtime_stack_analysis() {
     let body = MethodBody::parse(&dead_icall).unwrap();
     let mut scratch = vec![0; body.stack_scratch().unwrap()];
     let map = body
-        .analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
+        .analyze_stack(
+            MONO_RUNTIME,
+            Signature::default(),
+            |_| Ok(None),
+            &mut scratch,
+        )
         .unwrap();
     assert_eq!((map.maximum, map.reachable), (0, 2));
 }

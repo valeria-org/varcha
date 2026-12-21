@@ -22,8 +22,8 @@ pub struct Diagnostic<'a> {
 /// reproducible example of the failure, not a count of physical reads.
 /// Never advance a cursor by its length.
 ///
-/// This function uses the ordinary reader up to 15 times on x86 or four
-/// times on A64. Decoding and iteration never invoke it implicitly.
+/// This function uses the ordinary reader up to 15 times on x86, four
+/// times on A64, or 32 times on CIL. Decoding and iteration never invoke it implicitly.
 pub fn diagnose(
     profile: Profile,
     bytes: &[u8],
@@ -46,6 +46,7 @@ pub fn diagnose(
     let limit = bytes.len().min(match profile.target {
         Target::X86 => Snapshot::MAX_LEN,
         Target::Arm => 4,
+        Target::Cil => 32,
         _ => 0,
     });
     let len = match error {

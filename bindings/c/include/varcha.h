@@ -846,6 +846,25 @@ int32_t va_cil_read(va_profile profile,va_span input,va_cil_method *method,
    The result contains exactly one method, preserving the original stack limit. */
 int32_t va_cil_replace(va_profile profile,va_span input,va_span code,const va_offset *map,
  size_t count,uint32_t branches,uint8_t *out,size_t cap,size_t *needed);
+int32_t va_cil_parse_local_signature(va_span blob,uint16_t *local_count);
+typedef struct {
+ uint32_t token,rva;
+ uint16_t impl_flags,method_flags;
+ va_name name;
+ va_span signature;
+} va_cil_method_def;
+/* Inspect ECMA-335 PE32/PE32+ CLI images without copying or allocating.
+   Borrowed name and signature slices refer directly into pe. token_or_rid
+   accepts either a 1-based MethodDef row ID or a 0x06xxxxxx token. */
+int32_t va_cil_pe_methods(va_span pe,va_cil_method_def *out,size_t cap,size_t *count);
+int32_t va_cil_pe_method_body(va_span pe,uint32_t token_or_rid,va_span *body_out);
+int32_t va_cil_pe_token_name(va_span pe,va_cil_token token,va_name *name_out);
+int32_t va_cil_pe_analyze_method(va_profile profile,va_span pe,uint32_t token_or_rid,
+ va_cil_entry *entries,size_t cap,va_cil_stack *stack);
+/* Supply local_count in 0..=65535 to check local slot bounds, or -1 if unknown. */
+int32_t va_cil_analyze_stack_locals(va_profile profile,va_span input,const va_cil_signature *owner,
+ int32_t local_count,const va_cil_resolution *resolutions,size_t count,
+ va_cil_entry *entries,size_t cap,va_cil_stack *stack);
 
 typedef struct {
  va_effects effects;

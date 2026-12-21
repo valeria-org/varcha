@@ -64,7 +64,7 @@ fn validate_without_consuming_a_byte() {
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
 fn retain<D: CompactReader>(reader: &D, original: &[u8], base: u64) {
     fn is_copy<T: Copy>() {}
     is_copy::<Snapshot>();
@@ -248,4 +248,49 @@ fn custom_scan_must_supply_a_bounded_native_span_at_the_cursor() {
         },
     );
     bad(Profile::new(Target::Arm, 64), &data, one);
+}
+
+#[test]
+#[cfg(feature = "cil")]
+fn retained_cil_supports_bounded_items_and_rejects_oversized_without_advancing() {
+    let d = cil::CompactDecoder::new(cil::DEFAULT).unwrap();
+    // nop; constrained. 0x02000001 callvirt 0x06000002 (11 bytes); br.s +0; ret
+    let bounded = [
+        0x00, 0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0x6f, 0x02, 0x00, 0x00, 0x06, 0x2b, 0x00, 0x2a,
+    ];
+    retain(&d, &bounded, 0x1000);
+
+    // 3-arm switch = 17 bytes (> Snapshot::MAX_LEN = 15) followed by ret.
+    let mut big_switch = vec![0x45, 3, 0, 0, 0];
+    big_switch.extend_from_slice(&[0; 12]);
+    big_switch.push(0x2a);
+    let mut a = CompactStream::new(&d, &big_switch);
+    let mut b = Decoder::new(d.profile(), &big_switch).unwrap();
+    assert_eq!(a.try_snapshot(), Err(Error::Unsupported));
+    assert_eq!(b.try_snapshot(), Err(Error::Unsupported));
+    assert_eq!((a.position(), b.position()), (0, 0));
+    let mut dec = Decoder::new(d.profile(), &big_switch).unwrap();
+    assert_eq!(
+        dec.try_decode().unwrap().unwrap().try_snapshot(),
+        Err(Error::Unsupported)
+    );
+
+    // 18-byte grouped prefix + callvirt: unaligned.1 volatile. tail. constrained. callvirt
+    let big_prefixed = [
+        0xfe, 0x12, 0x01, 0xfe, 0x13, 0xfe, 0x14, 0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0x6f, 0x02,
+        0x00, 0x00, 0x06,
+    ];
+    assert_eq!(big_prefixed.len(), 18);
+    // Use a valid 17-byte grouped prefix: unaligned.1 (3) + volatile. (2) + no.4 (3) + ldfld (5) = 13 bytes (fits);
+    // to exceed 15 bytes: constrained. (6) + tail. (2) + readonly. (2) + callvirt (5) = 15 bytes (fits);
+    // constrained. (6) + tail. (2) + readonly. (2) + no.4 (3) + callvirt (5) = 18 bytes (> 15)!
+    let valid_18 = [
+        0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x1e, 0xfe, 0x19, 0x04, 0x6f, 0x02,
+        0x00, 0x00, 0x06,
+    ];
+    let mut ca = CompactStream::new(&d, &valid_18);
+    let mut cb = Decoder::new(d.profile(), &valid_18).unwrap();
+    assert_eq!(ca.try_snapshot(), Err(Error::Unsupported));
+    assert_eq!(cb.try_snapshot(), Err(Error::Unsupported));
+    assert_eq!((ca.position(), cb.position()), (0, 0));
 }

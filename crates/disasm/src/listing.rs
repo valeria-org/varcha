@@ -63,6 +63,16 @@ impl fmt::Display for ArmInstText<'_> {
     }
 }
 
+/// A display adapter for an owned [`cil::Inst`] without expanding it.
+#[cfg(feature = "cil")]
+pub struct CilInstText<'a>(pub &'a cil::Inst);
+#[cfg(feature = "cil")]
+impl fmt::Display for CilInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        cil::format_inst(self.0, out)
+    }
+}
+
 /// A display adapter for a [`NativeRecord`] without expanding it.
 #[cfg(any(feature = "x86", feature = "arm"))]
 pub struct NativeRecordText<'a>(pub &'a NativeRecord, pub Profile, pub &'a [u8], pub Syntax);

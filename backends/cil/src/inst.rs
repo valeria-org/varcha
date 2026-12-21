@@ -9,9 +9,9 @@ use crate::{
     DEFAULT, RAW_PREFIXES, check, construct, dialect, encode_scalar, flow_of, header, lookup,
     metadata, prefix, profile_from_tag, profile_tag, width,
 };
-use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result};
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
+use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result};
 
 const OP_NONE: u8 = 0;
 const OP_SIGNED: u8 = 1;

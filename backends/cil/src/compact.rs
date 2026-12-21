@@ -3,12 +3,11 @@
 //! [`CompactDecoder`] validates prefix groups, opcodes, operand bounds, and
 //! `switch` table lengths via the same core header reader as [`crate::decode`]
 //! without constructing a full [`Instruction`] record.
-use crate::{
-    check, construct, decode_raw, flow_of, lookup, operand_of, profile_from_tag, profile_tag,
-    width,
-};
 #[cfg(feature = "info")]
 use crate::read_mask;
+use crate::{
+    check, construct, decode_raw, flow_of, lookup, operand_of, profile_from_tag, profile_tag, width,
+};
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Summary};
 
 /// A reusable compact reader for one validated CIL [`Profile`].
@@ -247,6 +246,14 @@ impl<'a> CompactInstruction<'a> {
         let mut v = [0u8; 8];
         v[..w].copy_from_slice(&self.bytes[op_start..op_start + w]);
         let value = u64::from_le_bytes(v);
-        crate::inst::pack_decoded(p, self.ip, &self.bytes[..off], self.bytes.len(), c, w, value)
+        crate::inst::pack_decoded(
+            p,
+            self.ip,
+            &self.bytes[..off],
+            self.bytes.len(),
+            c,
+            w,
+            value,
+        )
     }
 }

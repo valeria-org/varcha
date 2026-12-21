@@ -1148,6 +1148,7 @@ pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instructio
         let i = (*view).import()?;
         let checked = match i.profile.target {
             e::Target::Arm => e::arm::exact(&i)?,
+            e::Target::Cil => e::cil::exact(&i)?,
             e::Target::X86 => {
                 let args = i.operands();
                 // A C array with a hole must not silently lose later arguments.
@@ -1225,6 +1226,7 @@ pub unsafe extern "C" fn va_check_item(profile: Profile, item: *const Item) -> i
         match profile.target {
             e::Target::X86 => e::x86::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Arm => e::arm::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Cil => e::cil::Assembler::with_storage(profile, &mut slot)?.push(s),
             _ => return Err(e::Error::Unsupported),
         }
         .map_err(|err| err.reason)?;

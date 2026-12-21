@@ -270,7 +270,10 @@ public:
     status exact(instruction &out) const noexcept {
         instruction staged;
         auto rc = va_exact(&value_, &staged.edit());
-        if (rc == VA_OK) out = std::move(staged);
+        if (rc == VA_OK) {
+            if (value_.profile.target == VA_CIL) staged.owner_ = owner_;
+            out = std::move(staged);
+        }
         return rc;
     }
     // Rebuild edited fields at ip and decode one complete instruction into
@@ -3022,6 +3025,73 @@ struct cil {
             return va_cil_switch(p,ip,targets.data(),targets.size(),storage,cap,n,result);
         });
     }
+    static status parse_local_signature(const bytes &blob, std::uint16_t &local_count) noexcept {
+        return va_cil_parse_local_signature({blob.data(),blob.size()}, &local_count);
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            instruction test;
+            valid_ = cil::simple(p, 0x00, test);
+        }
+        status simple(std::uint32_t code) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::simple(profile_, code, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status constant(va_cil_constant_kind kind, std::uint64_t bits) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::constant(profile_, kind, bits, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status variable(va_cil_variable_kind kind, std::uint32_t slot) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::variable(profile_, kind, slot, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status token(va_cil_reference_kind kind, std::uint32_t value) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::token(profile_, kind, value, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status raw_prefix(va_cil_prefix prefix) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::raw_prefix(profile_, prefix, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {}, std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::select(profile_, name, args, i, ip);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status branch(va_cil_branch_kind kind, std::uint32_t label,
+                      va_cil_branch_width width = VA_CIL_SHORT) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cil::branch(profile_, kind, width, 0, i);
+            return rc == VA_OK ? reference(std::move(i), 0, label) : rc;
+        }
+        status branch(std::string_view mnemonic, std::uint32_t label) {
+            if (valid_ != VA_OK) return valid_;
+            operand placeholder{};
+            placeholder.kind = VA_TARGET;
+            instruction i;
+            auto rc = cil::select(profile_, mnemonic, {placeholder}, i, 0);
+            return rc == VA_OK ? reference(std::move(i), 0, label) : rc;
+        }
+    };
 };
 
 struct cil_metadata {
@@ -3067,15 +3137,17 @@ struct cil_method {
     }
 
     status analyze_stack(const va_cil_signature &owner, cil_stack &out,
-                         const std::map<std::uint32_t,va_cil_signature> &signatures={}) const {
+                         const std::map<std::uint32_t,va_cil_signature> &signatures={},
+                         std::int32_t local_count=-1) const {
         std::vector<va_cil_resolution> table;
         table.reserve(signatures.size());
         for (const auto &pair:signatures) table.push_back({pair.first,pair.second});
         va_cil_stack stack{};
         cil_stack staged;
         auto run=[&]() {
-            return va_cil_analyze_stack(dialect,detail::span(data),&owner,table.data(),table.size(),
-                                        staged.entries.data(),staged.entries.size(),&stack);
+            return va_cil_analyze_stack_locals(dialect,detail::span(data),&owner,local_count,
+                                               table.data(),table.size(),
+                                               staged.entries.data(),staged.entries.size(),&stack);
         };
         auto rc=run();
         if (rc==VA_CAPACITY) {
@@ -3113,6 +3185,79 @@ struct cil_method {
                                   map.data(),map.size(),branches,dst,n,len);
         });
         if (rc == VA_OK) out.dialect = dialect;
+        return rc;
+    }
+};
+
+struct cil_method_info {
+    std::uint32_t token{};
+    std::uint32_t rva{};
+    std::uint16_t impl_flags{};
+    std::uint16_t method_flags{};
+    std::string name;
+    bytes signature;
+};
+
+struct cil_pe {
+    bytes data;
+
+    status methods(std::vector<cil_method_info> &out) const {
+        std::size_t n{};
+        auto rc=va_cil_pe_methods(detail::span(data),nullptr,0,&n);
+        if (rc!=VA_CAPACITY && rc!=VA_OK) return rc;
+        std::vector<va_cil_method_def> raw(n);
+        if (n) rc=va_cil_pe_methods(detail::span(data),raw.data(),n,&n);
+        if (rc!=VA_OK) return rc;
+        std::vector<cil_method_info> staged;
+        staged.reserve(n);
+        for (std::size_t k=0;k<n;++k) {
+            const auto &r=raw[k];
+            staged.push_back({
+                r.token, r.rva, r.impl_flags, r.method_flags,
+                std::string(reinterpret_cast<const char *>(r.name.data), r.name.len),
+                bytes(r.signature.data, r.signature.data+r.signature.len),
+            });
+        }
+        out=std::move(staged);
+        return VA_OK;
+    }
+    status method_body(std::uint32_t token_or_rid, bytes &out) const noexcept {
+        va_span body{};
+        auto rc=va_cil_pe_method_body(detail::span(data),token_or_rid,&body);
+        if (rc!=VA_OK) return rc;
+        out.assign(body.data,body.data+body.len);
+        return VA_OK;
+    }
+    status method(profile dialect, std::uint32_t token_or_rid, cil_method &out) const {
+        bytes body;
+        auto rc=method_body(token_or_rid,body);
+        if (rc!=VA_OK) return rc;
+        out={dialect,std::move(body)};
+        return VA_OK;
+    }
+    status token_name(va_cil_token token, std::string &out) const {
+        va_name name{};
+        auto rc=va_cil_pe_token_name(detail::span(data),token,&name);
+        if (rc!=VA_OK) return rc;
+        out.assign(reinterpret_cast<const char *>(name.data),name.len);
+        return VA_OK;
+    }
+    status analyze_method(profile dialect, std::uint32_t token_or_rid, cil_stack &out) const {
+        va_cil_stack stack{};
+        cil_stack staged;
+        auto run=[&]() {
+            return va_cil_pe_analyze_method(dialect,detail::span(data),token_or_rid,
+                                            staged.entries.data(),staged.entries.size(),&stack);
+        };
+        auto rc=run();
+        if (rc==VA_CAPACITY) {
+            staged.entries.resize(stack.reachable);
+            rc=run();
+        }
+        if (rc==VA_OK) {
+            staged.maximum=stack.maximum;
+            out=std::move(staged);
+        }
         return rc;
     }
 };

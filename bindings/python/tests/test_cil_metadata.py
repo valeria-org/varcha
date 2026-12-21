@@ -1,7 +1,82 @@
+import struct
 import unittest
 
-from varcha import (CilMethod, CilSignature, CilStack, CilToken, CilTokenKind, Instruction, Operand,
-                    Status, Target, VarchaError, decode)
+from varcha import (CilAssembler, CilBranch, CilConstant, CilMethod, CilPeImage, CilSignature,
+                    CilStack, CilToken, CilTokenKind, CilVariable, Instruction, Operand, Status,
+                    Target, VarchaError, cil_parse_local_signature, decode)
+
+
+def _minimal_pe32() -> bytes:
+    strings = b"\x00Test.dll\x00Program\x00Demo\x00Main\x00"
+    s_mod, s_prog, s_ns, s_main = 1, 10, 18, 23
+    sig_void = b"\x00\x00\x01"
+    sig_local = b"\x07\x01\x08"
+    blob = b"\x00" + bytes([len(sig_void)]) + sig_void + bytes([len(sig_local)]) + sig_local
+    b_void, b_local = 1, 1 + 1 + len(sig_void)
+
+    # Tables: Module (0x00), TypeDef (0x02), MethodDef (0x06), StandAloneSig (0x11).
+    valid = (1 << 0x00) | (1 << 0x02) | (1 << 0x06) | (1 << 0x11)
+    tables = struct.pack("<IBBBBQ Q", 0, 2, 0, 0, 1, valid, 0)
+    tables += struct.pack("<4I", 1, 1, 1, 1)
+    # Module: Generation(u16), Name(u16), Mvid(u16), EncId(u16), EncBaseId(u16)
+    tables += struct.pack("<5H", 0, s_mod, 1, 0, 0)
+    # TypeDef: Flags(u32), Name(u16), Namespace(u16), Extends(u16), FieldList(u16), MethodList(u16)
+    tables += struct.pack("<I5H", 0, s_prog, s_ns, 0, 1, 1)
+    # MethodDef: RVA(u32), ImplFlags(u16), Flags(u16), Name(u16), Signature(u16), ParamList(u16)
+    method_rva = 0x2050
+    tables += struct.pack("<I5H", method_rva, 0, 0, s_main, b_void, 1)
+    # StandAloneSig: Signature(u16)
+    tables += struct.pack("<H", b_local)
+    while len(tables) % 4:
+        tables += b"\x00"
+
+    us = b"\x00"
+    guid = b"\x00" * 16
+
+    def pad4(b: bytes) -> bytes:
+        return b + b"\x00" * ((4 - len(b) % 4) % 4)
+
+    streams = [(b"#~\x00\x00", pad4(tables)), (b"#Strings\x00\x00\x00\x00", pad4(strings)),
+               (b"#US\x00", pad4(us)), (b"#GUID\x00\x00\x00", pad4(guid)),
+               (b"#Blob\x00\x00\x00", pad4(blob))]
+    hdr = struct.pack("<IHHII", 0x424a_5342, 1, 1, 0, 12) + b"v4.0.30319\x00\x00" + struct.pack("<HH", 0, len(streams))
+    stream_hdr_len = sum(8 + len(name) for name, _ in streams)
+    cur = len(hdr) + stream_hdr_len
+    body = bytearray()
+    meta = bytearray(hdr)
+    for name, data in streams:
+        meta += struct.pack("<II", cur, len(data)) + name
+        body += data
+        cur += len(data)
+    meta += body
+
+    # Fat method body: 1 local (0x11000001), code = ldc.i4.0; stloc.0; ldloc.0; pop; ret (5 bytes)
+    il = bytes([0x16, 0x0a, 0x06, 0x26, 0x2a])
+    method = struct.pack("<HHII", 0x3003, 4, len(il), 0x1100_0001) + il
+    text_va, text_raw = 0x2000, 0x200
+    meta_rva = method_rva + ((len(method) + 3) & ~3)
+    text = bytearray((meta_rva - text_va) + len(meta))
+    struct.pack_into("<IHHIII", text, 0, 72, 2, 5, meta_rva, len(meta), 1)
+    struct.pack_into("<I", text, 20, 0x0600_0001)
+    text[method_rva - text_va:method_rva - text_va + len(method)] = method
+    text[meta_rva - text_va:meta_rva - text_va + len(meta)] = meta
+    raw_size = (len(text) + 0x1ff) & ~0x1ff
+    text.extend(b"\x00" * (raw_size - len(text)))
+
+    pe = bytearray(text_raw)
+    pe[0:2] = b"MZ"
+    struct.pack_into("<I", pe, 0x3c, 0x80)
+    pe[0x80:0x84] = b"PE\x00\x00"
+    struct.pack_into("<HH", pe, 0x84, 0x014c, 1)
+    struct.pack_into("<H", pe, 0x80 + 20, 0xe0)
+    opt = 0x80 + 24
+    struct.pack_into("<H", pe, opt, 0x010b)
+    struct.pack_into("<I", pe, opt + 92, 16)
+    struct.pack_into("<II", pe, opt + 96 + 14 * 8, text_va, 72)
+    sec = opt + 0xe0
+    pe[sec:sec + 5] = b".text"
+    struct.pack_into("<IIII", pe, sec + 8, len(text), text_va, raw_size, text_raw)
+    return bytes(pe) + bytes(text)
 
 
 class CilMetadataTests(unittest.TestCase):
@@ -65,3 +140,38 @@ class CilMetadataTests(unittest.TestCase):
             self.assertEqual(sample.cil_tokens(), (CilToken(operand.value, CilTokenKind.METHOD),))
             self.assertEqual(sample.cil_effects(CilSignature(1)).pop, 1)
         self.assertEqual(instruction.cil_tokens()[0].value, 0x06000001)
+
+    def test_local_signature_pe_and_assembler(self):
+        self.assertEqual(cil_parse_local_signature(bytes.fromhex("0702084508")), 2)
+        with self.assertRaises(VarchaError):
+            cil_parse_local_signature(bytes.fromhex("000001"))
+
+        pe = CilPeImage.parse(_minimal_pe32())
+        methods = pe.methods()
+        self.assertEqual(len(methods), 1)
+        self.assertEqual((methods[0].token, methods[0].name, methods[0].signature),
+                         (0x0600_0001, "Main", b"\x00\x00\x01"))
+        self.assertEqual(pe.token_name(CilToken(0x0600_0001, CilTokenKind.METHOD)), "Main")
+        self.assertEqual(pe.token_name(CilToken(0x0200_0001, CilTokenKind.TYPE)), "Program")
+        method = pe.method(0x0600_0001)
+        owner = CilSignature.parse(methods[0].signature)
+        self.assertEqual(pe.analyze_method(0x0600_0001), CilStack(1, ((0, 0), (1, 1), (2, 0), (3, 1), (4, 0))))
+        with self.assertRaises(VarchaError) as err:
+            method.analyze_stack(owner, locals=0)
+        self.assertEqual(err.exception.status, Status.RANGE)
+        self.assertEqual(method.analyze_stack(owner, locals=1).maximum, 1)
+        with self.assertRaises(VarchaError):
+            CilPeImage.parse(b"not-a-pe")
+
+        asm = CilAssembler()
+        skip = asm.label("skip")
+        asm.variable(CilVariable.LDARG, 0)
+        asm.branch(CilBranch.BRFALSE, skip)
+        for _ in range(130):
+            asm.simple(0x00)
+        asm.bind(skip)
+        asm.constant(CilConstant.I4, 7)
+        asm.simple(0x2a)
+        built = asm.assemble()
+        self.assertEqual(built.data[:2], bytes([0x02, 0x39]))
+        self.assertEqual(built.data[-2:], bytes([0x1d, 0x2a]))

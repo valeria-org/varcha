@@ -149,6 +149,190 @@ pub unsafe extern "C" fn va_cil_parse_signature(blob: Span, out: *mut Sig) -> i3
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_parse_local_signature(blob: Span, local_count: *mut u16) -> i32 {
+    if blob.invalid() || local_count.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let sig = cil::LocalSignature::parse(blob.read()?)?;
+        local_count.write(sig.count);
+        Ok(0)
+    })
+}
+
+#[repr(C)]
+pub struct MethodDef {
+    token: u32,
+    rva: u32,
+    impl_flags: u16,
+    method_flags: u16,
+    name: Name,
+    signature: Span,
+}
+
+fn method_rid(token_or_rid: u32) -> e::Result<u32> {
+    let table = token_or_rid >> 24;
+    if table == 0 {
+        Ok(token_or_rid)
+    } else if table == 0x06 {
+        Ok(token_or_rid & 0x00ff_ffff)
+    } else {
+        Err(e::Error::Invalid)
+    }
+}
+
+fn token_kind_from_u8(kind: u8) -> e::Result<cil::TokenKind> {
+    Ok(match kind {
+        1 => cil::TokenKind::Type,
+        2 => cil::TokenKind::Method,
+        3 => cil::TokenKind::Field,
+        4 => cil::TokenKind::String,
+        5 => cil::TokenKind::Signature,
+        6 => cil::TokenKind::Handle,
+        7 => cil::TokenKind::LocalSignature,
+        _ => return Err(e::Error::Operand),
+    })
+}
+
+unsafe fn write_stack_map(
+    code_len: usize,
+    map: &cil::method::StackMap<'_>,
+    entries: *mut Entry,
+    cap: usize,
+    stack: *mut Stack,
+) -> e::Result<i32> {
+    unsafe {
+        stack.write(Stack {
+            reachable: map.reachable,
+            maximum: map.maximum,
+        });
+        if cap < map.reachable {
+            return Ok(8);
+        }
+        let mut k = 0;
+        for offset in 0..code_len as u32 {
+            if let Some(height) = map.height(offset) {
+                if k >= map.reachable {
+                    return Err(e::Error::Context);
+                }
+                entries.add(k).write(Entry { offset, height });
+                k += 1;
+            }
+        }
+        if k != map.reachable {
+            return Err(e::Error::Context);
+        }
+        Ok(0)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_pe_methods(
+    pe: Span,
+    out: *mut MethodDef,
+    cap: usize,
+    count: *mut usize,
+) -> i32 {
+    if pe.invalid() || invalid(out, cap) || count.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        count.write(0);
+        let image = cil::container::PeImage::parse(pe.read()?)?;
+        let meta = image.metadata();
+        let n = meta.table_rows(0x06) as usize;
+        count.write(n);
+        if cap < n {
+            return Ok(8);
+        }
+        for k in 0..n {
+            let rid = (k + 1) as u32;
+            let row = meta.method_def(rid)?;
+            out.add(k).write(MethodDef {
+                token: 0x0600_0000 | rid,
+                rva: row.rva,
+                impl_flags: row.impl_flags,
+                method_flags: row.flags,
+                name: row.name.into(),
+                signature: Span {
+                    data: row.signature.as_ptr(),
+                    len: row.signature.len(),
+                },
+            });
+        }
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_pe_method_body(
+    pe: Span,
+    token_or_rid: u32,
+    body_out: *mut Span,
+) -> i32 {
+    if pe.invalid() || body_out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let image = cil::container::PeImage::parse(pe.read()?)?;
+        let rid = method_rid(token_or_rid)?;
+        let Some(body) = image.method_def_body(rid)? else {
+            return Err(e::Error::Unsupported);
+        };
+        let bytes = body.bytes();
+        body_out.write(Span {
+            data: bytes.as_ptr(),
+            len: bytes.len(),
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_pe_token_name(pe: Span, token: Token, name_out: *mut Name) -> i32 {
+    if pe.invalid() || name_out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let image = cil::container::PeImage::parse(pe.read()?)?;
+        let t = cil::Token::new(token_kind_from_u8(token.kind)?, token.value)?;
+        let Some(name) = image.metadata().token_name(t) else {
+            return Err(e::Error::Unsupported);
+        };
+        name_out.write(name.into());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_pe_analyze_method(
+    profile: Profile,
+    pe: Span,
+    token_or_rid: u32,
+    entries: *mut Entry,
+    cap: usize,
+    stack: *mut Stack,
+) -> i32 {
+    if pe.invalid() || invalid(entries, cap) || stack.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        stack.write(Stack::default());
+        let p = profile.try_into()?;
+        let image = cil::container::PeImage::parse(pe.read()?)?;
+        let rid = method_rid(token_or_rid)?;
+        let Some(body) = image.method_def_body(rid)? else {
+            return Err(e::Error::Unsupported);
+        };
+        let mut tmp = buffer(body.stack_scratch()?)?;
+        let Some(map) = image.analyze_method(p, rid, &mut tmp)? else {
+            return Err(e::Error::Unsupported);
+        };
+        write_stack_map(body.code().len(), &map, entries, cap, stack)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cil_tokens(
     view: *const Instruction,
     out: *mut Token,
@@ -365,8 +549,36 @@ pub unsafe extern "C" fn va_cil_analyze_stack(
     cap: usize,
     stack: *mut Stack,
 ) -> i32 {
+    unsafe {
+        va_cil_analyze_stack_locals(
+            profile,
+            source,
+            owner,
+            -1,
+            resolutions,
+            count,
+            entries,
+            cap,
+            stack,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_cil_analyze_stack_locals(
+    profile: Profile,
+    source: Span,
+    owner: *const Sig,
+    local_count: i32,
+    resolutions: *const Resolution,
+    count: usize,
+    entries: *mut Entry,
+    cap: usize,
+    stack: *mut Stack,
+) -> i32 {
     if source.invalid()
         || owner.is_null()
+        || !(-1..=65535).contains(&local_count)
         || invalid(resolutions, count)
         || invalid(entries, cap)
         || stack.is_null()
@@ -377,6 +589,7 @@ pub unsafe extern "C" fn va_cil_analyze_stack(
         stack.write(Stack::default());
         let p = profile.try_into()?;
         let owner = Signature::try_from(*owner)?;
+        let locals = u16::try_from(local_count).ok();
         let table = input(resolutions, count)?;
         if table.windows(2).any(|p| p[0].token >= p[1].token) {
             return Ok(15);
@@ -386,9 +599,10 @@ pub unsafe extern "C" fn va_cil_analyze_stack(
         }
         let body = cil::method::MethodBody::parse(source.read()?)?;
         let mut tmp = buffer(body.stack_scratch()?)?;
-        let map = body.analyze_stack(
+        let map = body.analyze_stack_with_locals(
             p,
             owner,
+            locals,
             |t| {
                 table
                     .binary_search_by_key(&t.value, |r| r.token)
@@ -398,27 +612,7 @@ pub unsafe extern "C" fn va_cil_analyze_stack(
             },
             &mut tmp,
         )?;
-        stack.write(Stack {
-            reachable: map.reachable,
-            maximum: map.maximum,
-        });
-        if cap < map.reachable {
-            return Ok(8);
-        }
-        let mut k = 0;
-        for offset in 0..body.code().len() as u32 {
-            if let Some(height) = map.height(offset) {
-                if k >= map.reachable {
-                    return Err(e::Error::Context);
-                }
-                entries.add(k).write(Entry { offset, height });
-                k += 1;
-            }
-        }
-        if k != map.reachable {
-            return Err(e::Error::Context);
-        }
-        Ok(0)
+        write_stack_map(body.code().len(), &map, entries, cap, stack)
     })
 }
 

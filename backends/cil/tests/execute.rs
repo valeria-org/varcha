@@ -303,7 +303,17 @@ class Program
     let mut pe = std::fs::read(&dll_path).unwrap();
     let profile = DEFAULT.with_options(STATIC_VIRTUAL);
 
-    let (arith_rid, dispatch_rid, caller_rid, target_b_rid, eh_rid, sv_rid, patched_us, mynum_tok, addten_tok) = {
+    let (
+        arith_rid,
+        dispatch_rid,
+        caller_rid,
+        target_b_rid,
+        eh_rid,
+        sv_rid,
+        patched_us,
+        mynum_tok,
+        addten_tok,
+    ) = {
         let img = PeImage::parse(&pe).unwrap();
         let md = img.metadata();
         let arith_rid = find_method_rid(&img, "Arith");
@@ -390,10 +400,21 @@ class Program
             old: old.len() as u32,
             new: new_code.len() as u32,
         });
-        let mut scratch = vec![0; body.replacement_scratch(new_code.len(), BranchHandling::Remap).unwrap()];
+        let mut scratch = vec![
+            0;
+            body.replacement_scratch(new_code.len(), BranchHandling::Remap)
+                .unwrap()
+        ];
         let mut out = vec![0; 4096];
         let n = body
-            .replace_checked(profile, &new_code, &offsets, BranchHandling::Remap, &mut scratch, &mut out)
+            .replace_checked(
+                profile,
+                &new_code,
+                &offsets,
+                BranchHandling::Remap,
+                &mut scratch,
+                &mut out,
+            )
             .unwrap();
         out.truncate(n);
         out
@@ -419,24 +440,47 @@ class Program
         let l2 = l1 + 3;
         let l3 = l2 + 3;
         let l4 = l3 + 3;
-        emit(asm::variable(profile, Variable::Ldarg, 0).unwrap(), &mut new_code);
+        emit(
+            asm::variable(profile, Variable::Ldarg, 0).unwrap(),
+            &mut new_code,
+        );
         let mut sw_buf = [0u8; 20];
         let sw = asm::switch(profile, sw_ip, &[l0, l1, l2, l3, l4], &mut sw_buf).unwrap();
         emit(sw, &mut new_code);
-        emit(asm::constant(profile, Constant::I4(99)).unwrap(), &mut new_code);
+        emit(
+            asm::constant(profile, Constant::I4(99)).unwrap(),
+            &mut new_code,
+        );
         emit(asm::simple(profile, Simple::Ret).unwrap(), &mut new_code);
         for val in [11, 22, 33, 44, 55] {
-            emit(asm::constant(profile, Constant::I4(val)).unwrap(), &mut new_code);
+            emit(
+                asm::constant(profile, Constant::I4(val)).unwrap(),
+                &mut new_code,
+            );
             emit(asm::simple(profile, Simple::Ret).unwrap(), &mut new_code);
         }
         let offsets = [
             Offset { old: 0, new: 0 },
-            Offset { old: body.code().len() as u32, new: new_code.len() as u32 },
+            Offset {
+                old: body.code().len() as u32,
+                new: new_code.len() as u32,
+            },
         ];
-        let mut scratch = vec![0; body.replacement_scratch(new_code.len(), BranchHandling::Placed).unwrap()];
+        let mut scratch = vec![
+            0;
+            body.replacement_scratch(new_code.len(), BranchHandling::Placed)
+                .unwrap()
+        ];
         let mut out = vec![0; 512];
         let n = body
-            .replace_checked(profile, &new_code, &offsets, BranchHandling::Placed, &mut scratch, &mut out)
+            .replace_checked(
+                profile,
+                &new_code,
+                &offsets,
+                BranchHandling::Placed,
+                &mut scratch,
+                &mut out,
+            )
             .unwrap();
         out.truncate(n);
         out
@@ -453,7 +497,9 @@ class Program
             let next = if t.kind == TokenKind::Method && md.token_name(t) == Some("TargetA") {
                 0x0600_0000 | target_b_rid
             } else if t.kind == TokenKind::String
-                && md.user_string(t.value).is_ok_and(|raw| raw == b"o\0r\0i\0g\0\0")
+                && md
+                    .user_string(t.value)
+                    .is_ok_and(|raw| raw == b"o\0r\0i\0g\0\0")
             {
                 patched_us
             } else {
@@ -465,7 +511,9 @@ class Program
         .unwrap();
         let mut scratch = vec![0; body.code().len().div_ceil(8)];
         let mut out = vec![0; body.bytes().len()];
-        let n = body.replace_tokens(profile, &values, &mut scratch, &mut out).unwrap();
+        let n = body
+            .replace_tokens(profile, &values, &mut scratch, &mut out)
+            .unwrap();
         assert_eq!(n, out.len());
         out
     };
@@ -477,7 +525,9 @@ class Program
         let img = PeImage::parse(&pe).unwrap();
         let orig = img.method_def_body(eh_rid).unwrap().unwrap();
         let local_sig = match orig.header() {
-            Header::Fat { local_signature, .. } => local_signature,
+            Header::Fat {
+                local_signature, ..
+            } => local_signature,
             Header::Tiny => panic!("expected fat header with int local in AssembledEh"),
         };
         let mut code = Vec::new();
@@ -493,27 +543,45 @@ class Program
         // finally { local = local + 3; endfinally }
         // DONE: ldloc.0; ret
         emit(&mut code, asm::constant(profile, Constant::I4(0)).unwrap());
-        emit(&mut code, asm::variable(profile, Variable::Stloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Stloc, 0).unwrap(),
+        );
         let try_outer_start = code.len() as u32;
         let try_inner_start = code.len() as u32;
-        emit(&mut code, asm::variable(profile, Variable::Ldarg, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Ldarg, 0).unwrap(),
+        );
         emit(&mut code, asm::constant(profile, Constant::I4(1)).unwrap());
         let bne_pos = code.len();
-        emit(&mut code, asm::branch(profile, Branch::BneUn, BranchWidth::Short, 0).unwrap());
+        emit(
+            &mut code,
+            asm::branch(profile, Branch::BneUn, BranchWidth::Short, 0).unwrap(),
+        );
         emit(&mut code, asm::simple(profile, Simple::Ldnull).unwrap());
         emit(&mut code, asm::simple(profile, Simple::Throw).unwrap());
         let after_throw = code.len();
         code[bne_pos + 1] = (after_throw - (bne_pos + 2)) as u8;
         emit(&mut code, asm::constant(profile, Constant::I4(20)).unwrap());
-        emit(&mut code, asm::variable(profile, Variable::Stloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Stloc, 0).unwrap(),
+        );
         let leave_try = code.len();
-        emit(&mut code, asm::branch(profile, Branch::Leave, BranchWidth::Short, 0).unwrap());
+        emit(
+            &mut code,
+            asm::branch(profile, Branch::Leave, BranchWidth::Short, 0).unwrap(),
+        );
         let try_inner_end = code.len() as u32;
 
         // Filter starts here: pops exception, pushes (arg0 == 1).
         let filter_start = code.len() as u32;
         emit(&mut code, asm::simple(profile, Simple::Pop).unwrap());
-        emit(&mut code, asm::variable(profile, Variable::Ldarg, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Ldarg, 0).unwrap(),
+        );
         emit(&mut code, asm::constant(profile, Constant::I4(1)).unwrap());
         emit(&mut code, asm::simple(profile, Simple::Ceq).unwrap());
         emit(&mut code, asm::simple(profile, Simple::Endfilter).unwrap());
@@ -522,25 +590,40 @@ class Program
         let handler_start = code.len() as u32;
         emit(&mut code, asm::simple(profile, Simple::Pop).unwrap());
         emit(&mut code, asm::constant(profile, Constant::I4(42)).unwrap());
-        emit(&mut code, asm::variable(profile, Variable::Stloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Stloc, 0).unwrap(),
+        );
         let leave_handler = code.len();
-        emit(&mut code, asm::branch(profile, Branch::Leave, BranchWidth::Short, 0).unwrap());
+        emit(
+            &mut code,
+            asm::branch(profile, Branch::Leave, BranchWidth::Short, 0).unwrap(),
+        );
         let handler_end = code.len() as u32;
         let try_outer_end = handler_end;
 
         // Finally starts here: local += 3; endfinally.
         let finally_start = code.len() as u32;
-        emit(&mut code, asm::variable(profile, Variable::Ldloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Ldloc, 0).unwrap(),
+        );
         emit(&mut code, asm::constant(profile, Constant::I4(3)).unwrap());
         emit(&mut code, asm::simple(profile, Simple::Add).unwrap());
-        emit(&mut code, asm::variable(profile, Variable::Stloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Stloc, 0).unwrap(),
+        );
         emit(&mut code, asm::simple(profile, Simple::Endfinally).unwrap());
         let finally_end = code.len() as u32;
 
         let done = code.len() as u32;
         code[leave_try + 1] = (done as usize - (leave_try + 2)) as u8;
         code[leave_handler + 1] = (done as usize - (leave_handler + 2)) as u8;
-        emit(&mut code, asm::variable(profile, Variable::Ldloc, 0).unwrap());
+        emit(
+            &mut code,
+            asm::variable(profile, Variable::Ldloc, 0).unwrap(),
+        );
         emit(&mut code, asm::simple(profile, Simple::Ret).unwrap());
 
         let mut body = vec![0x1b, 0x30]; // Fat | InitLocals | MoreSects
@@ -591,17 +674,21 @@ class Program
             let map = img.analyze_method(profile, rid, &mut scratch).unwrap();
             assert!(map.is_some(), "method rid {rid} failed analysis");
         }
-        assert!(img.metadata().validate_token(Token::new(TokenKind::Method, addten_tok).unwrap()).is_ok());
+        assert!(
+            img.metadata()
+                .validate_token(Token::new(TokenKind::Method, addten_tok).unwrap())
+                .is_ok()
+        );
     }
 
     std::fs::write(&dll_path, &pe).unwrap();
-    let run = Command::new(&dotnet)
-        .arg(&dll_path)
-        .output()
-        .unwrap();
+    let run = Command::new(&dotnet).arg(&dll_path).output().unwrap();
     let stdout = String::from_utf8_lossy(&run.stdout);
     let stderr = String::from_utf8_lossy(&run.stderr);
-    assert!(run.status.success(), "dotnet exec failed: {stderr}\nstdout: {stdout}");
+    assert!(
+        run.status.success(),
+        "dotnet exec failed: {stderr}\nstdout: {stdout}"
+    );
     assert_eq!(
         stdout.replace("\r\n", "\n"),
         "107\n104\n11,22,33,44,55\nB:patched\n23,45\n"

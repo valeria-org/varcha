@@ -103,6 +103,28 @@ impl RecordReader for arm::CompactDecoder {
     }
 }
 
+#[cfg(feature = "cil")]
+impl RecordReader for cil::CompactDecoder {
+    type Record = cil::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(cil::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
 /// An owned record from a [`NativeDecoder`]. Match the variant for
 /// target-specific fields. Both variants are plain values.
 #[cfg(any(feature = "x86", feature = "arm"))]
@@ -379,6 +401,12 @@ pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
         return Err(Error::Profile);
     }
     Ok(record.to_instruction(profile, &[]).effects)
+}
+
+/// Ordinary effects of an owned CIL record under its stored profile.
+#[cfg(feature = "cil")]
+pub fn cil_effects(record: &cil::Inst) -> Effects {
+    record.to_instruction(record.profile(), &[]).effects
 }
 
 #[cfg(test)]

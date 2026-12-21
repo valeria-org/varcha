@@ -4220,6 +4220,36 @@ int main(int argc, char **argv) {
         i.len=0;
         i.bytes=NULL;
         CHECK(va_cil_tokens(&i,&token,1,&n)==VA_OK && token.value==0x06000002);
+        {
+            uint16_t locals=99;
+            uint8_t local_blob[]={0x07,0x02,0x08,0x45,0x08};
+            va_span lspan={local_blob,sizeof(local_blob)};
+            uint8_t bad_loc[]={0x0a,0x06,0x2a};
+            va_span bad_body={bad_loc,sizeof(bad_loc)};
+            uint8_t two_loc[]={0x16,0x13,0x01,0x11,0x01,0x26,0x2a};
+            uint8_t fat_loc[19]={0x03,0x30,0x04,0x00,0x07,0x00,0x00,0x00,0x01,0x00,0x00,0x11};
+            va_span fat_span={fat_loc,sizeof(fat_loc)};
+            va_cil_entry entries5[5]={{0}};
+            va_instruction detached={0};
+            va_cil_method_def defs[2]={{0}};
+            va_span body_out={0}, bad_pe={raw,sizeof(raw)};
+            va_name tname={0};
+            va_cil_token qtok={0x06000001,VA_CIL_METHOD};
+            memcpy(fat_loc+12,two_loc,sizeof(two_loc));
+            CHECK(va_cil_parse_local_signature(lspan,&locals)==VA_OK && locals==2);
+            CHECK(va_cil_parse_local_signature(blob,&locals)==VA_INVALID);
+            CHECK(va_cil_analyze_stack_locals(p,bad_body,&owner,-1,NULL,0,NULL,0,&stack)==VA_RANGE);
+            CHECK(va_cil_analyze_stack_locals(p,fat_span,&owner,1,NULL,0,NULL,0,&stack)==VA_RANGE);
+            CHECK(va_cil_analyze_stack_locals(p,fat_span,&owner,2,NULL,0,entries5,5,&stack)==VA_OK &&
+                  stack.maximum==1 && stack.reachable==5);
+            detached.size=sizeof(detached);
+            CHECK(va_exact(&i,&detached)==VA_OK && !detached.bytes && !detached.len &&
+                  detached.code==i.code && detached.operands[0].value==0x06000002);
+            CHECK(va_cil_pe_methods(bad_pe,defs,2,&n)==VA_INVALID);
+            CHECK(va_cil_pe_method_body(bad_pe,1,&body_out)==VA_INVALID);
+            CHECK(va_cil_pe_token_name(bad_pe,qtok,&tname)==VA_INVALID);
+            CHECK(va_cil_pe_analyze_method(p,bad_pe,1,entries,4,&stack)==VA_INVALID);
+        }
     }
 
         va_arm_media_form form;

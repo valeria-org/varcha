@@ -17,7 +17,12 @@ const ALL_PROFILES: [Profile; 9] = [
     MONO_RUNTIME,
 ];
 
-const OPTION_SETS: [u64; 4] = [0, STATIC_VIRTUAL, RAW_PREFIXES, RAW_PREFIXES | STATIC_VIRTUAL];
+const OPTION_SETS: [u64; 4] = [
+    0,
+    STATIC_VIRTUAL,
+    RAW_PREFIXES,
+    RAW_PREFIXES | STATIC_VIRTUAL,
+];
 
 fn decode_hex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -59,8 +64,16 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
             let got_scan = dec.scan(slice, ip, state, pos, final_input);
             match expected {
                 Err(err) => {
-                    assert_eq!(got_read.err(), Some(err), "{profile:?} {bytes:02x?} split={split} final={final_input}");
-                    assert_eq!(got_scan.err(), Some(err), "{profile:?} {bytes:02x?} split={split} final={final_input}");
+                    assert_eq!(
+                        got_read.err(),
+                        Some(err),
+                        "{profile:?} {bytes:02x?} split={split} final={final_input}"
+                    );
+                    assert_eq!(
+                        got_scan.err(),
+                        Some(err),
+                        "{profile:?} {bytes:02x?} split={split} final={final_input}"
+                    );
                     if split < bytes.len() {
                         assert_eq!(dec.decode_inst(slice, ip, final_input).err(), Some(err));
                     }
@@ -88,7 +101,10 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
 
                     if full.code == 0x45 {
                         assert_eq!(compact.try_inst(), Err(Error::Unsupported));
-                        assert_eq!(dec.decode_inst(slice, ip, final_input), Err(Error::Unsupported));
+                        assert_eq!(
+                            dec.decode_inst(slice, ip, final_input),
+                            Err(Error::Unsupported)
+                        );
                         assert_eq!(Inst::from_instruction(&full), Err(Error::Unsupported));
                     } else {
                         let inst = compact.try_inst().unwrap();
@@ -118,7 +134,14 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
                                 assert_eq!(inst.operand(slot), Operand::None);
                             }
                         } else {
-                            assert_eq!(inst.operand(0), if full.operands[1] != Operand::None { full.operands[0] } else { Operand::None });
+                            assert_eq!(
+                                inst.operand(0),
+                                if full.operands[1] != Operand::None {
+                                    full.operands[0]
+                                } else {
+                                    Operand::None
+                                }
+                            );
                             for slot in 1..5 {
                                 assert_eq!(inst.operand(slot), Operand::None);
                             }
@@ -128,7 +151,12 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
                         {
                             let mut expected_text = String::new();
                             let mut actual_text = String::new();
-                            varcha_cil::format(&full, varcha_core::Syntax::Default, &mut expected_text).unwrap();
+                            varcha_cil::format(
+                                &full,
+                                varcha_core::Syntax::Default,
+                                &mut expected_text,
+                            )
+                            .unwrap();
                             format_inst(&inst, &mut actual_text).unwrap();
                             assert_eq!(actual_text, expected_text, "format mismatch for {full:?}");
                         }
@@ -143,7 +171,10 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
                             assert_eq!(actual_buf, expected_buf);
                             assert_eq!(actual_buf, full.bytes);
                             let mut short = vec![0u8; full.bytes.len() - 1];
-                            assert_eq!(encode_inst(&inst, ip, &mut short), Err(Error::Capacity(full.bytes.len())));
+                            assert_eq!(
+                                encode_inst(&inst, ip, &mut short),
+                                Err(Error::Capacity(full.bytes.len()))
+                            );
                         }
                     }
                 }
@@ -162,7 +193,9 @@ fn record_sizes_are_32_bytes() {
 fn invalid_profile_rejected() {
     let bad = DEFAULT.with_options(1 << 2);
     assert_eq!(CompactDecoder::new(bad).err(), Some(Error::Profile));
-    let mut dummy = decode(DEFAULT, &[0x00], 0, State::default(), true).unwrap().0;
+    let mut dummy = decode(DEFAULT, &[0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     dummy.profile = bad;
     assert_eq!(Inst::from_instruction(&dummy), Err(Error::Profile));
 }
@@ -191,7 +224,10 @@ fn all_locked_forms_match_decode_across_profiles() {
                         continue;
                     }
                     assert_matches_decode(p, bytes, ip, state, 3);
-                    let (compact, _) = CompactDecoder::new(p).unwrap().read(bytes, ip, state, true).unwrap();
+                    let (compact, _) = CompactDecoder::new(p)
+                        .unwrap()
+                        .read(bytes, ip, state, true)
+                        .unwrap();
                     assert_eq!(compact.mnemonic(), *mnemonic);
                 }
             }
@@ -200,7 +236,10 @@ fn all_locked_forms_match_decode_across_profiles() {
             for opts in OPTION_SETS {
                 let p = own.with_options(opts);
                 assert_matches_decode(p, bytes, ip, state, 5);
-                let (compact, _) = CompactDecoder::new(p).unwrap().read(bytes, ip, state, true).unwrap();
+                let (compact, _) = CompactDecoder::new(p)
+                    .unwrap()
+                    .read(bytes, ip, state, true)
+                    .unwrap();
                 assert_eq!(compact.mnemonic(), *mnemonic);
             }
             for profile in ALL_PROFILES {
@@ -219,25 +258,34 @@ fn all_locked_forms_match_decode_across_profiles() {
 #[test]
 fn non_zero_operand_shapes_and_branch_range() {
     let cases: &[(Profile, &[u8])] = &[
-        (DEFAULT, &[0x1f, 0x80]),                                       // ldc.i4.s -128
-        (DEFAULT, &[0x1f, 0xff]),                                       // ldc.i4.s -1
-        (DEFAULT, &[0x1f, 0x7f]),                                       // ldc.i4.s 127
-        (DEFAULT, &[0x20, 0x00, 0x00, 0x00, 0x80]),                     // ldc.i4 i32::MIN
-        (DEFAULT, &[0x20, 0x18, 0xfc, 0xff, 0xff]),                     // ldc.i4 -1000
-        (DEFAULT, &[0x21, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]), // ldc.i8 i64::MAX
-        (DEFAULT, &[0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80]), // ldc.i8 i64::MIN
-        (DEFAULT, &[0x22, 0x00, 0x00, 0x80, 0xbf]),                     // ldc.r4 -1.0
-        (DEFAULT, &[0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xbf]), // ldc.r8 -1.0
-        (DEFAULT, &[0x2b, 0xfe]),                                       // br.s -2 (self)
-        (DEFAULT, &[0x2b, 0x7f]),                                       // br.s +127
-        (DEFAULT, &[0xde, 0x80]),                                       // leave.s -128
-        (DEFAULT, &[0x38, 0xf0, 0xff, 0xff, 0xff]),                     // br -16
-        (DEFAULT, &[0xdd, 0x78, 0x56, 0x34, 0x12]),                     // leave +0x12345678
-        (DEFAULT, &[0xfe, 0x09, 0x34, 0x12]),                           // ldarg 0x1234
-        (DEFAULT, &[0xfe, 0x0c, 0xfe, 0xff]),                           // ldloc 0xfffe
-        (DEFAULT, &[0x72, 0x00, 0x00, 0x00, 0x70]),                     // ldstr #US offset 0
-        (MONO_JUL_2002, &[0xf0, 0x00, 0xab]),                           // mono_func1 0xab
-        (MONO, &[0xf0, 0x02, 0x78, 0x56, 0x34, 0x12]),                  // mono_ldptr 0x12345678
+        (DEFAULT, &[0x1f, 0x80]),                   // ldc.i4.s -128
+        (DEFAULT, &[0x1f, 0xff]),                   // ldc.i4.s -1
+        (DEFAULT, &[0x1f, 0x7f]),                   // ldc.i4.s 127
+        (DEFAULT, &[0x20, 0x00, 0x00, 0x00, 0x80]), // ldc.i4 i32::MIN
+        (DEFAULT, &[0x20, 0x18, 0xfc, 0xff, 0xff]), // ldc.i4 -1000
+        (
+            DEFAULT,
+            &[0x21, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f],
+        ), // ldc.i8 i64::MAX
+        (
+            DEFAULT,
+            &[0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80],
+        ), // ldc.i8 i64::MIN
+        (DEFAULT, &[0x22, 0x00, 0x00, 0x80, 0xbf]), // ldc.r4 -1.0
+        (
+            DEFAULT,
+            &[0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xbf],
+        ), // ldc.r8 -1.0
+        (DEFAULT, &[0x2b, 0xfe]),                   // br.s -2 (self)
+        (DEFAULT, &[0x2b, 0x7f]),                   // br.s +127
+        (DEFAULT, &[0xde, 0x80]),                   // leave.s -128
+        (DEFAULT, &[0x38, 0xf0, 0xff, 0xff, 0xff]), // br -16
+        (DEFAULT, &[0xdd, 0x78, 0x56, 0x34, 0x12]), // leave +0x12345678
+        (DEFAULT, &[0xfe, 0x09, 0x34, 0x12]),       // ldarg 0x1234
+        (DEFAULT, &[0xfe, 0x0c, 0xfe, 0xff]),       // ldloc 0xfffe
+        (DEFAULT, &[0x72, 0x00, 0x00, 0x00, 0x70]), // ldstr #US offset 0
+        (MONO_JUL_2002, &[0xf0, 0x00, 0xab]),       // mono_func1 0xab
+        (MONO, &[0xf0, 0x02, 0x78, 0x56, 0x34, 0x12]), // mono_ldptr 0x12345678
     ];
     for &(profile, bytes) in cases {
         assert_matches_decode(profile, bytes, 0x2000, State::default(), 9);
@@ -268,30 +316,38 @@ fn multi_prefix_wire_order_permutations() {
         // unaligned.2 volatile. no.4 ldfld 0x04000001
         (
             DEFAULT,
-            &[0xfe, 0x12, 0x02, 0xfe, 0x13, 0xfe, 0x19, 0x04, 0x7b, 0x01, 0x00, 0x00, 0x04],
+            &[
+                0xfe, 0x12, 0x02, 0xfe, 0x13, 0xfe, 0x19, 0x04, 0x7b, 0x01, 0x00, 0x00, 0x04,
+            ],
         ),
         // no.4 volatile. unaligned.1 stfld 0x04000002
         (
             DEFAULT,
-            &[0xfe, 0x19, 0x04, 0xfe, 0x13, 0xfe, 0x12, 0x01, 0x7d, 0x02, 0x00, 0x00, 0x04],
+            &[
+                0xfe, 0x19, 0x04, 0xfe, 0x13, 0xfe, 0x12, 0x01, 0x7d, 0x02, 0x00, 0x00, 0x04,
+            ],
         ),
         // constrained. 0x02000001 tail. no.4 callvirt 0x06000001
         (
             DEFAULT,
             &[
-                0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x19, 0x04, 0x6f, 0x01,
-                0x00, 0x00, 0x06,
+                0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x19, 0x04, 0x6f, 0x01, 0x00,
+                0x00, 0x06,
             ],
         ),
         // tail. constrained. 0x1b000002 callvirt 0x0a000003
         (
             DEFAULT,
-            &[0xfe, 0x14, 0xfe, 0x16, 0x02, 0x00, 0x00, 0x1b, 0x6f, 0x03, 0x00, 0x00, 0x0a],
+            &[
+                0xfe, 0x14, 0xfe, 0x16, 0x02, 0x00, 0x00, 0x1b, 0x6f, 0x03, 0x00, 0x00, 0x0a,
+            ],
         ),
         // readonly. constrained. 0x01000003 call 0x06000004 (STATIC_VIRTUAL)
         (
             DEFAULT.with_options(STATIC_VIRTUAL),
-            &[0xfe, 0x1e, 0xfe, 0x16, 0x03, 0x00, 0x00, 0x01, 0x28, 0x04, 0x00, 0x00, 0x06],
+            &[
+                0xfe, 0x1e, 0xfe, 0x16, 0x03, 0x00, 0x00, 0x01, 0x28, 0x04, 0x00, 0x00, 0x06,
+            ],
         ),
         // readonly. no.7 ldelema 0x02000005
         (
@@ -309,8 +365,8 @@ fn multi_prefix_wire_order_permutations() {
         (
             DEFAULT,
             &[
-                0xfe, 0x16, 0x08, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x1e, 0xfe, 0x19, 0x04,
-                0x6f, 0x09, 0x00, 0x00, 0x06,
+                0xfe, 0x16, 0x08, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x1e, 0xfe, 0x19, 0x04, 0x6f,
+                0x09, 0x00, 0x00, 0x06,
             ],
         ),
     ];
@@ -349,7 +405,9 @@ fn switch_arms_and_inst_rejection() {
                 .decode_inst(&bytes, 0x800, true),
             Err(Error::Unsupported)
         );
-        let full = decode(DEFAULT, &bytes, 0x800, State::default(), true).unwrap().0;
+        let full = decode(DEFAULT, &bytes, 0x800, State::default(), true)
+            .unwrap()
+            .0;
         assert_eq!(compact.expand(), full);
         assert_eq!(Inst::from_instruction(&full), Err(Error::Unsupported));
     }
@@ -358,11 +416,13 @@ fn switch_arms_and_inst_rejection() {
 #[test]
 fn invalid_prefixes_rejected_identically() {
     let cases: &[&[u8]] = &[
-        &[0xfe, 0x13, 0xfe, 0x13, 0x4a],                 // duplicate volatile.
-        &[0xfe, 0x12, 0x03, 0x4a],                       // bad alignment 3
+        &[0xfe, 0x13, 0xfe, 0x13, 0x4a], // duplicate volatile.
+        &[0xfe, 0x12, 0x03, 0x4a],       // bad alignment 3
         &[0xfe, 0x19, 0x00, 0x74, 0x01, 0x00, 0x00, 0x02], // no.0
-        &[0xfe, 0x19, 0x04, 0x4a],                       // no.4 on ldind.i4
-        &[0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0x28, 0x01, 0x00, 0x00, 0x06], // constrained. call without STATIC_VIRTUAL
+        &[0xfe, 0x19, 0x04, 0x4a],       // no.4 on ldind.i4
+        &[
+            0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0x28, 0x01, 0x00, 0x00, 0x06,
+        ], // constrained. call without STATIC_VIRTUAL
         // Over-long prefix sequence (> 20 bytes)
         &[
             0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x16,
@@ -374,7 +434,10 @@ fn invalid_prefixes_rejected_identically() {
     for bytes in cases {
         let err = decode(DEFAULT, bytes, 0, State::default(), true).unwrap_err();
         assert_eq!(dec.read(bytes, 0, State::default(), true).unwrap_err(), err);
-        assert_eq!(dec.scan(bytes, 0, State::default(), 0, true).unwrap_err(), err);
+        assert_eq!(
+            dec.scan(bytes, 0, State::default(), 0, true).unwrap_err(),
+            err
+        );
         assert_eq!(dec.decode_inst(bytes, 0, true).unwrap_err(), err);
     }
 }
@@ -400,7 +463,9 @@ fn inst_from_with_prefixes_uses_current_group() {
     assert_eq!(&out[..n], &[0xfe, 0x13, 0xfe, 0x12, 0x02]);
 
     // Replacing a decoded 1-byte instruction's prefixes changes length; Inst::len() becomes 0.
-    let decoded = decode(DEFAULT, &[0x4a], 0x100, State::default(), true).unwrap().0;
+    let decoded = decode(DEFAULT, &[0x4a], 0x100, State::default(), true)
+        .unwrap()
+        .0;
     let mut buf2 = [0u8; 20];
     let edited = asm::with_prefixes(&decoded, &[asm::Prefix::Volatile], &mut buf2).unwrap();
     let edited_inst = Inst::from_instruction(&edited).unwrap();
@@ -423,7 +488,9 @@ fn inst_from_with_prefixes_uses_current_group() {
 #[test]
 fn exact_validates_refreshes_and_detaches_bytes() {
     let source = [0xfe, 0x13, 0x4a];
-    let decoded = decode(DEFAULT, &source, 0x1234, State::default(), true).unwrap().0;
+    let decoded = decode(DEFAULT, &source, 0x1234, State::default(), true)
+        .unwrap()
+        .0;
     let detached = exact(&decoded).unwrap();
     assert_eq!(detached.bytes, &[]);
     assert_eq!(detached.ip, 0x1234);
@@ -440,7 +507,9 @@ fn exact_validates_refreshes_and_detaches_bytes() {
     }
 
     // Mutated code/mnemonic/flow/advance/opcode_offset get refreshed.
-    let mut mutated = decode(DEFAULT, &[0x00], 0x50, State::default(), true).unwrap().0;
+    let mut mutated = decode(DEFAULT, &[0x00], 0x50, State::default(), true)
+        .unwrap()
+        .0;
     mutated.code = 0x2a; // ret
     mutated.mnemonic = "stale";
     mutated.flow = varcha_core::Flow::Trap;
@@ -456,7 +525,9 @@ fn exact_validates_refreshes_and_detaches_bytes() {
     #[cfg(feature = "info")]
     {
         assert_eq!(refreshed.effects.reads, 0);
-        let mut with_prefix = decode(DEFAULT, &[0x4a], 0x60, State::default(), true).unwrap().0;
+        let mut with_prefix = decode(DEFAULT, &[0x4a], 0x60, State::default(), true)
+            .unwrap()
+            .0;
         let pre = [0xfe, 0x13];
         with_prefix.operands[0] = Operand::Bytes(&pre);
         with_prefix.effects.reads = 0;
@@ -472,31 +543,53 @@ fn exact_validates_refreshes_and_detaches_bytes() {
     assert_eq!(exact(&unavailable), Err(Error::Profile));
 
     // Rejects bad operands.
-    let mut bad_op = decode(DEFAULT, &[0x00], 0, State::default(), true).unwrap().0;
+    let mut bad_op = decode(DEFAULT, &[0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     bad_op.operands[0] = Operand::Index(1);
     assert_eq!(exact(&bad_op), Err(Error::Operand));
-    let mut bad_range = decode(DEFAULT, &[0x1f, 0x00], 0, State::default(), true).unwrap().0;
+    let mut bad_range = decode(DEFAULT, &[0x1f, 0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     bad_range.operands[0] = Operand::Signed(200);
     assert_eq!(exact(&bad_range), Err(Error::Range));
-    let mut trailing = decode(DEFAULT, &[0x00], 0, State::default(), true).unwrap().0;
+    let mut trailing = decode(DEFAULT, &[0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     trailing.operands[1] = Operand::Imm(1);
     assert_eq!(exact(&trailing), Err(Error::Operand));
-    let mut empty_pre = decode(DEFAULT, &[0x2a], 0, State::default(), true).unwrap().0;
+    let mut empty_pre = decode(DEFAULT, &[0x2a], 0, State::default(), true)
+        .unwrap()
+        .0;
     empty_pre.operands[0] = Operand::Bytes(&[]);
     assert_eq!(exact(&empty_pre), Err(Error::Operand));
 
     // Rejects bad metadata tokens (nil row, wrong table tag, wrong constrained. tag).
-    let nil_call = decode(DEFAULT, &[0x28, 0x00, 0x00, 0x00, 0x06], 0, State::default(), true)
-        .unwrap()
-        .0;
+    let nil_call = decode(
+        DEFAULT,
+        &[0x28, 0x00, 0x00, 0x00, 0x06],
+        0,
+        State::default(),
+        true,
+    )
+    .unwrap()
+    .0;
     assert_eq!(exact(&nil_call), Err(Error::Invalid));
-    let wrong_tag = decode(DEFAULT, &[0x28, 0x01, 0x00, 0x00, 0x04], 0, State::default(), true)
-        .unwrap()
-        .0;
+    let wrong_tag = decode(
+        DEFAULT,
+        &[0x28, 0x01, 0x00, 0x00, 0x04],
+        0,
+        State::default(),
+        true,
+    )
+    .unwrap()
+    .0;
     assert_eq!(exact(&wrong_tag), Err(Error::Invalid));
     let bad_constrained = decode(
         DEFAULT,
-        &[0xfe, 0x16, 0x01, 0x00, 0x00, 0x06, 0x6f, 0x01, 0x00, 0x00, 0x06],
+        &[
+            0xfe, 0x16, 0x01, 0x00, 0x00, 0x06, 0x6f, 0x01, 0x00, 0x00, 0x06,
+        ],
         0,
         State::default(),
         true,
@@ -506,21 +599,33 @@ fn exact_validates_refreshes_and_detaches_bytes() {
     assert_eq!(exact(&bad_constrained), Err(Error::Invalid));
 
     // Accepts ldstr with #US offset 0.
-    let ldstr0 = decode(DEFAULT, &[0x72, 0x00, 0x00, 0x00, 0x70], 0, State::default(), true)
-        .unwrap()
-        .0;
+    let ldstr0 = decode(
+        DEFAULT,
+        &[0x72, 0x00, 0x00, 0x00, 0x70],
+        0,
+        State::default(),
+        true,
+    )
+    .unwrap()
+    .0;
     assert_eq!(exact(&ldstr0).unwrap().bytes, &[]);
 
     // Rejects bad prefixes.
-    let mut dup_pre = decode(DEFAULT, &[0x4a], 0, State::default(), true).unwrap().0;
+    let mut dup_pre = decode(DEFAULT, &[0x4a], 0, State::default(), true)
+        .unwrap()
+        .0;
     dup_pre.operands[0] = Operand::Bytes(&[0xfe, 0x13, 0xfe, 0x13]);
     assert_eq!(exact(&dup_pre), Err(Error::Invalid));
-    let mut bad_target_pre = decode(DEFAULT, &[0x00], 0, State::default(), true).unwrap().0;
+    let mut bad_target_pre = decode(DEFAULT, &[0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     bad_target_pre.operands[0] = Operand::Bytes(&[0xfe, 0x13]);
     assert_eq!(exact(&bad_target_pre), Err(Error::Invalid));
 
     // Unplaced direct branch validates regardless of ip.
-    let mut far = decode(DEFAULT, &[0x2b, 0x00], 0, State::default(), true).unwrap().0;
+    let mut far = decode(DEFAULT, &[0x2b, 0x00], 0, State::default(), true)
+        .unwrap()
+        .0;
     far.operands[0] = Operand::Target(0x2_0000);
     let far_exact = exact(&far).unwrap();
     assert_eq!(far_exact.bytes, &[]);

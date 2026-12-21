@@ -166,6 +166,11 @@ class CilClause(C.Structure):
                 ("try_start", "try_end", "handler_start", "handler_end", "kind", "data")]
 
 
+class CilMethodDef(C.Structure):
+    _fields_ = [("token", U32), ("rva", U32), ("impl_flags", U16), ("method_flags", U16),
+                ("name", Name), ("signature", Span)]
+
+
 class Offset(C.Structure):
     _fields_ = [("old_offset", U64), ("new_offset", U64)]
 
@@ -1013,7 +1018,7 @@ REQUIRED_SYMBOLS = (
     "va_arm_control32_at", "va_arm_control32_named", "va_arm_control32_from_code",
     "va_arm_control32_query", "va_arm_control32_make", "va_arm_r_barrier_query",
     "va_arm_adr32", "va_arm_prefetch_select", "va_arm_prefetch_query", "va_arm_prefetch_make",
-    "va_cil_mono_operator", "va_cil_operators", "va_cil_select", "va_cil_simple", "va_cil_constant", "va_cil_variable", "va_cil_reference", "va_cil_branch", "va_cil_raw_prefix", "va_cil_switch", "va_cil_with_switch_targets", "va_cil_with_prefixes", "va_cil_with_tokens", "va_cil_switch_targets", "va_cil_prefixes", "va_cil_parse_signature", "va_cil_tokens", "va_cil_method_tokens", "va_cil_token_sites", "va_cil_method_token_sites", "va_cil_method_replace_tokens", "va_cil_analyze_stack", "va_cil_effects", "va_cil_read", "va_cil_replace",
+    "va_cil_mono_operator", "va_cil_operators", "va_cil_select", "va_cil_simple", "va_cil_constant", "va_cil_variable", "va_cil_reference", "va_cil_branch", "va_cil_raw_prefix", "va_cil_switch", "va_cil_with_switch_targets", "va_cil_with_prefixes", "va_cil_with_tokens", "va_cil_switch_targets", "va_cil_prefixes", "va_cil_parse_signature", "va_cil_parse_local_signature", "va_cil_pe_methods", "va_cil_pe_method_body", "va_cil_pe_token_name", "va_cil_pe_analyze_method", "va_cil_tokens", "va_cil_method_tokens", "va_cil_token_sites", "va_cil_method_token_sites", "va_cil_method_replace_tokens", "va_cil_analyze_stack", "va_cil_analyze_stack_locals", "va_cil_effects", "va_cil_read", "va_cil_replace",
 )
 
 

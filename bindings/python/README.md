@@ -2,7 +2,7 @@
 
 Use `Target.X86` for x86 in 16-, 32- or 64-bit mode, `Target.ARM` for A64, A32 and T32 (including Thumb-16 and Armv8.1-M MVE/Mainline), or `Target.CIL` for ECMA-335 and Mono `F0`. These targets use ABI IDs 1, 2 and 9. A wheel includes the same native engine as the C and C++ packages. Python 3.10 or later with ctypes can use the installed package without Cargo, external Python packages or a separate native installation.
 
-This preview uses [ABI 8](../README.md). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–7. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version.
+This preview uses [ABI 8](../README.md) (`396` functions, `153` records, `1,176` fields). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–7. On first native use the loader verifies the ABI number, all required exports, and the instruction size before exchanging records. `abi_version()` reports the loaded version. CIL additions include `CilPeImage` / `CilMethodInfo`, `cil_parse_local_signature`, `CilMethod.analyze_stack(..., locals=...)`, `CilAssembler`, and `Instruction.exact()` on `Target.CIL`.
 
 A library from an earlier ABI build may lack functions added later. The loader raises `ImportError` with the library path and the missing names. An explicit `VARCHA_LIBRARY` override takes precedence over the bundled library. If it fails, update it or unset it to use the wheel's library. Keep the native library and Python package from the same build.
 

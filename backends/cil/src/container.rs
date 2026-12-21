@@ -119,17 +119,23 @@ const HAS_CUSTOM_DEBUG_INFO: &[u8] = &[
 ];
 
 fn u16_at(b: &[u8], off: usize) -> Result<u16> {
-    let s = b.get(off..off.checked_add(2).ok_or(Error::Overflow)?).ok_or(Error::Truncated)?;
+    let s = b
+        .get(off..off.checked_add(2).ok_or(Error::Overflow)?)
+        .ok_or(Error::Truncated)?;
     Ok(u16::from_le_bytes([s[0], s[1]]))
 }
 
 fn u32_at(b: &[u8], off: usize) -> Result<u32> {
-    let s = b.get(off..off.checked_add(4).ok_or(Error::Overflow)?).ok_or(Error::Truncated)?;
+    let s = b
+        .get(off..off.checked_add(4).ok_or(Error::Overflow)?)
+        .ok_or(Error::Truncated)?;
     Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 fn u64_at(b: &[u8], off: usize) -> Result<u64> {
-    let s = b.get(off..off.checked_add(8).ok_or(Error::Overflow)?).ok_or(Error::Truncated)?;
+    let s = b
+        .get(off..off.checked_add(8).ok_or(Error::Overflow)?)
+        .ok_or(Error::Truncated)?;
     Ok(u64::from_le_bytes([
         s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
     ]))
@@ -177,7 +183,11 @@ fn decode_coded(raw: u32, tag_bits: u32, map: &[Option<u8>]) -> Result<u32> {
 }
 
 fn decode_type_def_or_ref(raw: u32) -> Result<u32> {
-    decode_coded(raw, 2, &[Some(T_TYPEDEF), Some(T_TYPEREF), Some(T_TYPESPEC)])
+    decode_coded(
+        raw,
+        2,
+        &[Some(T_TYPEDEF), Some(T_TYPEREF), Some(T_TYPESPEC)],
+    )
 }
 
 fn decode_resolution_scope(raw: u32) -> Result<u32> {
@@ -255,9 +265,7 @@ fn table_stride(table: u8, rows: &[u32; TABLE_COUNT], s: u8, g: u8, b: u8) -> Re
         0x15 => u16::from(sw(T_TYPEDEF) + sw(T_PROPERTY)),
         0x17 => u16::from(2 + s + b),
         0x18 => u16::from(2 + sw(T_METHODDEF) + cw(1, HAS_SEMANTICS)),
-        0x19 => {
-            u16::from(sw(T_TYPEDEF) + cw(1, METHOD_DEF_OR_REF) + cw(1, METHOD_DEF_OR_REF))
-        }
+        0x19 => u16::from(sw(T_TYPEDEF) + cw(1, METHOD_DEF_OR_REF) + cw(1, METHOD_DEF_OR_REF)),
         0x1a => u16::from(s),
         0x1b => u16::from(b),
         0x1c => u16::from(2 + cw(1, MEMBER_FORWARDED) + s + sw(T_MODULEREF)),
@@ -392,7 +400,10 @@ impl<'a> Metadata<'a> {
             return Err(Error::Invalid);
         }
         let hdr_end = 16usize.checked_add(ver_len).ok_or(Error::Overflow)?;
-        let stream_count = usize::from(u16_at(bytes, hdr_end.checked_add(2).ok_or(Error::Overflow)?)?);
+        let stream_count = usize::from(u16_at(
+            bytes,
+            hdr_end.checked_add(2).ok_or(Error::Overflow)?,
+        )?);
         let mut cursor = hdr_end.checked_add(4).ok_or(Error::Overflow)?;
 
         let mut seen = 0u8;
@@ -410,7 +421,10 @@ impl<'a> Metadata<'a> {
             let span = bytes.get(off..end).ok_or(Error::Range)?;
             cursor = cursor.checked_add(8).ok_or(Error::Overflow)?;
             let name_tail = bytes.get(cursor..).ok_or(Error::Truncated)?;
-            let nul = name_tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
+            let nul = name_tail
+                .iter()
+                .position(|&b| b == 0)
+                .ok_or(Error::Invalid)?;
             let name = core::str::from_utf8(&name_tail[..nul]).map_err(|_| Error::Invalid)?;
             let padded = (nul + 1).checked_add(3).ok_or(Error::Overflow)? & !3;
             if padded > name_tail.len() {
@@ -560,7 +574,11 @@ impl<'a> Metadata<'a> {
         }
         let stride = usize::from(self.strides[t]);
         let start = self.offsets[t]
-            .checked_add(((rid - 1) as usize).checked_mul(stride).ok_or(Error::Overflow)?)
+            .checked_add(
+                ((rid - 1) as usize)
+                    .checked_mul(stride)
+                    .ok_or(Error::Overflow)?,
+            )
             .ok_or(Error::Overflow)?;
         let end = start.checked_add(stride).ok_or(Error::Overflow)?;
         self.tables.get(start..end).ok_or(Error::Truncated)
@@ -923,7 +941,8 @@ impl<'a> PeImage<'a> {
             0x020b => (true, 108usize, 112usize),
             _ => return Err(Error::Unsupported),
         };
-        let num_dirs = usize::try_from(u32_at(opt_bytes, num_dirs_off)?).map_err(|_| Error::Overflow)?;
+        let num_dirs =
+            usize::try_from(u32_at(opt_bytes, num_dirs_off)?).map_err(|_| Error::Overflow)?;
         if num_dirs <= CLI_DIR_INDEX {
             return Err(Error::Invalid);
         }
