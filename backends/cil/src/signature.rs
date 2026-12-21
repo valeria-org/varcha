@@ -16,6 +16,104 @@ pub struct Signature {
     pub returns_value: bool,
 }
 
+/// Projection of an ECMA-335 II.23.2.6 `LOCAL_SIG` blob.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct LocalSignature {
+    /// Number of declared local variables.
+    pub count: u16,
+}
+
+impl LocalSignature {
+    /// Parse a `LOCAL_SIG` (`0x07`) blob without the `#Blob` heap size prefix.
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let mut reader = Reader(bytes);
+        if reader.byte()? != 0x07 {
+            return Err(Error::Invalid);
+        }
+        let count = u16::try_from(reader.count()?).map_err(|_| Error::Overflow)?;
+        for _ in 0..count {
+            let mut pinned = false;
+            loop {
+                if reader.eat(0x1f) || reader.eat(0x20) {
+                    reader.coded_type()?;
+                } else if reader.eat(0x45) {
+                    if pinned {
+                        return Err(Error::Invalid);
+                    }
+                    pinned = true;
+                } else {
+                    break;
+                }
+            }
+            if reader.eat(0x16) {
+                continue;
+            }
+            reader.eat(0x10);
+            reader.ty(0)?;
+        }
+        if !reader.0.is_empty() {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { count })
+    }
+}
+
+/// Validate an ECMA-335 II.23.2.4 `FIELD` (`0x06`) signature blob.
+pub fn validate_field_signature(bytes: &[u8]) -> Result<()> {
+    let mut reader = Reader(bytes);
+    if reader.byte()? != 0x06 {
+        return Err(Error::Invalid);
+    }
+    reader.modifiers()?;
+    // .NET permits ref fields via BYREF followed by optional modifiers.
+    reader.eat(0x10);
+    reader.ty(0)?;
+    if !reader.0.is_empty() {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+/// Validate an ECMA-335 II.23.2.14 `TypeSpec` blob.
+pub fn validate_type_spec(bytes: &[u8]) -> Result<()> {
+    let mut reader = Reader(bytes);
+    reader.ty(0)?;
+    if !reader.0.is_empty() {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+/// Parse an ECMA-335 II.23.2.15 `MethodSpec` (`GENERICINST`) blob and return
+/// its nonzero generic argument count.
+pub fn parse_method_spec_arity(bytes: &[u8]) -> Result<u16> {
+    let mut reader = Reader(bytes);
+    if reader.byte()? != 0x0a {
+        return Err(Error::Invalid);
+    }
+    let count = reader.count()?;
+    if count == 0 {
+        return Err(Error::Invalid);
+    }
+    let count = u16::try_from(count).map_err(|_| Error::Overflow)?;
+    for _ in 0..count {
+        reader.ty(0)?;
+    }
+    if !reader.0.is_empty() {
+        return Err(Error::Invalid);
+    }
+    Ok(count)
+}
+
+pub(crate) fn method_generic_arity(bytes: &[u8]) -> Result<u16> {
+    let mut reader = Reader(bytes);
+    let (_, arity) = reader.method_with_arity(0)?;
+    if !reader.0.is_empty() {
+        return Err(Error::Invalid);
+    }
+    Ok(arity)
+}
+
 impl Signature {
     /// Read one MethodDefSig, MethodRefSig or StandAloneMethodSig shape.
     /// Include optional call-site arguments. Exclude the heap size prefix.
@@ -28,6 +126,11 @@ impl Signature {
             return Err(Error::Invalid);
         }
         Ok(sig)
+    }
+
+    /// Parse a `LOCAL_SIG` (`0x07`) blob and return its declared local count.
+    pub fn parse_local_count(bytes: &[u8]) -> Result<u16> {
+        Ok(LocalSignature::parse(bytes)?.count)
     }
 
     pub(crate) fn check(self) -> Result<()> {
@@ -100,6 +203,10 @@ impl Reader<'_> {
     }
 
     fn method(&mut self, depth: u8) -> Result<Signature> {
+        Ok(self.method_with_arity(depth)?.0)
+    }
+
+    fn method_with_arity(&mut self, depth: u8) -> Result<(Signature, u16)> {
         let flags = self.byte()?;
         let convention = flags & 0xf;
         // DEFAULT, C, STDCALL, THISCALL, FASTCALL, VARARG and the .NET
@@ -107,9 +214,18 @@ impl Reader<'_> {
         if flags & 0x80 != 0 || !matches!(convention, 0..=5 | 9) {
             return Err(Error::Invalid);
         }
-        if flags & 0x10 != 0 && (convention != 0 || self.count()? == 0) {
-            return Err(Error::Invalid);
-        }
+        let gen_arity = if flags & 0x10 != 0 {
+            if convention != 0 {
+                return Err(Error::Invalid);
+            }
+            let n = self.count()?;
+            if n == 0 {
+                return Err(Error::Invalid);
+            }
+            u16::try_from(n).map_err(|_| Error::Overflow)?
+        } else {
+            0
+        };
         let parameters = u16::try_from(self.count()?).map_err(|_| Error::Overflow)?;
         let sig = Signature {
             parameters,
@@ -128,7 +244,7 @@ impl Reader<'_> {
             }
             self.param(depth, false)?;
         }
-        Ok(sig)
+        Ok((sig, gen_arity))
     }
 
     fn param(&mut self, depth: u8, returns: bool) -> Result<bool> {

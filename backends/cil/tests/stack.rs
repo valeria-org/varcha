@@ -33,7 +33,10 @@ fn joins_loops_and_dead_bytes() {
             .unwrap_err(),
         Error::Scratch(n)
     );
-    for p in [MONO, DEFAULT.with_options(RAW_PREFIXES)] {
+    for p in [
+        DEFAULT.with_options(RAW_PREFIXES),
+        MONO.with_options(RAW_PREFIXES),
+    ] {
         assert_eq!(
             body.analyze_stack(p, owner, |_| Ok(None), &mut scratch)
                 .unwrap_err(),
@@ -210,4 +213,142 @@ fn catch_finally_and_filter_entries() {
             .visit_tokens(DEFAULT, |_| Ok(())),
         Err(Error::Invalid)
     );
+}
+
+#[test]
+fn local_slot_bounds_and_header_consistency() {
+    // Tiny header forbids all local accesses even when locals is None.
+    for code in [
+        &[0x06, 0x26, 0x2a][..],       // ldloc.0
+        &[0x16, 0x0a, 0x2a][..],       // stloc.0
+        &[0x11, 0x00, 0x26, 0x2a][..], // ldloc.s 0
+        &[0x16, 0x13, 0x00, 0x2a][..], // stloc.s 0
+        &[0xfe, 0x0c, 0, 0, 0x26, 0x2a][..], // ldloc 0
+    ] {
+        let mut tiny = vec![((code.len() as u8) << 2) | 2];
+        tiny.extend_from_slice(code);
+        let body = MethodBody::parse(&tiny).unwrap();
+        let mut scratch = vec![0; body.stack_scratch().unwrap()];
+        assert_eq!(
+            body.analyze_stack(DEFAULT, Signature::default(), |_| Ok(None), &mut scratch)
+                .unwrap_err(),
+            Error::Range
+        );
+        assert_eq!(
+            body.analyze_stack_with_locals(
+                DEFAULT,
+                Signature::default(),
+                Some(1),
+                |_| Ok(None),
+                &mut scratch,
+            )
+            .unwrap_err(),
+            Error::Invalid
+        );
+    }
+
+    // Fat header with local_signature == 0 also enforces zero locals.
+    let no_locals = fat(&[0x06, 0x26, 0x2a], 2);
+    let body = MethodBody::parse(&no_locals).unwrap();
+    let mut scratch = vec![0; body.stack_scratch().unwrap()];
+    assert_eq!(
+        body.analyze_stack_with_locals(
+            DEFAULT,
+            Signature::default(),
+            None,
+            |_| Ok(None),
+            &mut scratch,
+        )
+        .unwrap_err(),
+        Error::Range
+    );
+    assert_eq!(
+        body.analyze_stack_with_locals(
+            DEFAULT,
+            Signature::default(),
+            Some(2),
+            |_| Ok(None),
+            &mut scratch,
+        )
+        .unwrap_err(),
+        Error::Invalid
+    );
+
+    // Fat header with nonzero local_signature enforces provided count.
+    let with_locals = |code: &[u8]| {
+        let mut bytes = fat(code, 2);
+        bytes[8..12].copy_from_slice(&0x1100_0001u32.to_le_bytes());
+        bytes
+    };
+    let ok_bytes = with_locals(&[0x16, 0x0b, 0x07, 0x26, 0x16, 0x13, 0x01, 0x2a]);
+    let ok_body = MethodBody::parse(&ok_bytes).unwrap();
+    let mut scratch = vec![0; ok_body.stack_scratch().unwrap()];
+    let map = ok_body
+        .analyze_stack_with_locals(
+            DEFAULT,
+            Signature::default(),
+            Some(2),
+            |_| Ok(None),
+            &mut scratch,
+        )
+        .unwrap();
+    assert_eq!(map.maximum, 1);
+
+    for bad_code in [
+        &[0x08, 0x26, 0x2a][..],             // ldloc.2
+        &[0x16, 0x0c, 0x2a][..],             // stloc.2
+        &[0x11, 0x02, 0x26, 0x2a][..],       // ldloc.s 2
+        &[0x16, 0x13, 0x02, 0x2a][..],       // stloc.s 2
+        &[0xfe, 0x0c, 2, 0, 0x26, 0x2a][..], // ldloc 2
+        &[0x12, 0x02, 0x26, 0x2a][..],       // ldloca.s 2
+    ] {
+        let bad_bytes = with_locals(bad_code);
+        let bad_body = MethodBody::parse(&bad_bytes).unwrap();
+        let mut scratch = vec![0; bad_body.stack_scratch().unwrap()];
+        assert_eq!(
+            bad_body
+                .analyze_stack_with_locals(
+                    DEFAULT,
+                    Signature::default(),
+                    Some(2),
+                    |_| Ok(None),
+                    &mut scratch,
+                )
+                .unwrap_err(),
+            Error::Range
+        );
+    }
+}
+
+#[test]
+fn mono_runtime_stack_analysis() {
+    use varcha_cil::MONO_RUNTIME;
+    // mono_get_sp (0xf0 0x20: 0->1), pop (0x26: 1->0), mono_save_lmf (0xf0 0x09: 0->0), ret.
+    let fixed = fat(&[0xf0, 0x20, 0x26, 0xf0, 0x09, 0x2a], 2);
+    let body = MethodBody::parse(&fixed).unwrap();
+    let mut scratch = vec![0; body.stack_scratch().unwrap()];
+    let map = body
+        .analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
+        .unwrap();
+    assert_eq!((map.maximum, map.reachable), (1, 4));
+    assert_eq!(map.height(2), Some(1));
+
+    // Reachable mono_icall (0xf0 0x00 idx32) has unknown stack arity -> Error::Context.
+    let reachable_icall = fat(&[0xf0, 0x00, 1, 0, 0, 0, 0x2a], 2);
+    let body = MethodBody::parse(&reachable_icall).unwrap();
+    let mut scratch = vec![0; body.stack_scratch().unwrap()];
+    assert_eq!(
+        body.analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
+            .unwrap_err(),
+        Error::Context
+    );
+
+    // Unreachable mono_icall after unconditional br.s succeeds.
+    let dead_icall = fat(&[0x2b, 6, 0xf0, 0x00, 1, 0, 0, 0, 0x2a], 2);
+    let body = MethodBody::parse(&dead_icall).unwrap();
+    let mut scratch = vec![0; body.stack_scratch().unwrap()];
+    let map = body
+        .analyze_stack(MONO_RUNTIME, Signature::default(), |_| Ok(None), &mut scratch)
+        .unwrap();
+    assert_eq!((map.maximum, map.reachable), (0, 2));
 }

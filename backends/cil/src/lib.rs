@@ -5,6 +5,7 @@
 use varcha_core::*;
 #[cfg(feature = "asm")]
 pub mod asm;
+pub mod container;
 mod metadata;
 pub mod method;
 pub mod mono;
@@ -14,7 +15,10 @@ mod signature;
 #[cfg(feature = "info")]
 pub use metadata::effects_with;
 pub use metadata::{Token, TokenKind, TokenSite, token_sites, tokens};
-pub use signature::Signature;
+pub use signature::{
+    LocalSignature, Signature, parse_method_spec_arity, validate_field_signature,
+    validate_type_spec,
+};
 /// Default ECMA-335 profile (mode `335`, grouped prefixes, strict rules).
 pub const DEFAULT: Profile = Profile::new(Target::Cil, 335);
 /// Emit and decode ECMA-335 prefix opcodes as standalone records instead of
