@@ -6,8 +6,8 @@
 #[cfg(feature = "info")]
 use crate::read_mask;
 use crate::{
-    DEFAULT, RAW_PREFIXES, check, construct, dialect, encode_scalar, flow_of, header, lookup,
-    metadata, prefix, profile_from_tag, profile_tag, width,
+    DEFAULT, RAW_PREFIXES, check, check_prefixes, construct, dialect, encode_scalar, flow_of,
+    header, lookup, metadata, prefix, profile_from_tag, profile_tag, width,
 };
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
@@ -239,6 +239,189 @@ impl Inst {
         } else {
             ((self.prefixes >> LEN_SHIFT) & LEN_MASK) as u64
         }
+    }
+
+    /// Return the address immediately following this instruction.
+    #[inline]
+    pub const fn next_ip(&self) -> u64 {
+        self.ip.wrapping_add(self.advance())
+    }
+
+    /// Return the number of explicit non-prefix operands (`0` or `1`).
+    #[inline]
+    pub const fn operand_count(&self) -> usize {
+        (self.op_kind != OP_NONE) as usize
+    }
+
+    /// Pack this record into four `u64` words for storage or FFI exchange.
+    /// [`Self::from_bits`] validates every field and restores it.
+    pub const fn to_bits(&self) -> [u64; 4] {
+        [
+            self.ip,
+            self.operand,
+            self.constrained as u64 | (self.prefixes as u64) << 32,
+            self.code as u64
+                | (self.len as u64) << 16
+                | (self.opcode_offset as u64) << 24
+                | (self.flow as u64) << 32
+                | (self.tag as u64) << 40
+                | (self.op_kind as u64) << 48
+                | (self.available as u64) << 56,
+        ]
+    }
+
+    /// Validate and restore a record produced by [`Self::to_bits`].
+    ///
+    /// Returns `None` if any unused bit is set or any field violates the CIL
+    /// profile, opcode, prefix, length, flow, or operand invariants. Works
+    /// without the `encode` feature.
+    pub fn from_bits(words: [u64; 4]) -> Option<Self> {
+        let ip = words[0];
+        let operand = words[1];
+        let constrained = words[2] as u32;
+        let prefixes = (words[2] >> 32) as u32;
+        let meta = words[3];
+        if meta >> 56 != 1 || prefixes >> 30 != 0 {
+            return None;
+        }
+        let code = meta as u16;
+        let len = (meta >> 16) as u8;
+        let opcode_offset = (meta >> 24) as u8;
+        let flow_byte = (meta >> 32) as u8;
+        let tag = (meta >> 40) as u8;
+        let op_kind = (meta >> 48) as u8;
+        if (tag & 0x0f) > 8 || (tag >> 6) != 0 || op_kind > OP_TARGET {
+            return None;
+        }
+        let p = profile_from_tag(tag);
+        check(p).ok()?;
+        let c = u32::from(code);
+        if c == 0x45 {
+            return None;
+        }
+        dialect(p, c).ok()?;
+        lookup(p, c)?;
+        if prefix(c) && p.options & RAW_PREFIXES == 0 {
+            return None;
+        }
+        let flow = flow_of(p, c);
+        if flow as u8 != flow_byte {
+            return None;
+        }
+        let align = ((prefixes >> ALIGN_SHIFT) & 7) as u8;
+        let checks = ((prefixes >> NO_SHIFT) & 7) as u8;
+        let mut seen_zero = false;
+        let mut has_align = false;
+        let mut has_no = false;
+        let mut has_constrained = false;
+        let mut pre = [0u8; 20];
+        let mut pre_len = 0usize;
+        for idx in 0..6 {
+            let kind = (prefixes >> (idx * 3)) & 7;
+            if kind == 0 {
+                seen_zero = true;
+                continue;
+            }
+            if seen_zero || kind > PRE_READONLY {
+                return None;
+            }
+            match kind {
+                PRE_UNALIGNED => {
+                    if has_align || !matches!(align, 1 | 2 | 4) || pre_len + 3 > pre.len() {
+                        return None;
+                    }
+                    has_align = true;
+                    pre[pre_len..pre_len + 3].copy_from_slice(&[0xfe, 0x12, align]);
+                    pre_len += 3;
+                }
+                PRE_VOLATILE => {
+                    if pre_len + 2 > pre.len() {
+                        return None;
+                    }
+                    pre[pre_len..pre_len + 2].copy_from_slice(&[0xfe, 0x13]);
+                    pre_len += 2;
+                }
+                PRE_TAIL => {
+                    if pre_len + 2 > pre.len() {
+                        return None;
+                    }
+                    pre[pre_len..pre_len + 2].copy_from_slice(&[0xfe, 0x14]);
+                    pre_len += 2;
+                }
+                PRE_CONSTRAINED => {
+                    if has_constrained || pre_len + 6 > pre.len() {
+                        return None;
+                    }
+                    has_constrained = true;
+                    pre[pre_len..pre_len + 2].copy_from_slice(&[0xfe, 0x16]);
+                    pre[pre_len + 2..pre_len + 6].copy_from_slice(&constrained.to_le_bytes());
+                    pre_len += 6;
+                }
+                PRE_NO => {
+                    if has_no || checks == 0 || pre_len + 3 > pre.len() {
+                        return None;
+                    }
+                    has_no = true;
+                    pre[pre_len..pre_len + 3].copy_from_slice(&[0xfe, 0x19, checks]);
+                    pre_len += 3;
+                }
+                PRE_READONLY => {
+                    if pre_len + 2 > pre.len() {
+                        return None;
+                    }
+                    pre[pre_len..pre_len + 2].copy_from_slice(&[0xfe, 0x1e]);
+                    pre_len += 2;
+                }
+                _ => return None,
+            }
+        }
+        if (!has_align && align != 0)
+            || (!has_no && checks != 0)
+            || (!has_constrained && constrained != 0)
+            || pre_len != usize::from(opcode_offset)
+            || (pre_len != 0 && p.options & RAW_PREFIXES != 0)
+        {
+            return None;
+        }
+        check_prefixes(p, &pre[..pre_len], c).ok()?;
+        let w = width(p, c);
+        let encoded_len = pre_len + 1 + usize::from(c > 255) + w;
+        let stored_len = ((prefixes >> LEN_SHIFT) & LEN_MASK) as usize;
+        if encoded_len > LEN_MASK as usize
+            || stored_len != encoded_len
+            || (len != 0 && usize::from(len) != encoded_len)
+        {
+            return None;
+        }
+        match (c, op_kind) {
+            (0x2b..=0x44 | 0xdd | 0xde, OP_TARGET) => {}
+            (0x2b..=0x44 | 0xdd | 0xde, _) => return None,
+            (_, OP_NONE) if w == 0 && operand == 0 => {}
+            (_, OP_SIGNED) => {
+                encode_scalar(c, w, Operand::Signed(operand as i64)).ok()?;
+            }
+            (_, OP_IMM) => {
+                encode_scalar(c, w, Operand::Imm(operand)).ok()?;
+            }
+            (_, OP_INDEX) => {
+                let v = u32::try_from(operand).ok()?;
+                encode_scalar(c, w, Operand::Index(v)).ok()?;
+            }
+            _ => return None,
+        }
+        Some(Self {
+            ip,
+            operand,
+            constrained,
+            prefixes,
+            code,
+            len,
+            opcode_offset,
+            flow,
+            tag,
+            op_kind,
+            available: true,
+        })
     }
 
     /// Return the opcode ID in reading order.

@@ -114,6 +114,12 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
                         assert_eq!(inst.len(), full.bytes.len());
                         assert!(!inst.is_empty());
                         assert_eq!(inst.advance(), full.advance);
+                        assert_eq!(inst.next_ip(), full.ip.wrapping_add(full.advance));
+                        assert_eq!(
+                            inst.operand_count(),
+                            usize::from(inst.operand(0) != Operand::None)
+                        );
+                        assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
                         assert_eq!(inst.code(), full.code);
                         assert_eq!(inst.modifiers(), full.modifiers);
                         assert_eq!(inst.flow(), full.flow);
@@ -471,7 +477,10 @@ fn inst_from_with_prefixes_uses_current_group() {
     let edited_inst = Inst::from_instruction(&edited).unwrap();
     assert_eq!(edited_inst.len(), 0);
     assert_eq!(edited_inst.advance(), 3);
+    assert_eq!(edited_inst.next_ip(), 0x103);
+    assert_eq!(edited_inst.operand_count(), 0);
     assert_eq!(edited_inst.opcode_offset(), 2);
+    assert_eq!(Inst::from_bits(edited_inst.to_bits()), Some(edited_inst));
 
     let mut enc = [0u8; 8];
     assert_eq!(encode_inst(&edited_inst, 0x100, &mut enc), Ok(3));
@@ -631,4 +640,305 @@ fn exact_validates_refreshes_and_detaches_bytes() {
     assert_eq!(far_exact.bytes, &[]);
     assert_eq!(far_exact.ip, 0);
     assert_eq!(far_exact.advance, 2);
+}
+
+#[test]
+fn to_bits_from_bits_prefix_boundaries_and_forged_words() {
+    let dec = CompactDecoder::new(DEFAULT).unwrap();
+    let raw_dec = CompactDecoder::new(DEFAULT.with_options(RAW_PREFIXES)).unwrap();
+
+    // unaligned. boundaries (1, 2, 4 valid; 0, 3, 5..=255 invalid).
+    for align in [1u8, 2, 4] {
+        let grouped = [0xfe, 0x12, align, 0x4a];
+        let inst = dec.decode_inst(&grouped, 0x10, true).unwrap();
+        assert_eq!(inst.next_ip(), 0x14);
+        assert_eq!(inst.operand_count(), 0);
+        assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+        let raw = [0xfe, 0x12, align];
+        let raw_inst = raw_dec.decode_inst(&raw, 0x20, true).unwrap();
+        assert_eq!(raw_inst.next_ip(), 0x23);
+        assert_eq!(raw_inst.operand_count(), 1);
+        assert_eq!(Inst::from_bits(raw_inst.to_bits()), Some(raw_inst));
+    }
+    for bad in [0u8, 3, 5, 6, 7, 8, 255] {
+        assert_eq!(
+            dec.decode_inst(&[0xfe, 0x12, bad, 0x4a], 0, true)
+                .unwrap_err(),
+            Error::Invalid
+        );
+        assert_eq!(
+            raw_dec
+                .decode_inst(&[0xfe, 0x12, bad], 0, true)
+                .unwrap_err(),
+            Error::Invalid
+        );
+    }
+
+    // no. boundaries (1..=7 valid on ldelema/stelem; 0 rejected grouped, 0..=7 raw, 8..=255 invalid).
+    for checks in 1u8..=7 {
+        let grouped = [0xfe, 0x19, checks, 0x8f, 0x05, 0x00, 0x00, 0x02];
+        let inst = dec.decode_inst(&grouped, 0x30, true).unwrap();
+        assert_eq!(inst.next_ip(), 0x38);
+        assert_eq!(inst.operand_count(), 1);
+        assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+    }
+    for checks in 0u8..=7 {
+        let raw = [0xfe, 0x19, checks];
+        let raw_inst = raw_dec.decode_inst(&raw, 0x40, true).unwrap();
+        assert_eq!(raw_inst.operand(0), Operand::Imm(u64::from(checks)));
+        assert_eq!(Inst::from_bits(raw_inst.to_bits()), Some(raw_inst));
+    }
+    assert_eq!(
+        dec.decode_inst(&[0xfe, 0x19, 0x00, 0x8f, 0x05, 0x00, 0x00, 0x02], 0, true)
+            .unwrap_err(),
+        Error::Invalid
+    );
+    for bad in [8u8, 16, 127, 128, 255] {
+        assert_eq!(
+            dec.decode_inst(&[0xfe, 0x19, bad, 0x8f, 0x05, 0x00, 0x00, 0x02], 0, true)
+                .unwrap_err(),
+            Error::Invalid
+        );
+        assert_eq!(
+            raw_dec
+                .decode_inst(&[0xfe, 0x19, bad], 0, true)
+                .unwrap_err(),
+            Error::Invalid
+        );
+    }
+
+    // Detached/constructed record (len == 0) keeps exact encoded length in advance/next_ip.
+    let mut full_nop = decode(DEFAULT, &[0x00], u64::MAX, State::default(), true)
+        .unwrap()
+        .0;
+    full_nop.bytes = &[];
+    let detached = Inst::from_instruction(&full_nop).unwrap();
+    assert_eq!(detached.len(), 0);
+    assert_eq!(detached.advance(), 1);
+    assert_eq!(detached.next_ip(), 0);
+    assert_eq!(Inst::from_bits(detached.to_bits()), Some(detached));
+
+    // Helper to clone and mutate words.
+    let nop = dec.decode_inst(&[0x00], 0x100, true).unwrap();
+    let nop_w = nop.to_bits();
+    let ldc_s = dec.decode_inst(&[0x1f, 0x80], 0x100, true).unwrap();
+    let ldc_i4 = dec
+        .decode_inst(&[0x20, 0x00, 0x00, 0x00, 0x80], 0x100, true)
+        .unwrap();
+    let ldc_r4 = dec
+        .decode_inst(&[0x22, 0x00, 0x00, 0x80, 0xbf], 0x100, true)
+        .unwrap();
+    let ldloc_s = dec.decode_inst(&[0x11, 0x05], 0x100, true).unwrap();
+    let ldarg = dec
+        .decode_inst(&[0xfe, 0x09, 0x34, 0x12], 0x100, true)
+        .unwrap();
+    let br_s = dec.decode_inst(&[0x2b, 0xfe], 0x100, true).unwrap();
+    let call_prefixed = dec
+        .decode_inst(
+            &[
+                0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0xfe, 0x14, 0xfe, 0x19, 0x04, 0x6f, 0x01, 0x00,
+                0x00, 0x06,
+            ],
+            0x200,
+            true,
+        )
+        .unwrap();
+    let mem_prefixed = dec
+        .decode_inst(
+            &[
+                0xfe, 0x12, 0x02, 0xfe, 0x13, 0xfe, 0x19, 0x04, 0x7b, 0x01, 0x00, 0x00, 0x04,
+            ],
+            0x300,
+            true,
+        )
+        .unwrap();
+    let mono_func1 = CompactDecoder::new(MONO_JUL_2002)
+        .unwrap()
+        .decode_inst(&[0xf0, 0x00, 0xab], 0x400, true)
+        .unwrap();
+
+    // High unused meta bits and available == 0.
+    for bit in 57..64 {
+        let mut w = nop_w;
+        w[3] |= 1u64 << bit;
+        assert_eq!(Inst::from_bits(w), None, "meta bit {bit}");
+    }
+    let mut unavail = nop_w;
+    unavail[3] &= !(1u64 << 56);
+    assert_eq!(Inst::from_bits(unavail), None);
+
+    // Unused high bits in prefixes (bits 30..32 of prefixes, i.e. bits 62..64 of word 2).
+    for bit in 62..64 {
+        let mut w = nop_w;
+        w[2] |= 1u64 << bit;
+        assert_eq!(Inst::from_bits(w), None, "word2 bit {bit}");
+    }
+
+    // All 256 possible profile tags: exactly 9 * 4 = 36 are accepted.
+    let mut valid_tags = 0usize;
+    for tag in 0..=255u8 {
+        let mut w = nop_w;
+        w[3] = (w[3] & !(0xffu64 << 40)) | (u64::from(tag) << 40);
+        let expect_ok = (tag & 0x0f) <= 8 && (tag >> 6) == 0;
+        assert_eq!(Inst::from_bits(w).is_some(), expect_ok, "tag {tag:#x}");
+        if expect_ok {
+            valid_tags += 1;
+        }
+    }
+    assert_eq!(valid_tags, 36);
+
+    // Invalid op_kind (5..=255).
+    for kind in 5u8..=255 {
+        let mut w = nop_w;
+        w[3] = (w[3] & !(0xffu64 << 48)) | (u64::from(kind) << 48);
+        assert_eq!(Inst::from_bits(w), None, "op_kind {kind}");
+    }
+
+    // Forbidden/invalid opcodes (switch, unassigned, Mono on ECMA, Mono 612 > f020, raw prefix without option).
+    for bad_code in [0x45u16, 0x24, 0xfe08, 0xf000, 0xfe13] {
+        let mut w = nop_w;
+        w[3] = (w[3] & !0xffff) | u64::from(bad_code);
+        assert_eq!(Inst::from_bits(w), None, "code {bad_code:#x}");
+    }
+    let mut m612_bad = mono_func1.to_bits();
+    m612_bad[3] = (m612_bad[3] & !(0xffu64 << 40)) | (1u64 << 40); // MONO_612
+    m612_bad[3] = (m612_bad[3] & !0xffff) | 0xf021;
+    assert_eq!(Inst::from_bits(m612_bad), None);
+
+    // Wrong flow byte.
+    for flow in 1u8..=255 {
+        let mut w = nop_w;
+        w[3] = (w[3] & !(0xffu64 << 32)) | (u64::from(flow) << 32);
+        assert_eq!(Inst::from_bits(w), None, "flow {flow}");
+    }
+
+    // Prefix slot violations: slot value 7, hole (nonzero after zero), duplicate, incompatible, RAW_PREFIXES with group.
+    let mut slot7 = nop_w;
+    slot7[2] |= 7u64 << 32;
+    assert_eq!(Inst::from_bits(slot7), None);
+    let mut hole = mem_prefixed.to_bits();
+    hole[2] = (hole[2] & !7u64.wrapping_shl(32)) | (2u64 << (32 + 12)); // zero slot 0, volatile in slot 4
+    assert_eq!(Inst::from_bits(hole), None);
+    let mut dup = mem_prefixed.to_bits();
+    dup[2] = (dup[2] & !(7u64 << 32)) | (2u64 << 32); // volatile. volatile.
+    assert_eq!(Inst::from_bits(dup), None);
+    let mut with_raw_opt = mem_prefixed.to_bits();
+    with_raw_opt[3] |= RAW_PREFIXES << (40 + 4);
+    assert_eq!(Inst::from_bits(with_raw_opt), None);
+    let mut bad_offset = mem_prefixed.to_bits();
+    bad_offset[3] = (bad_offset[3] & !(0xffu64 << 24)) | (7u64 << 24);
+    assert_eq!(Inst::from_bits(bad_offset), None);
+    let mut stray_constrained = nop_w;
+    stray_constrained[2] |= 0x0200_0001;
+    assert_eq!(Inst::from_bits(stray_constrained), None);
+    let mut stray_align = nop_w;
+    stray_align[2] |= 1u64 << (32 + 18);
+    assert_eq!(Inst::from_bits(stray_align), None);
+    let mut stray_no = nop_w;
+    stray_no[2] |= 1u64 << (32 + 21);
+    assert_eq!(Inst::from_bits(stray_no), None);
+    let mut bad_align = mem_prefixed.to_bits();
+    bad_align[2] = (bad_align[2] & !(7u64 << (32 + 18))) | (3u64 << (32 + 18));
+    assert_eq!(Inst::from_bits(bad_align), None);
+    let mut zero_no = mem_prefixed.to_bits();
+    zero_no[2] &= !(7u64 << (32 + 21));
+    assert_eq!(Inst::from_bits(zero_no), None);
+    let mut bad_no_bit = mem_prefixed.to_bits();
+    bad_no_bit[2] = (bad_no_bit[2] & !(7u64 << (32 + 21))) | (2u64 << (32 + 21)); // ldfld only allows 4
+    assert_eq!(Inst::from_bits(bad_no_bit), None);
+    // constrained. on call without STATIC_VIRTUAL.
+    let static_virt_call = CompactDecoder::new(DEFAULT.with_options(STATIC_VIRTUAL))
+        .unwrap()
+        .decode_inst(
+            &[
+                0xfe, 0x16, 0x03, 0x00, 0x00, 0x01, 0x28, 0x04, 0x00, 0x00, 0x06,
+            ],
+            0,
+            true,
+        )
+        .unwrap();
+    let mut call_no_sv = static_virt_call.to_bits();
+    call_no_sv[3] &= !(STATIC_VIRTUAL << (40 + 4));
+    assert_eq!(Inst::from_bits(call_no_sv), None);
+
+    // Mismatched stored_len or len (len == 0 accepted, wrong nonzero len rejected).
+    for bad_stored in [0u64, 2, 63] {
+        let mut w = nop_w;
+        w[2] = (w[2] & !(0x3fu64 << (32 + 24))) | (bad_stored << (32 + 24));
+        assert_eq!(Inst::from_bits(w), None, "stored_len {bad_stored}");
+    }
+    let mut zero_len = nop_w;
+    zero_len[3] &= !(0xffu64 << 16);
+    assert_eq!(Inst::from_bits(zero_len).unwrap().len(), 0);
+    assert_eq!(Inst::from_bits(zero_len).unwrap().advance(), 1);
+    for bad_len in [2u64, 3, 255] {
+        let mut w = nop_w;
+        w[3] = (w[3] & !(0xffu64 << 16)) | (bad_len << 16);
+        assert_eq!(Inst::from_bits(w), None, "len {bad_len}");
+    }
+
+    // Operand / op_kind mismatches and non-canonical extensions.
+    let mut nop_nonzero = nop_w;
+    nop_nonzero[1] = 1;
+    assert_eq!(Inst::from_bits(nop_nonzero), None);
+    let mut nop_target = nop_w;
+    nop_target[3] = (nop_target[3] & !(0xffu64 << 48)) | (4u64 << 48);
+    assert_eq!(Inst::from_bits(nop_target), None);
+    let mut br_imm = br_s.to_bits();
+    br_imm[3] = (br_imm[3] & !(0xffu64 << 48)) | (2u64 << 48);
+    assert_eq!(Inst::from_bits(br_imm), None);
+    let mut ldc_s_zero_ext = ldc_s.to_bits();
+    ldc_s_zero_ext[1] = 0x80; // not sign-extended to i64
+    assert_eq!(Inst::from_bits(ldc_s_zero_ext), None);
+    let mut ldc_i4_zero_ext = ldc_i4.to_bits();
+    ldc_i4_zero_ext[1] = 0x8000_0000;
+    assert_eq!(Inst::from_bits(ldc_i4_zero_ext), None);
+    let mut ldc_r4_wide = ldc_r4.to_bits();
+    ldc_r4_wide[1] |= 1u64 << 32;
+    assert_eq!(Inst::from_bits(ldc_r4_wide), None);
+    let mut ldloc_s_hi = ldloc_s.to_bits();
+    ldloc_s_hi[1] = 256;
+    assert_eq!(Inst::from_bits(ldloc_s_hi), None);
+    let mut ldloc_s_upper = ldloc_s.to_bits();
+    ldloc_s_upper[1] |= 1u64 << 32;
+    assert_eq!(Inst::from_bits(ldloc_s_upper), None);
+    let mut ldarg_hi = ldarg.to_bits();
+    ldarg_hi[1] = 65536;
+    assert_eq!(Inst::from_bits(ldarg_hi), None);
+    let mut ldarg_upper = ldarg.to_bits();
+    ldarg_upper[1] |= 1u64 << 32;
+    assert_eq!(Inst::from_bits(ldarg_upper), None);
+    let mut mono_hi = mono_func1.to_bits();
+    mono_hi[1] = 256;
+    assert_eq!(Inst::from_bits(mono_hi), None);
+
+    // Exhaustive single-bit flip canonical bijection check across all 256 bits.
+    for sample in [
+        nop,
+        ldc_s,
+        ldc_i4,
+        ldc_r4,
+        ldloc_s,
+        ldarg,
+        br_s,
+        call_prefixed,
+        mem_prefixed,
+        mono_func1,
+    ] {
+        let base = sample.to_bits();
+        assert_eq!(Inst::from_bits(base), Some(sample));
+        for word_idx in 0..4 {
+            for bit in 0..64 {
+                let mut flipped = base;
+                flipped[word_idx] ^= 1u64 << bit;
+                if let Some(decoded) = Inst::from_bits(flipped) {
+                    assert_eq!(
+                        decoded.to_bits(),
+                        flipped,
+                        "non-canonical round-trip word={word_idx} bit={bit} sample={sample:?}"
+                    );
+                }
+            }
+        }
+    }
 }
