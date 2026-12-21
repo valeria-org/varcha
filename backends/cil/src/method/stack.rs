@@ -94,6 +94,15 @@ fn argument(i: &Instruction<'_>) -> Option<u32> {
     }
 }
 
+fn local(i: &Instruction<'_>) -> Option<u32> {
+    match (i.code, i.operands[0]) {
+        (0x06..=0x09, _) => Some(i.code - 6),
+        (0x0a..=0x0d, _) => Some(i.code - 0x0a),
+        (0x11..=0x13 | 0xfe0c..=0xfe0e, Operand::Index(n)) => Some(n),
+        _ => None,
+    }
+}
+
 impl MethodBody<'_> {
     /// Scratch bytes for analyze_stack. Reuse the boundary bitset for the
     /// visited set. The per-byte links bound memory even for cyclic methods.
@@ -104,25 +113,55 @@ impl MethodBody<'_> {
             .ok_or(Error::Overflow)
     }
 
-    /// Check ECMA stack heights on reachable normal edges, with separate
-    /// handler and filter entry seeds. Call-site signatures determine arities.
-    /// Requires grouped ECMA, with or without the static virtual extension.
+    /// Check stack heights on reachable normal edges, with separate handler
+    /// and filter entry seeds. Call-site signatures determine arities.
+    /// Supports grouped CIL and Mono profiles (without `RAW_PREFIXES`).
     /// This does not compare argument types, verify EH nesting or follow the
     /// runtime's unwinder. It is not a full CIL verifier.
     pub fn analyze_stack<'s>(
         self,
         p: Profile,
         owner: Signature,
+        resolve: impl FnMut(Token) -> Result<Option<Signature>>,
+        scratch: &'s mut [u8],
+    ) -> Result<StackMap<'s>> {
+        self.analyze_stack_with_locals(p, owner, None, resolve, scratch)
+    }
+
+    /// Like [`Self::analyze_stack`], also enforcing declared local-slot bounds.
+    ///
+    /// Tiny headers and fat headers with `local_signature == 0` always enforce
+    /// a limit of zero locals (and reject `Some(n)` with `n != 0` as
+    /// [`Error::Invalid`]). Fat headers with a nonzero `local_signature` enforce
+    /// `locals` when provided.
+    pub fn analyze_stack_with_locals<'s>(
+        self,
+        p: Profile,
+        owner: Signature,
+        locals: Option<u16>,
         mut resolve: impl FnMut(Token) -> Result<Option<Signature>>,
         scratch: &'s mut [u8],
     ) -> Result<StackMap<'s>> {
-        if p.mode != crate::DEFAULT.mode || p.options & crate::RAW_PREFIXES != 0 {
+        crate::check(p)?;
+        if p.options & crate::RAW_PREFIXES != 0 {
             return Err(Error::Profile);
         }
         owner.check()?;
         if owner.explicit_this {
             return Err(Error::Invalid);
         }
+        let effective_locals = match self.header {
+            Header::Tiny
+            | Header::Fat {
+                local_signature: 0, ..
+            } => {
+                if locals.is_some_and(|n| n != 0) {
+                    return Err(Error::Invalid);
+                }
+                Some(0u32)
+            }
+            Header::Fat { .. } => locals.map(u32::from),
+        };
         let args = u32::from(owner.parameters) + u32::from(owner.has_this);
         let n = self.stack_scratch()?;
         let scratch = scratch.get_mut(..n).ok_or(Error::Scratch(n))?;
@@ -164,6 +203,9 @@ impl MethodBody<'_> {
             )?;
             let next = at + i.bytes.len() as u32;
             if argument(&i).is_some_and(|index| index >= args) {
+                return Err(Error::Range);
+            }
+            if effective_locals.is_some_and(|limit| local(&i).is_some_and(|index| index >= limit)) {
                 return Err(Error::Range);
             }
             let e = effects_with(&i, Some(owner), Some(height), &mut resolve)?;
