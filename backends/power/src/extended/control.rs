@@ -6,15 +6,25 @@ use super::*;
 /// A set bit denotes a potential access to at least one field.
 /// Interrupt handler side effects and runtime privilege checks are excluded.
 pub mod special {
+    /// Target Address Register (`TAR`).
     pub const TAR: u32 = 1;
+    /// Link Register (`LR`).
     pub const LR: u32 = 1 << 1;
+    /// Count Register (`CTR`).
     pub const CTR: u32 = 1 << 2;
+    /// Machine State Register (`MSR`).
     pub const MSR: u32 = 1 << 3;
+    /// Save/Restore Register 0 (`SRR0`).
     pub const SRR0: u32 = 1 << 4;
+    /// Save/Restore Register 1 (`SRR1`).
     pub const SRR1: u32 = 1 << 5;
+    /// Event-Based Branch Return Register (`EBBRR`).
     pub const EBBRR: u32 = 1 << 6;
+    /// Branch Event Status and Control Register (`BESCR`).
     pub const BESCR: u32 = 1 << 7;
+    /// Branch History Rolling Buffer (`BHRB`).
     pub const BHRB: u32 = 1 << 8;
+    /// Hash Key Register (`HASHKEYR`).
     pub const HASHKEYR: u32 = 1 << 9;
 }
 

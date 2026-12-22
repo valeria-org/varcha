@@ -152,6 +152,7 @@ pub(super) fn classic(i: &Instruction<'_>, ip: u64) -> Result<u32> {
     };
     Ok(code | bits)
 }
+/// Encode `i` at instruction address `ip` into `out`, returning the byte count written (`2`, `4`, or `8`).
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let p = i.profile;
     check(p, ip)?;
@@ -185,6 +186,7 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     }
     varcha_core::emit(out, &raw[..len])
 }
+/// Construct a checked classic I-form branch (`b`, `bl`, `ba`, or `bla`).
 #[cfg(feature = "asm")]
 pub fn branch(
     p: Profile,
@@ -214,6 +216,7 @@ pub fn branch(
     encode(&i, ip, &mut [0; 4])?;
     Ok(i)
 }
+/// Construct a checked classic `addi rt, ra, value` instruction.
 #[cfg(feature = "asm")]
 pub fn addi(p: Profile, ip: u64, rt: u8, ra: u8, value: i16) -> Result<Instruction<'static>> {
     if p.options & VLE != 0 {

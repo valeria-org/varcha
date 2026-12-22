@@ -11,18 +11,27 @@ pub(super) use assembly::encode;
 #[cfg(feature = "asm")]
 pub use assembly::{branch, from_code};
 
+/// Short conditional branch form ID (`se_bc`).
 pub const SE_BC: u32 = 0xe000;
+/// Short unconditional branch form ID (`se_b`).
 pub const SE_B: u32 = 0xe800;
+/// Short unconditional branch-and-link form ID (`se_bl`).
 pub const SE_BL: u32 = 0xe900;
+/// Long unconditional branch form ID (`e_b`).
 pub const E_B: u32 = 0x7800_0000;
+/// Long unconditional branch-and-link form ID (`e_bl`).
 pub const E_BL: u32 = E_B | 1;
+/// Long conditional branch form ID (`e_bc`).
 pub const E_BC: u32 = 0x7a00_0000;
+/// Long conditional branch-and-link form ID (`e_bcl`).
 pub const E_BCL: u32 = E_BC | 1;
 
 /// Select the exact branch size. Only a long conditional branch may link.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Width {
+    /// 16-bit `se_b*` encoding.
     Short,
+    /// 32-bit `e_b*` encoding.
     Long,
 }
 
@@ -31,10 +40,15 @@ pub enum Width {
 /// Counter tests decrement CTR before checking the result.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Condition {
+    /// Unconditional branch.
     Always,
+    /// Branch when the specified CR bit is clear.
     Clear(u8),
+    /// Branch when the specified CR bit is set.
     Set(u8),
+    /// Decrement `CTR` and branch when nonzero.
     CounterNonzero,
+    /// Decrement `CTR` and branch when zero.
     CounterZero,
 }
 
@@ -44,17 +58,26 @@ pub enum Condition {
 /// interrupt state registers in ascending register order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ContextGroup {
+    /// Volatile GPR set (`r0`, `r3..r12`).
     Gpr,
+    /// Volatile SPR set (`CR`, `LR`, `CTR`, `XER`).
     Spr,
+    /// Save/Restore Register pair (`SRR0`, `SRR1`).
     Srr,
+    /// Critical Save/Restore Register pair (`CSRR0`, `CSRR1`).
     Csrr,
+    /// Debug Save/Restore Register pair (`DSRR0`, `DSRR1`).
     Dsrr,
+    /// Machine Check Save/Restore Register pair (`MCSRR0`, `MCSRR1`).
     Mcsrr,
 }
 
+/// Implicit register group and transfer direction for e200z7 volatile context transfers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ContextTransfer {
+    /// Architectural register group transferred.
     pub group: ContextGroup,
+    /// `true` for load-multiple, `false` for store-multiple.
     pub load: bool,
 }
 
@@ -119,6 +142,162 @@ fn conditional(i: &mut Instruction<'_>, w: u32, short: bool) {
 fn compare(i: &mut Instruction<'_>, field: u32) {
     i.modifiers |= READ_XER;
     i.effects.written = CR0 >> (4 * field);
+}
+
+#[cfg(feature = "asm")]
+pub(crate) fn select_code(name: &str) -> Option<u32> {
+    Some(match name {
+        // 64 short (16-bit) VLE forms.
+        "se_illegal" => 0,
+        "se_isync" => 1,
+        "se_sc" => 2,
+        "se_blr" => 4,
+        "se_blrl" => 5,
+        "se_bctr" => 6,
+        "se_bctrl" => 7,
+        "se_rfi" => 8,
+        "se_rfci" => 9,
+        "se_rfdi" => 10,
+        "se_rfmci" => 11,
+        "se_rfgi" => 12,
+        "se_not" => 0x20,
+        "se_neg" => 0x30,
+        "se_mflr" => 0x80,
+        "se_mtlr" => 0x90,
+        "se_mfctr" => 0xa0,
+        "se_mtctr" => 0xb0,
+        "se_extzb" => 0xc0,
+        "se_extsb" => 0xd0,
+        "se_extzh" => 0xe0,
+        "se_extsh" => 0xf0,
+        "se_mr" => 0x100,
+        "se_mtar" => 0x200,
+        "se_mfar" => 0x300,
+        "se_add" => 0x400,
+        "se_mullw" => 0x500,
+        "se_sub" => 0x600,
+        "se_subf" => 0x700,
+        "se_cmp" => 0xc00,
+        "se_cmpl" => 0xd00,
+        "se_cmph" => 0xe00,
+        "se_cmphl" => 0xf00,
+        "se_addi" => 0x2000,
+        "se_cmpli" => 0x2200,
+        "se_subi" => 0x2400,
+        "se_subi." => 0x2600,
+        "se_cmpi" => 0x2a00,
+        "se_bmaski" => 0x2c00,
+        "se_andi" => 0x2e00,
+        "se_srw" => 0x4000,
+        "se_sraw" => 0x4100,
+        "se_slw" => 0x4200,
+        "se_or" => 0x4400,
+        "se_andc" => 0x4500,
+        "se_and" => 0x4600,
+        "se_and." => 0x4700,
+        "se_li" => 0x4800,
+        "se_bclri" => 0x6000,
+        "se_bgeni" => 0x6200,
+        "se_bseti" => 0x6400,
+        "se_btsti" => 0x6600,
+        "se_srwi" => 0x6800,
+        "se_srawi" => 0x6a00,
+        "se_slwi" => 0x6c00,
+        "se_lbz" => 0x8000,
+        "se_stb" => 0x9000,
+        "se_lhz" => 0xa000,
+        "se_sth" => 0xb000,
+        "se_lwz" => 0xc000,
+        "se_stw" => 0xd000,
+        "se_bc" => SE_BC,
+        "se_b" => SE_B,
+        "se_bl" => SE_BL,
+        // 83 long (32-bit) VLE forms.
+        "e_lbzu" => 0x1800_0000,
+        "e_lhzu" => 0x1800_0100,
+        "e_lwzu" => 0x1800_0200,
+        "e_lhau" => 0x1800_0300,
+        "e_stbu" => 0x1800_0400,
+        "e_sthu" => 0x1800_0500,
+        "e_stwu" => 0x1800_0600,
+        "e_lmw" => 0x1800_0800,
+        "e_stmw" => 0x1800_0900,
+        "e_lmvgprw" => 0x1800_1000,
+        "e_stmvgprw" => 0x1800_1100,
+        "e_lmvsprw" => 0x1820_1000,
+        "e_stmvsprw" => 0x1820_1100,
+        "e_lmvsrrw" => 0x1880_1000,
+        "e_stmvsrrw" => 0x1880_1100,
+        "e_lmvcsrrw" => 0x18a0_1000,
+        "e_stmvcsrrw" => 0x18a0_1100,
+        "e_lmvdsrrw" => 0x18c0_1000,
+        "e_stmvdsrrw" => 0x18c0_1100,
+        "e_lmvmcsrrw" => 0x18e0_1000,
+        "e_stmvmcsrrw" => 0x18e0_1100,
+        "e_addi" => 0x1800_8000,
+        "e_addi." => 0x1800_8800,
+        "e_addic" => 0x1800_9000,
+        "e_addic." => 0x1800_9800,
+        "e_mulli" => 0x1800_a000,
+        "e_cmpi" => 0x1800_a800,
+        "e_cmpli" => 0x1880_a800,
+        "e_subfic" => 0x1800_b000,
+        "e_subfic." => 0x1800_b800,
+        "e_andi" => 0x1800_c000,
+        "e_andi." => 0x1800_c800,
+        "e_ori" => 0x1800_d000,
+        "e_ori." => 0x1800_d800,
+        "e_xori" => 0x1800_e000,
+        "e_xori." => 0x1800_e800,
+        "e_add16i" => 0x1c00_0000,
+        "e_lbz" => 12 << 26,
+        "e_stb" => 13 << 26,
+        "e_lha" => 14 << 26,
+        "e_lwz" => 20 << 26,
+        "e_stw" => 21 << 26,
+        "e_lhz" => 22 << 26,
+        "e_sth" => 23 << 26,
+        "e_li" => 0x7000_0000,
+        "e_add2i." => 0x7000_8800,
+        "e_add2is" => 0x7000_9000,
+        "e_cmp16i" => 0x7000_9800,
+        "e_mull2i" => 0x7000_a000,
+        "e_cmpl16i" => 0x7000_a800,
+        "e_cmph16i" => 0x7000_b000,
+        "e_cmphl16i" => 0x7000_b800,
+        "e_or2i" => 0x7000_c000,
+        "e_and2i." => 0x7000_c800,
+        "e_or2is" => 0x7000_d000,
+        "e_lis" => 0x7000_e000,
+        "e_and2is." => 0x7000_e800,
+        "e_rlwimi" => 0x7400_0000,
+        "e_rlwinm" => 0x7400_0001,
+        "e_b" => E_B,
+        "e_bl" => E_BL,
+        "e_bc" => E_BC,
+        "e_bcl" => E_BCL,
+        "e_cmph" => 0x7c00_001c,
+        "e_cmphl" => 0x7c00_005c,
+        "e_mcrf" => 0x7c00_0020,
+        "e_sc" => 0x7c00_0048,
+        "e_slwi" => 0x7c00_0070,
+        "e_slwi." => 0x7c00_0071,
+        "e_rlw" => 0x7c00_0230,
+        "e_rlw." => 0x7c00_0231,
+        "e_rlwi" => 0x7c00_0270,
+        "e_rlwi." => 0x7c00_0271,
+        "e_srwi" => 0x7c00_0470,
+        "e_srwi." => 0x7c00_0471,
+        "e_crnor" => 0x7c00_0042,
+        "e_crandc" => 0x7c00_0102,
+        "e_crxor" => 0x7c00_0182,
+        "e_crnand" => 0x7c00_01c2,
+        "e_crand" => 0x7c00_0202,
+        "e_creqv" => 0x7c00_0242,
+        "e_crorc" => 0x7c00_0342,
+        "e_cror" => 0x7c00_0382,
+        _ => return None,
+    })
 }
 
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {

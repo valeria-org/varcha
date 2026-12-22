@@ -49,6 +49,7 @@ pub(super) fn scalar_prefix(op: u32) -> Option<(u32, &'static str, u16, bool)> {
 pub struct Op(u32);
 
 impl Op {
+    /// Validate a classic form ID and return its [`Op`] handle.
     pub fn from_code(code: u32) -> Option<Self> {
         let low = code & 0x03ff_ffff;
         let known = match code >> 26 {
@@ -63,12 +64,14 @@ impl Op {
         };
         known.then_some(Self(code))
     }
+    /// Return the classic [`Op`] matching a decoded instruction, if any.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Power || i.profile.options & VLE != 0 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the numeric form ID matching [`Instruction::code`].
     pub const fn code(self) -> u32 {
         self.0
     }
@@ -76,6 +79,7 @@ impl Op {
     pub const fn prefix_relative(self) -> bool {
         self.0 >> 26 == 1 && self.0 & 1 != 0
     }
+    /// Return the earliest profile supporting this classic form.
     pub fn minimum(self) -> Profile {
         match self.0 >> 26 {
             1 => PPC64.with_options(POWER10),
@@ -202,10 +206,15 @@ pub fn forms() -> impl Iterator<Item = Op> {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Destination {
+    /// PC-relative branch (`b`, `bl`, `bc`, `bcl`).
     Relative,
+    /// Absolute branch (`ba`, `bla`, `bca`, `bcla`).
     Absolute,
+    /// Indirect branch via `LR` (`bclr`, `bclrl`).
     LinkRegister,
+    /// Indirect branch via `CTR` (`bcctr`, `bcctrl`).
     CountRegister,
+    /// Indirect branch via `TAR` (`bctar`, `bctarl`).
     TargetRegister,
 }
 
@@ -214,16 +223,21 @@ pub enum Destination {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Prediction {
+    /// No branch prediction hint encoded.
     None,
+    /// Reserved prediction hint encoding.
     Reserved,
+    /// Branch is hinted as likely not taken.
     LikelyNotTaken,
+    /// Branch is hinted as likely taken.
     LikelyTaken,
 }
 
-/// Branch semantics for I-, B- and XL-form branches including BCTAR[L].
+/// Branch semantics for I-, B- and XL-form branches including `BCTAR[L]`.
 /// A conditional call remains Flow::Call. These fields retain its predicate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BranchInfo {
+    /// Target address source for the branch.
     pub destination: Destination,
     /// Compare the BI-selected CR bit with this value when present.
     pub cr_set: Option<bool>,
@@ -231,8 +245,11 @@ pub struct BranchInfo {
     pub ctr_zero: Option<bool>,
     /// Next instruction in the current address width, written even on fallthrough.
     pub link_address: Option<u64>,
+    /// Encoded static prediction hint.
     pub prediction: Prediction,
+    /// Branch-hint field (`BH`) for XL-form indirect branches.
     pub bh: Option<u8>,
+    /// Whether the `at` or `BH` hint combination is architecturally reserved.
     pub reserved_hint: bool,
     /// BCLR without link and with BH=0, including conditional returns.
     pub return_hint: bool,
@@ -252,7 +269,7 @@ fn prediction(bo: u64) -> Prediction {
     }
 }
 
-/// Inspect decoded or checked classic branches. Includes BCTAR[L] from
+/// Inspect decoded or checked classic branches. Includes `BCTAR[L]` from
 /// the extended catalog. Does not read register values or evaluate taken.
 pub fn branch_info(i: &Instruction<'_>) -> Option<BranchInfo> {
     use Destination::*;

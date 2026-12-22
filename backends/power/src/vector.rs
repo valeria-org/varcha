@@ -19,10 +19,15 @@ pub use assembly::*;
 /// Earliest supported vector facility containing an operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Level {
+    /// AltiVec / VMX (Power ISA 2.03).
     Vmx,
+    /// Vector-Scalar Extension (Power ISA 2.06).
     Vsx,
+    /// Power ISA 2.07 vector extensions.
     Power8,
+    /// Power ISA 3.0 / 3.0B vector extensions.
     Power9,
+    /// Power ISA 3.1 vector, prefixed, and MMA extensions.
     Power10,
 }
 use Level::{Power8 as P8, Power9 as P9, Power10 as P10, Vmx, Vsx};
@@ -53,11 +58,17 @@ pub fn required(i: &Instruction<'_>) -> Option<Level> {
 /// the base and index or displacement. Unused operands have a zero mask.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Encoding {
+    /// Mask of fixed opcode bits in the suffix (or single word).
     pub fixed_mask: u32,
+    /// Expected value of bits selected by `fixed_mask`.
     pub fixed_bits: u32,
+    /// Per-operand field bitmasks in the suffix (or single word).
     pub operand_masks: [u32; 5],
+    /// Mask of fixed opcode bits in the prefix word (zero if unprefixed).
     pub prefix_fixed_mask: u32,
+    /// Expected value of bits selected by `prefix_fixed_mask`.
     pub prefix_fixed_bits: u32,
+    /// Per-operand field bitmasks in the prefix word.
     pub prefix_operand_masks: [u32; 5],
 }
 
@@ -439,6 +450,105 @@ fn decode_parts(i: &mut Instruction<'_>, pfx: u32, w: u32, d: Recipe) -> Result<
     }
     effects::modifiers(i, d);
     Ok(())
+}
+
+#[cfg(feature = "asm")]
+pub(crate) fn select_code(name: &str) -> Option<u32> {
+    match name {
+        "plxsd" => return Some(prefix::storage(42)),
+        "plxssp" => return Some(prefix::storage(43)),
+        "pstxsd" => return Some(prefix::storage(46)),
+        "pstxssp" => return Some(prefix::storage(47)),
+        "plxv" => return Some(prefix::storage(50)),
+        "pstxv" => return Some(prefix::storage(54)),
+        "plxvp" => return Some(prefix::storage(58)),
+        "pstxvp" => return Some(prefix::storage(62)),
+        "xxsplti32dx" => return Some(prefix::rr(32, 0)),
+        "xxspltidp" => return Some(prefix::rr(32, 2)),
+        "xxspltiw" => return Some(prefix::rr(32, 3)),
+        "xxblendvb" => return Some(prefix::rr(33, 0)),
+        "xxblendvh" => return Some(prefix::rr(33, 1)),
+        "xxblendvw" => return Some(prefix::rr(33, 2)),
+        "xxblendvd" => return Some(prefix::rr(33, 3)),
+        "xxpermx" => return Some(prefix::rr(34, 0)),
+        "xxeval" => return Some(prefix::rr(34, 1)),
+        _ => {}
+    }
+    for sel in [0u32, 1, 3] {
+        if let Some(d) = mma::transfer(31 << 26 | 177 << 1 | sel << 16)
+            && d.name == name
+        {
+            return Some(d.code);
+        }
+    }
+    for masked in [false, true] {
+        for xo in 0..256u32 {
+            if let Some(d) = mma::outer(59 << 26 | xo << 3, masked)
+                && d.name == name
+            {
+                return Some(d.code);
+            }
+        }
+    }
+    for w in [
+        6 << 26,
+        6 << 26 | 1,
+        57 << 26 | 2,
+        57 << 26 | 3,
+        61 << 26 | 2,
+        61 << 26 | 3,
+        61 << 26 | 1,
+        61 << 26 | 5,
+    ] {
+        if let Some(d) = transfer::lookup(w)
+            && d.name == name
+        {
+            return Some(d.code);
+        }
+    }
+    for k in (0..2048u32).step_by(2) {
+        if let Some(d) = transfer::lookup(31 << 26 | k)
+            && d.name == name
+        {
+            return Some(d.code);
+        }
+    }
+    for k in 0..2048u32 {
+        let subs: &[u32] = if k & 1023 == 0x00d {
+            &[0, 1, 2, 3]
+        } else if matches!(k, 0x602 | 0x642 | 0x581) {
+            &[
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 19, 20, 24, 25, 26, 27, 28,
+                29, 30, 31,
+            ]
+        } else {
+            &[0]
+        };
+        for &sub in subs {
+            if let Some(d) = vmx::lookup(4 << 26 | sub << 16 | k)
+                && d.name == name
+            {
+                return Some(d.code);
+            }
+        }
+    }
+    for k in 0..2048u32 {
+        let subs: &[u32] = if matches!(k & !1, 0x2d0) {
+            &[0, 31]
+        } else if matches!(k, 0x56c | 0x76c) {
+            &[0, 1, 2, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31]
+        } else {
+            &[0]
+        };
+        for &sub in subs {
+            if let Some(d) = vsx::lookup(60 << 26 | sub << 16 | k)
+                && d.name == name
+            {
+                return Some(d.code);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(feature = "encode")]

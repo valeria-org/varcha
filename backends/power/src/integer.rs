@@ -21,8 +21,11 @@ pub use assembly::*;
 /// Fixed fields and variable operand bits of a supported unprefixed form.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Encoding {
+    /// Fixed opcode bit values in the logical 32-bit word.
     pub fixed_bits: u32,
+    /// Mask selecting fixed opcode bits.
     pub fixed_mask: u32,
+    /// Per-operand field bitmasks.
     pub operand_masks: [u32; 5],
 }
 
@@ -482,6 +485,110 @@ fn apply(i: &mut Instruction<'_>, w: u32, f: Form) -> Result<()> {
     };
     (i.effects.reads, i.effects.writes) = access;
     Ok(())
+}
+
+#[cfg(feature = "asm")]
+pub(crate) fn select_code(name: &str) -> Option<u32> {
+    let x = |xo: u32| 31 << 26 | xo << 1;
+    let xl = |xo: u32| 19 << 26 | xo << 1;
+    Some(match name {
+        "lbzx" => x(87),
+        "lbzux" => x(119),
+        "lhzx" => x(279),
+        "lhzux" => x(311),
+        "lhax" => x(343),
+        "lhaux" => x(375),
+        "lwzx" => x(23),
+        "lwzux" => x(55),
+        "lwax" => x(341),
+        "lwaux" => x(373),
+        "ldx" => x(21),
+        "ldux" => x(53),
+        "stbx" => x(215),
+        "stbux" => x(247),
+        "sthx" => x(407),
+        "sthux" => x(439),
+        "stwx" => x(151),
+        "stwux" => x(183),
+        "stdx" => x(149),
+        "stdux" => x(181),
+        "lhbrx" => x(790),
+        "sthbrx" => x(918),
+        "lwbrx" => x(534),
+        "stwbrx" => x(662),
+        "ldbrx" => x(532),
+        "stdbrx" => x(660),
+        "lbzcix" => x(853),
+        "lhzcix" => x(821),
+        "lwzcix" => x(789),
+        "ldcix" => x(885),
+        "stbcix" => x(981),
+        "sthcix" => x(949),
+        "stwcix" => x(917),
+        "stdcix" => x(1013),
+        "lbarx" => x(52),
+        "lharx" => x(116),
+        "lwarx" => x(20),
+        "ldarx" => x(84),
+        "lqarx" => x(276),
+        "stbcx." => x(694) | 1,
+        "sthcx." => x(726) | 1,
+        "stwcx." => x(150) | 1,
+        "stdcx." => x(214) | 1,
+        "stqcx." => x(182) | 1,
+        "rldicl" => 30 << 26,
+        "rldicl." => 30 << 26 | 1,
+        "rldicr" => 30 << 26 | 4,
+        "rldicr." => 30 << 26 | 5,
+        "rldic" => 30 << 26 | 8,
+        "rldic." => 30 << 26 | 9,
+        "rldimi" => 30 << 26 | 12,
+        "rldimi." => 30 << 26 | 13,
+        "rldcl" => 30 << 26 | 16,
+        "rldcl." => 30 << 26 | 17,
+        "rldcr" => 30 << 26 | 18,
+        "rldcr." => 30 << 26 | 19,
+        "mcrf" => xl(0),
+        "crnor" => xl(33),
+        "crandc" => xl(129),
+        "crxor" => xl(193),
+        "crnand" => xl(225),
+        "crand" => xl(257),
+        "creqv" => xl(289),
+        "crorc" => xl(417),
+        "cror" => xl(449),
+        "lwat" => AtomicOp::Lwat.code(),
+        "ldat" => AtomicOp::Ldat.code(),
+        "stwat" => AtomicOp::Stwat.code(),
+        "stdat" => AtomicOp::Stdat.code(),
+        "cmp" => x(0),
+        "cmpl" => x(32),
+        "cmprb" => x(192),
+        "cmpeqb" => x(224),
+        "setb" => x(128),
+        "setbc" => x(384),
+        "setbcr" => x(416),
+        "setnbc" => x(448),
+        "setnbcr" => x(480),
+        "mcrxrx" => x(576),
+        "isel" => x(15),
+        "mfcr" => x(19),
+        "mfocrf" => x(19) | 1 << 20,
+        "mtcrf" => x(144),
+        "mtocrf" => x(144) | 1 << 20,
+        "mftb" => x(371),
+        "lswx" => x(533),
+        "lswi" => x(597),
+        "stswx" => x(661),
+        "stswi" => x(725),
+        "sync" => x(598),
+        "eieio" => x(854),
+        "lmw" => 46 << 26,
+        "stmw" => 47 << 26,
+        "lq" => 56 << 26,
+        "stq" => 62 << 26 | 2,
+        _ => return None,
+    })
 }
 
 fn range(first: u32, count: u32) -> u32 {

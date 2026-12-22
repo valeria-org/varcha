@@ -5,9 +5,13 @@ use super::*;
 
 /// Architectural XER bit positions in the low word.
 pub const SO: u32 = 1 << 31;
+/// Overflow flag (`XER[OV]`).
 pub const OV: u32 = 1 << 30;
+/// Carry flag (`XER[CA]`).
 pub const CA: u32 = 1 << 29;
+/// 32-bit overflow flag (`XER[OV32]`, Power ISA 3.0).
 pub const OV32: u32 = 1 << 19;
+/// 32-bit carry flag (`XER[CA32]`, Power ISA 3.0).
 pub const CA32: u32 = 1 << 18;
 /// Fixed bits of ADDPCIS. Operand 1 is the absolute address produced.
 pub const ADDPCIS: u32 = 0x4c00_0004;
@@ -249,11 +253,17 @@ pub fn high_delta(ip: u64, target: u64) -> Result<i16> {
 /// bit numbering. Possible data-dependent invalid results are separate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
+    /// Bitmask of potentially read `XER` bits.
     pub xer_read: u32,
+    /// Bitmask of potentially written `XER` bits.
     pub xer_written: u32,
+    /// Bitmask of destination GPR bits left undefined.
     pub result_undefined: u64,
+    /// Whether the result may be undefined for some operand values.
     pub may_be_undefined: bool,
+    /// Whether overflow enable (`OE=1`) is set.
     pub overflow_enabled: bool,
+    /// Whether the recording bit (`Rc=1`) is set.
     pub record: bool,
 }
 
@@ -346,22 +356,27 @@ pub(super) fn apply(i: &mut Instruction<'_>, w: u32, f: Form) -> (u8, u8) {
 pub struct Op(u32);
 
 impl Op {
+    /// Validate an ALU form ID and return its [`Op`] handle.
     pub fn from_code(code: u32) -> Option<Self> {
         let f = form(code)?;
         (f.code == code && matches!(f.kind, Arithmetic(_) | Compute)).then_some(Self(code))
     }
+    /// Return the ALU [`Op`] matching a decoded instruction, if any.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Power || i.profile.options & VLE != 0 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the numeric form ID matching [`Instruction::code`].
     pub const fn code(self) -> u32 {
         self.0
     }
+    /// Return the canonical mnemonic.
     pub fn mnemonic(self) -> &'static str {
         form(self.0).expect("ALU form").name
     }
+    /// Look up an ALU form by case-insensitive canonical mnemonic.
     pub fn select(name: &str) -> Option<Self> {
         forms().find(|f| f.mnemonic().eq_ignore_ascii_case(name))
     }
@@ -382,6 +397,7 @@ impl Op {
         i.advance = 4;
         Ok(i)
     }
+    /// Assemble this ALU form with `args` at `ip` under `p`.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,

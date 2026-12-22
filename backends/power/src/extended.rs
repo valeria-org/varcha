@@ -12,8 +12,11 @@ pub use control::special;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Family {
+    /// Decimal floating-point (`DFP`) operation.
     Decimal = 1,
+    /// VSX binary128 quad-precision operation.
     BinaryQuad = 2,
+    /// Book I trap, service-call, branch-to-TAR, hash, or `pnop` control instruction.
     Control = 3,
 }
 
@@ -23,21 +26,35 @@ pub enum Family {
 /// The special masks use [special]. Runtime exceptions are not evaluated.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// Operation family classification.
     pub family: Family,
+    /// Bitmask of operand slots addressing even/odd register pairs.
     pub pair_operands: u8,
+    /// Whether the operation uses round-to-odd mode.
     pub round_to_odd: bool,
+    /// Whether trapping depends on a runtime comparison or check.
     pub conditional_trap: bool,
+    /// Whether a branch prediction or `BH` hint is reserved.
     pub reserved_hint: bool,
+    /// Bitmask of potentially read FPRs (`f0..f31`).
     pub fpr_read: u32,
+    /// Bitmask of potentially written FPRs (`f0..f31`).
     pub fpr_written: u32,
+    /// Bitmask of potentially read VSRs (`vs0..vs63`).
     pub vsr_read: u64,
+    /// Bitmask of potentially written VSRs (`vs0..vs63`).
     pub vsr_written: u64,
+    /// Bitmask of potentially read `FPSCR` bits.
     pub fpscr_read: u64,
+    /// Bitmask of potentially written `FPSCR` bits.
     pub fpscr_written: u64,
+    /// Bitmask of `FPSCR` bits left undefined.
     pub fpscr_undefined: u64,
     /// Bits explicitly left undefined by SCV on entry into the service.
     pub ctr_undefined: u64,
+    /// Bitmask of potentially read special registers (see [`special`]).
     pub special_read: u32,
+    /// Bitmask of potentially written special registers (see [`special`]).
     pub special_written: u32,
 }
 impl Info {
@@ -66,8 +83,11 @@ impl Info {
 /// these masks describe the suffix. Its first word is the fixed ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Encoding {
+    /// Mask of fixed opcode bits in the logical word.
     pub fixed_mask: u32,
+    /// Expected value of bits selected by `fixed_mask`.
     pub fixed_bits: u32,
+    /// Per-operand field bitmasks in the logical word.
     pub operand_masks: [u32; 4],
 }
 
@@ -182,31 +202,38 @@ pub fn info(i: &Instruction<'_>) -> Option<Info> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Op(u32);
 impl Op {
+    /// Validate an extended form ID and return its [`Op`] handle.
     pub fn from_code(code: u32) -> Option<Self> {
         let f = lookup(code)?;
         (code == f.code).then_some(Self(code))
     }
+    /// Return the extended [`Op`] matching a decoded instruction, if any.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Power || i.profile.options & VLE != 0 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Return the numeric form ID matching [`Instruction::code`].
     pub const fn code(self) -> u32 {
         self.0
     }
     fn form(self) -> Form {
         lookup(self.0).expect("extended form")
     }
+    /// Return the instruction [`Family`] of this form.
     pub fn family(self) -> Family {
         self.form().family
     }
+    /// Return the canonical base mnemonic.
     pub fn mnemonic(self) -> &'static str {
         self.form().name
     }
+    /// Return the fixed and operand bitmasks for this form.
     pub fn encoding(self) -> Encoding {
         self.form().encoding()
     }
+    /// Look up an extended form by case-insensitive canonical mnemonic.
     pub fn select(name: &str) -> Option<Self> {
         forms().find(|f| f.mnemonic().eq_ignore_ascii_case(name))
     }
@@ -223,6 +250,7 @@ impl Op {
         i.advance = if f.code == PNOP { 8 } else { 4 };
         Ok(i)
     }
+    /// Assemble this extended form with `args` at `ip` under `p`.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,

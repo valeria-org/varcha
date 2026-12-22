@@ -1,15 +1,22 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 #![doc=include_str!("../README.md")]
 use Operand::{Imm, Mem, Reg, Signed, Target as To};
 use varcha_core::{
     Error, Flow, Instruction, Memory, Operand, Profile, Result, State, Target, require,
 };
+/// 32-bit big-endian classic PowerPC profile.
 pub const PPC32: Profile = Profile::new(Target::Power, 32);
+/// 64-bit big-endian classic Power / PowerPC profile.
 pub const PPC64: Profile = Profile::new(Target::Power, 64);
+/// Default Power profile ([`PPC64`]).
 pub const DEFAULT: Profile = PPC64;
+/// Option bit enabling little-endian word byte order.
 pub const LITTLE_ENDIAN: u64 = 1;
+/// Option bit enabling POWER10 (Power ISA 3.1) instructions, including prefixed forms and MMA.
 pub const POWER10: u64 = 2;
+/// Option bit enabling 32-bit big-endian Variable-Length Encoding (VLE).
 pub const VLE: u64 = 4;
 /// Classic AltiVec / VMX, as listed in Power ISA 2.03.
 pub const VMX: u64 = 8;
@@ -19,28 +26,47 @@ pub const VSX: u64 = 16;
 pub const POWER8: u64 = 32;
 /// Power ISA 3.0 vector extensions, including POWER8.
 pub const POWER9: u64 = 64;
+/// Branch-and-link instruction modifier.
 pub const LINK: u64 = 1;
+/// Absolute-address branch modifier.
 pub const ABSOLUTE: u64 = 2;
+/// Eight-byte POWER10 prefixed instruction modifier.
 pub const PREFIXED: u64 = 4;
+/// PC-relative prefixed operand modifier.
 pub const PC_RELATIVE: u64 = 8;
+/// Instruction reads the Link Register (`LR`).
 pub const READ_LR: u64 = 16;
+/// Instruction writes the Link Register (`LR`).
 pub const WRITE_LR: u64 = 32;
+/// Instruction reads the Count Register (`CTR`).
 pub const READ_CTR: u64 = 64;
+/// Instruction writes the Count Register (`CTR`).
 pub const WRITE_CTR: u64 = 128;
+/// Instruction reads the Fixed-Point Exception Register (`XER`).
 pub const READ_XER: u64 = 256;
+/// Instruction writes the Fixed-Point Exception Register (`XER`).
 pub const WRITE_XER: u64 = 512;
+/// Update-form memory instruction writes back the effective address to the base GPR.
 pub const WRITEBACK: u64 = 1024;
+/// Recording form (`Rc=1`) updates a condition register field.
 pub const RECORD: u64 = 2048;
+/// A base register field of `0` denotes the constant zero rather than `r0`.
 pub const ZERO_BASE: u64 = 4096;
+/// Instruction may read `FPSCR`.
 pub const READ_FPSCR: u64 = 8192;
+/// Instruction may write `FPSCR`.
 pub const WRITE_FPSCR: u64 = 16384;
+/// Instruction may read `VSCR`.
 pub const READ_VSCR: u64 = 32768;
+/// Instruction may write `VSCR`.
 pub const WRITE_VSCR: u64 = 65536;
 /// Conditional store checks a prior reservation.
 pub const READ_RESERVATION: u64 = 1 << 17;
 /// A reserve load establishes a reservation or a conditional store clears it.
 pub const WRITE_RESERVATION: u64 = 1 << 18;
+/// Store updates memory only if a runtime condition succeeds.
 pub const CONDITIONAL_STORE: u64 = 1 << 19;
+/// Instruction reads the architectural time base register.
 pub const READ_TIME_BASE: u64 = 1 << 20;
 /// The first operand names an even/odd GPR pair.
 pub const GPR_PAIR: u64 = 1 << 21;
@@ -48,6 +74,7 @@ pub const GPR_PAIR: u64 = 1 << 21;
 pub const CACHE_INHIBITED: u64 = 1 << 22;
 /// Book II atomic memory operation. See `integer::atomic_info`.
 pub const ATOMIC_MEMORY: u64 = 1 << 23;
+/// Pseudo-register ID denoting the instruction address in PC-relative operands.
 pub const PC: u16 = 32;
 /// Register IDs FPR..FPR+32 identify f0..f31. GPRs retain their original IDs.
 pub const FPR: u16 = 64;
@@ -57,33 +84,80 @@ pub const VR: u16 = 96;
 pub const VSR: u16 = 128;
 /// Eight 512-bit MMA accumulators. The associated VSRs are a separate view.
 pub const ACC: u16 = 192;
+/// Condition Register field 0 mask (`CR0`, bits 0..3 in architectural numbering).
 pub const CR0: u32 = 0xf0000000;
+/// Condition Register field 1 mask (`CR1`, bits 4..7 in architectural numbering).
 pub const CR1: u32 = CR0 >> 4;
+/// Condition Register field 6 mask (`CR6`, bits 24..27 in architectural numbering).
 pub const CR6: u32 = CR0 >> 24;
+/// Profile option bits in [`varcha_core::Profile::options`].
+pub mod opt {
+    /// Decode and encode in little-endian byte order.
+    pub const LITTLE_ENDIAN: u64 = super::LITTLE_ENDIAN;
+    /// Enable POWER10 (Power ISA 3.1) instructions, including prefixed forms and MMA.
+    pub const POWER10: u64 = super::POWER10;
+    /// Enable big-endian 32-bit Variable-Length Encoding (VLE).
+    pub const VLE: u64 = super::VLE;
+    /// Enable AltiVec / VMX vector extensions (Power ISA 2.03).
+    pub const VMX: u64 = super::VMX;
+    /// Enable VSX extensions (Power ISA 2.06), implying VMX.
+    pub const VSX: u64 = super::VSX;
+    /// Enable Power ISA 2.07 vector extensions, implying VSX.
+    pub const POWER8: u64 = super::POWER8;
+    /// Enable Power ISA 3.0 vector extensions, implying POWER8.
+    pub const POWER9: u64 = super::POWER9;
+    /// Option bits of [`crate::DEFAULT`]: none (big-endian classic).
+    pub const DEFAULT: u64 = 0;
+    /// Every accepted Power bit of [`varcha_core::Profile::options`].
+    pub const MASK: u64 = LITTLE_ENDIAN | POWER10 | VLE | VMX | VSX | POWER8 | POWER9;
+}
 pub mod classic;
+mod compact;
 pub mod extended;
 mod fields;
 pub mod fp;
+mod inst;
 pub mod integer;
+#[cfg(feature = "asm")]
+mod select;
 pub mod system;
 pub mod vector;
 pub mod vle;
+pub use compact::{CompactDecoder, CompactInstruction};
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
+#[cfg(feature = "asm")]
+pub use select::select;
 pub use vector::mma;
 fn address(p: Profile, a: u64) -> u64 {
     if p.mode == 32 { a as u32 as u64 } else { a }
 }
-fn check(p: Profile, ip: u64) -> Result<()> {
-    if p.target != Target::Power
-        || p.extensions != 0
+/// Validate a Power profile independently of input bytes.
+///
+/// Returns [`Error::Unsupported`] if `p.target != Target::Power`, and
+/// [`Error::Profile`] for an invalid mode, nonzero extension words, unknown
+/// option bits, or incompatible option combinations.
+pub fn check_profile(p: Profile) -> Result<()> {
+    if p.target != Target::Power {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions != 0
         || p.extensions_1 != 0
         || p.extensions_2 != 0
         || !matches!(p.mode, 32 | 64)
-        || p.options & !(LITTLE_ENDIAN | VLE | VMX | VSX | POWER8 | POWER9 | POWER10) != 0
+        || p.options & !opt::MASK != 0
         || p.options & VLE != 0 && (p.mode != 32 || p.options != VLE)
         || p.options & (POWER8 | POWER9 | POWER10) != 0 && p.mode != 64
     {
         return Err(Error::Profile);
     }
+    Ok(())
+}
+fn check(p: Profile, ip: u64) -> Result<()> {
+    check_profile(p)?;
     if ip & if p.options & VLE != 0 { 1 } else { 3 } != 0 {
         return Err(Error::Alignment);
     }
@@ -419,40 +493,38 @@ fn classic(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     }
     Ok(())
 }
-pub fn decode(
+#[inline]
+pub(crate) fn read_word(p: Profile, bytes: &[u8]) -> u32 {
+    let arr = [bytes[0], bytes[1], bytes[2], bytes[3]];
+    if p.options & LITTLE_ENDIAN != 0 {
+        u32::from_le_bytes(arr)
+    } else {
+        u32::from_be_bytes(arr)
+    }
+}
+pub(crate) fn fetch_words(
     p: Profile,
     bytes: &[u8],
     ip: u64,
     state: State,
     final_input: bool,
-) -> Result<(Instruction<'_>, State)> {
+) -> Result<(u32, u32, usize)> {
     check(p, ip)?;
     if state != State::default() {
         return Err(Error::Context);
     }
-    let word = |b: &[u8]| {
-        let arr = [b[0], b[1], b[2], b[3]];
-        if p.options & LITTLE_ENDIAN != 0 {
-            u32::from_le_bytes(arr)
-        } else {
-            u32::from_be_bytes(arr)
-        }
-    };
-    let mut i = Instruction::new(p, ip, &[], 0, "");
     if p.options & VLE != 0 {
         require(bytes, 2, final_input)?;
         let h = u16::from_be_bytes([bytes[0], bytes[1]]);
         if h & 0x9000 == 0x1000 {
             require(bytes, 4, final_input)?;
-            vle::decode(&mut i, word(bytes))?;
-            i.bytes = &bytes[..4]
+            Ok((read_word(p, bytes), 0, 4))
         } else {
-            vle::decode(&mut i, h as u32)?;
-            i.bytes = &bytes[..2]
+            Ok((u32::from(h), 0, 2))
         }
     } else {
         require(bytes, 4, final_input)?;
-        let w = word(bytes);
+        let w = read_word(p, bytes);
         if w >> 26 == 1 {
             if p.options & POWER10 == 0 {
                 return Err(Error::Unsupported);
@@ -461,15 +533,75 @@ pub fn decode(
                 return Err(Error::Alignment);
             }
             require(bytes, 8, final_input)?;
-            prefixed(&mut i, w, word(&bytes[4..]))?;
-            i.bytes = &bytes[..8]
+            Ok((w, read_word(p, &bytes[4..]), 8))
         } else {
-            classic(&mut i, w)?;
-            i.bytes = &bytes[..4]
+            Ok((w, 0, 4))
         }
     }
-    i.advance = i.bytes.len() as u64;
+}
+pub(crate) fn decode_words<'a>(
+    p: Profile,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+    len: usize,
+    raw: &'a [u8],
+) -> Result<Instruction<'a>> {
+    let mut i = Instruction::new(p, ip, &[], 0, "");
+    if p.options & VLE != 0 {
+        vle::decode(&mut i, w0)?;
+    } else if len == 8 {
+        prefixed(&mut i, w0, w1)?;
+    } else {
+        classic(&mut i, w0)?;
+    }
+    i.bytes = raw;
+    i.advance = len as u64;
+    Ok(i)
+}
+/// Decode one Power instruction (2- or 4-byte VLE, 4-byte classic, or 8-byte POWER10 prefixed).
+///
+/// Rejects nondefault [`State`] with [`Error::Context`], misaligned addresses
+/// and POWER10 prefixes starting at byte 60 of a 64-byte block with
+/// [`Error::Alignment`], and out-of-range 32-bit addresses with [`Error::Range`].
+pub fn decode(
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(Instruction<'_>, State)> {
+    let (w0, w1, len) = fetch_words(p, bytes, ip, state, final_input)?;
+    let i = decode_words(p, ip, w0, w1, len, &bytes[..len])?;
     Ok((i, state))
+}
+/// Validate and canonicalize `i` by encoding and re-decoding at `i.ip`.
+///
+/// Returns an owned [`Instruction<'static>`] with empty `bytes`. Rejects
+/// unavailable instructions with [`Error::Profile`] and nonzero
+/// `opcode_offset` with [`Error::Operand`].
+#[cfg(feature = "encode")]
+pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
+    check_profile(i.profile)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    if i.opcode_offset != 0 {
+        return Err(Error::Operand);
+    }
+    let mut raw = [0u8; 8];
+    let len = encode(i, i.ip, &mut raw)?;
+    let (w0, w1, flen) = fetch_words(i.profile, &raw[..len], i.ip, State::default(), true)?;
+    debug_assert_eq!(len, flen);
+    let decoded = decode_words(i.profile, i.ip, w0, w1, len, &[])?;
+    if decoded.code != i.code
+        || decoded.mnemonic != i.mnemonic
+        || decoded.operands != i.operands
+        || decoded.modifiers != i.modifiers
+    {
+        return Err(Error::Operand);
+    }
+    Ok(decoded)
 }
 #[cfg(feature = "encode")]
 mod encoder;

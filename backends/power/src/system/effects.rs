@@ -4,43 +4,70 @@ use super::*;
 /// have the same assignments as extended::special.
 pub mod special {
     pub use super::super::extended::special::*;
+    /// Hypervisor Save/Restore Register 0 (`HSRR0`).
     pub const HSRR0: u32 = 1 << 10;
+    /// Hypervisor Save/Restore Register 1 (`HSRR1`).
     pub const HSRR1: u32 = 1 << 11;
+    /// Ultravisor Save/Restore Register 0 (`USRR0`).
     pub const USRR0: u32 = 1 << 12;
+    /// Ultravisor Save/Restore Register 1 (`USRR1`).
     pub const USRR1: u32 = 1 << 13;
+    /// Processor Stop Status and Control Register (`PSSCR`).
     pub const PSSCR: u32 = 1 << 14;
+    /// Hash Privileged Key Register (`HASHPKEYR`).
     pub const HASHPKEYR: u32 = 1 << 15;
+    /// Copy/paste internal buffer state.
     pub const COPY_BUFFER: u32 = 1 << 16;
+    /// Segment Lookaside Buffer (`SLB`) state.
     pub const SLB: u32 = 1 << 17;
+    /// Translation Lookaside Buffer (`TLB`) state.
     pub const TLB: u32 = 1 << 18;
+    /// Fixed-Point Exception Register (`XER`).
     pub const XER: u32 = 1 << 19;
+    /// Doorbell message state.
     pub const MESSAGE: u32 = 1 << 20;
+    /// Load-and-reserve memory reservation state.
     pub const RESERVATION: u32 = 1 << 21;
+    /// Authority Mask Override Register (`AMOR`).
     pub const AMOR: u32 = 1 << 22;
+    /// User Authority Mask Override Register (`UAMOR`).
     pub const UAMOR: u32 = 1 << 23;
+    /// Logical Partition Control Register (`LPCR`).
     pub const LPCR: u32 = 1 << 24;
+    /// Logical Partition ID Register (`LPIDR`).
     pub const LPIDR: u32 = 1 << 25;
+    /// Time Base (`TB`/`TBU`).
     pub const TIME_BASE: u32 = 1 << 26;
 }
 
+/// Architectural access class and state effects for a system instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Info {
+    /// Required architectural privilege class.
     pub privilege: Privilege,
+    /// Bitmask of potentially read special state (see [`special`]).
     pub special_read: u32,
+    /// Bitmask of potentially written special state (see [`special`]).
     pub special_written: u32,
     /// MFSPR or MTSPR path, including the architected no-op numbers.
     pub spr: Option<Spr>,
+    /// Whether the instruction reads the target SPR.
     pub spr_read: bool,
+    /// Whether the instruction writes the target SPR.
     pub spr_written: bool,
+    /// Whether the instruction is architecturally a no-op.
     pub no_op: bool,
+    /// Whether trapping depends on a runtime condition.
     pub conditional_trap: bool,
     /// Cache control or hint. Address generation still reads GPRs.
     pub address_only: bool,
+    /// Whether the store depends on a runtime condition (`paste.`).
     pub conditional_store: bool,
     /// A TH value with no defined hint, or a reserved WAIT PL value.
     pub undefined_hint: bool,
     /// Implementation-specific nonzero L in SLBMFEV or SLBMFEE.
     pub implementation_specific: bool,
+    /// Whether the instruction requires `MSR.SF = 1` semantics.
     pub requires_sf: bool,
 }
 

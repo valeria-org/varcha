@@ -5,9 +5,13 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
 pub enum AtomicOp {
+    /// Load word and atomic update (`lwat`).
     Lwat = 582,
+    /// Load doubleword and atomic update (`ldat`).
     Ldat = 614,
+    /// Store word atomic (`stwat`).
     Stwat = 710,
+    /// Store doubleword atomic (`stdat`).
     Stdat = 742,
 }
 
@@ -33,23 +37,38 @@ impl AtomicOp {
 /// The operations selected by FC. Code 24 has two different meanings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AtomicFunction {
+    /// Fetch-and-add or atomic add (`FC = 0`).
     Add,
+    /// Atomic XOR (`FC = 1`).
     Xor,
+    /// Atomic OR (`FC = 2`).
     Or,
+    /// Atomic AND (`FC = 3`).
     And,
+    /// Atomic unsigned maximum (`FC = 4`).
     MaximumUnsigned,
+    /// Atomic signed maximum (`FC = 5`).
     MaximumSigned,
+    /// Atomic unsigned minimum (`FC = 6`).
     MinimumUnsigned,
+    /// Atomic signed minimum (`FC = 7`).
     MinimumSigned,
+    /// Atomic swap (`FC = 8`, load forms only).
     Swap,
+    /// Compare-and-swap not equal (`FC = 16`, load forms only).
     CompareAndSwapNotEqual,
+    /// Increment bounded (`FC = 24`, load forms only).
     IncrementBounded,
+    /// Increment if equal (`FC = 25`, load forms only).
     IncrementEqual,
+    /// Decrement bounded (`FC = 28`, load forms only).
     DecrementBounded,
+    /// Store twin (`FC = 24`, store forms only).
     StoreTwin,
 }
 
 impl AtomicFunction {
+    /// Return the 5-bit `FC` function code.
     pub const fn code(self) -> u8 {
         use AtomicFunction::*;
         match self {
@@ -97,11 +116,17 @@ impl AtomicFunction {
 /// when its condition succeeds. No runtime condition or fault is predicted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AtomicInfo {
+    /// Atomic instruction kind.
     pub op: AtomicOp,
+    /// Selected atomic operation function.
     pub function: AtomicFunction,
+    /// Signed offset from `EA` where memory reads start, in bytes.
     pub read_offset: i8,
+    /// Total bytes read from memory.
     pub read_bytes: u8,
+    /// Total bytes potentially written to memory.
     pub write_bytes: u8,
+    /// Whether the memory write depends on a runtime condition.
     pub conditional_write: bool,
     /// Extra GPR inputs beyond the explicit register and address operands.
     pub implicit_read: u32,

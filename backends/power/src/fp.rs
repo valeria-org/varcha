@@ -10,6 +10,7 @@ pub use effects::{Effects, effects};
 pub struct Op(u32);
 
 impl Op {
+    /// Return the numeric base form ID of this scalar FP operation.
     pub const fn code(self) -> u32 {
         self.0
     }
@@ -27,96 +28,186 @@ const fn prefix(suffix: u32) -> Op {
     Op(1 << 26 | suffix << 1)
 }
 
+/// Scalar FP operation `lfs`.
 pub const LFS: Op = x(48, 0);
+/// Scalar FP operation `lfsu`.
 pub const LFSU: Op = x(49, 0);
+/// Scalar FP operation `lfd`.
 pub const LFD: Op = x(50, 0);
+/// Scalar FP operation `lfdu`.
 pub const LFDU: Op = x(51, 0);
+/// Scalar FP operation `stfs`.
 pub const STFS: Op = x(52, 0);
+/// Scalar FP operation `stfsu`.
 pub const STFSU: Op = x(53, 0);
+/// Scalar FP operation `stfd`.
 pub const STFD: Op = x(54, 0);
+/// Scalar FP operation `stfdu`.
 pub const STFDU: Op = x(55, 0);
+/// Scalar FP operation `lfdp`.
 pub const LFDP: Op = x(57, 0);
+/// Scalar FP operation `stfdp`.
 pub const STFDP: Op = x(61, 0);
+/// Scalar FP operation `lfsx`.
 pub const LFSX: Op = x(31, 535);
+/// Scalar FP operation `lfsux`.
 pub const LFSUX: Op = x(31, 567);
+/// Scalar FP operation `lfdx`.
 pub const LFDX: Op = x(31, 599);
+/// Scalar FP operation `lfdux`.
 pub const LFDUX: Op = x(31, 631);
+/// Scalar FP operation `stfsx`.
 pub const STFSX: Op = x(31, 663);
+/// Scalar FP operation `stfsux`.
 pub const STFSUX: Op = x(31, 695);
+/// Scalar FP operation `stfdx`.
 pub const STFDX: Op = x(31, 727);
+/// Scalar FP operation `stfdux`.
 pub const STFDUX: Op = x(31, 759);
+/// Scalar FP operation `lfdpx`.
 pub const LFDPX: Op = x(31, 791);
+/// Scalar FP operation `lfiwax`.
 pub const LFIWAX: Op = x(31, 855);
+/// Scalar FP operation `lfiwzx`.
 pub const LFIWZX: Op = x(31, 887);
+/// Scalar FP operation `stfdpx`.
 pub const STFDPX: Op = x(31, 919);
+/// Scalar FP operation `stfiwx`.
 pub const STFIWX: Op = x(31, 983);
+/// POWER10 prefixed scalar FP operation `plfs`.
 pub const PLFS: Op = prefix(48);
+/// POWER10 prefixed scalar FP operation `plfd`.
 pub const PLFD: Op = prefix(50);
+/// POWER10 prefixed scalar FP operation `pstfs`.
 pub const PSTFS: Op = prefix(52);
+/// POWER10 prefixed scalar FP operation `pstfd`.
 pub const PSTFD: Op = prefix(54);
 
+/// Scalar FP operation `fmr`.
 pub const FMR: Op = x(63, 72);
+/// Scalar FP operation `fneg`.
 pub const FNEG: Op = x(63, 40);
+/// Scalar FP operation `fabs`.
 pub const FABS: Op = x(63, 264);
+/// Scalar FP operation `fnabs`.
 pub const FNABS: Op = x(63, 136);
+/// Scalar FP operation `fcpsgn`.
 pub const FCPSGN: Op = x(63, 8);
+/// Scalar FP operation `fmrgew`.
 pub const FMRGEW: Op = x(63, 966);
+/// Scalar FP operation `fmrgow`.
 pub const FMRGOW: Op = x(63, 838);
+/// Scalar FP operation `fadd`.
 pub const FADD: Op = x(63, 21);
+/// Scalar FP operation `fadds`.
 pub const FADDS: Op = x(59, 21);
+/// Scalar FP operation `fsub`.
 pub const FSUB: Op = x(63, 20);
+/// Scalar FP operation `fsubs`.
 pub const FSUBS: Op = x(59, 20);
+/// Scalar FP operation `fmul`.
 pub const FMUL: Op = x(63, 25);
+/// Scalar FP operation `fmuls`.
 pub const FMULS: Op = x(59, 25);
+/// Scalar FP operation `fdiv`.
 pub const FDIV: Op = x(63, 18);
+/// Scalar FP operation `fdivs`.
 pub const FDIVS: Op = x(59, 18);
+/// Scalar FP operation `fsqrt`.
 pub const FSQRT: Op = x(63, 22);
+/// Scalar FP operation `fsqrts`.
 pub const FSQRTS: Op = x(59, 22);
+/// Scalar FP operation `fre`.
 pub const FRE: Op = x(63, 24);
+/// Scalar FP operation `fres`.
 pub const FRES: Op = x(59, 24);
+/// Scalar FP operation `frsqrte`.
 pub const FRSQRTE: Op = x(63, 26);
+/// Scalar FP operation `frsqrtes`.
 pub const FRSQRTES: Op = x(59, 26);
+/// Scalar FP operation `ftdiv`.
 pub const FTDIV: Op = x(63, 128);
+/// Scalar FP operation `ftsqrt`.
 pub const FTSQRT: Op = x(63, 160);
+/// Scalar FP operation `fmadd`.
 pub const FMADD: Op = x(63, 29);
+/// Scalar FP operation `fmadds`.
 pub const FMADDS: Op = x(59, 29);
+/// Scalar FP operation `fmsub`.
 pub const FMSUB: Op = x(63, 28);
+/// Scalar FP operation `fmsubs`.
 pub const FMSUBS: Op = x(59, 28);
+/// Scalar FP operation `fnmadd`.
 pub const FNMADD: Op = x(63, 31);
+/// Scalar FP operation `fnmadds`.
 pub const FNMADDS: Op = x(59, 31);
+/// Scalar FP operation `fnmsub`.
 pub const FNMSUB: Op = x(63, 30);
+/// Scalar FP operation `fnmsubs`.
 pub const FNMSUBS: Op = x(59, 30);
+/// Scalar FP operation `frsp`.
 pub const FRSP: Op = x(63, 12);
+/// Scalar FP operation `fctid`.
 pub const FCTID: Op = x(63, 814);
+/// Scalar FP operation `fctidz`.
 pub const FCTIDZ: Op = x(63, 815);
+/// Scalar FP operation `fctidu`.
 pub const FCTIDU: Op = x(63, 942);
+/// Scalar FP operation `fctiduz`.
 pub const FCTIDUZ: Op = x(63, 943);
+/// Scalar FP operation `fctiw`.
 pub const FCTIW: Op = x(63, 14);
+/// Scalar FP operation `fctiwz`.
 pub const FCTIWZ: Op = x(63, 15);
+/// Scalar FP operation `fctiwu`.
 pub const FCTIWU: Op = x(63, 142);
+/// Scalar FP operation `fctiwuz`.
 pub const FCTIWUZ: Op = x(63, 143);
+/// Scalar FP operation `fcfid`.
 pub const FCFID: Op = x(63, 846);
+/// Scalar FP operation `fcfidu`.
 pub const FCFIDU: Op = x(63, 974);
+/// Scalar FP operation `fcfids`.
 pub const FCFIDS: Op = x(59, 846);
+/// Scalar FP operation `fcfidus`.
 pub const FCFIDUS: Op = x(59, 974);
+/// Scalar FP operation `frin`.
 pub const FRIN: Op = x(63, 392);
+/// Scalar FP operation `friz`.
 pub const FRIZ: Op = x(63, 424);
+/// Scalar FP operation `frip`.
 pub const FRIP: Op = x(63, 456);
+/// Scalar FP operation `frim`.
 pub const FRIM: Op = x(63, 488);
+/// Scalar FP operation `fcmpu`.
 pub const FCMPU: Op = x(63, 0);
+/// Scalar FP operation `fcmpo`.
 pub const FCMPO: Op = x(63, 32);
+/// Scalar FP operation `fsel`.
 pub const FSEL: Op = x(63, 23);
+/// Scalar FP operation `mffs`.
 pub const MFFS: Op = from_status(0);
+/// Scalar FP operation `mffsce`.
 pub const MFFSCE: Op = from_status(1);
+/// Scalar FP operation `mffscdrn`.
 pub const MFFSCDRN: Op = from_status(20);
+/// Scalar FP operation `mffscdrni`.
 pub const MFFSCDRNI: Op = from_status(21);
+/// Scalar FP operation `mffscrn`.
 pub const MFFSCRN: Op = from_status(22);
+/// Scalar FP operation `mffscrni`.
 pub const MFFSCRNI: Op = from_status(23);
+/// Scalar FP operation `mffsl`.
 pub const MFFSL: Op = from_status(24);
+/// Scalar FP operation `mcrfs`.
 pub const MCRFS: Op = x(63, 64);
+/// Scalar FP operation `mtfsfi`.
 pub const MTFSFI: Op = x(63, 134);
+/// Scalar FP operation `mtfsf`.
 pub const MTFSF: Op = x(63, 711);
+/// Scalar FP operation `mtfsb0`.
 pub const MTFSB0: Op = x(63, 70);
+/// Scalar FP operation `mtfsb1`.
 pub const MTFSB1: Op = x(63, 38);
 
 /// Build a checked register operand for f0..f31.
@@ -384,6 +475,60 @@ pub(super) fn compute(i: &mut Instruction<'_>, w: u32) -> Result<()> {
         i.modifiers |= WRITE_FPSCR;
     }
     Ok(())
+}
+
+#[cfg(feature = "asm")]
+pub(crate) fn select_op(name: &str) -> Option<(Op, bool)> {
+    const COMPUTE: &[Op] = &[
+        FMR, FNEG, FABS, FNABS, FCPSGN, FMRGEW, FMRGOW, FADD, FADDS, FSUB, FSUBS, FMUL, FMULS,
+        FDIV, FDIVS, FSQRT, FSQRTS, FRE, FRES, FRSQRTE, FRSQRTES, FTDIV, FTSQRT, FMADD, FMADDS,
+        FMSUB, FMSUBS, FNMADD, FNMADDS, FNMSUB, FNMSUBS, FRSP, FCTID, FCTIDZ, FCTIDU, FCTIDUZ,
+        FCTIW, FCTIWZ, FCTIWU, FCTIWUZ, FCFID, FCFIDU, FCFIDS, FCFIDUS, FRIN, FRIZ, FRIP, FRIM,
+        FCMPU, FCMPO, FSEL, MFFS, MFFSCE, MFFSCDRN, MFFSCDRNI, MFFSCRN, MFFSCRNI, MFFSL, MCRFS,
+        MTFSFI, MTFSF, MTFSB0, MTFSB1,
+    ];
+    let storage = match name {
+        "lfs" => Some(LFS),
+        "lfsu" => Some(LFSU),
+        "lfd" => Some(LFD),
+        "lfdu" => Some(LFDU),
+        "stfs" => Some(STFS),
+        "stfsu" => Some(STFSU),
+        "stfd" => Some(STFD),
+        "stfdu" => Some(STFDU),
+        "lfdp" => Some(LFDP),
+        "stfdp" => Some(STFDP),
+        "lfsx" => Some(LFSX),
+        "lfsux" => Some(LFSUX),
+        "lfdx" => Some(LFDX),
+        "lfdux" => Some(LFDUX),
+        "stfsx" => Some(STFSX),
+        "stfsux" => Some(STFSUX),
+        "stfdx" => Some(STFDX),
+        "stfdux" => Some(STFDUX),
+        "lfdpx" => Some(LFDPX),
+        "lfiwax" => Some(LFIWAX),
+        "lfiwzx" => Some(LFIWZX),
+        "stfdpx" => Some(STFDPX),
+        "stfiwx" => Some(STFIWX),
+        "plfs" => Some(PLFS),
+        "plfd" => Some(PLFD),
+        "pstfs" => Some(PSTFS),
+        "pstfd" => Some(PSTFD),
+        _ => None,
+    };
+    if let Some(op) = storage {
+        return Some((op, false));
+    }
+    let rc = name.ends_with('.');
+    for &op in COMPUTE {
+        if let Ok((_, mnemonic)) = describe(op, rc)
+            && mnemonic == name
+        {
+            return Some((op, rc));
+        }
+    }
+    None
 }
 
 #[cfg(feature = "encode")]
