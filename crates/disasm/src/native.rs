@@ -13,6 +13,12 @@ pub enum NativeDecoder {
     /// The Arm compact decoder.
     #[cfg(feature = "arm")]
     Arm(arm::CompactDecoder),
+    /// The MIPS compact decoder.
+    #[cfg(feature = "mips")]
+    Mips(mips::CompactDecoder),
+    /// The Power compact decoder.
+    #[cfg(feature = "power")]
+    Power(power::CompactDecoder),
     /// The CIL compact decoder.
     #[cfg(feature = "cil")]
     Cil(cil::CompactDecoder),
@@ -45,6 +51,12 @@ pub enum NativeView<'a> {
     /// An Arm compact view.
     #[cfg(feature = "arm")]
     Arm(arm::CompactInstruction<'a>),
+    /// A MIPS compact view.
+    #[cfg(feature = "mips")]
+    Mips(mips::CompactInstruction<'a>),
+    /// A Power compact view.
+    #[cfg(feature = "power")]
+    Power(power::CompactInstruction<'a>),
     /// A CIL compact view.
     #[cfg(feature = "cil")]
     Cil(cil::CompactInstruction<'a>),
@@ -80,6 +92,10 @@ impl NativeDecoder {
             Target::X86 => x86::CompactDecoder::new(profile).map(Self::X86),
             #[cfg(feature = "arm")]
             Target::Arm => arm::CompactDecoder::new(profile).map(Self::Arm),
+            #[cfg(feature = "mips")]
+            Target::Mips => mips::CompactDecoder::new(profile).map(Self::Mips),
+            #[cfg(feature = "power")]
+            Target::Power => power::CompactDecoder::new(profile).map(Self::Power),
             #[cfg(feature = "cil")]
             Target::Cil => cil::CompactDecoder::new(profile).map(Self::Cil),
             #[cfg(feature = "evm")]
@@ -103,6 +119,10 @@ impl NativeDecoder {
             Self::X86(d) => d.profile(),
             #[cfg(feature = "arm")]
             Self::Arm(d) => d.profile(),
+            #[cfg(feature = "mips")]
+            Self::Mips(d) => d.profile(),
+            #[cfg(feature = "power")]
+            Self::Power(d) => d.profile(),
             #[cfg(feature = "cil")]
             Self::Cil(d) => d.profile(),
             #[cfg(feature = "evm")]
@@ -138,6 +158,14 @@ impl NativeDecoder {
             #[cfg(feature = "arm")]
             Self::Arm(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
                 accept(at, NativeView::Arm(view))
+            }),
+            #[cfg(feature = "mips")]
+            Self::Mips(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
+                accept(at, NativeView::Mips(view))
+            }),
+            #[cfg(feature = "power")]
+            Self::Power(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
+                accept(at, NativeView::Power(view))
             }),
             #[cfg(feature = "cil")]
             Self::Cil(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
@@ -191,6 +219,14 @@ impl CompactReader for NativeDecoder {
             Self::Arm(d) => d
                 .read_at(bytes, at, final_input)
                 .map(|(v, s)| (NativeView::Arm(v), s)),
+            #[cfg(feature = "mips")]
+            Self::Mips(d) => d
+                .read_at(bytes, at, final_input)
+                .map(|(v, s)| (NativeView::Mips(v), s)),
+            #[cfg(feature = "power")]
+            Self::Power(d) => d
+                .read_at(bytes, at, final_input)
+                .map(|(v, s)| (NativeView::Power(v), s)),
             #[cfg(feature = "cil")]
             Self::Cil(d) => d
                 .read_at(bytes, at, final_input)
@@ -225,6 +261,10 @@ impl CompactReader for NativeDecoder {
             Self::X86(d) => d.scan_at(bytes, at, final_input),
             #[cfg(feature = "arm")]
             Self::Arm(d) => d.scan_at(bytes, at, final_input),
+            #[cfg(feature = "mips")]
+            Self::Mips(d) => d.scan_at(bytes, at, final_input),
+            #[cfg(feature = "power")]
+            Self::Power(d) => d.scan_at(bytes, at, final_input),
             #[cfg(feature = "cil")]
             Self::Cil(d) => d.scan_at(bytes, at, final_input),
             #[cfg(feature = "evm")]
@@ -250,6 +290,10 @@ macro_rules! project {
             NativeView::X86(v) => v.$method($($arg),*),
             #[cfg(feature = "arm")]
             NativeView::Arm(v) => v.$method($($arg),*),
+            #[cfg(feature = "mips")]
+            NativeView::Mips(v) => v.$method($($arg),*),
+            #[cfg(feature = "power")]
+            NativeView::Power(v) => v.$method($($arg),*),
             #[cfg(feature = "cil")]
             NativeView::Cil(v) => v.$method($($arg),*),
             #[cfg(feature = "evm")]
@@ -274,6 +318,10 @@ impl<'a> NativeView<'a> {
             Self::X86(v) => *v.profile(),
             #[cfg(feature = "arm")]
             Self::Arm(v) => *v.profile(),
+            #[cfg(feature = "mips")]
+            Self::Mips(v) => v.profile(),
+            #[cfg(feature = "power")]
+            Self::Power(v) => v.profile(),
             #[cfg(feature = "cil")]
             Self::Cil(v) => v.profile(),
             #[cfg(feature = "evm")]
@@ -327,6 +375,10 @@ impl<'a> NativeView<'a> {
             Self::X86(v) => v.opcode_offset(),
             #[cfg(feature = "arm")]
             Self::Arm(_) => 0,
+            #[cfg(feature = "mips")]
+            Self::Mips(_) => 0,
+            #[cfg(feature = "power")]
+            Self::Power(_) => 0,
             #[cfg(feature = "cil")]
             Self::Cil(v) => v.opcode_offset(),
             #[cfg(feature = "evm")]
@@ -357,15 +409,23 @@ impl<'a> NativeView<'a> {
     /// Copy the exact span and incoming checkpoint without expanding the
     /// operands. Use the checkpoint passed to [NativeDecoder::visit] or
     /// captured just before reading this view. The byte position is supplied
-    /// by the caller. A different IP or inconsistent Arm state is rejected.
-    /// Instructions exceeding [`Snapshot`]'s 15-byte inline buffer return
-    /// [`Error::Unsupported`].
+    /// by the caller. A different IP or inconsistent Arm/MIPS/Power state is
+    /// rejected. Instructions exceeding [`Snapshot`]'s 15-byte inline buffer
+    /// return [`Error::Unsupported`].
     pub fn snapshot(&self, at: Checkpoint) -> Result<Snapshot> {
         if at.ip != self.ip() {
             return Err(Error::Context);
         }
         #[cfg(feature = "arm")]
         if matches!(self, Self::Arm(v) if v.state() != at.state) {
+            return Err(Error::Context);
+        }
+        #[cfg(feature = "mips")]
+        if matches!(self, Self::Mips(v) if v.state() != at.state) {
+            return Err(Error::Context);
+        }
+        #[cfg(feature = "power")]
+        if matches!(self, Self::Power(_) if at.state != State::default()) {
             return Err(Error::Context);
         }
         Snapshot::try_capture(self.profile(), at, self.bytes())

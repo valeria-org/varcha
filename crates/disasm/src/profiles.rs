@@ -394,7 +394,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             ARM
         }
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         Target::Mips => {
             const MIPS: &[(&str, Profile)] = &[
                 ("mips32r2", mips::MIPS32),
@@ -432,7 +432,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             MIPS
         }
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => {
             const POWER: &[(&str, Profile)] = &[
                 ("ppc32", power::PPC32),
@@ -697,7 +697,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("lrcpc2", arm::LRCPC2),
             ("lse128", arm::LSE128),
         ],
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         Target::Mips => &[
             ("big-endian", mips::BIG_ENDIAN),
             ("r6", mips::R6),
@@ -718,7 +718,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("xpa", mips::XPA),
             ("tlbinv", mips::TLBINV),
         ],
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => &[
             ("little-endian", power::LITTLE_ENDIAN),
             ("vmx", power::VMX),

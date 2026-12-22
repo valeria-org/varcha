@@ -23,8 +23,8 @@ pub struct Diagnostic<'a> {
 /// Never advance a cursor by its length.
 ///
 /// This function uses the ordinary reader up to 15 times on x86, 4 times on
-/// A64/RISC-V, 8 times on Lua, 28 times on CPython, 32 times on CIL/Wasm, or
-/// 33 times on EVM. Decoding and iteration never invoke it implicitly.
+/// A64/MIPS/RISC-V, 8 times on Power/Lua, 28 times on CPython, 32 times on
+/// CIL/Wasm, or 33 times on EVM. Decoding and iteration never invoke it implicitly.
 pub fn diagnose(
     profile: Profile,
     bytes: &[u8],
@@ -46,8 +46,8 @@ pub fn diagnose(
     let error = failure(bytes, final_input)?;
     let limit = bytes.len().min(match profile.target {
         Target::X86 => Snapshot::MAX_LEN,
-        Target::Arm | Target::Riscv => 4,
-        Target::Lua => 8,
+        Target::Arm | Target::Mips | Target::Riscv => 4,
+        Target::Power | Target::Lua => 8,
         Target::CPython => 28,
         Target::Cil | Target::Wasm => 32,
         Target::Evm => 33,

@@ -2,6 +2,8 @@
 #![cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -30,6 +32,8 @@ fn checked_before_input() {
     for target in [
         Target::X86,
         Target::Arm,
+        Target::Mips,
+        Target::Power,
         Target::Cil,
         Target::Evm,
         Target::Lua,
@@ -101,7 +105,7 @@ fn compare(p: Profile, bytes: &[u8], ip: u64) {
                     ..*before
                 };
                 assert_eq!(v.snapshot(wrong), Err(Error::Context));
-                if p.target == Target::Arm {
+                if matches!(p.target, Target::Arm | Target::Mips | Target::Power) {
                     let mut invalid = *before;
                     invalid.state.a = 1;
                     assert_eq!(v.snapshot(invalid), Err(Error::Context));

@@ -4,7 +4,7 @@
 //! Feature-selected, zero-allocation instruction streams.
 //!
 //! This facade re-exports the shared types of `varcha-core`, the enabled
-//! backends (`x86`, `arm`, `cil`, `evm`, `lua`, `cpython`, `wasm`, `riscv`),
+//! backends (`x86`, `arm`, `mips`, `power`, `cil`, `evm`, `lua`, `cpython`, `wasm`, `riscv`),
 //! and adds streams, runtime dispatch, snapshots, layout and relocation. No
 //! target is enabled by default: select individual targets or `targets`, and
 //! the `format`, `info`, `encode`, `asm` and `relocate` operations, or `all`.
@@ -135,6 +135,8 @@ mod arm_asm;
     any(
         feature = "arm",
         feature = "x86",
+        feature = "mips",
+        feature = "power",
         feature = "cil",
         feature = "evm",
         feature = "lua",
@@ -149,6 +151,8 @@ mod block_asm;
     any(
         feature = "arm",
         feature = "x86",
+        feature = "mips",
+        feature = "power",
         feature = "cil",
         feature = "evm",
         feature = "lua",
@@ -168,6 +172,14 @@ mod evm_asm;
 mod listing;
 #[cfg(all(feature = "lua", feature = "asm"))]
 mod lua_asm;
+#[cfg(all(feature = "mips", feature = "asm"))]
+mod mips_asm;
+#[cfg(all(feature = "mips", feature = "asm"))]
+pub use mips_asm::Assembler as MipsAssembler;
+#[cfg(all(feature = "power", feature = "asm"))]
+mod power_asm;
+#[cfg(all(feature = "power", feature = "asm"))]
+pub use power_asm::Assembler as PowerAssembler;
 #[cfg(all(feature = "riscv", feature = "asm"))]
 mod riscv_asm;
 #[cfg(all(feature = "wasm", feature = "asm"))]
@@ -209,10 +221,20 @@ pub mod lua {
     pub use crate::lua_asm::*;
     pub use ::lua::*;
 }
-#[cfg(feature = "wip-mips")]
-pub use mips;
-#[cfg(feature = "wip-power")]
-pub use power;
+#[cfg(feature = "mips")]
+pub mod mips {
+    //! MIPS32/64, microMIPS, and MIPS16e/MIPS16e2 instructions, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::mips_asm::*;
+    pub use ::varcha_mips::*;
+}
+#[cfg(feature = "power")]
+pub mod power {
+    //! Classic Power/PowerPC, POWER8–10, VMX/VSX/MMA, VLE instructions, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::power_asm::*;
+    pub use ::varcha_power::*;
+}
 #[cfg(feature = "riscv")]
 pub mod riscv {
     //! RISC-V (`RV32`/`RV64`) instructions, compact records, and block assembly.
@@ -227,6 +249,8 @@ pub use diagnostic::{Diagnostic, diagnose};
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -239,6 +263,8 @@ pub use compact::{CompactReader, CompactStream, CompactView, visit_compact};
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -251,6 +277,8 @@ mod records;
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -269,6 +297,10 @@ pub use records::cpython_effects;
 pub use records::evm_effects;
 #[cfg(feature = "lua")]
 pub use records::lua_effects;
+#[cfg(feature = "mips")]
+pub use records::mips_effects;
+#[cfg(feature = "power")]
+pub use records::power_effects;
 #[cfg(all(feature = "riscv", feature = "info"))]
 pub use records::riscv_effects;
 #[cfg(all(feature = "wasm", feature = "info"))]
@@ -323,9 +355,9 @@ pub fn backend(target: Target) -> Result<(Profile, Step)> {
         Target::X86 => Ok((x86::DEFAULT, x86::decode)),
         #[cfg(feature = "arm")]
         Target::Arm => Ok((arm::DEFAULT, arm::decode)),
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         Target::Mips => Ok((mips::DEFAULT, mips::decode)),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => Ok((power::DEFAULT, power::decode)),
         #[cfg(feature = "evm")]
         Target::Evm => Ok((evm::DEFAULT, evm::decode)),
@@ -383,6 +415,10 @@ pub fn check_profile(p: Profile) -> Result<()> {
         Target::X86 => x86::check_profile(p),
         #[cfg(feature = "arm")]
         Target::Arm => arm::check_profile(p),
+        #[cfg(feature = "mips")]
+        Target::Mips => mips::check_profile(p),
+        #[cfg(feature = "power")]
+        Target::Power => power::check_profile(p),
         #[cfg(feature = "cil")]
         Target::Cil => cil::check_profile(p),
         #[cfg(feature = "evm")]
@@ -610,6 +646,8 @@ fn ip_mask_matches_next_ip() {
     for target in [
         Target::X86,
         Target::Arm,
+        Target::Mips,
+        Target::Power,
         Target::Evm,
         Target::Lua,
         Target::CPython,
@@ -752,6 +790,18 @@ pub fn visit_summaries(
     {
         return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
     }
+    #[cfg(feature = "mips")]
+    if p.target == Target::Mips
+        && let Ok(d) = mips::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
+    #[cfg(feature = "power")]
+    if p.target == Target::Power
+        && let Ok(d) = power::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
     #[cfg(feature = "cil")]
     if p.target == Target::Cil
         && let Ok(d) = cil::CompactDecoder::new(p)
@@ -826,6 +876,22 @@ pub fn checkpoint_at(
             #[cfg(feature = "arm")]
             (Target::Arm, cursor, last) => compact::seek(
                 &arm::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "mips")]
+            (Target::Mips, cursor, last) => compact::seek(
+                &mips::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "power")]
+            (Target::Power, cursor, last) => compact::seek(
+                &power::CompactDecoder::new(profile)?,
                 input,
                 cursor,
                 position,
@@ -1123,9 +1189,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         Target::X86 => x86::encode(i, ip, out),
         #[cfg(feature = "arm")]
         Target::Arm => arm::encode(i, ip, out),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => power::encode(i, ip, out),
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         Target::Mips => mips::encode(i, ip, out),
         #[cfg(feature = "evm")]
         Target::Evm => evm::encode(i, ip, out),
@@ -1172,9 +1238,9 @@ pub fn render(i: &Instruction<'_>, out: &mut printing::Printer<'_, '_>) -> core:
         Target::X86 => x86::render(i, out),
         #[cfg(feature = "arm")]
         Target::Arm => arm::render(i, out),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => power::render(i, out),
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         Target::Mips => mips::render(i, out),
         #[cfg(feature = "evm")]
         Target::Evm => evm::render(i, out),

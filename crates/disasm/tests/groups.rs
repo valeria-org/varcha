@@ -1,4 +1,4 @@
-#![cfg(all(feature = "relocate", feature = "wip-arm32", feature = "wip-mips"))]
+#![cfg(all(feature = "relocate", feature = "arm", feature = "mips"))]
 use varcha::*;
 
 const IT: &[u8] = &[0x14, 0xbf, 8, 0x46, 0x41, 0xf2, 0x34, 0x23];

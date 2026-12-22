@@ -495,7 +495,7 @@ fn direct_sequence(
         Target::Arm => profile.next_ip(p.ip, 8),
         #[cfg(feature = "riscv")]
         Target::Riscv => profile.next_ip(p.ip, 8),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         Target::Power => profile.next_ip(p.ip, 8),
         _ => return Err(Error::Context),
     };

@@ -1,12 +1,7 @@
 //! Old IPs wrap in the decoder. Output maps still hold checked absolute spans.
 #![cfg(all(
     feature = "relocate",
-    any(
-        feature = "x86",
-        feature = "arm",
-        feature = "wip-mips",
-        feature = "wip-power"
-    )
+    any(feature = "x86", feature = "arm", feature = "mips", feature = "power")
 ))]
 use varcha::*;
 
@@ -125,19 +120,19 @@ fn wrapped_source_overlap_is_rejected_and_explicit_references_rebind() {
     assert_eq!(&out[..len], &[0x74, 3, 0xb8, 0x33, 0x44]);
 }
 
-#[cfg(any(feature = "arm", feature = "wip-mips", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "mips", feature = "power"))]
 #[test]
 fn variable_length_32_bit_profiles_reject_a_source_in_the_low_halfword() {
     let cases: &[(Profile, [u8; 4], [u8; 2])] = &[
         #[cfg(feature = "arm")]
         (arm::THUMB, [0, 0xf0, 0, 0xb8], [0, 0xbf]),
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         (
             mips::MIPS32.with_options(mips::MICROMIPS),
             [0x64, 0x30, 0xf4, 0xff],
             [0xd8, 5],
         ),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         (
             power::PPC32.with_options(power::VLE),
             [0x78, 0, 0, 0],
@@ -195,7 +190,7 @@ fn output_placement_and_64_bit_overflow_remain_checked() {
     }
 }
 
-#[cfg(any(feature = "arm", feature = "wip-mips", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "mips", feature = "power"))]
 #[test]
 fn branch_to_a_wrapped_low_halfword_requires_context() {
     let cases: &[(Profile, u64, &[u8])] = &[
@@ -203,14 +198,14 @@ fn branch_to_a_wrapped_low_halfword_requires_context() {
         #[cfg(feature = "arm")]
         (arm::THUMB, 0xffff_fffe, &[0xff, 0xf7, 0xff, 0xbf]),
         // B16 +2 into the second halfword of a 32-bit delay slot.
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         (
             mips::MIPS32.with_options(mips::MICROMIPS),
             0xffff_fffc,
             &[1, 0xcc, 0x64, 0x30, 0xf4, 0xff],
         ),
         // e_b +2
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         (
             power::PPC32.with_options(power::VLE),
             0xffff_fffe,

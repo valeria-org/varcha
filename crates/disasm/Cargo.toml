@@ -9,9 +9,11 @@ publish.workspace = true
 [features]
 default = []
 all = ["targets", "format", "info", "asm", "relocate"]
-targets = ["x86", "arm", "cil", "evm", "lua", "cpython", "wasm", "riscv"]
+targets = ["x86", "arm", "mips", "power", "cil", "evm", "lua", "cpython", "wasm", "riscv"]
 x86 = ["dep:x86"]
 arm = ["dep:arm"]
+mips = ["dep:varcha-mips"]
+power = ["dep:varcha-power"]
 cil = ["dep:cil"]
 evm = ["dep:evm"]
 lua = ["dep:lua"]
@@ -19,12 +21,12 @@ cpython = ["dep:cpython"]
 wasm = ["dep:wasm"]
 riscv = ["dep:riscv"]
 
-format = ["varcha-core/format","x86?/format","arm?/format","cil?/format","evm?/format","lua?/format","cpython?/format","wasm?/format","riscv?/format"]
-info = ["x86?/info","arm?/info","cil?/info","evm?/info","lua?/info","cpython?/info","wasm?/info","riscv?/info"]
-encode = ["x86?/encode","arm?/encode","cil?/encode","evm?/encode","lua?/encode","cpython?/encode","wasm?/encode","riscv?/encode"]
+format = ["varcha-core/format","x86?/format","arm?/format","varcha-mips?/format","varcha-power?/format","cil?/format","evm?/format","lua?/format","cpython?/format","wasm?/format","riscv?/format"]
+info = ["x86?/info","arm?/info","varcha-mips?/info","varcha-power?/info","cil?/info","evm?/info","lua?/info","cpython?/info","wasm?/info","riscv?/info"]
+encode = ["x86?/encode","arm?/encode","varcha-mips?/encode","varcha-power?/encode","cil?/encode","evm?/encode","lua?/encode","cpython?/encode","wasm?/encode","riscv?/encode"]
 layout = ["dep:varcha-layout", "encode"]
-asm = ["layout","x86?/asm","arm?/asm","cil?/asm","evm?/asm","lua?/asm","cpython?/asm","wasm?/asm","riscv?/asm"]
-relocate = ["layout","x86?/relocate","arm?/relocate","cil?/relocate","evm?/relocate","lua?/relocate","cpython?/relocate","wasm?/relocate","riscv?/relocate"]
+asm = ["layout","x86?/asm","arm?/asm","varcha-mips?/asm","varcha-power?/asm","cil?/asm","evm?/asm","lua?/asm","cpython?/asm","wasm?/asm","riscv?/asm"]
+relocate = ["layout","x86?/relocate","arm?/relocate","varcha-mips?/relocate","varcha-power?/relocate","cil?/relocate","evm?/relocate","lua?/relocate","cpython?/relocate","wasm?/relocate","riscv?/relocate"]
 alloc = []
 std = ["alloc"]
 
@@ -33,13 +35,11 @@ varcha-core.workspace = true
 varcha-layout = { workspace = true, optional = true }
 x86 = { package="varcha-x86", path="../../backends/x86", optional=true }
 arm = { package="varcha-arm", path="../../backends/arm", optional=true }
+varcha-mips = { path="../../backends/mips", default-features=false, optional=true }
+varcha-power = { path="../../backends/power", default-features=false, optional=true }
 cil = { package="varcha-cil", path="../../backends/cil", optional=true }
 evm = { package="varcha-evm", path="../../backends/evm", optional=true }
 lua = { package="varcha-lua", path="../../backends/lua", optional=true }
 cpython = { package="varcha-cpython", path="../../backends/cpython", optional=true }
 wasm = { package="varcha-wasm", path="../../backends/wasm", optional=true }
 riscv = { package="varcha-riscv", path="../../backends/riscv", optional=true }
-
-# Reserve names for dormant code without exposing selectable Cargo features.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("wip-mips", "wip-power"))'] }

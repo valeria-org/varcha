@@ -103,6 +103,54 @@ impl RecordReader for arm::CompactDecoder {
     }
 }
 
+#[cfg(feature = "mips")]
+impl RecordReader for mips::CompactDecoder {
+    type Record = mips::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(mips::Inst, usize, u64, State)> {
+        let (inst, next) = self.decode_inst_state(bytes, at.ip, at.state, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, next))
+    }
+}
+
+#[cfg(feature = "power")]
+impl RecordReader for power::CompactDecoder {
+    type Record = power::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(power::Inst, usize, u64, State)> {
+        if at.state != State::default() {
+            self.scan(bytes, at.ip, at.state, at.position, final_input)?;
+            return Err(Error::Context);
+        }
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
 #[cfg(feature = "cil")]
 impl RecordReader for cil::CompactDecoder {
     type Record = cil::Inst;
@@ -240,6 +288,8 @@ impl RecordReader for riscv::CompactDecoder {
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -256,6 +306,12 @@ pub enum NativeRecord {
     /// An owned Arm record.
     #[cfg(feature = "arm")]
     Arm(arm::Inst),
+    /// An owned MIPS record.
+    #[cfg(feature = "mips")]
+    Mips(mips::Inst),
+    /// An owned Power record.
+    #[cfg(feature = "power")]
+    Power(power::Inst),
     /// An owned CIL record.
     #[cfg(feature = "cil")]
     Cil(cil::Inst),
@@ -279,6 +335,8 @@ pub enum NativeRecord {
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -291,6 +349,8 @@ const _: () = assert!(core::mem::size_of::<NativeRecord>() <= 56);
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -305,6 +365,10 @@ macro_rules! record_match {
             Self::X86($i) => $body,
             #[cfg(feature = "arm")]
             Self::Arm($i) => $body,
+            #[cfg(feature = "mips")]
+            Self::Mips($i) => $body,
+            #[cfg(feature = "power")]
+            Self::Power($i) => $body,
             #[cfg(feature = "cil")]
             Self::Cil($i) => $body,
             #[cfg(feature = "evm")]
@@ -324,6 +388,8 @@ macro_rules! record_match {
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -378,6 +444,10 @@ impl NativeRecord {
             Self::X86(i) => i.operands(),
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.operands(),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => i.operands(),
+            #[cfg(feature = "power")]
+            Self::Power(i) => i.operands(),
             #[cfg(feature = "cil")]
             Self::Cil(i) => i.operands(),
             #[cfg(feature = "evm")]
@@ -415,6 +485,10 @@ impl NativeRecord {
             Target::X86 => x86::Inst::from_instruction(i).map(Self::X86),
             #[cfg(feature = "arm")]
             Target::Arm => arm::Inst::from_instruction(i).map(Self::Arm),
+            #[cfg(feature = "mips")]
+            Target::Mips => mips::Inst::from_instruction(i).map(Self::Mips),
+            #[cfg(feature = "power")]
+            Target::Power => power::Inst::from_instruction(i).map(Self::Power),
             #[cfg(feature = "cil")]
             Target::Cil => cil::Inst::from_instruction(i).map(Self::Cil),
             #[cfg(feature = "evm")]
@@ -437,6 +511,10 @@ impl NativeRecord {
             Self::X86(i) => i.ip().wrapping_add(i.len() as u64),
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.ip().wrapping_add(i.len() as u64),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => i.next_ip(),
+            #[cfg(feature = "power")]
+            Self::Power(i) => i.next_ip(),
             #[cfg(feature = "cil")]
             Self::Cil(i) => i.next_ip(),
             #[cfg(feature = "evm")]
@@ -458,6 +536,10 @@ impl NativeRecord {
             Self::X86(i) => i.operand(n),
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.operand(n),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => i.operands().get(n).copied().unwrap_or(Operand::None),
+            #[cfg(feature = "power")]
+            Self::Power(i) => i.operands().get(n).copied().unwrap_or(Operand::None),
             #[cfg(feature = "cil")]
             Self::Cil(i) => i.operand(n),
             #[cfg(feature = "evm")]
@@ -497,6 +579,20 @@ impl NativeRecord {
             Self::X86(i) => x86_effects(profile, i, None),
             #[cfg(feature = "arm")]
             Self::Arm(i) => arm_effects(profile, i),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(mips_effects(i))
+            }
+            #[cfg(feature = "power")]
+            Self::Power(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(power_effects(i))
+            }
             #[cfg(feature = "cil")]
             Self::Cil(i) => {
                 if profile != i.profile() {
@@ -576,6 +672,22 @@ impl NativeRecord {
                 arm::check_profile(profile).map_err(|_| core::fmt::Error)?;
                 let _ = (source, syntax);
                 arm::format_inst(i, profile, out)
+            }
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = source;
+                mips::format_inst(i, syntax, out)
+            }
+            #[cfg(feature = "power")]
+            Self::Power(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = source;
+                power::format_inst(i, syntax, out)
             }
             #[cfg(feature = "cil")]
             Self::Cil(i) => {
@@ -658,6 +770,18 @@ impl NativeRecord {
                 }
                 arm::check_profile(profile)?;
             }
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "power")]
+            Self::Power(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
             #[cfg(feature = "cil")]
             Self::Cil(i) => {
                 if profile != i.profile() {
@@ -709,6 +833,31 @@ impl NativeRecord {
             Self::X86(i) => x86::encode_inst(i, profile, ip, out),
             #[cfg(feature = "arm")]
             Self::Arm(i) => arm::encode_inst(i, profile, ip, out),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                if ip == i.ip() {
+                    mips::encode_inst(i, out)
+                } else {
+                    if !i.is_available() {
+                        return Err(Error::Profile);
+                    }
+                    mips::encode(&i.to_instruction(), ip, out)
+                }
+            }
+            #[cfg(feature = "power")]
+            Self::Power(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                if ip == i.ip() {
+                    power::encode_inst(i, out)
+                } else {
+                    power::encode(&i.expand(), ip, out)
+                }
+            }
             #[cfg(feature = "cil")]
             Self::Cil(i) => {
                 if profile != i.profile() {
@@ -757,13 +906,60 @@ impl NativeRecord {
     /// bytes, or an empty slice for an edited record. x86 records leave the
     /// effects empty; use `x86_effects` for them.
     pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        record_match!(self, i => i.to_instruction(profile, source))
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "mips")]
+            Self::Mips(i) => {
+                let mut full = i.to_instruction();
+                let (wire, exact) = i.wire_bytes();
+                if profile == i.profile()
+                    && source.len() >= exact
+                    && source[..exact] == wire[..exact]
+                {
+                    full.bytes = &source[..exact];
+                } else {
+                    full.profile = profile;
+                }
+                full
+            }
+            #[cfg(feature = "power")]
+            Self::Power(i) => {
+                let mut full = i.to_instruction();
+                let (wire, exact) = i.wire_bytes();
+                if profile == i.profile()
+                    && source.len() >= exact
+                    && source[..exact] == wire[..exact]
+                {
+                    full.bytes = &source[..exact];
+                } else {
+                    full.profile = profile;
+                }
+                full
+            }
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => i.to_instruction(profile, source),
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => i.to_instruction(profile, source),
+        }
     }
 }
 
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -795,6 +991,14 @@ impl RecordReader for NativeDecoder {
             Self::Arm(d) => d
                 .record_at(bytes, at, final_input)
                 .map(|(r, n, a, s)| (NativeRecord::Arm(r), n, a, s)),
+            #[cfg(feature = "mips")]
+            Self::Mips(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Mips(r), n, a, s)),
+            #[cfg(feature = "power")]
+            Self::Power(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Power(r), n, a, s)),
             #[cfg(feature = "cil")]
             Self::Cil(d) => d
                 .record_at(bytes, at, final_input)
@@ -842,6 +1046,18 @@ pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
         return Err(Error::Profile);
     }
     Ok(record.to_instruction(profile, &[]).effects)
+}
+
+/// Ordinary effects of an owned MIPS record under its stored profile.
+#[cfg(feature = "mips")]
+pub fn mips_effects(record: &mips::Inst) -> Effects {
+    mips::effects_inst(record)
+}
+
+/// Ordinary effects of an owned Power record under its stored profile.
+#[cfg(feature = "power")]
+pub fn power_effects(record: &power::Inst) -> Effects {
+    power::effects_inst(record)
 }
 
 /// Ordinary effects of an owned CIL record under its stored profile.

@@ -1,6 +1,6 @@
 //! Packed record streams follow the compact stream's cursor, retry and
 //! error rules, and their on-request effects match the full decoder.
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(feature = "x86", feature = "arm", feature = "mips", feature = "power"))]
 use varcha::*;
 
 #[cfg(feature = "x86")]
@@ -208,4 +208,134 @@ fn native_records_dispatch_once_per_profile() {
     )
     .unwrap();
     assert_eq!(seen, [("mov", 3), ("ret", 1), ("ret", 4)]);
+}
+
+#[cfg(feature = "mips")]
+#[test]
+fn mips_records_preserve_delay_slot_state_and_match_compact_streams() {
+    // beq $1, $2, +4; addiu $2, $0, 1; nop
+    let bytes: &[u8] = &[1, 0, 0x22, 0x10, 1, 0, 2, 0x24, 0, 0, 0, 0];
+    let d = mips::CompactDecoder::new(mips::DEFAULT).unwrap();
+    for split in 0..=bytes.len() {
+        for last in [false, true] {
+            let start = Checkpoint {
+                ip: 0xffff_fffc,
+                ..Default::default()
+            };
+            let (mut a, mut b) = (start, start);
+            let mut got = Vec::new();
+            let ra = visit_records(&d, &bytes[..split], &mut a, last, usize::MAX, |c, r| {
+                got.push((c, r));
+                Ok(())
+            });
+            let mut expected = Vec::new();
+            let rb = visit_compact(&d, &bytes[..split], &mut b, last, usize::MAX, |c, v| {
+                expected.push((c, v.inst()));
+                Ok(())
+            });
+            assert_eq!(
+                (ra, a, &got),
+                (rb, b, &expected),
+                "split {split} last {last}"
+            );
+        }
+    }
+    let nd = NativeDecoder::new(mips::DEFAULT).unwrap();
+    let mut at = Checkpoint {
+        ip: 0x1000,
+        ..Default::default()
+    };
+    let mut recs = Vec::new();
+    visit_records(&nd, bytes, &mut at, true, usize::MAX, |cp, r| {
+        assert!(matches!(r, NativeRecord::Mips(_)));
+        let (full, _) = mips::decode(mips::DEFAULT, &bytes[cp.position..], cp.ip, cp.state, true)?;
+        assert_eq!(r.effects(mips::DEFAULT), Ok(full.effects));
+        assert_eq!(r.effects(mips::MIPS64), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let mut buf = [0u8; 64];
+            let mut exp = [0u8; 64];
+            let got = r
+                .format_into(
+                    mips::DEFAULT,
+                    &bytes[cp.position..],
+                    Syntax::Default,
+                    &mut buf,
+                )
+                .unwrap();
+            let expected = format_into(&full, Syntax::Default, &mut exp).unwrap();
+            assert_eq!(got, expected);
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut enc = [0u8; 4];
+            let n = r.encode(mips::DEFAULT, cp.ip, &mut enc).unwrap();
+            assert_eq!(&enc[..n], full.bytes);
+        }
+        recs.push(r);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(recs.len(), 3);
+    assert_eq!(recs[1].modifiers() & mips::SLOT, mips::SLOT);
+}
+
+#[cfg(feature = "power")]
+#[test]
+fn power_records_reject_nondefault_state_and_match_compact_streams() {
+    // nop; addi r3, r4, 1; blr
+    let bytes: &[u8] = &[
+        0x60, 0x00, 0x00, 0x00, 0x38, 0x64, 0x00, 0x01, 0x4e, 0x80, 0x00, 0x20,
+    ];
+    let d = power::CompactDecoder::new(power::PPC64).unwrap();
+    let bad = Checkpoint {
+        state: State { a: 1, b: 0 },
+        ..Default::default()
+    };
+    assert_eq!(d.record_at(bytes, bad, true), Err(Error::Context));
+    // Misaligned IP takes precedence over nondefault state, matching power::decode.
+    let misaligned = Checkpoint {
+        ip: 2,
+        state: State { a: 1, b: 0 },
+        ..Default::default()
+    };
+    assert_eq!(d.record_at(bytes, misaligned, true), Err(Error::Alignment));
+
+    let nd = NativeDecoder::new(power::PPC64).unwrap();
+    let mut at = Checkpoint {
+        ip: 0x2000,
+        ..Default::default()
+    };
+    let mut count = 0;
+    visit_records(&nd, bytes, &mut at, true, usize::MAX, |cp, r| {
+        assert!(matches!(r, NativeRecord::Power(_)));
+        let (full, _) = power::decode(power::PPC64, &bytes[cp.position..], cp.ip, cp.state, true)?;
+        assert_eq!(r.effects(power::PPC64), Ok(full.effects));
+        assert_eq!(r.effects(power::PPC32), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let mut buf = [0u8; 64];
+            let mut exp = [0u8; 64];
+            let got = r
+                .format_into(
+                    power::PPC64,
+                    &bytes[cp.position..],
+                    Syntax::Default,
+                    &mut buf,
+                )
+                .unwrap();
+            let expected = format_into(&full, Syntax::Default, &mut exp).unwrap();
+            assert_eq!(got, expected);
+        }
+        #[cfg(feature = "encode")]
+        {
+            let mut enc = [0u8; 8];
+            let n = r.encode(power::PPC64, cp.ip, &mut enc).unwrap();
+            assert_eq!(&enc[..n], full.bytes);
+        }
+        count += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(count, 3);
 }

@@ -1,4 +1,4 @@
-#![cfg(all(feature = "wip-power", feature = "layout"))]
+#![cfg(all(feature = "power", feature = "layout"))]
 use varcha::*;
 #[path = "../../../backends/power/tests/support/mod.rs"]
 mod support;

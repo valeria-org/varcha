@@ -1,4 +1,4 @@
-#![cfg(all(feature = "wip-mips", feature = "relocate"))]
+#![cfg(all(feature = "mips", feature = "relocate"))]
 use varcha::*;
 
 #[test]

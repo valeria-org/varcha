@@ -1,4 +1,4 @@
-#![cfg(all(feature = "wip-mips", feature = "layout"))]
+#![cfg(all(feature = "mips", feature = "layout"))]
 use varcha::*;
 
 const P: Profile = mips::MIPS32.with_options(mips::R6);

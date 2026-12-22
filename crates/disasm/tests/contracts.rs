@@ -5,7 +5,7 @@
     feature = "info"
 ))]
 use varcha::*;
-#[cfg(feature = "wip-mips")]
+#[cfg(feature = "mips")]
 #[test]
 fn address_wrap_at_delay_slot() {
     let b = [1, 0, 0x22, 0x10, 1, 0, 2, 0x24];
@@ -34,7 +34,7 @@ fn address_materialization_preserves_page() {
         .0;
     assert_eq!(page.operands, moved.operands);
 }
-#[cfg(feature = "wip-mips")]
+#[cfg(feature = "mips")]
 #[test]
 fn a_label_cannot_split_a_delay_slot() {
     let i = step(

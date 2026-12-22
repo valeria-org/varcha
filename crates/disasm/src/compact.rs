@@ -161,6 +161,10 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
             Target::X86 => Snapshot::MAX_LEN,
             Target::Arm if entry.len == 4 || (profile.mode == 16 && entry.len == 2) => 4,
             Target::Arm => return Err(Error::Invalid),
+            Target::Mips if entry.len == 4 || entry.len == 2 => 4,
+            Target::Mips => return Err(Error::Invalid),
+            Target::Power if matches!(entry.len, 2 | 4 | 8) => 8,
+            Target::Power => return Err(Error::Invalid),
             Target::Riscv if entry.len == 4 || entry.len == 2 => 4,
             Target::Riscv => return Err(Error::Invalid),
             Target::Cil | Target::Evm | Target::Lua | Target::CPython | Target::Wasm => {
@@ -278,6 +282,8 @@ pub fn visit_compact<'a, D: CompactReader>(
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -472,6 +478,54 @@ impl CompactReader for wasm::CompactDecoder {
     }
 }
 
+#[cfg(feature = "mips")]
+compact_view!(mips);
+#[cfg(feature = "mips")]
+impl CompactReader for mips::CompactDecoder {
+    type View<'a> = mips::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(feature = "power")]
+compact_view!(power);
+#[cfg(feature = "power")]
+impl CompactReader for power::CompactDecoder {
+    type View<'a> = power::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
 #[cfg(feature = "riscv")]
 compact_view!(riscv);
 #[cfg(feature = "riscv")]
@@ -499,6 +553,8 @@ impl CompactReader for riscv::CompactDecoder {
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -528,6 +584,8 @@ pub(super) fn seek<D: CompactReader>(
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
