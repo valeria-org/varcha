@@ -18,7 +18,7 @@ pub const X86_ASM_IP: u64 = 0x1000;
 pub fn asm_ip(family: Family) -> u64 {
     match family {
         Family::X86 => X86_ASM_IP,
-        Family::A64 | Family::A32 | Family::T32 => 0,
+        Family::A64 | Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => 0,
     }
 }
 
@@ -71,14 +71,21 @@ pub fn listing(
                 addend: distance(32, ip, r.address),
             })
         }
+        (Family::Riscv32 | Family::Riscv64, ReferenceKind::Target) => Some(Symbol {
+            name: label.as_str(),
+            addend: distance(mode, ip, r.address),
+        }),
         _ => None,
     };
+    let no_aliases =
+        matches!(ctx.family, Family::Riscv32 | Family::Riscv64) && syntax == Syntax::Nasm;
     let r = varcha::render(
         i,
         &mut Printer::new(
             &mut out,
             Options {
                 syntax,
+                no_aliases,
                 ..Default::default()
             },
             Some(&mut resolve),
@@ -94,8 +101,18 @@ fn dialect(family: Family, syntax: Syntax) -> AsmDialect {
         (Family::A64, _) => AsmDialect::A64,
         (Family::A32, _) => AsmDialect::A32,
         (Family::T32, _) => AsmDialect::T32,
+        (Family::Riscv32, _) => AsmDialect::Riscv32,
+        (Family::Riscv64, _) => AsmDialect::Riscv64,
         (_, Syntax::Gas) => AsmDialect::Att,
         _ => AsmDialect::Intel,
+    }
+}
+
+pub fn syntax_tag(family: Family, s: Syntax) -> &'static str {
+    if matches!(family, Family::Riscv32 | Family::Riscv64) && s == Syntax::Nasm {
+        "no-aliases"
+    } else {
+        syntax_name(s)
     }
 }
 
@@ -278,7 +295,7 @@ pub fn run_batch(
     s: &mut Sink,
 ) {
     let ip = asm_ip(ctx.family);
-    let tag = syntax_name(syntax);
+    let tag = syntax_tag(ctx.family, syntax);
     let mut lines = Vec::with_capacity(batch.len());
     let mut originals = Vec::with_capacity(batch.len());
     for (k, it) in batch.iter().enumerate() {

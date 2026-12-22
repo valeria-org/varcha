@@ -14,6 +14,9 @@ struct Rec {
     summary: Summary,
     /// Debug image of the full instruction (operands, effects, flow...).
     full: Option<String>,
+    /// True when the instruction hits a documented `Error::Unsupported` boundary
+    /// for owned `Inst` records (`visit_records`).
+    unsupported_record: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +40,47 @@ struct Run {
     cursor: Checkpoint,
 }
 
+/// Documented `Error::Unsupported` boundaries for owned `Inst` records across
+/// all 8 targets (used to verify `visit_records` stops exactly where documented).
+fn record_unsupported(d: &varcha::Instruction<'_>) -> bool {
+    match d.profile.target {
+        Target::X86 | Target::Arm | Target::Riscv => false,
+        Target::Cil => d.code == 0x45,
+        Target::Evm => {
+            if !d.available {
+                return false;
+            }
+            let Some(width) = varcha::evm::push_width(d.code) else {
+                return false;
+            };
+            if width <= 16 {
+                return false;
+            }
+            let mut val = [0u8; 32];
+            let raw = &d.bytes[1..];
+            val[32 - width..][..raw.len()].copy_from_slice(raw);
+            val[..16].iter().any(|&b| b != 0)
+        }
+        Target::Lua => {
+            d.profile.mode == 51
+                && d.profile.options & varcha::lua::RAW_WORDS == 0
+                && (d.code & 0xff) == 36
+                && d.bytes.len() > 20
+        }
+        Target::CPython => {
+            if d.profile.options & varcha::cpython::ADAPTIVE == 0 {
+                return false;
+            }
+            let Ok(code) = u8::try_from(d.code) else {
+                return false;
+            };
+            varcha::cpython::cache_words_for(d.profile, code) > 6
+        }
+        Target::Wasm => crate::check_wasm::inst_unsupported(d),
+        _ => false,
+    }
+}
+
 fn visit(
     which: Visitor,
     p: Profile,
@@ -48,11 +92,13 @@ fn visit(
 ) -> Result<usize, Error> {
     match which {
         Visitor::Full => varcha::visit(p, bytes, cursor, final_input, usize::MAX, |d| {
+            let unsupported_record = record_unsupported(&d);
             recs.push(Rec {
                 at: d.origin(),
                 len: d.bytes.len(),
                 summary: d.summary(),
                 full: Some(format!("{:?}", d.edit())),
+                unsupported_record,
             });
             Ok(())
         }),
@@ -64,6 +110,7 @@ fn visit(
                     len: v.bytes().len(),
                     summary: v.summary(at.position),
                     full: Some(format!("{e:?}")),
+                    unsupported_record: false,
                 });
                 Ok(())
             })
@@ -83,6 +130,7 @@ fn visit(
                     len,
                     summary: Summary::from_instruction(&e, at.position),
                     full: Some(format!("{e:?}")),
+                    unsupported_record: false,
                 });
                 Ok(())
             })
@@ -98,6 +146,7 @@ fn visit(
                     len: e.len,
                     summary: e,
                     full: None,
+                    unsupported_record: false,
                 });
                 Ok(())
             })
@@ -138,7 +187,11 @@ fn whole(which: Visitor, p: Profile, native: &NativeDecoder, buf: &[u8], base: u
 fn max_len(p: Profile) -> usize {
     match p.target {
         Target::X86 => 15,
-        _ => 4,
+        Target::Arm | Target::Riscv => 4,
+        Target::Evm => 33,
+        Target::CPython => 28,
+        Target::Lua | Target::Cil | Target::Wasm => 1024,
+        _ => 32,
     }
 }
 
@@ -163,26 +216,34 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
     // Reference: whole buffer, final.
     let reference = whole(Visitor::Full, p, &native, buf, base);
     s.add("stream.instructions", reference.recs.len() as u64);
+    let first_unsupported = reference.recs.iter().position(|r| r.unsupported_record);
     for which in [Visitor::Compact, Visitor::Records, Visitor::Summaries] {
         let other = whole(which, p, &native, buf, base);
-        let same_recs = other.recs.len() == reference.recs.len()
+        let (exp_len, exp_res, exp_cursor) = if which == Visitor::Records
+            && let Some(u) = first_unsupported
+        {
+            (u, Err(Error::Unsupported), reference.recs[u].at)
+        } else {
+            (reference.recs.len(), reference.result, reference.cursor)
+        };
+        let same_recs = other.recs.len() == exp_len
             && other
                 .recs
                 .iter()
                 .zip(&reference.recs)
                 .all(|(a, b)| same(a, b));
-        if !same_recs || other.result != reference.result || other.cursor != reference.cursor {
+        if !same_recs || other.result != exp_res || other.cursor != exp_cursor {
             fail(
                 s,
                 "visitor-mismatch",
                 format!(
-                    "{which:?}: {:?} at {:?} vs full {:?} at {:?} ({} vs {} records)",
+                    "{which:?}: {:?} at {:?} vs expected {:?} at {:?} ({} vs {} records)",
                     other.result,
                     other.cursor,
-                    reference.result,
-                    reference.cursor,
+                    exp_res,
+                    exp_cursor,
                     other.recs.len(),
-                    reference.recs.len()
+                    exp_len
                 ),
             );
             return;
@@ -224,17 +285,24 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
             .iter()
             .position(|r| r.at.position < k && k < r.at.position + r.len);
         for which in VISITORS {
+            let (exp_len, exp_res, exp_cursor) = if which == Visitor::Records
+                && let Some(u) = first_unsupported
+            {
+                (u, Err(Error::Unsupported), reference.recs[u].at)
+            } else {
+                (reference.recs.len(), reference.result, reference.cursor)
+            };
             let mut recs = Vec::new();
             let mut cursor = start(base);
             let r = visit(which, p, &native, &buf[..k], &mut cursor, false, &mut recs);
             let m = recs.len();
-            if m > reference.recs.len()
+            if m > exp_len
                 || !recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b))
             {
                 fail(
                     s,
                     "nonfinal-records",
-                    format!("{which:?} split {k}: {m} records differ"),
+                    format!("{which:?} split {k}: {m} records differ (exp_len {exp_len})"),
                 );
                 continue;
             }
@@ -257,12 +325,13 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 }
                 Err(Error::NeedMore(n)) => {
                     s.count("stream.need-more");
-                    // The request must not overshoot the instruction.
+                    // The request must not overshoot the instruction. For EVM
+                    // short final PUSH, `summary.advance` is the full logical width.
                     let bound = reference
                         .recs
                         .get(m)
                         .filter(|r| r.at.position == cursor.position)
-                        .map_or(limit, |r| r.len);
+                        .map_or(limit, |r| r.len.max(r.summary.advance as usize));
                     if n == 0 || have + n > bound.max(have + 1) {
                         fail(
                             s,
@@ -274,7 +343,7 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                     }
                     if m < reference.recs.len()
                         && reference.recs[m].at.position == cursor.position
-                        && have >= reference.recs[m].len
+                        && have >= reference.recs[m].len.max(reference.recs[m].summary.advance as usize)
                     {
                         fail(
                             s,
@@ -286,14 +355,14 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                     }
                 }
                 Err(e) => {
-                    // An early error must be the reference's error at that point.
-                    if reference.result != Err(e) || reference.cursor.position != cursor.position {
+                    // An early error must be the expected error at that point.
+                    if exp_res != Err(e) || exp_cursor.position != cursor.position {
                         fail(
                             s,
                             "nonfinal-error",
                             format!(
-                                "{which:?} split {k}: {e:?} at {} but whole buffer gives {:?} at {}",
-                                cursor.position, reference.result, reference.cursor.position
+                                "{which:?} split {k}: {e:?} at {} but expected {:?} at {}",
+                                cursor.position, exp_res, exp_cursor.position
                             ),
                         );
                     } else {
@@ -321,25 +390,25 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
                 true,
                 &mut recs,
             );
-            let total_ok = recs.len() == reference.recs.len()
+            let total_ok = recs.len() == exp_len
                 && recs.iter().zip(&reference.recs).all(|(a, b)| same(a, b));
-            let result_ok = match (r2, reference.result) {
+            let result_ok = match (r2, exp_res) {
                 (Ok(_), Ok(_)) => true,
                 (Err(a), Err(b)) => a == b,
                 _ => false,
             };
-            if !total_ok || !result_ok || cursor2 != reference.cursor {
+            if !total_ok || !result_ok || cursor2 != exp_cursor {
                 fail(
                     s,
                     "resume",
                     format!(
-                        "{which:?} split {k}: resumed {:?} at {:?} with {} records, whole {:?} at {:?} with {}",
+                        "{which:?} split {k}: resumed {:?} at {:?} with {} records, expected {:?} at {:?} with {}",
                         r2,
                         cursor2.position,
                         recs.len(),
-                        reference.result,
-                        reference.cursor.position,
-                        reference.recs.len()
+                        exp_res,
+                        exp_cursor.position,
+                        exp_len
                     ),
                 );
             }
