@@ -6,6 +6,8 @@ mod check_cil;
 mod check_cpython;
 mod check_evm;
 mod check_lua;
+mod check_mips;
+mod check_power;
 mod check_riscv;
 mod check_wasm;
 mod classify;
@@ -16,6 +18,8 @@ mod gen_cil;
 mod gen_cpython;
 mod gen_evm;
 mod gen_lua;
+mod gen_mips;
+mod gen_power;
 mod gen_riscv;
 mod gen_wasm;
 mod gen_x86;
@@ -57,6 +61,8 @@ pub enum Family {
     CPython,
     Riscv32,
     Riscv64,
+    Mips,
+    Power,
 }
 
 impl Family {
@@ -73,6 +79,8 @@ impl Family {
             Family::CPython => "cpython",
             Family::Riscv32 => "rv32",
             Family::Riscv64 => "rv64",
+            Family::Mips => "mips",
+            Family::Power => "power",
         }
     }
     fn from_base(b: BaseFamily) -> Self {
@@ -93,19 +101,25 @@ impl Family {
             Family::T32 => Some(BaseFamily::T32),
             Family::Riscv32 => Some(BaseFamily::Riscv32),
             Family::Riscv64 => Some(BaseFamily::Riscv64),
-            Family::Cil | Family::Wasm | Family::Evm | Family::Lua | Family::CPython => None,
+            Family::Cil
+            | Family::Wasm
+            | Family::Evm
+            | Family::Lua
+            | Family::CPython
+            | Family::Mips
+            | Family::Power => None,
         }
     }
 }
 
 const USAGE: &str = "\
-varcha-fuzz run --family x86|a64|a32|t32|cil|wasm|evm|lua|cpython|rv32|rv64 [--mode 16|32|64] [--gen random|structured|corpus|mix]
+varcha-fuzz run --family x86|a64|a32|t32|cil|wasm|evm|lua|cpython|rv32|rv64|mips|power [--mode 16|32|64] [--gen random|structured|corpus|mix]
                 [--seed N] [--iters N | --time SECONDS] [--threads N] [--out DIR]
                 [--corpus DIR] [--a64-corpus FILE[,FILE...]] [--stream-every N]
                 [--asm-batch N] [--no-asm] [--llvm-dll|--llvm-lib PATH]
                 [--xed-dll|--xed-lib PATH | --no-xed]
                 [--regressions DIR]
-varcha-fuzz case --family x86|a64|a32|t32|cil|wasm|evm|lua|cpython|rv32|rv64 [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
+varcha-fuzz case --family x86|a64|a32|t32|cil|wasm|evm|lua|cpython|rv32|rv64|mips|power [--mode M] (--bytes HEX [--ip N] | --gen G --case-seed N)
 varcha-fuzz replay [--regressions DIR]
 varcha-fuzz mishegos --records FILE[.zst] [--report DIR] [run options] (fuzz/mishegos/README.md)
 ";
@@ -238,6 +252,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
                     "cpython" => Family::CPython,
                     "rv32" => Family::Riscv32,
                     "rv64" => Family::Riscv64,
+                    "mips" => Family::Mips,
+                    "power" => Family::Power,
                     f => return Err(format!("unknown family {f}")),
                 };
                 if let Some(b) = c.run_family.base() {
@@ -276,6 +292,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
         Family::Evm => c.mode = 10,
         Family::Lua => c.mode = 54,
         Family::CPython => c.mode = 312,
+        Family::Mips => c.mode = 32,
+        Family::Power => c.mode = 64,
         Family::X86 => {}
     }
     if matches!(
@@ -342,7 +360,9 @@ fn load_inputs(c: &Config) -> Result<Inputs, String> {
         | Family::Lua
         | Family::CPython
         | Family::Riscv32
-        | Family::Riscv64 => {}
+        | Family::Riscv64
+        | Family::Mips
+        | Family::Power => {}
     }
     Ok(inputs)
 }
@@ -366,7 +386,9 @@ fn generate(
             | Family::Lua
             | Family::CPython
             | Family::Riscv32
-            | Family::Riscv64 => false,
+            | Family::Riscv64
+            | Family::Mips
+            | Family::Power => false,
             Family::Cil => gen_cil::corelib().is_some(),
         };
         match rng.below(if have { 3 } else { 2 }) {
@@ -417,6 +439,10 @@ fn generate(
         (Family::Riscv32, _) => gen_riscv::structured(rng, false),
         (Family::Riscv64, Gen::Random) => gen_riscv::random(rng),
         (Family::Riscv64, _) => gen_riscv::structured(rng, true),
+        (Family::Mips, Gen::Random) => gen_mips::random(rng, varcha::mips::MIPS32),
+        (Family::Mips, _) => gen_mips::structured(rng, varcha::mips::MIPS32),
+        (Family::Power, Gen::Random) => gen_power::random(rng, varcha::power::PPC64),
+        (Family::Power, _) => gen_power::structured(rng, varcha::power::PPC64),
     };
     (g.name(), bytes)
 }
@@ -442,7 +468,7 @@ fn case_ip(family: Family, mode: u32, rng: &mut Rng) -> u64 {
         | Family::Lua
         | Family::CPython => ip,
         Family::A64 | Family::A32 => ip & !3,
-        Family::T32 | Family::Riscv32 | Family::Riscv64 => ip & !1,
+        Family::T32 | Family::Riscv32 | Family::Riscv64 | Family::Mips | Family::Power => ip & !1,
     }
 }
 
@@ -860,6 +886,12 @@ fn run(c: Config) -> Result<bool, String> {
     }
     if matches!(c.run_family, Family::Riscv32 | Family::Riscv64) {
         return run_riscv(c);
+    }
+    if c.run_family == Family::Mips {
+        return run_mips(c);
+    }
+    if c.run_family == Family::Power {
+        return run_power(c);
     }
     let base_family = c.family;
     if c.family == BaseFamily::X86 {
@@ -1641,7 +1673,14 @@ fn run_case(c: Config) -> Result<bool, String> {
     }
     if matches!(
         c.run_family,
-        Family::Wasm | Family::Evm | Family::Lua | Family::CPython | Family::Riscv32 | Family::Riscv64
+        Family::Wasm
+            | Family::Evm
+            | Family::Lua
+            | Family::CPython
+            | Family::Riscv32
+            | Family::Riscv64
+            | Family::Mips
+            | Family::Power
     ) {
         return run_ext_case(c);
     }
@@ -1749,6 +1788,8 @@ fn replay(c: Config) -> Result<bool, String> {
             "cpython" => Family::CPython,
             "rv32" => Family::Riscv32,
             "rv64" => Family::Riscv64,
+            "mips" => Family::Mips,
+            "power" => Family::Power,
             _ => Family::X86,
         };
         let mode: u32 = field("mode").parse().unwrap_or(64);
@@ -1779,7 +1820,7 @@ fn replay(c: Config) -> Result<bool, String> {
             s.findings.iter().any(|f| f.key == key)
         } else if matches!(
             family,
-            Family::Wasm | Family::Evm | Family::Lua | Family::CPython
+            Family::Wasm | Family::Evm | Family::Lua | Family::CPython | Family::Mips | Family::Power
         ) || (matches!(family, Family::Riscv32 | Family::Riscv64) && kind != "asm")
         {
             let seed = parse_u64(&field("case_seed")).unwrap_or(0);
@@ -2188,6 +2229,344 @@ fn run_riscv(c: Config) -> Result<bool, String> {
     write_summary(&c, &t, wall, &profile_note)
 }
 
+fn run_mips(c: Config) -> Result<bool, String> {
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mc = llvm::find_llvm_mc(&c.dll);
+    let totals = Mutex::new(Totals::default());
+    let stop = AtomicBool::new(false);
+    let issued = AtomicU64::new(0);
+    let started = Instant::now();
+    let deadline = c.time.map(|t| started + Duration::from_secs_f64(t));
+    let profile_note = format!(
+        "{} MIPS profiles (17 presets x LE/BE + option combinations)",
+        check_mips::build_profiles().len()
+    );
+    std::thread::scope(|scope| {
+        for worker in 0..c.threads {
+            let c = &c;
+            let totals = &totals;
+            let stop = &stop;
+            let issued = &issued;
+            let tmp = tmp.clone();
+            let mc = mc.clone();
+            scope.spawn(move || {
+                let cpu0 = cpu::thread_seconds();
+                let mut ctx = match check_mips::MipsCtx::new(c.reassemble) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        eprintln!("worker {worker}: {e}");
+                        stop.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                };
+                let mut assembler = llvm::Assembler::new(mc, tmp, format!("w{worker}-{}", c.seed));
+                let mut sink = Sink::default();
+                let mut local_iter = 0u64;
+                let mut pending = Vec::new();
+                let mut dump = c.dump.as_ref().map(|p| {
+                    let mut name = p.as_os_str().to_owned();
+                    name.push(format!(".w{worker}"));
+                    std::io::BufWriter::new(std::fs::File::create(PathBuf::from(name)).unwrap())
+                });
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(limit) = c.iters
+                        && issued.fetch_add(1, Ordering::Relaxed) >= limit
+                    {
+                        break;
+                    }
+                    if let Some(d) = deadline
+                        && local_iter.is_multiple_of(64)
+                        && Instant::now() >= d
+                    {
+                        break;
+                    }
+                    let seed = rng::case_seed(c.seed, worker as u64, local_iter);
+                    local_iter += 1;
+                    let mut rng = Rng::new(seed);
+                    let pidx = ctx.pick_index(seed);
+                    let p = ctx.profiles[pidx].profile;
+                    let g = if c.generator == Gen::Mix {
+                        if rng.below(2) == 0 {
+                            Gen::Random
+                        } else {
+                            Gen::Structured
+                        }
+                    } else {
+                        c.generator
+                    };
+                    let bytes = match g {
+                        Gen::Random => gen_mips::random(&mut rng, p),
+                        _ => gen_mips::structured(&mut rng, p),
+                    };
+                    let ip_bucket = rng.below(4);
+                    let ip = check_mips::case_ip(p, rng.next_u64(), ip_bucket);
+                    let before = sink.findings.len();
+                    catch_into(&mut sink, "case", &bytes, ip, |ls| {
+                        check_mips::check_case(&mut ctx, pidx, &bytes, ip, g.name(), seed, ls)
+                    });
+                    sink.count(format!("cases.{}", g.name()));
+                    for f in sink.findings.drain(before..) {
+                        pending.push(Repro {
+                            kind: "case",
+                            family: BaseFamily::X86,
+                            mode: p.mode,
+                            ip,
+                            bytes: bytes.clone(),
+                            syntax: None,
+                            finding: f,
+                            generator: g.name().to_string(),
+                            case_seed: seed,
+                            campaign_seed: c.seed,
+                        });
+                    }
+                    if c.stream_every > 0 && rng.below(c.stream_every) == 0 {
+                        let buf = gen_mips::sequence(p, &mut rng, c.generator == Gen::Random);
+                        let base = check_mips::case_ip(p, rng.next_u64(), rng.below(4));
+                        let before = sink.findings.len();
+                        catch_into(&mut sink, "stream", &buf, base, |ls| {
+                            stream::check(p, &buf, base, ls)
+                        });
+                        for f in sink.findings.drain(before..) {
+                            pending.push(Repro {
+                                kind: "stream",
+                                family: BaseFamily::X86,
+                                mode: p.mode,
+                                ip: base,
+                                bytes: buf.clone(),
+                                syntax: None,
+                                finding: f,
+                                generator: c.generator.name().to_string(),
+                                case_seed: seed,
+                                campaign_seed: c.seed,
+                            });
+                        }
+                    }
+                    if ctx.asm_queue.len() >= c.asm_batch {
+                        let before = sink.findings.len();
+                        check_mips::flush_asm(&mut ctx, &mut assembler, &mut sink);
+                        for f in sink.findings.drain(before..) {
+                            pending.push(Repro {
+                                kind: "asm",
+                                family: BaseFamily::X86,
+                                mode: p.mode,
+                                ip: 0,
+                                bytes: Vec::new(),
+                                syntax: None,
+                                finding: f,
+                                generator: c.generator.name().to_string(),
+                                case_seed: seed,
+                                campaign_seed: c.seed,
+                            });
+                        }
+                    }
+                    if !pending.is_empty() || local_iter.is_multiple_of(4096) {
+                        publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
+                    }
+                }
+                let before = sink.findings.len();
+                check_mips::flush_asm(&mut ctx, &mut assembler, &mut sink);
+                for f in sink.findings.drain(before..) {
+                    pending.push(Repro {
+                        kind: "asm",
+                        family: BaseFamily::X86,
+                        mode: 32,
+                        ip: 0,
+                        bytes: Vec::new(),
+                        syntax: None,
+                        finding: f,
+                        generator: c.generator.name().to_string(),
+                        case_seed: 0,
+                        campaign_seed: c.seed,
+                    });
+                }
+                publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
+                let mut t = totals.lock().unwrap();
+                t.cpu += cpu::thread_seconds() - cpu0;
+                t.child_cpu += assembler.child_cpu;
+                t.asm_runs += assembler.invocations;
+                t.cases += local_iter;
+            });
+        }
+    });
+    let wall = started.elapsed().as_secs_f64();
+    let t = totals.into_inner().unwrap();
+    write_summary(&c, &t, wall, &profile_note)
+}
+
+fn run_power(c: Config) -> Result<bool, String> {
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mc = llvm::find_llvm_mc(&c.dll);
+    let totals = Mutex::new(Totals::default());
+    let stop = AtomicBool::new(false);
+    let issued = AtomicU64::new(0);
+    let started = Instant::now();
+    let deadline = c.time.map(|t| started + Duration::from_secs_f64(t));
+    let profile_note = format!(
+        "{} Power profiles (8 presets x BE/LE, VLE BE only)",
+        check_power::build_profiles().len()
+    );
+    std::thread::scope(|scope| {
+        for worker in 0..c.threads {
+            let c = &c;
+            let totals = &totals;
+            let stop = &stop;
+            let issued = &issued;
+            let tmp = tmp.clone();
+            let mc = mc.clone();
+            scope.spawn(move || {
+                let cpu0 = cpu::thread_seconds();
+                let mut ctx = match check_power::PowerCtx::new(c.reassemble) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        eprintln!("worker {worker}: {e}");
+                        stop.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                };
+                let mut assembler = llvm::Assembler::new(mc, tmp, format!("w{worker}-{}", c.seed));
+                let mut sink = Sink::default();
+                let mut local_iter = 0u64;
+                let mut pending = Vec::new();
+                let mut dump = c.dump.as_ref().map(|p| {
+                    let mut name = p.as_os_str().to_owned();
+                    name.push(format!(".w{worker}"));
+                    std::io::BufWriter::new(std::fs::File::create(PathBuf::from(name)).unwrap())
+                });
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if let Some(limit) = c.iters
+                        && issued.fetch_add(1, Ordering::Relaxed) >= limit
+                    {
+                        break;
+                    }
+                    if let Some(d) = deadline
+                        && local_iter.is_multiple_of(64)
+                        && Instant::now() >= d
+                    {
+                        break;
+                    }
+                    let seed = rng::case_seed(c.seed, worker as u64, local_iter);
+                    local_iter += 1;
+                    let mut rng = Rng::new(seed);
+                    let pidx = ctx.pick_index(seed);
+                    let p = ctx.profiles[pidx].profile;
+                    let g = if c.generator == Gen::Mix {
+                        if rng.below(2) == 0 {
+                            Gen::Random
+                        } else {
+                            Gen::Structured
+                        }
+                    } else {
+                        c.generator
+                    };
+                    let bytes = match g {
+                        Gen::Random => gen_power::random(&mut rng, p),
+                        _ => gen_power::structured(&mut rng, p),
+                    };
+                    let ip_bucket = rng.below(4);
+                    let ip = check_power::case_ip(p, rng.next_u64(), ip_bucket);
+                    let before = sink.findings.len();
+                    catch_into(&mut sink, "case", &bytes, ip, |ls| {
+                        check_power::check_case(&mut ctx, pidx, &bytes, ip, g.name(), seed, ls)
+                    });
+                    sink.count(format!("cases.{}", g.name()));
+                    for f in sink.findings.drain(before..) {
+                        pending.push(Repro {
+                            kind: "case",
+                            family: BaseFamily::X86,
+                            mode: p.mode,
+                            ip,
+                            bytes: bytes.clone(),
+                            syntax: None,
+                            finding: f,
+                            generator: g.name().to_string(),
+                            case_seed: seed,
+                            campaign_seed: c.seed,
+                        });
+                    }
+                    if c.stream_every > 0 && rng.below(c.stream_every) == 0 {
+                        let buf = gen_power::sequence(p, &mut rng, c.generator == Gen::Random);
+                        let base = check_power::case_ip(p, rng.next_u64(), rng.below(4));
+                        let before = sink.findings.len();
+                        catch_into(&mut sink, "stream", &buf, base, |ls| {
+                            stream::check(p, &buf, base, ls)
+                        });
+                        for f in sink.findings.drain(before..) {
+                            pending.push(Repro {
+                                kind: "stream",
+                                family: BaseFamily::X86,
+                                mode: p.mode,
+                                ip: base,
+                                bytes: buf.clone(),
+                                syntax: None,
+                                finding: f,
+                                generator: c.generator.name().to_string(),
+                                case_seed: seed,
+                                campaign_seed: c.seed,
+                            });
+                        }
+                    }
+                    if ctx.asm_queue.len() >= c.asm_batch {
+                        let before = sink.findings.len();
+                        check_power::flush_asm(&mut ctx, &mut assembler, &mut sink);
+                        for f in sink.findings.drain(before..) {
+                            pending.push(Repro {
+                                kind: "asm",
+                                family: BaseFamily::X86,
+                                mode: p.mode,
+                                ip: 0,
+                                bytes: Vec::new(),
+                                syntax: None,
+                                finding: f,
+                                generator: c.generator.name().to_string(),
+                                case_seed: seed,
+                                campaign_seed: c.seed,
+                            });
+                        }
+                    }
+                    if !pending.is_empty() || local_iter.is_multiple_of(4096) {
+                        publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
+                    }
+                }
+                let before = sink.findings.len();
+                check_power::flush_asm(&mut ctx, &mut assembler, &mut sink);
+                for f in sink.findings.drain(before..) {
+                    pending.push(Repro {
+                        kind: "asm",
+                        family: BaseFamily::X86,
+                        mode: 64,
+                        ip: 0,
+                        bytes: Vec::new(),
+                        syntax: None,
+                        finding: f,
+                        generator: c.generator.name().to_string(),
+                        case_seed: 0,
+                        campaign_seed: c.seed,
+                    });
+                }
+                publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
+                let mut t = totals.lock().unwrap();
+                t.cpu += cpu::thread_seconds() - cpu0;
+                t.child_cpu += assembler.child_cpu;
+                t.asm_runs += assembler.invocations;
+                t.cases += local_iter;
+            });
+        }
+    });
+    let wall = started.elapsed().as_secs_f64();
+    let t = totals.into_inner().unwrap();
+    write_summary(&c, &t, wall, &profile_note)
+}
+
 fn run_ext_case(c: Config) -> Result<bool, String> {
     let inputs = load_inputs(&c)?;
     let (gname, bytes, ip, seed) = if let Some(b) = c.bytes.clone() {
@@ -2253,6 +2632,38 @@ fn run_ext_case(c: Config) -> Result<bool, String> {
             flush_asm(&asm_ctx, &mut assembler, &mut sink, &mut pending, &c);
             catch_into(&mut sink, "stream", &bytes, ip, |ls| {
                 stream::check(ctx.primary, &bytes, ip, ls)
+            });
+        }
+        Family::Mips => {
+            let mut ctx = check_mips::MipsCtx::new(c.reassemble)?;
+            let pidx = ctx.pick_index(seed);
+            let p = ctx.profiles[pidx].profile;
+            catch_into(&mut sink, "case", &bytes, ip, |ls| {
+                check_mips::check_case(&mut ctx, pidx, &bytes, ip, gname, seed, ls)
+            });
+            let tmp = c.out.join("tmp");
+            std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+            llvm::set_tmp(tmp.clone());
+            let mut assembler = llvm::Assembler::new(llvm::find_llvm_mc(&c.dll), tmp, "case".into());
+            check_mips::flush_asm(&mut ctx, &mut assembler, &mut sink);
+            catch_into(&mut sink, "stream", &bytes, ip, |ls| {
+                stream::check(p, &bytes, ip, ls)
+            });
+        }
+        Family::Power => {
+            let mut ctx = check_power::PowerCtx::new(c.reassemble)?;
+            let pidx = ctx.pick_index(seed);
+            let p = ctx.profiles[pidx].profile;
+            catch_into(&mut sink, "case", &bytes, ip, |ls| {
+                check_power::check_case(&mut ctx, pidx, &bytes, ip, gname, seed, ls)
+            });
+            let tmp = c.out.join("tmp");
+            std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+            llvm::set_tmp(tmp.clone());
+            let mut assembler = llvm::Assembler::new(llvm::find_llvm_mc(&c.dll), tmp, "case".into());
+            check_power::flush_asm(&mut ctx, &mut assembler, &mut sink);
+            catch_into(&mut sink, "stream", &bytes, ip, |ls| {
+                stream::check(p, &bytes, ip, ls)
             });
         }
         _ => unreachable!(),
@@ -2354,6 +2765,32 @@ fn replay_ext(
                 }),
                 _ => catch_into(&mut s, "case", bytes, ip, |ls| {
                     check_riscv::check_case(&ctx, bytes, ip, "replay", seed, ls)
+                }),
+            }
+        }
+        Family::Mips => {
+            let mut ctx = check_mips::MipsCtx::new(false)?;
+            let pidx = ctx.pick_index(seed);
+            let p = ctx.profiles[pidx].profile;
+            match kind {
+                "stream" => catch_into(&mut s, "stream", bytes, ip, |ls| {
+                    stream::check(p, bytes, ip, ls)
+                }),
+                _ => catch_into(&mut s, "case", bytes, ip, |ls| {
+                    check_mips::check_case(&mut ctx, pidx, bytes, ip, "replay", seed, ls)
+                }),
+            }
+        }
+        Family::Power => {
+            let mut ctx = check_power::PowerCtx::new(false)?;
+            let pidx = ctx.pick_index(seed);
+            let p = ctx.profiles[pidx].profile;
+            match kind {
+                "stream" => catch_into(&mut s, "stream", bytes, ip, |ls| {
+                    stream::check(p, bytes, ip, ls)
+                }),
+                _ => catch_into(&mut s, "case", bytes, ip, |ls| {
+                    check_power::check_case(&mut ctx, pidx, bytes, ip, "replay", seed, ls)
                 }),
             }
         }

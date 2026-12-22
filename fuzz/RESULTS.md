@@ -776,3 +776,30 @@ All seven product findings above were fixed with regression tests in `backends/{
 | `rv64` | 500,000 | 0.0079 | 489,243 | 778,048 | **0** | LLVM-C `384,181` accept / `110,971` reject / `0` len mismatch; `llvm-mc` `381,897` default + `383,880` no-aliases same-bytes |
 
 `varcha-fuzz replay`: **74 reproducers: 0 still fail, 74 pass**.
+
+## MIPS and Power campaigns (`mips`, `power`, 22 December 2026)
+
+Run directly on `main` (E-cores `8-19`, `--threads 12`, `--gen mix`, `--seed 20261222` (`0x1352966`), `--asm-batch 8000`, `CARGO_INCREMENTAL=0`, LLVM 21.1.8, scratch `--regressions` directory).
+
+```sh
+taskset -c 8-19 ./fuzz/target/release/varcha-fuzz run --family mips --gen mix --seed 20261222 --iters 1500000 --threads 12 --asm-batch 8000
+taskset -c 8-19 ./fuzz/target/release/varcha-fuzz run --family power --gen mix --seed 20261222 --iters 1500000 --threads 12 --asm-batch 8000
+```
+
+| Family | Profiles | Cases | Wall s | Worker CPU s | `llvm-mc` CPU s (runs) | CPU-hours | Stream splits | `Inst` OK | Failures |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mips` | 42 | 1,500,000 | 13.6 | 54.5 | 28.0 (2,995) | 0.0229 | 1,581,946 | 996,055 | **0** |
+| `power` | 15 | 1,500,000 | 10.0 | 57.3 | 4.9 (447) | 0.0173 | 1,700,084 | 925,681 | **0** |
+
+Detail across both sweeps:
+
+* `mips`: `749,757` random / `750,243` structured; `944,400` `exact.ok` / `encode.identical` / `encode.roundtrip-ok` (`1,551` `refused.Operand` on unpredictable encodings); `155,340` delay slots opened, `48,701` delay-slot followers verified, `47,746` `encode_pair` round-trips verified, `25,866` R6 `FORBIDDEN_NEXT` checks; `93,613` stream sequences (`394,175` instructions, `1,581,946` splits); LLVM-C `448,109` standard + `208,873` microMIPS agree-accept, `416,307` agree-reject, `21,185` agree-unavail-reject, `10,017` varcha-only, `12,592` llvm-only, `25,978` varcha-unavail-llvm-accept, **0 length mismatches**; `llvm-mc`: `64,815` same-bytes, `1,387` text-differs same-mnemonic, `22` text-differs other, `574` classified LLVM 21.1.8 quirks (`152` 20-bit `break`, `80` 2-op `div`/`ddiv`, `21` `jalr16`/`jalrc16`, `10` paired reservations, `239` microMIPS R6 `PC21`/`PC7` S1 fixup, `72` `wait 0`), **0 unexplained rejections**. All 17 presets in both LE and BE plus 8 extra option combinations executed (`18,824`–`27,346` accepted instructions per profile).
+* `power`: `749,993` random / `750,007` structured; `923,986` `exact.ok` / `encode.identical` / `encode.roundtrip-ok`; `9` VLE SCI8 synthetic canonicalizations verified (`from_instruction` with empty `bytes` selects scale `0` while preserving exact semantic expansion); `93,579` stream sequences (`363,354` instructions, `1,700,084` splits); LLVM-C `708,515` classic + `127,849` POWER10 agree-accept, `406,523` agree-reject, `96` agree-unavail-reject, `12,890` varcha-only, `142,592` llvm-only, `1,599` varcha-unavail-llvm-accept, **0 length mismatches**; `llvm-mc`: `103,383` same-bytes, `11` `alias-fallback.same-bytes`, `535` text-differs same-mnemonic, `34` non-one-hot `FXM`, `270` `llvm-own-also-fails`, **0 unexplained rejections**. All 8 presets in BE and LE (VLE BE only) executed (`54,265`–`74,732` accepted instructions per profile).
+
+Zero panics and zero real product bugs were found in `backends/mips` or `backends/power` across 3,000,000 cases and 3,282,030 stream splits.
+
+### Cross-API note for Stage 4
+
+* On unavailable Power instructions (`!i.available`), `power::encode` and `power::encode_inst` (and therefore `NativeRecord::Power::encode` in `crates/disasm/src/records.rs`) return `Err(Error::Invalid)` — pinned by existing unit tests in `backends/power/tests/{alu,alu_inventory,extended,extended_inventory,native,system,system_inventory}.rs` — whereas facade `varcha::encode` (`crates/disasm/src/lib.rs`) checks `!i.available` first and returns `Err(Error::Profile)`. Left unchanged to preserve the existing `varcha-power` test contract and avoid editing `crates/disasm/`.
+
+`varcha-fuzz replay`: **74 reproducers: 0 still fail, 74 pass**.

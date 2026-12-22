@@ -155,7 +155,7 @@ unsafe fn load() -> Result<Api, String> {
             Ok(p)
         }
     };
-    for arch in ["X86", "AArch64", "ARM", "RISCV"] {
+    for arch in ["X86", "AArch64", "ARM", "RISCV", "Mips", "PowerPC"] {
         for part in [
             "TargetInfo",
             "Target",
@@ -193,6 +193,28 @@ pub enum Llvm {
     Thumb32,
     Riscv32,
     Riscv64,
+    Mips32R2Le,
+    Mips32R2Be,
+    Mips32R2Fp64Le,
+    Mips32R2Fp64Be,
+    Mips32R6Le,
+    Mips32R6Be,
+    Mips64R2Le,
+    Mips64R2Be,
+    Mips64R6Le,
+    Mips64R6Be,
+    MicroMips32Le,
+    MicroMips32Be,
+    MicroMips32Fp64Le,
+    MicroMips32Fp64Be,
+    MicroMips32R6Le,
+    MicroMips32R6Be,
+    Ppc32Be,
+    Ppc32Le,
+    Ppc64Be,
+    Ppc64Le,
+    Power10Be,
+    Power10Le,
 }
 
 /// Target features passed to LLVM for A32 and T32 (Armv8.9-A plus media,
@@ -202,6 +224,12 @@ pub const ARM32_ATTRS: &str = "+neon,+crypto,+crc,+fullfp16,+dotprod,+bf16,+i8mm
 pub const RISCV32_ATTRS: &str = "+m,+a,+f,+d,+q,+c,+zicsr,+zifencei,+zca,+zcf,+zcd,+zcb,+zba,+zbb,+zbc,+zbs,+zicond,+zawrs,+zfh,+zfa,+zbkb,+zbkc,+zbkx,+zknd,+zkne,+zknh,+zksed,+zksh";
 /// Target features passed to LLVM for RV64 matching `riscv::ext::MASK & !ZCF`.
 pub const RISCV64_ATTRS: &str = "+m,+a,+f,+d,+q,+c,+zicsr,+zifencei,+zca,+zcd,+zcb,+zba,+zbb,+zbc,+zbs,+zicond,+zawrs,+zfh,+zfa,+zbkb,+zbkc,+zbkx,+zknd,+zkne,+zknh,+zksed,+zksh";
+/// Target features passed to LLVM for PPC32 (VMX + VSX + privileged + classic ISA 2.06 extras).
+pub const PPC32_ATTRS: &str = "+altivec,+vsx,+isa-v206-instructions,+privileged,+isel,+cmpb,+ldbrx,+lfiwax,+fpcvt,+fprnd,+fcpsgn,+stfiwx,+fsqrt,+fre,+fres,+frsqrte,+frsqrtes,+icbt";
+/// Target features passed to LLVM for PPC64 (classic through ISA 2.06 + privileged + vector).
+pub const PPC64_ATTRS: &str = "+altivec,+vsx,+isa-v206-instructions,+privileged,+isel,+cmpb,+popcntd,+extdiv,+ldbrx,+lfiwax,+fpcvt,+fprnd,+fcpsgn,+stfiwx,+fsqrt,+fre,+fres,+frsqrte,+frsqrtes,+icbt,+bpermd";
+/// Target features passed to LLVM for POWER10 (ISA 3.1 + prefixed + MMA + privileged).
+pub const POWER10_ATTRS: &str = "+altivec,+vsx,+isa-v206-instructions,+isa-v207-instructions,+isa-v30-instructions,+isa-v31-instructions,+power8-vector,+power9-vector,+power10-vector,+prefix-instrs,+pcrelative-memops,+paired-vector-memops,+mma,+crypto,+quadword-atomics,+partword-atomics,+direct-move,+float128,+isel,+cmpb,+popcntd,+extdiv,+ldbrx,+lfiwax,+fpcvt,+fprnd,+fcpsgn,+stfiwx,+fsqrt,+fre,+fres,+frsqrte,+frsqrtes,+privileged,+icbt,+htm,+bpermd";
 
 impl Llvm {
     pub fn triple(self) -> &'static str {
@@ -217,6 +245,42 @@ impl Llvm {
             Self::Thumb32 => "thumbv8.9a-unknown-linux-gnueabihf",
             Self::Riscv32 => "riscv32-unknown-elf",
             Self::Riscv64 => "riscv64-unknown-elf",
+            Self::Mips32R2Le
+            | Self::Mips32R2Fp64Le
+            | Self::Mips32R6Le
+            | Self::MicroMips32Le
+            | Self::MicroMips32Fp64Le
+            | Self::MicroMips32R6Le => "mipsel-unknown-linux-gnu",
+            Self::Mips32R2Be
+            | Self::Mips32R2Fp64Be
+            | Self::Mips32R6Be
+            | Self::MicroMips32Be
+            | Self::MicroMips32Fp64Be
+            | Self::MicroMips32R6Be => "mips-unknown-linux-gnu",
+            Self::Mips64R2Le | Self::Mips64R6Le => "mips64el-unknown-linux-gnu",
+            Self::Mips64R2Be | Self::Mips64R6Be => "mips64-unknown-linux-gnu",
+            Self::Ppc32Be => "powerpc-unknown-linux-gnu",
+            Self::Ppc32Le => "powerpcle-unknown-linux-gnu",
+            Self::Ppc64Be | Self::Power10Be => "powerpc64-unknown-linux-gnu",
+            Self::Ppc64Le | Self::Power10Le => "powerpc64le-unknown-linux-gnu",
+        }
+    }
+    pub fn cpu(self) -> &'static str {
+        match self {
+            Self::Mips32R2Le | Self::Mips32R2Be | Self::Mips32R2Fp64Le | Self::Mips32R2Fp64Be => {
+                "mips32r2"
+            }
+            Self::Mips32R6Le | Self::Mips32R6Be | Self::MicroMips32R6Le | Self::MicroMips32R6Be => {
+                "mips32r6"
+            }
+            Self::Mips64R2Le | Self::Mips64R2Be => "mips64r2",
+            Self::Mips64R6Le | Self::Mips64R6Be => "mips64r6",
+            Self::MicroMips32Le
+            | Self::MicroMips32Be
+            | Self::MicroMips32Fp64Le
+            | Self::MicroMips32Fp64Be => "mips32r3",
+            Self::Power10Be | Self::Power10Le => "pwr10",
+            _ => "",
         }
     }
     pub fn features(self) -> &'static str {
@@ -225,6 +289,23 @@ impl Llvm {
             Self::Arm32 | Self::Thumb32 => ARM32_ATTRS,
             Self::Riscv32 => RISCV32_ATTRS,
             Self::Riscv64 => RISCV64_ATTRS,
+            Self::Mips32R2Le
+            | Self::Mips32R2Be
+            | Self::Mips32R6Le
+            | Self::Mips32R6Be
+            | Self::Mips64R6Le
+            | Self::Mips64R6Be => "+eva",
+            Self::Mips32R2Fp64Le | Self::Mips32R2Fp64Be | Self::Mips64R2Le | Self::Mips64R2Be => {
+                "+eva,+fp64"
+            }
+            Self::MicroMips32Le
+            | Self::MicroMips32Be
+            | Self::MicroMips32R6Le
+            | Self::MicroMips32R6Be => "+micromips,+eva",
+            Self::MicroMips32Fp64Le | Self::MicroMips32Fp64Be => "+micromips,+eva,+fp64",
+            Self::Ppc32Be | Self::Ppc32Le => PPC32_ATTRS,
+            Self::Ppc64Be | Self::Ppc64Le => PPC64_ATTRS,
+            Self::Power10Be | Self::Power10Le => POWER10_ATTRS,
             _ => "",
         }
     }
@@ -252,7 +333,7 @@ impl Disasm {
     pub fn with_variant(kind: Llvm, intel: bool) -> Result<Self, String> {
         let api = api()?;
         let triple = CString::new(kind.triple()).unwrap();
-        let cpu = CString::new("").unwrap();
+        let cpu = CString::new(kind.cpu()).unwrap();
         let features = CString::new(kind.features()).unwrap();
         let dc = unsafe {
             (api.create)(
@@ -271,11 +352,7 @@ impl Disasm {
                 kind.triple()
             ));
         }
-        if !matches!(
-            kind,
-            Llvm::AArch64 | Llvm::Arm32 | Llvm::Thumb32 | Llvm::Riscv32 | Llvm::Riscv64
-        ) && intel
-        {
+        if matches!(kind, Llvm::X86_64 | Llvm::I386 | Llvm::I8086) && intel {
             // Intel operand order makes reproducer notes easier to compare.
             unsafe { (api.options)(dc, 4) };
         }
@@ -285,7 +362,7 @@ impl Disasm {
     /// Returns the consumed length and LLVM's text, or None when LLVM rejects.
     pub fn decode(&self, bytes: &[u8], pc: u64) -> Option<(usize, String)> {
         if bytes.is_empty() {
-            // LLVM 21.1.8 RISCVDisassembler reads Bytes[0] before checking size.
+            // Guard empty slices (LLVM 21.1.8 RISCVDisassembler reads Bytes[0] before checking size).
             return None;
         }
         let mut text = [0 as c_char; 256];
@@ -371,6 +448,195 @@ impl Assembler {
         out.into_iter()
             .map(|o| o.unwrap_or_else(|| Assembled::Error("not assembled".into())))
             .collect()
+    }
+
+    /// Assemble `lines` for an arbitrary LLVM target configuration (MIPS and PowerPC).
+    pub fn assemble_target(
+        &mut self,
+        triple: &str,
+        cpu: &str,
+        attrs: &str,
+        preamble: &[String],
+        lines: &[String],
+    ) -> Vec<Assembled> {
+        let mut out: Vec<Option<Assembled>> = vec![None; lines.len()];
+        let live: Vec<usize> = (0..lines.len()).collect();
+        self.assemble_target_set(triple, cpu, attrs, preamble, lines, live, &mut out, 0);
+        out.into_iter()
+            .map(|o| o.unwrap_or_else(|| Assembled::Error("not assembled".into())))
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn assemble_target_set(
+        &mut self,
+        triple: &str,
+        cpu: &str,
+        attrs: &str,
+        preamble: &[String],
+        lines: &[String],
+        mut live: Vec<usize>,
+        out: &mut [Option<Assembled>],
+        depth: u32,
+    ) {
+        for _round in 0..256 {
+            if live.is_empty() {
+                return;
+            }
+            match self.run_target_once(triple, cpu, attrs, preamble, lines, &live) {
+                Ok(result) => {
+                    for (k, r) in result {
+                        out[k] = Some(r);
+                    }
+                    return;
+                }
+                Err(Failure::Lines(bad)) => {
+                    for (k, msg) in bad {
+                        out[k] = Some(Assembled::Error(msg));
+                    }
+                    live.retain(|k| out[*k].is_none());
+                }
+                Err(Failure::Other(msg)) => {
+                    if live.len() == 1 || depth > 40 {
+                        for k in live.drain(..) {
+                            out[k] = Some(Assembled::Error(msg.clone()));
+                        }
+                        return;
+                    }
+                    let right = live.split_off(live.len() / 2);
+                    self.assemble_target_set(
+                        triple,
+                        cpu,
+                        attrs,
+                        preamble,
+                        lines,
+                        live,
+                        out,
+                        depth + 1,
+                    );
+                    self.assemble_target_set(
+                        triple,
+                        cpu,
+                        attrs,
+                        preamble,
+                        lines,
+                        right,
+                        out,
+                        depth + 1,
+                    );
+                    return;
+                }
+            }
+        }
+        for k in live {
+            out[k] = Some(Assembled::Error("retry limit".into()));
+        }
+    }
+
+    fn run_target_once(
+        &mut self,
+        triple: &str,
+        cpu: &str,
+        attrs: &str,
+        preamble: &[String],
+        lines: &[String],
+        live: &[usize],
+    ) -> Result<Vec<(usize, Assembled)>, Failure> {
+        self.counter += 1;
+        let stem = format!("{}-{}", self.tag, self.counter);
+        let src = self.dir.join(format!("{stem}.s"));
+        let obj = self.dir.join(format!("{stem}.o"));
+        let mut text = String::new();
+        let mut line_of = BTreeMap::new();
+        let mut line = 1usize;
+        let mut push = |text: &mut String, s: &str| {
+            text.push_str(s);
+            text.push('\n');
+            line += 1;
+            line - 1
+        };
+        for p in preamble {
+            push(&mut text, p);
+        }
+        for &k in live {
+            push(&mut text, &format!("fz{k}:"));
+            let l = push(&mut text, &lines[k]);
+            line_of.insert(l, k);
+            push(&mut text, &format!("fe{k}:"));
+        }
+        std::fs::write(&src, &text).map_err(|e| Failure::Other(e.to_string()))?;
+        let mut cmd = Command::new(&self.exe);
+        cmd.arg(format!("-triple={triple}"))
+            .arg("-filetype=obj")
+            .arg("-o")
+            .arg(&obj)
+            .stdin(Stdio::from(
+                std::fs::File::open(&src).map_err(|e| Failure::Other(e.to_string()))?,
+            ))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        if !cpu.is_empty() {
+            cmd.arg(format!("-mcpu={cpu}"));
+        }
+        if !attrs.is_empty() {
+            cmd.arg(format!("-mattr={attrs}"));
+        }
+        let child = cmd.spawn().map_err(|e| Failure::Other(e.to_string()))?;
+        let (output, cpu_seconds) = cpu::wait_child(child).map_err(Failure::Other)?;
+        self.child_cpu += cpu_seconds;
+        self.invocations += 1;
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let mut bad = Vec::new();
+        for l in stderr.lines() {
+            if let Some(rest) = l.strip_prefix("<stdin>:") {
+                let mut parts = rest.splitn(3, ':');
+                let n: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let _col = parts.next();
+                let msg = parts.next().unwrap_or("").trim();
+                if msg.starts_with("error:") {
+                    if let Some(&k) = line_of.get(&n) {
+                        bad.push((k, msg.trim_start_matches("error:").trim().to_string()));
+                    } else {
+                        let _ = std::fs::remove_file(&src);
+                        let _ = std::fs::remove_file(&obj);
+                        return Err(Failure::Other(format!("unmapped error line {n}: {msg}")));
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&src);
+        if !bad.is_empty() {
+            let _ = std::fs::remove_file(&obj);
+            bad.sort();
+            bad.dedup_by_key(|b| b.0);
+            return Err(Failure::Lines(bad));
+        }
+        if !output.status.success() {
+            let _ = std::fs::remove_file(&obj);
+            let first = stderr.lines().next().unwrap_or("");
+            let msg = first.split("error: ").nth(1).unwrap_or(first);
+            return Err(Failure::Other(msg.trim().to_string()));
+        }
+        let data = std::fs::read(&obj).map_err(|e| Failure::Other(e.to_string()))?;
+        let _ = std::fs::remove_file(&obj);
+        let elf = Elf::parse(&data).map_err(Failure::Other)?;
+        let mut result = Vec::new();
+        for &k in live {
+            let start = elf.symbols.get(&format!("fz{k}"));
+            let end = elf.symbols.get(&format!("fe{k}"));
+            let r = match (start, end) {
+                (Some(&s), Some(&e)) if s <= e && e as usize <= elf.text.len() => {
+                    if elf.relocs.iter().any(|&r| r >= s && r < e) {
+                        Assembled::Relocated
+                    } else {
+                        Assembled::Bytes(elf.text[s as usize..e as usize].to_vec())
+                    }
+                }
+                _ => Assembled::Error("label missing from object".into()),
+            };
+            result.push((k, r));
+        }
+        Ok(result)
     }
 
     /// Assemble `live`, dropping lines LLVM attributes errors to and
@@ -660,16 +926,34 @@ impl Elf {
             return Err(bad());
         }
         let wide = d[4] == 2;
+        let big = match d[5] {
+            1 => false,
+            2 => true,
+            _ => return Err(bad()),
+        };
         let u16_at = |o: usize| -> Result<u64, String> {
-            Ok(u16::from_le_bytes(d.get(o..o + 2).ok_or_else(bad)?.try_into().unwrap()) as u64)
+            let b: [u8; 2] = d.get(o..o + 2).ok_or_else(bad)?.try_into().unwrap();
+            Ok((if big {
+                u16::from_be_bytes(b)
+            } else {
+                u16::from_le_bytes(b)
+            }) as u64)
         };
         let u32_at = |o: usize| -> Result<u64, String> {
-            Ok(u32::from_le_bytes(d.get(o..o + 4).ok_or_else(bad)?.try_into().unwrap()) as u64)
+            let b: [u8; 4] = d.get(o..o + 4).ok_or_else(bad)?.try_into().unwrap();
+            Ok((if big {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            }) as u64)
         };
         let u64_at = |o: usize| -> Result<u64, String> {
-            Ok(u64::from_le_bytes(
-                d.get(o..o + 8).ok_or_else(bad)?.try_into().unwrap(),
-            ))
+            let b: [u8; 8] = d.get(o..o + 8).ok_or_else(bad)?.try_into().unwrap();
+            Ok(if big {
+                u64::from_be_bytes(b)
+            } else {
+                u64::from_le_bytes(b)
+            })
         };
         let word = |o: usize| if wide { u64_at(o) } else { u32_at(o) };
         let (shoff, shentsize, shnum, shstrndx) = if wide {

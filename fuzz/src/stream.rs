@@ -44,7 +44,7 @@ struct Run {
 /// all 8 targets (used to verify `visit_records` stops exactly where documented).
 fn record_unsupported(d: &varcha::Instruction<'_>) -> bool {
     match d.profile.target {
-        Target::X86 | Target::Arm | Target::Riscv => false,
+        Target::X86 | Target::Arm | Target::Riscv | Target::Mips | Target::Power => false,
         Target::Cil => d.code == 0x45,
         Target::Evm => {
             if !d.available {
@@ -187,7 +187,8 @@ fn whole(which: Visitor, p: Profile, native: &NativeDecoder, buf: &[u8], base: u
 fn max_len(p: Profile) -> usize {
     match p.target {
         Target::X86 => 15,
-        Target::Arm | Target::Riscv => 4,
+        Target::Arm | Target::Riscv | Target::Mips => 4,
+        Target::Power => 8,
         Target::Evm => 33,
         Target::CPython => 28,
         Target::Lua | Target::Cil | Target::Wasm => 1024,
