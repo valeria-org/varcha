@@ -7,32 +7,50 @@ use varcha_core::{Error, Instruction, Operand, Profile, Result};
 /// Value-stack entries, in bottom-to-top order. Address width depends on the selected memory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Value {
+    /// Memory address type (`i32` or `i64` depending on the selected memory).
     Address,
+    /// 32-bit integer value.
     I32,
+    /// 64-bit integer value.
     I64,
+    /// 32-bit floating-point value.
     F32,
+    /// 64-bit floating-point value.
     F64,
+    /// 128-bit SIMD vector value.
     V128,
 }
 
+/// Immediate operand shape of a `0xfd` SIMD operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shape {
+    /// No immediate operands.
     None,
+    /// 16-byte literal for `v128.const`.
     Vector,
+    /// 16-byte lane-selector array for `i8x16.shuffle`.
     Shuffle,
+    /// Single lane index bounded by the carried lane count.
     Lane(u8),
     /// Maximum alignment exponent and the lane count for a lane load/store.
     Memory {
+        /// Maximum log2 byte alignment exponent.
         max_align: u8,
+        /// Exclusive lane-index bound when the operator accesses one lane.
         lanes: Option<u8>,
     },
 }
 
+/// Static descriptor for one `0xfd` fixed or relaxed SIMD operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Operator {
+    /// Canonical instruction mnemonic.
     pub name: &'static str,
+    /// Value-stack inputs ordered bottom to top.
     pub inputs: &'static [Value],
+    /// Optional value-stack result type.
     pub result: Option<Value>,
+    /// Immediate operand shape.
     pub shape: Shape,
 }
 
@@ -52,6 +70,7 @@ pub fn code(sub: u32) -> Option<u32> {
     })
 }
 
+/// Extract the `0xfd` wire subopcode from a public SIMD instruction ID.
 pub fn subopcode(code: u32) -> Option<u32> {
     resolve(code).map(|(sub, _)| sub)
 }
@@ -267,14 +286,23 @@ static OPS: [Operator; 0x114] = [
 /// Typed immediate for construction and inspection. Alignment is a base-two exponent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Immediate<'a> {
+    /// No immediate operands.
     None,
+    /// 16-byte literal for `v128.const`.
     Vector(&'a [u8; 16]),
+    /// 16-byte lane-selector array for `i8x16.shuffle`.
     Shuffle(&'a [u8; 16]),
+    /// Single lane index.
     Lane(u8),
+    /// Memory immediate with optional lane index for lane load/store ops.
     Memory {
+        /// Base-two logarithm of alignment in bytes.
         align: u8,
+        /// Linear memory index.
         memory: u32,
+        /// Byte offset added to the stack address.
         offset: u64,
+        /// Optional lane index.
         lane: Option<u8>,
     },
 }

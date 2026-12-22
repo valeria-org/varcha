@@ -8,36 +8,64 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Argument {
+    /// Block type immediate (signed type index/`-64`/value type, or explicit reference bytes).
     Block = 1,
+    /// Single relative label depth.
     Depth,
+    /// Encoded non-default label depths for `br_table` without the vector count.
     Depths,
+    /// Encoded catch clauses for `try_table` without the vector count.
     Catches,
+    /// Encoded value type sequence for typed `select` without the vector count.
     ValueType,
+    /// Type index.
     Type,
+    /// Function index.
     Function,
+    /// Global index.
     Global,
+    /// Local index.
     Local,
+    /// Table index.
     Table,
+    /// Memory index.
     Memory,
+    /// Element segment index.
     Element,
+    /// Data segment index.
     Data,
+    /// Exception tag index.
     Tag,
+    /// Struct field ordinal local to its declaring type.
     Field,
+    /// Base-two logarithm of memory alignment in bytes.
     Alignment,
+    /// Linear memory byte offset.
     Offset,
+    /// Element count for `array.new_fixed`.
     Count,
+    /// SIMD lane index.
     Lane,
+    /// Raw 16-byte `v128.const` literal.
     Vector,
+    /// Raw 16-byte `i8x16.shuffle` lane selectors.
     Shuffle,
+    /// Signed integer constant.
     Integer,
+    /// Raw IEEE-754 floating-point bit pattern.
     FloatBits,
+    /// Abstract heap-type byte or concrete type index.
     Heap,
+    /// Nullability bitmask for `br_on_cast` / `br_on_cast_fail`.
     CastFlags,
 }
 
+/// Static descriptor for one assigned WebAssembly operator identity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Operator {
+    /// Full instruction ID including any prefix byte.
     pub code: u32,
+    /// Canonical instruction mnemonic.
     pub mnemonic: &'static str,
     /// Feature gate for the operator itself. Immediate values may require more.
     pub available: bool,

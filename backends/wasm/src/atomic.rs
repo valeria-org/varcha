@@ -12,18 +12,31 @@ use varcha_core::{Error, Instruction, Operand, Profile, Result};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Kind {
+    /// `memory.atomic.notify`.
     Notify,
+    /// `memory.atomic.wait32`.
     Wait32,
+    /// `memory.atomic.wait64`.
     Wait64,
+    /// `atomic.fence`.
     Fence,
+    /// Atomic load.
     Load,
+    /// Atomic store.
     Store,
+    /// Atomic read-modify-write add.
     Add,
+    /// Atomic read-modify-write subtract.
     Sub,
+    /// Atomic read-modify-write bitwise AND.
     And,
+    /// Atomic read-modify-write bitwise OR.
     Or,
+    /// Atomic read-modify-write bitwise XOR.
     Xor,
+    /// Atomic read-modify-write exchange.
     Xchg,
+    /// Atomic read-modify-write compare-exchange.
     Cmpxchg,
 }
 
@@ -32,12 +45,19 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Width {
+    /// 32-bit integer value and 4-byte access.
     I32,
+    /// 64-bit integer value and 8-byte access.
     I64,
+    /// 32-bit integer value and 1-byte access.
     I32x8,
+    /// 32-bit integer value and 2-byte access.
     I32x16,
+    /// 64-bit integer value and 1-byte access.
     I64x8,
+    /// 64-bit integer value and 2-byte access.
     I64x16,
+    /// 64-bit integer value and 4-byte access.
     I64x32,
 }
 
@@ -45,10 +65,15 @@ pub enum Width {
 /// bytes. A fence takes a fixed zero byte and has no memory or address.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Operator {
+    /// Canonical instruction mnemonic.
     pub name: &'static str,
+    /// Atomic operation class.
     pub kind: Kind,
+    /// Required natural alignment exponent in log2 bytes, or `None` for `atomic.fence`.
     pub align: Option<u8>,
+    /// Value-stack inputs ordered bottom to top.
     pub inputs: &'static [Value],
+    /// Optional value-stack result type.
     pub result: Option<Value>,
 }
 
@@ -220,11 +245,13 @@ pub fn operator(sub: u32) -> Option<Operator> {
     })
 }
 
+/// Convert a `0xfe` wire subopcode to its public instruction ID (`0xfe00 | sub`).
 pub fn code(sub: u32) -> Option<u32> {
     operator(sub)?;
     Some(0xfe00 | sub)
 }
 
+/// Extract the `0xfe` wire subopcode from a public atomic instruction ID.
 pub fn subopcode(code: u32) -> Option<u32> {
     lookup(code)?;
     Some(code & 255)
@@ -241,11 +268,19 @@ pub(super) fn lookup(code: u32) -> Option<Operator> {
 /// explicitly and checks that the supplied exponent matches the operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Immediate {
+    /// Immediate for `atomic.fence` (fixed zero byte on the wire).
     Fence,
-    Memory { memory: u32, offset: u64 },
+    /// Memory index and byte offset for an atomic memory operator.
+    Memory {
+        /// Linear memory index.
+        memory: u32,
+        /// Byte offset added to the stack address.
+        offset: u64,
+    },
 }
 
 impl Operator {
+    /// Validate and decode the typed immediate from generic operands `ops`.
     pub fn immediate(self, profile: Profile, ops: &[Operand<'_>]) -> Result<Immediate> {
         super::check(profile)?;
         match (self.align, ops) {
@@ -349,6 +384,7 @@ pub fn memory(
     assemble(profile, sub, Immediate::Memory { memory, offset })
 }
 
+/// Assemble `atomic.fence` under `profile`.
 #[cfg(feature = "asm")]
 pub fn fence(profile: Profile) -> Result<Instruction<'static>> {
     assemble(profile, 3, Immediate::Fence)

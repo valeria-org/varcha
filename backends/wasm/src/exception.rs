@@ -2,20 +2,44 @@
 //! before the try_table's own label enters scope.
 use super::*;
 
+/// Abstract heap-type byte for `exnref` (`0x69`).
 pub const EXNREF: u8 = 0x69;
+/// Abstract heap-type byte for `nullexnref` (`0x74`).
 pub const NULLEXNREF: u8 = 0x74;
 // Internal stack tags only. Never accept these as standalone wire types.
 pub(super) const EXN: u8 = 0x65;
 pub(super) const NOEXN: u8 = 0x66;
 
+/// One catch clause in a `try_table` instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Catch {
-    Tag { tag: u32, depth: u32 },
-    TagRef { tag: u32, depth: u32 },
-    All { depth: u32 },
-    AllRef { depth: u32 },
+    /// `catch tag depth`.
+    Tag {
+        /// Exception tag index.
+        tag: u32,
+        /// Enclosing label depth.
+        depth: u32,
+    },
+    /// `catch_ref tag depth` (also passes the caught exception reference).
+    TagRef {
+        /// Exception tag index.
+        tag: u32,
+        /// Enclosing label depth.
+        depth: u32,
+    },
+    /// `catch_all depth`.
+    All {
+        /// Enclosing label depth.
+        depth: u32,
+    },
+    /// `catch_all_ref depth` (also passes the caught exception reference).
+    AllRef {
+        /// Enclosing label depth.
+        depth: u32,
+    },
 }
 impl Catch {
+    /// Return the exception tag index for `catch` or `catch_ref`.
     pub fn tag(self) -> Option<u32> {
         match self {
             Self::Tag { tag, .. } | Self::TagRef { tag, .. } => Some(tag),
@@ -23,6 +47,7 @@ impl Catch {
         }
     }
 
+    /// Return the target enclosing label depth.
     pub fn depth(self) -> u32 {
         match self {
             Self::Tag { depth, .. }
@@ -32,6 +57,7 @@ impl Catch {
         }
     }
 
+    /// Return whether this clause forwards the caught exception reference.
     pub fn has_ref(self) -> bool {
         matches!(self, Self::TagRef { .. } | Self::AllRef { .. })
     }
@@ -137,11 +163,13 @@ fn finish(mut i: Instruction<'_>) -> Result<Instruction<'_>> {
     }
 }
 
+/// Assemble a `throw` instruction naming exception tag index `tag`.
 #[cfg(feature = "asm")]
 pub fn throw(p: Profile, tag: u32) -> Result<Instruction<'static>> {
     finish(instruction(p, 8, &[Operand::Index(tag)])?)
 }
 
+/// Assemble a `throw_ref` instruction.
 #[cfg(feature = "asm")]
 pub fn throw_ref(p: Profile) -> Result<Instruction<'static>> {
     finish(instruction(p, 10, &[])?)

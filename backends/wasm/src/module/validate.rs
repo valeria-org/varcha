@@ -24,11 +24,15 @@ use stack::check_function;
 /// and zero-based code-section ordinals (excluding imports), respectively.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
+    /// Validation or framing error class.
     pub error: Error,
     /// Byte offset in the module, or in the supplied expression when replacing.
     pub offset: usize,
+    /// Binary section ID where the error was reported.
     pub section: u8,
+    /// Zero-based defined function ordinal when inside a code body.
     pub function: Option<u32>,
+    /// Whether `offset` is relative to a caller-supplied replacement slice.
     pub replacement: bool,
 }
 

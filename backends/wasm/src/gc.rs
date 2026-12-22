@@ -3,22 +3,35 @@
 use super::*;
 use reference::{HeapType, RefType};
 
+/// Immediate operand shape of a `0xfb` GC operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shape {
+    /// No immediate operands.
     None,
+    /// One type index.
     Type,
+    /// Type index and struct field ordinal.
     Field,
+    /// Array type index and fixed element count.
     Fixed,
+    /// Array type index and data segment index.
     Data,
+    /// Array type index and element segment index.
     Element,
+    /// Destination and source array type indices.
     Copy,
+    /// One abstract or concrete heap type.
     Heap,
+    /// Cast flags, label depth, source heap type, and target heap type.
     Branch,
 }
 
+/// Static descriptor for one `0xfb` GC operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Operator {
+    /// Canonical instruction mnemonic.
     pub name: &'static str,
+    /// Immediate operand shape.
     pub shape: Shape,
     /// None for struct.new and array.new_fixed. These depend on a
     /// declaration or the element count respectively.
@@ -27,35 +40,57 @@ pub struct Operator {
     pub push: Option<u16>,
 }
 
+/// Typed immediate operand for a `0xfb` GC operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Immediate {
+    /// No immediate operands.
     None,
+    /// Single type index.
     Type(u32),
+    /// Struct type index and field ordinal.
     Field {
+        /// Struct type index.
         ty: u32,
+        /// Field ordinal within the struct.
         field: u32,
     },
+    /// Array type index and fixed element count.
     Fixed {
+        /// Array type index.
         ty: u32,
+        /// Number of elements consumed from the stack.
         count: u32,
     },
+    /// Array type index and data segment index.
     Data {
+        /// Array type index.
         ty: u32,
+        /// Data segment index.
         data: u32,
     },
+    /// Array type index and element segment index.
     Element {
+        /// Array type index.
         ty: u32,
+        /// Element segment index.
         element: u32,
     },
+    /// Destination and source array type indices for `array.copy`.
     Copy {
+        /// Destination array type index.
         destination: u32,
+        /// Source array type index.
         source: u32,
     },
     /// The subopcode specifies whether the reference is nullable.
     Heap(HeapType),
+    /// Immediate operands for `br_on_cast` and `br_on_cast_fail`.
     Branch {
+        /// Target label depth.
         depth: u32,
+        /// Source reference type.
         from: RefType,
+        /// Target reference type.
         to: RefType,
     },
 }
@@ -270,6 +305,7 @@ impl Operator {
     }
 }
 
+/// Assemble a `0xfb` GC instruction from its wire subopcode and typed immediate.
 #[cfg(feature = "asm")]
 pub fn assemble(p: Profile, sub: u32, arg: Immediate) -> Result<Instruction<'static>> {
     check(p)?;
