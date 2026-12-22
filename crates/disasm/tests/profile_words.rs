@@ -35,6 +35,8 @@ fn only_discovered_high_bits_are_valid() {
     for target in [
         Target::X86,
         Target::Arm,
+        Target::Mips,
+        Target::Power,
         Target::Evm,
         Target::Lua,
         Target::CPython,

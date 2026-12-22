@@ -69,6 +69,8 @@ pub extern "C" fn _start() -> ! {
     for target in [
         Target::X86,
         Target::Arm,
+        Target::Mips,
+        Target::Power,
         Target::Evm,
         Target::Lua,
         Target::CPython,

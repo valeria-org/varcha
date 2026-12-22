@@ -19,7 +19,7 @@ mod branch;
 #[rustfmt::skip]
 mod evm_control;
 mod page;
-#[cfg(feature = "wip-power")]
+#[cfg(feature = "power")]
 #[rustfmt::skip]
 mod power_branch;
 pub use page::{PagePair, PageTarget};
@@ -50,7 +50,7 @@ impl varcha_layout::Engine for Driver<'_> {
         if i.profile.target == Target::Cil && i.code == 0x45 && !i.bytes.is_empty() {
             return cil::encode_mapped(i, ip, output, |t| varcha_layout::resolve(_map, t));
         }
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         if i.profile.target == Target::Mips && i.modifiers & mips::FORBIDDEN_NEXT != 0 {
             // A compact branch does not own its successor. Check the actual
             // fallthrough address even across labels or adjacent blocks.
@@ -87,7 +87,7 @@ impl varcha_layout::Engine for Driver<'_> {
                     arm_branch::promote(i)
                 }
             }
-            #[cfg(feature = "wip-power")]
+            #[cfg(feature = "power")]
             Target::Power => power_branch::promote(i),
             #[cfg(feature = "x86")]
             Target::X86 => x86::promote(i),
@@ -150,12 +150,7 @@ impl varcha_layout::Engine for Driver<'_> {
             _ => usize::try_from(i.advance).ok(),
         }
     }
-    #[cfg(any(
-        feature = "x86",
-        feature = "arm",
-        feature = "riscv",
-        feature = "wip-power"
-    ))]
+    #[cfg(any(feature = "x86", feature = "arm", feature = "riscv", feature = "power"))]
     fn expansion(
         &self,
         i: &Instruction<'_>,
@@ -171,19 +166,14 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Arm => arm_branch::select(i, previous, policy),
             #[cfg(feature = "riscv")]
             Target::Riscv => riscv_branch::select(i, previous, policy),
-            #[cfg(feature = "wip-power")]
+            #[cfg(feature = "power")]
             Target::Power => power_branch::select(i, previous, policy),
             #[cfg(feature = "x86")]
             Target::X86 => branch::select(i, previous, policy),
             _ => None,
         }
     }
-    #[cfg(any(
-        feature = "x86",
-        feature = "arm",
-        feature = "riscv",
-        feature = "wip-power"
-    ))]
+    #[cfg(any(feature = "x86", feature = "arm", feature = "riscv", feature = "power"))]
     fn expand(
         &self,
         i: &Instruction<'_>,
@@ -209,7 +199,7 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Riscv if kind == Expansion::ConditionalDirect => {
                 riscv_branch::encode(i, ip, out)
             }
-            #[cfg(feature = "wip-power")]
+            #[cfg(feature = "power")]
             Target::Power if kind == Expansion::CountedDirect => power_branch::encode(i, ip, out),
             #[cfg(feature = "x86")]
             Target::X86 => branch::encode(i, ip, kind, out),
@@ -221,7 +211,7 @@ impl varcha_layout::Engine for Driver<'_> {
         if _i.profile.target == Target::Arm {
             return arm::check_move(_i);
         }
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         if _i.profile.target == Target::Mips {
             return mips::check_move(_i);
         }
@@ -318,16 +308,18 @@ impl varcha_layout::Engine for Driver<'_> {
                 (i.profile.mode, i.code),
                 (64, 0x10000000 | 0x90000000) | (32, 0x028f0000) | (16, 0xa000 | 0xf20f_0000)
             ),
-            #[cfg(feature = "wip-power")]
+            #[cfg(feature = "power")]
             Target::Power => !matches!(i.code, 0x0400001d | 0x4c000004), // PC-relative paddi, addpcis
-            #[cfg(feature = "wip-mips")]
+            #[cfg(feature = "mips")]
             Target::Mips if i.profile.options & mips::MIPS16 != 0 => {
                 !matches!(i.code, 0x0800 | 0xf0000800) // PC-relative ADDIU
             }
-            #[cfg(feature = "wip-mips")]
+            #[cfg(feature = "mips")]
             Target::Mips if i.profile.options & mips::MICROMIPS != 0 => i.code >> 26 != 30, // ADDIUPC and R6 PCREL
-            #[cfg(feature = "wip-mips")]
+            #[cfg(feature = "mips")]
             Target::Mips if i.code >> 26 == 59 => false, // PCREL computes data addresses.
+            #[cfg(feature = "mips")]
+            Target::Mips => true,
             #[cfg(feature = "evm")]
             Target::Evm => evm_control::declared(i),
             #[cfg(not(feature = "evm"))]
@@ -361,7 +353,7 @@ impl varcha_layout::Engine for Driver<'_> {
                 }
                 arm::check_move(i)?;
             }
-            #[cfg(feature = "wip-mips")]
+            #[cfg(feature = "mips")]
             Target::Mips => {
                 if i.modifiers & mips::DELAYED != 0 {
                     if !_tail
@@ -404,7 +396,7 @@ impl varcha_layout::Engine for Driver<'_> {
         match group.first().ok_or(Error::Context)?.profile.target {
             #[cfg(feature = "arm")]
             Target::Arm => arm::encode_group(group, _ip, _out),
-            #[cfg(feature = "wip-mips")]
+            #[cfg(feature = "mips")]
             Target::Mips if group.len() == 2 => mips::encode_pair(&group[0], &group[1], _ip, _out),
             _ => Err(Error::Context),
         }
@@ -542,9 +534,9 @@ fn driver<'a>(
         pairs,
         // Only Arm and MIPS instructions form groups. All other targets
         // keep every statement standalone.
-        #[cfg(feature = "wip-mips")]
+        #[cfg(feature = "mips")]
         groups: profile.is_some_and(|p| matches!(p.target, Target::Arm | Target::Mips)),
-        #[cfg(not(feature = "wip-mips"))]
+        #[cfg(not(feature = "mips"))]
         groups: profile.is_some_and(|p| p.target == Target::Arm),
         #[cfg(feature = "arm")]
         veneers: _options.branches.a64_scratch().is_some(),

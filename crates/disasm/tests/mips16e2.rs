@@ -1,4 +1,4 @@
-#![cfg(all(feature = "wip-mips", feature = "layout", feature = "asm"))]
+#![cfg(all(feature = "mips", feature = "layout", feature = "asm"))]
 use mips::mips16::{self, e2};
 use varcha::*;
 

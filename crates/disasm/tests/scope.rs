@@ -15,6 +15,8 @@ fn active_presets() {
     assert_eq!(arm_presets.iter().filter(|(_, p)| p.mode == 32).count(), 3);
     assert_eq!(arm_presets.iter().filter(|(_, p)| p.mode == 16).count(), 8);
     assert_eq!(presets(Target::Cil).len(), 10);
+    assert_eq!(presets(Target::Mips).len(), 17);
+    assert_eq!(presets(Target::Power).len(), 8);
     assert_eq!(presets(Target::Evm).len(), 11);
     assert_eq!(presets(Target::Lua).len(), 6);
     assert_eq!(presets(Target::CPython).len(), 5);
@@ -225,6 +227,75 @@ fn riscv_streams_check_modes_and_options_even_before_input() {
     );
 }
 
+#[cfg(feature = "mips")]
+#[test]
+fn mips_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::Mips) {
+        assert_eq!(
+            mips::check_profile(*p),
+            Ok(()),
+            "unusable MIPS preset {name}"
+        );
+    }
+    for (name, bit) in profile_options(Target::Mips) {
+        let profile = match *bit {
+            mips::MIPS16E2 | mips::MIPS16E2_MT => {
+                let extra = if *bit == mips::MIPS16E2_MT {
+                    mips::MIPS16E2
+                } else {
+                    0
+                };
+                mips::MIPS32.with_options(mips::MIPS16 | extra | *bit)
+            }
+            mips::PAIRED_SINGLE => mips::MIPS32.with_options(mips::FP64 | *bit),
+            mips::UFR => mips::MIPS32.with_options(*bit),
+            mips::FRE | mips::XNP => mips::MIPS32.with_options(mips::R6 | *bit),
+            _ => mips::MIPS32.with_options(*bit),
+        };
+        assert_eq!(
+            mips::check_profile(profile),
+            Ok(()),
+            "unusable MIPS option {name}"
+        );
+    }
+    let bad = Profile::new(Target::Mips, 128);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
+#[cfg(feature = "power")]
+#[test]
+fn power_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::Power) {
+        assert_eq!(
+            power::check_profile(*p),
+            Ok(()),
+            "unusable Power preset {name}"
+        );
+    }
+    for (name, bit) in profile_options(Target::Power) {
+        let profile = if *bit == power::VLE {
+            power::PPC32.with_options(*bit)
+        } else {
+            power::PPC64.with_options(*bit)
+        };
+        assert_eq!(
+            power::check_profile(profile),
+            Ok(()),
+            "unusable Power option {name}"
+        );
+    }
+    let bad = Profile::new(Target::Power, 128);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
 #[test]
 fn disabled_ids_remain_reserved() {
     for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1..=10)) {
@@ -233,8 +304,8 @@ fn disabled_ids_remain_reserved() {
     for (enabled, target) in [
         (cfg!(feature = "x86"), Target::X86),
         (cfg!(feature = "arm"), Target::Arm),
-        (false, Target::Mips),
-        (false, Target::Power),
+        (cfg!(feature = "mips"), Target::Mips),
+        (cfg!(feature = "power"), Target::Power),
         (cfg!(feature = "cil"), Target::Cil),
         (cfg!(feature = "evm"), Target::Evm),
         (cfg!(feature = "lua"), Target::Lua),

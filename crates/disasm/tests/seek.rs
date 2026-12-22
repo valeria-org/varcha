@@ -6,6 +6,8 @@ fn empty_validates_profile_and_range() {
     for target in [
         Target::Arm,
         Target::X86,
+        Target::Mips,
+        Target::Power,
         Target::Cil,
         Target::Evm,
         Target::Lua,
@@ -39,6 +41,8 @@ fn empty_validates_profile_and_range() {
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",

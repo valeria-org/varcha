@@ -123,10 +123,32 @@ impl fmt::Display for RiscvInstText<'_> {
     }
 }
 
+/// A display adapter for an owned [`mips::Inst`] without expanding it.
+#[cfg(feature = "mips")]
+pub struct MipsInstText<'a>(pub &'a mips::Inst, pub Syntax);
+#[cfg(feature = "mips")]
+impl fmt::Display for MipsInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        mips::format_inst(self.0, self.1, out)
+    }
+}
+
+/// A display adapter for an owned [`power::Inst`] without expanding it.
+#[cfg(feature = "power")]
+pub struct PowerInstText<'a>(pub &'a power::Inst, pub Syntax);
+#[cfg(feature = "power")]
+impl fmt::Display for PowerInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        power::format_inst(self.0, self.1, out)
+    }
+}
+
 /// A display adapter for a [`NativeRecord`] without expanding it.
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",
@@ -138,6 +160,8 @@ pub struct NativeRecordText<'a>(pub &'a NativeRecord, pub Profile, pub &'a [u8],
 #[cfg(any(
     feature = "x86",
     feature = "arm",
+    feature = "mips",
+    feature = "power",
     feature = "cil",
     feature = "evm",
     feature = "lua",

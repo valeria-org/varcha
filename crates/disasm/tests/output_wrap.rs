@@ -1,12 +1,7 @@
 //! A wrapped destination occupies low bytes even when map IPs stay linear.
 #![cfg(all(
     feature = "layout",
-    any(
-        feature = "x86",
-        feature = "arm",
-        feature = "wip-power",
-        feature = "wip-mips"
-    )
+    any(feature = "x86", feature = "arm", feature = "power", feature = "mips")
 ))]
 use varcha::*;
 
@@ -45,7 +40,7 @@ fn check_tail(p: Profile, bytes: &[u8], base: u64, low: u64, expected_len: usize
 
 #[test]
 fn narrow_instructions_cover_low_output_bytes() {
-    #[cfg(feature = "wip-power")]
+    #[cfg(feature = "power")]
     check_tail(
         power::PPC32.with_options(power::VLE),
         &[0x18, 0xe1, 1, 62],
@@ -55,7 +50,7 @@ fn narrow_instructions_cover_low_output_bytes() {
     );
     #[cfg(feature = "arm")]
     check_tail(arm::THUMB, &[0xaf, 0xf3, 0, 0x80], 0xffff_fffe, 2, 4);
-    #[cfg(feature = "wip-mips")]
+    #[cfg(feature = "mips")]
     check_tail(
         mips::MIPS32.with_options(mips::MICROMIPS),
         &[0x64, 0x30, 0xf4, 0xff],
@@ -70,13 +65,13 @@ fn narrow_instructions_cover_low_output_bytes() {
     }
 }
 
-#[cfg(any(feature = "arm", feature = "wip-power"))]
+#[cfg(any(feature = "arm", feature = "power"))]
 #[test]
 fn final_width_controls_overlap_after_expansion() {
     let cases: &[(Profile, &[u8], u64, usize)] = &[
         #[cfg(feature = "arm")]
         (arm::THUMB, &[0, 0xb1], 0xffff_fffc, 6),
-        #[cfg(feature = "wip-power")]
+        #[cfg(feature = "power")]
         (
             power::PPC32.with_options(power::VLE),
             &[0xe1, 0],

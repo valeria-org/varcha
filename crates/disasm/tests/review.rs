@@ -155,7 +155,7 @@ fn adr_keeps_an_absolute_data_address_until_explicitly_labeled() {
 }
 
 #[test]
-#[cfg(feature = "wip-mips")]
+#[cfg(feature = "mips")]
 fn addiupc_preserves_data_addresses_in_both_micro_encodings() {
     for rev in [0, mips::R6] {
         let p = mips::MIPS32.with_options(mips::MICROMIPS | rev);
@@ -163,7 +163,7 @@ fn addiupc_preserves_data_addresses_in_both_micro_encodings() {
     }
 }
 
-#[cfg(any(feature = "arm", feature = "wip-mips"))]
+#[cfg(any(feature = "arm", feature = "mips"))]
 fn check_data_address(profile: Profile, addr: &[u8], nop: &[u8]) {
     let a = view(profile, addr, 0x1000);
     assert_eq!(a.operands[1], Operand::Target(0x1008));
