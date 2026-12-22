@@ -193,6 +193,10 @@ pub enum Llvm {
     Thumb32,
 }
 
+/// Target features passed to LLVM for A32 and T32 (Armv8.9-A plus media,
+/// crypto, FP16, dot-product, BF16, I8MM, FP16FML and RAS).
+pub const ARM32_ATTRS: &str = "+neon,+crypto,+crc,+fullfp16,+dotprod,+bf16,+i8mm,+fp16fml,+ras";
+
 impl Llvm {
     pub fn triple(self) -> &'static str {
         match self {
@@ -203,13 +207,14 @@ impl Llvm {
             // silently disassembles 32-bit code.
             Self::I8086 => "i386-unknown-unknown-code16",
             Self::AArch64 => "aarch64-unknown-linux-gnu",
-            Self::Arm32 => "armv8.1a-unknown-linux-gnueabihf",
-            Self::Thumb32 => "thumbv8.1a-unknown-linux-gnueabihf",
+            Self::Arm32 => "armv8.9a-unknown-linux-gnueabihf",
+            Self::Thumb32 => "thumbv8.9a-unknown-linux-gnueabihf",
         }
     }
     pub fn features(self) -> &'static str {
         match self {
             Self::AArch64 => "+all",
+            Self::Arm32 | Self::Thumb32 => ARM32_ATTRS,
             _ => "",
         }
     }
@@ -300,6 +305,8 @@ pub enum AsmDialect {
     Intel,
     Att,
     A64,
+    A32,
+    T32,
 }
 
 /// The outcome of assembling one line.
@@ -419,19 +426,44 @@ impl Assembler {
                 push(&mut text, ".intel_syntax noprefix");
             }
             AsmDialect::Att | AsmDialect::A64 => {}
+            AsmDialect::A32 => {
+                push(&mut text, ".syntax unified");
+                push(&mut text, ".arm");
+            }
+            AsmDialect::T32 => {
+                push(&mut text, ".syntax unified");
+                push(&mut text, ".thumb");
+            }
         }
-        if mode == 16 {
+        if mode == 16 && matches!(dialect, AsmDialect::Intel | AsmDialect::Att) {
             push(&mut text, ".code16");
         }
         for &k in live {
+            if dialect == AsmDialect::T32 {
+                // Keep every Thumb instruction at a 4-byte-aligned .text offset
+                // (Align(PC, 4) == fz{k}, matching asm_ip == 0) while leaving
+                // fe{k} immediately after the instruction so slicing excludes
+                // alignment padding.
+                push(&mut text, ".p2align 2");
+            }
             push(&mut text, &format!("fz{k}:"));
-            let l = push(&mut text, &lines[k]);
+            let l = if matches!(dialect, AsmDialect::A32 | AsmDialect::T32) {
+                let (rewritten, defs) = rewrite_arm32_labels(k, &lines[k]);
+                for d in defs {
+                    push(&mut text, &d);
+                }
+                push(&mut text, &rewritten)
+            } else {
+                push(&mut text, &lines[k])
+            };
             line_of.insert(l, k);
             push(&mut text, &format!("fe{k}:"));
         }
         std::fs::write(&src, &text).map_err(|e| Failure::Other(e.to_string()))?;
         let triple = match (dialect, mode) {
             (AsmDialect::A64, _) => "aarch64-unknown-linux-gnu",
+            (AsmDialect::A32, _) => "armv8.9a-unknown-linux-gnueabihf",
+            (AsmDialect::T32, _) => "thumbv8.9a-unknown-linux-gnueabihf",
             (_, 64) => "x86_64-unknown-linux-gnu",
             _ => "i386-unknown-linux-gnu",
         };
@@ -445,8 +477,14 @@ impl Assembler {
             ))
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        if dialect == AsmDialect::A64 {
-            cmd.arg("-mattr=+all");
+        match dialect {
+            AsmDialect::A64 => {
+                cmd.arg("-mattr=+all");
+            }
+            AsmDialect::A32 | AsmDialect::T32 => {
+                cmd.arg(format!("-mattr={ARM32_ATTRS}"));
+            }
+            AsmDialect::Intel | AsmDialect::Att => {}
         }
         let child = cmd.spawn().map_err(|e| Failure::Other(e.to_string()))?;
         let (output, cpu_seconds) = cpu::wait_child(child).map_err(Failure::Other)?;
@@ -702,10 +740,56 @@ impl Elf {
     }
 }
 
-/// Render a Varcha listing for the assembler. x86 branch targets name the
-/// label of their own instruction plus the signed distance, wrapped at the
-/// address width; A64 targets are already PC-relative because the listing
-/// is decoded at address zero (LLVM reads a numeric A64 target as an offset).
+/// LLVM 21 rejects `fz{k}+offset` expressions on Thumb conditional branches
+/// and `cbz`/`cbnz`, and widens `b`/`adr`/`ldr` when given a label-plus-offset
+/// operand directly. Defining `.equ ft{k}_{n}, fz{k}+offset` and naming
+/// `ft{k}_{n}` preserves the exact relative fixup without widening or errors.
+fn rewrite_arm32_labels(k: usize, line: &str) -> (String, Vec<String>) {
+    let needle = format!("fz{k}");
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut defs = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let at_word_start = i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_';
+        if at_word_start && line[i..].starts_with(&needle) {
+            let mut j = i + needle.len();
+            if j < bytes.len() && (bytes[j] == b'+' || bytes[j] == b'-') {
+                let mut m = j + 1;
+                if line[m..].starts_with("0x") || line[m..].starts_with("0X") {
+                    m += 2;
+                    while m < bytes.len() && bytes[m].is_ascii_hexdigit() {
+                        m += 1;
+                    }
+                } else {
+                    while m < bytes.len() && bytes[m].is_ascii_digit() {
+                        m += 1;
+                    }
+                }
+                if m > j + 1 && (m == bytes.len() || !bytes[m].is_ascii_alphanumeric()) {
+                    j = m;
+                }
+            }
+            if j == bytes.len() || !bytes[j].is_ascii_alphanumeric() && bytes[j] != b'_' {
+                let sym = format!("ft{k}_{}", defs.len());
+                defs.push(format!(".equ {sym}, {}", &line[i..j]));
+                out.push_str(&sym);
+                i = j;
+                continue;
+            }
+        }
+        let ch = line[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, defs)
+}
+
+/// Render a Varcha listing for the assembler. x86 and A32/T32 branch
+/// targets name the label of their own instruction plus the signed distance,
+/// wrapped at the address width; A64 targets are already PC-relative because
+/// the listing is decoded at address zero (LLVM reads a numeric A64 target
+/// as an offset).
 pub fn label_symbol(index: usize) -> String {
     format!("fz{index}")
 }

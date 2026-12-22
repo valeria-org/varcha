@@ -1,7 +1,7 @@
 //! Per-input checks for A32 and T32 (Armv8-A, Armv8-R, Armv8-M, MVE, CDE, loops).
 use crate::check;
 use crate::llvm::{Disasm, Llvm};
-use crate::sink::{Sink, hex};
+use crate::sink::{AsmItem, Sink, hex};
 use varcha::{
     Checkpoint, Error, Instruction, NativeDecoder, NativeRecord, NativeView, Profile, State,
     Summary, Syntax, arm,
@@ -9,6 +9,7 @@ use varcha::{
 
 pub struct Arm32Ctx {
     pub thumb: bool,
+    pub reassemble: bool,
     pub primary: Profile,
     pub secondary: Vec<(&'static str, Profile)>,
     pub llvm: Disasm,
@@ -19,7 +20,7 @@ pub struct Arm32Ctx {
 }
 
 impl Arm32Ctx {
-    pub fn new(thumb: bool) -> Result<Self, String> {
+    pub fn new(thumb: bool, reassemble: bool) -> Result<Self, String> {
         let (primary, llvm_kind, secondary) = if thumb {
             let m_base = arm::THUMB
                 .with_options(arm::M_PROFILE)
@@ -67,6 +68,7 @@ impl Arm32Ctx {
         }
         Ok(Self {
             thumb,
+            reassemble,
             primary,
             secondary,
             llvm: Disasm::new(llvm_kind)?,
@@ -82,11 +84,19 @@ impl Arm32Ctx {
     }
 }
 
-pub fn check_case(ctx: &Arm32Ctx, bytes: &[u8], ip: u64, seed: u64, s: &mut Sink) {
+pub fn check_case(
+    ctx: &Arm32Ctx,
+    bytes: &[u8],
+    ip: u64,
+    generator: &'static str,
+    seed: u64,
+    s: &mut Sink,
+) {
     let state = State::default();
     let label = if ctx.thumb { "t32" } else { "a32" };
     check_one(
         ctx.thumb,
+        ctx.reassemble,
         label,
         ctx.primary,
         &ctx.primary_compact,
@@ -95,12 +105,15 @@ pub fn check_case(ctx: &Arm32Ctx, bytes: &[u8], ip: u64, seed: u64, s: &mut Sink
         bytes,
         ip,
         state,
+        generator,
+        seed,
         s,
     );
     let idx = ctx.secondary_index(seed);
     let (sname, sp) = ctx.secondary[idx];
     check_one(
         ctx.thumb,
+        false,
         sname,
         sp,
         &ctx.secondary_compact[idx],
@@ -109,6 +122,8 @@ pub fn check_case(ctx: &Arm32Ctx, bytes: &[u8], ip: u64, seed: u64, s: &mut Sink
         bytes,
         ip,
         state,
+        generator,
+        seed,
         s,
     );
 }
@@ -116,6 +131,7 @@ pub fn check_case(ctx: &Arm32Ctx, bytes: &[u8], ip: u64, seed: u64, s: &mut Sink
 #[allow(clippy::too_many_arguments)]
 fn check_one(
     thumb: bool,
+    reassemble: bool,
     label: &str,
     p: Profile,
     compact: &arm::CompactDecoder,
@@ -124,6 +140,8 @@ fn check_one(
     bytes: &[u8],
     ip: u64,
     state: State,
+    generator: &'static str,
+    seed: u64,
     s: &mut Sink,
 ) {
     let r1 = varcha::step(p, bytes, ip, state, true);
@@ -190,10 +208,30 @@ fn check_one(
         check_replay(label, p, i, s);
         check_encode(label, p, i, s);
     }
-    if let Some(llvm) = llvm
+    let llvm_len = if let Some(llvm) = llvm
         && state == State::default()
     {
-        check_llvm(label, llvm, bytes, ip, &r1, s);
+        check_llvm(label, llvm, bytes, ip, &r1, s)
+    } else {
+        None
+    };
+    if let Ok((i, _)) = &r1
+        && llvm.is_some()
+        && state == State::default()
+        && reassemble
+        && i.available
+        && llvm_len == Some(i.bytes.len())
+        // Standalone Thumb-16 IT predicates subsequent lines across labels in
+        // an llvm-mc batch.
+        && !(thumb && i.code == 0xbf01)
+    {
+        s.asm.push(AsmItem {
+            bytes: i.bytes.to_vec(),
+            ip,
+            syntax: Syntax::Default,
+            case_seed: seed,
+            generator,
+        });
     }
 }
 
@@ -623,7 +661,7 @@ fn check_llvm(
     ip: u64,
     r1: &varcha::Result<(Instruction<'_>, State)>,
     s: &mut Sink,
-) {
+) -> Option<usize> {
     let lv = llvm.decode(bytes, ip);
     match (r1, &lv) {
         (Ok((i, _)), Some((ln, text))) => {
@@ -654,4 +692,5 @@ fn check_llvm(
         (Err(_), Some(_)) => s.count(format!("{label}.llvm.llvm-only")),
         (Err(_), None) => s.count(format!("{label}.llvm.agree-reject")),
     }
+    lv.map(|(ln, _)| ln)
 }

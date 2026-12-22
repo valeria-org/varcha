@@ -10,15 +10,15 @@ use crate::sink::{AsmItem, Sink, hex};
 use varcha::printing::{Options, Printer, Reference, ReferenceKind, Symbol};
 use varcha::{Instruction, Operand, State, Syntax, x86};
 
-/// Address at which x86 listings are decoded for reassembly. A64 listings
-/// use address zero, where an absolute target equals the PC-relative
-/// offset that LLVM reads from a numeric A64 operand.
+/// Address at which x86 listings are decoded for reassembly. A64, A32 and T32
+/// listings use address zero, where an absolute target equals the PC-relative
+/// offset from the start of the instruction (`fzK`).
 pub const X86_ASM_IP: u64 = 0x1000;
 
 pub fn asm_ip(family: Family) -> u64 {
     match family {
         Family::X86 => X86_ASM_IP,
-        Family::A64 => 0,
+        Family::A64 | Family::A32 | Family::T32 => 0,
     }
 }
 
@@ -65,6 +65,12 @@ pub fn listing(
             // label expression reproduces the original relative field.
             addend: distance(width, ip.wrapping_add(len), r.address) + len as i64,
         }),
+        (Family::A32 | Family::T32, ReferenceKind::Target | ReferenceKind::Memory) => {
+            Some(Symbol {
+                name: label.as_str(),
+                addend: distance(32, ip, r.address),
+            })
+        }
         _ => None,
     };
     let r = varcha::render(
@@ -86,6 +92,8 @@ pub fn listing(
 fn dialect(family: Family, syntax: Syntax) -> AsmDialect {
     match (family, syntax) {
         (Family::A64, _) => AsmDialect::A64,
+        (Family::A32, _) => AsmDialect::A32,
+        (Family::T32, _) => AsmDialect::T32,
         (_, Syntax::Gas) => AsmDialect::Att,
         _ => AsmDialect::Intel,
     }
@@ -383,7 +391,7 @@ pub fn run_batch(
 /// For each pending item: Some(true) when LLVM's own listing of the bytes
 /// reassembles to an instruction Varcha prints exactly as the original,
 /// Some(false) when it does not, None when the check does not apply
-/// (x86 branches, whose LLVM listing prints a relative number).
+/// (x86/A32/T32 branches, whose LLVM listing prints a relative number).
 fn own_spelling(
     ctx: &Ctx,
     assembler: &mut Assembler,

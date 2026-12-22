@@ -57,13 +57,17 @@ impl Family {
         match b {
             BaseFamily::X86 => Family::X86,
             BaseFamily::A64 => Family::A64,
+            BaseFamily::A32 => Family::A32,
+            BaseFamily::T32 => Family::T32,
         }
     }
     fn base(self) -> Option<BaseFamily> {
         match self {
             Family::X86 => Some(BaseFamily::X86),
             Family::A64 => Some(BaseFamily::A64),
-            Family::A32 | Family::T32 | Family::Cil => None,
+            Family::A32 => Some(BaseFamily::A32),
+            Family::T32 => Some(BaseFamily::T32),
+            Family::Cil => None,
         }
     }
 }
@@ -465,10 +469,17 @@ fn guarded_stream(ctx: &Ctx, bytes: &[u8], ip: u64, s: &mut Sink) {
     s.findings.extend(local.findings);
 }
 
-fn guarded_arm32_case(ctx: &check_arm32::Arm32Ctx, bytes: &[u8], ip: u64, seed: u64, s: &mut Sink) {
+fn guarded_arm32_case(
+    ctx: &check_arm32::Arm32Ctx,
+    bytes: &[u8],
+    ip: u64,
+    generator: &'static str,
+    seed: u64,
+    s: &mut Sink,
+) {
     let mut local = Sink::default();
     let r = catch_unwind(AssertUnwindSafe(|| {
-        check_arm32::check_case(ctx, bytes, ip, seed, &mut local)
+        check_arm32::check_case(ctx, bytes, ip, generator, seed, &mut local)
     }));
     if r.is_err() {
         let msg = take_panic();
@@ -481,6 +492,7 @@ fn guarded_arm32_case(ctx: &check_arm32::Arm32Ctx, bytes: &[u8], ip: u64, seed: 
     }
     s.merge_counts(&local.counts);
     s.findings.extend(local.findings);
+    s.asm.extend(local.asm);
 }
 
 fn guarded_arm32_stream(p: varcha::Profile, bytes: &[u8], ip: u64, s: &mut Sink) {
@@ -608,7 +620,12 @@ fn reproduces(
 
 /// Greedy minimisation: drop trailing bytes, then single bytes, then zero bytes.
 fn minimize(ctx: &Ctx, r: &mut Repro) {
-    if r.kind == "asm" || r.family == BaseFamily::A64 && r.kind == "case" {
+    if r.kind == "asm"
+        || matches!(
+            r.family,
+            BaseFamily::A64 | BaseFamily::A32 | BaseFamily::T32
+        ) && r.kind == "case"
+    {
         return;
     }
     let key = r.finding.key.clone();
@@ -1132,6 +1149,11 @@ fn publish_findings(
 
 fn run_arm32(c: Config) -> Result<bool, String> {
     let thumb = c.run_family == Family::T32;
+    let base_family = c.family;
+    let tmp = c.out.join("tmp");
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    llvm::set_tmp(tmp.clone());
+    let mc = llvm::find_llvm_mc(&c.dll);
     let totals = Mutex::new(Totals::default());
     let stop = AtomicBool::new(false);
     let issued = AtomicU64::new(0);
@@ -1156,9 +1178,11 @@ fn run_arm32(c: Config) -> Result<bool, String> {
             let stop = &stop;
             let issued = &issued;
             let inputs = &inputs;
+            let tmp = tmp.clone();
+            let mc = mc.clone();
             scope.spawn(move || {
                 let cpu0 = cpu::thread_seconds();
-                let ctx = match check_arm32::Arm32Ctx::new(thumb) {
+                let ctx = match check_arm32::Arm32Ctx::new(thumb, c.reassemble) {
                     Ok(x) => x,
                     Err(e) => {
                         eprintln!("worker {worker}: {e}");
@@ -1166,6 +1190,15 @@ fn run_arm32(c: Config) -> Result<bool, String> {
                         return;
                     }
                 };
+                let asm_ctx = match Ctx::new(base_family, c.mode, c.reassemble) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        eprintln!("worker {worker}: {e}");
+                        stop.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                };
+                let mut assembler = llvm::Assembler::new(mc, tmp, format!("w{worker}-{}", c.seed));
                 let mut sink = Sink::default();
                 let mut local_iter = 0u64;
                 let mut pending = Vec::new();
@@ -1196,12 +1229,12 @@ fn run_arm32(c: Config) -> Result<bool, String> {
                         generate(c.run_family, c.mode, c.generator, &mut rng, inputs);
                     let ip = case_ip(c.run_family, c.mode, &mut rng);
                     let before = sink.findings.len();
-                    guarded_arm32_case(&ctx, &bytes, ip, seed, &mut sink);
+                    guarded_arm32_case(&ctx, &bytes, ip, gname, seed, &mut sink);
                     sink.count(format!("cases.{gname}"));
                     for f in sink.findings.drain(before..) {
                         pending.push(Repro {
                             kind: "case",
-                            family: BaseFamily::A64,
+                            family: base_family,
                             mode: c.mode,
                             ip,
                             bytes: bytes.clone(),
@@ -1230,7 +1263,7 @@ fn run_arm32(c: Config) -> Result<bool, String> {
                         for f in sink.findings.drain(before..) {
                             pending.push(Repro {
                                 kind: "stream",
-                                family: BaseFamily::A64,
+                                family: base_family,
                                 mode: c.mode,
                                 ip: base,
                                 bytes: buf.clone(),
@@ -1242,13 +1275,19 @@ fn run_arm32(c: Config) -> Result<bool, String> {
                             });
                         }
                     }
+                    if sink.asm.len() >= c.asm_batch {
+                        flush_asm(&asm_ctx, &mut assembler, &mut sink, &mut pending, c);
+                    }
                     if !pending.is_empty() || local_iter.is_multiple_of(4096) {
                         publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
                     }
                 }
+                flush_asm(&asm_ctx, &mut assembler, &mut sink, &mut pending, c);
                 publish_findings(c, totals, &mut sink, &mut pending, &mut dump);
                 let mut t = totals.lock().unwrap();
                 t.cpu += cpu::thread_seconds() - cpu0;
+                t.child_cpu += assembler.child_cpu;
+                t.asm_runs += assembler.invocations;
                 t.cases += local_iter;
             });
         }
@@ -1403,7 +1442,8 @@ fn run_case(c: Config) -> Result<bool, String> {
     xed::set_dll(c.xed_dll.clone());
     if matches!(c.run_family, Family::A32 | Family::T32) {
         let thumb = c.run_family == Family::T32;
-        let ctx = check_arm32::Arm32Ctx::new(thumb)?;
+        let ctx = check_arm32::Arm32Ctx::new(thumb, c.reassemble)?;
+        let asm_ctx = Ctx::new(c.family, c.mode, c.reassemble)?;
         let inputs = load_inputs(&c)?;
         let (gname, bytes, ip, seed) = if let Some(b) = c.bytes.clone() {
             ("bytes", b, c.ip.unwrap_or(0x1000), 0)
@@ -1416,7 +1456,13 @@ fn run_case(c: Config) -> Result<bool, String> {
             (g, b, ip, seed)
         };
         let mut sink = Sink::default();
-        guarded_arm32_case(&ctx, &bytes, ip, seed, &mut sink);
+        guarded_arm32_case(&ctx, &bytes, ip, gname, seed, &mut sink);
+        let tmp = c.out.join("tmp");
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        llvm::set_tmp(tmp.clone());
+        let mut assembler = llvm::Assembler::new(llvm::find_llvm_mc(&c.dll), tmp, "case".into());
+        let mut pending = Vec::new();
+        flush_asm(&asm_ctx, &mut assembler, &mut sink, &mut pending, &c);
         println!("bytes {} ip {ip:#x} generator {gname}", hex(&bytes));
         println!(
             "varcha: {}",
@@ -1436,8 +1482,12 @@ fn run_case(c: Config) -> Result<bool, String> {
         for (k, v) in &sink.counts {
             println!("  {k} = {v}");
         }
-        let mut ok = sink.findings.is_empty();
-        for f in &sink.findings {
+        let mut ok = sink.findings.is_empty() && pending.is_empty();
+        for f in sink
+            .findings
+            .iter()
+            .chain(pending.iter().map(|r| &r.finding))
+        {
             println!("FAIL {} [{}]\n{}", f.key, f.signature, f.detail);
         }
         let mut ss = Sink::default();
@@ -1592,13 +1642,13 @@ fn replay(c: Config) -> Result<bool, String> {
         let bytes = unhex(&field("bytes")).unwrap_or_default();
         let key = field("key");
         let kind = field("kind");
-        let still = if matches!(family, Family::A32 | Family::T32) {
-            let ctx = check_arm32::Arm32Ctx::new(family == Family::T32)?;
+        let still = if matches!(family, Family::A32 | Family::T32) && kind != "asm" {
+            let ctx = check_arm32::Arm32Ctx::new(family == Family::T32, false)?;
             let seed = parse_u64(&field("case_seed")).unwrap_or(0);
             let mut s = Sink::default();
             match kind.as_str() {
                 "stream" => guarded_arm32_stream(ctx.primary, &bytes, ip, &mut s),
-                _ => guarded_arm32_case(&ctx, &bytes, ip, seed, &mut s),
+                _ => guarded_arm32_case(&ctx, &bytes, ip, "replay", seed, &mut s),
             }
             s.findings.iter().any(|f| f.key == key)
         } else if family == Family::Cil {
