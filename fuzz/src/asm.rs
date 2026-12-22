@@ -157,6 +157,19 @@ fn equivalence(
     original: &str,
     reread: &str,
 ) -> Option<&'static str> {
+    // A32 ADR (ADD/SUB Rd, PC, #imm with S=0): llvm-mc may canonicalize a
+    // non-canonical modified-immediate rotation to the smallest rotation that
+    // computes the exact same target, modifiers, and effects.
+    if ctx.family == Family::A32
+        && a.code == 0x028f_0000
+        && b.code == 0x028f_0000
+        && a.mnemonic == b.mnemonic
+        && a.modifiers == b.modifiers
+        && a.effects == b.effects
+        && crate::check::same_operands(&a.operands, &b.operands)
+    {
+        return Some("equivalent.a32-adr-rotation");
+    }
     if ctx.family != Family::X86 {
         return None;
     }

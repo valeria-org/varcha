@@ -284,24 +284,25 @@ pub(crate) fn render_adr(
         return None;
     };
     let target = u32::try_from(target).ok()?;
-    let (subtract, imm, rotation) = if thumb {
+    let (subtract, imm, rotation, wrap_sign) = if thumb {
         let pc = (i.ip as u32).wrapping_add(4) & !3;
         let delta = target.wrapping_sub(pc) as i32;
         let sub = delta < 0 || delta == 0 && thumb_imm::source(i) & 0xfbf0_8000 == 0xf2a0_0000;
-        (sub, delta.unsigned_abs(), 0)
+        (sub, delta.unsigned_abs(), 0, false)
     } else {
         let delta = target.wrapping_sub((i.ip as u32).wrapping_add(8));
         let bits = adr_bits(i, delta).ok()?;
         let negative = bits & 0x00800000 == 0;
         let rot = (bits >> 8 & 15) * 2;
         let value = (bits & 255).rotate_right(rot);
-        if rotated(value) == Some(bits & 4095) {
-            (negative, value, 0)
+        let (imm, rotation) = if rotated(value) == Some(bits & 4095) {
+            (value, 0)
         } else {
-            (negative, bits & 255, rot)
-        }
+            (bits & 255, rot)
+        };
+        (negative, imm, rotation, value >= 0x8000_0000)
     };
-    if !(o.options.no_aliases || subtract && imm == 0 && rotation == 0) {
+    if !(o.options.no_aliases || subtract && imm == 0 && rotation == 0 || wrap_sign) {
         return None;
     }
     let mut explicit = || -> fmt::Result {

@@ -363,3 +363,29 @@ fn typed_pc_source() {
         );
     }
 }
+
+#[cfg(feature = "format")]
+#[test]
+fn a32_adr_wrapping_immediate_renders_explicit_add_sub() {
+    let cases: [(u32, &str); 9] = [
+        (0x228fc17b, "addhs r12, pc, #3221225502"),
+        (0x728f7371, "addvc r7, pc, #3288334337"),
+        (0x324fc28c, "sublo r12, pc, #140, #4"),
+        (0x528f22bc, "addpl r2, pc, #188, #4"),
+        (0xb28f82fd, "addlt r8, pc, #3489660943"),
+        (0x728fc166, "addvc r12, pc, #2147483673"),
+        (0x728f9367, "addvc r9, pc, #2617245697"),
+        (0xd28f11d7, "addle r1, pc, #3221225525"),
+        (0x228f41f3, "addhs r4, pc, #3221225532"),
+    ];
+    for (word, expected) in cases {
+        let bytes = word.to_le_bytes();
+        let (i, _) = decode(A32, &bytes, 0, State::default(), true).unwrap();
+        let mut out = [0; 4];
+        assert_eq!(encode(&i, 0, &mut out).unwrap(), 4);
+        assert_eq!(out, bytes);
+        let mut text = String::new();
+        format(&i, varcha_core::Syntax::Default, &mut text).unwrap();
+        assert_eq!(text, expected);
+    }
+}

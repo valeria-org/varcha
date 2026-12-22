@@ -706,3 +706,17 @@ All 9 failures on `a32` share one root cause and remain unclassified (and `backe
 | `67938f72` | `adrvc r9, fz816-1677721591` | `out of range pc-relative fixup value` | `addvc r9, pc, #-1677721599` | `0x5b4e3994159d36a2` | `random` |
 | `d7118fd2` | `adrle r1, fz599-1073741763` | `out of range pc-relative fixup value` | `addle r1, pc, #-1073741771` | `0x8be21b58bacdaba2` | `random` |
 | `f3418f22` | `adrhs r4, fz34-1073741756` | `out of range pc-relative fixup value` | `addhs r4, pc, #-1073741764` | `0xa9731ad93b70583e` | `random` |
+
+### Resolution and post-merge confirmation (`a32`, `t32`, `cil`, 22 December 2026)
+
+`render_adr` in `backends/arm/src/arm32/data.rs` now emits the explicit `add`/`sub` form whenever A32's unsigned rotated modified immediate has bit 31 set (`value >= 0x8000_0000`), preventing the signed PC-relative `adr` label from flipping the direction relative to the encoded opcode (regression test `a32_adr_wrapping_immediate_renders_explicit_add_sub` in `backends/arm/tests/a32.rs`). `fuzz/src/asm.rs` records `equivalent.a32-adr-rotation` when `llvm-mc` canonicalizes a non-canonical `S=0` A32 `adr` rotation (`bc228f52` -> `2f218f52`) to the identical code, mnemonic, operands, modifiers, and effects.
+
+Re-running on the merged tree (`--gen mix --seed 0x20261223 --threads 12`, E-cores `8-19`, `CARGO_INCREMENTAL=0`, LLVM 21.1.8, summaries in `target/fuzz/summary-{a32-32,t32-16,cil-335}-mix-20261223.md`):
+
+| Family | Cases | Wall s | Worker CPU s | `llvm-mc` CPU s (runs) | CPU-hours | `same-bytes` | `same-text` | `relocated` | Classified | Stream splits | Failures |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 500,000 | 3.2 | 21.3 | 1.9 (80) | 0.0064 | 231,602 | 6,970 | 24,050 | 2 (`a32-adr-rotation`) | 503,966 | 0 |
+| `t32` | 500,000 | 2.7 | 20.6 | 2.3 (96) | 0.0064 | 351,901 | 6 | 604 | 0 | 352,902 | 0 |
+| `cil` | 2,000,000 | 5.4 | 44.6 | 0.0 (0) | 0.0124 | — | — | — | — | 2,477,061 | 0 |
+
+The `cil` run exercised `499,995` container/signature checks, `222,850` `MethodBody` parses/analyses, `386,663` `PeImage` parses, `102,945` `analyze-ok`, `82,547` `valid-ok`, and `71,502` `verifiable-ok` / `soundness-checked` cases under the new Partition I.12.4.2.7/8 & III EH geometry and containment verifier with **0 failures**. `varcha-fuzz replay` passed `74/74` existing reproducers.
