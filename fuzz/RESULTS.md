@@ -666,3 +666,43 @@ Zero panics, zero arithmetic overflows, zero compact/native/record/stream/checkp
 2. **`cil.verifier-soundness` `verifiable-vs-analyze` (39 hits, 1 distinct signature):** `verify_method(..., VerifyMode::Verifiable)` returned `Ok(Some((0, 1)))` while `analyze_method` returned `Err(Truncated)` or `Err(Invalid)`. `MethodSigCursor::parse` (`backends/cil/src/signature.rs:153-187`), called from `backends/cil/src/method/verify.rs:807,828`, does not eagerly validate parameter blobs or trailing bytes, whereas `Signature::parse` in `analyze_method` (`backends/cil/src/container.rs:1578`) does.
    * Minimal reproducer (`case_seed = 0xe95611bdaba564a3`, `rid = 1`, `p_opts = 0x0`): `sig = 000801` (8 declared parameters, 0 parameter bytes), `body = 062a` (tiny `ret`), `mv = (0, 1)` vs `analyze = Err(Truncated)`.
    * Trailing-bytes variant: `sig = 00000104000108080320000103070108040701110c0307011c0407020a0d0300000102`, `body = 062a`, `mv = (0, 1)` vs `analyze = Err(Invalid)`.
+
+## A32 and T32 `llvm-mc` listing round-trip campaign
+
+Run on 22 December 2026 on branch `owner/fuzz-arm32-asm` (`--gen mix --seed 0x20261223 --iters 500000 --threads 12 --out target/fuzz/arm32-asm-20261223`), pinned to E-cores `8-19` (`taskset -c 8-19`, `CARGO_INCREMENTAL=0`), using LLVM 21.1.8 (`armv8.9a-unknown-linux-gnueabihf` and `thumbv8.9a-unknown-linux-gnueabihf` with `-mattr=+neon,+crypto,+crc,+fullfp16,+dotprod,+bf16,+i8mm,+fp16fml,+ras`). `replay` passed `74/74` existing reproducers.
+
+| Family | Mode | Cases | Wall s | Worker CPU s | `llvm-mc` CPU s (runs) | CPU-hours | Accepted (primary) | Stream seqs | Stream splits | Failures | Distinct reproducers |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 32 | 500,000 | 3.1 | 21.2 | 2.0 (85) | 0.0064 | 267,518 | 31,382 | 506,306 | 9 | 1 |
+| `t32` | 16 | 500,000 | 2.7 | 20.8 | 2.3 (100) | 0.0064 | 366,133 | 31,500 | 352,628 | 0 | 0 |
+| **Total** | | **1,000,000** | **5.8** | **42.0** | **4.3 (185)** | **0.0128** | **633,651** | **62,882** | **858,934** | **9** | **1** |
+
+### LLVM-C 21.1.8 comparison and `llvm-mc` round-trip outcomes
+
+| Family | Agree accept | Agree reject | Agree unavail/reject | Varcha only | Varcha unavail / LLVM accept | LLVM only | Length mismatches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 262,422 | 204,413 | 2,087 | 2,140 | 869 | 28,069 | 0 |
+| `t32` | 358,814 | 130,137 | 1,586 | 3,660 | 2,073 | 3,730 | 0 |
+
+| Family | `same-bytes` | `same-text` | `relocated` | Excluded (`IT` `0xbf01`) | Failures |
+|---|---:|---:|---:|---:|---:|
+| `a32` | 231,457 | 6,952 | 24,004 | 0 | 9 |
+| `t32` | 351,949 | 6 | 607 | 6,252 | 0 |
+
+All 352,562 assembled/relocated T32 listings (including Thumb-16 `b`, `b<cc>`, `cbz`, `cbnz`, `adr`, literal `ldr`, and Thumb-32 `b.w`, `b<cc>.w`, `ldr.w`, `ldrd`) passed with 0 failures (`351,949` byte-identical, `6` same-text, `607` relocated `blx`). Zero panics, zero API inconsistencies, zero encoding round-trip failures, zero stream failures, and zero LLVM length mismatches occurred in either family. Upgrading `Llvm::Arm32` / `Llvm::Thumb32` to `armv8.9a` / `thumbv8.9a` with `ARM32_ATTRS` produced 0 regressions.
+
+### Open finding: A32 `adr` alias for wrapped `ADD`/`SUB Rd, PC, #imm` (`imm >= 0x8000_0000`)
+
+All 9 failures on `a32` share one root cause and remain unclassified (and `backends/arm/` is untouched in this branch). In `backends/arm/src/arm32/data.rs:407-415`, Varcha unconditionally aliases every A32 immediate `ADD`/`SUB Rd, PC, #imm` (`S=0`, `Rn=pc`, `Rd!=pc`) to `adr`, computing `t = pc.wrapping_add(value)` or `pc.wrapping_sub(value)` even when the rotated 32-bit modified immediate has bit 31 set (`value >= 0x8000_0000`). At `ip = 0` (`pc = 8`), `asm::listing` emits the signed 32-bit displacement `fz{k}±d`, which flips the sign relative to the encoded `ADD`/`SUB` opcode. `llvm-mc` interprets the signed offset literally, tries to encode the negated magnitude `value.wrapping_neg()` with the opposite opcode (`SUB` instead of `ADD`, or `ADD` instead of `SUB`), and rejects the line with `out of range pc-relative fixup value` because the negated value is not a representable A32 modified immediate. Even at absolute address `0`, `8cc24f32` (`sublo r12, pc, #0xc0000008`, target `0x40000000`) cannot be assembled as `adrlo` because `0x40000000 - 8 = +0x3ffffff8` is positive and not an `ADD` modified immediate. LLVM's own disassembler prints `add`/`sub` rather than `adr` for all sampled encodings (e.g. `addpl r2, pc, #188, #4`, `sublo r12, pc, #140, #4`).
+
+| Bytes | Varcha listing (`ip = 0`) | `llvm-mc` error | LLVM-C disassembly | Case seed | Generator |
+|---|---|---|---|---|---|
+| `7bc18f22` | `adrhs r12, fz1046-1073741786` | `out of range pc-relative fixup value` | `addhs r12, pc, #-1073741794` | `0xc0fc89ad30e3e8a6` | `random` |
+| `71738f72` | `adrvc r7, fz1199-1006632951` | `out of range pc-relative fixup value` | `addvc r7, pc, #-1006632959` | `0x71580bd2cac3c4e5` | `structured` |
+| `8cc24f32` | `adrlo r12, fz809+1073741824` | `out of range pc-relative fixup value` | `sublo r12, pc, #140, #4` | `0xe82d2fc2f277f640` | `structured` |
+| `bc228f52` | `adrpl r2, fz369-1073741805` | `out of range pc-relative fixup value` | `addpl r2, pc, #188, #4` | `0x7e3cdfd8f1491ebd` | `structured` |
+| `fd828fb2` | `adrlt r8, fz824-805306345` | `out of range pc-relative fixup value` | `addlt r8, pc, #-805306353` | `0xbcc49169450ffc6a` | `structured` |
+| `66c18f72` | `adrvc r12, fz41-2147483615` | `out of range pc-relative fixup value` | `addvc r12, pc, #-2147483623` | `0x9d53a74b254a2c9d` | `structured` |
+| `67938f72` | `adrvc r9, fz816-1677721591` | `out of range pc-relative fixup value` | `addvc r9, pc, #-1677721599` | `0x5b4e3994159d36a2` | `random` |
+| `d7118fd2` | `adrle r1, fz599-1073741763` | `out of range pc-relative fixup value` | `addle r1, pc, #-1073741771` | `0x8be21b58bacdaba2` | `random` |
+| `f3418f22` | `adrhs r4, fz34-1073741756` | `out of range pc-relative fixup value` | `addhs r4, pc, #-1073741764` | `0xa9731ad93b70583e` | `random` |

@@ -23,6 +23,8 @@ pub const SYNTAXES: [Syntax; 6] = [
 pub enum Family {
     X86,
     A64,
+    A32,
+    T32,
 }
 
 impl Family {
@@ -31,6 +33,8 @@ impl Family {
         match self {
             Family::X86 => "x86",
             Family::A64 => "a64",
+            Family::A32 => "a32",
+            Family::T32 => "t32",
         }
     }
 }
@@ -88,6 +92,8 @@ impl Ctx {
         let (profile, kind) = match family {
             Family::X86 => (x86_profile(mode), Llvm::for_x86(mode)),
             Family::A64 => (a64_all(), Llvm::AArch64),
+            Family::A32 => (arm::A32, Llvm::Arm32),
+            Family::T32 => (arm::THUMB, Llvm::Thumb32),
         };
         Ok(Self {
             family,
@@ -187,6 +193,7 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
     match ctx.family {
         Family::X86 => x86_views(ctx, bytes, ip, &r1, s),
         Family::A64 => a64_views(ctx, bytes, ip, &r1, s),
+        Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
     }
     if let Ok((i, _)) = &r1 {
         formatting(i, s);
@@ -206,7 +213,7 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
     {
         let syntaxes: &[Syntax] = match ctx.family {
             Family::X86 => &[Syntax::Intel, Syntax::Gas],
-            Family::A64 => &[Syntax::Default],
+            Family::A64 | Family::A32 | Family::T32 => &[Syntax::Default],
         };
         for &syntax in syntaxes {
             s.asm.push(AsmItem {
@@ -223,7 +230,7 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
 fn x86_invalid(ctx: &Ctx) -> u64 {
     match ctx.family {
         Family::X86 => x86::INVALID_LOCK | x86::INVALID_ENCODING,
-        Family::A64 => 0,
+        Family::A64 | Family::A32 | Family::T32 => 0,
     }
 }
 
@@ -686,6 +693,7 @@ fn queries(ctx: &Ctx, i: &Instruction<'_>) {
             let _ = arm::fp_immediate(i);
             let _ = arm::check_move(i);
         }
+        Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
     }
 }
 
@@ -980,6 +988,7 @@ fn differential(
                 compare(&facts, "llvm", llvm_v, s)
             }
         }
+        Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
     }
     llvm_v.accepted()
 }
