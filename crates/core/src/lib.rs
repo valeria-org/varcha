@@ -48,7 +48,7 @@
 #![warn(missing_docs)]
 #[cfg(feature = "format")]
 pub mod printing;
-/// Native and bytecode instruction sets. Numeric IDs 3 and 4 are reserved.
+/// Native and bytecode instruction sets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
 #[non_exhaustive]
@@ -58,6 +58,10 @@ pub enum Target {
     /// Arm: A64 (`mode` 64), A32 (`mode` 32), and T32/Thumb (`mode` 16,
     /// covering 16-bit and 32-bit Thumb encodings).
     Arm = 2,
+    /// MIPS (`mode` 32 or 64, including MIPS16e/MIPS16e2 and microMIPS options).
+    Mips = 3,
+    /// Power ISA and PowerPC (`mode` 32 or 64, including POWER10 prefixed and VLE options).
+    Power = 4,
     /// Ethereum Virtual Machine bytecode, versioned by fork in [`Profile::mode`].
     Evm = 5,
     /// Lua and LuaJIT bytecode dialects, selected by [`Profile::mode`].
@@ -91,9 +95,10 @@ pub struct Profile {
     /// Third target-local extension word. Independent of options and the first two masks.
     pub extensions_2: u64,
     /// Execution mode in bits or dialect selector: 16, 32 or 64 for x86; 16,
-    /// 32 or 64 for Arm (Thumb, A32, A64); fork ID for EVM; dialect ID for Lua;
-    /// minor version for CPython; 1 for WebAssembly; 335 or a Mono snapshot ID
-    /// for CIL; and 32 or 64 for RISC-V.
+    /// 32 or 64 for Arm (Thumb, A32, A64); 32 or 64 for MIPS and Power; fork
+    /// ID for EVM; dialect ID for Lua; minor version for CPython; 1 for
+    /// WebAssembly; 335 or a Mono snapshot ID for CIL; and 32 or 64 for
+    /// RISC-V.
     pub mode: u32,
     /// Target-local feature and option bits, independent of the extension words.
     pub options: u64,
@@ -107,6 +112,7 @@ impl Profile {
             Target::X86 if self.mode == 16 => next & 0xffff,
             Target::X86 if self.mode == 32 => next & 0xffff_ffff,
             Target::Arm if self.mode != 64 => next & 0xffff_ffff,
+            Target::Mips | Target::Power if self.mode != 64 => next & 0xffff_ffff,
             Target::Riscv if self.mode == 32 => next & 0xffff_ffff,
             _ => next,
         }
@@ -148,9 +154,9 @@ impl Profile {
 ///
 /// Pass the state returned by one decode to the next decode of the same
 /// stream, and [`State::default`] at the start. The fields are target-defined.
-/// Thumb uses `a` for IT predicate state and `b` for MVE VPT state; x86 and
-/// CIL return the state unchanged, and A64 and A32 reject nondefault state
-/// with [`Error::Context`].
+/// Thumb uses `a` for IT predicate state and `b` for MVE VPT state; MIPS
+/// carries pending delay-slot state; x86 and CIL return the state unchanged;
+/// and A64, A32 and Power reject nondefault state with [`Error::Context`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
     /// First target-defined state word.
@@ -493,6 +499,8 @@ impl TryFrom<u16> for Target {
         match value {
             1 => Ok(Self::X86),
             2 => Ok(Self::Arm),
+            3 => Ok(Self::Mips),
+            4 => Ok(Self::Power),
             5 => Ok(Self::Evm),
             6 => Ok(Self::Lua),
             7 => Ok(Self::CPython),

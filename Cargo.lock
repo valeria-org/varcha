@@ -72,6 +72,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "varcha-mips"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-power"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
 name = "varcha-riscv"
 version = "0.2.0"
 dependencies = [

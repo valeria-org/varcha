@@ -227,12 +227,14 @@ fn riscv_streams_check_modes_and_options_even_before_input() {
 
 #[test]
 fn disabled_ids_remain_reserved() {
-    for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1 | 2 | 5 | 6 | 7 | 8 | 9 | 10)) {
+    for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1..=10)) {
         assert_eq!(Target::try_from(id), Err(Error::Unsupported));
     }
     for (enabled, target) in [
         (cfg!(feature = "x86"), Target::X86),
         (cfg!(feature = "arm"), Target::Arm),
+        (false, Target::Mips),
+        (false, Target::Power),
         (cfg!(feature = "cil"), Target::Cil),
         (cfg!(feature = "evm"), Target::Evm),
         (cfg!(feature = "lua"), Target::Lua),
