@@ -3097,5 +3097,31 @@ int main(int argc, char **argv) {
         if (x86::reserved_nop(p,0x1e,a,b,made) || made.encode(0,wire) ||
             wire!=bytes{0xf,0x1e,0xd8}) return 251;
     }
+    {
+        profile a32{}, t32{};
+        if (named_profile(VA_ARM,"a32",a32) || named_profile(VA_ARM,"t32",t32)) return 630;
+        instruction made;
+        bytes wire;
+        operand r0{}, r1{}, lr{}, imm3{};
+        r0.kind=VA_REG; r0.value=0;
+        r1.kind=VA_REG; r1.value=1;
+        lr.kind=VA_REG; lr.value=14;
+        imm3.kind=VA_IMM; imm3.value=3;
+        if (arm::select(a32,"add",{r0,r1,imm3},made) || made.view().effects.written ||
+            made.encode(0x1000,wire) || wire.size()!=4) return 631;
+        if (arm::select(t32,"add",{r0,r1,imm3},made) || made.view().effects.written ||
+            made.encode(0x1000,wire) || wire.size()!=4) return 632;
+        if (arm::select(t32,"adds",{r0,r1,imm3},made) || !made.view().effects.written ||
+            made.encode(0x1000,wire) || wire.size()!=2) return 633;
+        arm::assembler a(t32);
+        result image;
+        if (a.emit("add",{r0,r1,imm3}) || a.emit("adds",{r0,r1,imm3}) ||
+            a.emit("b.eq",{arm::target(0x1010)},-1,0x1006) ||
+            a.assemble(0x1000,image) || image.output.size()!=8) return 634;
+        arm::assembler a_arm(a32);
+        if (a_arm.emit("movw",{r0,arm::immediate(0x1234)}) ||
+            a_arm.emit("bx",{lr}) ||
+            a_arm.assemble(0x1000,image) || image.output.size()!=8) return 635;
+    }
     std::cout << "Varcha C++17 passed\n";
 }
