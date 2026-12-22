@@ -4,24 +4,33 @@ use super::*;
 pub(crate) mod validate;
 pub use validate::Diagnostic;
 
+/// A framed WebAssembly binary section borrowed from a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Section<'a> {
+    /// Numeric binary section ID (`0..=13`).
     pub id: u8,
+    /// Byte offset of the section ID within the module.
     pub offset: usize,
+    /// Complete section bytes including ID and length field.
     pub bytes: &'a [u8],
+    /// Section payload bytes following the length field.
     pub payload: &'a [u8],
 }
+/// One defined function body from the code section, excluding imports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Body<'a> {
     /// Index within the code section, excluding all imports.
     pub index: u32,
     /// Absolute offset of the body's size field.
     pub offset: usize,
+    /// Complete body bytes including the size field, locals, and expression.
     pub bytes: &'a [u8],
     /// Includes the local declaration vector count.
     pub locals: &'a [u8],
+    /// Encoded body instruction sequence ending with `end` (`0x0b`).
     pub expression: &'a [u8],
 }
+/// A borrowed, structurally parsed WebAssembly core binary module.
 #[derive(Clone, Copy, Debug)]
 pub struct Module<'a> {
     bytes: &'a [u8],
@@ -117,6 +126,7 @@ impl<'a> Module<'a> {
         }
         Ok(module)
     }
+    /// Iterate over every section in binary order, including custom sections.
     pub fn sections(&self) -> impl Iterator<Item = Section<'a>> + 'a {
         let mut r = reader(self.bytes);
         r.pos = 8;
@@ -128,6 +138,7 @@ impl<'a> Module<'a> {
             }
         })
     }
+    /// Return the number of defined function bodies in the code section.
     pub const fn count(&self) -> u32 {
         self.count
     }
@@ -197,6 +208,7 @@ impl<'a> Module<'a> {
             expression: &blob[locals.pos..],
         })
     }
+    /// Look up defined function body `index` (zero-based, excluding imports).
     pub fn body(&self, index: u32) -> Result<Body<'a>> {
         if index >= self.count {
             return Err(Error::Range);
@@ -295,16 +307,26 @@ pub(super) fn uleb32(n: usize, b: &mut [u8; 5]) -> Result<&[u8]> {
     }
 }
 
+/// Independent WebAssembly index space selector for [`remap`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Space {
+    /// Type index space.
     Type,
+    /// Function index space (imports followed by definitions).
     Function,
+    /// Global index space (imports followed by definitions).
     Global,
+    /// Local variable index space (parameters followed by declared locals).
     Local,
+    /// Table index space (imports followed by definitions).
     Table,
+    /// Linear memory index space (imports followed by definitions).
     Memory,
+    /// Element segment index space.
     Element,
+    /// Data segment index space.
     Data,
+    /// Exception tag index space (imports followed by definitions).
     Tag,
 }
 /// Translate explicit indices. The caller supplies an independent map for

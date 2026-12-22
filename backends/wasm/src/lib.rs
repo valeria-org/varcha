@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! Structural WebAssembly operators and expression framing.
 use varcha_core::*;
 pub mod atomic;
@@ -18,9 +19,13 @@ pub mod gc;
 pub mod module;
 pub mod reference;
 pub mod simd;
+/// WebAssembly 1.0 MVP profile (mode `1`, no option bits).
 pub const MVP: Profile = Profile::new(Target::Wasm, 1);
+/// Default WebAssembly 2.0 profile (mode `2`, no option bits).
 pub const DEFAULT: Profile = Profile::new(Target::Wasm, 2);
+/// Enable 64-bit linear memory and table addresses in mode 2.
 pub const MEMORY64: u64 = 1;
+/// Enable multiple linear memories and explicit memory indices in mode 2.
 pub const MULTI_MEMORY: u64 = 2;
 /// Enable Core 3.0 relaxed vector instructions in mode 2.
 pub const RELAXED_SIMD: u64 = 4;
@@ -36,24 +41,61 @@ pub const FUNCTION_REFERENCES: u64 = 64;
 pub const EXTENDED_CONST: u64 = 128;
 /// Core 3.0 GC, explicit recursive groups and subtyping. Requires FUNCTION_REFERENCES.
 pub const GC: u64 = 256;
+
+/// WebAssembly option bits in [`varcha_core::Profile::options`].
+///
+/// Mirrors `varcha_x86::opt`, `varcha_arm::opt` and `varcha_cil::opt` so
+/// callers can discover accepted option bits without mixing constants across
+/// targets.
+pub mod opt {
+    pub use crate::{
+        EXCEPTIONS, EXTENDED_CONST, FUNCTION_REFERENCES, GC, MEMORY64, MULTI_MEMORY, RELAXED_SIMD,
+        TAIL_CALL, THREADS,
+    };
+
+    /// The `Profile::options` bits of [`crate::MVP`] and [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+
+    /// Every accepted WebAssembly bit of `Profile::options`.
+    pub const MASK: u64 = MEMORY64
+        | MULTI_MEMORY
+        | RELAXED_SIMD
+        | THREADS
+        | TAIL_CALL
+        | EXCEPTIONS
+        | FUNCTION_REFERENCES
+        | EXTENDED_CONST
+        | GC;
+}
+
+/// Validate a WebAssembly profile independently of any input bytes.
+///
+/// Returns [`Error::Unsupported`] for another target and [`Error::Profile`] for
+/// an invalid mode, extension word or option combination.
+pub fn check_profile(profile: Profile) -> Result<()> {
+    check(profile)
+}
+
+pub(crate) fn profile_tag(p: Profile) -> u16 {
+    u16::from(p.mode == 2) | ((p.options & opt::MASK) as u16) << 1
+}
+
+pub(crate) const fn profile_from_tag(tag: u16) -> Profile {
+    let mode = if tag & 1 != 0 { 2 } else { 1 };
+    let options = ((tag >> 1) & 0x01ff) as u64;
+    Profile::new(Target::Wasm, mode).with_options(options)
+}
+
 type Ty = u64;
 fn check(p: Profile) -> Result<()> {
-    if p.target != Target::Wasm
-        || p.extensions != 0
+    if p.target != Target::Wasm {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions != 0
         || p.extensions_1 != 0
         || p.extensions_2 != 0
         || !matches!(p.mode, 1 | 2)
-        || p.options
-            & !(MEMORY64
-                | MULTI_MEMORY
-                | RELAXED_SIMD
-                | THREADS
-                | TAIL_CALL
-                | EXCEPTIONS
-                | FUNCTION_REFERENCES
-                | EXTENDED_CONST
-                | GC)
-            != 0
+        || p.options & !opt::MASK != 0
         || p.options & GC != 0 && p.options & FUNCTION_REFERENCES == 0
         || p.mode == 1 && p.options != 0
     {
@@ -62,6 +104,7 @@ fn check(p: Profile) -> Result<()> {
         Ok(())
     }
 }
+/// Return the canonical mnemonic for full instruction ID `c`, including any prefix.
 pub fn name(c: u32) -> Option<&'static str> {
     let (base, names): (u32, &[&str]) = match c {
         0..=5 => (0, &["unreachable", "nop", "block", "loop", "if", "else"]),
@@ -394,11 +437,19 @@ fn supported(c: u32, p: Profile) -> bool {
         }
     }
 }
+/// Target of a WebAssembly tail-call instruction.
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TailCall {
+    /// Direct tail call (`return_call`) naming a function index.
     Direct(u32),
-    Indirect { ty: u32, table: u32 },
+    /// Indirect tail call (`return_call_indirect`) naming a signature type and table index.
+    Indirect {
+        /// Signature type index.
+        ty: u32,
+        /// Function table index.
+        table: u32,
+    },
 }
 
 /// Assemble a tail call. The enclosing module supplies the function result
@@ -416,6 +467,7 @@ pub fn tail_call(profile: Profile, target: TailCall) -> Result<Instruction<'stat
         }
     }
 }
+/// Build an instruction record for profile `p`, full ID `c`, and explicit operands `ops`.
 pub fn instruction<'a>(p: Profile, c: u32, ops: &[Operand<'a>]) -> Result<Instruction<'a>> {
     check(p)?;
     if let Some(op) = gc::lookup(c) {
@@ -513,6 +565,11 @@ fn scalar_effects(i: &mut Instruction<'_>) {
         i.effects.push = Some(push)
     }
 }
+/// Decode one WebAssembly instruction from `b` at byte offset `ip`.
+///
+/// When `f` is `false`, incomplete inputs return [`Error::NeedMore`]; when `true`,
+/// they return [`Error::Truncated`]. Recognized operators outside `p` decode with
+/// `available == false`.
 pub fn decode(
     p: Profile,
     b: &[u8],
@@ -652,21 +709,29 @@ pub fn depths(b: &[u8]) -> impl Iterator<Item = Result<u32>> + '_ {
         }
     })
 }
+/// Control-frame kind tracked by [`Expression`].
 #[derive(Default, Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Frame {
+    /// A `block` frame.
     #[default]
     Block,
+    /// A `loop` frame.
     Loop,
+    /// The then-arm of an `if` frame.
     If,
+    /// The else-arm of an `if` frame.
     Else,
+    /// A `try_table` frame.
     TryTable,
 }
+/// Streaming structural framing checker for a WebAssembly expression.
 pub struct Expression<'a> {
     stack: &'a mut [Frame],
     len: usize,
     closed: bool,
 }
 impl<'a> Expression<'a> {
+    /// Create a framing checker backed by caller-supplied `stack`.
     pub fn new(stack: &'a mut [Frame]) -> Self {
         Self {
             stack,
@@ -674,9 +739,11 @@ impl<'a> Expression<'a> {
             closed: false,
         }
     }
+    /// Return the current nested block depth (excluding the implicit function frame).
     pub fn depth(&self) -> usize {
         self.len
     }
+    /// Confirm that the terminal `end` opcode closing the expression has been seen.
     pub fn finish(&self) -> Result<()> {
         if self.closed {
             Ok(())
@@ -684,6 +751,7 @@ impl<'a> Expression<'a> {
             Err(Error::Truncated)
         }
     }
+    /// Move framing state into a larger caller-supplied `new` stack buffer.
     pub fn grow<'b>(self, new: &'b mut [Frame]) -> core::result::Result<Expression<'b>, Self> {
         if new.len() < self.len {
             return Err(self);
@@ -695,6 +763,7 @@ impl<'a> Expression<'a> {
             closed: self.closed,
         })
     }
+    /// Decode one instruction and update the framing stack and branch-depth bounds.
     pub fn step<'b>(
         &mut self,
         p: Profile,
@@ -784,6 +853,18 @@ pub fn checked<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
     Ok(rebuilt)
 }
 
+/// Validate `i` against its effective profile, opcode and operands, refresh
+/// derived fields, and detach `bytes`.
+///
+/// Returns [`Error::Profile`] when `i.available` is `false` or the profile is
+/// incompatible, and [`Error::Unsupported`] for another target.
+#[cfg(feature = "encode")]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    let mut rebuilt = checked(i)?;
+    rebuilt.bytes = &[];
+    Ok(rebuilt)
+}
+
 /// Build one instruction from a complete encoded template. Operand payloads
 /// can borrow the template. The new record has no original location or span,
 /// even if the template uses padded LEBs. Use decode for original bytes.
@@ -796,6 +877,7 @@ pub fn from_encoding(p: Profile, wire: &[u8]) -> Result<Instruction<'_>> {
     i.bytes = &[];
     checked(&i)
 }
+/// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -827,6 +909,7 @@ fn format_memarg(
     out.unsigned(1u64 << align)
 }
 
+/// Render `i` into a structured [`varcha_core::printing::Printer`].
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,
@@ -932,3 +1015,14 @@ pub fn render(
     }
     Ok(())
 }
+
+mod compact;
+mod inst;
+pub use compact::{CompactDecoder, CompactInstruction};
+pub use inst::Inst;
+#[cfg(feature = "info")]
+pub use inst::effects_inst;
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;

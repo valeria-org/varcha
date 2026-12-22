@@ -5,18 +5,31 @@ use super::*;
 /// heap types each use one reserved byte.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HeapType {
+    /// Abstract heap type `any` (`0x6e`).
     Any,
+    /// Abstract heap type `eq` (`0x6d`).
     Eq,
+    /// Abstract heap type `i31` (`0x6c`).
     I31,
+    /// Abstract heap type `struct` (`0x6b`).
     Struct,
+    /// Abstract heap type `array` (`0x6a`).
     Array,
+    /// Abstract heap type `none` (`0x71`).
     None,
+    /// Abstract heap type `func` (`0x70`).
     Func,
+    /// Abstract heap type `nofunc` (`0x73`).
     NoFunc,
+    /// Abstract heap type `extern` (`0x6f`).
     Extern,
+    /// Abstract heap type `noextern` (`0x72`).
     NoExtern,
+    /// Abstract heap type `exn` (`0x69`).
     Exn,
+    /// Abstract heap type `noexn` (`0x74`).
     NoExn,
+    /// Concrete defined type index.
     Type(u32),
 }
 
@@ -121,9 +134,12 @@ impl core::fmt::Display for HeapType {
     }
 }
 
+/// A WebAssembly reference value type (`ref [null] heap`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RefType {
+    /// Whether `null` is a member of this reference type.
     pub nullable: bool,
+    /// Underlying abstract or concrete heap type.
     pub heap: HeapType,
 }
 
@@ -237,17 +253,27 @@ impl core::fmt::Display for RefType {
 /// the conditional branches a relative label depth.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operator {
+    /// `ref.null` with the given heap type.
     Null(HeapType),
+    /// `ref.is_null`.
     IsNull,
+    /// `ref.eq`.
     Eq,
+    /// `ref.func` naming a function index.
     Func(u32),
+    /// `ref.as_non_null`.
     AsNonNull,
+    /// `call_ref` naming a type index.
     Call(u32),
+    /// `return_call_ref` naming a type index.
     ReturnCall(u32),
+    /// `br_on_null` naming a relative label depth.
     BrOnNull(u32),
+    /// `br_on_non_null` naming a relative label depth.
     BrOnNonNull(u32),
 }
 
+/// Assemble a reference operator under profile `p`.
 #[cfg(feature = "asm")]
 pub fn assemble(p: Profile, op: Operator) -> Result<Instruction<'static>> {
     use self::Operator::*;
