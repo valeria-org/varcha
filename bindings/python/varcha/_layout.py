@@ -145,6 +145,7 @@ class FieldKind(IntEnum):
     RELATIVE = 1
     ABSOLUTE = 2
     INSTRUCTION = 3
+    BIG_ENDIAN = 4
 
 
 @dataclass(frozen=True, slots=True)

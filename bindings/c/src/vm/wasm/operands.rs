@@ -141,8 +141,8 @@ pub unsafe extern "C" fn va_wasm_depths(
 #[repr(C)]
 pub struct IndexEdit {
     space: u32,
-    old: u32,
-    new: u32,
+    old_index: u32,
+    new_index: u32,
 }
 
 fn number(space: wasm::module::Space) -> u32 {
@@ -162,7 +162,7 @@ fn number(space: wasm::module::Space) -> u32 {
 
 impl IndexEdit {
     fn key(&self) -> (u32, u32) {
-        (self.space, self.old)
+        (self.space, self.old_index)
     }
     fn sorted(entries: &[Self]) -> e::Result<Vec<Self>> {
         let mut table = slots(entries.len())?;
@@ -198,7 +198,7 @@ impl Edit<'_> {
                         let key = (number(space), n);
                         Ok(entries
                             .binary_search_by_key(&key, IndexEdit::key)
-                            .map_or(n, |j| entries[j].new))
+                            .map_or(n, |j| entries[j].new_index))
                     },
                     buf,
                 )?;

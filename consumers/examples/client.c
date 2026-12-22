@@ -1310,7 +1310,7 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==8 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==9 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
           offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&
@@ -4771,6 +4771,139 @@ int main(int argc, char **argv) {
               va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==4);
         CHECK(va_arm_select(t32,0x1000,ldr,-1,ops,2,&ins)==VA_OK &&
               va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==2);
+    }
+    {
+        /* ABI 9 smoke checks: RISC-V, EVM, Lua/JIT, CPython, Wasm. */
+        va_profile rp, ep, lp, cp, wp;
+        CHECK(!parity_profile(VA_RISCV, "rv64gc", &rp));
+        CHECK(!parity_profile(VA_EVM, "cancun", &ep));
+        CHECK(!parity_profile(VA_LUA, "lua54", &lp));
+        CHECK(!parity_profile(VA_CPYTHON, "cpython312", &cp));
+        CHECK(!parity_profile(VA_WASM, "core", &wp));
+
+        /* RISC-V Inst, select, auipc_addi, auipc_jalr, names, effects. */
+        const uint8_t rv_bytes[] = {0x93, 0x00, 0x10, 0x00, 0x01, 0x00};
+        va_cursor cur = {0};
+        cur.ip = 0x1000;
+        va_riscv_inst rrows[2];
+        size_t wr = 0, need = 0;
+        CHECK(!va_riscv_decode(rp, rv_bytes, sizeof(rv_bytes), 1, &cur, rrows, sizeof(rrows[0]), 2, &wr, &need) && wr == 2);
+        uint64_t rbits[4] = {0};
+        va_riscv_inst rround = {0};
+        va_riscv_header rh = {0};
+        va_riscv_fields rf = {0};
+        va_riscv_effect re = {0};
+        uint8_t fmt[128], enc[32];
+        size_t nf = 0, ne = 0;
+        CHECK(!va_riscv_inst_to_bits(&rrows[0], rbits) && !va_riscv_inst_from_bits(rbits, &rround) &&
+              !memcmp(&rrows[0], &rround, sizeof(rround)));
+        CHECK(!va_riscv_inst_header(&rrows[0], &rh) && rh.riscv_size == sizeof(rh) && !rh.riscv_compressed);
+        CHECK(!va_riscv_inst_fields(&rrows[0], &rf) && rf.has_rd && rf.rv_rd == 1);
+        CHECK(!va_riscv_inst_effects(&rrows[0], &re) && re.gpr_write == 2);
+        CHECK(!va_riscv_inst_format(&rrows[0], fmt, sizeof(fmt), &nf) && nf > 0);
+        CHECK(!va_riscv_inst_encode(&rrows[0], 0x1000, enc, sizeof(enc), &ne) && ne == 4 && !memcmp(enc, rv_bytes, 4));
+        va_instruction p0 = {0}, p1 = {0}, sel = {0};
+        p0.size = p1.size = sel.size = sizeof(va_instruction);
+        CHECK(!va_riscv_auipc_addi(rp, 0x1000, 10, 0x12345, &p0, &p1));
+        CHECK(!va_riscv_auipc_jalr(rp, 0x1000, 1, 6, 0x12344, &p0, &p1));
+        va_name rn = {0}, cn = {0};
+        CHECK(!va_riscv_reg_name(1, 1, &rn) && rn.len == 2 && !memcmp(rn.data, "ra", 2));
+        CHECK(!va_riscv_csr_name(0x300, &cn) && cn.len == 7 && !memcmp(cn.data, "mstatus", 7));
+        va_operand r_ops[3] = {0};
+        r_ops[0].kind = VA_REG; r_ops[0].value = 10;
+        r_ops[1].kind = VA_REG; r_ops[1].value = 0;
+        r_ops[2].kind = VA_SIGNED; r_ops[2].value = 7;
+        va_name rv_mn = {(const uint8_t *)"addi", 4};
+        CHECK(!va_riscv_select(rp, 0x1000, rv_mn, r_ops, 3, &sel));
+
+        /* EVM Inst, select, jumpdests, jump validation, stack analysis, EOF. */
+        const uint8_t evm_bytes[] = {0x60, 0x04, 0x56, 0x00, 0x5b, 0x00};
+        memset(&cur, 0, sizeof(cur));
+        va_evm_inst erows[5];
+        CHECK(!va_evm_decode(ep, evm_bytes, sizeof(evm_bytes), 1, &cur, erows, sizeof(erows[0]), 5, &wr, &need) && wr == 5);
+        uint8_t pval[32] = {0};
+        uint8_t is_short = 0;
+        CHECK(!va_evm_inst_push_value(&erows[0], pval) && pval[31] == 4);
+        CHECK(!va_evm_inst_is_short(&erows[0], &is_short) && !is_short);
+        CHECK(!va_evm_inst_to_bits(&erows[0], rbits));
+        va_evm_inst eround = {0};
+        CHECK(!va_evm_inst_from_bits(rbits, &eround) && !memcmp(&erows[0], &eround, sizeof(eround)));
+        CHECK(!va_evm_inst_format(&erows[0], fmt, sizeof(fmt), &nf) && nf > 0);
+        CHECK(!va_evm_inst_encode(&erows[0], 0, enc, sizeof(enc), &ne) && ne == 2 && !memcmp(enc, evm_bytes, 2));
+        uint8_t jd[4] = {0};
+        CHECK(!va_evm_build_jumpdests(evm_bytes, sizeof(evm_bytes), jd, sizeof(jd), &ne) && ne == 1 && jd[0] == 0x10);
+        va_evm_static_jump sj[4];
+        CHECK(!va_evm_validate_jumps(ep, evm_bytes, sizeof(evm_bytes), sj, 4, &ne) && ne == 1);
+        va_evm_stack_analysis esa = {0};
+        va_evm_block_state ebs[4];
+        CHECK(!va_evm_analyze_stack(ep, evm_bytes, sizeof(evm_bytes), &esa, ebs, 4, &ne) && esa.block_count >= 1);
+        const uint8_t eof_bytes[] = {
+            0xef, 0x00, 0x01, 0x01, 0x00, 0x04, 0x02, 0x00, 0x01, 0x00, 0x01,
+            0x04, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00
+        };
+        va_span eof_sp = {eof_bytes, sizeof(eof_bytes)}, d_sp = {0};
+        va_evm_eof_info ei = {0};
+        va_evm_eof_type et = {0};
+        va_span cs = {0};
+        uint32_t ecode = 0;
+        size_t edet = 0;
+        CHECK(!va_evm_parse_eof(eof_sp, &ei, &et, 1, &cs, 1, NULL, 0, &d_sp) && ei.eof_codes == 1);
+        CHECK(!va_evm_validate_eof(eof_sp, &ecode, &edet));
+        va_name evm_mn = {(const uint8_t *)"add", 3};
+        CHECK(!va_evm_select(ep, evm_mn, 0, NULL, 0, &sel));
+
+        /* Lua Inst & select; invalid chunk verify rejects cleanly. */
+        const uint8_t lua_word[] = {0x00, 0x00, 0x00, 0x00};
+        memset(&cur, 0, sizeof(cur));
+        va_lua_inst lrows[1];
+        CHECK(!va_lua_decode(lp, lua_word, sizeof(lua_word), 1, &cur, lrows, sizeof(lrows[0]), 1, &wr, &need) && wr == 1);
+        CHECK(!va_lua_inst_to_bits(&lrows[0], rbits));
+        va_lua_inst lround = {0};
+        CHECK(!va_lua_inst_from_bits(rbits, &lround) && !memcmp(&lrows[0], &lround, sizeof(lround)));
+        uint8_t cbytes[16];
+        size_t clen = sizeof(cbytes);
+        CHECK(!va_lua_inst_capture_bytes(&lrows[0], cbytes, &clen) && clen == 0);
+        va_span bad = {lua_word, sizeof(lua_word)};
+        CHECK(va_lua_verify(bad, 0) != VA_OK && va_jit_verify(bad, 0) != VA_OK);
+
+        /* CPython Inst, select, analyze_stack, invalid pyc rejection. */
+        const uint8_t py_bytes[] = {0x97, 0x00, 0x79, 0x00};
+        memset(&cur, 0, sizeof(cur));
+        va_cpython_inst pyrows[2];
+        CHECK(!va_cpython_decode(cp, py_bytes, sizeof(py_bytes), 1, &cur, pyrows, sizeof(pyrows[0]), 2, &wr, &need) && wr == 2);
+        CHECK(!va_cpython_inst_to_bits(&pyrows[0], rbits));
+        va_cpython_inst pyround = {0};
+        CHECK(!va_cpython_inst_from_bits(rbits, &pyround) && !memcmp(&pyrows[0], &pyround, sizeof(pyround)));
+        CHECK(!va_cpython_inst_format(&pyrows[0], fmt, sizeof(fmt), &nf) && nf > 0);
+        CHECK(!va_cpython_inst_encode(&pyrows[0], 0, enc, sizeof(enc), &ne) && ne == 2 && !memcmp(enc, py_bytes, 2));
+        va_python_code pcode = {0};
+        pcode.profile = cp;
+        pcode.code.data = py_bytes;
+        pcode.code.len = sizeof(py_bytes);
+        va_python_stack_summary pss = {0};
+        va_python_stack_entry pse[4];
+        CHECK(!va_python_analyze_stack(&pcode, 4, pse, 4, &pss) && pss.py_reachable >= 1);
+        va_python_pyc_info pinfo = {0};
+        va_span bad_pyc = {py_bytes, sizeof(py_bytes)};
+        CHECK(va_python_pyc_header(bad_pyc, &pinfo) != VA_OK);
+
+        /* Wasm Inst, operators, select, atomic, simd. */
+        const uint8_t w_bytes[] = {0x41, 0x2a, 0x0b};
+        memset(&cur, 0, sizeof(cur));
+        va_wasm_inst wrows[2];
+        CHECK(!va_wasm_decode(wp, w_bytes, sizeof(w_bytes), 1, &cur, wrows, sizeof(wrows[0]), 2, &wr, &need) && wr == 2);
+        CHECK(!va_wasm_inst_to_bits(&wrows[0], rbits));
+        va_wasm_inst wround = {0};
+        CHECK(!va_wasm_inst_from_bits(rbits, &wround) && !memcmp(&wrows[0], &wround, sizeof(wround)));
+        CHECK(!va_wasm_inst_format(&wrows[0], fmt, sizeof(fmt), &nf) && nf > 0);
+        CHECK(!va_wasm_inst_encode(&wrows[0], 0, enc, sizeof(enc), &ne) && ne == 2 && !memcmp(enc, w_bytes, 2));
+        va_operand w_ops[5];
+        size_t woc = 0, wneed = 0;
+        CHECK(!va_wasm_inst_operands(&wrows[0], w_ops, 5, &woc, NULL, 0, &wneed) && woc == 1);
+        va_atomic_operator aop = {0};
+        va_simd_operator sop = {0};
+        CHECK(!va_wasm_atomic(0x00, &aop) && aop.name.len > 0);
+        CHECK(!va_wasm_simd(0x00, &sop) && sop.name.len > 0);
     }
     if (argc > 1 && parity_check(argv[1])) return 1;
     if (argc > 2 && parity_bits(argv[2])) return 1;

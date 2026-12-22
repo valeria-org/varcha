@@ -31,6 +31,17 @@ using arm_header = va_arm_header;
 // Owned 32-byte CIL record. Read it with the cil:: helpers.
 using cil_inst = va_cil_inst;
 using cil_header = va_cil_header;
+// Owned 32-byte records for EVM, Lua/LuaJIT, CPython, WebAssembly and RISC-V.
+using evm_inst = va_evm_inst;
+using evm_header = va_evm_header;
+using lua_inst = va_lua_inst;
+using lua_header = va_lua_header;
+using cpython_inst = va_cpython_inst;
+using cpython_header = va_cpython_header;
+using wasm_inst = va_wasm_inst;
+using wasm_header = va_wasm_header;
+using riscv_inst = va_riscv_inst;
+using riscv_header = va_riscv_header;
 
 class mvex_memory_context {
     friend class instruction;
@@ -218,6 +229,11 @@ class instruction {
     va_instruction value_{};
     friend class decoder;
     friend struct cil;
+    friend struct evm;
+    friend struct lua;
+    friend struct cpython;
+    friend struct wasm;
+    friend struct riscv;
     friend status arm_mops_decode_group(profile,const bytes &,std::array<instruction,3>&,
                                         std::uint64_t,bool,std::size_t *);
     template<class Build>
@@ -274,7 +290,9 @@ public:
         instruction staged;
         auto rc = va_exact(&value_, &staged.edit());
         if (rc == VA_OK) {
-            if (value_.profile.target == VA_CIL) staged.owner_ = owner_;
+            const auto t = value_.profile.target;
+            if (t == VA_CIL || t == VA_EVM || t == VA_LUA || t == VA_CPYTHON || t == VA_WASM)
+                staged.owner_ = owner_;
             out = std::move(staged);
         }
         return rc;
@@ -956,6 +974,21 @@ public:
     // Owned 32-byte CIL records. No record retains the input.
     status decode_cil(std::vector<cil_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_CIL ? limit : 0, va_cil_decode);
+    }
+    status decode_evm(std::vector<evm_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_EVM ? limit : 0, va_evm_decode);
+    }
+    status decode_lua(std::vector<lua_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_LUA ? limit : 0, va_lua_decode);
+    }
+    status decode_cpython(std::vector<cpython_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_CPYTHON ? limit : 0, va_cpython_decode);
+    }
+    status decode_wasm(std::vector<wasm_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_WASM ? limit : 0, va_wasm_decode);
+    }
+    status decode_riscv(std::vector<riscv_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_RISCV ? limit : 0, va_riscv_decode);
     }
     class iterator {
         decoder *source_;
@@ -3388,6 +3421,1019 @@ struct cil_pe {
         }
         return rc;
     }
+};
+
+struct evm {
+    static status opcode(profile p, std::uint8_t op, va_evm_op &out) noexcept {
+        return va_evm_opcode(p, op, &out);
+    }
+    static status make(profile p, va_evm_kind kind, std::uint64_t value,
+                       instruction &out, std::uint8_t width = 0) noexcept {
+        instruction staged;
+        auto rc = va_evm_make(p, static_cast<std::uint32_t>(kind), value, width, &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status select(profile p, std::string_view name, const std::vector<operand> &args,
+                         instruction &out, std::uint64_t ip = 0) noexcept {
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        instruction staged;
+        auto rc = va_evm_select(p, key, ip, args.data(), args.size(), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status dependency(const instruction &view, std::uint8_t &kind) noexcept {
+        return va_evm_dependency(&view.value_, &kind);
+    }
+    static status declare_jump(const instruction &view, bool automatic, instruction &out) noexcept {
+        instruction staged;
+        auto rc = va_evm_declare_jump(&view.value_, automatic ? 1 : 0, &staged.value_);
+        if (rc == VA_OK) {
+            staged.owner_ = view.owner_;
+            out = std::move(staged);
+        }
+        return rc;
+    }
+    static status push(profile p, const bytes &data, bool minimal, instruction &out) {
+        auto owner = std::make_shared<bytes>(data);
+        instruction staged;
+        auto rc = va_evm_push(p, owner->data(), owner->size(), minimal ? 1 : 0, &staged.value_);
+        if (rc == VA_OK) {
+            staged.owner_ = std::move(owner);
+            out = std::move(staged);
+        }
+        return rc;
+    }
+    static status value(const instruction &view, std::array<std::uint8_t, 32> &out) noexcept {
+        return va_evm_value(&view.value_, out.data());
+    }
+    static status is_jumpdest(const bytes &code, std::size_t offset, bool &out) noexcept {
+        std::uint8_t flag{};
+        auto rc = va_evm_is_jumpdest(code.data(), code.size(), offset, &flag);
+        if (rc == VA_OK) out = flag != 0;
+        return rc;
+    }
+    static status build_jumpdests(const bytes &code, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_evm_build_jumpdests(code.data(), code.size(), dst, cap, n);
+        });
+    }
+    static status validate_jumps(profile p, const bytes &code,
+                                 std::vector<va_evm_static_jump> &out) {
+        std::size_t n{};
+        auto rc = va_evm_validate_jumps(p, code.data(), code.size(), nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_evm_static_jump> staged(n);
+        if (n) rc = va_evm_validate_jumps(p, code.data(), code.size(), staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status analyze_stack(profile p, const bytes &code,
+                                va_evm_stack_analysis &summary,
+                                std::vector<va_evm_block_state> &states) {
+        std::size_t n{};
+        va_evm_stack_analysis s{};
+        auto rc = va_evm_analyze_stack(p, code.data(), code.size(), &s, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_evm_block_state> staged(n);
+        if (n) rc = va_evm_analyze_stack(p, code.data(), code.size(), &s, staged.data(), n, &n);
+        if (rc == VA_OK) {
+            summary = s;
+            states = std::move(staged);
+        }
+        return rc;
+    }
+    struct eof_parsed {
+        va_evm_eof_info info{};
+        std::vector<va_evm_eof_type> types;
+        std::vector<va_span> codes;
+        std::vector<va_span> containers;
+        va_span data{};
+    };
+    static status parse_eof(const bytes &source, eof_parsed &out) noexcept {
+        eof_parsed staged;
+        auto rc = va_evm_parse_eof(detail::span(source), &staged.info, nullptr, 0,
+                                   nullptr, 0, nullptr, 0, &staged.data);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        staged.types.resize(staged.info.eof_types);
+        staged.codes.resize(staged.info.eof_codes);
+        staged.containers.resize(staged.info.eof_containers);
+        rc = va_evm_parse_eof(detail::span(source), &staged.info,
+                              staged.types.data(), staged.types.size(),
+                              staged.codes.data(), staged.codes.size(),
+                              staged.containers.data(), staged.containers.size(),
+                              &staged.data);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status validate_eof(const bytes &source, std::uint32_t &error_code,
+                               std::size_t &error_detail) noexcept {
+        return va_evm_validate_eof(detail::span(source), &error_code, &error_detail);
+    }
+    static status header(const evm_inst &inst, evm_header &out) noexcept {
+        return va_evm_inst_header(&inst, &out);
+    }
+    static std::size_t operands(const evm_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_evm_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const evm_inst &inst) noexcept {
+        va_name name{};
+        if (va_evm_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const evm_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+        out.size = sizeof(out);
+        return va_evm_inst_expand(p, &inst, source, len, nullptr, &out);
+    }
+    static status pack(const instruction &view, evm_inst &out) noexcept {
+        return va_evm_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const evm_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_evm_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, evm_inst &out) noexcept {
+        return va_evm_inst_from_bits(words.data(), &out);
+    }
+    static status effects(const evm_inst &inst, va_effects &out) noexcept {
+        return va_evm_inst_effects(&inst, &out);
+    }
+    static status format(const evm_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_evm_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const evm_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_evm_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    static status push_value(const evm_inst &inst, std::array<std::uint8_t, 32> &out) noexcept {
+        return va_evm_inst_push_value(&inst, out.data());
+    }
+    static status is_short(const evm_inst &inst, bool &out) noexcept {
+        std::uint8_t flag{};
+        auto rc = va_evm_inst_is_short(&inst, &flag);
+        if (rc == VA_OK) out = flag != 0;
+        return rc;
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            instruction test;
+            valid_ = evm::make(p, VA_EVM_SIMPLE, 0x00, test);
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {}, std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = evm::select(profile_, name, args, i, ip);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status simple(std::uint8_t op) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = evm::make(profile_, VA_EVM_SIMPLE, op, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status jump_to(std::uint32_t label, std::uint8_t width = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = evm::make(profile_, VA_EVM_JUMP_ADDRESS, 0, i, width);
+            return rc == VA_OK ? reference(std::move(i), 0, label) : rc;
+        }
+    };
+};
+
+struct lua {
+    struct proto_data {
+        va_lua_proto info{};
+        std::vector<va_lua_constant> constants;
+        std::vector<std::size_t> children;
+        std::vector<va_span> names;
+        std::vector<va_lua_local> locals;
+        std::vector<va_lua_row> rows;
+    };
+    static status read(const bytes &source, std::size_t prototype, proto_data &out) {
+        proto_data staged;
+        staged.info.size = sizeof(staged.info);
+        auto rc = va_lua_read(detail::span(source), prototype, &staged.info, nullptr);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        staged.constants.resize(staged.info.constants);
+        staged.children.resize(staged.info.children);
+        staged.names.resize(staged.info.names);
+        staged.locals.resize(staged.info.locals);
+        staged.rows.resize(staged.info.rows);
+        for (auto &row : staged.rows) row.instruction.size = sizeof(va_instruction);
+        va_lua_tables tables{
+            staged.constants.data(), staged.constants.size(),
+            staged.children.data(), staged.children.size(),
+            staged.names.data(), staged.names.size(),
+            staged.locals.data(), staged.locals.size(),
+            staged.rows.data(), staged.rows.size(),
+        };
+        rc = va_lua_read(detail::span(source), prototype, &staged.info, &tables);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status capture_at(const bytes &source, std::size_t prototype, std::size_t site,
+                             std::size_t slot, va_lua_capture &out) noexcept {
+        return va_lua_capture_at(detail::span(source), prototype, site, slot, &out);
+    }
+    static status arithmetic(const bytes &source, std::size_t prototype, std::size_t offset,
+                             va_lua_arithmetic_info &out) noexcept {
+        return va_lua_arithmetic(detail::span(source), prototype, offset, &out);
+    }
+    static status for_loop(const bytes &source, std::size_t prototype, std::size_t offset,
+                           va_lua_for_loop_info &out) noexcept {
+        return va_lua_for_loop(detail::span(source), prototype, offset, &out);
+    }
+    static status word_lines(const bytes &source, std::size_t prototype,
+                             std::vector<std::size_t> &out) {
+        std::size_t n{};
+        auto rc = va_lua_word_lines(detail::span(source), prototype, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<std::size_t> staged(n);
+        if (n) rc = va_lua_word_lines(detail::span(source), prototype, staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status splice(const bytes &source, std::size_t prototype, std::size_t start,
+                         std::size_t end, const bytes &repl, va_lua_debug policy, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_splice(detail::span(source), prototype, start, end, detail::span(repl),
+                                 static_cast<std::uint32_t>(policy), dst, cap, n);
+        });
+    }
+    static status splice_with_debug(const bytes &source, std::size_t prototype, std::size_t start,
+                                    std::size_t end, const bytes &repl,
+                                    const std::vector<std::size_t> &lines, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_splice_with_debug(detail::span(source), prototype, start, end,
+                                            detail::span(repl), lines.data(), lines.size(),
+                                            dst, cap, n);
+        });
+    }
+    static status rewrite_with_debug(const bytes &source, std::size_t prototype, const bytes &code,
+                                     const std::vector<std::size_t> &lines,
+                                     const std::vector<va_lua_local> &locals, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_rewrite_with_debug(detail::span(source), prototype, detail::span(code),
+                                             lines.data(), lines.size(), locals.data(),
+                                             locals.size(), dst, cap, n);
+        });
+    }
+    static status select(profile p, std::string_view name, const std::vector<operand> &args,
+                         instruction &out) noexcept {
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        instruction staged;
+        auto rc = va_lua_select(p, key, args.data(), args.size(), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status verify(const bytes &source, std::size_t index) noexcept {
+        return va_lua_verify(detail::span(source), index);
+    }
+    static status header(const lua_inst &inst, lua_header &out) noexcept {
+        return va_lua_inst_header(&inst, &out);
+    }
+    static std::size_t operands(const lua_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_lua_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const lua_inst &inst) noexcept {
+        va_name name{};
+        if (va_lua_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const lua_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+        out.size = sizeof(out);
+        return va_lua_inst_expand(p, &inst, source, len, nullptr, &out);
+    }
+    static status pack(const instruction &view, lua_inst &out) noexcept {
+        return va_lua_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const lua_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_lua_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, lua_inst &out) noexcept {
+        return va_lua_inst_from_bits(words.data(), &out);
+    }
+    static status effects(const lua_inst &inst, va_effects &out) noexcept {
+        return va_lua_inst_effects(&inst, &out);
+    }
+    static status format(const lua_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const lua_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    static status capture_bytes(const lua_inst &inst, bytes &out) {
+        std::array<std::uint8_t, 16> tmp{};
+        std::size_t len = tmp.size();
+        auto rc = va_lua_inst_capture_bytes(&inst, tmp.data(), &len);
+        if (rc == VA_OK) out.assign(tmp.data(), tmp.data() + len);
+        return rc;
+    }
+    static status companion_word(const lua_inst &inst, std::optional<std::uint32_t> &out) noexcept {
+        std::uint8_t has{};
+        std::uint32_t word{};
+        auto rc = va_lua_inst_companion_word(&inst, &has, &word);
+        if (rc == VA_OK) out = has ? std::optional<std::uint32_t>(word) : std::nullopt;
+        return rc;
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            valid_ = va_check_profile(p);
+            if (valid_ == VA_OK && p.target != VA_LUA) valid_ = VA_UNSUPPORTED;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {}) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = lua::select(profile_, name, args, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+    };
+};
+
+struct jit {
+    struct proto_data {
+        va_jit_proto info{};
+        std::vector<va_jit_value> gc;
+        std::vector<va_jit_value> numbers;
+        std::vector<va_jit_value> entries;
+        std::vector<std::size_t> children;
+        std::vector<va_jit_upvalue> upvalues;
+        std::vector<va_jit_local> locals;
+        std::vector<va_jit_row> rows;
+    };
+    static status read(const bytes &source, std::size_t prototype, proto_data &out) {
+        proto_data staged;
+        staged.info.size = sizeof(staged.info);
+        auto rc = va_jit_read(detail::span(source), prototype, &staged.info, nullptr);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        staged.gc.resize(staged.info.gc_count);
+        staged.numbers.resize(staged.info.numbers);
+        staged.entries.resize(staged.info.entries);
+        staged.children.resize(staged.info.children);
+        staged.upvalues.resize(staged.info.upvalues);
+        staged.locals.resize(staged.info.locals);
+        staged.rows.resize(staged.info.rows);
+        for (auto &row : staged.rows) row.instruction.size = sizeof(va_instruction);
+        va_jit_tables tables{
+            staged.gc.data(), staged.gc.size(),
+            staged.numbers.data(), staged.numbers.size(),
+            staged.entries.data(), staged.entries.size(),
+            staged.children.data(), staged.children.size(),
+            staged.upvalues.data(), staged.upvalues.size(),
+            staged.locals.data(), staged.locals.size(),
+            staged.rows.data(), staged.rows.size(),
+        };
+        rc = va_jit_read(detail::span(source), prototype, &staged.info, &tables);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status patch(profile runtime, std::uint32_t word, va_jit_patch_info &out) noexcept {
+        return va_jit_patch(runtime, word, &out);
+    }
+    static status recover_snapshot(profile runtime, bool fr2, const bytes &snapshot,
+                                   const std::vector<va_jit_trace_start> &starts, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_recover_snapshot(runtime, fr2 ? 1 : 0, detail::span(snapshot),
+                                           starts.data(), starts.size(), dst, cap, n);
+        });
+    }
+    static status snapshot_for(profile runtime, const bytes &dump, std::size_t prototype,
+                               const bytes &snapshot,
+                               const std::vector<va_jit_trace_start> &starts, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_snapshot_for(runtime, detail::span(dump), prototype,
+                                       detail::span(snapshot), starts.data(), starts.size(),
+                                       dst, cap, n);
+        });
+    }
+    static status for_loop(const bytes &source, std::size_t prototype, std::size_t offset,
+                           va_jit_for_loop_info &out) noexcept {
+        return va_jit_for_loop(detail::span(source), prototype, offset, &out);
+    }
+    static status debug_locals(const bytes &source, std::size_t prototype,
+                               std::vector<va_jit_debug_local> &out) {
+        std::size_t n{};
+        auto rc = va_jit_debug_locals(detail::span(source), prototype, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_jit_debug_local> staged(n);
+        if (n) rc = va_jit_debug_locals(detail::span(source), prototype, staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status splice(const bytes &source, std::size_t prototype, std::size_t start,
+                         std::size_t end, const bytes &repl, va_lua_debug policy, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_splice(detail::span(source), prototype, start, end, detail::span(repl),
+                                 static_cast<std::uint32_t>(policy), dst, cap, n);
+        });
+    }
+    static status splice_with_debug(const bytes &source, std::size_t prototype, std::size_t start,
+                                    std::size_t end, const bytes &repl,
+                                    const std::vector<std::size_t> &lines, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_splice_with_debug(detail::span(source), prototype, start, end,
+                                            detail::span(repl), lines.data(), lines.size(),
+                                            dst, cap, n);
+        });
+    }
+    static status rewrite_with_debug(const bytes &source, std::size_t prototype, const bytes &code,
+                                     const va_jit_debug_info &info, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_rewrite_with_debug(detail::span(source), prototype, detail::span(code),
+                                             &info, dst, cap, n);
+        });
+    }
+    static status verify(const bytes &source, std::size_t index) noexcept {
+        return va_jit_verify(detail::span(source), index);
+    }
+};
+
+struct cpython {
+    static status opcode_info(profile p, std::uint32_t code, va_python_opcode &out) noexcept {
+        return va_python_opcode_info(p, code, &out);
+    }
+    static status monitoring_event(profile p, std::uint32_t code, std::uint32_t arg,
+                                   std::uint32_t &event) noexcept {
+        return va_python_monitoring_event(p, code, arg, &event);
+    }
+    static status resolve_monitoring(profile p, const bytes &snapshot, const bytes &baseline,
+                                     std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_python_resolve_monitoring(p, detail::span(snapshot), detail::span(baseline),
+                                                ip, dst, cap, n);
+        });
+    }
+    static status make(profile p, std::uint32_t code, va_python_arg_kind kind,
+                       std::uint64_t value, instruction &out) noexcept {
+        instruction staged;
+        auto rc = va_python_make(p, code, static_cast<std::uint32_t>(kind), value, &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status operand_spec(profile p, std::uint32_t code, va_python_operands &out) noexcept {
+        return va_python_operand_spec(p, code, &out);
+    }
+    static status select(profile p, std::string_view name, const std::vector<operand> &args,
+                         instruction &out) noexcept {
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        instruction staged;
+        auto rc = va_python_select(p, key, args.data(), args.size(), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status canonical(const instruction &view, instruction &out) noexcept {
+        instruction staged;
+        auto rc = va_python_canonical(&view.value_, &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status compiler_window(profile p, std::uint32_t code, std::uint32_t oparg,
+                                  va_python_window &out) noexcept {
+        return va_python_compiler_window(p, code, oparg, &out);
+    }
+    static status compare(profile p, va_python_comparison predicate, instruction &out) noexcept {
+        instruction staged;
+        auto rc = va_python_compare(p, static_cast<std::uint32_t>(predicate), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status load_attr(profile p, std::uint32_t index, bool method,
+                            va_python_receiver receiver, instruction &out) noexcept {
+        instruction staged;
+        auto rc = va_python_load_attr(p, index, method ? 1 : 0,
+                                      static_cast<std::uint32_t>(receiver), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status stack_io(profile p, std::uint32_t code, std::uint32_t oparg,
+                           std::int32_t taken, va_python_stack &out) noexcept {
+        return va_python_stack_io(p, code, oparg, taken, &out);
+    }
+    static status deoptimize(const instruction &view, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_python_deoptimize(&view.value_, dst, cap, n);
+        });
+    }
+    static status deoptimize_stream(profile p, const bytes &stream, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_python_deoptimize_stream(p, detail::span(stream), ip, dst, cap, n);
+        });
+    }
+    static status read(const va_python_code &code, std::vector<va_python_handler> &handlers,
+                       std::vector<va_python_position> &positions, va_python_counts &counts) {
+        va_python_counts c{};
+        auto rc = va_python_read(&code, nullptr, 0, nullptr, 0, &c);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_python_handler> h(c.handlers);
+        std::vector<va_python_position> pos(c.positions);
+        rc = va_python_read(&code, h.data(), h.size(), pos.data(), pos.size(), &c);
+        if (rc == VA_OK) {
+            handlers = std::move(h);
+            positions = std::move(pos);
+            counts = c;
+        }
+        return rc;
+    }
+    static status remap(const va_python_code &code, const bytes &repl,
+                        const std::vector<va_offset> &map,
+                        bytes &exceptions, bytes &locations) {
+        va_python_sizes sizes{};
+        auto rc = va_python_remap(&code, detail::span(repl), map.data(), map.size(),
+                                  nullptr, 0, nullptr, 0, &sizes);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        bytes ex(sizes.exceptions), loc(sizes.locations);
+        rc = va_python_remap(&code, detail::span(repl), map.data(), map.size(),
+                             ex.data(), ex.size(), loc.data(), loc.size(), &sizes);
+        if (rc == VA_OK) {
+            exceptions = std::move(ex);
+            locations = std::move(loc);
+        }
+        return rc;
+    }
+    static status splice(const va_python_code &source, std::size_t start, std::size_t end,
+                         const bytes &repl, bytes &code, bytes &exceptions, bytes &locations) {
+        va_python_splice_sizes sizes{};
+        auto rc = va_python_splice(&source, start, end, detail::span(repl),
+                                   nullptr, 0, nullptr, 0, nullptr, 0, &sizes);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        bytes c(sizes.code), ex(sizes.exceptions), loc(sizes.locations);
+        rc = va_python_splice(&source, start, end, detail::span(repl),
+                              c.data(), c.size(), ex.data(), ex.size(),
+                              loc.data(), loc.size(), &sizes);
+        if (rc == VA_OK) {
+            code = std::move(c);
+            exceptions = std::move(ex);
+            locations = std::move(loc);
+        }
+        return rc;
+    }
+    static status pyc_header(const bytes &source, va_python_pyc_info &out) noexcept {
+        return va_python_pyc_header(detail::span(source), &out);
+    }
+    static status pyc_codes(const bytes &source, std::vector<va_python_code_object> &out) {
+        std::size_t n{};
+        auto rc = va_python_pyc_codes(detail::span(source), nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_python_code_object> staged(n);
+        if (n) rc = va_python_pyc_codes(detail::span(source), staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status analyze_stack(const va_python_code &code, std::uint32_t stacksize,
+                                va_python_stack_summary &summary,
+                                std::vector<va_python_stack_entry> &entries) {
+        va_python_stack_summary s{};
+        auto rc = va_python_analyze_stack(&code, stacksize, nullptr, 0, &s);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_python_stack_entry> staged(s.py_reachable);
+        if (s.py_reachable) {
+            rc = va_python_analyze_stack(&code, stacksize, staged.data(), staged.size(), &s);
+        }
+        if (rc == VA_OK) {
+            summary = s;
+            entries = std::move(staged);
+        }
+        return rc;
+    }
+    static status header(const cpython_inst &inst, cpython_header &out) noexcept {
+        return va_cpython_inst_header(&inst, &out);
+    }
+    static std::size_t operands(const cpython_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_cpython_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const cpython_inst &inst) noexcept {
+        va_name name{};
+        if (va_cpython_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const cpython_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+        out.size = sizeof(out);
+        return va_cpython_inst_expand(p, &inst, source, len, nullptr, &out);
+    }
+    static status pack(const instruction &view, cpython_inst &out) noexcept {
+        return va_cpython_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const cpython_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_cpython_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, cpython_inst &out) noexcept {
+        return va_cpython_inst_from_bits(words.data(), &out);
+    }
+    static status effects(const cpython_inst &inst, va_effects &out) noexcept {
+        return va_cpython_inst_effects(&inst, &out);
+    }
+    static status format(const cpython_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_cpython_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const cpython_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_cpython_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    static status cache_bytes(const cpython_inst &inst, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_cpython_inst_cache_bytes(&inst, dst, cap, n);
+        });
+    }
+    static status reconstruct_bytes(const cpython_inst &inst, bytes &out) {
+        std::array<std::uint8_t, 16> tmp{};
+        std::size_t len = tmp.size();
+        auto rc = va_cpython_inst_reconstruct_bytes(&inst, tmp.data(), &len);
+        if (rc == VA_OK) out.assign(tmp.data(), tmp.data() + len);
+        return rc;
+    }
+    static status arg(const cpython_inst &inst, std::optional<std::uint32_t> &out) noexcept {
+        std::uint8_t has{};
+        std::uint32_t val{};
+        auto rc = va_cpython_inst_arg(&inst, &has, &val);
+        if (rc == VA_OK) out = has ? std::optional<std::uint32_t>(val) : std::nullopt;
+        return rc;
+    }
+    static status target(const cpython_inst &inst, std::optional<std::uint64_t> &out) noexcept {
+        std::uint8_t has{};
+        std::uint64_t val{};
+        auto rc = va_cpython_inst_target(&inst, &has, &val);
+        if (rc == VA_OK) out = has ? std::optional<std::uint64_t>(val) : std::nullopt;
+        return rc;
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            valid_ = va_check_profile(p);
+            if (valid_ == VA_OK && p.target != VA_CPYTHON) valid_ = VA_UNSUPPORTED;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {}) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = cpython::select(profile_, name, args, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+    };
+};
+
+struct wasm {
+    static status from_encoding(profile p, const bytes &wire, instruction &out) {
+        auto owner = std::make_shared<bytes>(wire);
+        instruction staged;
+        auto rc = va_wasm_from_encoding(p, detail::span(*owner), &staged.value_);
+        if (rc == VA_OK) {
+            staged.owner_ = std::move(owner);
+            out = std::move(staged);
+        }
+        return rc;
+    }
+    static status operators(profile p, std::vector<va_wasm_operator> &out) {
+        std::size_t n{};
+        auto rc = va_wasm_operators(p, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_wasm_operator> staged(n);
+        if (n) rc = va_wasm_operators(p, staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status select(profile p, std::string_view name, const std::vector<operand> &args,
+                         instruction &out, std::int32_t code = -1) {
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        return instruction::cil_payload(nullptr, out, [&](auto storage, auto cap, auto n, auto result) {
+            return va_wasm_select(p, key, code, args.data(), args.size(), storage, cap, n, result);
+        });
+    }
+    static status depths(const instruction &view, std::vector<std::uint32_t> &out) {
+        std::size_t n{};
+        auto rc = va_wasm_depths(&view.value_, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<std::uint32_t> staged(n);
+        if (n) rc = va_wasm_depths(&view.value_, staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status br_table(profile p, const std::vector<std::uint32_t> &arms,
+                           std::uint32_t default_depth, instruction &out) {
+        return instruction::cil_payload(nullptr, out, [&](auto storage, auto cap, auto n, auto result) {
+            return va_wasm_br_table(p, arms.data(), arms.size(), default_depth, storage, cap, n, result);
+        });
+    }
+    static status with_depths(const instruction &view, const std::vector<std::uint32_t> &values,
+                              instruction &out) {
+        return instruction::cil_payload(&view, out, [&](auto storage, auto cap, auto n, auto result) {
+            return va_wasm_with_depths(&view.value_, values.data(), values.size(), storage, cap, n, result);
+        });
+    }
+    static status with_labels(const instruction &view, const std::vector<std::uint32_t> &scope,
+                              const std::vector<std::uint32_t> &targets, instruction &out) {
+        return instruction::cil_payload(&view, out, [&](auto storage, auto cap, auto n, auto result) {
+            return va_wasm_with_labels(&view.value_, scope.data(), scope.size(),
+                                       targets.data(), targets.size(), storage, cap, n, result);
+        });
+    }
+    static status remap(const instruction &view, const std::vector<va_wasm_index_edit> &edits,
+                        instruction &out) {
+        return instruction::cil_payload(&view, out, [&](auto storage, auto cap, auto n, auto result) {
+            return va_wasm_remap(&view.value_, edits.data(), edits.size(), storage, cap, n, result);
+        });
+    }
+    struct module_data {
+        va_wasm_module info{};
+        std::vector<va_wasm_section> sections;
+        std::vector<va_wasm_body> bodies;
+    };
+    static status read(profile p, const bytes &source, module_data &out) {
+        module_data staged;
+        staged.info.size = sizeof(staged.info);
+        auto rc = va_wasm_read(p, detail::span(source), &staged.info, nullptr, 0, nullptr, 0);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        staged.sections.resize(staged.info.sections);
+        staged.bodies.resize(staged.info.bodies);
+        rc = va_wasm_read(p, detail::span(source), &staged.info,
+                          staged.sections.data(), staged.sections.size(),
+                          staged.bodies.data(), staged.bodies.size());
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status check_body(profile p, const bytes &source, std::uint32_t index) noexcept {
+        return va_wasm_check_body(p, detail::span(source), index);
+    }
+    static status validate(profile p, const bytes &source,
+                           va_wasm_diagnostic *diag = nullptr) noexcept {
+        return va_wasm_validate(p, detail::span(source), diag);
+    }
+    static status replace(profile p, const bytes &source, std::uint32_t index,
+                          const bytes &expression, va_wasm_check check, bytes &out,
+                          va_wasm_diagnostic *diag = nullptr) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_replace(p, detail::span(source), index, detail::span(expression),
+                                   static_cast<std::uint32_t>(check), dst, cap, n, diag);
+        });
+    }
+    static status gc(std::uint32_t subopcode, va_wasm_gc_operator &out) noexcept {
+        return va_wasm_gc(subopcode, &out);
+    }
+    static status gc_immediate_of(const instruction &view, va_wasm_gc_immediate &out) noexcept {
+        return va_wasm_gc_immediate_of(&view.value_, &out);
+    }
+    static status gc_make(profile p, std::uint32_t subopcode, va_wasm_gc_immediate arg, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_gc_make(p, subopcode, arg, dst, cap, n);
+        });
+    }
+    static status ref_eq(profile p, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_ref_eq(p, dst, cap, n);
+        });
+    }
+    static status catches(const instruction &view, std::vector<va_wasm_catch> &out) {
+        std::size_t n{};
+        auto rc = va_wasm_catches(&view.value_, nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<va_wasm_catch> staged(n);
+        if (n) rc = va_wasm_catches(&view.value_, staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status exception(profile p, std::uint32_t code, operand imm,
+                            const std::vector<va_wasm_catch> &clauses, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_exception(p, code, imm, clauses.data(), clauses.size(), dst, cap, n);
+        });
+    }
+    static status tag_types(profile p, const bytes &source, std::vector<std::uint32_t> &out) {
+        std::size_t n{};
+        auto rc = va_wasm_tag_types(p, detail::span(source), nullptr, 0, &n);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        std::vector<std::uint32_t> staged(n);
+        if (n) rc = va_wasm_tag_types(p, detail::span(source), staged.data(), n, &n);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status replace_tags(profile p, const bytes &source,
+                               const std::vector<std::uint32_t> &types, bytes &out,
+                               va_wasm_diagnostic *diag = nullptr) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_replace_tags(p, detail::span(source), types.data(), types.size(),
+                                        dst, cap, n, diag);
+        });
+    }
+    static status atomic(std::uint32_t subopcode, va_atomic_operator &out) noexcept {
+        return va_wasm_atomic(subopcode, &out);
+    }
+    static status simd(std::uint32_t subopcode, va_simd_operator &out) noexcept {
+        return va_wasm_simd(subopcode, &out);
+    }
+    static status header(const wasm_inst &inst, wasm_header &out) noexcept {
+        return va_wasm_inst_header(&inst, &out);
+    }
+    static status operands(const wasm_inst &inst, std::array<operand, 5> &out,
+                           std::size_t &count, bytes &storage) {
+        std::size_t needed{};
+        auto rc = va_wasm_inst_operands(&inst, out.data(), out.size(), &count, nullptr, 0, &needed);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        storage.resize(needed);
+        return va_wasm_inst_operands(&inst, out.data(), out.size(), &count,
+                                     storage.data(), storage.size(), &needed);
+    }
+    static std::string_view mnemonic(const wasm_inst &inst) noexcept {
+        va_name name{};
+        if (va_wasm_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const wasm_inst &inst, bytes &storage,
+                         va_instruction &out, const std::uint8_t *source = nullptr,
+                         std::size_t len = 0) {
+        std::size_t needed{};
+        out.size = sizeof(out);
+        auto rc = va_wasm_inst_expand(p, &inst, source, len, nullptr, nullptr, 0, &needed, &out);
+        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+        storage.resize(needed);
+        out.size = sizeof(out);
+        return va_wasm_inst_expand(p, &inst, source, len, nullptr,
+                                   storage.data(), storage.size(), &needed, &out);
+    }
+    static status pack(const instruction &view, wasm_inst &out) noexcept {
+        return va_wasm_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const wasm_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_wasm_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, wasm_inst &out) noexcept {
+        return va_wasm_inst_from_bits(words.data(), &out);
+    }
+    static status effects(const wasm_inst &inst, va_effects &out) noexcept {
+        return va_wasm_inst_effects(&inst, &out);
+    }
+    static status format(const wasm_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const wasm_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            valid_ = va_check_profile(p);
+            if (valid_ == VA_OK && p.target != VA_WASM) valid_ = VA_UNSUPPORTED;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {},
+                    std::int32_t code = -1) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = wasm::select(profile_, name, args, i, code);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+    };
+};
+
+struct riscv {
+    static status select(profile p, std::uint64_t ip, std::string_view name,
+                         const std::vector<operand> &args, instruction &out) noexcept {
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        instruction staged;
+        auto rc = va_riscv_select(p, ip, key, args.data(), args.size(), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status auipc_addi(profile p, std::uint64_t ip, std::uint16_t rd, std::uint64_t target,
+                             instruction &out0, instruction &out1) noexcept {
+        instruction s0, s1;
+        auto rc = va_riscv_auipc_addi(p, ip, rd, target, &s0.value_, &s1.value_);
+        if (rc == VA_OK) {
+            out0 = std::move(s0);
+            out1 = std::move(s1);
+        }
+        return rc;
+    }
+    static status auipc_jalr(profile p, std::uint64_t ip, std::uint16_t rd, std::uint16_t temp,
+                             std::uint64_t target, instruction &out0, instruction &out1) noexcept {
+        instruction s0, s1;
+        auto rc = va_riscv_auipc_jalr(p, ip, rd, temp, target, &s0.value_, &s1.value_);
+        if (rc == VA_OK) {
+            out0 = std::move(s0);
+            out1 = std::move(s1);
+        }
+        return rc;
+    }
+    static status reg_name(std::uint16_t reg, bool abi, std::string_view &out) noexcept {
+        va_name name{};
+        auto rc = va_riscv_reg_name(reg, abi ? 1 : 0, &name);
+        if (rc == VA_OK) out = {reinterpret_cast<const char *>(name.data), name.len};
+        return rc;
+    }
+    static status csr_name(std::uint32_t csr, std::string_view &out) noexcept {
+        va_name name{};
+        auto rc = va_riscv_csr_name(csr, &name);
+        if (rc == VA_OK) out = {reinterpret_cast<const char *>(name.data), name.len};
+        return rc;
+    }
+    static status effects(const instruction &view, va_riscv_effect &out) noexcept {
+        return va_riscv_effects(&view.value_, &out);
+    }
+    static status header(const riscv_inst &inst, riscv_header &out) noexcept {
+        return va_riscv_inst_header(&inst, &out);
+    }
+    static status fields(const riscv_inst &inst, va_riscv_fields &out) noexcept {
+        return va_riscv_inst_fields(&inst, &out);
+    }
+    static std::size_t operands(const riscv_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_riscv_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const riscv_inst &inst) noexcept {
+        va_name name{};
+        if (va_riscv_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    }
+    static status expand(const profile &p, const riscv_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
+        out.size = sizeof(out);
+        return va_riscv_inst_expand(p, &inst, source, len, nullptr, &out);
+    }
+    static status pack(const instruction &view, riscv_inst &out) noexcept {
+        return va_riscv_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const riscv_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_riscv_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, riscv_inst &out) noexcept {
+        return va_riscv_inst_from_bits(words.data(), &out);
+    }
+    static status inst_effects(const riscv_inst &inst, va_riscv_effect &out) noexcept {
+        return va_riscv_inst_effects(&inst, &out);
+    }
+    static status format(const riscv_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_riscv_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const riscv_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_riscv_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            valid_ = va_check_profile(p);
+            if (valid_ == VA_OK && p.target != VA_RISCV) valid_ = VA_UNSUPPORTED;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {},
+                    std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = riscv::select(profile_, ip, name, args, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status branch(std::string_view name, const std::vector<operand> &args,
+                      std::uint32_t operand_index, std::uint32_t label, std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = riscv::select(profile_, ip, name, args, i);
+            return rc == VA_OK ? reference(std::move(i), operand_index, label) : rc;
+        }
+    };
 };
 
 } // namespace varcha

@@ -10,7 +10,7 @@ import sys
 U8, U16, U32, U64 = C.c_uint8, C.c_uint16, C.c_uint32, C.c_uint64
 I32, I64, Size, Ptr = C.c_int32, C.c_int64, C.c_size_t, C.c_void_p
 P = C.POINTER
-ABI_VERSION = 8
+ABI_VERSION = 9
 LIBRARY = {"win32": "varcha.dll", "darwin": "libvarcha.dylib"}.get(sys.platform, "libvarcha.so")
 
 
@@ -906,6 +906,258 @@ class LayoutOptions(C.Structure):
     ]
 
 
+class EvmOp(C.Structure):
+    _fields_ = [("name", Name), ("introduced", U32), ("available", U8), ("depth", U8), ("pop", U8), ("push", U8)]
+
+
+class EvmStaticJump(C.Structure):
+    _fields_ = [("push_offset", Size), ("jump_offset", Size), ("target", Size), ("raw_target", U8 * 32), ("kind", U8), ("has_target", U8), ("status", U8), ("pad", U8)]
+
+
+class EvmStackAnalysis(C.Structure):
+    _fields_ = [("block_count", Size), ("may_underflow", U8), ("may_overflow", U8), ("has_dynamic_jump", U8), ("evm_analysis_pad", U8)]
+
+
+class EvmBlockState(C.Structure):
+    _fields_ = [("block_start", Size), ("reachable", U8), ("entry_min", U16), ("entry_max", U16), ("underflow", U8), ("overflow", U8), ("joined", U8), ("evm_state_pad", U8)]
+
+
+class EvmEofType(C.Structure):
+    _fields_ = [("eof_inputs", U8), ("eof_outputs", U8), ("max_stack_height", U16)]
+
+
+class EvmEofInfo(C.Structure):
+    _fields_ = [("eof_types", Size), ("eof_codes", Size), ("eof_containers", Size), ("eof_data_offset", Size), ("eof_data_len", Size)]
+
+
+class PythonCode(C.Structure):
+    _fields_ = [("profile", Profile), ("code", Span), ("exceptions", Span), ("locations", Span), ("first_line", U32)]
+
+
+class PythonHandler(C.Structure):
+    _fields_ = [("start", U64), ("end", U64), ("target", U64), ("depth", U32), ("lasti", U8)]
+
+
+class PythonPosition(C.Structure):
+    _fields_ = [("start", U64), ("end", U64), ("line", I32), ("end_line", I32), ("column", I32), ("end_column", I32)]
+
+
+class PythonCounts(C.Structure):
+    _fields_ = [("instructions", Size), ("handlers", Size), ("positions", Size)]
+
+
+class PythonCacheField(C.Structure):
+    _fields_ = [("name", Name), ("words", U8)]
+
+
+class PythonOpcode(C.Structure):
+    _fields_ = [("code", U32), ("baseline", U32), ("name", Name), ("baseline_name", Name), ("cache_words", Size), ("cache_count", Size), ("fields", PythonCacheField * 5)]
+
+
+class PythonOperands(C.Structure):
+    _fields_ = [("kind", U8), ("flags", U8), ("comparison_mask", U8)]
+
+
+class PythonWindow(C.Structure):
+    _fields_ = [("inputs", U32), ("outputs", U32)]
+
+
+class PythonStack(C.Structure):
+    _fields_ = [("pop", U16), ("push", U16)]
+
+
+class PythonSizes(C.Structure):
+    _fields_ = [("exceptions", Size), ("locations", Size)]
+
+
+class PythonSpliceSizes(C.Structure):
+    _fields_ = [("code", Size), ("exceptions", Size), ("locations", Size)]
+
+
+class PythonPycInfo(C.Structure):
+    _fields_ = [("pyc_profile", Profile), ("pyc_magic", U8 * 4), ("pyc_flags", U32), ("mtime", U32), ("source_size", U32), ("check_source", U8), ("is_hash", U8), ("hash_bytes", U8 * 8)]
+
+
+class PythonCodeObject(C.Structure):
+    _fields_ = [("co_profile", Profile), ("co_argcount", U32), ("co_posonlyargcount", U32), ("co_kwonlyargcount", U32), ("co_nlocals", U32), ("co_stacksize", U32), ("co_flags", U32), ("co_firstlineno", U32), ("co_code", Span), ("co_exceptions", Span), ("co_locations", Span), ("co_filename", Span), ("co_name", Span), ("co_qualname", Span)]
+
+
+class PythonStackEntry(C.Structure):
+    _fields_ = [("py_offset", U64), ("py_height", U32)]
+
+
+class PythonStackSummary(C.Structure):
+    _fields_ = [("py_max_stack", U32), ("py_reachable", Size), ("py_total", Size)]
+
+
+class WasmModule(C.Structure):
+    _fields_ = [("size", U32), ("sections", Size), ("bodies", Size)]
+
+
+class WasmSection(C.Structure):
+    _fields_ = [("offset", Size), ("len", Size), ("payload_offset", Size), ("payload_len", Size), ("id", U8)]
+
+
+class WasmBody(C.Structure):
+    _fields_ = [("offset", Size), ("len", Size), ("locals_offset", Size), ("locals_len", Size), ("expression_offset", Size), ("expression_len", Size), ("index", U32)]
+
+
+class WasmDiagnostic(C.Structure):
+    _fields_ = [("offset", Size), ("function", U32), ("section", U8), ("has_function", U8), ("replacement", U8), ("valid", U8)]
+
+
+class WasmOperator(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("available", U8), ("max_align", C.c_int8), ("lanes", U8), ("count", U8), ("arguments", U8 * 4)]
+
+
+class WasmIndexEdit(C.Structure):
+    _fields_ = [("space", U32), ("old_index", U32), ("new_index", U32)]
+
+
+class WasmGcOperator(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("shape", U32), ("pop", I32), ("push", I32)]
+
+
+class WasmHeap(C.Structure):
+    _fields_ = [("abstract_type", U32), ("index", U32), ("nullable", U32)]
+
+
+class WasmGcImmediate(C.Structure):
+    _fields_ = [("shape", U32), ("type_index", U32), ("field", U32), ("count", U32), ("data", U32), ("element", U32), ("source_type", U32), ("depth", U32), ("source", WasmHeap), ("target", WasmHeap)]
+
+
+class WasmCatch(C.Structure):
+    _fields_ = [("kind", U32), ("tag", U32), ("depth", U32)]
+
+
+class SimdOperator(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("inputs", U8 * 3), ("result", U8), ("shape", U8), ("lanes", U8), ("max_align", U8)]
+
+
+class AtomicOperator(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("inputs", U8 * 3), ("result", U8), ("kind", U8), ("align", U8)]
+
+
+class LuaConstant(C.Structure):
+    _fields_ = [("integer", I64), ("number", C.c_double), ("text", Span), ("kind", U8)]
+
+
+class LuaLocal(C.Structure):
+    _fields_ = [("name", Span), ("start", Size), ("end", Size)]
+
+
+class LuaRow(C.Structure):
+    _fields_ = [("instruction", Instruction), ("line", Size), ("has_line", U8)]
+
+
+class LuaCapture(C.Structure):
+    _fields_ = [("in_stack", U8), ("index", U8), ("kind", U8)]
+
+
+class LuaProto(C.Structure):
+    _fields_ = [("size", U32), ("profile", Profile), ("source", Span), ("prototypes", Size), ("parent", Size), ("first_line", Size), ("last_line", Size), ("code_offset", Size), ("code_len", Size), ("constants", Size), ("children", Size), ("upvalues", Size), ("names", Size), ("locals", Size), ("rows", Size), ("parameters", U8), ("vararg", U8), ("stack_size", U8)]
+
+
+class LuaTables(C.Structure):
+    _fields_ = [("constants", P(LuaConstant)), ("constant_capacity", Size), ("children", P(Size)), ("child_capacity", Size), ("names", P(Span)), ("name_capacity", Size), ("locals", P(LuaLocal)), ("local_capacity", Size), ("rows", P(LuaRow)), ("row_capacity", Size)]
+
+
+class LuaInput(C.Structure):
+    _fields_ = [("kind", U32), ("value", I32)]
+
+
+class LuaArithmeticInfo(C.Structure):
+    _fields_ = [("metamethod", Name), ("left", LuaInput), ("right", LuaInput), ("event", U8), ("destination", U8)]
+
+
+class LuaForLoopInfo(C.Structure):
+    _fields_ = [("prep", Size), ("body", Size), ("step", Size), ("exit", Size), ("mode", U32), ("register_end", U16), ("base", U8), ("results", U8)]
+
+
+class JitValue(C.Structure):
+    _fields_ = [("integer", I64), ("uinteger", U64), ("number", C.c_double), ("imag", C.c_double), ("text", Span), ("child", Size), ("first", Size), ("array_count", Size), ("hash_count", Size), ("kind", U8)]
+
+
+class JitUpvalue(C.Structure):
+    _fields_ = [("name", Span), ("in_stack", U8), ("immutable", U8), ("index", U8)]
+
+
+class JitProto(C.Structure):
+    _fields_ = [("size", U32), ("profile", Profile), ("source", Span), ("prototypes", Size), ("index", Size), ("parent", Size), ("first_line", Size), ("last_line", Size), ("code_offset", Size), ("code_len", Size), ("gc_count", Size), ("numbers", Size), ("entries", Size), ("children", Size), ("upvalues", Size), ("locals", Size), ("rows", Size), ("flags", U8), ("proto_flags", U8), ("parameters", U8), ("stack_size", U8), ("has_debug", U8)]
+
+
+class JitTables(C.Structure):
+    _fields_ = [("gc", P(JitValue)), ("gc_capacity", Size), ("numbers", P(JitValue)), ("number_capacity", Size), ("entries", P(JitValue)), ("entry_capacity", Size), ("children", P(Size)), ("child_capacity", Size), ("upvalues", P(JitUpvalue)), ("upvalue_capacity", Size), ("locals", P(LuaLocal)), ("local_capacity", Size), ("rows", P(LuaRow)), ("row_capacity", Size)]
+
+
+class JitTraceStart(C.Structure):
+    _fields_ = [("pc", Size), ("trace", U32), ("word", U32)]
+
+
+class JitPatchInfo(C.Structure):
+    _fields_ = [("original", U32), ("trace", U16), ("kind", U8), ("header", U8)]
+
+
+class JitForLoopInfo(C.Structure):
+    _fields_ = [("prep", Size), ("body", Size), ("step", Size), ("exit", Size), ("register_end", U16), ("base", U8), ("results", U8), ("specialized", U8), ("fr2", U8)]
+
+
+class JitDebugLocal(C.Structure):
+    _fields_ = [("name", Span), ("start_pc", Size), ("end_pc", Size), ("special", U8)]
+
+
+class JitDebugInfo(C.Structure):
+    _fields_ = [("first_line", Size), ("line_span", Size), ("lines", P(Size)), ("line_count", Size), ("upvalue_names", P(Span)), ("upvalue_count", Size), ("locals", P(JitDebugLocal)), ("local_count", Size)]
+
+
+class RiscvEffect(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_write", U32), ("fpr_read", U32), ("fpr_write", U32), ("mem_bits", U16), ("mem_read", U8), ("mem_write", U8), ("atomic", U8), ("ordering", U8), ("csr_id", U16), ("has_csr", U8), ("csr_read", U8), ("csr_write", U8), ("reads_fcsr", U8), ("writes_fcsr", U8), ("fence", U8), ("rv_flow", U8)]
+
+
+class RiscvFields(C.Structure):
+    _fields_ = [("rv_word", U32), ("is_compressed", U8), ("rv_rd", U16), ("has_rd", U8), ("raw_rs1", U8), ("has_rs1", U8), ("raw_rs2", U8), ("has_rs2", U8), ("raw_rs3", U8), ("has_rs3", U8), ("rv_csr", U16), ("has_rv_csr", U8), ("rv_imm", I64), ("has_imm", U8)]
+
+
+class EvmInst(C.Structure):
+    _fields_ = [("evm_words", U64 * 4)]
+
+
+class EvmHeader(C.Structure):
+    _fields_ = [("evm_size", U32), ("evm_code", U32), ("evm_ip", U64), ("evm_advance", U64), ("evm_len", U8), ("evm_raw_len", U8), ("evm_fork", U8), ("evm_flow", U8), ("evm_available", U8), ("evm_short", U8), ("evm_operand_count", U8), ("evm_reserved", U8)]
+
+
+class LuaInst(C.Structure):
+    _fields_ = [("lua_words", U64 * 4)]
+
+
+class LuaHeader(C.Structure):
+    _fields_ = [("lua_size", U32), ("lua_code", U32), ("lua_ip", U64), ("lua_advance", U64), ("lua_modifiers", U64), ("lua_len", U8), ("lua_opcode", U8), ("lua_flow", U8), ("lua_available", U8), ("lua_operand_count", U8), ("lua_extra_words", U8), ("lua_reserved", U8 * 2)]
+
+
+class CpythonInst(C.Structure):
+    _fields_ = [("cpython_words", U64 * 4)]
+
+
+class CpythonHeader(C.Structure):
+    _fields_ = [("cpython_size", U32), ("cpython_code", U32), ("cpython_baseline", U32), ("cpython_ip", U64), ("cpython_advance", U64), ("cpython_modifiers", U64), ("cpython_len", U8), ("cpython_opcode_offset", U8), ("cpython_flow", U8), ("cpython_available", U8), ("cpython_operand_count", U8), ("cpython_reserved", U8 * 3), ("cpython_cache_words", Size)]
+
+
+class WasmInst(C.Structure):
+    _fields_ = [("wasm_words", U64 * 4)]
+
+
+class WasmHeader(C.Structure):
+    _fields_ = [("wasm_size", U32), ("wasm_code", U32), ("wasm_ip", U64), ("wasm_advance", U64), ("wasm_modifiers", U64), ("wasm_len", U8), ("wasm_opcode_offset", U8), ("wasm_flow", U8), ("wasm_available", U8), ("wasm_operand_count", U8), ("wasm_reserved", U8 * 3)]
+
+
+class RiscvInst(C.Structure):
+    _fields_ = [("riscv_words", U64 * 4)]
+
+
+class RiscvHeader(C.Structure):
+    _fields_ = [("riscv_size", U32), ("riscv_code", U32), ("riscv_ip", U64), ("riscv_advance", U64), ("riscv_modifiers", U64), ("riscv_word", U32), ("riscv_len", U8), ("riscv_flow", U8), ("riscv_available", U8), ("riscv_operand_count", U8), ("riscv_compressed", U8), ("riscv_reserved", U8 * 3)]
+
+
 # Every entry in this SDK's C header must be present, even when a previous
 # preview used the same ABI number. tools/check_native_abi.py checks parity.
 REQUIRED_SYMBOLS = (
@@ -1031,6 +1283,30 @@ REQUIRED_SYMBOLS = (
     "va_arm_control32_query", "va_arm_control32_make", "va_arm_r_barrier_query",
     "va_arm_adr32", "va_arm_prefetch_select", "va_arm_prefetch_query", "va_arm_prefetch_make",
     "va_cil_mono_operator", "va_cil_operators", "va_cil_select", "va_cil_simple", "va_cil_constant", "va_cil_variable", "va_cil_reference", "va_cil_branch", "va_cil_raw_prefix", "va_cil_switch", "va_cil_with_switch_targets", "va_cil_with_prefixes", "va_cil_with_tokens", "va_cil_switch_targets", "va_cil_prefixes", "va_cil_parse_signature", "va_cil_parse_local_signature", "va_cil_pe_methods", "va_cil_pe_method_body", "va_cil_pe_token_name", "va_cil_pe_analyze_method", "va_cil_pe_verify_method", "va_cil_decode", "va_cil_inst_header", "va_cil_inst_operands", "va_cil_inst_mnemonic", "va_cil_inst_expand", "va_cil_inst_pack", "va_cil_inst_format", "va_cil_inst_encode", "va_cil_tokens", "va_cil_method_tokens", "va_cil_token_sites", "va_cil_method_token_sites", "va_cil_method_replace_tokens", "va_cil_analyze_stack", "va_cil_analyze_stack_locals", "va_cil_effects", "va_cil_read", "va_cil_replace",
+    "va_evm_opcode", "va_evm_make", "va_evm_dependency", "va_evm_declare_jump", "va_evm_push", "va_evm_value",
+    "va_evm_is_jumpdest", "va_evm_select", "va_evm_build_jumpdests", "va_evm_validate_jumps", "va_evm_analyze_stack", "va_evm_parse_eof",
+    "va_evm_validate_eof", "va_python_opcode_info", "va_python_monitoring_event", "va_python_resolve_monitoring", "va_python_make", "va_python_operand_spec",
+    "va_python_select", "va_python_canonical", "va_python_compiler_window", "va_python_compare", "va_python_load_attr", "va_python_stack_io",
+    "va_python_deoptimize", "va_python_deoptimize_stream", "va_python_read", "va_python_remap", "va_python_splice", "va_python_pyc_header",
+    "va_python_pyc_codes", "va_python_analyze_stack", "va_wasm_from_encoding", "va_wasm_operators", "va_wasm_select", "va_wasm_depths",
+    "va_wasm_br_table", "va_wasm_with_depths", "va_wasm_with_labels", "va_wasm_remap", "va_wasm_read", "va_wasm_check_body",
+    "va_wasm_validate", "va_wasm_replace", "va_wasm_gc", "va_wasm_gc_immediate_of", "va_wasm_gc_make", "va_wasm_ref_eq",
+    "va_wasm_catches", "va_wasm_exception", "va_wasm_tag_types", "va_wasm_replace_tags", "va_wasm_atomic", "va_wasm_simd",
+    "va_lua_read", "va_lua_capture_at", "va_lua_arithmetic", "va_lua_for_loop", "va_lua_word_lines", "va_lua_splice",
+    "va_lua_splice_with_debug", "va_lua_rewrite_with_debug", "va_lua_select", "va_lua_verify", "va_jit_read", "va_jit_patch",
+    "va_jit_recover_snapshot", "va_jit_snapshot_for", "va_jit_for_loop", "va_jit_debug_locals", "va_jit_splice", "va_jit_splice_with_debug",
+    "va_jit_rewrite_with_debug", "va_jit_verify", "va_riscv_select", "va_riscv_auipc_addi", "va_riscv_auipc_jalr", "va_riscv_reg_name",
+    "va_riscv_csr_name", "va_riscv_effects", "va_evm_decode", "va_evm_inst_header", "va_evm_inst_operands", "va_evm_inst_mnemonic",
+    "va_evm_inst_expand", "va_evm_inst_pack", "va_evm_inst_to_bits", "va_evm_inst_from_bits", "va_evm_inst_effects", "va_evm_inst_format",
+    "va_evm_inst_encode", "va_evm_inst_push_value", "va_evm_inst_is_short", "va_lua_decode", "va_lua_inst_header", "va_lua_inst_operands",
+    "va_lua_inst_mnemonic", "va_lua_inst_expand", "va_lua_inst_pack", "va_lua_inst_to_bits", "va_lua_inst_from_bits", "va_lua_inst_effects",
+    "va_lua_inst_format", "va_lua_inst_encode", "va_lua_inst_capture_bytes", "va_lua_inst_companion_word", "va_cpython_decode", "va_cpython_inst_header",
+    "va_cpython_inst_operands", "va_cpython_inst_mnemonic", "va_cpython_inst_expand", "va_cpython_inst_pack", "va_cpython_inst_to_bits", "va_cpython_inst_from_bits",
+    "va_cpython_inst_effects", "va_cpython_inst_format", "va_cpython_inst_encode", "va_cpython_inst_cache_bytes", "va_cpython_inst_reconstruct_bytes", "va_cpython_inst_arg",
+    "va_cpython_inst_target", "va_wasm_decode", "va_wasm_inst_header", "va_wasm_inst_operands", "va_wasm_inst_mnemonic", "va_wasm_inst_expand",
+    "va_wasm_inst_pack", "va_wasm_inst_to_bits", "va_wasm_inst_from_bits", "va_wasm_inst_effects", "va_wasm_inst_format", "va_wasm_inst_encode",
+    "va_riscv_decode", "va_riscv_inst_header", "va_riscv_inst_fields", "va_riscv_inst_operands", "va_riscv_inst_mnemonic", "va_riscv_inst_expand",
+    "va_riscv_inst_pack", "va_riscv_inst_to_bits", "va_riscv_inst_from_bits", "va_riscv_inst_effects", "va_riscv_inst_format", "va_riscv_inst_encode",
 )
 
 

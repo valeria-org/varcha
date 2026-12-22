@@ -3,6 +3,9 @@ use super::*;
 mod cil;
 mod cil_asm;
 mod cil_info;
+mod jit;
+mod lua;
+mod wasm;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -41,6 +44,15 @@ pub(super) fn buffer(n: usize) -> e::Result<Vec<u8>> {
     let mut result = slots(n)?;
     result.resize(n, 0);
     Ok(result)
+}
+
+pub(super) fn staged(mut encode: impl FnMut(&mut [u8]) -> e::Result<usize>) -> e::Result<Vec<u8>> {
+    let n = size(&mut encode)?;
+    let mut bytes = buffer(n)?;
+    if n > 0 && encode(&mut bytes)? != n {
+        return Err(e::Error::Context);
+    }
+    Ok(bytes)
 }
 
 fn size(encode: &mut impl FnMut(&mut [u8]) -> e::Result<usize>) -> e::Result<usize> {

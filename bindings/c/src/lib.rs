@@ -1,6 +1,6 @@
-//! ABI v5. The caller owns all buffers. See include/varcha.h.
+//! ABI v9. The caller owns all buffers. See include/varcha.h.
 #![allow(clippy::missing_safety_doc)]
-// Only active backends are linked into this SDK. Dormant adapters remain
+// Active backends are linked into this SDK. MIPS and Power remain dormant
 // outside the module graph. See ../wip for their integration points.
 use engine as e;
 mod arm_arranged;
@@ -10,9 +10,12 @@ mod arm_media;
 mod arm_mixed;
 mod arm_scalar64;
 mod detail;
+mod evm;
 mod format;
+mod python;
 mod records;
 mod render;
+mod riscv;
 mod sme;
 mod sve;
 mod usage;
@@ -235,7 +238,14 @@ fn guard(f: impl FnOnce() -> e::Result<i32>) -> i32 {
 }
 fn active_target(value: u16) -> e::Result<e::Target> {
     match value.try_into()? {
-        t @ (e::Target::X86 | e::Target::Arm | e::Target::Cil) => Ok(t),
+        t @ (e::Target::X86
+        | e::Target::Arm
+        | e::Target::Evm
+        | e::Target::Lua
+        | e::Target::CPython
+        | e::Target::Wasm
+        | e::Target::Cil
+        | e::Target::Riscv) => Ok(t),
         _ => Err(e::Error::Unsupported),
     }
 }
@@ -353,8 +363,25 @@ impl Instruction {
             // Byte-free queries accept every checked form, including Apple AMX.
             return e::arm::exact(&i);
         }
+        if self.len == 0 && self.profile.target == e::Target::CPython as u16 {
+            return e::cpython::checked(&unsafe { self.import()? });
+        }
+        if self.len == 0 && self.profile.target == e::Target::Wasm as u16 {
+            return e::wasm::checked(&unsafe { self.import()? });
+        }
+        if self.len == 0 && self.profile.target == e::Target::Lua as u16 {
+            return e::lua::checked(&unsafe { self.import()? });
+        }
         if self.len == 0 && self.profile.target == e::Target::Cil as u16 {
             return e::cil::asm::checked(&unsafe { self.import()? });
+        }
+        if self.len == 0 && self.profile.target == e::Target::Riscv as u16 {
+            return e::riscv::exact(&unsafe { self.import()? });
+        }
+        if self.profile.target == e::Target::Evm as u16
+            && (self.len == 0 || self.modifiers & e::evm::JUMP_TARGET != 0)
+        {
+            return e::evm::checked(&unsafe { self.import()? });
         }
         if self.len == 0 && self.profile.target == e::Target::X86 as u16 {
             // A constructed instruction can name an unresolved target. Validate
@@ -377,13 +404,27 @@ impl Instruction {
             a: self.origin.a,
             b: self.origin.b,
         };
-        let (i, _) = e::step(
+        let (mut i, _) = e::step(
             self.profile.try_into()?,
             unsafe { input(self.bytes, self.len)? },
             self.origin.ip,
             state,
             true,
         )?;
+        // A 5.1 CLOSURE snapshot produced by the chunk reader includes
+        // the inline captures. Restore them from the immutable span, never
+        // from the editable foreign operand pointers.
+        if i.profile.target == e::Target::Lua
+            && i.profile.mode == 51
+            && i.code as u8 == 36
+            && i.profile.options & e::lua::RAW_WORDS == 0
+            && self.len > 4
+        {
+            let span = unsafe { input(self.bytes, self.len)? };
+            i.operands[2] = e::Operand::Bytes(&span[4..]);
+            i.bytes = span;
+            return e::lua::checked(&i);
+        }
         Ok(i)
     }
     fn export(i: e::Instruction<'_>, origin: Cursor) -> e::Result<Self> {
@@ -507,7 +548,7 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> e::Result<&'a mut [u8]> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_version() -> u32 {
-    8
+    9
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_instruction_size() -> usize {
@@ -1148,7 +1189,12 @@ pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instructio
         let i = (*view).import()?;
         let checked = match i.profile.target {
             e::Target::Arm => e::arm::exact(&i)?,
+            e::Target::Evm => e::evm::exact(&i)?,
+            e::Target::Lua => e::lua::exact(&i)?,
+            e::Target::CPython => e::cpython::exact(&i)?,
+            e::Target::Wasm => e::wasm::exact(&i)?,
             e::Target::Cil => e::cil::exact(&i)?,
+            e::Target::Riscv => e::riscv::exact(&i)?,
             e::Target::X86 => {
                 let args = i.operands();
                 // A C array with a hole must not silently lose later arguments.
@@ -1226,7 +1272,12 @@ pub unsafe extern "C" fn va_check_item(profile: Profile, item: *const Item) -> i
         match profile.target {
             e::Target::X86 => e::x86::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Arm => e::arm::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Evm => e::evm::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Lua => e::lua::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::CPython => e::cpython::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Wasm => e::wasm::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Cil => e::cil::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Riscv => e::riscv::Assembler::with_storage(profile, &mut slot)?.push(s),
             _ => return Err(e::Error::Unsupported),
         }
         .map_err(|err| err.reason)?;
@@ -1418,7 +1469,7 @@ unsafe fn decode_stream<'a>(
     };
     // A64 words give the exact count. For x86 start small: a short slot
     // array reports the exact count, so memory never exceeds the result.
-    let mut slots = if stream.profile.target == e::Target::Arm {
+    let mut slots = if matches!(stream.profile.target, e::Target::Arm | e::Target::Lua) {
         s.len / 4 + 1
     } else {
         (s.len / 2 + 1).min(4096)

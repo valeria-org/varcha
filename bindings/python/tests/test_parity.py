@@ -74,7 +74,7 @@ class ParityTest(unittest.TestCase):
                 elif expected != "context":
                     detached = i.exact()
                     self.assertEqual(detached.profile, p)
-                    self.assertEqual((detached.bytes, detached.ip), (b"", 4096 if t in (Target.ARM, Target.CIL) else 0))
+                    self.assertEqual((detached.bytes, detached.ip), (b"", 0 if t is Target.X86 else 4096))
                     canonical_zero = {"30ec001e": "b0ec001e", "00ff2ce3": "00f02ce3", "25ed005e": "a5ed005e"}
                     want = canonical_zero.get(raw, expected) if t is Target.ARM and p.mode != 64 else expected
                     self.assertEqual(detached.encode(4096).hex(), want)

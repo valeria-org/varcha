@@ -8,8 +8,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHES = ("x86", "arm", "cil")
-RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha-cil", "varcha")
+ARCHES = ("x86", "arm", "evm", "lua", "cpython", "wasm", "cil", "riscv")
+RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha-evm", "varcha-lua", "varcha-cpython", "varcha-wasm", "varcha-cil", "varcha-riscv", "varcha")
 ACTIVE = (*RUST, "varcha-c")
 
 
@@ -66,7 +66,7 @@ def main():
                 "wip-" in line.rsplit(")", 1)[-1] for line in tree.splitlines()
             ):
                 raise SystemExit("unexpected release feature or dependency " + tree)
-        print("Release graph includes only x86, Arm and CIL")
+        print("Release graph includes only x86, Arm, EVM, Lua, CPython, Wasm, CIL and RISC-V")
         rust = [arg for name in RUST for arg in ("-p", name)]
         cargo("fmt", "--all", "--check")
         cargo("doc", "--frozen", "--workspace", "--all-features", "--no-deps")
@@ -84,8 +84,14 @@ def main():
                 assembly_tests = ["--test", "selector", "--test", "processor_identity"]
             elif arch == "arm":
                 assembly_tests = ["--test", "arm_asm", "--test", "mops_layout"]
-            else:
+            elif arch == "evm":
+                assembly_tests = ["--test", "evm", "--test", "evm_control"]
+            elif arch == "riscv":
+                assembly_tests = ["--test", "riscv_layout"]
+            elif arch == "cil":
                 assembly_tests = ["--test", "cil_layout"]
+            else:
+                assembly_tests = []
             cargo("test", "--frozen", "-p", "varcha", "--no-default-features",
                   "--features", arch + ",asm", *assembly_tests)
             check_isolation(cargo, arch)
@@ -126,7 +132,7 @@ def check_isolation(cargo, arch):
 
 def freestanding(cargo, output, target):
     manifest = "consumers/freestanding/Cargo.toml"
-    for features in ("x86", "x86,asm", "arm", "arm,asm", "cil", "cil,asm", "all,alloc"):
+    for features in ("x86", "x86,asm", "arm", "arm,asm", "evm", "evm,asm", "lua", "lua,asm", "cpython", "cpython,asm", "wasm", "wasm,asm", "cil", "cil,asm", "riscv", "riscv,asm", "all,alloc"):
         cargo("check", "--frozen", "--target", target, "-p", "varcha",
               "--no-default-features", "--features", features)
     tree = cargo("tree", "--frozen", "--manifest-path", manifest, "--target", target,

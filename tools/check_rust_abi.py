@@ -55,15 +55,15 @@ def c_fields(declaration, parameter=False):
 def c_api(source):
     text = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
     records, functions = {}, {}
-    for body, name in C_RECORD.findall(text):
-        records[name] = [item for line in body.split(";") if line.strip()
-                         for item in c_fields(line)]
-    require(len(records) == text.count("typedef struct"), "duplicate or unparsed C record")
     aliases = {alias: orig for orig, alias in re.findall(r"typedef\s+(va_\w+)\s+(va_\w+)\s*;", text)}
     def resolve_alias(kind):
         for alias, orig in aliases.items():
             kind = re.sub(rf"\b{alias}\b", orig, kind)
         return kind
+    for body, name in C_RECORD.findall(text):
+        records[name] = [(field, resolve_alias(kind)) for line in body.split(";") if line.strip()
+                         for field, kind in c_fields(line)]
+    require(len(records) == text.count("typedef struct"), "duplicate or unparsed C record")
     for result, name, args in C_FUNCTION.findall(text):
         require(name not in functions, f"duplicate C declaration {name}")
         args = [] if args.strip() == "void" else args.split(",")
@@ -135,7 +135,7 @@ def resolve(mapping, module, kind):
     if "::" in kind:
         path, name = kind.rsplit("::", 1)
         return mapping[path, name]
-    for key in (module, module.partition("::")[0], "lib"):
+    for key in (module, module.rpartition("::")[0], module.partition("::")[0], "lib"):
         if (key, kind) in mapping:
             return mapping[key, kind]
     raise ValueError(f"{module} contains unknown type {kind}")

@@ -14,7 +14,7 @@ from varcha import _abi as abi
 
 class ProfileAbiTests(unittest.TestCase):
     def test_native_layout_and_version(self):
-        self.assertEqual(abi_version(), 8)
+        self.assertEqual(abi_version(), 9)
         self.assertEqual(instruction_size(), C.sizeof(abi.Instruction))
         self.assertEqual(C.sizeof(abi.Profile), 40)
         self.assertEqual([getattr(abi.Profile, key).offset for key in
@@ -36,7 +36,7 @@ class ProfileAbiTests(unittest.TestCase):
             stale = Mock()
             stale.va_version.return_value = version
             with patch.object(abi.C, "CDLL", return_value=stale):
-                with self.assertRaisesRegex(ImportError, f"Expected 8, got {version}"):
+                with self.assertRaisesRegex(ImportError, f"Expected 9, got {version}"):
                     abi.lib.__wrapped__()  # fresh load without changing the cache
             stale.va_instruction_size.assert_not_called()
             stale.va_default.assert_not_called()
@@ -70,7 +70,7 @@ class ProfileAbiTests(unittest.TestCase):
             with patch.object(abi.C, "CDLL", return_value=dll):
                 with self.assertRaises(ImportError) as caught:
                     abi.lib.__wrapped__()
-        for part in ("ABI 8", path, "va_exact", "va_check_item", "va_arm_select",
+        for part in ("ABI 9", path, "va_exact", "va_check_item", "va_arm_select",
                      "va_x86_scan_fields", "VARCHA_LIBRARY"):
             self.assertIn(part, str(caught.exception))
         dll.va_instruction_size.assert_not_called()
