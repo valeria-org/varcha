@@ -1,0 +1,31 @@
+[workspace]
+
+[package]
+name = "varcha-bench-isa"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone benchmark workspace for Arm A32/T32, MIPS, Power, and RISC-V.
+# Capstone 6 and LLVM-C 21 are loaded at run time via dlopen.
+[dependencies]
+varcha-core = { path = "../../crates/core", features = ["format"] }
+varcha-arm = { path = "../../backends/arm", features = ["format"] }
+varcha-mips = { path = "../../backends/mips", features = ["format"] }
+varcha-power = { path = "../../backends/power", features = ["format"] }
+varcha-riscv = { path = "../../backends/riscv", features = ["format"] }
+yaxpeax-arch = { version = "=0.3.3", default-features = false, features = ["std", "alloc"] }
+yaxpeax-arch2 = { package = "yaxpeax-arch", version = "=0.2.8", default-features = false }
+yaxpeax-arm = { version = "=0.5.0", default-features = false, features = ["std", "alloc", "fmt"] }
+yaxpeax-mips = "=0.1.0"
+yaxpeax-power = { version = "=0.1.0", default-features = false, features = ["std", "fmt"] }
+raki = "=1.3.2"
+riscv-decode = "=0.2.3"
+
+[[bin]]
+name = "varcha-bench-isa"
+path = "src/main.rs"
+
+[profile.release]
+codegen-units = 1
+debug = "line-tables-only"
