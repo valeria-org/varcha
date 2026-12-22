@@ -4735,6 +4735,43 @@ int main(int argc, char **argv) {
     }
 
     }
+    {
+        va_profile a32={0}, t32={0};
+        va_instruction ins={0};
+        va_operand ops[3]={{0}};
+        uint8_t out[4]={0};
+        size_t n=0;
+        va_name add={(const uint8_t*)"add",3}, adds={(const uint8_t*)"adds",4},
+                beq={(const uint8_t*)"b.eq",4}, ldr={(const uint8_t*)"ldr",3};
+        CHECK(parity_profile(VA_ARM,"a32",&a32)==VA_OK &&
+              parity_profile(VA_ARM,"t32",&t32)==VA_OK);
+        ins.size=sizeof(ins);
+        ops[0].kind=VA_REG; ops[0].value=0;
+        ops[1].kind=VA_REG; ops[1].value=1;
+        ops[2].kind=VA_IMM; ops[2].value=3;
+        CHECK(va_arm_select(a32,0x1000,add,-1,ops,3,&ins)==VA_OK &&
+              !ins.len && ins.available && ins.effects.written==0 &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==4);
+        CHECK(va_arm_select(t32,0x1000,add,-1,ops,3,&ins)==VA_OK &&
+              !ins.len && ins.available && ins.effects.written==0 &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==4);
+        CHECK(va_arm_select(t32,0x1000,adds,-1,ops,3,&ins)==VA_OK &&
+              !ins.len && ins.available && ins.effects.written!=0 &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==2);
+        memset(ops,0,sizeof(ops));
+        ops[0].kind=VA_TARGET; ops[0].value=0x1010;
+        CHECK(va_arm_select(a32,0x1000,beq,-1,ops,1,&ins)==VA_OK &&
+              va_arm_select(a32,0x1000,beq,0,ops,1,&ins)==VA_OPERAND &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==4);
+        CHECK(va_arm_select(t32,0x1000,beq,-1,ops,1,&ins)==VA_OK &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==2);
+        ops[0].kind=VA_REG; ops[0].value=0;
+        ops[1].kind=VA_TARGET; ops[1].value=0x1010;
+        CHECK(va_arm_select(a32,0x1000,ldr,-1,ops,2,&ins)==VA_OK &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==4);
+        CHECK(va_arm_select(t32,0x1000,ldr,-1,ops,2,&ins)==VA_OK &&
+              va_encode(&ins,0x1000,out,sizeof(out),&n)==VA_OK && n==2);
+    }
     if (argc > 1 && parity_check(argv[1])) return 1;
     if (argc > 2 && parity_bits(argv[2])) return 1;
     puts("Varcha C passed");

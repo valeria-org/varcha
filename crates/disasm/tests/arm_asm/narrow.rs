@@ -148,10 +148,21 @@ fn validation_and_displacement_boundaries() {
                 [Reg(32), Reg(33), Operand::Signed(1)],
                 [Imm(0), Reg(33), Reg(34)],
             ] {
-                assert_eq!(
-                    AddSub::Add.assemble(p, ip, args[0], args[1], args[2]),
-                    select(p, ip, "add", &args, None)
-                );
+                if p == Profile::new(Target::Arm, 32) {
+                    assert_eq!(
+                        AddSub::Add.assemble(p, ip, args[0], args[1], args[2]),
+                        Err(if ip & 3 != 0 { Error::Alignment } else { Error::Profile })
+                    );
+                    assert_eq!(
+                        select(p, ip, "add", &args, None),
+                        Err(if ip & 3 != 0 { Error::Alignment } else { Error::Operand })
+                    );
+                } else {
+                    assert_eq!(
+                        AddSub::Add.assemble(p, ip, args[0], args[1], args[2]),
+                        select(p, ip, "add", &args, None)
+                    );
+                }
             }
         }
     }

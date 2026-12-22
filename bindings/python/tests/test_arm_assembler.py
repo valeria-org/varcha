@@ -340,6 +340,41 @@ class Arm32Assembler(unittest.TestCase):
                 self.assertEqual(decoded[8].operands[1].value, far_ip)
                 self.assertEqual(decoded[9].operands[0].value, far_ip)
 
+    def test_arm32_and_thumb_select_emit_and_literal(self):
+        for name in ("a32", "t32", "t32-m"):
+            with self.subTest(profile=name):
+                p = v.Profile.named(v.Target.ARM, name)
+                add = v.arm_select("add", w(0), w(1), 3, profile=p, ip=0x1000)
+                self.assertEqual((add.bytes, add.effects.written, add.advance), (b"", 0, 4))
+                self.assertEqual(len(add.encode()), 4)
+                adds = v.arm_select("adds", w(0), w(1), 3, profile=p, ip=0x1000)
+                self.assertNotEqual(adds.effects.written, 0)
+                self.assertEqual(len(adds.encode()), 2 if p.mode == 16 else 4)
+                beq = v.arm_select("b.eq", v.Operand.target(0x1010), profile=p, ip=0x1000)
+                self.assertEqual(len(beq.encode()), 2 if p.mode == 16 else 4)
+                self.rejected(
+                    v.Status.OPERAND,
+                    v.arm_select,
+                    "b.eq",
+                    v.Operand.target(0x1010),
+                    profile=p,
+                    condition=0,
+                    ip=0x1000,
+                )
+                a = v.ArmAssembler(p)
+                lit = a.label("lit")
+                a.instruction("add", w(0), w(1), 3)
+                a.instruction("adds", w(2), w(3), 3)
+                a.branch("ldr", lit, w(4))
+                a.align(4, 0)
+                a.bind(lit)
+                a.data(b"\x78\x56\x34\x12")
+                image = a.assemble(0x1000)
+                decoded = list(v.Decoder(p, image.data[:image.mappings[3].offset], ip=0x1000))
+                self.assertEqual(decoded[0].effects.written, 0)
+                self.assertNotEqual(decoded[1].effects.written, 0)
+                self.assertEqual(decoded[2].operands[1].value.target, image.address(lit))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ use super::*;
 use branch64::TestBit;
 use integer::AddSub;
 mod alias;
+mod arm32;
 mod arranged;
 pub use arranged::{Arrangement, ScalableIndex, ScalableIndexStorage, select_arranged};
 mod catalog;
@@ -147,6 +148,9 @@ pub fn select(
     args: &[Operand<'_>],
     cc: Option<u8>,
 ) -> Result<Instruction<'static>> {
+    if p.target == Target::Arm && matches!(p.mode, 16 | 32) {
+        return arm32::select_with(p, ip, name, args, cc, Addressing::Plain);
+    }
     check(p, ip, args, cc)?;
     if let Some(result) = scalable::select(p, ip, name, args, cc) {
         return result;
@@ -196,6 +200,9 @@ pub fn select_with(
 ) -> Result<Instruction<'static>> {
     if addressing == Addressing::Plain {
         return select(p, ip, name, args, cc);
+    }
+    if p.target == Target::Arm && matches!(p.mode, 16 | 32) {
+        return arm32::select_with(p, ip, name, args, cc, addressing);
     }
     check(p, ip, args, cc)?;
     let is = |s: &str| name.eq_ignore_ascii_case(s);
