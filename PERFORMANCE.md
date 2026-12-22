@@ -4,11 +4,7 @@ Performance, correctness, coverage and maintainability are release requirements.
 
 ## Current priorities
 
-Concentrate implementation, conformance checks and optimization on AMD64,
-32-bit and 16-bit x86 and Arm A64. Measure each execution mode separately.
-Include Intel and AMD processor profiles, including historical and structurally
-unavailable forms. The other architectures and bytecodes remain [disabled WIP](WIP.md).
-Historical measurements for those targets are outside the current release criteria.
+Gates **C1–C7** formally govern x86 (AMD64, 32-bit and 16-bit modes) and Arm A64 release performance, and all seven pass on `rustbox`. All 10 targets (`1..=10`) are now active and benchmarked against external disassemblers on `rustbox` — see [benchmarks/README.md](benchmarks/README.md), [benchmarks/isa/README.md](benchmarks/isa/README.md) (Arm A32/T32, MIPS, Power, RISC-V), and [benchmarks/vm/README.md](benchmarks/vm/README.md) (EVM, WebAssembly, CIL, Lua/LuaJIT, CPython).
 
 ## Representation and pipeline
 

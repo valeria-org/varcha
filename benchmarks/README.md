@@ -1,14 +1,26 @@
-# Stream decode comparison
+# Stream decode comparisons
 
-[Runtime selection and reusable batches](native/README.md) compare the shared compact and typed Rust paths on the supported architectures.
+All **10 active backends (`1..=10`)** are benchmarked on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, P-core `nice -20`) against external disassemblers:
 
-See the latest [AMD64](stages/results/amd64/README.md) and [Arm](arm/README.md) measurements, the initial [compact x86 comparison](comparison/COMPACT.md) and [stage measurements](stages/results/README.md).
+| Backend | Benchmark suite | External references | Highlight (`varcha` / reference, lower is faster) |
+| --- | --- | --- | --- |
+| **x86** (16/32/64-bit) | [inst](inst/README.md), [c4](c4/README.md), [zydis](zydis/README.md), [x86-native](x86-native/RESULTS.md) | iced, yaxpeax-x86, Zydis 5.0.0, Capstone 6, LLVM 21 | Gates **C1–C4, C6 Pass**: `inst-next` `≤ 0.897×` iced median (`≤ 0.919×` max) on all 18 streams; `scan_lengths` `≤ 0.716×` iced; `format-fast-bytes` `0.40–0.54×` iced |
+| **Arm A64** | [arm/c5](arm/c5/README.md), [arm/native](arm/native/README.md) | fARM64, Capstone 6, LLVM 21 | Gate **C5 Pass**: `compact` `0.50–0.88×` fARM64, `record+print` `0.53–0.83×` `farm+print`, `0.14–0.28×` LLVM 21, `0.06–0.20×` Capstone 6 |
+| **Arm A32 / T32** | [isa](isa/README.md) | `yaxpeax-arm 0.5.0`, Capstone 6, LLVM 21 | `record+print` `0.49–0.62×` Capstone 6 `iter`, `0.71–0.85×` LLVM 21; `compact` `0.85–0.94×` `yaxpeax-arm` on Thumb (`2.52×` on A32) |
+| **MIPS** (R2/R6, micro, 16e2) | [isa](isa/README.md) | `yaxpeax-mips 0.1.0`, Capstone 6, LLVM 21 | `record+print` `0.34–0.55×` Capstone 6 `iter`, `0.39–0.69×` LLVM 21 (with delay-slot state threaded) |
+| **Power** (LE, BE VSX, P10) | [isa](isa/README.md) | `yaxpeax-power 0.1.0`, Capstone 6, LLVM 21 | `record+print` `0.39–0.46×` Capstone 6 `iter`, `0.65–0.75×` LLVM 21 |
+| **RISC-V** (RV32/64 GC/IMAC) | [isa](isa/README.md) | `raki 1.3.2`, `riscv-decode 0.2.3`, Capstone 6, LLVM 21 | `compact` `0.58–0.61×` `raki`; `record+print` `0.27–0.29×` Capstone 6 `iter`, `0.31–0.34×` LLVM 21 |
+| **EVM** (contract, Osaka grid) | [vm](vm/README.md) | `evm-disassembler 0.6.0`, Capstone 6 | `compact` `0.16–0.22×` `evm-disassembler` (`1,390–1,548` MB/s); `inst+print` `0.48–0.49×` `evm-disassembler+fmt`, `0.70–0.73×` Capstone 6 `iter` |
+| **WebAssembly** (MVP, SIMD, GC/EH) | [vm](vm/README.md) | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `compact` `1.55–2.26×` `fWASM-decode`, `2.53–3.23×` `wasmparser-read`; `validate` `64.42` vs `7.47` ns/op |
+| **CIL** (ECMA, Mono, CoreLib) | [vm](vm/README.md) | `fNET 0.1.0`, `cildec 0.1.0` | `compact` `0.74–0.86×` `fNET`, `0.80–0.93×` `cildec` on ECMA-335 & 627k-insn `.NET 10` CoreLib; PE walk `20.40` vs `17.97` ns/insn |
+| **Lua / LuaJIT** (5.1/5.4, JIT) | [vm](vm/README.md) | `fLUA 0.1.0` | `compact` `0.15–0.20×` `fLUA-decode` (`1,422–1,700` MB/s); `inst+print` `0.59–0.72×` on Lua 5.4 & LuaJIT |
+| **CPython** (3.11.16, 3.12.14) | [vm](vm/README.md) | Live CPython `dis.get_instructions` / `_unpack_opargs` | `ctypes va_cpython_decode` **24.7–26.6× faster** than `dis.get_instructions` (`58.75–60.81` ns/insn); Rust `compact` `20.29–21.80` ns/insn |
 
-[Native x86 field scans](comparison/sdk-fields/README.md) compare C and C++17 summaries, physical field offsets and full instruction details on 19 streams in all three modes.
+[Runtime selection and reusable batches](native/README.md) compare the shared compact and typed Rust paths. See the latest [AMD64](stages/results/amd64/README.md) and [Arm](arm/README.md) measurements, the initial [compact x86 comparison](comparison/COMPACT.md), [stage measurements](stages/results/README.md), and [native x86 field scans](comparison/sdk-fields/README.md).
 
 ## Historical baseline
 
-The tables below predate the current release scope. Their results for [disabled backends](../WIP.md) are historical only. The current Rust and Python harnesses run x86 and A64.
+The tables below predate the active 10-target `rustbox` suites above and are retained as history from 13 December 2026 on Windows x64.
 
 Measured on 13 December 2026 on an Intel Core i5-9600KF, Windows x64, rustc 1.100.1, Cargo release builds. The [raw CSV](results.csv) records a 64-bit FNV-1a hash of each byte stream. Lower times are faster. This is a local diagnostic run on a shared machine without CPU pinning. Timings can vary with other workloads.
 
