@@ -48,7 +48,7 @@
 #![warn(missing_docs)]
 #[cfg(feature = "format")]
 pub mod printing;
-/// Native and bytecode instruction sets. Numeric IDs 3 through 8 are reserved.
+/// Native and bytecode instruction sets. Numeric IDs 3 and 4 are reserved.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
 #[non_exhaustive]
@@ -58,9 +58,19 @@ pub enum Target {
     /// Arm: A64 (`mode` 64), A32 (`mode` 32), and T32/Thumb (`mode` 16,
     /// covering 16-bit and 32-bit Thumb encodings).
     Arm = 2,
+    /// Ethereum Virtual Machine bytecode, versioned by fork in [`Profile::mode`].
+    Evm = 5,
+    /// Lua and LuaJIT bytecode dialects, selected by [`Profile::mode`].
+    Lua = 6,
+    /// CPython bytecode versions, selected by [`Profile::mode`].
+    CPython = 7,
+    /// WebAssembly bytecode (`mode` 1).
+    Wasm = 8,
     /// Common Intermediate Language (ECMA-335 `mode` 335 and pinned Mono
     /// private-opcode dialects).
     Cil = 9,
+    /// RISC-V (`mode` 32 for RV32, `mode` 64 for RV64).
+    Riscv = 10,
 }
 /// The configuration of one decode, encode or format request: the target,
 /// its mode and four independent words of target-local feature bits.
@@ -81,7 +91,9 @@ pub struct Profile {
     /// Third target-local extension word. Independent of options and the first two masks.
     pub extensions_2: u64,
     /// Execution mode in bits or dialect selector: 16, 32 or 64 for x86; 16,
-    /// 32 or 64 for Arm (Thumb, A32, A64); and 335 or a Mono snapshot ID for CIL.
+    /// 32 or 64 for Arm (Thumb, A32, A64); fork ID for EVM; dialect ID for Lua;
+    /// minor version for CPython; 1 for WebAssembly; 335 or a Mono snapshot ID
+    /// for CIL; and 32 or 64 for RISC-V.
     pub mode: u32,
     /// Target-local feature and option bits, independent of the extension words.
     pub options: u64,
@@ -95,6 +107,7 @@ impl Profile {
             Target::X86 if self.mode == 16 => next & 0xffff,
             Target::X86 if self.mode == 32 => next & 0xffff_ffff,
             Target::Arm if self.mode != 64 => next & 0xffff_ffff,
+            Target::Riscv if self.mode == 32 => next & 0xffff_ffff,
             _ => next,
         }
     }
@@ -480,7 +493,12 @@ impl TryFrom<u16> for Target {
         match value {
             1 => Ok(Self::X86),
             2 => Ok(Self::Arm),
+            5 => Ok(Self::Evm),
+            6 => Ok(Self::Lua),
+            7 => Ok(Self::CPython),
+            8 => Ok(Self::Wasm),
             9 => Ok(Self::Cil),
+            10 => Ok(Self::Riscv),
             _ => Err(Error::Unsupported),
         }
     }

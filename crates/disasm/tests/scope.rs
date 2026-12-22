@@ -95,7 +95,7 @@ fn cil_streams_check_modes_and_options_even_before_input() {
 
 #[test]
 fn disabled_ids_remain_reserved() {
-    for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1 | 2 | 9)) {
+    for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1 | 2 | 5 | 6 | 7 | 8 | 9 | 10)) {
         assert_eq!(Target::try_from(id), Err(Error::Unsupported));
     }
     for (enabled, target) in [

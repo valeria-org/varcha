@@ -1,0 +1,18 @@
+[package]
+name = "varcha-riscv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+format = ["varcha-core/format"]
+info = []
+encode = []
+asm = ["encode"]
+relocate = ["encode"]
+
+[dependencies]
+varcha-core.workspace = true
