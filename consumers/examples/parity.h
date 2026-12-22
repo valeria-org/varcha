@@ -51,8 +51,8 @@ static int parity_active_profiles(void) {
     uint64_t bit;
     unsigned modes = 0;
     unsigned arm_modes = 0;
-    static const uint16_t active[] = {VA_X86, VA_ARM, VA_CIL};
-    for (size_t idx = 0; idx < 3; ++idx) {
+    static const uint16_t active[] = {VA_X86, VA_ARM, VA_EVM, VA_LUA, VA_CPYTHON, VA_WASM, VA_CIL, VA_RISCV};
+    for (size_t idx = 0; idx < 8; ++idx) {
         uint16_t target = active[idx];
         size_t k = 0;
         for (;; ++k) {
@@ -74,7 +74,7 @@ static int parity_active_profiles(void) {
         if (!k) return 0;
     }
     if (modes != 7 || arm_modes != 7 || va_default(VA_ARM, &p) != VA_OK || p.mode != 64) return 0;
-    for (uint16_t id = 3; id <= 8; ++id) {
+    for (uint16_t id = 3; id <= 4; ++id) {
         if (va_default(id, &p) != VA_UNSUPPORTED ||
             va_preset_at(id, 0, &name, &p) != VA_UNSUPPORTED ||
             va_option_at(id, 0, &name, &bit) != VA_UNSUPPORTED ||
@@ -283,7 +283,7 @@ static const char *parity_row(char *line) {
     }
     char *end;
     unsigned long target = strtoul(fields[0], &end, 10);
-    if (*end || (target != VA_X86 && target != VA_ARM && target != VA_CIL)) return "target";
+    if (*end || (target != VA_X86 && target != VA_ARM && target != VA_EVM && target != VA_LUA && target != VA_CPYTHON && target != VA_WASM && target != VA_CIL && target != VA_RISCV)) return "target";
     va_profile p;
     if (parity_profile((unsigned)target, fields[1], &p) != VA_OK) return "preset";
     uint8_t input[PARITY_LINE / 2], canonical[PARITY_LINE / 2];
@@ -342,12 +342,12 @@ static const char *parity_row(char *line) {
             if (rc != VA_PROFILE) return "inactive exact";
         } else if (rc != VA_OK || !parity_same_profile(&d->profile, &p) ||
                    d->bytes || d->len || !d->available ||
-                   d->origin.ip != ((target == VA_ARM || target == VA_CIL) ? PARITY_IP : 0) ||
+                   d->origin.ip != (target == VA_X86 ? 0 : PARITY_IP) ||
                    d->code != i->code || d->modifiers != i->modifiers || d->flow != i->flow ||
                    strcmp(d->mnemonic, i->mnemonic) || !parity_operands(d, fields[9]) ||
                    !parity_effects(&d->effects, fields[10]) ||
                    (!redundant_zero && !parity_buffer(&copy, 0, canonical, encoded))) return "detached exact";
-        if (!unavailable && (target == VA_ARM || target == VA_CIL) && !redundant_zero &&
+        if (!unavailable && target != VA_X86 && !redundant_zero &&
             (!parity_buffer(&copy, 1, (const uint8_t *)fields[11], strlen(fields[11])) ||
              !parity_tokens(&copy, fields[11]))) return "detached rendering";
     }
@@ -381,7 +381,8 @@ static int parity_feature(size_t column, uint64_t bit, const char *want) {
     static const query read_bit[] = {
         va_option_at, va_extension_at, va_extension_1_at, va_extension_2_at
     };
-    const enum va_target target = column < 4 ? VA_X86 : column < 8 ? VA_ARM : VA_CIL;
+    static const enum va_target targets[] = {VA_X86, VA_ARM, VA_CIL, VA_EVM, VA_LUA, VA_CPYTHON, VA_WASM, VA_RISCV};
+    const enum va_target target = targets[column / 4];
     const size_t word = column % 4;
     int assigned = strcmp(want, "-") != 0, found = 0;
     for (size_t n = 0;; ++n) {
@@ -426,19 +427,24 @@ static int parity_bits(const char *path) {
         if (++row == 1) {
             valid = !strcmp(line, "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,"
                                   "arm.options,arm.extensions,arm.extensions_1,arm.extensions_2,"
-                                  "cil.options,cil.extensions,cil.extensions_1,cil.extensions_2");
+                                  "cil.options,cil.extensions,cil.extensions_1,cil.extensions_2,"
+                                  "evm.options,evm.extensions,evm.extensions_1,evm.extensions_2,"
+                                  "lua.options,lua.extensions,lua.extensions_1,lua.extensions_2,"
+                                  "cpython.options,cpython.extensions,cpython.extensions_1,cpython.extensions_2,"
+                                  "wasm.options,wasm.extensions,wasm.extensions_1,wasm.extensions_2,"
+                                  "riscv.options,riscv.extensions,riscv.extensions_1,riscv.extensions_2");
             continue;
         }
         char *sep = strchr(line, ',');
         if (row > 65 || !sep) { valid = 0; break; }
         *sep = 0;
         valid = parity_number(line, row - 2);
-        while (valid && column < 12) {
+        while (valid && column < 32) {
             char *cell = sep + 1;
             sep = strchr(cell, ',');
             if (sep) *sep = 0;
             ++column;
-            valid = (column < 12) == (sep != NULL) &&
+            valid = (column < 32) == (sep != NULL) &&
                     parity_feature(column - 1, UINT64_C(1) << (row - 2), cell);
         }
     }
@@ -448,7 +454,7 @@ static int parity_bits(const char *path) {
         fprintf(stderr, "%s:%zu: feature identity mismatch at column %zu\n", path, row, column + 1);
         return 1;
     }
-    printf("Checked 768 profile bit positions\n");
+    printf("Checked 2048 profile bit positions\n");
     return 0;
 }
 

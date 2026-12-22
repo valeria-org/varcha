@@ -858,7 +858,7 @@ static int check_arm32_assembler() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==8 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+    static_assert(VA_ABI_VERSION==9 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
                   offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());
@@ -3122,6 +3122,70 @@ int main(int argc, char **argv) {
         if (a_arm.emit("movw",{r0,arm::immediate(0x1234)}) ||
             a_arm.emit("bx",{lr}) ||
             a_arm.assemble(0x1000,image) || image.output.size()!=8) return 635;
+    }
+    {
+        profile rp{}, ep{}, lp{}, cp{}, wp{};
+        if (named_profile(VA_RISCV, "rv64gc", rp) || named_profile(VA_EVM, "cancun", ep) ||
+            named_profile(VA_LUA, "lua54", lp) || named_profile(VA_CPYTHON, "cpython312", cp) ||
+            named_profile(VA_WASM, "core", wp)) return 700;
+        instruction p0, p1;
+        if (riscv::auipc_addi(rp, 0x1000, 10, 0x12345, p0, p1)) return 701;
+        std::string_view rn, cn;
+        if (riscv::reg_name(1, true, rn) || rn != "ra") return 702;
+        if (riscv::csr_name(0x300, cn) || cn != "mstatus") return 703;
+        bytes rvb{0x93, 0x00, 0x10, 0x00};
+        decoder rd(rp, rvb, 0x1000);
+        std::vector<riscv_inst> rrows;
+        if (rd.decode_riscv(rrows, 4) || rrows.size() != 1) return 704;
+        std::array<std::uint64_t, 4> bits{};
+        riscv_inst rr{};
+        va_riscv_fields rf{};
+        va_riscv_effect re{};
+        std::string text;
+        if (riscv::to_bits(rrows[0], bits) || riscv::from_bits(bits, rr) ||
+            riscv::fields(rrows[0], rf) || !rf.has_rd || riscv::inst_effects(rrows[0], re) ||
+            riscv::format(rrows[0], text) || text.empty()) return 705;
+        bytes evmb{0x60, 0x04, 0x56, 0x00, 0x5b, 0x00};
+        decoder ed(ep, evmb, 0);
+        std::vector<evm_inst> erows;
+        if (ed.decode_evm(erows, 8) || erows.size() != 5) return 706;
+        bytes jd;
+        std::vector<va_evm_static_jump> sj;
+        va_evm_stack_analysis esa{};
+        std::vector<va_evm_block_state> ebs;
+        if (evm::build_jumpdests(evmb, jd) || evm::validate_jumps(ep, evmb, sj) ||
+            evm::analyze_stack(ep, evmb, esa, ebs) || sj.size() != 1) return 707;
+        bytes eofb{0xef, 0x00, 0x01, 0x01, 0x00, 0x04, 0x02, 0x00, 0x01, 0x00, 0x01,
+                   0x04, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00};
+        evm::eof_parsed eof;
+        std::uint32_t ecode{};
+        std::size_t edet{};
+        if (evm::parse_eof(eofb, eof) || eof.codes.size() != 1 || evm::validate_eof(eofb, ecode, edet)) return 708;
+        bytes luab{0x00, 0x00, 0x00, 0x00};
+        decoder ld(lp, luab, 0);
+        std::vector<lua_inst> lrows;
+        if (ld.decode_lua(lrows, 2) || lrows.size() != 1) return 709;
+        if (lua::verify(luab, 0) == VA_OK || jit::verify(luab, 0) == VA_OK) return 710;
+        bytes pyb{0x97, 0x00, 0x79, 0x00};
+        decoder pd(cp, pyb, 0);
+        std::vector<cpython_inst> pyrows;
+        if (pd.decode_cpython(pyrows, 4) || pyrows.size() != 2) return 711;
+        va_python_code pc{};
+        pc.profile = cp;
+        pc.code = {pyb.data(), pyb.size()};
+        va_python_stack_summary pss{};
+        std::vector<va_python_stack_entry> pse;
+        if (cpython::analyze_stack(pc, 4, pss, pse) || pse.empty()) return 712;
+        va_python_pyc_info pinfo{};
+        if (cpython::pyc_header(pyb, pinfo) == VA_OK) return 713;
+        bytes wb{0x41, 0x2a, 0x0b};
+        decoder wd(wp, wb, 0);
+        std::vector<wasm_inst> wrows;
+        if (wd.decode_wasm(wrows, 4) || wrows.size() != 2) return 714;
+        std::array<operand, 5> wops{};
+        std::size_t woc{};
+        bytes wstore;
+        if (wasm::operands(wrows[0], wops, woc, wstore) || woc != 1) return 715;
     }
     std::cout << "Varcha C++17 passed\n";
 }

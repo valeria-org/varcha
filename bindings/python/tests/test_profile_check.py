@@ -7,7 +7,7 @@ from varcha import Decoder, Profile, Status, Target, VarchaError, presets, profi
 
 class ProfileCheck(unittest.TestCase):
     def test_validate_a_whole_preset(self):
-        for target in (Target.X86, Target.ARM, Target.CIL):
+        for target in Target:
             for profile in presets(target).values():
                 self.assertIsNone(profile.validate())
                 self.assertEqual(list(Decoder(profile, b"")), [])

@@ -2,7 +2,7 @@
 use super::*;
 use e::cpython::{self as cp, metadata as py};
 
-use super::vm::{Offset, Span, buffer, staged};
+use super::vm::{buffer, staged};
 
 #[repr(C)]
 pub struct CacheField {
@@ -357,8 +357,8 @@ pub unsafe extern "C" fn va_python_deoptimize(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_python_resolve_monitoring(
     profile: Profile,
-    snapshot: Span,
-    baseline: Span,
+    snapshot: vm::Span,
+    baseline: vm::Span,
     ip: u64,
     out: *mut u8,
     capacity: usize,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn va_python_resolve_monitoring(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_python_deoptimize_stream(
     profile: Profile,
-    stream: Span,
+    stream: vm::Span,
     ip: u64,
     out: *mut u8,
     capacity: usize,
@@ -403,9 +403,9 @@ pub unsafe extern "C" fn va_python_deoptimize_stream(
 #[repr(C)]
 pub struct PythonCode {
     profile: Profile,
-    code: Span,
-    exceptions: Span,
-    locations: Span,
+    code: vm::Span,
+    exceptions: vm::Span,
+    locations: vm::Span,
     first_line: u32,
 }
 
@@ -537,7 +537,7 @@ pub unsafe extern "C" fn va_python_read(
     })
 }
 
-fn check_map(map: &[Offset], old: u64, new: u64) -> e::Result<()> {
+fn check_map(map: &[vm::Offset], old: u64, new: u64) -> e::Result<()> {
     for entry in map {
         if (entry.old_offset | entry.new_offset) & 1 != 0 {
             return Err(e::Error::Alignment);
@@ -563,8 +563,8 @@ fn check_map(map: &[Offset], old: u64, new: u64) -> e::Result<()> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_python_remap(
     code: *const PythonCode,
-    replacement: Span,
-    map: *const Offset,
+    replacement: vm::Span,
+    map: *const vm::Offset,
     count: usize,
     exceptions: *mut u8,
     exception_capacity: usize,
@@ -638,7 +638,7 @@ pub unsafe extern "C" fn va_python_splice(
     source: *const PythonCode,
     start: usize,
     end: usize,
-    replacement: Span,
+    replacement: vm::Span,
     code: *mut u8,
     code_capacity: usize,
     exceptions: *mut u8,
@@ -692,6 +692,196 @@ pub unsafe extern "C" fn va_python_splice(
     })
 }
 
+#[repr(C)]
+pub struct PycHeader {
+    pyc_profile: Profile,
+    pyc_magic: [u8; 4],
+    pyc_flags: u32,
+    mtime: u32,
+    source_size: u32,
+    check_source: u8,
+    is_hash: u8,
+    hash_bytes: [u8; 8],
+}
+
+#[repr(C)]
+pub struct PycCodeObject {
+    co_profile: Profile,
+    co_argcount: u32,
+    co_posonlyargcount: u32,
+    co_kwonlyargcount: u32,
+    co_nlocals: u32,
+    co_stacksize: u32,
+    co_flags: u32,
+    co_firstlineno: u32,
+    co_code: vm::Span,
+    co_exceptions: vm::Span,
+    co_locations: vm::Span,
+    co_filename: vm::Span,
+    co_name: vm::Span,
+    co_qualname: vm::Span,
+}
+
+#[repr(C)]
+pub struct PythonStackEntry {
+    py_offset: u64,
+    py_height: u32,
+}
+
+#[repr(C)]
+pub struct PythonStackSummary {
+    py_max_stack: u32,
+    py_reachable: usize,
+    py_total: usize,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_python_pyc_header(source: vm::Span, out: *mut PycHeader) -> i32 {
+    if out.is_null() || (source.len != 0 && source.data.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let h = cp::pyc::parse_header(input(source.data, source.len)?)?;
+        let (mtime, source_size, check_source, is_hash, hash_bytes) = match h.validation {
+            cp::pyc::PycValidation::Timestamp { mtime, source_size } => {
+                (mtime, source_size, 0, 0, [0; 8])
+            }
+            cp::pyc::PycValidation::Hash {
+                check_source,
+                source_hash,
+            } => (0, 0, u8::from(check_source), 1, source_hash),
+        };
+        out.write(PycHeader {
+            pyc_profile: h.profile.into(),
+            pyc_magic: h.magic,
+            pyc_flags: h.flags,
+            mtime,
+            source_size,
+            check_source,
+            is_hash,
+            hash_bytes,
+        });
+        Ok(0)
+    })
+}
+
+fn span_of(bytes: &[u8]) -> vm::Span {
+    vm::Span {
+        data: if bytes.is_empty() {
+            ptr::null()
+        } else {
+            bytes.as_ptr()
+        },
+        len: bytes.len(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_python_pyc_codes(
+    source: vm::Span,
+    out: *mut PycCodeObject,
+    cap: usize,
+    count: *mut usize,
+) -> i32 {
+    if count.is_null() || (source.len != 0 && source.data.is_null()) || (cap != 0 && out.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        count.write(0);
+        let bytes = input(source.data, source.len)?;
+        let mut cap_refs = 64usize;
+        let mut refs = vec![cp::pyc::RefEntry::default(); cap_refs];
+        let mut items = Vec::new();
+        let n = loop {
+            let res = match cp::pyc::parse(bytes, &mut refs) {
+                Ok(pyc) => {
+                    break pyc.visit_codes(|co| {
+                        items.push(PycCodeObject {
+                            co_profile: co.profile.into(),
+                            co_argcount: co.argcount,
+                            co_posonlyargcount: co.posonlyargcount,
+                            co_kwonlyargcount: co.kwonlyargcount,
+                            co_nlocals: co.nlocals,
+                            co_stacksize: co.stacksize,
+                            co_flags: co.flags,
+                            co_firstlineno: co.firstlineno,
+                            co_code: span_of(co.code),
+                            co_exceptions: span_of(co.exceptiontable),
+                            co_locations: span_of(co.linetable),
+                            co_filename: span_of(co.filename.as_bytes()),
+                            co_name: span_of(co.name.as_bytes()),
+                            co_qualname: span_of(co.qualname.as_bytes()),
+                        });
+                        Ok(())
+                    })?;
+                }
+                Err(err) => err,
+            };
+            match res {
+                e::Error::Scratch(req) if req > cap_refs => {
+                    cap_refs = req.max(cap_refs.saturating_mul(2));
+                    refs.resize(cap_refs, cp::pyc::RefEntry::default());
+                }
+                err => return Err(err),
+            }
+        };
+        count.write(n);
+        if cap < n {
+            return Ok(8);
+        }
+        for (idx, item) in items.into_iter().enumerate() {
+            out.add(idx).write(item);
+        }
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_python_analyze_stack(
+    code: *const PythonCode,
+    stacksize: u32,
+    entries: *mut PythonStackEntry,
+    entry_cap: usize,
+    out: *mut PythonStackSummary,
+) -> i32 {
+    if code.is_null() || out.is_null() || (entry_cap != 0 && entries.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let v = (*code).view()?;
+        let mut scratch = buffer(py::stack_scratch(v.code.len())?)?;
+        let map = py::analyze_stack(
+            v.profile,
+            v.code,
+            Some(v.exceptions),
+            stacksize,
+            &mut scratch,
+        )?;
+        out.write(PythonStackSummary {
+            py_max_stack: map.max_stack,
+            py_reachable: map.reachable,
+            py_total: map.total,
+        });
+        if entry_cap < map.reachable {
+            return Ok(8);
+        }
+        let mut idx = 0usize;
+        let mut off = 0u64;
+        while (off as usize) < v.code.len() {
+            if let Some(h) = map.height(off) {
+                entries.add(idx).write(PythonStackEntry {
+                    py_offset: off,
+                    py_height: h,
+                });
+                idx += 1;
+            }
+            off += 2;
+        }
+        Ok(0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -732,7 +922,7 @@ mod tests {
     #[test]
     fn invalid_tail_precedes_capacity_and_preserves_output() {
         let data = [62u8, 1, 254, 0, 9, 0, 254, 0];
-        let stream = Span {
+        let stream = vm::Span {
             data: data.as_ptr(),
             len: data.len(),
         };

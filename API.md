@@ -7,7 +7,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 | Layer | Crate | Contents |
 |---|---|---|
 | Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, the generic `Instruction` and the printing contract |
-| Backends | `varcha-x86`, `varcha-arm`, `varcha-cil` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
+| Backends | `varcha-x86`, `varcha-arm`, `varcha-evm`, `varcha-lua`, `varcha-cpython`, `varcha-wasm`, `varcha-cil`, `varcha-riscv` | Decoders, packed records and compact views, formatters, encoders, effects and target queries |
 | Layout | `varcha-layout` | Statements, labels, mappings and block layout shared by both families |
 | Facade | `varcha` | Feature selection, runtime dispatch, streams, cursors, snapshots, layout and relocation |
 | C ABI | `varcha-c` | The only crate allowed to use `unsafe` |
@@ -20,6 +20,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 | `x86::CompactInstruction` | 48 bytes | Borrows input and decoder | Re-derived from the bytes | Through `expand` | Scanning and field offsets |
 | `arm::Inst` | 32 bytes | Yes | Re-derived from the stored word/halfword and tag | Included in `to_instruction` | Default Arm record (A64, A32, T32, Thumb-16). Store, edit and stream it. |
 | `arm::CompactInstruction` | 40 bytes | Borrows input and decoder | Re-derived from the word/halfword | Through `expand` | Scanning |
+| `evm::Inst`, `lua::Inst`, `cpython::Inst`, `wasm::Inst`, `cil::Inst`, `riscv::Inst` | 32 bytes | Yes | Re-derived from packed words | On request via `effects_inst` / `va_*_inst_effects` | Default owned records for EVM, Lua/LuaJIT, CPython, Wasm, CIL, and RISC-V under ABI 9 |
 | `Instruction` | 304 bytes | Borrows its source bytes | Expanded | Stored in the record | Interchange for encoding, formatting and layout |
 
 The packed record has no profile and no source bytes. Its mode is stored in two bits and its mnemonic is rebuilt from the form ID on request. Converting to `Instruction` and back is lossless, which the equality check verifies over 24.6 million decodes.

@@ -349,7 +349,7 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(updated.fixups[0].target, 0x3000)
 
     def test_abi(self):
-        self.assertEqual(abi_version(), 8)
+        self.assertEqual(abi_version(), 9)
         self.assertGreater(instruction_size(), 0)
         for t in Target:
             self.assertEqual(Profile.default(t).target, t)

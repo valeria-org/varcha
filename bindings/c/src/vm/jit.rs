@@ -1,6 +1,26 @@
 use super::*;
+use crate::vm;
 use e::lua::chunk::Constant;
-use e::lua::jit::{Chunk, DebugPolicy, ForKind, GcConstant, Number, Table, TraceStart};
+use e::lua::jit::{Chunk, DebugPolicy, ForKind, GcConstant, Number, Table};
+
+#[repr(C)]
+pub struct TraceStart {
+    pc: usize,
+    trace: u32,
+    word: u32,
+}
+
+fn trace_starts(raw: &[TraceStart]) -> e::Result<Vec<e::lua::jit::TraceStart>> {
+    let mut out = slots(raw.len())?;
+    for t in raw {
+        out.push(e::lua::jit::TraceStart {
+            pc: t.pc,
+            trace: t.trace,
+            word: t.word,
+        });
+    }
+    Ok(out)
+}
 
 #[repr(C)]
 pub struct PatchInfo {
@@ -52,9 +72,9 @@ pub unsafe extern "C" fn va_jit_recover_snapshot(
         needed.write(0);
         let profile = runtime.try_into()?;
         let data = snapshot.read()?;
-        let starts = input(starts, count)?;
+        let starts = trace_starts(input(starts, count)?)?;
         publish(out, cap, needed, |dest| {
-            e::lua::jit::recover_snapshot(profile, fr2 != 0, data, starts, dest)
+            e::lua::jit::recover_snapshot(profile, fr2 != 0, data, &starts, dest)
         })
     })
 }
@@ -83,17 +103,17 @@ pub unsafe extern "C" fn va_jit_snapshot_for(
         needed.write(0);
         let profile = runtime.try_into()?;
         let data = snapshot.read()?;
-        let starts = input(starts, count)?;
+        let starts = trace_starts(input(starts, count)?)?;
         let chunk = Chunk::parse(dump.read()?)?;
         let p = prototype(&chunk, index)?;
         publish(out, cap, needed, |dest| {
-            p.recover_snapshot(profile, data, starts, dest)
+            p.recover_snapshot(profile, data, &starts, dest)
         })
     })
 }
 
 #[repr(C)]
-struct Value {
+pub struct Value {
     integer: i64,
     uinteger: u64,
     number: f64,
@@ -107,18 +127,11 @@ struct Value {
 }
 
 #[repr(C)]
-struct Upvalue {
+pub struct Upvalue {
     name: Span,
     in_stack: u8,
     immutable: u8,
     index: u8,
-}
-
-#[repr(C)]
-struct Local {
-    name: Span,
-    start: usize,
-    end: usize,
 }
 
 #[repr(C)]
@@ -152,13 +165,6 @@ pub struct ForLoopInfo {
     results: u8,
     specialized: u8,
     fr2: u8,
-}
-
-#[repr(C)]
-struct Row {
-    instruction: Instruction,
-    line: usize,
-    has_line: u8,
 }
 
 #[repr(C)]
@@ -199,9 +205,9 @@ pub struct Tables {
     child_capacity: usize,
     upvalues: *mut Upvalue,
     upvalue_capacity: usize,
-    locals: *mut Local,
+    locals: *mut vm::lua::Local,
     local_capacity: usize,
-    rows: *mut Row,
+    rows: *mut vm::lua::Row,
     row_capacity: usize,
 }
 
@@ -428,7 +434,7 @@ pub unsafe extern "C" fn va_jit_read(
         }
         for (i, local) in p.locals().enumerate() {
             let local = local?;
-            t.locals.add(i).write(Local {
+            t.locals.add(i).write(vm::lua::Local {
                 name: span(local.name),
                 start: local.start,
                 end: local.end,
@@ -442,7 +448,7 @@ pub unsafe extern "C" fn va_jit_read(
                 position: ins.ip as usize,
                 ..Cursor::default()
             };
-            t.rows.add(i).write(Row {
+            t.rows.add(i).write(vm::lua::Row {
                 instruction: Instruction::export(ins, origin)?,
                 line: line.unwrap_or(0),
                 has_line: line.is_some().into(),
@@ -656,5 +662,17 @@ pub unsafe extern "C" fn va_jit_rewrite_with_debug(
         publish(out, cap, needed, |bytes| {
             chunk.rewrite_with_debug(p.index, code, records, bytes)
         })
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_jit_verify(source: Span, index: usize) -> i32 {
+    if source.invalid() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let chunk = Chunk::parse(source.read()?)?;
+        let p = prototype(&chunk, index)?;
+        p.verify()?;
+        Ok(0)
     })
 }

@@ -1,6 +1,7 @@
 //! Typed details stay in the target backends. Only stable integer fields and
 //! static byte strings cross the language boundary.
 use super::*;
+use e::wasm::simd::{self, Shape, Value};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_x86_conditional_move(
     view: *const Instruction,
@@ -636,6 +637,103 @@ pub unsafe extern "C" fn va_arm_table_target(
     guard(|| unsafe {
         let i = (*view).original()?;
         out.write(e::arm::transfer::table_target(&i, entry)?);
+        Ok(0)
+    })
+}
+
+#[repr(C)]
+pub struct SimdOperator {
+    name: Name,
+    code: u32,
+    inputs: [u8; 3],
+    result: u8,
+    shape: u8,
+    lanes: u8,
+    max_align: u8,
+}
+
+#[repr(C)]
+pub struct AtomicOperator {
+    name: Name,
+    code: u32,
+    inputs: [u8; 3],
+    result: u8,
+    kind: u8,
+    align: u8,
+}
+
+fn value(v: Value) -> u8 {
+    match v {
+        Value::Address => 1,
+        Value::I32 => 2,
+        Value::I64 => 3,
+        Value::F32 => 4,
+        Value::F64 => 5,
+        Value::V128 => 6,
+    }
+}
+
+fn stack_inputs(values: &[Value]) -> e::Result<[u8; 3]> {
+    let mut inputs = [0; 3];
+    if values.len() > inputs.len() {
+        return Err(e::Error::Overflow);
+    }
+    for (slot, &input) in inputs.iter_mut().zip(values) {
+        *slot = value(input);
+    }
+    Ok(inputs)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_wasm_atomic(subopcode: u32, out: *mut AtomicOperator) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let op = e::wasm::atomic::operator(subopcode).ok_or(e::Error::Unsupported)?;
+        let code = e::wasm::atomic::code(subopcode).ok_or(e::Error::Unsupported)?;
+        let inputs = stack_inputs(op.inputs)?;
+        unsafe {
+            out.write(AtomicOperator {
+                name: op.name.into(),
+                code,
+                inputs,
+                result: op.result.map_or(0, value),
+                kind: op.kind as u8,
+                align: op.align.unwrap_or(u8::MAX),
+            })
+        };
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_wasm_simd(subopcode: u32, out: *mut SimdOperator) -> i32 {
+    if out.is_null() {
+        return 15;
+    }
+    guard(|| {
+        let op = simd::operator(subopcode).ok_or(e::Error::Unsupported)?;
+        let code = simd::code(subopcode).ok_or(e::Error::Unsupported)?;
+        let inputs = stack_inputs(op.inputs)?;
+        let (shape, lanes, max_align) = match op.shape {
+            Shape::None => (0, 0, 0),
+            Shape::Vector => (1, 0, 0),
+            Shape::Shuffle => (2, 0, 0),
+            Shape::Lane(n) => (3, n, 0),
+            Shape::Memory { max_align, lanes } => (4, lanes.unwrap_or(0), max_align),
+        };
+        unsafe {
+            out.write(SimdOperator {
+                name: op.name.into(),
+                code,
+                inputs,
+                result: op.result.map_or(0, value),
+                shape,
+                lanes,
+                max_align,
+            })
+        };
         Ok(0)
     })
 }

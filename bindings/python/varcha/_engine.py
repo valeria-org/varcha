@@ -14,6 +14,11 @@ if TYPE_CHECKING:
     from ._x86_info import X86OpInfo
     from ._arm_mops import ArmMopsInfo
     from ._cil import CilPrefix, CilSignature, CilToken, CilTokenSite
+    from ._evm import EvmInst
+    from ._lua import LuaInst
+    from ._cpython import CpythonInst
+    from ._wasm import WasmInst
+    from ._riscv import RiscvInst
 
 Buffer = bytes | bytearray | memoryview
 
@@ -41,7 +46,12 @@ class Status(IntEnum):
 class Target(IntEnum):
     X86 = 1
     ARM = 2
+    EVM = 5
+    LUA = 6
+    CPYTHON = 7
+    WASM = 8
     CIL = 9
+    RISCV = 10
 
 
 class X87C1Source(IntEnum):
@@ -6732,6 +6742,26 @@ class Decoder(Iterator[Instruction]):
         """Advance as in scan(), returning owned 32-byte CIL records. Requires CIL."""
         return self._batch(limit, "cil")
 
+    def decode_evm(self, limit: int = 256) -> tuple[EvmInst, ...]:
+        """Advance as in scan(), returning owned 32-byte EVM records. Requires EVM."""
+        return self._batch(limit, "evm")
+
+    def decode_lua(self, limit: int = 256) -> tuple[LuaInst, ...]:
+        """Advance as in scan(), returning owned 32-byte Lua/LuaJIT records. Requires Lua."""
+        return self._batch(limit, "lua")
+
+    def decode_cpython(self, limit: int = 256) -> tuple[CpythonInst, ...]:
+        """Advance as in scan(), returning owned 32-byte CPython records. Requires CPython."""
+        return self._batch(limit, "cpython")
+
+    def decode_wasm(self, limit: int = 256) -> tuple[WasmInst, ...]:
+        """Advance as in scan(), returning owned 32-byte Wasm records. Requires Wasm."""
+        return self._batch(limit, "wasm")
+
+    def decode_riscv(self, limit: int = 256) -> tuple[RiscvInst, ...]:
+        """Advance as in scan(), returning owned 32-byte RISC-V records. Requires RISC-V."""
+        return self._batch(limit, "riscv")
+
     @overload
     def _batch(self, limit: int, projection: Literal["batch"]) -> tuple[Instruction, ...]: ...
 
@@ -6753,13 +6783,33 @@ class Decoder(Iterator[Instruction]):
     def _batch(self, limit: int, projection: str) -> tuple[Instruction | Summary, ...]:
         remaining = len(self._data) - self.position
         capacity = min(_uint(limit, C.sizeof(abi.Size) * 8), max(1, remaining))
-        if not capacity and projection not in ("fields", "x86", "arm", "cil"):
+        if not capacity and projection not in ("fields", "x86", "arm", "cil", "evm", "lua", "cpython", "wasm", "riscv"):
             return ()
         dll = abi.lib()
         if projection == "cil":
             if self.profile.target != Target.CIL:
                 capacity = 0
             fn, slot = dll.va_cil_decode, abi.CilInst
+        elif projection == "evm":
+            if self.profile.target != Target.EVM:
+                capacity = 0
+            fn, slot = dll.va_evm_decode, abi.EvmInst
+        elif projection == "lua":
+            if self.profile.target != Target.LUA:
+                capacity = 0
+            fn, slot = dll.va_lua_decode, abi.LuaInst
+        elif projection == "cpython":
+            if self.profile.target != Target.CPYTHON:
+                capacity = 0
+            fn, slot = dll.va_cpython_decode, abi.CpythonInst
+        elif projection == "wasm":
+            if self.profile.target != Target.WASM:
+                capacity = 0
+            fn, slot = dll.va_wasm_decode, abi.WasmInst
+        elif projection == "riscv":
+            if self.profile.target != Target.RISCV:
+                capacity = 0
+            fn, slot = dll.va_riscv_decode, abi.RiscvInst
         elif projection == "arm":
             if self.profile.target != Target.ARM:
                 capacity = 0
@@ -6793,6 +6843,21 @@ class Decoder(Iterator[Instruction]):
             complete = tuple(ArmInst._copy(views[k]) for k in range(count.value))
         elif projection == "cil":
             complete = tuple(CilInst._copy(views[k]) for k in range(count.value))
+        elif projection == "evm":
+            from ._evm import EvmInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "lua":
+            from ._lua import LuaInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "cpython":
+            from ._cpython import CpythonInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "wasm":
+            from ._wasm import WasmInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "riscv":
+            from ._riscv import RiscvInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
         elif projection == "scan":
             complete = tuple(Summary._copy(views[k]) for k in range(count.value))
         else:

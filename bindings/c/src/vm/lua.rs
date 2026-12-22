@@ -11,15 +11,15 @@ pub struct Value {
 }
 #[repr(C)]
 pub struct Local {
-    name: Span,
-    start: usize,
-    end: usize,
+    pub(super) name: Span,
+    pub(super) start: usize,
+    pub(super) end: usize,
 }
 #[repr(C)]
 pub struct Row {
-    instruction: Instruction,
-    line: usize,
-    has_line: u8,
+    pub(super) instruction: Instruction,
+    pub(super) line: usize,
+    pub(super) has_line: u8,
 }
 #[repr(C)]
 pub struct Capture {
@@ -462,5 +462,49 @@ pub unsafe extern "C" fn va_lua_rewrite_with_debug(
         publish(out, cap, needed, |bytes| {
             chunk.rewrite_with_debug(index, code, lines, &records, bytes)
         })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_lua_select(
+    profile: Profile,
+    mnemonic: Name,
+    operands: *const Operand,
+    count: usize,
+    out: *mut Instruction,
+) -> i32 {
+    if out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (mnemonic.len != 0 && mnemonic.data.is_null())
+        || (count != 0 && operands.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        if count > 5 {
+            return Err(e::Error::Operand);
+        }
+        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
+            .map_err(|_| e::Error::Operand)?;
+        let mut args = [e::Operand::None; 5];
+        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
+            *slot = op.import()?;
+        }
+        let i = e::lua::select(profile.try_into()?, name, &args[..count])?;
+        out.write(Instruction::export(i, Cursor::default())?);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_lua_verify(source: Span, index: usize) -> i32 {
+    if source.invalid() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let chunk = Chunk::parse(source.read()?)?;
+        let p = chunk.prototype(index)?;
+        p.verify()?;
+        Ok(0)
     })
 }
