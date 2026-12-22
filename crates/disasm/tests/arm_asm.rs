@@ -456,15 +456,29 @@ fn thumb_and_m_profile_relaxation() {
 
 #[test]
 fn arm32_and_thumb_select_emit_and_literal() {
-    for profile in [arm::A32, arm::THUMB, arm::THUMB.with_options(arm::M_PROFILE)] {
+    for profile in [
+        arm::A32,
+        arm::THUMB,
+        arm::THUMB.with_options(arm::M_PROFILE),
+    ] {
         let mut slots = [Statement::Data(&[]); 9];
         let mut a = Assembler::with_storage(profile, &mut slots).unwrap();
         let lit = a.label().unwrap();
         let done = a.label().unwrap();
-        a.emit("add", 0, &[Operand::Reg(0), Operand::Reg(1), Operand::Imm(3)], None)
-            .unwrap();
-        a.emit("adds", 0, &[Operand::Reg(2), Operand::Reg(3), Operand::Imm(3)], None)
-            .unwrap();
+        a.emit(
+            "add",
+            0,
+            &[Operand::Reg(0), Operand::Reg(1), Operand::Imm(3)],
+            None,
+        )
+        .unwrap();
+        a.emit(
+            "adds",
+            0,
+            &[Operand::Reg(2), Operand::Reg(3), Operand::Imm(3)],
+            None,
+        )
+        .unwrap();
         a.literal("ldr", Operand::Reg(4), lit).unwrap();
         a.b_cond(Condition::Ne, done).unwrap();
         a.bind(done).unwrap();
@@ -480,26 +494,46 @@ fn arm32_and_thumb_select_emit_and_literal() {
             .unwrap();
         let lit_ip = map[8].ip;
         let done_ip = map[4].ip;
-        let (add, _) =
-            arm::decode(profile, &out[map[0].offset..len], map[0].ip, State::default(), true)
-                .unwrap();
+        let (add, _) = arm::decode(
+            profile,
+            &out[map[0].offset..len],
+            map[0].ip,
+            State::default(),
+            true,
+        )
+        .unwrap();
         assert_eq!(add.effects.written, 0);
         assert_eq!(map[0].len, 4);
-        let (adds, _) =
-            arm::decode(profile, &out[map[1].offset..len], map[1].ip, State::default(), true)
-                .unwrap();
+        let (adds, _) = arm::decode(
+            profile,
+            &out[map[1].offset..len],
+            map[1].ip,
+            State::default(),
+            true,
+        )
+        .unwrap();
         assert_ne!(adds.effects.written, 0);
         assert_eq!(map[1].len, if profile.mode == 16 { 2 } else { 4 });
-        let (ldr, _) =
-            arm::decode(profile, &out[map[2].offset..len], map[2].ip, State::default(), true)
-                .unwrap();
+        let (ldr, _) = arm::decode(
+            profile,
+            &out[map[2].offset..len],
+            map[2].ip,
+            State::default(),
+            true,
+        )
+        .unwrap();
         match ldr.operands()[1] {
             Operand::Mem(m) => assert_eq!(m.target, Some(lit_ip)),
             other => panic!("expected literal memory operand, got {other:?}"),
         }
-        let (bne, _) =
-            arm::decode(profile, &out[map[3].offset..len], map[3].ip, State::default(), true)
-                .unwrap();
+        let (bne, _) = arm::decode(
+            profile,
+            &out[map[3].offset..len],
+            map[3].ip,
+            State::default(),
+            true,
+        )
+        .unwrap();
         assert_eq!(bne.operands()[0], Operand::Target(done_ip));
     }
 }
