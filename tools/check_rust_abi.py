@@ -17,7 +17,7 @@ NATIVE = {
 }
 C_RECORD = re.compile(r"typedef\s+struct\s*(?:\w+\s*)?\{([^}]+)\}\s*(va_\w+)\s*;")
 C_FUNCTION = re.compile(r"(\w+)\s+(va_\w+)\s*\(([^;]*)\);")
-MODULE = re.compile(r"^mod (\w+);", re.M)
+MODULE = re.compile(r"^(?:pub(?:\([^)]+\))?\s+)?mod (\w+);", re.M)
 RECORD = re.compile(r"#\[repr\(C\)\]\s*(?:#\[derive\([^)]+\)\]\s*)?pub struct (\w+)\s*\{([^}]+)\}")
 FUNCTION = re.compile(r'#\[unsafe\(no_mangle\)\]\s*pub (?:unsafe )?extern "C" fn (va_\w+)'
                       r'\s*\(([^)]*)\)\s*->\s*(\w+)\s*\{')

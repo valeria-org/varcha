@@ -1310,7 +1310,7 @@ static int check_detached(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(VA_ABI_VERSION==9 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
+    CHECK(VA_ABI_VERSION==10 && va_version()==VA_ABI_VERSION && va_instruction_size()==sizeof(va_instruction));
     CHECK(sizeof(va_profile)==40 && offsetof(va_profile,reserved)==2 &&
           offsetof(va_profile,mode)==4 && offsetof(va_profile,options)==8 &&
           offsetof(va_profile,extensions)==16 && offsetof(va_profile,extensions_1)==24 &&
@@ -1384,7 +1384,7 @@ int main(int argc, char **argv) {
         CHECK(va_check_profile(trial)==VA_PROFILE);
         trial.mode=16;
         CHECK(va_check_profile(trial)==VA_OK);
-        trial.target=3;
+        trial.target=11;
         CHECK(va_check_profile(trial)==VA_UNSUPPORTED);
     }
     {
@@ -4904,6 +4904,440 @@ int main(int argc, char **argv) {
         va_simd_operator sop = {0};
         CHECK(!va_wasm_atomic(0x00, &aop) && aop.name.len > 0);
         CHECK(!va_wasm_simd(0x00, &sop) && sop.name.len > 0);
+    }
+    {
+        va_profile p = {0};
+        va_cursor c = {0};
+        va_instruction i = {0};
+        i.size = sizeof(i);
+        uint8_t out[256] = {0};
+        size_t n = 0;
+        va_power_vector vector = {0};
+        uint8_t addv[] = {16, 34, 24, 0};
+        va_name entry = {0};
+        CHECK(va_preset_at(VA_POWER, 2, &entry, &p) == VA_OK);
+        va_cursor vector_cursor = {0};
+        CHECK(va_step(p, addv, 4, 1, &vector_cursor, &i, &n) == VA_OK);
+        CHECK(va_power_vector_effects(&i, &vector) == VA_OK && vector.vsr_written == (UINT64_C(1) << 33));
+        const uint8_t indexed[] = {0x7c, 0x64, 0x28, 0x2e};
+        va_power_integer integer = {0};
+        va_cursor at = {0};
+        CHECK(va_default(VA_POWER, &p) == VA_OK);
+        CHECK(va_step(p, indexed, sizeof(indexed), 1, &at, &i, &n) == VA_OK);
+        CHECK(va_power_integer_effects(&i, &integer) == VA_OK &&
+              integer.gpr_read == 48 && integer.gpr_written == 8 && !integer.gpr_undefined);
+        (void)c;
+    va_mips_fp fp_masks;
+    va_mips_register mreg;
+    va_cursor fp_cursor={0};
+    uint8_t add_d[]={0xc4,0x54,0x30,0x11};
+    uint16_t fpr_id=0;
+    CHECK(parity_profile(VA_MIPS,"micromips32",&p)==VA_OK);
+    CHECK(va_mips_fpr(p,2,64,&fpr_id)==VA_OK);
+    CHECK(va_mips_fp_register(fpr_id,&mreg)==VA_OK && mreg.kind==VA_MIPS_PAIR && mreg.index==2);
+    CHECK(va_step(p,add_d,4,1,&fp_cursor,&i,&n)==VA_OK);
+    CHECK(va_mips_fp_effects(&i,&fp_masks)==VA_OK && fp_masks.fpr_read==240 && fp_masks.fpr_written==12);
+    {
+        va_mips_fcsr fields={0};
+        CHECK(va_mips_fcsr_effects(&i,&fields)==VA_OK && fields.rounding==VA_MIPS_ROUND_CURRENT);
+        CHECK(fields.written==VA_MIPS_FCSR_CAUSE && (fields.read & VA_MIPS_FCSR_RM)==3);
+        CHECK(fields.exceptions==(VA_MIPS_INEXACT|VA_MIPS_UNDERFLOW|VA_MIPS_OVERFLOW|VA_MIPS_INVALID));
+        CHECK(fields.conditional==(uint32_t)fields.exceptions<<2);
+        CHECK(va_mips_fcsr_effects(&i,NULL)==VA_ARGUMENT);
+    }
+    {
+        uint8_t index=0;
+        uint16_t bank=0,id=0;
+        va_instruction material={0},reconstructed={0};
+        material.size=reconstructed.size=sizeof(material);
+        CHECK(parity_profile(VA_MIPS,"mips64r6",&p)==VA_OK);
+        CHECK(va_mips_bank_id(VA_MIPS_CP2_CONDITION,7,&id)==VA_OK);
+        CHECK(va_mips_bank_register(id,&bank,&index)==VA_OK && bank==VA_MIPS_CP2_CONDITION && index==7);
+        CHECK(va_mips_bank_id(bank,8,&id)==VA_OPERAND);
+        CHECK(va_mips_pc_relative(p,0x1004,VA_MIPS_LDPC,7,0xf88,&material)==VA_OK);
+        CHECK(va_mips_standard_make(p,0x1004,material.code,material.operands,2,&reconstructed)==VA_OK);
+        CHECK(va_encode(&reconstructed,0x1004,out,sizeof(out),&n)==VA_OK &&
+              n==4 && !memcmp(out,"\xf1\xff\xfb\xec",4));
+        CHECK(va_mips_standard_make(p,0x1004,material.code,material.operands,5,&reconstructed)==VA_OPERAND);
+        CHECK(reconstructed.code==VA_MIPS_LDPC);
+        va_mips_standard_access scalar={0};
+        CHECK(va_mips_standard_effects(&reconstructed,&scalar)==VA_OK);
+        CHECK(!scalar.gpr_read && scalar.gpr_written==128 && scalar.count==1 &&
+              scalar.element_bits==64 && scalar.memory_read && !scalar.memory_written);
+        CHECK(va_mips_micro_effects(&reconstructed,&scalar)==VA_UNSUPPORTED);
+        va_mips_micro_access micro={0};
+        CHECK(parity_profile(VA_MIPS,"micromips64r6",&p)==VA_OK);
+        p.options|=VA_MIPS_TLBINV|VA_MIPS_XPA|VA_MIPS_COP2;
+        CHECK(va_mips_micro_multiple(p,0,UINT32_C(0x20005000),UINT32_C(0x80030000),
+                                     6,-12,&material)==VA_OK);
+        CHECK(va_mips_micro_make(p,0,material.code,material.operands,2,&reconstructed)==VA_OK);
+        CHECK(reconstructed.profile.options==p.options && va_mips_micro_effects(&reconstructed,&micro)==VA_OK);
+        CHECK(micro.register_mask==UINT32_C(0x80030000) && micro.gpr_written==micro.register_mask &&
+              micro.gpr_read==64 && micro.count==3 && micro.memory_bits==96 && micro.element_bits==32 &&
+              micro.memory_read && !micro.memory_written && !micro.unpredictable);
+        CHECK(va_encode(&reconstructed,0,out,sizeof(out),&n)==VA_OK &&
+              n==4 && !memcmp(out,"\x46\x22\xf4\x5f",4));
+        CHECK(va_mips_micro_multiple(p,0,material.code,UINT32_C(0x80030000),16,0,&reconstructed)==VA_OPERAND);
+        CHECK(reconstructed.code==material.code);
+        CHECK(va_mips_pc_relative(p,0x1006,VA_MIPS_LDPC,7,0x1008,&material)==VA_OK &&
+              va_encode(&material,0x1006,out,sizeof(out),&n)==VA_OK &&
+              n==4 && !memcmp(out,"\xf8\x78\x01\x00",4));
+        CHECK(parity_profile(VA_MIPS,"mips32r5-ufr",&p)==VA_OK);
+        p.options|=VA_MIPS_LLB|VA_MIPS_COP2;
+        CHECK(va_mips_standard_make(p,0,UINT32_C(0x42000058),NULL,0,&material)==VA_OK);
+        CHECK(material.profile.options==p.options && material.available==1);
+        CHECK(va_encode(&material,0,out,sizeof(out),&n)==VA_OK &&
+              n==4 && !memcmp(out,"\x58\0\0\x42",4));
+    }
+    {
+        va_mips16_form_info form;
+        size_t forms=0,extended=0;
+        while (va_mips16_form_at(forms,&form)==VA_OK) {
+            CHECK(form.name.len && (form.size==2 || form.size==4));
+            if (form.extended_code) {
+                CHECK(form.extended_code==(form.code|VA_MIPS16_EXTEND));
+                ++extended;
+            }
+            ++forms;
+        }
+        CHECK(forms==66 && extended==31 && va_mips16_form_at(forms,&form)==VA_END);
+        CHECK(parity_profile(VA_MIPS,"mips16",&p)==VA_OK);
+        va_instruction made={0},head={0},slot={0};
+        made.size=head.size=slot.size=sizeof(made);
+        va_mips16_access access;
+        va_mips16_frame frame={0x30,UINT32_C(0xc0ff00c0),128,0};
+        CHECK(va_mips16_stack(p,0,frame,0,1,&made)==VA_OK && !made.len && !made.bytes);
+        CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x1a\xf7\xf0\x64",4));
+        CHECK(va_mips16_effects(&made,&access)==VA_OK && access.has_frame && access.frame.bytes==128 &&
+              access.transfer_count==14 && access.stack_adjustment==-128 && access.memory_written==56 &&
+              access.transfers[13].reg==6 && access.transfers[13].offset==-48);
+        frame.reserved=1;
+        CHECK(va_mips16_stack(p,0,frame,0,1,&made)==VA_OPERAND && made.code==(VA_MIPS16_SAVE|VA_MIPS16_EXTEND));
+        va_operand operands[2]={{0}};
+        operands[0].kind=VA_REG; operands[0].value=2;
+        operands[1].kind=VA_IMM; operands[1].value=0x1234;
+        CHECK(va_mips16_make(p,0,VA_MIPS16_LI|VA_MIPS16_EXTEND,operands,2,&made)==VA_OK);
+        CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x22\xf2\x14\x6a",4));
+        CHECK(va_mips16_branch(p,0,0,VA_MIPS16_ZERO,2,0,&made)==VA_OK && made.code==VA_MIPS16_BEQZ);
+        CHECK(va_mips16_branch(p,0,0,VA_MIPS16_ALWAYS,2,0,&made)==VA_OPERAND);
+        CHECK(va_mips16_register_jump(p,0,31,0,1,&made)==VA_OK && made.flow==VA_RETURN);
+        CHECK(va_mips16_jump(p,0x1000,0x2000,0,&made)==VA_OK);
+        operands[1].kind=VA_TARGET; operands[1].value=0x1008;
+        CHECK(va_mips16_with_slot(&made,VA_MIPS16_ADDIU_PC,operands,2,&head,&slot)==VA_OK);
+        CHECK(!head.len && !slot.len && slot.origin.ip==0x1004 && head.advance==4 && slot.advance==2);
+        CHECK(va_mips16_effects(&head,&access)==VA_OK && access.has_link && access.link==0x1007);
+        CHECK(va_mips16_effects(&slot,&access)==VA_OK && access.has_slot_origin && access.slot_origin==0x1000);
+        CHECK(va_format(&slot,VA_DEFAULT,out,sizeof(out),&n)==VA_OK && n==21 && !memcmp(out,"addiu $2, $pc, 0x1008",21));
+        va_item pair[2]={{0}};
+        pair[0].instruction=&head; pair[1].instruction=&slot;
+        va_block group={0x1004,pair,2};
+        va_mapping mapping[2];
+        va_result result={0};
+        CHECK(va_layout(&group,1,mapping,2,out,sizeof(out),&result)==VA_OK && result.size==6 &&
+              !memcmp(out,"\x00\x18\x00\x08\x01\x0a",6) && mapping[0].group_len==2 && !mapping[1].source_len);
+        CHECK(va_mips16_with_slot(&made,VA_MIPS16_JR_RA,NULL,0,&head,&head)==VA_ARGUMENT);
+        CHECK(va_mips16_with_slot(&made,VA_MIPS16_ADDIU_PC|VA_MIPS16_EXTEND,operands,2,&head,&slot)==VA_CONTEXT);
+        slot.origin.b++;
+        CHECK(va_mips16_effects(&slot,&access)==VA_CONTEXT && access.slot_origin==0x1000);
+    }
+    {
+        va_profile mt;
+        va_mips16e2_form_info form;
+        va_mips16e2_detail detail;
+        va_mips16_access access;
+        va_instruction made={0},fresh={0};
+        size_t forms=0,optional=0;
+        made.size=fresh.size=sizeof(made);
+        CHECK(parity_profile(VA_MIPS,"mips16e2",&p)==VA_OK);
+        CHECK(parity_profile(VA_MIPS,"mips16e2-mt",&mt)==VA_OK);
+        while (va_mips16e2_form_at(forms,&form)==VA_OK) {
+            size_t count=0;
+            va_profile active=form.requires_mt ? mt : p;
+            CHECK(va_mips16e2_example(active,2,form.code,&made)==VA_OK &&
+                  made.advance==4 && !made.len && !made.bytes && form.name.len);
+            while (count<5 && made.operands[count].kind) ++count;
+            CHECK(va_mips16_make(active,2,form.code,made.operands,count,&fresh)==VA_OK);
+            CHECK(va_mips16_effects(&fresh,&access)==VA_OK && va_mips16e2_effects(&fresh,&detail)==VA_OK);
+            CHECK(va_encode(&fresh,2,out,sizeof(out),&n)==VA_OK && n==4);
+            CHECK(out[0]==(uint8_t)(form.code>>16) && out[1]==(uint8_t)(form.code>>24) &&
+                  out[2]==(uint8_t)form.code && out[3]==(uint8_t)(form.code>>8));
+            if (form.requires_mt) {
+                CHECK(va_mips16e2_example(p,2,form.code,&made)==VA_UNSUPPORTED);
+                ++optional;
+            }
+            ++forms;
+        }
+        CHECK(forms==50 && optional==8 && va_mips16e2_form_at(forms,&form)==VA_END);
+        va_operand operands[4]={{0}};
+        operands[0].kind=VA_REG; operands[0].value=2;
+        operands[1].kind=VA_REG; operands[1].value=3;
+        operands[2].kind=VA_IMM;
+        operands[3].kind=VA_IMM; operands[3].value=32;
+        CHECK(va_mips16_make(p,0,VA_MIPS16E2_EXT,operands,4,&made)==VA_OK);
+        CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x3f\xf0\x48\x33",4));
+        operands[2].value=1;
+        CHECK(va_mips16_make(p,0,VA_MIPS16E2_EXT,operands,4,&made)==VA_RANGE && made.code==VA_MIPS16E2_EXT);
+        operands[1].kind=VA_INDEX; operands[1].value=13; operands[2].value=3;
+        CHECK(va_mips16_make(p,0,VA_MIPS16E2_MFC0,operands,3,&made)==VA_OK);
+        CHECK(va_mips16e2_effects(&made,&detail)==VA_OK &&
+              detail.control==VA_MIPS16E2_READ_CP0 && detail.register_id==13 && detail.select==3);
+        CHECK(va_mips16e2_example(p,0,VA_MIPS16E2_LWR,&made)==VA_OK &&
+              va_mips16e2_effects(&made,&detail)==VA_OK && detail.merge==VA_MIPS16E2_RIGHT &&
+              detail.merge_bytes[0]==4 && detail.merge_bytes[3]==1 && detail.minimum_read==1);
+        CHECK(va_mips16e2_example(p,0,VA_MIPS16E2_SC,&made)==VA_OK &&
+              va_mips16e2_effects(&made,&detail)==VA_OK && detail.reservation==VA_MIPS16E2_CONDITIONAL &&
+              detail.minimum_written==0 && va_mips16_effects(&made,&access)==VA_OK && access.memory_written==4);
+    }
+    {
+        va_instruction made={0};
+        va_power_vle_context transfer;
+        va_power_integer integer;
+        va_operand arg={0};
+        va_name id;
+        size_t index=0;
+        do {
+            CHECK(va_preset_at(VA_POWER,index++,&id,&p)==VA_OK);
+        } while (id.len!=3 || memcmp(id.data,"vle",3));
+        CHECK(sizeof(transfer)==2 && va_power_vle_make(p,0,4,NULL,0,&made)==VA_ARGUMENT);
+        made.size=sizeof(made);
+        CHECK(va_power_vle_make(p,0,4,NULL,0,&made)==VA_OK && made.flow==VA_RETURN);
+        CHECK(va_power_vle_branch(p,0x1000,0x1006,VA_POWER_VLE_SHORT,VA_POWER_VLE_SET,
+                                  2,0,&made)==VA_OK);
+        CHECK(made.size==sizeof(made) && !made.len && !made.bytes && made.advance==2 &&
+              made.flow==VA_CONDITIONAL && made.effects.read==UINT32_C(0x20000000) &&
+              made.operands[2].kind==VA_TARGET && made.operands[2].value==0x1006);
+        CHECK(va_power_vle_context_query(&made,&transfer)==VA_UNSUPPORTED);
+        CHECK(va_power_vle_branch(p,0,0,2,VA_POWER_VLE_SET,2,1,&made)==VA_OPERAND);
+        CHECK(va_power_vle_branch(p,0,0,2,VA_POWER_VLE_ALWAYS,0,2,&made)==VA_OPERAND);
+        CHECK(va_power_vle_branch(p,0,0,4,VA_POWER_VLE_COUNTER_ZERO,1,1,&made)==VA_OPERAND);
+        CHECK(va_power_vle_branch(p,0,0,3,VA_POWER_VLE_ALWAYS,0,0,&made)==VA_OPERAND);
+        CHECK(va_power_vle_branch(p,0,0,4,5,0,0,&made)==VA_OPERAND);
+        CHECK(va_power_vle_make(p,0,4,NULL,1,&made)==VA_ARGUMENT);
+        CHECK(va_encode(&made,0x1000,out,sizeof(out),&n)==VA_OK && n==2 && !memcmp(out,"\xe6\x03",2));
+        arg.kind=VA_MEM; arg.base=1; arg.width=352; arg.displacement=-128;
+        CHECK(va_power_vle_make(p,0,0x18001000,&arg,1,&made)==VA_OK);
+        CHECK(va_power_vle_context_query(&made,&transfer)==VA_OK &&
+              transfer.group==VA_POWER_VLE_GPR && transfer.load);
+        CHECK(va_power_vle_context_query(&made,NULL)==VA_ARGUMENT);
+        CHECK(va_power_vle_context_query(NULL,&transfer)==VA_ARGUMENT);
+        CHECK(va_power_integer_effects(&made,&integer)==VA_OK && integer.gpr_read==2 &&
+              integer.gpr_written==0x1ff9);
+        arg.width=32;
+        CHECK(va_power_vle_make(p,0,0x18001000,&arg,1,&made)==VA_OPERAND);
+        CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x18\x01\x10\x80",4));
+    }
+    {
+        va_instruction made={0};
+        va_power_mma_info mma;
+        va_power_mma_masks masks={5,6,2,1};
+        va_power_integer integer;
+        va_power_atomic_info atomic;
+        va_power_vector status;
+        va_name id;
+        size_t index=0;
+        const uint8_t wire[]={7,0x90,0x80,0x56,0xef,0x85,0xa1,0x54};
+        do {
+            CHECK(va_preset_at(VA_POWER,index++,&id,&p)==VA_OK);
+        } while (id.len!=7 || memcmp(id.data,"power10",7));
+        CHECK(sizeof(mma)==40 && sizeof(atomic)==16 && sizeof(masks)==4);
+        CHECK(va_power_move_acc(p,0,VA_POWER_XXMTACC,2,&made)==VA_ARGUMENT);
+        made.size=sizeof(made);
+        {
+            va_power_system_info detail;
+            va_power_spr spr;
+            const va_name name={(const uint8_t *)"tlbie",5};
+            const va_name ctrl={(const uint8_t *)"CTRL",4};
+            va_operand args[5]={{0}};
+            uint32_t code=0;
+            size_t k;
+            CHECK(sizeof(detail)==24 && sizeof(spr)==sizeof(va_name)+8);
+            for(k=0;k<42;k++) {
+                CHECK(va_power_system_at(k,&made)==VA_OK);
+                CHECK(va_power_system_query(&made,&detail)==VA_OK);
+            }
+            CHECK(va_power_system_at(k,&made)==VA_END);
+            CHECK(va_power_system_select(name,&code)==VA_OK);
+            args[0].kind=args[1].kind=VA_REG;
+            args[0].value=2; args[1].value=4;
+            args[2].kind=args[3].kind=args[4].kind=VA_IMM;
+            args[3].value=args[4].value=1;
+            CHECK(va_power_system_make(p,0,code,args,5,&made)==VA_OK);
+            CHECK(va_power_system_query(&made,&detail)==VA_OK && detail.spr==UINT16_MAX &&
+                  detail.privilege==VA_POWER_SUPERVISOR_OR_HYPERVISOR &&
+                  detail.requires_sf && detail.special_written==VA_POWER_TLB);
+            CHECK(va_power_system_make(p,0,code,args,6,&made)==VA_OPERAND);
+            CHECK(va_power_system_make(p,0,code,NULL,1,&made)==VA_ARGUMENT);
+            CHECK(va_power_spr_at(123,&spr)==VA_OK && spr.number==1023);
+            CHECK(va_power_spr_at(124,&spr)==VA_END);
+            CHECK(va_power_spr_query(815,&spr)==VA_OK && spr.name.len==3 &&
+                  !memcmp(spr.name.data,"tar",3) && spr.read_alias && spr.write_alias);
+            CHECK(va_power_spr_query(814,&spr)==VA_UNSUPPORTED);
+            CHECK(va_power_spr_select(ctrl,0,&spr)==VA_OK && spr.number==136 && !spr.write_privilege);
+            CHECK(va_power_spr_select(ctrl,1,&spr)==VA_OK && spr.number==152);
+            CHECK(va_power_spr_select(ctrl,2,&spr)==VA_ARGUMENT);
+            CHECK(va_power_spr_make(p,0,spr.number,1,7,&made)==VA_OK);
+            CHECK(va_power_system_query(&made,&detail)==VA_OK && detail.spr==152 &&
+                  detail.spr_written && detail.privilege==VA_POWER_SUPERVISOR);
+            CHECK(va_power_spr_make(p,0,152,0,7,&made)==VA_INVALID);
+            CHECK(va_power_spr_make(p,0,152,1,32,&made)==VA_OPERAND);
+        }
+        {
+            va_power_extended_info detail;
+            va_operand args[3]={{0}};
+            const va_name name={(const uint8_t *)"daddq.",6};
+            uint32_t code=0;
+            size_t k;
+            CHECK(sizeof(detail)==72);
+            for (k=0;k<156;++k) {
+                CHECK(va_power_extended_at(k,&made)==VA_OK);
+                CHECK(va_power_extended_query(&made,&detail)==VA_OK);
+            }
+            CHECK(va_power_extended_at(k,&made)==VA_END);
+            CHECK(va_power_extended_select(name,&code)==VA_OK);
+            args[0].kind=args[1].kind=args[2].kind=VA_REG;
+            args[0].value=94; args[1].value=68; args[2].value=70;
+            CHECK(va_power_extended_make(p,0,code,args,3,&made)==VA_OK);
+            CHECK(va_power_extended_query(&made,&detail)==VA_OK && detail.family==VA_POWER_DECIMAL &&
+                  detail.pair_operands==7 && detail.vsr_read==0xf0 && detail.fpr_written==0xc0000000);
+            CHECK(va_power_extended_make(p,0,code,NULL,3,&made)==VA_ARGUMENT);
+            args[0].value=95;
+            CHECK(va_power_extended_make(p,0,code,args,3,&made)==VA_INVALID);
+            CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\xff\xc4\x30\x05",4));
+        }
+        {
+            va_power_branch_info detail;
+            va_operand args[3]={{0}};
+            const va_name name={(const uint8_t *)"bcl",3};
+            uint32_t code=0;
+            size_t k;
+            CHECK(sizeof(detail)==16);
+            for (k=0;k<76;++k) {
+                CHECK(va_power_classic_at(k,&made)==VA_OK);
+                CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==made.advance);
+            }
+            CHECK(va_power_classic_at(k,&made)==VA_END);
+            CHECK(va_power_classic_select(name,2,&code)==VA_ARGUMENT);
+            CHECK(va_power_classic_select(name,1,&code)==VA_UNSUPPORTED);
+            CHECK(va_power_classic_select(name,0,&code)==VA_OK);
+            args[0].kind=args[1].kind=VA_IMM;
+            args[0].value=15; args[1].value=31;
+            args[2].kind=VA_TARGET; args[2].value=0x1008;
+            CHECK(va_power_classic_make(p,0x1000,code,args,3,&made)==VA_OK);
+            CHECK(va_power_branch_query(&made,&detail)==VA_OK && detail.link &&
+                  detail.link_address==0x1004 && detail.destination==VA_POWER_BRANCH_RELATIVE &&
+                  detail.cr_test==VA_POWER_IF_TRUE && detail.ctr_test==VA_POWER_IGNORE &&
+                  detail.prediction==VA_POWER_PREDICT_LIKELY && detail.bh==255);
+            CHECK(va_power_classic_make(p,0,code,args,2,&made)==VA_OPERAND);
+            CHECK(va_encode(&made,0x1000,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x41\xff\x00\x09",4));
+        }
+        {
+            va_power_alu_info detail;
+            va_operand args[2]={{0}};
+            const va_name name={(const uint8_t *)"subfzeo.",8};
+            uint32_t code=0;
+            size_t k;
+            CHECK(sizeof(detail)==24);
+            for (k=0;k<180;++k) {
+                CHECK(va_power_alu_at(k,&made)==VA_OK);
+                CHECK(va_power_alu_query(&made,&detail)==VA_OK);
+            }
+            CHECK(va_power_alu_at(k,&made)==VA_END);
+            CHECK(va_power_alu_select(name,&code)==VA_OK);
+            args[0].kind=args[1].kind=VA_REG;
+            args[0].value=9; args[1].value=20;
+            CHECK(va_power_alu_make(p,0,code,args,2,&made)==VA_OK);
+            CHECK(va_power_alu_query(&made,&detail)==VA_OK && detail.record && detail.overflow_enabled);
+            CHECK(detail.xer_read==(VA_POWER_XER_SO|VA_POWER_XER_CA));
+            CHECK(detail.xer_written==(VA_POWER_XER_SO|VA_POWER_XER_OV|VA_POWER_XER_CA|
+                                       VA_POWER_XER_OV32|VA_POWER_XER_CA32));
+            CHECK(va_power_alu_make(p,0,code,NULL,2,&made)==VA_ARGUMENT);
+            CHECK(va_power_alu_make(p,0,code,args,1,&made)==VA_OPERAND);
+            CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==4 && !memcmp(out,"\x7d\x34\x05\x91",4));
+        }
+        CHECK(va_power_move_acc(p,0,VA_POWER_XXMTACC,2,&made)==VA_OK);
+        CHECK(va_power_mma_query(&made,&mma)==VA_OK && mma.is_move &&
+              mma.operation==VA_POWER_XXMTACC && mma.acc_written==4 &&
+              mma.vsr_read==0xf00 && mma.vsr_undefined==0xf00);
+        CHECK(va_power_ger(p,0x1038,VA_POWER_XVI16GER2SPP,7,37,20,&masks,&made)==VA_OK &&
+              made.origin.ip==0x1038 && !made.len && !made.bytes && made.advance==8);
+        CHECK(va_power_mma_query(&made,&mma)==VA_OK && !mma.is_move && mma.accumulator==7 &&
+              mma.masked && mma.masks.x==5 && mma.masks.y==6 && mma.masks.has_products &&
+              mma.masks.products==2 && mma.acc_read==128 && mma.acc_written==128 &&
+              mma.vsr_undefined==UINT64_C(0xf0000000) && mma.saturates && mma.accumulates);
+        CHECK(va_power_vector_effects(&made,&status)==VA_OK && status.vsr_read==mma.vsr_read &&
+              status.vscr_written==1 && va_power_atomic_query(&made,&atomic)==VA_UNSUPPORTED);
+        masks.has_products=2;
+        CHECK(va_power_ger(p,0,VA_POWER_XVI16GER2SPP,7,37,20,&masks,&made)==VA_OPERAND);
+        CHECK(va_encode(&made,0,out,sizeof(out),&n)==VA_OK && n==sizeof(wire) && !memcmp(out,wire,n));
+        CHECK(va_power_atomic(p,0,VA_POWER_LDAT,31,4,VA_POWER_ATOMIC_COMPARE_AND_SWAP_NOT_EQUAL,
+                              &made)==VA_OK);
+        CHECK(va_power_atomic_query(&made,&atomic)==VA_OK && atomic.fc==16 &&
+              atomic.operation==VA_POWER_LDAT && atomic.implicit_read==3 && atomic.conditional_write);
+        CHECK(va_power_integer_effects(&made,&integer)==VA_OK && integer.gpr_read==19 &&
+              integer.gpr_written==UINT32_C(0x80000000));
+        CHECK(va_power_atomic(p,0,VA_POWER_LDAT,31,4,VA_POWER_ATOMIC_STORE_TWIN,&made)==VA_OPERAND);
+        CHECK(va_power_atomic_query(&made,&atomic)==VA_OK && atomic.fc==16);
+        CHECK(va_power_atomic_query(&made,NULL)==VA_ARGUMENT && va_power_mma_query(NULL,&mma)==VA_ARGUMENT);
+    }
+        /* ABI 10: MIPS Inst, decode_state (delay slot), select, and Power Inst/select. */
+        {
+            va_profile mp = {0}, pp = {0}, rp_out = {0};
+            CHECK(parity_profile(VA_MIPS, "mips32r2", &mp) == VA_OK);
+            CHECK(parity_profile(VA_POWER, "power10", &pp) == VA_OK);
+            const uint8_t m_stream[] = {0x00, 0x00, 0x00, 0x08, 0x01, 0x00, 0x42, 0x24};
+            va_cursor mcur = {0};
+            mcur.ip = 0x1000;
+            va_mips_inst m0 = {0}, m1 = {0}, mround = {0};
+            size_t mneed = 0, mwr = 0;
+            CHECK(va_mips_decode_state(mp, m_stream, sizeof(m_stream), 1, &mcur, &m0, &mneed) == VA_OK);
+            CHECK(va_mips_decode_state(mp, m_stream + 4, 4, 1, &mcur, &m1, &mneed) == VA_OK);
+            va_mips_header mh = {0};
+            CHECK(va_mips_inst_header(&m1, &mh) == VA_OK && mh.mips_size == sizeof(mh) && mh.mips_state_a != 0);
+            CHECK(va_mips_inst_profile(&m1, &rp_out) == VA_OK && rp_out.target == VA_MIPS && rp_out.mode == 32);
+            uint64_t mbits[4] = {0}, mnip = 0;
+            size_t moc = 0;
+            CHECK(va_mips_inst_to_bits(&m1, mbits) == VA_OK && va_mips_inst_from_bits(mbits, &mround) == VA_OK &&
+                  !memcmp(&m1, &mround, sizeof(m1)));
+            CHECK(va_mips_inst_next_ip(&m1, &mnip) == VA_OK && mnip == 0x1008);
+            CHECK(va_mips_inst_operand_count(&m1, &moc) == VA_OK && moc == 3);
+            va_effects mfx = {0};
+            CHECK(va_mips_inst_effects(&m1, &mfx) == VA_OK);
+            uint8_t mfmt[64], menc[8];
+            size_t mf = 0, me = 0;
+            CHECK(va_mips_inst_format(&m1, mfmt, sizeof(mfmt), &mf) == VA_OK && mf > 0);
+            CHECK(va_mips_inst_encode(&m1, 0x1004, menc, sizeof(menc), &me) == VA_OK && me == 4);
+            va_instruction mexp = {0}, msel = {0};
+            mexp.size = msel.size = sizeof(mexp);
+            CHECK(va_mips_inst_expand(mp, &m1, m_stream + 4, 4, NULL, &mexp) == VA_OK && mexp.origin.a == mh.mips_state_a);
+            va_operand mops[3] = {{0}};
+            mops[0].kind = VA_REG; mops[0].value = 2;
+            mops[1].kind = VA_REG; mops[1].value = 3;
+            mops[2].kind = VA_SIGNED; mops[2].value = 1;
+            va_name m_mn = {(const uint8_t *)"addiu", 5};
+            CHECK(va_mips_select(mp, 0x1000, m_mn, mops, 3, &msel) == VA_OK && !msel.len);
+            va_mips_inst mpacked = {0};
+            CHECK(va_mips_inst_pack(&msel, &mpacked) == VA_OK);
+            memset(&mcur, 0, sizeof(mcur));
+            va_mips_inst mbatch[2];
+            CHECK(va_mips_decode(mp, m_stream, sizeof(m_stream), 1, &mcur, mbatch, sizeof(mbatch[0]), 2, &mwr, &mneed) == VA_OK && mwr == 2);
+
+            const uint8_t p_stream[] = {0x60, 0x00, 0x00, 0x00};
+            memset(&mcur, 0, sizeof(mcur));
+            va_power_inst prow = {0}, pround = {0};
+            CHECK(va_power_decode(pp, p_stream, sizeof(p_stream), 1, &mcur, &prow, sizeof(prow), 1, &mwr, &mneed) == VA_OK && mwr == 1);
+            va_power_header ph = {0};
+            CHECK(va_power_inst_header(&prow, &ph) == VA_OK && ph.power_size == sizeof(ph) && ph.power_len == 4);
+            CHECK(va_power_inst_profile(&prow, &rp_out) == VA_OK && rp_out.target == VA_POWER && rp_out.mode == 64);
+            CHECK(va_power_inst_to_bits(&prow, mbits) == VA_OK && va_power_inst_from_bits(mbits, &pround) == VA_OK &&
+                  !memcmp(&prow, &pround, sizeof(prow)));
+            CHECK(va_power_inst_effects(&prow, &mfx) == VA_OK);
+            CHECK(va_power_inst_format(&prow, mfmt, sizeof(mfmt), &mf) == VA_OK && mf > 0);
+            CHECK(va_power_inst_encode(&prow, 0, menc, sizeof(menc), &me) == VA_OK && me == 4 && !memcmp(menc, p_stream, 4));
+            va_name p_mn = {(const uint8_t *)"nop", 3};
+            CHECK(va_power_select(pp, 0, p_mn, NULL, 0, &msel) == VA_OK && !msel.len);
+            va_power_inst ppacked = {0};
+            CHECK(va_power_inst_pack(&msel, &ppacked) == VA_OK);
+        }
     }
     if (argc > 1 && parity_check(argv[1])) return 1;
     if (argc > 2 && parity_bits(argv[2])) return 1;

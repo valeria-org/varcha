@@ -349,14 +349,17 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(updated.fixups[0].target, 0x3000)
 
     def test_abi(self):
-        self.assertEqual(abi_version(), 9)
+        self.assertEqual(abi_version(), 10)
         self.assertGreater(instruction_size(), 0)
         for t in Target:
             self.assertEqual(Profile.default(t).target, t)
 
     def test_roundtrip_per_target(self):
         samples = {
-            Target.X86: "48 01 d8", Target.ARM: "20 04 00 91",
+            Target.X86: "48 01 d8",
+            Target.ARM: "20 04 00 91",
+            Target.MIPS: "01 00 62 24",
+            Target.POWER: "60 00 00 00",
         }
         for target, text in samples.items():
             with self.subTest(target=target):

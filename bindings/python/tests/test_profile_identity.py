@@ -17,13 +17,14 @@ class ProfileIdentityTests(unittest.TestCase):
         with path.open(encoding="ascii", newline="") as stream:
             header, *rows = csv.reader(stream)
         words = ("options", "extensions", "extensions_1", "extensions_2")
-        targets = ("x86", "arm", "cil", "evm", "lua", "cpython", "wasm", "riscv")
+        targets = ("x86", "arm", "mips", "power", "cil", "evm", "lua", "cpython", "wasm", "riscv")
         self.assertEqual(header, ["bit"] + [f"{t}.{w}" for t in targets for w in words])
         self.assertEqual([r[0] for r in rows], list(map(str, range(64))))
         self.assertTrue(all(len(r) == len(header) for r in rows))
-        for target, start in ((v.Target.X86, 1), (v.Target.ARM, 5), (v.Target.CIL, 9),
-                              (v.Target.EVM, 13), (v.Target.LUA, 17), (v.Target.CPYTHON, 21),
-                              (v.Target.WASM, 25), (v.Target.RISCV, 29)):
+        for target, start in ((v.Target.X86, 1), (v.Target.ARM, 5), (v.Target.MIPS, 9),
+                              (v.Target.POWER, 13), (v.Target.CIL, 17), (v.Target.EVM, 21),
+                              (v.Target.LUA, 25), (v.Target.CPYTHON, 29), (v.Target.WASM, 33),
+                              (v.Target.RISCV, 37)):
             seen = set()
             default = v.Profile.default(target)
             for column, word in enumerate(words, start):

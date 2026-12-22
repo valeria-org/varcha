@@ -13,6 +13,8 @@ dependencies = [
  "varcha-evm",
  "varcha-layout",
  "varcha-lua",
+ "varcha-mips",
+ "varcha-power",
  "varcha-riscv",
  "varcha-wasm",
  "varcha-x86",

@@ -4,7 +4,7 @@ use e::power::{
     classic, extended,
     integer::{self, AtomicFunction as Function, AtomicOp, alu},
     mma::{self, Ger, Move, Operation},
-    system, vector, vle,
+    system, vle,
 };
 mod system_api;
 
@@ -146,38 +146,6 @@ fn ger_from_selector(selector: u8) -> e::Result<Ger> {
     .into_iter()
     .find(|&g| ger_selector(g) == selector)
     .ok_or(e::Error::Operand)
-}
-
-// Rebuild a byte-free template before formatting or querying metadata. Avoid
-// trusting status, operand access or implicit register masks copied from C.
-pub(super) fn checked(i: &e::Instruction<'_>) -> e::Result<e::Instruction<'static>> {
-    if !i.available {
-        return Err(e::Error::Profile);
-    }
-    let built = if i.profile.options & e::power::VLE != 0 {
-        vle::from_code(i.profile, i.ip, i.code, i.operands())?
-    } else if let Some(op) = classic::Op::of(i) {
-        op.assemble(i.profile, i.ip, i.operands())?
-    } else if let Some(op) = alu::Op::of(i) {
-        op.assemble(i.profile, i.ip, i.operands())?
-    } else if let Some(op) = extended::Op::of(i) {
-        op.assemble(i.profile, i.ip, i.operands())?
-    } else if let Some(op) = system::Op::of(i) {
-        op.assemble(i.profile, i.ip, i.operands())?
-    } else if i.modifiers & e::power::ATOMIC_MEMORY != 0 {
-        let v = integer::from_code(i.profile, i.ip, i.code, i.operands())?;
-        integer::atomic_info(&v).ok_or(e::Error::Operand)?;
-        v
-    } else {
-        let op = vector::Op::from_code(i.code)?;
-        let v = vector::assemble(i.profile, i.ip, op, i.operands())?;
-        mma::info(&v).ok_or(e::Error::Unsupported)?;
-        v
-    };
-    if built.operands != i.operands || built.modifiers != i.modifiers {
-        return Err(e::Error::Operand);
-    }
-    Ok(built)
 }
 
 unsafe fn make(

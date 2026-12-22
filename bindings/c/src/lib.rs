@@ -1,7 +1,5 @@
-//! ABI v9. The caller owns all buffers. See include/varcha.h.
+//! ABI v10. The caller owns all buffers. See include/varcha.h.
 #![allow(clippy::missing_safety_doc)]
-// Active backends are linked into this SDK. MIPS and Power remain dormant
-// outside the module graph. See ../wip for their integration points.
 use engine as e;
 mod arm_arranged;
 mod arm_audit;
@@ -12,6 +10,8 @@ mod arm_scalar64;
 mod detail;
 mod evm;
 mod format;
+mod mips16;
+mod power;
 mod python;
 mod records;
 mod render;
@@ -240,6 +240,8 @@ fn active_target(value: u16) -> e::Result<e::Target> {
     match value.try_into()? {
         t @ (e::Target::X86
         | e::Target::Arm
+        | e::Target::Mips
+        | e::Target::Power
         | e::Target::Evm
         | e::Target::Lua
         | e::Target::CPython
@@ -343,6 +345,23 @@ impl From<e::Effects> for Effects {
         }
     }
 }
+fn power_exact(i: &e::Instruction<'_>) -> e::Result<e::Instruction<'static>> {
+    e::power::check_profile(i.profile)?;
+    if !i.available {
+        return Err(e::Error::Profile);
+    }
+    if i.opcode_offset != 0 {
+        return Err(e::Error::Operand);
+    }
+    let mut raw = [0u8; 8];
+    let n = e::power::encode(i, i.ip, &mut raw)?;
+    let (rebuilt, _) = e::power::decode(i.profile, &raw[..n], i.ip, e::State::default(), true)?;
+    if rebuilt.code != i.code || rebuilt.operands != i.operands || rebuilt.modifiers != i.modifiers
+    {
+        return Err(e::Error::Operand);
+    }
+    e::power::exact(&rebuilt)
+}
 impl Instruction {
     unsafe fn original(&self) -> e::Result<e::Instruction<'_>> {
         let i = unsafe { self.printable()? };
@@ -362,6 +381,18 @@ impl Instruction {
             let i = unsafe { self.import()? };
             // Byte-free queries accept every checked form, including Apple AMX.
             return e::arm::exact(&i);
+        }
+        if self.len == 0
+            && self.profile.target == e::Target::Mips as u16
+            && self.profile.options & e::mips::MIPS16 != 0
+        {
+            return unsafe { mips16::checked(self) }.map(|pair| pair.0);
+        }
+        if self.len == 0 && self.profile.target == e::Target::Mips as u16 {
+            return unsafe { mips16::standard::checked(self) };
+        }
+        if self.len == 0 && self.profile.target == e::Target::Power as u16 {
+            return power_exact(&unsafe { self.import()? });
         }
         if self.len == 0 && self.profile.target == e::Target::CPython as u16 {
             return e::cpython::checked(&unsafe { self.import()? });
@@ -548,7 +579,7 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> e::Result<&'a mut [u8]> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_version() -> u32 {
-    9
+    10
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn va_instruction_size() -> usize {
@@ -1189,6 +1220,20 @@ pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instructio
         let i = (*view).import()?;
         let checked = match i.profile.target {
             e::Target::Arm => e::arm::exact(&i)?,
+            e::Target::Mips => {
+                let state = e::State {
+                    a: (*view).origin.a,
+                    b: (*view).origin.b,
+                };
+                if i.profile.options & e::mips::MIPS16 != 0 {
+                    e::mips::mips16::checked(&i, state)?.0
+                } else if i.profile.options & e::mips::MICROMIPS != 0 {
+                    e::mips::micro::from_code(i.profile, i.ip, i.code, i.operands())?
+                } else {
+                    e::mips::standard_from_code(i.profile, i.ip, i.code, i.operands())?
+                }
+            }
+            e::Target::Power => power_exact(&i)?,
             e::Target::Evm => e::evm::exact(&i)?,
             e::Target::Lua => e::lua::exact(&i)?,
             e::Target::CPython => e::cpython::exact(&i)?,
@@ -1272,6 +1317,8 @@ pub unsafe extern "C" fn va_check_item(profile: Profile, item: *const Item) -> i
         match profile.target {
             e::Target::X86 => e::x86::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Arm => e::arm::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Mips => e::mips::Assembler::with_storage(profile, &mut slot)?.push(s),
+            e::Target::Power => e::power::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Evm => e::evm::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::Lua => e::lua::Assembler::with_storage(profile, &mut slot)?.push(s),
             e::Target::CPython => e::cpython::Assembler::with_storage(profile, &mut slot)?.push(s),

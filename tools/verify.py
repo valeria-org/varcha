@@ -8,8 +8,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHES = ("x86", "arm", "evm", "lua", "cpython", "wasm", "cil", "riscv")
-RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha-evm", "varcha-lua", "varcha-cpython", "varcha-wasm", "varcha-cil", "varcha-riscv", "varcha")
+ARCHES = ("x86", "arm", "mips", "power", "evm", "lua", "cpython", "wasm", "cil", "riscv")
+RUST = ("varcha-core", "varcha-layout", "varcha-x86", "varcha-arm", "varcha-mips", "varcha-power", "varcha-evm", "varcha-lua", "varcha-cpython", "varcha-wasm", "varcha-cil", "varcha-riscv", "varcha")
 ACTIVE = (*RUST, "varcha-c")
 
 
@@ -66,7 +66,7 @@ def main():
                 "wip-" in line.rsplit(")", 1)[-1] for line in tree.splitlines()
             ):
                 raise SystemExit("unexpected release feature or dependency " + tree)
-        print("Release graph includes only x86, Arm, EVM, Lua, CPython, Wasm, CIL and RISC-V")
+        print("Release graph includes all 10 targets: x86, Arm, MIPS, Power, EVM, Lua, CPython, Wasm, CIL and RISC-V")
         rust = [arg for name in RUST for arg in ("-p", name)]
         cargo("fmt", "--all", "--check")
         cargo("doc", "--frozen", "--workspace", "--all-features", "--no-deps")
@@ -84,6 +84,10 @@ def main():
                 assembly_tests = ["--test", "selector", "--test", "processor_identity"]
             elif arch == "arm":
                 assembly_tests = ["--test", "arm_asm", "--test", "mops_layout"]
+            elif arch == "mips":
+                assembly_tests = ["--test", "mips_standard", "--test", "mips_micro", "--test", "mips_compact", "--test", "mips16", "--test", "mips16e2"]
+            elif arch == "power":
+                assembly_tests = ["--test", "power_layout"]
             elif arch == "evm":
                 assembly_tests = ["--test", "evm", "--test", "evm_control"]
             elif arch == "riscv":
@@ -132,7 +136,7 @@ def check_isolation(cargo, arch):
 
 def freestanding(cargo, output, target):
     manifest = "consumers/freestanding/Cargo.toml"
-    for features in ("x86", "x86,asm", "arm", "arm,asm", "evm", "evm,asm", "lua", "lua,asm", "cpython", "cpython,asm", "wasm", "wasm,asm", "cil", "cil,asm", "riscv", "riscv,asm", "all,alloc"):
+    for features in ("x86", "x86,asm", "arm", "arm,asm", "mips", "mips,asm", "power", "power,asm", "evm", "evm,asm", "lua", "lua,asm", "cpython", "cpython,asm", "wasm", "wasm,asm", "cil", "cil,asm", "riscv", "riscv,asm", "all,alloc"):
         cargo("check", "--frozen", "--target", target, "-p", "varcha",
               "--no-default-features", "--features", features)
     tree = cargo("tree", "--frozen", "--manifest-path", manifest, "--target", target,

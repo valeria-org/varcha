@@ -42,6 +42,11 @@ using wasm_inst = va_wasm_inst;
 using wasm_header = va_wasm_header;
 using riscv_inst = va_riscv_inst;
 using riscv_header = va_riscv_header;
+// Owned 32-byte records for MIPS and Power.
+using mips_inst = va_mips_inst;
+using mips_header = va_mips_header;
+using power_inst = va_power_inst;
+using power_header = va_power_header;
 
 class mvex_memory_context {
     friend class instruction;
@@ -88,6 +93,12 @@ inline status check_profile(profile p) noexcept {
 
 inline status defaults(va_target target, profile &out) noexcept {
     return va_default(static_cast<std::uint16_t>(target), &out);
+}
+inline status mips_fp_register(std::uint16_t id, va_mips_register &out) noexcept {
+    return va_mips_fp_register(id,&out);
+}
+inline status mips_fpr(profile p, std::uint8_t index, std::uint16_t bits, std::uint16_t &out) noexcept {
+    return va_mips_fpr(p,index,bits,&out);
 }
 
 inline status x86_virtual_address(const va_x86_use &entry,
@@ -234,6 +245,7 @@ class instruction {
     friend struct cpython;
     friend struct wasm;
     friend struct riscv;
+    friend struct mips;
     friend status arm_mops_decode_group(profile,const bytes &,std::array<instruction,3>&,
                                         std::uint64_t,bool,std::size_t *);
     template<class Build>
@@ -282,6 +294,56 @@ public:
         value_.profile = p;
         value_.code = code;
         value_.available = 1;
+    }
+    status mips_fcsr_effects(va_mips_fcsr &out) const noexcept {
+        return va_mips_fcsr_effects(&value_,&out);
+    }
+    status mips_fp_effects(va_mips_fp &out) const noexcept {
+        return va_mips_fp_effects(&value_,&out);
+    }
+    status mips16_effects(va_mips16_access &out) const noexcept {
+        return va_mips16_effects(&value_,&out);
+    }
+    status mips_standard_effects(va_mips_standard_access &out) const noexcept {
+        return va_mips_standard_effects(&value_,&out);
+    }
+    status mips_micro_effects(va_mips_micro_access &out) const noexcept {
+        return va_mips_micro_effects(&value_,&out);
+    }
+    status mips16e2_effects(va_mips16e2_detail &out) const noexcept {
+        return va_mips16e2_effects(&value_,&out);
+    }
+
+// Former lines 307..336
+    status power_integer_effects(va_power_integer &out) const noexcept {
+        return va_power_integer_effects(&value_, &out);
+    }
+    status power_branch_info(va_power_branch_info &out) const noexcept {
+        return va_power_branch_query(&value_,&out);
+    }
+    status power_alu_info(va_power_alu_info &out) const noexcept {
+        return va_power_alu_query(&value_, &out);
+    }
+    status power_extended_info(va_power_extended_info &out) const noexcept {
+        return va_power_extended_query(&value_, &out);
+    }
+    status power_system_info(va_power_system_info &out) const noexcept {
+        return va_power_system_query(&value_, &out);
+    }
+    status power_fp_effects(va_power_fp &out) const noexcept {
+        return va_power_fp_effects(&value_, &out);
+    }
+    status power_vector_effects(va_power_vector &out) const noexcept {
+        return va_power_vector_effects(&value_, &out);
+    }
+    status power_vle_context(va_power_vle_context &out) const noexcept {
+        return va_power_vle_context_query(&value_, &out);
+    }
+    status power_atomic_info(va_power_atomic_info &out) const noexcept {
+        return va_power_atomic_query(&value_, &out);
+    }
+    status power_mma_info(va_power_mma_info &out) const noexcept {
+        return va_power_mma_query(&value_, &out);
     }
     const va_instruction &view() const noexcept { return value_; }
     va_instruction &edit() noexcept { return value_; }
@@ -989,6 +1051,22 @@ public:
     }
     status decode_riscv(std::vector<riscv_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_RISCV ? limit : 0, va_riscv_decode);
+    }
+    status decode_mips(std::vector<mips_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_MIPS ? limit : 0, va_mips_decode);
+    }
+    status decode_mips_state(mips_inst &out, std::size_t *needed = nullptr) {
+        std::size_t req = 0;
+        auto &dest = needed ? *needed : req;
+        if (profile_.target != VA_MIPS) return VA_UNSUPPORTED;
+        const auto remaining = input_->size() - cursor_.position;
+        const auto *src = remaining ? input_->data() + cursor_.position : nullptr;
+        last_ = va_mips_decode_state(profile_, src, remaining, final_ ? 1 : 0, &cursor_, &out, &dest);
+        needed_ = (last_ == VA_MORE) ? dest : 0;
+        return last_;
+    }
+    status decode_power(std::vector<power_inst> &out, std::size_t limit = 256) {
+        return scan_into(out, profile_.target == VA_POWER ? limit : 0, va_power_decode);
     }
     class iterator {
         decoder *source_;
@@ -4436,5 +4514,405 @@ struct riscv {
     };
 };
 
+
+inline status mips_micro_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
+                              instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips_micro_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips_micro_multiple(profile p, std::uint32_t code, std::uint32_t mask,
+                                  std::uint8_t base, std::int16_t displacement, instruction &out,
+                                  std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips_micro_multiple(p,ip,code,mask,base,displacement,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips_standard_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
+                                 instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips_standard_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips_pc_relative(profile p, std::uint32_t code, std::uint8_t rt, std::uint64_t target,
+                               instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips_pc_relative(p,ip,code,rt,target,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips_bank_id(va_mips_bank bank, std::uint8_t index, std::uint16_t &out) noexcept {
+    return va_mips_bank_id(static_cast<std::uint16_t>(bank),index,&out);
+}
+inline status mips_bank_register(std::uint16_t id, va_mips_bank &bank, std::uint8_t &index) noexcept {
+    std::uint16_t value = 0;
+    auto rc = va_mips_bank_register(id,&value,&index);
+    if (rc == VA_OK) bank = static_cast<va_mips_bank>(value);
+    return rc;
+}
+inline status mips16_form_at(std::size_t index, va_mips16_form_info &out) noexcept {
+    return va_mips16_form_at(index,&out);
+}
+inline status mips16e2_form_at(std::size_t index, va_mips16e2_form_info &out) noexcept {
+    return va_mips16e2_form_at(index,&out);
+}
+inline status mips16e2_example(profile p, std::uint32_t code, instruction &out,
+                               std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16e2_example(p,ip,code,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
+                          instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_branch(profile p, std::uint64_t target, va_mips16_test test, std::uint8_t reg,
+                            bool extended, instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16_branch(p,ip,target,static_cast<std::uint8_t>(test),reg,extended,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_jump(profile p, std::uint64_t target, bool exchange, instruction &out,
+                          std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16_jump(p,ip,target,exchange,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_register_jump(profile p, std::uint8_t source, bool link, bool no_delay,
+                                   instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16_register_jump(p,ip,source,link,no_delay,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_stack(profile p, va_mips16_frame frame, bool restore, bool extended,
+                           instruction &out, std::uint64_t ip = 0) noexcept {
+    instruction staged;
+    auto rc = va_mips16_stack(p,ip,frame,restore,extended,&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status mips16_with_slot(const instruction &jump, std::uint32_t code,
+                               std::initializer_list<operand> args, instruction &out_jump,
+                               instruction &out_slot) noexcept {
+    if (&out_jump == &out_slot) return VA_ARGUMENT;
+    instruction head, slot;
+    auto rc = va_mips16_with_slot(&jump.view(),code,args.begin(),args.size(),&head.edit(),&slot.edit());
+    if (rc == VA_OK) {
+        out_jump = std::move(head);
+        out_slot = std::move(slot);
+    }
+    return rc;
+}
+
+struct mips {
+    static status select(profile p, std::uint64_t ip, std::string_view name,
+                         const std::vector<operand> &args, instruction &out) noexcept {
+        instruction staged;
+        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+        auto rc = va_mips_select(p, ip, key, args.data(), args.size(), &staged.value_);
+        if (rc == VA_OK) out = std::move(staged);
+        return rc;
+    }
+    static status decode_state(profile p, const bytes &data, bool last,
+                               va_cursor &cursor, mips_inst &out, std::size_t &needed) noexcept {
+        const auto *src = data.empty() ? nullptr : data.data();
+        return va_mips_decode_state(p, src, data.size(), last ? 1 : 0, &cursor, &out, &needed);
+    }
+    static status header(const mips_inst &inst, mips_header &out) noexcept {
+        return va_mips_inst_header(&inst, &out);
+    }
+    static status profile_of(const mips_inst &inst, profile &out) noexcept {
+        return va_mips_inst_profile(&inst, &out);
+    }
+    static status next_ip(const mips_inst &inst, std::uint64_t &out) noexcept {
+        return va_mips_inst_next_ip(&inst, &out);
+    }
+    static status operand_count(const mips_inst &inst, std::size_t &out) noexcept {
+        return va_mips_inst_operand_count(&inst, &out);
+    }
+    static std::size_t operands(const mips_inst &inst, std::array<operand, 5> &out) noexcept {
+        std::size_t count = 0;
+        if (va_mips_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+        return count;
+    }
+    static std::string_view mnemonic(const mips_inst &inst) noexcept {
+        va_name name{};
+        if (va_mips_inst_mnemonic(&inst, &name) != VA_OK) return {};
+        return {reinterpret_cast<const char *>(name.data), name.len};
+    }
+    static status expand(const profile &p, const mips_inst &inst, va_instruction &out,
+                         const std::uint8_t *source = nullptr, std::size_t len = 0,
+                         const va_cursor *origin = nullptr) noexcept {
+        out.size = sizeof(out);
+        return va_mips_inst_expand(p, &inst, source, len, origin, &out);
+    }
+    static status pack(const instruction &view, mips_inst &out) noexcept {
+        return va_mips_inst_pack(&view.view(), &out);
+    }
+    static status to_bits(const mips_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+        return va_mips_inst_to_bits(&inst, out.data());
+    }
+    static status from_bits(const std::array<std::uint64_t, 4> &words, mips_inst &out) noexcept {
+        return va_mips_inst_from_bits(words.data(), &out);
+    }
+    static status inst_effects(const mips_inst &inst, va_effects &out) noexcept {
+        return va_mips_inst_effects(&inst, &out);
+    }
+    static status format(const mips_inst &inst, std::string &text) {
+        bytes buf;
+        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_mips_inst_format(&inst, dst, cap, n);
+        });
+        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+        return rc;
+    }
+    static status encode(const mips_inst &inst, std::uint64_t ip, bytes &out) {
+        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+            return va_mips_inst_encode(&inst, ip, dst, cap, n);
+        });
+    }
+    class assembler : public varcha::detail::block_builder {
+    public:
+        explicit assembler(profile p) noexcept : block_builder(p) {
+            valid_ = va_check_profile(p);
+            if (valid_ == VA_OK && p.target != VA_MIPS) valid_ = VA_UNSUPPORTED;
+        }
+        status emit(std::string_view name, const std::vector<operand> &args = {},
+                    std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = mips::select(profile_, ip, name, args, i);
+            if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+            return rc;
+        }
+        status branch(std::string_view name, const std::vector<operand> &args,
+                      std::uint32_t operand_index, std::uint32_t label, std::uint64_t ip = 0) {
+            if (valid_ != VA_OK) return valid_;
+            instruction i;
+            auto rc = mips::select(profile_, ip, name, args, i);
+            return rc == VA_OK ? reference(std::move(i), operand_index, label) : rc;
+        }
+    };
+};
+
+namespace power {
+using masks = va_power_mma_masks;
+using spr = va_power_spr;
+inline status system_at(std::size_t index, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_system_at(index,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status system_select(std::string_view name, std::uint32_t &code) noexcept {
+    return va_power_system_select(
+        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+}
+inline status system_make(profile p, std::uint64_t ip, std::uint32_t code,
+                          std::initializer_list<operand> args, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_system_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status spr_at(std::size_t index, spr &out) noexcept {
+    return va_power_spr_at(index,&out);
+}
+inline status spr_query(std::uint16_t number, spr &out) noexcept {
+    return va_power_spr_query(number,&out);
+}
+inline status spr_select(std::string_view name, bool write, spr &out) noexcept {
+    return va_power_spr_select(
+        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},write,&out);
+}
+inline status spr_make(profile p, std::uint64_t ip, std::uint16_t number, bool write,
+                       std::uint8_t gpr, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_spr_make(p,ip,number,write,gpr,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status classic_at(std::size_t index, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_classic_at(index,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status classic_select(std::string_view name, bool prefix_relative, std::uint32_t &code) noexcept {
+    return va_power_classic_select(
+        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},prefix_relative,&code);
+}
+inline status classic_make(profile p, std::uint64_t ip, std::uint32_t code,
+                           std::initializer_list<operand> args, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_classic_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status extended_at(std::size_t index, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_extended_at(index,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status extended_select(std::string_view name, std::uint32_t &code) noexcept {
+    return va_power_extended_select(
+        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+}
+inline status extended_make(profile p, std::uint64_t ip, std::uint32_t code,
+                            std::initializer_list<operand> args, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_extended_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status alu_at(std::size_t index, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_alu_at(index,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status alu_select(std::string_view name, std::uint32_t &code) noexcept {
+    return va_power_alu_select(
+        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+}
+inline status alu_make(profile p, std::uint64_t ip, std::uint32_t code,
+                       std::initializer_list<operand> args, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_alu_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status vle_make(profile p, std::uint64_t ip, std::uint32_t code,
+                       std::initializer_list<operand> args, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_vle_make(p,ip,code,args.begin(),args.size(),&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status vle_branch(profile p, std::uint64_t ip, std::uint64_t target, va_power_vle_width width,
+                         va_power_vle_condition condition, std::uint8_t bi, bool link,
+                         instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_vle_branch(p,ip,target,width,condition,bi,link,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status atomic(profile p, std::uint64_t ip, va_power_atomic_op op, std::uint8_t rt_rs,
+                     std::uint8_t ra, va_power_atomic_function function, instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_atomic(p,ip,op,rt_rs,ra,function,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status move_acc(profile p, std::uint64_t ip, va_power_move op, std::uint8_t acc,
+                       instruction &out) noexcept {
+    instruction staged;
+    auto rc=va_power_move_acc(p,ip,op,acc,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status ger(profile p, std::uint64_t ip, va_power_ger_op op, std::uint8_t acc,
+                  std::uint8_t xa, std::uint8_t xb, instruction &out,
+                  const masks *mask=nullptr) noexcept {
+    instruction staged;
+    auto rc=va_power_ger(p,ip,op,acc,xa,xb,mask,&staged.edit());
+    if (rc==VA_OK) out=std::move(staged);
+    return rc;
+}
+inline status select(profile p, std::uint64_t ip, std::string_view name,
+                     const std::vector<operand> &args, instruction &out) noexcept {
+    instruction staged;
+    va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
+    auto rc = va_power_select(p, ip, key, args.data(), args.size(), &staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+inline status header(const power_inst &inst, power_header &out) noexcept {
+    return va_power_inst_header(&inst, &out);
+}
+inline status profile_of(const power_inst &inst, profile &out) noexcept {
+    return va_power_inst_profile(&inst, &out);
+}
+inline status next_ip(const power_inst &inst, std::uint64_t &out) noexcept {
+    return va_power_inst_next_ip(&inst, &out);
+}
+inline status operand_count(const power_inst &inst, std::size_t &out) noexcept {
+    return va_power_inst_operand_count(&inst, &out);
+}
+inline std::size_t operands(const power_inst &inst, std::array<operand, 5> &out) noexcept {
+    std::size_t count = 0;
+    if (va_power_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+    return count;
+}
+inline std::string_view mnemonic(const power_inst &inst) noexcept {
+    va_name name{};
+    if (va_power_inst_mnemonic(&inst, &name) != VA_OK) return {};
+    return {reinterpret_cast<const char *>(name.data), name.len};
+}
+inline status expand(const profile &p, const power_inst &inst, va_instruction &out,
+                     const std::uint8_t *source = nullptr, std::size_t len = 0,
+                     const va_cursor *origin = nullptr) noexcept {
+    out.size = sizeof(out);
+    return va_power_inst_expand(p, &inst, source, len, origin, &out);
+}
+inline status pack(const instruction &view, power_inst &out) noexcept {
+    return va_power_inst_pack(&view.view(), &out);
+}
+inline status to_bits(const power_inst &inst, std::array<std::uint64_t, 4> &out) noexcept {
+    return va_power_inst_to_bits(&inst, out.data());
+}
+inline status from_bits(const std::array<std::uint64_t, 4> &words, power_inst &out) noexcept {
+    return va_power_inst_from_bits(words.data(), &out);
+}
+inline status inst_effects(const power_inst &inst, va_effects &out) noexcept {
+    return va_power_inst_effects(&inst, &out);
+}
+inline status format(const power_inst &inst, std::string &text) {
+    bytes buf;
+    auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return va_power_inst_format(&inst, dst, cap, n);
+    });
+    if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
+    return rc;
+}
+inline status encode(const power_inst &inst, std::uint64_t ip, bytes &out) {
+    return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return va_power_inst_encode(&inst, ip, dst, cap, n);
+    });
+}
+class assembler : public varcha::detail::block_builder {
+public:
+    explicit assembler(profile p) noexcept : block_builder(p) {
+        valid_ = va_check_profile(p);
+        if (valid_ == VA_OK && p.target != VA_POWER) valid_ = VA_UNSUPPORTED;
+    }
+    status emit(std::string_view name, const std::vector<operand> &args = {},
+                std::uint64_t ip = 0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = power::select(profile_, ip, name, args, i);
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
+    }
+    status branch(std::string_view name, const std::vector<operand> &args,
+                  std::uint32_t operand_index, std::uint32_t label, std::uint64_t ip = 0) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = power::select(profile_, ip, name, args, i);
+        return rc == VA_OK ? reference(std::move(i), operand_index, label) : rc;
+    }
+};
+} // namespace power
 } // namespace varcha
 #endif
