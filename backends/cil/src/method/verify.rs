@@ -804,6 +804,7 @@ pub(crate) fn verify_body<'s>(
     env: &mut impl VerifyEnv,
     scratch: &'s mut [u8],
 ) -> Result<StackMap<'s>> {
+    crate::Signature::parse(owner_sig_blob)?;
     let owner_cursor = MethodSigCursor::parse(owner_sig_blob)?;
     let owner_sig = owner_cursor.sig;
     if mode == VerifyMode::Verifiable
@@ -824,9 +825,8 @@ pub(crate) fn verify_body<'s>(
         owner_sig,
         Some(local_count),
         |t| {
-            Ok(Some(
-                MethodSigCursor::parse(env.resolve_call_site(t)?.sig)?.sig,
-            ))
+            let sig = crate::Signature::parse(env.resolve_call_site(t)?.sig)?;
+            Ok(Some(sig))
         },
         stack_buf,
     )?;

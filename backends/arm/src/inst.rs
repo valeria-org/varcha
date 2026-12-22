@@ -1046,4 +1046,32 @@ mod tests {
             );
         }
     }
+
+    #[cfg(feature = "format")]
+    #[test]
+    fn format_inst_legacy_preserves_negative_zero_offset() {
+        for (profile, ip, raw, expected) in [
+            (
+                A32,
+                0xffff_ffe4,
+                [0x00, 0xba, 0x5f, 0x6d],
+                "vldrvs s23, [pc, #-0]",
+            ),
+            (
+                THUMB,
+                0x82e7_6862,
+                [0x57, 0xe9, 0x00, 0x11],
+                "ldrd r1, r1, [r7, #-0]",
+            ),
+        ] {
+            let (full, _) = decode(profile, &raw, ip, State::default(), true).unwrap();
+            let rec = Inst::from_instruction(&full).unwrap();
+            let mut full_text = alloc_free_buf();
+            format(&full, varcha_core::Syntax::Default, &mut full_text).unwrap();
+            let mut inst_text = alloc_free_buf();
+            format_inst(&rec, profile, &mut inst_text).unwrap();
+            assert_eq!(full_text.as_str(), expected);
+            assert_eq!(inst_text.as_str(), expected);
+        }
+    }
 }

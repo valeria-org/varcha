@@ -1420,7 +1420,7 @@ assert copy.x86_details(ip=ip).displacement == (3, 4)
 
 A64 exact copies support the same validation as the native SDK, including Apple AMX. When DUP or INS retains noncanonical ignored bits, use `copy.normalized().arm_vector_effects()`. Byte-free SIMD metadata queries require canonical unused bits.
 
-`Assembler`, `X86Assembler` and `ArmAssembler` keep the source span with `emit(i)` and `reference(i, slot, label)`. Their `exact(i)` and `reference_exact(i, slot, label)` methods discard that span. A reference accepts a direct target or a memory operand with an explicit target, including address zero. Use a power of two for `align`. A rejected slot, profile or alignment leaves the builder unchanged. `VarchaError.statement` gives the next insertion index.
+`Assembler`, `X86Assembler` and `ArmAssembler` keep the source span with `emit(i)` and `reference(i, slot, label)`. Their `exact(i)` and `reference_exact(i, slot, label)` methods discard that span. `ArmAssembler` accepts A64, A32, T32 and M-profile presets, adding `branch32`, `thumb16`, `thumb16_branch` and `adr32` (with automatic narrow-to-wide Thumb relaxation). A reference accepts a direct target or a memory operand with an explicit target, including address zero. Use a power of two for `align`. A rejected slot, profile or alignment leaves the builder unchanged. `VarchaError.statement` gives the next insertion index.
 
 ```python
 from varcha import Target, X86Assembler, decode

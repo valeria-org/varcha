@@ -271,7 +271,8 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
 #[inline(never)]
 fn format_inst_legacy(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     check_profile(profile).map_err(|_| core::fmt::Error)?;
-    let i = inst.to_instruction(profile, &[]);
+    let (bytes, len) = pack_word(profile, inst.word(), inst.len());
+    let i = inst.to_instruction(profile, &bytes[..len]);
     format(&i, varcha_core::Syntax::Default, out)
 }
 

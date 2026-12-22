@@ -637,7 +637,25 @@ Run on 22 December 2026 with `varcha-fuzz` (debug assertions and overflow checks
 | Short snapshots `Ok` / long snapshots refused (`Unsupported`) | 1,273,547 / 31,685 |
 | Scratch allocations skipped (`> 4 MiB`) | 0 |
 
-### Open product findings (reported, not modified outside `fuzz/**`)
+### Findings fixed and post-fix re-run (`0` failures across 6,000,000 inputs)
+
+Both product findings were fixed on `main` right after merging `owner/arm32-cil-polish` (`d3627b5`) and `owner/fuzz-arm32-cil` (`d30a597`):
+
+1. **`api.format-inst` on A32 (84 hits) and T32 (116 hits):** fixed in `backends/arm/src/print.rs` (`format_inst_legacy`) by passing the packed bytes from `pack_word(profile, inst.word(), inst.len())` into `inst.to_instruction(profile, &bytes[..len])` so negative-zero offsets (`#-0`) are preserved; regression test `format_inst_legacy_preserves_negative_zero_offset` added in `backends/arm/src/inst.rs`.
+2. **`cil.verifier-soundness` `verifiable-vs-analyze` (39 hits):** fixed in `backends/cil/src/method/verify.rs` (calling `crate::Signature::parse` for owner and callee signatures) and `backends/cil/src/container.rs` (calling `resolve_method_spec_signature` on `T_METHODSPEC` in `resolve_call_inner`); regression test `rejects_malformed_owner_signatures_consistently` added in `backends/cil/tests/verify.rs`. `fuzz/src/check_cil.rs` was also tightened to assert `varcha::cil_effects(&inst) == i.effects` unconditionally (including grouped prefixes).
+
+Re-run with the same flags (`--gen mix --seed 0x20261222 --iters 2000000 --threads 12 --regressions target/fuzz/repros-post-fix-20261222`):
+
+| Family | Mode | Cases | Wall s | Worker CPU s | CPU-hours | Accepted (primary) | Stream seqs | Stream splits | Failures | Reproducers |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 32 | 2,000,000 | 5.2 | 62.5 | 0.0174 | 1,068,295 | 124,624 | 2,010,797 | 0 | 0 |
+| `t32` | 16 | 2,000,000 | 5.1 | 60.9 | 0.0169 | 1,462,531 | 124,813 | 1,397,966 | 0 | 0 |
+| `cil` | 335 | 2,000,000 | 3.0 | 35.8 | 0.0099 | 1,305,234 | 124,897 | 2,488,287 | 0 | 0 |
+| **Total** | | **6,000,000** | **13.3** | **159.2** | **0.0442** | **3,836,060** | **374,334** | **5,897,050** | **0** | **0** |
+
+Post-fix LLVM-C 21.1.8 comparison (`0` length mismatches): `a32` agreed accept `1,048,411` / reject `819,762` / unavail-reject `10,835` (`varcha-only` `8,108`, `varcha-unavail-llvm-accept` `941`, `llvm-only` `111,943`); `t32` agreed accept `1,433,003` / reject `522,890` / unavail-reject `11,751` (`varcha-only` `14,763`, `varcha-unavail-llvm-accept` `3,014`, `llvm-only` `14,579`). Post-fix CIL container/verifier checks: `499,997` container/signature runs, `222,635` `MethodBody` parsed/analyzed, `387,164` `PeImage` parsed, `102,877` `analyze_method` `Ok(Some)`, `85,906` `verify_method(Valid)` `Ok(Some)`, `73,154` `verify_method(Verifiable)` `Ok(Some)` (`0` soundness failures against both `Valid` and `analyze_method`), `36,024` `switch` `Unsupported` refusals, `1,273,547` short snapshots `Ok` / `31,687` long snapshots refused `Unsupported`. `replay` passed `74/74` existing reproducers.
+
+### Initial findings before fixes (resolved above)
 
 Zero panics, zero arithmetic overflows, zero compact/native/record/stream/checkpoint mismatches, zero encode round-trip mismatches, zero LLVM length mismatches, and zero `verifiable-vs-valid` soundness violations occurred.
 

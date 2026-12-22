@@ -1221,6 +1221,7 @@ impl<'a> MetadataVerifyEnv<'_, 'a> {
                 })
             }
             T_METHODSPEC => {
+                self.meta.resolve_method_spec_signature(rid)?;
                 let ms = self.meta.method_spec(rid)?;
                 let mt = (ms.method >> 24) as u8;
                 let mrid = ms.method & 0x00ff_ffff;

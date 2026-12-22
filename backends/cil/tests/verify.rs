@@ -1277,3 +1277,126 @@ public class Program
     }
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn rejects_malformed_owner_signatures_consistently() {
+    let body = MethodBody::parse(&[0x06, 0x2a]).unwrap(); // tiny: ret
+    let mut scratch = vec![0u8; body.verify_scratch().unwrap()];
+    for (bad_sig, expected) in [
+        (&[0x00, 0x08, 0x01][..], Error::Truncated),
+        (&[0x00, 0x00, 0x01, 0x00][..], Error::Invalid),
+        (&[0x04, 0x07, 0x01][..], Error::Truncated),
+    ] {
+        let mut pe = build_minimal_pe_with_sig(bad_sig, &[0x06, 0x2a]);
+        let img = PeImage::parse(&pe).unwrap();
+        let analyze_err = img.analyze_method(DEFAULT, 1, &mut scratch).unwrap_err();
+        assert_eq!(analyze_err, expected);
+        for mode in [VerifyMode::Valid, VerifyMode::Verifiable] {
+            let verify_err = img
+                .verify_method(DEFAULT, 1, mode, &mut scratch)
+                .unwrap_err();
+            assert_eq!(verify_err, expected, "mode {mode:?} sig {bad_sig:02x?}");
+        }
+        pe.clear();
+    }
+}
+
+fn build_minimal_pe_with_sig(sig: &[u8], method_bytes: &[u8]) -> Vec<u8> {
+    let strings = b"\x00Test.dll\x00Program\x00Demo\x00Main\x00";
+    let (s_mod, s_prog, s_ns, s_main) = (1u16, 10u16, 18u16, 23u16);
+    let mut blob = vec![0u8, sig.len() as u8];
+    blob.extend_from_slice(sig);
+    let valid = (1u64 << 0x00) | (1u64 << 0x02) | (1u64 << 0x06);
+    let mut tables = Vec::new();
+    tables.extend_from_slice(&0u32.to_le_bytes());
+    tables.extend_from_slice(&[2, 0, 0, 1]);
+    tables.extend_from_slice(&valid.to_le_bytes());
+    tables.extend_from_slice(&0u64.to_le_bytes());
+    for count in [1u32, 1, 1] {
+        tables.extend_from_slice(&count.to_le_bytes());
+    }
+    for v in [0u16, s_mod, 1, 0, 0] {
+        tables.extend_from_slice(&v.to_le_bytes());
+    }
+    tables.extend_from_slice(&0u32.to_le_bytes());
+    for v in [s_prog, s_ns, 0u16, 1, 1] {
+        tables.extend_from_slice(&v.to_le_bytes());
+    }
+    let method_rva = 0x2050u32;
+    tables.extend_from_slice(&method_rva.to_le_bytes());
+    for v in [0u16, 0, s_main, 1u16, 1] {
+        tables.extend_from_slice(&v.to_le_bytes());
+    }
+    while !tables.len().is_multiple_of(4) {
+        tables.push(0);
+    }
+    let pad4 = |b: &[u8]| {
+        let mut v = b.to_vec();
+        while !v.len().is_multiple_of(4) {
+            v.push(0);
+        }
+        v
+    };
+    let streams: [(&[u8], Vec<u8>); 5] = [
+        (b"#~\0\0", pad4(&tables)),
+        (b"#Strings\0\0\0\0", pad4(strings)),
+        (b"#US\0", pad4(&[0])),
+        (b"#GUID\0\0\0", vec![0; 16]),
+        (b"#Blob\0\0\0", pad4(&blob)),
+    ];
+    let mut meta = Vec::new();
+    meta.extend_from_slice(&0x424a_5342u32.to_le_bytes());
+    meta.extend_from_slice(&1u16.to_le_bytes());
+    meta.extend_from_slice(&1u16.to_le_bytes());
+    meta.extend_from_slice(&0u32.to_le_bytes());
+    meta.extend_from_slice(&12u32.to_le_bytes());
+    meta.extend_from_slice(b"v4.0.30319\0\0");
+    meta.extend_from_slice(&0u16.to_le_bytes());
+    meta.extend_from_slice(&(streams.len() as u16).to_le_bytes());
+    let mut cur = meta.len() + streams.iter().map(|(n, _)| 8 + n.len()).sum::<usize>();
+    let mut body = Vec::new();
+    for (name, data) in &streams {
+        meta.extend_from_slice(&(cur as u32).to_le_bytes());
+        meta.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        meta.extend_from_slice(name);
+        body.extend_from_slice(data);
+        cur += data.len();
+    }
+    meta.extend_from_slice(&body);
+    let text_va = 0x2000u32;
+    let text_raw = 0x200usize;
+    let meta_rva = method_rva + ((method_bytes.len() as u32 + 3) & !3);
+    let mut text = vec![0u8; (meta_rva - text_va) as usize + meta.len()];
+    text[0..4].copy_from_slice(&72u32.to_le_bytes());
+    text[4..6].copy_from_slice(&2u16.to_le_bytes());
+    text[6..8].copy_from_slice(&5u16.to_le_bytes());
+    text[8..12].copy_from_slice(&meta_rva.to_le_bytes());
+    text[12..16].copy_from_slice(&(meta.len() as u32).to_le_bytes());
+    text[16..20].copy_from_slice(&1u32.to_le_bytes());
+    text[20..24].copy_from_slice(&0x0600_0001u32.to_le_bytes());
+    text[(method_rva - text_va) as usize..(method_rva - text_va) as usize + method_bytes.len()]
+        .copy_from_slice(method_bytes);
+    text[(meta_rva - text_va) as usize..].copy_from_slice(&meta);
+    let raw_size = (text.len() + 0x1ff) & !0x1ff;
+    text.resize(raw_size, 0);
+    let mut pe = vec![0u8; text_raw];
+    pe[0..2].copy_from_slice(b"MZ");
+    pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe[0x84..0x86].copy_from_slice(&0x014cu16.to_le_bytes());
+    pe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+    pe[0x80 + 20..0x80 + 22].copy_from_slice(&0xe0u16.to_le_bytes());
+    let opt = 0x80 + 24;
+    pe[opt..opt + 2].copy_from_slice(&0x010bu16.to_le_bytes());
+    pe[opt + 92..opt + 96].copy_from_slice(&16u32.to_le_bytes());
+    pe[opt + 96 + 14 * 8..opt + 96 + 14 * 8 + 4].copy_from_slice(&text_va.to_le_bytes());
+    pe[opt + 96 + 14 * 8 + 4..opt + 96 + 14 * 8 + 8].copy_from_slice(&72u32.to_le_bytes());
+    let sec = opt + 0xe0;
+    pe[sec..sec + 5].copy_from_slice(b".text");
+    pe[sec + 8..sec + 12].copy_from_slice(&(text.len() as u32).to_le_bytes());
+    pe[sec + 12..sec + 16].copy_from_slice(&text_va.to_le_bytes());
+    pe[sec + 16..sec + 20].copy_from_slice(&(raw_size as u32).to_le_bytes());
+    pe[sec + 20..sec + 24].copy_from_slice(&(text_raw as u32).to_le_bytes());
+    pe.extend_from_slice(&text);
+    pe
+}

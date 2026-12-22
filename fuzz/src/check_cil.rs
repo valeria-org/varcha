@@ -305,10 +305,8 @@ fn check_inst(
             format!("bytes {} ip {:#x} {r1:?} vs {r2:?}", hex(i.bytes), i.ip),
         ),
     }
-    // Owner 1 is updating `cil_effects` for grouped prefixes in parallel:
-    // always invoke under catch_unwind, and assert equality when opcode_offset == 0.
     let eff = varcha::cil_effects(&inst);
-    if i.opcode_offset == 0 && eff != i.effects {
+    if eff != i.effects {
         s.fail(
             "api.cil-effects",
             format!("cil:{label}:{}", i.mnemonic),
