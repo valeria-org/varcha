@@ -1,20 +1,31 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! PUC Lua and LuaJIT bytecode words. Positions and branch targets are byte addresses.
 pub mod arithmetic;
 pub mod chunk;
+pub mod compact;
+pub mod inst;
 pub mod jit;
 pub mod pairs;
+pub use compact::{CompactDecoder, CompactInstruction};
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
 /// Compatibility entry point for callers that require a Lua 5.4 chunk.
 pub mod chunk54 {
     #[cfg(feature = "encode")]
     pub use crate::chunk::DebugPolicy;
     pub use crate::chunk::{Constant, MAX_DEPTH, Prototype};
 
+    /// Validated borrowed view of a Lua 5.4 binary chunk.
     #[derive(Clone, Copy, Debug)]
     pub struct Chunk<'a>(crate::chunk::Chunk<'a>);
 
     impl<'a> Chunk<'a> {
+        /// Parse one complete Lua 5.4 binary chunk, rejecting other versions with [`varcha_core::Error::Profile`].
         pub fn parse(bytes: &'a [u8]) -> varcha_core::Result<Self> {
             if bytes.get(4).is_some_and(|&version| version != 0x54) {
                 return Err(varcha_core::Error::Profile);
@@ -36,27 +47,105 @@ pub use forms::{Form, Kind, Shape};
 use varcha_core::Syntax;
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Target, require};
 
+/// Supported PUC Lua and LuaJIT bytecode dialects. Discriminants are [`Profile::mode`] values.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Dialect {
+    /// PUC Lua 5.1 (6-bit opcode, 38 forms).
     Lua51 = 51,
+    /// PUC Lua 5.2 (6-bit opcode, 40 forms).
     Lua52,
+    /// PUC Lua 5.3 (6-bit opcode, 47 forms).
     Lua53,
+    /// PUC Lua 5.4 (7-bit opcode, 83 forms).
     Lua54,
+    /// Classic LuaJIT 2.1 (8-bit opcode, 97 forms).
     Jit21 = 210,
+    /// LuaJIT 2.1 with the 7 bit-operation opcodes (8-bit opcode, 104 forms).
     Jit21BitOps,
 }
 use Dialect::*;
+/// All six supported bytecode dialects in canonical order.
 pub const DIALECTS: [Dialect; 6] = [Lua51, Lua52, Lua53, Lua54, Jit21, Jit21BitOps];
+/// Option flag selecting big-endian 32-bit instruction words.
 pub const BIG_ENDIAN: u64 = 1;
 /// Decode or encode individual opcode words without reading companion data.
 pub const RAW_WORDS: u64 = 2;
+/// Default Lua profile (PUC Lua 5.4, little-endian, grouped companions).
 pub const DEFAULT: Profile = Lua54.profile();
 
+/// Lua option bits in [`varcha_core::Profile::options`].
+///
+/// Mirrors `varcha_cil::opt`, `varcha_x86::opt`, and `varcha_arm::opt` so callers
+/// can discover accepted option bits without mixing constants across targets.
+pub mod opt {
+    pub use crate::{BIG_ENDIAN, RAW_WORDS};
+
+    /// The `Profile::options` bits of [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+
+    /// Every accepted Lua bit of `Profile::options`.
+    pub const MASK: u64 = BIG_ENDIAN | RAW_WORDS;
+}
+
+pub(crate) const TAG_BIG_ENDIAN: u8 = 1 << 4;
+pub(crate) const TAG_RAW_WORDS: u8 = 1 << 5;
+pub(crate) const TAG_AVAILABLE: u8 = 1 << 6;
+
+pub(crate) const fn dialect_from_tag(tag: u8) -> Option<Dialect> {
+    match tag & 0x0f {
+        0 => Some(Lua51),
+        1 => Some(Lua52),
+        2 => Some(Lua53),
+        3 => Some(Lua54),
+        4 => Some(Jit21),
+        5 => Some(Jit21BitOps),
+        _ => None,
+    }
+}
+
+pub(crate) const fn profile_tag(p: Profile, d: Dialect) -> u8 {
+    let base = match d {
+        Lua51 => 0,
+        Lua52 => 1,
+        Lua53 => 2,
+        Lua54 => 3,
+        Jit21 => 4,
+        Jit21BitOps => 5,
+    };
+    let mut tag = base;
+    if p.options & BIG_ENDIAN != 0 {
+        tag |= TAG_BIG_ENDIAN;
+    }
+    if p.options & RAW_WORDS != 0 {
+        tag |= TAG_RAW_WORDS;
+    }
+    tag
+}
+
+pub(crate) const fn profile_from_tag(tag: u8) -> Option<Profile> {
+    let Some(d) = dialect_from_tag(tag) else {
+        return None;
+    };
+    if tag & !(0x0f | TAG_BIG_ENDIAN | TAG_RAW_WORDS) != 0 {
+        return None;
+    }
+    let mut options = 0u64;
+    if tag & TAG_BIG_ENDIAN != 0 {
+        options |= BIG_ENDIAN;
+    }
+    if tag & TAG_RAW_WORDS != 0 {
+        options |= RAW_WORDS;
+    }
+    Some(d.profile().with_options(options))
+}
+
 impl Dialect {
+    /// Return the default [`Profile`] for this dialect (little-endian, grouped companions).
     pub const fn profile(self) -> Profile {
         Profile::new(Target::Lua, self as u32)
     }
+    /// Return the width of the opcode field in bits (`6`, `7`, or `8`).
     pub const fn opcode_bits(self) -> u32 {
         match self {
             Jit21 | Jit21BitOps => 8,
@@ -64,9 +153,11 @@ impl Dialect {
             _ => 6,
         }
     }
+    /// Return the stable dialect-scoped form ID `(dialect << 8) | opcode`.
     pub const fn form_id(self, byte: u8) -> u32 {
         ((self as u32) << 8) | byte as u32
     }
+    /// Look up the static operand descriptor for raw opcode `byte`.
     pub fn form(self, byte: u8) -> Option<&'static Form> {
         forms::lookup(self as u32, byte as u32)
     }
@@ -83,12 +174,23 @@ impl Dialect {
     }
 }
 
+/// Validate a Lua or LuaJIT profile independently of any input bytes.
+///
+/// Returns [`Error::Unsupported`] for any non-Lua target and [`Error::Profile`]
+/// for unsupported modes, extensions, or option bits.
+pub fn check_profile(profile: Profile) -> Result<()> {
+    if profile.target != Target::Lua {
+        return Err(Error::Unsupported);
+    }
+    dialect(profile).map(|_| ())
+}
+
 fn dialect(p: Profile) -> Result<Dialect> {
     if p.target != Target::Lua
         || p.extensions != 0
         || p.extensions_1 != 0
         || p.extensions_2 != 0
-        || p.options & !(BIG_ENDIAN | RAW_WORDS) != 0
+        || p.options & !opt::MASK != 0
     {
         return Err(Error::Profile);
     }
@@ -102,7 +204,7 @@ fn dialect(p: Profile) -> Result<Dialect> {
         _ => Err(Error::Profile),
     }
 }
-fn unpack(p: Profile, bytes: &[u8]) -> u32 {
+pub(crate) fn unpack(p: Profile, bytes: &[u8]) -> u32 {
     let b = [bytes[0], bytes[1], bytes[2], bytes[3]];
     if p.options & BIG_ENDIAN != 0 {
         u32::from_be_bytes(b)
@@ -120,9 +222,9 @@ fn pack(p: Profile, w: u32) -> [u8; 4] {
 }
 
 #[derive(Clone, Copy)]
-struct Field(u32, u32);
+pub(crate) struct Field(u32, u32);
 impl Field {
-    fn mask(self) -> u32 {
+    pub(crate) fn mask(self) -> u32 {
         (1 << self.1) - 1
     }
     fn get(self, w: u32) -> u32 {
@@ -132,7 +234,7 @@ impl Field {
         (self.mask() / 2) as i64
     }
 }
-fn layout(d: Dialect, shape: Shape) -> [Field; 4] {
+pub(crate) fn layout(d: Dialect, shape: Shape) -> [Field; 4] {
     let bits = d.opcode_bits();
     let a = Field(bits, 8);
     let z = Field(0, 0);
@@ -145,13 +247,13 @@ fn layout(d: Dialect, shape: Shape) -> [Field; 4] {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Extra {
+pub(crate) enum Extra {
     None,
     Raw,
     Ax,
     Constant,
 }
-fn companion(d: Dialect, op: u8, word: u32) -> Extra {
+pub(crate) fn companion(d: Dialect, op: u8, word: u32) -> Extra {
     match (d, op) {
         (Lua51, 34) if Field(14, 9).get(word) == 0 => Extra::Raw,
         (Lua52, 2) | (Lua53, 2) | (Lua54, 4) => Extra::Constant,
@@ -162,7 +264,44 @@ fn companion(d: Dialect, op: u8, word: u32) -> Extra {
     }
 }
 
-fn annotate(i: &mut Instruction<'_>, d: Dialect, f: &Form) {
+pub(crate) fn form_has_target(f: &Form) -> bool {
+    f.fields.iter().any(|&k| {
+        matches!(
+            k,
+            Kind::Relative | Kind::Forward | Kind::Backward | Kind::SkipLoop
+        )
+    })
+}
+
+pub(crate) fn flow_of(d: Dialect, f: &Form, word: u32) -> Flow {
+    if matches!(d, Lua51 | Lua52 | Lua53) && f.name == "LOADBOOL" && Field(14, 9).get(word) != 0 {
+        Flow::Branch
+    } else {
+        f.flow
+    }
+}
+
+pub(crate) fn companion_operand(
+    d: Dialect,
+    extra: Extra,
+    payload: u32,
+) -> Result<Operand<'static>> {
+    if extra == Extra::Raw {
+        return Ok(Operand::Imm(payload.into()));
+    }
+    let opcode = Field(0, d.opcode_bits());
+    if Some(opcode.get(payload) as u8) != d.extra_code() {
+        return Err(Error::Invalid);
+    }
+    let ax = payload >> d.opcode_bits();
+    Ok(if extra == Extra::Constant {
+        Operand::Index(ax)
+    } else {
+        Operand::Imm(ax.into())
+    })
+}
+
+pub(crate) fn annotate(i: &mut Instruction<'_>, d: Dialect, f: &Form) {
     i.flow = f.flow;
     if matches!(d, Lua51 | Lua52 | Lua53)
         && f.name == "LOADBOOL"
@@ -188,7 +327,13 @@ fn annotate(i: &mut Instruction<'_>, d: Dialect, f: &Form) {
     }
 }
 
-fn to_operand(d: Dialect, word: u32, ip: u64, kind: Kind, field: Field) -> Operand<'static> {
+pub(crate) fn to_operand(
+    d: Dialect,
+    word: u32,
+    ip: u64,
+    kind: Kind,
+    field: Field,
+) -> Operand<'static> {
     use Kind::*;
     let n = field.get(word);
     let offset = |delta: i64| Operand::Target(ip.wrapping_add_signed(4 + delta * 4));
@@ -209,7 +354,7 @@ fn to_operand(d: Dialect, word: u32, ip: u64, kind: Kind, field: Field) -> Opera
     }
 }
 
-fn unpack_fields(i: &mut Instruction<'_>, d: Dialect, f: &Form, w: u32) -> usize {
+pub(crate) fn unpack_fields(i: &mut Instruction<'_>, d: Dialect, f: &Form, w: u32) -> usize {
     let mut used = Field(0, d.opcode_bits()).mask();
     let mut slot = 0;
     for (field, kind) in layout(d, f.shape).into_iter().zip(f.fields) {
@@ -228,6 +373,13 @@ fn unpack_fields(i: &mut Instruction<'_>, d: Dialect, f: &Form, w: u32) -> usize
     slot
 }
 
+/// Decode one Lua or LuaJIT instruction from `bytes` at byte address `ip`.
+///
+/// Groups companion words (`LOADKX`, extended `SETLIST`, Lua 5.4 `NEWTABLE`)
+/// unless [`RAW_WORDS`] is set in `profile.options`. Standalone streams carry
+/// no prototype context, so Lua 5.1 `CLOSURE` decodes as four bytes here; use
+/// [`chunk::Prototype::instruction`] or [`CompactDecoder::read_closure`] when
+/// the child capture count is known.
 pub fn decode(
     profile: Profile,
     bytes: &[u8],
@@ -255,19 +407,7 @@ pub fn decode(
     let slot = unpack_fields(&mut i, d, f, w);
     if extra != Extra::None {
         let payload = unpack(profile, &bytes[4..]);
-        i.operands[slot] = if extra == Extra::Raw {
-            Operand::Imm(payload.into())
-        } else {
-            if Some(opcode.get(payload) as u8) != d.extra_code() {
-                return Err(Error::Invalid);
-            }
-            let ax = payload >> d.opcode_bits();
-            if extra == Extra::Constant {
-                Operand::Index(ax)
-            } else {
-                Operand::Imm(ax.into())
-            }
-        };
+        i.operands[slot] = companion_operand(d, extra, payload)?;
     }
     annotate(&mut i, d, f);
     Ok((i, state))
@@ -286,8 +426,13 @@ pub fn metamethod_companion(i: &Instruction<'_>) -> Option<u8> {
     }
 }
 
-#[cfg(feature = "encode")]
-fn place(d: Dialect, ip: u64, field: Field, kind: Kind, operand: Operand<'_>) -> Result<u32> {
+pub(crate) fn place_field(
+    d: Dialect,
+    ip: u64,
+    field: Field,
+    kind: Kind,
+    operand: Operand<'_>,
+) -> Result<u32> {
     use Kind::*;
     let n = match (kind, operand) {
         (Destination | Register | InOut, Operand::Reg(n)) => n.into(),
@@ -326,6 +471,7 @@ fn place(d: Dialect, ip: u64, field: Field, kind: Kind, operand: Operand<'_>) ->
     Ok(n << field.0)
 }
 
+/// Encode `i` at byte address `ip` into `out`, returning the number of bytes written.
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let d = dialect(i.profile)?;
@@ -341,7 +487,7 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         if kind == Kind::Unused {
             continue;
         }
-        word |= place(d, ip, field, kind, i.operands[slot])?;
+        word |= place_field(d, ip, field, kind, i.operands[slot])?;
         slot += 1;
         used |= field.mask() << field.0;
         if d == Lua54 && kind == Kind::Rk {
@@ -415,6 +561,7 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     varcha_core::emit(out, &tmp[..len])
 }
 
+/// Construct and validate an instruction by raw opcode number and operands.
 #[cfg(feature = "asm")]
 pub fn assemble<'a>(
     profile: Profile,
@@ -429,6 +576,42 @@ pub fn assemble<'a>(
     let mut i = Instruction::new(profile, 0, &[], d.form_id(opcode), f.name);
     i.operands[..operands.len()].copy_from_slice(operands);
     checked(&i)
+}
+
+/// Select and assemble an instruction by dialect profile and ASCII mnemonic.
+///
+/// Covers all 409 dialect/opcode pairs across [`DIALECTS`]. Matches mnemonics
+/// case-insensitively. Returns [`Error::Unsupported`] for non-Lua targets or
+/// mnemonics absent from `profile`, and [`Error::Profile`] for invalid modes,
+/// extensions, or option bits.
+#[cfg(feature = "asm")]
+pub fn select<'a>(
+    profile: Profile,
+    mnemonic: &str,
+    operands: &[Operand<'a>],
+) -> Result<Instruction<'a>> {
+    check_profile(profile)?;
+    let d = dialect(profile)?;
+    let opcode = (0..forms::count(d as u32))
+        .find(|&op| {
+            d.form(op)
+                .is_some_and(|form| form.name.eq_ignore_ascii_case(mnemonic))
+        })
+        .ok_or(Error::Unsupported)?;
+    assemble(profile, opcode, operands)
+}
+
+/// Validate `i` against its effective profile, opcode, operands, modifiers,
+/// and companion payload, refresh derived fields, and detach `bytes`.
+///
+/// Returns [`Error::Profile`] when `i.available` is `false` or the profile is
+/// invalid. Direct branch range and alignment are checked at placement by
+/// [`encode`] so unplaced instructions validate independently of `ip`.
+#[cfg(feature = "encode")]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    let mut rebuilt = checked(i)?;
+    rebuilt.bytes = &[];
+    Ok(rebuilt)
 }
 
 /// Validate effective fields and refresh source-independent metadata. Keep
@@ -463,6 +646,7 @@ pub fn checked<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
     Ok(result)
 }
 
+/// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -472,6 +656,7 @@ pub fn format(
     render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
 }
 
+/// Render `i` into a structured [`varcha_core::printing::Printer`].
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,

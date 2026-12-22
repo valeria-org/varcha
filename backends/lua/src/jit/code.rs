@@ -3,12 +3,16 @@ use super::{FR2, GcConstant, MAX_BC, Number, P_BITOP, P_VARARG, Prototype};
 use crate::{Dialect, Kind, decode, unpack};
 use varcha_core::{Error, Instruction, Profile, Result};
 
+/// Classification of a matched LuaJIT loop.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ForKind {
+    /// Numeric `for` loop (`FORI` / `FORL`).
     Numeric,
     /// An ISNEXT setup selects ITERN. Ordinary iterators use JMP and ITERC.
     Generic {
+        /// Number of results requested by the iterator call.
         results: u8,
+        /// `true` for `ISNEXT` + `ITERN`, `false` for `JMP` + `ITERC`.
         specialized: bool,
     },
 }
@@ -17,13 +21,19 @@ pub enum ForKind {
 /// word. The iterator step includes both the call and the ITERL branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForLoop {
+    /// Numeric or generic loop form.
     pub kind: ForKind,
     /// First of the three internal control registers.
     pub base: u8,
+    /// Byte offset of the setup instruction.
     pub prep: usize,
+    /// Byte offset of the first instruction of the loop body.
     pub body: usize,
+    /// Byte offset of the loop step (`FORL`, `ITERC`, or `ITERN`).
     pub step: usize,
+    /// Byte offset immediately after the loop step instruction(s).
     pub exit: usize,
+    /// Whether the enclosing dump uses two-slot `FR2` frames.
     pub fr2: bool,
 }
 
@@ -327,6 +337,7 @@ impl<'a> Prototype<'a> {
         .for_loop(offset / 4)
     }
 
+    /// Decode the instruction at byte offset `offset` within this prototype.
     pub fn instruction(&self, offset: usize) -> Result<Instruction<'a>> {
         if offset & 3 != 0 {
             return Err(Error::Alignment);
@@ -339,6 +350,7 @@ impl<'a> Prototype<'a> {
         Ok(decode(self.profile, bytes, offset as u64, Default::default(), true)?.0)
     }
 
+    /// Iterate over every stored instruction word in byte order.
     pub fn instructions(&self) -> impl ExactSizeIterator<Item = Result<Instruction<'a>>> + '_ {
         (0..self.code.len() / 4).map(|pc| self.instruction(pc * 4))
     }

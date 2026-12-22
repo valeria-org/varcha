@@ -13,11 +13,15 @@ use varcha_core::{Error, Profile, Result};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct TraceStart {
+    /// Word PC inside the copied prototype, counting the header as PC `0`.
     pub pc: usize,
+    /// Trace number installed at `pc` (`1..=65534`).
     pub trace: u32,
+    /// Original unpatched numeric instruction word (`startins`).
     pub word: u32,
 }
 
+/// Classification of a physical LuaJIT bytecode word in a runtime snapshot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum PatchKind {
@@ -35,9 +39,13 @@ pub enum PatchKind {
 /// record. No jump target, frame slot or original opcode is guessed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Patch {
+    /// Kind of physical patch site.
     pub kind: PatchKind,
+    /// `true` for a synthesized function header opcode.
     pub header: bool,
+    /// Active root trace number when `kind == PatchKind::Trace`.
     pub trace: Option<u16>,
+    /// Recovered original word when no trace record is required.
     pub original: Option<u32>,
 }
 

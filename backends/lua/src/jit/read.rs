@@ -5,38 +5,51 @@ use crate::{
 };
 use varcha_core::{Error, Result};
 
+/// Entry in a LuaJIT prototype's numeric constant pool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {
+    /// Signed 32-bit integer constant.
     Integer(i32),
+    /// IEEE binary64 floating-point constant.
     Float(f64),
 }
 
+/// Entry in a LuaJIT prototype's GC constant pool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GcConstant<'a> {
     /// Resolve the corresponding FNEW index with Prototype::resolve_child.
     Child,
+    /// Template table constant.
     Table(Table<'a>),
+    /// Signed 64-bit FFI integer constant.
     Signed(i64),
+    /// Unsigned 64-bit FFI integer constant.
     Unsigned(u64),
+    /// Complex double FFI constant `(real, imag)`.
     Complex(f64, f64),
+    /// Borrowed byte string constant.
     String(&'a [u8]),
 }
 
 /// The array is serialized from slot zero. Hash entries are key-value pairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Table<'a> {
+    /// Number of array slots starting at index zero.
     pub array_count: usize,
+    /// Number of hash key-value pairs.
     pub hash_count: usize,
     array_bytes: &'a [u8],
     hash_bytes: &'a [u8],
 }
 
 impl<'a> Table<'a> {
+    /// Iterate over serialized array elements starting at slot zero.
     pub fn array(&self) -> impl ExactSizeIterator<Item = Result<Constant<'a>>> + use<'a> {
         let mut r = Reader::new(self.array_bytes);
         (0..self.array_count).map(move |_| r.value())
     }
 
+    /// Iterate over serialized hash key-value pairs in stored order.
     pub fn hash(
         &self,
     ) -> impl ExactSizeIterator<Item = Result<(Constant<'a>, Constant<'a>)>> + use<'a> {
@@ -45,11 +58,16 @@ impl<'a> Table<'a> {
     }
 }
 
+/// Capture descriptor for one upvalue slot in a LuaJIT prototype.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Upvalue<'a> {
+    /// `true` if capturing a local register of the parent frame.
     pub in_stack: bool,
+    /// `true` if the captured local is immutable.
     pub immutable: bool,
+    /// Parent register slot or parent upvalue index.
     pub index: u8,
+    /// Debug name bytes, if debug information is present.
     pub name: Option<&'a [u8]>,
 }
 
@@ -67,8 +85,11 @@ pub(super) const FOR_NAMES: [&[u8]; 6] = [
 /// The half-open end can be one past the last stored word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugLocal<'a> {
+    /// Variable name bytes (without trailing NUL).
     pub name: &'a [u8],
+    /// Inclusive starting word PC (`0` for header, `1` for first stored word).
     pub start_pc: usize,
+    /// Exclusive ending word PC.
     pub end_pc: usize,
     /// True for one of the six compact internal loop names.
     pub special: bool,
@@ -399,6 +420,7 @@ pub(super) fn line_width(span: usize) -> usize {
 }
 
 impl<'a> Prototype<'a> {
+    /// Iterate over entries in the numeric constant pool in ascending index order.
     pub fn numbers(&self) -> impl ExactSizeIterator<Item = Result<Number>> + use<'a> {
         let mut r = Reader::new(self.numbers);
         (0..self.num_numbers).map(move |_| r.number())
@@ -413,16 +435,19 @@ impl<'a> Prototype<'a> {
         (0..self.num_gc).rev().map(move |i| Ok((i, r.gc()?)))
     }
 
+    /// Iterate over debug local-variable records retaining exact LuaJIT word PCs.
     pub fn debug_locals(&self) -> impl ExactSizeIterator<Item = Result<DebugLocal<'a>>> + use<'a> {
         let mut r = Reader::new(self.locals);
         let mut last_pc = 0;
         (0..self.local_count).map(move |_| r.local(&mut last_pc)?.ok_or(Error::Invalid))
     }
 
+    /// Iterate over debug local-variable records projected to byte offsets.
     pub fn locals(&self) -> impl ExactSizeIterator<Item = Result<Local<'a>>> + use<'a> {
         self.debug_locals().map(|local| local?.location())
     }
 
+    /// Iterate over upvalue capture descriptors and optional debug names.
     pub fn upvalues(&self) -> impl ExactSizeIterator<Item = Result<Upvalue<'a>>> + use<'a> {
         let mut r = Reader::new(self.names);
         let be = self.profile.options & BIG_ENDIAN != 0;
@@ -449,10 +474,12 @@ impl<'a> Prototype<'a> {
         })
     }
 
+    /// Return whether this prototype carries packed debug records.
     pub fn has_debug(&self) -> bool {
         !self.lines.is_empty()
     }
 
+    /// Look up the source line for the stored instruction at byte offset `offset`.
     pub fn line(&self, offset: usize) -> Result<Option<usize>> {
         if offset & 3 != 0 {
             return Err(Error::Alignment);
@@ -483,6 +510,7 @@ impl<'a> Prototype<'a> {
             .ok_or(Error::Overflow)
     }
 
+    /// Iterate over source line numbers, one per stored instruction word.
     pub fn word_lines(&self) -> impl ExactSizeIterator<Item = Result<Option<usize>>> + '_ {
         (0..self.code.len() / 4).map(|pc| self.line(pc * 4))
     }

@@ -1,22 +1,38 @@
 //! Explicit operand descriptors in the dialect's numeric opcode order.
 use varcha_core::Flow;
 
+/// Operand role descriptor for one encoded instruction field.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
+    /// Field is absent or unused in this form.
     Unused,
+    /// Destination register written by the instruction.
     Destination,
+    /// Source register read by the instruction.
     Register,
+    /// Register both read and written by the instruction.
     InOut,
+    /// Constant-pool index read by the instruction.
     Constant,
+    /// Upvalue index read by the instruction.
     Upvalue,
+    /// Upvalue index written by the instruction.
     SetUpvalue,
+    /// Direct child prototype index.
     Prototype,
+    /// Unsigned literal immediate or count.
     Literal,
+    /// Signed integer immediate.
     Signed,
+    /// Register-or-constant operand (`RK` encoding).
     Rk,
+    /// Signed PC-relative word offset from the following word.
     Relative,
+    /// Unsigned forward word offset from the following word.
     Forward,
+    /// Unsigned backward word offset from the following word.
     Backward,
+    /// Unsigned forward loop-skip word offset (`offset + 1` words).
     SkipLoop,
 }
 
@@ -26,18 +42,27 @@ use Kind::{
     Upvalue as U,
 };
 
+/// Instruction word field layout family.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shape {
+    /// Split `A`, `B`, `C` (and `k` flag in Lua 5.4) fields.
     Abc,
+    /// Two-operand `A`, `Bx`/`D` layout.
     Wide,
+    /// Single wide `Ax`/`sJ` operand layout.
     Ax,
 }
 
+/// Static descriptor for one opcode slot in a Lua or LuaJIT dialect.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Form {
+    /// Canonical uppercase mnemonic.
     pub name: &'static str,
+    /// Operand roles in encoded field order (`[A, B, C, k]`).
     pub fields: [Kind; 4],
+    /// Word layout shape.
     pub shape: Shape,
+    /// Default structural control-flow class.
     pub flow: Flow,
 }
 
@@ -244,5 +269,18 @@ pub fn lookup(mode: u32, code: u32) -> Option<&'static Form> {
         211 if n < 96 => BITOPS.get(n - 89),
         211 => PROLOGUE.get(n - 96),
         _ => None,
+    }
+}
+
+#[cfg(feature = "asm")]
+pub(crate) const fn count(mode: u32) -> u8 {
+    match mode {
+        51 => V51.len() as u8,
+        52 => V52.len() as u8,
+        53 => V53.len() as u8,
+        54 => V54.len() as u8,
+        210 => (JIT.len() + PROLOGUE.len()) as u8,
+        211 => (JIT.len() + BITOPS.len() + PROLOGUE.len()) as u8,
+        _ => 0,
     }
 }

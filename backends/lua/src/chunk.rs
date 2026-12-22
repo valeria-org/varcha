@@ -14,6 +14,7 @@ pub use pairs::{ForKind, ForLoop};
 /// Upper bound on the number of active prototypes, including the root.
 pub const MAX_DEPTH: usize = 64;
 
+/// Validated, borrowed view of a complete PUC Lua 5.1 through 5.4 binary chunk.
 #[derive(Clone, Copy, Debug)]
 pub struct Chunk<'a> {
     bytes: &'a [u8],
@@ -21,27 +22,41 @@ pub struct Chunk<'a> {
     count: usize,
 }
 
+/// Borrowed view of one function prototype inside a PUC Lua binary chunk.
 #[derive(Clone, Copy, Debug)]
 pub struct Prototype<'a> {
     /// Depth-first, parent-before-child index, starting at zero.
     pub index: usize,
+    /// Preorder index of the enclosing prototype, or `None` for the root.
     pub parent: Option<usize>,
     /// Effective name, including inheritance from the parent.
     pub source: Option<&'a [u8]>,
+    /// First source line of the function definition (`0` when stripped or chunk root).
     pub first_line: usize,
+    /// Last source line of the function definition (`0` when stripped or chunk root).
     pub last_line: usize,
+    /// Number of fixed parameters.
     pub parameters: u8,
+    /// Whether the function accepts varargs.
     pub vararg: bool,
+    /// Declared register frame size (`maxstacksize`).
     pub stack_size: u8,
+    /// Byte offset of `code` from the start of the chunk file.
     pub code_offset: usize,
+    /// Raw 32-bit instruction words in chunk byte order.
     pub code: &'a [u8],
+    /// Number of entries in the constant pool.
     pub constant_count: usize,
+    /// Number of direct child prototypes.
     pub child_count: usize,
+    /// Number of upvalues captured by this function.
     pub upvalue_count: usize,
     /// Two bytes per capture in 5.2 and 5.3, three in 5.4. In 5.1 the
     /// sources live in the enclosing CLOSURE instruction instead.
     pub upvalues: &'a [u8],
+    /// Number of local-variable debug records.
     pub local_count: usize,
+    /// Number of upvalue name records (`0` or `upvalue_count`).
     pub named_upvalues: usize,
     format: Format,
     file: &'a [u8],
@@ -60,20 +75,29 @@ pub struct Prototype<'a> {
     debug_end: usize,
 }
 
+/// Debug lifetime record for one local variable in a prototype.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Local<'a> {
+    /// Variable name bytes, if present.
     pub name: Option<&'a [u8]>,
     /// Inclusive start and exclusive end, in bytes relative to the code slice.
     pub start: usize,
+    /// Exclusive end byte offset relative to the code slice.
     pub end: usize,
 }
 
+/// One typed entry in a PUC Lua or LuaJIT table constant pool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Constant<'a> {
+    /// Lua `nil`.
     Nil,
+    /// Lua boolean value.
     Boolean(bool),
+    /// Signed 64-bit integer constant (Lua 5.3/5.4 and LuaJIT table keys/values).
     Integer(i64),
+    /// IEEE binary64 floating-point constant.
     Number(f64),
+    /// Borrowed byte string constant.
     String(&'a [u8]),
 }
 
@@ -538,9 +562,11 @@ impl<'a> Chunk<'a> {
         })
     }
 
+    /// Return the dialect profile inferred from the chunk header.
     pub fn profile(&self) -> Profile {
         self.profile
     }
+    /// Return the total number of prototypes in the chunk, including the root.
     pub fn prototype_count(&self) -> usize {
         self.count
     }
@@ -555,8 +581,84 @@ impl<'a> Chunk<'a> {
 }
 
 impl<'a> Prototype<'a> {
+    /// Return the dialect profile of this prototype.
     pub fn profile(&self) -> Profile {
         self.format.profile
+    }
+
+    /// Structurally verify this prototype and all nested child prototypes without
+    /// allocating.
+    ///
+    /// Checks:
+    /// - valid PUC Lua 5.1–5.4 profile, nesting depth (`< MAX_DEPTH`), header
+    ///   bounds (`stack_size >= 2`, `parameters <= stack_size`,
+    ///   `first_line <= last_line`, `upvalue_count <= 255`),
+    /// - `upvalues` descriptor slice length and byte tags (Lua 5.2–5.4),
+    /// - line-table decoding and length consistency,
+    /// - instruction opcodes, `EXTRAARG` grouping, `CLOSURE` capture counts and
+    ///   bounds against `stack_size` / `upvalue_count`, register indices and
+    ///   fixed register spans, constant/upvalue/prototype index bounds, constant
+    ///   key kinds, branch target bounds/alignment/entry rules, open-result
+    ///   chains, loop boundaries, Lua 5.4 arithmetic pairs, and terminator,
+    /// - recursive verification of every nested child prototype.
+    ///
+    /// Needs runtime context (not checked here): dynamic register values and
+    /// types, runtime open-result counts, metatable behavior, global
+    /// environment contents, capture lifetimes, and non-compiler control flow.
+    pub fn verify(&self) -> Result<()> {
+        let d = crate::dialect(self.format.profile)?;
+        if !matches!(
+            d,
+            Dialect::Lua51 | Dialect::Lua52 | Dialect::Lua53 | Dialect::Lua54
+        ) {
+            return Err(Error::Profile);
+        }
+        if self.depth >= MAX_DEPTH {
+            return Err(Error::Range);
+        }
+        if self.first_line > self.last_line
+            || self.stack_size < 2
+            || self.parameters > self.stack_size
+        {
+            return Err(Error::Invalid);
+        }
+        if self.upvalue_count > 255 {
+            return Err(Error::Range);
+        }
+        let stride = match d {
+            Dialect::Lua51 => 0,
+            Dialect::Lua54 => 3,
+            _ => 2,
+        };
+        let expected_uv_len = self
+            .upvalue_count
+            .checked_mul(stride)
+            .ok_or(Error::Overflow)?;
+        if self.upvalues.len() != expected_uv_len {
+            return Err(Error::Invalid);
+        }
+        if stride != 0 {
+            for item in self.upvalues.chunks_exact(stride) {
+                if item[0] > 1 || (stride == 3 && item[2] > 3) {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        if self.code.len() & 3 != 0 {
+            return Err(Error::Alignment);
+        }
+        if !self.lines.is_empty() && d == Dialect::Lua54 && self.lines.len() != self.code.len() / 4
+        {
+            return Err(Error::Invalid);
+        }
+        for line in self.word_lines() {
+            line?;
+        }
+        self.check_code(self.code)?;
+        for child in self.children() {
+            child?.verify()?;
+        }
+        Ok(())
     }
 
     /// Resolve a prototype operand, whose index is local to this function.
@@ -599,16 +701,19 @@ impl<'a> Prototype<'a> {
         tree.found.ok_or(Error::Range)
     }
 
+    /// Iterate over constants in pool index order.
     pub fn constants(&self) -> impl Iterator<Item = Constant<'a>> + '_ {
         let mut r = Reader::new(self.constants, self.format);
         core::iter::from_fn(move || r.constant().ok())
     }
 
+    /// Iterate over local-variable lifetime records in serialized order.
     pub fn locals(&self) -> impl Iterator<Item = Local<'a>> + '_ {
         let mut r = Reader::new(self.locals, self.format);
         core::iter::from_fn(move || r.local().ok())
     }
 
+    /// Iterate over upvalue debug names in upvalue index order.
     pub fn upvalue_names(&self) -> impl Iterator<Item = Option<&'a [u8]>> + '_ {
         let mut r = Reader::new(self.names, self.format);
         core::iter::from_fn(move || r.string().ok())
@@ -659,6 +764,7 @@ impl<'a> Prototype<'a> {
     }
 }
 
+/// Policy for handling debug metadata when rewriting a prototype's bytecode.
 #[cfg(feature = "encode")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DebugPolicy {
