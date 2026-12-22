@@ -1411,8 +1411,67 @@ inline status scalable_forms(std::string_view mnemonic, std::vector<std::uint32_
 class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
-        instruction test;
-        valid_ = select(p, "nop", {}, test);
+        valid_ = check_profile(p);
+        if (valid_ == VA_OK && p.target != VA_ARM) valid_ = VA_PROFILE;
+    }
+    // Append an A32 or wide T32 relative branch targeting label.
+    status branch32(std::uint32_t code, std::uint32_t label, std::uint8_t condition = 14) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        const operand arg = target(4);
+        auto rc = va_arm_branch32_make(profile_, {}, code, condition, &arg, 1, &i.edit());
+        return rc == VA_OK ? reference(std::move(i), 0, label) : rc;
+    }
+    // Append a two-byte Thumb instruction with args.
+    status thumb16(std::uint32_t code, std::initializer_list<operand> args = {}) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        auto rc = va_arm_thumb16_make(profile_, {}, code, 14, args.begin(), args.size(), &i.edit());
+        if (rc == VA_OK) items_.push_back(item::emit(std::move(i)));
+        return rc;
+    }
+    // Append a two-byte Thumb PC-relative instruction targeting label.
+    // Supplies a placeholder target after leading_args (B, Cbz, Cbnz, Adr, LdrLiteral).
+    status thumb16_branch(std::uint32_t code, std::initializer_list<operand> leading_args,
+                          std::uint32_t label) {
+        if (valid_ != VA_OK) return valid_;
+        std::array<operand, std::size(va_instruction{}.operands)> args{};
+        if (leading_args.size() >= args.size()) return VA_OPERAND;
+        std::copy(leading_args.begin(), leading_args.end(), args.begin());
+        if (code == 0x4800u) {
+            operand mem{};
+            mem.kind = VA_MEM;
+            mem.base = 15;
+            mem.width = 32;
+            mem.has_target = 1;
+            mem.value = 4;
+            args[leading_args.size()] = mem;
+        } else {
+            args[leading_args.size()] = target(4);
+        }
+        instruction i;
+        auto rc = va_arm_thumb16_make(profile_, {}, code, 14, args.data(),
+                                      leading_args.size() + 1, &i.edit());
+        return rc == VA_OK ? reference(std::move(i),
+                                       static_cast<std::uint32_t>(leading_args.size()), label)
+                           : rc;
+    }
+    // Append A32 ADR (mode 32, !wide) or Thumb ADR/ADR.W (mode 16) targeting label.
+    status adr32(bool wide, std::uint8_t rd, std::uint32_t label, std::uint8_t condition = 14) {
+        if (valid_ != VA_OK) return valid_;
+        instruction i;
+        status rc = VA_PROFILE;
+        if (profile_.mode == 32 && !wide) {
+            rc = va_arm_adr32(profile_, {}, condition, rd, 8, &i.edit());
+        } else if (profile_.mode == 16 && !wide) {
+            const operand args[2] = {detail::value(VA_REG, rd), target(4)};
+            rc = va_arm_thumb16_make(profile_, {}, 0xa000u, condition, args, 2, &i.edit());
+        } else if (profile_.mode == 16 && wide) {
+            if (condition != 14) return VA_OPERAND;
+            const operand args[2] = {detail::value(VA_REG, rd), target(4)};
+            rc = va_arm_thumb_imm_make(profile_, {}, 0xf20f0000u, args, 2, &i.edit());
+        }
+        return rc == VA_OK ? reference(std::move(i), 1, label) : rc;
     }
     // A transfer with explicit pre-index, post-index or extended index addressing.
     status emit_with(std::string_view mnemonic, va_arm_addressing addressing,
