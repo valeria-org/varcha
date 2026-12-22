@@ -7,17 +7,26 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum OperandKind {
+    /// No logical operand (opcodes `< 90`).
     None,
+    /// Raw immediate or selector value.
     Immediate,
+    /// Index into `co_consts`.
     Constant,
+    /// Index into `co_names`.
     Name,
+    /// Index into fast locals (`co_varnames` / `co_localsplusnames`).
     Local,
+    /// Index into cell or free variable slots.
     Free,
+    /// Absolute byte destination of a relative jump.
     Target,
 }
 
+/// Operand shape metadata for one logical CPython opcode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OperandSpec {
+    /// Semantic kind of the primary operand.
     pub kind: OperandKind,
     /// Number of one-bit immediates following a name index, low bit first.
     pub flags: u8,

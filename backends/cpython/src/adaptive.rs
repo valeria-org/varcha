@@ -184,7 +184,9 @@ pub const fn baseline_opcode(profile: Profile, code: u8) -> Option<u8> {
 /// byte order and may include pointers. No cache payload is dereferenced.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CacheField {
+    /// Field name in CPython disassembly order.
     pub name: &'static str,
+    /// Field width in two-byte code units.
     pub words: u8,
 }
 

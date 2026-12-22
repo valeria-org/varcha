@@ -10,18 +10,26 @@ use varcha_core::{Error, Operand, Profile, Result, State};
 /// A borrowed code object. Both tables must be known, even if empty.
 #[derive(Clone, Copy, Debug)]
 pub struct CodeObject<'a> {
+    /// Baseline CPython profile (`PY311` or `PY312`).
     pub profile: Profile,
+    /// Raw bytecode bytes (`co_code`).
     pub code: &'a [u8],
+    /// Compact exception table bytes (`co_exceptiontable`), or `None` if unavailable.
     pub exceptions: Option<&'a [u8]>,
+    /// Source location table bytes (`co_linetable`), or `None` if unavailable.
     pub locations: Option<&'a [u8]>,
+    /// First source line number (`co_firstlineno`).
     pub first_line: u32,
 }
 
 /// Exact byte counts for all three outputs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpliceSizes {
+    /// Output bytecode length in bytes.
     pub code: usize,
+    /// Output exception table length in bytes.
     pub exceptions: usize,
+    /// Output location table length in bytes.
     pub locations: usize,
 }
 
@@ -244,6 +252,7 @@ impl Edit<'_> {
 }
 
 impl Splice<'_> {
+    /// Return the exact output buffer sizes required by [`Self::write`].
     pub fn sizes(&self) -> SpliceSizes {
         self.sizes
     }

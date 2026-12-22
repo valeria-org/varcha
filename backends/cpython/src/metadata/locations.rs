@@ -6,17 +6,24 @@ use varcha_core::{Error, Result};
 /// Coordinates returned by co_positions(). A line can have missing columns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourcePosition {
+    /// Starting 1-based line number (or `0` when absent).
     pub line: u32,
+    /// Ending 1-based line number.
     pub end_line: u32,
+    /// Starting 0-based UTF-8 byte column offset, when recorded.
     pub column: Option<u32>,
+    /// Ending 0-based UTF-8 byte column offset, when recorded.
     pub end_column: Option<u32>,
 }
 
 /// Half-open byte range and its source coordinates. None marks artificial instructions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Location {
+    /// Inclusive range start offset in bytes.
     pub start: u64,
+    /// Exclusive range end offset in bytes.
     pub end: u64,
+    /// Source coordinates, or `None` for artificial instructions.
     pub position: Option<SourcePosition>,
 }
 
