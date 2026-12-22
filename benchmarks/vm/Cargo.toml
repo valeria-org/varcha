@@ -1,0 +1,31 @@
+[workspace]
+
+[package]
+name = "varcha-bench-vm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# External reference engines live only in this standalone benchmark workspace.
+# Multi-arch Capstone 6 and LLVM-C 21 are loaded at run time via dlopen.
+[dependencies]
+varcha-core = { path = "../../crates/core", features = ["format"] }
+varcha-evm = { path = "../../backends/evm", features = ["format"] }
+varcha-wasm = { path = "../../backends/wasm", features = ["format"] }
+varcha-cil = { path = "../../backends/cil", features = ["format"] }
+varcha-lua = { path = "../../backends/lua", features = ["format"] }
+varcha-cpython = { path = "../../backends/cpython", features = ["format"] }
+evm-disassembler = "=0.6.0"
+wasmparser = { version = "=0.261.0", default-features = false, features = ["std", "validate", "features", "simd", "prefer-btree-collections"] }
+fWASM = "=0.1.1"
+fNET = "=0.1.0"
+cildec = "=0.1.0"
+fLUA = { version = "=0.1.0", features = ["std"] }
+
+[[bin]]
+name = "vm-bench"
+path = "src/main.rs"
+
+[profile.release]
+codegen-units = 1
+debug = "line-tables-only"
