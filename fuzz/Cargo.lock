@@ -45,6 +45,11 @@ dependencies = [
  "varcha-arm",
  "varcha-cil",
  "varcha-core",
+ "varcha-cpython",
+ "varcha-evm",
+ "varcha-lua",
+ "varcha-riscv",
+ "varcha-wasm",
  "varcha-x86",
 ]
 
@@ -67,6 +72,20 @@ name = "varcha-core"
 version = "0.2.0"
 
 [[package]]
+name = "varcha-cpython"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-evm"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
 name = "varcha-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -74,6 +93,27 @@ dependencies = [
  "varcha",
  "yaxpeax-arch",
  "yaxpeax-x86",
+]
+
+[[package]]
+name = "varcha-lua"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-riscv"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-wasm"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
 ]
 
 [[package]]

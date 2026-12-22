@@ -25,6 +25,8 @@ pub enum Family {
     A64,
     A32,
     T32,
+    Riscv32,
+    Riscv64,
 }
 
 impl Family {
@@ -35,6 +37,8 @@ impl Family {
             Family::A64 => "a64",
             Family::A32 => "a32",
             Family::T32 => "t32",
+            Family::Riscv32 => "rv32",
+            Family::Riscv64 => "rv64",
         }
     }
 }
@@ -94,6 +98,8 @@ impl Ctx {
             Family::A64 => (a64_all(), Llvm::AArch64),
             Family::A32 => (arm::A32, Llvm::Arm32),
             Family::T32 => (arm::THUMB, Llvm::Thumb32),
+            Family::Riscv32 => (crate::check_riscv::all_profile(false, 0), Llvm::Riscv32),
+            Family::Riscv64 => (crate::check_riscv::all_profile(true, 0), Llvm::Riscv64),
         };
         Ok(Self {
             family,
@@ -194,6 +200,7 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
         Family::X86 => x86_views(ctx, bytes, ip, &r1, s),
         Family::A64 => a64_views(ctx, bytes, ip, &r1, s),
         Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
+        Family::Riscv32 | Family::Riscv64 => unreachable!("RISC-V uses check_riscv"),
     }
     if let Ok((i, _)) = &r1 {
         formatting(i, s);
@@ -213,7 +220,9 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
     {
         let syntaxes: &[Syntax] = match ctx.family {
             Family::X86 => &[Syntax::Intel, Syntax::Gas],
-            Family::A64 | Family::A32 | Family::T32 => &[Syntax::Default],
+            Family::A64 | Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => {
+                &[Syntax::Default]
+            }
         };
         for &syntax in syntaxes {
             s.asm.push(AsmItem {
@@ -230,7 +239,7 @@ pub fn check(ctx: &Ctx, bytes: &[u8], ip: u64, generator: &'static str, seed: u6
 fn x86_invalid(ctx: &Ctx) -> u64 {
     match ctx.family {
         Family::X86 => x86::INVALID_LOCK | x86::INVALID_ENCODING,
-        Family::A64 | Family::A32 | Family::T32 => 0,
+        Family::A64 | Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => 0,
     }
 }
 
@@ -694,6 +703,7 @@ fn queries(ctx: &Ctx, i: &Instruction<'_>) {
             let _ = arm::check_move(i);
         }
         Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
+        Family::Riscv32 | Family::Riscv64 => unreachable!("RISC-V uses check_riscv"),
     }
 }
 
@@ -989,6 +999,7 @@ fn differential(
             }
         }
         Family::A32 | Family::T32 => unreachable!("A32/T32 uses check_arm32"),
+        Family::Riscv32 | Family::Riscv64 => unreachable!("RISC-V uses check_riscv"),
     }
     llvm_v.accepted()
 }

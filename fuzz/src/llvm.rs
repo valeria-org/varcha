@@ -155,7 +155,7 @@ unsafe fn load() -> Result<Api, String> {
             Ok(p)
         }
     };
-    for arch in ["X86", "AArch64", "ARM"] {
+    for arch in ["X86", "AArch64", "ARM", "RISCV"] {
         for part in [
             "TargetInfo",
             "Target",
@@ -191,11 +191,17 @@ pub enum Llvm {
     AArch64,
     Arm32,
     Thumb32,
+    Riscv32,
+    Riscv64,
 }
 
 /// Target features passed to LLVM for A32 and T32 (Armv8.9-A plus media,
 /// crypto, FP16, dot-product, BF16, I8MM, FP16FML and RAS).
 pub const ARM32_ATTRS: &str = "+neon,+crypto,+crc,+fullfp16,+dotprod,+bf16,+i8mm,+fp16fml,+ras";
+/// Target features passed to LLVM for RV32 matching `riscv::ext::MASK`.
+pub const RISCV32_ATTRS: &str = "+m,+a,+f,+d,+q,+c,+zicsr,+zifencei,+zca,+zcf,+zcd,+zcb,+zba,+zbb,+zbc,+zbs,+zicond,+zawrs,+zfh,+zfa,+zbkb,+zbkc,+zbkx,+zknd,+zkne,+zknh,+zksed,+zksh";
+/// Target features passed to LLVM for RV64 matching `riscv::ext::MASK & !ZCF`.
+pub const RISCV64_ATTRS: &str = "+m,+a,+f,+d,+q,+c,+zicsr,+zifencei,+zca,+zcd,+zcb,+zba,+zbb,+zbc,+zbs,+zicond,+zawrs,+zfh,+zfa,+zbkb,+zbkc,+zbkx,+zknd,+zkne,+zknh,+zksed,+zksh";
 
 impl Llvm {
     pub fn triple(self) -> &'static str {
@@ -209,12 +215,16 @@ impl Llvm {
             Self::AArch64 => "aarch64-unknown-linux-gnu",
             Self::Arm32 => "armv8.9a-unknown-linux-gnueabihf",
             Self::Thumb32 => "thumbv8.9a-unknown-linux-gnueabihf",
+            Self::Riscv32 => "riscv32-unknown-elf",
+            Self::Riscv64 => "riscv64-unknown-elf",
         }
     }
     pub fn features(self) -> &'static str {
         match self {
             Self::AArch64 => "+all",
             Self::Arm32 | Self::Thumb32 => ARM32_ATTRS,
+            Self::Riscv32 => RISCV32_ATTRS,
+            Self::Riscv64 => RISCV64_ATTRS,
             _ => "",
         }
     }
@@ -261,7 +271,11 @@ impl Disasm {
                 kind.triple()
             ));
         }
-        if !matches!(kind, Llvm::AArch64 | Llvm::Arm32 | Llvm::Thumb32) && intel {
+        if !matches!(
+            kind,
+            Llvm::AArch64 | Llvm::Arm32 | Llvm::Thumb32 | Llvm::Riscv32 | Llvm::Riscv64
+        ) && intel
+        {
             // Intel operand order makes reproducer notes easier to compare.
             unsafe { (api.options)(dc, 4) };
         }
@@ -270,6 +284,10 @@ impl Disasm {
 
     /// Returns the consumed length and LLVM's text, or None when LLVM rejects.
     pub fn decode(&self, bytes: &[u8], pc: u64) -> Option<(usize, String)> {
+        if bytes.is_empty() {
+            // LLVM 21.1.8 RISCVDisassembler reads Bytes[0] before checking size.
+            return None;
+        }
         let mut text = [0 as c_char; 256];
         let mut copy = bytes.to_vec();
         let n = unsafe {
@@ -307,6 +325,8 @@ pub enum AsmDialect {
     A64,
     A32,
     T32,
+    Riscv32,
+    Riscv64,
 }
 
 /// The outcome of assembling one line.
@@ -434,6 +454,9 @@ impl Assembler {
                 push(&mut text, ".syntax unified");
                 push(&mut text, ".thumb");
             }
+            AsmDialect::Riscv32 | AsmDialect::Riscv64 => {
+                push(&mut text, ".option norelax");
+            }
         }
         if mode == 16 && matches!(dialect, AsmDialect::Intel | AsmDialect::Att) {
             push(&mut text, ".code16");
@@ -447,7 +470,10 @@ impl Assembler {
                 push(&mut text, ".p2align 2");
             }
             push(&mut text, &format!("fz{k}:"));
-            let l = if matches!(dialect, AsmDialect::A32 | AsmDialect::T32) {
+            let l = if matches!(
+                dialect,
+                AsmDialect::A32 | AsmDialect::T32 | AsmDialect::Riscv32 | AsmDialect::Riscv64
+            ) {
                 let (rewritten, defs) = rewrite_arm32_labels(k, &lines[k]);
                 for d in defs {
                     push(&mut text, &d);
@@ -464,6 +490,8 @@ impl Assembler {
             (AsmDialect::A64, _) => "aarch64-unknown-linux-gnu",
             (AsmDialect::A32, _) => "armv8.9a-unknown-linux-gnueabihf",
             (AsmDialect::T32, _) => "thumbv8.9a-unknown-linux-gnueabihf",
+            (AsmDialect::Riscv32, _) => "riscv32-unknown-elf",
+            (AsmDialect::Riscv64, _) => "riscv64-unknown-elf",
             (_, 64) => "x86_64-unknown-linux-gnu",
             _ => "i386-unknown-linux-gnu",
         };
@@ -483,6 +511,12 @@ impl Assembler {
             }
             AsmDialect::A32 | AsmDialect::T32 => {
                 cmd.arg(format!("-mattr={ARM32_ATTRS}"));
+            }
+            AsmDialect::Riscv32 => {
+                cmd.arg(format!("-mattr={RISCV32_ATTRS}"));
+            }
+            AsmDialect::Riscv64 => {
+                cmd.arg(format!("-mattr={RISCV64_ATTRS}"));
             }
             AsmDialect::Intel | AsmDialect::Att => {}
         }

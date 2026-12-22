@@ -720,3 +720,44 @@ Re-running on the merged tree (`--gen mix --seed 0x20261223 --threads 12`, E-cor
 | `cil` | 2,000,000 | 5.4 | 44.6 | 0.0 (0) | 0.0124 | — | — | — | — | 2,477,061 | 0 |
 
 The `cil` run exercised `499,995` container/signature checks, `222,850` `MethodBody` parses/analyses, `386,663` `PeImage` parses, `102,945` `analyze-ok`, `82,547` `valid-ok`, and `71,502` `verifiable-ok` / `soundness-checked` cases under the new Partition I.12.4.2.7/8 & III EH geometry and containment verifier with **0 failures**. `varcha-fuzz replay` passed `74/74` existing reproducers.
+
+## Five-backend campaigns (`wasm`, `evm`, `lua`, `cpython`, `rv32`, `rv64`, 22 December 2026)
+
+Run on the `owner/fuzz-5backends` branch (branched from `d05a472`, E-cores `8-19`, `--threads 12`, `--gen mix`, `--seed 0x20261224`, `CARGO_INCREMENTAL=0`, LLVM 21.1.8, `--regressions ../target/fuzz/repro-5backends`). Logs are in `target/fuzz/campaign-{wasm,evm,lua,cpython,rv32,rv64}.log`.
+
+```sh
+cd fuzz && taskset -c 8-19 ./target/release/varcha-fuzz run --family <FAM> --gen mix --seed 0x20261224 --iters <N> --threads 12 --regressions ../target/fuzz/repro-5backends
+```
+
+| Family | Cases | Wall s | Worker CPU s | `llvm-mc` CPU s (runs) | CPU-hours | Stream splits | `Inst` OK | Failures | Distinct reproducers |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `wasm` | 1,000,000 | 3.7 | 22.7 | 0.0 (0) | 0.0063 | 944,951 | 575,710 | 737 | 2 |
+| `evm` | 1,000,000 | 7.9 | 53.4 | 0.0 (0) | 0.0148 | 1,872,348 | 900,610 | 333,413 | 40 |
+| `lua` | 1,000,000 | 4.4 | 31.1 | 0.0 (0) | 0.0086 | 1,197,538 | 560,649 | 0 | 0 |
+| `cpython` | 1,000,000 | 1.8 | 14.5 | 0.0 (0) | 0.0040 | 1,147,864 | 268,945 | 37,608 | 20 |
+| `rv32` | 500,000 | 4.4 | 21.6 | 9.2 (669) | 0.0085 | 477,854 | 750,350 | 77,853 | 68 |
+| `rv64` | 500,000 | 4.4 | 22.4 | 9.4 (681) | 0.0088 | 490,831 | 777,896 | 81,281 | 74 |
+
+Container/analyzer coverage across the runs:
+
+* `wasm`: `249,995` modules checked, `132,291` `parse-ok`, `127,080` `validate-ok`, `126,239` `replace_checked` round-trips OK, `39,489` documented `Inst` `Unsupported` checks OK.
+* `evm`: `1,000,000` static analyses OK (`build_jumpdests`/`validate_jumps`/`build_blocks`/`analyze_stack`), `249,996` EOF v1 containers checked (`88,535` `parse-ok`, `61,014` `validate-ok`), `82,850` documented high-limb `PUSH17..32` `Inst` `Unsupported` checks OK.
+* `lua`: `249,995` PUC chunks checked (`77,990` `parse-ok` / `verify-ok`), `249,995` LuaJIT v2 dumps checked (`104,435` `parse-ok` / `verify-ok`), **0 failures**.
+* `cpython`: `249,996` `.pyc` files checked (`112,194` `parse-ok`, `74,406` `analyze_stack` OK), `3,351` documented >6-cache-word `Inst` `Unsupported` checks OK.
+* `rv32`: LLVM-C `370,344` agree-accept, `124,821` agree-reject, `4,831` varcha-only, `4` llvm-only, **0 length mismatches**; `llvm-mc` `default`: `367,906` same-bytes, `1,637` same-text, `56` llvm-own-listing-also-fails; `no-aliases`: `369,548` same-bytes, `269` llvm-own-listing-also-fails.
+* `rv64`: LLVM-C `384,109` agree-accept, `111,047` agree-reject, `4,839` varcha-only, `5` llvm-only, **0 length mismatches**; `llvm-mc` `default`: `381,556` same-bytes, `1,714` same-text, `35` llvm-own-listing-also-fails; `no-aliases`: `383,326` same-bytes, `234` llvm-own-listing-also-fails.
+
+Zero panics occurred across all 5,000,000 cases and 6,431,386 stream splits. `varcha-fuzz replay` passed `74/74` existing reproducers.
+
+### Open findings (product crates untouched on `owner/fuzz-5backends`)
+
+1. **`wasm` — `Inst::from_instruction` / `CompactDecoder::decode_inst` / `visit_records` reject unavailable mode-2 immediates under `MVP`** (`737` failures: `545` `api.native-record`, `192` `stream.visitor-mismatch`). `backends/wasm/src/inst.rs` checks mode-2 restrictions (`return_call_indirect`/`call_indirect` nonzero table index, multi-memory, memory64) and returns `Err(Error::Profile)` even for structurally decoded instructions where `available == false`. Repro: `130101` (`return_call_indirect 1 1`), `wasm::MVP`, IP `0xdb9577d9f83ed3c0`; stream repro `4479e9456bb765ffc344c2fa734ecdbda7c61301020e0600ffffffff0f0002ffffffff0f027f1f4000fd1a`, `wasm::MVP`, base `0x1000` (`visit_records` returns `Err(Profile)` at byte 18 instead of `Err(Unsupported)` at byte 21).
+2. **`evm` — `evm::encode_inst` vs `varcha::encode` error mismatch on unavailable/unassigned opcodes** (`333,413` `FAIL.api.evm-encode-inst`). `varcha::encode` (`crates/disasm/src/lib.rs:1118`) returns `Err(Error::Profile)` when `!i.available`; `evm::encode_inst` (`backends/evm/src/inst.rs:797`) calls `evm::encode` directly, returning `Err(Error::Unsupported)` for fork-gated opcodes (e.g. `5d` `TSTORE` on `Fork::Byzantium`, IP `0xfffffffffffffffc`) and `Err(Error::Invalid)` for unassigned opcodes (e.g. `ef` on `Fork::Byzantium`, IP `0x470ee3b9c80e0719`).
+3. **`cpython` — `CompactDecoder` / `NativeDecoder` return `Error::Alignment` instead of `Error::Truncated` on empty input at odd IP** (`37,608` failures: `9,402` each on `api.compact-view`, `api.summary`, `api.native-view`, `api.native-record`). `varcha::step` checks `bytes.is_empty()` before calling into the backend; CPython's compact/native readers check `ip & 1 != 0` first. Repro: empty bytes ``, IP `0xf6951d6c83b4eebb`, all 5 CPython profiles.
+4. **`rv32`/`rv64` — `riscv::encode_inst` accepts unavailable non-`STRICT` instructions while `varcha::encode` returns `Err(Error::Profile)`** (`76,581` on `rv32`, `79,928` on `rv64`). `riscv::encode_inst` calls `riscv::encode`, which only rejects `!available` under `opt::STRICT`. Repros: `rv32-base-i` `c104` (`c.addi`), `rv32-gc` `33a28228` (`xperm4`), `rv64-base-i` `a577` (`c.lui`), `rv64-gc` `939a5b10` (`sha512sum1`), IP `0x1000`.
+5. **`rv32`/`rv64` — `format.rs` omits explicit `, dyn` rounding mode on `fcvt.{s.h,d.h,d.s,d.w,d.wu,q.d,q.s,q.w,q.wu,q.l,q.lu}`** (`asm.{default,no-aliases}.text-differs`). `llvm-mc` defaults an omitted rounding mode to `rne` (`0`), changing the encoded `rm` field from `7` (`dyn`) to `0` (`rne`). Repro: `d3f105d2` (`fcvt.d.w ft3, a1` -> `llvm-mc` emits `d38105d2`), `d37522d6` (`fcvt.q.l fa1, tp` -> `d30522d6`), IP `0x0`.
+6. **`rv32`/`rv64` — `format.rs` `NO_ALIASES` emits `c.slli`/`c.srai`/`c.srli` with `shamt = 0` (HINT encodings), rejected by `llvm-mc`** (`210` on `rv32`, `214` on `rv64`). Repros (IP `0x0`, `no-aliases`): `rv32` `020a` (`c.slli x20, 0`), `0187` (`c.srai x14, 0`), `8180` (`c.srli x9, 0`); `rv64` `0202` (`c.slli x4, 0`), `0184` (`c.srai x8, 0`), `0180` (`c.srli x8, 0`).
+7. **`rv64` — `format.rs` prints RV32-only CSR names in RV64 mode, rejected by `llvm-mc`** (`2` `FAIL.asm.default.rejected`). Repros (IP `0x0`, `default`): `f323a231` (`csrrs t2, menvcfgh, tp`), `f3640b31` (`csrrsi s1, mstatush, 22`).
+8. **`rv32`/`rv64` — Benign `llvm-mc` canonicalizations (unclassified, kept visible)**: `beq zero, rs2` / `bne zero, rs2` operand swap (`6301e022` -> `63010722`, `6314804a` -> `6314044a`), `c.addi zero, -23` (`2510` -> `130090fe` `li zero, -23`), `c.li zero, 0` (`0140` -> `0100` `nop`), and `jal x0, off` compressed to `c.j` in `no-aliases` mode (`ef00003b`, `6f002056`).
+
+Also noted in the external oracle: LLVM 21.1.8's `RISCVDisassembler` dereferences `Bytes[0]` before checking buffer length, segfaulting on empty Rust slices (dangling pointer `0x1`); `fuzz/src/llvm.rs` now returns `None` immediately when `bytes.is_empty()`.

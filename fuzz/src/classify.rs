@@ -43,7 +43,9 @@ pub fn signature(f: &Facts<'_>, oracle_name: &str) -> String {
     let what = f.varcha.map_or_else(
         || format!("{:?}", f.varcha_error),
         |i| match f.family {
-            Family::A64 | Family::A32 | Family::T32 => format!("{}#{:x}", i.mnemonic, i.code),
+            Family::A64 | Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => {
+                format!("{}#{:x}", i.mnemonic, i.code)
+            }
             Family::X86 => i.mnemonic.to_string(),
         },
     );
@@ -108,7 +110,7 @@ pub fn difference(f: &Facts<'_>, oracle_name: &str) -> Option<&'static str> {
     match f.family {
         Family::X86 => x86_difference(f, oracle_name),
         Family::A64 => a64_difference(f),
-        Family::A32 | Family::T32 => None,
+        Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => None,
     }
 }
 
@@ -1548,6 +1550,6 @@ pub fn asm_rejection(
             }
             None
         }
-        Family::A32 | Family::T32 => None,
+        Family::A32 | Family::T32 | Family::Riscv32 | Family::Riscv64 => None,
     }
 }
