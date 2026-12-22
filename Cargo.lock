@@ -9,7 +9,12 @@ dependencies = [
  "varcha-arm",
  "varcha-cil",
  "varcha-core",
+ "varcha-cpython",
+ "varcha-evm",
  "varcha-layout",
+ "varcha-lua",
+ "varcha-riscv",
+ "varcha-wasm",
  "varcha-x86",
 ]
 
