@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from ._cpython import CpythonInst
     from ._wasm import WasmInst
     from ._riscv import RiscvInst
+    from ._mips import Mips16Access, Mips16e2Detail, MipsInst, MipsMicroAccess, MipsStandardAccess
+    from ._power import (PowerAluInfo, PowerAtomicInfo, PowerBranchInfo, PowerExtendedInfo,
+                         PowerInst, PowerMmaInfo, PowerSystemInfo, PowerVleContext)
 
 Buffer = bytes | bytearray | memoryview
 
@@ -46,6 +49,8 @@ class Status(IntEnum):
 class Target(IntEnum):
     X86 = 1
     ARM = 2
+    MIPS = 3
+    POWER = 4
     EVM = 5
     LUA = 6
     CPYTHON = 7
@@ -4701,6 +4706,131 @@ class Instruction:
         return out.value
 
 
+    def mips16_effects(self) -> Mips16Access | None:
+        """Check effective MIPS16e fields, including incoming slot state and frame transfers."""
+        from ._mips import _effects
+        return _effects(self)
+
+    def mips_micro_effects(self) -> MipsMicroAccess | None:
+        """Expand microMIPS register pairs, lists and memory access widths."""
+        from ._mips import MipsMicroAccess, _scalar_effects
+        return _scalar_effects(self, MipsMicroAccess)
+
+    def mips_standard_effects(self) -> MipsStandardAccess | None:
+        """Expand standard MIPS GPR and memory accesses, including implicit links."""
+        from ._mips import MipsStandardAccess, _scalar_effects
+        return _scalar_effects(self, MipsStandardAccess)
+
+    def mips16e2_effects(self) -> Mips16e2Detail | None:
+        """Return conditional, partial memory, reservation and control details for MIPS16e2."""
+        from ._mips import _e2_effects
+        return _e2_effects(self)
+
+    def mips_fcsr_effects(self) -> MipsFcsrEffects | None:
+        """Return encoded and implicit FCSR fields, or None outside the MIPS FPU."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.MipsFcsr()
+        status = abi.lib().va_mips_fcsr_effects(source._raw(buffers), out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return MipsFcsrEffects(MipsFcsrField(out.read), MipsFcsrField(out.written),
+                               MipsFcsrField(out.conditional), MipsFpException(out.exceptions),
+                               MipsFpRounding(out.rounding))
+
+    def mips_fp_effects(self) -> MipsFpEffects | None:
+        """Return FPR, GPR, control and condition register masks for an FP instruction."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        view = source._raw(buffers)
+        out = abi.MipsFp()
+        status = abi.lib().va_mips_fp_effects(view, out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return MipsFpEffects(out.fpr_read, out.fpr_written, out.gpr_read, out.gpr_written,
+                             out.control_read, out.control_written, out.fcc_read, out.fcc_written)
+
+    def power_vle_context(self) -> PowerVleContext | None:
+        """Return the implicit group of a VLE volatile transfer, or None for other forms."""
+        from ._power import vle_context
+        return vle_context(self)
+
+    def power_system_info(self) -> PowerSystemInfo | None:
+        """Return architectural access requirements for Power system forms."""
+        from ._power import system_info
+        return system_info(self)
+
+    def power_branch_info(self) -> PowerBranchInfo | None:
+        """Return branch source, predicates, prediction and link metadata, including BCTAR."""
+        from ._power import branch_info
+        return branch_info(self)
+
+    def power_extended_info(self) -> PowerExtendedInfo | None:
+        """Return decimal, binary quad or Book I control details where available."""
+        from ._power import extended_info
+        return extended_info(self)
+
+    def power_alu_info(self) -> PowerAluInfo | None:
+        """Return fixed-point XER and result masks, or None outside the ALU catalog."""
+        from ._power import alu_info
+        return alu_info(self)
+
+    def power_atomic_info(self) -> PowerAtomicInfo | None:
+        """Defined Power LAT/STAT semantics, or None for reserved FC or other forms."""
+        from ._power import atomic_info
+        return atomic_info(self)
+
+    def power_mma_info(self) -> PowerMmaInfo | None:
+        """POWER10 accumulator, mask and VSR dependencies for moves and outer products."""
+        from ._power import mma_info
+        return mma_info(self)
+
+    def power_integer_effects(self) -> PowerIntegerEffects | None:
+        """Return GPR masks including implicit ranges and register pairs."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        out = abi.PowerInteger()
+        status = abi.lib().va_power_integer_effects(source._raw(buffers), out)
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return PowerIntegerEffects(out.gpr_read, out.gpr_written, out.gpr_undefined,
+                                   bool(out.byte_count_from_xer))
+
+    def power_vector_effects(self) -> PowerVectorEffects | None:
+        """Return the aliased register and status masks of a Power vector operation."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        value = source._raw(buffers)
+        out = abi.PowerVector()
+        status = abi.lib().va_power_vector_effects(C.byref(value), C.byref(out))
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return PowerVectorEffects(out.gpr_read, out.gpr_written, out.vsr_read, out.vsr_written,
+                                  out.vscr_read, out.vscr_written, out.fpscr_read, out.fpscr_written,
+                                  out.fpscr_undefined)
+
+    def power_fp_effects(self) -> PowerFpEffects | None:
+        """Potential GPR, FPR and FPSCR accesses on a scalar Power FP operation."""
+        source = self if self._pristine else self.normalized()
+        buffers = abi.Buffers()
+        value = source._raw(buffers)
+        out = abi.PowerFp()
+        status = abi.lib().va_power_fp_effects(C.byref(value), C.byref(out))
+        if status == Status.UNSUPPORTED:
+            return None
+        if status:
+            raise VarchaError(Status(status))
+        return PowerFpEffects(out.gpr_read, out.gpr_written, out.fpr_read, out.fpr_written,
+                              out.fpscr_read, out.fpscr_written, out.fpscr_undefined)
+
     def arm_audit(self) -> ArmEffectAudit | None:
         """Which query reports each effect category of the A64 form, or None for x86."""
         out = abi.ArmEffectAudit()
@@ -6633,6 +6763,127 @@ class ArmTransferAddress(IntEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class PowerIntegerEffects:
+    """Bit n names GPR n. Dynamic string counts give a union of possible accesses."""
+    gpr_read: int
+    gpr_written: int
+    gpr_undefined: int
+    byte_count_from_xer: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PowerFpEffects:
+    gpr_read: int
+    gpr_written: int
+    fpr_read: int
+    fpr_written: int
+    fpscr_read: int
+    fpscr_written: int
+    fpscr_undefined: int
+
+
+@dataclass(frozen=True, slots=True)
+class PowerVectorEffects:
+    """VSR bits 32 to 63 alias VR0 to VR31. The low half overlaps the FPRs."""
+    gpr_read: int
+    gpr_written: int
+    vsr_read: int
+    vsr_written: int
+    vscr_read: int
+    vscr_written: int
+    fpscr_read: int
+    fpscr_written: int
+    fpscr_undefined: int
+
+
+class MipsFcsrField(IntFlag):
+    RM = 3
+    FLAGS = 0x7c
+    ENABLES = 0xf80
+    CAUSE = 0x3f000
+    NAN2008 = 1 << 18
+    ABS2008 = 1 << 19
+    IMPLEMENTATION = 3 << 21
+    FS = 1 << 24
+    FCC = 0xfe800000
+
+
+class MipsFpException(IntFlag):
+    INEXACT = 1
+    UNDERFLOW = 2
+    OVERFLOW = 4
+    DIV_ZERO = 8
+    INVALID = 16
+
+
+class MipsFpRounding(IntEnum):
+    NONE = 0
+    CURRENT = 1
+    NEAREST_EVEN = 2
+    TOWARD_ZERO = 3
+    TOWARD_POSITIVE = 4
+    TOWARD_NEGATIVE = 5
+    IMPLEMENTATION = 6
+
+
+@dataclass(frozen=True, slots=True)
+class MipsFcsrEffects:
+    """Physical FCSR fields and potential IEEE exception classes."""
+    read: MipsFcsrField
+    written: MipsFcsrField
+    conditional: MipsFcsrField
+    exceptions: MipsFpException
+    rounding: MipsFpRounding
+
+
+class MipsFpKind(IntEnum):
+    WORD = 1
+    DOUBLE = 2
+    PAIR = 3
+    FCC = 4
+    CONTROL = 5
+
+
+@dataclass(frozen=True, slots=True)
+class MipsFpRegister:
+    id: int
+    kind: MipsFpKind
+    index: int
+    name: str | None
+
+    @classmethod
+    def from_id(cls, register: int) -> MipsFpRegister:
+        detail = abi.MipsRegister()
+        rc = abi.lib().va_mips_fp_register(_uint(register, 16), detail)
+        if rc:
+            raise VarchaError(Status(rc))
+        name = C.string_at(detail.name.data, detail.name.len).decode() if detail.name.len else None
+        return cls(detail.id, MipsFpKind(detail.kind), detail.index, name)
+
+    @classmethod
+    def fpr(cls, profile: Profile, index: int, bits: int) -> MipsFpRegister:
+        """Check register pairing under the profile's FPR model."""
+        register = abi.U16()
+        rc = abi.lib().va_mips_fpr(profile._raw(), _uint(index, 8), _uint(bits, 16), register)
+        if rc:
+            raise VarchaError(Status(rc))
+        return cls.from_id(register.value)
+
+
+@dataclass(frozen=True, slots=True)
+class MipsFpEffects:
+    """Physical register masks. A pair marks both adjacent FPR bits."""
+    fpr_read: int
+    fpr_written: int
+    gpr_read: int
+    gpr_written: int
+    control_read: int
+    control_written: int
+    fcc_read: int
+    fcc_written: int
+
+
+@dataclass(frozen=True, slots=True)
 class ArmTransferInfo:
     """AArch32 register lists and exception state transfers.
 
@@ -6762,6 +7013,32 @@ class Decoder(Iterator[Instruction]):
         """Advance as in scan(), returning owned 32-byte RISC-V records. Requires RISC-V."""
         return self._batch(limit, "riscv")
 
+    def decode_mips(self, limit: int = 256) -> tuple[MipsInst, ...]:
+        """Advance as in scan(), returning owned 32-byte MIPS records. Requires MIPS."""
+        return self._batch(limit, "mips")
+
+    def decode_mips_state(self) -> MipsInst:
+        """Decode one MIPS record preserving incoming/outgoing delay-slot cursor state."""
+        from ._mips import MipsInst as _Cls
+        remaining = len(self._data) - self.position
+        owner = abi.Buffers()
+        addr = owner.address(self._data, self.position)
+        state = self.cursor._raw()
+        out = abi.MipsInst()
+        needed = abi.Size()
+        rc = abi.lib().va_mips_decode_state(
+            self.profile._raw(), addr, remaining, bool(self._final), state, out, needed
+        )
+        if rc:
+            error = NeedMore if rc == Status.MORE else VarchaError
+            raise error(Status(rc), offset=self.position, needed=needed.value, ip=self.ip)
+        self._cursor = Cursor(state.ip, state.a, state.b, state.position)
+        return _Cls._copy(out)
+
+    def decode_power(self, limit: int = 256) -> tuple[PowerInst, ...]:
+        """Advance as in scan(), returning owned 32-byte Power records. Requires Power."""
+        return self._batch(limit, "power")
+
     @overload
     def _batch(self, limit: int, projection: Literal["batch"]) -> tuple[Instruction, ...]: ...
 
@@ -6783,7 +7060,7 @@ class Decoder(Iterator[Instruction]):
     def _batch(self, limit: int, projection: str) -> tuple[Instruction | Summary, ...]:
         remaining = len(self._data) - self.position
         capacity = min(_uint(limit, C.sizeof(abi.Size) * 8), max(1, remaining))
-        if not capacity and projection not in ("fields", "x86", "arm", "cil", "evm", "lua", "cpython", "wasm", "riscv"):
+        if not capacity and projection not in ("fields", "x86", "arm", "cil", "evm", "lua", "cpython", "wasm", "riscv", "mips", "power"):
             return ()
         dll = abi.lib()
         if projection == "cil":
@@ -6810,6 +7087,14 @@ class Decoder(Iterator[Instruction]):
             if self.profile.target != Target.RISCV:
                 capacity = 0
             fn, slot = dll.va_riscv_decode, abi.RiscvInst
+        elif projection == "mips":
+            if self.profile.target != Target.MIPS:
+                capacity = 0
+            fn, slot = dll.va_mips_decode, abi.MipsInst
+        elif projection == "power":
+            if self.profile.target != Target.POWER:
+                capacity = 0
+            fn, slot = dll.va_power_decode, abi.PowerInst
         elif projection == "arm":
             if self.profile.target != Target.ARM:
                 capacity = 0
@@ -6857,6 +7142,12 @@ class Decoder(Iterator[Instruction]):
             complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
         elif projection == "riscv":
             from ._riscv import RiscvInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "mips":
+            from ._mips import MipsInst as _Cls
+            complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
+        elif projection == "power":
+            from ._power import PowerInst as _Cls
             complete = tuple(_Cls._copy(views[k]) for k in range(count.value))
         elif projection == "scan":
             complete = tuple(Summary._copy(views[k]) for k in range(count.value))

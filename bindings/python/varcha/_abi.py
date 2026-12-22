@@ -10,7 +10,7 @@ import sys
 U8, U16, U32, U64 = C.c_uint8, C.c_uint16, C.c_uint32, C.c_uint64
 I32, I64, Size, Ptr = C.c_int32, C.c_int64, C.c_size_t, C.c_void_p
 P = C.POINTER
-ABI_VERSION = 9
+ABI_VERSION = 10
 LIBRARY = {"win32": "varcha.dll", "darwin": "libvarcha.dylib"}.get(sys.platform, "libvarcha.so")
 
 
@@ -1158,6 +1158,155 @@ class RiscvHeader(C.Structure):
     _fields_ = [("riscv_size", U32), ("riscv_code", U32), ("riscv_ip", U64), ("riscv_advance", U64), ("riscv_modifiers", U64), ("riscv_word", U32), ("riscv_len", U8), ("riscv_flow", U8), ("riscv_available", U8), ("riscv_operand_count", U8), ("riscv_compressed", U8), ("riscv_reserved", U8 * 3)]
 
 
+class MipsFp(C.Structure):
+    _fields_ = [("fpr_read", U32), ("fpr_written", U32), ("gpr_read", U32), ("gpr_written", U32),
+                ("control_read", U32), ("control_written", U32), ("fcc_read", U8), ("fcc_written", U8)]
+
+
+class MipsRegister(C.Structure):
+    _fields_ = [("name", Name), ("id", U16), ("kind", U8), ("index", U8)]
+
+
+class MipsFcsr(C.Structure):
+    _fields_ = [("read", U32), ("written", U32), ("conditional", U32),
+                ("exceptions", U8), ("rounding", U8), ("reserved", U8 * 2)]
+
+
+class MipsMicroAccess(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_written", U32), ("register_mask", U32),
+                ("memory_bits", U16), ("element_bits", U16), ("count", U8),
+                ("memory_read", U8), ("memory_written", U8), ("partial", U8),
+                ("unpredictable", U8), ("reserved", U8 * 3)]
+
+
+class Mips16FormInfo(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("extended_code", U32), ("size", U8), ("reserved", U8 * 3)]
+
+
+class Mips16Frame(C.Structure):
+    _fields_ = [("arguments", U32), ("registers", U32), ("bytes", U16), ("reserved", U16)]
+
+
+class Mips16Transfer(C.Structure):
+    _fields_ = [("offset", C.c_int16), ("reg", U8), ("reserved", U8)]
+
+
+class Mips16Access(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_written", U32), ("link", U32), ("slot_origin", U32),
+                ("stack_adjustment", C.c_int16), ("hi_read", U8), ("lo_read", U8),
+                ("hi_written", U8), ("lo_written", U8), ("memory_read", U8),
+                ("memory_written", U8), ("reads_pc", U8), ("exchange", U8),
+                ("mode_from_register", U8), ("has_link", U8), ("has_slot_origin", U8),
+                ("has_stack_adjustment", U8), ("has_frame", U8), ("transfer_count", U8),
+                ("frame", Mips16Frame), ("transfers", Mips16Transfer * 14)]
+
+
+class Mips16e2FormInfo(C.Structure):
+    _fields_ = [("name", Name), ("code", U32), ("requires_mt", U8), ("reserved", U8 * 3)]
+
+
+class Mips16e2Detail(C.Structure):
+    _fields_ = [("conditional_gpr", U32), ("condition", U8), ("condition_register", U8),
+                ("control", U8), ("register_id", U8), ("select", U8), ("reservation", U8),
+                ("merge", U8), ("merge_bytes", U8 * 4), ("address_use", U8), ("hint", U8),
+                ("barrier", U8), ("sync_type", U8), ("minimum_read", U8), ("minimum_written", U8),
+                ("reserved", U8 * 3)]
+
+
+class PowerFp(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_written", U32), ("fpr_read", U32), ("fpr_written", U32),
+                ("fpscr_read", U64), ("fpscr_written", U64), ("fpscr_undefined", U64)]
+
+
+class PowerInteger(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_written", U32), ("gpr_undefined", U32), ("byte_count_from_xer", U8)]
+
+
+class PowerBranchInfo(C.Structure):
+    _fields_ = [("link_address", U64), ("destination", U8), ("cr_test", U8),
+                ("ctr_test", U8), ("prediction", U8), ("bh", U8),
+                ("reserved_hint", U8), ("return_hint", U8), ("link", U8)]
+
+
+class PowerAluInfo(C.Structure):
+    _fields_ = [("result_undefined", U64), ("xer_read", U32), ("xer_written", U32),
+                ("may_be_undefined", U8), ("overflow_enabled", U8), ("record", U8),
+                ("reserved", U8 * 5)]
+
+
+class PowerExtendedInfo(C.Structure):
+    _fields_ = [("vsr_read", U64), ("vsr_written", U64), ("fpscr_read", U64),
+                ("fpscr_written", U64), ("fpscr_undefined", U64), ("ctr_undefined", U64),
+                ("fpr_read", U32), ("fpr_written", U32),
+                ("special_read", U32), ("special_written", U32),
+                ("family", U8), ("pair_operands", U8), ("round_to_odd", U8),
+                ("conditional_trap", U8), ("reserved_hint", U8), ("reserved", U8 * 3)]
+
+
+class PowerSystemInfo(C.Structure):
+    _fields_ = [("special_read", U32), ("special_written", U32), ("spr", U16),
+                ("privilege", U8), ("spr_read", U8), ("spr_written", U8),
+                ("no_op", U8), ("conditional_trap", U8), ("address_only", U8),
+                ("conditional_store", U8), ("undefined_hint", U8),
+                ("implementation_specific", U8), ("requires_sf", U8), ("reserved", U8 * 4)]
+
+
+class PowerSpr(C.Structure):
+    _fields_ = [("name", Name), ("number", U16), ("bits", U8),
+                ("read_privilege", U8), ("write_privilege", U8),
+                ("read_alias", U8), ("write_alias", U8), ("reserved", U8)]
+
+
+class PowerVector(C.Structure):
+    _fields_ = [("gpr_read", U32), ("gpr_written", U32), ("vsr_read", U64), ("vsr_written", U64),
+                ("vscr_read", U32), ("vscr_written", U32),
+                ("fpscr_read", U64), ("fpscr_written", U64), ("fpscr_undefined", U64)]
+
+
+class PowerVleContext(C.Structure):
+    _fields_ = [("group", U8), ("load", U8)]
+
+
+class PowerAtomicInfo(C.Structure):
+    _fields_ = [("implicit_read", U32), ("operation", U16), ("element_bits", U16),
+                ("function", U8), ("fc", U8), ("returns_value", U8), ("read_offset", C.c_int8),
+                ("read_bytes", U8), ("write_bytes", U8), ("conditional_write", U8)]
+
+
+class PowerMmaMasks(C.Structure):
+    _fields_ = [("x", U8), ("y", U8), ("products", U8), ("has_products", U8)]
+
+
+class PowerMmaInfo(C.Structure):
+    _fields_ = [("vsr_read", U64), ("vsr_written", U64), ("vsr_undefined", U64),
+                ("accumulator", U8), ("acc_read", U8), ("acc_written", U8), ("acc_undefined", U8),
+                ("operation", U8), ("is_move", U8), ("rank", U8), ("columns", U8),
+                ("saturates", U8), ("accumulates", U8), ("floating_point", U8),
+                ("masked", U8), ("masks", PowerMmaMasks)]
+
+
+class MipsInst(C.Structure):
+    _fields_ = [("mips_words", U64 * 4)]
+
+
+class MipsHeader(C.Structure):
+    _fields_ = [("mips_size", U32), ("mips_code", U32), ("mips_ip", U64), ("mips_advance", U64),
+                ("mips_modifiers", U64), ("mips_next_ip", U64), ("mips_state_a", U64), ("mips_state_b", U64),
+                ("mips_len", U8), ("mips_flow", U8), ("mips_available", U8),
+                ("mips_operand_count", U8), ("mips_wire", U8 * 4)]
+
+
+class PowerInst(C.Structure):
+    _fields_ = [("power_words", U64 * 4)]
+
+
+class PowerHeader(C.Structure):
+    _fields_ = [("power_size", U32), ("power_code", U32), ("power_ip", U64), ("power_advance", U64),
+                ("power_modifiers", U64), ("power_next_ip", U64),
+                ("power_len", U8), ("power_flow", U8), ("power_available", U8),
+                ("power_operand_count", U8), ("power_reserved", U8 * 4), ("power_wire", U8 * 8)]
+
+
 # Every entry in this SDK's C header must be present, even when a previous
 # preview used the same ABI number. tools/check_native_abi.py checks parity.
 REQUIRED_SYMBOLS = (
@@ -1307,6 +1456,28 @@ REQUIRED_SYMBOLS = (
     "va_wasm_inst_pack", "va_wasm_inst_to_bits", "va_wasm_inst_from_bits", "va_wasm_inst_effects", "va_wasm_inst_format", "va_wasm_inst_encode",
     "va_riscv_decode", "va_riscv_inst_header", "va_riscv_inst_fields", "va_riscv_inst_operands", "va_riscv_inst_mnemonic", "va_riscv_inst_expand",
     "va_riscv_inst_pack", "va_riscv_inst_to_bits", "va_riscv_inst_from_bits", "va_riscv_inst_effects", "va_riscv_inst_format", "va_riscv_inst_encode",
+    "va_mips_fp_effects", "va_mips_fcsr_effects", "va_mips_fp_register", "va_mips_fpr",
+    "va_mips_standard_effects", "va_mips_micro_effects", "va_mips_micro_make", "va_mips_micro_multiple",
+    "va_mips_standard_make", "va_mips_pc_relative", "va_mips_bank_id", "va_mips_bank_register",
+    "va_mips16_form_at", "va_mips16_make", "va_mips16_branch", "va_mips16_jump",
+    "va_mips16_register_jump", "va_mips16_stack", "va_mips16_with_slot", "va_mips16_effects",
+    "va_mips16e2_form_at", "va_mips16e2_example", "va_mips16e2_effects",
+    "va_power_integer_effects", "va_power_fp_effects", "va_power_vector_effects",
+    "va_power_classic_at", "va_power_classic_select", "va_power_classic_make", "va_power_branch_query",
+    "va_power_alu_at", "va_power_alu_select", "va_power_alu_make", "va_power_alu_query",
+    "va_power_extended_at", "va_power_extended_select", "va_power_extended_make", "va_power_extended_query",
+    "va_power_system_at", "va_power_system_select", "va_power_system_make", "va_power_system_query",
+    "va_power_spr_at", "va_power_spr_query", "va_power_spr_select", "va_power_spr_make",
+    "va_power_vle_make", "va_power_vle_branch", "va_power_vle_context_query",
+    "va_power_atomic_query", "va_power_mma_query", "va_power_atomic", "va_power_move_acc", "va_power_ger",
+    "va_mips_select", "va_mips_decode", "va_mips_decode_state", "va_mips_inst_header", "va_mips_inst_profile",
+    "va_mips_inst_next_ip", "va_mips_inst_operand_count", "va_mips_inst_operands", "va_mips_inst_mnemonic",
+    "va_mips_inst_expand", "va_mips_inst_pack", "va_mips_inst_to_bits", "va_mips_inst_from_bits",
+    "va_mips_inst_effects", "va_mips_inst_format", "va_mips_inst_encode",
+    "va_power_select", "va_power_decode", "va_power_inst_header", "va_power_inst_profile",
+    "va_power_inst_next_ip", "va_power_inst_operand_count", "va_power_inst_operands", "va_power_inst_mnemonic",
+    "va_power_inst_expand", "va_power_inst_pack", "va_power_inst_to_bits", "va_power_inst_from_bits",
+    "va_power_inst_effects", "va_power_inst_format", "va_power_inst_encode",
 )
 
 

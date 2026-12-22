@@ -46,6 +46,8 @@ fn public_feature_names_match_the_sdk_ledger() {
         Some(concat!(
             "bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,",
             "arm.options,arm.extensions,arm.extensions_1,arm.extensions_2,",
+            "mips.options,mips.extensions,mips.extensions_1,mips.extensions_2,",
+            "power.options,power.extensions,power.extensions_1,power.extensions_2,",
             "cil.options,cil.extensions,cil.extensions_1,cil.extensions_2,",
             "evm.options,evm.extensions,evm.extensions_1,evm.extensions_2,",
             "lua.options,lua.extensions,lua.extensions_1,lua.extensions_2,",
@@ -58,7 +60,7 @@ fn public_feature_names_match_the_sdk_ledger() {
         .enumerate()
         .map(|(bit, line)| {
             let cells = line.split(',').collect::<Vec<_>>();
-            assert_eq!(cells.len(), 33, "{line}");
+            assert_eq!(cells.len(), 41, "{line}");
             assert_eq!(cells[0], bit.to_string());
             cells
         })
@@ -69,12 +71,14 @@ fn public_feature_names_match_the_sdk_ledger() {
     for (target, column, total, outside) in [
         (Target::X86, 1, 207, 42),
         (Target::Arm, 5, 134, 91),
-        (Target::Cil, 9, 2, 1),
-        (Target::Evm, 13, 0, 0),
-        (Target::Lua, 17, 2, 2),
-        (Target::CPython, 21, 2, 0),
-        (Target::Wasm, 25, 9, 0),
-        (Target::Riscv, 29, 30, 23),
+        (Target::Mips, 9, 18, 8),
+        (Target::Power, 13, 7, 1),
+        (Target::Cil, 17, 2, 1),
+        (Target::Evm, 21, 0, 0),
+        (Target::Lua, 25, 2, 2),
+        (Target::CPython, 29, 2, 0),
+        (Target::Wasm, 33, 9, 0),
+        (Target::Riscv, 37, 30, 23),
     ] {
         let mut names = BTreeSet::new();
         let mut unselected = 0;

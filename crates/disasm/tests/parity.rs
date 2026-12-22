@@ -189,6 +189,18 @@ fn all_named_presets_match_shared_rows() {
                 &i,
                 &case,
             ),
+            Target::Mips => check_snapshot(
+                &mips::CompactDecoder::new(profile).expect(&case),
+                &input,
+                &i,
+                &case,
+            ),
+            Target::Power => check_snapshot(
+                &power::CompactDecoder::new(profile).expect(&case),
+                &input,
+                &i,
+                &case,
+            ),
             Target::Cil | Target::Evm | Target::Lua | Target::CPython | Target::Wasm => {}
             _ => panic!("{case}: unsupported target"),
         }
@@ -251,6 +263,8 @@ fn all_named_presets_match_shared_rows() {
     for target in [
         Target::X86,
         Target::Arm,
+        Target::Mips,
+        Target::Power,
         Target::Evm,
         Target::Lua,
         Target::CPython,
@@ -263,8 +277,8 @@ fn all_named_presets_match_shared_rows() {
             expected.insert((id, name));
         }
     }
-    assert_eq!(expected.len(), 75, "update the shared preset corpus");
-    assert_eq!(inputs.len(), 773);
+    assert_eq!(expected.len(), 100, "update the shared preset corpus");
+    assert_eq!(inputs.len(), 890);
     assert_eq!(seen, expected, "parity.psv must cover every named preset");
 }
 

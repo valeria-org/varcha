@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define VA_ABI_VERSION 9u
+#define VA_ABI_VERSION 10u
 /* Link and load the library supplied with these headers. Check
    va_version()==VA_ABI_VERSION first, then
    va_instruction_size()==sizeof(va_instruction) before exchanging structures.
@@ -17,11 +17,11 @@ enum va_status {
  VA_OPERAND, VA_RANGE, VA_CAPACITY, VA_SCRATCH, VA_CONTEXT, VA_UNBOUND,
  VA_OVERLAP, VA_ALIGNMENT, VA_OVERFLOW, VA_ARGUMENT, VA_END
 };
-/* Supported modes are 16, 32 and 64 for x86 and Arm, fork IDs for EVM,
-   dialect IDs for Lua, 311/312 for CPython, 1/2 for Wasm, 335/Mono for CIL,
-   and 32/64 for RISC-V. Target IDs 3 and 4 remain reserved. Unsupported IDs
-   return VA_UNSUPPORTED. A mode outside the target's set returns VA_PROFILE. */
-enum va_target {VA_X86=1, VA_ARM=2, VA_EVM=5, VA_LUA=6, VA_CPYTHON=7, VA_WASM=8, VA_CIL=9, VA_RISCV=10};
+/* Supported modes are 16, 32 and 64 for x86 and Arm, 32/64 for MIPS and Power,
+   fork IDs for EVM, dialect IDs for Lua, 311/312 for CPython, 1/2 for Wasm,
+   335/Mono for CIL, and 32/64 for RISC-V. All target IDs 1..=10 are active.
+   Unsupported IDs return VA_UNSUPPORTED. A mode outside the target's set returns VA_PROFILE. */
+enum va_target {VA_X86=1, VA_ARM=2, VA_MIPS=3, VA_POWER=4, VA_EVM=5, VA_LUA=6, VA_CPYTHON=7, VA_WASM=8, VA_CIL=9, VA_RISCV=10};
 enum va_operand_kind {VA_NONE, VA_REG, VA_IMM, VA_SIGNED, VA_TARGET, VA_MEM, VA_BYTES, VA_INDEX, VA_DEPTH};
 enum va_flow {VA_NEXT,VA_BRANCH,VA_CONDITIONAL,VA_CALL,VA_RETURN,VA_INDIRECT,VA_TRAP,VA_STOP};
 enum va_syntax {VA_DEFAULT, VA_INTEL, VA_GAS, VA_NASM, VA_MASM, VA_FAST};
@@ -3600,6 +3600,474 @@ int32_t va_riscv_inst_from_bits(const uint64_t *words,va_riscv_inst *out);
 int32_t va_riscv_inst_effects(const va_riscv_inst *inst,va_riscv_effect *out);
 int32_t va_riscv_inst_format(const va_riscv_inst *inst,uint8_t *out,size_t cap,size_t *needed);
 int32_t va_riscv_inst_encode(const va_riscv_inst *inst,uint64_t ip,uint8_t *out,size_t cap,size_t *written);
+
+/* FPR masks include both physical halves of a register pair. Control masks
+   name the explicitly transferred register, FCC masks include aliases. */
+typedef struct {
+ uint32_t fpr_read,fpr_written,gpr_read,gpr_written,control_read,control_written;
+ uint8_t fcc_read,fcc_written;
+} va_mips_fp;
+enum va_mips_fp_kind { VA_MIPS_WORD=1,VA_MIPS_DOUBLE,VA_MIPS_PAIR,VA_MIPS_FCC,VA_MIPS_CONTROL };
+/* The name is a borrowed static string for control registers, otherwise empty. */
+typedef struct { va_name name; uint16_t id; uint8_t kind,index; } va_mips_register;
+int32_t va_mips_fp_effects(const va_instruction *view,va_mips_fp *detail);
+/* FCSR dependencies, in physical FCSR bit positions including FENR/FEXR
+   and pre-R6 FCCR. Written fields are assigned on completion. Conditional
+   fields can additionally change. Exceptions gives possible IEEE classes
+   independent of the current enable values. No runtime trap prediction. */
+enum va_mips_fcsr_field {
+ VA_MIPS_FCSR_RM=3, VA_MIPS_FCSR_FLAGS=0x7c, VA_MIPS_FCSR_ENABLES=0xf80,
+ VA_MIPS_FCSR_CAUSE=0x3f000, VA_MIPS_FCSR_NAN2008=1<<18, VA_MIPS_FCSR_ABS2008=1<<19,
+ VA_MIPS_FCSR_IMPLEMENTATION=3<<21, VA_MIPS_FCSR_FS=1<<24
+};
+#define VA_MIPS_FCSR_FCC UINT32_C(0xfe800000)
+enum va_mips_fp_exception {
+ VA_MIPS_INEXACT=1, VA_MIPS_UNDERFLOW=2, VA_MIPS_OVERFLOW=4, VA_MIPS_DIV_ZERO=8, VA_MIPS_INVALID=16
+};
+enum va_mips_fp_rounding {
+ VA_MIPS_ROUND_NONE=0, VA_MIPS_ROUND_CURRENT, VA_MIPS_ROUND_NEAREST_EVEN,
+ VA_MIPS_ROUND_TOWARD_ZERO, VA_MIPS_ROUND_TOWARD_POSITIVE, VA_MIPS_ROUND_TOWARD_NEGATIVE,
+ VA_MIPS_ROUND_IMPLEMENTATION
+};
+typedef struct {
+ uint32_t read,written,conditional;
+ uint8_t exceptions,rounding,reserved[2];
+} va_mips_fcsr;
+int32_t va_mips_fcsr_effects(const va_instruction *view,va_mips_fcsr *detail);
+int32_t va_mips_fp_register(uint16_t id,va_mips_register *detail);
+int32_t va_mips_fpr(va_profile profile,uint8_t index,uint16_t bits,uint16_t *id);
+
+/* Standard MIPS32/64. A decoded code and at most four typed operands
+   build the same form without retaining any argument storage. PCREL takes
+   an absolute data address including for AUIPC and ALUIPC. */
+#define VA_MIPS_COP2 (UINT64_C(1)<<17)
+#define VA_MIPS_LLB (UINT64_C(1)<<18)
+#define VA_MIPS_XPA (UINT64_C(1)<<19)
+#define VA_MIPS_TLBINV (UINT64_C(1)<<20)
+#define VA_MIPS_ADDIUPC UINT32_C(0xec000000)
+#define VA_MIPS_LWPC UINT32_C(0xec080000)
+#define VA_MIPS_LWUPC UINT32_C(0xec100000)
+#define VA_MIPS_LDPC UINT32_C(0xec180000)
+#define VA_MIPS_AUIPC UINT32_C(0xec1e0000)
+#define VA_MIPS_ALUIPC UINT32_C(0xec1f0000)
+/* For microMIPS use the same PCREL selectors. Form IDs for micro_make
+   carry narrow fixed bits in the high halfword and use at most four operands.
+   Masks omit GPR 0 except in register_mask, which records data registers of
+   lists, pairs and paired reservations. Partial accesses give full widths. */
+typedef struct {
+ uint32_t gpr_read,gpr_written,register_mask;
+ uint16_t memory_bits,element_bits;
+ uint8_t count,memory_read,memory_written,partial,unpredictable,reserved[3];
+} va_mips_micro_access;
+/* Standard MIPS uses the same footprint and excludes MIPS16 and microMIPS.
+   Implicit link writes include GPR 31. JALR uses its actual destination. */
+typedef va_mips_micro_access va_mips_standard_access;
+int32_t va_mips_standard_effects(const va_instruction *view,va_mips_standard_access *out);
+int32_t va_mips_micro_effects(const va_instruction *view,va_mips_micro_access *out);
+int32_t va_mips_micro_make(va_profile profile,uint64_t ip,uint32_t code,const va_operand *args,size_t count,va_instruction *out);
+int32_t va_mips_micro_multiple(va_profile profile,uint64_t ip,uint32_t code,uint32_t mask,uint8_t base,int16_t displacement,va_instruction *out);
+enum va_mips_bank {
+ VA_MIPS_HWR=168,VA_MIPS_CP0=200,VA_MIPS_CP2=232,VA_MIPS_CP2_CONTROL=264,
+ VA_MIPS_SHADOW=296,VA_MIPS_CP2_CONDITION=328
+};
+int32_t va_mips_standard_make(va_profile profile,uint64_t ip,uint32_t code,const va_operand *args,size_t count,va_instruction *out);
+int32_t va_mips_pc_relative(va_profile profile,uint64_t ip,uint32_t code,uint8_t rt,uint64_t target,va_instruction *out);
+int32_t va_mips_bank_id(uint16_t bank,uint8_t index,uint16_t *id);
+int32_t va_mips_bank_register(uint16_t id,uint16_t *bank,uint8_t *index);
+
+/* MIPS32 MIPS16e. Addresses are untagged byte addresses. OR VA_MIPS16_EXTEND
+   with an extensible short form, or use extended_code from the catalog.
+   The catalog returns VA_END after the last base form. size is the number
+   of bytes before extension, and extended_code is zero when inapplicable. */
+#define VA_MIPS16_EXTEND UINT32_C(0xf0000000)
+enum va_mips16_form {
+ VA_MIPS16_ADDIU_SP=0,VA_MIPS16_ADDIU_PC=0x0800,VA_MIPS16_B=0x1000,
+ VA_MIPS16_JAL=0x18000000,VA_MIPS16_JALX=0x1c000000,
+ VA_MIPS16_BEQZ=0x2000,VA_MIPS16_BNEZ=0x2800,
+ VA_MIPS16_SLL=0x3000,VA_MIPS16_SRL=0x3002,VA_MIPS16_SRA=0x3003,
+ VA_MIPS16_ADDIU3=0x4000,VA_MIPS16_ADDIU=0x4800,VA_MIPS16_SLTI=0x5000,VA_MIPS16_SLTIU=0x5800,
+ VA_MIPS16_BTEQZ=0x6000,VA_MIPS16_BTNEZ=0x6100,VA_MIPS16_SW_RA=0x6200,VA_MIPS16_ADJUST_SP=0x6300,
+ VA_MIPS16_RESTORE=0x6400,VA_MIPS16_SAVE=0x6480,VA_MIPS16_MOVE_TO=0x6500,VA_MIPS16_MOVE_FROM=0x6700,
+ VA_MIPS16_LI=0x6800,VA_MIPS16_CMPI=0x7000,VA_MIPS16_LB=0x8000,VA_MIPS16_LH=0x8800,
+ VA_MIPS16_LW_SP=0x9000,VA_MIPS16_LW=0x9800,VA_MIPS16_LBU=0xa000,VA_MIPS16_LHU=0xa800,
+ VA_MIPS16_LW_PC=0xb000,VA_MIPS16_SB=0xc000,VA_MIPS16_SH=0xc800,VA_MIPS16_SW_SP=0xd000,VA_MIPS16_SW=0xd800,
+ VA_MIPS16_ADDU=0xe001,VA_MIPS16_SUBU=0xe003,
+ VA_MIPS16_JR=0xe800,VA_MIPS16_JR_RA=0xe820,VA_MIPS16_JALR=0xe840,
+ VA_MIPS16_JRC=0xe880,VA_MIPS16_JRC_RA=0xe8a0,VA_MIPS16_JALRC=0xe8c0,
+ VA_MIPS16_SDBBP=0xe801,VA_MIPS16_SLT=0xe802,VA_MIPS16_SLTU=0xe803,VA_MIPS16_SLLV=0xe804,
+ VA_MIPS16_BREAK=0xe805,VA_MIPS16_SRLV=0xe806,VA_MIPS16_SRAV=0xe807,VA_MIPS16_CMP=0xe80a,
+ VA_MIPS16_NEG=0xe80b,VA_MIPS16_AND=0xe80c,VA_MIPS16_OR=0xe80d,VA_MIPS16_XOR=0xe80e,VA_MIPS16_NOT=0xe80f,
+ VA_MIPS16_MFHI=0xe810,VA_MIPS16_MFLO=0xe812,VA_MIPS16_ZEB=0xe811,VA_MIPS16_ZEH=0xe831,
+ VA_MIPS16_SEB=0xe891,VA_MIPS16_SEH=0xe8b1,VA_MIPS16_MULT=0xe818,VA_MIPS16_MULTU=0xe819,
+ VA_MIPS16_DIV=0xe81a,VA_MIPS16_DIVU=0xe81b
+};
+enum va_mips16_test { VA_MIPS16_ALWAYS,VA_MIPS16_ZERO,VA_MIPS16_NONZERO,VA_MIPS16_T_ZERO,VA_MIPS16_T_NONZERO };
+typedef struct {
+ va_name name; uint32_t code,extended_code; uint8_t size,reserved[3];
+} va_mips16_form_info;
+/* Set reserved to zero. arguments and registers are architectural GPR masks.
+   Transfers appear in architectural order at byte offsets from the original SP. */
+typedef struct { uint32_t arguments,registers; uint16_t bytes,reserved; } va_mips16_frame;
+typedef struct { int16_t offset; uint8_t reg,reserved; } va_mips16_transfer;
+typedef struct {
+ uint32_t gpr_read,gpr_written,link,slot_origin;
+ int16_t stack_adjustment;
+ uint8_t hi_read,lo_read,hi_written,lo_written,memory_read,memory_written,reads_pc,exchange,mode_from_register;
+ uint8_t has_link,has_slot_origin,has_stack_adjustment,has_frame,transfer_count;
+ va_mips16_frame frame;
+ va_mips16_transfer transfers[14];
+} va_mips16_access;
+int32_t va_mips16_form_at(size_t index,va_mips16_form_info *out);
+/* All constructors return records with empty source spans. Initialize size
+   on each output. Flags are 0 or 1. Use reg=0 for ALWAYS and the T tests. */
+int32_t va_mips16_make(va_profile profile,uint64_t ip,uint32_t code,const va_operand *args,size_t count,va_instruction *out);
+int32_t va_mips16_branch(va_profile profile,uint64_t ip,uint64_t target,uint8_t test,uint8_t reg,uint8_t extended,va_instruction *out);
+int32_t va_mips16_jump(va_profile profile,uint64_t ip,uint64_t target,uint8_t exchange,va_instruction *out);
+int32_t va_mips16_register_jump(va_profile profile,uint64_t ip,uint8_t source,uint8_t link,uint8_t no_delay,va_instruction *out);
+int32_t va_mips16_stack(va_profile profile,uint64_t ip,va_mips16_frame frame,uint8_t restore,uint8_t extended,va_instruction *out);
+/* Supply a delayed jump and a short follower. Both fresh outputs are set
+   together. Keep the two records adjacent for layout and preserve slot origin. */
+int32_t va_mips16_with_slot(const va_instruction *jump,uint32_t code,const va_operand *args,size_t count,
+                            va_instruction *out_jump,va_instruction *out_slot);
+/* Rechecks the effective fields and incoming delay state. Memory counts are
+   in bytes. A present link includes the ISA bit. slot_origin is the jump IP. */
+int32_t va_mips16_effects(const va_instruction *view,va_mips16_access *out);
+
+/* The mips16e2 and mips16e2-mt profiles retain the preceding base forms.
+   These additional IDs already include EXTEND. Use va_mips16_make with
+   untagged GPRs, VA_INDEX for CP0/HWR numbers and VA_IMM for CP0 select.
+   The CACHE and PREF memory operands have width zero and carry addresses. */
+#define VA_MIPS16E2_ADDIU_GP UINT32_C(0xf0000020)
+#define VA_MIPS16E2_LUI UINT32_C(0xf0006820)
+#define VA_MIPS16E2_ORI UINT32_C(0xf0006840)
+#define VA_MIPS16E2_ANDI UINT32_C(0xf0006860)
+#define VA_MIPS16E2_XORI UINT32_C(0xf0006880)
+#define VA_MIPS16E2_LW_GP UINT32_C(0xf0009020)
+#define VA_MIPS16E2_LH_GP UINT32_C(0xf0009040)
+#define VA_MIPS16E2_LB_GP UINT32_C(0xf0009060)
+#define VA_MIPS16E2_LHU_GP UINT32_C(0xf0009080)
+#define VA_MIPS16E2_LBU_GP UINT32_C(0xf00090a0)
+#define VA_MIPS16E2_SW_GP UINT32_C(0xf000d020)
+#define VA_MIPS16E2_SH_GP UINT32_C(0xf000d040)
+#define VA_MIPS16E2_SB_GP UINT32_C(0xf000d060)
+#define VA_MIPS16E2_LL UINT32_C(0xf00090c0)
+#define VA_MIPS16E2_LWL UINT32_C(0xf00090e0)
+#define VA_MIPS16E2_LWR UINT32_C(0xf01090e0)
+#define VA_MIPS16E2_SC UINT32_C(0xf000d0c0)
+#define VA_MIPS16E2_SWL UINT32_C(0xf000d0e0)
+#define VA_MIPS16E2_SWR UINT32_C(0xf010d0e0)
+#define VA_MIPS16E2_PREF UINT32_C(0xf000d080)
+#define VA_MIPS16E2_CACHE UINT32_C(0xf000d0a0)
+#define VA_MIPS16E2_EXT UINT32_C(0xf0203008)
+#define VA_MIPS16E2_INS UINT32_C(0xf0203004)
+#define VA_MIPS16E2_INS_ZERO UINT32_C(0xf0003004)
+#define VA_MIPS16E2_MOVN UINT32_C(0xf020300a)
+#define VA_MIPS16E2_MOVN_ZERO UINT32_C(0xf000300a)
+#define VA_MIPS16E2_MOVZ UINT32_C(0xf0203006)
+#define VA_MIPS16E2_MOVZ_ZERO UINT32_C(0xf0003006)
+#define VA_MIPS16E2_MOVTN UINT32_C(0xf020301a)
+#define VA_MIPS16E2_MOVTN_ZERO UINT32_C(0xf000301a)
+#define VA_MIPS16E2_MOVTZ UINT32_C(0xf0203016)
+#define VA_MIPS16E2_MOVTZ_ZERO UINT32_C(0xf0003016)
+#define VA_MIPS16E2_EHB UINT32_C(0xf0c03010)
+#define VA_MIPS16E2_PAUSE UINT32_C(0xf1403018)
+#define VA_MIPS16E2_SYNC UINT32_C(0xf0003014)
+#define VA_MIPS16E2_RDHWR UINT32_C(0xf000300c)
+#define VA_MIPS16E2_MFC0 UINT32_C(0xf0006700)
+#define VA_MIPS16E2_MTC0 UINT32_C(0xf0016700)
+#define VA_MIPS16E2_DI UINT32_C(0xf006670c)
+#define VA_MIPS16E2_DI_REG UINT32_C(0xf002670c)
+#define VA_MIPS16E2_EI UINT32_C(0xf007670c)
+#define VA_MIPS16E2_EI_REG UINT32_C(0xf003670c)
+#define VA_MIPS16E2_DMT UINT32_C(0xf0266701)
+#define VA_MIPS16E2_DMT_REG UINT32_C(0xf0226701)
+#define VA_MIPS16E2_EMT UINT32_C(0xf0276701)
+#define VA_MIPS16E2_EMT_REG UINT32_C(0xf0236701)
+#define VA_MIPS16E2_DVPE UINT32_C(0xf0266700)
+#define VA_MIPS16E2_DVPE_REG UINT32_C(0xf0226700)
+#define VA_MIPS16E2_EVPE UINT32_C(0xf0276700)
+#define VA_MIPS16E2_EVPE_REG UINT32_C(0xf0236700)
+typedef struct { va_name name; uint32_t code; uint8_t requires_mt,reserved[3]; } va_mips16e2_form_info;
+enum va_mips16e2_condition { VA_MIPS16E2_ALWAYS,VA_MIPS16E2_ZERO,VA_MIPS16E2_NONZERO };
+enum va_mips16e2_control {
+ VA_MIPS16E2_NO_CONTROL,VA_MIPS16E2_READ_CP0,VA_MIPS16E2_WRITE_CP0,
+ VA_MIPS16E2_UPDATE_CP0,VA_MIPS16E2_READ_HWR
+};
+enum va_mips16e2_reservation { VA_MIPS16E2_NO_RESERVATION,VA_MIPS16E2_LINKED,VA_MIPS16E2_CONDITIONAL,VA_MIPS16E2_WAIT };
+enum va_mips16e2_merge { VA_MIPS16E2_NO_MERGE,VA_MIPS16E2_LEFT,VA_MIPS16E2_RIGHT };
+enum va_mips16e2_address { VA_MIPS16E2_NO_HINT,VA_MIPS16E2_CACHE_OP,VA_MIPS16E2_PREFETCH };
+enum va_mips16e2_barrier { VA_MIPS16E2_NO_BARRIER,VA_MIPS16E2_EXECUTION,VA_MIPS16E2_MEMORY };
+/* va_mips16_effects gives possible GPR writes and memory byte upper bounds.
+   merge_bytes[effective_address & 3] gives the exact partial word byte count
+   in this profile's byte order when merge != VA_MIPS16E2_NO_MERGE. */
+typedef struct {
+ uint32_t conditional_gpr;
+ uint8_t condition,condition_register,control,register_id,select,reservation,merge,merge_bytes[4];
+ uint8_t address_use,hint,barrier,sync_type,minimum_read,minimum_written,reserved[3];
+} va_mips16e2_detail;
+int32_t va_mips16e2_form_at(size_t index,va_mips16e2_form_info *out);
+int32_t va_mips16e2_example(va_profile profile,uint64_t ip,uint32_t code,va_instruction *out);
+int32_t va_mips16e2_effects(const va_instruction *view,va_mips16e2_detail *out);
+
+typedef struct {
+ uint32_t gpr_read,gpr_written,fpr_read,fpr_written;
+ uint64_t fpscr_read,fpscr_written,fpscr_undefined;
+} va_power_fp;
+/* Power integer masks include register pairs and implicit ranges. A dynamic
+   string count gives a union of possible accesses. Undefined writes are
+   included in gpr_written. */
+typedef struct {
+ uint32_t gpr_read,gpr_written,gpr_undefined;
+ uint8_t byte_count_from_xer;
+} va_power_integer;
+int32_t va_power_integer_effects(const va_instruction *view,va_power_integer *detail);
+/* Exact classic scalar forms. Set size first on instruction results.
+   prefix_relative selects R=1 on scalar POWER10 prefixes only. Relative
+   branches take a VA_TARGET with prefix_relative=0. PC-relative memory
+   uses base=32, has_target=1 and value=address, displacement=0. */
+int32_t va_power_classic_at(size_t index,va_instruction *out);
+int32_t va_power_classic_select(va_name mnemonic,uint8_t prefix_relative,uint32_t *code);
+int32_t va_power_classic_make(va_profile p,uint64_t ip,uint32_t code,
+                             const va_operand *args,size_t count,va_instruction *out);
+enum va_power_branch_destination {
+ VA_POWER_BRANCH_RELATIVE,VA_POWER_BRANCH_ABSOLUTE,VA_POWER_BRANCH_LR,
+ VA_POWER_BRANCH_CTR,VA_POWER_BRANCH_TAR
+};
+enum va_power_branch_prediction {
+ VA_POWER_PREDICT_NONE,VA_POWER_PREDICT_RESERVED,VA_POWER_PREDICT_UNLIKELY,VA_POWER_PREDICT_LIKELY
+};
+enum va_power_branch_test {VA_POWER_IGNORE,VA_POWER_IF_FALSE,VA_POWER_IF_TRUE};
+/* Includes BCTAR[L]. cr_test selects CR[BI] clear or set. ctr_test selects
+   decremented CTR nonzero or zero. bh=255 if absent. link_address is valid
+   if link, including on conditional fallthrough. */
+typedef struct {
+ uint64_t link_address;
+ uint8_t destination,cr_test,ctr_test,prediction,bh,reserved_hint,return_hint,link;
+} va_power_branch_info;
+int32_t va_power_branch_query(const va_instruction *view,va_power_branch_info *out);
+/* Fixed-point ALU, logical, shift, count and bit permutation catalog.
+   The exact base spelling includes any OE suffix and Rc dot.
+   Set out->size first on instruction results. The catalog ends with VA_END.
+   ADDPCIS operand 1 is the absolute VA_TARGET, relative to the next IP.
+   XER masks use conventional low-word bit positions. */
+#define VA_POWER_XER_SO   UINT32_C(0x80000000)
+#define VA_POWER_XER_OV   UINT32_C(0x40000000)
+#define VA_POWER_XER_CA   UINT32_C(0x20000000)
+#define VA_POWER_XER_OV32 UINT32_C(0x00080000)
+#define VA_POWER_XER_CA32 UINT32_C(0x00040000)
+typedef struct {
+    uint64_t result_undefined;
+    uint32_t xer_read,xer_written;
+    uint8_t may_be_undefined,overflow_enabled,record,reserved[5];
+} va_power_alu_info;
+int32_t va_power_alu_at(size_t index,va_instruction *out);
+int32_t va_power_alu_select(va_name mnemonic,uint32_t *code);
+int32_t va_power_alu_make(va_profile p,uint64_t ip,uint32_t code,
+                          const va_operand *args,size_t count,va_instruction *out);
+int32_t va_power_alu_query(const va_instruction *view,va_power_alu_info *out);
+/* Decimal FP, VSX binary quad and Book I control. A pair bit selects an
+   operand slot. FPR register IDs are 64..95 and VR IDs 96..127. */
+enum va_power_extended_family {
+    VA_POWER_DECIMAL=1, VA_POWER_BINARY_QUAD=2, VA_POWER_CONTROL=3
+};
+enum va_power_special {
+    VA_POWER_TAR=1, VA_POWER_LR=2, VA_POWER_CTR=4, VA_POWER_MSR=8,
+    VA_POWER_SRR0=16, VA_POWER_SRR1=32, VA_POWER_EBBRR=64,
+    VA_POWER_BESCR=128, VA_POWER_BHRB=256, VA_POWER_HASHKEYR=512,
+    VA_POWER_HSRR0=1<<10, VA_POWER_HSRR1=1<<11, VA_POWER_USRR0=1<<12,
+    VA_POWER_USRR1=1<<13, VA_POWER_PSSCR=1<<14, VA_POWER_HASHPKEYR=1<<15,
+    VA_POWER_COPY_BUFFER=1<<16, VA_POWER_SLB=1<<17, VA_POWER_TLB=1<<18,
+    VA_POWER_XER=1<<19, VA_POWER_MESSAGE=1<<20, VA_POWER_RESERVATION=1<<21,
+    VA_POWER_AMOR=1<<22, VA_POWER_UAMOR=1<<23, VA_POWER_LPCR=1<<24,
+    VA_POWER_LPIDR=1<<25, VA_POWER_TIME_BASE=1<<26
+};
+typedef struct {
+    uint64_t vsr_read,vsr_written,fpscr_read,fpscr_written,fpscr_undefined,ctr_undefined;
+    uint32_t fpr_read,fpr_written,special_read,special_written;
+    uint8_t family,pair_operands,round_to_odd,conditional_trap,reserved_hint,reserved[3];
+} va_power_extended_info;
+/* Set out->size first on instruction results. The catalog ends with VA_END.
+   PNOP uses one VA_IMM operand for the suffix word even when zero. */
+int32_t va_power_extended_at(size_t index,va_instruction *out);
+int32_t va_power_extended_select(va_name mnemonic,uint32_t *code);
+int32_t va_power_extended_make(va_profile p,uint64_t ip,uint32_t code,
+                               const va_operand *args,size_t count,va_instruction *out);
+int32_t va_power_extended_query(const va_instruction *view,va_power_extended_info *out);
+/* Book II/III control and storage, plus both SPR transfer directions.
+   Privilege is the architectural access class, independent of host state. */
+enum va_power_privilege {
+    VA_POWER_UNASSIGNED=0, VA_POWER_PROBLEM=1, VA_POWER_SUPERVISOR=2,
+    VA_POWER_HYPERVISOR=3, VA_POWER_ULTRAVISOR=4,
+    VA_POWER_SUPERVISOR_OR_HYPERVISOR=5, VA_POWER_HYPERVISOR_OR_ULTRAVISOR=6
+};
+typedef struct {
+    uint32_t special_read,special_written;
+    uint16_t spr; /* UINT16_MAX unless MFSPR or MTSPR */
+    uint8_t privilege,spr_read,spr_written,no_op,conditional_trap,address_only;
+    uint8_t conditional_store,undefined_hint,implementation_specific,requires_sf,reserved[4];
+} va_power_system_info;
+typedef struct {
+    va_name name; /* static storage, empty for assigned no-op selectors */
+    uint16_t number;
+    uint8_t bits,read_privilege,write_privilege,read_alias,write_alias,reserved;
+} va_power_spr;
+int32_t va_power_system_at(size_t index,va_instruction *out);
+int32_t va_power_system_select(va_name mnemonic,uint32_t *code);
+int32_t va_power_system_make(va_profile p,uint64_t ip,uint32_t code,
+                            const va_operand *args,size_t count,va_instruction *out);
+int32_t va_power_system_query(const va_instruction *view,va_power_system_info *out);
+int32_t va_power_spr_at(size_t index,va_power_spr *out);
+int32_t va_power_spr_query(uint16_t number,va_power_spr *out);
+/* write=0 selects MFSPR. write=1 selects MTSPR. */
+int32_t va_power_spr_select(va_name name,uint8_t write,va_power_spr *out);
+int32_t va_power_spr_make(va_profile p,uint64_t ip,uint16_t number,uint8_t write,
+                         uint8_t gpr,va_instruction *out);
+/* VSR bits 0..31 overlap FPR0..31 and bits 32..63 alias VR0..31. */
+typedef struct {
+ uint32_t gpr_read,gpr_written;
+ uint64_t vsr_read,vsr_written;
+ uint32_t vscr_read,vscr_written;
+ uint64_t fpscr_read,fpscr_written,fpscr_undefined;
+} va_power_vector;
+/* Big-endian 32-bit VLE. Width is the instruction size in bytes.
+   The condition selector is semantic, distinct from the encoded BO. */
+enum va_power_vle_width { VA_POWER_VLE_SHORT=2, VA_POWER_VLE_LONG=4 };
+enum va_power_vle_condition {
+ VA_POWER_VLE_ALWAYS=0, VA_POWER_VLE_CLEAR, VA_POWER_VLE_SET,
+ VA_POWER_VLE_COUNTER_NONZERO, VA_POWER_VLE_COUNTER_ZERO
+};
+enum va_power_vle_group {
+ VA_POWER_VLE_GPR=0, VA_POWER_VLE_SPR=1, VA_POWER_VLE_SRR=4,
+ VA_POWER_VLE_CSRR=5, VA_POWER_VLE_DSRR=6, VA_POWER_VLE_MCSRR=7
+};
+typedef struct { uint8_t group,load; } va_power_vle_context;
+/* Set out->size first. Pass the decoded ID and exact operands to rebuild a form.
+   The result owns no bytes. An empty argument list permits a null pointer. */
+int32_t va_power_vle_make(va_profile p,uint64_t ip,uint32_t code,const va_operand *args,
+                          size_t count,va_instruction *out);
+/* Target is an absolute byte address. BI is a CR bit for CLEAR and SET, zero
+   otherwise. Only a long form can link conditionally. Link must be 0 or 1. */
+int32_t va_power_vle_branch(va_profile p,uint64_t ip,uint64_t target,uint8_t width,
+                            uint8_t condition,uint8_t bi,uint8_t link,va_instruction *out);
+/* Identify a volatile transfer's implicit register group and direction.
+   The memory operand holds the full width in bits. */
+int32_t va_power_vle_context_query(const va_instruction *view,va_power_vle_context *out);
+/* POWER9/10 fetch-and-operate forms. Function IDs select semantics. The
+   raw five-bit FC can be ambiguous, e.g. 24 on a load versus a store. */
+enum va_power_atomic_op {
+ VA_POWER_LWAT=582,VA_POWER_LDAT=614,VA_POWER_STWAT=710,VA_POWER_STDAT=742
+};
+enum va_power_atomic_function {
+ VA_POWER_ATOMIC_ADD=0,VA_POWER_ATOMIC_XOR,VA_POWER_ATOMIC_OR,VA_POWER_ATOMIC_AND,
+ VA_POWER_ATOMIC_MAXIMUM_UNSIGNED,VA_POWER_ATOMIC_MAXIMUM_SIGNED,
+ VA_POWER_ATOMIC_MINIMUM_UNSIGNED,VA_POWER_ATOMIC_MINIMUM_SIGNED,
+ VA_POWER_ATOMIC_SWAP,VA_POWER_ATOMIC_COMPARE_AND_SWAP_NOT_EQUAL,
+ VA_POWER_ATOMIC_INCREMENT_BOUNDED,VA_POWER_ATOMIC_INCREMENT_EQUAL,
+ VA_POWER_ATOMIC_DECREMENT_BOUNDED,VA_POWER_ATOMIC_STORE_TWIN
+};
+/* Read span begins at EA + read_offset, write span at EA. Byte counts
+   describe successful accesses. implicit_read names additional GPR inputs. */
+typedef struct {
+ uint32_t implicit_read;
+ uint16_t operation,element_bits;
+ uint8_t function,fc,returns_value;
+ int8_t read_offset;
+ uint8_t read_bytes,write_bytes,conditional_write;
+} va_power_atomic_info;
+
+/* POWER10 MMA. Accumulator register IDs are 192 through 199. Builders
+   take indices 0 through 7 for ACC and 0 through 63 for VSR operands. */
+enum va_power_move { VA_POWER_XXMFACC=0,VA_POWER_XXMTACC=1,VA_POWER_XXSETACCZ=3 };
+enum va_power_ger_op {
+ VA_POWER_XVI4GER8=35,VA_POWER_XVI4GER8PP=34,
+ VA_POWER_XVI8GER4=3,VA_POWER_XVI8GER4PP=2,VA_POWER_XVI8GER4SPP=99,
+ VA_POWER_XVI16GER2=75,VA_POWER_XVI16GER2PP=107,VA_POWER_XVI16GER2S=43,VA_POWER_XVI16GER2SPP=42,
+ VA_POWER_XVBF16GER2=51,VA_POWER_XVBF16GER2PP=50,VA_POWER_XVBF16GER2PN=178,
+ VA_POWER_XVBF16GER2NP=114,VA_POWER_XVBF16GER2NN=242,
+ VA_POWER_XVF16GER2=19,VA_POWER_XVF16GER2PP=18,VA_POWER_XVF16GER2PN=146,
+ VA_POWER_XVF16GER2NP=82,VA_POWER_XVF16GER2NN=210,
+ VA_POWER_XVF32GER=27,VA_POWER_XVF32GERPP=26,VA_POWER_XVF32GERPN=154,
+ VA_POWER_XVF32GERNP=90,VA_POWER_XVF32GERNN=218,
+ VA_POWER_XVF64GER=59,VA_POWER_XVF64GERPP=58,VA_POWER_XVF64GERPN=186,
+ VA_POWER_XVF64GERNP=122,VA_POWER_XVF64GERNN=250
+};
+/* Set has_products=1 for rank 2, 4 or 8. For rank one set both product
+   fields to zero. A null masks argument selects the unprefixed form. */
+typedef struct { uint8_t x,y,products,has_products; } va_power_mma_masks;
+/* operation is a va_power_move when is_move, otherwise a va_power_ger_op.
+   acc_* and vsr_* are bit sets. Mask values are valid only when masked. */
+typedef struct {
+ uint64_t vsr_read,vsr_written,vsr_undefined;
+ uint8_t accumulator,acc_read,acc_written,acc_undefined;
+ uint8_t operation,is_move,rank,columns,saturates,accumulates,floating_point,masked;
+ va_power_mma_masks masks;
+} va_power_mma_info;
+/* Queries examine original bytes or a checked byte-free template.
+   Unrelated forms and reserved FC return VA_UNSUPPORTED. */
+int32_t va_power_atomic_query(const va_instruction *view,va_power_atomic_info *out);
+int32_t va_power_mma_query(const va_instruction *view,va_power_mma_info *out);
+/* Set out->size first. Success returns a template with no borrowed storage.
+   Failed calls leave out unchanged. RA zero means the constant zero. */
+int32_t va_power_atomic(va_profile p,uint64_t ip,uint16_t operation,uint8_t rt_rs,uint8_t ra,
+                        uint8_t function,va_instruction *out);
+int32_t va_power_move_acc(va_profile p,uint64_t ip,uint8_t operation,uint8_t acc,va_instruction *out);
+int32_t va_power_ger(va_profile p,uint64_t ip,uint8_t operation,uint8_t acc,uint8_t xa,uint8_t xb,
+                     const va_power_mma_masks *masks,va_instruction *out);
+
+int32_t va_power_fp_effects(const va_instruction *view,va_power_fp *detail);
+int32_t va_power_vector_effects(const va_instruction *view,va_power_vector *detail);
+
+typedef struct { uint64_t mips_words[4]; } va_mips_inst;
+typedef struct {
+ uint32_t mips_size,mips_code;
+ uint64_t mips_ip,mips_advance,mips_modifiers,mips_next_ip,mips_state_a,mips_state_b;
+ uint8_t mips_len,mips_flow,mips_available,mips_operand_count,mips_wire[4];
+} va_mips_header;
+int32_t va_mips_select(va_profile profile,uint64_t ip,va_name mnemonic,
+ const va_operand *operands,size_t count,va_instruction *out);
+int32_t va_mips_decode(va_profile profile,const uint8_t *bytes,size_t len,uint8_t last,
+ va_cursor *cursor,va_mips_inst *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_mips_decode_state(va_profile profile,const uint8_t *bytes,size_t len,uint8_t last,
+ va_cursor *cursor,va_mips_inst *out,size_t *needed);
+int32_t va_mips_inst_header(const va_mips_inst *inst,va_mips_header *out);
+int32_t va_mips_inst_profile(const va_mips_inst *inst,va_profile *out);
+int32_t va_mips_inst_next_ip(const va_mips_inst *inst,uint64_t *out);
+int32_t va_mips_inst_operand_count(const va_mips_inst *inst,size_t *out);
+int32_t va_mips_inst_operands(const va_mips_inst *inst,va_operand *out,size_t capacity,size_t *count);
+int32_t va_mips_inst_mnemonic(const va_mips_inst *inst,va_name *out);
+int32_t va_mips_inst_expand(va_profile profile,const va_mips_inst *inst,const uint8_t *bytes,size_t len,
+ const va_cursor *origin,va_instruction *out);
+int32_t va_mips_inst_pack(const va_instruction *view,va_mips_inst *out);
+int32_t va_mips_inst_to_bits(const va_mips_inst *inst,uint64_t *out);
+int32_t va_mips_inst_from_bits(const uint64_t *words,va_mips_inst *out);
+int32_t va_mips_inst_effects(const va_mips_inst *inst,va_effects *out);
+int32_t va_mips_inst_format(const va_mips_inst *inst,uint8_t *out,size_t cap,size_t *needed);
+int32_t va_mips_inst_encode(const va_mips_inst *inst,uint64_t ip,uint8_t *out,size_t cap,size_t *written);
+
+typedef struct { uint64_t power_words[4]; } va_power_inst;
+typedef struct {
+ uint32_t power_size,power_code;
+ uint64_t power_ip,power_advance,power_modifiers,power_next_ip;
+ uint8_t power_len,power_flow,power_available,power_operand_count,power_reserved[4],power_wire[8];
+} va_power_header;
+int32_t va_power_select(va_profile profile,uint64_t ip,va_name mnemonic,
+ const va_operand *operands,size_t count,va_instruction *out);
+int32_t va_power_decode(va_profile profile,const uint8_t *bytes,size_t len,uint8_t last,
+ va_cursor *cursor,va_power_inst *out,size_t stride,size_t capacity,size_t *written,size_t *needed);
+int32_t va_power_inst_header(const va_power_inst *inst,va_power_header *out);
+int32_t va_power_inst_profile(const va_power_inst *inst,va_profile *out);
+int32_t va_power_inst_next_ip(const va_power_inst *inst,uint64_t *out);
+int32_t va_power_inst_operand_count(const va_power_inst *inst,size_t *out);
+int32_t va_power_inst_operands(const va_power_inst *inst,va_operand *out,size_t capacity,size_t *count);
+int32_t va_power_inst_mnemonic(const va_power_inst *inst,va_name *out);
+int32_t va_power_inst_expand(va_profile profile,const va_power_inst *inst,const uint8_t *bytes,size_t len,
+ const va_cursor *origin,va_instruction *out);
+int32_t va_power_inst_pack(const va_instruction *view,va_power_inst *out);
+int32_t va_power_inst_to_bits(const va_power_inst *inst,uint64_t *out);
+int32_t va_power_inst_from_bits(const uint64_t *words,va_power_inst *out);
+int32_t va_power_inst_effects(const va_power_inst *inst,va_effects *out);
+int32_t va_power_inst_format(const va_power_inst *inst,uint8_t *out,size_t cap,size_t *needed);
+int32_t va_power_inst_encode(const va_power_inst *inst,uint64_t ip,uint8_t *out,size_t cap,size_t *written);
 #ifdef __cplusplus
 }
 #endif

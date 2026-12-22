@@ -2285,3 +2285,776 @@ pub unsafe extern "C" fn va_riscv_inst_encode(
         staged_output::<4>(out, cap, written, |dst| e::riscv::encode_inst(&i, ip, dst))
     })
 }
+
+/// Owned 32-byte MIPS record (standard MIPS32/64, microMIPS, MIPS16e/MIPS16e2).
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct MipsInst {
+    mips_words: [u64; 4],
+}
+
+impl MipsInst {
+    pub(super) fn get(&self) -> e::Result<e::mips::Inst> {
+        e::mips::Inst::from_bits(self.mips_words)
+    }
+}
+
+/// Header fields of an owned MIPS record.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct MipsHeader {
+    mips_size: u32,
+    mips_code: u32,
+    mips_ip: u64,
+    mips_advance: u64,
+    mips_modifiers: u64,
+    mips_next_ip: u64,
+    mips_state_a: u64,
+    mips_state_b: u64,
+    mips_len: u8,
+    mips_flow: u8,
+    mips_available: u8,
+    mips_operand_count: u8,
+    mips_wire: [u8; 4],
+}
+
+impl BatchRecord for MipsInst {
+    fn visit(
+        p: e::Profile,
+        bytes: &[u8],
+        at: &mut e::Checkpoint,
+        last: bool,
+        limit: usize,
+        mut emit: impl FnMut(Self),
+    ) -> e::Result<usize> {
+        if p.target != e::Target::Mips {
+            return Err(e::Error::Unsupported);
+        }
+        let reader = e::mips::CompactDecoder::new(p)?;
+        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+            emit(Self {
+                mips_words: i.to_bits(),
+            });
+            Ok(())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_select(
+    profile: Profile,
+    ip: u64,
+    mnemonic: Name,
+    operands: *const Operand,
+    count: usize,
+    out: *mut Instruction,
+) -> i32 {
+    if out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (mnemonic.len != 0 && mnemonic.data.is_null())
+        || (count != 0 && operands.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        if count > 5 {
+            return Err(e::Error::Operand);
+        }
+        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
+            .map_err(|_| e::Error::Operand)?;
+        let mut args = [e::Operand::None; 5];
+        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
+            *slot = op.import()?;
+        }
+        let i = e::mips::select(profile.try_into()?, ip, name, &args[..count])?;
+        out.write(Instruction::export(
+            i,
+            Cursor {
+                ip,
+                ..Cursor::default()
+            },
+        )?);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_decode(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    out: *mut MipsInst,
+    stride: usize,
+    capacity: usize,
+    written: *mut usize,
+    needed: *mut usize,
+) -> i32 {
+    unsafe {
+        batch(
+            profile, bytes, len, last, cursor, out, stride, capacity, written, needed,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_decode_state(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    out: *mut MipsInst,
+    needed: *mut usize,
+) -> i32 {
+    if cursor.is_null() || out.is_null() || needed.is_null() || (len != 0 && bytes.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        needed.write(0);
+        let p: e::Profile = profile.try_into()?;
+        if p.target != e::Target::Mips {
+            return Err(e::Error::Unsupported);
+        }
+        let reader = e::mips::CompactDecoder::new(p)?;
+        let c = cursor.read();
+        let state = e::State { a: c.a, b: c.b };
+        match reader.decode_inst_state(input(bytes, len)?, c.ip, state, last != 0) {
+            Ok((inst, next)) => {
+                let position = c
+                    .position
+                    .checked_add(inst.len())
+                    .ok_or(e::Error::Overflow)?;
+                cursor.write(Cursor {
+                    ip: p.next_ip(c.ip, inst.advance()),
+                    a: next.a,
+                    b: next.b,
+                    position,
+                });
+                out.write(MipsInst {
+                    mips_words: inst.to_bits(),
+                });
+                Ok(0)
+            }
+            Err(e::Error::NeedMore(n)) => {
+                needed.write(n);
+                Ok(1)
+            }
+            Err(err) => Err(err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_header(inst: *const MipsInst, out: *mut MipsHeader) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        let state = i.state();
+        let (wire, len) = i.wire_bytes();
+        out.write(MipsHeader {
+            mips_size: size_of::<MipsHeader>() as u32,
+            mips_code: i.code(),
+            mips_ip: i.ip(),
+            mips_advance: i.advance(),
+            mips_modifiers: i.modifiers(),
+            mips_next_ip: i.next_ip(),
+            mips_state_a: state.a,
+            mips_state_b: state.b,
+            mips_len: len as u8,
+            mips_flow: i.flow() as u8,
+            mips_available: u8::from(i.is_available()),
+            mips_operand_count: i.operand_count() as u8,
+            mips_wire: wire,
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_profile(inst: *const MipsInst, out: *mut Profile) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.profile().into());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_next_ip(inst: *const MipsInst, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.next_ip());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_operand_count(inst: *const MipsInst, out: *mut usize) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.operand_count());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_operands(
+    inst: *const MipsInst,
+    out: *mut Operand,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        let n = i.operand_count();
+        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
+            out.add(k).write(Operand::from(o));
+        }
+        count.write(n);
+        Ok(if n > capacity { 8 } else { 0 })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_mnemonic(inst: *const MipsInst, out: *mut Name) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let name = (*inst).get()?.mnemonic();
+        if name.is_empty() {
+            return Err(e::Error::Invalid);
+        }
+        out.write(Name::from(name));
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_expand(
+    profile: Profile,
+    inst: *const MipsInst,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (len != 0 && bytes.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        e::mips::check_profile(p)?;
+        let i = (*inst).get()?;
+        if p != i.profile() {
+            return Err(e::Error::Profile);
+        }
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < i.len() {
+            return Err(e::Error::Truncated);
+        }
+        let mut full = i.to_instruction();
+        if !source.is_empty() {
+            full.bytes = &source[..i.len()];
+        }
+        let state = i.state();
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                a: state.a,
+                b: state.b,
+                position: 0,
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_pack(view: *const Instruction, out: *mut MipsInst) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        if i.profile.target != e::Target::Mips {
+            return Err(e::Error::Unsupported);
+        }
+        out.write(MipsInst {
+            mips_words: e::mips::Inst::from_instruction(&i)?.to_bits(),
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_to_bits(inst: *const MipsInst, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let words = (*inst).get()?.to_bits();
+        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_from_bits(words: *const u64, out: *mut MipsInst) -> i32 {
+    if words.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let raw = slice::from_raw_parts(words, 4);
+        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
+        let inst = e::mips::Inst::from_bits(arr)?;
+        out.write(MipsInst {
+            mips_words: inst.to_bits(),
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_effects(inst: *const MipsInst, out: *mut Effects) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write(e::mips::effects_inst(&(*inst).get()?).into());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_format(
+    inst: *const MipsInst,
+    out: *mut u8,
+    cap: usize,
+    needed: *mut usize,
+) -> i32 {
+    if inst.is_null() || needed.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        needed.write(0);
+        let i = (*inst).get()?;
+        staged_output::<128>(out, cap, needed, |dst| {
+            let mut sink = e::Buffer::new(dst);
+            e::mips::format_inst(&i, e::Syntax::Default, &mut sink)
+                .map_err(|_| e::Error::Unsupported)?;
+            sink.finish().map(str::len)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_mips_inst_encode(
+    inst: *const MipsInst,
+    ip: u64,
+    out: *mut u8,
+    cap: usize,
+    written: *mut usize,
+) -> i32 {
+    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        written.write(0);
+        let i = (*inst).get()?;
+        staged_output::<4>(out, cap, written, |dst| {
+            if ip == i.ip() {
+                e::mips::encode_inst(&i, dst)
+            } else {
+                if !i.is_available() {
+                    return Err(e::Error::Profile);
+                }
+                e::mips::encode(&i.to_instruction(), ip, dst)
+            }
+        })
+    })
+}
+
+/// Owned 32-byte Power record (VLE, classic, and POWER10 prefixed).
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct PowerInst {
+    power_words: [u64; 4],
+}
+
+impl PowerInst {
+    pub(super) fn get(&self) -> e::Result<e::power::Inst> {
+        e::power::Inst::from_bits(self.power_words)
+    }
+}
+
+/// Header fields of an owned Power record.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct PowerHeader {
+    power_size: u32,
+    power_code: u32,
+    power_ip: u64,
+    power_advance: u64,
+    power_modifiers: u64,
+    power_next_ip: u64,
+    power_len: u8,
+    power_flow: u8,
+    power_available: u8,
+    power_operand_count: u8,
+    power_reserved: [u8; 4],
+    power_wire: [u8; 8],
+}
+
+impl BatchRecord for PowerInst {
+    fn visit(
+        p: e::Profile,
+        bytes: &[u8],
+        at: &mut e::Checkpoint,
+        last: bool,
+        limit: usize,
+        mut emit: impl FnMut(Self),
+    ) -> e::Result<usize> {
+        if p.target != e::Target::Power {
+            return Err(e::Error::Unsupported);
+        }
+        let reader = e::power::CompactDecoder::new(p)?;
+        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+            emit(Self {
+                power_words: i.to_bits(),
+            });
+            Ok(())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_select(
+    profile: Profile,
+    ip: u64,
+    mnemonic: Name,
+    operands: *const Operand,
+    count: usize,
+    out: *mut Instruction,
+) -> i32 {
+    if out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (mnemonic.len != 0 && mnemonic.data.is_null())
+        || (count != 0 && operands.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        if count > 5 {
+            return Err(e::Error::Operand);
+        }
+        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
+            .map_err(|_| e::Error::Operand)?;
+        let mut args = [e::Operand::None; 5];
+        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
+            *slot = op.import()?;
+        }
+        let i = e::power::select(profile.try_into()?, ip, name, &args[..count])?;
+        out.write(Instruction::export(
+            i,
+            Cursor {
+                ip,
+                ..Cursor::default()
+            },
+        )?);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_decode(
+    profile: Profile,
+    bytes: *const u8,
+    len: usize,
+    last: u8,
+    cursor: *mut Cursor,
+    out: *mut PowerInst,
+    stride: usize,
+    capacity: usize,
+    written: *mut usize,
+    needed: *mut usize,
+) -> i32 {
+    unsafe {
+        batch(
+            profile, bytes, len, last, cursor, out, stride, capacity, written, needed,
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_header(
+    inst: *const PowerInst,
+    out: *mut PowerHeader,
+) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        let (wire, len) = i.wire_bytes();
+        out.write(PowerHeader {
+            power_size: size_of::<PowerHeader>() as u32,
+            power_code: i.code(),
+            power_ip: i.ip(),
+            power_advance: i.advance(),
+            power_modifiers: i.modifiers(),
+            power_next_ip: i.next_ip(),
+            power_len: len as u8,
+            power_flow: i.flow() as u8,
+            power_available: u8::from(i.is_available()),
+            power_operand_count: i.operand_count() as u8,
+            power_reserved: [0; 4],
+            power_wire: wire,
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_profile(inst: *const PowerInst, out: *mut Profile) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.profile().into());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_next_ip(inst: *const PowerInst, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.next_ip());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_operand_count(
+    inst: *const PowerInst,
+    out: *mut usize,
+) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).get()?.operand_count());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_operands(
+    inst: *const PowerInst,
+    out: *mut Operand,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).get()?;
+        let n = i.operand_count();
+        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
+            out.add(k).write(Operand::from(o));
+        }
+        count.write(n);
+        Ok(if n > capacity { 8 } else { 0 })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_mnemonic(inst: *const PowerInst, out: *mut Name) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let name = (*inst).get()?.mnemonic();
+        if name.is_empty() {
+            return Err(e::Error::Invalid);
+        }
+        out.write(Name::from(name));
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_expand(
+    profile: Profile,
+    inst: *const PowerInst,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (len != 0 && bytes.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        e::power::check_profile(p)?;
+        let i = (*inst).get()?;
+        if p != i.profile() {
+            return Err(e::Error::Profile);
+        }
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < i.len() {
+            return Err(e::Error::Truncated);
+        }
+        let mut full = i.expand();
+        if !source.is_empty() {
+            full.bytes = &source[..i.len()];
+        }
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                ..Cursor::default()
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_pack(view: *const Instruction, out: *mut PowerInst) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        if i.profile.target != e::Target::Power {
+            return Err(e::Error::Unsupported);
+        }
+        out.write(PowerInst {
+            power_words: e::power::Inst::from_instruction(&i)?.to_bits(),
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_to_bits(inst: *const PowerInst, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let words = (*inst).get()?.to_bits();
+        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_from_bits(words: *const u64, out: *mut PowerInst) -> i32 {
+    if words.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let raw = slice::from_raw_parts(words, 4);
+        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
+        let inst = e::power::Inst::from_bits(arr)?;
+        out.write(PowerInst {
+            power_words: inst.to_bits(),
+        });
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_effects(inst: *const PowerInst, out: *mut Effects) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write(e::power::effects_inst(&(*inst).get()?).into());
+        Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_format(
+    inst: *const PowerInst,
+    out: *mut u8,
+    cap: usize,
+    needed: *mut usize,
+) -> i32 {
+    if inst.is_null() || needed.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        needed.write(0);
+        let i = (*inst).get()?;
+        staged_output::<128>(out, cap, needed, |dst| {
+            let mut sink = e::Buffer::new(dst);
+            e::power::format_inst(&i, e::Syntax::Default, &mut sink)
+                .map_err(|_| e::Error::Unsupported)?;
+            sink.finish().map(str::len)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn va_power_inst_encode(
+    inst: *const PowerInst,
+    ip: u64,
+    out: *mut u8,
+    cap: usize,
+    written: *mut usize,
+) -> i32 {
+    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        written.write(0);
+        let i = (*inst).get()?;
+        staged_output::<8>(out, cap, written, |dst| {
+            if ip == i.ip() {
+                e::power::encode_inst(&i, dst)
+            } else {
+                e::power::encode(&i.expand(), ip, dst)
+            }
+        })
+    })
+}

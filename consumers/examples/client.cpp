@@ -586,7 +586,7 @@ static bool check_streaming() {
             return false;
     }
     profile reserved{};
-    reserved.target = 3;
+    reserved.target = 11;
     decoder unknown(reserved,{});
     if (unknown.profile_status()!=VA_UNSUPPORTED || unknown.next(first)!=VA_UNSUPPORTED)
         return false;
@@ -858,7 +858,7 @@ static int check_arm32_assembler() {
 }
 
 int main(int argc, char **argv) {
-    static_assert(VA_ABI_VERSION==9 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
+    static_assert(VA_ABI_VERSION==10 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
                   offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
     static_assert(!abi_info{VA_ABI_VERSION-1, sizeof(va_instruction)}.compatible());
     static_assert(!abi_info{VA_ABI_VERSION, sizeof(va_instruction)-1}.compatible());
@@ -3186,6 +3186,286 @@ int main(int argc, char **argv) {
         std::size_t woc{};
         bytes wstore;
         if (wasm::operands(wrows[0], wops, woc, wstore) || woc != 1) return 715;
+    }
+    {
+        profile p{};
+        instruction add, item;
+        bytes encoded;
+    va_power_vector effects{};
+    if (named_profile(VA_POWER,"ppc64-vsx",p) ||
+        decoder(p,{0xf0,0x22,0x1b,7}).next(add) || add.power_vector_effects(effects) ||
+        effects.vsr_read!=(UINT64_C(3)<<34) || !effects.fpscr_written) return 48;
+    va_mips_fp fp_masks{};
+    va_mips_register mreg{};
+    std::uint16_t fpr_id{};
+    if (named_profile(VA_MIPS,"micromips32-fp64",p) ||
+        mips_fpr(p,2,64,fpr_id) || mips_fp_register(fpr_id,mreg) ||
+        mreg.kind!=VA_MIPS_DOUBLE || mreg.index!=2 ||
+        decoder(p,{0xc4,0x54,0x30,0x11}).next(add) || add.mips_fp_effects(fp_masks) ||
+        fp_masks.fpr_read!=80 || fp_masks.fpr_written!=4) return 59;
+    {
+        va_mips_fcsr fields{};
+        if (add.mips_fcsr_effects(fields) || fields.written!=VA_MIPS_FCSR_CAUSE ||
+            fields.rounding!=VA_MIPS_ROUND_CURRENT || (fields.exceptions & VA_MIPS_DIV_ZERO) ||
+            !(fields.exceptions & VA_MIPS_OVERFLOW)) return 59;
+        instruction alias;
+        if (decoder(p,{0x59,0x54,0x3b,0x10}).next(alias) || alias.mips_fcsr_effects(fields) ||
+            fields.read!=VA_MIPS_FCSR_FCC || fields.written || fields.conditional) return 59;
+        bytes out;
+        instruction paired;
+        if (decoder(p,{0xc4,0x54,0x30,0x12}).next(paired) || paired.view().available ||
+            paired.mips_fcsr_effects(fields) || fields.rounding!=VA_MIPS_ROUND_CURRENT ||
+            paired.encode(0,out)!=VA_PROFILE ||
+            decoder(p,{0x42,0x54,0x3b,0x10}).next(alias)!=VA_UNSUPPORTED) return 59;
+    }
+    {
+        va_mips_bank bank{};
+        std::uint16_t id{};
+        std::uint8_t index{};
+        instruction material,rebuilt;
+        bytes wire;
+        if (named_profile(VA_MIPS,"mips32r6",p) ||
+            mips_bank_id(VA_MIPS_CP0,4,id) || mips_bank_register(id,bank,index) ||
+            index!=4 || bank!=VA_MIPS_CP0 ||
+            mips_pc_relative(p,VA_MIPS_ADDIUPC,7,0xf8c,material,0x1004)) return 291;
+        const auto &v=material.view();
+        if (mips_standard_make(p,v.code,{v.operands[0],v.operands[1]},rebuilt,0x1004) ||
+            rebuilt.encode(0x1008,wire) || wire!=bytes{0xe1,0xff,0xe7,0xec} ||
+            mips_pc_relative(p,VA_MIPS_ADDIUPC,7,1,rebuilt)!=VA_ALIGNMENT ||
+            rebuilt.view().code!=VA_MIPS_ADDIUPC) return 292;
+        va_mips_standard_access scalar{};
+        if (rebuilt.mips_standard_effects(scalar) || scalar.gpr_read ||
+            scalar.gpr_written!=128 || scalar.memory_bits ||
+            rebuilt.mips_micro_effects(scalar)!=VA_UNSUPPORTED) return 292;
+        va_mips_micro_access micro{};
+        if (named_profile(VA_MIPS,"micromips64r6",p) ||
+            mips_micro_multiple(p,0x2000f000,0x80030000,6,-12,material)) return 310;
+        const auto &list=material.view();
+        if (mips_micro_make(p,list.code,{list.operands[0],list.operands[1]},rebuilt) ||
+            rebuilt.mips_micro_effects(micro) || !micro.memory_written || micro.memory_read ||
+            micro.gpr_read!=0x80030040 || micro.gpr_written || micro.count!=3 ||
+            micro.memory_bits!=192 || micro.element_bits!=64 ||
+            rebuilt.encode(0,wire) || wire!=bytes{0x46,0x22,0xf4,0xff} ||
+            mips_micro_multiple(p,list.code,3,6,0,rebuilt)!=VA_OPERAND ||
+            rebuilt.view().code!=list.code) return 311;
+    }
+    {
+        va_mips16_form_info catalog{};
+        va_mips16_access access{};
+        instruction made,head,slot;
+        bytes code;
+        operand r{},imm{},address{};
+        r.kind=VA_REG; r.value=2;
+        imm.kind=VA_IMM; imm.value=0x1234;
+        address.kind=VA_TARGET; address.value=0x1008;
+        if (named_profile(VA_MIPS,"mips16",p) || mips16_form_at(0,catalog) ||
+            catalog.code!=VA_MIPS16_ADDIU_SP || mips16_form_at(66,catalog)!=VA_END ||
+            mips16_make(p,VA_MIPS16_LI|VA_MIPS16_EXTEND,{r,imm},made) ||
+            made.encode(0,code) || code!=bytes{0x22,0xf2,0x14,0x6a}) return 241;
+        if (mips16_stack(p,{0x30,0xc0ff00c0,128,0},true,true,made) ||
+            made.mips16_effects(access) || !access.has_frame || access.transfers[0].reg!=31 ||
+            access.transfers[0].offset!=124 || access.transfer_count!=12 ||
+            access.memory_read!=48 || access.stack_adjustment!=128) return 242;
+        if (mips16_branch(p,0,VA_MIPS16_T_ZERO,0,false,made) ||
+            made.mips16_effects(access) || access.gpr_read!=(1u<<24) ||
+            mips16_register_jump(p,2,true,true,made) || made.mips16_effects(access) ||
+            !access.has_link || access.link!=3 || !access.mode_from_register) return 243;
+        if (mips16_jump(p,0x2000,true,made,0x1000) ||
+            mips16_with_slot(made,VA_MIPS16_ADDIU_PC,{r,address},head,slot) ||
+            head.view().len || slot.view().len || head.mips16_effects(access) ||
+            !access.exchange || access.link!=0x1007 || slot.mips16_effects(access) ||
+            !access.has_slot_origin || access.slot_origin!=0x1000) return 244;
+        result pair;
+        if (assemble({{0x1004,{item::emit(head),item::emit(slot)}}},pair) ||
+            pair.output!=bytes{0,0x1c,0,8,1,0x0a} || pair.map[0].group_len!=2 ||
+            pair.map[1].source_len ||
+            mips16_with_slot(made,VA_MIPS16_ADDIU_PC,{r,address},head,head)!=VA_ARGUMENT ||
+            mips16_make(p,VA_MIPS16_LI,{r,imm},made)!=VA_RANGE ||
+            made.view().code!=VA_MIPS16_JALX) return 245;
+    }
+    {
+        profile mt{};
+        va_mips16e2_form_info form{};
+        va_mips16e2_detail detail{};
+        va_mips16_access access{};
+        instruction made;
+        bytes code;
+        if (named_profile(VA_MIPS,"mips16e2",p) || named_profile(VA_MIPS,"mips16e2-mt",mt)) return 246;
+        std::size_t count=0;
+        while (mips16e2_form_at(count,form)==VA_OK) {
+            if (mips16e2_example(form.requires_mt?mt:p,form.code,made) ||
+                made.view().len || made.view().advance!=4 || made.mips16e2_effects(detail) ||
+                made.mips16_effects(access) || made.encode(0,code) || code.size()!=4) return 247;
+            ++count;
+        }
+        operand dst{},source{};
+        dst.kind=source.kind=VA_REG;
+        dst.value=2; source.value=3;
+        if (count!=50 || mips16_make(p,VA_MIPS16E2_MOVTN,{dst,source},made) ||
+            made.mips16e2_effects(detail) || detail.condition!=VA_MIPS16E2_NONZERO ||
+            detail.condition_register!=24 || detail.conditional_gpr!=4 ||
+            made.mips16_effects(access) || access.gpr_read!=((1u<<24)|8)) return 248;
+        if (mips16_make(p,VA_MIPS16E2_DMT_REG,{dst},made)!=VA_UNSUPPORTED ||
+            made.view().code!=VA_MIPS16E2_MOVTN ||
+            mips16_make(mt,VA_MIPS16E2_DMT_REG,{dst},made) || made.mips16e2_effects(detail) ||
+            detail.control!=VA_MIPS16E2_UPDATE_CP0 || detail.register_id!=1 || detail.select!=1 ||
+            made.encode(2,code) || code!=bytes{0x22,0xf0,0x41,0x67}) return 249;
+    }
+    {
+        instruction item;
+        va_power_vle_context transfer{};
+        formatted printed;
+        if (named_profile(VA_POWER,"vle",p) ||
+            varcha::power::vle_branch(p,0x1000,0x1006,VA_POWER_VLE_LONG,VA_POWER_VLE_COUNTER_ZERO,0,true,item) ||
+            item.render(printed) || printed.text!="e_bdzl 0x1006" || item.view().flow!=VA_CALL ||
+            item.power_vle_context(transfer)!=VA_UNSUPPORTED) return 210;
+        if (varcha::power::vle_branch(p,0,256,VA_POWER_VLE_SHORT,VA_POWER_VLE_ALWAYS,0,false,item)!=VA_RANGE ||
+            item.encode(0x1002,encoded) || encoded!=bytes{0x7a,0x30,0,5}) return 211;
+        if (decoder(p,{0x18,0xe1,0x11,0}).next(item) || item.power_vle_context(transfer) ||
+            transfer.group!=VA_POWER_VLE_MCSRR || transfer.load ||
+            varcha::power::vle_make(p,0,item.view().code,{item.view().operands[0]},item) ||
+            item.power_vle_context(transfer) || transfer.load || item.view().len ||
+            item.view().operands[0].width!=64) return 212;
+        if (varcha::power::vle_make(p,0,item.view().code,{},item)!=VA_OPERAND ||
+            item.encode(0,encoded) || encoded!=bytes{0x18,0xe1,0x11,0}) return 213;
+    }
+    {
+        instruction item;
+        va_power_atomic_info atomic{};
+        va_power_mma_info mma{};
+        va_power_vector vector{};
+        va_power_integer integer{};
+        const varcha::power::masks mask{9,2,0,0};
+        {
+            std::uint32_t code=0;
+            va_power_system_info detail{};
+            varcha::power::spr s{};
+            if (named_profile(VA_POWER,"power10",p) ||
+                varcha::power::system_at(41,item) || varcha::power::system_at(42,item)!=VA_END ||
+                varcha::power::system_select("rfscv",code) ||
+                varcha::power::system_make(p,0,code,{},item) ||
+                item.power_system_info(detail) || detail.privilege!=VA_POWER_SUPERVISOR ||
+                detail.special_read!=(VA_POWER_MSR|VA_POWER_CTR|VA_POWER_LR) ||
+                item.encode(0,encoded) || encoded!=bytes{0x4c,0,0,0xa4}) return 240;
+            if (varcha::power::spr_at(123,s) || varcha::power::spr_at(124,s)!=VA_END ||
+                varcha::power::spr_query(136,s) || s.write_privilege ||
+                varcha::power::spr_select("tar",false,s) || s.number!=815 ||
+                varcha::power::spr_make(p,0,s.number,false,4,item) ||
+                item.power_system_info(detail) || detail.spr!=815 || !detail.spr_read ||
+                detail.special_read!=VA_POWER_TAR ||
+                item.encode(0,encoded) || encoded!=bytes{0x7c,0x8f,0xca,0xa6}) return 241;
+        }
+        {
+            operand dst{},a{},b{};
+            dst.kind=a.kind=b.kind=VA_REG;
+            dst.value=99; a.value=103; b.value=105;
+            std::uint32_t code=0;
+            va_power_extended_info detail{};
+            if (named_profile(VA_POWER,"power9",p) ||
+                varcha::power::extended_at(155,item) || varcha::power::extended_at(156,item)!=VA_END ||
+                varcha::power::extended_select("XSMADDQPO",code) ||
+                varcha::power::extended_make(p,0,code,{dst,a,b},item) ||
+                item.power_extended_info(detail) || !detail.round_to_odd ||
+                detail.family!=VA_POWER_BINARY_QUAD || detail.vsr_read!=(UINT64_C(0x288)<<32) ||
+                item.encode(0,encoded) || encoded!=bytes{0xfc,0x67,0x4b,0x09}) return 208;
+            if (decoder(p,{0x44,0,0,1}).next(item) || item.power_extended_info(detail) ||
+                detail.special_written!=(VA_POWER_CTR|VA_POWER_LR|VA_POWER_MSR) ||
+                detail.ctr_undefined!=0x783f0000) return 209;
+        }
+        {
+            static_assert(sizeof(va_power_branch_info)==16);
+            va_power_branch_info detail{};
+            operand dst{},memory{};
+            dst.kind=VA_REG; dst.value=4;
+            memory.kind=VA_MEM; memory.width=64; memory.base=32;
+            memory.has_target=1; memory.value=0x1020;
+            std::uint32_t code=0;
+            if (named_profile(VA_POWER,"power10",p) ||
+                varcha::power::classic_at(75,item) || varcha::power::classic_at(76,item)!=VA_END ||
+                varcha::power::classic_select("PLD",true,code) ||
+                varcha::power::classic_make(p,0x1000,code,{dst,memory},item) ||
+                item.power_branch_info(detail)!=VA_UNSUPPORTED ||
+                varcha::power::classic_make(p,60,code,{dst,memory},item)!=VA_ALIGNMENT ||
+                item.encode(0x1010,encoded) || encoded!=bytes{4,0x10,0,0,0xe4,0x80,0,16}) return 386;
+            if (decoder(p,{0x4e,0x80,8,0x20}).next(item) || item.power_branch_info(detail) ||
+                detail.destination!=VA_POWER_BRANCH_LR || detail.bh!=1 || detail.return_hint ||
+                detail.reserved_hint || detail.link) return 387;
+        }
+        {
+            operand dst{},target{};
+            dst.kind=VA_REG; dst.value=3;
+            target.kind=VA_TARGET; target.value=0x1004;
+            std::uint32_t code=0;
+            va_power_alu_info detail{};
+            if (named_profile(VA_POWER,"power9",p) ||
+                varcha::power::alu_at(179,item) || varcha::power::alu_at(180,item)!=VA_END ||
+                varcha::power::alu_select("ADDPCIS",code) ||
+                varcha::power::alu_make(p,0x1000,code,{dst,target},item) ||
+                item.power_alu_info(detail) || detail.record || detail.xer_read || detail.xer_written ||
+                varcha::power::alu_make(p,0x1004,code,{dst,target},item)!=VA_ALIGNMENT ||
+                item.encode(0x11000,encoded) || encoded!=bytes{0x4c,0x7f,0xff,0xc5}) return 207;
+        }
+        if (named_profile(VA_POWER,"power10",p) ||
+            varcha::power::ger(p,0,VA_POWER_XVF64GER,3,60,33,item,&mask) ||
+            item.power_mma_info(mma) || mma.is_move || mma.operation!=VA_POWER_XVF64GER ||
+            !mma.masked || mma.masks.y!=2 || mma.masks.has_products ||
+            mma.rank!=1 || mma.columns!=2 || !mma.floating_point || mma.acc_written!=8 ||
+            mma.vsr_read!=((UINT64_C(3)<<60)|(UINT64_C(1)<<33))) return 201;
+        if (item.power_vector_effects(vector) || vector.vsr_read!=mma.vsr_read ||
+            !vector.fpscr_written || item.power_atomic_info(atomic)!=VA_UNSUPPORTED ||
+            varcha::power::ger(p,60,VA_POWER_XVF64GER,3,60,33,item,&mask)!=VA_ALIGNMENT ||
+            item.encode(0,encoded) || encoded!=bytes{7,0x90,0,0x98,0xed,0x9c,9,0xde}) return 202;
+        formatted printed;
+        if (item.render(printed) || printed.text!="pmxvf64ger acc3, vs60, vs33, 9, 2" ||
+            varcha::power::move_acc(p,0,VA_POWER_XXMFACC,3,item) ||
+            item.power_mma_info(mma) || !mma.is_move || mma.acc_undefined!=8 ||
+            mma.vsr_written!=0xf000 || mma.vsr_undefined) return 203;
+        if (varcha::power::atomic(p,0,VA_POWER_LDAT,31,4,VA_POWER_ATOMIC_DECREMENT_BOUNDED,item) ||
+            item.power_atomic_info(atomic) || atomic.read_offset!=-8 || atomic.read_bytes!=16 ||
+            atomic.write_bytes!=8 || !atomic.returns_value || atomic.fc!=28 ||
+            item.power_integer_effects(integer) || integer.gpr_read!=16 ||
+            item.encode(0,encoded) || encoded!=bytes{0x7f,0xe4,0xe4,0xcc}) return 204;
+        if (decoder(p,{0x7c,0x64,0xc5,0x8c}).next(item) || item.power_atomic_info(atomic) ||
+            atomic.function!=VA_POWER_ATOMIC_STORE_TWIN || atomic.fc!=24 ||
+            atomic.returns_value || atomic.write_bytes!=8) return 205;
+    }
+        va_power_integer integer{};
+        if (defaults(VA_POWER,p) || decoder(p,{0x7c,0x64,0x28,0x2e}).next(item) ||
+            item.power_integer_effects(integer) || integer.gpr_read!=48 ||
+            integer.gpr_written!=8 ) return 140;
+        /* ABI 10: MIPS and Power Inst/select/decode_state/assembler. */
+        {
+            profile mp{}, pp{}, out_p{};
+            if (named_profile(VA_MIPS, "mips32r2", mp) || named_profile(VA_POWER, "power10", pp)) return 800;
+            bytes mb{0x00, 0x00, 0x00, 0x08, 0x01, 0x00, 0x42, 0x24};
+            decoder md(mp, mb, 0x1000);
+            mips_inst m0{}, m1{}, mround{};
+            std::size_t mneed = 0;
+            if (md.decode_mips_state(m0, &mneed) || md.decode_mips_state(m1, &mneed)) return 801;
+            mips_header mh{};
+            std::array<std::uint64_t, 4> bits{};
+            std::string text;
+            bytes enc;
+            if (mips::header(m1, mh) || !mh.mips_state_a || mips::profile_of(m1, out_p) ||
+                out_p.target != VA_MIPS || mips::to_bits(m1, bits) || mips::from_bits(bits, mround) ||
+                mips::format(m1, text) || text.empty() || mips::encode(m1, 0x1004, enc) || enc.size() != 4) return 802;
+            operand r2{}, r3{}, imm{};
+            r2.kind = VA_REG; r2.value = 2;
+            r3.kind = VA_REG; r3.value = 3;
+            imm.kind = VA_SIGNED; imm.value = 1;
+            instruction sel;
+            mips_inst mpacked{};
+            if (mips::select(mp, 0x1000, "addiu", {r2, r3, imm}, sel) || mips::pack(sel, mpacked)) return 803;
+            bytes pb{0x60, 0x00, 0x00, 0x00};
+            decoder pd(pp, pb, 0);
+            std::vector<power_inst> prows;
+            power_header ph{};
+            power_inst pround{}, ppacked{};
+            if (pd.decode_power(prows, 2) || prows.size() != 1 || power::header(prows[0], ph) ||
+                ph.power_len != 4 || power::to_bits(prows[0], bits) || power::from_bits(bits, pround) ||
+                power::format(prows[0], text) || text.empty() || power::encode(prows[0], 0, enc) ||
+                enc != pb || power::select(pp, 0, "nop", {}, sel) || power::pack(sel, ppacked)) return 804;
+        }
     }
     std::cout << "Varcha C++17 passed\n";
 }
