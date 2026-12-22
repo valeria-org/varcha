@@ -303,6 +303,16 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
             "arm::CompactInstruction",
             size_of::<arm::CompactInstruction<'static>>(),
         ),
+        ("mips::Inst", size_of::<mips::Inst>()),
+        (
+            "mips::CompactInstruction",
+            size_of::<mips::CompactInstruction<'static>>(),
+        ),
+        ("power::Inst", size_of::<power::Inst>()),
+        (
+            "power::CompactInstruction",
+            size_of::<power::CompactInstruction<'static>>(),
+        ),
         ("cil::Inst", size_of::<cil::Inst>()),
         (
             "cil::CompactInstruction",

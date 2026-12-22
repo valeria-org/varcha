@@ -13,6 +13,8 @@ dependencies = [
  "varcha-evm",
  "varcha-layout",
  "varcha-lua",
+ "varcha-mips",
+ "varcha-power",
  "varcha-riscv",
  "varcha-wasm",
  "varcha-x86",
@@ -66,6 +68,20 @@ dependencies = [
 
 [[package]]
 name = "varcha-lua"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-mips"
+version = "0.2.0"
+dependencies = [
+ "varcha-core",
+]
+
+[[package]]
+name = "varcha-power"
 version = "0.2.0"
 dependencies = [
  "varcha-core",
