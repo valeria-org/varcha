@@ -11,10 +11,15 @@ use crate::BIG_ENDIAN;
 /// The function's definition interval is first_line..=first_line+line_span.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DebugInfo<'a> {
+    /// First source line of the prototype definition.
     pub first_line: usize,
+    /// Span covered by encoded line deltas (`first_line..=first_line+line_span`).
     pub line_span: usize,
+    /// Absolute source line number for each stored instruction word.
     pub lines: &'a [usize],
+    /// NUL-free debug names, one per upvalue.
     pub upvalue_names: &'a [&'a [u8]],
+    /// Local lifetime records sorted by ascending `start_pc`.
     pub locals: &'a [DebugLocal<'a>],
 }
 

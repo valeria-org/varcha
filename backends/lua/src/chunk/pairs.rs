@@ -6,11 +6,14 @@ use super::{
 };
 use crate::arithmetic::Arithmetic;
 
+/// Classification of a matched PUC Lua loop.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ForKind {
+    /// Numeric `for` loop (`FORPREP` / `FORLOOP`).
     Numeric,
-    /// Number of results requested from the generator.
+    /// Generic `for` loop carrying the number of results requested from the generator.
     Generic {
+        /// Result count requested by `TFORCALL` / `TFORLOOP`.
         results: u8,
     },
 }
@@ -19,15 +22,20 @@ pub enum ForKind {
 /// byte offsets relative to the prototype. An empty body has body == step.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForLoop {
+    /// Lua dialect of the enclosing prototype.
     pub dialect: Dialect,
+    /// Numeric or generic loop form.
     pub kind: ForKind,
+    /// First register slot used by the loop control variables.
     pub base: u8,
     /// FORPREP, TFORPREP or the initial generic-loop JMP in 5.1–5.3.
     pub prep: usize,
+    /// Byte offset of the first instruction in the loop body.
     pub body: usize,
     /// FORLOOP for numeric loops. Generic loops end in TFORLOOP + JMP on
     /// 5.1 and TFORCALL + TFORLOOP thereafter. Step is the first of the pair.
     pub step: usize,
+    /// Byte offset immediately following the loop step instruction(s).
     pub exit: usize,
 }
 

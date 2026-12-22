@@ -25,8 +25,11 @@ fn open_top(d: Dialect, name: &str, word: u32) -> (bool, bool) {
 /// Lua 5.4 also stores an upvalue kind. Earlier versions use zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Capture {
+    /// `true` if capturing a local register of the parent frame, `false` if inheriting an upvalue.
     pub in_stack: bool,
+    /// Parent register slot or parent upvalue index.
     pub index: u8,
+    /// Lua 5.4 upvalue kind (`0..=3`); always `0` in Lua 5.1–5.3.
     pub kind: u8,
 }
 

@@ -8,30 +8,45 @@ use varcha_core::{Error, Result, require};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Operation {
+    /// `__add` metamethod event (TMS 6).
     Add = 6,
+    /// `__sub` metamethod event (TMS 7).
     Sub,
+    /// `__mul` metamethod event (TMS 8).
     Mul,
+    /// `__mod` metamethod event (TMS 9).
     Mod,
+    /// `__pow` metamethod event (TMS 10).
     Pow,
+    /// `__div` metamethod event (TMS 11).
     Div,
+    /// `__idiv` metamethod event (TMS 12).
     IDiv,
+    /// `__band` metamethod event (TMS 13).
     Band,
+    /// `__bor` metamethod event (TMS 14).
     Bor,
+    /// `__bxor` metamethod event (TMS 15).
     Bxor,
+    /// `__shl` metamethod event (TMS 16).
     Shl,
+    /// `__shr` metamethod event (TMS 17).
     Shr,
 }
 
 use Operation::*;
 impl Operation {
+    /// All twelve binary arithmetic and bitwise operations in TMS event order.
     pub const ALL: [Self; 12] = [
         Add, Sub, Mul, Mod, Pow, Div, IDiv, Band, Bor, Bxor, Shl, Shr,
     ];
 
+    /// Look up the operation corresponding to Lua 5.4 TMS event number `event`.
     pub fn from_event(event: u8) -> Option<Self> {
         Self::ALL.get(usize::from(event.checked_sub(6)?)).copied()
     }
 
+    /// Return the Lua metamethod name (for example `"__add"`).
     pub const fn metamethod(self) -> &'static str {
         match self {
             Add => "__add",
@@ -50,9 +65,12 @@ impl Operation {
     }
 }
 
+/// One source-order operand of a Lua 5.4 binary arithmetic pair.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Input {
+    /// Frame register index.
     Register(u8),
+    /// Constant-pool index.
     Constant(u8),
     /// The signed 8-bit Lua field represents -127 through +128.
     Immediate(i16),
@@ -65,9 +83,13 @@ use Input::*;
 /// arbitrary Lua code, so these explicit registers do not describe all effects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Arithmetic {
+    /// Binary operation and TMS fallback event.
     pub operation: Operation,
+    /// Destination register from the fast-path instruction.
     pub destination: u8,
+    /// Left operand in source order.
     pub left: Input,
+    /// Right operand in source order.
     pub right: Input,
 }
 

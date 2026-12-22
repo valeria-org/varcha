@@ -15,41 +15,69 @@ pub use read::{DebugLocal, GcConstant, Number, Table, Upvalue};
 pub use snapshot::{Patch, PatchKind, TraceStart, patch, recover_snapshot};
 use varcha_core::{Error, Profile, Result};
 
+/// Dump header flag: debug information was stripped.
 pub const STRIP: u8 = 2;
+/// Dump header flag: dump uses FFI numeric/cdata constants.
 pub const FFI: u8 = 4;
+/// Dump header flag: two-slot call frames (`FR2`).
 pub const FR2: u8 = 8;
+/// Dump header flag: bit-operation dialect (`mode` 211).
 pub const BITOP: u8 = 16;
+/// Prototype flag: prototype has child prototypes in its GC pool.
 pub const P_CHILD: u8 = 1;
+/// Prototype flag: prototype accepts varargs.
 pub const P_VARARG: u8 = 2;
+/// Prototype flag: prototype uses FFI constants.
 pub const P_FFI: u8 = 4;
+/// Prototype flag: prototype uses bit-operation opcodes.
 pub const P_BITOP: u8 = 128;
 const MAX_BC: usize = 1 << 26;
 
+/// Validated, borrowed view of a LuaJIT version 2 binary dump.
 #[derive(Clone, Copy, Debug)]
 pub struct Chunk<'a> {
+    /// Dialect profile inferred from the dump header.
     pub profile: Profile,
+    /// Raw dump header flags (`BIG_ENDIAN` bit `1`, `STRIP`, `FFI`, `FR2`, `BITOP`).
     pub flags: u8,
+    /// Chunk source name, absent when [`STRIP`] is set.
     pub name: Option<&'a [u8]>,
+    /// Total number of prototypes in the dump.
     pub prototype_count: usize,
     bytes: &'a [u8],
     first: usize,
 }
 
+/// Borrowed view of one prototype inside a LuaJIT version 2 binary dump.
 #[derive(Clone, Copy, Debug)]
 pub struct Prototype<'a> {
+    /// Serialized postorder index (the root prototype is last).
     pub index: usize,
+    /// Dialect profile inherited from the enclosing dump.
     pub profile: Profile,
+    /// Prototype flags (`P_CHILD`, `P_VARARG`, `P_FFI`, `P_BITOP`).
     pub flags: u8,
+    /// Number of fixed parameters.
     pub num_params: u8,
+    /// Declared frame slot count (`max_stack`, `1..250`).
     pub max_stack: u8,
+    /// Number of upvalues (`0..=60`).
     pub upvalue_count: usize,
+    /// Number of entries in the GC constant pool (`0..=65536`).
     pub num_gc: usize,
+    /// Number of entries in the numeric constant pool (`0..=65536`).
     pub num_numbers: usize,
+    /// Number of direct child prototypes.
     pub child_count: usize,
+    /// Byte offset of `code` from the start of the dump file.
     pub code_offset: usize,
+    /// Stored 32-bit instruction words in dump byte order (omitting PC 0 header).
     pub code: &'a [u8],
+    /// First source line of the prototype definition (`0` if stripped).
     pub first_line: usize,
+    /// Source line span (`0` if stripped).
     pub line_span: usize,
+    /// Number of debug local-variable records.
     pub local_count: usize,
     chunk: Chunk<'a>,
     // Index in the LuaJIT loader's prototype stack immediately after popping children.
@@ -140,18 +168,22 @@ impl<'a> Chunk<'a> {
         }
     }
 
+    /// Return the original borrowed dump bytes.
     pub fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
 
+    /// Return the root prototype (last record in postorder).
     pub fn root(&self) -> Result<Prototype<'a>> {
         self.prototype(self.prototype_count.checked_sub(1).ok_or(Error::Range)?)
     }
 
+    /// Look up a prototype by postorder index.
     pub fn prototype(&self, index: usize) -> Result<Prototype<'a>> {
         self.prototypes().nth(index).ok_or(Error::Range)?
     }
 
+    /// Iterate over all prototypes in serialized postorder.
     pub fn prototypes(&self) -> impl Iterator<Item = Result<Prototype<'a>>> + use<'a> {
         let chunk = *self;
         let mut reader = read::Reader::new(chunk.bytes);
@@ -212,6 +244,101 @@ impl<'a> Prototype<'a> {
             }
         }
         found.ok_or(Error::Context)
+    }
+
+    /// Structurally verify this LuaJIT prototype without allocating.
+    ///
+    /// Checks:
+    /// - valid LuaJIT profile matching the enclosing dump (`Jit21` or `Jit21BitOps`),
+    /// - prototype/header flag consistency (`P_FFI` requires `FFI`, `P_BITOP`
+    ///   requires `BITOP` and mode `211`, `P_CHILD` matches `child_count != 0`),
+    /// - frame, pool, and line bounds (`1..250` stack slots,
+    ///   `num_params <= max_stack`, `upvalue_count <= 60`, `num_gc <= 65536`,
+    ///   `num_numbers <= 65536`, `first_line + line_span <= i32::MAX`),
+    /// - upvalue descriptor table length and bounds, numeric pool entries,
+    ///   line-table width/length and decoding,
+    /// - opcode validity (rejecting synthesized prologues, internal library
+    ///   stubs, and trace-patched words), register/slot bounds, GC/numeric
+    ///   constant bounds and GC constant kinds, branch target bounds/alignment/
+    ///   entry rules, open-result chains, loop structures, and terminator,
+    /// - direct child capture bounds and flag subset consistency.
+    ///
+    /// Needs runtime context (not checked here): synthesized loader header
+    /// (PC 0), runtime trace patches (`JFORI`/`JFORL`/`JITERL`/`JLOOP`/`JFUNCF`),
+    /// internal `ISTYPE`/`ISNUM` stubs, runtime types and dynamic register
+    /// windows, native traces, and execution behavior.
+    pub fn verify(&self) -> Result<()> {
+        let d = crate::dialect(self.profile)?;
+        if !matches!(d, crate::Dialect::Jit21 | crate::Dialect::Jit21BitOps)
+            || self.profile != self.chunk.profile
+        {
+            return Err(Error::Profile);
+        }
+        if self.flags & !(P_CHILD | P_VARARG | P_FFI | P_BITOP) != 0
+            || self.flags & P_FFI != 0 && self.chunk.flags & FFI == 0
+            || self.flags & P_BITOP != 0
+                && (self.chunk.flags & BITOP == 0 || d != crate::Dialect::Jit21BitOps)
+        {
+            return Err(Error::Profile);
+        }
+        if (self.flags & P_CHILD != 0) != (self.child_count != 0) {
+            return Err(Error::Context);
+        }
+        if !(1..250).contains(&self.max_stack)
+            || self.num_params > self.max_stack
+            || self.upvalue_count > 60
+            || self.num_gc > 65536
+            || self.num_numbers > 65536
+            || self
+                .first_line
+                .checked_add(self.line_span)
+                .is_none_or(|n| n > i32::MAX as usize)
+        {
+            return Err(Error::Range);
+        }
+        let expected_uv_len = self.upvalue_count.checked_mul(2).ok_or(Error::Overflow)?;
+        if self.uv.len() != expected_uv_len {
+            return Err(Error::Invalid);
+        }
+        for uv in self.upvalues() {
+            uv?;
+        }
+        for num in self.numbers() {
+            num?;
+        }
+        if self.code.len() & 3 != 0 {
+            return Err(Error::Alignment);
+        }
+        if self.has_debug() {
+            let expected_lines = (self.code.len() / 4)
+                .checked_mul(read::line_width(self.line_span))
+                .ok_or(Error::Overflow)?;
+            if self.lines.len() != expected_lines {
+                return Err(Error::Invalid);
+            }
+        }
+        for line in self.word_lines() {
+            line?;
+        }
+        self.check_code(self.code, &[])?;
+        for n in 0..self.child_count {
+            let child = self.child(n)?;
+            if child.flags & !self.flags & (P_BITOP | P_FFI) != 0 {
+                return Err(Error::Context);
+            }
+            for item in child.upvalues() {
+                let uv = item?;
+                let bound = if uv.in_stack {
+                    usize::from(self.max_stack)
+                } else {
+                    self.upvalue_count
+                };
+                if usize::from(uv.index) >= bound {
+                    return Err(Error::Context);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Resolve an instruction's GC index to the referenced child prototype.
