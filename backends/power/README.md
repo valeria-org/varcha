@@ -259,3 +259,7 @@ For the [e200z7 volatile transfers, §3.14](https://community.nxp.com/pwmxy87654
 ```text
 cargo test -p varcha-power --all-features --test vle_inventory -- --ignored --nocapture
 ```
+
+## Benchmarks
+
+On `rustbox` (22 December 2026, P-core 3 `nice -20`), across `ppc64le-scalar`, `ppc64be-vsx` and `power10-prefixed`: `varcha-compact` runs in `59.00–63.59` ns/insn and `varcha-record+print` runs in `200.26–204.89` ns/insn (`0.39–0.46×` Capstone 6 `iter`, `0.65–0.75×` LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-22-december-2026).

@@ -265,3 +265,7 @@ The same [standard library check](tests/stdlib.py) inserts 256 NOP words across 
 |---|---:|---:|---:|---:|
 | 3.11.9 | 8,232 | 43,966 | 10,869 | 10,490 |
 | 3.12.10 | 7,319 | 40,438 | 11,937 | 9,357 |
+
+## Benchmarks
+
+On `rustbox` (22 December 2026, P-core 3 `nice -20`, 12 stdlib modules on CPython `3.11.16` and `3.12.14`): `ctypes va_cpython_decode` runs in `58.75–60.81` ns/logical insn (**24.7–26.6× faster** than `dis.get_instructions` at `1,449–1,617` ns), Rust `varcha-compact` runs in `20.29–21.80` ns/insn (`201.8–222.7` MB/s), and zero-heap `.pyc` parsing runs in `951.98–995.21` ns/code object. See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#cpython-31116--31214-12-stdlib-modules-median-nslogical-insn).

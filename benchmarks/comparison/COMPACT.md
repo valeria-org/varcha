@@ -1,5 +1,7 @@
 # Cross-checking the compact x86 decoder
 
+> **Historical reference note (13–14 December 2026).** This guide covers the snapshot cross-check harness from the initial compact decoder work. For current `rustbox` x86 timings (Gates C1–C4 and C6 Pass), see [benchmarks/inst/README.md](../inst/README.md#current-standing-on-rustbox) and [benchmarks/README.md](../README.md).
+
 [compare_revision.py](compare_revision.py) builds two copies of varcha-core and varcha-x86 from a trusted source snapshot and the current checkout. It links them into an independent Rust test program. This regression check uses no Cargo packages or network access. The optional second program uses only the external [comparison workspace](Cargo.toml) to build the pinned iced and yaxpeax engines. No fixture, compiled workload or decoded instruction is executed.
 
 Add `--xabort-flow` only when the older snapshot reports XABORT as `Flow::Next`. This option requires the archived `C6 F8 ib` form, immediate and flow before checking [the corrected conditional classification](../../backends/x86/USAGE.md#transaction-abort-and-system-management-return) across both decoders and summaries. It preserves the original replay check. The runner reports the number of adjusted comparisons as `xabort_controls` and fails if there are none. Use the default comparison between snapshots with matching flow rules.

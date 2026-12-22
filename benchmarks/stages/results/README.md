@@ -1,5 +1,7 @@
 # Compact x86 measurements, iteration 39
 
+> **Historical snapshot (13 December 2026, Windows x64, iteration 39).** For current `rustbox` x86 timings (Gates C1–C4 and C6 Pass), see [benchmarks/inst/README.md](../../inst/README.md#current-standing-on-rustbox), [benchmarks/c4/README.md](../../c4/README.md#current-standing-on-rustbox) and [benchmarks/README.md](../../README.md).
+
 On the frozen compiler workloads, the candidate cut the median time per generic Rust stream scan to **18.38 ns** on compiled Rust and **17.89 ns** on compiled C++. It retained the full record interface at higher cost. The two large inputs took **20.78 ns** and **19.55 ns** respectively to produce the borrowed compact record. Uncommon extensions, malformed slices and structurally unavailable instructions cost more than before. These results leave performance work open.
 
 [Direct samples](samples.csv) · [Medians](summary.csv) · [Run metadata](run.csv) · [Reproduction and field definitions](../README.md)

@@ -1,5 +1,7 @@
 # Optional shared-library comparison on x86-64
 
+> **Historical snapshot (13 December 2026, Windows x64).** Current `rustbox` C batch and formatting timings live in [benchmarks/zydis/README.md](../zydis/README.md#current-standing-on-rustbox-gates-c4-and-c6), [benchmarks/inst/README.md](../inst/README.md#current-standing-on-rustbox) and [benchmarks/c4/README.md](../c4/README.md#current-standing-on-rustbox).
+
 This is a Windows x64 development check for [the ten existing workloads](../X86.md).
 It compares public C interfaces on the same host and byte slices.
 [Results and raw samples](RESULTS.md) cover the two formatter implementations. The normal Varcha

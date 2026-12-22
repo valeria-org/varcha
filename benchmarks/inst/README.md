@@ -51,6 +51,40 @@ Since the fifth round, the gate jobs `summary`, `inst-next` and `iced` (and `len
 
 [`src/bin/shapes.rs`](src/bin/shapes.rs) times `inst-next`, `summary` and `iced` on one repeated instruction per hexadecimal argument, or on a saved stream with `@FILE` or its first bytes with `@FILE:BYTES`: `shapes MODE HEX...`. Under a debugger it also counts instructions (see the fifth round), and with `SHAPES_COUNT` under `perf stat` (see the sixth round).
 
+## Current standing on rustbox
+
+Confirmed at `c7c688c` (20 December 2026, Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, P-core 3 `nice -20`, load 2.25) and following the [twelfth](#standing-on-main-at-e0316b6) (`e0316b6`) and [thirteenth](#gate-readings-on-main-at-6751731) (`6751731`) rounds below. All 18 streams pass **C1** (`inst-next` median `0.725–0.897×` iced, highest single run `0.919×`, limit `1.00`), **C2** (limit `1.25`) and **C3** (`lengths` median `0.37–0.716×` iced, highest single run `0.719×`, limit `0.80`).
+
+Per-stream medians in ns per instruction are from the three standing pairs on `main` at `e0316b6` (`inst-next` after `6751731` noted where changed), with `c7c688c` confirmation medians where recorded. The `full` column in this benchmark is the 304-byte editable `Instruction` with eager effects, not `x86::Inst` (48 bytes).
+
+| Stream | iced | yaxpeax | `inst-next` (`e0316b6`) | `stream` (`e0316b6`) | `lengths` (`e0316b6`) | C1 `inst-next` (`6751731` median) | C1 `inst-next` (`c7c688c`) | C3 `lengths` (`e0316b6` range) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mixed` | 4.54 | 4.97 | 3.95 | 3.89 | 3.21 | 0.844 | 0.867 | 0.68–0.72 |
+| `backend` | 11.52 | 12.97 | 9.83 | 9.87 | 3.74 | 0.856 | 0.859 | 0.32–0.33 |
+| `cpp` | 7.18 | 8.09 | 6.36 | 6.42 | 3.73 | 0.887 | 0.886 | 0.52 |
+| `holdout` | 11.60 | 13.05 | 9.69 | 9.75 | 3.57 | 0.841 | – | 0.30–0.31 |
+| `sse` | 6.80 | 6.70 | 5.00 | 4.98 | 3.44 | 0.732 | 0.725 | 0.50–0.51 |
+| `avx` | 6.01 | 7.41 | 4.86 | 4.74 | 3.70 | 0.803 | – | 0.62–0.64 |
+| `evex` | 6.27 | 10.98 | 5.46 | 5.29 | 3.83 | 0.868 | 0.866 | 0.61–0.63 |
+| `floating64` | 4.65 | 5.75 | 4.30 (4.16 at `6751731`) | 4.28 | 3.11 | 0.893 | 0.897 (0.845–0.919) | 0.66–0.68 |
+| `address16` | 5.97 | 6.85 | 4.43 | 4.47 | 2.40 | 0.747 | – | 0.38–0.42 |
+| `arithmetic16` | 6.84 | 7.24 | 5.38 | 5.40 | 3.53 | 0.779 | – | 0.51–0.52 |
+| `branch16` | 5.47 | 6.58 | 4.49 | 4.51 | 3.15 | 0.807 | – | 0.57–0.59 |
+| `compiler16` | 5.23 | 5.60 | 4.72 | 4.79 | 3.09 | 0.881 | 0.882 | 0.59–0.60 |
+| `floating16` | 4.94 | 6.24 | 4.32 | 4.49 | 2.79 | 0.848 | 0.859 | 0.55–0.57 |
+| `address32` | 5.47 | 5.57 | 4.15 | 4.16 | 2.07 | 0.761 | – | 0.37–0.41 |
+| `arithmetic32` | 6.79 | 6.83 | 5.76 | 5.77 | 3.57 | 0.850 | – | 0.52–0.53 |
+| `branch32` | 5.45 | 5.92 | 4.85 | 4.74 | 3.18 | 0.880 | 0.867 | 0.58 |
+| `compiler32` | 4.01 | 5.01 | 3.13 | 3.41 | 2.18 | 0.808 | 0.773 | 0.53–0.57 |
+| `floating32` | 4.00 | 5.43 | 3.13 | 3.54 | 2.31 | 0.800 | 0.759 | 0.55–0.61 |
+
+* **Facade `stream`:** highest median `0.915` at `6751731`, `0.919` (`compiler16` `[0.899–0.930]`) at `c7c688c`.
+* **C3 `lengths` at `c7c688c`:** highest median `0.716` (`mixed`), highest run `0.719` (`floating64` `0.677`, `address16` `0.427`, `compiler32` `0.519`, `floating32` `0.548`).
+* **C6 (`va_x86_decode` batch vs Rust `inst`) at `c7c688c`:** `0.815–1.035×` median (highest run `1.038` on `holdout`, limit `1.15`); C batch with header and operands reads `compiler32` `13.48`, `floating32` `13.45` and `floating64` `15.08` ns/insn (see [STATUS.md](../../STATUS.md#performance) and [zydis/README.md](../zydis/README.md)).
+* **Checks on `c7c688c` / `6751731`:** `check` (`13,713,930` records / `5,804,182` errors, `0` mismatches) and `lengths` (`17,338,476` lengths / `370,920` errors, `0` mismatches).
+
+The sections below are the chronological optimization log from the 14 December 2026 baseline through the thirteenth round (19 December 2026).
+
 ## rustbox, 14 December 2026
 
 The second host, used for the same-host gates since 14 December: an Intel Core Ultra 7 265 (Arrow Lake, family 6 model 198 stepping 2, microcode `0x11b`) under Linux 7.0.0 (Ubuntu), rustc 1.100.1, commit `a43b44a`. Release builds with one codegen unit and `CARGO_INCREMENTAL=0`, linked by clang with mold. The host's user-level Cargo configuration enables incremental compilation, which applies to release builds of path crates. In a paired check that made Varcha's loops up to 1.65 times slower (compiler32 `inst-next` 6.3 against 3.8 ns) and left iced unchanged, so every rustbox figure comes from a non-incremental build:

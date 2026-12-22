@@ -8,6 +8,36 @@ Every candidate instruction is validated before stream assembly so every engine
 participating on a given stream consumes 100% of the stream bytes with 0 errors
 and exact step-by-step instruction length agreement.
 
+## Pinned P-Core Results (rustbox, 22 December 2026)
+
+Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `CARGO_INCREMENTAL=0`), pinned to P-core 3 at `nice -20` (~3.96 GHz, shared-host load `147.75` before / `153.40` after), `11` rotating rounds, `>= 102,400` instructions per sample. Raw data: [samples.csv](samples.csv), [medians.csv](medians.csv).
+
+| Stream | `varcha-compact` | `varcha-record` | `varcha-record+print` | Rust ref decode | Rust ref decode+print | Capstone 6 `iter` | Capstone 6 `detail` | LLVM 21 `disasm` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `a32-mixed` | 35.58 | 55.09 | 205.26 | `yaxpeax-arm`: 14.11 | 56.87 | 329.69 | 454.06 | 242.24 |
+| `a32-forms` | 49.22 | 74.22 | 251.52 | — | — | 458.51 | 583.17 | 354.71 |
+| `t32-mixed` | **42.94** | 65.03 | 227.75 | `yaxpeax-arm`: 50.79 | 107.97 | 462.46 | 592.16 | 315.70 |
+| `t32-thumb16` | **38.32** | 56.33 | 192.62 | `yaxpeax-arm`: 40.95 | 83.87 | 372.89 | 486.61 | 238.29 |
+| `mips32r2-le` | 59.29 | 68.51 | 203.37 | `yaxpeax-mips`: 4.98 | 56.08 | 430.07 | 426.01 | 294.46 |
+| `mips64r6-le` | 59.79 | 69.00 | 205.94 | — | — | 475.73 | 466.85 | 371.13 |
+| `micromips32r6-le` | 40.97 | 57.33 | 171.38 | — | — | 508.42 | 517.26 | 440.41 |
+| `mips16e2-le` | 46.92 | 68.03 | 167.50 | — | — | 306.84 | 311.51 | — |
+| `ppc64le-scalar` | 61.80 | 73.55 | 200.26 | `yaxpeax-power`: 22.14 | 67.47 | 515.57 | 565.67 | 283.34 |
+| `ppc64be-vsx` | 63.59 | 75.63 | 204.89 | `yaxpeax-power`: 22.61 | 68.57 | 440.68 | 490.62 | 274.15 |
+| `power10-prefixed` | 59.00 | 72.79 | 204.80 | — | — | 459.17 | 516.47 | 315.41 |
+| `rv64gc-mixed` | 30.41 | 30.22 | 124.26 | — | — | 460.47 | 512.49 | 364.89 |
+| `rv64imac-mixed` | **25.75** | 26.20 | 115.77 | `raki`: 43.02 | 87.43 | 397.91 | 451.39 | 338.50 |
+| `rv64-32bit` | 24.52 | 24.29 | 110.76 | `raki`: 41.98 / `riscv-decode`: 18.49 | `raki`: 85.93 | 411.65 | 469.61 | 352.37 |
+| `rv32gc-mixed` | 28.07 | 28.56 | 118.57 | — | — | 444.56 | 496.44 | 355.87 |
+| `rv32imac-mixed` | **25.03** | 24.96 | 111.53 | `raki`: 41.18 | 84.86 | 397.12 | 453.63 | 328.57 |
+
+*(All values are median ns per instruction.)*
+
+**Key ratios (`varcha` / reference, lower is faster):**
+- **vs Capstone 6 `iter` (`decode+fmt`):** Varcha `record+print` is faster on all 16/16 streams: **0.27–0.29×** on RISC-V, **0.34–0.55×** on MIPS, **0.39–0.46×** on Power, and **0.49–0.62×** on Arm A32/T32.
+- **vs LLVM-C 21 `disasm` (`decode+fmt`):** Varcha `record+print` is faster on all 15/15 supported streams: **0.31–0.34×** on RISC-V, **0.39–0.69×** on MIPS, **0.65–0.75×** on Power, and **0.71–0.85×** on Arm A32/T32.
+- **vs pure-Rust decoders (`decode`):** `varcha-compact` beats `yaxpeax-arm` on Thumb (`0.85×` `t32-mixed`, `0.94×` `t32-thumb16`) and beats `raki` on all 3 RISC-V streams (`0.58–0.61×`), while trailing minimal stateless decoders `yaxpeax-arm` on A32 (`2.52×`), `yaxpeax-mips` (`11.9×`, which lacks delay-slot state and contains invalid `Opcode` transmutes), `yaxpeax-power` (`2.79–2.81×`, no 8 B prefixed forms), and `riscv-decode` (`1.33×`, `RV64IMA` + `F` only, no `D`/`C`/bitmanip/formatting). `yaxpeax-*` and `raki` formatters are also faster than `varcha-record+print` (`1.31–3.63×`), pointing to formatting fast paths on the newer ISAs as the main future optimization opportunity.
+
 ## Engines and Versions
 
 | Engine | Version / Build | Loading | Categories |
@@ -155,33 +185,3 @@ CLI flags:
 - `--min-insns N`: minimum instructions per sample (default `100000`)
 - `--check`: run preflight + 1 smoke round (`--rounds 1`, `--min-insns <= 8192`)
 - `--out DIR`: write `samples.csv` and `medians.csv`
-
-## Pinned P-Core Results (rustbox, 22 December 2026)
-
-Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `CARGO_INCREMENTAL=0`), pinned to P-core 3 at `nice -20` (~3.96 GHz, shared-host load `147.75` before / `153.40` after), `11` rotating rounds, `>= 102,400` instructions per sample. Raw data: [samples.csv](samples.csv), [medians.csv](medians.csv).
-
-| Stream | `varcha-compact` | `varcha-record` | `varcha-record+print` | Rust ref decode | Rust ref decode+print | Capstone 6 `iter` | Capstone 6 `detail` | LLVM 21 `disasm` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `a32-mixed` | 35.58 | 55.09 | 205.26 | `yaxpeax-arm`: 14.11 | 56.87 | 329.69 | 454.06 | 242.24 |
-| `a32-forms` | 49.22 | 74.22 | 251.52 | — | — | 458.51 | 583.17 | 354.71 |
-| `t32-mixed` | **42.94** | 65.03 | 227.75 | `yaxpeax-arm`: 50.79 | 107.97 | 462.46 | 592.16 | 315.70 |
-| `t32-thumb16` | **38.32** | 56.33 | 192.62 | `yaxpeax-arm`: 40.95 | 83.87 | 372.89 | 486.61 | 238.29 |
-| `mips32r2-le` | 59.29 | 68.51 | 203.37 | `yaxpeax-mips`: 4.98 | 56.08 | 430.07 | 426.01 | 294.46 |
-| `mips64r6-le` | 59.79 | 69.00 | 205.94 | — | — | 475.73 | 466.85 | 371.13 |
-| `micromips32r6-le` | 40.97 | 57.33 | 171.38 | — | — | 508.42 | 517.26 | 440.41 |
-| `mips16e2-le` | 46.92 | 68.03 | 167.50 | — | — | 306.84 | 311.51 | — |
-| `ppc64le-scalar` | 61.80 | 73.55 | 200.26 | `yaxpeax-power`: 22.14 | 67.47 | 515.57 | 565.67 | 283.34 |
-| `ppc64be-vsx` | 63.59 | 75.63 | 204.89 | `yaxpeax-power`: 22.61 | 68.57 | 440.68 | 490.62 | 274.15 |
-| `power10-prefixed` | 59.00 | 72.79 | 204.80 | — | — | 459.17 | 516.47 | 315.41 |
-| `rv64gc-mixed` | 30.41 | 30.22 | 124.26 | — | — | 460.47 | 512.49 | 364.89 |
-| `rv64imac-mixed` | **25.75** | 26.20 | 115.77 | `raki`: 43.02 | 87.43 | 397.91 | 451.39 | 338.50 |
-| `rv64-32bit` | 24.52 | 24.29 | 110.76 | `raki`: 41.98 / `riscv-decode`: 18.49 | `raki`: 85.93 | 411.65 | 469.61 | 352.37 |
-| `rv32gc-mixed` | 28.07 | 28.56 | 118.57 | — | — | 444.56 | 496.44 | 355.87 |
-| `rv32imac-mixed` | **25.03** | 24.96 | 111.53 | `raki`: 41.18 | 84.86 | 397.12 | 453.63 | 328.57 |
-
-*(All values are median ns per instruction.)*
-
-**Key ratios (`varcha` / reference, lower is faster):**
-- **vs Capstone 6 `iter` (`decode+fmt`):** Varcha `record+print` is faster on all 16/16 streams: **0.27–0.29×** on RISC-V, **0.34–0.55×** on MIPS, **0.39–0.46×** on Power, and **0.49–0.62×** on Arm A32/T32.
-- **vs LLVM-C 21 `disasm` (`decode+fmt`):** Varcha `record+print` is faster on all 15/15 supported streams: **0.31–0.34×** on RISC-V, **0.39–0.69×** on MIPS, **0.65–0.75×** on Power, and **0.71–0.85×** on Arm A32/T32.
-- **vs pure-Rust decoders (`decode`):** `varcha-compact` beats `yaxpeax-arm` on Thumb (`0.85×` `t32-mixed`, `0.94×` `t32-thumb16`) and beats `raki` on all 3 RISC-V streams (`0.58–0.61×`), while trailing minimal stateless decoders `yaxpeax-arm` on A32 (`2.52×`), `yaxpeax-mips` (`11.9×`, which lacks delay-slot state and contains invalid `Opcode` transmutes), `yaxpeax-power` (`2.79–2.81×`, no 8 B prefixed forms), and `riscv-decode` (`1.33×`, `RV64IMA` + `F` only, no `D`/`C`/bitmanip/formatting). `yaxpeax-*` and `raki` formatters are also faster than `varcha-record+print` (`1.31–3.63×`), pointing to formatting fast paths on the newer ISAs as the main future optimization opportunity.

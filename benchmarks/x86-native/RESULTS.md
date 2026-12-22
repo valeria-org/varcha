@@ -1,5 +1,7 @@
 # Native x86-64 API timings
 
+> **Historical snapshot (13 December 2026, Windows x64, `va_step` / `va_format` on pre-redesign records).** Current `rustbox` C ABI timings (Gate C6 Pass at `c7c688c`, 20 December 2026) place `va_x86_decode` batch at `0.815–1.035×` Rust `inst` across all 18 streams and C batch + header + operands at `13.45–15.08` ns/insn on the floating streams (`0.33–0.50×` Zydis 5.0.0 visible operands). See [benchmarks/zydis/README.md](../zydis/README.md#current-standing-on-rustbox-gates-c4-and-c6), [benchmarks/inst/README.md](../inst/README.md#current-standing-on-rustbox) and [benchmarks/c4/README.md](../c4/README.md#current-standing-on-rustbox).
+
 On the compiled Rust stream the median time for Varcha to decode and return an Intel listing fell from **975.59 to 793.11 ns per instruction**. The C interface checks the original instruction on every formatting request. The earlier implementation counted formatted bytes and then rendered the text. The revised path formats once into 128 bytes of local storage for short listings and falls back to a checked count and render for longer ones. An undersized caller buffer stays untouched.
 
 Zydis led both tasks on this sample. Its record request took 104.96 ns per instruction against 287.86 for Varcha. Varcha includes effects, Zydis returns decoded operands and Capstone formats text even when the caller only wants a record. The [method and acceptance counts](README.md) detail those differences. See the [separate Rust comparison](../X86.md) for iced and yaxpeax.

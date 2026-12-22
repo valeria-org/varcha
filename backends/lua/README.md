@@ -343,3 +343,7 @@ python tools/check_jit_debug.py "$VARCHA_LUAJIT_DIR"
 ```
 
 The [Rust check](tests/jit_debug.rs) compares 144 complete rewritten dumps to compiler output, including empty and resized loops, insertions at body, step and exit, and long local names. The [wheel check](../../tools/check_jit_debug.py) compares 132 complete dumps, including changes to corresponding parent locals and child upvalue names. Both cover both frame layouts and all three line widths. Each edited file is listed without running the function. The wheel check also compiles each tree's 27 LuaJIT and DynASM modules for both frame layouts and checks byte-identical metadata rewrites and loop anchor consistency. Those round trips are internal consistency checks.
+
+## Benchmarks
+
+On `rustbox` (22 December 2026, P-core 3 `nice -20`), across Lua 5.1/5.4 and LuaJIT 2.1 word streams: `varcha-compact` runs in `2.24–2.68` ns/insn (`0.15–0.20×` `fLUA-decode`, `1,422–1,700` MB/s), `varcha-inst+print` runs in `104.80–112.43` ns/insn (`0.59–0.72×` on Lua 5.4 & LuaJIT, `1.08×` on Lua 5.1), and verified `lua54-chunk` runs at `97.21` vs `22.07` ns/insn. See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#lua-and-luajit-median-nsinsn).

@@ -1,5 +1,7 @@
 # AArch64 native API comparison
 
+> **Historical snapshot (13 December 2026, Windows x64, `va_step` / `va_format`).** Current `rustbox` Arm A64 timings (Gate C5 Pass, ABI 10) live in [../c5/README.md](../c5/README.md#current-standing-on-rustbox), and Arm A32/T32 timings live in [../../isa/README.md](../../isa/README.md#pinned-p-core-results-rustbox-22-december-2026).
+
 The installed Windows x64 SDK, Capstone 5.0.7 and LLVM 21.1.0 accepted **all 239,214 A64 words** in the [four pinned compiler streams](../word/streams.csv). All paths advanced by four bytes on every word. No instruction was rejected, skipped, split or reported unavailable. The [C++17 driver](main.cpp) reads the streams as data.
 
 ## Decode and print

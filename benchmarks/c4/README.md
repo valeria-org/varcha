@@ -38,6 +38,26 @@ Varcha has no relocation entry point that takes pre-decoded records: `relocate` 
 
 **Decision, 14 December 2026.** The user left the choice of the iced side to the maintainers. Gate C4 uses `relocate-bytes`. Timing iced's block encoder alone would compare a bytes-to-bytes call with half of a task, and adding a Varcha entry point that relocates pre-decoded records only to match iced's shape would add API surface no caller has asked for. The `relocate` row keeps showing the stricter comparison.
 
+## Current standing on rustbox
+
+Confirmed at `c7c688c` (20 December 2026, Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, 3 runs on P-core 3 `nice -20`, load 2.25): **Gate C4 Pass** — highest run `0.844`, highest median `0.841` (`mixed format-gas-inst`, limit `1.00`); `format-fast-bytes` `0.403–0.542×`, `encode-inst` `0.827–0.841×`, `info-inst` `0.786–0.822×`, `relocate-bytes` `0.648–0.772×` iced.
+
+Full five-run table from [`main` at `4c9f5cd`](#verification-and-standing-on-main-at-4c9f5cd) (P-core 3, `nice -20`, load `0.70–0.81`, Varcha / iced in ns per instruction and median ratio), alongside the [Zydis 5.0.0 comparison](#zydis-on-current-main) (`28e66ec`, three alternations on core 6):
+
+| Row | `mixed` | `backend` | `cpp` | `holdout` | vs Zydis 5.0.0 |
+|---|---:|---:|---:|---:|---:|
+| `format-fast-bytes` | 3.4 / 8.4 (0.402) | 8.0 / 14.9 (0.534) | 6.2 / 12.2 (0.505) | 8.3 / 15.2 (0.545) | – |
+| `format-intel-inst` | 19.8 / 25.1 (0.790) | 31.0 / 39.8 (0.777) | 26.8 / 35.7 (0.749) | 32.1 / 40.0 (0.802) | 0.73–0.93× |
+| `format-masm-inst` | 20.1 / 25.4 (0.801) | 31.5 / 42.2 (0.748) | 27.1 / 37.5 (0.724) | 32.6 / 42.3 (0.773) | – |
+| `format-nasm-inst` | 20.0 / 25.0 (0.800) | 31.0 / 40.8 (0.763) | 27.0 / 35.8 (0.751) | 32.1 / 40.4 (0.800) | – |
+| `format-gas-inst` | 21.3 / 24.9 (0.855) | 30.9 / 41.6 (0.742) | 26.2 / 36.2 (0.723) | 31.6 / 41.8 (0.758) | 0.78–0.94× (AT&T) |
+| `encode-inst` | 9.0 / 11.0 (0.818) | 18.1 / 21.5 (0.843) | 13.3 / 16.0 (0.835) | 18.1 / 21.9 (0.826) | 0.17–0.29× |
+| `info-inst` | 7.0 / 8.4 (0.820) | 11.0 / 14.0 (0.784) | 9.8 / 12.1 (0.808) | 11.4 / 14.4 (0.789) | – |
+| `relocate-bytes` | 43.5 / 59.8 (0.729) | 85.0 / 118.2 (0.721) | 70.0 / 93.7 (0.750) | 76.4 / 117.5 (0.650) | – |
+| `format-fast-inst` (reported, `fmt::Write`) | 7.0 / 8.4 (0.830) | 16.4 / 14.9 (1.101) | 12.3 / 12.2 (1.004) | 16.5 / 15.3 (1.082) | – |
+
+The sections below keep the chronological history starting from 14 December 2026 in reverse order.
+
 ## rustbox, 14 December 2026
 
 The second host: Intel Core Ultra 7 265 under Linux 7.0.0, rustc 1.100.1, commit `a43b44a`, built with `CARGO_INCREMENTAL=0` (see the [packed-record benchmark](../inst/README.md#rustbox-14-december-2026) for why, and for the host). Pinned to performance core 3 at nice −20 with `taskset`, five rounds of at least 200,000 instructions, three runs alternated with the other suites while another user's CI builds kept the one-minute load average at 40–55. Cells give Varcha / iced in ns per instruction (medians of the three runs) and the range of the per-run ratios.

@@ -1,5 +1,7 @@
 # Selecting compact decoders at runtime
 
+> **Scope note (ABI 10, 22 December 2026).** `NativeDecoder`, `NativeView` (`48` bytes) and `NativeRecord` (`56` bytes) now cover all 10 active targets (`1..=10`). The timings below are a historical 13 December 2026 Windows x64 snapshot covering x86 and A64; see [../README.md](../README.md) for current `rustbox` measurements across all 10 backends.
+
 For code that knows its architecture, `CompactStream` can use the typed x86 or A64 decoder. When the input determines the architecture, [NativeDecoder](../../crates/disasm/src/native.rs) validates its profile once and selects a typed visitor once per chunk. `NativeView` borrows the decoder and input. The [stream adapter](../../crates/disasm/src/compact.rs) supports alternating records, summaries, snapshots and batches. A batch writes only its accepted prefix. On error the stream remains at the first unaccepted instruction.
 
 The decoder, borrowed view and optional view slot each occupied **48 bytes** in the measured x64 build with both targets enabled. A 64-slot native batch therefore needs 3,072 bytes of caller storage. The visitor needs no batch array. For retained records, `view.snapshot(at)` checks the instruction pointer and A64 state against the incoming checkpoint and copies the original span. It uses the caller's byte position.

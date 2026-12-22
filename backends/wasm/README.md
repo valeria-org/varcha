@@ -415,3 +415,7 @@ cargo run -p varcha-wasm --example verify_threads -- path/to/opcode.def
 ```
 
 The second command checks the 67 atomic names, subopcodes, signatures and access widths against WABT along with the direct and indirect tail-call names and opcode assignments. Both commands also run through `tools/references.py --simd path/to/decode.ml path/to/opcode.def`. The function-reference suite above checks `return_call_ref` separately.
+
+## Benchmarks
+
+On `rustbox` (22 December 2026, P-core 3 `nice -20`), across `wasm-mvp`, `wasm-simd` and `wasm-gc-eh`: `varcha-compact` runs in `39.08–56.19` ns/insn (`1.55–2.26×` `fWASM-decode`, `2.53–3.23×` `wasmparser-read`), `varcha-record+print` runs in `85.42–123.87` ns/insn, and zero-heap `validate` runs at `64.42` vs `7.47` ns/op (`wasmparser`). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#webassembly-median-nsinsn).

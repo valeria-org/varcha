@@ -1,5 +1,7 @@
 # Compact A64 verification
 
+> **Current `rustbox` standing.** **Arm A64 (Gate C5 Pass, ABI 10):** `compact` `2.80–28.09` ns (`0.502–0.875×` fARM64), `record` `2.80–28.01` ns (`0.489–0.861×` fARM64), `record+print` `23.48–83.51` ns (`0.532–0.830×` `farm+print`, `0.140–0.281×` LLVM 21, `0.06–0.20×` Capstone 6 `336.89–499.11` ns) — see [c5/README.md](c5/README.md#current-standing-on-rustbox). **Arm A32 / T32:** `compact` `35.58–49.22` ns (`0.85–0.94×` `yaxpeax-arm` on Thumb, `2.52×` on A32) and `record+print` `192.62–251.52` ns (`0.49–0.62×` Capstone 6 `iter`, `0.71–0.85×` LLVM 21) — see [../isa/README.md](../isa/README.md#pinned-p-core-results-rustbox-22-december-2026). The sections below describe earlier Windows snapshots and verification harnesses.
+
 The [gate C5 benchmark](c5/README.md) is the current paired comparison with fARM64, LLVM and Capstone on ten streams, including SVE2 and SME2 code. Its [equality oracle](c5/README.md#equality-oracle) checks every A64 change for identical decoding and printing results. The sections below describe earlier snapshots.
 
 [The fixed-width A64 view](word/README.md) reduces each retained record from 48 to 40 bytes. The paired checks cover both decoding and subsequent use of retained records. Run `--retained FILE.csv` with `--compact-baseline` and `--streams` to measure the latter.

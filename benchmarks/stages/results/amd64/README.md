@@ -1,5 +1,7 @@
 # AMD64 recognition, 13 December 2026
 
+> **Historical snapshot (13 December 2026, Windows x64, iteration 39 follow-up).** For current `rustbox` AMD64/x86 timings (Gates C1–C4 and C6 Pass), see [benchmarks/inst/README.md](../../../inst/README.md#current-standing-on-rustbox), [benchmarks/c4/README.md](../../../c4/README.md#current-standing-on-rustbox) and [benchmarks/README.md](../../../README.md).
+
 This run measures the effect of changing address-length lookup, incomplete
 input handling and LOCK dispatch after [snapshot C](../README.md).
 The [stage samples](samples.csv) and [medians](summary.csv) compare each

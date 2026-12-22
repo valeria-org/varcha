@@ -56,8 +56,11 @@ view occupies 48 bytes, the [Arm](backends/arm/README.md#compact-decoding)
 view occupies 40 bytes (`arm::Inst` is 32 bytes), and the other 8 targets use
 32-byte `CompactInstruction` and `Inst` records (`NativeView` <= 48 bytes,
 `NativeRecord` <= 56 bytes).
-See the [AMD64](benchmarks/stages/results/amd64/README.md) and
-[Arm](benchmarks/arm/README.md) measurements for the cost of expansion.
+See [benchmarks/README.md](benchmarks/README.md) for current `rustbox` measurements across
+all 10 targets (including [x86](benchmarks/inst/README.md#current-standing-on-rustbox),
+[Arm A64](benchmarks/arm/c5/README.md#current-standing-on-rustbox),
+[A32/T32, MIPS, Power and RISC-V](benchmarks/isa/README.md), and
+[EVM, WebAssembly, CIL, Lua and CPython](benchmarks/vm/README.md)).
 
 ```rust
 use varcha::{CompactStream, x86};
@@ -297,7 +300,7 @@ The first command requires only the Rust toolchain. The second requires Python 3
 
 For GNU/Linux x86-64 and AArch64, see the [Linux SDK and wheel guide](cmake/LINUX.md) for native builds, cross builds and clean-consumer checks.
 
-The last command targets x64 Windows with MSVC, CMake, Ninja and Python 3.11+. It builds and tests the native SDK and Python wheel from an installed package in a temporary directory. Local outputs go under `dist/`. Comparisons requiring other checkouts have their own [benchmark workspace](benchmarks/comparison/) and optional tests. They are outside the product's lockfile and ordinary build. The [x86 comparison](benchmarks/X86.md) measures Varcha, iced and yaxpeax on shared inputs. The [x86 native API comparison](benchmarks/x86-native/RESULTS.md) measures shared-library calls with Zydis, Capstone and LLVM. The [AArch64 comparison](benchmarks/arm/native/README.md) includes Capstone, LLVM and a separate multi-block relocation measurement.
+The last command targets x64 Windows with MSVC, CMake, Ninja and Python 3.11+. It builds and tests the native SDK and Python wheel from an installed package in a temporary directory. Local outputs go under `dist/`. Comparisons requiring other checkouts have their own [benchmark workspace](benchmarks/comparison/) and optional tests. They are outside the product's lockfile and ordinary build. [benchmarks/README.md](benchmarks/README.md) summarizes current `rustbox` timings for all 10 active targets: [x86](benchmarks/inst/README.md#current-standing-on-rustbox) ([C4](benchmarks/c4/README.md#current-standing-on-rustbox), [Zydis/C6](benchmarks/zydis/README.md#current-standing-on-rustbox-gates-c4-and-c6)), [Arm A64](benchmarks/arm/c5/README.md#current-standing-on-rustbox), [A32/T32, MIPS, Power and RISC-V](benchmarks/isa/README.md), and [EVM, WebAssembly, CIL, Lua and CPython](benchmarks/vm/README.md). Earlier Windows snapshots remain under [x86](benchmarks/X86.md), [x86-native](benchmarks/x86-native/RESULTS.md) and [arm/native](benchmarks/arm/native/README.md).
 
 The [profile ledgers](coverage/README.md) identify test scopes, source versions, independently verified dimensions and missing evidence. `python tools/coverage.py --json` prints these as data. The following commands take local reference paths and do not download data.
 

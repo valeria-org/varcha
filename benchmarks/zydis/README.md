@@ -1,6 +1,13 @@
 # Native decoder stages compared with Zydis
 
-The sections up to [Reproduction](#reproduction) record a Windows run against Zydis 4.1.1. [A same-host Linux run](#rustbox-zydis-500-development-14-december-2026) against a Zydis 5.0.0 development checkout repeats them and adds the Zydis rows of [gate C4](../c4/README.md): formatting and encoding.
+## Current standing on rustbox (Gates C4 and C6)
+
+On `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, clang 21.1.8, Zydis 5.0.0 development `b4ebc9a`, `CARGO_INCREMENTAL=0`), **Gates C4 and C6 Pass** across all 18 streams (including `floating16`, `floating32` and `floating64` after the [x87 rounds](../inst/X87.md)):
+
+- **C6 (`va_x86_decode` batch vs Rust `inst`, confirmed at `c7c688c`, 20 December 2026):** `0.815–1.035×` median (highest run `1.038` on `holdout`, limit `1.15`). C batch with header and operands reads `compiler32` `13.48`, `floating32` `13.45` and `floating64` `15.08` ns/insn (`0.33–0.50×` Zydis 5.0.0 visible operands and `0.29–0.43×` full decoding on the merged tree and [x87 rounds](../inst/X87.md#gate-readings-on-rustbox)).
+- **C4 vs Zydis 5.0.0 (`28e66ec`, [c4/README.md](../c4/README.md#zydis-on-current-main)):** Intel formatting `0.73–0.93×`, GAS `0.78–0.94×` Zydis AT&T, encoding `0.17–0.29×`.
+
+> **Historical sections below.** The sections up to [Reproduction](#reproduction) record a 13 December 2026 Windows run against Zydis 4.1.1. [A same-host Linux run](#rustbox-zydis-500-development-14-december-2026) and [15 December main](#rustbox-current-main-15-december-2026) record the earlier `rustbox` baseline before the x87 rounds closed `floating16` and `floating32`.
 
 On the three large x86-64 compiler streams the compact Varcha record took 12.40–16.50 ns per instruction. Zydis needed 51.12–57.94 ns to produce an instruction with a retained decoder context. The cost shifted on vector-heavy code. **Requesting operands on every compact AVX and EVEX instruction took longer than decoding a full Varcha record directly.** On those streams Zydis was faster in every measured stage. The two x87 compiler streams also favored Zydis once operands were needed.
 
@@ -282,3 +289,5 @@ The core's clock changed during these runs. Rotation 1 ran about 20% faster than
 * **Where the time goes.** On the x87 streams the packed record itself is slow. The Rust packed loop takes 47.1 and 39.6 ns there, against 5.5–8.2 ns on the integer 16- and 32-bit streams, while the compact view takes 9.8–15.0 ns in the Zydis runs. The Rust stage comparison above already shows compact view plus operands above Zydis's visible operands on both streams. The C interface adds 6–7 ns per record on the x87 streams, against −0.8 to +0.1 ns on the integer ones.
 
 **C6 on rustbox at `28e66ec`.** The C batch is within 15% of the Rust packed loop on the seven 64-bit streams and the eight integer 16- and 32-bit streams (0.84–1.13×, apart from the one rotation with a clock change). On the two x87 streams it is 1.13–1.20×, at the limit. C decoding with header and operands is below Zydis on 15 of the 17 streams: 0.31–0.59× its visible operands and 0.26–0.46× its full decoding. It misses on `floating16` and `floating32`, fastest run against fastest run at 1.43–1.45× Zydis's visible operands and 1.10–1.12× its full decoding. C6 therefore does not hold on the two x87 streams.
+
+> **Closed by the x87 rounds (15–19 December 2026).** Adding `X87_HEADS` in the 16/32-bit plain reader and long-mode `x87_record` heads brought `floating16` and `floating32` to `16.06` and `14.20` ns/insn (`0.41–0.50×` and `0.42–0.45×` Zydis visible operands; `0.32–0.38×` and `0.32–0.34×` full decoding; C batch `0.89–1.04×` and `0.91–0.98×` Rust `inst`). See [benchmarks/inst/X87.md](../inst/X87.md#gate-readings-on-rustbox) and [STATUS.md](../../STATUS.md#performance).

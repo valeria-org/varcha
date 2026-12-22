@@ -1,5 +1,7 @@
 # Legacy EVM decode comparison
 
+> **Historical internal snapshot (13 December 2026, Windows x64).** On current `rustbox` (P-core 3, 22 December 2026), `varcha-compact` runs in `3.15–3.16` ns/insn (`0.16–0.22×` `evm-disassembler`, `1,390–1,548` MB/s) and `varcha-inst+print` runs in `83.41–96.64` ns/insn (`0.48–0.49×` `evm-disassembler+fmt`, `0.70–0.73×` Capstone 6 `iter`). See [../vm/README.md](../vm/README.md#evm-median-nsinsn).
+
 ## Reproduction
 
 The driver uses Python 3.11+, rustc and the standard libraries. It reads these external inputs locally.

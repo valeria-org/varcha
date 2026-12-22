@@ -1,6 +1,8 @@
 # Footprint
 
-Record sizes, peak stack per call and code size per use case, for gate C7 in the [release ledger](../../STATUS.md). Windows x64, rustc 1.100.1, release builds with `codegen-units = 1`, measured on 14 December 2026.
+Record sizes, peak stack per call and code size per use case, for gate C7 in the [release ledger](../../STATUS.md).
+
+> **Current `rustbox` standing (ABI 10, 22 December 2026).** All 10 active targets (`1..=10`) are measured with zero heap allocations; freestanding links take **3,242,816 bytes** (`aarch64-unknown-none`) and **3,022,768 bytes** (`x86_64-unknown-none`). See [the latest `rustbox` section](#rustbox-after-promoting-mips-and-power-abi-10-22-december-2026) below. The peak-stack and code-size tables immediately following the record sizes are historical Windows x64 (`i5-9600KF`, 14 December 2026) snapshots.
 
 ```sh
 cargo run --release --offline --manifest-path benchmarks/footprint/Cargo.toml --features stack -- D:/binsnake/disassemblers/varcha/target/inputs
@@ -9,7 +11,7 @@ python tools/footprint.py
 
 ## Record sizes
 
-The gate asks for at most 48 bytes for x86 and 40 for A64, with 32–40 as the aim for x86.
+The gate asks for at most 48 bytes for x86 and 40 for A64, with 32–40 as the aim for x86. Current ABI 10 sizes on 64-bit hosts across all 10 active targets:
 
 | Type | Bytes |
 |---|---:|
@@ -17,6 +19,7 @@ The gate asks for at most 48 bytes for x86 and 40 for A64, with 32–40 as the a
 | `x86::CompactInstruction` | 48 |
 | `arm::Inst` | 32 |
 | `arm::CompactInstruction` | 40 |
+| `mips`, `power`, `cil`, `evm`, `lua`, `cpython`, `wasm`, `riscv` (`Inst` and `CompactInstruction`) | 32 each |
 | `NativeRecord` | 56 |
 | `NativeView` | 48 |
 | `Summary` | 40 |

@@ -2,6 +2,27 @@
 
 This standalone crate times Varcha's A64 readers against fARM64 and LLVM-C on ten streams. The reference engines live only in this workspace. LLVM-C is loaded at run time with `LoadLibraryW`, and fARM64 is the sibling checkout at `../fARM64`. Before timing, every engine must accept every word with the same boundaries. Varcha's owned record must equal its compact view, the view must expand to the general decoder's record, and the scan must match the view's summary.
 
+## Current standing on rustbox
+
+Confirmed after promoting MIPS and Power (ABI 10, 22 December 2026, Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, 3 runs × 7 rounds × 300k on P-core 3 at `4.0 GHz`, `nice -20`, load `82.28`): **Gate C5 Pass** — highest median **`0.875`** (`inv-sve compact / farm` `[0.875–0.877]`), highest single run **`0.877`** (limit `1.00`); `compact / farm` `0.502–0.875`, `record / farm` `0.489–0.861`, `record+print / farm+print` `0.532–0.830`, `compact / llvm` `0.015–0.087`, `record+print / llvm` `0.140–0.281`.
+
+Per-stream medians in ns per word from [`main` at `a7875e3`](#standing-on-main-at-a7875e3) (3 confirmation runs, P-core 3, load `1.35–1.54`) with Capstone 6.0.0-Alpha11 from [`28e66ec`](#capstone-on-rustbox) (3 runs on core 6, `0.06–0.20×` `record+print / capstone`):
+
+| Stream | `compact` | `record` | `record+print` | `farm` | `farm+print` | `llvm` | Capstone 6 | `compact` / `farm` | `record+print` / `farm+print` | `record+print` / `llvm` | `record+print` / Capstone 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `backend` | 7.32 | 7.23 | 28.67 | 11.47 | 50.72 | 183.74 | 344.50 | 0.64 | 0.56–0.57 | 0.16 | 0.08 |
+| `isolated` | 7.16 | 7.06 | 28.40 | 11.28 | 50.24 | 183.29 | 343.07 | 0.63–0.64 | 0.56–0.57 | 0.15–0.16 | 0.08 |
+| `mixed` | 2.80 | 2.80 | 23.48 | 5.75 | 49.43 | 187.98 | 371.38 | 0.48–0.49 | 0.47–0.48 | 0.12 | 0.06 |
+| `simd` | 3.30 | 3.32 | 25.75 | 5.92 | 45.53 | 189.48 | 336.89 | 0.55–0.56 | 0.56–0.57 | 0.13–0.14 | 0.07–0.08 |
+| `sve` | 4.29 | 4.26 | 32.45 | 6.21 | 54.60 | 195.93 | 371.76 | 0.68–0.70 | 0.59–0.60 | 0.17 | 0.08–0.09 |
+| `sme` | 5.13 | 5.14 | 37.24 | 7.40 | 46.51 | 205.67 | 419.81 | 0.68–0.70 | 0.79–0.80 | 0.18 | 0.09–0.10 |
+| `inv-base` | 18.91 | 18.84 | 76.45 | 24.91 | 96.40 | 274.15 | 394.81 | 0.76 | 0.79–0.80 | 0.28 | 0.19 |
+| `inv-simd` | 21.79 | 21.88 | 59.95 | 26.79 | 85.21 | 255.77 | 366.72 | 0.81 | 0.70–0.71 | 0.23–0.24 | 0.16 |
+| `inv-sve` | 28.09 | 28.01 | 83.51 | 32.03 | 127.36 | 332.66 | 460.05 | 0.88 | 0.66 | 0.25 | 0.16–0.18 |
+| `inv-sme` | 26.07 | 26.14 | 82.55 | 36.57 | 154.44 | 420.27 | 499.11 | 0.71 | 0.53–0.54 | 0.20 | 0.20 |
+
+For Arm A32 and T32 (`yaxpeax-arm`, Capstone 6, LLVM 21), see [../../isa/README.md](../../isa/README.md#pinned-p-core-results-rustbox-22-december-2026). The equality oracle reproduces `81e58656…` over `5,910,594` cases with `0` differences.
+
 ## Streams
 
 [prepare.py](prepare.py) writes the stream set. It copies the four pinned compiler streams after checking the hashes in [streams.csv](../word/streams.csv), compiles two new C workloads with Clang 21.1.0, and splits the 46,379 A64 inventory inputs by the Arm top-level encoding groups. The inventory streams are shuffled with a fixed seed so that neighbouring words rarely share a form.
