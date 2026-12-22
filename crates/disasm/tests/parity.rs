@@ -183,7 +183,13 @@ fn all_named_presets_match_shared_rows() {
                 &i,
                 &case,
             ),
-            Target::Cil => {}
+            Target::Riscv => check_snapshot(
+                &riscv::CompactDecoder::new(profile).expect(&case),
+                &input,
+                &i,
+                &case,
+            ),
+            Target::Cil | Target::Evm | Target::Lua | Target::CPython | Target::Wasm => {}
             _ => panic!("{case}: unsupported target"),
         }
         assert_eq!(i.profile, profile, "{case}");
@@ -242,14 +248,23 @@ fn all_named_presets_match_shared_rows() {
     }
 
     let mut expected = BTreeSet::new();
-    for target in [Target::X86, Target::Arm, Target::Cil] {
+    for target in [
+        Target::X86,
+        Target::Arm,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Cil,
+        Target::Riscv,
+    ] {
         let id = target as u16;
         for &(name, _profile) in presets(target) {
             expected.insert((id, name));
         }
     }
-    assert_eq!(expected.len(), 38, "update the shared preset corpus");
-    assert_eq!(inputs.len(), 685);
+    assert_eq!(expected.len(), 75, "update the shared preset corpus");
+    assert_eq!(inputs.len(), 773);
     assert_eq!(seen, expected, "parity.psv must cover every named preset");
 }
 
