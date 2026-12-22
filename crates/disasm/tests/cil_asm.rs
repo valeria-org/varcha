@@ -162,7 +162,10 @@ fn cil_compact_record_stream_display_and_seek() {
     #[cfg(feature = "info")]
     {
         let eff = cil_effects(&call);
-        assert_eq!(eff.reads, 1);
+        let (full, _) =
+            cil::decode(cil::DEFAULT, &bytes[1..], 0x11, Default::default(), true).unwrap();
+        assert_eq!(eff.reads, 3);
+        assert_eq!(eff, full.effects);
     }
     #[cfg(feature = "format")]
     {

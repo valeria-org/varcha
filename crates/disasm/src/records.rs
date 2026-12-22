@@ -410,12 +410,14 @@ pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
 /// Ordinary effects of an owned CIL record under its stored profile.
 #[cfg(feature = "cil")]
 pub fn cil_effects(record: &cil::Inst) -> Effects {
-    record.to_instruction(record.profile(), &[]).effects
+    let mut pre = [0u8; 20];
+    let n = record.prefix_bytes(&mut pre);
+    record.to_instruction(record.profile(), &pre[..n]).effects
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(any(feature = "x86", feature = "arm"))]
+    #[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
     use super::*;
 
     #[cfg(all(feature = "x86", feature = "arm"))]
@@ -634,23 +636,18 @@ mod tests {
             (cil::DEFAULT, &[0x58]),                               // add
             (cil::DEFAULT, &[0x20, 0x01, 0x00, 0x00, 0x00]),       // ldc.i4 1
             (cil::DEFAULT, &[0xfe, 0x13, 0xfe, 0x12, 0x02, 0x4a]), // volatile. unaligned.2 ldind.i4
+            (
+                cil::DEFAULT,
+                &[
+                    0xfe, 0x16, 0x01, 0x00, 0x00, 0x02, 0x6f, 0x02, 0x00, 0x00, 0x06,
+                ],
+            ), // constrained. 0x02000001 callvirt 0x06000002
         ];
         for &(profile, bytes) in cases {
             let dec = cil::CompactDecoder::new(profile).unwrap();
             let inst = dec.decode_inst(bytes, 0x10, true).unwrap();
             let (full, _) = cil::decode(profile, bytes, 0x10, State::default(), true).unwrap();
-            let expected = inst.to_instruction(profile, &[]).effects;
-            assert_eq!(cil_effects(&inst), expected);
-            assert_eq!(cil_effects(&inst).pop, full.effects.pop);
-            assert_eq!(cil_effects(&inst).push, full.effects.push);
-            // `cil_effects` expands with `&[]`, omitting grouped prefix `Operand::Bytes` from `reads`.
-            assert_eq!(
-                inst.to_instruction(profile, bytes).effects.reads,
-                full.effects.reads
-            );
-            if inst.opcode_offset() == 0 {
-                assert_eq!(cil_effects(&inst).reads, full.effects.reads);
-            }
+            assert_eq!(cil_effects(&inst), full.effects);
         }
     }
 }

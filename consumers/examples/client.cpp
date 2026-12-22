@@ -784,6 +784,79 @@ static bool check_detached() {
            r.output==bytes{1,0,0,0x14,0,0,0,0x14} && !r.map[0].source_len && !r.map[1].source_len;
 }
 
+static int check_arm32_assembler() {
+    profile a32{}, t32{}, t32m{};
+    if (named_profile(VA_ARM, "a32", a32) || named_profile(VA_ARM, "t32", t32) ||
+        named_profile(VA_ARM, "t32-m", t32m)) return __LINE__;
+    {
+        arm::assembler code(a32);
+        constexpr std::uint32_t top = 1, done = 2, msg = 3;
+        if (code.bind(top) || code.branch32(VA_ARM_BRANCH32_B, done, 1) ||
+            code.adr32(false, 0, msg) || code.branch32(VA_ARM_BRANCH32_BL, done) ||
+            code.branch32(VA_ARM_BRANCH32_B, top) || code.bind(done) ||
+            code.bind(msg) || code.append(item::data({1, 2, 3, 4}))) return __LINE__;
+        const auto saved = code.size();
+        if (code.adr32(true, 0, msg) != VA_PROFILE ||
+            code.branch32(VA_ARM_BRANCH32_BX, done) != VA_OPERAND ||
+            code.size() != saved) return __LINE__;
+        result image;
+        if (code.assemble(0x1000, image) || image.output.size() != 20) return __LINE__;
+        instruction adr, bl, b;
+        if (decoder(a32, bytes(image.output.begin() + 4, image.output.begin() + 8), 0x1004).next(adr) ||
+            adr.view().operands[1].value != 0x1010 ||
+            decoder(a32, bytes(image.output.begin() + 8, image.output.begin() + 12), 0x1008).next(bl) ||
+            bl.view().operands[0].value != 0x1010 ||
+            decoder(a32, bytes(image.output.begin() + 12, image.output.begin() + 16), 0x100c).next(b) ||
+            b.view().operands[0].value != 0x1000) return __LINE__;
+    }
+    const bytes pad(2300, 0x00);
+    for (profile p : {t32, t32m}) {
+        arm::assembler code(p);
+        constexpr std::uint32_t near = 1, lit = 2, far = 3;
+        instruction bcond_narrow;
+        if (arm_thumb16_make(p, 0xd000u, {arm::target(4)}, bcond_narrow, 1)) return __LINE__;
+        if (code.thumb16(0xbf00u) ||
+            code.thumb16(0x2000u, {arm::w(0), arm::immediate(5)}) ||
+            code.thumb16_branch(0xb100u, {arm::w(0)}, near) ||
+            code.thumb16_branch(0xb900u, {arm::w(1)}, near) ||
+            code.thumb16_branch(0x4800u, {arm::w(2)}, lit) ||
+            code.reference(bcond_narrow, 0, far) ||
+            code.thumb16_branch(0xe000u, {}, far) ||
+            code.adr32(false, 3, far) ||
+            code.adr32(true, 4, far) ||
+            code.branch32(VA_ARM_BRANCH32_BL_T, far) ||
+            code.bind(near) ||
+            code.append(item::align(4, 0)) ||
+            code.bind(lit) ||
+            code.append(item::data({0x11, 0x22, 0x33, 0x44})) ||
+            code.append(item::data(pad)) ||
+            code.bind(far) ||
+            code.thumb16(0xbf00u)) return __LINE__;
+        result image;
+        if (code.assemble(0x2000, image)) return __LINE__;
+        const auto far_ip = image.map[15].ip;
+        const auto near_ip = image.map[10].ip;
+        const auto lit_ip = image.map[12].ip;
+        if (image.map[5].len != 4 || !image.map[5].widened ||
+            image.map[6].len != 4 || !image.map[6].widened ||
+            image.map[7].len != 4 || !image.map[7].widened) return __LINE__;
+        decoder check(p, image.output, 0x2000);
+        instruction nop, mov, cbz, cbnz, ldr, bne, bw, adrw, adrw2, blt;
+        if (check.next(nop) || check.next(mov) || check.next(cbz) || check.next(cbnz) ||
+            check.next(ldr) || check.next(bne) || check.next(bw) || check.next(adrw) ||
+            check.next(adrw2) || check.next(blt)) return __LINE__;
+        if (cbz.view().operands[1].value != near_ip ||
+            cbnz.view().operands[1].value != near_ip ||
+            ldr.view().operands[1].value != lit_ip ||
+            bne.view().operands[0].value != far_ip ||
+            bw.view().operands[0].value != far_ip ||
+            adrw.view().operands[1].value != far_ip ||
+            adrw2.view().operands[1].value != far_ip ||
+            blt.view().operands[0].value != far_ip) return __LINE__;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     static_assert(VA_ABI_VERSION==8 && sizeof(profile)==40 && offsetof(profile,extensions)==16 &&
                   offsetof(profile,extensions_1)==24 && offsetof(profile,extensions_2)==32);
@@ -817,6 +890,10 @@ int main(int argc, char **argv) {
         if (int line = check_absolute_references()) {
             std::cerr << "absolute reference check failed at line " << line << '\n';
             return 493;
+        }
+        if (int line = check_arm32_assembler()) {
+            std::cerr << "arm32 assembler check failed at line " << line << '\n';
+            return 494;
         }
         if (!check_normalized()) return 487;
         decoder stream(p,{0x90,0x48,0x89,0xe5,0x0f},UINT64_MAX);

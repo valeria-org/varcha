@@ -10,7 +10,8 @@ from typing import Iterable, Mapping as SymbolTable
 from . import _abi as abi
 from ._engine import (
     Buffer, Instruction, Kind, Memory, Operand, Profile, Status, Target, VarchaError,
-    _freeze, _signed, _uint, arm_select, arm_select_arranged, ArmAddressing, ArmArrangement,
+    _freeze, _signed, _uint, arm_adr32, arm_branch32_make, arm_select, arm_select_arranged,
+    arm_thumb16_make, arm_thumb_imm_make, ArmAddressing, ArmArrangement, ArmBranch32,
 )
 
 
@@ -501,12 +502,72 @@ class Assembler:
 
 
 class ArmAssembler(Assembler):
-    """Build A64 blocks by mnemonic, or emit checked instructions directly."""
+    """Build A64, A32, and T32/Thumb-16 blocks by mnemonic or typed helpers."""
 
     def __init__(self, profile: Profile | None = None) -> None:
         super().__init__()
         self.profile = profile if profile is not None else Profile.default(Target.ARM)
-        arm_select("nop", profile=self.profile)
+        if self.profile.target != Target.ARM:
+            raise VarchaError(Status.PROFILE)
+        self.profile.validate()
+
+    def branch32(self, op: ArmBranch32 | int, label: Label, *, condition: int = 14) -> None:
+        """Append an A32 or wide T32 relative branch targeting label."""
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        try:
+            made = arm_branch32_make(self.profile, int(op), Operand.target(4), condition=condition)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.reference(made, 0, label)
+
+    def thumb16(self, code: int, *args: Operand) -> None:
+        """Append a two-byte Thumb instruction."""
+        try:
+            made = arm_thumb16_make(self.profile, code, *args)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.emit(made)
+
+    def thumb16_branch(self, code: int, label: Label, *leading_args: Operand) -> None:
+        """Append a two-byte Thumb PC-relative instruction targeting label.
+
+        Covers B (0xe000), Cbz (0xb100), Cbnz (0xb900), Adr (0xa000), and
+        LdrLiteral (0x4800). For conditional B.cc, use branch32(B_COND_W, ...)
+        or emit a thumb16 BCond reference directly.
+        """
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        if code == 0x4800:
+            tail: Operand = Operand.mem(Memory(base=15, width=32, target=4))
+        else:
+            tail = Operand.target(4)
+        try:
+            made = arm_thumb16_make(self.profile, code, *leading_args, tail)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.reference(made, len(leading_args), label)
+
+    def adr32(self, rd: int, label: Label, *, wide: bool = False, condition: int = 14) -> None:
+        """Append A32 ADR (mode 32, wide=False) or Thumb ADR/ADR.W (mode 16) targeting label."""
+        if not isinstance(label, Label):
+            raise TypeError("expected a Label")
+        try:
+            if self.profile.mode == 32 and not wide:
+                made = arm_adr32(self.profile, rd, 8, condition=condition)
+            elif self.profile.mode == 16 and not wide:
+                made = arm_thumb16_make(self.profile, 0xA000, Operand.reg(rd), Operand.target(4),
+                                        condition=condition)
+            elif self.profile.mode == 16 and wide:
+                if condition != 14:
+                    raise VarchaError(Status.OPERAND)
+                made = arm_thumb_imm_make(self.profile, 0xF20F0000, Operand.reg(rd),
+                                          Operand.target(4))
+            else:
+                raise VarchaError(Status.PROFILE)
+        except VarchaError as exc:
+            raise VarchaError(exc.status, statement=len(self._items)) from exc
+        self.reference(made, 1, label)
 
     def _select(self, name: str, args: tuple[Operand | Memory | int, ...], condition: int | None,
                 ip: int, addressing: ArmAddressing | None = None) -> Instruction:

@@ -262,3 +262,194 @@ fn borrowed_x86_instructions_share_source_tracking() {
         );
     }
 }
+
+#[test]
+fn a32_block_assembly() {
+    let mut slots = [Statement::Data(&[]); 10];
+    let mut a = Assembler::with_storage(arm::A32, &mut slots).unwrap();
+    let top = a.label().unwrap();
+    let done = a.label().unwrap();
+    let msg = a.label().unwrap();
+    a.bind(top).unwrap();
+    a.nop().unwrap();
+    a.adr32(false, 0, msg).unwrap();
+    a.b_cond(Condition::Ne, top).unwrap();
+    a.bl(done).unwrap();
+    a.b(done).unwrap();
+    a.bind(done).unwrap();
+    a.nop().unwrap();
+    a.bind(msg).unwrap();
+    a.data(&[1, 2, 3, 4]).unwrap();
+
+    // Local errors must report the current statement without advancing.
+    let count = a.len();
+    assert_eq!(
+        a.b_cond(Condition::Nv, done),
+        Err(Failure {
+            statement: count,
+            reason: Error::Operand,
+        })
+    );
+    assert_eq!(
+        a.adr32(true, 0, msg),
+        Err(Failure {
+            statement: count,
+            reason: Error::Profile,
+        })
+    );
+    assert_eq!(
+        a.branch32(arm::branch32::Op::Bx, arm::Condition32::Al, done),
+        Err(Failure {
+            statement: count,
+            reason: Error::Operand,
+        })
+    );
+    assert_eq!(a.len(), count);
+
+    let mut out = [0u8; 28];
+    let mut map = [Mapping::default(); 10];
+    assert_eq!(
+        a.assemble_into(0x1000, &mut map, &mut out, Options::default()),
+        Ok(28)
+    );
+    let done_ip = map[7].ip;
+    let msg_ip = map[9].ip;
+    assert_eq!((done_ip, msg_ip), (0x1014, 0x1018));
+
+    let (adr, _) = arm::decode(arm::A32, &out[4..8], 0x1004, State::default(), true).unwrap();
+    assert_eq!(adr.operands(), [Operand::Reg(0), Operand::Target(msg_ip)]);
+    let (bne, _) = arm::decode(arm::A32, &out[8..12], 0x1008, State::default(), true).unwrap();
+    assert_eq!(bne.operands(), [Operand::Target(0x1000)]);
+    let (bl, _) = arm::decode(arm::A32, &out[12..16], 0x100c, State::default(), true).unwrap();
+    assert_eq!(bl.operands(), [Operand::Target(done_ip)]);
+    let (b, _) = arm::decode(arm::A32, &out[16..20], 0x1010, State::default(), true).unwrap();
+    assert_eq!(b.operands(), [Operand::Target(done_ip)]);
+    assert_eq!(&out[24..28], &[1, 2, 3, 4]);
+}
+
+#[test]
+fn thumb_and_m_profile_relaxation() {
+    let m_profile = arm::THUMB.with_options(arm::M_PROFILE);
+    let m_baseline = m_profile.with_extensions_1(arm::thumb16::BASELINE);
+    let pad = [0u8; 2300];
+
+    for profile in [arm::THUMB, m_profile] {
+        let mut slots = [Statement::Data(&[]); 18];
+        let mut a = Assembler::with_storage(profile, &mut slots).unwrap();
+        let near = a.label().unwrap();
+        let lit = a.label().unwrap();
+        let far = a.label().unwrap();
+
+        a.nop().unwrap(); // 0
+        a.thumb16(
+            arm::thumb16::Op::MovImm,
+            &[Operand::Reg(0), Operand::Imm(5)],
+        )
+        .unwrap(); // 1
+        a.thumb16_branch(arm::thumb16::Op::Cbz, &[Operand::Reg(0)], near)
+            .unwrap(); // 2
+        a.thumb16_branch(arm::thumb16::Op::Cbnz, &[Operand::Reg(1)], near)
+            .unwrap(); // 3
+        a.thumb16_branch(arm::thumb16::Op::LdrLiteral, &[Operand::Reg(2)], lit)
+            .unwrap(); // 4
+        a.b_cond(Condition::Ne, far).unwrap(); // 5 (relaxes 2 -> 4)
+        a.b(far).unwrap(); // 6 (relaxes 2 -> 4)
+        a.adr32(false, 3, far).unwrap(); // 7 (relaxes 2 -> 4)
+        a.adr32(true, 4, far).unwrap(); // 8 (direct 4-byte adr.w)
+        a.bl(far).unwrap(); // 9
+        a.bind(near).unwrap(); // 10
+        a.align(4, 0).unwrap(); // 11
+        a.bind(lit).unwrap(); // 12
+        a.data(&[0x11, 0x22, 0x33, 0x44]).unwrap(); // 13
+        a.data(&pad).unwrap(); // 14
+        a.bind(far).unwrap(); // 15
+        a.b_cond(Condition::Al, far).unwrap(); // 16 -> emits narrow unconditional b
+        a.nop().unwrap(); // 17
+
+        assert_eq!(
+            a.b_cond(Condition::Nv, far),
+            Err(Failure {
+                statement: 18,
+                reason: Error::Operand,
+            })
+        );
+
+        let mut out = [0u8; 2400];
+        let mut map = [Mapping::default(); 18];
+        let len = a
+            .assemble_into(0x2000, &mut map, &mut out, Options::default())
+            .unwrap();
+        let near_ip = map[10].ip;
+        let lit_ip = map[12].ip;
+        let far_ip = map[15].ip;
+        for idx in [5, 6, 7] {
+            assert_eq!(map[idx].len, 4);
+            assert!(map[idx].widened);
+        }
+        assert_eq!(map[16].len, 2);
+
+        let code = &out[..len];
+        let mut at = 0usize;
+        let mut decoded = [None; 10];
+        for slot in &mut decoded {
+            let (inst, _) = arm::decode(
+                profile,
+                &code[at..],
+                0x2000 + at as u64,
+                State::default(),
+                true,
+            )
+            .unwrap();
+            at += inst.bytes.len();
+            *slot = Some(inst);
+        }
+        assert_eq!(decoded[2].unwrap().operands()[1], Operand::Target(near_ip));
+        assert_eq!(decoded[3].unwrap().operands()[1], Operand::Target(near_ip));
+        match decoded[4].unwrap().operands()[1] {
+            Operand::Mem(m) => assert_eq!(m.target, Some(lit_ip)),
+            other => panic!("expected literal memory operand, got {other:?}"),
+        }
+        assert_eq!(decoded[5].unwrap().operands()[0], Operand::Target(far_ip));
+        assert_eq!(decoded[6].unwrap().operands()[0], Operand::Target(far_ip));
+        assert_eq!(decoded[7].unwrap().operands()[1], Operand::Target(far_ip));
+        assert_eq!(decoded[8].unwrap().operands()[1], Operand::Target(far_ip));
+        assert_eq!(decoded[9].unwrap().operands()[0], Operand::Target(far_ip));
+        let far_off = map[16].offset;
+        let (bal, _) =
+            arm::decode(profile, &code[far_off..], far_ip, State::default(), true).unwrap();
+        assert_eq!(bal.code, 0xe000);
+    }
+
+    // Armv8.0-M Baseline supports narrow B -> B.W widening, BL, NOP, CBZ/CBNZ, and LDR literal.
+    let mut slots = [Statement::Data(&[]); 10];
+    let mut b = Assembler::with_storage(m_baseline, &mut slots).unwrap();
+    let near = b.label().unwrap();
+    let far = b.label().unwrap();
+    b.nop().unwrap();
+    b.thumb16_branch(arm::thumb16::Op::Cbz, &[Operand::Reg(0)], near)
+        .unwrap();
+    b.b(far).unwrap();
+    b.bl(far).unwrap();
+    b.bind(near).unwrap();
+    b.data(&pad).unwrap();
+    b.bind(far).unwrap();
+    b.nop().unwrap();
+    let mut out = [0u8; 2400];
+    let mut map = [Mapping::default(); 10];
+    let len = b
+        .assemble_into(0x3000, &mut map, &mut out, Options::default())
+        .unwrap();
+    assert_eq!(map[2].len, 4);
+    assert!(map[2].widened);
+    let far_ip = map[6].ip;
+    let (bw, _) = arm::decode(
+        m_baseline,
+        &out[map[2].offset..len],
+        map[2].ip,
+        State::default(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(bw.code, 0xf000_9000);
+    assert_eq!(bw.operands()[0], Operand::Target(far_ip));
+}

@@ -261,5 +261,85 @@ class ArmSelection(unittest.TestCase):
         self.assertIs(image.fixups[0].label, far)
 
 
+class Arm32Assembler(unittest.TestCase):
+    def rejected(self, status, call, *args, **kwargs):
+        with self.assertRaises(v.VarchaError) as caught:
+            call(*args, **kwargs)
+        self.assertEqual(caught.exception.status, status)
+        return caught.exception.statement
+
+    def test_a32_block_assembly(self):
+        p = v.Profile.named(v.Target.ARM, "a32")
+        a = v.ArmAssembler(p)
+        top = a.label("top")
+        done = a.label("done")
+        msg = a.label("msg")
+        a.bind(top)
+        a.branch32(v.ArmBranch32.B, done, condition=1)
+        a.adr32(0, msg)
+        a.branch32(v.ArmBranch32.BL, done)
+        a.branch32(v.ArmBranch32.B, top)
+        a.bind(done)
+        a.bind(msg)
+        a.data(b"\x01\x02\x03\x04")
+        checkpoint = a.block()
+        self.assertEqual(self.rejected(v.Status.PROFILE, a.adr32, 0, msg, wide=True), 8)
+        self.assertEqual(self.rejected(v.Status.OPERAND, a.branch32, v.ArmBranch32.BX, done), 8)
+        self.assertEqual(a.block(), checkpoint)
+
+        image = a.assemble(0x1000)
+        self.assertEqual(len(image.data), 20)
+        decoded = list(v.Decoder(p, image.data[:16], ip=0x1000))
+        self.assertEqual(decoded[0].operands[0].value, 0x1010)
+        self.assertEqual(decoded[1].operands[1].value, 0x1010)
+        self.assertEqual(decoded[2].operands[0].value, 0x1010)
+        self.assertEqual(decoded[3].operands[0].value, 0x1000)
+
+    def test_thumb_and_m_profile_relaxation(self):
+        pad = bytes(2300)
+        for name in ("t32", "t32-m"):
+            with self.subTest(profile=name):
+                p = v.Profile.named(v.Target.ARM, name)
+                a = v.ArmAssembler(p)
+                near = a.label("near")
+                lit = a.label("lit")
+                far = a.label("far")
+                a.thumb16(0xBF00)  # nop
+                a.thumb16(0x2000, w(0), v.Operand.imm(5))  # movs r0, #5
+                a.thumb16_branch(0xB100, near, w(0))  # cbz
+                a.thumb16_branch(0xB900, near, w(1))  # cbnz
+                a.thumb16_branch(0x4800, lit, w(2))  # ldr literal
+                bcond = v.arm_thumb16_make(p, 0xD000, v.Operand.target(4), condition=1)
+                a.reference(bcond, 0, far)  # relaxes 2 -> 4
+                a.thumb16_branch(0xE000, far)  # b: relaxes 2 -> 4
+                a.adr32(3, far)  # narrow adr: relaxes 2 -> 4
+                a.adr32(4, far, wide=True)  # direct adr.w
+                a.branch32(v.ArmBranch32.BL_T, far)
+                a.bind(near)
+                a.align(4, 0)
+                a.bind(lit)
+                a.data(b"\x11\x22\x33\x44")
+                a.data(pad)
+                a.bind(far)
+                a.thumb16(0xBF00)
+
+                image = a.assemble(0x2000)
+                near_ip = image.address(near)
+                lit_ip = image.address(lit)
+                far_ip = image.address(far)
+                for idx in (5, 6, 7):
+                    self.assertEqual(image.mappings[idx].length, 4)
+                    self.assertTrue(image.mappings[idx].widened)
+                decoded = list(v.Decoder(p, image.data[:image.mappings[10].offset], ip=0x2000))
+                self.assertEqual(decoded[2].operands[1].value, near_ip)
+                self.assertEqual(decoded[3].operands[1].value, near_ip)
+                self.assertEqual(decoded[4].operands[1].value.target, lit_ip)
+                self.assertEqual(decoded[5].operands[0].value, far_ip)
+                self.assertEqual(decoded[6].operands[0].value, far_ip)
+                self.assertEqual(decoded[7].operands[1].value, far_ip)
+                self.assertEqual(decoded[8].operands[1].value, far_ip)
+                self.assertEqual(decoded[9].operands[0].value, far_ip)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,13 +1,14 @@
-//! A64 block construction using the backend's checked family constructors.
+//! A64, A32, and T32/Thumb-16 block construction using the backend's checked
+//! family constructors.
 #[cfg(feature = "alloc")]
 pub use crate::block_asm::Assembled;
-use crate::{Error, Instruction, Label, Operand, Outcome, Statement, Target, arm};
+use crate::{Error, Instruction, Label, Memory, Operand, Outcome, State, Statement, Target, arm};
 use Operand::{Imm, Reg};
 use arm::{branch64::TestBit, integer::AddSub};
 
-/// A typed A64 block builder. Label methods defer displacements to layout.
-/// Use [Self::exact] for a selected extension form or [Self::push] to keep
-/// the source mapping of a decoded instruction.
+/// A typed Arm (A64, A32, or T32/Thumb-16) block builder. Label methods defer
+/// displacements to layout. Use [Self::exact] for a selected extension form or
+/// [Self::push] to keep the source mapping of a decoded instruction.
 pub type Assembler<'buf, 'data> = crate::block_asm::Builder<'buf, 'data, { Target::Arm as u16 }>;
 
 /// W(31) and X(31) name the zero registers. Stack pointers are explicit.
@@ -217,17 +218,141 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
     fn branch_form(&self, code: u32) -> Outcome<arm::branch64::Form> {
         arm::branch64::Form::from_code(code).ok_or_else(|| self.error(Error::Unsupported))
     }
-    /// Append B to `label`. Layout computes the displacement.
+    /// Append an A32 or wide T32 relative branch to `label`.
+    /// Register-indirect branch forms fail with [`Error::Operand`].
+    pub fn branch32(
+        &mut self,
+        op: arm::branch32::Op,
+        cc: arm::Condition32,
+        label: Label,
+    ) -> Outcome<()> {
+        let (i, _) = op
+            .assemble(self.profile, 0, cc, State::default(), Operand::Target(4))
+            .map_err(|e| self.error(e))?;
+        self.push(Statement::Reference(i, 0, label))
+    }
+    /// Append a two-byte Thumb instruction with `args`.
+    /// Use [`Self::b_cond`] or [`Self::thumb16_branch`] for label branches.
+    pub fn thumb16(&mut self, op: arm::thumb16::Op, args: &[Operand<'_>]) -> Outcome<()> {
+        let (i, _) = op
+            .assemble(
+                self.profile,
+                0,
+                arm::Condition32::Al,
+                State::default(),
+                args,
+            )
+            .map_err(|e| self.error(e))?;
+        self.append(Statement::Instruction(i))
+    }
+    /// Append a two-byte Thumb PC-relative instruction targeting `label`.
+    /// Supplies the placeholder target after `args` (up to four leading
+    /// operands), covering `B`, `Cbz`, `Cbnz`, `Adr`, and `LdrLiteral`.
+    /// For conditional `BCond`, use [`Self::b_cond`].
+    pub fn thumb16_branch(
+        &mut self,
+        op: arm::thumb16::Op,
+        args: &[Operand<'_>],
+        label: Label,
+    ) -> Outcome<()> {
+        if args.len() > 4 {
+            return Err(self.error(Error::Operand));
+        }
+        let mut operands = [Operand::None; 5];
+        operands[..args.len()].copy_from_slice(args);
+        operands[args.len()] = if op == arm::thumb16::Op::LdrLiteral {
+            Operand::Mem(Memory {
+                base: 15,
+                width: 32,
+                target: Some(4),
+                ..Memory::default()
+            })
+        } else {
+            Operand::Target(4)
+        };
+        let (i, _) = op
+            .assemble(
+                self.profile,
+                0,
+                arm::Condition32::Al,
+                State::default(),
+                &operands[..=args.len()],
+            )
+            .map_err(|e| self.error(e))?;
+        self.push(Statement::Reference(i, args.len(), label))
+    }
+    /// Append A32 `ADR` or Thumb `ADR` targeting `label`. In Thumb mode,
+    /// `wide: false` emits the narrow encoding (widened to `ADR.W` by layout
+    /// when needed) and `wide: true` emits `ADR.W` directly.
+    pub fn adr32(&mut self, wide: bool, rd: u8, label: Label) -> Outcome<()> {
+        let i = match (self.profile.mode, wide) {
+            (32, false) => arm::adr32(self.profile, 0, arm::Condition32::Al, rd, 8),
+            (16, false) => arm::thumb16::Op::Adr
+                .assemble(
+                    self.profile,
+                    0,
+                    arm::Condition32::Al,
+                    State::default(),
+                    &[Reg(u16::from(rd)), Operand::Target(4)],
+                )
+                .map(|(i, _)| i),
+            (16, true) => arm::thumb_imm::assemble(
+                self.profile,
+                0,
+                State::default(),
+                arm::thumb_imm::Op::Adr,
+                &[Reg(u16::from(rd)), Operand::Target(4)],
+            ),
+            _ => Err(Error::Profile),
+        }
+        .map_err(|e| self.error(e))?;
+        self.push(Statement::Reference(i, 1, label))
+    }
+    /// Append B to `label`. Layout computes the displacement, widening narrow
+    /// Thumb `B` to `B.W` when needed.
     pub fn b(&mut self, label: Label) -> Outcome<()> {
-        self.branch_to(self.branch_form(0x1400_0000)?, &[], None, label)
+        match self.profile.mode {
+            64 => self.branch_to(self.branch_form(0x1400_0000)?, &[], None, label),
+            32 => self.branch32(arm::branch32::Op::B, arm::Condition32::Al, label),
+            16 => self.thumb16_branch(arm::thumb16::Op::B, &[], label),
+            _ => Err(self.error(Error::Profile)),
+        }
     }
-    /// Append BL to `label`, a call that writes the return address to X30.
+    /// Append BL to `label`, a call that writes the return address to X30 or LR.
     pub fn bl(&mut self, label: Label) -> Outcome<()> {
-        self.branch_to(self.branch_form(0x9400_0000)?, &[], None, label)
+        match self.profile.mode {
+            64 => self.branch_to(self.branch_form(0x9400_0000)?, &[], None, label),
+            32 => self.branch32(arm::branch32::Op::Bl, arm::Condition32::Al, label),
+            16 => self.branch32(arm::branch32::Op::BlThumb, arm::Condition32::Al, label),
+            _ => Err(self.error(Error::Profile)),
+        }
     }
-    /// Append B.`cc` to `label`.
+    /// Append B.`cc` to `label`. On A32, `Condition::Nv` fails with
+    /// [`Error::Operand`]. On Thumb, `Condition::Al` emits unconditional `B`,
+    /// `Condition::Nv` fails with [`Error::Operand`], and narrow `B.cc` widens
+    /// to `B.W` when needed.
     pub fn b_cond(&mut self, cc: Condition, label: Label) -> Outcome<()> {
-        self.branch_to(self.branch_form(0x5400_0000)?, &[], Some(cc), label)
+        match self.profile.mode {
+            64 => self.branch_to(self.branch_form(0x5400_0000)?, &[], Some(cc), label),
+            32 => {
+                let c =
+                    arm::Condition32::try_from(cc as u8).map_err(|_| self.error(Error::Operand))?;
+                self.branch32(arm::branch32::Op::B, c, label)
+            }
+            16 => match cc {
+                Condition::Al => self.b(label),
+                Condition::Nv => Err(self.error(Error::Operand)),
+                _ => {
+                    let c = arm::Condition32::try_from(cc as u8)
+                        .map_err(|_| self.error(Error::Operand))?;
+                    let (i, _) = arm::thumb16::Op::BCond
+                        .assemble(self.profile, 0, c, State::default(), &[Operand::Target(4)])
+                        .map_err(|e| self.error(e))?;
+                    self.push(Statement::Reference(i, 0, label))
+                }
+            },
+            _ => Err(self.error(Error::Profile)),
+        }
     }
     /// Append CBZ: branch to `label` when `r` is zero. The width of `r`
     /// selects the 32- or 64-bit form.
@@ -323,12 +448,34 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
             .ok_or_else(|| self.error(Error::Operand))?;
         self.push(Statement::Reference(i, slot, label))
     }
-    /// Append NOP, the HINT with immediate zero.
+    /// Append NOP in the builder's execution state (A64, A32, or Thumb).
     pub fn nop(&mut self) -> Outcome<()> {
-        let i = arm::system::Hint::from_immediate(0)
-            .ok_or_else(|| self.error(Error::Unsupported))?
-            .assemble(self.profile, 0)
-            .map_err(|e| self.error(e))?;
+        let i = match self.profile.mode {
+            64 => arm::system::Hint::from_immediate(0)
+                .ok_or_else(|| self.error(Error::Unsupported))?
+                .assemble(self.profile, 0)
+                .map_err(|e| self.error(e))?,
+            32 => {
+                let op = arm::control32::Op::named(self.profile, "nop", 0)
+                    .ok_or_else(|| self.error(Error::Unsupported))?;
+                arm::control32::assemble(
+                    self.profile,
+                    0,
+                    arm::Condition32::Al,
+                    State::default(),
+                    op,
+                    &[],
+                )
+                .map_err(|e| self.error(e))?
+            }
+            16 => {
+                arm::thumb16::Op::Nop
+                    .assemble(self.profile, 0, arm::Condition32::Al, State::default(), &[])
+                    .map_err(|e| self.error(e))?
+                    .0
+            }
+            _ => return Err(self.error(Error::Profile)),
+        };
         self.append(Statement::Instruction(i))
     }
 }
