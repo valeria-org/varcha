@@ -5,9 +5,11 @@ use varcha_core::{
     printing::{Printer, ReferenceKind, Role},
 };
 
+/// Format `i` into `out` using `syntax` with default alias substitution enabled.
 pub fn format(i: &Instruction<'_>, syntax: Syntax, out: &mut dyn Write) -> Fmt {
     render(i, &mut Printer::plain(out, syntax))
 }
+/// Format `i` into `out`, controlling whether architectural aliases are used.
 pub fn format_aliases(i: &Instruction<'_>, aliases: bool, out: &mut dyn Write) -> Fmt {
     let mut p = Printer::plain(out, Syntax::Default);
     p.options.no_aliases = !aliases;
@@ -41,6 +43,7 @@ fn branch_alias(mnemonic: &'static str, bo: u64, bi: u64) -> (&'static str, u8) 
         _ => (mnemonic, 7),
     }
 }
+/// Render `i` into a structured [`Printer`].
 pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> Fmt {
     out.begin(i.profile.target);
     let aliases = !out.options.no_aliases;

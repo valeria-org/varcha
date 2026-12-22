@@ -14,34 +14,63 @@ const MOVE: u32 = 31 << 26 | 177 << 1;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Ger(u8);
 
+/// MMA GER operation `xvi4ger8`.
 pub const XVI4GER8: Ger = Ger(35);
+/// MMA GER operation `xvi4ger8pp`.
 pub const XVI4GER8PP: Ger = Ger(34);
+/// MMA GER operation `xvi8ger4`.
 pub const XVI8GER4: Ger = Ger(3);
+/// MMA GER operation `xvi8ger4pp`.
 pub const XVI8GER4PP: Ger = Ger(2);
+/// MMA GER operation `xvi8ger4spp`.
 pub const XVI8GER4SPP: Ger = Ger(99);
+/// MMA GER operation `xvi16ger2`.
 pub const XVI16GER2: Ger = Ger(75);
+/// MMA GER operation `xvi16ger2pp`.
 pub const XVI16GER2PP: Ger = Ger(107);
+/// MMA GER operation `xvi16ger2s`.
 pub const XVI16GER2S: Ger = Ger(43);
+/// MMA GER operation `xvi16ger2spp`.
 pub const XVI16GER2SPP: Ger = Ger(42);
+/// MMA GER operation `xvbf16ger2`.
 pub const XVBF16GER2: Ger = Ger(51);
+/// MMA GER operation `xvbf16ger2pp`.
 pub const XVBF16GER2PP: Ger = Ger(50);
+/// MMA GER operation `xvbf16ger2pn`.
 pub const XVBF16GER2PN: Ger = Ger(178);
+/// MMA GER operation `xvbf16ger2np`.
 pub const XVBF16GER2NP: Ger = Ger(114);
+/// MMA GER operation `xvbf16ger2nn`.
 pub const XVBF16GER2NN: Ger = Ger(242);
+/// MMA GER operation `xvf16ger2`.
 pub const XVF16GER2: Ger = Ger(19);
+/// MMA GER operation `xvf16ger2pp`.
 pub const XVF16GER2PP: Ger = Ger(18);
+/// MMA GER operation `xvf16ger2pn`.
 pub const XVF16GER2PN: Ger = Ger(146);
+/// MMA GER operation `xvf16ger2np`.
 pub const XVF16GER2NP: Ger = Ger(82);
+/// MMA GER operation `xvf16ger2nn`.
 pub const XVF16GER2NN: Ger = Ger(210);
+/// MMA GER operation `xvf32ger`.
 pub const XVF32GER: Ger = Ger(27);
+/// MMA GER operation `xvf32gerpp`.
 pub const XVF32GERPP: Ger = Ger(26);
+/// MMA GER operation `xvf32gerpn`.
 pub const XVF32GERPN: Ger = Ger(154);
+/// MMA GER operation `xvf32gernp`.
 pub const XVF32GERNP: Ger = Ger(90);
+/// MMA GER operation `xvf32gernn`.
 pub const XVF32GERNN: Ger = Ger(218);
+/// MMA GER operation `xvf64ger`.
 pub const XVF64GER: Ger = Ger(59);
+/// MMA GER operation `xvf64gerpp`.
 pub const XVF64GERPP: Ger = Ger(58);
+/// MMA GER operation `xvf64gerpn`.
 pub const XVF64GERPN: Ger = Ger(186);
+/// MMA GER operation `xvf64gernp`.
 pub const XVF64GERNP: Ger = Ger(122);
+/// MMA GER operation `xvf64gernn`.
 pub const XVF64GERNN: Ger = Ger(250);
 
 /// Accumulator moves and initialization. XXMFACC consumes an accumulator
@@ -49,12 +78,16 @@ pub const XVF64GERNN: Ger = Ger(250);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Move {
+    /// Move from accumulator to four VSRs (`xxmfacc`).
     From = 0,
+    /// Move from four VSRs to accumulator (`xxmtacc`).
     To = 1,
+    /// Zero-initialize accumulator (`xxsetaccz`).
     Zero = 3,
 }
 
 impl Move {
+    /// Return the numeric form ID of this accumulator move/init operation.
     pub const fn code(self) -> u32 {
         MOVE | (self as u32) << 16
     }
@@ -64,8 +97,11 @@ impl Move {
 /// Rank-one operations have no product mask, including in the prefixed form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Masks {
+    /// 4-bit row mask (`XMSK`).
     pub x: u8,
+    /// 4-bit (or 2-bit for FP64) column mask (`YMSK`).
     pub y: u8,
+    /// Optional product mask (`PMSK`) for ranks higher than 1.
     pub products: Option<u8>,
 }
 
@@ -109,6 +145,7 @@ impl Ger {
     pub const fn code(self, masked: bool) -> u32 {
         (if masked { PREFIX } else { SUFFIX }) | (self.0 as u32) << 3
     }
+    /// Return the outer-product rank (`1`, `2`, `4`, or `8`).
     pub const fn rank(self) -> u8 {
         match self {
             XVI4GER8 | XVI4GER8PP => 8,
@@ -121,12 +158,15 @@ impl Ger {
     pub const fn columns(self) -> u8 {
         if matches!(self.0 & 63, 58 | 59) { 2 } else { 4 }
     }
+    /// Return whether this operation performs saturating integer accumulation.
     pub const fn saturates(self) -> bool {
         matches!(self, XVI8GER4SPP | XVI16GER2S | XVI16GER2SPP)
     }
+    /// Return whether this operation reads and accumulates into the existing accumulator.
     pub const fn accumulates(self) -> bool {
         self.0 & 1 == 0 || matches!(self, XVI16GER2PP | XVI8GER4SPP)
     }
+    /// Return whether this operation performs floating-point arithmetic.
     pub const fn floating_point(self) -> bool {
         matches!(self.0 & 63, 18 | 19 | 26 | 27 | 50 | 51 | 58 | 59)
     }
@@ -235,9 +275,12 @@ pub const fn invalidated_by(vsr_written: u64) -> u8 {
     result
 }
 
+/// MMA instruction kind: accumulator move/init or outer-product GER.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Operation {
+    /// Accumulator move or zero initialization.
     Move(Move),
+    /// Outer-product GER instruction.
     Ger(Ger),
 }
 
@@ -246,14 +289,23 @@ pub enum Operation {
 /// mask. Undefined aliases are distinct from destinations that receive data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
+    /// Specific MMA operation kind.
     pub operation: Operation,
+    /// Target accumulator index (`0..=7`).
     pub accumulator: u8,
+    /// Row/column/product masks for prefixed `pm*` forms.
     pub masks: Option<Masks>,
+    /// Bitmask of read accumulators.
     pub acc_read: u8,
+    /// Bitmask of written accumulators.
     pub acc_written: u8,
+    /// Bitmask of invalidated/undefined accumulators.
     pub acc_undefined: u8,
+    /// Bitmask of read VSRs (`vs0..vs63`).
     pub vsr_read: u64,
+    /// Bitmask of written VSRs (`vs0..vs63`).
     pub vsr_written: u64,
+    /// Bitmask of VSRs left undefined by accumulator writes.
     pub vsr_undefined: u64,
 }
 

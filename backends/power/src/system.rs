@@ -13,18 +13,28 @@ pub use spr::{Spr, sprs};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Privilege {
+    /// Unprivileged problem-state instruction.
     Problem = 1,
+    /// Privileged supervisor-state instruction.
     Supervisor = 2,
+    /// Hypervisor-state instruction.
     Hypervisor = 3,
+    /// Ultravisor-state instruction.
     Ultravisor = 4,
+    /// Requires supervisor or hypervisor state depending on operands/context.
     SupervisorOrHypervisor = 5,
+    /// Requires hypervisor or ultravisor state depending on operands/context.
     HypervisorOrUltravisor = 6,
 }
 
+/// Bitmasks describing fixed and operand fields of a system instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Encoding {
+    /// Mask of fixed opcode bits in the 32-bit word.
     pub fixed_mask: u32,
+    /// Expected value of bits selected by `fixed_mask`.
     pub fixed_bits: u32,
+    /// Per-operand field bitmasks.
     pub operand_masks: [u32; 5],
 }
 
@@ -167,24 +177,30 @@ pub(super) fn lookup(w: u32) -> Option<Op> {
 }
 
 impl Op {
+    /// Validate a system form ID and return its [`Op`] handle.
     pub fn from_code(code: u32) -> Option<Self> {
         lookup(code).filter(|op| op.code == code)
     }
+    /// Return the system [`Op`] matching a decoded instruction, if any.
     pub fn of(i: &Instruction<'_>) -> Option<Self> {
         if i.profile.target != Target::Power || i.profile.options & VLE != 0 {
             return None;
         }
         Self::from_code(i.code)
     }
+    /// Look up a system form by case-insensitive canonical mnemonic.
     pub fn select(name: &str) -> Option<Self> {
         forms().find(|op| op.mnemonic().eq_ignore_ascii_case(name))
     }
+    /// Return the numeric form ID matching [`Instruction::code`].
     pub const fn code(self) -> u32 {
         self.code
     }
+    /// Return the canonical mnemonic.
     pub const fn mnemonic(self) -> &'static str {
         self.name
     }
+    /// Return the fixed and operand bitmasks for this form.
     pub fn encoding(self) -> Encoding {
         let mut enc = Encoding {
             fixed_mask: u32::MAX,
@@ -197,6 +213,7 @@ impl Op {
         }
         enc
     }
+    /// Build a valid example instruction at IP zero on the minimum profile.
     pub fn example(self) -> Result<Instruction<'static>> {
         let word = self.code
             | match self.code {
@@ -209,6 +226,7 @@ impl Op {
         i.advance = 4;
         Ok(i)
     }
+    /// Assemble this system form with `args` at `ip` under `p`.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,
@@ -232,6 +250,7 @@ impl Op {
     }
 }
 
+/// Enumerate all Book II/III system instruction forms.
 pub fn forms() -> impl Iterator<Item = Op> {
     [19, 31]
         .into_iter()

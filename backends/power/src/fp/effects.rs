@@ -5,12 +5,19 @@ use super::*;
 /// RN is the low two bits. No data-dependent exception outcome is assumed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Effects {
+    /// Bitmask of potentially read GPRs (`r0..r31`).
     pub gpr_read: u32,
+    /// Bitmask of potentially written GPRs (`r0..r31`).
     pub gpr_written: u32,
+    /// Bitmask of potentially read FPRs (`f0..f31`).
     pub fpr_read: u32,
+    /// Bitmask of potentially written FPRs (`f0..f31`).
     pub fpr_written: u32,
+    /// Bitmask of potentially read `FPSCR` bits.
     pub fpscr_read: u64,
+    /// Bitmask of potentially written `FPSCR` bits.
     pub fpscr_written: u64,
+    /// Bitmask of `FPSCR` bits left undefined.
     pub fpscr_undefined: u64,
 }
 

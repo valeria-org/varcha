@@ -5,9 +5,13 @@ use super::*;
 /// in gpr_written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
+    /// Bitmask of potentially read GPRs (`r0..r31`).
     pub gpr_read: u32,
+    /// Bitmask of potentially written GPRs (`r0..r31`).
     pub gpr_written: u32,
+    /// Bitmask of GPRs left undefined.
     pub gpr_undefined: u32,
+    /// True for `lswx`/`stswx` whose byte count comes from `XER`.
     pub byte_count_from_xer: bool,
 }
 

@@ -5,14 +5,23 @@ use super::*;
 /// their architectural bit positions. See the parent module for CR fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
+    /// Bitmask of potentially read GPRs (`r0..r31`).
     pub gpr_read: u32,
+    /// Bitmask of potentially written GPRs (`r0..r31`).
     pub gpr_written: u32,
+    /// Bitmask of potentially read VSRs (`vs0..vs63`).
     pub vsr_read: u64,
+    /// Bitmask of potentially written VSRs (`vs0..vs63`).
     pub vsr_written: u64,
+    /// Bitmask of potentially read `VSCR` bits.
     pub vscr_read: u32,
+    /// Bitmask of potentially written `VSCR` bits.
     pub vscr_written: u32,
+    /// Bitmask of potentially read `FPSCR` bits.
     pub fpscr_read: u64,
+    /// Bitmask of potentially written `FPSCR` bits.
     pub fpscr_written: u64,
+    /// Bitmask of `FPSCR` bits left undefined.
     pub fpscr_undefined: u64,
 }
 const VSCR_SAT: u32 = 1;

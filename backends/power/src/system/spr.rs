@@ -6,16 +6,20 @@ use super::*;
 /// Read and write permissions are independent. None means unassigned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Spr {
+    /// Architectural 10-bit SPR number.
     pub number: u16,
     /// Lowercase selector name. Empty for numeric no-op selectors.
     pub name: &'static str,
     /// Register length in the reference, zero for no-ops.
     pub bits: u8,
+    /// Required privilege for `mfspr`, or `None` if unreadable.
     pub read: Option<Privilege>,
+    /// Required privilege for `mtspr`, or `None` if unwritable.
     pub write: Option<Privilege>,
 }
 
 impl Spr {
+    /// Look up an SPR definition by architectural 10-bit number.
     pub fn from_number(number: u16) -> Option<Self> {
         SPRS.binary_search_by_key(&number, |s| s.number)
             .ok()
@@ -31,6 +35,7 @@ impl Spr {
         sprs().find(|s| s.name.eq_ignore_ascii_case(name) && s.access(write).is_some())
     }
 
+    /// Return the required privilege class for reading (`write = false`) or writing (`write = true`).
     pub const fn access(self, write: bool) -> Option<Privilege> {
         if write { self.write } else { self.read }
     }
@@ -42,6 +47,7 @@ impl Spr {
             && !(matches!(self.number, 752..=754 | 784..=798) && (!write || self.number == 785))
     }
 
+    /// Assemble `mfspr`/`mtspr` for this SPR and GPR under `p`.
     #[cfg(feature = "asm")]
     pub fn assemble(
         self,
