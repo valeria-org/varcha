@@ -601,3 +601,50 @@ Also ran 6,000,000 `varcha-fuzz` iterations (campaign seed `0x1352964` / `202612
 | **Total** | | | **6,000,000** | **83.7** | **0.2579** | | **2,810,458** | **3,130,942** | **0** | **0** |
 
 No panic, API inconsistency, encoding failure, stream failure or unexplained difference occurred. All 74 reproducers in `regressions/` replay as passing (verified by `fullcheck.sh r20-v02`).
+
+## A32, T32, and CIL/Mono campaign (`212339b`)
+
+Run on 22 December 2026 with `varcha-fuzz` (debug assertions and overflow checks enabled, `--gen mix --seed 0x20261222 --iters 2000000 --threads 12 --regressions target/fuzz/repros-20261222`) pinned to E-cores `8-19` (`taskset -c 8-19`), LLVM 21.1.8 (`armv8.1a-unknown-linux-gnueabihf` and `thumbv8.1a-unknown-linux-gnueabihf`), and .NET 10.0.16 `System.Private.CoreLib.dll` as the optional CIL corpus source. `replay` passed `74/74` existing reproducers before and after.
+
+| Family | Mode | Cases | Wall s | Worker CPU s | CPU-hours | Accepted (primary) | Stream seqs | Stream splits | Failures | Distinct reproducers |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 32 | 2,000,000 | 5.2 | 62.2 | 0.0173 | 1,068,211 | 124,643 | 2,011,073 | 84 | 8 |
+| `t32` | 16 | 2,000,000 | 5.1 | 60.6 | 0.0168 | 1,462,541 | 124,819 | 1,398,162 | 116 | 15 |
+| `cil` | 335 | 2,000,000 | 3.0 | 35.4 | 0.0098 | 1,305,232 | 124,888 | 2,488,140 | 39 | 1 |
+| **Total** | | **6,000,000** | **13.3** | **158.2** | **0.0439** | **3,835,984** | **374,350** | **5,897,375** | **239** | **24** |
+
+### A32 and T32 LLVM-C 21.1.8 comparison (little-endian default state)
+
+| Family | Agree accept | Agree reject | Agree unavail/reject | Varcha only | Varcha unavail / LLVM accept | LLVM only | Length mismatches |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `a32` | 1,048,316 | 819,842 | 10,837 | 8,118 | 940 | 111,947 | 0 |
+| `t32` | 1,433,002 | 522,885 | 11,759 | 14,764 | 3,016 | 14,574 | 0 |
+
+### CIL container, signature, and verifier checks
+
+| Metric | Count |
+|---|---:|
+| Container runs | 499,996 |
+| Signature blobs checked | 499,996 |
+| MethodBody parsed / analyzed | 222,649 / 222,649 |
+| PeImage parsed | 387,153 |
+| `analyze_method` `Ok(Some)` | 102,877 |
+| `verify_method(Valid)` `Ok(Some)` | 85,952 |
+| `verify_method(Verifiable)` `Ok(Some)` | 73,196 |
+| Soundness checks (`verifiable-vs-valid` failures) | 73,196 (0) |
+| Soundness checks (`verifiable-vs-analyze` failures) | 73,196 (39) |
+| `switch` `Inst`/`decode_inst` refused (`Unsupported`) | 36,022 |
+| Short snapshots `Ok` / long snapshots refused (`Unsupported`) | 1,273,547 / 31,685 |
+| Scratch allocations skipped (`> 4 MiB`) | 0 |
+
+### Open product findings (reported, not modified outside `fuzz/**`)
+
+Zero panics, zero arithmetic overflows, zero compact/native/record/stream/checkpoint mismatches, zero encode round-trip mismatches, zero LLVM length mismatches, and zero `verifiable-vs-valid` soundness violations occurred.
+
+1. **`api.format-inst` on A32 (84 hits, 8 distinct) and T32 (116 hits, 15 distinct):** all 200 findings are negative-zero offsets (`#-0`, e.g. `vldr`, `vstr`, `ldc`, `ldcl`, `stc`, `stc2l`, `ldrd`, `strd`, `vldrb.u8`, `vldrh.u16`). `format_inst_legacy` in `backends/arm/src/print.rs:274` calls `inst.to_instruction(profile, &[])`, discarding the original encoded word bytes needed to preserve `#-0`.
+   * Sample A32: `00ba5f6d` at `0xffffffe4` (`a32`): `inst="vldrvs s23, [pc]"` vs `full="vldrvs s23, [pc, #-0]"`.
+   * Sample A32-BE: `8d46ba00` at `0xe7c5a854` (`a32-be`): `inst="vstrhi s23, [r6]"` vs `full="vstrhi s23, [r6, #-0]"`.
+   * Sample T32: `57e90011` at `0x82e76862` (`t32`): `inst="ldrd r1, r1, [r7]"` vs `full="ldrd r1, r1, [r7, #-0]"`.
+2. **`cil.verifier-soundness` `verifiable-vs-analyze` (39 hits, 1 distinct signature):** `verify_method(..., VerifyMode::Verifiable)` returned `Ok(Some((0, 1)))` while `analyze_method` returned `Err(Truncated)` or `Err(Invalid)`. `MethodSigCursor::parse` (`backends/cil/src/signature.rs:153-187`), called from `backends/cil/src/method/verify.rs:807,828`, does not eagerly validate parameter blobs or trailing bytes, whereas `Signature::parse` in `analyze_method` (`backends/cil/src/container.rs:1578`) does.
+   * Minimal reproducer (`case_seed = 0xe95611bdaba564a3`, `rid = 1`, `p_opts = 0x0`): `sig = 000801` (8 declared parameters, 0 parameter bytes), `body = 062a` (tiny `ret`), `mv = (0, 1)` vs `analyze = Err(Truncated)`.
+   * Trailing-bytes variant: `sig = 00000104000108080320000103070108040701110c0307011c0407020a0d0300000102`, `body = 062a`, `mv = (0, 1)` vs `analyze = Err(Invalid)`.

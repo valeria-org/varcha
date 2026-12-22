@@ -155,7 +155,7 @@ unsafe fn load() -> Result<Api, String> {
             Ok(p)
         }
     };
-    for arch in ["X86", "AArch64"] {
+    for arch in ["X86", "AArch64", "ARM"] {
         for part in [
             "TargetInfo",
             "Target",
@@ -189,6 +189,8 @@ pub enum Llvm {
     I386,
     I8086,
     AArch64,
+    Arm32,
+    Thumb32,
 }
 
 impl Llvm {
@@ -201,6 +203,8 @@ impl Llvm {
             // silently disassembles 32-bit code.
             Self::I8086 => "i386-unknown-unknown-code16",
             Self::AArch64 => "aarch64-unknown-linux-gnu",
+            Self::Arm32 => "armv8.1a-unknown-linux-gnueabihf",
+            Self::Thumb32 => "thumbv8.1a-unknown-linux-gnueabihf",
         }
     }
     pub fn features(self) -> &'static str {
@@ -252,7 +256,7 @@ impl Disasm {
                 kind.triple()
             ));
         }
-        if kind != Llvm::AArch64 && intel {
+        if !matches!(kind, Llvm::AArch64 | Llvm::Arm32 | Llvm::Thumb32) && intel {
             // Intel operand order makes reproducer notes easier to compare.
             unsafe { (api.options)(dc, 4) };
         }

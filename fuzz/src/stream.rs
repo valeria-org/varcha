@@ -5,7 +5,7 @@
 //! is also decoded as final input, and `checkpoint_at` is asked for the
 //! split position.
 use crate::sink::{Sink, hex};
-use varcha::{Checkpoint, Error, NativeDecoder, Profile, State, Summary, Target};
+use varcha::{Checkpoint, Error, NativeDecoder, NativeRecord, Profile, State, Summary, Target};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Rec {
@@ -20,10 +20,16 @@ struct Rec {
 enum Visitor {
     Full,
     Compact,
+    Records,
     Summaries,
 }
 
-const VISITORS: [Visitor; 3] = [Visitor::Full, Visitor::Compact, Visitor::Summaries];
+const VISITORS: [Visitor; 4] = [
+    Visitor::Full,
+    Visitor::Compact,
+    Visitor::Records,
+    Visitor::Summaries,
+];
 
 struct Run {
     recs: Vec<Rec>,
@@ -57,6 +63,25 @@ fn visit(
                     at,
                     len: v.bytes().len(),
                     summary: v.summary(at.position),
+                    full: Some(format!("{e:?}")),
+                });
+                Ok(())
+            })
+        }
+        Visitor::Records => {
+            let start_pos = cursor.position;
+            varcha::visit_records(native, bytes, cursor, final_input, usize::MAX, |at, r| {
+                let len = r.len();
+                let off = at.position - start_pos;
+                let src = &bytes[off..off + len];
+                let mut e = r.to_instruction(p, src);
+                if matches!(r, NativeRecord::X86(_)) {
+                    e.effects = r.effects(p)?;
+                }
+                recs.push(Rec {
+                    at,
+                    len,
+                    summary: Summary::from_instruction(&e, at.position),
                     full: Some(format!("{e:?}")),
                 });
                 Ok(())
@@ -138,7 +163,7 @@ pub fn check(p: Profile, buf: &[u8], base: u64, s: &mut Sink) {
     // Reference: whole buffer, final.
     let reference = whole(Visitor::Full, p, &native, buf, base);
     s.add("stream.instructions", reference.recs.len() as u64);
-    for which in [Visitor::Compact, Visitor::Summaries] {
+    for which in [Visitor::Compact, Visitor::Records, Visitor::Summaries] {
         let other = whole(which, p, &native, buf, base);
         let same_recs = other.recs.len() == reference.recs.len()
             && other

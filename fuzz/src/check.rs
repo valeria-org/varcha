@@ -26,6 +26,7 @@ pub enum Family {
 }
 
 impl Family {
+    #[allow(dead_code)]
     pub fn name(self) -> &'static str {
         match self {
             Family::X86 => "x86",
@@ -133,7 +134,7 @@ pub fn describe(i: &Instruction<'_>) -> String {
     )
 }
 
-fn outcome(r: &varcha::Result<(Instruction<'_>, State)>) -> String {
+pub(crate) fn outcome(r: &varcha::Result<(Instruction<'_>, State)>) -> String {
     match r {
         Ok((i, _)) => describe(i),
         Err(e) => format!("error {e:?}"),
@@ -226,15 +227,15 @@ fn x86_invalid(ctx: &Ctx) -> u64 {
     }
 }
 
-/// A non-final read must either match the final read or ask for more bytes.
-fn nonfinal(
-    ctx: &Ctx,
+pub(crate) fn nonfinal_profile(
+    p: Profile,
     bytes: &[u8],
     ip: u64,
+    state: State,
     r1: &varcha::Result<(Instruction<'_>, State)>,
     s: &mut Sink,
 ) {
-    let nf = varcha::step(ctx.profile, bytes, ip, State::default(), false);
+    let nf = varcha::step(p, bytes, ip, state, false);
     let ok = match (r1, &nf) {
         (Ok(a), Ok(b)) => a == b,
         (_, Err(Error::NeedMore(n))) => *n >= 1,
@@ -250,23 +251,38 @@ fn nonfinal(
     }
 }
 
-fn diagnose(
+/// A non-final read must either match the final read or ask for more bytes.
+fn nonfinal(
     ctx: &Ctx,
     bytes: &[u8],
     ip: u64,
     r1: &varcha::Result<(Instruction<'_>, State)>,
     s: &mut Sink,
 ) {
+    nonfinal_profile(ctx.profile, bytes, ip, State::default(), r1, s);
+}
+
+pub(crate) fn diagnose_profile(
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    max_evidence: Option<usize>,
+    s: &mut Sink,
+) {
     let at = Checkpoint {
         position: 0,
         ip,
-        state: State::default(),
+        state,
     };
-    let d = varcha::diagnose(ctx.profile, bytes, at, true);
+    let d = varcha::diagnose(p, bytes, at, true);
     let ok = match (r1, &d) {
         (Ok(_), None) => true,
+        (Err(_), None) if bytes.is_empty() => true,
         (Err(e), Some(d)) => {
-            d.fault.error == *e && d.fault.at == at && d.evidence.len() <= bytes.len()
+            let cap = max_evidence.map_or(bytes.len(), |m| m.min(bytes.len()));
+            d.fault.error == *e && d.fault.at == at && d.evidence.len() <= cap
         }
         _ => false,
     };
@@ -277,6 +293,16 @@ fn diagnose(
             format!("{} vs {:?}", outcome(r1), d),
         );
     }
+}
+
+fn diagnose(
+    ctx: &Ctx,
+    bytes: &[u8],
+    ip: u64,
+    r1: &varcha::Result<(Instruction<'_>, State)>,
+    s: &mut Sink,
+) {
+    diagnose_profile(ctx.profile, bytes, ip, State::default(), r1, None, s);
 }
 
 fn x86_views(
@@ -456,7 +482,7 @@ fn a64_views(
 
 /// Every syntax must produce nonempty text. `render` must agree with
 /// `format` and report contiguous, nonempty spans covering the text.
-fn formatting(i: &Instruction<'_>, s: &mut Sink) {
+pub(crate) fn formatting(i: &Instruction<'_>, s: &mut Sink) {
     for syntax in SYNTAXES {
         let text = match varcha::format_owned(i, syntax) {
             Ok(t) => t,
