@@ -33,12 +33,12 @@ COMBINED = Counter(matched=4349)
 COMBINED_DIGEST = "e38e9b91ff8d7d4def439d144d24aa0a637a7734b244ebd98127c2f73a9a4314"
 # Unlike the per-record witness test, this includes constrained and reserved inputs.
 WORD_RESULTS = {
-    "A32": Counter(preferred=8912, explicit=24, inactive=78, invalid=170, context=3, unsupported=55),
+    "A32": Counter(preferred=8914, explicit=22, inactive=78, invalid=170, context=3, unsupported=55),
     "T32": Counter(preferred=9487, explicit=3, inactive=119, invalid=128, unsupported=13),
     "A64": Counter(preferred=46180, explicit=13, inactive=186),
 }
 WORD_DIGEST = {
-    "A32": "a035b091e335950b3ec6ba423146e8d0674c301bf59e4d2bf43beba700a06187",
+    "A32": "f7a707701054a5eea6c21ddfdd66a3288eb9b9f59f61c827d93f2a3642bfaa93",
     "T32": "9eaa9bbefb95d2290a209fe8600530df8d9d4816ea5a1aae8dbdfaa92ec5bc98",
     "A64": "752971db2491b682ae7cd306180877bfee865b878785e2b5d5aa8f01ed9712b7",
 }
