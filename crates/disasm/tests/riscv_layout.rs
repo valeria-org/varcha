@@ -1,8 +1,10 @@
 #![cfg(all(feature = "riscv", feature = "asm"))]
 use varcha::{
-    Block, BranchPolicy, CodeBlock, Error, Expansion, FieldKind, Fixup, Mapping, Options, Record,
-    Statement, Symbol, relocate, riscv, step, visit_layout,
+    Block, BranchPolicy, Error, Expansion, FieldKind, Fixup, Mapping, Options, Record, Statement,
+    Symbol, riscv, step, visit_layout,
 };
+#[cfg(feature = "relocate")]
+use varcha::{CodeBlock, relocate};
 
 #[test]
 fn compressed_jumps_and_branches_widen_and_respect_exact_policy() {
@@ -262,41 +264,44 @@ fn auipc_pairs_relocate_with_labels_and_reject_moved_bare_auipc() {
     let n1 = riscv::encode(&fixed_pair[1], 0x1004, &mut raw[4..]).unwrap();
     assert_eq!((n0, n1), (4, 4));
 
-    let mut rslots = [Statement::Data(&[]); 4];
-    let mut rmap = [Mapping::default(); 4];
-    let mut rout = [0u8; 16];
-    // Relocating at the same base succeeds.
-    assert!(
-        relocate(
-            CodeBlock {
-                profile: riscv::RV64,
-                bytes: &raw,
-                ip: 0x1000,
-                base: 0x1000,
-            },
-            &mut rslots,
-            &mut rmap,
-            &mut rout,
-        )
-        .is_ok()
-    );
-    // Moving a bare decoded auipc fails loudly with Context.
-    assert_eq!(
-        relocate(
-            CodeBlock {
-                profile: riscv::RV64,
-                bytes: &raw,
-                ip: 0x1000,
-                base: 0x2000,
-            },
-            &mut rslots,
-            &mut rmap,
-            &mut rout,
-        )
-        .unwrap_err()
-        .reason,
-        Error::Context
-    );
+    #[cfg(feature = "relocate")]
+    {
+        let mut rslots = [Statement::Data(&[]); 4];
+        let mut rmap = [Mapping::default(); 4];
+        let mut rout = [0u8; 16];
+        // Relocating at the same base succeeds.
+        assert!(
+            relocate(
+                CodeBlock {
+                    profile: riscv::RV64,
+                    bytes: &raw,
+                    ip: 0x1000,
+                    base: 0x1000,
+                },
+                &mut rslots,
+                &mut rmap,
+                &mut rout,
+            )
+            .is_ok()
+        );
+        // Moving a bare decoded auipc fails loudly with Context.
+        assert_eq!(
+            relocate(
+                CodeBlock {
+                    profile: riscv::RV64,
+                    bytes: &raw,
+                    ip: 0x1000,
+                    base: 0x2000,
+                },
+                &mut rslots,
+                &mut rmap,
+                &mut rout,
+            )
+            .unwrap_err()
+            .reason,
+            Error::Context
+        );
+    }
 
     // Explicitly mis-paired addi referencing a label without matching auipc is rejected.
     let mut bad = riscv::Assembler::with_storage(riscv::RV64, &mut slots).unwrap();
