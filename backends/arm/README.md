@@ -2,7 +2,7 @@
 
 The backend supports A64 (`A64`, little-endian, four-byte-aligned addresses, `State::default()`), A32 (`A32`, `A32_R`, four-byte-aligned, LE or `BIG_ENDIAN`), and Thumb (`THUMB`, `THUMB_R`, M-profile Mainline/Baseline, MVE and CDE; two-byte-aligned, LE or `BIG_ENDIAN`, with sequential `ITSTATE`/`VPTSTATE` in `State`). Profile word masks are separated in [`opt`](src/opt.rs), [`ext`](src/ext.rs) and [`ext_1`](src/ext_1.rs).
 
-See the [AArch32 implementation notes](WIP32.md) and the append-only [AArch32 form-ID lock](FORMS32.psv) alongside the A64 [`FORMS.psv`](FORMS.psv) and [`EFFECTS.psv`](EFFECTS.psv) locks.
+See the [AArch32 implementation notes](A32-T32.md) and the append-only [AArch32 form-ID lock](FORMS32.psv) alongside the A64 [`FORMS.psv`](FORMS.psv) and [`EFFECTS.psv`](EFFECTS.psv) locks.
 
 The [independent inventory](INVENTORY.md) compares A64 records from Arm against examples accepted by LLVM. It identifies missing instruction families separately from the family-specific checks below.
 

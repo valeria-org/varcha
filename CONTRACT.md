@@ -49,7 +49,7 @@ Select processors independently of bitness. A decoder feature mask may be shared
 
 Keep all explicit operands contiguous from slot zero. Follow them with `Operand::None`. Variable tables can borrow validated byte slices. Use `Target` for absolute destinations and `Memory.target` for PC-relative memory. Remap internal direct branches and calls according to the edited form. Data references must remain absolute unless explicitly labeled. Mark unsupported movement with `Context` and provide a group encoder where individual moves would be ambiguous.
 
-Populate structural control flow even in decoder-only builds. Under `info`, `read`, `written`, `cleared`, `set` and `undefined` describe target flags. `reads` and `writes` are operand bitmasks. Document partial effects in the backend guide. Preserve the architectural contract separately from CPU-specific refinements.
+Populate structural control flow even in decoder-only builds. Under `info`, `read`, `written`, `cleared`, `set` and `undefined` describe target flags. `reads` and `writes` are operand bitmasks. For VM targets, `pop` and `push` count stack items and return `None` for unknown arity. Document partial effects in the backend guide. Preserve the architectural contract separately from CPU-specific refinements.
 
 ## Construction and validation
 
@@ -62,5 +62,7 @@ Use `Engine::validate_layout` on the sized map before writing output. Resolve sy
 Stateful groups must stay contiguous within one block. The facade uses `group_len` and `encode_group` to check original context and commit whole groups with fixed member widths, up to five members. Standalone movement still calls `moving`. Update `layout_record_count`, `visit_layout` and cross-language capacity tests whenever a new expansion or address field changes record counts.
 
 Constructed instructions have an empty source span. Encode from the edited fields, even if an old span is present. Resolve relative operands against the supplied destination IP. Validate before emission and return `Capacity(exact_length)` for a legal instruction with an empty output slice. Layout relies on this behavior. Return `Range` for an unrepresentable displacement and `Alignment` for a misaligned target. An exact-width request must never silently discard high bits.
+
+All VM instructions in a layout share a single profile, including version, byte order, grouping options and extension masks. This includes separate blocks because internal references can cross block boundaries. Select the common feature set before constructing the instructions, and use separate layout calls for independent dialects. A conflict returns `Profile` at the first incompatible statement before writing output. Raw data and labels carry no profile.
 
 Exercise every input split for representative families. Include negative encodings, exact-fit and undersized output, profile collisions, branch limits, stale replay and state retry cases. Test independent examples alongside internal round trips. Update the [coverage report](STATUS.md) and backend guide together.
