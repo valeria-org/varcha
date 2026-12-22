@@ -1,31 +1,64 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! Legacy EVM bytecode. A short PUSH has a physical span and a distinct VM PC increment.
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Target};
 
+pub mod analyze;
 mod compact;
+pub mod eof;
+mod inst;
 #[cfg(feature = "asm")]
 use compact::record;
 pub use compact::{CompactDecoder, CompactInstruction};
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
 
+/// EVM option bits in [`varcha_core::Profile::options`].
+///
+/// Legacy EVM profiles accept no option bits.
+pub mod opt {
+    /// The `Profile::options` bits of [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+
+    /// Every accepted EVM bit of `Profile::options`: none.
+    pub const MASK: u64 = 0;
+}
+
+/// Named legacy EVM protocol forks ordered by activation epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u32)]
 pub enum Fork {
+    /// Frontier (mode 0).
     Frontier,
+    /// Homestead (mode 1).
     Homestead,
+    /// Byzantium (mode 2).
     Byzantium,
+    /// Constantinople (mode 3).
     Constantinople,
+    /// Istanbul (mode 4).
     Istanbul,
+    /// London (mode 5).
     London,
+    /// Paris / The Merge (mode 6; renames `0x44` to `PREVRANDAO`).
     Paris,
+    /// Shanghai (mode 7; introduces `PUSH0`).
     Shanghai,
+    /// Cancun (mode 8; introduces `BLOBHASH`, `BLOBBASEFEE`, `TLOAD`, `TSTORE`, `MCOPY`).
     Cancun,
+    /// Prague (mode 9; same legacy opcode set as Cancun).
     Prague,
+    /// Osaka (mode 10; introduces `CLZ`).
     Osaka,
 }
 use Fork::*;
+/// All eleven supported legacy EVM forks in mode order (`0..=10`).
 pub const FORKS: [Fork; 11] = [
     Frontier,
     Homestead,
@@ -40,11 +73,26 @@ pub const FORKS: [Fork; 11] = [
     Osaka,
 ];
 impl Fork {
+    /// Return the [`Profile`] selecting this EVM fork with no options or extensions.
     pub const fn profile(self) -> Profile {
         Profile::new(Target::Evm, self as u32)
     }
 }
+/// Default legacy EVM profile ([`Fork::Osaka`], mode `10`, no options).
 pub const DEFAULT: Profile = Osaka.profile();
+
+/// Validate an EVM profile independently of any input bytes.
+///
+/// Returns [`Error::Unsupported`] for another target and [`Error::Profile`]
+/// for an unknown fork mode or nonzero option or extension words.
+pub fn check_profile(profile: Profile) -> Result<()> {
+    if profile.target != Target::Evm {
+        return Err(Error::Unsupported);
+    }
+    fork(profile).map(|_| ())
+}
+
+/// Extract the validated [`Fork`] from an EVM profile, returning [`Error::Profile`] otherwise.
 pub fn fork(p: Profile) -> Result<Fork> {
     if p.target != Target::Evm
         || p.extensions != 0
@@ -76,11 +124,17 @@ const LOG: [&str; 5] = ["LOG0", "LOG1", "LOG2", "LOG3", "LOG4"];
 /// Identity and stack behavior before any attempt to resolve dynamic control flow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Opcode {
+    /// Canonical uppercase mnemonic for the active fork (e.g., `PREVRANDAO` from Paris onward).
     pub name: &'static str,
+    /// First fork in which this byte is assigned and available.
     pub introduced: Fork,
+    /// Stack items consumed beyond preserved slots (`DUP`/`SWAP` report `0`).
     pub pop: u8,
+    /// Stack items produced.
     pub push: u8,
+    /// Minimum stack height required before execution (`1..=16` for `DUP`, `2..=17` for `SWAP`).
     pub depth: u8,
+    /// Structural control-flow class when available.
     pub flow: Flow,
 }
 
@@ -207,6 +261,7 @@ pub const fn opcode(byte: u8, version: Fork) -> Option<Opcode> {
     })
 }
 
+/// Return the immediate payload width in bytes for `PUSH0` (`0`) through `PUSH32` (`32`).
 pub const fn push_width(code: u32) -> Option<usize> {
     if code >= 0x5f && code <= 0x7f {
         Some((code - 0x5f) as usize)
@@ -215,6 +270,11 @@ pub const fn push_width(code: u32) -> Option<usize> {
     }
 }
 
+/// Decode one legacy EVM instruction from `bytes` at address `ip`.
+///
+/// When `final_input` is `false`, a short `PUSH` returns [`Error::NeedMore`].
+/// When `true`, it borrows the available bytes and sets `advance` to the full
+/// logical VM PC increment.
 #[inline]
 pub fn decode(
     profile: Profile,
@@ -243,10 +303,15 @@ pub fn is_jumpdest(bytes: &[u8], offset: usize) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Dependency {
+    /// Unconditional dynamic `JUMP` (`0x56`).
     Jump = 1,
+    /// Conditional dynamic `JUMPI` (`0x57`).
     JumpIf,
+    /// Program-counter observation (`PC`, `0x58`).
     Pc,
+    /// Code-length observation (`CODESIZE`, `0x38`).
     CodeSize,
+    /// Code-byte observation (`CODECOPY`, `0x39`).
     CodeCopy,
     /// An explicitly marked PUSH supplying the next jump's destination.
     JumpAddress,
@@ -350,6 +415,7 @@ pub fn push_value(i: &Instruction<'_>) -> Result<[u8; 32]> {
     Ok(result)
 }
 
+/// Encode `i` into `out` and return the number of bytes written.
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, _ip: u64, out: &mut [u8]) -> Result<usize> {
     let version = fork(i.profile)?;
@@ -383,6 +449,31 @@ pub fn encode(i: &Instruction<'_>, _ip: u64, out: &mut [u8]) -> Result<usize> {
     varcha_core::emit(out, &tmp[..1 + width])
 }
 
+/// Validate `i` against its effective fork profile, opcode, modifiers, and
+/// operands, refresh derived fields, and detach `bytes`.
+///
+/// Returns [`Error::Profile`] when `i.available` is `false` or the profile is
+/// invalid, [`Error::Invalid`] when `i.opcode_offset` is nonzero or the byte
+/// is unassigned, and [`Error::Unsupported`] for fork-disabled opcodes.
+#[cfg(feature = "encode")]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    if i.opcode_offset != 0 {
+        return Err(Error::Invalid);
+    }
+    let mut buf = [0u8; 33];
+    let len = encode(i, i.ip, &mut buf)?;
+    let mut canonical = compact::record_any(i.profile, i.ip, &[], buf[0])?;
+    canonical.operands = i.operands;
+    canonical.modifiers = i.modifiers;
+    canonical.bytes = &[];
+    canonical.advance = len as u64;
+    Ok(canonical)
+}
+
+/// Construct an operand-free EVM instruction for `version` and `byte`.
 #[cfg(feature = "asm")]
 pub fn simple(version: Fork, byte: u8) -> Result<Instruction<'static>> {
     if (0x60..=0x7f).contains(&byte) {
@@ -392,6 +483,90 @@ pub fn simple(version: Fork, byte: u8) -> Result<Instruction<'static>> {
     if !i.available {
         return Err(Error::Unsupported);
     }
+    Ok(i)
+}
+
+/// Select an active EVM instruction by case-insensitive mnemonic and operands.
+///
+/// Accepts every active opcode on `profile` (respecting `DIFFICULTY` before
+/// Paris, `PREVRANDAO` from Paris onward, `PUSH0` from Shanghai onward, and
+/// `CLZ` in Osaka). Also accepts the `"PUSH"` alias to select the shortest
+/// legal width for [`Operand::Bytes`], [`Operand::Imm`], or
+/// [`Operand::Target`] (setting [`AUTO_WIDTH`] for targets).
+///
+/// Returns [`Error::Profile`] for invalid profiles, [`Error::Invalid`] for
+/// unknown mnemonics, [`Error::Unsupported`] for mnemonics unavailable on the
+/// selected fork, [`Error::Operand`] for mismatched operand kinds or arity,
+/// and [`Error::Range`] when a value exceeds the requested `PUSH` width.
+#[cfg(feature = "asm")]
+pub fn select<'a>(
+    profile: Profile,
+    mnemonic: &str,
+    ip: u64,
+    operands: &[Operand<'a>],
+) -> Result<Instruction<'a>> {
+    let version = fork(profile)?;
+    if mnemonic.eq_ignore_ascii_case("PUSH") {
+        let [arg] = operands else {
+            return Err(Error::Operand);
+        };
+        let mut i = match *arg {
+            Operand::Bytes(raw) => push_minimal(version, raw)?,
+            Operand::Imm(v) => push_u64(version, v),
+            Operand::Target(t) => push_address(version, t),
+            _ => return Err(Error::Operand),
+        };
+        i.ip = ip;
+        return Ok(i);
+    }
+    let mut matched = None;
+    for byte in 0u8..=255 {
+        if let Some(op) = opcode(byte, version)
+            && op.name.eq_ignore_ascii_case(mnemonic)
+        {
+            matched = Some((byte, op));
+            break;
+        }
+    }
+    let Some((byte, op)) = matched else {
+        return Err(Error::Invalid);
+    };
+    if version < op.introduced {
+        return Err(Error::Unsupported);
+    }
+    if let Some(width @ 1..=32) = push_width(u32::from(byte)) {
+        let [arg] = operands else {
+            return Err(Error::Operand);
+        };
+        let mut i = match *arg {
+            Operand::Bytes(raw) => {
+                if raw.len() > width {
+                    return Err(Error::Range);
+                }
+                let mut r = record(profile, ip, &[], byte)?;
+                r.operands[0] = Operand::Bytes(raw);
+                r
+            }
+            Operand::Imm(v) => {
+                let mut r = record(profile, ip, &[], byte)?;
+                r.operands[0] = Operand::Imm(v);
+                r
+            }
+            Operand::Target(t) => {
+                let mut r = push_target(version, width as u8, t)?;
+                r.ip = ip;
+                r
+            }
+            _ => return Err(Error::Operand),
+        };
+        i.ip = ip;
+        return checked(&i);
+    }
+    if !operands.is_empty() {
+        return Err(Error::Operand);
+    }
+    let mut i = simple(version, byte)?;
+    i.ip = ip;
     Ok(i)
 }
 
@@ -536,6 +711,7 @@ pub fn push_target(version: Fork, width: u8, target: u64) -> Result<Instruction<
     Ok(i)
 }
 
+/// Format `i` as plain text using `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -545,6 +721,7 @@ pub fn format(
     render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
 }
 
+/// Render `i` into a structured [`varcha_core::printing::Printer`].
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,
