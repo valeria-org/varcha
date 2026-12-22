@@ -2,7 +2,7 @@
 //! `varcha-riscv`, wrap in minimal ELF32/ELF64 headers with a single `PT_LOAD`,
 //! and execute under `/usr/bin/qemu-riscv32` and `/usr/bin/qemu-riscv64`.
 
-#![cfg(feature = "asm")]
+#![cfg(all(feature = "asm", unix))]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;

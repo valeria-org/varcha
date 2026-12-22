@@ -551,6 +551,6 @@ fn unavailable_mode2_immediate_packs_with_available_false() {
         .unwrap();
     assert!(!inst.is_available());
     assert_eq!(Inst::from_instruction(&decoded).unwrap(), inst);
-    assert_eq!(inst.expand().available, false);
+    assert!(!inst.expand().available);
     assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
 }
