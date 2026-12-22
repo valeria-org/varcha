@@ -128,6 +128,37 @@ pub fn profile_extensions(target: Target) -> &'static [(&'static str, u64)] {
             ("sve-perm256", arm::ext::SVE_PERM256),
             ("ssve-fexpa", arm::ext::SSVE_FEXPA),
         ],
+        #[cfg(feature = "riscv")]
+        Target::Riscv => &[
+            ("m", riscv::ext::M),
+            ("a", riscv::ext::A),
+            ("f", riscv::ext::F),
+            ("d", riscv::ext::D),
+            ("q", riscv::ext::Q),
+            ("c", riscv::ext::C),
+            ("zicsr", riscv::ext::ZICSR),
+            ("zifencei", riscv::ext::ZIFENCEI),
+            ("zca", riscv::ext::ZCA),
+            ("zcf", riscv::ext::ZCF),
+            ("zcd", riscv::ext::ZCD),
+            ("zcb", riscv::ext::ZCB),
+            ("zba", riscv::ext::ZBA),
+            ("zbb", riscv::ext::ZBB),
+            ("zbc", riscv::ext::ZBC),
+            ("zbs", riscv::ext::ZBS),
+            ("zicond", riscv::ext::ZICOND),
+            ("zawrs", riscv::ext::ZAWRS),
+            ("zfh", riscv::ext::ZFH),
+            ("zfa", riscv::ext::ZFA),
+            ("zbkb", riscv::ext::ZBKB),
+            ("zbkc", riscv::ext::ZBKC),
+            ("zbkx", riscv::ext::ZBKX),
+            ("zknd", riscv::ext::ZKND),
+            ("zkne", riscv::ext::ZKNE),
+            ("zknh", riscv::ext::ZKNH),
+            ("zksed", riscv::ext::ZKSED),
+            ("zksh", riscv::ext::ZKSH),
+        ],
         _ => &[],
     }
 }
@@ -415,9 +446,9 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             POWER
         }
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         Target::Evm => {
-            use evm::Fork::*;
+            use crate::evm::Fork::*;
             const EVM: &[(&str, Profile)] = &[
                 ("frontier", Frontier.profile()),
                 ("homestead", Homestead.profile()),
@@ -433,9 +464,9 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             EVM
         }
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         Target::Lua => {
-            use lua::Dialect::*;
+            use crate::lua::Dialect::*;
             const LUA: &[(&str, Profile)] = &[
                 ("lua51", Lua51.profile()),
                 ("lua52", Lua52.profile()),
@@ -446,7 +477,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ];
             LUA
         }
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         Target::CPython => &[
             ("cpython311", cpython::PY311),
             ("cpython312", cpython::PY312),
@@ -454,7 +485,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
             ("cpython312-adaptive", cpython::PY312_ADAPTIVE),
             ("cpython312-monitored", cpython::PY312_MONITORED),
         ],
-        #[cfg(feature = "wip-wasm")]
+        #[cfg(feature = "wasm")]
         Target::Wasm => {
             const WASM: &[(&str, Profile)] = &[
                 ("mvp", wasm::MVP),
@@ -513,6 +544,16 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
                 ("mono-2018-09", cil::MONO_SEP_2018),
             ];
             CIL
+        }
+        #[cfg(feature = "riscv")]
+        Target::Riscv => {
+            const RISCV: &[(&str, Profile)] = &[
+                ("rv32i", riscv::RV32I),
+                ("rv32gc", riscv::RV32),
+                ("rv64i", riscv::RV64I),
+                ("rv64gc", riscv::RV64),
+            ];
+            RISCV
         }
         _ => &[],
     }
@@ -687,17 +728,17 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("power10", power::POWER10),
             ("vle", power::VLE),
         ],
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         Target::Lua => &[
             ("big-endian", lua::BIG_ENDIAN),
             ("raw-words", lua::RAW_WORDS),
         ],
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         Target::CPython => &[
             ("adaptive", cpython::ADAPTIVE),
             ("monitoring", cpython::MONITORING),
         ],
-        #[cfg(feature = "wip-wasm")]
+        #[cfg(feature = "wasm")]
         Target::Wasm => &[
             ("memory64", wasm::MEMORY64),
             ("multi-memory", wasm::MULTI_MEMORY),
@@ -713,6 +754,11 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
         Target::Cil => &[
             ("raw-prefixes", cil::RAW_PREFIXES),
             ("static-virtual", cil::STATIC_VIRTUAL),
+        ],
+        #[cfg(feature = "riscv")]
+        Target::Riscv => &[
+            ("strict", riscv::opt::STRICT),
+            ("no-aliases", riscv::opt::NO_ALIASES),
         ],
         _ => &[],
     }

@@ -1,11 +1,6 @@
-#![cfg(all(
-    feature = "asm",
-    feature = "wip-lua",
-    feature = "wip-cpython",
-    feature = "wip-cil"
-))]
+#![cfg(all(feature = "asm", feature = "lua", feature = "cpython", feature = "cil"))]
 use Statement::{Align, Bind, Data, Instruction as Ins, Reference};
-use lua::Dialect::*;
+use varcha::lua::Dialect::*;
 use varcha::*;
 
 fn block<'a>(base: u64, statements: &'a [Statement<'a>]) -> Block<'a> {

@@ -3,13 +3,22 @@ use varcha::*;
 
 #[test]
 fn empty_validates_profile_and_range() {
-    for target in [Target::Arm, Target::X86, Target::Cil] {
+    for target in [
+        Target::Arm,
+        Target::X86,
+        Target::Cil,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Riscv,
+    ] {
         let start = Checkpoint {
             position: 0,
             ip: 15,
             state: State::default(),
         };
-        let p = Profile::new(target, 7);
+        let p = Profile::new(target, 99);
         let error = if backend(target).is_ok() {
             Error::Profile
         } else {
@@ -27,7 +36,16 @@ fn empty_validates_profile_and_range() {
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 fn compare(profile: Profile, data: &[u8], base: u64) {
     for n in 0..=data.len() {
         let input = &data[..n];

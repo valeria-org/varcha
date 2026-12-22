@@ -175,6 +175,14 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
             // pointer offset takes the label's address in its own field.
             #[cfg(feature = "x86")]
             crate::Target::X86 => crate::x86::address_operand(i, operand).is_some(),
+            #[cfg(feature = "riscv")]
+            crate::Target::Riscv => {
+                (i.code == crate::riscv::Form::Auipc as u32 && operand == 1)
+                    || (matches!(
+                        crate::riscv::Form::from_code(i.code),
+                        Some(crate::riscv::Form::Addi | crate::riscv::Form::Jalr)
+                    ) && operand == 2)
+            }
             _ => false,
         };
         if absolute

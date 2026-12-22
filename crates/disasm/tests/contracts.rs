@@ -153,9 +153,10 @@ fn profiles_are_unique_and_live() {
         }
         assert_eq!(named_profile(target, "unknown"), Err(Error::Profile));
     }
-    assert_eq!(Target::try_from(10), Err(Error::Unsupported))
+    assert_eq!(Target::try_from(10), Ok(Target::Riscv));
+    assert_eq!(Target::try_from(11), Err(Error::Unsupported))
 }
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 #[test]
 fn streaming_replay_and_short_buffers() {
     let b = [0x61, 0xab];
@@ -330,7 +331,7 @@ fn switch_remaps_internal_only() {
         [0x200, 113]
     )
 }
-#[cfg(feature = "wip-cpython")]
+#[cfg(feature = "cpython")]
 #[test]
 fn python_width_and_control() {
     let jump = cpython::assemble(110, cpython::Argument::Target(0)).unwrap();
@@ -369,11 +370,11 @@ fn refusals() {
         .unwrap_err()
         .reason
     };
-    #[cfg(feature = "wip-evm")]
+    #[cfg(feature = "evm")]
     let i = step(evm::DEFAULT, &[0x56], 0, State::default(), true)
         .unwrap()
         .0;
-    #[cfg(feature = "wip-evm")]
+    #[cfg(feature = "evm")]
     assert_eq!(check(&[Statement::Instruction(i)]), Error::Context);
     assert_eq!(check(&[Statement::Bind(Label(1)); 2]), Error::Overlap);
     let j = x86::jump(x86::DEFAULT, 0).unwrap();

@@ -66,7 +66,16 @@ pub extern "C" fn _start() -> ! {
     if let Ok(d) = arm::CompactDecoder::new(arm::A64) {
         retain(&d, data);
     }
-    for target in [Target::X86, Target::Arm] {
+    for target in [
+        Target::X86,
+        Target::Arm,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Cil,
+        Target::Riscv,
+    ] {
         let Ok(profile) = default_profile(black_box(target)) else {
             continue;
         };

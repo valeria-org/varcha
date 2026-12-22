@@ -1,10 +1,10 @@
 #![cfg(all(
     feature = "layout",
-    feature = "wip-lua",
-    feature = "wip-evm",
-    feature = "wip-cil",
-    feature = "wip-cpython",
-    feature = "wip-wasm"
+    feature = "lua",
+    feature = "evm",
+    feature = "cil",
+    feature = "cpython",
+    feature = "wasm"
 ))]
 use varcha::*;
 

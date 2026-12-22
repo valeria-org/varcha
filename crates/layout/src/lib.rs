@@ -817,19 +817,35 @@ fn prepare_edit<'a>(
     if options.branches.relax() && m.group_len == 0 {
         engine.shorten(i);
     }
-    if m.widened && !promote(engine, i, options.branches) {
-        return Err(Error::Range);
-    }
     // A narrow address space wraps. Its labels and moved targets take the
     // address after the wrap, as a branch's own IP arithmetic does.
     let mask = i.profile.next_ip(u64::MAX, 0);
-    if let &Statement::Reference(_, index, label) = s {
-        let address = label_address(map, options.symbols, label, mask)?;
+    // Bind direct Operand::Target references before widening so promotions
+    // that insert a register slot (e.g. RISC-V c.j -> jal) keep the bound
+    // destination intact.
+    let bound_target = if let &Statement::Reference(_, index, label) = s {
         let slot = i.operands.get_mut(index).ok_or(Error::Operand)?;
-        match slot {
-            Operand::Target(t) => *t = address,
-            Operand::Mem(mem) if mem.target.is_some() => mem.target = Some(address),
-            _ => engine.bind_address(i, index, address)?,
+        if let Operand::Target(t) = slot {
+            *t = label_address(map, options.symbols, label, mask)?;
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if m.widened && !promote(engine, i, options.branches) {
+        return Err(Error::Range);
+    }
+    if let &Statement::Reference(_, index, label) = s {
+        if !bound_target {
+            let address = label_address(map, options.symbols, label, mask)?;
+            let slot = i.operands.get_mut(index).ok_or(Error::Operand)?;
+            match slot {
+                Operand::Target(t) => *t = address,
+                Operand::Mem(mem) if mem.target.is_some() => mem.target = Some(address),
+                _ => engine.bind_address(i, index, address)?,
+            }
         }
     } else if m.source.is_some() {
         // An address materialized by ADR(P) or a PC-relative data load can
@@ -1346,7 +1362,9 @@ impl<'o> Initial<'o> {
                     shortened = engine.shorten(&mut short);
                     initial = Some(short);
                 }
-                let estimate = shortened || i.bytes.is_empty();
+                let estimate = shortened
+                    || i.bytes.is_empty()
+                    || matches!(i.profile.target, Target::CPython | Target::Evm);
                 if estimate {
                     m.len = engine
                         .initial_size(initial.as_ref().unwrap_or(i))

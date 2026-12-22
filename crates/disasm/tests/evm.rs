@@ -1,5 +1,5 @@
-#![cfg(all(feature = "asm", feature = "wip-evm"))]
-use evm::{FORKS, Fork};
+#![cfg(all(feature = "asm", feature = "evm"))]
+use varcha::evm::{FORKS, Fork};
 use varcha::*;
 const ENTRY: Label = Label(1);
 

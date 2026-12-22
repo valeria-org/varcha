@@ -1,6 +1,6 @@
-#![cfg(all(feature = "asm", feature = "wip-evm"))]
+#![cfg(all(feature = "asm", feature = "evm"))]
 use Statement::{Align, Bind, Data, Instruction as Ins, Reference};
-use evm::{Dependency, FORKS, Fork};
+use varcha::evm::{Dependency, FORKS, Fork};
 use varcha::*;
 const L: Label = Label(13);
 

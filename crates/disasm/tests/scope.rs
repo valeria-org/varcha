@@ -15,6 +15,11 @@ fn active_presets() {
     assert_eq!(arm_presets.iter().filter(|(_, p)| p.mode == 32).count(), 3);
     assert_eq!(arm_presets.iter().filter(|(_, p)| p.mode == 16).count(), 8);
     assert_eq!(presets(Target::Cil).len(), 10);
+    assert_eq!(presets(Target::Evm).len(), 11);
+    assert_eq!(presets(Target::Lua).len(), 6);
+    assert_eq!(presets(Target::CPython).len(), 5);
+    assert_eq!(presets(Target::Wasm).len(), 11);
+    assert_eq!(presets(Target::Riscv).len(), 4);
 }
 
 #[cfg(feature = "arm")]
@@ -93,6 +98,133 @@ fn cil_streams_check_modes_and_options_even_before_input() {
     assert_eq!(at, before);
 }
 
+#[cfg(feature = "evm")]
+#[test]
+fn evm_streams_check_modes_even_before_input() {
+    for (name, p) in presets(Target::Evm) {
+        assert_eq!(evm::check_profile(*p), Ok(()), "unusable EVM preset {name}");
+    }
+    let bad = Profile::new(Target::Evm, 99);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
+#[cfg(feature = "lua")]
+#[test]
+fn lua_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::Lua) {
+        assert_eq!(lua::check_profile(*p), Ok(()), "unusable Lua preset {name}");
+    }
+    for (name, bit) in profile_options(Target::Lua) {
+        assert_eq!(
+            lua::check_profile(lua::DEFAULT.with_options(*bit)),
+            Ok(()),
+            "unusable Lua option {name}"
+        );
+    }
+    let bad = Profile::new(Target::Lua, 99);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
+#[cfg(feature = "cpython")]
+#[test]
+fn cpython_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::CPython) {
+        assert_eq!(
+            cpython::check_profile(*p),
+            Ok(()),
+            "unusable CPython preset {name}"
+        );
+    }
+    for (name, bit) in profile_options(Target::CPython) {
+        let p = if *bit == cpython::MONITORING {
+            cpython::PY312.with_options(cpython::ADAPTIVE | *bit)
+        } else {
+            cpython::PY311.with_options(*bit)
+        };
+        assert_eq!(
+            cpython::check_profile(p),
+            Ok(()),
+            "unusable CPython option {name}"
+        );
+    }
+    let bad = Profile::new(Target::CPython, 300);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
+#[cfg(feature = "wasm")]
+#[test]
+fn wasm_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::Wasm) {
+        assert_eq!(
+            wasm::check_profile(*p),
+            Ok(()),
+            "unusable Wasm preset {name}"
+        );
+    }
+    for (name, bit) in profile_options(Target::Wasm) {
+        let p = if *bit == wasm::GC {
+            wasm::DEFAULT.with_options(wasm::FUNCTION_REFERENCES | *bit)
+        } else {
+            wasm::DEFAULT.with_options(*bit)
+        };
+        assert_eq!(
+            wasm::check_profile(p),
+            Ok(()),
+            "unusable Wasm option {name}"
+        );
+    }
+    let bad = Profile::new(Target::Wasm, 99);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
+#[cfg(feature = "riscv")]
+#[test]
+fn riscv_streams_check_modes_and_options_even_before_input() {
+    for (name, p) in presets(Target::Riscv) {
+        assert_eq!(
+            riscv::check_profile(*p),
+            Ok(()),
+            "unusable RISC-V preset {name}"
+        );
+    }
+    for (name, bit) in profile_options(Target::Riscv) {
+        assert_eq!(
+            riscv::check_profile(riscv::DEFAULT.with_options(*bit)),
+            Ok(()),
+            "unusable RISC-V option {name}"
+        );
+    }
+    for (name, bit) in profile_extensions(Target::Riscv) {
+        assert_eq!(
+            riscv::check_profile(riscv::RV64I.with_extensions(*bit)),
+            Ok(()),
+            "unusable RISC-V extension {name}"
+        );
+    }
+    let bad = Profile::new(Target::Riscv, 128);
+    assert!(matches!(Decoder::new(bad, &[]), Err(Error::Profile)));
+    assert_eq!(
+        step(bad, &[], 0, State::default(), false),
+        Err(Error::Profile)
+    );
+}
+
 #[test]
 fn disabled_ids_remain_reserved() {
     for id in (0..=u16::MAX).filter(|&id| !matches!(id, 1 | 2 | 5 | 6 | 7 | 8 | 9 | 10)) {
@@ -102,6 +234,11 @@ fn disabled_ids_remain_reserved() {
         (cfg!(feature = "x86"), Target::X86),
         (cfg!(feature = "arm"), Target::Arm),
         (cfg!(feature = "cil"), Target::Cil),
+        (cfg!(feature = "evm"), Target::Evm),
+        (cfg!(feature = "lua"), Target::Lua),
+        (cfg!(feature = "cpython"), Target::CPython),
+        (cfg!(feature = "wasm"), Target::Wasm),
+        (cfg!(feature = "riscv"), Target::Riscv),
     ] {
         assert_eq!(Target::try_from(target as u16), Ok(target));
         if enabled {

@@ -15,7 +15,7 @@ mod arm_veneer;
 pub use arm_veneer::{A64Veneer, a64_veneer_info};
 #[cfg(feature = "x86")]
 mod branch;
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 #[rustfmt::skip]
 mod evm_control;
 mod page;
@@ -24,7 +24,9 @@ mod page;
 mod power_branch;
 pub use page::{PagePair, PageTarget};
 mod records;
-#[cfg(any(feature = "cil", feature = "wip-cpython", feature = "wip-lua"))]
+#[cfg(feature = "riscv")]
+mod riscv_branch;
+#[cfg(any(feature = "cil", feature = "cpython", feature = "lua"))]
 #[rustfmt::skip]
 mod vm_bounds;
 pub use records::*;
@@ -61,6 +63,10 @@ impl varcha_layout::Engine for Driver<'_> {
                 mips::check_fallthrough(i, &successor)?;
             }
         }
+        #[cfg(feature = "riscv")]
+        if let Some(res) = riscv_branch::encode_pcrel(i, ip, output) {
+            return res;
+        }
         encode(i, ip, output)
     }
     #[cfg(feature = "x86")]
@@ -87,6 +93,8 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::X86 => x86::promote(i),
             #[cfg(feature = "cil")]
             Target::Cil => cil::promote(i),
+            #[cfg(feature = "riscv")]
+            Target::Riscv => riscv_branch::promote(i),
             _ => false,
         }
     }
@@ -111,19 +119,25 @@ impl varcha_layout::Engine for Driver<'_> {
         };
         // Start at the minimum width so a forward reference just below a
         // PUSH boundary cannot stabilize at a larger, self-imposed size.
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         let target = if i.profile.target == Target::Evm {
             0
         } else {
             target
         };
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         let target = if i.profile.target == Target::CPython && i.modifiers <= 3 {
             placeholder.ip = 0;
             2 * (1 + i.modifiers + cpython::cache_words_for(i.profile, i.code as u8) as u64)
         } else {
             target
         };
+        #[cfg(feature = "riscv")]
+        if i.profile.target == Target::Riscv
+            && (i.code == riscv::Form::Auipc as u32 || riscv_branch::is_pcrel_lo(i))
+        {
+            return Some(4);
+        }
         for op in &mut placeholder.operands {
             match op {
                 Operand::Target(t) => *t = target,
@@ -136,7 +150,12 @@ impl varcha_layout::Engine for Driver<'_> {
             _ => usize::try_from(i.advance).ok(),
         }
     }
-    #[cfg(any(feature = "x86", feature = "arm", feature = "wip-power"))]
+    #[cfg(any(
+        feature = "x86",
+        feature = "arm",
+        feature = "riscv",
+        feature = "wip-power"
+    ))]
     fn expansion(
         &self,
         i: &Instruction<'_>,
@@ -150,6 +169,8 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Arm if self.veneers => arm_veneer::select(i, previous, policy),
             #[cfg(feature = "arm")]
             Target::Arm => arm_branch::select(i, previous, policy),
+            #[cfg(feature = "riscv")]
+            Target::Riscv => riscv_branch::select(i, previous, policy),
             #[cfg(feature = "wip-power")]
             Target::Power => power_branch::select(i, previous, policy),
             #[cfg(feature = "x86")]
@@ -157,7 +178,12 @@ impl varcha_layout::Engine for Driver<'_> {
             _ => None,
         }
     }
-    #[cfg(any(feature = "x86", feature = "arm", feature = "wip-power"))]
+    #[cfg(any(
+        feature = "x86",
+        feature = "arm",
+        feature = "riscv",
+        feature = "wip-power"
+    ))]
     fn expand(
         &self,
         i: &Instruction<'_>,
@@ -179,6 +205,10 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Arm if kind.a64_scratch().is_some() => arm_veneer::encode(i, ip, kind, out),
             #[cfg(feature = "arm")]
             Target::Arm if kind.a64_literal() => arm_literal::encode(i, ip, kind, out),
+            #[cfg(feature = "riscv")]
+            Target::Riscv if kind == Expansion::ConditionalDirect => {
+                riscv_branch::encode(i, ip, out)
+            }
             #[cfg(feature = "wip-power")]
             Target::Power if kind == Expansion::CountedDirect => power_branch::encode(i, ip, out),
             #[cfg(feature = "x86")]
@@ -195,7 +225,7 @@ impl varcha_layout::Engine for Driver<'_> {
         if _i.profile.target == Target::Mips {
             return mips::check_move(_i);
         }
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         if _i.profile.target == Target::Evm {
             // A declared jump pair can only be checked after final placement.
             if matches!(_i.code, 0x56 | 0x57) || evm_control::declared(_i) {
@@ -211,10 +241,12 @@ impl varcha_layout::Engine for Driver<'_> {
         _map: &[Mapping],
         _options: Options<'_>,
     ) -> Outcome<()> {
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         evm_control::validate(_blocks, _map, _options.symbols)?;
-        #[cfg(any(feature = "cil", feature = "wip-cpython", feature = "wip-lua"))]
+        #[cfg(any(feature = "cil", feature = "cpython", feature = "lua"))]
         vm_bounds::validate(_blocks, _map, _options.symbols)?;
+        #[cfg(feature = "riscv")]
+        riscv_branch::validate(_blocks, _map)?;
         #[cfg(feature = "arm")]
         if self.groups || !self.pairs.is_empty() {
             page::check_entries(self, _blocks, _map, _options)?;
@@ -261,6 +293,17 @@ impl varcha_layout::Engine for Driver<'_> {
         match i.profile.target {
             #[cfg(feature = "x86")]
             Target::X86 => x86::set_address(i, operand, address),
+            #[cfg(feature = "riscv")]
+            Target::Riscv
+                if (i.code == riscv::Form::Auipc as u32 && operand == 1)
+                    || (matches!(
+                        riscv::Form::from_code(i.code),
+                        Some(riscv::Form::Addi | riscv::Form::Jalr)
+                    ) && operand == 2) =>
+            {
+                i.operands[operand] = Operand::Target(address);
+                Ok(())
+            }
             _ => {
                 let _ = (operand, address);
                 Err(Error::Operand)
@@ -285,9 +328,14 @@ impl varcha_layout::Engine for Driver<'_> {
             Target::Mips if i.profile.options & mips::MICROMIPS != 0 => i.code >> 26 != 30, // ADDIUPC and R6 PCREL
             #[cfg(feature = "wip-mips")]
             Target::Mips if i.code >> 26 == 59 => false, // PCREL computes data addresses.
-            #[cfg(feature = "wip-evm")]
+            #[cfg(feature = "evm")]
             Target::Evm => evm_control::declared(i),
-            Target::X86 | Target::Cil => true,
+            #[cfg(not(feature = "evm"))]
+            Target::Evm => false,
+            Target::Wasm => false,
+            #[cfg(feature = "riscv")]
+            Target::Riscv => i.code != riscv::Form::Auipc as u32,
+            Target::X86 | Target::Cil | Target::CPython | Target::Lua => true,
             _ => false,
         }
     }
@@ -448,7 +496,11 @@ pub(crate) fn rejects(
     options: Options<'_>,
 ) -> bool {
     let incompatible = previous.is_some_and(|p| {
-        p.target != i.profile.target || (p.target == Target::Cil && p != i.profile)
+        p.target != i.profile.target
+            || matches!(
+                p.target,
+                Target::Evm | Target::Lua | Target::Wasm | Target::CPython | Target::Cil
+            ) && p != i.profile
     });
     let wrong_isa = options.branches.a64_scratch().is_some()
         && (!cfg!(feature = "arm") || i.profile.target != Target::Arm || i.profile.mode != 64);
@@ -465,7 +517,7 @@ pub(crate) fn assemble_checked(
     pairs: &[PagePair],
     profile: Option<Profile>,
 ) -> Outcome<usize> {
-    #[cfg(feature = "wip-lua")]
+    #[cfg(feature = "lua")]
     if let Some(p) = profile.filter(|p| p.target == Target::Lua) {
         check_lua_fragments(p, blocks)?;
     }
@@ -488,9 +540,12 @@ fn driver<'a>(
     Driver {
         _blocks: blocks,
         pairs,
-        // Only Arm and MIPS instructions form groups. All x86 statements
-        // are standalone.
-        groups: profile.is_some_and(|p| p.target != Target::X86),
+        // Only Arm and MIPS instructions form groups. All other targets
+        // keep every statement standalone.
+        #[cfg(feature = "wip-mips")]
+        groups: profile.is_some_and(|p| matches!(p.target, Target::Arm | Target::Mips)),
+        #[cfg(not(feature = "wip-mips"))]
+        groups: profile.is_some_and(|p| p.target == Target::Arm),
         #[cfg(feature = "arm")]
         veneers: _options.branches.a64_scratch().is_some(),
     }
@@ -534,7 +589,7 @@ pub(crate) fn assemble_built(
 // ARM IT groups their members need no context to encode. Check the original
 // and edited neighbors before relaxation, keeping labels, alignment directives
 // and data from introducing an entry point or padding inside the group.
-#[cfg(feature = "wip-lua")]
+#[cfg(feature = "lua")]
 fn check_lua_fragments(p: Profile, blocks: &[Block<'_>]) -> Outcome<()> {
     let mut at = 0;
     for b in blocks {
