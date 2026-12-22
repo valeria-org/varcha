@@ -8,15 +8,25 @@ use super::*;
 /// reservations (including $0). Other forms leave it zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Access {
+    /// Bitmask of GPRs read (bit `n` for `$n`; `$0` is cleared).
     pub gpr_read: u32,
+    /// Bitmask of GPRs written (bit `n` for `$n`; `$0` is cleared).
     pub gpr_written: u32,
+    /// Data GPR mask for multi-register, paired, and paired-reservation forms.
     pub register_mask: u32,
+    /// Total memory access width in bits, or `0` for cache and prefetch hints.
     pub memory_bits: u16,
+    /// Per-element memory access width in bits (`memory_bits / count`).
     pub element_bits: u16,
+    /// Number of memory transfers performed by the instruction.
     pub count: u8,
+    /// Whether the instruction reads from memory.
     pub memory_read: bool,
+    /// Whether the instruction writes to memory.
     pub memory_written: bool,
+    /// Whether memory width is an upper bound for a partial merge transfer.
     pub partial: bool,
+    /// Whether the encoding produces an architecturally unpredictable result.
     pub unpredictable: bool,
 }
 

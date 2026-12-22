@@ -212,8 +212,11 @@ pub fn from_code(
 /// A short branch tests one of the compact registers, or branches unconditionally.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Branch16 {
+    /// Unconditional `b16` / `bc16`.
     Always,
+    /// Branch if the compact register equals zero (`beqz16` / `beqzc16`).
     Zero(u8),
+    /// Branch if the compact register is nonzero (`bnez16` / `bnezc16`).
     Nonzero(u8),
 }
 /// Construct B16, BEQZ16 or BNEZ16 and their Release 6 compact counterparts.
@@ -241,14 +244,23 @@ pub fn li16(p: Profile, ip: u64, rd: u8, value: i16) -> Result<Instruction<'stat
 /// the encoding when several forms could represent the same address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transfer16 {
+    /// Load byte unsigned (`lbu16`).
     Lbu,
+    /// Load halfword unsigned (`lhu16`).
     Lhu,
+    /// Load word (`lw16`).
     Lw,
+    /// Store byte (`sb16`).
     Sb,
+    /// Store halfword (`sh16`).
     Sh,
+    /// Store word (`sw16`).
     Sw,
+    /// Load word relative to `$sp` (`lw rd, off($29)`).
     LwSp,
+    /// Store word relative to `$sp` (`sw rd, off($29)`).
     SwSp,
+    /// Load word relative to `$gp` (`lw rd, off($28)`).
     LwGp,
 }
 

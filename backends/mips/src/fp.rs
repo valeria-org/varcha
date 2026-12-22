@@ -8,8 +8,11 @@ pub use registers::{FpControl, FpEffects, fp_control, fp_effects};
 /// 64-bit values. Pair occupies the named even register and its successor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FpView {
+    /// 32-bit word view of a single FPR.
     Word,
+    /// 64-bit view of a single wide FPR (`FR=1`).
     Double,
+    /// 64-bit view spanning an even-odd FPR pair (`FR=0`).
     Pair,
 }
 
@@ -535,10 +538,15 @@ mod build {
     #[repr(u32)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum FpFormat {
+        /// Single-precision floating-point (`.s`).
         Single = 16,
+        /// Double-precision floating-point (`.d`).
         Double = 17,
+        /// 32-bit fixed-point integer (`.w`).
         Word = 20,
+        /// 64-bit fixed-point integer (`.l`).
         Long = 21,
+        /// Pre-R6 paired-single floating-point (`.ps`).
         PairedSingle = 22,
     }
     impl FpFormat {
@@ -550,16 +558,25 @@ mod build {
         }
     }
 
+    /// Binary floating-point arithmetic operations.
     #[repr(u32)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum FpBinary {
+        /// Addition (`add.*`).
         Add,
+        /// Subtraction (`sub.*`).
         Sub,
+        /// Multiplication (`mul.*`).
         Mul,
+        /// Division (`div.*`).
         Div,
+        /// Release 6 minimum (`min.*`).
         Min = 28,
+        /// Release 6 minimum magnitude (`mina.*`).
         MinAbs,
+        /// Release 6 maximum (`max.*`).
         Max,
+        /// Release 6 maximum magnitude (`maxa.*`).
         MaxAbs,
     }
 
@@ -688,13 +705,21 @@ mod build {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[repr(u32)]
     pub enum FpTransfer {
+        /// Move word from FPR (`mfc1`).
         Mfc1,
+        /// Move doubleword from FPR (`dmfc1`).
         Dmfc1,
+        /// Move word from FPU control register (`cfc1`).
         Cfc1,
+        /// Move high word from FPR (`mfhc1`).
         Mfhc1,
+        /// Move word to FPR (`mtc1`).
         Mtc1,
+        /// Move doubleword to FPR (`dmtc1`).
         Dmtc1,
+        /// Move word to FPU control register (`ctc1`).
         Ctc1,
+        /// Move high word to FPR (`mthc1`).
         Mthc1,
     }
 

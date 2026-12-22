@@ -2,10 +2,14 @@
 //! Arguments are saved at the incoming SP and are never restored.
 use super::*;
 
+/// Decoded MIPS16e `save`/`restore` stack frame descriptor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Frame {
+    /// Bitmask of saved argument GPRs (`$4..=$7`).
     pub arguments: u32,
+    /// Stack frame size adjustment in bytes.
     pub bytes: u16,
+    /// Bitmask of saved or restored GPRs.
     pub registers: u32,
 }
 
@@ -52,6 +56,7 @@ impl Frame {
         })
     }
 
+    /// Extract and validate a [`Frame`] from a `save` or `restore` instruction.
     pub fn from_instruction(i: &Instruction<'_>) -> Result<Self> {
         check(i.profile, i.ip)?;
         if i.profile.options & MIPS16 == 0 {
@@ -73,6 +78,7 @@ impl Frame {
         Ok(result)
     }
 
+    /// Return the three immediate operands representing this frame.
     pub fn operands(self) -> [Operand<'static>; 3] {
         [
             Imm(self.arguments.into()),

@@ -33,27 +33,49 @@ pub fn standard_from_code(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum CompactBranch {
+    /// Release 6 compact branch `bc`.
     Bc = 50 << 26,
+    /// Release 6 compact branch `balc`.
     Balc = 58 << 26,
+    /// Release 6 compact branch `beqzc`.
     Beqzc = 54 << 26,
+    /// Release 6 compact branch `bnezc`.
     Bnezc = 62 << 26,
+    /// Release 6 compact branch `blezc`.
     Blezc = 22 << 26 | ZERO,
+    /// Release 6 compact branch `bgezc`.
     Bgezc = 22 << 26 | EQUAL,
+    /// Release 6 compact branch `bgtzc`.
     Bgtzc = 23 << 26 | ZERO,
+    /// Release 6 compact branch `bltzc`.
     Bltzc = 23 << 26 | EQUAL,
+    /// Release 6 compact branch `blezalc`.
     Blezalc = 6 << 26 | ZERO,
+    /// Release 6 compact branch `bgezalc`.
     Bgezalc = 6 << 26 | EQUAL,
+    /// Release 6 compact branch `bgtzalc`.
     Bgtzalc = 7 << 26 | ZERO,
+    /// Release 6 compact branch `bltzalc`.
     Bltzalc = 7 << 26 | EQUAL,
+    /// Release 6 compact branch `beqzalc`.
     Beqzalc = 8 << 26 | ZERO,
+    /// Release 6 compact branch `bnezalc`.
     Bnezalc = 24 << 26 | ZERO,
+    /// Release 6 compact branch `beqc`.
     Beqc = 8 << 26 | DISTINCT,
+    /// Release 6 compact branch `bnec`.
     Bnec = 24 << 26 | DISTINCT,
+    /// Release 6 compact branch `bgeuc`.
     Bgeuc = 6 << 26 | DISTINCT,
+    /// Release 6 compact branch `bltuc`.
     Bltuc = 7 << 26 | DISTINCT,
+    /// Release 6 compact branch `bgec`.
     Bgec = 22 << 26 | DISTINCT,
+    /// Release 6 compact branch `bltc`.
     Bltc = 23 << 26 | DISTINCT,
+    /// Release 6 compact branch `bovc`.
     Bovc = 8 << 26 | OVERFLOW,
+    /// Release 6 compact branch `bnvc`.
     Bnvc = 24 << 26 | OVERFLOW,
 }
 
@@ -102,11 +124,16 @@ pub fn jump_indexed(
     )
 }
 
+/// Word or doubleword bitfield extract or insert operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BitField {
+    /// Bitfield operation `ext`.
     Ext,
+    /// Bitfield operation `ins`.
     Ins,
+    /// Bitfield operation `dext`.
     Dext,
+    /// Bitfield operation `dins`.
     Dins,
 }
 

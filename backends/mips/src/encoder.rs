@@ -161,6 +161,7 @@ pub(super) fn standard(i: &Instruction<'_>, ip: u64) -> Result<u32> {
     };
     Ok(i.code | bits)
 }
+/// Encode `i` at address `ip` into `out`, returning the byte count written.
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let p = i.profile;
     check(p, ip)?;
@@ -236,6 +237,7 @@ pub fn encode_pair(
     }
     varcha_core::emit(out, &bytes[..n + m])
 }
+/// Construct a `BEQ` or `BEQL` (or MIPS16e `B`/`BEQZ`) instruction.
 #[cfg(feature = "asm")]
 pub fn beq(
     p: Profile,
@@ -285,6 +287,7 @@ pub fn beq(
     encode(&i, ip, &mut [0; 4])?;
     Ok(i)
 }
+/// Construct an `ADDIU` (or MIPS16e/MIPS16e2 `ADDIU`) instruction.
 #[cfg(feature = "asm")]
 pub fn addiu(p: Profile, ip: u64, rt: u8, rs: u8, value: i16) -> Result<Instruction<'static>> {
     if p.options & MICROMIPS != 0 {

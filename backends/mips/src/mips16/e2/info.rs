@@ -2,55 +2,82 @@ use super::super::Access;
 use super::*;
 use crate::BIG_ENDIAN;
 
+/// Runtime condition gating a conditional move.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum Condition {
     #[default]
+    /// `Always` variant.
     Always,
+    /// `Zero` variant.
     Zero,
+    /// `Nonzero` variant.
     Nonzero,
 }
+/// Control register access kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum Control {
     #[default]
+    /// `None` variant.
     None,
+    /// `ReadCp0` variant.
     ReadCp0,
+    /// `WriteCp0` variant.
     WriteCp0,
+    /// `ReadWriteCp0` variant.
     ReadWriteCp0,
+    /// `ReadHardware` variant.
     ReadHardware,
 }
+/// Memory reservation behavior.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum Reservation {
     #[default]
+    /// `None` variant.
     None,
+    /// `LoadLinked` variant.
     LoadLinked,
+    /// `StoreConditional` variant.
     StoreConditional,
+    /// `WaitForClear` variant.
     WaitForClear,
 }
+/// Unaligned partial-word merge direction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum Merge {
     #[default]
+    /// `None` variant.
     None,
+    /// `Left` variant.
     Left,
+    /// `Right` variant.
     Right,
 }
+/// Hint address usage class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum AddressUse {
     #[default]
+    /// `None` variant.
     None,
+    /// `Cache` variant.
     Cache,
+    /// `Prefetch` variant.
     Prefetch,
 }
+/// Architectural barrier class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 #[repr(u8)]
 pub enum Barrier {
     #[default]
+    /// `None` variant.
     None,
+    /// `Execution` variant.
     Execution,
+    /// `Memory` variant.
     Memory,
 }
 
@@ -60,22 +87,36 @@ pub enum Barrier {
 /// particular implementation's cache policy or data movement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
 pub struct Detail {
+    /// Bitmask of conditionally written GPRs.
     pub conditional_gpr: u32,
+    /// Condition governing `conditional_gpr`.
     pub condition: Condition,
+    /// Register index tested by `condition`.
     pub condition_register: u8,
+    /// Control register operation performed.
     pub control: Control,
+    /// Target control or hardware register number.
     pub register: u8,
+    /// COP0 selector field.
     pub select: u8,
+    /// Linked/conditional reservation behavior.
     pub reservation: Reservation,
+    /// Partial-word merge side (`Left`, `Right`, or `None`).
     pub merge: Merge,
     /// Merge byte count for each possible low two effective address bits.
     /// All four entries are zero for instructions without a merge operation.
     pub merge_bytes: [u8; 4],
+    /// Non-data hint usage (`Cache`, `Prefetch`, or `None`).
     pub address_use: AddressUse,
+    /// Encoded cache or prefetch hint value.
     pub hint: u8,
+    /// Barrier kind (`Execution`, `Memory`, or `None`).
     pub barrier: Barrier,
+    /// Encoded `sync` stype value.
     pub sync_type: u8,
+    /// Guaranteed minimum data bytes read.
     pub minimum_read: u8,
+    /// Guaranteed minimum data bytes written.
     pub minimum_written: u8,
 }
 

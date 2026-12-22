@@ -6,14 +6,23 @@ use super::*;
 /// bounds and address-dependent counts. GPR 0 is the hardwired constant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Access {
+    /// Bitmask of GPRs read (excluding `$0`).
     pub gpr_read: u32,
+    /// Bitmask of GPRs written (excluding `$0`).
     pub gpr_written: u32,
+    /// Whether the HI register is read.
     pub hi_read: bool,
+    /// Whether the LO register is read.
     pub lo_read: bool,
+    /// Whether the HI register is written.
     pub hi_written: bool,
+    /// Whether the LO register is written.
     pub lo_written: bool,
+    /// Upper bound on data bytes read from memory.
     pub memory_read: u8,
+    /// Upper bound on data bytes written to memory.
     pub memory_written: u8,
+    /// Whether the instruction observes PC.
     pub reads_pc: bool,
     /// Value written to GPR 31 on a call, including the MIPS16e ISA bit.
     pub link: Option<u32>,
@@ -21,6 +30,7 @@ pub struct Access {
     pub stack_adjustment: Option<i16>,
     /// JALX toggles the current ISA mode. Register jumps select from bit 0.
     pub exchange: bool,
+    /// Whether bit 0 of the target register selects ISA mode.
     pub mode_from_register: bool,
 }
 
