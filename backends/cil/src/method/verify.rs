@@ -194,6 +194,219 @@ fn has_constrained(i: &Instruction<'_>) -> Result<bool> {
     Ok(false)
 }
 
+fn has_tail(i: &Instruction<'_>) -> Result<bool> {
+    let mut prefixes = metadata::prefixes(i)?;
+    while !prefixes.is_empty() {
+        let (op, n) = crate::header(i.profile, prefixes, true)?;
+        if op == 0xfe14 {
+            return Ok(true);
+        }
+        prefixes = &prefixes[n..];
+    }
+    Ok(false)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegionKind {
+    Try,
+    Filter,
+    Handler(Handler),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Region {
+    clause_idx: usize,
+    kind: RegionKind,
+    start: u32,
+    end: u32,
+}
+
+impl Region {
+    fn contains(self, offset: u32) -> bool {
+        self.start <= offset && offset < self.end
+    }
+
+    fn len(self) -> u32 {
+        self.end - self.start
+    }
+}
+
+fn try_for_each_region(
+    body: MethodBody<'_>,
+    mut f: impl FnMut(Region) -> Result<()>,
+) -> Result<()> {
+    for (idx, c) in body.clauses().enumerate() {
+        f(Region {
+            clause_idx: idx,
+            kind: RegionKind::Try,
+            start: c.protected.start,
+            end: c.protected.end,
+        })?;
+        if let Handler::Filter(fs) = c.kind {
+            f(Region {
+                clause_idx: idx,
+                kind: RegionKind::Filter,
+                start: fs,
+                end: c.handler.start,
+            })?;
+        }
+        f(Region {
+            clause_idx: idx,
+            kind: RegionKind::Handler(c.kind),
+            start: c.handler.start,
+            end: c.handler.end,
+        })?;
+    }
+    Ok(())
+}
+
+fn in_any_region(body: MethodBody<'_>, at: u32) -> bool {
+    let mut found = false;
+    let _ = try_for_each_region(body, |r| {
+        if r.contains(at) {
+            found = true;
+        }
+        Ok(())
+    });
+    found
+}
+
+fn innermost_region(body: MethodBody<'_>, at: u32, include_try: bool) -> Option<Region> {
+    let mut best: Option<Region> = None;
+    let _ = try_for_each_region(body, |r| {
+        if (!include_try && r.kind == RegionKind::Try) || !r.contains(at) {
+            return Ok(());
+        }
+        if best.is_none_or(|b| r.len() < b.len()) {
+            best = Some(r);
+        }
+        Ok(())
+    });
+    best
+}
+
+fn check_leave_edge(body: MethodBody<'_>, at: u32, dst: u32) -> Result<()> {
+    try_for_each_region(body, |r| {
+        let src_in = r.contains(at);
+        let dst_in = r.contains(dst);
+        if src_in && !dst_in {
+            if !matches!(
+                r.kind,
+                RegionKind::Try | RegionKind::Handler(Handler::Catch(_) | Handler::Filter(_))
+            ) {
+                return Err(Error::Invalid);
+            }
+        } else if !src_in && dst_in && (r.kind != RegionKind::Try || dst != r.start) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    })
+}
+
+fn check_normal_edge(body: MethodBody<'_>, at: u32, dst: u32) -> Result<()> {
+    try_for_each_region(body, |r| {
+        let src_in = r.contains(at);
+        let dst_in = r.contains(dst);
+        if src_in && !dst_in {
+            return Err(Error::Invalid);
+        }
+        if !src_in && dst_in && (r.kind != RegionKind::Try || dst != r.start) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    })
+}
+
+fn validate_exception_clauses(
+    p: Profile,
+    body: MethodBody<'_>,
+    code: &[u8],
+    mode: VerifyMode,
+    env: &impl VerifyEnv,
+) -> Result<()> {
+    for c in body.clauses() {
+        let (ts, te) = (c.protected.start, c.protected.end);
+        let (hs, he) = (c.handler.start, c.handler.end);
+        if !(te <= hs || he <= ts) {
+            return Err(Error::Invalid);
+        }
+        match c.kind {
+            Handler::Filter(fs) => {
+                if !(te <= fs || hs <= ts) {
+                    return Err(Error::Invalid);
+                }
+                let mut pos = fs as usize;
+                let end = hs as usize;
+                let mut last_endfilter = false;
+                while pos < end {
+                    let (inst, _) =
+                        crate::decode(p, &code[pos..], pos as u64, State::default(), true)?;
+                    let next = pos.checked_add(inst.bytes.len()).ok_or(Error::Overflow)?;
+                    if next > end {
+                        return Err(Error::Invalid);
+                    }
+                    if inst.code == 0xfe11 {
+                        if next != end {
+                            return Err(Error::Invalid);
+                        }
+                        last_endfilter = true;
+                    } else {
+                        last_endfilter = false;
+                    }
+                    pos = next;
+                }
+                if !last_endfilter {
+                    return Err(Error::Invalid);
+                }
+            }
+            Handler::Catch(type_tok) => {
+                let catch_ty = env.resolve_type_token(type_tok)?;
+                if matches!(catch_ty.tag(), TAG_BY_REF | TAG_TYPED_BY_REF | TAG_PTR) {
+                    return Err(Error::Invalid);
+                }
+                if mode == VerifyMode::Verifiable
+                    && matches!(
+                        catch_ty.tag(),
+                        TAG_INT32
+                            | TAG_INT64
+                            | TAG_NATIVE_INT
+                            | TAG_FLOAT
+                            | TAG_VALUE_TYPE_DEF
+                            | TAG_EXTERNAL_VALUE
+                    )
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            Handler::Finally | Handler::Fault => {}
+        }
+    }
+
+    try_for_each_region(body, |a| {
+        try_for_each_region(body, |b| {
+            if b.clause_idx < a.clause_idx || (b.clause_idx == a.clause_idx && b.kind == a.kind) {
+                return Ok(());
+            }
+            if a.end <= b.start || b.end <= a.start {
+                return Ok(());
+            }
+            if a.start == b.start && a.end == b.end {
+                if a.clause_idx != b.clause_idx
+                    && a.kind == RegionKind::Try
+                    && b.kind == RegionKind::Try
+                {
+                    return Ok(());
+                }
+                return Err(Error::Invalid);
+            }
+            if (a.start <= b.start && b.end <= a.end) || (b.start <= a.start && a.end <= b.end) {
+                return Ok(());
+            }
+            Err(Error::Invalid)
+        })
+    })
+}
+
 fn is_ref_like(t: StackType) -> bool {
     matches!(
         t.tag(),
@@ -855,6 +1068,8 @@ pub(crate) fn verify_body<'s>(
         code_len: n,
     };
 
+    validate_exception_clauses(p, body, code, mode, env)?;
+
     w.seed(0, 0, &[], mode)?;
     for clause in body.clauses() {
         match clause.kind {
@@ -862,8 +1077,17 @@ pub(crate) fn verify_body<'s>(
                 w.seed(at, 1, &[StackType::OBJ_REF], mode)?;
                 w.seed(clause.handler.start, 1, &[StackType::OBJ_REF], mode)?;
             }
-            Handler::Catch(_) => {
-                w.seed(clause.handler.start, 1, &[StackType::OBJ_REF], mode)?;
+            Handler::Catch(type_tok) => {
+                let catch_ty = env.resolve_type_token(type_tok)?;
+                let seed_ty = if matches!(
+                    catch_ty.tag(),
+                    TAG_TYPE_VAR | TAG_METHOD_VAR | TAG_CONSTRUCTED_REF
+                ) {
+                    catch_ty
+                } else {
+                    StackType::OBJ_REF
+                };
+                w.seed(clause.handler.start, 1, &[seed_ty], mode)?;
             }
             Handler::Finally | Handler::Fault => {
                 w.seed(clause.handler.start, 0, &[], mode)?;
@@ -883,6 +1107,9 @@ pub(crate) fn verify_body<'s>(
         let (i, _) = crate::decode(p, &code[at as usize..], at.into(), State::default(), true)?;
         let next = at + i.bytes.len() as u32;
         check_unverifiable_opcode(i.code, mode)?;
+        if has_tail(&i)? && in_any_region(body, at) {
+            return Err(Error::Invalid);
+        }
 
         let mut sp = height;
         let mut clears_stack = false;
@@ -965,6 +1192,9 @@ pub(crate) fn verify_body<'s>(
                 let _ = pop_work(w.work, &mut sp)?;
             }
             0x27 => {
+                if in_any_region(body, at) {
+                    return Err(Error::Invalid);
+                }
                 ends_path = true;
             }
             0x28 | 0x29 | 0x6f | 0x73 => {
@@ -1016,6 +1246,9 @@ pub(crate) fn verify_body<'s>(
                 }
             }
             0x2a => {
+                if in_any_region(body, at) {
+                    return Err(Error::Invalid);
+                }
                 if let Some(expected) = owner_ret {
                     let actual = pop_work(w.work, &mut sp)?;
                     if !is_assignable(actual, expected, mode) {
@@ -1382,7 +1615,24 @@ pub(crate) fn verify_body<'s>(
                 let tok = metadata::tokens(&i)?.last().ok_or(Error::Operand)?;
                 push_work(w.work, &mut sp, env.runtime_handle(tok)?)?;
             }
-            0xdc | 0xfe1a => {
+            0xdc => {
+                if sp != 0
+                    || !matches!(
+                        innermost_region(body, at, true).map(|r| r.kind),
+                        Some(RegionKind::Handler(Handler::Finally | Handler::Fault))
+                    )
+                {
+                    return Err(Error::Invalid);
+                }
+                ends_path = true;
+            }
+            0xfe1a => {
+                if !matches!(
+                    innermost_region(body, at, false).map(|r| r.kind),
+                    Some(RegionKind::Handler(Handler::Catch(_) | Handler::Filter(_)))
+                ) {
+                    return Err(Error::Invalid);
+                }
                 ends_path = true;
             }
             0xdd | 0xde => {
@@ -1416,6 +1666,12 @@ pub(crate) fn verify_body<'s>(
             0xfe11 => {
                 let v = pop_work(w.work, &mut sp)?;
                 if !is_int_or_ext(v, mode) {
+                    return Err(Error::Invalid);
+                }
+                let Some(r) = innermost_region(body, at, true) else {
+                    return Err(Error::Invalid);
+                };
+                if r.kind != RegionKind::Filter || next != r.end {
                     return Err(Error::Invalid);
                 }
                 ends_path = true;
@@ -1482,16 +1738,37 @@ pub(crate) fn verify_body<'s>(
         if clears_stack {
             sp = 0;
         }
+        let is_leave = matches!(i.code, 0xdd | 0xde);
         if !ends_path {
             if let Operand::Target(t) = i.operands[0] {
-                w.seed_from_work(t as u32, sp, mode)?;
+                let dst = u32::try_from(t).map_err(|_| Error::Invalid)?;
+                if dst as usize >= code.len() {
+                    return Err(Error::Invalid);
+                }
+                if is_leave {
+                    check_leave_edge(body, at, dst)?;
+                } else {
+                    check_normal_edge(body, at, dst)?;
+                }
+                w.seed_from_work(dst, sp, mode)?;
+            } else if is_leave {
+                return Err(Error::Operand);
             }
             if i.code == 0x45 {
                 for t in crate::switch_targets(&i)? {
-                    w.seed_from_work(t as u32, sp, mode)?;
+                    let dst = u32::try_from(t).map_err(|_| Error::Invalid)?;
+                    if dst as usize >= code.len() {
+                        return Err(Error::Invalid);
+                    }
+                    check_normal_edge(body, at, dst)?;
+                    w.seed_from_work(dst, sp, mode)?;
                 }
             }
-            if matches!(i.flow, Flow::Next | Flow::Call | Flow::Conditional) {
+            if !is_leave && matches!(i.flow, Flow::Next | Flow::Call | Flow::Conditional) {
+                if next as usize >= code.len() {
+                    return Err(Error::Invalid);
+                }
+                check_normal_edge(body, at, next)?;
                 w.seed_from_work(next, sp, mode)?;
             }
         }

@@ -200,6 +200,9 @@ struct TestMeta {
     // TypeSpec RIDs:
     // 1: List<int32> (0x15 0x12 TypeRef(7) 0x01 0x08)
     // 2: VALUETYPE Ext.SomeValue (0x11 TypeRef(6))
+    // 3: int32& (0x10 0x08)
+    // 4: int32* (0x0f 0x08)
+    // 5: typedbyref (0x16)
     // MemberRef RIDs:
     // 1: List<int32>::.ctor() (parent TypeSpec(1))
     // 2: List<int32>::Add(!0) (parent TypeSpec(1))
@@ -299,6 +302,9 @@ fn build_test_meta() -> TestMeta {
 
     let b_ts_list_i32 = b.add_blob(&[0x15, 0x12, tr_coded(7), 0x01, 0x08]);
     let b_ts_ext = b.add_blob(&[0x11, tr_coded(6)]);
+    let b_ts_byref = b.add_blob(&[0x10, 0x08]);
+    let b_ts_ptr = b.add_blob(&[0x0f, 0x08]);
+    let b_ts_typedbyref = b.add_blob(&[0x16]);
     let b_ms_i32 = b.add_blob(&[0x0a, 0x01, 0x08]);
     let b_ms_f64 = b.add_blob(&[0x0a, 0x01, 0x0d]);
 
@@ -327,7 +333,7 @@ fn build_test_meta() -> TestMeta {
     push_u32(&mut ts, 7); // MethodDef
     push_u32(&mut ts, 2); // MemberRef
     push_u32(&mut ts, 9); // StandAloneSig
-    push_u32(&mut ts, 2); // TypeSpec
+    push_u32(&mut ts, 5); // TypeSpec
     push_u32(&mut ts, 2); // MethodSpec
 
     // TypeRef (6 bytes each: scope(2), name(2), ns(2))
@@ -429,6 +435,9 @@ fn build_test_meta() -> TestMeta {
     // TypeSpec (2 bytes each)
     push_u16(&mut ts, b_ts_list_i32);
     push_u16(&mut ts, b_ts_ext);
+    push_u16(&mut ts, b_ts_byref);
+    push_u16(&mut ts, b_ts_ptr);
+    push_u16(&mut ts, b_ts_typedbyref);
 
     // MethodSpec (4 bytes each: method(2), inst(2))
     // MethodDefOrRef tag: MethodDef = 0 -> (rid << 1)
@@ -1270,6 +1279,956 @@ public class Program
         assert!(
             out.status.success(),
             "CoreCLR differential failed for case {case_id}: status={:?} stdout={} stderr={}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn eh_positive_and_valid_only_cases() {
+    let tm = build_test_meta();
+    let both_ok = |sig: &[u8], body: &[u8], label: &str| {
+        assert!(
+            verify(&tm, Some(3), sig, body, VerifyMode::Valid).is_ok(),
+            "{label} should pass Valid"
+        );
+        assert!(
+            verify(&tm, Some(3), sig, body, VerifyMode::Verifiable).is_ok(),
+            "{label} should pass Verifiable"
+        );
+    };
+
+    // rethrow inside a filter handler block
+    let filter_rethrow = [
+        0xde, 0x06, // 00: leave.s 08 (try 0..2)
+        0x26, 0x17, 0xfe, 0x11, // 02: pop; ldc.i4.1; endfilter (filter 2..6)
+        0xfe, 0x1a, // 06: rethrow (handler 6..8)
+        0x2a, // 08: ret
+    ];
+    both_ok(
+        &tm.sig_void,
+        &fat_body_with_eh(&filter_rethrow, 2, true, 0, &[(1, 0, 2, 6, 2, 2)]),
+        "rethrow in filter handler",
+    );
+
+    // rethrow inside a try nested inside a catch handler (ignoring inner try)
+    let nested_try_rethrow = [
+        0xde, 0x03, // 00: leave.s 05 (outer try 0..2)
+        0xfe, 0x1a, // 02: rethrow (inner try 2..4, outer catch 2..5)
+        0xdc, // 04: endfinally (inner finally 4..5)
+        0x2a, // 05: ret
+    ];
+    both_ok(
+        &tm.sig_void,
+        &fat_body_with_eh(
+            &nested_try_rethrow,
+            2,
+            true,
+            0,
+            &[
+                (0, 0, 2, 2, 3, 0x0100_0005), // outer catch System.Exception
+                (2, 2, 2, 4, 1, 0),           // inner finally
+            ],
+        ),
+        "rethrow in try nested in catch",
+    );
+
+    // Multiple catch clauses sharing the exact same try span + entering try at its start
+    let shared_try = [
+        0x2b, 0x00, // 00: br.s 02 (enters try at start 02)
+        0xde, 0x06, // 02: leave.s 0a (try 02..04)
+        0x26, 0xde, 0x03, // 04: pop; leave.s 0a (catch 1: 04..07)
+        0x26, 0xde, 0x00, // 07: pop; leave.s 0a (catch 2: 07..0a)
+        0x2a, // 0a: ret
+    ];
+    both_ok(
+        &tm.sig_void,
+        &fat_body_with_eh(
+            &shared_try,
+            2,
+            true,
+            0,
+            &[
+                (0, 2, 2, 4, 3, 0x0100_0005), // System.Exception
+                (0, 2, 2, 7, 3, 0x0100_0007), // Ext.List`1 (constructed ref seed)
+            ],
+        ),
+        "shared try span with branch to try.start and constructed ref catch",
+    );
+
+    // Fault handler ending with endfinally
+    let fault_ok = [
+        0xde, 0x01, // 00: leave.s 03 (try 0..2)
+        0xdc, // 02: endfinally (fault 2..3)
+        0x2a, // 03: ret
+    ];
+    both_ok(
+        &tm.sig_void,
+        &fat_body_with_eh(&fault_ok, 1, true, 0, &[(4, 0, 2, 2, 1, 0)]),
+        "fault handler with endfinally",
+    );
+
+    // Catch of a value type (StructA / Ext.SomeValue): allowed in Valid, rejected in Verifiable
+    let catch_vt = [
+        0xde, 0x03, // 00: leave.s 05
+        0x26, 0xde, 0x00, // 02: pop; leave.s 05
+        0x2a, // 05: ret
+    ];
+    for (tok, label) in [
+        (0x0200_0004, "catch StructA"),
+        (0x1b00_0002, "catch VALUETYPE Ext.SomeValue"),
+    ] {
+        let body = fat_body_with_eh(&catch_vt, 2, true, 0, &[(0, 0, 2, 2, 3, tok)]);
+        assert!(
+            verify(&tm, Some(3), &tm.sig_void, &body, VerifyMode::Valid).is_ok(),
+            "{label} should pass Valid"
+        );
+        assert_eq!(
+            verify(&tm, Some(3), &tm.sig_void, &body, VerifyMode::Verifiable),
+            Err(Error::Invalid),
+            "{label} should fail Verifiable"
+        );
+    }
+
+    // tail. call followed by ret outside all EH regions succeeds
+    let tail_ok = [0xfe, 0x14, 0x28, 1, 0, 0, 0x06, 0x2a];
+    both_ok(
+        &tm.sig_void,
+        &fat_body(&tail_ok, 0, true, 0),
+        "tail outside EH",
+    );
+}
+
+#[test]
+fn eh_negative_cases_rejected() {
+    let tm = build_test_meta();
+    let both_reject = |body: &[u8], expected: Error, label: &str| {
+        assert_eq!(
+            verify(&tm, Some(3), &tm.sig_void, body, VerifyMode::Valid),
+            Err(expected),
+            "{label} should fail Valid"
+        );
+        assert_eq!(
+            verify(&tm, Some(3), &tm.sig_void, body, VerifyMode::Verifiable),
+            Err(expected),
+            "{label} should fail Verifiable"
+        );
+    };
+
+    // 1a. br.s jumping out of try without leave
+    let br_out_try = [
+        0x2b, 0x03, // 00: br.s 05 (try 0..2)
+        0x26, 0xde, 0x00, // 02: pop; leave.s 05 (catch 2..5)
+        0x2a, // 05: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&br_out_try, 2, true, 0, &[(0, 0, 2, 2, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "br.s out of try",
+    );
+
+    // 1b. switch jumping out of try without leave
+    let sw_out_try = [
+        0x16, // 00: ldc.i4.0 (try 0..10)
+        0x45, 1, 0, 0, 0, 3, 0, 0, 0, // 01: switch -> 13 (0x0d)
+        0x26, 0xde, 0x00, // 10: pop; leave.s 13 (catch 10..13)
+        0x2a, // 13: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&sw_out_try, 2, true, 0, &[(0, 0, 10, 10, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "switch out of try",
+    );
+
+    // 2a. br.s jumping from outside into catch handler
+    let br_into_catch = [
+        0x14, // 00: ldnull
+        0x2b, 0x02, // 01: br.s 05 (into catch)
+        0xde, 0x03, // 03: leave.s 08 (try 3..5)
+        0x26, 0xde, 0x00, // 05: pop; leave.s 08 (catch 5..8)
+        0x2a, // 08: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&br_into_catch, 2, true, 0, &[(0, 3, 2, 5, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "br.s into catch",
+    );
+
+    // 2b. br.s jumping from outside into finally handler
+    let br_into_finally = [
+        0x2b, 0x02, // 00: br.s 04 (into finally)
+        0xde, 0x01, // 02: leave.s 05 (try 2..4)
+        0xdc, // 04: endfinally (finally 4..5)
+        0x2a, // 05: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&br_into_finally, 1, true, 0, &[(2, 2, 2, 4, 1, 0)]),
+        Error::Invalid,
+        "br.s into finally",
+    );
+
+    // 2c. br.s jumping from outside into the middle of try
+    let br_mid_try = [
+        0x2b, 0x01, // 00: br.s 03 (middle of try 2..5)
+        0x00, // 02: nop (try.start)
+        0xde, 0x03, // 03: leave.s 08
+        0x26, 0xde, 0x00, // 05: pop; leave.s 08 (catch 5..8)
+        0x2a, // 08: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&br_mid_try, 2, true, 0, &[(0, 2, 3, 5, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "br.s into middle of try",
+    );
+
+    // 3. Fallthrough off the end of try into catch handler
+    let fallthrough_try = [
+        0x14, // 00: ldnull (try 0..1)
+        0x26, 0xde, 0x00, // 01: pop; leave.s 04 (catch 1..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &fallthrough_try,
+            2,
+            true,
+            0,
+            &[(0, 0, 1, 1, 3, 0x0100_0005)],
+        ),
+        Error::Invalid,
+        "fallthrough from try into catch",
+    );
+
+    // 4a. ret directly inside try
+    let ret_in_try = [
+        0x2a, // 00: ret (try 0..1)
+        0x26, 0xde, 0x00, // 01: pop; leave.s 04 (catch 1..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&ret_in_try, 2, true, 0, &[(0, 0, 1, 1, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "ret in try",
+    );
+
+    // 4b. ret directly inside finally
+    let ret_in_finally = [
+        0xde, 0x01, // 00: leave.s 03 (try 0..2)
+        0x2a, // 02: ret (finally 2..3)
+        0x2a, // 03: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&ret_in_finally, 1, true, 0, &[(2, 0, 2, 2, 1, 0)]),
+        Error::Invalid,
+        "ret in finally",
+    );
+
+    // 4c. jmp directly inside try (rejected in both modes)
+    let jmp_in_try = [
+        0x27, 1, 0, 0, 0x06, // 00: jmp Target (try 0..5)
+        0x26, 0xde, 0x00, // 05: pop; leave.s 08 (catch 5..8)
+        0x2a, // 08: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&jmp_in_try, 2, true, 0, &[(0, 0, 5, 5, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "jmp in try",
+    );
+
+    // 4d. tail. call directly inside try
+    let tail_in_try = [
+        0xfe, 0x14, 0x28, 1, 0, 0, 0x06, 0x2a, // 00..08: tail. call Target; ret (try 0..8)
+        0x26, 0xde, 0x00, // 08: pop; leave.s 11 (catch 8..11)
+        0x2a, // 11: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&tail_in_try, 2, true, 0, &[(0, 0, 8, 8, 3, 0x0100_0005)]),
+        Error::Invalid,
+        "tail. call in try",
+    );
+
+    // 5a. leave.s exiting finally handler
+    let leave_finally = [
+        0xde, 0x02, // 00: leave.s 04 (try 0..2)
+        0xde, 0x00, // 02: leave.s 04 (finally 2..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&leave_finally, 1, true, 0, &[(2, 0, 2, 2, 2, 0)]),
+        Error::Invalid,
+        "leave.s out of finally",
+    );
+
+    // 5b. leave.s exiting fault handler
+    both_reject(
+        &fat_body_with_eh(&leave_finally, 1, true, 0, &[(4, 0, 2, 2, 2, 0)]),
+        Error::Invalid,
+        "leave.s out of fault",
+    );
+
+    // 5c. leave.s exiting filter block
+    let leave_filter = [
+        0xde, 0x09, // 00: leave.s 0b (try 0..2)
+        0xde, 0x07, // 02: leave.s 0b (filter 2..8)
+        0x26, 0x17, 0xfe, 0x11, // 04: pop; ldc.i4.1; endfilter
+        0x26, 0xde, 0x00, // 08: pop; leave.s 0b (handler 8..11)
+        0x2a, // 0b: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&leave_filter, 2, true, 0, &[(1, 0, 2, 8, 3, 2)]),
+        Error::Invalid,
+        "leave.s out of filter",
+    );
+
+    // 6a. endfinally outside finally/fault
+    both_reject(
+        &fat_body(&[0xdc, 0x2a], 1, true, 0),
+        Error::Invalid,
+        "endfinally outside handler",
+    );
+
+    // 6b. endfinally inside catch
+    let endfinally_in_catch = [
+        0xde, 0x02, // 00: leave.s 04 (try 0..2)
+        0x26, 0xdc, // 02: pop; endfinally (catch 2..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &endfinally_in_catch,
+            2,
+            true,
+            0,
+            &[(0, 0, 2, 2, 2, 0x0100_0005)],
+        ),
+        Error::Invalid,
+        "endfinally in catch",
+    );
+
+    // 6c. endfinally inside try nested in finally
+    let endfinally_in_nested_try = [
+        0xde, 0x06, // 00: leave.s 08 (outer try 0..2)
+        0xdc, // 02: endfinally (inner try 2..3, outer finally 2..8)
+        0x26, 0xde, 0x00, // 03: pop; leave.s 06 (inner catch 3..6)
+        0x00, 0xdc, // 06: nop; endfinally
+        0x2a, // 08: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &endfinally_in_nested_try,
+            2,
+            true,
+            0,
+            &[
+                (2, 0, 2, 2, 6, 0),           // outer finally
+                (0, 2, 1, 3, 3, 0x0100_0005), // inner catch
+            ],
+        ),
+        Error::Invalid,
+        "endfinally in try nested in finally",
+    );
+
+    // 6d. endfinally with non-empty stack
+    let endfinally_nonempty = [
+        0xde, 0x02, // 00: leave.s 04 (try 0..2)
+        0x17, 0xdc, // 02: ldc.i4.1; endfinally (finally 2..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&endfinally_nonempty, 2, true, 0, &[(2, 0, 2, 2, 2, 0)]),
+        Error::Invalid,
+        "endfinally with non-empty stack",
+    );
+
+    // 7a. rethrow outside any handler
+    both_reject(
+        &fat_body(&[0xfe, 0x1a, 0x2a], 1, true, 0),
+        Error::Invalid,
+        "rethrow outside handler",
+    );
+
+    // 7b. rethrow inside finally
+    let rethrow_finally = [
+        0xde, 0x02, // 00: leave.s 04 (try 0..2)
+        0xfe, 0x1a, // 02: rethrow (finally 2..4)
+        0x2a, // 04: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&rethrow_finally, 1, true, 0, &[(2, 0, 2, 2, 2, 0)]),
+        Error::Invalid,
+        "rethrow in finally",
+    );
+
+    // 7c. rethrow inside finally nested inside catch
+    let rethrow_inner_finally = [
+        0xde, 0x05, // 00: leave.s 07 (outer try 0..2)
+        0xde, 0x02, // 02: leave.s 06 (inner try 2..4, outer catch 2..7)
+        0xfe, 0x1a, // 04: rethrow (inner finally 4..6)
+        0x00, // 06: nop
+        0x2a, // 07: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &rethrow_inner_finally,
+            2,
+            true,
+            0,
+            &[
+                (0, 0, 2, 2, 5, 0x0100_0005), // outer catch
+                (2, 2, 2, 4, 2, 0),           // inner finally
+            ],
+        ),
+        Error::Invalid,
+        "rethrow in finally nested in catch",
+    );
+
+    // 7d. rethrow inside filter block
+    let rethrow_filter = [
+        0xde, 0x08, // 00: leave.s 0a (try 0..2)
+        0xfe, 0x1a, 0x17, 0xfe, 0x11, // 02: rethrow; ldc.i4.1; endfilter (filter 2..7)
+        0x26, 0xde, 0x00, // 07: pop; leave.s 0a (handler 7..10)
+        0x2a, // 0a: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&rethrow_filter, 2, true, 0, &[(1, 0, 2, 7, 3, 2)]),
+        Error::Invalid,
+        "rethrow in filter block",
+    );
+
+    // 8a. endfilter outside filter block
+    both_reject(
+        &fat_body(&[0x17, 0xfe, 0x11, 0x2a], 1, true, 0),
+        Error::Invalid,
+        "endfilter outside filter",
+    );
+
+    // 8b. filter block not ending with endfilter
+    let filter_no_end = [
+        0xde, 0x05, // 00: leave.s 07 (try 0..2)
+        0x26, 0x00, // 02: pop; nop (filter 2..4)
+        0x26, 0xde, 0x00, // 04: pop; leave.s 07 (handler 4..7)
+        0x2a, // 07: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&filter_no_end, 2, true, 0, &[(1, 0, 2, 4, 3, 2)]),
+        Error::Invalid,
+        "filter not ending with endfilter",
+    );
+
+    // 8c. filter block with interior endfilter before handler start
+    let filter_interior_end = [
+        0xde, 0x08, // 00: leave.s 0a (try 0..2)
+        0x26, 0x17, 0xfe, 0x11, 0x00, // 02: pop; ldc.i4.1; endfilter; nop (filter 2..7)
+        0x26, 0xde, 0x00, // 07: pop; leave.s 0a (handler 7..10)
+        0x2a, // 0a: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&filter_interior_end, 2, true, 0, &[(1, 0, 2, 7, 3, 2)]),
+        Error::Invalid,
+        "filter with interior endfilter",
+    );
+
+    // 9a. Overlapping try and handler ranges
+    let overlap_try_handler = [
+        0xde, 0x04, // 00: leave.s 06 (try 0..3)
+        0x00, // 02: nop
+        0x26, 0xde, 0x00, // 03: pop; leave.s 06 (handler 2..6 overlaps 0..3)
+        0x2a, // 06: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &overlap_try_handler,
+            2,
+            true,
+            0,
+            &[(0, 0, 3, 2, 4, 0x0100_0005)],
+        ),
+        Error::Invalid,
+        "overlapping try and handler",
+    );
+
+    // 9b. Filter range overlapping protected try
+    let filter_overlap_try = [
+        0xde, 0x08, // 00: leave.s 0a (try 0..3)
+        0x00, // 02: nop
+        0x26, 0x17, 0xfe, 0x11, // 03: pop; ldc.i4.1; endfilter (filter 2..7 overlaps 0..3)
+        0x26, 0xde, 0x00, // 07: pop; leave.s 0a
+        0x2a, // 0a: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(&filter_overlap_try, 2, true, 0, &[(1, 0, 3, 7, 3, 2)]),
+        Error::Invalid,
+        "filter overlapping try",
+    );
+
+    // 9c. Partially overlapping try blocks (improper nesting)
+    let partial_tries = [
+        0x00, 0x00, // 00..02
+        0xde, 0x07, // 02: leave.s 0b
+        0x00, // 04: nop
+        0x26, 0xde, 0x03, // 05: pop; leave.s 0b (catch 1: 5..8)
+        0x26, 0xde, 0x00, // 08: pop; leave.s 0b (catch 2: 8..11)
+        0x2a, // 0b: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &partial_tries,
+            2,
+            true,
+            0,
+            &[
+                (0, 0, 4, 5, 3, 0x0100_0005), // try 0..4
+                (0, 2, 3, 8, 3, 0x0100_0005), // try 2..5 (partially overlaps 0..4)
+            ],
+        ),
+        Error::Invalid,
+        "partially overlapping tries",
+    );
+
+    // 9d. Identical handler spans and Try == Handler
+    let same_handler = [
+        0xde, 0x03, // 00: leave.s 05
+        0x26, 0xde, 0x00, // 02: pop; leave.s 05
+        0x2a, // 05: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &same_handler,
+            2,
+            true,
+            0,
+            &[(0, 0, 2, 2, 3, 0x0100_0005), (0, 0, 2, 2, 3, 0x0100_0007)],
+        ),
+        Error::Invalid,
+        "identical handler spans",
+    );
+    let try_eq_handler = [
+        0xde, 0x05, // 00: leave.s 07
+        0x26, 0xde, 0x02, // 02: pop; leave.s 07 (clause 0 handler 2..5 == clause 1 try 2..5)
+        0xdc, 0x00, // 05: endfinally; nop (clause 1 handler 5..7)
+        0x2a, // 07: ret
+    ];
+    both_reject(
+        &fat_body_with_eh(
+            &try_eq_handler,
+            2,
+            true,
+            0,
+            &[(0, 0, 2, 2, 3, 0x0100_0005), (2, 2, 3, 5, 2, 0)],
+        ),
+        Error::Invalid,
+        "try equals handler",
+    );
+
+    // 9e. Catch with invalid non-type token, out-of-range RID, ByRef, Ptr, TypedByRef
+    let simple_catch = [0xde, 0x03, 0x26, 0xde, 0x00, 0x2a];
+    both_reject(
+        &fat_body_with_eh(&simple_catch, 2, true, 0, &[(0, 0, 2, 2, 3, 0x0600_0001)]),
+        Error::Invalid,
+        "catch non-type MethodDef token",
+    );
+    both_reject(
+        &fat_body_with_eh(&simple_catch, 2, true, 0, &[(0, 0, 2, 2, 3, 0x0100_0099)]),
+        Error::Range,
+        "catch out-of-range TypeRef token",
+    );
+    for (tok, label) in [
+        (0x1b00_0003, "catch ByRef"),
+        (0x1b00_0004, "catch Ptr"),
+        (0x1b00_0005, "catch TypedByRef"),
+    ] {
+        both_reject(
+            &fat_body_with_eh(&simple_catch, 2, true, 0, &[(0, 0, 2, 2, 3, tok)]),
+            Error::Invalid,
+            label,
+        );
+    }
+}
+
+#[test]
+fn coreclr_eh_differential_invalid_program_exception() {
+    if !Path::new(DOTNET_BIN).is_file() {
+        panic!("missing dotnet binary: {DOTNET_BIN}");
+    }
+    let tmp =
+        std::env::temp_dir().join(format!("varcha_cil_eh_verify_diff_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    std::fs::write(
+        tmp.join("DiffEh.csproj"),
+        r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>
+"#,
+    )
+    .unwrap();
+
+    std::fs::write(
+        tmp.join("Program.cs"),
+        r#"using System;
+using System.Runtime.CompilerServices;
+
+public class Program
+{
+    public static volatile int Sink;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case1_BrOutOfTry()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case2_BrIntoCatch()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case3_BrIntoFinally()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        finally { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case4_FallthroughTryToCatch()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case5_RetInTry()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case6_RetInFinally()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        finally { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case7_LeaveOutOfFinally()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        finally { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case8_EndfinallyOutside()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case9_EndfinallyNonEmptyStack()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        finally { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case10_RethrowOutside()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case11_EndfilterOutside()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case12_FilterNoEndfilter()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception e) when (e.Message.Length > 0) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case13_OverlappingTryHandler()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case14_PartialOverlapTries()
+    {
+        try { try { Sink = 1; Sink = 2; } catch (Exception) { Sink = 3; } }
+        catch (Exception) { Sink = 4; Sink = 5; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Case15_InvalidCatchToken()
+    {
+        try { Sink = 1; Sink = 2; Sink = 3; Sink = 4; }
+        catch (Exception) { Sink = 5; Sink = 6; }
+    }
+
+    public static int Main(string[] args)
+    {
+        int which = int.Parse(args[0]);
+        if (which == 0) return 0;
+        try
+        {
+            switch (which)
+            {
+                case 1: Case1_BrOutOfTry(); break;
+                case 2: Case2_BrIntoCatch(); break;
+                case 3: Case3_BrIntoFinally(); break;
+                case 4: Case4_FallthroughTryToCatch(); break;
+                case 5: Case5_RetInTry(); break;
+                case 6: Case6_RetInFinally(); break;
+                case 7: Case7_LeaveOutOfFinally(); break;
+                case 8: Case8_EndfinallyOutside(); break;
+                case 9: Case9_EndfinallyNonEmptyStack(); break;
+                case 10: Case10_RethrowOutside(); break;
+                case 11: Case11_EndfilterOutside(); break;
+                case 12: Case12_FilterNoEndfilter(); break;
+                case 13: Case13_OverlappingTryHandler(); break;
+                case 14: Case14_PartialOverlapTries(); break;
+                case 15: Case15_InvalidCatchToken(); break;
+            }
+            return 2;
+        }
+        catch (InvalidProgramException)
+        {
+            return 0;
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let status = Command::new(DOTNET_BIN)
+        .args(["build", "-c", "Release", "--nologo", "-v", "q"])
+        .current_dir(&tmp)
+        .status()
+        .unwrap();
+    assert!(status.success(), "dotnet build failed");
+
+    let dll_path = tmp.join("bin/Release/net10.0/DiffEh.dll");
+    let mut dll = std::fs::read(&dll_path).unwrap();
+
+    let specs = {
+        let pe = PeImage::parse(&dll).unwrap();
+        let meta = pe.metadata();
+        let find_method = |name: &str| -> (u32, u32) {
+            for rid in 1..=meta.table_rows(0x06) {
+                let md = meta.method_def(rid).unwrap();
+                if md.name == name {
+                    return (rid, md.rva);
+                }
+            }
+            panic!("method not found: {name}");
+        };
+        let (c1_rid, _) = find_method("Case1_BrOutOfTry");
+        let c1_body = pe.method_def_body(c1_rid).unwrap().unwrap();
+        let exc_tok = match c1_body.clauses().next().unwrap().kind {
+            varcha_cil::method::Handler::Catch(t) => t,
+            other => panic!("expected Catch clause, got {other:?}"),
+        };
+        let bad_method_tok = 0x0600_0000 | c1_rid;
+
+        type EhClauseSpec = (u16, u16, u8, u16, u8, u32);
+        let cases: Vec<(&str, Vec<u8>, Vec<EhClauseSpec>)> = vec![
+            (
+                "Case1_BrOutOfTry",
+                vec![0x2b, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 0, 2, 2, 3, exc_tok)],
+            ),
+            (
+                "Case2_BrIntoCatch",
+                vec![0x14, 0x2b, 0x02, 0xde, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 3, 2, 5, 3, exc_tok)],
+            ),
+            (
+                "Case3_BrIntoFinally",
+                vec![0x2b, 0x02, 0xde, 0x01, 0xdc, 0x2a],
+                vec![(2, 2, 2, 4, 1, 0)],
+            ),
+            (
+                "Case4_FallthroughTryToCatch",
+                vec![0x14, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 0, 1, 1, 3, exc_tok)],
+            ),
+            (
+                "Case5_RetInTry",
+                vec![0x2a, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 0, 1, 1, 3, exc_tok)],
+            ),
+            (
+                "Case6_RetInFinally",
+                vec![0xde, 0x01, 0x2a, 0x2a],
+                vec![(2, 0, 2, 2, 1, 0)],
+            ),
+            (
+                "Case7_LeaveOutOfFinally",
+                vec![0xde, 0x02, 0xde, 0x00, 0x2a],
+                vec![(2, 0, 2, 2, 2, 0)],
+            ),
+            (
+                "Case8_EndfinallyOutside",
+                vec![0xdc, 0x2a, 0xde, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 2, 2, 4, 3, exc_tok)],
+            ),
+            (
+                "Case9_EndfinallyNonEmptyStack",
+                vec![0xde, 0x02, 0x17, 0xdc, 0x2a],
+                vec![(2, 0, 2, 2, 2, 0)],
+            ),
+            (
+                "Case10_RethrowOutside",
+                vec![0xfe, 0x1a, 0x2a, 0xde, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 3, 2, 5, 3, exc_tok)],
+            ),
+            (
+                "Case11_EndfilterOutside",
+                vec![0x17, 0xfe, 0x11, 0x2a, 0xde, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 4, 2, 6, 3, exc_tok)],
+            ),
+            (
+                "Case12_FilterNoEndfilter",
+                vec![0xde, 0x05, 0x26, 0x00, 0x26, 0xde, 0x00, 0x2a],
+                vec![(1, 0, 2, 4, 3, 2)],
+            ),
+            (
+                "Case13_OverlappingTryHandler",
+                vec![0xde, 0x04, 0x00, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 0, 3, 2, 4, exc_tok)],
+            ),
+            (
+                "Case14_PartialOverlapTries",
+                vec![
+                    0x00, 0x00, 0xde, 0x07, 0x00, 0x26, 0xde, 0x03, 0x26, 0xde, 0x00, 0x2a,
+                ],
+                vec![(0, 0, 4, 5, 3, exc_tok), (0, 2, 3, 8, 3, exc_tok)],
+            ),
+            (
+                "Case15_InvalidCatchToken",
+                vec![0xde, 0x03, 0x26, 0xde, 0x00, 0x2a],
+                vec![(0, 0, 2, 2, 3, bad_method_tok)],
+            ),
+        ];
+
+        let mut out = Vec::new();
+        for (name, new_il, clauses) in cases {
+            let (rid, rva) = find_method(name);
+            let body = pe.method_def_body(rid).unwrap().unwrap();
+            let file_off = pe.rva_to_offset(rva).unwrap();
+            let hdr_size = match body.header() {
+                varcha_cil::method::Header::Tiny => 1usize,
+                varcha_cil::method::Header::Fat { .. } => 12usize,
+            };
+            let orig_len = body.code().len();
+            assert!(
+                new_il.len() <= orig_len,
+                "{name}: patched IL ({}) > original ({orig_len})",
+                new_il.len()
+            );
+            let sec = body.sections().next().expect("expected EH section");
+            let sec_off =
+                file_off + (sec.bytes().as_ptr() as usize - body.bytes().as_ptr() as usize);
+            assert_eq!(
+                sec.clauses().len(),
+                clauses.len(),
+                "{name}: clause count mismatch"
+            );
+            out.push((
+                name,
+                rid,
+                file_off + hdr_size,
+                orig_len,
+                new_il,
+                sec_off,
+                sec.is_fat(),
+                clauses,
+            ));
+        }
+        out
+    };
+
+    for (_name, _rid, code_off, orig_len, new_il, sec_off, is_fat, clauses) in &specs {
+        dll[*code_off..*code_off + new_il.len()].copy_from_slice(new_il);
+        for b in &mut dll[*code_off + new_il.len()..*code_off + *orig_len] {
+            *b = 0x00;
+        }
+        for (idx, &(flags, t_off, t_len, h_off, h_len, data)) in clauses.iter().enumerate() {
+            if *is_fat {
+                let off = sec_off + 4 + idx * 24;
+                dll[off..off + 4].copy_from_slice(&(flags as u32).to_le_bytes());
+                dll[off + 4..off + 8].copy_from_slice(&(t_off as u32).to_le_bytes());
+                dll[off + 8..off + 12].copy_from_slice(&(t_len as u32).to_le_bytes());
+                dll[off + 12..off + 16].copy_from_slice(&(h_off as u32).to_le_bytes());
+                dll[off + 16..off + 20].copy_from_slice(&(h_len as u32).to_le_bytes());
+                dll[off + 20..off + 24].copy_from_slice(&data.to_le_bytes());
+            } else {
+                let off = sec_off + 4 + idx * 12;
+                dll[off..off + 2].copy_from_slice(&flags.to_le_bytes());
+                dll[off + 2..off + 4].copy_from_slice(&t_off.to_le_bytes());
+                dll[off + 4] = t_len;
+                dll[off + 5..off + 7].copy_from_slice(&h_off.to_le_bytes());
+                dll[off + 7] = h_len;
+                dll[off + 8..off + 12].copy_from_slice(&data.to_le_bytes());
+            }
+        }
+    }
+    std::fs::write(&dll_path, &dll).unwrap();
+
+    let pe = PeImage::parse(&dll).unwrap();
+    let mut scratch = Vec::new();
+    for (name, rid, _, _, _, _, _, _) in &specs {
+        let body = pe.method_def_body(*rid).unwrap().unwrap();
+        let need = body.verify_scratch().unwrap();
+        if scratch.len() < need {
+            scratch.resize(need, 0);
+        }
+        assert_eq!(
+            pe.verify_method(DEFAULT, *rid, VerifyMode::Valid, &mut scratch[..need])
+                .unwrap_err(),
+            Error::Invalid,
+            "expected Valid rejection for {name}"
+        );
+        assert_eq!(
+            pe.verify_method(DEFAULT, *rid, VerifyMode::Verifiable, &mut scratch[..need])
+                .unwrap_err(),
+            Error::Invalid,
+            "expected Verifiable rejection for {name}"
+        );
+    }
+
+    for case_id in 0..=specs.len() {
+        let out = Command::new(DOTNET_BIN)
+            .arg(&dll_path)
+            .arg(case_id.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "CoreCLR EH differential failed for case {case_id}: status={:?} stdout={} stderr={}",
             out.status,
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr),
