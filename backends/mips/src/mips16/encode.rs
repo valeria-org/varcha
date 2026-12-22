@@ -178,6 +178,7 @@ pub fn from_code(
     Ok(i)
 }
 
+/// Construct a MIPS16e instruction from a [`Form`], extension flag, and operands.
 #[cfg(feature = "asm")]
 pub fn assemble(
     p: Profile,
@@ -189,17 +190,24 @@ pub fn assemble(
     from_code(p, ip, form.code(extended)?, args)
 }
 
+/// Condition class for a MIPS16e PC-relative branch.
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Branch {
+    /// Branch condition `Always`.
     Always,
+    /// Branch when the register equals zero.
     Zero(u8),
+    /// Branch when the register is nonzero.
     Nonzero(u8),
+    /// Branch condition `TZero`.
     TZero,
+    /// Branch condition `TNonzero`.
     TNonzero,
 }
 
 /// A branch has no delay slot, including its extended encoding.
+/// Construct a MIPS16e PC-relative branch instruction.
 #[cfg(feature = "asm")]
 pub fn branch(
     p: Profile,
@@ -223,6 +231,7 @@ pub fn branch(
     }
 }
 
+/// Construct a MIPS16e `jal` or `jalx` jump-and-link instruction.
 #[cfg(feature = "asm")]
 pub fn jump(p: Profile, ip: u64, target: u64, exchange: bool) -> Result<Instruction<'static>> {
     assemble(
@@ -234,6 +243,7 @@ pub fn jump(p: Profile, ip: u64, target: u64, exchange: bool) -> Result<Instruct
     )
 }
 
+/// Construct a MIPS16e register jump (`jr`, `jrc`, `jalr`, or `jalrc`).
 #[cfg(feature = "asm")]
 pub fn register_jump(
     p: Profile,
@@ -253,6 +263,7 @@ pub fn register_jump(
     assemble(p, ip, form, false, &[Reg(source.into())])
 }
 
+/// Construct a MIPS16e `save` or `restore` stack frame instruction.
 #[cfg(feature = "asm")]
 pub fn stack(
     p: Profile,

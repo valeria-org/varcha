@@ -25,71 +25,137 @@ const EXT: u32 = 0xf000_0000;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum Form {
+    /// MIPS16e `AddiuSp` instruction template.
     AddiuSp = 0,
+    /// MIPS16e `AddiuPc` instruction template.
     AddiuPc = 0x0800,
+    /// MIPS16e `B` instruction template.
     B = 0x1000,
+    /// MIPS16e `Jal` instruction template.
     Jal = 0x1800_0000,
+    /// MIPS16e `Jalx` instruction template.
     Jalx = 0x1c00_0000,
+    /// MIPS16e `Beqz` instruction template.
     Beqz = 0x2000,
+    /// MIPS16e `Bnez` instruction template.
     Bnez = 0x2800,
+    /// MIPS16e `Sll` instruction template.
     Sll = 0x3000,
+    /// MIPS16e `Srl` instruction template.
     Srl = 0x3002,
+    /// MIPS16e `Sra` instruction template.
     Sra = 0x3003,
+    /// MIPS16e `Addiu3` instruction template.
     Addiu3 = 0x4000,
+    /// MIPS16e `Addiu` instruction template.
     Addiu = 0x4800,
+    /// MIPS16e `Slti` instruction template.
     Slti = 0x5000,
+    /// MIPS16e `Sltiu` instruction template.
     Sltiu = 0x5800,
+    /// MIPS16e `Bteqz` instruction template.
     Bteqz = 0x6000,
+    /// MIPS16e `Btnez` instruction template.
     Btnez = 0x6100,
+    /// MIPS16e `SwRa` instruction template.
     SwRa = 0x6200,
+    /// MIPS16e `AdjustSp` instruction template.
     AdjustSp = 0x6300,
+    /// MIPS16e `Restore` instruction template.
     Restore = 0x6400,
+    /// MIPS16e `Save` instruction template.
     Save = 0x6480,
+    /// MIPS16e `MoveTo` instruction template.
     MoveTo = 0x6500,
+    /// MIPS16e `MoveFrom` instruction template.
     MoveFrom = 0x6700,
+    /// MIPS16e `Li` instruction template.
     Li = 0x6800,
+    /// MIPS16e `Cmpi` instruction template.
     Cmpi = 0x7000,
+    /// MIPS16e `Lb` instruction template.
     Lb = 0x8000,
+    /// MIPS16e `Lh` instruction template.
     Lh = 0x8800,
+    /// MIPS16e `LwSp` instruction template.
     LwSp = 0x9000,
+    /// MIPS16e `Lw` instruction template.
     Lw = 0x9800,
+    /// MIPS16e `Lbu` instruction template.
     Lbu = 0xa000,
+    /// MIPS16e `Lhu` instruction template.
     Lhu = 0xa800,
+    /// MIPS16e `LwPc` instruction template.
     LwPc = 0xb000,
+    /// MIPS16e `Sb` instruction template.
     Sb = 0xc000,
+    /// MIPS16e `Sh` instruction template.
     Sh = 0xc800,
+    /// MIPS16e `SwSp` instruction template.
     SwSp = 0xd000,
+    /// MIPS16e `Sw` instruction template.
     Sw = 0xd800,
+    /// MIPS16e `Addu` instruction template.
     Addu = 0xe001,
+    /// MIPS16e `Subu` instruction template.
     Subu = 0xe003,
+    /// MIPS16e `Jr` instruction template.
     Jr = 0xe800,
+    /// MIPS16e `JrRa` instruction template.
     JrRa = 0xe820,
+    /// MIPS16e `Jalr` instruction template.
     Jalr = 0xe840,
+    /// MIPS16e `Jrc` instruction template.
     Jrc = 0xe880,
+    /// MIPS16e `JrcRa` instruction template.
     JrcRa = 0xe8a0,
+    /// MIPS16e `Jalrc` instruction template.
     Jalrc = 0xe8c0,
+    /// MIPS16e `Sdbbp` instruction template.
     Sdbbp = 0xe801,
+    /// MIPS16e `Slt` instruction template.
     Slt = 0xe802,
+    /// MIPS16e `Sltu` instruction template.
     Sltu = 0xe803,
+    /// MIPS16e `Sllv` instruction template.
     Sllv = 0xe804,
+    /// MIPS16e `Break` instruction template.
     Break = 0xe805,
+    /// MIPS16e `Srlv` instruction template.
     Srlv = 0xe806,
+    /// MIPS16e `Srav` instruction template.
     Srav = 0xe807,
+    /// MIPS16e `Cmp` instruction template.
     Cmp = 0xe80a,
+    /// MIPS16e `Neg` instruction template.
     Neg = 0xe80b,
+    /// MIPS16e `And` instruction template.
     And = 0xe80c,
+    /// MIPS16e `Or` instruction template.
     Or = 0xe80d,
+    /// MIPS16e `Xor` instruction template.
     Xor = 0xe80e,
+    /// MIPS16e `Not` instruction template.
     Not = 0xe80f,
+    /// MIPS16e `Mfhi` instruction template.
     Mfhi = 0xe810,
+    /// MIPS16e `Mflo` instruction template.
     Mflo = 0xe812,
+    /// MIPS16e `Zeb` instruction template.
     Zeb = 0xe811,
+    /// MIPS16e `Zeh` instruction template.
     Zeh = 0xe831,
+    /// MIPS16e `Seb` instruction template.
     Seb = 0xe891,
+    /// MIPS16e `Seh` instruction template.
     Seh = 0xe8b1,
+    /// MIPS16e `Mult` instruction template.
     Mult = 0xe818,
+    /// MIPS16e `Multu` instruction template.
     Multu = 0xe819,
+    /// MIPS16e `Div` instruction template.
     Div = 0xe81a,
+    /// MIPS16e `Divu` instruction template.
     Divu = 0xe81b,
 }
 
@@ -105,6 +171,7 @@ impl Form {
         Seh, Mult, Multu, Div, Divu,
     ];
 
+    /// Return whether this template accepts an `EXTEND` prefix.
     pub const fn extensible(self) -> bool {
         matches!(
             self,
@@ -141,12 +208,14 @@ impl Form {
                 | Sw
         )
     }
+    /// Return the form ID for the short or extended encoding.
     pub const fn code(self, extended: bool) -> Result<u32> {
         if extended && !self.extensible() {
             return Err(Error::Operand);
         }
         Ok(self as u32 | if extended { EXT } else { 0 })
     }
+    /// Recover the template and extension flag from a form ID.
     pub fn from_code(code: u32) -> Result<(Self, bool)> {
         let ext = code & 0xffff_0000 == EXT;
         let f = match code {
@@ -160,6 +229,7 @@ impl Form {
         Ok((f, ext))
     }
 
+    /// Return the canonical lowercase mnemonic for this template.
     pub const fn name(self) -> &'static str {
         match self {
             AddiuSp | AddiuPc | Addiu3 | Addiu | AdjustSp => "addiu",

@@ -9,38 +9,59 @@
 
 use super::*;
 
+/// Rounding-mode field (`FCSR[1:0]`).
 pub const RM: u32 = 3;
+/// Sticky IEEE exception flags (`FCSR[6:2]`).
 pub const FLAGS: u32 = 0x7c;
+/// IEEE trap enable bits (`FCSR[11:7]`).
 pub const ENABLES: u32 = 0xf80;
+/// IEEE exception cause bits (`FCSR[17:12]`).
 pub const CAUSE: u32 = 0x3f000;
+/// IEEE 2008 NaN encoding selector (`FCSR[18]`).
 pub const NAN2008: u32 = 1 << 18;
+/// IEEE 2008 `ABS`/`NEG` behavior selector (`FCSR[19]`).
 pub const ABS2008: u32 = 1 << 19;
+/// Implementation-defined bits (`FCSR[22:21]`).
 pub const IMPLEMENTATION: u32 = 3 << 21;
+/// Flush-subnormals-to-zero control bit (`FCSR[24]`).
 pub const FS: u32 = 1 << 24;
+/// Floating-point condition-code bits (`FCSR[23]` and `FCSR[31:25]`).
 pub const FCC: u32 = 0xfe80_0000;
 
 /// Potential IEEE exception classes, in the order of the five Flags bits.
+/// Inexact result flag bit.
 pub const INEXACT: u8 = 1;
+/// Underflow flag bit.
 pub const UNDERFLOW: u8 = 2;
+/// Overflow flag bit.
 pub const OVERFLOW: u8 = 4;
+/// Divide-by-zero flag bit.
 pub const DIV_ZERO: u8 = 8;
+/// Invalid-operation flag bit.
 pub const INVALID: u8 = 16;
 
+/// Rounding mode dependency of a floating-point instruction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Rounding {
+    /// No rounding performed.
     #[default]
     None = 0,
     /// FCSR.RM selects the rounding direction.
     Current = 1,
+    /// Round toward nearest, ties to even.
     NearestEven = 2,
+    /// Round toward zero (truncate).
     TowardZero = 3,
+    /// Round toward positive infinity (ceiling).
     TowardPositive = 4,
+    /// Round toward negative infinity (floor).
     TowardNegative = 5,
     /// RECIP and RSQRT may depend on FCSR.RM.
     Implementation = 6,
 }
 
+/// Static FCSR read, write, conditional, exception, and rounding summary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
     /// FCSR inputs that can be observed. Excludes simple preservation of old bits.
@@ -53,6 +74,7 @@ pub struct Effects {
     /// excludes Unimplemented Operation and traps caused by writing control
     /// state. Shift left by 2, 7 or 12 for Flags, Enables or Cause positions.
     pub exceptions: u8,
+    /// Rounding mode used by the operation.
     pub rounding: Rounding,
 }
 

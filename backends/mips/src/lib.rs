@@ -1,5 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 #![doc=include_str!("../README.md")]
 use Operand::{Imm, Mem, Reg, Signed, Target as To};
 use varcha_core::{
@@ -8,14 +9,19 @@ use varcha_core::{
 #[cfg(feature = "info")]
 mod access;
 mod atomic;
+mod compact;
 pub mod fcsr;
 mod fp;
+mod inst;
 mod integer;
 pub mod micro;
 pub mod mips16;
+#[cfg(feature = "asm")]
+mod select;
 pub mod standard;
 #[cfg(feature = "asm")]
 pub use atomic::{PairedReservation, Reservation, paired_reservation, reservation};
+pub use compact::{CompactDecoder, CompactInstruction};
 #[cfg(feature = "asm")]
 pub use fp::{
     FpBinary, FpFormat, FpTransfer, fp_binary, fp_branch, fp_compare, fp_convert, fp_from_code,
@@ -25,16 +31,29 @@ pub use fp::{
     FpControl, FpEffects, FpView, fcc, fcc_index, fp_condition, fp_control, fp_effects,
     fp_register, fpr,
 };
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
 #[cfg(feature = "asm")]
 pub use integer::{
     BitField, CompactBranch, bit_field, compact_branch, jump_indexed, standard_from_code,
 };
+#[cfg(feature = "asm")]
+pub use select::select;
 
+/// Standard MIPS32 little-endian pre-R6 profile.
 pub const MIPS32: Profile = Profile::new(Target::Mips, 32);
+/// Standard MIPS64 little-endian pre-R6 profile.
 pub const MIPS64: Profile = Profile::new(Target::Mips, 64);
+/// Default MIPS profile ([`MIPS32`]).
 pub const DEFAULT: Profile = MIPS32;
+/// Select big-endian byte order.
 pub const BIG_ENDIAN: u64 = 1;
+/// Select MIPS Release 6 encoding rules.
 pub const R6: u64 = 2;
+/// Select MIPS32 MIPS16e encoding.
 pub const MIPS16: u64 = 4;
 /// Select 64-bit FPRs. The default on MIPS64 and Release 6.
 pub const FP64: u64 = 8;
@@ -68,20 +87,67 @@ pub const LLB: u64 = 1 << 18;
 pub const XPA: u64 = 1 << 19;
 /// TLB invalidation operations on pre-R6 processors.
 pub const TLBINV: u64 = 1 << 20;
+/// MIPS32 MIPS16e2 little-endian profile.
 pub const MIPS32E2: Profile = MIPS32.with_options(MIPS16 | MIPS16E2);
+/// MIPS32 MIPS16e2 little-endian profile with MT controls.
 pub const MIPS32E2_MT: Profile = MIPS32.with_options(MIPS16 | MIPS16E2 | MIPS16E2_MT);
+
+/// Profile option bits in [`varcha_core::Profile::options`].
+pub mod opt {
+    pub use crate::{
+        BIG_ENDIAN, COP2, EVA, FP32, FP64, FRE, LLB, MICROMIPS, MIPS16, MIPS16E2, MIPS16E2_MT,
+        NO_FPU, PAIRED_SINGLE, R6, TLBINV, UFR, XNP, XPA,
+    };
+    /// Default option bits for [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+    /// Mask of every accepted MIPS option bit.
+    ///
+    /// Bits `4` (`16`) and `13..=14` are reserved for pending delay-slot
+    /// state and are intentionally excluded.
+    pub const MASK: u64 = BIG_ENDIAN
+        | R6
+        | MIPS16
+        | FP64
+        | NO_FPU
+        | MICROMIPS
+        | FP32
+        | UFR
+        | FRE
+        | PAIRED_SINGLE
+        | XNP
+        | EVA
+        | MIPS16E2
+        | MIPS16E2_MT
+        | COP2
+        | LLB
+        | XPA
+        | TLBINV;
+}
+
 const FP_OPTIONS: u64 = FP32 | FP64 | UFR | FRE | PAIRED_SINGLE;
+/// The branch or jump executes one following delay-slot instruction.
 pub const DELAYED: u64 = 1;
+/// Branch-likely instruction that annuls its delay slot when not taken.
 pub const LIKELY: u64 = 2;
+/// Instruction occupies a branch delay slot.
 pub const SLOT: u64 = 4;
+/// Delay-slot instruction is annulled when its owning branch is not taken.
 pub const ANNUL_ON_FALSE: u64 = 8;
+/// Instruction writes a return link address.
 pub const LINK: u64 = 16;
+/// Instruction reads the HI accumulator register.
 pub const READ_HI: u64 = 32;
+/// Instruction reads the LO accumulator register.
 pub const READ_LO: u64 = 64;
+/// Instruction writes the HI accumulator register.
 pub const WRITE_HI: u64 = 128;
+/// Instruction writes the LO accumulator register.
 pub const WRITE_LO: u64 = 256;
+/// Destination write depends on a runtime condition or reservation success.
 pub const CONDITIONAL_WRITE: u64 = 512;
+/// Load-linked or store-conditional memory reservation instruction.
 pub const RESERVATION: u64 = 1024;
+/// Branch or jump has no delay slot.
 pub const COMPACT: u64 = 2048;
 /// The delayed instruction requires a halfword slot (MIPS16e or microMIPS).
 pub const SLOT16: u64 = 4096;
@@ -103,11 +169,17 @@ pub const PARTIAL: u64 = 1 << 18;
 pub const UNPREDICTABLE: u64 = 1 << 19;
 /// An explicit instruction hazard barrier (JR.HB or JALR.HB).
 pub const HAZARD_BARRIER: u64 = 1 << 20;
+pub(crate) const MODIFIERS_MASK: u64 = (1u64 << 21) - 1;
+
+/// Origin address and annulment policy of a decoded delay-slot instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DelaySlot {
+    /// Address of the branch or jump owning this delay slot.
     pub origin: u64,
+    /// Whether this slot is annulled when the branch is not taken.
     pub annul_on_false: bool,
 }
+/// Inspect delay-slot provenance for an instruction decoded in a delay slot.
 pub fn delay_slot(i: &Instruction<'_>) -> Option<DelaySlot> {
     (i.modifiers & SLOT != 0).then(|| DelaySlot {
         origin: address(
@@ -124,28 +196,146 @@ pub fn delay_slot(i: &Instruction<'_>) -> Option<DelaySlot> {
 fn address(p: Profile, a: u64) -> u64 {
     if p.mode == 32 { a as u32 as u64 } else { a }
 }
-fn check(p: Profile, ip: u64) -> Result<()> {
-    if p.target != Target::Mips
-        || p.extensions != 0
+
+pub(crate) const SLOT_IN: u8 = 1 << 0;
+pub(crate) const SLOT_ANNUL: u8 = 1 << 1;
+pub(crate) const SLOT_W16: u8 = 1 << 2;
+pub(crate) const SLOT_W32: u8 = 1 << 3;
+pub(crate) const SLOT_FROM16: u8 = 1 << 4;
+
+#[inline]
+pub(crate) const fn pack_profile_slot(p: Profile, slot_desc: u8) -> u32 {
+    let o = p.options;
+    let opts = ((o & 0x0f) | ((o >> 5 & 0xff) << 4) | ((o >> 15 & 0x3f) << 12)) as u32;
+    opts | (if p.mode == 64 { 1 << 18 } else { 0 }) | ((slot_desc as u32) << 19)
+}
+
+#[inline]
+pub(crate) const fn unpack_profile(profile_slot: u32) -> Profile {
+    let p = profile_slot & 0x3_ffff;
+    let options =
+        ((p & 0x0f) as u64) | (((p >> 4 & 0xff) as u64) << 5) | (((p >> 12 & 0x3f) as u64) << 15);
+    let mode = if profile_slot & (1 << 18) != 0 {
+        64
+    } else {
+        32
+    };
+    Profile::new(Target::Mips, mode).with_options(options)
+}
+
+pub(crate) fn validate_slot_desc(p: Profile, desc: u8) -> Result<()> {
+    if desc == 0 {
+        return Ok(());
+    }
+    if desc & !0x1f != 0 || desc & SLOT_IN == 0 {
+        return Err(Error::Context);
+    }
+    if p.options & MICROMIPS != 0 {
+        if p.options & R6 != 0
+            || desc & SLOT_ANNUL != 0
+            || desc & (SLOT_W16 | SLOT_W32) == (SLOT_W16 | SLOT_W32)
+        {
+            return Err(Error::Context);
+        }
+    } else if p.options & MIPS16 != 0 {
+        if desc & SLOT_W16 == 0 || desc & (SLOT_ANNUL | SLOT_W32) != 0 {
+            return Err(Error::Context);
+        }
+    } else if desc & (SLOT_W16 | SLOT_W32 | SLOT_FROM16) != 0
+        || (desc & SLOT_ANNUL != 0 && p.options & R6 != 0)
+    {
+        return Err(Error::Context);
+    }
+    Ok(())
+}
+
+pub(crate) fn pack_slot_desc(p: Profile, modifiers: u64) -> Result<u8> {
+    if modifiers & SLOT == 0 {
+        if modifiers & (ANNUL_ON_FALSE | SLOT_FROM_16) != 0 {
+            return Err(Error::Context);
+        }
+        return Ok(0);
+    }
+    let desc = SLOT_IN
+        | if modifiers & ANNUL_ON_FALSE != 0 {
+            SLOT_ANNUL
+        } else {
+            0
+        }
+        | if modifiers & SLOT16 != 0 { SLOT_W16 } else { 0 }
+        | if modifiers & SLOT32 != 0 { SLOT_W32 } else { 0 }
+        | if modifiers & SLOT_FROM_16 != 0 {
+            SLOT_FROM16
+        } else {
+            0
+        };
+    validate_slot_desc(p, desc)?;
+    Ok(desc)
+}
+
+pub(crate) fn unpack_state(p: Profile, ip: u64, desc: u8) -> State {
+    if desc == 0 {
+        return State::default();
+    }
+    if p.options & (MICROMIPS | MIPS16) != 0 {
+        let short = if desc & SLOT_FROM16 != 0 {
+            SLOT_FROM_16
+        } else {
+            0
+        };
+        let w16 = if desc & SLOT_W16 != 0 { SLOT16 } else { 0 };
+        let w32 = if desc & SLOT_W32 != 0 { SLOT32 } else { 0 };
+        let origin = address(p, ip.wrapping_sub(if short != 0 { 2 } else { 4 }));
+        micro::slot_state(p, origin, w16 | w32 | short)
+    } else {
+        slot(p, address(p, ip.wrapping_sub(4)), desc & SLOT_ANNUL != 0)
+    }
+}
+
+pub(crate) fn detach_operands(ops: [Operand<'_>; 5]) -> Result<[Operand<'static>; 5]> {
+    let mut out = [Operand::None; 5];
+    for (dst, src) in out.iter_mut().zip(ops) {
+        *dst = match src {
+            Operand::None => Operand::None,
+            Reg(r) => Reg(r),
+            Imm(v) => Imm(v),
+            Signed(v) => Signed(v),
+            To(t) => To(t),
+            Mem(m) => Mem(m),
+            Operand::Index(x) => Operand::Index(x),
+            Operand::Depth(d) => Operand::Depth(d),
+            Operand::Bytes(_) => return Err(Error::Operand),
+        };
+    }
+    Ok(out)
+}
+
+pub(crate) fn detach_instruction(i: &Instruction<'_>) -> Result<Instruction<'static>> {
+    let mut out = Instruction::new(i.profile, i.ip, &[], i.code, i.mnemonic);
+    out.advance = i.advance;
+    out.opcode_offset = i.opcode_offset;
+    out.operands = detach_operands(i.operands)?;
+    out.modifiers = i.modifiers;
+    out.flow = i.flow;
+    out.effects = i.effects;
+    out.available = i.available;
+    Ok(out)
+}
+
+/// Validate a MIPS profile independently of input bytes or address.
+///
+/// Returns [`Error::Unsupported`] if `p.target != Target::Mips`, and
+/// [`Error::Profile`] for an invalid mode, nonzero extension words, unknown
+/// option bits, or incompatible option combinations.
+pub fn check_profile(p: Profile) -> Result<()> {
+    if p.target != Target::Mips {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions != 0
         || p.extensions_1 != 0
         || p.extensions_2 != 0
         || !matches!(p.mode, 32 | 64)
-        || p.options
-            & !(BIG_ENDIAN
-                | R6
-                | MIPS16
-                | FP_OPTIONS
-                | NO_FPU
-                | MICROMIPS
-                | XNP
-                | EVA
-                | MIPS16E2
-                | MIPS16E2_MT
-                | COP2
-                | LLB
-                | XPA
-                | TLBINV)
-            != 0
+        || p.options & !opt::MASK != 0
         || p.options & (COP2 | LLB | XPA | TLBINV) != 0 && p.options & MIPS16 != 0
         || p.options & MIPS16E2 != 0 && p.options & MIPS16 == 0
         || p.options & MIPS16E2_MT != 0 && p.options & MIPS16E2 == 0
@@ -159,6 +349,11 @@ fn check(p: Profile, ip: u64) -> Result<()> {
     {
         return Err(Error::Profile);
     }
+    Ok(())
+}
+
+fn check(p: Profile, ip: u64) -> Result<()> {
+    check_profile(p)?;
     if ip
         & if p.options & (MIPS16 | MICROMIPS) != 0 {
             1
@@ -203,6 +398,10 @@ fn set<'a>(
 fn sign(v: u32, bits: u32) -> i64 {
     ((v << (32 - bits)) as i32 >> (32 - bits)) as i64
 }
+/// Decode one MIPS, microMIPS, or MIPS16e/MIPS16e2 instruction from `bytes` at `ip`.
+///
+/// Pass the returned [`State`] to the next sequential decode so delay-slot
+/// constraints and MIPS16e PC-relative bases are validated across boundaries.
 pub fn decode(
     p: Profile,
     bytes: &[u8],
@@ -606,8 +805,39 @@ pub fn check_move(i: &Instruction<'_>) -> Result<()> {
     }
     Ok(())
 }
+/// Validate and rebuild an instruction into a detached [`Instruction<'static>`].
+///
+/// Rejects unavailable forms with [`Error::Profile`], nonzero `opcode_offset`
+/// or mismatched `code`/`mnemonic`/`operands`/`modifiers` with
+/// [`Error::Operand`], and inconsistent delay-slot modifiers with
+/// [`Error::Context`].
+#[cfg(feature = "encode")]
+pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
+    check(i.profile, i.ip)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    if i.opcode_offset != 0 {
+        return Err(Error::Operand);
+    }
+    let slot_desc = pack_slot_desc(i.profile, i.modifiers)?;
+    let st = unpack_state(i.profile, i.ip, slot_desc);
+    let mut bytes = [0u8; 4];
+    let n = encode(i, i.ip, &mut bytes)?;
+    let (rebuilt, _) = decode(i.profile, &bytes[..n], i.ip, st, true)?;
+    if rebuilt.code != i.code
+        || rebuilt.mnemonic != i.mnemonic
+        || rebuilt.operands != i.operands
+        || rebuilt.modifiers != i.modifiers
+    {
+        return Err(Error::Operand);
+    }
+    detach_instruction(&rebuilt)
+}
+
 #[cfg(feature = "asm")]
 pub use encoder::{addiu, beq};
+/// Format an instruction using `syntax` into `out`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -617,6 +847,7 @@ pub fn format(
     render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
 }
 
+/// Render an instruction with semantic token roles into `out`.
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,

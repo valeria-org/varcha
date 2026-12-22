@@ -6,11 +6,17 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum PcRelative {
+    /// Add immediate to PC (`addiupc`).
     Addiupc = 0xec000000,
+    /// Load signed word PC-relative (`lwpc`).
     Lwpc = 0xec080000,
+    /// Load unsigned word PC-relative (`lwupc`, MIPS64 R6).
     Lwupc = 0xec100000,
+    /// Load doubleword PC-relative (`ldpc`, MIPS64 R6).
     Ldpc = 0xec180000,
+    /// Add shifted immediate to PC (`auipc`).
     Auipc = 0xec1e0000,
+    /// Add shifted immediate to aligned PC (`aluipc`).
     Aluipc = 0xec1f0000,
 }
 use PcRelative::*;

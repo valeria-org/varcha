@@ -23,61 +23,112 @@ pub use info::{AddressUse, Barrier, Condition, Control, Detail, Merge, Reservati
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Form {
+    /// MIPS16e2 `AddiuGp` instruction template.
     AddiuGp = 0xf0000020,
+    /// MIPS16e2 `Lui` instruction template.
     Lui = 0xf0006820,
+    /// MIPS16e2 `Ori` instruction template.
     Ori = 0xf0006840,
+    /// MIPS16e2 `Andi` instruction template.
     Andi = 0xf0006860,
+    /// MIPS16e2 `Xori` instruction template.
     Xori = 0xf0006880,
+    /// MIPS16e2 `LwGp` instruction template.
     LwGp = 0xf0009020,
+    /// MIPS16e2 `LhGp` instruction template.
     LhGp = 0xf0009040,
+    /// MIPS16e2 `LbGp` instruction template.
     LbGp = 0xf0009060,
+    /// MIPS16e2 `LhuGp` instruction template.
     LhuGp = 0xf0009080,
+    /// MIPS16e2 `LbuGp` instruction template.
     LbuGp = 0xf00090a0,
+    /// MIPS16e2 `SwGp` instruction template.
     SwGp = 0xf000d020,
+    /// MIPS16e2 `ShGp` instruction template.
     ShGp = 0xf000d040,
+    /// MIPS16e2 `SbGp` instruction template.
     SbGp = 0xf000d060,
+    /// MIPS16e2 `Ll` instruction template.
     Ll = 0xf00090c0,
+    /// MIPS16e2 `Lwl` instruction template.
     Lwl = 0xf00090e0,
+    /// MIPS16e2 `Lwr` instruction template.
     Lwr = 0xf01090e0,
+    /// MIPS16e2 `Sc` instruction template.
     Sc = 0xf000d0c0,
+    /// MIPS16e2 `Swl` instruction template.
     Swl = 0xf000d0e0,
+    /// MIPS16e2 `Swr` instruction template.
     Swr = 0xf010d0e0,
+    /// MIPS16e2 `Pref` instruction template.
     Pref = 0xf000d080,
+    /// MIPS16e2 `Cache` instruction template.
     Cache = 0xf000d0a0,
+    /// MIPS16e2 `Ext` instruction template.
     Ext = 0xf0203008,
+    /// MIPS16e2 `Ins` instruction template.
     Ins = 0xf0203004,
+    /// MIPS16e2 `InsZero` instruction template.
     InsZero = 0xf0003004,
+    /// MIPS16e2 `Movn` instruction template.
     Movn = 0xf020300a,
+    /// MIPS16e2 `MovnZero` instruction template.
     MovnZero = 0xf000300a,
+    /// MIPS16e2 `Movz` instruction template.
     Movz = 0xf0203006,
+    /// MIPS16e2 `MovzZero` instruction template.
     MovzZero = 0xf0003006,
+    /// MIPS16e2 `Movtn` instruction template.
     Movtn = 0xf020301a,
+    /// MIPS16e2 `MovtnZero` instruction template.
     MovtnZero = 0xf000301a,
+    /// MIPS16e2 `Movtz` instruction template.
     Movtz = 0xf0203016,
+    /// MIPS16e2 `MovtzZero` instruction template.
     MovtzZero = 0xf0003016,
+    /// MIPS16e2 `Ehb` instruction template.
     Ehb = 0xf0c03010,
+    /// MIPS16e2 `Pause` instruction template.
     Pause = 0xf1403018,
+    /// MIPS16e2 `Sync` instruction template.
     Sync = 0xf0003014,
+    /// MIPS16e2 `Rdhwr` instruction template.
     Rdhwr = 0xf000300c,
+    /// MIPS16e2 `Mfc0` instruction template.
     Mfc0 = 0xf0006700,
+    /// MIPS16e2 `Mtc0` instruction template.
     Mtc0 = 0xf0016700,
+    /// MIPS16e2 `Di` instruction template.
     Di = 0xf006670c,
+    /// MIPS16e2 `DiReg` instruction template.
     DiReg = 0xf002670c,
+    /// MIPS16e2 `Ei` instruction template.
     Ei = 0xf007670c,
+    /// MIPS16e2 `EiReg` instruction template.
     EiReg = 0xf003670c,
+    /// MIPS16e2 `Dmt` instruction template.
     Dmt = 0xf0266701,
+    /// MIPS16e2 `DmtReg` instruction template.
     DmtReg = 0xf0226701,
+    /// MIPS16e2 `Emt` instruction template.
     Emt = 0xf0276701,
+    /// MIPS16e2 `EmtReg` instruction template.
     EmtReg = 0xf0236701,
+    /// MIPS16e2 `Dvpe` instruction template.
     Dvpe = 0xf0266700,
+    /// MIPS16e2 `DvpeReg` instruction template.
     DvpeReg = 0xf0226700,
+    /// MIPS16e2 `Evpe` instruction template.
     Evpe = 0xf0276700,
+    /// MIPS16e2 `EvpeReg` instruction template.
     EvpeReg = 0xf0236700,
 }
 
 use Form::*;
 
 impl Form {
+    /// Every MIPS16e2 instruction template.
     pub const ALL: &'static [Self] = &[
         AddiuGp, Lui, Ori, Andi, Xori, LwGp, LhGp, LbGp, LhuGp, LbuGp, SwGp, ShGp, SbGp, Ll, Lwl,
         Lwr, Sc, Swl, Swr, Pref, Cache, Ext, Ins, InsZero, Movn, MovnZero, Movz, MovzZero, Movtn,
@@ -85,18 +136,22 @@ impl Form {
         Dmt, DmtReg, Emt, EmtReg, Dvpe, DvpeReg, Evpe, EvpeReg,
     ];
 
+    /// Recover the MIPS16e2 template matching `code`.
     pub fn from_code(code: u32) -> Option<Self> {
         classify(code).filter(|f| f.code() == code)
     }
+    /// Return the form ID for this template.
     pub const fn code(self) -> u32 {
         self as u32
     }
+    /// Return whether this template requires [`crate::MIPS16E2_MT`].
     pub const fn requires_mt(self) -> bool {
         matches!(
             self,
             Dmt | DmtReg | Emt | EmtReg | Dvpe | DvpeReg | Evpe | EvpeReg
         )
     }
+    /// Return the canonical lowercase mnemonic for this template.
     pub const fn name(self) -> &'static str {
         match self {
             AddiuGp => "addiu",

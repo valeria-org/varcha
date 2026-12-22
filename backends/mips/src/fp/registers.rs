@@ -1,20 +1,31 @@
 //! Architectural floating-point control names and operand masks.
 use super::*;
 
+/// Architectural floating-point control register selectors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum FpControl {
+    /// Floating-Point Implementation Register (`$0`).
     Fir = 0,
+    /// User-mode `Status.FR` read/clear alias (`$1`).
     Ufr = 1,
+    /// User-mode `Status.FR` clear alias (`$4`).
     Unfr = 4,
+    /// Release 6 `Config5.FRE` read/clear alias (`$5`).
     Fre = 5,
+    /// Release 6 `Config5.FRE` clear alias (`$6`).
     Nfre = 6,
+    /// Floating-Point Condition Codes Register (`$25`).
     Fccr = 25,
+    /// Floating-Point Exceptions Register (`$26`).
     Fexr = 26,
+    /// Floating-Point Enables Register (`$28`).
     Fenr = 28,
+    /// Floating-Point Control and Status Register (`$31`).
     Fcsr = 31,
 }
 impl FpControl {
+    /// Return the 5-bit architectural control register index.
     pub const fn index(self) -> u8 {
         self as u8
     }
@@ -23,6 +34,7 @@ impl FpControl {
     pub const fn id(self) -> u16 {
         136 + self as u16
     }
+    /// Return the lowercase architectural name of this control register.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Fir => "fir",
@@ -73,13 +85,21 @@ pub const fn fp_control(id: u16) -> Option<FpControl> {
 /// For implicit rounding and exception fields see [crate::fcsr::effects].
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct FpEffects {
+    /// Bitmask of backing FPRs read.
     pub fpr_read: u32,
+    /// Bitmask of backing FPRs written.
     pub fpr_written: u32,
+    /// Bitmask of GPRs read (excluding `$0`).
     pub gpr_read: u32,
+    /// Bitmask of GPRs written (excluding `$0`).
     pub gpr_written: u32,
+    /// Bitmask of FPU control registers read.
     pub control_read: u32,
+    /// Bitmask of FPU control registers written.
     pub control_written: u32,
+    /// Bitmask of FCC selectors read.
     pub fcc_read: u8,
+    /// Bitmask of FCC selectors written.
     pub fcc_written: u8,
 }
 

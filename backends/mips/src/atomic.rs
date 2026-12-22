@@ -5,11 +5,17 @@ use super::*;
 /// One-register linked loads and conditional stores. LLE and SCE use EVA.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reservation {
+    /// Load linked word (`LL`).
     Ll,
+    /// Store conditional word (`SC`).
     Sc,
+    /// Load linked doubleword (`LLD`).
     Lld,
+    /// Store conditional doubleword (`SCD`).
     Scd,
+    /// Load linked word EVA (`LLE`).
     Lle,
+    /// Store conditional word EVA (`SCE`).
     Sce,
 }
 
@@ -17,11 +23,17 @@ pub enum Reservation {
 /// The first register is the less significant half in either byte order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PairedReservation {
+    /// Load linked word paired (`LLWP`).
     Llwp,
+    /// Store conditional word paired (`SCWP`).
     Scwp,
+    /// Load linked doubleword paired (`LLDP`).
     Lldp,
+    /// Store conditional doubleword paired (`SCDP`).
     Scdp,
+    /// Load linked word paired EVA (`LLWPE`).
     Llwpe,
+    /// Store conditional word paired EVA (`SCWPE`).
     Scwpe,
 }
 
@@ -332,7 +344,7 @@ pub fn reservation(
 }
 
 /// Construct a Release 6 paired reservation. The effective address is
-/// exactly GPR[base]. Conditional stores return success in rt. A paired
+/// exactly `GPR[base]`. Conditional stores return success in rt. A paired
 /// load permits equal destinations only when they are both register zero.
 #[cfg(feature = "asm")]
 pub fn paired_reservation(

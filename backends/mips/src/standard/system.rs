@@ -7,11 +7,17 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
 pub enum Bank {
+    /// Hardware registers accessed via `rdhwr`.
     Hardware = 168,
+    /// Coprocessor 0 system control registers.
     Cop0 = 200,
+    /// Coprocessor 2 data registers.
     Cop2 = 232,
+    /// Coprocessor 2 control registers.
     Cop2Control = 264,
+    /// Shadow register set accessed via `rdpgpr`/`wrpgpr`.
     Shadow = 296,
+    /// Coprocessor 2 condition-code flags.
     Cop2Condition = 328,
 }
 use Bank::*;
