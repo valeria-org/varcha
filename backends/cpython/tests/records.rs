@@ -300,3 +300,36 @@ fn exact_validates_and_detaches() {
     let (adapt, _) = decode(PY312_ADAPTIVE, &[122, 1, 0, 0], 0, State::default(), true).unwrap();
     assert_eq!(exact(&adapt), Err(Error::Context));
 }
+
+#[test]
+fn empty_input_at_odd_ip_reports_truncated_or_need_more() {
+    for profile in [
+        PY311,
+        PY312,
+        PY311_ADAPTIVE,
+        PY312_ADAPTIVE,
+        PY312_MONITORED,
+    ] {
+        let dec = CompactDecoder::new(profile).unwrap();
+        assert_eq!(
+            dec.read(&[], 1, State::default(), true),
+            Err(Error::Truncated)
+        );
+        assert_eq!(
+            dec.read(&[], 1, State::default(), false),
+            Err(Error::NeedMore(2))
+        );
+        assert_eq!(
+            dec.scan(&[], 1, State::default(), 0, true),
+            Err(Error::Truncated)
+        );
+        assert_eq!(
+            dec.scan(&[], 1, State::default(), 0, false),
+            Err(Error::NeedMore(2))
+        );
+        assert_eq!(
+            decode(profile, &[9, 0], 1, State::default(), true),
+            Err(Error::Alignment)
+        );
+    }
+}

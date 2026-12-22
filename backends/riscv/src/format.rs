@@ -71,6 +71,19 @@ pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> fmt::Result {
         return Ok(());
     }
 
+    if no_alias
+        && matches!(form, Form::CSlli | Form::CSrli | Form::CSrai)
+        && i.operands[2] == Operand::Imm(0)
+    {
+        let hint = match form {
+            Form::CSlli => "c.slli64",
+            Form::CSrli => "c.srli64",
+            _ => "c.srai64",
+        };
+        emit_1(out, hint, 0, i.operands[0], abi)?;
+        return Ok(());
+    }
+
     let mnemonic = form.mnemonic();
     if matches!(
         form,
@@ -136,7 +149,7 @@ pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> fmt::Result {
             render_op(i.operands[0], 0, out, abi)?;
             out.separator(false)?;
             out.operand(1);
-            render_csr(i.operands[1], out, abi)?;
+            render_csr(i.operands[1], i.profile.mode, out, abi)?;
             out.separator(false)?;
             out.operand(2);
             render_op(i.operands[2], 2, out, abi)?;
@@ -191,10 +204,17 @@ pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> fmt::Result {
         }
     }
 
-    // Optional explicit FP rounding mode (omit dynamic `rm == 7`).
+    // Optional explicit FP rounding mode. Most instructions omit dynamic
+    // `rm == 7`; widening conversions where `llvm-mc` defaults omitted rm to
+    // `rne` omit `rm == 0` and emit `dyn` for `rm == 7`.
     if has_rm(form) && i.modifiers & MOD_RM_PRESENT != 0 {
         let rm = ((i.modifiers & MOD_RM_MASK) >> MOD_RM_SHIFT) as usize;
-        if rm < 5 {
+        let emit = if fcvt_defaults_rne(form) {
+            matches!(rm, 1..=4 | 7)
+        } else {
+            rm < 5
+        };
+        if emit {
             out.separator(ops.is_empty())?;
             out.clear_operand();
             out.tag(Role::Decorator, RM_NAMES[rm])?;
@@ -225,11 +245,32 @@ fn render_mem(m: Memory, out: &mut Printer<'_, '_>, abi: bool) -> fmt::Result {
     out.write_char(')')
 }
 
-fn render_csr(op: Operand<'_>, out: &mut Printer<'_, '_>, abi: bool) -> fmt::Result {
+fn fcvt_defaults_rne(form: Form) -> bool {
+    matches!(
+        form,
+        Form::FcvtSH
+            | Form::FcvtDH
+            | Form::FcvtDS
+            | Form::FcvtDW
+            | Form::FcvtDWu
+            | Form::FcvtQD
+            | Form::FcvtQS
+            | Form::FcvtQW
+            | Form::FcvtQWu
+            | Form::FcvtQL
+            | Form::FcvtQLu
+    )
+}
+
+fn render_csr(op: Operand<'_>, mode: u32, out: &mut Printer<'_, '_>, abi: bool) -> fmt::Result {
     let Operand::Index(csr) = op else {
         return Err(fmt::Error);
     };
-    if abi && let Some(name) = csr_name(csr) {
+    let rv32_only = matches!(csr, 0x310 | 0x31a | 0xb80 | 0xb82 | 0xc80 | 0xc81 | 0xc82);
+    if abi
+        && !(mode == 64 && rv32_only)
+        && let Some(name) = csr_name(csr)
+    {
         out.tag(Role::Register, name)
     } else {
         out.hex(u64::from(csr))
@@ -853,9 +894,9 @@ fn try_render_alias(
                     0xc00 => Some("rdcycle"),
                     0xc01 => Some("rdtime"),
                     0xc02 => Some("rdinstret"),
-                    0xc80 => Some("rdcycleh"),
-                    0xc81 => Some("rdtimeh"),
-                    0xc82 => Some("rdinstreth"),
+                    0xc80 if i.profile.mode == 32 => Some("rdcycleh"),
+                    0xc81 if i.profile.mode == 32 => Some("rdtimeh"),
+                    0xc82 if i.profile.mode == 32 => Some("rdinstreth"),
                     _ => None,
                 };
                 if let Some(name) = special {
@@ -869,7 +910,7 @@ fn try_render_alias(
             render_op(o[0], 0, out, abi)?;
             out.separator(false)?;
             out.operand(1);
-            render_csr(o[1], out, abi)?;
+            render_csr(o[1], i.profile.mode, out, abi)?;
             out.clear_operand();
             return Ok(true);
         }
@@ -877,7 +918,7 @@ fn try_render_alias(
             out.tag(Role::Mnemonic, "csrw")?;
             out.separator(true)?;
             out.operand(1);
-            render_csr(o[1], out, abi)?;
+            render_csr(o[1], i.profile.mode, out, abi)?;
             out.separator(false)?;
             out.operand(2);
             render_op(o[2], 2, out, abi)?;
@@ -888,7 +929,7 @@ fn try_render_alias(
             out.tag(Role::Mnemonic, "csrs")?;
             out.separator(true)?;
             out.operand(1);
-            render_csr(o[1], out, abi)?;
+            render_csr(o[1], i.profile.mode, out, abi)?;
             out.separator(false)?;
             out.operand(2);
             render_op(o[2], 2, out, abi)?;
@@ -899,7 +940,7 @@ fn try_render_alias(
             out.tag(Role::Mnemonic, "csrc")?;
             out.separator(true)?;
             out.operand(1);
-            render_csr(o[1], out, abi)?;
+            render_csr(o[1], i.profile.mode, out, abi)?;
             out.separator(false)?;
             out.operand(2);
             render_op(o[2], 2, out, abi)?;
@@ -915,7 +956,7 @@ fn try_render_alias(
             out.tag(Role::Mnemonic, name)?;
             out.separator(true)?;
             out.operand(1);
-            render_csr(o[1], out, abi)?;
+            render_csr(o[1], i.profile.mode, out, abi)?;
             out.separator(false)?;
             out.operand(2);
             render_op(o[2], 2, out, abi)?;

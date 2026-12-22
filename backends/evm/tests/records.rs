@@ -295,3 +295,18 @@ fn exact_and_declared_jump_inst() {
     assert_eq!(exact_decl.advance, 2);
     assert_eq!(exact_decl.code, 0x60);
 }
+
+#[cfg(feature = "encode")]
+#[test]
+fn encode_inst_rejects_unavailable_and_unassigned_with_profile() {
+    let dec = CompactDecoder::new(varcha_evm::Fork::Byzantium.profile()).unwrap();
+    let mut out = [0u8; 4];
+    for bytes in [&[0x5du8][..], &[0xefu8][..]] {
+        let inst = dec.decode_inst(bytes, 0, true).unwrap();
+        assert!(!inst.available());
+        assert_eq!(
+            varcha_evm::encode_inst(&inst, 0, &mut out),
+            Err(Error::Profile)
+        );
+    }
+}

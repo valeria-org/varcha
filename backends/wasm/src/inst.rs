@@ -7,8 +7,8 @@
 //! bytes. Variable-length `br_table`, `try_table`, and typed `select` forms
 //! with other than one value type return [`Error::Unsupported`].
 use crate::{
-    MEMORY64, MULTI_MEMORY, Read, atomic, check, decode, exception, gc, instruction, name,
-    profile_from_tag, profile_tag, reference, simd,
+    MEMORY64, Read, atomic, check, decode, exception, gc, instruction, name, profile_from_tag,
+    profile_tag, reference, simd,
 };
 #[cfg(feature = "info")]
 use varcha_core::Effects;
@@ -368,7 +368,6 @@ fn pack_operands(p: Profile, code: u32, ops: &[Operand<'_>]) -> Result<(u8, u8, 
             }
         });
     }
-    let multi = p.options & MULTI_MEMORY != 0;
     Ok(match (code, ops) {
         (2..=4, [Operand::Signed(v)]) => {
             exception::check_block(Operand::Signed(*v), p)?;
@@ -404,9 +403,6 @@ fn pack_operands(p: Profile, code: u32, ops: &[Operand<'_>]) -> Result<(u8, u8, 
             (KIND_INDEX, 0, payload)
         }
         (0x11 | 0x13, [Operand::Index(x), Operand::Index(y)]) => {
-            if *y != 0 && p.mode == 1 {
-                return Err(Error::Profile);
-            }
             payload[..4].copy_from_slice(&x.to_le_bytes());
             payload[4..8].copy_from_slice(&y.to_le_bytes());
             (KIND_INDEX2, 0, payload)
@@ -423,18 +419,12 @@ fn pack_operands(p: Profile, code: u32, ops: &[Operand<'_>]) -> Result<(u8, u8, 
             if *a >= 64 || (p.options & MEMORY64 == 0 && *off > u64::from(u32::MAX)) {
                 return Err(Error::Range);
             }
-            if *m != 0 && !multi {
-                return Err(Error::Profile);
-            }
             payload[0] = *a as u8;
             payload[1..5].copy_from_slice(&m.to_le_bytes());
             payload[5..13].copy_from_slice(&off.to_le_bytes());
             (KIND_MEMARG, 0, payload)
         }
         (0x3f | 0x40 | 0xfc0b, [Operand::Index(m)]) => {
-            if *m != 0 && !multi {
-                return Err(Error::Profile);
-            }
             payload[..4].copy_from_slice(&m.to_le_bytes());
             (KIND_INDEX, 0, payload)
         }
@@ -463,9 +453,6 @@ fn pack_operands(p: Profile, code: u32, ops: &[Operand<'_>]) -> Result<(u8, u8, 
             (KIND_HEAP, 0, payload)
         }
         (0xfc08 | 0xfc0a | 0xfc0c | 0xfc0e, [Operand::Index(x), Operand::Index(y)]) => {
-            if (*x != 0 && code == 0xfc0a && !multi) || (*y != 0 && code < 0xfc0c && !multi) {
-                return Err(Error::Profile);
-            }
             payload[..4].copy_from_slice(&x.to_le_bytes());
             payload[4..8].copy_from_slice(&y.to_le_bytes());
             (KIND_INDEX2, 0, payload)

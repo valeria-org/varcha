@@ -237,3 +237,62 @@ fn format_aliases_and_no_aliases() {
     );
     assert_eq!(&out[..2], &ret_c);
 }
+
+#[cfg(all(feature = "encode", feature = "format"))]
+#[test]
+fn encode_inst_and_format_fuzz_regressions() {
+    let dec_i = CompactDecoder::new(RV64I).unwrap();
+    let unavail = dec_i.decode_inst(&[0xa5, 0x77], 0x1000, true).unwrap();
+    assert!(!unavail.is_available());
+    assert_eq!(
+        encode_inst(&unavail, 0x1000, &mut [0u8; 4]),
+        Err(Error::Profile)
+    );
+
+    let full = RV64.with_extensions(ext::GC | ext::Q | ext::ZFH);
+    let fmt = |p, bytes: &[u8]| {
+        let (i, _) = decode(p, bytes, 0, State::default(), true).unwrap();
+        let mut s = String::new();
+        format(&i, varcha_core::Syntax::Default, &mut s).unwrap();
+        s
+    };
+    // rm=7 emits `, dyn` and rm=0 omits rounding mode on widening fcvt forms.
+    assert_eq!(
+        fmt(full, &[0xd3, 0xf1, 0x05, 0xd2]),
+        "fcvt.d.w ft3, a1, dyn"
+    );
+    assert_eq!(fmt(full, &[0xd3, 0x81, 0x05, 0xd2]), "fcvt.d.w ft3, a1");
+    assert_eq!(
+        fmt(full, &[0xd3, 0xff, 0x08, 0x42]),
+        "fcvt.d.s ft11, fa7, dyn"
+    );
+    assert_eq!(
+        fmt(full, &[0xd3, 0x75, 0x29, 0x40]),
+        "fcvt.s.h fa1, fs2, dyn"
+    );
+    assert_eq!(
+        fmt(full, &[0x53, 0xf5, 0x05, 0xd6]),
+        "fcvt.q.w fa0, a1, dyn"
+    );
+    // Compressed shift HINTs with shamt=0 emit c.*64 in NO_ALIASES mode.
+    assert_eq!(
+        fmt(RV32.with_options(opt::NO_ALIASES), &[0x02, 0x0a]),
+        "c.slli64 x20"
+    );
+    assert_eq!(
+        fmt(RV32.with_options(opt::NO_ALIASES), &[0x01, 0x87]),
+        "c.srai64 x14"
+    );
+    assert_eq!(
+        fmt(RV32.with_options(opt::NO_ALIASES), &[0x81, 0x80]),
+        "c.srli64 x9"
+    );
+    // RV32-only high CSR names stay numeric in RV64 mode.
+    assert_eq!(fmt(RV64, &[0xf3, 0x23, 0xa2, 0x31]), "csrrs t2, 0x31a, tp");
+    assert_eq!(fmt(RV64, &[0xf3, 0x64, 0x0b, 0x31]), "csrrsi s1, 0x310, 22");
+    assert_eq!(
+        fmt(RV32, &[0xf3, 0x23, 0xa2, 0x31]),
+        "csrrs t2, menvcfgh, tp"
+    );
+    assert_eq!(fmt(RV64, &[0xf3, 0x22, 0x00, 0xc8]), "csrr t0, 0xc80");
+}

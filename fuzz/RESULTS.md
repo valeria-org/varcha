@@ -749,7 +749,7 @@ Container/analyzer coverage across the runs:
 
 Zero panics occurred across all 5,000,000 cases and 6,431,386 stream splits. `varcha-fuzz replay` passed `74/74` existing reproducers.
 
-### Open findings (product crates untouched on `owner/fuzz-5backends`)
+### Findings uncovered and resolved on `main`
 
 1. **`wasm` — `Inst::from_instruction` / `CompactDecoder::decode_inst` / `visit_records` reject unavailable mode-2 immediates under `MVP`** (`737` failures: `545` `api.native-record`, `192` `stream.visitor-mismatch`). `backends/wasm/src/inst.rs` checks mode-2 restrictions (`return_call_indirect`/`call_indirect` nonzero table index, multi-memory, memory64) and returns `Err(Error::Profile)` even for structurally decoded instructions where `available == false`. Repro: `130101` (`return_call_indirect 1 1`), `wasm::MVP`, IP `0xdb9577d9f83ed3c0`; stream repro `4479e9456bb765ffc344c2fa734ecdbda7c61301020e0600ffffffff0f0002ffffffff0f027f1f4000fd1a`, `wasm::MVP`, base `0x1000` (`visit_records` returns `Err(Profile)` at byte 18 instead of `Err(Unsupported)` at byte 21).
 2. **`evm` — `evm::encode_inst` vs `varcha::encode` error mismatch on unavailable/unassigned opcodes** (`333,413` `FAIL.api.evm-encode-inst`). `varcha::encode` (`crates/disasm/src/lib.rs:1118`) returns `Err(Error::Profile)` when `!i.available`; `evm::encode_inst` (`backends/evm/src/inst.rs:797`) calls `evm::encode` directly, returning `Err(Error::Unsupported)` for fork-gated opcodes (e.g. `5d` `TSTORE` on `Fork::Byzantium`, IP `0xfffffffffffffffc`) and `Err(Error::Invalid)` for unassigned opcodes (e.g. `ef` on `Fork::Byzantium`, IP `0x470ee3b9c80e0719`).
@@ -761,3 +761,18 @@ Zero panics occurred across all 5,000,000 cases and 6,431,386 stream splits. `va
 8. **`rv32`/`rv64` — Benign `llvm-mc` canonicalizations (unclassified, kept visible)**: `beq zero, rs2` / `bne zero, rs2` operand swap (`6301e022` -> `63010722`, `6314804a` -> `6314044a`), `c.addi zero, -23` (`2510` -> `130090fe` `li zero, -23`), `c.li zero, 0` (`0140` -> `0100` `nop`), and `jal x0, off` compressed to `c.j` in `no-aliases` mode (`ef00003b`, `6f002056`).
 
 Also noted in the external oracle: LLVM 21.1.8's `RISCVDisassembler` dereferences `Bytes[0]` before checking buffer length, segfaulting on empty Rust slices (dangling pointer `0x1`); `fuzz/src/llvm.rs` now returns `None` immediately when `bytes.is_empty()`.
+
+### Post-fix verification (all 6 families, zero failures)
+
+All seven product findings above were fixed with regression tests in `backends/{wasm,evm,cpython,riscv}/tests/records.rs`, and the benign `llvm-mc` canonicalizations in finding 8 were classified strictly in `fuzz/src/asm.rs`. Re-running with `--gen mix --seed 0x20261224 --threads 12` on E-cores `8-19` (LLVM 21.1.8; `lua` unchanged at `0` failures):
+
+| Family | Cases | CPU hours | Stream splits | `Inst` OK | Failures | Highlights |
+|---|---:|---:|---:|---:|---:|---|
+| `wasm` | 1,000,000 | 0.0064 | 946,987 | 576,127 | **0** | Unavailable mode-2 immediates pack with `available == false` |
+| `evm` | 1,000,000 | 0.0146 | 1,865,783 | 900,452 | **0** | `encode_inst` returns `Err(Error::Profile)` for `!available` |
+| `lua` | 1,000,000 | 0.0086 | 1,197,538 | 560,649 | **0** | Initial run already clean |
+| `cpython` | 1,000,000 | 0.0040 | 1,148,035 | 269,182 | **0** | Empty input checked before odd-IP alignment (`Truncated` / `NeedMore(2)`) |
+| `rv32` | 500,000 | 0.0076 | 479,295 | 750,686 | **0** | LLVM-C `370,475` accept / `124,653` reject / `0` len mismatch; `llvm-mc` `368,230` default + `370,120` no-aliases same-bytes |
+| `rv64` | 500,000 | 0.0079 | 489,243 | 778,048 | **0** | LLVM-C `384,181` accept / `110,971` reject / `0` len mismatch; `llvm-mc` `381,897` default + `383,880` no-aliases same-bytes |
+
+`varcha-fuzz replay`: **74 reproducers: 0 still fail, 74 pass**.

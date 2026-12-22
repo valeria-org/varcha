@@ -187,6 +187,80 @@ fn equivalence(
     {
         return Some("equivalent.a32-adr-rotation");
     }
+    if matches!(ctx.family, Family::Riscv32 | Family::Riscv64) {
+        let is_zero = |op: Operand<'_>| matches!(op, Operand::Imm(0) | Operand::Signed(0));
+        // BEQ/BNE are symmetric: llvm-mc swaps (zero, rs2) to (rs2, zero), and
+        // may compress (rs, zero) to c.beqz/c.bnez with identical target.
+        if (a.mnemonic == "beq" && matches!(b.mnemonic, "beq" | "c.beqz"))
+            || (a.mnemonic == "bne" && matches!(b.mnemonic, "bne" | "c.bnez"))
+        {
+            let non_zero = if a.operands[0] == Operand::Reg(0) {
+                Some(a.operands[1])
+            } else if a.operands[1] == Operand::Reg(0) {
+                Some(a.operands[0])
+            } else {
+                None
+            };
+            if let Some(rs) = non_zero
+                && a.operands[3] == Operand::None
+                && b.operands[0] == rs
+            {
+                let target_eq = if matches!(b.mnemonic, "c.beqz" | "c.bnez") {
+                    b.operands[1] == a.operands[2] && b.operands[2] == Operand::None
+                } else {
+                    b.operands[1] == Operand::Reg(0)
+                        && b.operands[2] == a.operands[2]
+                        && b.operands[3] == Operand::None
+                };
+                if target_eq {
+                    return Some("equivalent.riscv-branch-zero-swap");
+                }
+            }
+        }
+        // `c.addi rd, 0` (HINT) re-assembles through `addi rd, rd, 0` as `c.mv rd, rd`.
+        if a.mnemonic == "c.addi"
+            && a.operands[0] == a.operands[1]
+            && is_zero(a.operands[2])
+            && b.mnemonic == "c.mv"
+            && b.operands[0] == a.operands[0]
+            && b.operands[1] == a.operands[0]
+            && b.operands[2] == Operand::None
+        {
+            return Some("equivalent.riscv-hint-addi-mv-self");
+        }
+        // `c.addi x0, imm` / `c.li x0, imm` HINTs round-trip through `li zero, imm` / `nop`.
+        if a.mnemonic == "c.addi"
+            && matches!(b.mnemonic, "addi" | "c.addi")
+            && a.operands[0] == Operand::Reg(0)
+            && b.operands[0] == Operand::Reg(0)
+            && b.operands[1] == Operand::Reg(0)
+            && a.operands[2] == b.operands[2]
+        {
+            return Some("equivalent.riscv-hint-addi-zero");
+        }
+        if a.mnemonic == "c.li"
+            && a.operands[0] == Operand::Reg(0)
+            && ((b.mnemonic == "c.nop" && is_zero(a.operands[1]) && b.operands[0] == Operand::None)
+                || (matches!(b.mnemonic, "addi" | "c.addi")
+                    && b.operands[0] == Operand::Reg(0)
+                    && b.operands[1] == Operand::Reg(0)
+                    && ((is_zero(a.operands[1]) && is_zero(b.operands[2]))
+                        || a.operands[1] == b.operands[2])))
+        {
+            return Some("equivalent.riscv-hint-li-zero");
+        }
+        // `jal x0, off` compresses to `c.j off`; RV32 `jal x1, off` compresses to `c.jal off`.
+        if a.mnemonic == "jal"
+            && ((b.mnemonic == "c.j" && a.operands[0] == Operand::Reg(0))
+                || (ctx.family == Family::Riscv32
+                    && b.mnemonic == "c.jal"
+                    && a.operands[0] == Operand::Reg(1)))
+            && a.operands[1] == b.operands[0]
+            && b.operands[1] == Operand::None
+        {
+            return Some("equivalent.riscv-jal-compress");
+        }
+    }
     if ctx.family != Family::X86 {
         return None;
     }

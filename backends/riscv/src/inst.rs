@@ -419,5 +419,8 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
 /// Encode an owned [`Inst`] at address `ip` into `out`, returning the byte count written.
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
+    if !inst.is_available() {
+        return Err(Error::Profile);
+    }
     crate::encode(&inst.expand(), ip, out)
 }

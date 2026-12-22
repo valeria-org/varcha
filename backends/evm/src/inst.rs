@@ -795,6 +795,9 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
 /// `out` is too small.
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
+    if !inst.available() {
+        return Err(Error::Profile);
+    }
     let mut val = [0u8; 32];
     let op_kind = (inst.flags & OP_KIND_MASK) >> OP_KIND_SHIFT;
     let mut expanded = inst.to_instruction(inst.profile(), &[]);

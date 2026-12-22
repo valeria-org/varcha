@@ -539,3 +539,18 @@ fn exact_validates_and_detaches() {
     unavail.available = true;
     assert_eq!(exact(&unavail), Err(Error::Unsupported));
 }
+
+#[test]
+fn unavailable_mode2_immediate_packs_with_available_false() {
+    let bytes = [0x13, 0x01, 0x01]; // return_call_indirect 1 1
+    let (decoded, _) = decode(MVP, &bytes, 0x1000, State::default(), true).unwrap();
+    assert!(!decoded.available);
+    let inst = CompactDecoder::new(MVP)
+        .unwrap()
+        .decode_inst(&bytes, 0x1000, true)
+        .unwrap();
+    assert!(!inst.is_available());
+    assert_eq!(Inst::from_instruction(&decoded).unwrap(), inst);
+    assert_eq!(inst.expand().available, false);
+    assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+}

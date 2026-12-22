@@ -488,6 +488,7 @@ pub(crate) struct Parsed {
 
 pub(crate) fn parse(profile: Profile, bytes: &[u8], ip: u64, final_input: bool) -> Result<Parsed> {
     check(profile)?;
+    require(bytes, 2, final_input)?;
     if ip & 1 != 0 {
         return Err(Error::Alignment);
     }
