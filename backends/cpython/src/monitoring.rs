@@ -9,15 +9,25 @@ use varcha_core::{Error, Profile, Result};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum Event {
+    /// Function/frame entry (`PY_START`).
     PyStart = 1,
+    /// Generator/coroutine resumption (`PY_RESUME`).
     PyResume = 2,
+    /// Return from frame (`PY_RETURN`).
     PyReturn = 4,
+    /// Yield from frame (`PY_YIELD`).
     PyYield = 8,
+    /// Call site (`CALL`).
     Call = 16,
+    /// Line event wrapper (`LINE`).
     Line = 32,
+    /// Per-instruction wrapper (`INSTRUCTION`).
     Instruction = 64,
+    /// Unconditional jump (`JUMP`).
     Jump = 128,
+    /// Conditional branch or loop step (`BRANCH`).
     Branch = 256,
+    /// Loop or `send` cleanup (`STOP_ITERATION`).
     StopIteration = 512,
 }
 

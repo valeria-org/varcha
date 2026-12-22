@@ -60,8 +60,9 @@ pub(super) fn stack_io(code: u8, arg: u32, taken: Option<bool>) -> Option<(u16, 
     })
 }
 
-/// Resolve a CALL_INTRINSIC_1 or CALL_INTRINSIC_2 selector for CPython 3.12.
-/// Selector zero names a diagnostic marker, never emitted as a valid call.
+/// Resolve a `CALL_INTRINSIC_1` or `CALL_INTRINSIC_2` selector for CPython 3.12.
+///
+/// Selector zero names a diagnostic marker that is never emitted as a valid call.
 pub const fn intrinsic_name(code: u8, selector: u32) -> Option<&'static str> {
     Some(match (code, selector) {
         (173, 0) => "INTRINSIC_1_INVALID",

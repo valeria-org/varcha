@@ -1,25 +1,53 @@
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 //! CPython 3.11.9 and 3.12.10 baseline and adaptive wordcode. Positions and branch targets use bytes.
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Target, require};
+/// CPython 3.11.9 baseline bytecode profile (`mode` 311, zero options).
 pub const PY311: Profile = Profile::new(Target::CPython, 311);
+/// CPython 3.12.10 baseline bytecode profile (`mode` 312, zero options).
 pub const PY312: Profile = Profile::new(Target::CPython, 312);
 /// Decode a runtime snapshot including specialized opcodes and opaque inline caches.
 pub const ADAPTIVE: u64 = 1;
 /// Include 3.12.10 monitoring opcodes in an adaptive runtime snapshot.
 pub const MONITORING: u64 = 2;
+/// CPython 3.11.9 adaptive runtime snapshot profile (`_co_code_adaptive`).
 pub const PY311_ADAPTIVE: Profile = PY311.with_options(ADAPTIVE);
+/// CPython 3.12.10 adaptive runtime snapshot profile (`_co_code_adaptive`).
 pub const PY312_ADAPTIVE: Profile = PY312.with_options(ADAPTIVE);
+/// CPython 3.12.10 adaptive snapshot profile with `sys.monitoring` opcodes enabled.
 pub const PY312_MONITORED: Profile = PY312.with_options(ADAPTIVE | MONITORING);
+/// Default CPython profile ([`PY311`]).
 pub const DEFAULT: Profile = PY311;
+
+/// CPython option bits in [`varcha_core::Profile::options`].
+pub mod opt {
+    pub use crate::{ADAPTIVE, MONITORING};
+
+    /// The `Profile::options` bits of [`crate::DEFAULT`]: none.
+    pub const DEFAULT: u64 = 0;
+
+    /// Every accepted CPython bit of `Profile::options`.
+    pub const MASK: u64 = ADAPTIVE | MONITORING;
+}
+
 mod adaptive;
 pub use adaptive::{CacheField, baseline_opcode, cache_layout, deoptimize, deoptimize_stream};
+mod compact;
+pub use compact::{CompactDecoder, CompactInstruction};
+mod inst;
+#[cfg(feature = "encode")]
+pub use inst::encode_inst;
+#[cfg(feature = "format")]
+pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
 pub mod metadata;
 mod monitoring;
 pub use monitoring::{Event, monitoring_event, resolve_monitoring};
 mod py312;
+pub mod pyc;
 pub use py312::intrinsic_name;
 mod operands;
 #[cfg(feature = "encode")]
@@ -28,7 +56,40 @@ pub use operands::canonical;
 pub use operands::select;
 pub use operands::{OperandKind, OperandSpec, compiler_window, operand_spec};
 
-fn check(profile: Profile) -> Result<()> {
+/// Validate a CPython profile independently of any input bytes.
+///
+/// Returns [`Error::Unsupported`] for a non-CPython target and
+/// [`Error::Profile`] for unsupported modes, extensions, or option
+/// combinations.
+pub fn check_profile(profile: Profile) -> Result<()> {
+    if profile.target != Target::CPython {
+        return Err(Error::Unsupported);
+    }
+    check(profile)
+}
+
+pub(crate) fn profile_tag(profile: Profile) -> u8 {
+    match profile {
+        PY311 => 0,
+        PY312 => 1,
+        PY311_ADAPTIVE => 2,
+        PY312_ADAPTIVE => 3,
+        PY312_MONITORED => 4,
+        _ => unreachable!("validated CPython profile"),
+    }
+}
+
+pub(crate) const fn profile_from_tag(tag: u8) -> Profile {
+    match tag {
+        0 => PY311,
+        1 => PY312,
+        2 => PY311_ADAPTIVE,
+        3 => PY312_ADAPTIVE,
+        _ => PY312_MONITORED,
+    }
+}
+
+pub(crate) fn check(profile: Profile) -> Result<()> {
     if matches!(
         profile,
         PY311 | PY312 | PY311_ADAPTIVE | PY312_ADAPTIVE | PY312_MONITORED
@@ -51,11 +112,15 @@ fn editable(profile: Profile) -> Result<()> {
 /// One physical word. CACHE and EXTENDED_ARG are named in this view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Word {
+    /// Physical opcode byte.
     pub opcode: u8,
+    /// Raw single-byte argument accompanying the opcode.
     pub argument: u8,
+    /// Physical slot name in the selected profile.
     pub name: &'static str,
 }
 
+/// Read one physical word under [`DEFAULT`] (CPython 3.11 baseline).
 pub fn word(bytes: &[u8], final_input: bool) -> Result<Word> {
     word_for(DEFAULT, bytes, final_input)
 }
@@ -212,6 +277,7 @@ pub const fn cache_words_for(profile: Profile, code: u8) -> usize {
         _ => 0,
     }
 }
+/// Number of inline cache words following a CPython 3.11 baseline opcode.
 pub const fn cache_words(code: u8) -> usize {
     match code {
         25 | 95 | 106 | 171 => 4,
@@ -222,7 +288,7 @@ pub const fn cache_words(code: u8) -> usize {
         _ => 0,
     }
 }
-const fn flow(profile: Profile, code: u8) -> Flow {
+pub(crate) const fn flow(profile: Profile, code: u8) -> Flow {
     if profile.mode == 312 {
         match code {
             3 | 121 => return Flow::Return,
@@ -240,13 +306,13 @@ const fn flow(profile: Profile, code: u8) -> Flow {
         _ => Flow::Next,
     }
 }
-const fn jump(profile: Profile, code: u8) -> bool {
+pub(crate) const fn jump(profile: Profile, code: u8) -> bool {
     matches!(flow(profile, code), Flow::Branch | Flow::Conditional)
 }
-const fn back(code: u8) -> bool {
+pub(crate) const fn back(code: u8) -> bool {
     matches!(code, 134 | 140 | 173..=176)
 }
-const fn index(profile: Profile, code: u8) -> bool {
+pub(crate) const fn index(profile: Profile, code: u8) -> bool {
     matches!(
         operands::kind(profile, code),
         OperandKind::Constant | OperandKind::Name | OperandKind::Local | OperandKind::Free
@@ -254,7 +320,7 @@ const fn index(profile: Profile, code: u8) -> bool {
 }
 
 // Each low flag bit of a packed name reference gets a separate operand.
-const fn name_flags(profile: Profile, code: u8) -> usize {
+pub(crate) const fn name_flags(profile: Profile, code: u8) -> usize {
     match (profile.mode, code) {
         (_, 116) | (312, 106) => 1,
         (312, 141) => 2,
@@ -273,7 +339,12 @@ pub fn stack_io_for(
     transport(profile.with_options(0), base, arg, taken)
 }
 
-fn transport(profile: Profile, code: u8, arg: u32, taken: Option<bool>) -> Option<(u16, u16)> {
+pub(crate) fn transport(
+    profile: Profile,
+    code: u8,
+    arg: u32,
+    taken: Option<bool>,
+) -> Option<(u16, u16)> {
     match profile {
         PY311 => stack_io(code, arg, taken),
         PY312 => py312::stack_io(code, arg, taken),
@@ -359,7 +430,7 @@ fn logical_name(profile: Profile, code: u8) -> Result<&'static str> {
     name_for(profile, code).ok_or(Error::Unsupported)
 }
 
-fn record<'a>(
+pub(crate) fn record<'a>(
     profile: Profile,
     ip: u64,
     bytes: &'a [u8],
@@ -406,16 +477,16 @@ fn record<'a>(
     Ok(i)
 }
 
-struct Parsed {
-    code: u8,
-    mnemonic: &'static str,
-    arg: u32,
-    target: Option<u64>,
-    offset: usize,
-    end: usize,
+pub(crate) struct Parsed {
+    pub(crate) code: u8,
+    pub(crate) mnemonic: &'static str,
+    pub(crate) arg: u32,
+    pub(crate) target: Option<u64>,
+    pub(crate) offset: usize,
+    pub(crate) end: usize,
 }
 
-fn parse(profile: Profile, bytes: &[u8], ip: u64, final_input: bool) -> Result<Parsed> {
+pub(crate) fn parse(profile: Profile, bytes: &[u8], ip: u64, final_input: bool) -> Result<Parsed> {
     check(profile)?;
     if ip & 1 != 0 {
         return Err(Error::Alignment);
@@ -474,6 +545,11 @@ fn parse(profile: Profile, bytes: &[u8], ip: u64, final_input: bool) -> Result<P
     })
 }
 
+/// Decode one logical instruction (grouping `EXTENDED_ARG` prefixes and inline
+/// `CACHE` words) from `bytes` at byte address `ip`.
+///
+/// Returns [`Error::NeedMore`] when `final_input` is `false` and more bytes
+/// are required, or [`Error::Truncated`] when `final_input` is `true`.
 pub fn decode(
     profile: Profile,
     bytes: &[u8],
@@ -591,6 +667,10 @@ fn prefix_count(raw: u32) -> usize {
     }
 }
 
+/// Encode a baseline instruction `i` at byte address `ip` into `out`.
+///
+/// Returns the number of bytes written, [`Error::Capacity`] when `out` is too
+/// small, or [`Error::Context`] for adaptive or monitored records.
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     editable(i.profile)?;
@@ -612,11 +692,15 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     Ok(size)
 }
 
+/// Operand supplied to [`assemble`] or [`assemble_for`].
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Argument {
+    /// No argument (for opcodes `< 90`).
     None,
+    /// Packed CPython argument value (for non-branch opcodes `>= 90`).
     Oparg(u32),
+    /// Absolute byte destination (for branch opcodes).
     Target(u64),
 }
 /// CPython's six rich comparison predicates in opcode order.
@@ -624,11 +708,17 @@ pub enum Argument {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Comparison {
+    /// Less-than (`<`, ordinal 0).
     Less,
+    /// Less-than-or-equal (`<=`, ordinal 1).
     LessEqual,
+    /// Equal (`==`, ordinal 2).
     Equal,
+    /// Not-equal (`!=`, ordinal 3).
     NotEqual,
+    /// Greater-than (`>`, ordinal 4).
     Greater,
+    /// Greater-than-or-equal (`>=`, ordinal 5).
     GreaterEqual,
 }
 
@@ -649,8 +739,11 @@ pub fn compare(profile: Profile, predicate: Comparison) -> Result<Instruction<'s
 #[cfg(feature = "asm")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Receiver {
+    /// Ordinary attribute or method lookup on an object on top of stack.
     Object,
+    /// Zero-argument `super()` lookup using the current class and first local.
     ImplicitSuper,
+    /// Explicit two-argument `super(cls, self)` lookup.
     ExplicitSuper,
 }
 
@@ -710,6 +803,19 @@ pub fn assemble_for(profile: Profile, code: u8, arg: Argument) -> Result<Instruc
     Ok(i)
 }
 
+/// Validate `i` against its effective baseline profile, opcode, operands, and
+/// modifiers, refresh derived fields, and detach `bytes`.
+///
+/// Returns [`Error::Profile`] when `i.available` is `false` or the profile is
+/// invalid, and [`Error::Context`] for adaptive or monitored records.
+#[cfg(feature = "encode")]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    checked(i)
+}
+
 /// Validate the effective operands and recompute metadata before placement.
 /// The returned instruction owns no source bytes. Branch width is the
 /// requested minimum until the actual destination IP is available to encode.
@@ -730,6 +836,7 @@ pub fn checked(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     Ok(out)
 }
 
+/// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
@@ -739,6 +846,7 @@ pub fn format(
     render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
 }
 
+/// Render `i` into a structured [`varcha_core::printing::Printer`].
 #[cfg(feature = "format")]
 pub fn render(
     i: &Instruction<'_>,

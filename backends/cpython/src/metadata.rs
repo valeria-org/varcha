@@ -9,6 +9,8 @@ pub use locations::*;
 mod splice;
 #[cfg(feature = "relocate")]
 pub use splice::*;
+mod stack;
+pub use stack::*;
 
 // Physical opcodes matter here. CPython 3.12.10 stores the inlined SEND
 // continuation in the frame's uint16_t return_offset. FOR_ITER_GEN also
@@ -119,10 +121,15 @@ pub fn validate_code_object(
 /// Half-open protected byte range. Unwind to depth, optionally push lasti, then push the exception.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExceptionEntry {
+    /// Inclusive protected start offset in bytes.
     pub start: u64,
+    /// Exclusive protected end offset in bytes.
     pub end: u64,
+    /// Handler entry offset in bytes.
     pub target: u64,
+    /// Stack depth to unwind to before pushing optional `lasti` and exception.
     pub depth: u32,
+    /// Whether the faulting instruction offset is pushed before the exception.
     pub lasti: bool,
 }
 
