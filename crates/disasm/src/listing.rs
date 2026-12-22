@@ -73,10 +73,78 @@ impl fmt::Display for CilInstText<'_> {
     }
 }
 
+/// A display adapter for an owned [`evm::Inst`] without expanding it.
+#[cfg(feature = "evm")]
+pub struct EvmInstText<'a>(pub &'a evm::Inst);
+#[cfg(feature = "evm")]
+impl fmt::Display for EvmInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        evm::format_inst(self.0, out)
+    }
+}
+
+/// A display adapter for an owned [`lua::Inst`] without expanding it.
+#[cfg(feature = "lua")]
+pub struct LuaInstText<'a>(pub &'a lua::Inst);
+#[cfg(feature = "lua")]
+impl fmt::Display for LuaInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        lua::format_inst(self.0, out)
+    }
+}
+
+/// A display adapter for an owned [`cpython::Inst`] without expanding it.
+#[cfg(feature = "cpython")]
+pub struct CPythonInstText<'a>(pub &'a cpython::Inst);
+#[cfg(feature = "cpython")]
+impl fmt::Display for CPythonInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        cpython::format_inst(self.0, out)
+    }
+}
+
+/// A display adapter for an owned [`wasm::Inst`] without expanding it.
+#[cfg(feature = "wasm")]
+pub struct WasmInstText<'a>(pub &'a wasm::Inst);
+#[cfg(feature = "wasm")]
+impl fmt::Display for WasmInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        wasm::format_inst(self.0, out)
+    }
+}
+
+/// A display adapter for an owned [`riscv::Inst`] without expanding it.
+#[cfg(feature = "riscv")]
+pub struct RiscvInstText<'a>(pub &'a riscv::Inst);
+#[cfg(feature = "riscv")]
+impl fmt::Display for RiscvInstText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        riscv::format_inst(self.0, out)
+    }
+}
+
 /// A display adapter for a [`NativeRecord`] without expanding it.
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 pub struct NativeRecordText<'a>(pub &'a NativeRecord, pub Profile, pub &'a [u8], pub Syntax);
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 impl fmt::Display for NativeRecordText<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.format(self.1, self.2, self.3, out)

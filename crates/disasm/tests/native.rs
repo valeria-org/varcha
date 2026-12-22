@@ -1,5 +1,14 @@
 //! Runtime selection compared with the expanded reader on the same input.
-#![cfg(any(feature = "x86", feature = "arm"))]
+#![cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 use varcha::*;
 
 #[test]
@@ -18,8 +27,17 @@ fn compact_storage() {
 
 #[test]
 fn checked_before_input() {
-    for target in [Target::X86, Target::Arm] {
-        let p = Profile::new(target, 7);
+    for target in [
+        Target::X86,
+        Target::Arm,
+        Target::Cil,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Riscv,
+    ] {
+        let p = Profile::new(target, 99);
         let expected = if backend(target).is_ok() {
             Error::Profile
         } else {
@@ -33,11 +51,6 @@ fn checked_before_input() {
             );
         }
     }
-    #[cfg(feature = "cil")]
-    assert_eq!(
-        NativeDecoder::new(Profile::new(Target::Cil, 0)).unwrap_err(),
-        Error::Unsupported
-    );
 }
 
 fn compare(p: Profile, bytes: &[u8], ip: u64) {
@@ -67,7 +80,7 @@ fn compare(p: Profile, bytes: &[u8], ip: u64) {
             assert_eq!(records.len(), expect.len());
             for ((before, v), i) in records.iter().zip(&expect) {
                 assert_eq!(*before, i.origin());
-                assert_eq!(*v.profile(), p);
+                assert_eq!(v.profile(), p);
                 assert_eq!(v.ip(), i.ip);
                 assert_eq!(v.bytes(), i.bytes);
                 assert_eq!(v.bytes().as_ptr(), i.bytes.as_ptr());
@@ -201,10 +214,6 @@ fn named_profiles_every_cut() {
         let mut fields = line.split('|');
         let id = fields.next().unwrap().parse::<u16>().unwrap();
         let p = named_profile(Target::try_from(id).unwrap(), fields.next().unwrap()).unwrap();
-        if p.target == Target::Cil {
-            assert_eq!(NativeDecoder::new(p).unwrap_err(), Error::Unsupported);
-            continue;
-        }
         let hex = fields.next().unwrap();
         let raw: Vec<_> = (0..hex.len())
             .step_by(2)

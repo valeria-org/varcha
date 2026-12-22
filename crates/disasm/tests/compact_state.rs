@@ -1,6 +1,6 @@
 //! Typed readers must advance by the architectural step and keep incoming
 //! state in a retained view, including when mixed with summaries.
-#![cfg(any(feature = "arm", feature = "wip-evm"))]
+#![cfg(any(feature = "arm", feature = "evm"))]
 use varcha::*;
 
 fn check<D: CompactReader>(d: &D, bytes: &[u8], at: Checkpoint) {
@@ -83,6 +83,7 @@ fn arm_streams_preserve_context_and_address_width() {
     }
 }
 
+#[cfg(feature = "arm")]
 #[test]
 fn thumb_context() {
     let p = arm::THUMB.with_options(arm::M_PROFILE | arm::MVE);
@@ -128,6 +129,7 @@ fn inactive_a64_simd_replays_without_authorizing_checked_emission() {
     }
 }
 
+#[cfg(feature = "arm")]
 #[test]
 fn it_retry_commits_only_accepted_slots() {
     let reader = arm::CompactDecoder::new(arm::THUMB).unwrap();
@@ -164,7 +166,7 @@ fn it_retry_commits_only_accepted_slots() {
     assert_eq!(arm::condition(&view.expand()), Some(1));
 }
 
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 #[test]
 fn terminal_push_advances_past_the_payload() {
     let d = evm::CompactDecoder::new(evm::DEFAULT).unwrap();

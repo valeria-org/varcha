@@ -4,11 +4,11 @@
 //! Feature-selected, zero-allocation instruction streams.
 //!
 //! This facade re-exports the shared types of `varcha-core`, the enabled
-//! backends as `x86` and `arm`, and adds streams, runtime dispatch,
-//! snapshots, layout and relocation. No target is enabled by default: select
-//! `x86`, `arm` or `targets`, and the `format`, `info`, `encode`, `asm` and
-//! `relocate` operations, or `all`. Nothing allocates unless `alloc` or `std`
-//! is enabled.
+//! backends (`x86`, `arm`, `cil`, `evm`, `lua`, `cpython`, `wasm`, `riscv`),
+//! and adds streams, runtime dispatch, snapshots, layout and relocation. No
+//! target is enabled by default: select individual targets or `targets`, and
+//! the `format`, `info`, `encode`, `asm` and `relocate` operations, or `all`.
+//! Nothing allocates unless `alloc` or `std` is enabled.
 //!
 //! Decode with a [`Decoder`], [`visit`] or [`step`]; read compact views with
 //! [`CompactStream`] or [`visit_compact`]; read owned records with
@@ -132,18 +132,46 @@ extern crate std;
 mod arm_asm;
 #[cfg(all(
     feature = "asm",
-    any(feature = "arm", feature = "x86", feature = "cil")
+    any(
+        feature = "arm",
+        feature = "x86",
+        feature = "cil",
+        feature = "evm",
+        feature = "lua",
+        feature = "cpython",
+        feature = "wasm",
+        feature = "riscv"
+    )
 ))]
 mod block_asm;
 #[cfg(all(
     feature = "asm",
-    any(feature = "arm", feature = "x86", feature = "cil")
+    any(
+        feature = "arm",
+        feature = "x86",
+        feature = "cil",
+        feature = "evm",
+        feature = "lua",
+        feature = "cpython",
+        feature = "wasm",
+        feature = "riscv"
+    )
 ))]
 pub use block_asm::Builder as BlockAssembler;
 #[cfg(all(feature = "cil", feature = "asm"))]
 mod cil_asm;
+#[cfg(all(feature = "cpython", feature = "asm"))]
+mod cpython_asm;
+#[cfg(all(feature = "evm", feature = "asm"))]
+mod evm_asm;
 #[cfg(feature = "format")]
 mod listing;
+#[cfg(all(feature = "lua", feature = "asm"))]
+mod lua_asm;
+#[cfg(all(feature = "riscv", feature = "asm"))]
+mod riscv_asm;
+#[cfg(all(feature = "wasm", feature = "asm"))]
+mod wasm_asm;
 #[cfg(feature = "arm")]
 pub mod arm {
     //! A64 operations and profile-specific assembly over the common layout engine.
@@ -158,34 +186,93 @@ pub mod cil {
     pub use crate::cil_asm::*;
     pub use ::cil::*;
 }
-#[cfg(feature = "wip-cpython")]
-pub use cpython;
-#[cfg(feature = "wip-evm")]
-pub use evm;
+#[cfg(feature = "cpython")]
+pub mod cpython {
+    //! CPython 3.11/3.12 wordcode, adaptive metadata, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::cpython_asm::*;
+    pub use ::cpython::*;
+}
+#[cfg(feature = "evm")]
+pub mod evm {
+    //! Legacy EVM bytecode, EOF helpers, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::evm_asm::*;
+    pub use ::evm::*;
+}
 #[cfg(feature = "format")]
 pub use listing::*;
-#[cfg(feature = "wip-lua")]
-pub use lua;
+#[cfg(feature = "lua")]
+pub mod lua {
+    //! PUC Lua and LuaJIT bytecode, chunk parsing, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::lua_asm::*;
+    pub use ::lua::*;
+}
 #[cfg(feature = "wip-mips")]
 pub use mips;
 #[cfg(feature = "wip-power")]
 pub use power;
+#[cfg(feature = "riscv")]
+pub mod riscv {
+    //! RISC-V (`RV32`/`RV64`) instructions, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::riscv_asm::*;
+    pub use ::riscv::*;
+}
 pub use varcha_core::*;
 mod compact;
 mod diagnostic;
 pub use diagnostic::{Diagnostic, diagnose};
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 mod native;
 pub use compact::{CompactReader, CompactStream, CompactView, visit_compact};
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 pub use native::{NativeDecoder, NativeView};
 mod records;
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 pub use records::NativeRecord;
 #[cfg(feature = "arm")]
 pub use records::arm_effects;
 #[cfg(feature = "cil")]
 pub use records::cil_effects;
+#[cfg(feature = "cpython")]
+pub use records::cpython_effects;
+#[cfg(feature = "evm")]
+pub use records::evm_effects;
+#[cfg(feature = "lua")]
+pub use records::lua_effects;
+#[cfg(all(feature = "riscv", feature = "info"))]
+pub use records::riscv_effects;
+#[cfg(all(feature = "wasm", feature = "info"))]
+pub use records::wasm_effects;
 #[cfg(feature = "x86")]
 pub use records::x86_effects;
 pub use records::{RecordReader, visit_records};
@@ -194,8 +281,13 @@ pub use profiles::{
     named_profile, presets, profile_extensions, profile_extensions_1, profile_extensions_2,
     profile_options,
 };
-#[cfg(feature = "wip-wasm")]
-pub use wasm;
+#[cfg(feature = "wasm")]
+pub mod wasm {
+    //! WebAssembly operators, module helpers, compact records, and block assembly.
+    #[cfg(feature = "asm")]
+    pub use crate::wasm_asm::*;
+    pub use ::wasm::*;
+}
 #[cfg(all(feature = "x86", feature = "asm"))]
 mod x86_asm;
 #[cfg(feature = "x86")]
@@ -235,16 +327,18 @@ pub fn backend(target: Target) -> Result<(Profile, Step)> {
         Target::Mips => Ok((mips::DEFAULT, mips::decode)),
         #[cfg(feature = "wip-power")]
         Target::Power => Ok((power::DEFAULT, power::decode)),
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         Target::Evm => Ok((evm::DEFAULT, evm::decode)),
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         Target::Lua => Ok((lua::DEFAULT, lua::decode)),
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         Target::CPython => Ok((cpython::DEFAULT, cpython::decode)),
-        #[cfg(feature = "wip-wasm")]
+        #[cfg(feature = "wasm")]
         Target::Wasm => Ok((wasm::DEFAULT, wasm::decode)),
         #[cfg(feature = "cil")]
         Target::Cil => Ok((cil::DEFAULT, cil::decode)),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => Ok((riscv::DEFAULT, riscv::decode)),
         _ => Err(Error::Unsupported),
     }
 }
@@ -269,6 +363,8 @@ pub fn check_extensions(p: Profile) -> Result<()> {
         ),
         #[cfg(feature = "arm")]
         Target::Arm => (arm::ext::MASK, arm::EXTENSIONS_1, 0),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => (riscv::ext::MASK, 0, 0),
         _ => (0, 0, 0),
     };
     if p.extensions & !mask != 0 || p.extensions_1 & !mask_hi != 0 || p.extensions_2 & !mask_2 != 0
@@ -289,6 +385,16 @@ pub fn check_profile(p: Profile) -> Result<()> {
         Target::Arm => arm::check_profile(p),
         #[cfg(feature = "cil")]
         Target::Cil => cil::check_profile(p),
+        #[cfg(feature = "evm")]
+        Target::Evm => evm::check_profile(p),
+        #[cfg(feature = "lua")]
+        Target::Lua => lua::check_profile(p),
+        #[cfg(feature = "cpython")]
+        Target::CPython => cpython::check_profile(p),
+        #[cfg(feature = "wasm")]
+        Target::Wasm => wasm::check_profile(p),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => riscv::check_profile(p),
         _ => {
             backend(p.target)?;
             check_extensions(p)
@@ -501,7 +607,16 @@ fn ip_mask(p: Profile) -> u64 {
 #[cfg(test)]
 #[test]
 fn ip_mask_matches_next_ip() {
-    for target in [Target::X86, Target::Arm, Target::Cil] {
+    for target in [
+        Target::X86,
+        Target::Arm,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Cil,
+        Target::Riscv,
+    ] {
         for mode in [0, 8, 16, 32, 64, 128] {
             let p = Profile::new(target, mode);
             let mask = ip_mask(p);
@@ -643,9 +758,33 @@ pub fn visit_summaries(
     {
         return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
     }
-    #[cfg(feature = "wip-evm")]
+    #[cfg(feature = "evm")]
     if p.target == Target::Evm
         && let Ok(d) = evm::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
+    #[cfg(feature = "lua")]
+    if p.target == Target::Lua
+        && let Ok(d) = lua::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
+    #[cfg(feature = "cpython")]
+    if p.target == Target::CPython
+        && let Ok(d) = cpython::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
+    #[cfg(feature = "wasm")]
+    if p.target == Target::Wasm
+        && let Ok(d) = wasm::CompactDecoder::new(p)
+    {
+        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    }
+    #[cfg(feature = "riscv")]
+    if p.target == Target::Riscv
+        && let Ok(d) = riscv::CompactDecoder::new(p)
     {
         return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
     }
@@ -695,6 +834,46 @@ pub fn checkpoint_at(
             #[cfg(feature = "cil")]
             (Target::Cil, cursor, last) => compact::seek(
                 &cil::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "evm")]
+            (Target::Evm, cursor, last) => compact::seek(
+                &evm::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "lua")]
+            (Target::Lua, cursor, last) => compact::seek(
+                &lua::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "cpython")]
+            (Target::CPython, cursor, last) => compact::seek(
+                &cpython::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "wasm")]
+            (Target::Wasm, cursor, last) => compact::seek(
+                &wasm::CompactDecoder::new(profile)?,
+                input,
+                cursor,
+                position,
+                last,
+            ),
+            #[cfg(feature = "riscv")]
+            (Target::Riscv, cursor, last) => compact::seek(
+                &riscv::CompactDecoder::new(profile)?,
                 input,
                 cursor,
                 position,
@@ -948,16 +1127,18 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         Target::Power => power::encode(i, ip, out),
         #[cfg(feature = "wip-mips")]
         Target::Mips => mips::encode(i, ip, out),
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         Target::Evm => evm::encode(i, ip, out),
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         Target::Lua => lua::encode(i, ip, out),
-        #[cfg(feature = "wip-wasm")]
+        #[cfg(feature = "wasm")]
         Target::Wasm => wasm::encode(i, ip, out),
         #[cfg(feature = "cil")]
         Target::Cil => cil::encode(i, ip, out),
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         Target::CPython => cpython::encode(i, ip, out),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => riscv::encode(i, ip, out),
         _ => Err(Error::Unsupported),
     }
 }
@@ -995,16 +1176,18 @@ pub fn render(i: &Instruction<'_>, out: &mut printing::Printer<'_, '_>) -> core:
         Target::Power => power::render(i, out),
         #[cfg(feature = "wip-mips")]
         Target::Mips => mips::render(i, out),
-        #[cfg(feature = "wip-evm")]
+        #[cfg(feature = "evm")]
         Target::Evm => evm::render(i, out),
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         Target::Lua => lua::render(i, out),
-        #[cfg(feature = "wip-wasm")]
+        #[cfg(feature = "wasm")]
         Target::Wasm => wasm::render(i, out),
         #[cfg(feature = "cil")]
         Target::Cil => cil::render(i, out),
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         Target::CPython => cpython::render(i, out),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => riscv::render(i, out),
         _ => Err(core::fmt::Error),
     }
 }

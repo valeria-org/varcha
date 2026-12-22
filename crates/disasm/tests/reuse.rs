@@ -1,4 +1,4 @@
-#![cfg(any(feature = "x86", feature = "arm", feature = "wip-evm"))]
+#![cfg(any(feature = "x86", feature = "arm", feature = "evm"))]
 //! The direct output-slot projection commits only complete records.
 use varcha::*;
 
@@ -73,7 +73,7 @@ fn thumb_commits_state_before_reusing_slot() {
     );
 }
 
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 #[test]
 fn push_padding_commits_logical_advance() {
     let at = compare_reuse(evm::DEFAULT, &[0x60, 0, 0x61, 0xab], 2, Ok(false));

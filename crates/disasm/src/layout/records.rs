@@ -41,7 +41,7 @@ pub enum FieldKind {
     /// Use the target's encoder to change a bitfield or a scaled offset.
     Instruction,
     /// Big-endian address in a labeled or declared control EVM PUSH.
-    #[cfg(feature = "wip-evm")]
+    #[cfg(feature = "evm")]
     BigEndian,
 }
 /// Locations are packed output byte offsets. Fields are observations of the
@@ -137,13 +137,15 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
                             Target::Arm if page::grouped(i, *m) => 2,
                             #[cfg(feature = "cil")]
                             Target::Cil if i.code == 0x45 => 1 + cil::switch_targets(i)?.len(),
-                            #[cfg(feature = "wip-evm")]
+                            #[cfg(feature = "evm")]
                             Target::Evm => {
                                 1 + usize::from(
                                     matches!(s, Statement::Reference(..))
                                         || evm_control::declared(i),
                                 )
                             }
+                            #[cfg(feature = "riscv")]
+                            Target::Riscv if riscv_pcrel_reference(s) => 2,
                             _ => {
                                 1 + i
                                     .operands
@@ -172,6 +174,23 @@ pub fn layout_record_count(blocks: &[Block<'_>], map: &[Mapping]) -> Result<usiz
         return Err(Error::Context);
     }
     Ok(total)
+}
+
+#[cfg(feature = "riscv")]
+fn riscv_pcrel_reference(s: &Statement<'_>) -> bool {
+    match s {
+        Statement::Reference(i, slot, _) if i.profile.target == Target::Riscv => {
+            (i.code == riscv::Form::Auipc as u32
+                && *slot == 1
+                && !matches!(i.operands[1], Operand::Target(_)))
+                || (matches!(
+                    riscv::Form::from_code(i.code),
+                    Some(riscv::Form::Addi | riscv::Form::Jalr)
+                ) && *slot == 2
+                    && !matches!(i.operands[2], Operand::Target(_)))
+        }
+        _ => false,
+    }
 }
 
 /// The operand of a reference that binds an absolute address other than a
@@ -257,10 +276,12 @@ fn instruction(
     m: Mapping,
     i: &Instruction<'_>,
     data: &[u8],
-    label: Option<Label>,
+    binding: Option<(usize, Label)>,
     _absolute: Option<usize>,
     visit: &mut impl FnMut(Record),
 ) -> Result<()> {
+    let label = binding.map(|(_, l)| l);
+    let _ref_slot = binding.map(|(slot, _)| slot);
     #[cfg(feature = "arm")]
     if m.expansion.a64_scratch().is_some() {
         return arm_veneer::observe(p, m.expansion, i, data, label, visit);
@@ -322,7 +343,7 @@ fn instruction(
         return direct_sequence(p, i.profile, data, label, m.expansion, visit);
     }
     visit(Record::Part(p));
-    #[cfg(feature = "wip-evm")]
+    #[cfg(feature = "evm")]
     if i.profile.target == Target::Evm && (label.is_some() || evm_control::declared(i)) {
         if data.is_empty()
             || !(0x5f..=0x7f).contains(&data[0])
@@ -340,6 +361,44 @@ fn instruction(
             offset: p.offset + 1,
             len: p.len - 1,
             base: 0,
+            address_bits: 0,
+            target,
+            label,
+        }));
+        return Ok(());
+    }
+    #[cfg(feature = "riscv")]
+    if i.profile.target == Target::Riscv
+        && label.is_some()
+        && ((i.code == riscv::Form::Auipc as u32 && _ref_slot == Some(1))
+            || (matches!(
+                riscv::Form::from_code(i.code),
+                Some(riscv::Form::Addi | riscv::Form::Jalr)
+            ) && _ref_slot == Some(2)))
+    {
+        let (fresh, _) = step(i.profile, data, p.ip, State::default(), true)?;
+        if fresh.bytes.len() != data.len() {
+            return Err(Error::Context);
+        }
+        let (base, target) = if i.code == riscv::Form::Auipc as u32 {
+            let Operand::Imm(hi20) = fresh.operands[1] else {
+                return Err(Error::Context);
+            };
+            let disp = (((hi20 as u32) << 12) as i32) as i64;
+            (p.ip, i.profile.next_ip(p.ip, disp as u64))
+        } else {
+            let Operand::Signed(lo12) = fresh.operands[2] else {
+                return Err(Error::Context);
+            };
+            let auipc_ip = i.profile.next_ip(p.ip, (-4i64) as u64);
+            (auipc_ip, lo12 as u64)
+        };
+        visit(Record::Fixup(Fixup {
+            statement: p.statement,
+            kind: FieldKind::Instruction,
+            offset: p.offset,
+            len: p.len,
+            base,
             address_bits: 0,
             target,
             label,
@@ -434,6 +493,8 @@ fn direct_sequence(
     let taken = match profile.target {
         Target::Arm if expansion == Expansion::ConditionalDirect => end,
         Target::Arm => profile.next_ip(p.ip, 8),
+        #[cfg(feature = "riscv")]
+        Target::Riscv => profile.next_ip(p.ip, 8),
         #[cfg(feature = "wip-power")]
         Target::Power => profile.next_ip(p.ip, 8),
         _ => return Err(Error::Context),
@@ -584,9 +645,10 @@ fn visit_inner(
                 Statement::Instruction(i) => {
                     instruction(p, m, i, data, None, None, &mut visit).map_err(failure)?
                 }
-                Statement::Reference(i, _, l) => {
+                Statement::Reference(i, slot, l) => {
                     let absolute = absolute_reference(s);
-                    instruction(p, m, i, data, Some(*l), absolute, &mut visit).map_err(failure)?
+                    instruction(p, m, i, data, Some((*slot, *l)), absolute, &mut visit)
+                        .map_err(failure)?
                 }
             }
             ip = ip

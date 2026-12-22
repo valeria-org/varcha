@@ -161,15 +161,27 @@ impl<'a, D: CompactReader> CompactStream<'a, D> {
             Target::X86 => Snapshot::MAX_LEN,
             Target::Arm if entry.len == 4 || (profile.mode == 16 && entry.len == 2) => 4,
             Target::Arm => return Err(Error::Invalid),
-            Target::Cil if entry.len <= Snapshot::MAX_LEN => Snapshot::MAX_LEN,
+            Target::Riscv if entry.len == 4 || entry.len == 2 => 4,
+            Target::Riscv => return Err(Error::Invalid),
+            Target::Cil | Target::Evm | Target::Lua | Target::CPython | Target::Wasm => {
+                if entry.len > Snapshot::MAX_LEN {
+                    return Err(Error::Unsupported);
+                }
+                Snapshot::MAX_LEN
+            }
             _ => return Err(Error::Unsupported),
+        };
+        let valid_advance = if profile.target == Target::Evm {
+            entry.advance >= entry.len as u64 && entry.advance <= 33
+        } else {
+            entry.advance == entry.len as u64
         };
         if entry.len > limit
             || entry.len > self.rest.len()
             || entry.len == 0
             || entry.position != self.at.position
             || entry.ip != self.at.ip
-            || entry.advance != entry.len as u64
+            || !valid_advance
         {
             return Err(Error::Invalid);
         }
@@ -263,7 +275,16 @@ pub fn visit_compact<'a, D: CompactReader>(
 
 // Forward the shared read-only interface without exposing each target's
 // private fields. These adapters contain no encoding or recognition rules.
-#[cfg(any(feature = "x86", feature = "arm", feature = "cil", feature = "wip-evm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 macro_rules! compact_view {
     ($target:ident) => {
         impl<'a> CompactView<'a> for $target::CompactInstruction<'a> {
@@ -291,7 +312,7 @@ macro_rules! compact_view {
     };
 }
 
-#[cfg(any(feature = "x86", feature = "wip-evm"))]
+#[cfg(any(feature = "x86", feature = "evm"))]
 macro_rules! stateless_reader {
     ($target:ident) => {
         compact_view!($target);
@@ -328,7 +349,7 @@ macro_rules! stateless_reader {
 
 #[cfg(feature = "x86")]
 stateless_reader!(x86);
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 stateless_reader!(evm);
 
 #[cfg(feature = "arm")]
@@ -379,7 +400,112 @@ impl CompactReader for cil::CompactDecoder {
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm", feature = "cil"))]
+#[cfg(feature = "lua")]
+compact_view!(lua);
+#[cfg(feature = "lua")]
+impl CompactReader for lua::CompactDecoder {
+    type View<'a> = lua::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(feature = "cpython")]
+compact_view!(cpython);
+#[cfg(feature = "cpython")]
+impl CompactReader for cpython::CompactDecoder {
+    type View<'a> = cpython::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(feature = "wasm")]
+compact_view!(wasm);
+#[cfg(feature = "wasm")]
+impl CompactReader for wasm::CompactDecoder {
+    type View<'a> = wasm::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(feature = "riscv")]
+compact_view!(riscv);
+#[cfg(feature = "riscv")]
+impl CompactReader for riscv::CompactDecoder {
+    type View<'a> = riscv::CompactInstruction<'a>;
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+    #[inline]
+    fn read_at<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, at.ip, at.state, final_input)
+    }
+    #[inline]
+    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
+        self.scan(bytes, at.ip, at.state, at.position, final_input)
+    }
+}
+
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 pub(super) fn seek<D: CompactReader>(
     d: &D,
     input: &[u8],
@@ -399,7 +525,16 @@ pub(super) fn seek<D: CompactReader>(
     Ok(())
 }
 
-#[cfg(any(feature = "x86", feature = "arm", feature = "cil", feature = "wip-evm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 #[inline]
 pub(super) fn summaries<D: CompactReader>(
     d: &D,

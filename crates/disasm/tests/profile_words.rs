@@ -32,7 +32,16 @@ fn feature_words_are_independent() {
 
 #[test]
 fn only_discovered_high_bits_are_valid() {
-    for target in [Target::X86, Target::Arm, Target::Cil] {
+    for target in [
+        Target::X86,
+        Target::Arm,
+        Target::Evm,
+        Target::Lua,
+        Target::CPython,
+        Target::Wasm,
+        Target::Cil,
+        Target::Riscv,
+    ] {
         let hi = profile_extensions_1(target);
         let mut mask = 0;
         for (index, &(name, bit)) in hi.iter().enumerate() {

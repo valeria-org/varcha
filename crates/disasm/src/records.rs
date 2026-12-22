@@ -125,9 +125,128 @@ impl RecordReader for cil::CompactDecoder {
     }
 }
 
+#[cfg(feature = "evm")]
+impl RecordReader for evm::CompactDecoder {
+    type Record = evm::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(evm::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        // Short final PUSH records have a physical span shorter than their VM PC increment.
+        Ok((inst, inst.len(), inst.advance(), at.state))
+    }
+}
+
+#[cfg(feature = "lua")]
+impl RecordReader for lua::CompactDecoder {
+    type Record = lua::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(lua::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
+#[cfg(feature = "cpython")]
+impl RecordReader for cpython::CompactDecoder {
+    type Record = cpython::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(cpython::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
+#[cfg(feature = "wasm")]
+impl RecordReader for wasm::CompactDecoder {
+    type Record = wasm::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(wasm::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
+#[cfg(feature = "riscv")]
+impl RecordReader for riscv::CompactDecoder {
+    type Record = riscv::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn record_at(
+        &self,
+        bytes: &[u8],
+        at: Checkpoint,
+        final_input: bool,
+    ) -> Result<(riscv::Inst, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, at.ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, at.state))
+    }
+}
+
 /// An owned record from a [`NativeDecoder`]. Match the variant for
-/// target-specific fields. Both variants are plain values.
-#[cfg(any(feature = "x86", feature = "arm"))]
+/// target-specific fields. All variants are plain values.
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NativeRecord {
@@ -137,28 +256,89 @@ pub enum NativeRecord {
     /// An owned Arm record.
     #[cfg(feature = "arm")]
     Arm(arm::Inst),
+    /// An owned CIL record.
+    #[cfg(feature = "cil")]
+    Cil(cil::Inst),
+    /// An owned EVM record.
+    #[cfg(feature = "evm")]
+    Evm(evm::Inst),
+    /// An owned Lua or LuaJIT record.
+    #[cfg(feature = "lua")]
+    Lua(lua::Inst),
+    /// An owned CPython record.
+    #[cfg(feature = "cpython")]
+    CPython(cpython::Inst),
+    /// An owned WebAssembly record.
+    #[cfg(feature = "wasm")]
+    Wasm(wasm::Inst),
+    /// An owned RISC-V record.
+    #[cfg(feature = "riscv")]
+    Riscv(riscv::Inst),
 }
 
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
+const _: () = assert!(core::mem::size_of::<NativeRecord>() <= 56);
+
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
+macro_rules! record_match {
+    ($self:expr, $i:ident => $body:expr) => {
+        match $self {
+            #[cfg(feature = "x86")]
+            Self::X86($i) => $body,
+            #[cfg(feature = "arm")]
+            Self::Arm($i) => $body,
+            #[cfg(feature = "cil")]
+            Self::Cil($i) => $body,
+            #[cfg(feature = "evm")]
+            Self::Evm($i) => $body,
+            #[cfg(feature = "lua")]
+            Self::Lua($i) => $body,
+            #[cfg(feature = "cpython")]
+            Self::CPython($i) => $body,
+            #[cfg(feature = "wasm")]
+            Self::Wasm($i) => $body,
+            #[cfg(feature = "riscv")]
+            Self::Riscv($i) => $body,
+        }
+    };
+}
+
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 impl NativeRecord {
     /// Address of the instruction.
     pub fn ip(&self) -> u64 {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.ip(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.ip(),
-        }
+        record_match!(self, i => i.ip())
     }
-    /// Length of the encoding in bytes: four for A64, A32, and wide T32, two
-    /// for narrow Thumb, and zero for a constructed x86 record.
+    /// Length of the encoding in bytes, or zero for a constructed or detached record.
     pub fn len(&self) -> usize {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.len(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.len(),
-        }
+        record_match!(self, i => i.len())
     }
     /// Whether [`len`](Self::len) is zero.
     pub fn is_empty(&self) -> bool {
@@ -166,56 +346,59 @@ impl NativeRecord {
     }
     /// Form ID.
     pub fn code(&self) -> u32 {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.code(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.code(),
-        }
+        record_match!(self, i => i.code())
     }
     /// Target-specific modifier bits.
     pub fn modifiers(&self) -> u64 {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.modifiers(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.modifiers(),
-        }
+        record_match!(self, i => i.modifiers())
     }
     /// Structural control flow.
     pub fn flow(&self) -> Flow {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.flow(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.flow(),
-        }
+        record_match!(self, i => i.flow())
     }
     /// Whether the form is available on the decoding profile.
     pub fn is_available(&self) -> bool {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.is_available(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.is_available(),
-        }
+        record_match!(self, i => i.is_available())
     }
     /// Mnemonic of the form.
     pub fn mnemonic(&self) -> &'static str {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.mnemonic(),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.mnemonic(),
-        }
+        record_match!(self, i => i.mnemonic())
     }
     /// Explicit operand slots, padded with [`Operand::None`].
+    ///
+    /// Borrowed byte payloads that cannot be returned as `Operand<'static>`
+    /// (EVM `PUSH9`..`PUSH32` above 64 bits, grouped Lua 5.1 `CLOSURE` capture
+    /// lists, and WebAssembly inline `Bytes` such as `v128.const`) yield
+    /// [`Operand::None`]; match the concrete variant and use
+    /// `evm::Inst::push_value`, `lua::Inst::capture_words`, or
+    /// `wasm::Inst::operands` / `wasm::Inst::expand`.
     pub fn operands(&self) -> [Operand<'static>; 5] {
         match self {
             #[cfg(feature = "x86")]
             Self::X86(i) => i.operands(),
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.operands(),
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => i.operands(),
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => i.operands(),
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => i.operands(),
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => i.operands(),
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => i.operands().map(|op| match op {
+                Operand::Reg(r) => Operand::Reg(r),
+                Operand::Imm(v) => Operand::Imm(v),
+                Operand::Signed(v) => Operand::Signed(v),
+                Operand::Target(t) => Operand::Target(t),
+                Operand::Mem(m) => Operand::Mem(m),
+                Operand::Index(x) => Operand::Index(x),
+                Operand::Depth(d) => Operand::Depth(d),
+                Operand::None | Operand::Bytes(_) => Operand::None,
+            }),
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => i.operands(),
         }
     }
     /// Pack an expanded instruction into its target-specific owned record.
@@ -232,12 +415,41 @@ impl NativeRecord {
             Target::X86 => x86::Inst::from_instruction(i).map(Self::X86),
             #[cfg(feature = "arm")]
             Target::Arm => arm::Inst::from_instruction(i).map(Self::Arm),
+            #[cfg(feature = "cil")]
+            Target::Cil => cil::Inst::from_instruction(i).map(Self::Cil),
+            #[cfg(feature = "evm")]
+            Target::Evm => evm::Inst::from_instruction(i).map(Self::Evm),
+            #[cfg(feature = "lua")]
+            Target::Lua => lua::Inst::from_instruction(i).map(Self::Lua),
+            #[cfg(feature = "cpython")]
+            Target::CPython => cpython::Inst::from_instruction(i).map(Self::CPython),
+            #[cfg(feature = "wasm")]
+            Target::Wasm => wasm::Inst::from_instruction(i).map(Self::Wasm),
+            #[cfg(feature = "riscv")]
+            Target::Riscv => riscv::Inst::from_instruction(i).map(Self::Riscv),
             _ => Err(Error::Unsupported),
         }
     }
     /// Address immediately following the instruction.
     pub fn next_ip(&self) -> u64 {
-        self.ip().wrapping_add(self.len() as u64)
+        match self {
+            #[cfg(feature = "x86")]
+            Self::X86(i) => i.ip().wrapping_add(i.len() as u64),
+            #[cfg(feature = "arm")]
+            Self::Arm(i) => i.ip().wrapping_add(i.len() as u64),
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => i.next_ip(),
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => i.next_ip(),
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => i.next_ip(),
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => i.next_ip(),
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => i.next_ip(),
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => i.next_ip(),
+        }
     }
     /// Explicit operand `n`, or [`Operand::None`] past the last one.
     pub fn operand(&self, n: usize) -> Operand<'static> {
@@ -246,6 +458,27 @@ impl NativeRecord {
             Self::X86(i) => i.operand(n),
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.operand(n),
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => i.operand(n),
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => i.operand(n),
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => i.operand(n),
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => i.operand(n),
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => match i.operand(n) {
+                Operand::Reg(r) => Operand::Reg(r),
+                Operand::Imm(v) => Operand::Imm(v),
+                Operand::Signed(v) => Operand::Signed(v),
+                Operand::Target(t) => Operand::Target(t),
+                Operand::Mem(m) => Operand::Mem(m),
+                Operand::Index(x) => Operand::Index(x),
+                Operand::Depth(d) => Operand::Depth(d),
+                Operand::None | Operand::Bytes(_) => Operand::None,
+            },
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => i.operand(n),
         }
     }
     /// Number of explicit operands.
@@ -257,17 +490,67 @@ impl NativeRecord {
     }
     /// Ordinary effects of the record under `profile`. For x86 this leaves
     /// shift/rotate count `CL` unknown; call [`x86_effects`] to supply it.
+    /// For RISC-V's structured architectural effect record, call `riscv_effects`.
     pub fn effects(&self, profile: Profile) -> Result<Effects> {
         match self {
             #[cfg(feature = "x86")]
             Self::X86(i) => x86_effects(profile, i, None),
             #[cfg(feature = "arm")]
             Self::Arm(i) => arm_effects(profile, i),
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(cil_effects(i))
+            }
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(evm_effects(i))
+            }
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(lua_effects(i))
+            }
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(cpython_effects(i))
+            }
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                #[cfg(feature = "info")]
+                {
+                    Ok(wasm_effects(i))
+                }
+                #[cfg(not(feature = "info"))]
+                {
+                    Ok(i.expand().effects)
+                }
+            }
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                Ok(i.expand().effects)
+            }
         }
     }
     /// Format the record directly without expanding it to [`Instruction`].
-    /// `source` supplies the original x86 bytes (or an empty slice for an
-    /// edited or Arm record).
+    /// `source` supplies the original x86 bytes (or an empty slice for edited
+    /// or non-x86 records).
     #[cfg(feature = "format")]
     pub fn format(
         &self,
@@ -293,6 +576,54 @@ impl NativeRecord {
                 arm::check_profile(profile).map_err(|_| core::fmt::Error)?;
                 let _ = (source, syntax);
                 arm::format_inst(i, profile, out)
+            }
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                cil::format_inst(i, out)
+            }
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                evm::format_inst(i, out)
+            }
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                lua::format_inst(i, out)
+            }
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                cpython::format_inst(i, out)
+            }
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                wasm::format_inst(i, out)
+            }
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => {
+                if profile != i.profile() {
+                    return Err(core::fmt::Error);
+                }
+                let _ = (source, syntax);
+                riscv::format_inst(i, out)
             }
         }
     }
@@ -327,6 +658,42 @@ impl NativeRecord {
                 }
                 arm::check_profile(profile)?;
             }
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+            }
         }
         let mut sink = Buffer::new(out);
         self.format(profile, source, syntax, &mut sink)
@@ -342,22 +709,68 @@ impl NativeRecord {
             Self::X86(i) => x86::encode_inst(i, profile, ip, out),
             #[cfg(feature = "arm")]
             Self::Arm(i) => arm::encode_inst(i, profile, ip, out),
+            #[cfg(feature = "cil")]
+            Self::Cil(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                cil::encode_inst(i, ip, out)
+            }
+            #[cfg(feature = "evm")]
+            Self::Evm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                evm::encode_inst(i, ip, out)
+            }
+            #[cfg(feature = "lua")]
+            Self::Lua(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                lua::encode_inst(i, ip, out)
+            }
+            #[cfg(feature = "cpython")]
+            Self::CPython(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                cpython::encode_inst(i, ip, out)
+            }
+            #[cfg(feature = "wasm")]
+            Self::Wasm(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                wasm::encode_inst(i, ip, out)
+            }
+            #[cfg(feature = "riscv")]
+            Self::Riscv(i) => {
+                if profile != i.profile() {
+                    return Err(Error::Profile);
+                }
+                riscv::encode_inst(i, ip, out)
+            }
         }
     }
     /// The general record under `profile`. `source` supplies the original
     /// bytes, or an empty slice for an edited record. x86 records leave the
     /// effects empty; use `x86_effects` for them.
     pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(i) => i.to_instruction(profile, source),
-            #[cfg(feature = "arm")]
-            Self::Arm(i) => i.to_instruction(profile, source),
-        }
+        record_match!(self, i => i.to_instruction(profile, source))
     }
 }
 
-#[cfg(any(feature = "x86", feature = "arm"))]
+#[cfg(any(
+    feature = "x86",
+    feature = "arm",
+    feature = "cil",
+    feature = "evm",
+    feature = "lua",
+    feature = "cpython",
+    feature = "wasm",
+    feature = "riscv"
+))]
 impl RecordReader for NativeDecoder {
     type Record = NativeRecord;
 
@@ -382,6 +795,30 @@ impl RecordReader for NativeDecoder {
             Self::Arm(d) => d
                 .record_at(bytes, at, final_input)
                 .map(|(r, n, a, s)| (NativeRecord::Arm(r), n, a, s)),
+            #[cfg(feature = "cil")]
+            Self::Cil(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Cil(r), n, a, s)),
+            #[cfg(feature = "evm")]
+            Self::Evm(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Evm(r), n, a, s)),
+            #[cfg(feature = "lua")]
+            Self::Lua(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Lua(r), n, a, s)),
+            #[cfg(feature = "cpython")]
+            Self::CPython(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::CPython(r), n, a, s)),
+            #[cfg(feature = "wasm")]
+            Self::Wasm(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Wasm(r), n, a, s)),
+            #[cfg(feature = "riscv")]
+            Self::Riscv(d) => d
+                .record_at(bytes, at, final_input)
+                .map(|(r, n, a, s)| (NativeRecord::Riscv(r), n, a, s)),
         }
     }
 }
@@ -413,6 +850,36 @@ pub fn cil_effects(record: &cil::Inst) -> Effects {
     let mut pre = [0u8; 20];
     let n = record.prefix_bytes(&mut pre);
     record.to_instruction(record.profile(), &pre[..n]).effects
+}
+
+/// Stack effects of an owned EVM record under its stored fork profile.
+#[cfg(feature = "evm")]
+pub fn evm_effects(record: &evm::Inst) -> Effects {
+    evm::effects_inst(record)
+}
+
+/// Field read/write effects of an owned Lua or LuaJIT record under its stored profile.
+#[cfg(feature = "lua")]
+pub fn lua_effects(record: &lua::Inst) -> Effects {
+    lua::effects_inst(record)
+}
+
+/// Stack and operand effects of an owned CPython record under its stored profile.
+#[cfg(feature = "cpython")]
+pub fn cpython_effects(record: &cpython::Inst) -> Effects {
+    cpython::effects_inst(record)
+}
+
+/// Stack and operand effects of an owned WebAssembly record under its stored profile.
+#[cfg(all(feature = "wasm", feature = "info"))]
+pub fn wasm_effects(record: &wasm::Inst) -> Effects {
+    wasm::effects_inst(record)
+}
+
+/// Architectural side effects of an owned RISC-V record under its stored profile.
+#[cfg(all(feature = "riscv", feature = "info"))]
+pub fn riscv_effects(record: &riscv::Inst) -> riscv::Effect {
+    riscv::effects_inst(record)
 }
 
 #[cfg(test)]

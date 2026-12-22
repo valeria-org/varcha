@@ -386,7 +386,7 @@ fn no_data_expansion() {
         Error::Range
     );
 }
-#[cfg(all(feature = "cil", feature = "wip-evm"))]
+#[cfg(all(feature = "cil", feature = "evm"))]
 #[test]
 fn table_fixups_and_embedded_data() {
     let raw = [0x45, 2, 0, 0, 0, 0, 0, 0, 0, 0x64, 0, 0, 0];

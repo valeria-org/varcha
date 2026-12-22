@@ -15,7 +15,7 @@ fn entry(blocks: &[Block<'_>], map: &[Mapping], target: u64) -> Result<()> {
         if target != point.ip {
             return Err(Error::Context);
         }
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         if _instruction.profile.target == Target::Lua {
             let previous = point
                 .index
@@ -36,9 +36,9 @@ pub(super) fn validate(blocks: &[Block<'_>], map: &[Mapping], symbols: &[Symbol]
         };
         // The facade enforces a single ISA and VM dialect throughout.
         let vm = i.profile.target == Target::Cil;
-        #[cfg(feature = "wip-cpython")]
+        #[cfg(feature = "cpython")]
         let vm = vm || i.profile.target == Target::CPython;
-        #[cfg(feature = "wip-lua")]
+        #[cfg(feature = "lua")]
         let vm = vm || i.profile.target == Target::Lua;
         if !vm {
             break;

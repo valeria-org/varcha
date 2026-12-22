@@ -83,7 +83,7 @@ fn relative_records_follow_architectural_wrap() {
 }
 
 #[test]
-#[cfg(all(feature = "wip-cpython", feature = "asm"))]
+#[cfg(all(feature = "cpython", feature = "asm"))]
 fn minimum_prefix_forward_label_after_the_jump() {
     for prefixes in 1..=3 {
         for mut i in [
@@ -109,7 +109,7 @@ fn minimum_prefix_forward_label_after_the_jump() {
 }
 
 #[test]
-#[cfg(all(feature = "wip-cpython", feature = "asm"))]
+#[cfg(all(feature = "cpython", feature = "asm"))]
 fn cached_forward_label_after_the_jump() {
     let profile = cpython::PY312;
     for code in [93, 123] {

@@ -73,7 +73,7 @@ fn scan_commits_only_valid_prefix() {
     assert_eq!(slots[2], Summary::default());
 }
 #[test]
-#[cfg(feature = "wip-evm")]
+#[cfg(feature = "evm")]
 fn implicit_padding_has_distinct_logical_and_physical_lengths() {
     let mut d = Decoder::new(evm::DEFAULT, &[0x61, 0xab]).unwrap();
     let mut slots = [Summary::default(); 2];
