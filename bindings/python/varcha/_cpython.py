@@ -4,7 +4,9 @@ from __future__ import annotations
 import ctypes as C
 from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag
-from typing import Iterable
+import sys
+from types import CodeType
+from typing import Iterable, Mapping
 
 from . import _abi as abi
 from . import _vmabi as vm
@@ -119,12 +121,44 @@ class PythonPosition:
 
 
 @dataclass(frozen=True, slots=True)
+class PythonTables:
+    handlers: tuple[PythonHandler, ...]
+    positions: tuple[PythonPosition, ...]
+    instructions: int
+
+
+@dataclass(frozen=True, slots=True)
 class PythonCode:
     profile: Profile
     code: bytes
     exceptions: bytes = b""
     locations: bytes = b""
     first_line: int = 1
+
+    @classmethod
+    def from_code(cls, code: CodeType) -> PythonCode:
+        ver = sys.version_info[:2]
+        if ver == (3, 11):
+            profile = Profile(Target.CPYTHON, 311)
+        elif ver == (3, 12):
+            profile = Profile(Target.CPYTHON, 312)
+        else:
+            raise ValueError(f"Unsupported CPython version {sys.version.split()[0]}")
+        return cls(
+            profile,
+            code.co_code,
+            code.co_exceptiontable,
+            code.co_linetable,
+            max(code.co_firstlineno, 0),
+        )
+
+    def read(self) -> PythonTables:
+        handlers, positions, instructions = python_read(self)
+        return PythonTables(handlers, positions, instructions)
+
+    def remap(self, replacement: Buffer, mapping: Mapping[int, int] | Iterable[tuple[int, int]]) -> PythonCode:
+        ex, loc = python_remap(self, replacement, mapping)
+        return PythonCode(self.profile, bytes(_freeze(replacement)), ex, loc, self.first_line)
 
     def _raw(self, buffers: abi.Buffers) -> abi.PythonCode:
         return abi.PythonCode(self.profile._raw(), vm.span(_freeze(self.code), buffers),
@@ -306,9 +340,9 @@ def python_read(code: PythonCode) -> tuple[tuple[PythonHandler, ...], tuple[Pyth
     )
 
 
-def python_remap(code: PythonCode, replacement: Buffer, mapping: Iterable[tuple[int, int]]) -> tuple[bytes, bytes]:
+def python_remap(code: PythonCode, replacement: Buffer, mapping: Mapping[int, int] | Iterable[tuple[int, int]]) -> tuple[bytes, bytes]:
     repl = _freeze(replacement)
-    pairs = tuple(mapping)
+    pairs = tuple(mapping.items() if isinstance(mapping, Mapping) else mapping)
     offsets = (abi.Offset * len(pairs))(*(abi.Offset(_uint(a), _uint(b)) for a, b in pairs))
     buffers = abi.Buffers()
     raw = code._raw(buffers)

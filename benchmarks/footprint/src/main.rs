@@ -303,6 +303,36 @@ fn report(root: &std::path::Path, inputs: &std::path::Path) {
             "arm::CompactInstruction",
             size_of::<arm::CompactInstruction<'static>>(),
         ),
+        ("cil::Inst", size_of::<cil::Inst>()),
+        (
+            "cil::CompactInstruction",
+            size_of::<cil::CompactInstruction<'static>>(),
+        ),
+        ("evm::Inst", size_of::<evm::Inst>()),
+        (
+            "evm::CompactInstruction",
+            size_of::<evm::CompactInstruction<'static>>(),
+        ),
+        ("lua::Inst", size_of::<lua::Inst>()),
+        (
+            "lua::CompactInstruction",
+            size_of::<lua::CompactInstruction<'static>>(),
+        ),
+        ("cpython::Inst", size_of::<cpython::Inst>()),
+        (
+            "cpython::CompactInstruction",
+            size_of::<cpython::CompactInstruction<'static>>(),
+        ),
+        ("wasm::Inst", size_of::<wasm::Inst>()),
+        (
+            "wasm::CompactInstruction",
+            size_of::<wasm::CompactInstruction<'static>>(),
+        ),
+        ("riscv::Inst", size_of::<riscv::Inst>()),
+        (
+            "riscv::CompactInstruction",
+            size_of::<riscv::CompactInstruction<'static>>(),
+        ),
         ("NativeRecord", size_of::<NativeRecord>()),
         ("NativeView", size_of::<NativeView<'static>>()),
         ("Summary", size_of::<Summary>()),
