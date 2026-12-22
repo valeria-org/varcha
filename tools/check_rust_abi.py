@@ -73,7 +73,7 @@ def c_api(source):
 
 
 def rust_sources(root):
-    # Scan the active module tree only. Other files are disabled work in progress.
+    # Scan the active module tree across all 10 targets.
     def visit(path, key):
         text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
         yield key, text

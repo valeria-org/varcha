@@ -1177,7 +1177,11 @@ impl<'a> Iterator for Decoder<'a> {
 /// [`Error::Capacity`] with the exact length when `out` is too short,
 /// [`Error::Range`] for a displacement that does not fit,
 /// [`Error::Alignment`] for a misaligned target and [`Error::Operand`] for
-/// operands the form does not accept.
+/// operands the form does not accept. Note that `varcha_power::encode` and
+/// `varcha_power::encode_inst` return [`Error::Invalid`] directly on
+/// structurally retained unavailable forms, while [`encode`] and
+/// [`NativeRecord::encode`] check availability first and return
+/// [`Error::Profile`].
 #[cfg(feature = "encode")]
 #[allow(unused_variables, unreachable_patterns)]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {

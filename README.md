@@ -8,7 +8,7 @@ Varcha is available under the [MIT license](LICENSE). Copyright (c) 2026 Valeria
 
 Read [coverage and limitations](STATUS.md) before selecting a backend.
 
-Decode, examine, print, assemble and move instructions with one library. Choose [x86](backends/x86/README.md) for AMD64 and 16- or 32-bit code, [Arm](backends/arm/README.md) for AArch64, or both. The engine has no third-party dependencies, build scripts, instruction generators or required allocator. The Rust [facade](crates/disasm/) uses `#![no_std]`. It defaults to no enabled targets. Each backend is an independent first-party path crate. See the [backend contract](CONTRACT.md) for implementation rules.
+Decode, examine, print, assemble and move instructions with one library. Choose from 10 active backends across 14 workspace crates: [x86](backends/x86/README.md) (AMD64, 32-bit and 16-bit), [Arm](backends/arm/README.md) (A64, A32 and T32), [MIPS](backends/mips/README.md), [Power](backends/power/README.md), [EVM](backends/evm/README.md), [Lua](backends/lua/README.md), [CPython](backends/cpython/README.md), [WebAssembly](backends/wasm/README.md), [CIL](backends/cil/README.md) and [RISC-V](backends/riscv/). The engine has no third-party dependencies, build scripts, instruction generators or required allocator. The Rust [facade](crates/disasm/) uses `#![no_std]`. It defaults to no enabled targets. Each backend is an independent first-party path crate. See the [backend contract](CONTRACT.md) for implementation rules.
 
 ## Start with Rust
 
@@ -32,19 +32,19 @@ fn main() -> varcha::Result<()> {
 }
 ```
 
-This prints an APX three-register ADD with suppressed flag writes and a RET. Run `cargo run --frozen -p varcha --features all --example tour` to exercise assembly, cross-block movement, formatting and streaming. Run `cargo doc --frozen --workspace --all-features --no-deps` for the Rust API and both backend guides.
+This prints an APX three-register ADD with suppressed flag writes and a RET. Run `cargo run --frozen -p varcha --features all --example tour` to exercise assembly, cross-block movement, formatting and streaming. Run `cargo doc --frozen --workspace --all-features --no-deps` for the Rust API and all backend guides.
 
 | Features | What they select |
 |---|---|
-| `x86`, `arm` | Add individual target families. `targets` enables AMD64 (including 32-bit and 16-bit x86) and ARM64. Profiles select modes, revisions and byte order. |
+| `x86`, `arm`, `mips`, `power`, `evm`, `lua`, `cpython`, `wasm`, `cil`, `riscv` | Add individual target families. `targets` enables all 10 active target families. Profiles select modes, revisions and byte order. |
 | `format` | Backend formatters, UTF-8 sinks, operand-aware tokens and inline address resolution. |
 | `info` | Request effect information. Some backends also populate selected effects in minimal builds. |
 | `encode` | Encode one edited or constructed form. |
 | `asm`, `relocate` | Enable encoding and layout. The first includes assembly helpers. The second includes block relocation helpers. |
-| `all` | Both supported families and all operations, still without `alloc` or `std`. |
+| `all` | All 10 active target families and all operations, still without `alloc` or `std`. |
 | `alloc`, `std` | Owned strings and layout results. `std` also enables stream listing to an I/O writer. |
 
-A32, Thumb, MIPS, Power, EVM, CPython, Lua, WebAssembly and CIL remain **disabled work in progress**. Their code stays in the repository. The six workspace packages expose only x86 and AArch64 even under `--workspace --all-features`. See the [archived development manifests and tests](WIP.md).
+All 10 target IDs (`1..=10`) are active across the 14 workspace crates under `--workspace --all-features`; zero dormant backends remain. See [WIP.md](WIP.md) for historical notes.
 
 ### Compact Rust streams
 
@@ -52,8 +52,10 @@ Use `CompactStream` with a target's compact decoder to keep the smaller
 architecture-specific record and expand selected instructions on demand.
 The stream can alternate views, summaries and detached snapshots. Hold the decoder and input
 while using the views. On 64-bit hosts the [x86](backends/x86/README.md#compact-decoding)
-view occupies 48 bytes and the [AArch64](backends/arm/README.md#compact-decoding)
-view occupies 40 bytes.
+view occupies 48 bytes, the [Arm](backends/arm/README.md#compact-decoding)
+view occupies 40 bytes (`arm::Inst` is 32 bytes), and the other 8 targets use
+32-byte `CompactInstruction` and `Inst` records (`NativeView` <= 48 bytes,
+`NativeRecord` <= 56 bytes).
 See the [AMD64](benchmarks/stages/results/amd64/README.md) and
 [Arm](benchmarks/arm/README.md) measurements for the cost of expansion.
 
@@ -101,8 +103,9 @@ fn main() -> varcha::Result<()> {
 Use `NativeDecoder::new(profile)` when the target is supplied by the caller.
 It checks the selected mode and feature words once. `visit` dispatches on the
 target once per input chunk. The callback receives the incoming checkpoint
-and a borrowed `NativeView`. Match `NativeView::X86` for x86 field offsets or
-`NativeView::Arm` for the A64 view. Both expose the original bytes, IP, form,
+and a borrowed `NativeView`. Match `NativeView::X86`, `Arm`, `Mips`, `Power`,
+`Cil`, `Evm`, `Lua`, `CPython`, `Wasm` or `Riscv` for target-specific fields.
+All 10 expose the original bytes, IP, form,
 modifiers, availability, flow, mnemonic and operands. `view.snapshot(at)`
 detaches the exact bytes with the supplied checkpoint.
 
@@ -135,9 +138,9 @@ measurements](benchmarks/native/README.md) for sizing and timing.
 
 ### Contracts
 
-Use `presets(target)` to enumerate built-in configurations and `named_profile(target, name)` to select one. `profile_options(target)` returns target-local names and bit values. For example, `named_profile(Target::Arm, "a64-fp16")` selects A64 with half-precision arithmetic. Selecting a mode restricts valid combinations of options. Use `check_profile(profile)` to validate the mode and all feature words before reading input. The [binding guide](bindings/README.md) shows how to discover the same settings in other languages. There are 17 presets, including [`x86-16-early`](backends/x86/EARLY.md), `x86-knc`, `a64-atomics`, `a64-sve2`, `a64-sme2`, [`apple-m1-llvm`](backends/arm/A64-PROFILES.md#apple-m1-compiler-profile) and `apple-m1-max`.
+Use `presets(target)` to enumerate built-in configurations and `named_profile(target, name)` to select one. `profile_options(target)` returns target-local names and bit values. For example, `named_profile(Target::Arm, "a64-fp16")` selects A64 with half-precision arithmetic. Selecting a mode restricts valid combinations of options. Use `check_profile(profile)` to validate the mode and all feature words before reading input. The [binding guide](bindings/README.md) shows how to discover the same settings in other languages. There are 100 presets, including [`x86-16-early`](backends/x86/EARLY.md), `x86-knc`, `a64-atomics`, `a64-sve2`, `a64-sme2`, [`apple-m1-llvm`](backends/arm/A64-PROFILES.md#apple-m1-compiler-profile) and `apple-m1-max`.
 
-`profile_extensions(target)`, `profile_extensions_1(target)` and `profile_extensions_2(target)` enumerate three independent 64-bit masks alongside `options`. For x86, use `DEFAULT.with_extensions(DEFAULT.extensions & !x86::HLE)` to clear only the HLE capability. `Profile::new` starts with all four words clear. The built-in architecture presets select their own defaults. [ABI 5](bindings/README.md) keeps the 40-byte profile and removes exports for the disabled targets. Rebuild native clients and install a matching wheel when upgrading.
+`profile_extensions(target)`, `profile_extensions_1(target)` and `profile_extensions_2(target)` enumerate three independent 64-bit masks alongside `options`. For x86, use `DEFAULT.with_extensions(DEFAULT.extensions & !x86::HLE)` to clear only the HLE capability. `Profile::new` starts with all four words clear. The built-in architecture presets select their own defaults. [ABI 10](bindings/README.md) keeps the 40-byte profile and exposes all 10 active targets (634 functions, 244 records, 1,799 fields). Rebuild native clients and install a matching wheel when upgrading.
 
 - `Decoder` selects a backend once. `try_decode` retains its position on failure. Strict iteration reports a single `Fault` with offset and address. `seek` checks boundaries by scanning from the beginning. Use `checkpoint_at` for a standalone check and a diagnostic on failure. See the [seek measurements](benchmarks/seek/README.md). Use `step` and pass the previous `State` for partial input. Resupply the unconsumed suffix on `NeedMore`.
 - `Decoded` retains the encoded span, location and pre-instruction state. `replay` copies the untouched span at the original IP. `edit` produces a separate instruction for encoding. Re-decode after editing to refresh flow, effects, names and encoded field offsets. `snapshot` detaches the bytes, profile and checkpoint without allocating. Use `try_snapshot` on a `Decoder` or `CompactStream` to retain the next span directly. A `Snapshot` can replay bytes immediately. Its `view` method decodes them again. See the [retention measurements](benchmarks/snapshots/README.md).
@@ -177,7 +180,7 @@ Use `Decoder::batch` for complete instructions or `Decoder::summaries` for a sma
 
 ### Inspecting a failed read
 
-Call `decoder.diagnose()` to inspect the next unread instruction without advancing. A `Diagnostic` includes the failure checkpoint, reason and a borrowed prefix of the unread bytes. For a chunk or compact stream pass its current suffix, checkpoint and finality to `varcha::diagnose`. A valid next read and final EOF return `None`. Evidence is bounded to 15 bytes for x86 and four for A64. Its length is never a suggested skip. See the [stream contract](CONTRACT.md#stream-and-identity) and [binding examples](bindings/README.md#stream-diagnostics).
+Call `decoder.diagnose()` to inspect the next unread instruction without advancing. A `Diagnostic` includes the failure checkpoint, reason and a borrowed prefix of the unread bytes. For a chunk or compact stream pass its current suffix, checkpoint and finality to `varcha::diagnose`. A valid next read and final EOF return `None`. Evidence is bounded to 15 bytes for x86, 4 for A64/MIPS/RISC-V, 8 for Power/Lua, 28 for CPython, 32 for CIL/Wasm and 33 for EVM. Its length is never a suggested skip. See the [stream contract](CONTRACT.md#stream-and-identity) and [binding examples](bindings/README.md#stream-diagnostics).
 
 ### Selecting x86 instructions
 
@@ -205,7 +208,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Building typed blocks
 
-`arm::Assembler` and `x86::Assembler` share label allocation, data, alignment and placement. Both accept caller-owned arrays with `with_storage`. With `alloc`, use `new` or `new_with_label_base` for a growing block. A failed operation reports the zero-based statement and leaves it free for a retry.
+`arm::Assembler`, `x86::Assembler`, `MipsAssembler`, `PowerAssembler` and `BlockAssembler` share label allocation, data, alignment and placement. The typed assemblers accept caller-owned arrays with `with_storage`. With `alloc`, use `new` or `new_with_label_base` for a growing block. A failed operation reports the zero-based statement and leaves it free for a retry.
 
 ```rust
 use varcha::{Mapping, Options, Statement};
@@ -290,7 +293,7 @@ python tools/verify.py
 python tools/package_windows.py
 ```
 
-The first command requires only the Rust toolchain. The second requires Python 3.11+, rustfmt, Clippy and the preinstalled `aarch64-unknown-none` target. It builds offline with an empty Cargo home, checks the package graph, tests both feature configurations, checks each selected backend and links a [freestanding consumer](consumers/freestanding/) without an allocator. It does not execute the bare-metal binary. To check both host architectures with both Rust targets installed, run `python tools/verify.py --target aarch64-unknown-none --target x86_64-unknown-none`. Each freestanding build includes both instruction families. The check rejects `std`, `alloc` and additional dependencies in the linked consumer's Cargo graph.
+The first command requires only the Rust toolchain. The second requires Python 3.11+, rustfmt, Clippy and the preinstalled `aarch64-unknown-none` target. It builds offline with an empty Cargo home, checks the package graph, tests both feature configurations, checks each selected backend and links a [freestanding consumer](consumers/freestanding/) without an allocator. It does not execute the bare-metal binary. To check both host architectures with both Rust targets installed, run `python tools/verify.py --target aarch64-unknown-none --target x86_64-unknown-none`. Each freestanding build includes all 10 active instruction families. The check rejects `std`, `alloc` and additional dependencies in the linked consumer's Cargo graph.
 
 For GNU/Linux x86-64 and AArch64, see the [Linux SDK and wheel guide](cmake/LINUX.md) for native builds, cross builds and clean-consumer checks.
 

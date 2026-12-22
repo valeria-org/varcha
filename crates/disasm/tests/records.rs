@@ -338,4 +338,19 @@ fn power_records_reject_nondefault_state_and_match_compact_streams() {
     })
     .unwrap();
     assert_eq!(count, 3);
+
+    // Unavailable Power records return Error::Profile through NativeRecord::encode,
+    // matching varcha::encode (while power::encode returns Error::Invalid directly).
+    #[cfg(feature = "encode")]
+    {
+        let full_p = power::PPC64.with_options(power::VMX | power::VSX | power::POWER10);
+        let unavail = 0x7c64_2b54u32.to_be_bytes();
+        let (full, _) = power::decode(full_p, &unavail, 0, State::default(), true).unwrap();
+        assert!(!full.available);
+        assert_eq!(power::encode(&full, 0, &mut []), Err(Error::Invalid));
+        assert_eq!(encode(&full, 0, &mut []), Err(Error::Profile));
+        let rec = NativeRecord::Power(power::Inst::from_instruction(&full).unwrap());
+        assert_eq!(rec.encode(full_p, 0, &mut []), Err(Error::Profile));
+        assert_eq!(rec.encode(full_p, 4, &mut []), Err(Error::Profile));
+    }
 }

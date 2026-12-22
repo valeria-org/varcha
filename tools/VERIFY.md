@@ -19,12 +19,12 @@ VARCHA_CPUS=8-19 bash tools/fullcheck.sh LABEL
 
 It writes one log per step and a `summary.txt` to `target/fullcheck/LABEL`, and exits 0 only on a pass. It takes about 10 minutes on twelve cores. The variables `VARCHA_ROOT`, `VARCHA_DATA`, `VARCHA_LOGS`, `VARCHA_CPUS`, `VARCHA_WINDOWS_TOOLCHAINS`, `VARCHA_TOOLCHAIN` and `VARCHA_ORACLE_SHA` are described at the top of the script. `VARCHA_CPUS` keeps the builds off the cores used for timing.
 
-| Step | What it runs | A pass (ABI 8, Arm32 + CIL) |
+| Step | What it runs | A pass (ABI 10, all 10 targets) |
 |---|---|---|
-| `verify` | `tools/verify.py`: formatting, rustdoc and clippy with warnings denied, all-feature, no-default and isolated-backend tests, feature isolation, freestanding links | 1,453 + 774 + 53 = 2,280 tests passed, 0 failed; links of 2,447,840 bytes (`aarch64-unknown-none`) and 2,273,272 bytes (`x86_64-unknown-none`) |
-| `cbuild`, `c-client`, `cpp-client` | `libvarcha` and the C11 and C++17 example clients with warnings as errors | 685 parity rows and 768 profile bit positions, each client |
-| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 8, 390 functions, 152 records, 1170 fields` |
-| `python` | the Python binding's tests against `libvarcha.so` | 536 tests, `OK` |
+| `verify` | `tools/verify.py`: formatting, rustdoc and clippy with warnings denied, all-feature, no-default and isolated-backend tests, feature isolation, freestanding links | 2,041 + 1,083 + 161 = 3,285 tests passed, 0 failed; links of 3,242,816 bytes (`aarch64-unknown-none`) and 3,022,768 bytes (`x86_64-unknown-none`) |
+| `cbuild`, `c-client`, `cpp-client` | `libvarcha` and the C11 and C++17 example clients with warnings as errors | 890 parity rows and 2,560 profile bit positions, each client |
+| `native-abi` | `tools/check_native_abi.py` against clang's layouts | `ABI 10, 634 functions, 244 records, 1799 fields` |
+| `python` | the Python binding's tests against `libvarcha.so` | 604 tests, `OK` |
 | `oracle` | the A64 equality oracle over the C5 streams and the inventory | 5,910,594 cases, SHA-256 `81e58656ba14ead87603d8bfe7210c4a374f3e689f947c4b397b3a8ebbb62497`, and 0 differences against a recorded baseline (trees before the E1 rename give `3630bebc…`) |
 | `packed` | every x86 packed record against the full decoder, over the XED inventory inputs | `ok 13713930 matching-errors 5804182 mismatches 0` |
 | `lengths` | the length scan against the full decoder | `lengths 17338476 errors 370920 streams 1325386 mismatches 0` |

@@ -825,7 +825,9 @@ impl NativeRecord {
         sink.finish()
     }
     /// Encode the record directly at `ip` under `profile`, returning the byte
-    /// length written.
+    /// length written. Unavailable records return [`Error::Profile`], matching
+    /// [`crate::encode`] (whereas `varcha_power::encode` and
+    /// `varcha_power::encode_inst` return [`Error::Invalid`] directly).
     #[cfg(feature = "encode")]
     pub fn encode(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
         match self {
@@ -849,7 +851,7 @@ impl NativeRecord {
             }
             #[cfg(feature = "power")]
             Self::Power(i) => {
-                if profile != i.profile() {
+                if profile != i.profile() || !i.is_available() {
                     return Err(Error::Profile);
                 }
                 if ip == i.ip() {

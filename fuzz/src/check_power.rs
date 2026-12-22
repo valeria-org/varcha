@@ -646,12 +646,14 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
     let mut b1 = [0u8; 8];
     let mut b2 = [0u8; 8];
     let mut b3 = [0u8; 8];
+    let mut b4 = [0u8; 8];
     let e1 = power::encode_inst(inst, &mut b1);
     // `power::encode` / `power::encode_inst` return `Error::Invalid` on unavailable
     // forms (tested across backends/power/tests/*), while facade `varcha::encode`
-    // checks `!i.available` first and returns `Error::Profile`.
+    // and `NativeRecord::encode` check `!available` first and return `Error::Profile`.
     let e2 = power::encode(i, i.ip, &mut b2);
     let e3 = varcha::encode(i, i.ip, &mut b3);
+    let e4 = NativeRecord::Power(*inst).encode(p, i.ip, &mut b4);
     match (e1, e2) {
         (Ok(n1), Ok(n2)) if n1 == n2 && b1[..n1] == b2[..n2] => {}
         (r1, r2) if r1 == r2 => {}
@@ -662,18 +664,25 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
         ),
     }
     if !i.available {
-        if e3 != Err(Error::Profile) {
+        if e3 != Err(Error::Profile) || e4 != Err(Error::Profile) {
             s.fail(
                 "api.power-facade-encode-unavail",
                 format!("{label}:{}", i.mnemonic),
-                format!("bytes {} {e3:?}", hex(i.bytes)),
+                format!("bytes {} encode={e3:?} record={e4:?}", hex(i.bytes)),
             );
         }
-    } else if e3 != e2 || (e3.is_ok() && b3[..e3.unwrap()] != b2[..e2.unwrap()]) {
+    } else if e3 != e2
+        || e4 != e2
+        || (e3.is_ok()
+            && (b3[..e3.unwrap()] != b2[..e2.unwrap()] || b4[..e4.unwrap()] != b2[..e2.unwrap()]))
+    {
         s.fail(
             "api.power-facade-encode",
             format!("{label}:{}", i.mnemonic),
-            format!("bytes {} {e3:?} vs {e2:?}", hex(i.bytes)),
+            format!(
+                "bytes {} encode={e3:?} record={e4:?} vs {e2:?}",
+                hex(i.bytes)
+            ),
         );
     }
     s.count("power.inst-ok");

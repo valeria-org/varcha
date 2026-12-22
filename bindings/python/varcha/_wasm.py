@@ -457,6 +457,23 @@ def wasm_exception(profile: Profile, code: int, immediate: Operand | None = None
                           abi.Operand() if immediate is None else immediate._raw(buffers), arr, len(arr))
 
 
+def wasm_try_table(block: int | Buffer, clauses: Iterable[WasmCatch],
+                   profile: Profile | None = None) -> Instruction:
+    p = _wasm_profile(profile)
+    op = Operand.signed(block) if isinstance(block, int) else Operand.raw(block)
+    return wasm_from_encoding(p, wasm_exception(p, 31, op, clauses))
+
+
+def wasm_throw(tag: int, profile: Profile | None = None) -> Instruction:
+    p = _wasm_profile(profile)
+    return wasm_from_encoding(p, wasm_exception(p, 8, Operand.index(_uint(tag, 32))))
+
+
+def wasm_throw_ref(profile: Profile | None = None) -> Instruction:
+    p = _wasm_profile(profile)
+    return wasm_from_encoding(p, wasm_exception(p, 10, None))
+
+
 def wasm_tag_types(profile: Profile, source: Buffer) -> tuple[int, ...]:
     raw = _freeze(source)
     buffers = abi.Buffers()
