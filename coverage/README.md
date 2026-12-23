@@ -1,32 +1,32 @@
 # Coverage ledgers
 
-The [processor guide](x86-profiles.md) records decode baselines and the offline Haruspex comparison. The [x86 flag evidence](../backends/x86/FLAGS.md) separates defined ISA results from published observations. The [Apple guide](../backends/arm/README.md#apple-a64-vendor-profile) records the source of each A64 extension group.
+All **10 active target ledgers (`1..=10`)** are maintained under **C ABI `10`** with zero dormant backends (**`783` rows** validated by `tools/coverage.py`): `arm.psv` (`275`), `x86.psv` (`246`), `wasm.psv` (`61`), `mips.psv` (`55`), `cpython.psv` (`37`), `lua.psv` (`34`), `power.psv` (`32`), `cil.psv` (`31`), `evm.psv` (`7`), and `riscv.psv` (`5`).
 
-The [native preset ledger](native-presets.csv) pins identity, lengths and availability across all 28 native named profiles (5 x86, 12 A64, 3 A32 and 8 T32). The [reproduction instructions](PRESETS.md) describe the independent input selection and how to review individual changes.
+- **Processor & evidence guides:** [x86 profiles](x86-profiles.md) (decode baselines & Haruspex), [x86 flag evidence](../backends/x86/FLAGS.md) (defined ISA vs measured observations), [Apple A64 vendor profile](../backends/arm/README.md#apple-a64-vendor-profile).
+- **Native preset ledger:** [native-presets.csv](native-presets.csv) pins identity, lengths, and availability across all `28` native named profiles (`5` x86, `12` A64, `3` A32, `8` T32); see [PRESETS.md](PRESETS.md) for reproduction.
+- **Language parity matrix:** [parity.psv](../consumers/examples/parity.psv) locks **`890` examples** across all **`100` active presets** (`5` x86, `23` Arm, `17` MIPS, `8` Power, `11` EVM, `6` Lua, `5` CPython, `11` Wasm, `10` CIL, `4` RISC-V) at IP `4096`, covering bytes, canonical encoding (`-` expects `VA_PROFILE`, `context` expects external state), form ID, advance, flow, availability, modifiers, operands, nine effect fields (`-1` = unknown stack count), semantic spans, and default text. [profile-bits.csv](../consumers/examples/profile-bits.csv) tracks **`2,560` bit positions** across `40` feature-word columns (`41` CSV columns). This matrix detects cross-language drift; it is not independent ISA evidence.
 
-The [language parity matrix](../consumers/examples/parity.psv) is a separate regression baseline under ABI 10. Its 890 selected examples cover all 100 active presets (5 x86, 23 Arm, 17 MIPS, 8 Power, 11 EVM, 6 Lua, 5 CPython, 11 Wasm, 10 CIL and 4 RISC-V). At IP 4096, each row records the input and canonical bytes, form ID, advance, flow, availability, modifiers, operand values, effects and default text. A dash in the canonical column means that encoding must fail with a profile error and `context` indicates that reconstruction requires external state. Both errors must leave output untouched. All four clients check that semantic spans cover the text. Operands use the numeric kinds from [varcha.h](../bindings/c/include/varcha.h). The nine effect fields are flag reads, flag writes, clears, sets, undefined flags, operand reads, operand writes, stack pops and stack pushes. A stack count of -1 indicates unknown. Values captured from this preview let the four clients detect changes across releases. This matrix provides no independent evidence of ISA correctness.
+## Running the checks
 
-Run the [Rust check](../crates/disasm/tests/parity.rs) with `cargo test --frozen -p varcha --features all --test parity`. The Windows package check uses the same rows for the installed [C and C++ clients](../consumers/examples/) and the installed [Python package](../bindings/python/tests/test_parity.py). The [batch comparison](../tools/check_batches.py) exercises streaming, short buffers and partial prefixes across both named and default profiles.
+```sh
+cargo test --frozen -p varcha --features all --test parity
+python3 -I -B tools/coverage.py          # add --backend x86 or --json
+python3 -I -B tools/check_batches.py     # add --iced-fields ../iced/src/UnitTests/Intel/Decoder
+```
 
-Add `--iced-fields /path/to/iced/src/UnitTests/Intel/Decoder` to the batch comparison or Windows SDK build for the physical field check. It compares all 30,061 default-option positive inputs with explicit constant offsets in the six [pinned files](../benchmarks/comparison/OPTIONS.md).
+`check_batches.py --iced-fields` checks physical offsets across all `30,061` annotated positive default-option inputs from the six [pinned iced files](../benchmarks/comparison/OPTIONS.md).
 
-All 10 target ledgers (`1..=10`) are active under ABI 10 with zero dormant backends (`coverage/arm.psv`: 275 rows, `coverage/x86.psv`: 246, `coverage/wasm.psv`: 61, `coverage/mips.psv`: 55, `coverage/cpython.psv`: 37, `coverage/lua.psv`: 34, `coverage/power.psv`: 32, `coverage/cil.psv`: 31, `coverage/evm.psv`: 7, `coverage/riscv.psv`: 5; **783** active rows checked by `coverage.py`).
+## Ledger schema
 
-These are provisional, independently maintained test scopes. Each pipe-delimited file describes one backend. The Rust engine never reads these files. Each row describes a revision, profile, family and form or a bounded set of test inputs. Some rows overlap. The full form counts for the native ISAs are still unknown. A family missing from this directory is unexamined.
-
-Run `python tools/coverage.py` to check all 10 active backend ledgers and print the verified dimensions per row. Use `--backend x86` to focus on one backend or `--json` to retain all statuses and evidence paths. The checker validates the schema, source paths, row identity, scoped denominators and coverage of the release targets. It does not derive test results from implementation tables or upgrade a status when a test passes.
+Each pipe-delimited `.psv` file is maintained independently of the Rust engine. Rows describe a revision, profile, family, and form or bounded test set (some rows overlap; full native ISA form counts remain unknown). A missing family means unexamined.
 
 | Code | Interpretation |
 |---|---|
 | `?` | Unexamined or unknown denominator |
 | `G` | Documented gap |
-| `I` | Implemented at least in part, with remaining verification or implementation gaps |
+| `I` | Partially implemented, with remaining verification or implementation gaps |
 | `V` | Independently verified for all units under the stated scope only |
-| `D` | Disputed, requiring an explicit evidence decision |
-| `-` | Inapplicable with rationale in the scope column |
+| `D` | Disputed; requires an explicit evidence decision |
+| `-` | Inapplicable (rationale recorded in scope column) |
 
-For each row, a V counts all its units only for the given column. Other statuses carry no claim of complete independent verification. Tests of a sample count only the sampled inputs. A reserved space can verify rejection without increasing the number of implemented operations. `defined` concerns membership in the named enumeration, `decode` the stated fields and boundaries, and `effects` the specific observable effects compared. `observations` is separate from architectural effects and requires evidence for each CPU. The remaining columns cover printing, encoding, typed assembly, relocation, language parity and portability.
-
-Evidence paths start at the corresponding backend directory. Backend guides record the fixture revisions, command lines and remaining gaps. See the [comparison script](../tools/references.py) for external checks.
-
-Before adding a verified column, specify exactly what is being compared, how negative cases and skipped cases are counted, the independent tool or source revision and how to repeat the check. Supplement the ledger with a regression test when resolving any disagreement. Review older rows when feature gates, field meanings, aliases or profile revisions change.
+Only `V` claims complete independent verification for the stated unit scope and column. Columns cover `defined`, `decode`, `effects`, `observations` (separate per-CPU evidence), printing, encoding, typed assembly, relocation, language parity, and portability. Before marking a column `V`, specify the comparison, negative/skipped accounting, reference tool or revision, and reproduction steps; add a regression test whenever resolving a disagreement.
