@@ -109,6 +109,9 @@ const ICBI: u32 = x(982);
 const DCBZ: u32 = x(1014);
 
 pub(super) fn lookup(w: u32) -> Option<Op> {
+    if !matches!(w >> 26, 19 | 31) {
+        return None;
+    }
     use Privilege::{
         Hypervisor as H, Problem as U, Supervisor as P, SupervisorOrHypervisor as PH,
         Ultravisor as V,
@@ -293,35 +296,6 @@ fn legality(op: Op, p: Profile, w: u32) -> Result<bool> {
         _ => {}
     }
     Ok(true)
-}
-
-pub(super) fn recognize(p: Profile, w: u32, op: Op) -> Result<PowerHead> {
-    let mut fixed_mask = u32::MAX;
-    for f in op.fields {
-        fixed_mask &= !f.mask();
-    }
-    if w & fixed_mask != op.code {
-        return Err(Error::Invalid);
-    }
-    if matches!(op.code, HASHSTP | HASHCHKP) && (w >> 16) & 31 == 0 {
-        return Err(Error::Invalid);
-    }
-    let available = legality(op, p, w)?;
-    let flow = if !available {
-        Flow::Next
-    } else {
-        match op.code {
-            RFID | HRFID | URFID | RFSCV => Flow::Return,
-            STOP => Flow::Stop,
-            _ => Flow::Next,
-        }
-    };
-    Ok(PowerHead {
-        code: op.code,
-        flow,
-        available,
-        op_count: op.fields.len() as u8,
-    })
 }
 
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32, op: Op) -> Result<()> {

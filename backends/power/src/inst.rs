@@ -71,25 +71,28 @@ const fn unpack_flow(bits: u32) -> Flow {
 }
 
 #[inline(always)]
-pub(crate) fn from_head(
-    profile: &Profile,
+pub(crate) const fn base_meta(profile: &Profile) -> u32 {
+    let mut meta = (profile.options as u32 & OPT_MASK) << OPT_SHIFT;
+    if profile.mode == 64 {
+        meta |= FLAG_MODE64;
+    }
+    meta | (CANONICAL_TAG << TAG_SHIFT)
+}
+
+#[inline(always)]
+pub(crate) fn from_head_with_base(
+    base_meta: u32,
     ip: u64,
     w0: u32,
     w1: u32,
     len: usize,
     head: PowerHead,
 ) -> Inst {
-    let mut meta = (profile.options as u32 & OPT_MASK) << OPT_SHIFT;
-    if profile.mode == 64 {
-        meta |= FLAG_MODE64;
-    }
-    meta |= encode_len_code(len) << LEN_SHIFT;
-    meta |= (head.flow as u32 & FLOW_MASK) << FLOW_SHIFT;
-    if head.available {
-        meta |= FLAG_AVAILABLE;
-    }
-    meta |= (u32::from(head.op_count) & OPCOUNT_MASK) << OPCOUNT_SHIFT;
-    meta |= CANONICAL_TAG << TAG_SHIFT;
+    let meta = base_meta
+        | (encode_len_code(len) << LEN_SHIFT)
+        | ((head.flow as u32 & FLOW_MASK) << FLOW_SHIFT)
+        | ((head.available as u32) << 13)
+        | ((u32::from(head.op_count) & OPCOUNT_MASK) << OPCOUNT_SHIFT);
     Inst {
         ip,
         w0,
@@ -98,6 +101,18 @@ pub(crate) fn from_head(
         meta,
         reserved: 0,
     }
+}
+
+#[inline(always)]
+pub(crate) fn from_head(
+    profile: &Profile,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+    len: usize,
+    head: PowerHead,
+) -> Inst {
+    from_head_with_base(base_meta(profile), ip, w0, w1, len, head)
 }
 
 #[inline]
@@ -437,15 +452,47 @@ impl StackBuf {
 
     #[inline]
     fn push_u64(&mut self, mut n: u64) -> bool {
+        const DIGITS2: &[u8; 200] = b"\
+0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839\
+4041424344454647484950515253545556575859\
+6061626364656667686970717273747576777879\
+8081828384858687888990919293949596979899";
+        if n < 10 {
+            return self.push_byte(b'0' + n as u8);
+        }
+        if n < 100 {
+            let Some(end) = self.len.checked_add(2) else {
+                self.overflow = true;
+                return false;
+            };
+            if end > self.bytes.len() {
+                self.overflow = true;
+                return false;
+            }
+            let idx = (n as usize) * 2;
+            self.bytes[self.len] = DIGITS2[idx];
+            self.bytes[self.len + 1] = DIGITS2[idx + 1];
+            self.len = end;
+            return true;
+        }
         let mut tmp = [0u8; 20];
         let mut i = tmp.len();
-        loop {
+        while n >= 100 {
+            let rem = ((n % 100) as usize) * 2;
+            n /= 100;
+            i -= 2;
+            tmp[i] = DIGITS2[rem];
+            tmp[i + 1] = DIGITS2[rem + 1];
+        }
+        if n < 10 {
             i -= 1;
-            tmp[i] = b'0' + (n % 10) as u8;
-            n /= 10;
-            if n == 0 {
-                break;
-            }
+            tmp[i] = b'0' + n as u8;
+        } else {
+            let rem = (n as usize) * 2;
+            i -= 2;
+            tmp[i] = DIGITS2[rem];
+            tmp[i + 1] = DIGITS2[rem + 1];
         }
         let s = &tmp[i..];
         let Some(end) = self.len.checked_add(s.len()) else {
@@ -747,6 +794,141 @@ fn format_op31_fast(code: u32, w: u32, t: usize, a: usize, b: usize, buf: &mut S
         return fmt_indexed_mem(buf, name, GPR_NAMES[t], a, b);
     }
     match xo_rc {
+        0 => {
+            let name = if w & (1 << 21) != 0 { "cmpd" } else { "cmpw" };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_u64(u64::from((w >> 23) & 7))
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        64 => {
+            let name = if w & (1 << 21) != 0 { "cmpld" } else { "cmplw" };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_u64(u64::from((w >> 23) & 7))
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        x if x == (339 << 1) || x == (467 << 1) => {
+            let write = x == (467 << 1);
+            let n = (((w >> 16) & 31) | ((w >> 6) & 992)) as u16;
+            let alias = match n {
+                1 => Some("xer"),
+                8 => Some("lr"),
+                9 => Some("ctr"),
+                256 => Some("vrsave"),
+                306 => Some("hdisr"),
+                _ => crate::system::Spr::from_number(n)
+                    .filter(|s| s.has_alias(write))
+                    .map(|s| s.name),
+            };
+            if let Some(stem) = alias {
+                buf.push_str(if write { "mt" } else { "mf" })
+                    && buf.push_str(stem)
+                    && buf.push_byte(b' ')
+                    && buf.push_str(GPR_NAMES[t])
+            } else if write {
+                buf.push_str("mtspr ")
+                    && buf.push_u64(u64::from(n))
+                    && buf.push_str(", ")
+                    && buf.push_str(GPR_NAMES[t])
+            } else {
+                buf.push_str("mfspr ")
+                    && buf.push_str(GPR_NAMES[t])
+                    && buf.push_str(", ")
+                    && buf.push_u64(u64::from(n))
+            }
+        }
+        x if x == (598 << 1) => match (t, a) {
+            (0, 0) => buf.push_str("sync"),
+            (1, 0) => buf.push_str("lwsync"),
+            (2, 0) => buf.push_str("ptesync"),
+            (4, 0) => buf.push_str("phwsync"),
+            (5, 0) => buf.push_str("plwsync"),
+            (1, 1) => buf.push_str("stncisync"),
+            (0, 2) => buf.push_str("stcisync"),
+            (0, 3) => buf.push_str("stsync"),
+            _ => false,
+        },
+        x if x == (824 << 1) || x == (824 << 1 | 1) => {
+            buf.push_str(if x & 1 != 0 { "srawi. " } else { "srawi " })
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_u64(b as u64)
+        }
+        x if x == (826 << 1) || x == (826 << 1 | 1) => {
+            let sh = b | (((w & 2) as usize) << 4);
+            buf.push_str(if x & 1 != 0 { "sradi. " } else { "sradi " })
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_u64(sh as u64)
+        }
+        x if x == (890 << 1) || x == (890 << 1 | 1) => {
+            let sh = b | (((w & 2) as usize) << 4);
+            buf.push_str(if x & 1 != 0 {
+                "extswsli. "
+            } else {
+                "extswsli "
+            }) && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_u64(sh as u64)
+        }
+        x if x == (265 << 1) => {
+            buf.push_str("modud ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        x if x == (777 << 1) => {
+            buf.push_str("modsd ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        x if x == (267 << 1) => {
+            buf.push_str("moduw ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        x if x == (779 << 1) => {
+            buf.push_str("modsw ")
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+        }
+        x if x == (535 << 1) => fmt_indexed_mem(buf, "lfsx", FPR_NAMES[t], a, b),
+        x if x == (567 << 1) => fmt_indexed_mem(buf, "lfsux", FPR_NAMES[t], a, b),
+        x if x == (599 << 1) => fmt_indexed_mem(buf, "lfdx", FPR_NAMES[t], a, b),
+        x if x == (631 << 1) => fmt_indexed_mem(buf, "lfdux", FPR_NAMES[t], a, b),
+        x if x == (663 << 1) => fmt_indexed_mem(buf, "stfsx", FPR_NAMES[t], a, b),
+        x if x == (695 << 1) => fmt_indexed_mem(buf, "stfsux", FPR_NAMES[t], a, b),
+        x if x == (727 << 1) => fmt_indexed_mem(buf, "stfdx", FPR_NAMES[t], a, b),
+        x if x == (759 << 1) => fmt_indexed_mem(buf, "stfdux", FPR_NAMES[t], a, b),
+        x if x == (791 << 1) => fmt_indexed_mem(buf, "lfdpx", FPR_NAMES[t], a, b),
+        x if x == (855 << 1) => fmt_indexed_mem(buf, "lfiwax", FPR_NAMES[t], a, b),
+        x if x == (887 << 1) => fmt_indexed_mem(buf, "lfiwzx", FPR_NAMES[t], a, b),
+        x if x == (919 << 1) => fmt_indexed_mem(buf, "stfdpx", FPR_NAMES[t], a, b),
+        x if x == (983 << 1) => fmt_indexed_mem(buf, "stfiwx", FPR_NAMES[t], a, b),
         0x0ce => fmt_indexed_mem(buf, "lvx", VR_NAMES[t], a, b),
         0x1ce => fmt_indexed_mem(buf, "stvx", VR_NAMES[t], a, b),
         0x218 => fmt_indexed_mem(buf, "lxvx", VSR_NAMES[t | ((w & 1) as usize) << 5], a, b),
@@ -760,22 +942,509 @@ fn format_op31_fast(code: u32, w: u32, t: usize, a: usize, b: usize, buf: &mut S
 }
 
 #[cfg(feature = "format")]
+fn format_op4_fast(code: u32, w: u32, t: usize, a: usize, b: usize, buf: &mut StackBuf) -> bool {
+    let k = w & 2047;
+    let k6 = k & 63;
+    let c = ((w >> 6) & 31) as usize;
+    match k6 {
+        48 | 49 | 51 => {
+            if code != ((4 << 26) | k6) {
+                return false;
+            }
+            let name = match k6 {
+                48 => "maddhd",
+                49 => "maddhdu",
+                _ => "maddld",
+            };
+            return buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(GPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[b])
+                && buf.push_str(", ")
+                && buf.push_str(GPR_NAMES[c]);
+        }
+        0x2a | 0x2b => {
+            if code != ((4 << 26) | k6) {
+                return false;
+            }
+            let name = if k6 == 0x2a { "vsel" } else { "vperm" };
+            return buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[b])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[c]);
+        }
+        0x2e | 0x2f => {
+            if code != ((4 << 26) | k6) {
+                return false;
+            }
+            let name = if k6 == 0x2e { "vmaddfp" } else { "vnmsubfp" };
+            return buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[c])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[b]);
+        }
+        _ => {}
+    }
+    if code != ((4 << 26) | k) {
+        return false;
+    }
+    match k {
+        0x484 if a == b => {
+            buf.push_str("vmr ")
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[a])
+        }
+        0x504 if a == b => {
+            buf.push_str("vnot ")
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[a])
+        }
+        0x30c | 0x34c | 0x38c => {
+            let name = match k {
+                0x30c => "vspltisb",
+                0x34c => "vspltish",
+                _ => "vspltisw",
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_i64(crate::sign(u64::from(w >> 16), 5))
+        }
+        _ => {
+            let name = match k {
+                0x000 => "vaddubm",
+                0x040 => "vadduhm",
+                0x080 => "vadduwm",
+                0x0c0 => "vaddudm",
+                0x100 => "vadduqm",
+                0x400 => "vsububm",
+                0x440 => "vsubuhm",
+                0x480 => "vsubuwm",
+                0x4c0 => "vsubudm",
+                0x500 => "vsubuqm",
+                0x404 => "vand",
+                0x444 => "vandc",
+                0x484 => "vor",
+                0x4c4 => "vxor",
+                0x504 => "vnor",
+                _ => return false,
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(VR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(VR_NAMES[b])
+        }
+    }
+}
+
+#[cfg(feature = "format")]
+fn format_op60_fast(code: u32, w: u32, t: usize, a: usize, b: usize, buf: &mut StackBuf) -> bool {
+    const BASE: u32 = 60 << 26;
+    let k = w & 2047;
+    let xt = t | (((w & 1) as usize) << 5);
+    let xa = a | ((((w >> 2) & 1) as usize) << 5);
+    let xb = b | ((((w >> 1) & 1) as usize) << 5);
+    if k & 0x30 == 0x30 {
+        if code != (BASE | 0x30) {
+            return false;
+        }
+        let xc = (((w >> 6) & 31) as usize) | ((((w >> 3) & 1) as usize) << 5);
+        return buf.push_str("xxsel ")
+            && buf.push_str(VSR_NAMES[xt])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xa])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xb])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xc]);
+    }
+    let c = k & 0x4f8;
+    if c == 0x10 || c == 0x50 {
+        if code != (BASE | c) {
+            return false;
+        }
+        return buf.push_str(if c == 0x10 { "xxsldwi " } else { "xxpermdi " })
+            && buf.push_str(VSR_NAMES[xt])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xa])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xb])
+            && buf.push_str(", ")
+            && buf.push_u64(u64::from((w >> 8) & 3));
+    }
+    if k & 0x38 == 8 {
+        let kc = k & !7;
+        if code != (BASE | kc) {
+            return false;
+        }
+        const FUSED: [&str; 32] = [
+            "xsmaddasp",
+            "xsmaddmsp",
+            "xsmsubasp",
+            "xsmsubmsp",
+            "xsmaddadp",
+            "xsmaddmdp",
+            "xsmsubadp",
+            "xsmsubmdp",
+            "xvmaddasp",
+            "xvmaddmsp",
+            "xvmsubasp",
+            "xvmsubmsp",
+            "xvmaddadp",
+            "xvmaddmdp",
+            "xvmsubadp",
+            "xvmsubmdp",
+            "xsnmaddasp",
+            "xsnmaddmsp",
+            "xsnmsubasp",
+            "xsnmsubmsp",
+            "xsnmaddadp",
+            "xsnmaddmdp",
+            "xsnmsubadp",
+            "xsnmsubmdp",
+            "xvnmaddasp",
+            "xvnmaddmsp",
+            "xvnmsubasp",
+            "xvnmsubmsp",
+            "xvnmaddadp",
+            "xvnmaddmdp",
+            "xvnmsubadp",
+            "xvnmsubmdp",
+        ];
+        return buf.push_str(FUSED[(kc >> 6) as usize])
+            && buf.push_byte(b' ')
+            && buf.push_str(VSR_NAMES[xt])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xa])
+            && buf.push_str(", ")
+            && buf.push_str(VSR_NAMES[xb]);
+    }
+    let kc = k & !7;
+    if code != (BASE | kc) {
+        return false;
+    }
+    match kc {
+        0x490 if xa == xb => {
+            buf.push_str("xxmr ")
+                && buf.push_str(VSR_NAMES[xt])
+                && buf.push_str(", ")
+                && buf.push_str(VSR_NAMES[xa])
+        }
+        0x510 if xa == xb => {
+            buf.push_str("xxlnot ")
+                && buf.push_str(VSR_NAMES[xt])
+                && buf.push_str(", ")
+                && buf.push_str(VSR_NAMES[xa])
+        }
+        _ => {
+            let name = match kc {
+                0x410 => "xxland",
+                0x450 => "xxlandc",
+                0x490 => "xxlor",
+                0x4d0 => "xxlxor",
+                0x510 => "xxlnor",
+                0x550 => "xxlorc",
+                0x590 => "xxlnand",
+                0x5d0 => "xxleqv",
+                0x090 => "xxmrghw",
+                0x190 => "xxmrglw",
+                0x000 => "xsaddsp",
+                0x040 => "xssubsp",
+                0x080 => "xsmulsp",
+                0x0c0 => "xsdivsp",
+                0x100 => "xsadddp",
+                0x140 => "xssubdp",
+                0x180 => "xsmuldp",
+                0x1c0 => "xsdivdp",
+                0x200 => "xvaddsp",
+                0x240 => "xvsubsp",
+                0x280 => "xvmulsp",
+                0x2c0 => "xvdivsp",
+                0x300 => "xvadddp",
+                0x340 => "xvsubdp",
+                0x380 => "xvmuldp",
+                0x3c0 => "xvdivdp",
+                _ => return false,
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(VSR_NAMES[xt])
+                && buf.push_str(", ")
+                && buf.push_str(VSR_NAMES[xa])
+                && buf.push_str(", ")
+                && buf.push_str(VSR_NAMES[xb])
+        }
+    }
+}
+
+#[cfg(feature = "format")]
+fn format_fp_fast(
+    op: u32,
+    code: u32,
+    w: u32,
+    t: usize,
+    a: usize,
+    b: usize,
+    buf: &mut StackBuf,
+) -> bool {
+    let xo = (w >> 1) & 1023;
+    let xo5 = xo & 31;
+    let rc = w & 1;
+    let c = ((w >> 6) & 31) as usize;
+    if matches!(xo5, 2 | 3) || (op == 63 && matches!(xo5, 4 | 5)) {
+        return false;
+    }
+    match xo5 {
+        18 | 20 | 21 => {
+            if code != ((op << 26) | (xo5 << 1) | rc) {
+                return false;
+            }
+            let name = match (op, xo5, rc) {
+                (59, 18, 0) => "fdivs",
+                (59, 18, _) => "fdivs.",
+                (59, 20, 0) => "fsubs",
+                (59, 20, _) => "fsubs.",
+                (59, 21, 0) => "fadds",
+                (59, 21, _) => "fadds.",
+                (_, 18, 0) => "fdiv",
+                (_, 18, _) => "fdiv.",
+                (_, 20, 0) => "fsub",
+                (_, 20, _) => "fsub.",
+                (_, _, 0) => "fadd",
+                _ => "fadd.",
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(FPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[b])
+        }
+        25 => {
+            if code != ((op << 26) | (25 << 1) | rc) {
+                return false;
+            }
+            let name = match (op, rc) {
+                (59, 0) => "fmuls",
+                (59, _) => "fmuls.",
+                (_, 0) => "fmul",
+                _ => "fmul.",
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(FPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[c])
+        }
+        22 | 24 | 26 => {
+            if code != ((op << 26) | (xo5 << 1) | rc) {
+                return false;
+            }
+            let name = match (op, xo5, rc) {
+                (59, 22, 0) => "fsqrts",
+                (59, 22, _) => "fsqrts.",
+                (_, 22, 0) => "fsqrt",
+                (_, 22, _) => "fsqrt.",
+                _ => return false,
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(FPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[b])
+        }
+        28..=31 | 23 if xo5 != 23 || op == 63 => {
+            if code != ((op << 26) | (xo5 << 1) | rc) {
+                return false;
+            }
+            let name = match (op, xo5, rc) {
+                (59, 28, 0) => "fmsubs",
+                (59, 28, _) => "fmsubs.",
+                (59, 29, 0) => "fmadds",
+                (59, 29, _) => "fmadds.",
+                (59, 30, 0) => "fnmsubs",
+                (59, 30, _) => "fnmsubs.",
+                (59, 31, 0) => "fnmadds",
+                (59, 31, _) => "fnmadds.",
+                (_, 23, 0) => "fsel",
+                (_, 23, _) => "fsel.",
+                (_, 28, 0) => "fmsub",
+                (_, 28, _) => "fmsub.",
+                (_, 29, 0) => "fmadd",
+                (_, 29, _) => "fmadd.",
+                (_, 30, 0) => "fnmsub",
+                (_, 30, _) => "fnmsub.",
+                (_, 31, 0) => "fnmadd",
+                _ => "fnmadd.",
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(FPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[a])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[c])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[b])
+        }
+        _ if op == 63 => {
+            if code != ((63 << 26) | (xo << 1) | rc) {
+                return false;
+            }
+            match xo {
+                0 | 32 => {
+                    buf.push_str(if xo == 0 { "fcmpu " } else { "fcmpo " })
+                        && buf.push_u64(u64::from((w >> 23) & 7))
+                        && buf.push_str(", ")
+                        && buf.push_str(FPR_NAMES[a])
+                        && buf.push_str(", ")
+                        && buf.push_str(FPR_NAMES[b])
+                }
+                _ => {
+                    let name = match (xo, rc) {
+                        (12, 0) => "frsp",
+                        (12, _) => "frsp.",
+                        (14, 0) => "fctiw",
+                        (14, _) => "fctiw.",
+                        (15, 0) => "fctiwz",
+                        (15, _) => "fctiwz.",
+                        (40, 0) => "fneg",
+                        (40, _) => "fneg.",
+                        (72, 0) => "fmr",
+                        (72, _) => "fmr.",
+                        (136, 0) => "fnabs",
+                        (136, _) => "fnabs.",
+                        (142, 0) => "fctiwu",
+                        (142, _) => "fctiwu.",
+                        (143, 0) => "fctiwuz",
+                        (143, _) => "fctiwuz.",
+                        (264, 0) => "fabs",
+                        (264, _) => "fabs.",
+                        (814, 0) => "fctid",
+                        (814, _) => "fctid.",
+                        (815, 0) => "fctidz",
+                        (815, _) => "fctidz.",
+                        (846, 0) => "fcfid",
+                        (846, _) => "fcfid.",
+                        (942, 0) => "fctidu",
+                        (942, _) => "fctidu.",
+                        (943, 0) => "fctiduz",
+                        (943, _) => "fctiduz.",
+                        (974, 0) => "fcfidu",
+                        (974, _) => "fcfidu.",
+                        _ => return false,
+                    };
+                    buf.push_str(name)
+                        && buf.push_byte(b' ')
+                        && buf.push_str(FPR_NAMES[t])
+                        && buf.push_str(", ")
+                        && buf.push_str(FPR_NAMES[b])
+                }
+            }
+        }
+        _ => {
+            if code != ((59 << 26) | (xo << 1) | rc) {
+                return false;
+            }
+            let name = match (xo, rc) {
+                (846, 0) => "fcfids",
+                (846, _) => "fcfids.",
+                (974, 0) => "fcfidus",
+                (974, _) => "fcfidus.",
+                _ => return false,
+            };
+            buf.push_str(name)
+                && buf.push_byte(b' ')
+                && buf.push_str(FPR_NAMES[t])
+                && buf.push_str(", ")
+                && buf.push_str(FPR_NAMES[b])
+        }
+    }
+}
+
+#[cfg(feature = "format")]
 fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
     let w = inst.w0;
     let len = inst.len();
     if len == 8 {
+        if inst.code == 0x0700_0000 {
+            return buf.push_str("pnop");
+        }
         let w1 = inst.w1;
         let sop = w1 >> 26;
         let relative = (w >> 20) & 1 != 0;
+        let d = crate::sign((u64::from(w & 0x3_ffff) << 16) | u64::from(w1 & 0xffff), 34);
+        let t1 = ((w1 >> 21) & 31) as usize;
+        let a1 = ((w1 >> 16) & 31) as usize;
+        if inst.code & 0xff00_0080 == 0x0400_0080 {
+            let code_op = if sop == 51 || sop == 55 { sop - 1 } else { sop };
+            if inst.code != (0x0400_0080 | (code_op << 1) | u32::from(relative)) {
+                return false;
+            }
+            let (name, is_vsr, is_pair) = match sop {
+                42 => ("plxsd", false, false),
+                43 => ("plxssp", false, false),
+                46 => ("pstxsd", false, false),
+                47 => ("pstxssp", false, false),
+                50 | 51 => ("plxv", true, false),
+                54 | 55 => ("pstxv", true, false),
+                58 => ("plxvp", true, true),
+                62 => ("pstxvp", true, true),
+                _ => return false,
+            };
+            let reg = if is_pair {
+                VSR_NAMES[(t1 & 30) | ((t1 & 1) << 5)]
+            } else if is_vsr {
+                VSR_NAMES[t1 | ((((w1 >> 26) & 1) as usize) << 5)]
+            } else {
+                VR_NAMES[t1]
+            };
+            return if relative {
+                buf.push_str(name)
+                    && buf.push_byte(b' ')
+                    && buf.push_str(reg)
+                    && buf.push_str(", ")
+                    && buf.push_hex(inst.ip.wrapping_add_signed(d))
+                    && buf.push_str("(pc), 1")
+            } else {
+                buf.push_str(name)
+                    && buf.push_byte(b' ')
+                    && buf.push_str(reg)
+                    && buf.push_str(", ")
+                    && buf.push_i64(d)
+                    && buf.push_byte(b'(')
+                    && buf.push_str(if a1 == 0 { "0" } else { GPR_NAMES[a1] })
+                    && buf.push_str("), 0")
+            };
+        }
         if inst.code != (0x0400_0000 | (sop << 1) | u32::from(relative)) {
             return false;
         }
         let Some((_, name, _, _)) = crate::classic::scalar_prefix(sop) else {
             return false;
         };
-        let d = crate::sign((u64::from(w & 0x3_ffff) << 16) | u64::from(w1 & 0xffff), 34);
-        let t1 = ((w1 >> 21) & 31) as usize;
-        let a1 = ((w1 >> 16) & 31) as usize;
         if sop == 14 {
             return if relative {
                 buf.push_str("paddi ")
@@ -822,6 +1491,7 @@ fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
     let b = ((w >> 11) & 31) as usize;
     let s16 = crate::sign(u64::from(w), 16);
     match op {
+        4 => format_op4_fast(inst.code, w, t, a, b, buf),
         7 | 8 | 12 | 13 => {
             let name = match op {
                 7 => "mulli",
@@ -973,6 +1643,87 @@ fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
                     && buf.push_u64(u64::from(w & 0xffff))
             }
         }
+        30 => {
+            let key = if w & 16 == 0 { w & 28 } else { w & 30 };
+            let rc = w & 1 != 0;
+            if inst.code != ((30 << 26) | key | u32::from(rc)) {
+                return false;
+            }
+            let m = u64::from(((w >> 6) & 31) | (w & 32));
+            if key < 16 {
+                let sh = u64::from(((w >> 11) & 31) | ((w & 2) << 4));
+                match key {
+                    0 if sh == 0 => {
+                        buf.push_str(if rc { "clrldi. " } else { "clrldi " })
+                            && buf.push_str(GPR_NAMES[a])
+                            && buf.push_str(", ")
+                            && buf.push_str(GPR_NAMES[t])
+                            && buf.push_str(", ")
+                            && buf.push_u64(m)
+                    }
+                    0 if m == 0 => {
+                        buf.push_str(if rc { "rotldi. " } else { "rotldi " })
+                            && buf.push_str(GPR_NAMES[a])
+                            && buf.push_str(", ")
+                            && buf.push_str(GPR_NAMES[t])
+                            && buf.push_str(", ")
+                            && buf.push_u64(sh)
+                    }
+                    4 if m == 63 - sh => {
+                        buf.push_str(if rc { "sldi. " } else { "sldi " })
+                            && buf.push_str(GPR_NAMES[a])
+                            && buf.push_str(", ")
+                            && buf.push_str(GPR_NAMES[t])
+                            && buf.push_str(", ")
+                            && buf.push_u64(sh)
+                    }
+                    _ => {
+                        let name = match (key, rc) {
+                            (0, false) => "rldicl ",
+                            (0, true) => "rldicl. ",
+                            (4, false) => "rldicr ",
+                            (4, true) => "rldicr. ",
+                            (8, false) => "rldic ",
+                            (8, true) => "rldic. ",
+                            (12, false) => "rldimi ",
+                            _ => "rldimi. ",
+                        };
+                        buf.push_str(name)
+                            && buf.push_str(GPR_NAMES[a])
+                            && buf.push_str(", ")
+                            && buf.push_str(GPR_NAMES[t])
+                            && buf.push_str(", ")
+                            && buf.push_u64(sh)
+                            && buf.push_str(", ")
+                            && buf.push_u64(m)
+                    }
+                }
+            } else if key == 16 && m == 0 {
+                buf.push_str(if rc { "rotld. " } else { "rotld " })
+                    && buf.push_str(GPR_NAMES[a])
+                    && buf.push_str(", ")
+                    && buf.push_str(GPR_NAMES[t])
+                    && buf.push_str(", ")
+                    && buf.push_str(GPR_NAMES[b])
+            } else if key == 16 || key == 18 {
+                let name = match (key, rc) {
+                    (16, false) => "rldcl ",
+                    (16, true) => "rldcl. ",
+                    (_, false) => "rldcr ",
+                    _ => "rldcr. ",
+                };
+                buf.push_str(name)
+                    && buf.push_str(GPR_NAMES[a])
+                    && buf.push_str(", ")
+                    && buf.push_str(GPR_NAMES[t])
+                    && buf.push_str(", ")
+                    && buf.push_str(GPR_NAMES[b])
+                    && buf.push_str(", ")
+                    && buf.push_u64(m)
+            } else {
+                false
+            }
+        }
         31 => format_op31_fast(inst.code, w, t, a, b, buf),
         32..=45 => {
             let name = [
@@ -987,6 +1738,16 @@ fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
             ][(op - 48) as usize];
             fmt_disp_mem(buf, name, FPR_NAMES[t], s16, a)
         }
+        57 if w & 2 != 0 && inst.code == ((57 << 26) | (w & 3)) => {
+            let name = if w & 1 != 0 { "lxssp" } else { "lxsd" };
+            fmt_disp_mem(
+                buf,
+                name,
+                VR_NAMES[t],
+                crate::sign(u64::from(w & 0xfffc), 16),
+                a,
+            )
+        }
         58 => {
             let name = match w & 3 {
                 0 => "ld",
@@ -998,6 +1759,29 @@ fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
                 name,
                 GPR_NAMES[t],
                 crate::sign(u64::from(w & !3), 16),
+                a,
+            )
+        }
+        59 | 63 => format_fp_fast(op, inst.code, w, t, a, b, buf),
+        60 => format_op60_fast(inst.code, w, t, a, b, buf),
+        61 if w & 3 == 1 && inst.code == ((61 << 26) | (w & 7)) => {
+            let tx = t | ((((w >> 3) & 1) as usize) << 5);
+            let name = if w & 4 != 0 { "stxv" } else { "lxv" };
+            fmt_disp_mem(
+                buf,
+                name,
+                VSR_NAMES[tx],
+                crate::sign(u64::from(w & 0xfff0), 16),
+                a,
+            )
+        }
+        61 if w & 2 != 0 && inst.code == ((61 << 26) | (w & 3)) => {
+            let name = if w & 1 != 0 { "stxssp" } else { "stxsd" };
+            fmt_disp_mem(
+                buf,
+                name,
+                VR_NAMES[t],
+                crate::sign(u64::from(w & 0xfffc), 16),
                 a,
             )
         }
@@ -1035,4 +1819,236 @@ pub fn format_inst(
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, out: &mut [u8]) -> Result<usize> {
     crate::encode(&inst.expand(), inst.ip(), out)
+}
+
+#[cfg(all(test, feature = "format"))]
+mod fast_path_tests {
+    use super::*;
+    use crate::{CompactDecoder, LITTLE_ENDIAN, POWER9, POWER10, PPC64, State, decode};
+
+    #[test]
+    fn benchmark_streams_hit_fast_path_100_percent() {
+        let scalar: &[u32] = &[
+            0x3864_0010,
+            0x3c85_0001,
+            0x3800_0000,
+            0x3860_002a,
+            0x6000_0000,
+            0x6083_00ff,
+            0x6483_0001,
+            0x6883_00aa,
+            0x7083_000f,
+            0x7c64_2a14,
+            0x7c64_2a15,
+            0x7c64_2850,
+            0x7c64_29d6,
+            0x7c64_29d2,
+            0x7c64_2b92,
+            0x7c64_2b96,
+            0x7c83_2838,
+            0x7c83_2b78,
+            0x7c83_2a78,
+            0x7c83_28f8,
+            0x7c83_2830,
+            0x7c83_2836,
+            0x7c83_2c36,
+            0x7c83_2e34,
+            0x7c83_0774,
+            0x7c83_0734,
+            0x7c83_0770,
+            0x7c83_0074,
+            0x7c83_0034,
+            0x7883_0020,
+            0x7883_07c6,
+            0x5483_063e,
+            0x2c03_0000,
+            0x2c23_0000,
+            0x7c03_2000,
+            0x7c23_2000,
+            0xe864_0010,
+            0xf864_0010,
+            0x8064_0008,
+            0x9064_0008,
+            0x8864_0001,
+            0x9864_0001,
+            0xa064_0002,
+            0xb064_0002,
+            0x7c64_282a,
+            0x7c64_292a,
+            0x7c64_282e,
+            0x7c64_292e,
+            0xf821_ff81,
+            0x4800_0008,
+            0x4800_0009,
+            0x4182_0008,
+            0x4082_0008,
+            0x4e80_0020,
+            0x7c68_02a6,
+            0x7c68_03a6,
+            0x7c69_02a6,
+            0x7c69_03a6,
+            0x7c00_04ac,
+            0xfc22_182a,
+            0xfc22_1828,
+            0xfc22_00f2,
+            0xfc22_1824,
+            0xfc22_193a,
+            0xfc01_1000,
+            0xc824_0010,
+            0xd824_0010,
+            0xc024_0008,
+            0xd024_0008,
+            0xfc20_1090,
+            0xfc20_1028,
+        ];
+        let vsx_extra: &[u32] = &[
+            0x1022_1800,
+            0x1022_1840,
+            0x1022_1880,
+            0x1022_1900,
+            0x1022_1c00,
+            0x1022_1c80,
+            0x1022_1c04,
+            0x1022_1c84,
+            0x1022_1cc4,
+            0x1022_1d04,
+            0x1022_192b,
+            0x1020_038c,
+            0x1021_030c,
+            0x7c22_18ce,
+            0x7c22_19ce,
+            0xf022_1c90,
+            0xf022_1cd0,
+            0xf022_1c10,
+            0xf022_1850,
+            0xf022_1b06,
+            0xf022_1a06,
+            0xf022_1b86,
+            0xf022_1a86,
+            0xf022_1b07,
+            0xf022_1a07,
+            0xf022_1b0f,
+            0x7c22_1e18,
+            0x7c22_1f18,
+            0x7c22_1a18,
+            0x7c22_1b18,
+            0xf422_0010,
+            0xf422_0014,
+            0x7c22_1a19,
+            0x7c22_1b19,
+            0x7c64_04b4,
+            0x7c64_2b94,
+            0x7c64_29f2,
+        ];
+        let p10_prefixed: &[(u32, u32)] = &[
+            (0x0600_0001, 0x3864_0020),
+            (0x0600_0002, 0x3860_0034),
+            (0x0610_0000, 0x3860_1000),
+            (0x0400_0001, 0xe464_0010),
+            (0x0410_0000, 0xe460_0100),
+            (0x0400_0001, 0xf464_0010),
+            (0x0410_0000, 0xf460_0100),
+            (0x0600_0001, 0x8064_0008),
+            (0x0600_0001, 0x9064_0008),
+            (0x0600_0001, 0x8864_0004),
+            (0x0600_0001, 0x9864_0004),
+            (0x0600_0001, 0xa064_0004),
+            (0x0600_0001, 0xb064_0004),
+            (0x0600_0001, 0xc824_0010),
+            (0x0600_0001, 0xd824_0010),
+            (0x0600_0001, 0xc024_0008),
+            (0x0600_0001, 0xd024_0008),
+            (0x0400_0001, 0xcc24_0010),
+            (0x0400_0001, 0xdc24_0010),
+            (0x0400_0001, 0xc424_0010),
+            (0x0400_0001, 0xd424_0010),
+            (0x0700_0000, 0x0000_0000),
+        ];
+
+        let p_scalar = PPC64.with_options(LITTLE_ENDIAN);
+        let d_scalar = CompactDecoder::new(p_scalar).unwrap();
+        for &w in scalar {
+            let b = w.to_le_bytes();
+            let Ok((full, _)) = decode(p_scalar, &b, 0x1000, State::default(), true) else {
+                continue;
+            };
+            let inst = d_scalar.decode_inst(&b, 0x1000, true).unwrap();
+            let mut buf = StackBuf::new();
+            assert!(
+                format_inst_fast(&inst, &mut buf),
+                "scalar missed fast format: 0x{w:08x} ({})",
+                full.mnemonic
+            );
+            let mut ref_buf = StackBuf::new();
+            crate::format(&full, Syntax::Default, &mut ref_buf).unwrap();
+            assert_eq!(buf.as_str(), ref_buf.as_str(), "scalar mismatch: 0x{w:08x}");
+        }
+
+        let p_vsx = PPC64.with_options(POWER9);
+        let d_vsx = CompactDecoder::new(p_vsx).unwrap();
+        for &w in scalar.iter().chain(vsx_extra.iter()) {
+            let b = w.to_be_bytes();
+            let Ok((full, _)) = decode(p_vsx, &b, 0x1000, State::default(), true) else {
+                continue;
+            };
+            let inst = d_vsx.decode_inst(&b, 0x1000, true).unwrap();
+            let mut buf = StackBuf::new();
+            assert!(
+                format_inst_fast(&inst, &mut buf),
+                "vsx missed fast format: 0x{w:08x} ({})",
+                full.mnemonic
+            );
+            let mut ref_buf = StackBuf::new();
+            crate::format(&full, Syntax::Default, &mut ref_buf).unwrap();
+            assert_eq!(buf.as_str(), ref_buf.as_str(), "vsx mismatch: 0x{w:08x}");
+        }
+
+        let p_p10 = PPC64.with_options(LITTLE_ENDIAN | POWER9 | POWER10);
+        let d_p10 = CompactDecoder::new(p_p10).unwrap();
+        for &w in scalar.iter().chain(&[
+            0x7c64_04b4,
+            0xf022_1c90,
+            0xf022_1cd0,
+            0xf022_1b06,
+            0x1022_1880,
+            0x1022_1cc4,
+        ]) {
+            let b = w.to_le_bytes();
+            let Ok((full, _)) = decode(p_p10, &b, 0x1000, State::default(), true) else {
+                continue;
+            };
+            let inst = d_p10.decode_inst(&b, 0x1000, true).unwrap();
+            let mut buf = StackBuf::new();
+            assert!(
+                format_inst_fast(&inst, &mut buf),
+                "p10 4b missed fast format: 0x{w:08x} ({})",
+                full.mnemonic
+            );
+            let mut ref_buf = StackBuf::new();
+            crate::format(&full, Syntax::Default, &mut ref_buf).unwrap();
+            assert_eq!(buf.as_str(), ref_buf.as_str(), "p10 4b mismatch: 0x{w:08x}");
+        }
+        for &(pfx, sfx) in p10_prefixed {
+            let mut b = [0u8; 8];
+            b[..4].copy_from_slice(&pfx.to_le_bytes());
+            b[4..].copy_from_slice(&sfx.to_le_bytes());
+            let Ok((full, _)) = decode(p_p10, &b, 0x1000, State::default(), true) else {
+                continue;
+            };
+            let inst = d_p10.decode_inst(&b, 0x1000, true).unwrap();
+            let mut buf = StackBuf::new();
+            assert!(
+                format_inst_fast(&inst, &mut buf),
+                "p10 8b missed fast format: (0x{pfx:08x}, 0x{sfx:08x}) ({})",
+                full.mnemonic
+            );
+            let mut ref_buf = StackBuf::new();
+            crate::format(&full, Syntax::Default, &mut ref_buf).unwrap();
+            assert_eq!(
+                buf.as_str(),
+                ref_buf.as_str(),
+                "p10 8b mismatch: (0x{pfx:08x}, 0x{sfx:08x})"
+            );
+        }
+    }
 }

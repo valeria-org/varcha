@@ -388,41 +388,6 @@ impl Field {
     }
 }
 
-pub(super) fn is_prefixed(prefix: u32, w: u32) -> bool {
-    prefix::classify(prefix, w).is_some()
-}
-
-pub(super) fn recognize(p: Profile, w: u32, d: Recipe) -> Option<Result<PowerHead>> {
-    if d.fields.first() == Some(&At) {
-        return None;
-    }
-    if level(p) < Some(d.level) {
-        return Some(Err(Error::Unsupported));
-    }
-    match d.code {
-        0xf000_0728 | 0xf000_072a | 0xf000_0768 | 0xf000_076a if w >> 16 & 31 > 3 => {
-            return Some(Err(Error::Invalid));
-        }
-        0xf01f_02d0 if !matches!(w >> 11 & 31, 1..=9 | 16..=24) => {
-            return Some(Err(Error::Invalid));
-        }
-        _ => {}
-    }
-    let mut fixed = w;
-    for field in d.fields {
-        fixed &= !field.mask();
-    }
-    if fixed != d.code {
-        return Some(Err(Error::Invalid));
-    }
-    Some(Ok(PowerHead {
-        code: d.code,
-        flow: Flow::Next,
-        available: true,
-        op_count: d.fields.len() as u8,
-    }))
-}
-
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32, d: Recipe) -> Result<()> {
     decode_parts(i, 0, w, d)
 }
