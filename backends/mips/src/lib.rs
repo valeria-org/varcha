@@ -10,6 +10,7 @@ use varcha_core::{
 mod access;
 mod atomic;
 mod compact;
+mod fast;
 pub mod fcsr;
 mod fp;
 mod inst;
@@ -207,6 +208,9 @@ pub(crate) const SLOT_FROM16: u8 = 1 << 4;
 fn address_ref(p: &Profile, a: u64) -> u64 {
     if p.mode == 32 { a as u32 as u64 } else { a }
 }
+
+#[cfg(feature = "format")]
+pub(crate) const SUBISA_PACKED_MASK: u32 = (1 << 2) | (1 << 5);
 
 #[inline(always)]
 pub(crate) const fn pack_profile_slot(p: &Profile, slot_desc: u8) -> u32 {
@@ -441,369 +445,6 @@ pub(crate) struct MipsHead {
 }
 
 #[inline]
-fn head_from_instruction(inst: &Instruction<'_>) -> MipsHead {
-    let mut wire = [0u8; 4];
-    let len = inst.bytes.len();
-    debug_assert!(len == 2 || len == 4);
-    wire[..len].copy_from_slice(&inst.bytes[..len]);
-    MipsHead {
-        len: len as u8,
-        wire,
-        code: inst.code,
-        modifiers: inst.modifiers,
-        flow: inst.flow,
-        available: inst.available,
-        op_count: inst.operands().len() as u8,
-    }
-}
-
-#[inline]
-fn restricted_follower_std(head: &MipsHead, w: u32) -> bool {
-    head.modifiers & (DELAYED | COMPACT) != 0
-        || matches!(
-            head.code,
-            0x4200_0018 | 0x4200_0058 | 0x4200_001f | 0x4200_0020
-        )
-        // PAUSE is encoded as SLL $0, $0, 5 (w == 0x0000_0140).
-        || w == 0x0000_0140
-}
-
-#[inline(always)]
-fn standard_head(p: &Profile, w: u32, slot_mods: u64) -> Option<Result<MipsHead>> {
-    let op = w >> 26;
-    let code = op << 26;
-    let rs = w >> 21 & 31;
-    let rt = w >> 16 & 31;
-    let rd = w >> 11 & 31;
-    let sa = w >> 6 & 31;
-    let wide = p.mode == 64;
-    let r6 = p.options & R6 != 0;
-    let mut mods = slot_mods;
-    let mut flow = Flow::Next;
-    let mut available = true;
-    let (out_code, op_count): (u32, u8) = match op {
-        0 => {
-            let f = w & 63;
-            if f == 1 {
-                return None;
-            }
-            match f {
-                0 | 2 | 3 | 56 | 58 | 59 | 60 | 62 | 63
-                    if rs == 0 || rs == 1 && matches!(f, 2 | 58 | 62) =>
-                {
-                    if f >= 56 && !wide {
-                        return Some(Err(Error::Unsupported));
-                    }
-                    (w & 0x03e0_003f, 3)
-                }
-                4 | 6 | 7 | 20 | 22 | 23 if sa == 0 || sa == 1 && matches!(f, 6 | 22) => {
-                    if f >= 20 && !wide {
-                        return Some(Err(Error::Unsupported));
-                    }
-                    (w & 0x7ff, 3)
-                }
-                8 if !r6 && rt == 0 && rd == 0 && matches!(sa, 0 | 16) => {
-                    if sa == 16 {
-                        mods |= HAZARD_BARRIER;
-                    }
-                    mods |= DELAYED;
-                    flow = if rs == 31 {
-                        Flow::Return
-                    } else {
-                        Flow::Indirect
-                    };
-                    (w & 0x7ff, 1)
-                }
-                9 if rt == 0 && matches!(sa, 0 | 16) => {
-                    if sa == 16 {
-                        mods |= HAZARD_BARRIER;
-                    }
-                    if rd == rs {
-                        mods |= UNPREDICTABLE;
-                    }
-                    mods |= DELAYED;
-                    flow = if rd != 0 {
-                        mods |= LINK;
-                        Flow::Call
-                    } else if rs == 31 {
-                        Flow::Return
-                    } else {
-                        Flow::Indirect
-                    };
-                    (w & 0x7ff, 2)
-                }
-                10 | 11 if !r6 && sa == 0 => {
-                    mods |= CONDITIONAL_WRITE;
-                    (f, 3)
-                }
-                12 | 13 => {
-                    flow = Flow::Trap;
-                    (f, 1)
-                }
-                15 if w >> 11 == 0 => (15, 1),
-                16..=19 if !r6 && sa == 0 && rt == 0 && (if f & 1 == 0 { rs } else { rd }) == 0 => {
-                    mods |= [READ_HI, WRITE_HI, READ_LO, WRITE_LO][(f - 16) as usize];
-                    (f, 1)
-                }
-                24..=31 if (f < 28 || wide) && !r6 && rd == 0 && sa == 0 => {
-                    mods |= WRITE_HI | WRITE_LO;
-                    (f, 2)
-                }
-                24..=31 if (f < 28 || wide) && r6 && matches!(sa, 2 | 3) => (w & 0x7ff, 3),
-                32..=39 | 42..=47 if sa == 0 && (f < 44 || wide) => (f, 3),
-                48..=52 | 54 => {
-                    flow = Flow::Conditional;
-                    (f, 3)
-                }
-                _ => {
-                    let special = w & 0x7ff;
-                    if r6
-                        && (0x50..=0x53).contains(&special)
-                        && rt == 0
-                        && (special & 2 == 0 || wide)
-                    {
-                        (special, 2)
-                    } else if r6 && matches!(special, 0x35 | 0x37) {
-                        (special, 3)
-                    } else if r6 && (special & 0x73f == 5 || wide && special & 0x73f == 0x15) {
-                        (special & 0x73f, 4)
-                    } else if r6 && f == 14 {
-                        flow = Flow::Trap;
-                        (14, 1)
-                    } else {
-                        return None;
-                    }
-                }
-            }
-        }
-        1 if r6 && matches!(rt, 16 | 17) => {
-            if rs != 0 {
-                return Some(Err(Error::Invalid));
-            }
-            mods |= DELAYED | LINK;
-            if rt == 16 {
-                (w & 0xfc1f_0000, u8::from(w & 0xffff != 0))
-            } else {
-                flow = Flow::Call;
-                (w & 0xfc1f_0000, 1)
-            }
-        }
-        1 if matches!(rt, 0..=3 | 16..=19) => {
-            if r6 && rt > 1 {
-                return Some(Err(Error::Unsupported));
-            }
-            flow = if rt >= 16 {
-                if rs == 31 {
-                    mods |= UNPREDICTABLE;
-                }
-                mods |= LINK;
-                Flow::Call
-            } else {
-                Flow::Conditional
-            };
-            mods |= DELAYED | if rt & 2 != 0 { LIKELY } else { 0 };
-            (w & 0xfc1f_0000, 2)
-        }
-        1 if !r6 && matches!(rt, 8..=12 | 14) => {
-            flow = Flow::Conditional;
-            (w & 0xfc1f_0000, 2)
-        }
-        2 | 3 | 29 if op != 29 || !r6 => {
-            if op == 29 {
-                mods |= EXCHANGE;
-            }
-            mods |= DELAYED;
-            flow = if op == 2 {
-                Flow::Branch
-            } else {
-                mods |= LINK;
-                Flow::Call
-            };
-            (code, 1)
-        }
-        6 | 7 | 22 | 23 if r6 && rt != 0 => {
-            match compact_head(op, code, rs, rt, w, &mut mods, &mut flow) {
-                Ok(pair) => pair,
-                Err(e) => return Some(Err(e)),
-            }
-        }
-        8 | 24 | 50 | 54 | 58 | 62 if r6 => {
-            match compact_head(op, code, rs, rt, w, &mut mods, &mut flow) {
-                Ok(pair) => pair,
-                Err(e) => return Some(Err(e)),
-            }
-        }
-        4..=7 | 20..=23 if op < 20 || !r6 => {
-            let count = if op & 2 != 0 {
-                if rt != 0 {
-                    return Some(Err(Error::Unsupported));
-                }
-                2
-            } else {
-                3
-            };
-            flow = Flow::Conditional;
-            mods |= DELAYED | if op >= 20 { LIKELY } else { 0 };
-            (code, count)
-        }
-        8..=14 | 24 | 25 if (op < 24 || wide) && (!r6 || !matches!(op, 8 | 24)) => (code, 3),
-        15 if rs == 0 => (code, 2),
-        15 if r6 => (0x3c00_0001, 3),
-        29 if r6 && wide => {
-            if rs == 0 {
-                return Some(Err(Error::Invalid));
-            }
-            (0x7400_0000, 3)
-        }
-        28 if !r6 && w & 2047 == 2 => {
-            mods |= WRITE_HI | WRITE_LO;
-            (code | 2, 3)
-        }
-        31 if w & 63 < 8 => {
-            let function = w & 63;
-            let double = !matches!(function, 0 | 4);
-            if double && !wide {
-                return Some(Err(Error::Unsupported));
-            }
-            let position = sa + if matches!(function, 2 | 6) { 32 } else { 0 };
-            let high = rd + if matches!(function, 1 | 5 | 6) { 32 } else { 0 };
-            let size = if function >= 4 {
-                match high.checked_sub(position) {
-                    Some(d) => d + 1,
-                    None => return Some(Err(Error::Invalid)),
-                }
-            } else {
-                high + 1
-            };
-            if position + size > if double { 64 } else { 32 } {
-                return Some(Err(Error::Invalid));
-            }
-            (code | function, 4)
-        }
-        31 if standard::reservation(w) => {
-            let sel = w & 127;
-            let (tag, is_double, is_store, is_eva) = match sel {
-                0x2e => (0x2e, false, false, true),
-                0x1e => (0x1e, false, true, true),
-                0x36 if r6 => (0x36, false, false, false),
-                0x26 if r6 => (0x26, false, true, false),
-                0x37 if r6 => (0x37, true, false, false),
-                0x27 if r6 => (0x27, true, true, false),
-                _ => return None,
-            };
-            if is_double && !wide {
-                return Some(Err(Error::Unsupported));
-            }
-            if is_eva && p.options & EVA == 0 {
-                available = false;
-            }
-            mods |= RESERVATION | if is_store { CONDITIONAL_WRITE } else { 0 };
-            (code | tag, 2)
-        }
-        48 | 52 | 56 | 60 => {
-            if r6 || (matches!(op, 52 | 60) && !wide) {
-                return Some(Err(Error::Unsupported));
-            }
-            mods |= RESERVATION
-                | if matches!(op, 56 | 60) {
-                    CONDITIONAL_WRITE
-                } else {
-                    0
-                };
-            (code, 2)
-        }
-        32 | 33 | 35 | 36 | 37 | 39 | 40 | 41 | 43 | 55 | 63 => {
-            if matches!(op, 39 | 55 | 63) && !wide {
-                return Some(Err(Error::Unsupported));
-            }
-            (code, 2)
-        }
-        34 | 38 | 42 | 46 => {
-            if r6 {
-                return Some(Err(Error::Unsupported));
-            }
-            mods |= PARTIAL;
-            (code, 2)
-        }
-        26 | 27 | 44 | 45 => {
-            if r6 || !wide {
-                return Some(Err(Error::Unsupported));
-            }
-            mods |= PARTIAL;
-            (code, 2)
-        }
-        _ => return None,
-    };
-    let wire = if p.options & BIG_ENDIAN != 0 {
-        w.to_be_bytes()
-    } else {
-        w.to_le_bytes()
-    };
-    Some(Ok(MipsHead {
-        len: 4,
-        wire,
-        code: out_code,
-        modifiers: mods,
-        flow,
-        available,
-        op_count,
-    }))
-}
-
-#[inline]
-fn compact_head(
-    op: u32,
-    code: u32,
-    rs: u32,
-    rt: u32,
-    w: u32,
-    mods: &mut u64,
-    flow: &mut Flow,
-) -> Result<(u32, u8)> {
-    *mods |= COMPACT;
-    match op {
-        50 | 58 => {
-            *flow = if op == 50 {
-                Flow::Branch
-            } else {
-                *mods |= LINK;
-                Flow::Call
-            };
-            return Ok((code, 1));
-        }
-        54 | 62 if rs == 0 => {
-            *flow = if op == 62 {
-                *mods |= LINK;
-                Flow::Call
-            } else if rt == 31 && w & 0xffff == 0 {
-                Flow::Return
-            } else {
-                Flow::Indirect
-            };
-            return Ok((code | 1, 2));
-        }
-        _ => {}
-    }
-    *mods |= FORBIDDEN_NEXT;
-    *flow = Flow::Conditional;
-    match op {
-        54 | 62 => Ok((code, 2)),
-        8 | 24 if rs >= rt => Ok((code | 3, 3)),
-        _ if rs == 0 || rs == rt => {
-            if !matches!(op, 22 | 23) {
-                if rt == 31 {
-                    return Err(Error::Invalid);
-                }
-                *mods |= LINK;
-                *flow = Flow::Call;
-            }
-            Ok((code | if rs == 0 { 1 } else { 2 }, 2))
-        }
-        _ => Ok((code | 4, 3)),
-    }
-}
-
-#[inline]
 fn micro16_head(first: u16) -> Option<MipsHead> {
     let op = u32::from(first >> 10);
     let (out_code, op_count) = match op {
@@ -1029,57 +670,6 @@ pub(crate) fn decode_inst_subisa(
     };
     let slot_desc = slot_desc_from_mods(decoded.modifiers);
     Ok((inst::from_decoded(p, ip, slot_desc, &decoded), next))
-}
-
-#[inline(always)]
-pub(crate) fn recognize_standard_checked(
-    p: &Profile,
-    bytes: &[u8],
-    ip: u64,
-    s: State,
-    final_input: bool,
-) -> Result<(MipsHead, State)> {
-    if ip & 3 != 0 {
-        return Err(Error::Alignment);
-    }
-    if ip != address_ref(p, ip) {
-        return Err(Error::Range);
-    }
-    let in_slot = s != State::default();
-    let slot_mods = if in_slot {
-        let likely = s.a & 16 != 0;
-        if s != slot(*p, address_ref(p, ip.wrapping_sub(4)), likely)
-            || likely && p.options & R6 != 0
-        {
-            return Err(Error::Context);
-        }
-        SLOT | if likely { ANNUL_ON_FALSE } else { 0 }
-    } else {
-        0
-    };
-    require(bytes, 4, final_input)?;
-    let data = [bytes[0], bytes[1], bytes[2], bytes[3]];
-    let w = if p.options & BIG_ENDIAN != 0 {
-        u32::from_be_bytes(data)
-    } else {
-        u32::from_le_bytes(data)
-    };
-    let head = match standard_head(p, w, slot_mods) {
-        Some(res) => res?,
-        None => {
-            let (inst, next) = decode_checked(*p, bytes, ip, s, final_input)?;
-            return Ok((head_from_instruction(&inst), next));
-        }
-    };
-    if in_slot && restricted_follower_std(&head, w) {
-        return Err(Error::Context);
-    }
-    let following = if head.modifiers & DELAYED != 0 {
-        slot(*p, ip, head.modifiers & LIKELY != 0)
-    } else {
-        State::default()
-    };
-    Ok((head, following))
 }
 
 #[inline]
@@ -1534,6 +1124,346 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 #[cfg(feature = "asm")]
 pub use encoder::{addiu, beq};
 #[cfg(feature = "format")]
+const SMALL_DEC: [[u8; 2]; 100] = {
+    let mut t = [[0u8; 2]; 100];
+    let mut i = 0;
+    while i < 100 {
+        t[i] = [b'0' + (i / 10) as u8, b'0' + (i % 10) as u8];
+        i += 1;
+    }
+    t
+};
+
+#[cfg(feature = "format")]
+const HEX_PAIRS: [[u8; 2]; 256] = {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut t = [[0u8; 2]; 256];
+    let mut i = 0;
+    while i < 256 {
+        t[i] = [H[i >> 4], H[i & 15]];
+        i += 1;
+    }
+    t
+};
+
+#[cfg(feature = "format")]
+const GPR_NAMES: [&str; 32] = [
+    "$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14",
+    "$15", "$16", "$17", "$18", "$19", "$20", "$21", "$22", "$23", "$24", "$25", "$26", "$27",
+    "$28", "$29", "$30", "$31",
+];
+
+#[cfg(feature = "format")]
+const FPR_NAMES: [&str; 32] = [
+    "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9", "$f10", "$f11", "$f12",
+    "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19", "$f20", "$f21", "$f22", "$f23", "$f24",
+    "$f25", "$f26", "$f27", "$f28", "$f29", "$f30", "$f31",
+];
+
+#[cfg(feature = "format")]
+const FCC_NAMES: [&str; 8] = [
+    "$fcc0", "$fcc1", "$fcc2", "$fcc3", "$fcc4", "$fcc5", "$fcc6", "$fcc7",
+];
+
+#[cfg(feature = "format")]
+const CC_NAMES: [&str; 8] = [
+    "$cc0", "$cc1", "$cc2", "$cc3", "$cc4", "$cc5", "$cc6", "$cc7",
+];
+
+#[cfg(feature = "format")]
+const GPR_PACKED: [[u8; 4]; 32] = {
+    let mut t = [[0u8; 4]; 32];
+    let mut i = 0;
+    while i < 32 {
+        t[i][0] = b'$';
+        if i < 10 {
+            t[i][1] = b'0' + i as u8;
+        } else {
+            let p = SMALL_DEC[i];
+            t[i][1] = p[0];
+            t[i][2] = p[1];
+        }
+        i += 1;
+    }
+    t
+};
+
+#[cfg(feature = "format")]
+const FPR_PACKED: [[u8; 4]; 32] = {
+    let mut t = [[0u8; 4]; 32];
+    let mut i = 0;
+    while i < 32 {
+        t[i][0] = b'$';
+        t[i][1] = b'f';
+        if i < 10 {
+            t[i][2] = b'0' + i as u8;
+        } else {
+            let p = SMALL_DEC[i];
+            t[i][2] = p[0];
+            t[i][3] = p[1];
+        }
+        i += 1;
+    }
+    t
+};
+
+#[cfg(feature = "format")]
+#[derive(Clone, Copy)]
+struct Mnem {
+    bytes: [u8; 12],
+    len: u8,
+}
+
+#[cfg(feature = "format")]
+const fn mnem(s: &str) -> Mnem {
+    let b = s.as_bytes();
+    assert!(b.len() <= 11);
+    let mut bytes = [0u8; 12];
+    let mut i = 0;
+    while i < b.len() {
+        bytes[i] = b[i];
+        i += 1;
+    }
+    bytes[b.len()] = b' ';
+    Mnem {
+        bytes,
+        len: (b.len() + 1) as u8,
+    }
+}
+
+#[cfg(feature = "format")]
+const fn mnem_raw(s: &str) -> Mnem {
+    let b = s.as_bytes();
+    assert!(b.len() <= 12);
+    let mut bytes = [0u8; 12];
+    let mut i = 0;
+    while i < b.len() {
+        bytes[i] = b[i];
+        i += 1;
+    }
+    Mnem {
+        bytes,
+        len: b.len() as u8,
+    }
+}
+
+/// Compact 48-byte buffer for standard MIPS fast formatting (max real output
+/// is 34 bytes; extra slack eliminates bounds checks and libc `memcpy` calls).
+#[cfg(feature = "format")]
+pub(crate) struct StdBuf {
+    buf: [u8; 48],
+    len: usize,
+}
+
+#[cfg(feature = "format")]
+impl StdBuf {
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Self {
+            buf: [0u8; 48],
+            len: 0,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len.min(48)]).expect("valid UTF-8 in StdBuf")
+    }
+
+    #[inline(always)]
+    fn set_mnem(&mut self, m: Mnem) {
+        self.buf[0..12].copy_from_slice(&m.bytes);
+        self.len = (m.len as usize).min(12);
+    }
+
+    #[inline(always)]
+    fn push_byte(&mut self, b: u8) {
+        let i = self.len.min(47);
+        self.buf[i] = b;
+        self.len = i + 1;
+    }
+
+    #[inline(always)]
+    fn push_comma_space(&mut self) {
+        let i = self.len.min(46);
+        self.buf[i] = b',';
+        self.buf[i + 1] = b' ';
+        self.len = i + 2;
+    }
+
+    #[inline(always)]
+    fn push_comma_lparen(&mut self) {
+        let i = self.len.min(45);
+        self.buf[i] = b',';
+        self.buf[i + 1] = b' ';
+        self.buf[i + 2] = b'(';
+        self.len = i + 3;
+    }
+
+    #[inline(always)]
+    fn push_gpr(&mut self, reg: u32) {
+        let r = (reg & 31) as usize;
+        let i = self.len.min(44);
+        self.buf[i..i + 4].copy_from_slice(&GPR_PACKED[r]);
+        self.len = i + 2 + usize::from(r >= 10);
+    }
+
+    #[inline(always)]
+    fn push_fpr(&mut self, reg: u32) {
+        let r = (reg & 31) as usize;
+        let i = self.len.min(44);
+        self.buf[i..i + 4].copy_from_slice(&FPR_PACKED[r]);
+        self.len = i + 3 + usize::from(r >= 10);
+    }
+
+    #[inline(always)]
+    fn push_fcc(&mut self, idx: u32) {
+        let i = self.len.min(43);
+        self.buf[i..i + 4].copy_from_slice(b"$fcc");
+        self.buf[i + 4] = b'0' + (idx & 7) as u8;
+        self.len = i + 5;
+    }
+
+    #[inline(always)]
+    fn push_cc(&mut self, idx: u32) {
+        let i = self.len.min(44);
+        self.buf[i..i + 3].copy_from_slice(b"$cc");
+        self.buf[i + 3] = b'0' + (idx & 7) as u8;
+        self.len = i + 4;
+    }
+
+    #[inline(always)]
+    fn push_u64_dec(&mut self, v: u64) {
+        let i = self.len.min(28);
+        if v < 10 {
+            self.buf[i] = b'0' + v as u8;
+            self.len = i + 1;
+            return;
+        }
+        if v < 100 {
+            let p = SMALL_DEC[v as usize];
+            self.buf[i] = p[0];
+            self.buf[i + 1] = p[1];
+            self.len = i + 2;
+            return;
+        }
+        self.push_u64_dec_medium(v);
+    }
+
+    #[inline(never)]
+    fn push_u64_dec_medium(&mut self, v: u64) {
+        let i = self.len.min(28);
+        if v < 10_000 {
+            let n = v as usize;
+            let hi = n / 100;
+            let lo = SMALL_DEC[n - hi * 100];
+            if hi < 10 {
+                self.buf[i] = b'0' + hi as u8;
+                self.buf[i + 1] = lo[0];
+                self.buf[i + 2] = lo[1];
+                self.len = i + 3;
+            } else {
+                let hp = SMALL_DEC[hi];
+                self.buf[i] = hp[0];
+                self.buf[i + 1] = hp[1];
+                self.buf[i + 2] = lo[0];
+                self.buf[i + 3] = lo[1];
+                self.len = i + 4;
+            }
+            return;
+        }
+        if v < 1_000_000 {
+            let n = v as usize;
+            let hi = n / 10_000;
+            let rem = n - hi * 10_000;
+            let mid = rem / 100;
+            let lo = SMALL_DEC[rem - mid * 100];
+            let mp = SMALL_DEC[mid];
+            if hi < 10 {
+                self.buf[i] = b'0' + hi as u8;
+                self.buf[i + 1] = mp[0];
+                self.buf[i + 2] = mp[1];
+                self.buf[i + 3] = lo[0];
+                self.buf[i + 4] = lo[1];
+                self.len = i + 5;
+            } else {
+                let hp = SMALL_DEC[hi];
+                self.buf[i] = hp[0];
+                self.buf[i + 1] = hp[1];
+                self.buf[i + 2] = mp[0];
+                self.buf[i + 3] = mp[1];
+                self.buf[i + 4] = lo[0];
+                self.buf[i + 5] = lo[1];
+                self.len = i + 6;
+            }
+            return;
+        }
+        self.push_u64_dec_slow(v);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_u64_dec_slow(&mut self, mut v: u64) {
+        let mut tmp = [0u8; 20];
+        let mut pos = 20;
+        while v >= 100 {
+            pos -= 2;
+            let p = SMALL_DEC[(v % 100) as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+            v /= 100;
+        }
+        if v >= 10 {
+            pos -= 2;
+            let p = SMALL_DEC[v as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+        } else {
+            pos -= 1;
+            tmp[pos] = b'0' + v as u8;
+        }
+        let n = 20 - pos;
+        let i = self.len.min(48 - n);
+        self.buf[i..i + n].copy_from_slice(&tmp[pos..]);
+        self.len = i + n;
+    }
+
+    #[inline]
+    fn push_i64_dec(&mut self, v: i64) {
+        let neg = v < 0;
+        let i = self.len.min(47);
+        self.buf[i] = b'-';
+        self.len = i + usize::from(neg);
+        self.push_u64_dec(v.unsigned_abs());
+    }
+
+    #[inline(always)]
+    fn push_u64_hex(&mut self, mut v: u64) {
+        let i = self.len.min(30);
+        self.buf[i] = b'0';
+        self.buf[i + 1] = b'x';
+        let nibs = ((67 - (v | 1).leading_zeros()) >> 2) as usize;
+        let end = (i + 2 + nibs).min(48);
+        let mut p = end;
+        while p >= i + 4 && v >= 0x100 {
+            p -= 2;
+            let pair = HEX_PAIRS[(v & 0xff) as usize];
+            self.buf[p] = pair[0];
+            self.buf[p + 1] = pair[1];
+            v >>= 8;
+        }
+        if p >= i + 4 && v >= 0x10 {
+            let pair = HEX_PAIRS[v as usize];
+            self.buf[p - 2] = pair[0];
+            self.buf[p - 1] = pair[1];
+        } else if p >= i + 3 {
+            self.buf[p - 1] = HEX_PAIRS[(v & 0xf) as usize][1];
+        }
+        self.len = end;
+    }
+}
+
+#[cfg(feature = "format")]
 pub(crate) struct StackBuf {
     buf: [u8; 64],
     len: usize,
@@ -1552,70 +1482,6 @@ impl StackBuf {
     #[inline]
     pub(crate) fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).expect("valid UTF-8 in StackBuf")
-    }
-
-    #[inline]
-    fn push_str(&mut self, s: &str) {
-        let end = self.len + s.len();
-        self.buf[self.len..end].copy_from_slice(s.as_bytes());
-        self.len = end;
-    }
-
-    #[inline]
-    fn push_byte(&mut self, b: u8) {
-        self.buf[self.len] = b;
-        self.len += 1;
-    }
-
-    #[inline]
-    fn push_gpr(&mut self, reg: u32) {
-        self.push_str(GPR_NAMES[(reg & 31) as usize]);
-    }
-
-    #[inline]
-    fn push_u64_dec(&mut self, mut v: u64) {
-        let mut tmp = [0u8; 20];
-        let mut pos = 20;
-        loop {
-            pos -= 1;
-            tmp[pos] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        let n = 20 - pos;
-        self.buf[self.len..self.len + n].copy_from_slice(&tmp[pos..]);
-        self.len += n;
-    }
-
-    #[inline]
-    fn push_i64_dec(&mut self, v: i64) {
-        if v < 0 {
-            self.push_byte(b'-');
-        }
-        self.push_u64_dec(v.unsigned_abs());
-    }
-
-    #[inline]
-    fn push_u64_hex(&mut self, mut v: u64) {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut tmp = [0u8; 18];
-        let mut pos = 18;
-        loop {
-            pos -= 1;
-            tmp[pos] = HEX[(v & 15) as usize];
-            v >>= 4;
-            if v == 0 {
-                break;
-            }
-        }
-        pos -= 2;
-        tmp[pos] = b'0';
-        tmp[pos + 1] = b'x';
-        let n = 18 - pos;
-        self.buf[self.len..self.len + n].copy_from_slice(&tmp[pos..]);
-        self.len += n;
     }
 
     #[inline]
@@ -1643,15 +1509,39 @@ impl StackBuf {
 
     #[inline]
     fn try_push_u64_dec(&mut self, mut v: u64) -> bool {
+        if v < 10 {
+            return self.try_push_byte(b'0' + v as u8);
+        }
+        if v < 100 {
+            let Some(end) = self.len.checked_add(2) else {
+                return false;
+            };
+            if end > self.buf.len() {
+                return false;
+            }
+            let p = SMALL_DEC[v as usize];
+            self.buf[self.len] = p[0];
+            self.buf[self.len + 1] = p[1];
+            self.len = end;
+            return true;
+        }
         let mut tmp = [0u8; 20];
         let mut pos = 20;
-        loop {
+        while v >= 100 {
+            pos -= 2;
+            let p = SMALL_DEC[(v % 100) as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+            v /= 100;
+        }
+        if v >= 10 {
+            pos -= 2;
+            let p = SMALL_DEC[v as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+        } else {
             pos -= 1;
-            tmp[pos] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
+            tmp[pos] = b'0' + v as u8;
         }
         let n = 20 - pos;
         let Some(end) = self.len.checked_add(n) else {
@@ -1675,16 +1565,23 @@ impl StackBuf {
 
     #[inline]
     fn try_push_u64_hex(&mut self, mut v: u64) -> bool {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut tmp = [0u8; 18];
         let mut pos = 18;
-        loop {
+        while v >= 0x100 {
+            pos -= 2;
+            let p = HEX_PAIRS[(v & 0xff) as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+            v >>= 8;
+        }
+        if v >= 0x10 {
+            pos -= 2;
+            let p = HEX_PAIRS[v as usize];
+            tmp[pos] = p[0];
+            tmp[pos + 1] = p[1];
+        } else {
             pos -= 1;
-            tmp[pos] = HEX[(v & 15) as usize];
-            v >>= 4;
-            if v == 0 {
-                break;
-            }
+            tmp[pos] = HEX_PAIRS[v as usize][1];
         }
         pos -= 2;
         tmp[pos] = b'0';
@@ -1703,17 +1600,6 @@ impl StackBuf {
 
     #[inline]
     fn try_push_reg(&mut self, r: u16) -> bool {
-        const FPR_NAMES: [&str; 32] = [
-            "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9", "$f10", "$f11",
-            "$f12", "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19", "$f20", "$f21", "$f22",
-            "$f23", "$f24", "$f25", "$f26", "$f27", "$f28", "$f29", "$f30", "$f31",
-        ];
-        const FCC_NAMES: [&str; 8] = [
-            "$fcc0", "$fcc1", "$fcc2", "$fcc3", "$fcc4", "$fcc5", "$fcc6", "$fcc7",
-        ];
-        const CC_NAMES: [&str; 8] = [
-            "$cc0", "$cc1", "$cc2", "$cc3", "$cc4", "$cc5", "$cc6", "$cc7",
-        ];
         match r {
             0..=31 => self.try_push_str(GPR_NAMES[r as usize]),
             32..=127 => self.try_push_str(FPR_NAMES[(r & 31) as usize]),
@@ -1741,144 +1627,315 @@ impl core::fmt::Write for StackBuf {
 }
 
 #[cfg(feature = "format")]
-const GPR_NAMES: [&str; 32] = [
-    "$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14",
-    "$15", "$16", "$17", "$18", "$19", "$20", "$21", "$22", "$23", "$24", "$25", "$26", "$27",
-    "$28", "$29", "$30", "$31",
-];
+#[inline(always)]
+fn fmt_addr(wide: bool, a: u64) -> u64 {
+    if wide { a } else { a as u32 as u64 }
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_rr(buf: &mut StdBuf, name: Mnem, a: u32, b: u32) {
+    buf.set_mnem(name);
+    buf.push_gpr(a);
+    buf.push_comma_space();
+    buf.push_gpr(b);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_rrr(buf: &mut StdBuf, name: Mnem, a: u32, b: u32, c: u32) {
+    write_rr(buf, name, a, b);
+    buf.push_comma_space();
+    buf.push_gpr(c);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_ff(buf: &mut StdBuf, name: Mnem, a: u32, b: u32) {
+    buf.set_mnem(name);
+    buf.push_fpr(a);
+    buf.push_comma_space();
+    buf.push_fpr(b);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_fff(buf: &mut StdBuf, name: Mnem, a: u32, b: u32, c: u32) {
+    write_ff(buf, name, a, b);
+    buf.push_comma_space();
+    buf.push_fpr(c);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_mem(buf: &mut StdBuf, name: Mnem, reg: u32, base: u32, disp: i64) {
+    buf.set_mnem(name);
+    buf.push_gpr(reg);
+    buf.push_comma_space();
+    buf.push_i64_dec(disp);
+    buf.push_byte(b'(');
+    buf.push_gpr(base);
+    buf.push_byte(b')');
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_hint_mem(buf: &mut StdBuf, name: Mnem, hint: u32, base: u32, disp: i64) {
+    buf.set_mnem(name);
+    buf.push_u64_dec(u64::from(hint));
+    buf.push_comma_space();
+    buf.push_i64_dec(disp);
+    buf.push_byte(b'(');
+    buf.push_gpr(base);
+    buf.push_byte(b')');
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_branch_r(buf: &mut StdBuf, name: Mnem, reg: u32, target: u64) {
+    buf.set_mnem(name);
+    buf.push_gpr(reg);
+    buf.push_comma_space();
+    buf.push_u64_hex(target);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn write_branch_rr(buf: &mut StdBuf, name: Mnem, a: u32, b: u32, target: u64) {
+    write_rr(buf, name, a, b);
+    buf.push_comma_space();
+    buf.push_u64_hex(target);
+}
+
+#[cfg(feature = "format")]
+#[inline(always)]
+fn fmt_rel(wide: bool, ip: u64, w: u32, bits: u32) -> u64 {
+    let next = fmt_addr(wide, ip.wrapping_add(4));
+    fmt_addr(wide, next.wrapping_add_signed(sign(w, bits) * 4))
+}
+
+#[cfg(feature = "format")]
+macro_rules! m {
+    ($s:literal) => {
+        const { mnem($s) }
+    };
+}
+
+#[cfg(feature = "format")]
+macro_rules! m_raw {
+    ($s:literal) => {
+        const { mnem_raw($s) }
+    };
+}
 
 #[cfg(feature = "format")]
 #[inline]
-pub(crate) fn format_standard_fast(p: &Profile, ip: u64, w: u32, buf: &mut StackBuf) -> bool {
+pub(crate) fn format_standard_fast_raw(
+    r6: bool,
+    wide: bool,
+    ip: u64,
+    w: u32,
+    buf: &mut StdBuf,
+) -> bool {
     let op = w >> 26;
     let rs = w >> 21 & 31;
     let rt = w >> 16 & 31;
     let rd = w >> 11 & 31;
     let sa = w >> 6 & 31;
-    let r6 = p.options & R6 != 0;
-    let next = address_ref(p, ip.wrapping_add(4));
-    let rel = |bits: u32| address_ref(p, next.wrapping_add_signed(sign(w, bits) * 4));
-    let write_rr = |buf: &mut StackBuf, name: &str, a: u32, b: u32| {
-        buf.push_str(name);
-        buf.push_byte(b' ');
-        buf.push_gpr(a);
-        buf.push_str(", ");
-        buf.push_gpr(b);
-    };
-    let write_rrr = |buf: &mut StackBuf, name: &str, a: u32, b: u32, c: u32| {
-        write_rr(buf, name, a, b);
-        buf.push_str(", ");
-        buf.push_gpr(c);
-    };
-    let write_mem = |buf: &mut StackBuf, name: &str, reg: u32, base: u32, disp: i64| {
-        buf.push_str(name);
-        buf.push_byte(b' ');
-        buf.push_gpr(reg);
-        buf.push_str(", ");
-        buf.push_i64_dec(disp);
-        buf.push_byte(b'(');
-        buf.push_gpr(base);
-        buf.push_byte(b')');
-    };
-    let write_branch_r = |buf: &mut StackBuf, name: &str, reg: u32, target: u64| {
-        buf.push_str(name);
-        buf.push_byte(b' ');
-        buf.push_gpr(reg);
-        buf.push_str(", ");
-        buf.push_u64_hex(target);
-    };
-    let write_branch_rr = |buf: &mut StackBuf, name: &str, a: u32, b: u32, target: u64| {
-        write_rr(buf, name, a, b);
-        buf.push_str(", ");
-        buf.push_u64_hex(target);
-    };
     match op {
         0 => {
             let f = w & 63;
             match f {
                 0 | 2 | 3 | 56 | 58 | 59 | 60 | 62 | 63 => {
                     let name = match f {
-                        0 => "sll",
-                        2 if rs == 1 => "rotr",
-                        2 => "srl",
-                        3 => "sra",
-                        56 => "dsll",
-                        58 if rs == 1 => "drotr",
-                        58 => "dsrl",
-                        59 => "dsra",
-                        60 => "dsll32",
-                        62 if rs == 1 => "drotr32",
-                        62 => "dsrl32",
-                        _ => "dsra32",
+                        0 => m!("sll"),
+                        2 if rs == 1 => m!("rotr"),
+                        2 => m!("srl"),
+                        3 => m!("sra"),
+                        56 => m!("dsll"),
+                        58 if rs == 1 => m!("drotr"),
+                        58 => m!("dsrl"),
+                        59 => m!("dsra"),
+                        60 => m!("dsll32"),
+                        62 if rs == 1 => m!("drotr32"),
+                        62 => m!("dsrl32"),
+                        _ => m!("dsra32"),
                     };
                     write_rr(buf, name, rd, rt);
-                    buf.push_str(", ");
+                    buf.push_comma_space();
                     buf.push_u64_dec(u64::from(sa));
+                }
+                1 => {
+                    write_rr(
+                        buf,
+                        if w & 0x10000 != 0 {
+                            m!("movt")
+                        } else {
+                            m!("movf")
+                        },
+                        rd,
+                        rs,
+                    );
+                    buf.push_comma_space();
+                    buf.push_fcc(w >> 18);
                 }
                 4 | 6 | 7 | 20 | 22 | 23 => {
                     let name = match f {
-                        4 => "sllv",
-                        6 if sa == 1 => "rotrv",
-                        6 => "srlv",
-                        7 => "srav",
-                        20 => "dsllv",
-                        22 if sa == 1 => "drotrv",
-                        22 => "dsrlv",
-                        _ => "dsrav",
+                        4 => m!("sllv"),
+                        6 if sa == 1 => m!("rotrv"),
+                        6 => m!("srlv"),
+                        7 => m!("srav"),
+                        20 => m!("dsllv"),
+                        22 if sa == 1 => m!("drotrv"),
+                        22 => m!("dsrlv"),
+                        _ => m!("dsrav"),
                     };
                     write_rrr(buf, name, rd, rt, rs);
                 }
                 8 => {
-                    buf.push_str(if sa == 16 { "jr.hb " } else { "jr " });
+                    buf.set_mnem(if sa == 16 { m!("jr.hb") } else { m!("jr") });
                     buf.push_gpr(rs);
                 }
-                9 => write_rr(buf, if sa == 16 { "jalr.hb" } else { "jalr" }, rd, rs),
-                10 | 11 => write_rrr(buf, if f == 10 { "movz" } else { "movn" }, rd, rs, rt),
-                12 | 13 => {
-                    buf.push_str(if f == 12 { "syscall " } else { "break " });
+                9 => write_rr(
+                    buf,
+                    if sa == 16 { m!("jalr.hb") } else { m!("jalr") },
+                    rd,
+                    rs,
+                ),
+                10 | 11 => write_rrr(
+                    buf,
+                    if f == 10 { m!("movz") } else { m!("movn") },
+                    rd,
+                    rs,
+                    rt,
+                ),
+                12..=14 => {
+                    buf.set_mnem(match f {
+                        12 => m!("syscall"),
+                        13 => m!("break"),
+                        _ => m!("sdbbp"),
+                    });
                     buf.push_u64_dec(u64::from(w >> 6 & 0xfffff));
                 }
                 15 => {
-                    buf.push_str("sync ");
+                    buf.set_mnem(m!("sync"));
                     buf.push_u64_dec(u64::from(sa));
                 }
-                16..=19 => {
-                    const NAMES: [&str; 4] = ["mfhi", "mthi", "mflo", "mtlo"];
-                    buf.push_str(NAMES[(f - 16) as usize]);
-                    buf.push_byte(b' ');
+                16..=19 if !r6 => {
+                    const NAMES: [Mnem; 4] =
+                        [mnem("mfhi"), mnem("mthi"), mnem("mflo"), mnem("mtlo")];
+                    buf.set_mnem(NAMES[(f - 16) as usize]);
                     buf.push_gpr(if f & 1 == 0 { rd } else { rs });
                 }
                 24..=31 if !r6 => {
-                    const NAMES: [&str; 8] = [
-                        "mult", "multu", "div", "divu", "dmult", "dmultu", "ddiv", "ddivu",
+                    const NAMES: [Mnem; 8] = [
+                        mnem("mult"),
+                        mnem("multu"),
+                        mnem("div"),
+                        mnem("divu"),
+                        mnem("dmult"),
+                        mnem("dmultu"),
+                        mnem("ddiv"),
+                        mnem("ddivu"),
                     ];
                     write_rr(buf, NAMES[(f - 24) as usize], rs, rt);
                 }
                 24..=31 => {
-                    const NAMES: [&str; 16] = [
-                        "mul", "muh", "mulu", "muhu", "div", "mod", "divu", "modu", "dmul", "dmuh",
-                        "dmulu", "dmuhu", "ddiv", "dmod", "ddivu", "dmodu",
+                    const NAMES: [Mnem; 16] = [
+                        mnem("mul"),
+                        mnem("muh"),
+                        mnem("mulu"),
+                        mnem("muhu"),
+                        mnem("div"),
+                        mnem("mod"),
+                        mnem("divu"),
+                        mnem("modu"),
+                        mnem("dmul"),
+                        mnem("dmuh"),
+                        mnem("dmulu"),
+                        mnem("dmuhu"),
+                        mnem("ddiv"),
+                        mnem("dmod"),
+                        mnem("ddivu"),
+                        mnem("dmodu"),
                     ];
                     write_rrr(buf, NAMES[((f - 24) * 2 + sa - 2) as usize], rd, rs, rt);
                 }
                 32..=39 | 42..=47 => {
-                    const NAMES: [&str; 16] = [
-                        "add", "addu", "sub", "subu", "and", "or", "xor", "nor", "", "", "slt",
-                        "sltu", "dadd", "daddu", "dsub", "dsubu",
+                    const NAMES: [Mnem; 16] = [
+                        mnem("add"),
+                        mnem("addu"),
+                        mnem("sub"),
+                        mnem("subu"),
+                        mnem("and"),
+                        mnem("or"),
+                        mnem("xor"),
+                        mnem("nor"),
+                        mnem(""),
+                        mnem(""),
+                        mnem("slt"),
+                        mnem("sltu"),
+                        mnem("dadd"),
+                        mnem("daddu"),
+                        mnem("dsub"),
+                        mnem("dsubu"),
                     ];
                     write_rrr(buf, NAMES[(f - 32) as usize], rd, rs, rt);
                 }
                 48..=52 | 54 => {
-                    const NAMES: [&str; 7] = ["tge", "tgeu", "tlt", "tltu", "teq", "", "tne"];
+                    const NAMES: [Mnem; 7] = [
+                        mnem("tge"),
+                        mnem("tgeu"),
+                        mnem("tlt"),
+                        mnem("tltu"),
+                        mnem("teq"),
+                        mnem(""),
+                        mnem("tne"),
+                    ];
                     write_rr(buf, NAMES[(f - 48) as usize], rs, rt);
-                    buf.push_str(", ");
+                    buf.push_comma_space();
                     buf.push_u64_dec(u64::from(w >> 6 & 1023));
                 }
-                _ => return false,
+                _ => {
+                    let special = w & 0x7ff;
+                    if r6 && (0x50..=0x53).contains(&special) {
+                        const COUNTS: [Mnem; 4] =
+                            [mnem("clz"), mnem("clo"), mnem("dclz"), mnem("dclo")];
+                        write_rr(buf, COUNTS[(special & 3) as usize], rd, rs);
+                    } else if r6 && matches!(special, 0x35 | 0x37) {
+                        write_rrr(
+                            buf,
+                            if special == 0x35 {
+                                m!("seleqz")
+                            } else {
+                                m!("selnez")
+                            },
+                            rd,
+                            rs,
+                            rt,
+                        );
+                    } else if r6 && matches!(special & 0x73f, 5 | 0x15) {
+                        write_rrr(
+                            buf,
+                            if special & 16 == 0 {
+                                m!("lsa")
+                            } else {
+                                m!("dlsa")
+                            },
+                            rd,
+                            rs,
+                            rt,
+                        );
+                        buf.push_comma_space();
+                        buf.push_u64_dec(u64::from(1 + (w >> 6 & 3)));
+                    } else {
+                        return false;
+                    }
+                }
             }
         }
         1 if r6 && rt == 16 => {
-            buf.push_str("nal");
+            buf.set_mnem(m_raw!("nal"));
             let raw = w & 0xffff;
             if raw != 0 {
                 buf.push_byte(b' ');
@@ -1886,68 +1943,106 @@ pub(crate) fn format_standard_fast(p: &Profile, ip: u64, w: u32, buf: &mut Stack
             }
         }
         1 if r6 && rt == 17 => {
-            buf.push_str("bal ");
-            buf.push_u64_hex(rel(16));
+            buf.set_mnem(m!("bal"));
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
         }
         1 if matches!(rt, 0..=3 | 16..=19) => {
-            const NAMES: [&str; 8] = [
-                "bltz", "bgez", "bltzl", "bgezl", "bltzal", "bgezal", "bltzall", "bgezall",
+            const NAMES: [Mnem; 8] = [
+                mnem("bltz"),
+                mnem("bgez"),
+                mnem("bltzl"),
+                mnem("bgezl"),
+                mnem("bltzal"),
+                mnem("bgezal"),
+                mnem("bltzall"),
+                mnem("bgezall"),
             ];
-            write_branch_r(buf, NAMES[((rt & 3) | (rt >> 2 & 4)) as usize], rs, rel(16));
+            write_branch_r(
+                buf,
+                NAMES[((rt & 3) | (rt >> 2 & 4)) as usize],
+                rs,
+                fmt_rel(wide, ip, w, 16),
+            );
         }
         1 if !r6 && matches!(rt, 8..=12 | 14) => {
             let name = match rt {
-                8 => "tgei",
-                9 => "tgeiu",
-                10 => "tlti",
-                11 => "tltiu",
-                12 => "teqi",
-                _ => "tnei",
+                8 => m!("tgei"),
+                9 => m!("tgeiu"),
+                10 => m!("tlti"),
+                11 => m!("tltiu"),
+                12 => m!("teqi"),
+                _ => m!("tnei"),
             };
-            buf.push_str(name);
-            buf.push_byte(b' ');
+            buf.set_mnem(name);
             buf.push_gpr(rs);
-            buf.push_str(", ");
+            buf.push_comma_space();
             buf.push_i64_dec(sign(w, 16));
         }
+        1 if r6 && matches!(rt, 6 | 30) => {
+            write_rr(buf, if rt == 6 { m!("dahi") } else { m!("dati") }, rs, rs);
+            buf.push_comma_space();
+            buf.push_u64_dec(u64::from(w & 65535));
+        }
+        1 if r6 && rt == 23 => {
+            buf.set_mnem(m!("sigrie"));
+            buf.push_u64_dec(u64::from(w & 65535));
+        }
+        1 if rt == 31 => {
+            buf.set_mnem(m!("synci"));
+            buf.push_i64_dec(sign(w, 16));
+            buf.push_byte(b'(');
+            buf.push_gpr(rs);
+            buf.push_byte(b')');
+        }
         2 | 3 | 29 if op != 29 || !r6 => {
+            let next = fmt_addr(wide, ip.wrapping_add(4));
             let target = (next & !0xfffffff) | u64::from(w & 0x3ffffff) << 2;
-            buf.push_str(if op == 2 {
-                "j "
+            buf.set_mnem(if op == 2 {
+                m!("j")
             } else if op == 29 {
-                "jalx "
+                m!("jalx")
             } else {
-                "jal "
+                m!("jal")
             });
             buf.push_u64_hex(target);
         }
-        6 | 7 | 22 | 23 if r6 && rt != 0 => format_compact_fast(op, rs, rt, w, rel, buf),
-        8 | 24 | 50 | 54 | 58 | 62 if r6 => format_compact_fast(op, rs, rt, w, rel, buf),
+        6 | 7 | 22 | 23 if r6 && rt != 0 => format_compact_fast(op, rs, rt, w, wide, ip, buf),
+        8 | 24 | 50 | 54 | 58 | 62 if r6 => format_compact_fast(op, rs, rt, w, wide, ip, buf),
         4..=7 | 20..=23 => {
-            const NAMES: [&str; 8] = [
-                "beq", "bne", "blez", "bgtz", "beql", "bnel", "blezl", "bgtzl",
+            const NAMES: [Mnem; 8] = [
+                mnem("beq"),
+                mnem("bne"),
+                mnem("blez"),
+                mnem("bgtz"),
+                mnem("beql"),
+                mnem("bnel"),
+                mnem("blezl"),
+                mnem("bgtzl"),
             ];
             let name = NAMES[((op & 3) | (op >> 2 & 4)) as usize];
             if op & 2 != 0 {
-                write_branch_r(buf, name, rs, rel(16));
+                write_branch_r(buf, name, rs, fmt_rel(wide, ip, w, 16));
             } else {
-                write_branch_rr(buf, name, rs, rt, rel(16));
+                write_branch_rr(buf, name, rs, rt, fmt_rel(wide, ip, w, 16));
             }
         }
         8..=14 | 24 | 25 => {
+            const ALU_IMM: [Mnem; 7] = [
+                mnem("addi"),
+                mnem("addiu"),
+                mnem("slti"),
+                mnem("sltiu"),
+                mnem("andi"),
+                mnem("ori"),
+                mnem("xori"),
+            ];
             let name = match op {
-                8 => "addi",
-                9 => "addiu",
-                10 => "slti",
-                11 => "sltiu",
-                12 => "andi",
-                13 => "ori",
-                14 => "xori",
-                24 => "daddi",
-                _ => "daddiu",
+                24 => m!("daddi"),
+                25 => m!("daddiu"),
+                _ => ALU_IMM[(op - 8) as usize],
             };
             write_rr(buf, name, rt, rs);
-            buf.push_str(", ");
+            buf.push_comma_space();
             if matches!(op, 12..=14) {
                 buf.push_u64_dec(u64::from(w & 65535));
             } else {
@@ -1955,44 +2050,108 @@ pub(crate) fn format_standard_fast(p: &Profile, ip: u64, w: u32, buf: &mut Stack
             }
         }
         15 if rs == 0 => {
-            buf.push_str("lui ");
+            buf.set_mnem(m!("lui"));
             buf.push_gpr(rt);
-            buf.push_str(", ");
+            buf.push_comma_space();
             buf.push_u64_dec(u64::from(w & 65535));
         }
         15 | 29 => {
-            write_rr(buf, if op == 15 { "aui" } else { "daui" }, rt, rs);
-            buf.push_str(", ");
+            write_rr(buf, if op == 15 { m!("aui") } else { m!("daui") }, rt, rs);
+            buf.push_comma_space();
             buf.push_u64_dec(u64::from(w & 65535));
         }
-        28 if !r6 && w & 2047 == 2 => write_rrr(buf, "mul", rd, rs, rt),
+        16 => return format_cop0_fast(w, rs, rt, rd, buf),
+        17 => return format_cop1_fast(r6, wide, ip, w, rs, rt, rd, sa, buf),
+        18 => return format_cop2_fast(r6, wide, ip, w, rs, rt, rd, buf),
+        19 => return format_cop1x_fast(w, rs, rt, rd, sa, buf),
+        28 => return format_special2_fast(w, rs, rt, rd, buf),
+        31 => return format_special3_fast(r6, w, rs, rt, rd, sa, buf),
         26 | 27 | 32..=46 | 48 | 52 | 55 | 56 | 60 | 63 => {
+            const LS_NAMES: [Mnem; 38] = [
+                mnem("ldl"),
+                mnem("ldr"),
+                mnem(""),
+                mnem(""),
+                mnem(""),
+                mnem(""),
+                mnem("lb"),
+                mnem("lh"),
+                mnem("lwl"),
+                mnem("lw"),
+                mnem("lbu"),
+                mnem("lhu"),
+                mnem("lwr"),
+                mnem("lwu"),
+                mnem("sb"),
+                mnem("sh"),
+                mnem("swl"),
+                mnem("sw"),
+                mnem("sdl"),
+                mnem("sdr"),
+                mnem("swr"),
+                mnem(""),
+                mnem("ll"),
+                mnem(""),
+                mnem(""),
+                mnem(""),
+                mnem("lld"),
+                mnem(""),
+                mnem(""),
+                mnem("ld"),
+                mnem("sc"),
+                mnem(""),
+                mnem(""),
+                mnem(""),
+                mnem("scd"),
+                mnem(""),
+                mnem(""),
+                mnem("sd"),
+            ];
+            write_mem(buf, LS_NAMES[(op - 26) as usize], rt, rs, sign(w, 16));
+        }
+        47 | 51 => write_hint_mem(
+            buf,
+            if op == 47 { m!("cache") } else { m!("pref") },
+            rt,
+            rs,
+            sign(w, 16),
+        ),
+        49 | 53 | 57 | 61 => {
             let name = match op {
-                26 => "ldl",
-                27 => "ldr",
-                32 => "lb",
-                33 => "lh",
-                34 => "lwl",
-                35 => "lw",
-                36 => "lbu",
-                37 => "lhu",
-                38 => "lwr",
-                39 => "lwu",
-                40 => "sb",
-                41 => "sh",
-                42 => "swl",
-                43 => "sw",
-                44 => "sdl",
-                45 => "sdr",
-                46 => "swr",
-                48 => "ll",
-                52 => "lld",
-                55 => "ld",
-                56 => "sc",
-                60 => "scd",
-                _ => "sd",
+                49 => m!("lwc1"),
+                53 => m!("ldc1"),
+                57 => m!("swc1"),
+                _ => m!("sdc1"),
+            };
+            buf.set_mnem(name);
+            buf.push_fpr(rt);
+            buf.push_comma_space();
+            buf.push_i64_dec(sign(w, 16));
+            buf.push_byte(b'(');
+            buf.push_gpr(rs);
+            buf.push_byte(b')');
+        }
+        50 | 54 | 58 | 62 => {
+            let name = match op {
+                50 => m!("lwc2"),
+                54 => m!("ldc2"),
+                58 => m!("swc2"),
+                _ => m!("sdc2"),
             };
             write_mem(buf, name, rt, rs, sign(w, 16));
+        }
+        59 => {
+            let (name, base, bits, scale) = match rt {
+                0..=7 => (m!("addiupc"), ip, 19, 4),
+                8..=15 => (m!("lwpc"), ip, 19, 4),
+                16..=23 => (m!("lwupc"), ip, 19, 4),
+                24..=27 => (m!("ldpc"), ip & !7, 18, 8),
+                30 => (m!("auipc"), ip, 16, 65536),
+                31 => (m!("aluipc"), ip & !65535, 16, 65536),
+                _ => return false,
+            };
+            let target = fmt_addr(wide, base.wrapping_add_signed(sign(w, bits) * scale));
+            write_branch_r(buf, name, rs, target);
         }
         _ => return false,
     }
@@ -2001,72 +2160,735 @@ pub(crate) fn format_standard_fast(p: &Profile, ip: u64, w: u32, buf: &mut Stack
 
 #[cfg(feature = "format")]
 #[inline]
-fn format_compact_fast(
-    op: u32,
+fn format_cop0_fast(w: u32, group: u32, rt: u32, rd: u32, buf: &mut StdBuf) -> bool {
+    if matches!(group, 0..=2 | 4..=6) {
+        let name = match group {
+            0 => m!("mfc0"),
+            1 => m!("dmfc0"),
+            2 => m!("mfhc0"),
+            4 => m!("mtc0"),
+            5 => m!("dmtc0"),
+            _ => m!("mthc0"),
+        };
+        write_rr(buf, name, rt, rd);
+        buf.push_comma_space();
+        buf.push_u64_dec(u64::from(w & 7));
+    } else if w & 0xffe0_07ff == 0x4140_0000 {
+        write_rr(buf, m!("rdpgpr"), rd, rt);
+    } else if w & 0xffe0_07ff == 0x41c0_0000 {
+        write_rr(buf, m!("wrpgpr"), rd, rt);
+    } else if group == 11 {
+        let name = match w & 0xffff {
+            0x6000 => m!("di"),
+            0x6020 => m!("ei"),
+            0x0004 => m!("evp"),
+            0x0024 => m!("dvp"),
+            _ => return false,
+        };
+        buf.set_mnem(name);
+        buf.push_gpr(rt);
+    } else if w & 0xfe00_003f == 0x4200_0020 {
+        buf.set_mnem(m!("wait"));
+        buf.push_u64_dec(u64::from(w >> 6 & 0x7ffff));
+    } else {
+        let name = match w {
+            0x4200_0001 => m_raw!("tlbr"),
+            0x4200_0002 => m_raw!("tlbwi"),
+            0x4200_0003 => m_raw!("tlbinv"),
+            0x4200_0004 => m_raw!("tlbinvf"),
+            0x4200_0006 => m_raw!("tlbwr"),
+            0x4200_0008 => m_raw!("tlbp"),
+            0x4200_0018 => m_raw!("eret"),
+            0x4200_0058 => m_raw!("eretnc"),
+            0x4200_001f => m_raw!("deret"),
+            _ => return false,
+        };
+        buf.set_mnem(name);
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline(never)]
+fn format_cop1_paired_fast(w: u32, rt: u32, rd: u32, sa: u32, buf: &mut StdBuf) -> bool {
+    const PS_CMP: [Mnem; 16] = [
+        mnem("c.f.ps"),
+        mnem("c.un.ps"),
+        mnem("c.eq.ps"),
+        mnem("c.ueq.ps"),
+        mnem("c.olt.ps"),
+        mnem("c.ult.ps"),
+        mnem("c.ole.ps"),
+        mnem("c.ule.ps"),
+        mnem("c.sf.ps"),
+        mnem("c.ngle.ps"),
+        mnem("c.seq.ps"),
+        mnem("c.ngl.ps"),
+        mnem("c.lt.ps"),
+        mnem("c.nge.ps"),
+        mnem("c.le.ps"),
+        mnem("c.ngt.ps"),
+    ];
+    let f = w & 63;
+    match f {
+        0..=2 | 44..=47 => {
+            let name = match f {
+                0 => m!("add.ps"),
+                1 => m!("sub.ps"),
+                2 => m!("mul.ps"),
+                44 => m!("pll.ps"),
+                45 => m!("plu.ps"),
+                46 => m!("pul.ps"),
+                _ => m!("puu.ps"),
+            };
+            write_fff(buf, name, sa, rd, rt);
+        }
+        5..=7 | 32 | 40 => {
+            let name = match f {
+                5 => m!("abs.ps"),
+                6 => m!("mov.ps"),
+                7 => m!("neg.ps"),
+                32 => m!("cvt.s.pu"),
+                _ => m!("cvt.s.pl"),
+            };
+            write_ff(buf, name, sa, rd);
+        }
+        17 => {
+            write_ff(
+                buf,
+                if rt & 1 == 0 {
+                    m!("movf.ps")
+                } else {
+                    m!("movt.ps")
+                },
+                sa,
+                rd,
+            );
+            buf.push_comma_space();
+            buf.push_fcc(rt >> 2);
+        }
+        18 | 19 => {
+            write_ff(
+                buf,
+                if f == 18 {
+                    m!("movz.ps")
+                } else {
+                    m!("movn.ps")
+                },
+                sa,
+                rd,
+            );
+            buf.push_comma_space();
+            buf.push_gpr(rt);
+        }
+        48..=63 => {
+            buf.set_mnem(PS_CMP[(f - 48) as usize]);
+            buf.push_fcc(w >> 8);
+            buf.push_comma_space();
+            buf.push_fpr(rd);
+            buf.push_comma_space();
+            buf.push_fpr(rt);
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn format_cop1_fast(
+    r6: bool,
+    wide: bool,
+    ip: u64,
+    w: u32,
+    kind: u32,
+    rt: u32,
+    rd: u32,
+    sa: u32,
+    buf: &mut StdBuf,
+) -> bool {
+    const FK_NONE: u8 = 0;
+    const FK_FFF: u8 = 1;
+    const FK_FF: u8 = 2;
+    const FK_CMP: u8 = 3;
+    const FK_MOVC: u8 = 4;
+    const FK_MOVZ: u8 = 5;
+
+    const SD_MNEMS: [[Mnem; 2]; 47] = [
+        [mnem("add.s"), mnem("add.d")],
+        [mnem("sub.s"), mnem("sub.d")],
+        [mnem("mul.s"), mnem("mul.d")],
+        [mnem("div.s"), mnem("div.d")],
+        [mnem("sqrt.s"), mnem("sqrt.d")],
+        [mnem("abs.s"), mnem("abs.d")],
+        [mnem("mov.s"), mnem("mov.d")],
+        [mnem("neg.s"), mnem("neg.d")],
+        [mnem("round.l.s"), mnem("round.l.d")],
+        [mnem("trunc.l.s"), mnem("trunc.l.d")],
+        [mnem("ceil.l.s"), mnem("ceil.l.d")],
+        [mnem("floor.l.s"), mnem("floor.l.d")],
+        [mnem("round.w.s"), mnem("round.w.d")],
+        [mnem("trunc.w.s"), mnem("trunc.w.d")],
+        [mnem("ceil.w.s"), mnem("ceil.w.d")],
+        [mnem("floor.w.s"), mnem("floor.w.d")],
+        [mnem("sel.s"), mnem("sel.d")],
+        [mnem("seleqz.s"), mnem("seleqz.d")],
+        [mnem("selnez.s"), mnem("selnez.d")],
+        [mnem("maddf.s"), mnem("maddf.d")],
+        [mnem("msubf.s"), mnem("msubf.d")],
+        [mnem("min.s"), mnem("min.d")],
+        [mnem("mina.s"), mnem("mina.d")],
+        [mnem("max.s"), mnem("max.d")],
+        [mnem("maxa.s"), mnem("maxa.d")],
+        [mnem("movz.s"), mnem("movz.d")],
+        [mnem("movn.s"), mnem("movn.d")],
+        [mnem("recip.s"), mnem("recip.d")],
+        [mnem("rsqrt.s"), mnem("rsqrt.d")],
+        [mnem("rint.s"), mnem("rint.d")],
+        [mnem("class.s"), mnem("class.d")],
+        [mnem("c.f.s"), mnem("c.f.d")],
+        [mnem("c.un.s"), mnem("c.un.d")],
+        [mnem("c.eq.s"), mnem("c.eq.d")],
+        [mnem("c.ueq.s"), mnem("c.ueq.d")],
+        [mnem("c.olt.s"), mnem("c.olt.d")],
+        [mnem("c.ult.s"), mnem("c.ult.d")],
+        [mnem("c.ole.s"), mnem("c.ole.d")],
+        [mnem("c.ule.s"), mnem("c.ule.d")],
+        [mnem("c.sf.s"), mnem("c.sf.d")],
+        [mnem("c.ngle.s"), mnem("c.ngle.d")],
+        [mnem("c.seq.s"), mnem("c.seq.d")],
+        [mnem("c.ngl.s"), mnem("c.ngl.d")],
+        [mnem("c.lt.s"), mnem("c.lt.d")],
+        [mnem("c.nge.s"), mnem("c.nge.d")],
+        [mnem("c.le.s"), mnem("c.le.d")],
+        [mnem("c.ngt.s"), mnem("c.ngt.d")],
+    ];
+
+    const fn sd_pack(idx: u8, shape: u8) -> u16 {
+        (idx as u16) | ((shape as u16) << 8)
+    }
+
+    const fn build_sd_table(r6: bool) -> [u16; 64] {
+        let mut t = [0u16; 64];
+        let mut f = 0usize;
+        while f < 64 {
+            t[f] = match f {
+                0..=3 => sd_pack(f as u8, FK_FFF),
+                4..=7 => sd_pack(f as u8, FK_FF),
+                8..=15 => sd_pack(f as u8, FK_FF),
+                16 if r6 => sd_pack(16, FK_FFF),
+                17 if !r6 => sd_pack(0, FK_MOVC),
+                18 if !r6 => sd_pack(25, FK_MOVZ),
+                19 if !r6 => sd_pack(26, FK_MOVZ),
+                20 if r6 => sd_pack(17, FK_FFF),
+                21 => sd_pack(27, FK_FF),
+                22 => sd_pack(28, FK_FF),
+                23 if r6 => sd_pack(18, FK_FFF),
+                24 if r6 => sd_pack(19, FK_FFF),
+                25 if r6 => sd_pack(20, FK_FFF),
+                26 if r6 => sd_pack(29, FK_FF),
+                27 if r6 => sd_pack(30, FK_FF),
+                28 if r6 => sd_pack(21, FK_FFF),
+                29 if r6 => sd_pack(22, FK_FFF),
+                30 if r6 => sd_pack(23, FK_FFF),
+                31 if r6 => sd_pack(24, FK_FFF),
+                48..=63 if !r6 => sd_pack((31 + (f - 48)) as u8, FK_CMP),
+                _ => sd_pack(0, FK_NONE),
+            };
+            f += 1;
+        }
+        t
+    }
+
+    const SD_TABLE: [[u16; 64]; 2] = [build_sd_table(false), build_sd_table(true)];
+
+    const R6_CMP: [[Mnem; 2]; 22] = [
+        [mnem("cmp.af.s"), mnem("cmp.af.d")],
+        [mnem("cmp.un.s"), mnem("cmp.un.d")],
+        [mnem("cmp.eq.s"), mnem("cmp.eq.d")],
+        [mnem("cmp.ueq.s"), mnem("cmp.ueq.d")],
+        [mnem("cmp.lt.s"), mnem("cmp.lt.d")],
+        [mnem("cmp.ult.s"), mnem("cmp.ult.d")],
+        [mnem("cmp.le.s"), mnem("cmp.le.d")],
+        [mnem("cmp.ule.s"), mnem("cmp.ule.d")],
+        [mnem("cmp.saf.s"), mnem("cmp.saf.d")],
+        [mnem("cmp.sun.s"), mnem("cmp.sun.d")],
+        [mnem("cmp.seq.s"), mnem("cmp.seq.d")],
+        [mnem("cmp.sueq.s"), mnem("cmp.sueq.d")],
+        [mnem("cmp.slt.s"), mnem("cmp.slt.d")],
+        [mnem("cmp.sult.s"), mnem("cmp.sult.d")],
+        [mnem("cmp.sle.s"), mnem("cmp.sle.d")],
+        [mnem("cmp.sule.s"), mnem("cmp.sule.d")],
+        [mnem("cmp.or.s"), mnem("cmp.or.d")],
+        [mnem("cmp.une.s"), mnem("cmp.une.d")],
+        [mnem("cmp.ne.s"), mnem("cmp.ne.d")],
+        [mnem("cmp.sor.s"), mnem("cmp.sor.d")],
+        [mnem("cmp.sune.s"), mnem("cmp.sune.d")],
+        [mnem("cmp.sne.s"), mnem("cmp.sne.d")],
+    ];
+    let f = w & 63;
+    match kind {
+        0..=7 => {
+            const NAMES: [Mnem; 8] = [
+                mnem("mfc1"),
+                mnem("dmfc1"),
+                mnem("cfc1"),
+                mnem("mfhc1"),
+                mnem("mtc1"),
+                mnem("dmtc1"),
+                mnem("ctc1"),
+                mnem("mthc1"),
+            ];
+            buf.set_mnem(NAMES[kind as usize]);
+            buf.push_gpr(rt);
+            buf.push_comma_space();
+            if kind & 3 == 2 {
+                buf.push_gpr(rd);
+            } else {
+                buf.push_fpr(rd);
+            }
+        }
+        8 if !r6 => {
+            const NAMES: [Mnem; 4] = [mnem("bc1f"), mnem("bc1t"), mnem("bc1fl"), mnem("bc1tl")];
+            buf.set_mnem(NAMES[(rt & 3) as usize]);
+            buf.push_fcc(w >> 18);
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
+        }
+        9 | 13 if r6 => {
+            buf.set_mnem(if kind == 9 {
+                m!("bc1eqz")
+            } else {
+                m!("bc1nez")
+            });
+            buf.push_fpr(rt);
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
+        }
+        16 if f == 38 => write_fff(buf, m!("cvt.ps.s"), sa, rd, rt),
+        22 => return format_cop1_paired_fast(w, rt, rd, sa, buf),
+        16 | 17 | 20 | 21 => {
+            let dbl = (kind & 1) as usize;
+            if f == 32 || f == 33 || f == 36 || f == 37 {
+                const CVT_NAMES: [[Mnem; 4]; 4] = [
+                    [mnem(""), mnem("cvt.s.d"), mnem("cvt.s.w"), mnem("cvt.s.l")],
+                    [mnem("cvt.d.s"), mnem(""), mnem("cvt.d.w"), mnem("cvt.d.l")],
+                    [mnem("cvt.w.s"), mnem("cvt.w.d"), mnem(""), mnem("")],
+                    [mnem("cvt.l.s"), mnem("cvt.l.d"), mnem(""), mnem("")],
+                ];
+                let row = match f {
+                    32 => 0,
+                    33 => 1,
+                    36 => 2,
+                    _ => 3,
+                };
+                write_ff(
+                    buf,
+                    CVT_NAMES[row][((kind & 1) | (kind >> 1 & 2)) as usize],
+                    sa,
+                    rd,
+                );
+                return true;
+            }
+            if kind >= 20 {
+                if r6 && f < 32 {
+                    let idx = match f {
+                        0..=15 => f,
+                        17..=19 => f - 1,
+                        25..=27 => f - 6,
+                        _ => return false,
+                    };
+                    write_fff(buf, R6_CMP[idx as usize][dbl], sa, rd, rt);
+                    return true;
+                }
+                return false;
+            }
+            let entry = SD_TABLE[usize::from(r6)][f as usize];
+            let shape = (entry >> 8) as u8;
+            let idx = (entry & 0xff) as usize;
+            match shape {
+                FK_FFF => write_fff(buf, SD_MNEMS[idx][dbl], sa, rd, rt),
+                FK_FF => write_ff(buf, SD_MNEMS[idx][dbl], sa, rd),
+                FK_CMP => {
+                    buf.set_mnem(SD_MNEMS[idx][dbl]);
+                    buf.push_fcc(w >> 8);
+                    buf.push_comma_space();
+                    buf.push_fpr(rd);
+                    buf.push_comma_space();
+                    buf.push_fpr(rt);
+                }
+                FK_MOVC => {
+                    const MOVC: [[Mnem; 2]; 2] = [
+                        [mnem("movf.s"), mnem("movf.d")],
+                        [mnem("movt.s"), mnem("movt.d")],
+                    ];
+                    write_ff(buf, MOVC[(rt & 1) as usize][dbl], sa, rd);
+                    buf.push_comma_space();
+                    buf.push_fcc(rt >> 2);
+                }
+                FK_MOVZ => {
+                    write_ff(buf, SD_MNEMS[idx][dbl], sa, rd);
+                    buf.push_comma_space();
+                    buf.push_gpr(rt);
+                }
+                _ => return false,
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn format_cop2_fast(
+    r6: bool,
+    wide: bool,
+    ip: u64,
+    w: u32,
+    group: u32,
+    rt: u32,
+    rd: u32,
+    buf: &mut StdBuf,
+) -> bool {
+    match group {
+        0..=7 => {
+            const NAMES: [Mnem; 8] = [
+                mnem("mfc2"),
+                mnem("dmfc2"),
+                mnem("cfc2"),
+                mnem("mfhc2"),
+                mnem("mtc2"),
+                mnem("dmtc2"),
+                mnem("ctc2"),
+                mnem("mthc2"),
+            ];
+            write_rr(buf, NAMES[group as usize], rt, rd);
+            buf.push_comma_space();
+            buf.push_u64_dec(u64::from(w & 2047));
+        }
+        8 if !r6 => {
+            const NAMES: [Mnem; 4] = [mnem("bc2f"), mnem("bc2t"), mnem("bc2fl"), mnem("bc2tl")];
+            buf.set_mnem(NAMES[(rt & 3) as usize]);
+            buf.push_cc(w >> 18);
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
+        }
+        9 | 13 if r6 => {
+            write_branch_r(
+                buf,
+                if group == 9 {
+                    m!("bc2eqz")
+                } else {
+                    m!("bc2nez")
+                },
+                rt,
+                fmt_rel(wide, ip, w, 16),
+            );
+        }
+        10 | 11 | 14 | 15 if r6 => {
+            let name = match group {
+                10 => m!("lwc2"),
+                11 => m!("swc2"),
+                14 => m!("ldc2"),
+                _ => m!("sdc2"),
+            };
+            write_mem(buf, name, rt, rd, sign(w, 11));
+        }
+        16..=31 => {
+            buf.set_mnem(m!("cop2"));
+            buf.push_u64_dec(u64::from(w & 0x01ff_ffff));
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline]
+fn format_cop1x_fast(w: u32, rs: u32, rt: u32, rd: u32, sa: u32, buf: &mut StdBuf) -> bool {
+    let f = w & 63;
+    match f {
+        15 => {
+            buf.set_mnem(m!("prefx"));
+            buf.push_u64_dec(u64::from(rd));
+            buf.push_comma_space();
+            buf.push_gpr(rt);
+            buf.push_byte(b'(');
+            buf.push_gpr(rs);
+            buf.push_byte(b')');
+        }
+        30 => {
+            write_fff(buf, m!("alnv.ps"), sa, rd, rt);
+            buf.push_comma_space();
+            buf.push_gpr(rs);
+        }
+        38 | 46 | 54 | 62 => {
+            const NAMES: [Mnem; 4] = [
+                mnem("madd.ps"),
+                mnem("msub.ps"),
+                mnem("nmadd.ps"),
+                mnem("nmsub.ps"),
+            ];
+            write_fff(buf, NAMES[(f >> 3 & 3) as usize], sa, rs, rd);
+            buf.push_comma_space();
+            buf.push_fpr(rt);
+        }
+        0 | 1 | 5 | 8 | 9 | 13 => {
+            let (name, ft) = match f {
+                0 => (m!("lwxc1"), sa),
+                1 => (m!("ldxc1"), sa),
+                5 => (m!("luxc1"), sa),
+                8 => (m!("swxc1"), rd),
+                9 => (m!("sdxc1"), rd),
+                _ => (m!("suxc1"), rd),
+            };
+            buf.set_mnem(name);
+            buf.push_fpr(ft);
+            buf.push_comma_space();
+            buf.push_gpr(rt);
+            buf.push_byte(b'(');
+            buf.push_gpr(rs);
+            buf.push_byte(b')');
+        }
+        32..=63 if f & 6 == 0 => {
+            const NAMES: [[Mnem; 2]; 4] = [
+                [mnem("madd.s"), mnem("madd.d")],
+                [mnem("msub.s"), mnem("msub.d")],
+                [mnem("nmadd.s"), mnem("nmadd.d")],
+                [mnem("nmsub.s"), mnem("nmsub.d")],
+            ];
+            write_fff(
+                buf,
+                NAMES[(f >> 3 & 3) as usize][(f & 1) as usize],
+                sa,
+                rs,
+                rd,
+            );
+            buf.push_comma_space();
+            buf.push_fpr(rt);
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline]
+fn format_special2_fast(w: u32, rs: u32, rt: u32, rd: u32, buf: &mut StdBuf) -> bool {
+    let special = w & 0x7ff;
+    if special == 2 {
+        write_rrr(buf, m!("mul"), rd, rs, rt);
+    } else if w & 63 == 63 {
+        buf.set_mnem(m!("sdbbp"));
+        buf.push_u64_dec(u64::from(w >> 6 & 0xfffff));
+    } else if matches!(special, 0x20 | 0x21 | 0x24 | 0x25) {
+        const COUNTS: [Mnem; 4] = [mnem("clz"), mnem("clo"), mnem("dclz"), mnem("dclo")];
+        let idx = (special & 1) | ((special & 4) >> 1);
+        if rd == rt {
+            write_rr(buf, COUNTS[idx as usize], rd, rs);
+        } else {
+            write_rrr(buf, COUNTS[idx as usize], rd, rs, rt);
+        }
+    } else if matches!(w & 0xffff, 0 | 1 | 4 | 5) {
+        let name = match special & 7 {
+            0 => m!("madd"),
+            1 => m!("maddu"),
+            4 => m!("msub"),
+            _ => m!("msubu"),
+        };
+        write_rr(buf, name, rs, rt);
+    } else {
+        return false;
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline]
+fn format_special3_fast(
+    r6: bool,
+    w: u32,
     rs: u32,
     rt: u32,
-    w: u32,
-    rel: impl Fn(u32) -> u64,
-    buf: &mut StackBuf,
-) {
+    rd: u32,
+    sa: u32,
+    buf: &mut StdBuf,
+) -> bool {
+    let f = w & 63;
+    if f < 8 {
+        const NAMES: [Mnem; 8] = [
+            mnem("ext"),
+            mnem("dextm"),
+            mnem("dextu"),
+            mnem("dext"),
+            mnem("ins"),
+            mnem("dinsm"),
+            mnem("dinsu"),
+            mnem("dins"),
+        ];
+        let pos = sa + if matches!(f, 2 | 6) { 32 } else { 0 };
+        let high = rd + if matches!(f, 1 | 5 | 6) { 32 } else { 0 };
+        let size = if f >= 4 { high - pos + 1 } else { high + 1 };
+        write_rr(buf, NAMES[f as usize], rt, rs);
+        buf.push_comma_space();
+        buf.push_u64_dec(u64::from(pos));
+        buf.push_comma_space();
+        buf.push_u64_dec(u64::from(size));
+        return true;
+    }
+    if f == 0x3b {
+        write_rr(buf, m!("rdhwr"), rt, rd);
+        buf.push_comma_space();
+        buf.push_u64_dec(u64::from(w >> 6 & 7));
+        return true;
+    }
+    if matches!(f, 0x20 | 0x24) {
+        let double = w & 4 != 0;
+        let mask = if double { 7 } else { 3 };
+        if r6 && sa & !mask == 8 {
+            write_rrr(
+                buf,
+                if double { m!("dalign") } else { m!("align") },
+                rd,
+                rs,
+                rt,
+            );
+            buf.push_comma_space();
+            buf.push_u64_dec(u64::from(sa & mask));
+        } else {
+            let name = match (double, sa) {
+                (false, 0) => m!("bitswap"),
+                (true, 0) => m!("dbitswap"),
+                (false, 2) => m!("wsbh"),
+                (true, 2) => m!("dsbh"),
+                (true, 5) => m!("dshd"),
+                (false, 16) => m!("seb"),
+                (false, 24) => m!("seh"),
+                _ => return false,
+            };
+            write_rr(buf, name, rd, rt);
+        }
+        return true;
+    }
+    let sel = w & 127;
+    if matches!(f, 0x1e | 0x2e | 0x26 | 0x27 | 0x36 | 0x37) {
+        match sel {
+            0x2e | 0x1e | 0x36 | 0x26 | 0x37 | 0x27 => {
+                let name = match sel {
+                    0x2e => m!("lle"),
+                    0x1e => m!("sce"),
+                    0x36 => m!("ll"),
+                    0x26 => m!("sc"),
+                    0x37 => m!("lld"),
+                    _ => m!("scd"),
+                };
+                write_mem(buf, name, rt, rs, sign(w >> 7, 9));
+            }
+            _ => {
+                let name = match w & 0x7ff {
+                    0x76 => m!("llwp"),
+                    0x66 => m!("scwp"),
+                    0x77 => m!("lldp"),
+                    0x67 => m!("scdp"),
+                    0x6e => m!("llwpe"),
+                    0x5e => m!("scwpe"),
+                    _ => return false,
+                };
+                write_rr(buf, name, rt, rd);
+                buf.push_comma_lparen();
+                buf.push_gpr(rs);
+                buf.push_byte(b')');
+            }
+        }
+        return true;
+    }
+    let disp = sign(w >> 7, 9);
+    match sel {
+        0x25 => write_hint_mem(buf, m!("cache"), rt, rs, disp),
+        0x35 => write_hint_mem(buf, m!("pref"), rt, rs, disp),
+        0x1b => write_hint_mem(buf, m!("cachee"), rt, rs, disp),
+        0x23 => write_hint_mem(buf, m!("prefe"), rt, rs, disp),
+        0x19 => write_mem(buf, m!("lwle"), rt, rs, disp),
+        0x1a => write_mem(buf, m!("lwre"), rt, rs, disp),
+        0x21 => write_mem(buf, m!("swle"), rt, rs, disp),
+        0x22 => write_mem(buf, m!("swre"), rt, rs, disp),
+        0x28 => write_mem(buf, m!("lbue"), rt, rs, disp),
+        0x29 => write_mem(buf, m!("lhue"), rt, rs, disp),
+        0x2c => write_mem(buf, m!("lbe"), rt, rs, disp),
+        0x2d => write_mem(buf, m!("lhe"), rt, rs, disp),
+        0x2f => write_mem(buf, m!("lwe"), rt, rs, disp),
+        0x1c => write_mem(buf, m!("sbe"), rt, rs, disp),
+        0x1d => write_mem(buf, m!("she"), rt, rs, disp),
+        0x1f => write_mem(buf, m!("swe"), rt, rs, disp),
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline]
+fn format_compact_fast(op: u32, rs: u32, rt: u32, w: u32, wide: bool, ip: u64, buf: &mut StdBuf) {
     match op {
         50 | 58 => {
-            buf.push_str(if op == 50 { "bc " } else { "balc " });
-            buf.push_u64_hex(rel(26));
+            buf.set_mnem(if op == 50 { m!("bc") } else { m!("balc") });
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 26));
         }
         54 | 62 if rs == 0 => {
-            buf.push_str(if op == 54 { "jic " } else { "jialc " });
+            buf.set_mnem(if op == 54 { m!("jic") } else { m!("jialc") });
             buf.push_gpr(rt);
-            buf.push_str(", ");
+            buf.push_comma_space();
             buf.push_i64_dec(sign(w, 16));
         }
         54 | 62 => {
-            buf.push_str(if op == 54 { "beqzc " } else { "bnezc " });
+            buf.set_mnem(if op == 54 { m!("beqzc") } else { m!("bnezc") });
             buf.push_gpr(rs);
-            buf.push_str(", ");
-            buf.push_u64_hex(rel(21));
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 21));
         }
         8 | 24 if rs >= rt => {
-            buf.push_str(if op == 8 { "bovc " } else { "bnvc " });
+            buf.set_mnem(if op == 8 { m!("bovc") } else { m!("bnvc") });
             buf.push_gpr(rs);
-            buf.push_str(", ");
+            buf.push_comma_space();
             buf.push_gpr(rt);
-            buf.push_str(", ");
-            buf.push_u64_hex(rel(16));
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
         }
         _ if rs == 0 || rs == rt => {
             let name = match (op, rs == 0) {
-                (6, true) => "blezalc ",
-                (6, false) => "bgezalc ",
-                (7, true) => "bgtzalc ",
-                (7, false) => "bltzalc ",
-                (8, true) => "beqzalc ",
-                (24, true) => "bnezalc ",
-                (22, true) => "blezc ",
-                (22, false) => "bgezc ",
-                (23, true) => "bgtzc ",
-                _ => "bltzc ",
+                (6, true) => m!("blezalc"),
+                (6, false) => m!("bgezalc"),
+                (7, true) => m!("bgtzalc"),
+                (7, false) => m!("bltzalc"),
+                (8, true) => m!("beqzalc"),
+                (24, true) => m!("bnezalc"),
+                (22, true) => m!("blezc"),
+                (22, false) => m!("bgezc"),
+                (23, true) => m!("bgtzc"),
+                _ => m!("bltzc"),
             };
-            buf.push_str(name);
+            buf.set_mnem(name);
             buf.push_gpr(rt);
-            buf.push_str(", ");
-            buf.push_u64_hex(rel(16));
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
         }
         _ => {
             let name = match op {
-                6 => "bgeuc ",
-                7 => "bltuc ",
-                8 => "beqc ",
-                22 => "bgec ",
-                23 => "bltc ",
-                _ => "bnec ",
+                6 => m!("bgeuc"),
+                7 => m!("bltuc"),
+                8 => m!("beqc"),
+                22 => m!("bgec"),
+                23 => m!("bltc"),
+                _ => m!("bnec"),
             };
-            buf.push_str(name);
+            buf.set_mnem(name);
             buf.push_gpr(rs);
-            buf.push_str(", ");
+            buf.push_comma_space();
             buf.push_gpr(rt);
-            buf.push_str(", ");
-            buf.push_u64_hex(rel(16));
+            buf.push_comma_space();
+            buf.push_u64_hex(fmt_rel(wide, ip, w, 16));
         }
     }
 }
