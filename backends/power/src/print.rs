@@ -7,7 +7,12 @@ use varcha_core::{
 
 /// Format `i` into `out` using `syntax` with default alias substitution enabled.
 pub fn format(i: &Instruction<'_>, syntax: Syntax, out: &mut dyn Write) -> Fmt {
-    render(i, &mut Printer::plain(out, syntax))
+    let mut buf = crate::inst::StackBuf::new();
+    match render(i, &mut Printer::plain(&mut buf, syntax)) {
+        Ok(()) => out.write_str(buf.as_str()),
+        Err(_) if buf.overflow => render(i, &mut Printer::plain(out, syntax)),
+        Err(e) => Err(e),
+    }
 }
 /// Format `i` into `out`, controlling whether architectural aliases are used.
 pub fn format_aliases(i: &Instruction<'_>, aliases: bool, out: &mut dyn Write) -> Fmt {

@@ -366,3 +366,557 @@ fn error_parity_and_corrupt_bits() {
     full.code = 1;
     assert_eq!(Inst::from_instruction(&full), Err(Error::Operand));
 }
+
+#[cfg(feature = "format")]
+struct SingleWrite {
+    buf: String,
+    writes: usize,
+}
+
+#[cfg(feature = "format")]
+impl core::fmt::Write for SingleWrite {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.writes += 1;
+        self.buf.push_str(s);
+        Ok(())
+    }
+}
+
+fn check_differential(dec: &CompactDecoder, ip: u64, bytes: &[u8]) {
+    let p = dec.profile();
+    let full = decode(p, bytes, ip, State::default(), true);
+    let scan = dec.scan(bytes, ip, State::default(), 3, true);
+    let read = dec.read(bytes, ip, State::default(), true);
+    let inst = dec.decode_inst(bytes, ip, true);
+    match full {
+        Ok((ref fi, st)) => {
+            assert_eq!(st, State::default());
+            let (sum, st2) = scan.unwrap_or_else(|e| {
+                panic!("scan err {e:?} for {p:?} ip={ip:#x} bytes={bytes:02x?}")
+            });
+            assert_eq!(st2, State::default());
+            assert_eq!(sum, Summary::from_instruction(fi, 3));
+
+            let (ci, st3) = read.unwrap_or_else(|e| {
+                panic!("read err {e:?} for {p:?} ip={ip:#x} bytes={bytes:02x?}")
+            });
+            assert_eq!(st3, State::default());
+            assert_eq!(ci.ip(), fi.ip);
+            assert_eq!(ci.bytes(), fi.bytes);
+            assert_eq!(ci.len(), fi.bytes.len());
+            assert_eq!(ci.advance(), fi.advance);
+            assert_eq!(ci.code(), fi.code);
+            assert_eq!(ci.flow(), fi.flow);
+            assert_eq!(ci.is_available(), fi.available);
+            assert_eq!(ci.summary(3), sum);
+
+            let owned = inst.unwrap_or_else(|e| {
+                panic!("decode_inst err {e:?} for {p:?} ip={ip:#x} bytes={bytes:02x?}")
+            });
+            assert_eq!(owned, ci.inst());
+            assert_eq!(owned, Inst::from_instruction(fi).unwrap());
+            assert_eq!(owned.code(), fi.code);
+            assert_eq!(owned.flow(), fi.flow);
+            assert_eq!(owned.available(), fi.available);
+            assert_eq!(owned.operand_count(), fi.operands().len());
+            assert_eq!(Inst::from_bits(owned.to_bits()), Ok(owned));
+
+            #[cfg(feature = "format")]
+            {
+                let mut a = SingleWrite {
+                    buf: String::new(),
+                    writes: 0,
+                };
+                let mut b = SingleWrite {
+                    buf: String::new(),
+                    writes: 0,
+                };
+                let ra = format(fi, varcha_core::Syntax::Default, &mut a);
+                let rb = format_inst(&owned, varcha_core::Syntax::Default, &mut b);
+                assert_eq!(ra, rb, "format result mismatch for {fi:?}");
+                if ra.is_ok() {
+                    assert_eq!(
+                        a.buf, b.buf,
+                        "format mismatch for {p:?} ip={ip:#x} bytes={bytes:02x?} code={:#x} ({})",
+                        fi.code, fi.mnemonic
+                    );
+                    assert_eq!(a.writes, 1, "format did not flush once for {}", fi.mnemonic);
+                    assert_eq!(
+                        b.writes, 1,
+                        "format_inst did not flush once for {}",
+                        fi.mnemonic
+                    );
+                }
+            }
+        }
+        Err(e) => {
+            assert_eq!(
+                scan,
+                Err(e),
+                "scan err mismatch for {p:?} ip={ip:#x} bytes={bytes:02x?}"
+            );
+            assert_eq!(
+                read,
+                Err(e),
+                "read err mismatch for {p:?} ip={ip:#x} bytes={bytes:02x?}"
+            );
+            assert_eq!(
+                inst,
+                Err(e),
+                "decode_inst err mismatch for {p:?} ip={ip:#x} bytes={bytes:02x?}"
+            );
+        }
+    }
+}
+
+fn check_word_pair(
+    dec_be: &CompactDecoder,
+    dec_le: &CompactDecoder,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+    len: usize,
+) {
+    if len == 8 {
+        let mut be = [0u8; 8];
+        let mut le = [0u8; 8];
+        be[..4].copy_from_slice(&w0.to_be_bytes());
+        be[4..].copy_from_slice(&w1.to_be_bytes());
+        le[..4].copy_from_slice(&w0.to_le_bytes());
+        le[4..].copy_from_slice(&w1.to_le_bytes());
+        check_differential(dec_be, ip, &be);
+        check_differential(dec_le, ip, &le);
+    } else if len == 4 {
+        check_differential(dec_be, ip, &w0.to_be_bytes());
+        check_differential(dec_le, ip, &w0.to_le_bytes());
+    } else {
+        check_differential(dec_be, ip, &(w0 as u16).to_be_bytes());
+    }
+}
+
+#[test]
+fn differential_locked_forms_and_prng() {
+    use std::collections::BTreeSet;
+
+    let mut lock = BTreeSet::new();
+    for line in include_str!("../FORMS.psv").lines().skip(1) {
+        let mut cols = line.split('|');
+        let domain = cols.next().unwrap();
+        let code =
+            u32::from_str_radix(cols.next().unwrap().strip_prefix("0x").unwrap(), 16).unwrap();
+        let mnemonic = cols.next().unwrap();
+        lock.insert((domain.to_owned(), code, mnemonic.to_owned()));
+    }
+    assert_eq!(lock.len(), 1588);
+
+    let mut seen = BTreeSet::new();
+    let mut record = |domain: &str, p: Profile, ip: u64, w0: u32, w1: u32, len: usize| {
+        let dec_be = CompactDecoder::new(p).unwrap();
+        let dec_le = if p.options & VLE != 0 {
+            CompactDecoder::new(p).unwrap()
+        } else {
+            CompactDecoder::new(p.with_options(p.options | LITTLE_ENDIAN)).unwrap()
+        };
+        check_word_pair(&dec_be, &dec_le, ip, w0, w1, len);
+        let raw = if len == 8 {
+            [w0.to_be_bytes(), w1.to_be_bytes()].concat()
+        } else if len == 4 {
+            w0.to_be_bytes().to_vec()
+        } else {
+            (w0 as u16).to_be_bytes().to_vec()
+        };
+        if let Ok((i, _)) = decode(p, &raw, ip, State::default(), true) {
+            seen.insert((domain.to_owned(), i.code, i.mnemonic.to_owned()));
+        }
+    };
+
+    // Classic forms (BE, LE, 32-bit where supported, 64-bit, POWER10 prefixes).
+    for op in classic::forms() {
+        let e = op.encoding();
+        let fields = if op.code() & !1 == 0x4c00_0420 {
+            20 << 21
+        } else if op.prefix_relative() {
+            2 << 21
+        } else {
+            (2 << 21) | (1 << 16)
+        };
+        let w = e.fixed_bits | (fields & !e.fixed_mask);
+        let p = op.minimum();
+        if e.prefix_fixed_mask != 0 {
+            record("classic", p, 0x1008, e.prefix_fixed_bits, w, 8);
+        } else {
+            record("classic", p, 0x1000, w, 0, 4);
+        }
+    }
+
+    // Integer ALU forms.
+    for op in integer::alu::forms() {
+        let p = match op.example() {
+            Ok(i) => i.profile,
+            Err(_) => continue,
+        };
+        record("alu", p, 0x1000, op.code(), 0, 4);
+    }
+
+    // Integer non-ALU forms + FP storage/compute.
+    for p in [PPC32, PPC64.with_options(POWER10)] {
+        for op in [19u32, 30, 31, 46, 47, 56, 62] {
+            let count = match op {
+                19 | 31 => 2048,
+                30 => 32,
+                62 => 4,
+                _ => 1,
+            };
+            for low in 0..count {
+                for high in [0u32, 0x0143_3000, 0x0158_0000, 0x014c_4000, 0x0210_1000] {
+                    let w = op << 26 | high | low;
+                    if let Ok((i, _)) = decode(p, &w.to_be_bytes(), 0, State::default(), true)
+                        && integer::encoding(&i).is_some()
+                        && integer::alu::Op::of(&i).is_none()
+                    {
+                        record("integer", p, 0x1000, w, 0, 4);
+                    }
+                }
+            }
+        }
+        for xo in 0..1024u32 {
+            let w = 31 << 26 | xo << 1 | 1 << 16;
+            if let Ok((i, _)) = decode(p, &w.to_be_bytes(), 0, State::default(), true)
+                && fp::effects(&i).is_some()
+            {
+                record("fp", p, 0x1000, w, 0, 4);
+            }
+        }
+        for op in [48u32, 49, 50, 51, 52, 53, 54, 55, 57, 61] {
+            for low in 0..4u32 {
+                let w = op << 26 | 1 << 16 | low;
+                if let Ok((i, _)) = decode(p, &w.to_be_bytes(), 0, State::default(), true)
+                    && fp::effects(&i).is_some()
+                {
+                    record("fp", p, 0x1000, w, 0, 4);
+                }
+            }
+        }
+        for op in [59u32, 63] {
+            for k in 0..2048u32 {
+                let subs: &[u32] = if op == 63 && (k >> 1) & 1023 == 583 {
+                    &[0, 1, 20, 21, 22, 23, 24]
+                } else {
+                    &[0]
+                };
+                for &sub in subs {
+                    let w = op << 26 | sub << 16 | k;
+                    if let Ok((i, _)) = decode(p, &w.to_be_bytes(), 0, State::default(), true)
+                        && extended::info(&i).is_none()
+                        && fp::effects(&i).is_some()
+                    {
+                        record("fp", p, 0x1000, w, 0, 4);
+                    }
+                }
+            }
+        }
+        if p.options & POWER10 != 0 {
+            for pfx in [0x0600_0000u32, 0x0610_0000] {
+                for op in [48u32, 50, 52, 54] {
+                    record("fp", p, 0x1008, pfx, op << 26, 8);
+                }
+            }
+        }
+    }
+
+    // Extended forms.
+    for op in extended::forms() {
+        let p = op.example().unwrap().profile;
+        let code = op.code();
+        if code == 0x0700_0000 {
+            record("extended", p, 0x1008, code, 0, 8);
+        } else {
+            let w = match code {
+                0x7c00_05a4 | 0x7c00_05e4 => code | 1 << 16,
+                _ => code,
+            };
+            record("extended", p, 0x1000, w, 0, 4);
+        }
+    }
+
+    // System forms.
+    for op in system::forms() {
+        let p = op.example().unwrap().profile;
+        let code = op.code();
+        let w = code
+            | match code {
+                0x7c00_02a6 | 0x7c00_03a6 | 0x7c00_0524 | 0x7c00_0564 => 1 << 16,
+                0x7c00_070d => 1 << 21,
+                _ => 0,
+            };
+        record("system", p, 0x1000, w, 0, 4);
+    }
+
+    // Vector and MMA across VMX/VSX/POWER8/POWER9/POWER10.
+    for opt in [VMX, VSX, POWER8, POWER9, POWER10] {
+        let p = PPC64.with_options(opt);
+        for primary in [4u32, 6, 31, 57, 60, 61] {
+            let selectors = match primary {
+                4 | 60 => 32,
+                _ => 1,
+            };
+            let suffixes = match primary {
+                4 | 31 | 60 => 2048,
+                _ => 16,
+            };
+            for a in 0..selectors {
+                for low in 0..suffixes {
+                    let mut w = primary << 26 | a << 16 | low;
+                    if primary == 60 && a == 31 && low & !1 == 0x2d0 {
+                        w |= 1 << 11;
+                    }
+                    if let Ok((i, _)) = decode(p, &w.to_be_bytes(), 0, State::default(), true)
+                        && mma::info(&i).is_none()
+                        && vector::encoding(&i).is_some()
+                    {
+                        record("vector", p, 0x1000, w, 0, 4);
+                    }
+                }
+            }
+        }
+        if opt == POWER10 {
+            for prefix in [0x0400_0000u32, 0x0410_0000, 0x0500_0000] {
+                for op in 0u32..64 {
+                    for sub in 0..4u32 {
+                        let sfx = op << 26 | sub << if op == 32 { 17 } else { 4 };
+                        let mut b = [0u8; 8];
+                        b[..4].copy_from_slice(&prefix.to_be_bytes());
+                        b[4..].copy_from_slice(&sfx.to_be_bytes());
+                        if let Ok((i, _)) = decode(p, &b, 0, State::default(), true)
+                            && mma::info(&i).is_none()
+                            && vector::encoding(&i).is_some()
+                        {
+                            record("vector", p, 0x1008, prefix, sfx, 8);
+                        }
+                    }
+                }
+            }
+            for sel in [0u32, 1, 3] {
+                record("mma", p, 0x1000, 0x7c00_0162 | sel << 16, 0, 4);
+            }
+            for masked in [false, true] {
+                for xo in 0..256u32 {
+                    let sfx = 59u32 << 26 | xo << 3 | 6;
+                    if masked {
+                        if decode(
+                            p,
+                            &[0x0790_0000u32.to_be_bytes(), sfx.to_be_bytes()].concat(),
+                            0,
+                            State::default(),
+                            true,
+                        )
+                        .is_ok()
+                        {
+                            record("mma", p, 0x1008, 0x0790_0000, sfx, 8);
+                        }
+                    } else if decode(p, &sfx.to_be_bytes(), 0, State::default(), true).is_ok() {
+                        record("mma", p, 0x1000, sfx, 0, 4);
+                    }
+                }
+            }
+        }
+    }
+
+    // VLE (short 16-bit and long 32-bit).
+    let p_vle = PPC32.with_options(VLE);
+    let dec_vle = CompactDecoder::new(p_vle).unwrap();
+    for h in 0..=u16::MAX {
+        let b = h.to_be_bytes();
+        if let Ok((i, _)) = decode(p_vle, &b, 0x1002, State::default(), true)
+            && seen.insert(("vle".to_owned(), i.code, i.mnemonic.to_owned()))
+        {
+            check_differential(&dec_vle, 0x1002, &b);
+        }
+    }
+    let mut vle_words = Vec::new();
+    for code in [
+        0x1800_0000u32,
+        0x1800_0100,
+        0x1800_0200,
+        0x1800_0300,
+        0x1800_0400,
+        0x1800_0500,
+        0x1800_0600,
+        0x1800_0800,
+        0x1800_0900,
+    ] {
+        vle_words.push(code | 2 << 21 | 1 << 16);
+    }
+    for grp in [0u32, 1, 4, 5, 6, 7] {
+        for store in [0u32, 0x100] {
+            vle_words.push(0x1800_1000 | grp << 21 | store);
+        }
+    }
+    for sub in 0u32..16 {
+        vle_words.push(0x1800_8000 | sub << 11);
+        if sub == 5 {
+            vle_words.push(0x1880_a800);
+        }
+    }
+    for primary in [7u32, 12, 13, 14, 20, 21, 22, 23] {
+        vle_words.push(primary << 26);
+    }
+    vle_words.push(0x7000_0000);
+    for sub in 0u32..16 {
+        vle_words.push(0x7000_8000 | sub << 11);
+    }
+    vle_words.push(0x7400_0000);
+    vle_words.push(0x7400_0001);
+    for code in [vle::E_B, vle::E_BL, vle::E_BC, vle::E_BCL] {
+        vle_words.push(code);
+    }
+    for xo in 0..2048u32 {
+        vle_words.push(31 << 26 | xo);
+    }
+    for w in vle_words {
+        let b = w.to_be_bytes();
+        if let Ok((i, _)) = decode(p_vle, &b, 0x1000, State::default(), true)
+            && seen.insert(("vle".to_owned(), i.code, i.mnemonic.to_owned()))
+        {
+            check_differential(&dec_vle, 0x1000, &b);
+        }
+    }
+
+    let missing: Vec<_> = lock.difference(&seen).cloned().collect();
+    assert!(
+        missing.is_empty(),
+        "did not exercise {} locked forms (first: {:?})",
+        missing.len(),
+        missing.first()
+    );
+
+    // 50,000 deterministic PRNG words across profiles, including r0 edge cases,
+    // Rc=1, AA=1, LK=1, invalid update forms, and 64-byte boundary 8B prefixes.
+    let profiles = [
+        PPC32,
+        PPC32.with_options(LITTLE_ENDIAN),
+        PPC64,
+        PPC64.with_options(LITTLE_ENDIAN),
+        PPC64.with_options(POWER8),
+        PPC64.with_options(POWER9),
+        PPC64.with_options(POWER10),
+        PPC64.with_options(POWER10 | LITTLE_ENDIAN),
+        PPC32.with_options(VLE),
+    ];
+    let decoders: Vec<_> = profiles
+        .iter()
+        .map(|&p| CompactDecoder::new(p).unwrap())
+        .collect();
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let common_ops = [
+        1u32, 4, 7, 8, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30,
+        31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+        54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
+    ];
+    let ips = [0x1000u64, 0x1038, 0x103c, 0xffff_fffc];
+    for idx in 0..50_000usize {
+        let r = next();
+        let di = idx % decoders.len();
+        let dec = &decoders[di];
+        let p = dec.profile();
+        let ip = if p.mode == 32 && idx % 4 == 3 {
+            0xffff_fffc
+        } else {
+            ips[idx % 3]
+        };
+        let w0 = if idx % 5 == 0 {
+            // Completely arbitrary word (covers invalid/unsupported/extended/system).
+            r as u32
+        } else if idx % 5 == 1 {
+            // Bias toward common opcodes with r0, Rc=1, AA=1, LK=1, invalid update forms.
+            let op = common_ops[(r as usize) % common_ops.len()];
+            let t = if (r >> 8) & 3 == 0 {
+                0
+            } else {
+                ((r >> 8) & 31) as u32
+            };
+            let a = match (r >> 13) & 3 {
+                0 => 0,
+                1 => t,
+                _ => ((r >> 15) & 31) as u32,
+            };
+            let low = ((r >> 20) as u32) & 0xffff;
+            (op << 26) | (t << 21) | (a << 16) | low
+        } else if idx % 5 == 2 {
+            // Bias toward op == 31 with Rc=0/1 and r0 base/source.
+            let rc = ((r >> 1) & 1) as u32;
+            let t = ((r >> 2) & 31) as u32;
+            let a = if (r >> 7) & 3 == 0 {
+                0
+            } else {
+                ((r >> 7) & 31) as u32
+            };
+            let b = ((r >> 12) & 31) as u32;
+            let xo = ((r >> 17) & 1023) as u32;
+            (31 << 26) | (t << 21) | (a << 16) | (b << 11) | (xo << 1) | rc
+        } else if idx % 5 == 3 {
+            // POWER10 prefix words (scalar R=0/1, vector 8LS/8RR, MMA, PNOP, invalid).
+            let kind = (r >> 3) & 7;
+            let pfx_base = match kind {
+                0 => 0x0400_0000u32,
+                1 => 0x0410_0000,
+                2 => 0x0600_0000,
+                3 => 0x0610_0000,
+                4 => 0x0500_0000,
+                5 => 0x0700_0000,
+                6 => 0x0790_0000,
+                _ => (1 << 26) | ((r as u32) & 0x03ff_ffff),
+            };
+            pfx_base | (((r >> 16) as u32) & 0x3_ffff)
+        } else {
+            // Classic branches (including bdnz, blr, bctr, AA=1, LK=1) & ori/addi/addis/or.
+            match (r >> 4) & 7 {
+                0 => (14 << 26) | (((r >> 8) as u32) & 0x03ff_ffff),
+                1 => (15 << 26) | (((r >> 8) as u32) & 0x03ff_ffff),
+                2 => (16 << 26) | (16 << 21) | (((r >> 8) as u32) & 0xfffc) | ((r as u32) & 3),
+                3 => (18 << 26) | (((r >> 8) as u32) & 0x03ff_ffff),
+                4 => [0x4e80_0020u32, 0x4e80_0420, 0x4c00_012c, 0x6000_0000][(r as usize) & 3],
+                5 => {
+                    (31 << 26)
+                        | (((r >> 8) & 31) as u32) << 21
+                        | (((r >> 13) & 31) as u32) << 16
+                        | (((r >> 8) & 31) as u32) << 11
+                        | (444 << 1)
+                }
+                _ => (24 << 26) | (((r >> 8) as u32) & 0x03ff_ffff),
+            }
+        };
+        let r2 = next();
+        let w1 = if idx % 5 == 3 {
+            let sops = [
+                14u32, 32, 34, 36, 38, 40, 41, 42, 43, 44, 46, 47, 48, 50, 52, 54, 55, 56, 57, 58,
+                59, 60, 61, 62,
+            ];
+            let sop = sops[(r2 as usize) % sops.len()];
+            let t = ((r2 >> 8) & 31) as u32;
+            let a = if (r2 >> 13) & 1 == 0 {
+                0
+            } else {
+                ((r2 >> 14) & 31) as u32
+            };
+            (sop << 26) | (t << 21) | (a << 16) | (((r2 >> 19) as u32) & 0xffff)
+        } else {
+            r2 as u32
+        };
+        let mut raw = [0u8; 8];
+        if p.options & LITTLE_ENDIAN != 0 {
+            raw[..4].copy_from_slice(&w0.to_le_bytes());
+            raw[4..].copy_from_slice(&w1.to_le_bytes());
+        } else {
+            raw[..4].copy_from_slice(&w0.to_be_bytes());
+            raw[4..].copy_from_slice(&w1.to_be_bytes());
+        }
+        check_differential(dec, ip, &raw);
+    }
+}

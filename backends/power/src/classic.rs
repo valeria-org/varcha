@@ -318,6 +318,22 @@ pub fn branch_info(i: &Instruction<'_>) -> Option<BranchInfo> {
 
 /// Figures 2.5–2.7 and Book III §11.5.1. BO controls both independent
 /// conditions. BH=0 distinguishes a return from another transfer through LR.
+pub(super) fn branch_flow(code: u32, w: u32) -> Flow {
+    if w & 1 != 0 {
+        return Flow::Call;
+    }
+    let bo = w >> 21 & 31;
+    if bo & 20 != 20 {
+        Flow::Conditional
+    } else if w >> 26 == 16 {
+        Flow::Branch
+    } else if code & !1 == BCLR && w & 0x1800 == 0 {
+        Flow::Return
+    } else {
+        Flow::Indirect
+    }
+}
+
 pub(super) fn apply_branch(i: &mut Instruction<'_>, w: u32) {
     let bo = w >> 21 & 31;
     if bo & 16 == 0 {
@@ -333,14 +349,6 @@ pub(super) fn apply_branch(i: &mut Instruction<'_>, w: u32) {
     if target == BCLR {
         i.modifiers |= READ_LR;
     }
-    let flow = if bo & 20 != 20 {
-        Flow::Conditional
-    } else if w >> 26 == 16 {
-        Flow::Branch
-    } else if target == BCLR && w & 0x1800 == 0 {
-        Flow::Return
-    } else {
-        Flow::Indirect
-    };
+    let flow = branch_flow(i.code, w & !1);
     link(i, w & 1 != 0, flow);
 }

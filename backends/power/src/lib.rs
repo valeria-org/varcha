@@ -502,14 +502,39 @@ pub(crate) fn read_word(p: Profile, bytes: &[u8]) -> u32 {
         u32::from_be_bytes(arr)
     }
 }
-pub(crate) fn fetch_words(
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PowerHead {
+    pub(crate) code: u32,
+    pub(crate) flow: Flow,
+    pub(crate) available: bool,
+    pub(crate) op_count: u8,
+}
+
+const _: () = assert!(core::mem::size_of::<PowerHead>() == 8);
+
+fn head_from_decode(p: Profile, ip: u64, w0: u32, w1: u32, len: usize) -> Result<PowerHead> {
+    let dec = decode_words(p, ip, w0, w1, len, &[])?;
+    Ok(PowerHead {
+        code: dec.code,
+        flow: dec.flow,
+        available: dec.available,
+        op_count: dec.operands().len() as u8,
+    })
+}
+
+pub(crate) fn fetch_words_checked(
     p: Profile,
     bytes: &[u8],
     ip: u64,
     state: State,
     final_input: bool,
 ) -> Result<(u32, u32, usize)> {
-    check(p, ip)?;
+    if ip & if p.options & VLE != 0 { 1 } else { 3 } != 0 {
+        return Err(Error::Alignment);
+    }
+    if ip != address(p, ip) {
+        return Err(Error::Range);
+    }
     if state != State::default() {
         return Err(Error::Context);
     }
@@ -537,6 +562,170 @@ pub(crate) fn fetch_words(
         } else {
             Ok((w, 0, 4))
         }
+    }
+}
+
+pub(crate) fn fetch_words(
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(u32, u32, usize)> {
+    check_profile(p)?;
+    fetch_words_checked(p, bytes, ip, state, final_input)
+}
+
+pub(crate) fn recognize_words(
+    p: Profile,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+    len: usize,
+) -> Result<PowerHead> {
+    if p.options & VLE != 0 {
+        return head_from_decode(p, ip, w0, w1, len);
+    }
+    if len == 8 {
+        if extended::lookup(w0).is_some() || vector::is_prefixed(w0, w1) {
+            return head_from_decode(p, ip, w0, w1, len);
+        }
+        let ty = w0 & 0xffec_0000;
+        let relative = (w0 >> 20) & 1 != 0;
+        let op = w1 >> 26;
+        let code = 0x0400_0000 | (op << 1) | u32::from(relative);
+        let ra = (w1 >> 16) & 31;
+        if relative && ra != 0 {
+            return Err(Error::Invalid);
+        }
+        let (expected, _name, width, load) =
+            classic::scalar_prefix(op).ok_or(Error::Unsupported)?;
+        if ty != expected {
+            return Err(Error::Unsupported);
+        }
+        let op_count = if op == 14 {
+            3
+        } else {
+            if width == 128 {
+                integer::pair_ok(w1, load, false)?;
+            }
+            2
+        };
+        return Ok(PowerHead {
+            code,
+            flow: Flow::Next,
+            available: true,
+            op_count,
+        });
+    }
+    let op = w0 >> 26;
+    if extended::lookup(w0).is_some() {
+        return head_from_decode(p, ip, w0, w1, len);
+    }
+    if let Some(sys) = system::lookup(w0) {
+        return system::recognize(p, w0, sys);
+    }
+    if matches!(op, 4 | 6 | 31 | 57 | 59 | 60 | 61)
+        && let Some(recipe) = vector::recipe(w0)
+    {
+        return match vector::recognize(p, w0, recipe) {
+            Some(res) => res,
+            None => head_from_decode(p, ip, w0, w1, len),
+        };
+    }
+    if matches!(op, 4 | 7 | 8 | 12..=15 | 19 | 24..=31 | 46 | 47 | 56 | 62)
+        && let Some(form) = integer::form(w0)
+    {
+        return integer::recognize(p, w0, form);
+    }
+    let wide = p.mode == 64;
+    let t = (w0 >> 21) & 31;
+    let a = (w0 >> 16) & 31;
+    match op {
+        10 | 11 if t & 2 == 0 && (t & 1 == 0 || wide) => Ok(PowerHead {
+            code: (op << 26) | ((t & 1) << 21),
+            flow: Flow::Next,
+            available: true,
+            op_count: 3,
+        }),
+        16 => {
+            let code = w0 & 0xfc00_0003;
+            Ok(PowerHead {
+                code,
+                flow: classic::branch_flow(code, w0),
+                available: true,
+                op_count: 3,
+            })
+        }
+        18 => Ok(PowerHead {
+            code: w0 & 0xfc00_0003,
+            flow: if w0 & 1 != 0 {
+                Flow::Call
+            } else {
+                Flow::Branch
+            },
+            available: true,
+            op_count: 1,
+        }),
+        19 if matches!(
+            w0 & 0xfffe,
+            0x20 | 0x820 | 0x1020 | 0x1820 | 0x420 | 0xc20 | 0x1420 | 0x1c20
+        ) =>
+        {
+            if w0 & 0x400 != 0 && t & 4 == 0 {
+                return Err(Error::Invalid);
+            }
+            let code = w0 & 0xfc00_07ff;
+            Ok(PowerHead {
+                code,
+                flow: classic::branch_flow(code, w0),
+                available: true,
+                op_count: 3,
+            })
+        }
+        19 if w0 == 0x4c00_012c => Ok(PowerHead {
+            code: w0,
+            flow: Flow::Next,
+            available: true,
+            op_count: 0,
+        }),
+        20 | 21 | 23 => Ok(PowerHead {
+            code: (op << 26) | (w0 & 1),
+            flow: Flow::Next,
+            available: true,
+            op_count: 5,
+        }),
+        31 if fp::indexed(w0) => fp::recognize_storage(w0),
+        48..=55 | 57 | 61 => fp::recognize_storage(w0),
+        59 | 63 => fp::recognize_compute(w0),
+        32..=45 | 58 | 62 => {
+            let ds = op >= 58;
+            let (load, update) = if ds {
+                if !wide {
+                    return Err(Error::Unsupported);
+                }
+                match (op, w0 & 3) {
+                    (58, 0) => (true, false),
+                    (58, 1) => (true, true),
+                    (58, 2) => (true, false),
+                    (62, 0) => (false, false),
+                    (62, 1) => (false, true),
+                    _ => return Err(Error::Unsupported),
+                }
+            } else {
+                (op & 4 == 0, op & 1 != 0)
+            };
+            if update && (a == 0 || (load && t == a)) {
+                return Err(Error::Invalid);
+            }
+            Ok(PowerHead {
+                code: if ds { (op << 26) | (w0 & 3) } else { op << 26 },
+                flow: Flow::Next,
+                available: true,
+                op_count: 2,
+            })
+        }
+        _ => Err(Error::Unsupported),
     }
 }
 pub(crate) fn decode_words<'a>(
