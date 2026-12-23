@@ -175,7 +175,7 @@ pub fn check_profile(profile: Profile) -> Result<()> {
 }
 
 #[inline]
-pub(crate) fn ip_align_mask(profile: &Profile) -> u64 {
+pub(crate) const fn ip_align_mask(profile: &Profile) -> u64 {
     let any_c = profile.extensions & (ext::C | ext::ZCA | ext::ZCF | ext::ZCD | ext::ZCB) != 0;
     if profile.options & opt::STRICT != 0 && !any_c {
         3
@@ -184,30 +184,29 @@ pub(crate) fn ip_align_mask(profile: &Profile) -> u64 {
     }
 }
 
-#[inline(always)]
-pub(crate) fn fetch_word_checked(
-    profile: &Profile,
-    bytes: &[u8],
-    ip: u64,
-    final_input: bool,
-) -> Result<(u32, usize)> {
-    if profile.mode == 32 && ip > u32::MAX as u64 {
-        return Err(Error::Range);
+#[inline]
+pub(crate) const fn ip_bad_mask(profile: &Profile) -> u64 {
+    let align = ip_align_mask(profile);
+    if profile.mode == 32 {
+        (!0xffff_ffffu64) | align
+    } else {
+        align
     }
-    if ip & ip_align_mask(profile) != 0 {
-        return Err(Error::Alignment);
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn cold_ip_err(mode: u8, ip: u64) -> Error {
+    if mode == 32 && ip > u32::MAX as u64 {
+        Error::Range
+    } else {
+        Error::Alignment
     }
-    if bytes.len() >= 4 {
-        let lo = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if lo & 3 != 3 {
-            return Ok((u32::from(lo), 2));
-        }
-        if lo & 0x1c == 0x1c {
-            return Err(Error::Unsupported);
-        }
-        let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        return Ok((word, 4));
-    }
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn cold_fetch_short(bytes: &[u8], final_input: bool) -> Result<(u32, usize)> {
     require(bytes, 2, final_input)?;
     let lo = u16::from_le_bytes([bytes[0], bytes[1]]);
     if lo & 3 != 3 {
@@ -219,6 +218,29 @@ pub(crate) fn fetch_word_checked(
     require(bytes, 4, final_input)?;
     let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     Ok((word, 4))
+}
+
+#[inline(always)]
+pub(crate) fn fetch_word_checked(
+    profile: &Profile,
+    bytes: &[u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<(u32, usize)> {
+    if (ip & ip_bad_mask(profile)) != 0 {
+        return Err(cold_ip_err(profile.mode as u8, ip));
+    }
+    if let Some(chunk4) = bytes.first_chunk::<4>() {
+        let raw = u32::from_le_bytes(*chunk4);
+        if (raw & 3) != 3 {
+            return Ok((raw & 0xffff, 2));
+        }
+        if (raw & 0x1c) == 0x1c {
+            return Err(Error::Unsupported);
+        }
+        return Ok((raw, 4));
+    }
+    cold_fetch_short(bytes, final_input)
 }
 
 pub(crate) fn fetch_word(

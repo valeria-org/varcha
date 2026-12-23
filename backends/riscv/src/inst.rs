@@ -27,6 +27,32 @@ pub struct Inst {
 
 const _: () = assert!(core::mem::size_of::<Inst>() == 32);
 
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub(crate) const fn from_fields(
+    ip: u64,
+    extensions: u64,
+    word: u32,
+    options: u32,
+    code: u32,
+    mode: u8,
+    len: u8,
+    flow: Flow,
+    available: bool,
+) -> Inst {
+    Inst {
+        ip,
+        extensions,
+        word,
+        options,
+        code,
+        mode,
+        len,
+        flow,
+        available,
+    }
+}
+
 #[inline(always)]
 pub(crate) const fn from_head_code(
     profile: &Profile,
@@ -37,17 +63,17 @@ pub(crate) const fn from_head_code(
     flow: Flow,
     available: bool,
 ) -> Inst {
-    Inst {
+    from_fields(
         ip,
-        extensions: profile.extensions,
+        profile.extensions,
         word,
-        options: profile.options as u32,
+        profile.options as u32,
         code,
-        mode: profile.mode as u8,
-        len: len as u8,
+        profile.mode as u8,
+        len as u8,
         flow,
         available,
-    }
+    )
 }
 
 pub(crate) const fn from_decoded(profile: &Profile, ip: u64, dec: Decoded) -> Inst {
@@ -432,8 +458,16 @@ pub fn effects_inst(inst: &Inst) -> crate::Effect {
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     let mut buf = crate::format::StackBuf::new();
-    let p = inst.profile();
-    if crate::format::format_word(p, inst.ip, inst.word, inst.code, &mut buf).is_some() {
+    if crate::format::format_word(
+        inst.mode as u32,
+        inst.options,
+        inst.ip,
+        inst.word,
+        inst.code,
+        &mut buf,
+    )
+    .is_some()
+    {
         return out.write_str(buf.as_str());
     }
     buf.clear();
