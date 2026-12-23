@@ -249,6 +249,7 @@ pub(crate) fn validate_slot_desc(p: Profile, desc: u8) -> Result<()> {
     Ok(())
 }
 
+#[inline]
 pub(crate) fn pack_slot_desc(p: Profile, modifiers: u64) -> Result<u8> {
     if modifiers & SLOT == 0 {
         if modifiers & (ANNUL_ON_FALSE | SLOT_FROM_16) != 0 {
@@ -352,8 +353,8 @@ pub fn check_profile(p: Profile) -> Result<()> {
     Ok(())
 }
 
-fn check(p: Profile, ip: u64) -> Result<()> {
-    check_profile(p)?;
+#[inline]
+pub(crate) fn check_ip_checked(p: Profile, ip: u64) -> Result<()> {
     if ip
         & if p.options & (MIPS16 | MICROMIPS) != 0 {
             1
@@ -368,6 +369,11 @@ fn check(p: Profile, ip: u64) -> Result<()> {
         return Err(Error::Range);
     }
     Ok(())
+}
+
+fn check(p: Profile, ip: u64) -> Result<()> {
+    check_profile(p)?;
+    check_ip_checked(p, ip)
 }
 fn slot(p: Profile, ip: u64, likely: bool) -> State {
     State {
@@ -398,18 +404,482 @@ fn set<'a>(
 fn sign(v: u32, bits: u32) -> i64 {
     ((v << (32 - bits)) as i32 >> (32 - bits)) as i64
 }
-/// Decode one MIPS, microMIPS, or MIPS16e/MIPS16e2 instruction from `bytes` at `ip`.
-///
-/// Pass the returned [`State`] to the next sequential decode so delay-slot
-/// constraints and MIPS16e PC-relative bases are validated across boundaries.
-pub fn decode(
+#[derive(Clone, Copy)]
+pub(crate) struct MipsHead {
+    pub(crate) len: u8,
+    pub(crate) wire: [u8; 4],
+    pub(crate) code: u32,
+    pub(crate) modifiers: u64,
+    pub(crate) flow: Flow,
+    pub(crate) available: bool,
+    pub(crate) op_count: u8,
+}
+
+#[inline]
+fn head_from_instruction(inst: &Instruction<'_>) -> MipsHead {
+    let mut wire = [0u8; 4];
+    let len = inst.bytes.len();
+    debug_assert!(len == 2 || len == 4);
+    wire[..len].copy_from_slice(&inst.bytes[..len]);
+    MipsHead {
+        len: len as u8,
+        wire,
+        code: inst.code,
+        modifiers: inst.modifiers,
+        flow: inst.flow,
+        available: inst.available,
+        op_count: inst.operands().len() as u8,
+    }
+}
+
+#[inline]
+fn restricted_follower_std(head: &MipsHead, w: u32) -> bool {
+    head.modifiers & (DELAYED | COMPACT) != 0
+        || matches!(
+            head.code,
+            0x4200_0018 | 0x4200_0058 | 0x4200_001f | 0x4200_0020
+        )
+        // PAUSE is encoded as SLL $0, $0, 5 (w == 0x0000_0140).
+        || w == 0x0000_0140
+}
+
+#[inline]
+fn standard_head(p: Profile, w: u32, slot_mods: u64) -> Option<Result<MipsHead>> {
+    let op = w >> 26;
+    let code = op << 26;
+    let rs = w >> 21 & 31;
+    let rt = w >> 16 & 31;
+    let rd = w >> 11 & 31;
+    let sa = w >> 6 & 31;
+    let wide = p.mode == 64;
+    let r6 = p.options & R6 != 0;
+    let mut mods = slot_mods;
+    let mut flow = Flow::Next;
+    let mut available = true;
+    let (out_code, op_count): (u32, u8) = match op {
+        0 => {
+            let f = w & 63;
+            if f == 1 {
+                return None;
+            }
+            match f {
+                0 | 2 | 3 | 56 | 58 | 59 | 60 | 62 | 63
+                    if rs == 0 || rs == 1 && matches!(f, 2 | 58 | 62) =>
+                {
+                    if f >= 56 && !wide {
+                        return Some(Err(Error::Unsupported));
+                    }
+                    (w & 0x03e0_003f, 3)
+                }
+                4 | 6 | 7 | 20 | 22 | 23 if sa == 0 || sa == 1 && matches!(f, 6 | 22) => {
+                    if f >= 20 && !wide {
+                        return Some(Err(Error::Unsupported));
+                    }
+                    (w & 0x7ff, 3)
+                }
+                8 if !r6 && rt == 0 && rd == 0 && matches!(sa, 0 | 16) => {
+                    if sa == 16 {
+                        mods |= HAZARD_BARRIER;
+                    }
+                    mods |= DELAYED;
+                    flow = if rs == 31 {
+                        Flow::Return
+                    } else {
+                        Flow::Indirect
+                    };
+                    (w & 0x7ff, 1)
+                }
+                9 if rt == 0 && matches!(sa, 0 | 16) => {
+                    if sa == 16 {
+                        mods |= HAZARD_BARRIER;
+                    }
+                    if rd == rs {
+                        mods |= UNPREDICTABLE;
+                    }
+                    mods |= DELAYED;
+                    flow = if rd != 0 {
+                        mods |= LINK;
+                        Flow::Call
+                    } else if rs == 31 {
+                        Flow::Return
+                    } else {
+                        Flow::Indirect
+                    };
+                    (w & 0x7ff, 2)
+                }
+                10 | 11 if !r6 && sa == 0 => {
+                    mods |= CONDITIONAL_WRITE;
+                    (f, 3)
+                }
+                12 | 13 => {
+                    flow = Flow::Trap;
+                    (f, 1)
+                }
+                15 if w >> 11 == 0 => (15, 1),
+                16..=19 if !r6 && sa == 0 && rt == 0 && (if f & 1 == 0 { rs } else { rd }) == 0 => {
+                    mods |= [READ_HI, WRITE_HI, READ_LO, WRITE_LO][(f - 16) as usize];
+                    (f, 1)
+                }
+                24..=31 if (f < 28 || wide) && !r6 && rd == 0 && sa == 0 => {
+                    mods |= WRITE_HI | WRITE_LO;
+                    (f, 2)
+                }
+                24..=31 if (f < 28 || wide) && r6 && matches!(sa, 2 | 3) => (w & 0x7ff, 3),
+                32..=39 | 42..=47 if sa == 0 && (f < 44 || wide) => (f, 3),
+                48..=52 | 54 => {
+                    flow = Flow::Conditional;
+                    (f, 3)
+                }
+                _ => {
+                    let special = w & 0x7ff;
+                    if r6
+                        && (0x50..=0x53).contains(&special)
+                        && rt == 0
+                        && (special & 2 == 0 || wide)
+                    {
+                        (special, 2)
+                    } else if r6 && matches!(special, 0x35 | 0x37) {
+                        (special, 3)
+                    } else if r6 && (special & 0x73f == 5 || wide && special & 0x73f == 0x15) {
+                        (special & 0x73f, 4)
+                    } else if r6 && f == 14 {
+                        flow = Flow::Trap;
+                        (14, 1)
+                    } else {
+                        return None;
+                    }
+                }
+            }
+        }
+        1 if r6 && matches!(rt, 16 | 17) => {
+            if rs != 0 {
+                return Some(Err(Error::Invalid));
+            }
+            mods |= DELAYED | LINK;
+            if rt == 16 {
+                (w & 0xfc1f_0000, u8::from(w & 0xffff != 0))
+            } else {
+                flow = Flow::Call;
+                (w & 0xfc1f_0000, 1)
+            }
+        }
+        1 if matches!(rt, 0..=3 | 16..=19) => {
+            if r6 && rt > 1 {
+                return Some(Err(Error::Unsupported));
+            }
+            flow = if rt >= 16 {
+                if rs == 31 {
+                    mods |= UNPREDICTABLE;
+                }
+                mods |= LINK;
+                Flow::Call
+            } else {
+                Flow::Conditional
+            };
+            mods |= DELAYED | if rt & 2 != 0 { LIKELY } else { 0 };
+            (w & 0xfc1f_0000, 2)
+        }
+        1 if !r6 && matches!(rt, 8..=12 | 14) => {
+            flow = Flow::Conditional;
+            (w & 0xfc1f_0000, 2)
+        }
+        2 | 3 | 29 if op != 29 || !r6 => {
+            if op == 29 {
+                mods |= EXCHANGE;
+            }
+            mods |= DELAYED;
+            flow = if op == 2 {
+                Flow::Branch
+            } else {
+                mods |= LINK;
+                Flow::Call
+            };
+            (code, 1)
+        }
+        6 | 7 | 22 | 23 if r6 && rt != 0 => {
+            match compact_head(op, code, rs, rt, w, &mut mods, &mut flow) {
+                Ok(pair) => pair,
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        8 | 24 | 50 | 54 | 58 | 62 if r6 => {
+            match compact_head(op, code, rs, rt, w, &mut mods, &mut flow) {
+                Ok(pair) => pair,
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        4..=7 | 20..=23 if op < 20 || !r6 => {
+            let count = if op & 2 != 0 {
+                if rt != 0 {
+                    return Some(Err(Error::Unsupported));
+                }
+                2
+            } else {
+                3
+            };
+            flow = Flow::Conditional;
+            mods |= DELAYED | if op >= 20 { LIKELY } else { 0 };
+            (code, count)
+        }
+        8..=14 | 24 | 25 if (op < 24 || wide) && (!r6 || !matches!(op, 8 | 24)) => (code, 3),
+        15 if rs == 0 => (code, 2),
+        15 if r6 => (0x3c00_0001, 3),
+        29 if r6 && wide => {
+            if rs == 0 {
+                return Some(Err(Error::Invalid));
+            }
+            (0x7400_0000, 3)
+        }
+        28 if !r6 && w & 2047 == 2 => {
+            mods |= WRITE_HI | WRITE_LO;
+            (code | 2, 3)
+        }
+        31 if w & 63 < 8 => {
+            let function = w & 63;
+            let double = !matches!(function, 0 | 4);
+            if double && !wide {
+                return Some(Err(Error::Unsupported));
+            }
+            let position = sa + if matches!(function, 2 | 6) { 32 } else { 0 };
+            let high = rd + if matches!(function, 1 | 5 | 6) { 32 } else { 0 };
+            let size = if function >= 4 {
+                match high.checked_sub(position) {
+                    Some(d) => d + 1,
+                    None => return Some(Err(Error::Invalid)),
+                }
+            } else {
+                high + 1
+            };
+            if position + size > if double { 64 } else { 32 } {
+                return Some(Err(Error::Invalid));
+            }
+            (code | function, 4)
+        }
+        31 if standard::reservation(w) => {
+            let sel = w & 127;
+            let (tag, is_double, is_store, is_eva) = match sel {
+                0x2e => (0x2e, false, false, true),
+                0x1e => (0x1e, false, true, true),
+                0x36 if r6 => (0x36, false, false, false),
+                0x26 if r6 => (0x26, false, true, false),
+                0x37 if r6 => (0x37, true, false, false),
+                0x27 if r6 => (0x27, true, true, false),
+                _ => return None,
+            };
+            if is_double && !wide {
+                return Some(Err(Error::Unsupported));
+            }
+            if is_eva && p.options & EVA == 0 {
+                available = false;
+            }
+            mods |= RESERVATION | if is_store { CONDITIONAL_WRITE } else { 0 };
+            (code | tag, 2)
+        }
+        48 | 52 | 56 | 60 => {
+            if r6 || (matches!(op, 52 | 60) && !wide) {
+                return Some(Err(Error::Unsupported));
+            }
+            mods |= RESERVATION
+                | if matches!(op, 56 | 60) {
+                    CONDITIONAL_WRITE
+                } else {
+                    0
+                };
+            (code, 2)
+        }
+        32 | 33 | 35 | 36 | 37 | 39 | 40 | 41 | 43 | 55 | 63 => {
+            if matches!(op, 39 | 55 | 63) && !wide {
+                return Some(Err(Error::Unsupported));
+            }
+            (code, 2)
+        }
+        34 | 38 | 42 | 46 => {
+            if r6 {
+                return Some(Err(Error::Unsupported));
+            }
+            mods |= PARTIAL;
+            (code, 2)
+        }
+        26 | 27 | 44 | 45 => {
+            if r6 || !wide {
+                return Some(Err(Error::Unsupported));
+            }
+            mods |= PARTIAL;
+            (code, 2)
+        }
+        _ => return None,
+    };
+    let wire = if p.options & BIG_ENDIAN != 0 {
+        w.to_be_bytes()
+    } else {
+        w.to_le_bytes()
+    };
+    Some(Ok(MipsHead {
+        len: 4,
+        wire,
+        code: out_code,
+        modifiers: mods,
+        flow,
+        available,
+        op_count,
+    }))
+}
+
+#[inline]
+fn compact_head(
+    op: u32,
+    code: u32,
+    rs: u32,
+    rt: u32,
+    w: u32,
+    mods: &mut u64,
+    flow: &mut Flow,
+) -> Result<(u32, u8)> {
+    *mods |= COMPACT;
+    match op {
+        50 | 58 => {
+            *flow = if op == 50 {
+                Flow::Branch
+            } else {
+                *mods |= LINK;
+                Flow::Call
+            };
+            return Ok((code, 1));
+        }
+        54 | 62 if rs == 0 => {
+            *flow = if op == 62 {
+                *mods |= LINK;
+                Flow::Call
+            } else if rt == 31 && w & 0xffff == 0 {
+                Flow::Return
+            } else {
+                Flow::Indirect
+            };
+            return Ok((code | 1, 2));
+        }
+        _ => {}
+    }
+    *mods |= FORBIDDEN_NEXT;
+    *flow = Flow::Conditional;
+    match op {
+        54 | 62 => Ok((code, 2)),
+        8 | 24 if rs >= rt => Ok((code | 3, 3)),
+        _ if rs == 0 || rs == rt => {
+            if !matches!(op, 22 | 23) {
+                if rt == 31 {
+                    return Err(Error::Invalid);
+                }
+                *mods |= LINK;
+                *flow = Flow::Call;
+            }
+            Ok((code | if rs == 0 { 1 } else { 2 }, 2))
+        }
+        _ => Ok((code | 4, 3)),
+    }
+}
+
+#[inline]
+fn micro16_head(first: u16) -> Option<MipsHead> {
+    let op = u32::from(first >> 10);
+    let (out_code, op_count) = match op {
+        1 | 9 => ((op << 10 | u32::from(first & 1)) << 16, 3),
+        3 | 59 => ((op << 10) << 16, 2),
+        11 => ((op << 10) << 16, 3),
+        19 => (
+            (op << 10 | u32::from(first & 1)) << 16,
+            if first & 1 == 0 { 2 } else { 1 },
+        ),
+        27 => (
+            (op << 10 | u32::from(first & 1)) << 16,
+            if first & 1 == 0 { 3 } else { 2 },
+        ),
+        2 | 10 | 18 | 25 | 26 | 34 | 42 | 50 | 58 => ((op << 10) << 16, 2),
+        _ => return None,
+    };
+    Some(MipsHead {
+        len: 2,
+        wire: [0; 4],
+        code: out_code,
+        modifiers: 0,
+        flow: Flow::Next,
+        available: true,
+        op_count,
+    })
+}
+
+#[inline]
+pub(crate) fn recognize_checked(
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+    s: State,
+    final_input: bool,
+) -> Result<(MipsHead, State)> {
+    check_ip_checked(p, ip)?;
+    if p.options & MICROMIPS != 0 {
+        if s == State::default() && bytes.len() >= 2 {
+            let first = if p.options & BIG_ENDIAN != 0 {
+                u16::from_be_bytes([bytes[0], bytes[1]])
+            } else {
+                u16::from_le_bytes([bytes[0], bytes[1]])
+            };
+            if let Some(mut head) = micro16_head(first) {
+                head.wire[0] = bytes[0];
+                head.wire[1] = bytes[1];
+                return Ok((head, State::default()));
+            }
+        }
+        let (inst, next) = micro::decode(p, bytes, ip, s, final_input)?;
+        return Ok((head_from_instruction(&inst), next));
+    }
+    if p.options & MIPS16 != 0 {
+        let (inst, next) = mips16::decode(p, bytes, ip, s, final_input)?;
+        return Ok((head_from_instruction(&inst), next));
+    }
+    let in_slot = s != State::default();
+    let slot_mods = if in_slot {
+        let likely = s.a & 16 != 0;
+        if s != slot(p, address(p, ip.wrapping_sub(4)), likely) || likely && p.options & R6 != 0 {
+            return Err(Error::Context);
+        }
+        SLOT | if likely { ANNUL_ON_FALSE } else { 0 }
+    } else {
+        0
+    };
+    require(bytes, 4, final_input)?;
+    let data = [bytes[0], bytes[1], bytes[2], bytes[3]];
+    let w = if p.options & BIG_ENDIAN != 0 {
+        u32::from_be_bytes(data)
+    } else {
+        u32::from_le_bytes(data)
+    };
+    let head = match standard_head(p, w, slot_mods) {
+        Some(res) => res?,
+        None => {
+            let (inst, next) = decode_checked(p, bytes, ip, s, final_input)?;
+            return Ok((head_from_instruction(&inst), next));
+        }
+    };
+    if in_slot && restricted_follower_std(&head, w) {
+        return Err(Error::Context);
+    }
+    let following = if head.modifiers & DELAYED != 0 {
+        slot(p, ip, head.modifiers & LIKELY != 0)
+    } else {
+        State::default()
+    };
+    Ok((head, following))
+}
+
+#[inline]
+pub(crate) fn decode_checked(
     p: Profile,
     bytes: &[u8],
     ip: u64,
     s: State,
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
-    check(p, ip)?;
+    check_ip_checked(p, ip)?;
     if p.options & MICROMIPS != 0 {
         return micro::decode(p, bytes, ip, s, final_input);
     }
@@ -444,6 +914,21 @@ pub fn decode(
         State::default()
     };
     Ok((i, following))
+}
+
+/// Decode one MIPS, microMIPS, or MIPS16e/MIPS16e2 instruction from `bytes` at `ip`.
+///
+/// Pass the returned [`State`] to the next sequential decode so delay-slot
+/// constraints and MIPS16e PC-relative bases are validated across boundaries.
+pub fn decode(
+    p: Profile,
+    bytes: &[u8],
+    ip: u64,
+    s: State,
+    final_input: bool,
+) -> Result<(Instruction<'_>, State)> {
+    check_profile(p)?;
+    decode_checked(p, bytes, ip, s, final_input)
 }
 
 fn restricted_follower(i: &Instruction<'_>) -> bool {
@@ -837,6 +1322,437 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 
 #[cfg(feature = "asm")]
 pub use encoder::{addiu, beq};
+#[cfg(feature = "format")]
+pub(crate) struct StackBuf {
+    buf: [u8; 192],
+    len: usize,
+}
+
+#[cfg(feature = "format")]
+impl StackBuf {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        Self {
+            buf: [0u8; 192],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).expect("valid UTF-8 in StackBuf")
+    }
+
+    #[inline]
+    fn push_str(&mut self, s: &str) {
+        let end = self.len + s.len();
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+    }
+
+    #[inline]
+    fn push_byte(&mut self, b: u8) {
+        self.buf[self.len] = b;
+        self.len += 1;
+    }
+
+    #[inline]
+    fn push_gpr(&mut self, reg: u32) {
+        self.push_str(GPR_NAMES[(reg & 31) as usize]);
+    }
+
+    #[inline]
+    fn push_u64_dec(&mut self, mut v: u64) {
+        let mut tmp = [0u8; 20];
+        let mut pos = 20;
+        loop {
+            pos -= 1;
+            tmp[pos] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        let n = 20 - pos;
+        self.buf[self.len..self.len + n].copy_from_slice(&tmp[pos..]);
+        self.len += n;
+    }
+
+    #[inline]
+    fn push_i64_dec(&mut self, v: i64) {
+        if v < 0 {
+            self.push_byte(b'-');
+        }
+        self.push_u64_dec(v.unsigned_abs());
+    }
+
+    #[inline]
+    fn push_u64_hex(&mut self, mut v: u64) {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [0u8; 18];
+        let mut pos = 18;
+        loop {
+            pos -= 1;
+            tmp[pos] = HEX[(v & 15) as usize];
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        pos -= 2;
+        tmp[pos] = b'0';
+        tmp[pos + 1] = b'x';
+        let n = 18 - pos;
+        self.buf[self.len..self.len + n].copy_from_slice(&tmp[pos..]);
+        self.len += n;
+    }
+}
+
+#[cfg(feature = "format")]
+impl core::fmt::Write for StackBuf {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len.checked_add(s.len()).ok_or(core::fmt::Error)?;
+        if end > self.buf.len() {
+            return Err(core::fmt::Error);
+        }
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "format")]
+const GPR_NAMES: [&str; 32] = [
+    "$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14",
+    "$15", "$16", "$17", "$18", "$19", "$20", "$21", "$22", "$23", "$24", "$25", "$26", "$27",
+    "$28", "$29", "$30", "$31",
+];
+
+#[cfg(feature = "format")]
+#[inline]
+pub(crate) fn format_standard_fast(p: Profile, ip: u64, w: u32, buf: &mut StackBuf) -> bool {
+    let op = w >> 26;
+    let rs = w >> 21 & 31;
+    let rt = w >> 16 & 31;
+    let rd = w >> 11 & 31;
+    let sa = w >> 6 & 31;
+    let r6 = p.options & R6 != 0;
+    let next = address(p, ip.wrapping_add(4));
+    let rel = |bits: u32| address(p, next.wrapping_add_signed(sign(w, bits) * 4));
+    let write_rr = |buf: &mut StackBuf, name: &str, a: u32, b: u32| {
+        buf.push_str(name);
+        buf.push_byte(b' ');
+        buf.push_gpr(a);
+        buf.push_str(", ");
+        buf.push_gpr(b);
+    };
+    let write_rrr = |buf: &mut StackBuf, name: &str, a: u32, b: u32, c: u32| {
+        write_rr(buf, name, a, b);
+        buf.push_str(", ");
+        buf.push_gpr(c);
+    };
+    let write_mem = |buf: &mut StackBuf, name: &str, reg: u32, base: u32, disp: i64| {
+        buf.push_str(name);
+        buf.push_byte(b' ');
+        buf.push_gpr(reg);
+        buf.push_str(", ");
+        buf.push_i64_dec(disp);
+        buf.push_byte(b'(');
+        buf.push_gpr(base);
+        buf.push_byte(b')');
+    };
+    let write_branch_r = |buf: &mut StackBuf, name: &str, reg: u32, target: u64| {
+        buf.push_str(name);
+        buf.push_byte(b' ');
+        buf.push_gpr(reg);
+        buf.push_str(", ");
+        buf.push_u64_hex(target);
+    };
+    let write_branch_rr = |buf: &mut StackBuf, name: &str, a: u32, b: u32, target: u64| {
+        write_rr(buf, name, a, b);
+        buf.push_str(", ");
+        buf.push_u64_hex(target);
+    };
+    match op {
+        0 => {
+            let f = w & 63;
+            match f {
+                0 | 2 | 3 | 56 | 58 | 59 | 60 | 62 | 63 => {
+                    let name = match f {
+                        0 => "sll",
+                        2 if rs == 1 => "rotr",
+                        2 => "srl",
+                        3 => "sra",
+                        56 => "dsll",
+                        58 if rs == 1 => "drotr",
+                        58 => "dsrl",
+                        59 => "dsra",
+                        60 => "dsll32",
+                        62 if rs == 1 => "drotr32",
+                        62 => "dsrl32",
+                        _ => "dsra32",
+                    };
+                    write_rr(buf, name, rd, rt);
+                    buf.push_str(", ");
+                    buf.push_u64_dec(u64::from(sa));
+                }
+                4 | 6 | 7 | 20 | 22 | 23 => {
+                    let name = match f {
+                        4 => "sllv",
+                        6 if sa == 1 => "rotrv",
+                        6 => "srlv",
+                        7 => "srav",
+                        20 => "dsllv",
+                        22 if sa == 1 => "drotrv",
+                        22 => "dsrlv",
+                        _ => "dsrav",
+                    };
+                    write_rrr(buf, name, rd, rt, rs);
+                }
+                8 => {
+                    buf.push_str(if sa == 16 { "jr.hb " } else { "jr " });
+                    buf.push_gpr(rs);
+                }
+                9 => write_rr(buf, if sa == 16 { "jalr.hb" } else { "jalr" }, rd, rs),
+                10 | 11 => write_rrr(buf, if f == 10 { "movz" } else { "movn" }, rd, rs, rt),
+                12 | 13 => {
+                    buf.push_str(if f == 12 { "syscall " } else { "break " });
+                    buf.push_u64_dec(u64::from(w >> 6 & 0xfffff));
+                }
+                15 => {
+                    buf.push_str("sync ");
+                    buf.push_u64_dec(u64::from(sa));
+                }
+                16..=19 => {
+                    const NAMES: [&str; 4] = ["mfhi", "mthi", "mflo", "mtlo"];
+                    buf.push_str(NAMES[(f - 16) as usize]);
+                    buf.push_byte(b' ');
+                    buf.push_gpr(if f & 1 == 0 { rd } else { rs });
+                }
+                24..=31 if !r6 => {
+                    const NAMES: [&str; 8] = [
+                        "mult", "multu", "div", "divu", "dmult", "dmultu", "ddiv", "ddivu",
+                    ];
+                    write_rr(buf, NAMES[(f - 24) as usize], rs, rt);
+                }
+                24..=31 => {
+                    const NAMES: [&str; 16] = [
+                        "mul", "muh", "mulu", "muhu", "div", "mod", "divu", "modu", "dmul", "dmuh",
+                        "dmulu", "dmuhu", "ddiv", "dmod", "ddivu", "dmodu",
+                    ];
+                    write_rrr(buf, NAMES[((f - 24) * 2 + sa - 2) as usize], rd, rs, rt);
+                }
+                32..=39 | 42..=47 => {
+                    const NAMES: [&str; 16] = [
+                        "add", "addu", "sub", "subu", "and", "or", "xor", "nor", "", "", "slt",
+                        "sltu", "dadd", "daddu", "dsub", "dsubu",
+                    ];
+                    write_rrr(buf, NAMES[(f - 32) as usize], rd, rs, rt);
+                }
+                48..=52 | 54 => {
+                    const NAMES: [&str; 7] = ["tge", "tgeu", "tlt", "tltu", "teq", "", "tne"];
+                    write_rr(buf, NAMES[(f - 48) as usize], rs, rt);
+                    buf.push_str(", ");
+                    buf.push_u64_dec(u64::from(w >> 6 & 1023));
+                }
+                _ => return false,
+            }
+        }
+        1 if r6 && rt == 16 => {
+            buf.push_str("nal");
+            let raw = w & 0xffff;
+            if raw != 0 {
+                buf.push_byte(b' ');
+                buf.push_u64_dec(u64::from(raw));
+            }
+        }
+        1 if r6 && rt == 17 => {
+            buf.push_str("bal ");
+            buf.push_u64_hex(rel(16));
+        }
+        1 if matches!(rt, 0..=3 | 16..=19) => {
+            const NAMES: [&str; 8] = [
+                "bltz", "bgez", "bltzl", "bgezl", "bltzal", "bgezal", "bltzall", "bgezall",
+            ];
+            write_branch_r(buf, NAMES[((rt & 3) | (rt >> 2 & 4)) as usize], rs, rel(16));
+        }
+        1 if !r6 && matches!(rt, 8..=12 | 14) => {
+            let name = match rt {
+                8 => "tgei",
+                9 => "tgeiu",
+                10 => "tlti",
+                11 => "tltiu",
+                12 => "teqi",
+                _ => "tnei",
+            };
+            buf.push_str(name);
+            buf.push_byte(b' ');
+            buf.push_gpr(rs);
+            buf.push_str(", ");
+            buf.push_i64_dec(sign(w, 16));
+        }
+        2 | 3 | 29 if op != 29 || !r6 => {
+            let target = (next & !0xfffffff) | u64::from(w & 0x3ffffff) << 2;
+            buf.push_str(if op == 2 {
+                "j "
+            } else if op == 29 {
+                "jalx "
+            } else {
+                "jal "
+            });
+            buf.push_u64_hex(target);
+        }
+        6 | 7 | 22 | 23 if r6 && rt != 0 => format_compact_fast(op, rs, rt, w, rel, buf),
+        8 | 24 | 50 | 54 | 58 | 62 if r6 => format_compact_fast(op, rs, rt, w, rel, buf),
+        4..=7 | 20..=23 => {
+            const NAMES: [&str; 8] = [
+                "beq", "bne", "blez", "bgtz", "beql", "bnel", "blezl", "bgtzl",
+            ];
+            let name = NAMES[((op & 3) | (op >> 2 & 4)) as usize];
+            if op & 2 != 0 {
+                write_branch_r(buf, name, rs, rel(16));
+            } else {
+                write_branch_rr(buf, name, rs, rt, rel(16));
+            }
+        }
+        8..=14 | 24 | 25 => {
+            let name = match op {
+                8 => "addi",
+                9 => "addiu",
+                10 => "slti",
+                11 => "sltiu",
+                12 => "andi",
+                13 => "ori",
+                14 => "xori",
+                24 => "daddi",
+                _ => "daddiu",
+            };
+            write_rr(buf, name, rt, rs);
+            buf.push_str(", ");
+            if matches!(op, 12..=14) {
+                buf.push_u64_dec(u64::from(w & 65535));
+            } else {
+                buf.push_i64_dec(sign(w, 16));
+            }
+        }
+        15 if rs == 0 => {
+            buf.push_str("lui ");
+            buf.push_gpr(rt);
+            buf.push_str(", ");
+            buf.push_u64_dec(u64::from(w & 65535));
+        }
+        15 | 29 => {
+            write_rr(buf, if op == 15 { "aui" } else { "daui" }, rt, rs);
+            buf.push_str(", ");
+            buf.push_u64_dec(u64::from(w & 65535));
+        }
+        28 if !r6 && w & 2047 == 2 => write_rrr(buf, "mul", rd, rs, rt),
+        26 | 27 | 32..=46 | 48 | 52 | 55 | 56 | 60 | 63 => {
+            let name = match op {
+                26 => "ldl",
+                27 => "ldr",
+                32 => "lb",
+                33 => "lh",
+                34 => "lwl",
+                35 => "lw",
+                36 => "lbu",
+                37 => "lhu",
+                38 => "lwr",
+                39 => "lwu",
+                40 => "sb",
+                41 => "sh",
+                42 => "swl",
+                43 => "sw",
+                44 => "sdl",
+                45 => "sdr",
+                46 => "swr",
+                48 => "ll",
+                52 => "lld",
+                55 => "ld",
+                56 => "sc",
+                60 => "scd",
+                _ => "sd",
+            };
+            write_mem(buf, name, rt, rs, sign(w, 16));
+        }
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(feature = "format")]
+#[inline]
+fn format_compact_fast(
+    op: u32,
+    rs: u32,
+    rt: u32,
+    w: u32,
+    rel: impl Fn(u32) -> u64,
+    buf: &mut StackBuf,
+) {
+    match op {
+        50 | 58 => {
+            buf.push_str(if op == 50 { "bc " } else { "balc " });
+            buf.push_u64_hex(rel(26));
+        }
+        54 | 62 if rs == 0 => {
+            buf.push_str(if op == 54 { "jic " } else { "jialc " });
+            buf.push_gpr(rt);
+            buf.push_str(", ");
+            buf.push_i64_dec(sign(w, 16));
+        }
+        54 | 62 => {
+            buf.push_str(if op == 54 { "beqzc " } else { "bnezc " });
+            buf.push_gpr(rs);
+            buf.push_str(", ");
+            buf.push_u64_hex(rel(21));
+        }
+        8 | 24 if rs >= rt => {
+            buf.push_str(if op == 8 { "bovc " } else { "bnvc " });
+            buf.push_gpr(rs);
+            buf.push_str(", ");
+            buf.push_gpr(rt);
+            buf.push_str(", ");
+            buf.push_u64_hex(rel(16));
+        }
+        _ if rs == 0 || rs == rt => {
+            let name = match (op, rs == 0) {
+                (6, true) => "blezalc ",
+                (6, false) => "bgezalc ",
+                (7, true) => "bgtzalc ",
+                (7, false) => "bltzalc ",
+                (8, true) => "beqzalc ",
+                (24, true) => "bnezalc ",
+                (22, true) => "blezc ",
+                (22, false) => "bgezc ",
+                (23, true) => "bgtzc ",
+                _ => "bltzc ",
+            };
+            buf.push_str(name);
+            buf.push_gpr(rt);
+            buf.push_str(", ");
+            buf.push_u64_hex(rel(16));
+        }
+        _ => {
+            let name = match op {
+                6 => "bgeuc ",
+                7 => "bltuc ",
+                8 => "beqc ",
+                22 => "bgec ",
+                23 => "bltc ",
+                _ => "bnec ",
+            };
+            buf.push_str(name);
+            buf.push_gpr(rs);
+            buf.push_str(", ");
+            buf.push_gpr(rt);
+            buf.push_str(", ");
+            buf.push_u64_hex(rel(16));
+        }
+    }
+}
+
 /// Format an instruction using `syntax` into `out`.
 #[cfg(feature = "format")]
 pub fn format(
@@ -844,7 +1760,17 @@ pub fn format(
     syntax: varcha_core::Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
+    let mut buf = StackBuf::new();
+    if render(
+        i,
+        &mut varcha_core::printing::Printer::plain(&mut buf, syntax),
+    )
+    .is_ok()
+    {
+        out.write_str(buf.as_str())
+    } else {
+        render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
+    }
 }
 
 /// Render an instruction with semantic token roles into `out`.
