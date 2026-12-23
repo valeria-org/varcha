@@ -432,24 +432,215 @@ impl<'a> Stack<'a, '_> {
 
     fn check(&mut self, locals: &Locals<'_>, mut bytes: &[u8], at: &mut Diagnostic) -> Result<()> {
         self.enter(FUNCTION, EMPTY, 0)?;
+        let ctx = self.ctx;
+        let p = ctx.profile;
+        let multi = p.options & MULTI_MEMORY != 0;
         while !bytes.is_empty() {
             if self.depth == 0 {
                 return Err(Error::Context);
             }
-            let i = decode(
-                self.ctx.profile,
-                bytes,
-                at.offset as u64,
-                State::default(),
-                true,
-            )?
-            .0;
-            if !i.available {
-                return Err(Error::Profile);
-            }
-            self.apply(locals, &i)?;
-            bytes = &bytes[i.bytes.len()..];
-            at.offset += i.bytes.len();
+            let mut r = Read {
+                b: bytes,
+                pos: 0,
+                last: true,
+            };
+            let op = r.byte()?;
+            match op {
+                0x00 => self.unreachable()?,
+                0x01 => {}
+                0x02..=0x04
+                    if !(matches!(bytes.get(1), Some(0x63 | 0x64))
+                        && p.options & (EXCEPTIONS | FUNCTION_REFERENCES) != 0) =>
+                {
+                    let t = r.leb(33, true)? as i64;
+                    if !block_type(t, p) || t < 0 && r.pos != 2 {
+                        return Err(Error::Invalid);
+                    }
+                    if op == 0x04 {
+                        self.pop(I32)?;
+                    }
+                    if t < 0 {
+                        self.enter(op, (128 + t) as u8, 0)?;
+                    } else {
+                        let sig = ctx.signature(t as u32)?;
+                        self.pop_types(sig.params)?;
+                        self.enter(op, 0, t as u32)?;
+                        self.push_types(sig.params)?;
+                    }
+                }
+                0x05 => self.leave(true)?,
+                0x0b => self.leave(false)?,
+                0x0c => {
+                    let ty = self.label(r.index()?)?;
+                    self.pop_types(ty)?;
+                    self.unreachable()?;
+                }
+                0x0d => {
+                    let ty = self.label(r.index()?)?;
+                    self.pop(I32)?;
+                    self.pop_types(ty)?;
+                    self.push_types(ty)?;
+                }
+                0x0e => {
+                    let count = r.index()?;
+                    let start = r.pos;
+                    for _ in 0..count {
+                        r.index()?;
+                    }
+                    let v = &bytes[start..r.pos];
+                    let default = r.index()?;
+                    let ty = self.label(default)?;
+                    self.pop(I32)?;
+                    for d in depths(v) {
+                        let target = self.label(d?)?;
+                        if target.len() != ty.len() || p == MVP && !ctx.fits_types(target, ty) {
+                            return Err(Error::Operand);
+                        }
+                        let saved = self.top;
+                        self.pop_types(target)?;
+                        self.top = saved;
+                    }
+                    self.pop_types(ty)?;
+                    self.unreachable()?;
+                }
+                0x0f => {
+                    self.pop_types(self.function.results)?;
+                    self.unreachable()?;
+                }
+                0x10 => {
+                    let target = ctx.function(r.index()?)?;
+                    self.pop_types(target.params)?;
+                    self.push_types(target.results)?;
+                }
+                0x11 => {
+                    let index = r.index()?;
+                    let table = r.reserved(p.mode > 1)?;
+                    let (addr, ty) = ctx.table(table)?;
+                    if !ctx.subtype(ty, FUNCREF) {
+                        return Err(Error::Operand);
+                    }
+                    self.pop(addr)?;
+                    let target = ctx.signature(index)?;
+                    self.pop_types(target.params)?;
+                    self.push_types(target.results)?;
+                }
+                0x1a => {
+                    self.pop(UNKNOWN)?;
+                }
+                0x1b => {
+                    self.pop(I32)?;
+                    let ty = self.pop(UNKNOWN)?;
+                    let ty = self.pop(ty)?;
+                    if reference(ty) {
+                        return Err(Error::Operand);
+                    }
+                    self.push(ty)?;
+                }
+                0x20..=0x22 => {
+                    let n = r.index()?;
+                    let ty = locals.get(n)?;
+                    if op != 0x20 {
+                        self.pop(ty)?;
+                    }
+                    if needs_init(ty) && n as usize >= locals.params.len() {
+                        if op == 0x20 {
+                            if !self.initialized[..self.assigned]
+                                .iter()
+                                .any(|row| row[..4] == n.to_le_bytes())
+                            {
+                                return Err(Error::Context);
+                            }
+                        } else {
+                            let slot = self
+                                .initialized
+                                .get_mut(self.assigned)
+                                .ok_or(Error::Overflow)?;
+                            slot[..4].copy_from_slice(&n.to_le_bytes());
+                            slot[4..].copy_from_slice(&(self.depth as u32).to_le_bytes());
+                            self.assigned += 1;
+                        }
+                    }
+                    if op != 0x21 {
+                        self.push(ty)?;
+                    }
+                }
+                0x23 => {
+                    let ty = ctx.global(r.index()?)?;
+                    self.push(ty & !MUTABLE)?;
+                }
+                0x24 => {
+                    let ty = ctx.global(r.index()?)?;
+                    if ty & MUTABLE == 0 {
+                        return Err(Error::Context);
+                    }
+                    self.pop(ty & !MUTABLE)?;
+                }
+                0x28..=0x3e => {
+                    let (alignment, memory, offset) = r.memarg_raw(p, 63)?;
+                    let addr = ctx.memory(memory)?;
+                    if addr == I32 && offset > u64::from(u32::MAX) {
+                        return Err(Error::Range);
+                    }
+                    let (ty, max) = memory_type(u32::from(op));
+                    if alignment > max {
+                        return Err(Error::Invalid);
+                    }
+                    if op >= 0x36 {
+                        self.pop(ty)?;
+                    }
+                    self.pop(addr)?;
+                    if op < 0x36 {
+                        self.push(ty)?;
+                    }
+                }
+                0x3f => {
+                    let addr = ctx.memory(r.reserved(multi)?)?;
+                    self.push(addr)?;
+                }
+                0x40 => {
+                    let addr = ctx.memory(r.reserved(multi)?)?;
+                    self.pop(addr)?;
+                    self.push(addr)?;
+                }
+                0x41 => {
+                    r.leb(32, true)?;
+                    self.push(I32)?;
+                }
+                0x42 => {
+                    r.leb(64, true)?;
+                    self.push(I64)?;
+                }
+                0x43 => {
+                    r.take(4)?;
+                    self.push(F32)?;
+                }
+                0x44 => {
+                    r.take(8)?;
+                    self.push(F64)?;
+                }
+                0x45..=0xc4 => {
+                    if !supported_single(op, p) {
+                        return Err(Error::Profile);
+                    }
+                    let (input, count, output) = numeric(u32::from(op));
+                    for _ in 0..count {
+                        self.pop(input)?;
+                    }
+                    self.push(output)?;
+                }
+                _ => {
+                    let i = decode(p, bytes, at.offset as u64, State::default(), true)?.0;
+                    if !i.available {
+                        return Err(Error::Profile);
+                    }
+                    self.apply(locals, &i)?;
+                    bytes = &bytes[i.bytes.len()..];
+                    at.offset += i.bytes.len();
+                    continue;
+                }
+            };
+            bytes = &bytes[r.pos..];
+            at.offset += r.pos;
         }
         if self.depth != 0 {
             return Err(Error::Truncated);

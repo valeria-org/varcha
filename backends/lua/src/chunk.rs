@@ -300,6 +300,130 @@ impl<'a> Reader<'a> {
         Ok(Local { name, start, end })
     }
 
+    fn skip_debug(&mut self) -> Result<()> {
+        if self.format.dialect == Dialect::Lua52 {
+            self.string()?;
+        }
+        let n = self.count()?;
+        if self.format.dialect == Dialect::Lua54 {
+            self.take(n)?;
+            let count = self.count()?;
+            for _ in 0..count {
+                self.count()?;
+                self.count()?;
+            }
+        } else {
+            self.take(n.checked_mul(4).ok_or(Error::Overflow)?)?;
+        }
+        let local_count = self.count()?;
+        for _ in 0..local_count {
+            self.string()?;
+            self.count()?;
+            self.count()?;
+        }
+        let named_upvalues = self.count()?;
+        for _ in 0..named_upvalues {
+            self.string()?;
+        }
+        Ok(())
+    }
+
+    fn prototype_selected(
+        &mut self,
+        target: usize,
+        count: &mut usize,
+        parent: Option<&Prototype<'a>>,
+        depth: usize,
+    ) -> Result<Option<Prototype<'a>>> {
+        if depth >= MAX_DEPTH {
+            return Err(Error::Range);
+        }
+        let index = *count;
+        *count = count.checked_add(1).ok_or(Error::Overflow)?;
+        let d = self.format.dialect;
+        let source = if d == Dialect::Lua52 {
+            None
+        } else {
+            self.string()?.or_else(|| parent.and_then(|p| p.source))
+        };
+        let first_line = self.count()?;
+        let last_line = self.count()?;
+        let upvalue_count = if d == Dialect::Lua51 {
+            usize::from(self.byte()?)
+        } else {
+            0
+        };
+        let parameters = self.byte()?;
+        let vararg = self.byte()?;
+        let stack_size = self.byte()?;
+        #[cfg(feature = "encode")]
+        let count_at = self.pos;
+        let words = self.count()?;
+        let code_offset = self.pos;
+        let code = self.take(words.checked_mul(4).ok_or(Error::Overflow)?)?;
+        let constant_count = self.count()?;
+        let constants_at = self.pos;
+        for _ in 0..constant_count {
+            self.constant()?;
+        }
+        let constants = &self.bytes[constants_at..self.pos];
+        let mut p = Prototype {
+            index,
+            parent: parent.map(|p| p.index),
+            source,
+            first_line,
+            last_line,
+            parameters,
+            vararg: vararg != 0,
+            stack_size,
+            code_offset,
+            code,
+            constant_count,
+            child_count: 0,
+            upvalue_count,
+            upvalues: &[],
+            local_count: 0,
+            named_upvalues: 0,
+            format: self.format,
+            file: self.bytes,
+            children_at: 0,
+            depth,
+            constants,
+            lines: &[],
+            absolute: &[],
+            locals: &[],
+            names: &[],
+            #[cfg(feature = "encode")]
+            count_at,
+            #[cfg(feature = "encode")]
+            debug_start: 0,
+            #[cfg(feature = "encode")]
+            debug_end: 0,
+        };
+        let stride = if d == Dialect::Lua54 { 3 } else { 2 };
+        if matches!(d, Dialect::Lua53 | Dialect::Lua54) {
+            p.upvalue_count = self.count()?;
+            p.upvalues = self.take(p.upvalue_count * stride)?;
+        }
+        p.child_count = self.count()?;
+        p.children_at = self.pos;
+        for _ in 0..p.child_count {
+            if let Some(found) = self.prototype_selected(target, count, Some(&p), depth + 1)? {
+                return Ok(Some(found));
+            }
+        }
+        if d == Dialect::Lua52 {
+            p.upvalue_count = self.count()?;
+            p.upvalues = self.take(p.upvalue_count * stride)?;
+        }
+        if index == target {
+            self.debug(&mut p)?;
+            return Ok(Some(p));
+        }
+        self.skip_debug()?;
+        Ok(None)
+    }
+
     fn debug(&mut self, p: &mut Prototype<'a>) -> Result<()> {
         // In Lua 5.2 the source is serialized with debug info, after the children.
         if self.format.dialect == Dialect::Lua52 {
@@ -551,6 +675,16 @@ fn scan(bytes: &[u8], selected: Option<usize>) -> Result<Tree<'_>> {
     Ok(tree)
 }
 
+fn scan_selected(bytes: &[u8], target: usize) -> Result<Prototype<'_>> {
+    let mut r = Reader::header(bytes)?;
+    if matches!(r.format.dialect, Dialect::Lua53 | Dialect::Lua54) {
+        r.byte()?;
+    }
+    let mut count = 0usize;
+    r.prototype_selected(target, &mut count, None, 0)?
+        .ok_or(Error::Range)
+}
+
 impl<'a> Chunk<'a> {
     /// Parse one complete binary chunk. Trailing bytes are rejected.
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
@@ -576,7 +710,7 @@ impl<'a> Chunk<'a> {
         if index >= self.count {
             return Err(Error::Range);
         }
-        scan(self.bytes, Some(index))?.found.ok_or(Error::Range)
+        scan_selected(self.bytes, index)
     }
 }
 

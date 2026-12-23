@@ -10,8 +10,6 @@ use crate::{
     TAG_RAW_WORDS, annotate, companion, companion_operand, dialect, dialect_from_tag, flow_of,
     form_has_target, layout, place_field, profile_from_tag, profile_tag, unpack, unpack_fields,
 };
-#[cfg(feature = "format")]
-use varcha_core::Syntax;
 use varcha_core::{Effects, Error, Flow, Instruction, Operand, Profile, Result};
 
 /// Maximum number of Lua 5.1 `CLOSURE` capture binding words stored inline.
@@ -633,11 +631,111 @@ pub fn effects_inst(inst: &Inst) -> Effects {
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    let mut cap_buf = [0u8; 16];
-    let cap_len = inst.capture_bytes(&mut cap_buf);
-    let captures = (cap_len != 0).then_some(&cap_buf[..cap_len]);
-    let expanded = reconstruct(inst, inst.profile(), &[], captures);
-    crate::format(&expanded, Syntax::Default, out)
+    let mut buf = crate::StackBuf::<160>::new(out);
+    let d = inst.dialect();
+    let op = inst.opcode();
+    let form = d.form(op).ok_or(core::fmt::Error)?;
+    buf.push_str(form.name)?;
+    let mut slot = 0usize;
+    let mut has_target = false;
+    for (field, kind) in layout(d, form.shape).into_iter().zip(form.fields) {
+        if kind == Kind::Unused {
+            continue;
+        }
+        buf.push_str(if slot == 0 { " " } else { ", " })?;
+        match kind {
+            Kind::Relative | Kind::Forward | Kind::Backward | Kind::SkipLoop => {
+                has_target = true;
+                buf.push_u64_hex(target_of(inst.tail))?;
+            }
+            Kind::Destination | Kind::Register | Kind::InOut => {
+                buf.push_byte(b'R')?;
+                buf.push_u64_dec(u64::from(field.get(inst.primary)))?;
+            }
+            Kind::Upvalue | Kind::SetUpvalue => {
+                buf.push_byte(b'U')?;
+                buf.push_u64_dec(u64::from(field.get(inst.primary)))?;
+            }
+            Kind::Prototype => {
+                buf.push_byte(b'P')?;
+                buf.push_u64_dec(u64::from(field.get(inst.primary)))?;
+            }
+            Kind::Constant => {
+                buf.push_byte(b'K')?;
+                buf.push_u64_dec(u64::from(field.get(inst.primary)))?;
+            }
+            Kind::Literal => {
+                buf.push_u64_dec(u64::from(field.get(inst.primary)))?;
+            }
+            Kind::Signed => {
+                let n = field.get(inst.primary);
+                let v = if d.jit() {
+                    n as i16 as i64
+                } else {
+                    n as i64 - field.bias()
+                };
+                buf.push_i64_dec(v)?;
+            }
+            Kind::Rk => {
+                let n = field.get(inst.primary);
+                if d == Dialect::Lua54 && (inst.primary & 0x8000) != 0 {
+                    buf.push_byte(b'K')?;
+                    buf.push_u64_dec(u64::from(n))?;
+                } else if n >= 256 {
+                    buf.push_byte(b'K')?;
+                    buf.push_u64_dec(u64::from(n - 256))?;
+                } else {
+                    buf.push_byte(b'R')?;
+                    buf.push_u64_dec(u64::from(n))?;
+                }
+            }
+            Kind::Unused => unreachable!(),
+        }
+        slot += 1;
+    }
+    if !has_target && inst.extra_words != 0 {
+        let raw = inst.tag & TAG_RAW_WORDS != 0;
+        let extra = if raw {
+            Extra::None
+        } else {
+            companion(d, op, inst.primary)
+        };
+        if extra != Extra::None {
+            buf.push_str(if slot == 0 { " " } else { ", " })?;
+            match companion_operand(d, extra, inst.tail[0]).map_err(|_| core::fmt::Error)? {
+                Operand::Index(n) => {
+                    buf.push_byte(b'K')?;
+                    buf.push_u64_dec(u64::from(n))?;
+                }
+                Operand::Imm(n) => buf.push_u64_dec(n)?,
+                _ => return Err(core::fmt::Error),
+            }
+        } else if d == Dialect::Lua51 && op == 36 && !raw {
+            buf.push_str(if slot == 0 { " " } else { ", " })?;
+            buf.push_byte(b'[')?;
+            let big = inst.tag & TAG_BIG_ENDIAN != 0;
+            let profile = inst.profile();
+            for (n, &w) in inst.tail[..usize::from(inst.extra_words)]
+                .iter()
+                .enumerate()
+            {
+                if n > 0 {
+                    buf.push_str(", ")?;
+                }
+                let raw_bytes = if big {
+                    w.to_be_bytes()
+                } else {
+                    w.to_le_bytes()
+                };
+                let capture = crate::chunk::Capture::from_word(profile, &raw_bytes)
+                    .map_err(|_| core::fmt::Error)?;
+                buf.push_byte(if capture.in_stack { b'R' } else { b'U' })?;
+                buf.push_u64_dec(u64::from(capture.index))?;
+            }
+            buf.push_byte(b']')?;
+        }
+    }
+    buf.finish()
 }
 
 /// Encode an owned [`Inst`] at address `ip` directly from its packed fields.

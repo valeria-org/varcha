@@ -9,8 +9,6 @@ use crate::{
     DEFAULT, RAW_PREFIXES, check, check_prefixes, construct, dialect, encode_scalar, flow_of,
     header, lookup, metadata, prefix, profile_from_tag, profile_tag, width,
 };
-#[cfg(feature = "format")]
-use varcha_core::Syntax;
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result};
 
 const OP_NONE: u8 = 0;
@@ -575,19 +573,49 @@ impl Inst {
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    let mut pre = [0u8; 20];
-    let n = inst.prefix_bytes(&mut pre);
+    let mut buf = crate::StackBuf::<192>::new(out);
+    let align = ((inst.prefixes >> ALIGN_SHIFT) & 7) as u8;
+    let checks = ((inst.prefixes >> NO_SHIFT) & 7) as u8;
+    for idx in 0..6 {
+        match (inst.prefixes >> (idx * 3)) & 7 {
+            PRE_UNALIGNED => {
+                buf.push_str("unaligned. ")?;
+                buf.push_u64_hex(u64::from(align))?;
+                buf.push_byte(b' ')?;
+            }
+            PRE_VOLATILE => buf.push_str("volatile. ")?,
+            PRE_TAIL => buf.push_str("tail. ")?,
+            PRE_CONSTRAINED => {
+                buf.push_str("constrained. ")?;
+                buf.push_u32_hex8(inst.constrained)?;
+                buf.push_byte(b' ')?;
+            }
+            PRE_NO => {
+                buf.push_str("no. ")?;
+                buf.push_u64_hex(u64::from(checks))?;
+                buf.push_byte(b' ')?;
+            }
+            PRE_READONLY => buf.push_str("readonly. ")?,
+            _ => break,
+        }
+    }
     let p = inst.profile();
     let c = inst.code();
-    let op = inst.operand(0);
-    let mut expanded = construct(p, c, op).map_err(|_| core::fmt::Error)?;
-    expanded.ip = inst.ip;
-    expanded.opcode_offset = n;
-    expanded.advance = inst.advance();
-    if n != 0 {
-        expanded.operands[usize::from(width(p, c) != 0)] = Operand::Bytes(&pre[..n]);
+    let mnem = lookup(p, c).ok_or(core::fmt::Error)?;
+    buf.push_str(mnem)?;
+    let w = width(p, c);
+    if w != 0 && inst.op_kind != OP_NONE {
+        buf.push_byte(b' ')?;
+        match inst.op_kind {
+            OP_INDEX if w == 4 => buf.push_u32_hex8(inst.operand as u32)?,
+            OP_INDEX => buf.push_u64_dec(u64::from(inst.operand as u32))?,
+            OP_IMM => buf.push_u64_hex(inst.operand)?,
+            OP_SIGNED => buf.push_i64_dec(inst.operand as i64)?,
+            OP_TARGET => buf.push_il_addr(inst.operand)?,
+            _ => return Err(core::fmt::Error),
+        }
     }
-    crate::format(&expanded, Syntax::Default, out)
+    buf.finish()
 }
 
 /// Encode an owned [`Inst`] at address `ip` directly from its packed fields.
