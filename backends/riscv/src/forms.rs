@@ -8,42 +8,125 @@ use varcha_core::{Flow, Profile};
 
 /// Extension requirement for a decoded or assembled RISC-V instruction form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum ExtReq {
-    I,
-    M,
-    A,
-    F,
-    D,
-    Q,
-    Zicsr,
-    Zifencei,
-    Zca,
-    Zcf,
-    Zcd,
-    Zcb,
-    ZcbM,
-    ZcbZbb,
-    Zba,
-    Zbb,
-    ZbbOrZbkb,
-    Zbc,
-    ZbcOrZbkc,
-    Zbs,
-    Zicond,
-    Zawrs,
-    Zfh,
-    ZfhZfa,
-    ZfaF,
-    ZfaD,
-    ZfaQ,
-    Zbkb,
-    Zbkx,
-    Zknd,
-    Zkne,
-    ZkndOrZkne,
-    Zknh,
-    Zksed,
-    Zksh,
+    I = 0,
+    M = 1,
+    A = 2,
+    F = 3,
+    D = 4,
+    Q = 5,
+    Zicsr = 6,
+    Zifencei = 7,
+    Zca = 8,
+    Zcf = 9,
+    Zcd = 10,
+    Zcb = 11,
+    ZcbM = 12,
+    ZcbZbb = 13,
+    Zba = 14,
+    Zbb = 15,
+    ZbbOrZbkb = 16,
+    Zbc = 17,
+    ZbcOrZbkc = 18,
+    Zbs = 19,
+    Zicond = 20,
+    Zawrs = 21,
+    Zfh = 22,
+    ZfhZfa = 23,
+    ZfaF = 24,
+    ZfaD = 25,
+    ZfaQ = 26,
+    Zbkb = 27,
+    Zbkx = 28,
+    Zknd = 29,
+    Zkne = 30,
+    ZkndOrZkne = 31,
+    Zknh = 32,
+    Zksed = 33,
+    Zksh = 34,
+}
+
+const _: () = assert!(ExtReq::Zksh as usize == 34);
+
+const ALL_EXT_REQS: [ExtReq; 35] = [
+    ExtReq::I,
+    ExtReq::M,
+    ExtReq::A,
+    ExtReq::F,
+    ExtReq::D,
+    ExtReq::Q,
+    ExtReq::Zicsr,
+    ExtReq::Zifencei,
+    ExtReq::Zca,
+    ExtReq::Zcf,
+    ExtReq::Zcd,
+    ExtReq::Zcb,
+    ExtReq::ZcbM,
+    ExtReq::ZcbZbb,
+    ExtReq::Zba,
+    ExtReq::Zbb,
+    ExtReq::ZbbOrZbkb,
+    ExtReq::Zbc,
+    ExtReq::ZbcOrZbkc,
+    ExtReq::Zbs,
+    ExtReq::Zicond,
+    ExtReq::Zawrs,
+    ExtReq::Zfh,
+    ExtReq::ZfhZfa,
+    ExtReq::ZfaF,
+    ExtReq::ZfaD,
+    ExtReq::ZfaQ,
+    ExtReq::Zbkb,
+    ExtReq::Zbkx,
+    ExtReq::Zknd,
+    ExtReq::Zkne,
+    ExtReq::ZkndOrZkne,
+    ExtReq::Zknh,
+    ExtReq::Zksed,
+    ExtReq::Zksh,
+];
+
+/// Pack all 35 `ExtReq::satisfied(profile)` flags into bits `0..35` of a `u64`.
+#[inline]
+pub(crate) const fn satisfied_ext_mask(profile: &Profile) -> u64 {
+    let mut mask = 0u64;
+    let mut i = 0usize;
+    while i < ALL_EXT_REQS.len() {
+        let req = ALL_EXT_REQS[i];
+        if req.satisfied(profile) {
+            mask |= 1u64 << (req as u32);
+        }
+        i += 1;
+    }
+    mask
+}
+
+/// Dynamic flow tag stored in the high byte of `FORM_INFO` for `jal`.
+pub(crate) const FLOW_TAG_JAL: u16 = 8;
+/// Dynamic flow tag stored in the high byte of `FORM_INFO` for `jalr`.
+pub(crate) const FLOW_TAG_JALR: u16 = 9;
+/// Dynamic flow tag stored in the high byte of `FORM_INFO` for `c.jr`.
+pub(crate) const FLOW_TAG_CJR: u16 = 10;
+
+const _: () = {
+    assert!(Flow::Next as u8 == 0);
+    assert!(Flow::Branch as u8 == 1);
+    assert!(Flow::Conditional as u8 == 2);
+    assert!(Flow::Call as u8 == 3);
+    assert!(Flow::Return as u8 == 4);
+    assert!(Flow::Indirect as u8 == 5);
+    assert!(Flow::Trap as u8 == 6);
+    assert!(Flow::Stop as u8 == 7);
+};
+
+const fn form_flow_tag(form: Form) -> u16 {
+    match form {
+        Form::Jal => FLOW_TAG_JAL,
+        Form::Jalr => FLOW_TAG_JALR,
+        Form::CJr => FLOW_TAG_CJR,
+        _ => form.flow(0) as u16,
+    }
 }
 
 impl ExtReq {
@@ -192,6 +275,24 @@ macro_rules! define_forms {
         pub const ALL_FORMS: &[Form] = &[
             $( Form::$variant, )*
         ];
+
+        /// Packed metadata indexed by `form as usize` (`1..=407`; slot `0` unused).
+        /// Low byte holds `ExtReq as u8` (`0..35`); high byte holds fixed `Flow`
+        /// (`0..=7`) or dynamic tag (`8 = Jal`, `9 = Jalr`, `10 = CJr`).
+        pub(crate) const FORM_INFO: [u16; 408] = {
+            let mut table = [0u16; 408];
+            $(
+                table[$id] = (ExtReq::$ext as u16) | (form_flow_tag(Form::$variant) << 8);
+            )*
+            table
+        };
+
+        /// Pack `(form, flow_tag, ext_req)` into a positive `u32` (`bit 31 == 0`, `!= 0`).
+        #[inline(always)]
+        pub(crate) const fn entry_of(form: Form) -> u32 {
+            let info = FORM_INFO[form as usize];
+            (form as u32) | (((info >> 8) as u32) << 16) | (((info & 63) as u32) << 24)
+        }
     };
 }
 
@@ -699,6 +800,99 @@ impl Form {
             Self::Ecall | Self::Ebreak | Self::CEbreak => Flow::Trap,
             Self::Uret | Self::Sret | Self::Mret | Self::Dret => Flow::Return,
             _ => Flow::Next,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use varcha_core::Target;
+
+    #[test]
+    fn form_info_and_sat_mask_match_ref() {
+        let ext_sets: [u64; 24] = [
+            0,
+            ext::C,
+            ext::ZCA,
+            ext::ZCF,
+            ext::ZCD,
+            ext::ZCB,
+            ext::M,
+            ext::ZCB | ext::M,
+            ext::ZBB,
+            ext::ZCB | ext::ZBB,
+            ext::ZBKB,
+            ext::ZBC,
+            ext::ZBKC,
+            ext::A,
+            ext::F,
+            ext::C | ext::F,
+            ext::D,
+            ext::C | ext::D,
+            ext::Q,
+            ext::ZFA | ext::F | ext::D | ext::Q | ext::ZFH,
+            ext::ZKND,
+            ext::ZKNE,
+            ext::GC,
+            ext::MASK,
+        ];
+        let opts: [u64; 2] = [0, crate::opt::STRICT];
+        let modes: [u32; 2] = [32, 64];
+        let words: [u32; 6] = [
+            0x0000_006f, // jal x0, ...
+            0x0000_00ef, // jal ra, ...
+            0x0000_8067, // jalr x0, ra, 0 (ret)
+            0x0003_0067, // jalr x0, t1, 0 (jr)
+            0x0003_00ef, // jalr ra, t1, 0 (call)
+            0x8082,      // c.jr ra (ret)
+        ];
+
+        for &mode in &modes {
+            for &extensions in &ext_sets {
+                for &options in &opts {
+                    let profile = Profile::new(Target::Riscv, mode)
+                        .with_extensions(extensions)
+                        .with_options(options);
+                    let sat_mask = satisfied_ext_mask(&profile);
+                    for &form in ALL_FORMS {
+                        let info = FORM_INFO[form as usize];
+                        let req = (info & 63) as u32;
+                        assert_eq!(
+                            ((sat_mask >> req) & 1) != 0,
+                            form.ext_req().satisfied(&profile),
+                            "ext_req mismatch: form={form:?} mode={mode} ext={extensions:#x}"
+                        );
+                        if form.mode_req().allows(mode) {
+                            assert_eq!(
+                                ((sat_mask >> req) & 1) != 0,
+                                form.available_on_ref(&profile),
+                                "avail mismatch: form={form:?} mode={mode} ext={extensions:#x}"
+                            );
+                        }
+                        let ftag = info >> 8;
+                        if ftag < 8 {
+                            for &w in &words {
+                                assert_eq!(
+                                    ftag as u8,
+                                    form.flow(w) as u8,
+                                    "flow mismatch: form={form:?} w={w:#x}"
+                                );
+                            }
+                        } else {
+                            assert!(
+                                matches!(
+                                    (ftag, form),
+                                    (FLOW_TAG_JAL, Form::Jal)
+                                        | (FLOW_TAG_JALR, Form::Jalr)
+                                        | (FLOW_TAG_CJR, Form::CJr)
+                                ),
+                                "unexpected dynamic tag {ftag} for {form:?}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }

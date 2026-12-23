@@ -5,11 +5,13 @@
 //! a full [`Instruction`] record.
 
 use crate::codec::{
-    decode_word, populate, recognize_word, recognize_word_packed, unpack_err, unpack_flow,
+    decode_word, finish_entry_avail, pack_head_ctx, populate, recognize_32_ctx, recognize_32_entry,
+    recognize_compressed_ctx, recognize_compressed_entry, recognize_word, recognize_word_packed,
+    recognize_word_packed_ctx, unpack_err, unpack_flow,
 };
-use crate::forms::Form;
-use crate::{check_profile, ext, opt};
-use varcha_core::{Flow, Instruction, Operand, Profile, Result, State, Summary, Target};
+use crate::forms::{Form, satisfied_ext_mask};
+use crate::{check_profile, cold_fetch_short, cold_ip_err, ext, ip_bad_mask, opt};
+use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Summary, Target};
 
 const FLAG_RV64: u32 = 1 << 28;
 const FLAG_STRICT: u32 = 1 << 29;
@@ -52,8 +54,16 @@ pub(crate) const fn unpack_profile(flags: u32) -> Profile {
 /// Reusable compact decoder for a validated RISC-V [`Profile`].
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
+    head_ctx: u64,
+    ip_bad_mask: u64,
+    extensions: u64,
+    base_flags: u32,
+    options: u32,
+    mode: u8,
+    rv64: bool,
 }
+
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 64);
 
 /// Borrowed 32-byte view of one decoded 16-bit or 32-bit RISC-V instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,13 +81,24 @@ impl CompactDecoder {
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check_profile(profile)?;
-        Ok(Self { profile })
+        let sat_mask = satisfied_ext_mask(&profile);
+        let rv64 = profile.mode == 64;
+        let strict = profile.options & opt::STRICT != 0;
+        Ok(Self {
+            head_ctx: pack_head_ctx(rv64, sat_mask, strict),
+            ip_bad_mask: ip_bad_mask(&profile),
+            extensions: profile.extensions,
+            base_flags: pack_flags(&profile, false),
+            options: profile.options as u32,
+            mode: profile.mode as u8,
+            rv64,
+        })
     }
 
     /// Return the profile configured on this decoder.
     #[inline]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        unpack_profile(self.base_flags)
     }
 
     /// Scan one instruction without building a full [`Instruction`] record.
@@ -90,8 +111,22 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (word, len) = crate::fetch_word_checked(&self.profile, bytes, ip, final_input)?;
-        let packed = recognize_word_packed(&self.profile, word, len);
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(cold_ip_err(self.mode, ip));
+        }
+        let (len, packed) = if let Some(chunk4) = bytes.first_chunk::<4>() {
+            let raw = u32::from_le_bytes(*chunk4);
+            if (raw & 3) != 3 {
+                (2usize, recognize_compressed_ctx(self.head_ctx, raw as u16))
+            } else if (raw & 0x1c) == 0x1c {
+                return Err(Error::Unsupported);
+            } else {
+                (4usize, recognize_32_ctx(self.head_ctx, raw))
+            }
+        } else {
+            let (word, len) = cold_fetch_short(bytes, final_input)?;
+            (len, recognize_word_packed_ctx(self.head_ctx, word, len))
+        };
         if packed & 0x8000_0000 != 0 {
             return Err(unpack_err(packed));
         }
@@ -118,17 +153,39 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (word, len) = crate::fetch_word_checked(&self.profile, bytes, ip, final_input)?;
-        let packed = recognize_word_packed(&self.profile, word, len);
-        if packed & 0x8000_0000 != 0 {
-            return Err(unpack_err(packed));
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(cold_ip_err(self.mode, ip));
         }
+        let (word, slice, entry) = if let Some(chunk4) = bytes.first_chunk::<4>() {
+            let raw = u32::from_le_bytes(*chunk4);
+            if (raw & 3) != 3 {
+                let w = raw & 0xffff;
+                (
+                    w,
+                    &chunk4[..2],
+                    recognize_compressed_entry(self.rv64, w as u16),
+                )
+            } else if (raw & 0x1c) == 0x1c {
+                return Err(Error::Unsupported);
+            } else {
+                (raw, &chunk4[..], recognize_32_entry(self.rv64, raw))
+            }
+        } else {
+            let (word, len) = cold_fetch_short(bytes, final_input)?;
+            let e = if len == 2 {
+                recognize_compressed_entry(self.rv64, word as u16)
+            } else {
+                recognize_32_entry(self.rv64, word)
+            };
+            (word, &bytes[..len], e)
+        };
+        let avail_flag = finish_entry_avail(self.head_ctx, entry)?;
         Ok((
             CompactInstruction {
-                bytes: &bytes[..len],
+                bytes: slice,
                 ip,
                 word,
-                flags: pack_flags(&self.profile, packed & (1 << 24) != 0),
+                flags: self.base_flags | avail_flag,
             },
             state,
         ))
@@ -137,17 +194,38 @@ impl CompactDecoder {
     /// Decode one instruction directly into an owned 32-byte [`crate::Inst`].
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (word, len) = crate::fetch_word_checked(&self.profile, bytes, ip, final_input)?;
-        let packed = recognize_word_packed(&self.profile, word, len);
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(cold_ip_err(self.mode, ip));
+        }
+        let (word, len, packed) = if let Some(chunk4) = bytes.first_chunk::<4>() {
+            let raw = u32::from_le_bytes(*chunk4);
+            if (raw & 3) != 3 {
+                let w = raw & 0xffff;
+                (w, 2usize, recognize_compressed_ctx(self.head_ctx, w as u16))
+            } else if (raw & 0x1c) == 0x1c {
+                return Err(Error::Unsupported);
+            } else {
+                (raw, 4usize, recognize_32_ctx(self.head_ctx, raw))
+            }
+        } else {
+            let (word, len) = cold_fetch_short(bytes, final_input)?;
+            (
+                word,
+                len,
+                recognize_word_packed_ctx(self.head_ctx, word, len),
+            )
+        };
         if packed & 0x8000_0000 != 0 {
             return Err(unpack_err(packed));
         }
-        Ok(crate::inst::from_head_code(
-            &self.profile,
+        Ok(crate::inst::from_fields(
             ip,
+            self.extensions,
             word,
-            len,
+            self.options,
             packed & 0xffff,
+            self.mode,
+            len as u8,
             unpack_flow(packed),
             packed & (1 << 24) != 0,
         ))

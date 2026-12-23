@@ -271,3 +271,197 @@ fn differential_prng_words_and_alias_boundaries() {
         check_one(dec, &[0x13, 0x00, 0x00, 0x00], 0x1_0000_0000, true);
     }
 }
+
+#[test]
+fn differential_all_compressed_halfwords() {
+    let profiles = [
+        Profile::new(Target::Riscv, 32).with_extensions(ext::MASK),
+        Profile::new(Target::Riscv, 32)
+            .with_extensions(ext::C | ext::F | ext::D)
+            .with_options(opt::STRICT),
+        Profile::new(Target::Riscv, 32)
+            .with_extensions(ext::ZCA | ext::ZCF | ext::ZCB)
+            .with_options(opt::STRICT),
+        Profile::new(Target::Riscv, 32).with_options(opt::NO_ALIASES),
+        Profile::new(Target::Riscv, 64).with_extensions(ext::MASK),
+        Profile::new(Target::Riscv, 64)
+            .with_extensions(ext::GC)
+            .with_options(opt::STRICT),
+        Profile::new(Target::Riscv, 64)
+            .with_extensions(ext::ZCA | ext::ZCD | ext::ZCB | ext::M | ext::ZBB)
+            .with_options(opt::STRICT),
+        Profile::new(Target::Riscv, 64).with_options(opt::NO_ALIASES),
+    ];
+    for p in profiles {
+        let dec = CompactDecoder::new(p).unwrap();
+        let ip = if p.mode == 32 { 0x1000 } else { 0x2000 };
+        for h in 0..=u16::MAX {
+            let bytes = h.to_le_bytes();
+            check_one(&dec, &bytes, ip, true);
+        }
+    }
+}
+
+#[test]
+fn differential_csr_amo_fence_system_fp_format_and_decode() {
+    let profiles = [
+        Profile::new(Target::Riscv, 32).with_extensions(ext::MASK),
+        Profile::new(Target::Riscv, 32)
+            .with_extensions(ext::MASK)
+            .with_options(opt::NO_ALIASES),
+        Profile::new(Target::Riscv, 64).with_extensions(ext::MASK),
+        Profile::new(Target::Riscv, 64)
+            .with_extensions(ext::MASK)
+            .with_options(opt::NO_ALIASES),
+    ];
+    for p in profiles {
+        let dec = CompactDecoder::new(p).unwrap();
+        let ip = 0x4000;
+        // CSR aliases and rv32-only CSRs
+        for &csr in &[
+            0x001u32, 0x002, 0x003, 0x300, 0x310, 0xb80, 0xc00, 0xc01, 0xc02, 0xc80, 0xc81, 0xc82,
+            0xfff,
+        ] {
+            for &f3 in &[1u32, 2, 3, 5, 6, 7] {
+                for &rd in &[0u32, 10] {
+                    for &rs1 in &[0u32, 5] {
+                        let w = (csr << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | 0x73;
+                        check_one(&dec, &w.to_le_bytes(), ip, true);
+                    }
+                }
+            }
+        }
+        // Fence and System
+        for &w in &[
+            0x0ff0_000fu32,
+            0x0000_000f,
+            0x0330_000f,
+            0x8330_000f,
+            0x1ff0_000f,
+            0x0000_100f,
+            0x0000_0073,
+            0x0010_0073,
+            0x0020_0073,
+            0x1020_0073,
+            0x3020_0073,
+            0x7b20_0073,
+            0x1050_0073,
+            0x00d0_0073,
+            0x01d0_0073,
+            0x0c00_0073,
+            0x0c10_0073,
+            0x1200_0073,
+            0x1201_0073,
+            0x1220_0073,
+            0x1221_0073,
+            0x1600_0073,
+            0x1621_0073,
+        ] {
+            check_one(&dec, &w.to_le_bytes(), ip, true);
+        }
+        // AMOs with all aq/rl bits
+        for &f5 in &[
+            0x00u32, 0x01, 0x02, 0x03, 0x04, 0x08, 0x0c, 0x10, 0x14, 0x18, 0x1c,
+        ] {
+            for &f3 in &[2u32, 3] {
+                for aqrl in 0..4u32 {
+                    let rs2 = if f5 == 0x02 { 0 } else { 11 };
+                    let w = (f5 << 27)
+                        | (aqrl << 25)
+                        | (rs2 << 20)
+                        | (10 << 15)
+                        | (f3 << 12)
+                        | (12 << 7)
+                        | 0x2f;
+                    check_one(&dec, &w.to_le_bytes(), ip, true);
+                }
+            }
+        }
+        // FP sign-inject aliases, rounding modes, fli, fcvtmod.w.d
+        for &fmt in &[0u32, 1, 2, 3] {
+            for &f3 in &[0u32, 1, 2, 3, 4, 7] {
+                // fsgnj same-reg & diff-reg
+                check_one(
+                    &dec,
+                    &((0x10 | fmt) << 25 | (1 << 20) | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((0x10 | fmt) << 25 | (3 << 20) | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                // fadd, fsqrt, fma, fcvt
+                check_one(
+                    &dec,
+                    &((fmt) << 25 | (3 << 20) | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((0x2c | fmt) << 25 | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((4 << 27)
+                        | (fmt << 25)
+                        | (3 << 20)
+                        | (1 << 15)
+                        | (f3 << 12)
+                        | (2 << 7)
+                        | 0x43u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((0x60 | fmt) << 25 | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((0x68 | fmt) << 25 | (1 << 15) | (f3 << 12) | (2 << 7) | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+                check_one(
+                    &dec,
+                    &((0x20 | fmt) << 25
+                        | (((fmt + 1) & 3) << 20)
+                        | (1 << 15)
+                        | (f3 << 12)
+                        | (2 << 7)
+                        | 0x53u32)
+                        .to_le_bytes(),
+                    ip,
+                    true,
+                );
+            }
+            // fli (all 32 indices)
+            for idx in 0..32u32 {
+                let w = ((0x78 | fmt) << 25) | (1 << 20) | (idx << 15) | (1 << 7) | 0x53;
+                check_one(&dec, &w.to_le_bytes(), ip, true);
+            }
+        }
+        // fcvtmod.w.d
+        check_one(
+            &dec,
+            &((0x61u32 << 25) | (8 << 20) | (1 << 15) | (1 << 12) | (10 << 7) | 0x53).to_le_bytes(),
+            ip,
+            true,
+        );
+    }
+}

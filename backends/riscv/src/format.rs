@@ -16,7 +16,14 @@ use crate::{
 };
 use core::fmt::{self, Write};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
-use varcha_core::{Instruction, Memory, Operand, Profile, Syntax};
+use varcha_core::{Instruction, Memory, Operand, Syntax};
+
+const DEC_PAIRS: &[u8; 200] = b"\
+0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839\
+4041424344454647484950515253545556575859\
+6061626364656667686970717273747576777879\
+8081828384858687888990919293949596979899";
 
 pub(crate) struct StackBuf([u8; 64], usize);
 
@@ -64,15 +71,34 @@ impl StackBuf {
         if v < 10 {
             return self.push_byte(b'0' + v as u8);
         }
+        if v < 100 {
+            let end = self.1.checked_add(2)?;
+            if end > self.0.len() {
+                return None;
+            }
+            let r = (v as usize) * 2;
+            self.0[self.1] = DEC_PAIRS[r];
+            self.0[self.1 + 1] = DEC_PAIRS[r + 1];
+            self.1 = end;
+            return Some(());
+        }
         let mut tmp = [0u8; 20];
         let mut i = tmp.len();
-        loop {
+        while v >= 100 {
+            let r = (v % 100) as usize * 2;
+            v /= 100;
+            i -= 2;
+            tmp[i] = DEC_PAIRS[r];
+            tmp[i + 1] = DEC_PAIRS[r + 1];
+        }
+        if v >= 10 {
+            let r = (v as usize) * 2;
+            i -= 2;
+            tmp[i] = DEC_PAIRS[r];
+            tmp[i + 1] = DEC_PAIRS[r + 1];
+        } else {
             i -= 1;
-            tmp[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
+            tmp[i] = b'0' + v as u8;
         }
         let src = &tmp[i..];
         let end = self.1.checked_add(src.len())?;
@@ -221,6 +247,66 @@ impl StackBuf {
     }
 
     #[inline]
+    fn push_4(&mut self, mn: &str, a: &str, b: &str, c: &str, d: &str) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)?;
+        self.push_str(", ")?;
+        self.push_str(c)?;
+        self.push_str(", ")?;
+        self.push_str(d)
+    }
+
+    #[inline]
+    fn push_iorw(&mut self, mask: u32) -> Option<()> {
+        if mask == 0 {
+            return self.push_byte(b'0');
+        }
+        if mask & 8 != 0 {
+            self.push_byte(b'i')?;
+        }
+        if mask & 4 != 0 {
+            self.push_byte(b'o')?;
+        }
+        if mask & 2 != 0 {
+            self.push_byte(b'r')?;
+        }
+        if mask & 1 != 0 {
+            self.push_byte(b'w')?;
+        }
+        Some(())
+    }
+
+    #[inline]
+    fn push_csr(&mut self, csr: u32, rv64: bool, abi: bool) -> Option<()> {
+        let rv32_only = matches!(csr, 0x310 | 0x31a | 0xb80 | 0xb82 | 0xc80 | 0xc81 | 0xc82);
+        if abi
+            && !(rv64 && rv32_only)
+            && let Some(name) = csr_name(csr)
+        {
+            self.push_str(name)
+        } else {
+            self.push_hex(u64::from(csr))
+        }
+    }
+
+    #[inline]
+    fn push_rm(&mut self, form: Form, rm: usize) -> Option<()> {
+        let emit = if fcvt_defaults_rne(form) {
+            matches!(rm, 1..=4 | 7)
+        } else {
+            rm < 5
+        };
+        if emit {
+            self.push_str(", ")?;
+            self.push_str(RM_NAMES[rm])?;
+        }
+        Some(())
+    }
+
+    #[inline]
     fn push_3_hex(&mut self, mn: &str, a: &str, b: &str, c: u64) -> Option<()> {
         self.push_str(mn)?;
         self.push_byte(b' ')?;
@@ -289,14 +375,16 @@ pub fn format(i: &Instruction<'_>, syntax: Syntax, out: &mut dyn Write) -> fmt::
 /// Returns `None` for forms handled by the full [`render`] path (CSR, AMO, FP
 /// compute/rounding, fence, system, crypto, etc.).
 pub(crate) fn format_word(
-    profile: Profile,
+    mode: u32,
+    options: u32,
     ip: u64,
     w: u32,
     code: u32,
     buf: &mut StackBuf,
 ) -> Option<()> {
     let form = Form::from_code(code)?;
-    let no_alias = profile.options & opt::NO_ALIASES != 0;
+    let rv64 = mode == 64;
+    let no_alias = options & (opt::NO_ALIASES as u32) != 0;
     let gpr: &[&str; 32] = if no_alias { &GPR_RAW } else { &GPR_ABI };
     let fpr: &[&str; 32] = if no_alias { &FPR_RAW } else { &FPR_ABI };
 
@@ -436,11 +524,11 @@ pub(crate) fn format_word(
             }
             Form::CJalr => buf.push_1(if no_alias { mn } else { alias_mn }, gpr[rd_full]),
             Form::CJ | Form::CJal => {
-                let tgt = target_addr(&profile, ip, c_j_imm(w));
+                let tgt = target_addr(rv64, ip, c_j_imm(w));
                 buf.push_1_hex(if no_alias { mn } else { alias_mn }, tgt)
             }
             Form::CBeqz | Form::CBnez => {
-                let tgt = target_addr(&profile, ip, c_b_imm(w));
+                let tgt = target_addr(rv64, ip, c_b_imm(w));
                 buf.push_2_hex(if no_alias { mn } else { alias_mn }, gpr[rs1_p], tgt)
             }
             Form::CLw | Form::CSw => {
@@ -599,7 +687,7 @@ pub(crate) fn format_word(
     match form {
         Form::Lui | Form::Auipc => buf.push_2_hex(mn, gpr[rd], (w >> 12) as u64),
         Form::Jal => {
-            let tgt = target_addr(&profile, ip, imm_j(w));
+            let tgt = target_addr(rv64, ip, imm_j(w));
             if !no_alias && rd == 0 {
                 buf.push_1_hex("j", tgt)
             } else if !no_alias && rd == REG_RA as usize {
@@ -625,7 +713,7 @@ pub(crate) fn format_word(
             }
         }
         Form::Beq | Form::Bne | Form::Blt | Form::Bge | Form::Bltu | Form::Bgeu => {
-            let tgt = target_addr(&profile, ip, imm_b(w));
+            let tgt = target_addr(rv64, ip, imm_b(w));
             if !no_alias {
                 match (form, rs1, rs2) {
                     (Form::Beq, _, 0) => return buf.push_2_hex("beqz", gpr[rs1], tgt),
@@ -792,6 +880,348 @@ pub(crate) fn format_word(
         | Form::OrcB
         | Form::Rev8_32
         | Form::Rev8_64 => buf.push_2(mn, gpr[rd], gpr[rs1]),
+        Form::Fence => {
+            let pred = (w >> 24) & 0xf;
+            let succ = (w >> 20) & 0xf;
+            let fm = (w >> 28) & 0xf;
+            if !no_alias && pred == 0xf && succ == 0xf && fm == 0 {
+                return buf.push_str("fence");
+            }
+            buf.push_str("fence ")?;
+            buf.push_iorw(pred)?;
+            buf.push_str(", ")?;
+            buf.push_iorw(succ)
+        }
+        Form::FenceTso
+        | Form::FenceI
+        | Form::Ecall
+        | Form::Ebreak
+        | Form::Uret
+        | Form::Sret
+        | Form::Mret
+        | Form::Dret
+        | Form::Wfi
+        | Form::WrsNto
+        | Form::WrsSto
+        | Form::SfenceWInval
+        | Form::SfenceInvalIr => buf.push_str(mn),
+        Form::SfenceVma | Form::SinvalVma => {
+            if !no_alias && rs1 == 0 && rs2 == 0 {
+                buf.push_str(mn)
+            } else if !no_alias && rs2 == 0 {
+                buf.push_1(mn, gpr[rs1])
+            } else {
+                buf.push_2(mn, gpr[rs1], gpr[rs2])
+            }
+        }
+        Form::Csrrw | Form::Csrrs | Form::Csrrc => {
+            let csr = w >> 20;
+            let abi = !no_alias;
+            if abi && form == Form::Csrrs && rs1 == 0 {
+                let special = match csr {
+                    0x001 => Some("frflags"),
+                    0x002 => Some("frrm"),
+                    0x003 => Some("frcsr"),
+                    0xc00 => Some("rdcycle"),
+                    0xc01 => Some("rdtime"),
+                    0xc02 => Some("rdinstret"),
+                    0xc80 if !rv64 => Some("rdcycleh"),
+                    0xc81 if !rv64 => Some("rdtimeh"),
+                    0xc82 if !rv64 => Some("rdinstreth"),
+                    _ => None,
+                };
+                if let Some(name) = special {
+                    return buf.push_1(name, gpr[rd]);
+                }
+                buf.push_str("csrr ")?;
+                buf.push_str(gpr[rd])?;
+                buf.push_str(", ")?;
+                return buf.push_csr(csr, rv64, true);
+            }
+            if abi && rd == 0 {
+                let alias = match form {
+                    Form::Csrrw => "csrw ",
+                    Form::Csrrs => "csrs ",
+                    _ => "csrc ",
+                };
+                buf.push_str(alias)?;
+                buf.push_csr(csr, rv64, true)?;
+                buf.push_str(", ")?;
+                return buf.push_str(gpr[rs1]);
+            }
+            buf.push_str(mn)?;
+            buf.push_byte(b' ')?;
+            buf.push_str(gpr[rd])?;
+            buf.push_str(", ")?;
+            buf.push_csr(csr, rv64, abi)?;
+            buf.push_str(", ")?;
+            buf.push_str(gpr[rs1])
+        }
+        Form::Csrrwi | Form::Csrrsi | Form::Csrrci => {
+            let csr = w >> 20;
+            let abi = !no_alias;
+            if abi && rd == 0 {
+                let alias = match form {
+                    Form::Csrrwi => "csrwi ",
+                    Form::Csrrsi => "csrsi ",
+                    _ => "csrci ",
+                };
+                buf.push_str(alias)?;
+                buf.push_csr(csr, rv64, true)?;
+                buf.push_str(", ")?;
+                return buf.push_u64(rs1 as u64);
+            }
+            buf.push_str(mn)?;
+            buf.push_byte(b' ')?;
+            buf.push_str(gpr[rd])?;
+            buf.push_str(", ")?;
+            buf.push_csr(csr, rv64, abi)?;
+            buf.push_str(", ")?;
+            buf.push_u64(rs1 as u64)
+        }
+        Form::LrW
+        | Form::LrD
+        | Form::ScW
+        | Form::AmoswapW
+        | Form::AmoaddW
+        | Form::AmoxorW
+        | Form::AmoandW
+        | Form::AmoorW
+        | Form::AmominW
+        | Form::AmomaxW
+        | Form::AmominuW
+        | Form::AmomaxuW
+        | Form::ScD
+        | Form::AmoswapD
+        | Form::AmoaddD
+        | Form::AmoxorD
+        | Form::AmoandD
+        | Form::AmoorD
+        | Form::AmominD
+        | Form::AmomaxD
+        | Form::AmominuD
+        | Form::AmomaxuD => {
+            let aq = (w >> 26) & 1 != 0;
+            let rl = (w >> 25) & 1 != 0;
+            let suf = match (aq, rl) {
+                (true, true) => ".aqrl",
+                (true, false) => ".aq",
+                (false, true) => ".rl",
+                (false, false) => "",
+            };
+            buf.push_str(mn)?;
+            buf.push_str(suf)?;
+            buf.push_byte(b' ')?;
+            buf.push_str(gpr[rd])?;
+            buf.push_str(", ")?;
+            if !matches!(form, Form::LrW | Form::LrD) {
+                buf.push_str(gpr[rs2])?;
+                buf.push_str(", ")?;
+            }
+            buf.push_mem(0, gpr[rs1])
+        }
+        Form::FmaddS
+        | Form::FmaddD
+        | Form::FmaddH
+        | Form::FmaddQ
+        | Form::FmsubS
+        | Form::FmsubD
+        | Form::FmsubH
+        | Form::FmsubQ
+        | Form::FnmsubS
+        | Form::FnmsubD
+        | Form::FnmsubH
+        | Form::FnmsubQ
+        | Form::FnmaddS
+        | Form::FnmaddD
+        | Form::FnmaddH
+        | Form::FnmaddQ => {
+            let rs3 = (w >> 27) as usize;
+            let rm = ((w >> 12) & 7) as usize;
+            buf.push_4(mn, fpr[rd], fpr[rs1], fpr[rs2], fpr[rs3])?;
+            buf.push_rm(form, rm)
+        }
+        Form::FaddS
+        | Form::FaddD
+        | Form::FaddH
+        | Form::FaddQ
+        | Form::FsubS
+        | Form::FsubD
+        | Form::FsubH
+        | Form::FsubQ
+        | Form::FmulS
+        | Form::FmulD
+        | Form::FmulH
+        | Form::FmulQ
+        | Form::FdivS
+        | Form::FdivD
+        | Form::FdivH
+        | Form::FdivQ => {
+            let rm = ((w >> 12) & 7) as usize;
+            buf.push_3(mn, fpr[rd], fpr[rs1], fpr[rs2])?;
+            buf.push_rm(form, rm)
+        }
+        Form::FsqrtS
+        | Form::FsqrtD
+        | Form::FsqrtH
+        | Form::FsqrtQ
+        | Form::FcvtSD
+        | Form::FcvtSH
+        | Form::FcvtSQ
+        | Form::FcvtDS
+        | Form::FcvtDH
+        | Form::FcvtDQ
+        | Form::FcvtHS
+        | Form::FcvtHD
+        | Form::FcvtHQ
+        | Form::FcvtQS
+        | Form::FcvtQD
+        | Form::FcvtQH
+        | Form::FroundS
+        | Form::FroundD
+        | Form::FroundH
+        | Form::FroundQ
+        | Form::FroundnxS
+        | Form::FroundnxD
+        | Form::FroundnxH
+        | Form::FroundnxQ => {
+            let rm = ((w >> 12) & 7) as usize;
+            buf.push_2(mn, fpr[rd], fpr[rs1])?;
+            buf.push_rm(form, rm)
+        }
+        Form::FsgnjS | Form::FsgnjD | Form::FsgnjH | Form::FsgnjQ => {
+            if !no_alias && rs1 == rs2 {
+                let alias = match form {
+                    Form::FsgnjS => "fmv.s",
+                    Form::FsgnjD => "fmv.d",
+                    Form::FsgnjH => "fmv.h",
+                    _ => "fmv.q",
+                };
+                buf.push_2(alias, fpr[rd], fpr[rs1])
+            } else {
+                buf.push_3(mn, fpr[rd], fpr[rs1], fpr[rs2])
+            }
+        }
+        Form::FsgnjnS | Form::FsgnjnD | Form::FsgnjnH | Form::FsgnjnQ => {
+            if !no_alias && rs1 == rs2 {
+                let alias = match form {
+                    Form::FsgnjnS => "fneg.s",
+                    Form::FsgnjnD => "fneg.d",
+                    Form::FsgnjnH => "fneg.h",
+                    _ => "fneg.q",
+                };
+                buf.push_2(alias, fpr[rd], fpr[rs1])
+            } else {
+                buf.push_3(mn, fpr[rd], fpr[rs1], fpr[rs2])
+            }
+        }
+        Form::FsgnjxS | Form::FsgnjxD | Form::FsgnjxH | Form::FsgnjxQ => {
+            if !no_alias && rs1 == rs2 {
+                let alias = match form {
+                    Form::FsgnjxS => "fabs.s",
+                    Form::FsgnjxD => "fabs.d",
+                    Form::FsgnjxH => "fabs.h",
+                    _ => "fabs.q",
+                };
+                buf.push_2(alias, fpr[rd], fpr[rs1])
+            } else {
+                buf.push_3(mn, fpr[rd], fpr[rs1], fpr[rs2])
+            }
+        }
+        Form::FminS
+        | Form::FminD
+        | Form::FminH
+        | Form::FminQ
+        | Form::FmaxS
+        | Form::FmaxD
+        | Form::FmaxH
+        | Form::FmaxQ
+        | Form::FminmS
+        | Form::FminmD
+        | Form::FminmH
+        | Form::FminmQ
+        | Form::FmaxmS
+        | Form::FmaxmD
+        | Form::FmaxmH
+        | Form::FmaxmQ => buf.push_3(mn, fpr[rd], fpr[rs1], fpr[rs2]),
+        Form::FleS
+        | Form::FleD
+        | Form::FleH
+        | Form::FleQ
+        | Form::FltS
+        | Form::FltD
+        | Form::FltH
+        | Form::FltQ
+        | Form::FeqS
+        | Form::FeqD
+        | Form::FeqH
+        | Form::FeqQ
+        | Form::FleqS
+        | Form::FleqD
+        | Form::FleqH
+        | Form::FleqQ
+        | Form::FltqS
+        | Form::FltqD
+        | Form::FltqH
+        | Form::FltqQ => buf.push_3(mn, gpr[rd], fpr[rs1], fpr[rs2]),
+        Form::FclassS
+        | Form::FclassD
+        | Form::FclassH
+        | Form::FclassQ
+        | Form::FmvXW
+        | Form::FmvXD
+        | Form::FmvXH
+        | Form::FmvhXD
+        | Form::FmvhXQ => buf.push_2(mn, gpr[rd], fpr[rs1]),
+        Form::FmvWX | Form::FmvDX | Form::FmvHX => buf.push_2(mn, fpr[rd], gpr[rs1]),
+        Form::FliS | Form::FliD | Form::FliH | Form::FliQ => {
+            buf.push_2(mn, fpr[rd], FLI_NAMES[rs1])
+        }
+        Form::FmvpDX | Form::FmvpQX => buf.push_3(mn, fpr[rd], gpr[rs1], gpr[rs2]),
+        Form::FcvtmodWD => {
+            buf.push_2(mn, gpr[rd], fpr[rs1])?;
+            buf.push_rm(form, 1)
+        }
+        Form::FcvtWS
+        | Form::FcvtWuS
+        | Form::FcvtLS
+        | Form::FcvtLuS
+        | Form::FcvtWD
+        | Form::FcvtWuD
+        | Form::FcvtLD
+        | Form::FcvtLuD
+        | Form::FcvtWH
+        | Form::FcvtWuH
+        | Form::FcvtLH
+        | Form::FcvtLuH
+        | Form::FcvtWQ
+        | Form::FcvtWuQ
+        | Form::FcvtLQ
+        | Form::FcvtLuQ => {
+            let rm = ((w >> 12) & 7) as usize;
+            buf.push_2(mn, gpr[rd], fpr[rs1])?;
+            buf.push_rm(form, rm)
+        }
+        Form::FcvtSW
+        | Form::FcvtSWu
+        | Form::FcvtSL
+        | Form::FcvtSLu
+        | Form::FcvtDW
+        | Form::FcvtDWu
+        | Form::FcvtDL
+        | Form::FcvtDLu
+        | Form::FcvtHW
+        | Form::FcvtHWu
+        | Form::FcvtHL
+        | Form::FcvtHLu
+        | Form::FcvtQW
+        | Form::FcvtQWu
+        | Form::FcvtQL
+        | Form::FcvtQLu => {
+            let rm = ((w >> 12) & 7) as usize;
+            buf.push_2(mn, fpr[rd], gpr[rs1])?;
+            buf.push_rm(form, rm)
+        }
         _ => None,
     }
 }
