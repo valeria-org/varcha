@@ -2324,41 +2324,173 @@ pub(super) fn expand_plain<'a>(
     ip: u64,
     head: Head,
 ) -> Result<(Instruction<'a>, Fields)> {
-    project(p, bytes, ip, head, Fields::default(), |out, fields| {
-        *out = fields
-    })
-}
-
-#[inline]
-pub(super) fn expand_state<'a>(
-    p: &Profile,
-    bytes: &'a [u8],
-    ip: u64,
-    head: Head,
-    state: State,
-) -> Result<(Instruction<'a>, State)> {
-    project(p, bytes, ip, head, state, |_, _| {})
-}
-
-// Construct the requested result shape before decoding operands. Returning
-// a pair with fields from the state path would copy the entire editable
-// instruction again to swap the second member.
-#[inline(always)]
-fn project<'a, T>(
-    p: &Profile,
-    bytes: &'a [u8],
-    ip: u64,
-    head: Head,
-    extra: T,
-    set: impl FnOnce(&mut T, Fields),
-) -> Result<(Instruction<'a>, T)> {
     let source = &bytes[..head.len as usize];
     let view = head.bind(p, source, ip);
-    let mut out = Ok((view.start(source), extra));
-    if let Ok((i, extra)) = &mut out {
-        set(extra, view.finish(head.layout, i)?);
+    let mut out = Ok((view.start(source), Fields::default()));
+    if let Ok((i, fields)) = &mut out {
+        *fields = view.finish(head.layout, i)?;
     }
     out
+}
+
+/// Full editable decode routed through the packed one-pass readers, computing
+/// effects via `Inst::into_analyzed`. The rare fallback stays out of line so
+/// `Option<Instruction>` never enlarges the caller's stack frame.
+#[inline]
+pub(super) fn decode_full<'a>(
+    profile: Profile,
+    bytes: &'a [u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<Instruction<'a>> {
+    let d = CompactDecoder { profile };
+    if let Some(w) = bytes.first_chunk() {
+        let w = Window::full(w, final_input);
+        let p = &d.profile;
+        if p.mode == 64 {
+            if let Some(f) = index::plain_record(p, w.bytes(), |h, rex, mr, len| Plain {
+                modifiers: h.modifiers,
+                code: h.code,
+                len,
+                offset: usize::from(h.offset),
+                flow: h.flow,
+                layout: h.layout,
+                rex: u64::from(rex),
+                mr: u64::from(mr),
+            })? {
+                let h = Head {
+                    code: f.code,
+                    len: f.len as u8,
+                    offset: f.offset as u8,
+                    flow: f.flow,
+                    layout: f.layout,
+                    modifiers: f.modifiers,
+                    _abi: 0,
+                };
+                let inst = h.fill::<true>(p, w.bytes(), ip, f.rex as u8, f.mr as u8);
+                return Ok(inst.into_analyzed(profile, &bytes[..f.len]));
+            }
+            if vector_lead(w.bytes()) {
+                if let Some(h) = d.vector(w.bytes()) {
+                    return Ok(h.fill(w.bytes(), ip).into_analyzed(profile, bytes));
+                }
+                if let Some(h) = d.maps(w.bytes()) {
+                    return Ok(h.fill(w.bytes(), ip).into_analyzed(profile, bytes));
+                }
+            }
+        } else if let Some((inst, len)) = if p.mode == 32 {
+            legacy_inst::<32>(p, w, ip)?
+        } else {
+            legacy_inst::<16>(p, w, ip)?
+        } {
+            return Ok(inst.into_analyzed(profile, &bytes[..len]));
+        }
+    }
+    other_full(&d, bytes, ip, final_input)
+}
+
+#[inline(never)]
+fn other_full<'a>(
+    d: &CompactDecoder,
+    bytes: &'a [u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<Instruction<'a>> {
+    let p = &d.profile;
+    if let Some(w) = bytes.first_chunk() {
+        if p.mode == 64
+            && let Some((h, rex, mr)) = if w[0] != 0x66 {
+                index::x87_record(p, w, |h, rex, mr, _| (h, rex, mr))
+            } else if matches!(w[1], 0x66 | 0x2e | 0x0f) {
+                index::alignment_full(p, w)
+            } else {
+                index::opsize_full(p, w)
+            }
+        {
+            return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+        }
+    } else if p.mode == 64 {
+        let mut buffer = [0; 16];
+        let w = Window::short(&mut buffer, bytes, final_input);
+        if let Some((h, rex, mr)) = index::plain_short(p, w)? {
+            return Ok(h
+                .fill::<true>(p, w.bytes(), ip, rex, mr)
+                .into_analyzed(*p, bytes));
+        }
+    } else if let Some(inst) = d.other_legacy_short(bytes, ip, final_input)? {
+        return Ok(inst.into_analyzed(*p, bytes));
+    }
+    other_full_rest(d, bytes, ip, final_input)
+}
+
+#[inline(never)]
+fn other_full_rest<'a>(
+    d: &CompactDecoder,
+    bytes: &'a [u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<Instruction<'a>> {
+    let p = &d.profile;
+    if bytes.first() == Some(&0x9b)
+        && let Some(h) = index::legacy::wait(p)
+    {
+        return Ok(h.inst(p, bytes, ip).into_analyzed(*p, bytes));
+    }
+    if let Some(w) = bytes.first_chunk() {
+        if p.mode == 64 && (w[0] == 0x66 && matches!(w[1], 0x66 | 0x2e | 0x0f) || w[0] == 0x2e) {
+            if let Some((h, rex, mr)) = index::alignment_full(p, w) {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+            }
+        } else if let Some((h, rex, mr)) = index::plain66(p, w, final_input)? {
+            return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+        }
+        if p.mode == 64
+            && let Some((h, rex, mr)) = index::repeat(p, w)
+        {
+            return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+        }
+        if p.mode == 64
+            && p.extensions_1 & KNC == 0
+            && w[0] == 0xf0
+            && let Some(source) = bytes[1..].first_chunk()
+        {
+            if let Some((h, rex, mr)) = index::lock_full(p, source, final_input)? {
+                return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+            }
+        } else if let Some((h, rex, mr)) = d.prefixed_with(bytes, final_input)? {
+            return Ok(h.fill::<true>(p, w, ip, rex, mr).into_analyzed(*p, bytes));
+        }
+    } else {
+        if let Some(h) = plain(p, bytes, final_input)? {
+            return Ok(h.inst(p, bytes, ip).into_analyzed(*p, bytes));
+        }
+        if let Some(h) = d.prefixed(bytes, final_input)? {
+            return Ok(h.inst(p, bytes, ip).into_analyzed(*p, bytes));
+        }
+    }
+    if p.mode == 64 {
+        if let Some(inst) = packed::inst(p, bytes, ip) {
+            return Ok(inst.into_analyzed(*p, bytes));
+        }
+    } else if let Some(view) = index::legacy::floating(p, bytes, ip) {
+        return Ok(view
+            .inst()
+            .expect("validated x87 record")
+            .into_analyzed(*p, bytes));
+    }
+    general_full(*p, bytes, ip, final_input)
+}
+
+#[inline(never)]
+fn general_full<'a>(
+    profile: Profile,
+    bytes: &'a [u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<Instruction<'a>> {
+    let mut slot = None;
+    let (i, _) = expanded(profile, bytes, ip, final_input, &mut slot)?;
+    Ok(*i)
 }
 
 // The address tables decode every ModRM, SIB, REX and displacement as the

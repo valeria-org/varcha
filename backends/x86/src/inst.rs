@@ -707,6 +707,14 @@ impl Inst {
         const RMI: u32 = REG | MEM << 3 | IMM << 6;
         const RRS: u32 = REG | REG << 3 | SIGNED << 6;
         const RMS: u32 = REG | MEM << 3 | SIGNED << 6;
+        const MRR: u32 = MEM | REG << 3 | REG << 6;
+        const MRI: u32 = MEM | REG << 3 | IMM << 6;
+        const MRS: u32 = MEM | REG << 3 | SIGNED << 6;
+        const RRRR: u32 = REG | REG << 3 | REG << 6 | REG << 9;
+        const RRRM: u32 = REG | REG << 3 | REG << 6 | MEM << 9;
+        const RMRR: u32 = REG | MEM << 3 | REG << 6 | REG << 9;
+        const RRRI: u32 = REG | REG << 3 | REG << 6 | IMM << 9;
+        const RRMI: u32 = REG | REG << 3 | MEM << 6 | IMM << 9;
         let s = |n| self.slot(n);
         let m = || Mem(self.address(self.next_ip()));
         // With one immediate, `imm` holds it whole.
@@ -731,6 +739,14 @@ impl Inst {
             RMI => [Reg(s(0)), m(), Imm(i), N, N],
             RRS => [Reg(s(0)), Reg(s(1)), Signed(i as i64), N, N],
             RMS => [Reg(s(0)), m(), Signed(i as i64), N, N],
+            MRR => [m(), Reg(s(0)), Reg(s(1)), N, N],
+            MRI => [m(), Reg(s(0)), Imm(i), N, N],
+            MRS => [m(), Reg(s(0)), Signed(i as i64), N, N],
+            RRRR => [Reg(s(0)), Reg(s(1)), Reg(s(2)), Reg(s(3)), N],
+            RRRM => [Reg(s(0)), Reg(s(1)), Reg(s(2)), m(), N],
+            RMRR => [Reg(s(0)), m(), Reg(s(1)), Reg(s(2)), N],
+            RRRI => [Reg(s(0)), Reg(s(1)), Reg(s(2)), Imm(i), N],
+            RRMI => [Reg(s(0)), Reg(s(1)), m(), Imm(i), N],
             _ => self.walk_operands(),
         }
     }
@@ -850,6 +866,45 @@ impl Inst {
         i.modifiers = self.modifiers;
         i.flow = self.flow();
         i.available = self.is_available();
+        i
+    }
+
+    /// Expand a freshly decoded record into the generic editable record with
+    /// its ordinary effects, avoiding the extra `effects::analyze` pass on
+    /// fast integer and SSE forms.
+    #[inline]
+    pub(crate) fn into_analyzed<'a>(self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        let len = self.len();
+        let bytes = &source[..len];
+        let code = self.code;
+        let modifiers = self.modifiers;
+        let kinds = self.raw_kinds();
+        let fast = crate::effects::packed::select(code, modifiers);
+        let fast_ok = fast != 0 && kinds < 512;
+        let mut i = Instruction {
+            profile,
+            ip: self.ip,
+            bytes,
+            advance: len as u64,
+            opcode_offset: self.opcode_offset(),
+            code,
+            mnemonic: self.mnemonic(),
+            operands: self.operands(),
+            modifiers,
+            flow: self.flow(),
+            effects: if fast_ok {
+                let n = usize::from(kinds & 7 != 0)
+                    + usize::from((kinds >> 3) & 7 != 0)
+                    + usize::from(kinds >> 6 != 0);
+                crate::effects::packed::effects_inst(fast, &self, n, profile.mode, None).0
+            } else {
+                varcha_core::Effects::default()
+            },
+            available: self.is_available(),
+        };
+        if !fast_ok {
+            general_effects(&mut i);
+        }
         i
     }
 
@@ -1062,24 +1117,54 @@ impl Packer {
     }
 }
 
-/// The name of a map 0F vector form ID straight from the shared recipe, as
-/// `forms::form` gives it, without the general form selection.
+/// The name of a map 0F, VEX/EVEX map 0F38, or VEX/EVEX map 0F3A vector
+/// form ID straight from the shared recipe, as `forms::form` gives it,
+/// without the general form selection.
 #[inline]
 fn vector_name(code: u32) -> Option<&'static str> {
-    let op = crate::forms::key(code);
-    if code >> 22 != 0
-        || !matches!(op, 0x200..=0x3ff)
-        || !crate::vector::opcode(op as u8)
-        || crate::map1::contains(op)
-    {
+    if code & 0x3fc0_0000 != 0 {
         return None;
     }
+    let op = crate::forms::key(code);
     let g = ((code >> 10) & 15) as u8;
     let size = crate::forms::from_size_tag(((code >> 14) & 15) as u8);
-    crate::vector::form_0f(op, g, size, op >= 0x300)
-        .ok()
-        .filter(|f| f.id(code_modifiers(code)) == code)
+    let f = match op {
+        0x200..=0x3ff => {
+            if crate::simd0f::contains(op, g, size) {
+                crate::simd0f::form(op, g, size, 0).ok()
+            } else if !crate::mmx::contains(op, g, size)
+                && !crate::map1::contains(op)
+                && crate::vector::opcode(op as u8)
+            {
+                crate::vector::form_0f(op, g, size, op >= 0x300).ok()
+            } else {
+                None
+            }
+        }
+        0x700..=0x7ff => {
+            if crate::ace::lookup(op, g).is_none() && !crate::map2::contains(op, g) {
+                crate::map38::form(op, g, size).ok()
+            } else {
+                None
+            }
+        }
+        0xb00..=0xbff => {
+            if crate::ace::lookup(op, g).is_none() && !crate::map2::contains(op, g) {
+                crate::map3a::form(op, g, size).ok()
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    f.filter(|f| f.id(code_modifiers(code)) == code)
         .map(|f| f.name)
+}
+
+#[cold]
+#[inline(never)]
+fn general_effects(i: &mut Instruction<'_>) {
+    i.effects = crate::effects::general(i, None);
 }
 
 /// The EVEX bit of a form ID as a modifier, for rebuilding the ID.
@@ -1151,9 +1236,9 @@ mod tests {
     #[test]
     fn vector_names_match_the_forms() {
         let mut named = 0;
-        for op in 0x200..=0x3ffu16 {
+        for op in 0x200..=0xbffu16 {
             for g in 0..16 {
-                for size in [8, 16, 32, 64] {
+                for size in [1, 2, 4, 8, 16, 32, 64] {
                     for mods in [0, crate::EVEX, crate::REX2, crate::NF] {
                         for addr in [16, 32, 64] {
                             let f = crate::forms::form(op, g, size, addr, mods, 0);

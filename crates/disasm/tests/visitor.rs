@@ -216,3 +216,91 @@ fn thumb_summary_retry_preserves_predication() {
     assert_eq!(d.checkpoint(), end);
     assert_eq!(end.state, State::default());
 }
+
+#[test]
+fn x86_full_decode_matches_decode_fields_and_edge_cases() {
+    let invalid_profile = Profile::new(Target::X86, 8);
+    assert_eq!(
+        x86::decode(invalid_profile, &[], 0, State::default(), true),
+        Err(Error::Profile)
+    );
+    assert_eq!(
+        Decoder::new(invalid_profile, &[]).err(),
+        Some(Error::Profile)
+    );
+    for p in [
+        Profile::new(Target::X86, 16),
+        Profile::new(Target::X86, 32),
+        x86::DEFAULT,
+    ] {
+        assert_eq!(
+            x86::decode(p, &[], 0, State::default(), true),
+            Err(Error::Truncated)
+        );
+        assert_eq!(
+            x86::decode(p, &[], 0, State::default(), false),
+            Err(Error::NeedMore(1))
+        );
+        let custom_state = State {
+            a: 0x1234,
+            b: 0x5678,
+        };
+        let (_, out_state) = x86::decode(p, &[0x90], 0, custom_state, true).unwrap();
+        assert_eq!(out_state, custom_state);
+    }
+    let samples: &[(Profile, &[u8], u64)] = &[
+        (
+            Profile::new(Target::X86, 16),
+            &[0x90, 0xeb, 0x00, 0xc3],
+            0xfffe,
+        ),
+        (
+            Profile::new(Target::X86, 32),
+            &[0x40, 0x01, 0xd8, 0xeb, 0x02, 0x90, 0xc3],
+            0xffff_fffd,
+        ),
+        (
+            x86::DEFAULT,
+            &[
+                0x48, 0x89, 0xd8, 0x62, 0xf1, 0x7c, 0x48, 0x58, 0xc1, 0xc5, 0xfc, 0x28, 0x04, 0x24,
+                0xc3,
+            ],
+            0x1_4000_1000,
+        ),
+    ];
+    for &(p, bytes, base_ip) in samples {
+        let mut d = Decoder::with_ip(p, bytes, base_ip).unwrap();
+        let mut d_into = Decoder::with_ip(p, bytes, base_ip).unwrap();
+        let mut d_batch = Decoder::with_ip(p, bytes, base_ip).unwrap();
+        let mut at = Checkpoint {
+            position: 0,
+            ip: base_ip,
+            state: State::default(),
+        };
+        let mut visited = Vec::new();
+        visit(p, bytes, &mut at, true, usize::MAX, |dec| {
+            visited.push(*dec);
+            Ok(())
+        })
+        .unwrap();
+        let mut slots = [Instruction::new(p, 0, &[], 0, ""); 8];
+        let count = d_batch.batch(&mut slots).unwrap();
+        assert_eq!(count, visited.len());
+        let mut slot = Instruction::new(p, 0, &[], 0, "");
+        for (idx, exp) in visited.iter().enumerate() {
+            let got = d.try_decode().unwrap().unwrap();
+            assert_eq!(*got, *exp);
+            assert!(d_into.decode_into(&mut slot).unwrap());
+            assert_eq!(slot, *exp);
+            assert_eq!(slots[idx], *exp);
+            let (fields_inst, _) =
+                x86::decode_fields(p, &bytes[got.origin().position..], exp.ip, true).unwrap();
+            assert_eq!(*exp, fields_inst);
+        }
+        assert!(d.try_decode().unwrap().is_none());
+        assert!(!d_into.decode_into(&mut slot).unwrap());
+        assert_eq!(d.checkpoint(), at);
+        assert_eq!(d_into.checkpoint(), at);
+        assert_eq!(d_batch.checkpoint(), at);
+    }
+}

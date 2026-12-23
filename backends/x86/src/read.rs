@@ -1716,63 +1716,8 @@ pub fn decode(
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
     check(profile)?;
-    if profile.mode != 64 {
-        return legacy(profile, bytes, ip, state, final_input);
-    }
-    if bytes.len() < 16 {
-        return other(profile, bytes, ip, state, final_input);
-    }
-    if let Some(head) = compact::plain_full(&profile, bytes, final_input)? {
-        return compact::expand_state(&profile, bytes, ip, head, state);
-    }
-    extended(profile, bytes, ip, state, final_input)
-}
-
-// 16- and 32-bit modes, with only the legacy readers in this frame.
-#[inline(never)]
-fn legacy(
-    profile: Profile,
-    bytes: &[u8],
-    ip: u64,
-    state: State,
-    final_input: bool,
-) -> Result<(Instruction<'_>, State)> {
-    if let Some(head) = compact::legacy_plain(&profile, bytes, final_input)? {
-        return compact::expand_state(&profile, bytes, ip, head, state);
-    }
-    extended(profile, bytes, ip, state, final_input)
-}
-
-// Short long-mode inputs, separate from the complete window.
-#[inline(never)]
-fn other(
-    profile: Profile,
-    bytes: &[u8],
-    ip: u64,
-    state: State,
-    final_input: bool,
-) -> Result<(Instruction<'_>, State)> {
-    if let Some(head) = compact::plain(&profile, bytes, final_input)? {
-        return compact::expand_state(&profile, bytes, ip, head, state);
-    }
-    extended(profile, bytes, ip, state, final_input)
-}
-
-#[inline(never)]
-fn extended(
-    profile: Profile,
-    bytes: &[u8],
-    ip: u64,
-    state: State,
-    final_input: bool,
-) -> Result<(Instruction<'_>, State)> {
-    if let Some(head) = compact::apart(&profile, bytes) {
-        return compact::expand_state(&profile, bytes, ip, head, state);
-    }
-    if let Some(head) = compact::special(&profile, bytes, final_input)? {
-        return compact::expand_state(&profile, bytes, ip, head, state);
-    }
-    let mut slot = None;
-    let (i, _) = expanded(profile, bytes, ip, final_input, &mut slot)?;
-    Ok((*i, state))
+    Ok((
+        compact::decode_full(profile, bytes, ip, final_input)?,
+        state,
+    ))
 }

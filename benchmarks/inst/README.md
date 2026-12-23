@@ -55,6 +55,8 @@ Since the fifth round, the gate jobs `summary`, `inst-next` and `iced` (and `len
 
 Confirmed at `c7c688c` (20 December 2026, Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, P-core 3 `nice -20`, load 2.25) and following the [twelfth](#standing-on-main-at-e0316b6) (`e0316b6`) and [thirteenth](#gate-readings-on-main-at-6751731) (`6751731`) rounds below. All 18 streams pass **C1** (`inst-next` median `0.725–0.897×` iced, highest single run `0.919×`, limit `1.00`), **C2** (limit `1.25`) and **C3** (`lengths` median `0.37–0.716×` iced, highest single run `0.719×`, limit `0.80`).
 
+* **Editable `x86::decode` (`full`) round (23 December 2026):** routing `x86::decode` and `varcha::Decoder::try_decode()` through `CompactDecoder` + `Inst::into_analyzed` made `full` **34–50% faster** across all 18 streams (`47.68–61.85` ns/insn, `B/A` `0.504–0.656`) while keeping C1 (`0.908` / `0.912`) and C3 (`0.703` / `0.710`) passing under shared-host load `109.81–111.42`; see the [fourteenth round](#fourteenth-round-editable-x86decode-through-the-packed-readers-23-december-2026).
+
 Per-stream medians in ns per instruction are from the three standing pairs on `main` at `e0316b6` (`inst-next` after `6751731` noted where changed), with `c7c688c` confirmation medians where recorded. The `full` column in this benchmark is the 304-byte editable `Instruction` with eager effects, not `x86::Inst` (48 bytes).
 
 | Stream | iced | yaxpeax | `inst-next` (`e0316b6`) | `stream` (`e0316b6`) | `lengths` (`e0316b6`) | C1 `inst-next` (`6751731` median) | C1 `inst-next` (`c7c688c`) | C3 `lengths` (`e0316b6` range) |
@@ -2160,3 +2162,54 @@ Fresh binaries in `target/gates/main-6751731`, confirmation run `target/gates/ou
 ### Checks
 
 Full verification on merged `main` at `6751731` via `VARCHA_CPUS=8-19 bash tools/fullcheck.sh r16-x87` printed `PASS`: `tools/verify.py` (1,907 tests passed — 1,197 all-features, 666 no-default-features, 44 isolated-backend, 0 failed, adding `short_windows_match_general_reader`; freestanding links 2,047,696 bytes for `aarch64-unknown-none` and 1,909,880 for `x86_64-unknown-none`), C and C++17 clients (507 parity rows, 512 profile bit positions), ABI 6 (303 functions, 119 records, 920 fields), 436 Python tests, A64 oracle (`81e58656…` over 5,910,594 cases, 0 differences), `check` (13,713,930 records / 5,804,182 matching errors, 0 mismatches), `lengths` (17,338,476 lengths / 370,920 errors, 0 mismatches), 74 fuzz reproducers, and 8/8 Windows cross-checks. `tools/eolcheck.sh` reported 0 line-ending changes.
+
+## Fourteenth round: editable `x86::decode` through the packed readers (23 December 2026)
+
+Goal: cut the overhead of the 304-byte editable `Instruction` path (`x86::decode` and `varcha::Decoder::try_decode()`, timed as `full` here and `Varcha` in [benchmarks/X86.md](../X86.md)) without altering `CompactDecoder::decode_inst`, `decode_inst_next`, `Head::fill`, `summary_at` or `scan_lengths`.
+
+### What changed
+
+* `backends/x86/src/inst.rs`: extended `Inst::operands` with the eight remaining operand shapes (`MRR`, `MRI`, `MRS`, `RRRR`, `RRRM`, `RMRR`, `RRRI`, `RRMI`), widened `vector_name` to `simd0f` (`0x200..=0x3ff`) and VEX/EVEX `map38`/`map3a` (`0x700..=0x7ff`, `0xb00..=0xbff`) while preserving `op` bits `11:10` stored in `code` bits `31:30`, extended `vector_names_match_the_forms` over `0x200..=0xbff`, and added `pub(crate) fn into_analyzed` with `#[cold] #[inline(never)] fn general_effects`.
+* `backends/x86/src/read/compact.rs` and `backends/x86/src/read.rs`: added `decode_full`, `other_full`, `other_full_rest` and `general_full` mirroring the packed readers, routed `pub fn decode` through `compact::decode_full`, and removed the old private `legacy`, `other` and `extended` paths (plus unused `expand_state`).
+* `backends/x86/src/generation.rs` and `backends/x86/src/lib.rs`: added `#[inline]` on `invalid` and `check_profile`.
+* `crates/disasm/src/lib.rs` and `crates/disasm/src/diagnostic.rs`: cached `mask: u64` (`ip_mask(profile)`) on `Decoder`, moved `Instruction<'a>` by value from `decode_at` with direct `Target::X86 => x86::decode(...)` dispatch and `after_masked`, and added `x86_full_decode_matches_decode_fields_and_edge_cases` in `crates/disasm/tests/visitor.rs`.
+
+### Paired runs against `f7b859c` (P-core 3, `nice -20`, 3 alternating pairs × 5 rounds, load `109.81–111.42`)
+
+All numbers are medians across the three alternating pairs (`base`/`new`, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`) in ns per instruction; gate ratios list `median (max run)`.
+
+| Stream | `full` base | `full` new | `B/A` | `inst-next` base | `inst-next` new | `iced` | `yaxpeax` | `lengths` | C1 `inst-next` | C3 `lengths` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `mixed` | 76.62 | 47.69 | 0.622 | 5.02 | 4.99 | 5.90 | 6.44 | 4.15 | 0.844 (0.856) | 0.703 (0.710) |
+| `backend` | 83.42 | 48.74 | 0.584 | 12.81 | 12.82 | 14.95 | 17.17 | 4.94 | 0.859 (0.859) | 0.329 (0.331) |
+| `cpp` | 79.78 | 47.68 | 0.598 | 8.27 | 8.29 | 9.44 | 10.47 | 4.98 | 0.874 (0.895) | 0.529 (0.534) |
+| `holdout` | 83.14 | 48.84 | 0.587 | 12.64 | 12.62 | 15.03 | 17.10 | 4.70 | 0.840 (0.846) | 0.313 (0.318) |
+| `sse` | 93.24 | 50.04 | 0.537 | 6.27 | 6.28 | 8.88 | 8.63 | 4.64 | 0.731 (0.731) | 0.538 (0.538) |
+| `avx` | 105.20 | 58.57 | 0.557 | 6.26 | 6.26 | 7.63 | 9.59 | 4.64 | 0.820 (0.821) | 0.604 (0.608) |
+| `evex` | 110.30 | 61.85 | 0.561 | 7.13 | 7.09 | 8.10 | 14.38 | 5.13 | 0.875 (0.904) | 0.640 (0.648) |
+| `floating64` | 80.96 | 53.12 | 0.656 | 5.41 | 5.41 | 5.96 | 7.55 | 4.21 | 0.908 (0.912) | 0.701 (0.708) |
+| `address16` | 96.47 | 48.63 | 0.504 | 5.75 | 5.75 | 7.49 | 8.59 | 3.13 | 0.768 (0.780) | 0.418 (0.421) |
+| `arithmetic16` | 95.41 | 50.19 | 0.526 | 6.95 | 7.03 | 8.76 | 9.50 | 4.64 | 0.794 (0.808) | 0.529 (0.530) |
+| `branch16` | 89.63 | 48.27 | 0.539 | 5.82 | 5.82 | 7.01 | 8.67 | 3.78 | 0.830 (0.855) | 0.539 (0.555) |
+| `compiler16` | 91.43 | 49.20 | 0.538 | 6.01 | 6.01 | 6.79 | 7.43 | 3.98 | 0.884 (0.896) | 0.585 (0.593) |
+| `floating16` | 92.46 | 53.22 | 0.576 | 5.56 | 5.62 | 6.52 | 8.17 | 3.57 | 0.862 (0.873) | 0.548 (0.559) |
+| `address32` | 95.47 | 49.46 | 0.518 | 5.39 | 5.39 | 6.67 | 7.12 | 2.68 | 0.808 (0.815) | 0.400 (0.405) |
+| `arithmetic32` | 94.52 | 51.34 | 0.543 | 7.40 | 7.37 | 8.81 | 8.95 | 4.62 | 0.845 (0.846) | 0.524 (0.529) |
+| `branch32` | 89.69 | 50.40 | 0.562 | 6.28 | 6.28 | 7.21 | 7.68 | 3.81 | 0.873 (0.902) | 0.535 (0.547) |
+| `compiler32` | 88.51 | 48.85 | 0.552 | 4.07 | 4.08 | 5.13 | 6.61 | 2.74 | 0.795 (0.827) | 0.547 (0.559) |
+| `floating32` | 89.47 | 52.47 | 0.586 | 4.05 | 4.07 | 5.22 | 7.03 | 2.86 | 0.784 (0.836) | 0.557 (0.587) |
+
+* `full` is **34–50% faster on every stream** (`B/A` `0.504–0.656`, `47.68–61.85` ns/insn).
+* **C1** (`inst-next`): pass on all 18 streams — highest median `0.908` (`floating64`), highest single run `0.912`, limit `1.00`.
+* **C2**: pass on all 18 streams (`0.908` / `0.912`, limit `1.25`).
+* **C3** (`lengths`): pass on all 18 streams — highest median `0.703` (`mixed`), highest single run `0.710`, limit `0.80`.
+* **C7**: recorded in [benchmarks/footprint/README.md](../footprint/README.md#rustbox-after-the-editable-x86decode-round-23-december-2026) (`x86::Inst` 48 bytes, `arm::Inst` 32 bytes; `x86::decode` peak stack `3,776` bytes, up `752` bytes, still below `scan_lengths` `5,288–6,752` and `op_info_for` `6,960`).
+
+### Checks
+
+* `cargo test --frozen -p varcha-x86 --all-features --lib inst::tests`: `4 passed; 0 failed`.
+* `effects_digest compare`: `15,990,780` records compared, `0` differ, `0` key mismatches (`15,660,821` packed records, `0` differ).
+* `cargo test --frozen -p varcha --features x86 --test visitor`: `6 passed; 0 failed` (including `x86_full_decode_matches_decode_fields_and_edge_cases`).
+* `check`: `ok 24598150 matching-errors 10919962 mismatches 0`.
+* `lengths`: `lengths 17338476 errors 370920 streams 1325386 mismatches 0`.
+* See [benchmarks/X86.md](../X86.md#current-standing-on-rustbox) for the paired five-engine `three_way` results (`x86-rustbox-release.csv`, `x86-rustbox-lto.csv`).

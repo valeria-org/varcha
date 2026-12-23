@@ -42,7 +42,9 @@ pub fn diagnose(
     if bytes.is_empty() {
         return (!final_input).then(|| report(Error::NeedMore(1), 0));
     }
-    let failure = |input: &[u8], last| decode_at(next, profile, input, at, last, |_, _| ()).err();
+    let mask = ip_mask(profile);
+    let failure =
+        |input: &[u8], last| decode_at(next, profile, mask, input, at, last, |_, _| ()).err();
     let error = failure(bytes, final_input)?;
     let limit = bytes.len().min(match profile.target {
         Target::X86 => Snapshot::MAX_LEN,

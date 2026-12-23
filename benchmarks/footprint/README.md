@@ -578,3 +578,19 @@ Measured after merging all five new backends, facade/layout/freestanding wiring,
 ## rustbox, after promoting MIPS and Power (ABI 10), 22 December 2026
 
 Measured after merging `owner/mips` (`4e0dd92`), `owner/power` (`70b232a`), facade/layout/freestanding (`6851bbc`), ABI 10 bindings (`790f62d`) and fuzzing (`353dd16`, rustc 1.100.1, `CARGO_INCREMENTAL=0`, zero heap allocations). `benchmarks/footprint/src/main.rs` now reports all ten active targets: `x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, and **32 bytes each** for `mips`, `power`, `cil`, `evm`, `lua`, `cpython`, `wasm` and `riscv` (`Inst` and `CompactInstruction`). Shared records are unchanged: `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104. Peak call stack frames stay within previous bounds (`arm::CompactDecoder::decode_inst` 872, `read` 840, `arm::Inst::to_instruction` 2,856, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `arm::format_inst` 3,496, `format_into (A64)` 3,256, `format_into (Fast/GAS/Intel)` 2,520, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::Inst::mnemonic` 592, `x86::Inst::to_instruction` 1,008, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 496, `x86::decode` 3,024, `x86::encode` 1,392, `x86::op_info_for` 6,960, `x86::CompactDecoder::scan_lengths` 5,288–6,752, `relocate_owned` 5,168, `relocate` 4,160–4,848). Freestanding links (all ten active targets) are recorded by `tools/fullcheck.sh r27-mips-power-complete`.
+
+## rustbox, after the editable `x86::decode` round, 23 December 2026
+
+Measured after routing `x86::decode` through `CompactDecoder` + `Inst::into_analyzed` and removing the indirect call in `Decoder` (`rustc 1.100.1`, `CARGO_INCREMENTAL=0`, zero heap allocations). All record sizes are unchanged (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, and 32 bytes each for the other eight targets). Peak stack frames: `arm::CompactDecoder::decode_inst` 872, `read` 840, `x86::CompactDecoder::decode_inst` 2,832, `x86::CompactDecoder::decode` 1,920, `x86::CompactDecoder::summary` 1,952, `x86::Inst::mnemonic` 656 (+64), `x86::Inst::to_instruction` 1,040 (+32), `x86::analyze` 544 (+48), `x86::decode` 3,776 (+752, reached by `16-bit fiadd (de07)`, still below `scan_lengths` 5,288–6,752 and `op_info_for` 6,960), `x86::encode` 1,392, `x86::op_info_for` 6,960, `relocate_owned` 5,168, `relocate` 4,160–4,864.
+
+| Use case | Code (.text) | Read-only data (.rodata + .data.rel.ro) | Total |
+|---|---:|---:|---:|
+| x86 decode | 315,040 | 398,288 | 713,328 |
+| x86 decode, format | 520,256 | 474,064 | 994,320 |
+| x86 decode, format, encode, info, relocate | 738,160 | 676,936 | 1,415,096 |
+| A64 decode | 287,280 | 67,848 | 355,128 |
+| A64 decode, format | 512,880 | 140,224 | 653,104 |
+| A64 decode, format, encode, info, relocate | 702,560 | 147,160 | 849,720 |
+| Both families, everything | 1,408,400 | 820,480 | 2,228,880 |
+
+Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes.

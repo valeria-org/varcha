@@ -724,14 +724,21 @@ impl Checkpoint {
 fn decode_at<'a, T>(
     next: Step,
     p: Profile,
+    mask: u64,
     bytes: &'a [u8],
     at: Checkpoint,
     final_input: bool,
-    project: impl FnOnce(&Instruction<'a>, Checkpoint) -> T,
+    project: impl FnOnce(Instruction<'a>, Checkpoint) -> T,
 ) -> Result<(T, Checkpoint)> {
-    let result = next(p, bytes, at.ip, at.state, final_input);
-    let (i, state) = result.as_ref().map_err(|e| *e)?;
-    let after = at.after(p, bytes, i.bytes.len(), i.advance, *state)?;
+    #[cfg(feature = "x86")]
+    let (i, state) = if p.target == Target::X86 {
+        x86::decode(p, bytes, at.ip, at.state, final_input)?
+    } else {
+        next(p, bytes, at.ip, at.state, final_input)?
+    };
+    #[cfg(not(feature = "x86"))]
+    let (i, state) = next(p, bytes, at.ip, at.state, final_input)?;
+    let (after, _) = at.after_masked(mask, bytes, i.bytes.len(), i.advance, state)?;
     Ok((project(i, at), after))
 }
 
@@ -750,14 +757,13 @@ pub fn visit<'a>(
     mut accept: impl FnMut(Decoded<'a>) -> Result<()>,
 ) -> Result<usize> {
     let next = reader(p)?;
+    let mask = ip_mask(p);
     if limit != 0 && bytes.is_empty() && !final_input {
         return Err(Error::NeedMore(1));
     }
     let mut count = 0;
     while count < limit && !bytes.is_empty() {
-        let (i, after) = decode_at(next, p, bytes, *cursor, final_input, |i, at| {
-            Decoded(*i, at)
-        })?;
+        let (i, after) = decode_at(next, p, mask, bytes, *cursor, final_input, Decoded)?;
         accept(i)?;
         *cursor = after;
         bytes = &bytes[i.bytes.len()..];
@@ -947,9 +953,11 @@ pub fn checkpoint_at(
             ),
             _ => {
                 let next = reader(profile)?;
+                let mask = ip_mask(profile);
                 while at.position < position {
                     let bytes = &input[at.position..];
-                    let (_, after) = decode_at(next, profile, bytes, at, final_input, |_, _| ())?;
+                    let (_, after) =
+                        decode_at(next, profile, mask, bytes, at, final_input, |_, _| ())?;
                     if after.position > position {
                         return Err(Error::Alignment);
                     }
@@ -972,6 +980,7 @@ pub struct Decoder<'a> {
     input: &'a [u8],
     profile: Profile,
     next: Step,
+    mask: u64,
     cursor: Checkpoint,
     base: u64,
     failed: bool,
@@ -990,6 +999,7 @@ impl<'a> Decoder<'a> {
             input,
             profile,
             next,
+            mask: ip_mask(profile),
             cursor: Checkpoint {
                 position: 0,
                 ip,
@@ -1030,13 +1040,21 @@ impl<'a> Decoder<'a> {
     #[inline(always)]
     fn consume<T>(
         &mut self,
-        accept: impl FnOnce(&Instruction<'a>, Checkpoint) -> T,
+        accept: impl FnOnce(Instruction<'a>, Checkpoint) -> T,
     ) -> Result<Option<T>> {
         let bytes = self.remaining();
         if bytes.is_empty() {
             return Ok(None);
         }
-        let (item, after) = decode_at(self.next, self.profile, bytes, self.cursor, true, accept)?;
+        let (item, after) = decode_at(
+            self.next,
+            self.profile,
+            self.mask,
+            bytes,
+            self.cursor,
+            true,
+            accept,
+        )?;
         self.cursor = after;
         Ok(Some(item))
     }
@@ -1049,7 +1067,7 @@ impl<'a> Decoder<'a> {
     /// if the position overflows.
     #[inline(always)]
     pub fn try_decode(&mut self) -> Result<Option<Decoded<'a>>> {
-        self.consume(|i, at| Decoded(*i, at))
+        self.consume(Decoded)
     }
     /// Retain the next instruction without allocating or borrowing the input.
     ///
@@ -1063,6 +1081,7 @@ impl<'a> Decoder<'a> {
         let (saved, after) = decode_at(
             self.next,
             self.profile,
+            self.mask,
             bytes,
             self.cursor,
             true,
@@ -1076,7 +1095,7 @@ impl<'a> Decoder<'a> {
     /// slot unchanged, at the end of the input. Errors as for
     /// [`Decoder::try_decode`].
     pub fn decode_into(&mut self, slot: &mut Instruction<'a>) -> Result<bool> {
-        Ok(self.consume(|i, _| *slot = *i)?.is_some())
+        Ok(self.consume(|i, _| *slot = i)?.is_some())
     }
     /// Decode instructions into `slots` until they are full or the input ends,
     /// and return the number written. Only that prefix of `slots` is written.

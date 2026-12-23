@@ -830,6 +830,7 @@ pub const ZU: u64 = 1 << 25;
 const APX_BITS: u64 = NF | NDD | REX2 | EVEX;
 
 /// Validate the mode and the complete feature profile without reading an instruction.
+#[inline]
 pub fn check_profile(p: Profile) -> Result<()> {
     if p.target != Target::X86
         || !matches!(p.mode, 16 | 32 | 64)

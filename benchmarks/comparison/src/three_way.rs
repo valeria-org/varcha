@@ -4,22 +4,41 @@ use std::{hint::black_box, time::Instant};
 use yaxpeax_arch::{Decoder, LengthedInstruction, Reader, U8Reader};
 use yaxpeax_x86::long_mode::{DecodeError, InstDecoder};
 
-pub const HEADER: &str = "stream,source_fnv64,source_bytes,source_instructions,yax_rejected,yax_exhausted,yax_other_length,common_fnv64,common_bytes,common_instructions,passes,consume,varcha_ns,iced_ns,yaxpeax_ns,varcha_scan_ns";
+pub const HEADER: &str = "stream,source_fnv64,source_bytes,source_instructions,yax_rejected,yax_exhausted,yax_other_length,common_fnv64,common_bytes,common_instructions,passes,consume,varcha_inst_ns,varcha_ns,iced_ns,yaxpeax_ns,varcha_scan_ns";
 
 #[derive(Clone, Copy, Debug)]
 enum Engine {
+    Inst,
     Varcha,
     Iced,
     Yaxpeax,
     Scan,
 }
-const ENGINES: [Engine; 4] = [Engine::Varcha, Engine::Iced, Engine::Yaxpeax, Engine::Scan];
+const ENGINES: [Engine; 5] = [
+    Engine::Inst,
+    Engine::Varcha,
+    Engine::Iced,
+    Engine::Yaxpeax,
+    Engine::Scan,
+];
 
 impl Engine {
-    // All three public APIs decode by value. Select the engine outside each
+    // All public APIs decode by value. Select the engine outside each
     // stream, and inline the consumer so no per-record dynamic call is timed.
     fn walk<const EXPOSE: bool>(self, bytes: &[u8], mut emit: impl FnMut(usize, u32)) {
         match self {
+            Self::Inst => {
+                let d = varcha::x86::CompactDecoder::new(varcha::x86::DEFAULT).unwrap();
+                let (mut pos, mut ip) = (0usize, 0u64);
+                while pos < bytes.len() {
+                    let i = d.decode_inst_next(bytes, &mut pos, &mut ip, true).unwrap();
+                    assert!(i.is_available());
+                    if EXPOSE {
+                        black_box(&i);
+                    }
+                    emit(pos, i.code());
+                }
+            }
             Self::Varcha => {
                 let mut d = varcha::Decoder::new(varcha::x86::DEFAULT, bytes).unwrap();
                 while let Some(i) = d.try_decode().unwrap() {
@@ -121,6 +140,7 @@ pub fn compare(name: &str, bytes: &[u8]) {
     Engine::Iced.walk::<false>(bytes, |end, _| offsets.push(end));
     Engine::Varcha.verify(bytes, &offsets);
     let mut full = varcha::Decoder::new(varcha::x86::DEFAULT, bytes).unwrap();
+    let compact = varcha::x86::CompactDecoder::new(varcha::x86::DEFAULT).unwrap();
     let mut cursor = full.checkpoint();
     varcha::visit_summaries(
         varcha::x86::DEFAULT,
@@ -129,7 +149,13 @@ pub fn compare(name: &str, bytes: &[u8]) {
         true,
         usize::MAX,
         |entry| {
-            assert_eq!(entry, full.try_decode()?.unwrap().summary());
+            let decoded = full.try_decode()?.unwrap();
+            let inst = compact.decode_inst(&bytes[entry.position..], entry.ip, true)?;
+            assert_eq!(entry, decoded.summary());
+            assert_eq!(
+                (entry.position + inst.len(), inst.code(), inst.is_available()),
+                (entry.position + entry.len, decoded.code, decoded.available)
+            );
             Ok(())
         },
     )
@@ -168,7 +194,7 @@ pub fn compare(name: &str, bytes: &[u8]) {
         offsets.len()
     );
     if n == 0 {
-        println!("{prefix},,0,0,0,none,,,,");
+        println!("{prefix},,0,0,0,none,,,,,");
         return;
     }
     for engine in ENGINES {
@@ -177,7 +203,7 @@ pub fn compare(name: &str, bytes: &[u8]) {
     let hash = hash(&common);
     // Each engine runs in every position three times per consumption mode.
     let passes = 131_072usize.div_ceil(n);
-    let mut times = [[[0.0; ENGINES.len()]; 2]; 12];
+    let mut times = [[[0.0; ENGINES.len()]; 2]; 15];
     for (round, measurements) in times.iter_mut().enumerate() {
         for lane in 0..2 {
             let which = (round + lane) % 2;
@@ -193,13 +219,13 @@ pub fn compare(name: &str, bytes: &[u8]) {
         }
     }
     for (which, mode) in ["id", "record"].into_iter().enumerate() {
-        let [varcha, iced, yax, scan] = std::array::from_fn(|idx| {
+        let [inst, varcha, iced, yax, scan] = std::array::from_fn(|idx| {
             let mut values = times.map(|round| round[which][idx]);
             values.sort_by(f64::total_cmp);
-            (values[5] + values[6]) / 2.0
+            values[7]
         });
         println!(
-            "{prefix},{hash:016x},{},{n},{passes},{mode},{varcha:.2},{iced:.2},{yax:.2},{scan:.2}",
+            "{prefix},{hash:016x},{},{n},{passes},{mode},{inst:.2},{varcha:.2},{iced:.2},{yax:.2},{scan:.2}",
             common.len()
         );
     }

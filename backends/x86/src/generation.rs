@@ -108,6 +108,7 @@ pub const fn profile_generation(p: Profile) -> Generation {
 /// form a ceiling: excluding one generation excludes every later one. No
 /// generation bit is valid in long mode, and 32-bit mode needs an 80386.
 /// The early 8086 decoding rules belong to the 8086 model only.
+#[inline]
 pub(super) const fn invalid(p: Profile) -> bool {
     let bits = p.extensions_2 & GENERATIONS;
     if bits == 0 {
