@@ -5,8 +5,11 @@
 //! [`CompactInstruction`] view without allocating or building a full
 //! [`Instruction`] upfront.
 
-use crate::{check_profile, decode_words, fetch_words_checked, opt, read_word, recognize_words};
-use varcha_core::{Flow, Instruction, Operand, Profile, Result, State, Summary, Target};
+use crate::{
+    check_profile, decode_words, fetch_words_checked, opt, read_word, recognize_classic_4b_packed,
+    recognize_prefixed_8b_packed, recognize_words, unpack_packed_head,
+};
+use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Summary, Target};
 
 const FLAG_MODE64: u32 = 1 << 0;
 const OPT_SHIFT: u32 = 1;
@@ -16,16 +19,17 @@ const FLOW_MASK: u32 = 0b111;
 const FLAG_AVAILABLE: u32 = 1 << 11;
 
 #[inline(always)]
-const fn pack_meta(profile: &Profile, flow: Flow, available: bool) -> u32 {
+const fn pack_meta_base(profile: &Profile) -> u32 {
     let mut meta = (profile.options as u32 & OPT_MASK) << OPT_SHIFT;
     if profile.mode == 64 {
         meta |= FLAG_MODE64;
     }
-    meta |= (flow as u32 & FLOW_MASK) << FLOW_SHIFT;
-    if available {
-        meta |= FLAG_AVAILABLE;
-    }
     meta
+}
+
+#[inline(always)]
+const fn pack_meta_with_base(base_meta: u32, flow: Flow, available: bool) -> u32 {
+    base_meta | ((flow as u32 & FLOW_MASK) << FLOW_SHIFT) | ((available as u32) << 11)
 }
 
 #[inline]
@@ -53,7 +57,12 @@ const fn unpack_flow(meta: u32) -> Flow {
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
     profile: Profile,
+    ip_bad_mask: u64,
+    base_meta: u32,
+    base_inst_meta: u32,
 }
+
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 64);
 
 /// Borrowed 32-byte view of one decoded Power instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,12 +75,46 @@ pub struct CompactInstruction<'a> {
 
 const _: () = assert!(core::mem::size_of::<CompactInstruction<'_>>() == 32);
 
+#[cold]
+#[inline(never)]
+fn ip_error(ip: u64) -> Error {
+    if ip & 3 != 0 {
+        Error::Alignment
+    } else {
+        Error::Range
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn short_error(bytes_len: usize, need: usize, final_input: bool) -> Error {
+    if final_input {
+        Error::Truncated
+    } else {
+        Error::NeedMore(need - bytes_len)
+    }
+}
+
 impl CompactDecoder {
     /// Construct a compact decoder for `profile`.
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check_profile(profile)?;
-        Ok(Self { profile })
+        let vle = (profile.options & opt::VLE) != 0;
+        let ip_bad_mask = (if vle { 1 } else { 3 })
+            | (if profile.mode == 32 {
+                0xffff_ffff_0000_0000
+            } else {
+                0
+            });
+        let base_meta = pack_meta_base(&profile);
+        let base_inst_meta = crate::inst::base_meta(&profile);
+        Ok(Self {
+            profile,
+            ip_bad_mask,
+            base_meta,
+            base_inst_meta,
+        })
     }
 
     /// Return the profile configured on this decoder.
@@ -80,9 +123,18 @@ impl CompactDecoder {
         self.profile
     }
 
-    /// Scan one instruction without returning a full [`Instruction`] record.
     #[inline(always)]
-    pub fn scan(
+    fn read_word_classic(&self, bytes: &[u8; 4]) -> u32 {
+        if (self.profile.options & opt::LITTLE_ENDIAN) != 0 {
+            u32::from_le_bytes(*bytes)
+        } else {
+            u32::from_be_bytes(*bytes)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scan_vle(
         &self,
         bytes: &[u8],
         ip: u64,
@@ -106,9 +158,9 @@ impl CompactDecoder {
         ))
     }
 
-    /// Decode one instruction into a borrowed 32-byte [`CompactInstruction`].
-    #[inline(always)]
-    pub fn read<'a>(
+    #[cold]
+    #[inline(never)]
+    fn read_vle<'a>(
         &self,
         bytes: &'a [u8],
         ip: u64,
@@ -122,7 +174,135 @@ impl CompactDecoder {
                 bytes: &bytes[..len],
                 ip,
                 w0,
-                meta: pack_meta(&self.profile, head.flow, head.available),
+                meta: pack_meta_with_base(self.base_meta, head.flow, head.available),
+            },
+            state,
+        ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn decode_inst_vle(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
+        let (w0, w1, len) =
+            fetch_words_checked(&self.profile, bytes, ip, State::default(), final_input)?;
+        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
+        Ok(crate::inst::from_head(&self.profile, ip, w0, w1, len, head))
+    }
+
+    /// Scan one instruction without returning a full [`Instruction`] record.
+    #[inline(always)]
+    pub fn scan(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        if (self.profile.options & opt::VLE) != 0 {
+            return self.scan_vle(bytes, ip, state, position, final_input);
+        }
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(ip_error(ip));
+        }
+        if (state.a | state.b) != 0 {
+            return Err(Error::Context);
+        }
+        let Some(chunk4) = bytes.first_chunk::<4>() else {
+            return Err(short_error(bytes.len(), 4, final_input));
+        };
+        let w0 = self.read_word_classic(chunk4);
+        if (w0 >> 26) != 1 {
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            return Ok((
+                Summary {
+                    position,
+                    ip,
+                    len: 4,
+                    advance: 4,
+                    code: head.code,
+                    flow: head.flow,
+                    available: head.available,
+                },
+                state,
+            ));
+        }
+        if (self.profile.options & opt::POWER10) == 0 {
+            return Err(Error::Unsupported);
+        }
+        if ip & 63 == 60 {
+            return Err(Error::Alignment);
+        }
+        let Some(chunk8) = bytes.first_chunk::<8>() else {
+            return Err(short_error(bytes.len(), 8, final_input));
+        };
+        let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        Ok((
+            Summary {
+                position,
+                ip,
+                len: 8,
+                advance: 8,
+                code: head.code,
+                flow: head.flow,
+                available: head.available,
+            },
+            state,
+        ))
+    }
+
+    /// Decode one instruction into a borrowed 32-byte [`CompactInstruction`].
+    #[inline(always)]
+    pub fn read<'a>(
+        &self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(CompactInstruction<'a>, State)> {
+        if (self.profile.options & opt::VLE) != 0 {
+            return self.read_vle(bytes, ip, state, final_input);
+        }
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(ip_error(ip));
+        }
+        if (state.a | state.b) != 0 {
+            return Err(Error::Context);
+        }
+        let Some(chunk4) = bytes.first_chunk::<4>() else {
+            return Err(short_error(bytes.len(), 4, final_input));
+        };
+        let w0 = self.read_word_classic(chunk4);
+        if (w0 >> 26) != 1 {
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            return Ok((
+                CompactInstruction {
+                    bytes: &chunk4[..],
+                    ip,
+                    w0,
+                    meta: pack_meta_with_base(self.base_meta, head.flow, head.available),
+                },
+                state,
+            ));
+        }
+        if (self.profile.options & opt::POWER10) == 0 {
+            return Err(Error::Unsupported);
+        }
+        if ip & 63 == 60 {
+            return Err(Error::Alignment);
+        }
+        let Some(chunk8) = bytes.first_chunk::<8>() else {
+            return Err(short_error(bytes.len(), 8, final_input));
+        };
+        let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        Ok((
+            CompactInstruction {
+                bytes: &chunk8[..],
+                ip,
+                w0,
+                meta: pack_meta_with_base(self.base_meta, head.flow, head.available),
             },
             state,
         ))
@@ -131,10 +311,46 @@ impl CompactDecoder {
     /// Decode one instruction directly into an owned 32-byte [`crate::Inst`].
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (w0, w1, len) =
-            fetch_words_checked(&self.profile, bytes, ip, State::default(), final_input)?;
-        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
-        Ok(crate::inst::from_head(&self.profile, ip, w0, w1, len, head))
+        if (self.profile.options & opt::VLE) != 0 {
+            return self.decode_inst_vle(bytes, ip, final_input);
+        }
+        if (ip & self.ip_bad_mask) != 0 {
+            return Err(ip_error(ip));
+        }
+        let Some(chunk4) = bytes.first_chunk::<4>() else {
+            return Err(short_error(bytes.len(), 4, final_input));
+        };
+        let w0 = self.read_word_classic(chunk4);
+        if (w0 >> 26) != 1 {
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            return Ok(crate::inst::from_head_with_base(
+                self.base_inst_meta,
+                ip,
+                w0,
+                0,
+                4,
+                head,
+            ));
+        }
+        if (self.profile.options & opt::POWER10) == 0 {
+            return Err(Error::Unsupported);
+        }
+        if ip & 63 == 60 {
+            return Err(Error::Alignment);
+        }
+        let Some(chunk8) = bytes.first_chunk::<8>() else {
+            return Err(short_error(bytes.len(), 8, final_input));
+        };
+        let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        Ok(crate::inst::from_head_with_base(
+            self.base_inst_meta,
+            ip,
+            w0,
+            w1,
+            8,
+            head,
+        ))
     }
 }
 
