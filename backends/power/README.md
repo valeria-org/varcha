@@ -262,4 +262,4 @@ cargo test -p varcha-power --all-features --test vle_inventory -- --ignored --no
 
 ## Benchmarks
 
-On `rustbox` (23 December 2026, P-core 3 `nice -20`), across `ppc64le-scalar`, `ppc64be-vsx` and `power10-prefixed`: `varcha-compact` runs in `25.15–26.01` ns/insn (`1.45–1.50×` `yaxpeax-power`) and `varcha-record+print` runs in `71.01–83.38` ns/insn (**0.18–0.25×** Capstone 6 `iter`, **0.30–0.40×** LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-23-december-2026).
+On `rustbox` (23 December 2026, P-core 3 `nice -20`), across `ppc64le-scalar`, `ppc64be-vsx` and `power10-prefixed`: `varcha-compact` runs in `13.49–14.90` ns/insn (**0.620–0.636×** `yaxpeax-power`) and `varcha-record+print` runs in `47.10–48.43` ns/insn (**0.677–0.683×** `yaxpeax-power`, **0.09–0.11×** Capstone 6 `iter`, **0.15–0.17×** LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-23-december-2026).
