@@ -372,6 +372,21 @@ impl Inst {
 
     #[cold]
     #[inline(never)]
+    pub(crate) fn replay_legacy_fields(&self, i: &mut Instruction<'_>) {
+        let fallback = replay_profile(self.tag);
+        let mut tmp = Instruction::new(fallback, self.ip, &[], 0, "");
+        legacy(&mut tmp, self.word, self.state()).expect("validated Arm instruction");
+        i.code = tmp.code;
+        i.mnemonic = tmp.mnemonic;
+        i.operands = tmp.operands;
+        i.modifiers = tmp.modifiers;
+        i.flow = tmp.flow;
+        i.effects = tmp.effects;
+        i.opcode_offset = tmp.opcode_offset;
+    }
+
+    #[cold]
+    #[inline(never)]
     fn expand_legacy<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
         let len = self.len();
         let bytes = &source[..source.len().min(len)];
@@ -381,16 +396,7 @@ impl Inst {
             && check_profile(profile).is_ok()
             && legacy(&mut i, self.word, self.state()).is_ok();
         if !ok {
-            let fallback = replay_profile(self.tag);
-            let mut tmp = Instruction::new(fallback, self.ip, &[], 0, "");
-            legacy(&mut tmp, self.word, self.state()).expect("validated Arm instruction");
-            i.code = tmp.code;
-            i.mnemonic = tmp.mnemonic;
-            i.operands = tmp.operands;
-            i.modifiers = tmp.modifiers;
-            i.flow = tmp.flow;
-            i.effects = tmp.effects;
-            i.opcode_offset = tmp.opcode_offset;
+            self.replay_legacy_fields(&mut i);
         }
         i.advance = len as u64;
         i.available = self.available;
@@ -626,8 +632,24 @@ impl CompactDecoder {
     #[cold]
     #[inline(never)]
     fn decode_inst_legacy(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        let (v, _) = self.read_legacy(bytes, ip, State::default(), final_input)?;
-        Ok(Inst::from_legacy_view(&v))
+        let p = self.profile();
+        let state = State::default();
+        let (source, w) = word_legacy_checked(&p, bytes, ip, state, final_input)?;
+        let len = source.len();
+        let (code, modifiers, flow, available, _next) =
+            arm32::recognize_legacy(p, ip, w, len, state)?;
+        Ok(Inst {
+            ip,
+            modifiers,
+            word: w,
+            code,
+            kind: Kind::Extended,
+            flow,
+            available,
+            tag: tag_of(p, len),
+            it: 0,
+            vpt: 0,
+        })
     }
 }
 

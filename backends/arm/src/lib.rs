@@ -577,6 +577,50 @@ fn word<'a>(
     };
     Ok((&bytes[..n], w))
 }
+#[cold]
+#[inline(never)]
+pub(crate) fn word_legacy_checked<'a>(
+    p: &Profile,
+    bytes: &'a [u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> Result<(&'a [u8], u32)> {
+    check_ip(p, ip)?;
+    if p.mode != 16 && state != State::default() {
+        return Err(Error::Context);
+    }
+    let big = p.options & BIG_ENDIAN != 0;
+    let half = |a, b| {
+        if big {
+            u16::from_be_bytes([a, b]) as u32
+        } else {
+            u16::from_le_bytes([a, b]) as u32
+        }
+    };
+    let (w, n) = if p.mode == 16 {
+        require(bytes, 2, final_input)?;
+        let hi = half(bytes[0], bytes[1]);
+        if hi >= 0xe800 {
+            require(bytes, 4, final_input)?;
+            ((hi << 16) | half(bytes[2], bytes[3]), 4)
+        } else {
+            (hi, 2)
+        }
+    } else {
+        require(bytes, 4, final_input)?;
+        let b = [bytes[0], bytes[1], bytes[2], bytes[3]];
+        (
+            if big {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            },
+            4,
+        )
+    };
+    Ok((&bytes[..n], w))
+}
 #[cfg(feature = "encode")]
 fn r(o: Operand<'_>) -> Result<u32> {
     match o {

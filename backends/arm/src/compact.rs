@@ -205,17 +205,17 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(u64, Span<'a>, State)> {
-        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
-        let mut i = Instruction::new(self.profile, ip, source, 0, "");
-        let next = legacy(&mut i, w, state)?;
+        let (source, w) = word_legacy_checked(&self.profile, bytes, ip, state, final_input)?;
+        let (code, modifiers, flow, available, next) =
+            arm32::recognize_legacy(self.profile, ip, w, source.len(), state)?;
         debug_assert!(state.a <= 255 && state.b <= 31);
         let it = state.a as u8;
-        let vpt_unavail = (state.b as u8) | if i.available { 0 } else { UNAVAILABLE };
+        let vpt_unavail = (state.b as u8) | if available { 0 } else { UNAVAILABLE };
         let span = if let Some(b2) = source.first_chunk::<2>().filter(|_| source.len() == 2) {
             Span::Legacy2 {
                 bytes: b2,
-                code: i.code,
-                flow: i.flow,
+                code,
+                flow,
                 it,
                 vpt_unavail,
             }
@@ -225,34 +225,13 @@ impl CompactDecoder {
                 .expect("validated four-byte Arm input");
             Span::Legacy4 {
                 bytes: b4,
-                code: i.code,
-                flow: i.flow,
+                code,
+                flow,
                 it,
                 vpt_unavail,
             }
         };
-        Ok((i.modifiers, span, next))
-    }
-
-    #[cold]
-    #[inline(never)]
-    pub(crate) fn read_legacy<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        ip: u64,
-        state: State,
-        final_input: bool,
-    ) -> Result<(CompactInstruction<'a>, State)> {
-        let (modifiers, span, next) = self.legacy_span(bytes, ip, state, final_input)?;
-        Ok((
-            CompactInstruction {
-                profile: &self.profile,
-                ip,
-                modifiers,
-                span,
-            },
-            next,
-        ))
+        Ok((modifiers, span, next))
     }
 
     #[cold]
@@ -265,19 +244,19 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (source, w) = word(&self.profile, bytes, ip, state, final_input)?;
-        let mut i = Instruction::new(self.profile, ip, source, 0, "");
-        let next = legacy(&mut i, w, state)?;
+        let (source, w) = word_legacy_checked(&self.profile, bytes, ip, state, final_input)?;
         let len = source.len();
+        let (code, _modifiers, flow, available, next) =
+            arm32::recognize_legacy(self.profile, ip, w, len, state)?;
         Ok((
             Summary {
                 position,
                 ip,
                 len,
                 advance: len as u64,
-                code: i.code,
-                flow: i.flow,
-                available: i.available,
+                code,
+                flow,
+                available,
             },
             next,
         ))

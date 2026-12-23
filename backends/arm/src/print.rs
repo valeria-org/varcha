@@ -10,6 +10,24 @@ mod specialized;
 pub(super) const COND: [&str; 16] = [
     "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv",
 ];
+const GPR32: [&str; 16] = [
+    "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "sp", "lr",
+    "pc",
+];
+const QREG: [&str; 16] = [
+    "q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9", "q10", "q11", "q12", "q13", "q14",
+    "q15",
+];
+const SREG: [&str; 32] = [
+    "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12", "s13", "s14",
+    "s15", "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27",
+    "s28", "s29", "s30", "s31",
+];
+const DREG: [&str; 32] = [
+    "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14",
+    "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27",
+    "d28", "d29", "d30", "d31",
+];
 pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
     if a64 && let Some(r) = o.register(n) {
         return r;
@@ -37,17 +55,18 @@ pub(super) fn reg<O: Out>(o: &mut O, n: u16, a64: bool) -> Fmt {
             }
         } else {
             match n {
-                13 => o.write_str("sp"),
-                14 => o.write_str("lr"),
-                15 => o.write_str("pc"),
-                160..=175 => write!(o, "q{}", n - 160),
-                256..=287 => write!(o, "s{}", n - 256),
-                288..=319 => write!(o, "d{}", n - 288),
+                0..=15 => o.write_str(GPR32[n as usize]),
+                160..=175 => o.write_str(QREG[(n - 160) as usize]),
+                256..=287 => o.write_str(SREG[(n - 256) as usize]),
+                288..=319 => o.write_str(DREG[(n - 288) as usize]),
                 vfp::APSR_NZCV => o.write_str("apsr_nzcv"),
                 status::FIRST..=status::LAST => {
                     o.write_str(status::register_name(n, aliases).ok_or(core::fmt::Error)?)
                 }
-                _ => write!(o, "r{n}"),
+                _ => {
+                    o.write_char('r')?;
+                    o.digits(n.into())
+                }
             }
         }
     })
@@ -272,8 +291,15 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
 fn format_inst_legacy(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     check_profile(profile).map_err(|_| core::fmt::Error)?;
     let (bytes, len) = pack_word(profile, inst.word(), inst.len());
-    let i = inst.to_instruction(profile, &bytes[..len]);
-    format(&i, varcha_core::Syntax::Default, out)
+    let mut i = Instruction::new(profile, inst.ip(), &bytes[..len], 0, "");
+    if legacy(&mut i, inst.word(), inst.state()).is_err() {
+        inst.replay_legacy_fields(&mut i);
+    }
+    i.advance = len as u64;
+    i.available = inst.is_available();
+    let mut printer = Printer::plain(out, varcha_core::Syntax::Default);
+    printer.begin(profile.target);
+    render32(&i, &mut printer)
 }
 
 /// The text of a view, from its layout without the expansion's effects
@@ -1215,6 +1241,71 @@ mod tests {
             let rt = text.finish(rt);
             assert_eq!(rt, r, "{id}");
             assert_eq!(&plain.0[..plain.1], &spelled.0[..spelled.1], "{id}");
+        }
+    }
+
+    #[test]
+    fn legacy_register_tables_match_expected_names() {
+        for (id, expected) in [
+            (0u16, "r0"),
+            (12, "r12"),
+            (13, "sp"),
+            (14, "lr"),
+            (15, "pc"),
+            (16, "r16"),
+            (160, "q0"),
+            (175, "q15"),
+            (256, "s0"),
+            (287, "s31"),
+            (288, "d0"),
+            (319, "d31"),
+        ] {
+            let mut spelled = Buf([0; 32], 0);
+            let r = reg(
+                &mut Printer::plain(&mut spelled, varcha_core::Syntax::Default),
+                id,
+                false,
+            );
+            assert!(r.is_ok(), "{id}");
+            assert_eq!(
+                core::str::from_utf8(&spelled.0[..spelled.1]).unwrap(),
+                expected,
+                "{id}"
+            );
+        }
+        for n in 0..16u16 {
+            let mut b = Buf([0; 32], 0);
+            let mut exp = Buf([0; 32], 0);
+            reg(
+                &mut Printer::plain(&mut b, varcha_core::Syntax::Default),
+                160 + n,
+                false,
+            )
+            .unwrap();
+            write!(&mut exp, "q{n}").unwrap();
+            assert_eq!(&b.0[..b.1], &exp.0[..exp.1]);
+        }
+        for n in 0..32u16 {
+            let mut bs = Buf([0; 32], 0);
+            let mut es = Buf([0; 32], 0);
+            reg(
+                &mut Printer::plain(&mut bs, varcha_core::Syntax::Default),
+                256 + n,
+                false,
+            )
+            .unwrap();
+            write!(&mut es, "s{n}").unwrap();
+            assert_eq!(&bs.0[..bs.1], &es.0[..es.1]);
+            let mut bd = Buf([0; 32], 0);
+            let mut ed = Buf([0; 32], 0);
+            reg(
+                &mut Printer::plain(&mut bd, varcha_core::Syntax::Default),
+                288 + n,
+                false,
+            )
+            .unwrap();
+            write!(&mut ed, "d{n}").unwrap();
+            assert_eq!(&bd.0[..bd.1], &ed.0[..ed.1]);
         }
     }
 }

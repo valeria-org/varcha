@@ -239,6 +239,397 @@ pub(super) fn advance_vpt(s: u32) -> u32 {
         (s ^ (s << 1)) & 16 | (s << 1) & 15
     }
 }
+#[cold]
+#[inline(never)]
+fn recognize_fallback(
+    p: Profile,
+    ip: u64,
+    w: u32,
+    state: State,
+) -> Result<(u32, u64, Flow, bool, State)> {
+    let mut i = Instruction::new(p, ip, &[], 0, "");
+    let next = legacy(&mut i, w, state)?;
+    Ok((i.code, i.modifiers, i.flow, i.available, next))
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn recognize_legacy(
+    p: Profile,
+    ip: u64,
+    w: u32,
+    len: usize,
+    state: State,
+) -> Result<(u32, u64, Flow, bool, State)> {
+    if p.mode == 32 {
+        recognize_a32(p, ip, w, state)
+    } else if len == 2 {
+        recognize_thumb16(p, ip, w, state)
+    } else {
+        recognize_t32(p, ip, w, state)
+    }
+}
+
+fn recognize_thumb16(
+    p: Profile,
+    ip: u64,
+    w: u32,
+    state: State,
+) -> Result<(u32, u64, Flow, bool, State)> {
+    predication::validate_state(p, state)?;
+    if state.b != 0 {
+        return recognize_fallback(p, ip, w, state);
+    }
+    let it = state.a as u32;
+    let mut modifiers = if it != 0 {
+        PRED | (it >> 4) as u64 | IN_IT | state.a << 16
+    } else {
+        0
+    };
+    let next = State {
+        a: advance_it(it) as u64,
+        b: 0,
+    };
+    let pc = (ip as u32).wrapping_add(4);
+    let mut flow = Flow::Next;
+    let code = match w {
+        0x0000..=0x17ff => {
+            if w < 64 && it != 0 {
+                return Err(Error::Context);
+            }
+            w & 0xf800
+        }
+        0x1800..=0x1fff => w & 0xfe00,
+        0x2000..=0x3fff => w & 0xf800,
+        0x4000..=0x43ff => w & 0xffc0,
+        0x4400..=0x45ff => {
+            let d = w & 7 | (w >> 4 & 8);
+            let m = w >> 3 & 15;
+            let cmp = w & 256 != 0;
+            if cmp && (m == 15 || d == 15 || (m < 8 && d < 8)) || (m == 15 && d == 15) {
+                return Err(Error::Unsupported);
+            }
+            if d == 15 {
+                flow = Flow::Indirect;
+            }
+            if !cmp && m == 13 { 0x4400 } else { w & 0xff00 }
+        }
+        0x4600..=0x46ff => {
+            let d = w & 7 | (w >> 4 & 8);
+            let m = w >> 3 & 15;
+            if d == 15 {
+                flow = if m == 14 {
+                    Flow::Return
+                } else {
+                    Flow::Indirect
+                };
+            }
+            0x4600
+        }
+        0x4700..=0x47ff if w & 0xff07 == 0x4700 => {
+            let reg = w >> 3 & 15;
+            let link = w & 128 != 0;
+            if reg == 15 && link || matches!(reg, 13 | 15) && p.options & M_PROFILE != 0 {
+                return Err(Error::Invalid);
+            }
+            if reg == 15 && pc & 3 != 0 {
+                return Err(Error::Alignment);
+            }
+            modifiers |= INTERWORK | if link { LINK } else { 0 };
+            flow = if link {
+                Flow::Call
+            } else if reg == 14 {
+                Flow::Return
+            } else {
+                Flow::Indirect
+            };
+            w & 0xff87
+        }
+        0x4800..=0x4fff => 0x4800,
+        0x5000..=0x5fff => {
+            modifiers |= INDEXED;
+            w & 0xfe00
+        }
+        0x6000..=0xafff => w & 0xf800,
+        0xb000..=0xb0ff => w & 0xff80,
+        _ if w & 0xf500 == 0xb100 => {
+            if it != 0 {
+                return Err(Error::Context);
+            }
+            flow = Flow::Conditional;
+            w & 0xfd00
+        }
+        0xb200..=0xb2ff | 0xba00..=0xba7f | 0xbac0..=0xbaff => w & 0xffc0,
+        0xb400..=0xb5ff | 0xbc00..=0xbdff => {
+            let pop = w >> 11 & 1 != 0;
+            let list = w & 255 | (w & 256) << if pop { 7 } else { 6 };
+            if list == 0 {
+                return Err(Error::Invalid);
+            }
+            modifiers |= WRITEBACK;
+            if list >> 15 == 1 {
+                flow = Flow::Return;
+                modifiers |= INTERWORK;
+            }
+            w & 0xfe00
+        }
+        0xc000..=0xcfff => {
+            let list = w & 255;
+            let base = w >> 8 & 7;
+            let load = w & 0x800 != 0;
+            if list == 0 {
+                return Err(Error::Invalid);
+            }
+            if !load || list & (1 << base) == 0 {
+                modifiers |= WRITEBACK;
+            }
+            w & 0xf800
+        }
+        0xd000..=0xddff => {
+            if it != 0 {
+                return Err(Error::Context);
+            }
+            modifiers |= PRED | (w >> 8 & 15) as u64;
+            flow = Flow::Conditional;
+            0xd000
+        }
+        0xe000..=0xe7ff => {
+            flow = if it != 0 && (it >> 4) < 14 {
+                Flow::Conditional
+            } else {
+                Flow::Branch
+            };
+            0xe000
+        }
+        _ => return recognize_fallback(p, ip, w, state),
+    };
+    if next.a != 0 && flow != Flow::Next {
+        return Err(Error::Context);
+    }
+    Ok((code, modifiers, flow, true, next))
+}
+
+fn recognize_a32(
+    p: Profile,
+    ip: u64,
+    w: u32,
+    state: State,
+) -> Result<(u32, u64, Flow, bool, State)> {
+    let cond = w >> 28;
+    if cond == 15 {
+        return recognize_fallback(p, ip, w, state);
+    }
+    let mut modifiers = if cond < 14 { PRED | cond as u64 } else { 0 };
+    let uw = w & 0x0fff_ffff;
+    match (uw >> 26) & 3 {
+        0 => {
+            if matches!(uw & 0x0ff0_0000, 0x0300_0000 | 0x0340_0000) {
+                if (uw >> 12 & 15) == 15 {
+                    return Err(Error::Invalid);
+                }
+                return Ok((uw & 0x0ff0_0000, modifiers, Flow::Next, true, state));
+            }
+            let immediate = uw >> 25 & 1 != 0;
+            if !immediate && uw & 16 != 0 {
+                return recognize_fallback(p, ip, w, state);
+            }
+            let op = uw >> 21 & 15;
+            let s = uw >> 20 & 1 != 0;
+            let d = uw >> 12 & 15;
+            let n = uw >> 16 & 15;
+            let test = (8..=11).contains(&op);
+            let mov = matches!(op, 13 | 15);
+            if test && (!s || d != 0) || mov && n != 0 {
+                return recognize_fallback(p, ip, w, state);
+            }
+            if immediate && n == 15 && !s && matches!(op, 2 | 4) && d != 15 {
+                return Ok((0x028f_0000, modifiers, Flow::Next, true, state));
+            }
+            let mut flow = Flow::Next;
+            if d == 15 {
+                if s {
+                    return Err(Error::Unsupported);
+                }
+                flow = if op == 13 && uw & 0x0200_0fff == 14 {
+                    Flow::Return
+                } else {
+                    Flow::Indirect
+                };
+                modifiers |= INTERWORK;
+            }
+            if immediate {
+                modifiers |= ((uw >> 8 & 15) as u64) << 24;
+            }
+            Ok((uw & 0x0ff0_0000, modifiers, flow, true, state))
+        }
+        1 => {
+            if uw & 0x0200_0010 == 0x0200_0010 {
+                return recognize_fallback(p, ip, w, state);
+            }
+            let pre = uw >> 24 & 1 != 0;
+            let add = uw >> 23 & 1 != 0;
+            let byte = uw >> 22 & 1 != 0;
+            let wb = uw >> 21 & 1 != 0;
+            let l = uw >> 20 & 1 != 0;
+            let n = uw >> 16 & 15;
+            let d = uw >> 12 & 15;
+            let m = uw & 15;
+            let indexed = uw >> 25 & 1 != 0;
+            let unpriv = !pre && wb;
+            if unpriv {
+                modifiers |= UNPRIVILEGED;
+            }
+            if n == 15 && (wb || !pre) {
+                return Err(Error::Unsupported);
+            }
+            if (!pre || wb) && n == d || indexed && m == 15 {
+                return Err(Error::Invalid);
+            }
+            let mut flow = Flow::Next;
+            if d == 15 && !(!l && !byte && unpriv) && (l || byte || indexed) {
+                if l && !byte && unpriv {
+                    return Err(Error::Invalid);
+                }
+                if byte || !l {
+                    return Err(Error::Unsupported);
+                }
+                flow = if n == 13 && !pre && !indexed && add && uw & 4095 == 4 {
+                    Flow::Return
+                } else {
+                    Flow::Indirect
+                };
+                modifiers |= INTERWORK;
+            }
+            if !pre || wb {
+                modifiers |= WRITEBACK;
+                if !pre {
+                    modifiers |= POST_INDEX;
+                }
+            }
+            if indexed {
+                modifiers |= INDEXED;
+                if !add {
+                    modifiers |= SUBTRACT_INDEX;
+                }
+            }
+            Ok((uw & 0x0f70_0000, modifiers, flow, true, state))
+        }
+        2 if uw & 0x0200_0000 != 0 => {
+            let link = uw >> 24 & 1 != 0;
+            let flow = if link {
+                modifiers |= LINK;
+                Flow::Call
+            } else if cond < 14 {
+                Flow::Conditional
+            } else {
+                Flow::Branch
+            };
+            Ok((uw & 0x0f00_0000, modifiers, flow, true, state))
+        }
+        _ => recognize_fallback(p, ip, w, state),
+    }
+}
+
+fn recognize_t32(
+    p: Profile,
+    ip: u64,
+    w: u32,
+    state: State,
+) -> Result<(u32, u64, Flow, bool, State)> {
+    predication::validate_state(p, state)?;
+    if state != State::default() || thumb16::baseline(p) {
+        return recognize_fallback(p, ip, w, state);
+    }
+    if thumb_imm::matches(w) {
+        let code = thumb_imm::recognize(p, w)?;
+        return Ok((code, 0, Flow::Next, true, state));
+    }
+    if matches!(w & 0xf800_d000, 0xf000_9000 | 0xf000_d000) {
+        let code = w & 0xf800_d000;
+        let link = code != 0xf000_9000;
+        let (modifiers, flow) = if link {
+            (LINK, Flow::Call)
+        } else {
+            (0, Flow::Branch)
+        };
+        return Ok((code, modifiers, flow, true, state));
+    }
+    if w & 0xfe00_8000 == 0xea00_0000 {
+        if (p.options & M_PROFILE != 0 && w >> 20 == 0xea5) || w >> 20 == 0xeac {
+            return recognize_fallback(p, ip, w, state);
+        }
+        let code = thumb_shift::recognize(p, w)?;
+        return Ok((code, 0, Flow::Next, true, state));
+    }
+    if w & 0xfe00_0000 == 0xf800_0000 {
+        let key = w & 0xff70_0000;
+        let (width, load) = match key {
+            0xf800_0000 => (8, false),
+            0xf810_0000 => (8, true),
+            0xf820_0000 => (16, false),
+            0xf830_0000 => (16, true),
+            0xf840_0000 => (32, false),
+            0xf850_0000 => (32, true),
+            0xf910_0000 => (8, true),
+            0xf930_0000 => (16, true),
+            _ => return recognize_fallback(p, ip, w, state),
+        };
+        let d = w >> 12 & 15;
+        if d == 15 && matches!(key, 0xf810_0000 | 0xf830_0000 | 0xf910_0000) {
+            return recognize_fallback(p, ip, w, state);
+        }
+        let base = w >> 16 & 15;
+        let up = w & 0x0080_0000 != 0;
+        if key == 0xf930_0000
+            && d == 15
+            && (base == 15 || up || w & 0x800 == 0 || w & 0xf00 == 0xc00)
+        {
+            return Err(Error::Unsupported);
+        }
+        let mut modifiers = 0u64;
+        let code = if base == 15 {
+            if !load {
+                return Err(Error::Invalid);
+            }
+            key | 0xf0000
+        } else if up {
+            key | 0x0080_0000
+        } else if w & 0x800 != 0 {
+            let pre = w & 1024 != 0;
+            let u = w & 512 != 0;
+            let wb = w & 256 != 0;
+            if !wb && !pre {
+                return Err(Error::Unsupported);
+            }
+            if !wb && u {
+                return recognize_fallback(p, ip, w, state);
+            }
+            if wb {
+                modifiers |= WRITEBACK;
+            }
+            if !pre {
+                modifiers |= POST_INDEX;
+            }
+            key | w & 0xf00
+        } else {
+            return recognize_fallback(p, ip, w, state);
+        };
+        let pc = (ip as u32).wrapping_add(4);
+        let available = thumb_mem::constraint(p, w, pc).is_none();
+        let mut flow = Flow::Next;
+        if d == 15 && load && width == 32 {
+            flow = if code == 0xf850_0b00 && base == 13 && (w & 255) == 4 {
+                Flow::Return
+            } else {
+                Flow::Indirect
+            };
+            modifiers |= INTERWORK;
+        }
+        return Ok((code, modifiers, flow, available, state));
+    }
+    recognize_fallback(p, ip, w, state)
+}
+
 pub(super) fn thumb(i: &mut Instruction<'_>, w: u32, s: State) -> Result<State> {
     let pc = (i.ip as u32).wrapping_add(4);
     predication::validate_state(i.profile, s)?;
