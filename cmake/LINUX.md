@@ -12,7 +12,7 @@ From the repository root on x86-64 or AArch64 with glibc, run the following comm
 python3 -B tools/package_linux.py
 ```
 
-The native build selects the host architecture. Both builds handle instructions from both supported families. After successful checks, each directory contains the SDK ZIP, wheel and `SHA256SUMS`.
+The native build selects the host architecture. Both builds handle instructions from all 10 supported target families. After successful checks, each directory contains the SDK ZIP, wheel and `SHA256SUMS`.
 
 | Host | Rust target | Wheel tag | Output directory |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-"""Assemble a local platform wheel from the Python sources and an existing ABI 7 library."""
+"""Assemble a local platform wheel from the Python sources and an existing ABI 10 library."""
 from __future__ import annotations
 
 import argparse
@@ -39,7 +39,9 @@ def write_wheel(out: Path, library: Path, library_name: str, platform: str) -> P
     files = {
         f"varcha/{name}": (here / "varcha" / name).read_bytes()
         for name in ("__init__.py", "_abi.py", "_engine.py", "_layout.py", "_x86.py",
-                     "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py", "_x86_info.py", "py.typed")
+                     "_arm_mixed.py", "_arm_mops.py", "_arm_movprfx.py", "_x86_info.py",
+                     "_cil.py", "_cpython.py", "_evm.py", "_lua.py", "_mips.py",
+                     "_power.py", "_riscv.py", "_vmabi.py", "_wasm.py", "py.typed")
     }
     missing = sorted(f"varcha/{p.name}" for p in (here / "varcha").glob("*.py")
                      if f"varcha/{p.name}" not in files)
@@ -54,7 +56,7 @@ def write_wheel(out: Path, library: Path, library_name: str, platform: str) -> P
     files[f"{metadata}/METADATA"] = (
         "Metadata-Version: 2.1\nName: varcha\n"
         f"Version: {version}\n"
-        "Summary: Varcha x86 and A64 instruction toolkit\n"
+        "Summary: Varcha multi-architecture instruction toolkit\n"
         "License: MIT\n"
         "Classifier: License :: OSI Approved :: MIT License\n"
         "Requires-Python: >=3.10\n\n"
