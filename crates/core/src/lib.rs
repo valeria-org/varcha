@@ -48,6 +48,8 @@
 #![warn(missing_docs)]
 #[cfg(feature = "format")]
 pub mod printing;
+mod traits;
+pub use traits::*;
 /// Native and bytecode instruction sets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
