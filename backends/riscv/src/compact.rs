@@ -4,7 +4,7 @@
 //! instructions into a 32-byte [`CompactInstruction`] view without building
 //! a full [`Instruction`] record.
 
-use crate::codec::{decode_word, populate};
+use crate::codec::{decode_word, populate, recognize_word};
 use crate::forms::Form;
 use crate::{check_profile, ext, opt};
 use varcha_core::{Flow, Instruction, Operand, Profile, Result, State, Summary, Target};
@@ -88,17 +88,17 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (word, len) = crate::fetch_word(self.profile, bytes, ip, final_input)?;
-        let dec = decode_word(self.profile, ip, word, len)?;
+        let (word, len) = crate::fetch_word_checked(self.profile, bytes, ip, final_input)?;
+        let (form, flow, available) = recognize_word(self.profile, word, len)?;
         Ok((
             Summary {
                 position,
                 ip,
                 len,
                 advance: len as u64,
-                code: dec.form as u32,
-                flow: dec.flow,
-                available: dec.available,
+                code: form as u32,
+                flow,
+                available,
             },
             state,
         ))
@@ -113,14 +113,14 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (word, len) = crate::fetch_word(self.profile, bytes, ip, final_input)?;
-        let dec = decode_word(self.profile, ip, word, len)?;
+        let (word, len) = crate::fetch_word_checked(self.profile, bytes, ip, final_input)?;
+        let (_, _, available) = recognize_word(self.profile, word, len)?;
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],
                 ip,
                 word,
-                flags: pack_flags(self.profile, dec.available),
+                flags: pack_flags(self.profile, available),
             },
             state,
         ))
@@ -129,9 +129,17 @@ impl CompactDecoder {
     /// Decode one instruction directly into an owned 32-byte [`crate::Inst`].
     #[inline]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (word, len) = crate::fetch_word(self.profile, bytes, ip, final_input)?;
-        let dec = decode_word(self.profile, ip, word, len)?;
-        Ok(crate::inst::from_decoded(self.profile, ip, dec))
+        let (word, len) = crate::fetch_word_checked(self.profile, bytes, ip, final_input)?;
+        let (form, flow, available) = recognize_word(self.profile, word, len)?;
+        Ok(crate::inst::from_head(
+            self.profile,
+            ip,
+            word,
+            len,
+            form,
+            flow,
+            available,
+        ))
     }
 }
 
@@ -179,15 +187,15 @@ impl<'a> CompactInstruction<'a> {
 
     /// Return the canonical [`Form`].
     fn form(&self) -> Option<Form> {
-        decode_word(self.profile(), self.ip, self.word, self.bytes.len())
+        recognize_word(self.profile(), self.word, self.bytes.len())
             .ok()
-            .map(|d| d.form)
+            .map(|(f, _, _)| f)
     }
 
     /// Return the structural control-flow class.
     pub fn flow(&self) -> Flow {
-        decode_word(self.profile(), self.ip, self.word, self.bytes.len())
-            .map_or(Flow::Next, |d| d.flow)
+        recognize_word(self.profile(), self.word, self.bytes.len())
+            .map_or(Flow::Next, |(_, f, _)| f)
     }
 
     /// Return whether this instruction is available under its profile.
@@ -220,14 +228,14 @@ impl<'a> CompactInstruction<'a> {
 
     /// Return the [`Summary`] matching [`CompactDecoder::scan`] at `position`.
     pub fn summary(&self, position: usize) -> Summary {
-        let dec = decode_word(self.profile(), self.ip, self.word, self.bytes.len()).ok();
+        let head = recognize_word(self.profile(), self.word, self.bytes.len()).ok();
         Summary {
             position,
             ip: self.ip,
             len: self.bytes.len(),
             advance: self.bytes.len() as u64,
-            code: dec.map_or(0, |d| d.form as u32),
-            flow: dec.map_or(Flow::Next, |d| d.flow),
+            code: head.map_or(0, |(f, _, _)| f as u32),
+            flow: head.map_or(Flow::Next, |(_, fl, _)| fl),
             available: self.is_available(),
         }
     }
@@ -243,8 +251,9 @@ impl<'a> CompactInstruction<'a> {
     /// Convert this view into an owned 32-byte [`crate::Inst`].
     pub fn to_inst(&self) -> crate::Inst {
         let p = self.profile();
-        let dec = decode_word(p, self.ip, self.word, self.bytes.len())
-            .expect("validated compact RISC-V instruction");
-        crate::inst::from_decoded(p, self.ip, dec)
+        let len = self.bytes.len();
+        let (form, flow, available) =
+            recognize_word(p, self.word, len).expect("validated compact RISC-V instruction");
+        crate::inst::from_head(p, self.ip, self.word, len, form, flow, available)
     }
 }

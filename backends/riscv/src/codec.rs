@@ -25,7 +25,7 @@ pub(crate) struct Decoded {
 }
 
 #[inline]
-const fn sext(val: u32, bits: u32) -> i64 {
+pub(crate) const fn sext(val: u32, bits: u32) -> i64 {
     let shift = 32 - bits;
     (((val << shift) as i32) >> shift) as i64
 }
@@ -41,23 +41,23 @@ const fn fpr(r: u32) -> Operand<'static> {
 }
 
 #[inline]
-const fn creg(r: u32) -> u32 {
+pub(crate) const fn creg(r: u32) -> u32 {
     8 + (r & 7)
 }
 
 #[inline]
-const fn imm_i(w: u32) -> i64 {
+pub(crate) const fn imm_i(w: u32) -> i64 {
     ((w as i32) >> 20) as i64
 }
 
 #[inline]
-const fn imm_s(w: u32) -> i64 {
+pub(crate) const fn imm_s(w: u32) -> i64 {
     let raw = ((w >> 25) << 5) | ((w >> 7) & 0x1f);
     sext(raw, 12)
 }
 
 #[inline]
-const fn imm_b(w: u32) -> i64 {
+pub(crate) const fn imm_b(w: u32) -> i64 {
     let raw = (((w >> 31) & 1) << 12)
         | (((w >> 7) & 1) << 11)
         | (((w >> 25) & 0x3f) << 5)
@@ -66,7 +66,7 @@ const fn imm_b(w: u32) -> i64 {
 }
 
 #[inline]
-const fn imm_j(w: u32) -> i64 {
+pub(crate) const fn imm_j(w: u32) -> i64 {
     let raw = (((w >> 31) & 1) << 20)
         | (((w >> 12) & 0xff) << 12)
         | (((w >> 20) & 1) << 11)
@@ -75,7 +75,7 @@ const fn imm_j(w: u32) -> i64 {
 }
 
 #[inline]
-const fn target_addr(profile: Profile, ip: u64, off: i64) -> u64 {
+pub(crate) const fn target_addr(profile: Profile, ip: u64, off: i64) -> u64 {
     let addr = ip.wrapping_add_signed(off);
     if profile.mode == 32 {
         addr & 0xffff_ffff
@@ -116,32 +116,73 @@ const fn aqrl_mod(w: u32) -> u64 {
     m
 }
 
-#[inline]
-fn finish(
-    profile: Profile,
-    form: Form,
-    word: u32,
-    len: usize,
-    operands: [Operand<'static>; 5],
-    modifiers: u64,
-) -> Result<Decoded> {
-    let available = form.available_on(profile);
-    if profile.options & opt::STRICT != 0 && !available {
-        return Err(Error::Profile);
+trait Sink {
+    type Out;
+
+    fn finish(
+        profile: Profile,
+        form: Form,
+        word: u32,
+        len: usize,
+        ops: impl FnOnce() -> [Operand<'static>; 5],
+        modifiers: u64,
+    ) -> Result<Self::Out>;
+}
+
+struct HeadOnly;
+
+impl Sink for HeadOnly {
+    type Out = (Form, Flow, bool);
+
+    #[inline(always)]
+    fn finish(
+        profile: Profile,
+        form: Form,
+        word: u32,
+        _len: usize,
+        _ops: impl FnOnce() -> [Operand<'static>; 5],
+        _modifiers: u64,
+    ) -> Result<Self::Out> {
+        let available = form.available_on(profile);
+        if profile.options & opt::STRICT != 0 && !available {
+            return Err(Error::Profile);
+        }
+        Ok((form, form.flow(word), available))
     }
-    Ok(Decoded {
-        form,
-        word,
-        len,
-        operands,
-        modifiers: if len == 2 {
-            modifiers | MOD_COMPRESSED
-        } else {
-            modifiers
-        },
-        flow: form.flow(word),
-        available,
-    })
+}
+
+struct WithOperands;
+
+impl Sink for WithOperands {
+    type Out = Decoded;
+
+    #[inline(always)]
+    fn finish(
+        profile: Profile,
+        form: Form,
+        word: u32,
+        len: usize,
+        ops: impl FnOnce() -> [Operand<'static>; 5],
+        modifiers: u64,
+    ) -> Result<Self::Out> {
+        let available = form.available_on(profile);
+        if profile.options & opt::STRICT != 0 && !available {
+            return Err(Error::Profile);
+        }
+        Ok(Decoded {
+            form,
+            word,
+            len,
+            operands: ops(),
+            modifiers: if len == 2 {
+                modifiers | MOD_COMPRESSED
+            } else {
+                modifiers
+            },
+            flow: form.flow(word),
+            available,
+        })
+    }
 }
 
 const fn ops0() -> [Operand<'static>; 5] {
@@ -180,15 +221,31 @@ const fn ops4(
 }
 
 /// Decode a single 16-bit or 32-bit RISC-V instruction word at `ip`.
+#[inline]
 pub(crate) fn decode_word(profile: Profile, ip: u64, word: u32, len: usize) -> Result<Decoded> {
     if len == 2 {
-        decode_compressed(profile, ip, word as u16)
+        decode_compressed::<WithOperands>(profile, ip, word as u16)
     } else {
-        decode_32(profile, ip, word)
+        decode_32::<WithOperands>(profile, ip, word)
     }
 }
 
-fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
+/// Validate a 16-bit or 32-bit RISC-V word and return `(form, flow, available)`
+/// without materializing operands, modifiers, or branch targets.
+#[inline]
+pub(crate) fn recognize_word(
+    profile: Profile,
+    word: u32,
+    len: usize,
+) -> Result<(Form, Flow, bool)> {
+    if len == 2 {
+        decode_compressed::<HeadOnly>(profile, 0, word as u16)
+    } else {
+        decode_32::<HeadOnly>(profile, 0, word)
+    }
+}
+
+fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Out> {
     if h == 0 || h == 0xffff {
         return Err(Error::Invalid);
     }
@@ -212,60 +269,70 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
             if nzuimm == 0 {
                 return Err(Error::Invalid);
             }
-            finish(
+            S::finish(
                 profile,
                 Form::CAddi4spn,
                 w,
                 2,
-                ops3(gpr(rd_p), Operand::Reg(REG_SP), Operand::Imm(nzuimm as u64)),
+                || ops3(gpr(rd_p), Operand::Reg(REG_SP), Operand::Imm(nzuimm as u64)),
                 0,
             )
         }
         (0, 1) => {
             // c.fld rd', uimm(rs1')
-            let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
-            finish(
+            S::finish(
                 profile,
                 Form::CFld,
                 w,
                 2,
-                ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 64)),
+                || {
+                    let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
+                    ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 64))
+                },
                 0,
             )
         }
         (0, 2) => {
             // c.lw rd', uimm(rs1')
-            let uimm = (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
-            finish(
+            S::finish(
                 profile,
                 Form::CLw,
                 w,
                 2,
-                ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 32)),
+                || {
+                    let uimm =
+                        (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
+                    ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 32))
+                },
                 0,
             )
         }
         (0, 3) => {
             if rv64 {
                 // c.ld rd', uimm(rs1')
-                let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
-                finish(
+                S::finish(
                     profile,
                     Form::CLd,
                     w,
                     2,
-                    ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 64)),
+                    || {
+                        let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
+                        ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 64))
+                    },
                     0,
                 )
             } else {
                 // c.flw rd', uimm(rs1')
-                let uimm = (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
-                finish(
+                S::finish(
                     profile,
                     Form::CFlw,
                     w,
                     2,
-                    ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 32)),
+                    || {
+                        let uimm =
+                            (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
+                        ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 32))
+                    },
                     0,
                 )
             }
@@ -273,15 +340,16 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
         (0, 4) => {
             // Zcb loads/stores
             let sub = (h >> 10) & 7;
-            let uimm_b = (((w >> 6) & 1) | (((w >> 5) & 1) << 1)) as i64;
-            let uimm_h = (((w >> 5) & 1) << 1) as i64;
             match sub {
-                0 => finish(
+                0 => S::finish(
                     profile,
                     Form::CLbu,
                     w,
                     2,
-                    ops2(gpr(rd_p), mem(rs1_p, uimm_b, 8)),
+                    || {
+                        let uimm_b = (((w >> 6) & 1) | (((w >> 5) & 1) << 1)) as i64;
+                        ops2(gpr(rd_p), mem(rs1_p, uimm_b, 8))
+                    },
                     0,
                 ),
                 1 => {
@@ -290,29 +358,38 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                     } else {
                         Form::CLh
                     };
-                    finish(
+                    S::finish(
                         profile,
                         form,
                         w,
                         2,
-                        ops2(gpr(rd_p), mem(rs1_p, uimm_h, 16)),
+                        || {
+                            let uimm_h = (((w >> 5) & 1) << 1) as i64;
+                            ops2(gpr(rd_p), mem(rs1_p, uimm_h, 16))
+                        },
                         0,
                     )
                 }
-                2 => finish(
+                2 => S::finish(
                     profile,
                     Form::CSb,
                     w,
                     2,
-                    ops2(gpr(rd_p), mem(rs1_p, uimm_b, 8)),
+                    || {
+                        let uimm_b = (((w >> 6) & 1) | (((w >> 5) & 1) << 1)) as i64;
+                        ops2(gpr(rd_p), mem(rs1_p, uimm_b, 8))
+                    },
                     0,
                 ),
-                3 if (h >> 6) & 1 == 0 => finish(
+                3 if (h >> 6) & 1 == 0 => S::finish(
                     profile,
                     Form::CSh,
                     w,
                     2,
-                    ops2(gpr(rd_p), mem(rs1_p, uimm_h, 16)),
+                    || {
+                        let uimm_h = (((w >> 5) & 1) << 1) as i64;
+                        ops2(gpr(rd_p), mem(rs1_p, uimm_h, 16))
+                    },
                     0,
                 ),
                 _ => Err(Error::Invalid),
@@ -320,49 +397,59 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
         }
         (0, 5) => {
             // c.fsd rs2', uimm(rs1')
-            let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
-            finish(
+            S::finish(
                 profile,
                 Form::CFsd,
                 w,
                 2,
-                ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 64)),
+                || {
+                    let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
+                    ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 64))
+                },
                 0,
             )
         }
         (0, 6) => {
             // c.sw rs2', uimm(rs1')
-            let uimm = (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
-            finish(
+            S::finish(
                 profile,
                 Form::CSw,
                 w,
                 2,
-                ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 32)),
+                || {
+                    let uimm =
+                        (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
+                    ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 32))
+                },
                 0,
             )
         }
         (0, 7) => {
             if rv64 {
                 // c.sd rs2', uimm(rs1')
-                let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
-                finish(
+                S::finish(
                     profile,
                     Form::CSd,
                     w,
                     2,
-                    ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 64)),
+                    || {
+                        let uimm = (((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3);
+                        ops2(gpr(rd_p), mem(rs1_p, uimm as i64, 64))
+                    },
                     0,
                 )
             } else {
                 // c.fsw rs2', uimm(rs1')
-                let uimm = (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
-                finish(
+                S::finish(
                     profile,
                     Form::CFsw,
                     w,
                     2,
-                    ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 32)),
+                    || {
+                        let uimm =
+                            (((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2);
+                        ops2(fpr(rd_p), mem(rs1_p, uimm as i64, 32))
+                    },
                     0,
                 )
             }
@@ -370,16 +457,16 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
 
         // --- Quadrant 1 ---
         (1, 0) => {
-            let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
-            if rd_full == 0 && imm == 0 {
-                finish(profile, Form::CNop, w, 2, ops0(), 0)
+            let raw6 = (((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f);
+            if rd_full == 0 && raw6 == 0 {
+                S::finish(profile, Form::CNop, w, 2, ops0, 0)
             } else {
-                finish(
+                S::finish(
                     profile,
                     Form::CAddi,
                     w,
                     2,
-                    ops3(gpr(rd_full), gpr(rd_full), Operand::Signed(imm)),
+                    || ops3(gpr(rd_full), gpr(rd_full), Operand::Signed(sext(raw6, 6))),
                     0,
                 )
             }
@@ -389,38 +476,39 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                 if rd_full == 0 {
                     return Err(Error::Invalid);
                 }
-                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
-                finish(
+                S::finish(
                     profile,
                     Form::CAddiw,
                     w,
                     2,
-                    ops3(gpr(rd_full), gpr(rd_full), Operand::Signed(imm)),
+                    || {
+                        let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                        ops3(gpr(rd_full), gpr(rd_full), Operand::Signed(imm))
+                    },
                     0,
                 )
             } else {
-                let off = c_j_imm(w);
-                finish(
+                S::finish(
                     profile,
                     Form::CJal,
                     w,
                     2,
-                    ops1(Operand::Target(target_addr(profile, ip, off))),
+                    || ops1(Operand::Target(target_addr(profile, ip, c_j_imm(w)))),
                     0,
                 )
             }
         }
-        (1, 2) => {
-            let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
-            finish(
-                profile,
-                Form::CLi,
-                w,
-                2,
-                ops2(gpr(rd_full), Operand::Signed(imm)),
-                0,
-            )
-        }
+        (1, 2) => S::finish(
+            profile,
+            Form::CLi,
+            w,
+            2,
+            || {
+                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                ops2(gpr(rd_full), Operand::Signed(imm))
+            },
+            0,
+        ),
         (1, 3) => {
             if rd_full == 2 {
                 // c.addi16sp sp, nzimm
@@ -432,17 +520,18 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                 if raw == 0 {
                     return Err(Error::Invalid);
                 }
-                let imm = sext(raw, 10);
-                finish(
+                S::finish(
                     profile,
                     Form::CAddi16sp,
                     w,
                     2,
-                    ops3(
-                        Operand::Reg(REG_SP),
-                        Operand::Reg(REG_SP),
-                        Operand::Signed(imm),
-                    ),
+                    || {
+                        ops3(
+                            Operand::Reg(REG_SP),
+                            Operand::Reg(REG_SP),
+                            Operand::Signed(sext(raw, 10)),
+                        )
+                    },
                     0,
                 )
             } else {
@@ -450,13 +539,15 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                 if raw6 == 0 {
                     return Err(Error::Invalid);
                 }
-                let imm20 = (sext(raw6, 6) as u64) & 0xfffff;
-                finish(
+                S::finish(
                     profile,
                     Form::CLui,
                     w,
                     2,
-                    ops2(gpr(rd_full), Operand::Imm(imm20)),
+                    || {
+                        let imm20 = (sext(raw6, 6) as u64) & 0xfffff;
+                        ops2(gpr(rd_full), Operand::Imm(imm20))
+                    },
                     0,
                 )
             }
@@ -470,73 +561,73 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                         return Err(Error::Invalid);
                     }
                     let form = if op == 0 { Form::CSrli } else { Form::CSrai };
-                    finish(
+                    S::finish(
                         profile,
                         form,
                         w,
                         2,
-                        ops3(gpr(rs1_p), gpr(rs1_p), Operand::Imm(shamt as u64)),
+                        || ops3(gpr(rs1_p), gpr(rs1_p), Operand::Imm(shamt as u64)),
                         0,
                     )
                 }
-                2 => {
-                    let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
-                    finish(
-                        profile,
-                        Form::CAndi,
-                        w,
-                        2,
-                        ops3(gpr(rs1_p), gpr(rs1_p), Operand::Signed(imm)),
-                        0,
-                    )
-                }
+                2 => S::finish(
+                    profile,
+                    Form::CAndi,
+                    w,
+                    2,
+                    || {
+                        let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                        ops3(gpr(rs1_p), gpr(rs1_p), Operand::Signed(imm))
+                    },
+                    0,
+                ),
                 _ => {
                     let b12 = (h >> 12) & 1;
                     let b65 = (h >> 5) & 3;
                     let rs2_p = creg((w >> 2) & 7);
                     match (b12, b65) {
-                        (0, 0) => finish(
+                        (0, 0) => S::finish(
                             profile,
                             Form::CSub,
                             w,
                             2,
-                            ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                            || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                             0,
                         ),
-                        (0, 1) => finish(
+                        (0, 1) => S::finish(
                             profile,
                             Form::CXor,
                             w,
                             2,
-                            ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                            || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                             0,
                         ),
-                        (0, 2) => finish(
+                        (0, 2) => S::finish(
                             profile,
                             Form::COr,
                             w,
                             2,
-                            ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                            || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                             0,
                         ),
-                        (0, 3) => finish(
+                        (0, 3) => S::finish(
                             profile,
                             Form::CAnd,
                             w,
                             2,
-                            ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                            || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                             0,
                         ),
                         (1, 0) => {
                             if !rv64 {
                                 return Err(Error::Invalid);
                             }
-                            finish(
+                            S::finish(
                                 profile,
                                 Form::CSubw,
                                 w,
                                 2,
-                                ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                                || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                                 0,
                             )
                         }
@@ -544,21 +635,21 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                             if !rv64 {
                                 return Err(Error::Invalid);
                             }
-                            finish(
+                            S::finish(
                                 profile,
                                 Form::CAddw,
                                 w,
                                 2,
-                                ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                                || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                                 0,
                             )
                         }
-                        (1, 2) => finish(
+                        (1, 2) => S::finish(
                             profile,
                             Form::CMul,
                             w,
                             2,
-                            ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
+                            || ops3(gpr(rs1_p), gpr(rs1_p), gpr(rs2_p)),
                             0,
                         ),
                         (1, 3) => {
@@ -571,33 +662,34 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                                 5 => Form::CNot,
                                 _ => return Err(Error::Invalid),
                             };
-                            finish(profile, form, w, 2, ops2(gpr(rs1_p), gpr(rs1_p)), 0)
+                            S::finish(profile, form, w, 2, || ops2(gpr(rs1_p), gpr(rs1_p)), 0)
                         }
                         _ => Err(Error::Invalid),
                     }
                 }
             }
         }
-        (1, 5) => {
-            let off = c_j_imm(w);
-            finish(
-                profile,
-                Form::CJ,
-                w,
-                2,
-                ops1(Operand::Target(target_addr(profile, ip, off))),
-                0,
-            )
-        }
+        (1, 5) => S::finish(
+            profile,
+            Form::CJ,
+            w,
+            2,
+            || ops1(Operand::Target(target_addr(profile, ip, c_j_imm(w)))),
+            0,
+        ),
         (1, 6 | 7) => {
-            let off = c_b_imm(w);
             let form = if f3 == 6 { Form::CBeqz } else { Form::CBnez };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 2,
-                ops2(gpr(rs1_p), Operand::Target(target_addr(profile, ip, off))),
+                || {
+                    ops2(
+                        gpr(rs1_p),
+                        Operand::Target(target_addr(profile, ip, c_b_imm(w))),
+                    )
+                },
                 0,
             )
         }
@@ -608,24 +700,27 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
             if !rv64 && shamt >= 32 {
                 return Err(Error::Invalid);
             }
-            finish(
+            S::finish(
                 profile,
                 Form::CSlli,
                 w,
                 2,
-                ops3(gpr(rd_full), gpr(rd_full), Operand::Imm(shamt as u64)),
+                || ops3(gpr(rd_full), gpr(rd_full), Operand::Imm(shamt as u64)),
                 0,
             )
         }
         (2, 1) => {
             // c.fldsp rd, uimm(sp)
-            let uimm = (((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3);
-            finish(
+            S::finish(
                 profile,
                 Form::CFldsp,
                 w,
                 2,
-                ops2(fpr(rd_full), mem(REG_SP as u32, uimm as i64, 64)),
+                || {
+                    let uimm =
+                        (((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3);
+                    ops2(fpr(rd_full), mem(REG_SP as u32, uimm as i64, 64))
+                },
                 0,
             )
         }
@@ -634,13 +729,16 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
             if rd_full == 0 {
                 return Err(Error::Invalid);
             }
-            let uimm = (((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2);
-            finish(
+            S::finish(
                 profile,
                 Form::CLwsp,
                 w,
                 2,
-                ops2(gpr(rd_full), mem(REG_SP as u32, uimm as i64, 32)),
+                || {
+                    let uimm =
+                        (((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2);
+                    ops2(gpr(rd_full), mem(REG_SP as u32, uimm as i64, 32))
+                },
                 0,
             )
         }
@@ -649,23 +747,29 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
                 if rd_full == 0 {
                     return Err(Error::Invalid);
                 }
-                let uimm = (((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3);
-                finish(
+                S::finish(
                     profile,
                     Form::CLdsp,
                     w,
                     2,
-                    ops2(gpr(rd_full), mem(REG_SP as u32, uimm as i64, 64)),
+                    || {
+                        let uimm =
+                            (((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3);
+                        ops2(gpr(rd_full), mem(REG_SP as u32, uimm as i64, 64))
+                    },
                     0,
                 )
             } else {
-                let uimm = (((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2);
-                finish(
+                S::finish(
                     profile,
                     Form::CFlwsp,
                     w,
                     2,
-                    ops2(fpr(rd_full), mem(REG_SP as u32, uimm as i64, 32)),
+                    || {
+                        let uimm =
+                            (((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2);
+                        ops2(fpr(rd_full), mem(REG_SP as u32, uimm as i64, 32))
+                    },
                     0,
                 )
             }
@@ -674,16 +778,16 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
             let b12 = (h >> 12) & 1;
             match (b12, rd_full, rs2_full) {
                 (0, 0, 0) => Err(Error::Invalid),
-                (0, rs1, 0) => finish(profile, Form::CJr, w, 2, ops1(gpr(rs1)), 0),
-                (0, rd, rs2) => finish(profile, Form::CMv, w, 2, ops2(gpr(rd), gpr(rs2)), 0),
-                (1, 0, 0) => finish(profile, Form::CEbreak, w, 2, ops0(), 0),
-                (1, rs1, 0) => finish(profile, Form::CJalr, w, 2, ops1(gpr(rs1)), 0),
-                (1, rd, rs2) => finish(
+                (0, rs1, 0) => S::finish(profile, Form::CJr, w, 2, || ops1(gpr(rs1)), 0),
+                (0, rd, rs2) => S::finish(profile, Form::CMv, w, 2, || ops2(gpr(rd), gpr(rs2)), 0),
+                (1, 0, 0) => S::finish(profile, Form::CEbreak, w, 2, ops0, 0),
+                (1, rs1, 0) => S::finish(profile, Form::CJalr, w, 2, || ops1(gpr(rs1)), 0),
+                (1, rd, rs2) => S::finish(
                     profile,
                     Form::CAdd,
                     w,
                     2,
-                    ops3(gpr(rd), gpr(rd), gpr(rs2)),
+                    || ops3(gpr(rd), gpr(rd), gpr(rs2)),
                     0,
                 ),
                 _ => Err(Error::Invalid),
@@ -691,47 +795,55 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
         }
         (2, 5) => {
             // c.fsdsp rs2, uimm(sp)
-            let uimm = (((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3);
-            finish(
+            S::finish(
                 profile,
                 Form::CFsdsp,
                 w,
                 2,
-                ops2(fpr(rs2_full), mem(REG_SP as u32, uimm as i64, 64)),
+                || {
+                    let uimm = (((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3);
+                    ops2(fpr(rs2_full), mem(REG_SP as u32, uimm as i64, 64))
+                },
                 0,
             )
         }
         (2, 6) => {
             // c.swsp rs2, uimm(sp)
-            let uimm = (((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2);
-            finish(
+            S::finish(
                 profile,
                 Form::CSwsp,
                 w,
                 2,
-                ops2(gpr(rs2_full), mem(REG_SP as u32, uimm as i64, 32)),
+                || {
+                    let uimm = (((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2);
+                    ops2(gpr(rs2_full), mem(REG_SP as u32, uimm as i64, 32))
+                },
                 0,
             )
         }
         (2, 7) => {
             if rv64 {
-                let uimm = (((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3);
-                finish(
+                S::finish(
                     profile,
                     Form::CSdsp,
                     w,
                     2,
-                    ops2(gpr(rs2_full), mem(REG_SP as u32, uimm as i64, 64)),
+                    || {
+                        let uimm = (((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3);
+                        ops2(gpr(rs2_full), mem(REG_SP as u32, uimm as i64, 64))
+                    },
                     0,
                 )
             } else {
-                let uimm = (((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2);
-                finish(
+                S::finish(
                     profile,
                     Form::CFswsp,
                     w,
                     2,
-                    ops2(fpr(rs2_full), mem(REG_SP as u32, uimm as i64, 32)),
+                    || {
+                        let uimm = (((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2);
+                        ops2(fpr(rs2_full), mem(REG_SP as u32, uimm as i64, 32))
+                    },
                     0,
                 )
             }
@@ -741,7 +853,7 @@ fn decode_compressed(profile: Profile, ip: u64, h: u16) -> Result<Decoded> {
 }
 
 #[inline]
-const fn c_j_imm(w: u32) -> i64 {
+pub(crate) const fn c_j_imm(w: u32) -> i64 {
     let raw = (((w >> 12) & 1) << 11)
         | (((w >> 8) & 1) << 10)
         | (((w >> 9) & 3) << 8)
@@ -754,7 +866,7 @@ const fn c_j_imm(w: u32) -> i64 {
 }
 
 #[inline]
-const fn c_b_imm(w: u32) -> i64 {
+pub(crate) const fn c_b_imm(w: u32) -> i64 {
     let raw = (((w >> 12) & 1) << 8)
         | (((w >> 5) & 3) << 6)
         | (((w >> 2) & 1) << 5)
@@ -763,7 +875,7 @@ const fn c_b_imm(w: u32) -> i64 {
     sext(raw, 9)
 }
 
-fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
+fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
     let opcode = w & 0x7f;
     let rd = (w >> 7) & 0x1f;
     let f3 = (w >> 12) & 7;
@@ -775,39 +887,39 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
 
     match opcode {
         // LUI
-        0x37 => finish(
+        0x37 => S::finish(
             profile,
             Form::Lui,
             w,
             4,
-            ops2(gpr(rd), Operand::Imm((w >> 12) as u64)),
+            || ops2(gpr(rd), Operand::Imm((w >> 12) as u64)),
             0,
         ),
         // AUIPC
-        0x17 => finish(
+        0x17 => S::finish(
             profile,
             Form::Auipc,
             w,
             4,
-            ops2(gpr(rd), Operand::Imm((w >> 12) as u64)),
+            || ops2(gpr(rd), Operand::Imm((w >> 12) as u64)),
             0,
         ),
         // JAL
-        0x6f => finish(
+        0x6f => S::finish(
             profile,
             Form::Jal,
             w,
             4,
-            ops2(gpr(rd), Operand::Target(target_addr(profile, ip, imm_j(w)))),
+            || ops2(gpr(rd), Operand::Target(target_addr(profile, ip, imm_j(w)))),
             0,
         ),
         // JALR
-        0x67 if f3 == 0 => finish(
+        0x67 if f3 == 0 => S::finish(
             profile,
             Form::Jalr,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
         // BRANCH
@@ -821,16 +933,18 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 7 => Form::Bgeu,
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops3(
-                    gpr(rs1),
-                    gpr(rs2),
-                    Operand::Target(target_addr(profile, ip, imm_b(w))),
-                ),
+                || {
+                    ops3(
+                        gpr(rs1),
+                        gpr(rs2),
+                        Operand::Target(target_addr(profile, ip, imm_b(w))),
+                    )
+                },
                 0,
             )
         }
@@ -846,12 +960,12 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 6 if rv64 => (Form::Lwu, 32),
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops2(gpr(rd), mem(rs1, imm_i(w), bits)),
+                || ops2(gpr(rd), mem(rs1, imm_i(w), bits)),
                 0,
             )
         }
@@ -864,12 +978,12 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 3 if rv64 => (Form::Sd, 64),
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops2(gpr(rs2), mem(rs1, imm_s(w), bits)),
+                || ops2(gpr(rs2), mem(rs1, imm_s(w), bits)),
                 0,
             )
         }
@@ -882,12 +996,12 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 4 => (Form::Flq, 128),
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops2(fpr(rd), mem(rs1, imm_i(w), bits)),
+                || ops2(fpr(rd), mem(rs1, imm_i(w), bits)),
                 0,
             )
         }
@@ -900,66 +1014,78 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 4 => (Form::Fsq, 128),
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops2(fpr(rs2), mem(rs1, imm_s(w), bits)),
+                || ops2(fpr(rs2), mem(rs1, imm_s(w), bits)),
                 0,
             )
         }
         // OP-IMM
-        0x13 => decode_op_imm(profile, w, rd, f3, rs1, rs2, f7, f6, rv64),
+        0x13 => decode_op_imm::<S>(profile, w, rd, f3, rs1, rs2, f7, f6, rv64),
         // OP-IMM-32
-        0x1b if rv64 => decode_op_imm32(profile, w, rd, f3, rs1, rs2, f7, f6),
+        0x1b if rv64 => decode_op_imm32::<S>(profile, w, rd, f3, rs1, rs2, f7, f6),
         // OP
-        0x33 => decode_op(profile, w, rd, f3, rs1, rs2, f7, rv64),
+        0x33 => decode_op::<S>(profile, w, rd, f3, rs1, rs2, f7, rv64),
         // OP-32
-        0x3b if rv64 => decode_op32(profile, w, rd, f3, rs1, rs2, f7),
+        0x3b if rv64 => decode_op32::<S>(profile, w, rd, f3, rs1, rs2, f7),
         // MISC-MEM
         0x0f => match f3 {
             0 => {
                 if w == 0x8330_000f {
-                    finish(profile, Form::FenceTso, w, 4, ops0(), 0)
+                    S::finish(profile, Form::FenceTso, w, 4, ops0, 0)
                 } else {
                     let fm = (w >> 28) & 0xf;
-                    let pred = (w >> 24) & 0xf;
-                    let succ = (w >> 20) & 0xf;
                     let m = (fm as u64) << MOD_FENCE_FM_SHIFT;
-                    finish(
+                    S::finish(
                         profile,
                         Form::Fence,
                         w,
                         4,
-                        ops2(Operand::Imm(pred as u64), Operand::Imm(succ as u64)),
+                        || {
+                            let pred = (w >> 24) & 0xf;
+                            let succ = (w >> 20) & 0xf;
+                            ops2(Operand::Imm(pred as u64), Operand::Imm(succ as u64))
+                        },
                         m,
                     )
                 }
             }
-            1 if w == 0x0000_100f => finish(profile, Form::FenceI, w, 4, ops0(), 0),
+            1 if w == 0x0000_100f => S::finish(profile, Form::FenceI, w, 4, ops0, 0),
             _ => Err(Error::Invalid),
         },
         // SYSTEM
         0x73 => match f3 {
             0 => match w {
-                0x0000_0073 => finish(profile, Form::Ecall, w, 4, ops0(), 0),
-                0x0010_0073 => finish(profile, Form::Ebreak, w, 4, ops0(), 0),
-                0x0020_0073 => finish(profile, Form::Uret, w, 4, ops0(), 0),
-                0x1020_0073 => finish(profile, Form::Sret, w, 4, ops0(), 0),
-                0x3020_0073 => finish(profile, Form::Mret, w, 4, ops0(), 0),
-                0x7b20_0073 => finish(profile, Form::Dret, w, 4, ops0(), 0),
-                0x1050_0073 => finish(profile, Form::Wfi, w, 4, ops0(), 0),
-                0x00d0_0073 => finish(profile, Form::WrsNto, w, 4, ops0(), 0),
-                0x01d0_0073 => finish(profile, Form::WrsSto, w, 4, ops0(), 0),
-                0x0c00_0073 => finish(profile, Form::SfenceWInval, w, 4, ops0(), 0),
-                0x0c10_0073 => finish(profile, Form::SfenceInvalIr, w, 4, ops0(), 0),
-                _ if (w & 0xfe00_7fff) == 0x1200_0073 => {
-                    finish(profile, Form::SfenceVma, w, 4, ops2(gpr(rs1), gpr(rs2)), 0)
-                }
-                _ if (w & 0xfe00_7fff) == 0x1600_0073 => {
-                    finish(profile, Form::SinvalVma, w, 4, ops2(gpr(rs1), gpr(rs2)), 0)
-                }
+                0x0000_0073 => S::finish(profile, Form::Ecall, w, 4, ops0, 0),
+                0x0010_0073 => S::finish(profile, Form::Ebreak, w, 4, ops0, 0),
+                0x0020_0073 => S::finish(profile, Form::Uret, w, 4, ops0, 0),
+                0x1020_0073 => S::finish(profile, Form::Sret, w, 4, ops0, 0),
+                0x3020_0073 => S::finish(profile, Form::Mret, w, 4, ops0, 0),
+                0x7b20_0073 => S::finish(profile, Form::Dret, w, 4, ops0, 0),
+                0x1050_0073 => S::finish(profile, Form::Wfi, w, 4, ops0, 0),
+                0x00d0_0073 => S::finish(profile, Form::WrsNto, w, 4, ops0, 0),
+                0x01d0_0073 => S::finish(profile, Form::WrsSto, w, 4, ops0, 0),
+                0x0c00_0073 => S::finish(profile, Form::SfenceWInval, w, 4, ops0, 0),
+                0x0c10_0073 => S::finish(profile, Form::SfenceInvalIr, w, 4, ops0, 0),
+                _ if (w & 0xfe00_7fff) == 0x1200_0073 => S::finish(
+                    profile,
+                    Form::SfenceVma,
+                    w,
+                    4,
+                    || ops2(gpr(rs1), gpr(rs2)),
+                    0,
+                ),
+                _ if (w & 0xfe00_7fff) == 0x1600_0073 => S::finish(
+                    profile,
+                    Form::SinvalVma,
+                    w,
+                    4,
+                    || ops2(gpr(rs1), gpr(rs2)),
+                    0,
+                ),
                 _ => Err(Error::Invalid),
             },
             1..=3 => {
@@ -968,12 +1094,12 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                     2 => Form::Csrrs,
                     _ => Form::Csrrc,
                 };
-                finish(
+                S::finish(
                     profile,
                     form,
                     w,
                     4,
-                    ops3(gpr(rd), Operand::Index(w >> 20), gpr(rs1)),
+                    || ops3(gpr(rd), Operand::Index(w >> 20), gpr(rs1)),
                     0,
                 )
             }
@@ -983,12 +1109,12 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                     6 => Form::Csrrsi,
                     _ => Form::Csrrci,
                 };
-                finish(
+                S::finish(
                     profile,
                     form,
                     w,
                     4,
-                    ops3(gpr(rd), Operand::Index(w >> 20), Operand::Imm(rs1 as u64)),
+                    || ops3(gpr(rd), Operand::Index(w >> 20), Operand::Imm(rs1 as u64)),
                     0,
                 )
             }
@@ -1029,14 +1155,14 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
             };
             let m = aqrl_mod(w);
             if matches!(form, Form::LrW | Form::LrD) {
-                finish(profile, form, w, 4, ops2(gpr(rd), mem(rs1, 0, bits)), m)
+                S::finish(profile, form, w, 4, || ops2(gpr(rd), mem(rs1, 0, bits)), m)
             } else {
-                finish(
+                S::finish(
                     profile,
                     form,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs2), mem(rs1, 0, bits)),
+                    || ops3(gpr(rd), gpr(rs2), mem(rs1, 0, bits)),
                     m,
                 )
             }
@@ -1064,23 +1190,24 @@ fn decode_32(profile: Profile, ip: u64, w: u32) -> Result<Decoded> {
                 (0x4f, 3) => Form::FnmaddQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            let rm = rm_mod(f3)?;
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops4(fpr(rd), fpr(rs1), fpr(rs2), fpr(rs3)),
-                rm_mod(f3)?,
+                || ops4(fpr(rd), fpr(rs1), fpr(rs2), fpr(rs3)),
+                rm,
             )
         }
         // OP-FP
-        0x53 => decode_op_fp(profile, w, rd, f3, rs1, rs2, f7, rv64),
+        0x53 => decode_op_fp::<S>(profile, w, rd, f3, rs1, rs2, f7, rv64),
         _ => Err(Error::Invalid),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn decode_op_imm(
+fn decode_op_imm<S: Sink>(
     profile: Profile,
     w: u32,
     rd: u32,
@@ -1090,135 +1217,185 @@ fn decode_op_imm(
     f7: u32,
     f6: u32,
     rv64: bool,
-) -> Result<Decoded> {
+) -> Result<S::Out> {
     match f3 {
-        0 => finish(
+        0 => S::finish(
             profile,
             Form::Addi,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
-        2 => finish(
+        2 => S::finish(
             profile,
             Form::Slti,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
-        3 => finish(
+        3 => S::finish(
             profile,
             Form::Sltiu,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
-        4 => finish(
+        4 => S::finish(
             profile,
             Form::Xori,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
-        6 => finish(
+        6 => S::finish(
             profile,
             Form::Ori,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
-        7 => finish(
+        7 => S::finish(
             profile,
             Form::Andi,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
         1 => {
             let shamt = (w >> 20) & 0x3f;
             match f6 {
-                0x00 if rv64 || shamt < 32 => finish(
+                0x00 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Slli,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x0a if rv64 || shamt < 32 => finish(
+                0x0a if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Bseti,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x12 if rv64 || shamt < 32 => finish(
+                0x12 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Bclri,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x1a if rv64 || shamt < 32 => finish(
+                0x1a if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Binvi,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
                 _ => match (f7, rs2) {
-                    (0x30, 0) => finish(profile, Form::Clz, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 1) => finish(profile, Form::Ctz, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 2) => finish(profile, Form::Cpop, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 4) => finish(profile, Form::SextB, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 5) => finish(profile, Form::SextH, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
+                    (0x30, 0) => S::finish(profile, Form::Clz, w, 4, || ops2(gpr(rd), gpr(rs1)), 0),
+                    (0x30, 1) => S::finish(profile, Form::Ctz, w, 4, || ops2(gpr(rd), gpr(rs1)), 0),
+                    (0x30, 2) => {
+                        S::finish(profile, Form::Cpop, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
+                    (0x30, 4) => {
+                        S::finish(profile, Form::SextB, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
+                    (0x30, 5) => {
+                        S::finish(profile, Form::SextH, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
                     (0x04, 0x0f) if !rv64 => {
-                        finish(profile, Form::Zip, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                        S::finish(profile, Form::Zip, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    (0x08, 0) => {
-                        finish(profile, Form::Sha256sum0, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                    (0x08, 0) => S::finish(
+                        profile,
+                        Form::Sha256sum0,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 1) => S::finish(
+                        profile,
+                        Form::Sha256sum1,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 2) => S::finish(
+                        profile,
+                        Form::Sha256sig0,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 3) => S::finish(
+                        profile,
+                        Form::Sha256sig1,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 4) if rv64 => S::finish(
+                        profile,
+                        Form::Sha512sum0,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 5) if rv64 => S::finish(
+                        profile,
+                        Form::Sha512sum1,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 6) if rv64 => S::finish(
+                        profile,
+                        Form::Sha512sig0,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 7) if rv64 => S::finish(
+                        profile,
+                        Form::Sha512sig1,
+                        w,
+                        4,
+                        || ops2(gpr(rd), gpr(rs1)),
+                        0,
+                    ),
+                    (0x08, 8) => {
+                        S::finish(profile, Form::Sm3p0, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    (0x08, 1) => {
-                        finish(profile, Form::Sha256sum1, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                    (0x08, 9) => {
+                        S::finish(profile, Form::Sm3p1, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    (0x08, 2) => {
-                        finish(profile, Form::Sha256sig0, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 3) => {
-                        finish(profile, Form::Sha256sig1, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 4) if rv64 => {
-                        finish(profile, Form::Sha512sum0, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 5) if rv64 => {
-                        finish(profile, Form::Sha512sum1, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 6) if rv64 => {
-                        finish(profile, Form::Sha512sig0, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 7) if rv64 => {
-                        finish(profile, Form::Sha512sig1, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
-                    }
-                    (0x08, 8) => finish(profile, Form::Sm3p0, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x08, 9) => finish(profile, Form::Sm3p1, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
                     (0x18, 0) if rv64 => {
-                        finish(profile, Form::Aes64im, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                        S::finish(profile, Form::Aes64im, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    (0x18, 0x10..=0x1a) if rv64 => finish(
+                    (0x18, 0x10..=0x1a) if rv64 => S::finish(
                         profile,
                         Form::Aes64ks1i,
                         w,
                         4,
-                        ops3(gpr(rd), gpr(rs1), Operand::Imm((rs2 & 0x0f) as u64)),
+                        || ops3(gpr(rd), gpr(rs1), Operand::Imm((rs2 & 0x0f) as u64)),
                         0,
                     ),
                     _ => Err(Error::Invalid),
@@ -1228,49 +1405,53 @@ fn decode_op_imm(
         5 => {
             let shamt = (w >> 20) & 0x3f;
             match f6 {
-                0x00 if rv64 || shamt < 32 => finish(
+                0x00 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Srli,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x10 if rv64 || shamt < 32 => finish(
+                0x10 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Srai,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x12 if rv64 || shamt < 32 => finish(
+                0x12 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Bexti,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
-                0x18 if rv64 || shamt < 32 => finish(
+                0x18 if rv64 || shamt < 32 => S::finish(
                     profile,
                     Form::Rori,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
                     0,
                 ),
                 _ => match (f7, rs2) {
-                    (0x14, 0x07) => finish(profile, Form::OrcB, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x34, 0x07) => finish(profile, Form::Brev8, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
+                    (0x14, 0x07) => {
+                        S::finish(profile, Form::OrcB, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
+                    (0x34, 0x07) => {
+                        S::finish(profile, Form::Brev8, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
                     (0x34, 0x18) if !rv64 => {
-                        finish(profile, Form::Rev8_32, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                        S::finish(profile, Form::Rev8_32, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
                     (0x35, 0x18) if rv64 => {
-                        finish(profile, Form::Rev8_64, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                        S::finish(profile, Form::Rev8_64, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
                     (0x04, 0x0f) if !rv64 => {
-                        finish(profile, Form::Unzip, w, 4, ops2(gpr(rd), gpr(rs1)), 0)
+                        S::finish(profile, Form::Unzip, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
                     _ => Err(Error::Invalid),
                 },
@@ -1281,7 +1462,7 @@ fn decode_op_imm(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn decode_op_imm32(
+fn decode_op_imm32<S: Sink>(
     profile: Profile,
     w: u32,
     rd: u32,
@@ -1290,68 +1471,76 @@ fn decode_op_imm32(
     rs2: u32,
     f7: u32,
     f6: u32,
-) -> Result<Decoded> {
+) -> Result<S::Out> {
     match f3 {
-        0 => finish(
+        0 => S::finish(
             profile,
             Form::Addiw,
             w,
             4,
-            ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
+            || ops3(gpr(rd), gpr(rs1), Operand::Signed(imm_i(w))),
             0,
         ),
         1 => {
             if f7 == 0x00 {
-                finish(
+                S::finish(
                     profile,
                     Form::Slliw,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
+                    || ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
                     0,
                 )
             } else if f6 == 0x02 {
-                let shamt = (w >> 20) & 0x3f;
-                finish(
+                S::finish(
                     profile,
                     Form::SlliUw,
                     w,
                     4,
-                    ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64)),
+                    || {
+                        let shamt = (w >> 20) & 0x3f;
+                        ops3(gpr(rd), gpr(rs1), Operand::Imm(shamt as u64))
+                    },
                     0,
                 )
             } else {
                 match (f7, rs2) {
-                    (0x30, 0) => finish(profile, Form::Clzw, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 1) => finish(profile, Form::Ctzw, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
-                    (0x30, 2) => finish(profile, Form::Cpopw, w, 4, ops2(gpr(rd), gpr(rs1)), 0),
+                    (0x30, 0) => {
+                        S::finish(profile, Form::Clzw, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
+                    (0x30, 1) => {
+                        S::finish(profile, Form::Ctzw, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
+                    (0x30, 2) => {
+                        S::finish(profile, Form::Cpopw, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
+                    }
                     _ => Err(Error::Invalid),
                 }
             }
         }
         5 => match f7 {
-            0x00 => finish(
+            0x00 => S::finish(
                 profile,
                 Form::Srliw,
                 w,
                 4,
-                ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
+                || ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
                 0,
             ),
-            0x20 => finish(
+            0x20 => S::finish(
                 profile,
                 Form::Sraiw,
                 w,
                 4,
-                ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
+                || ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
                 0,
             ),
-            0x30 => finish(
+            0x30 => S::finish(
                 profile,
                 Form::Roriw,
                 w,
                 4,
-                ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
+                || ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
                 0,
             ),
             _ => Err(Error::Invalid),
@@ -1361,7 +1550,7 @@ fn decode_op_imm32(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn decode_op(
+fn decode_op<S: Sink>(
     profile: Profile,
     w: u32,
     rd: u32,
@@ -1370,10 +1559,9 @@ fn decode_op(
     rs2: u32,
     f7: u32,
     rv64: bool,
-) -> Result<Decoded> {
+) -> Result<S::Out> {
     // Check 4-operand byte-select crypto forms first (bits [29:25], f3 == 0).
     if f3 == 0 {
-        let bs = (w >> 30) & 3;
         let crypto_form = match (f7 & 0x1f, rv64) {
             (0x11, false) => Some(Form::Aes32esi),
             (0x13, false) => Some(Form::Aes32esmi),
@@ -1384,12 +1572,15 @@ fn decode_op(
             _ => None,
         };
         if let Some(form) = crypto_form {
-            return finish(
+            return S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops4(gpr(rd), gpr(rs1), gpr(rs2), Operand::Imm(bs as u64)),
+                || {
+                    let bs = (w >> 30) & 3;
+                    ops4(gpr(rd), gpr(rs1), gpr(rs2), Operand::Imm(bs as u64))
+                },
                 0,
             );
         }
@@ -1422,7 +1613,7 @@ fn decode_op(
         // Zbkb pack / Zbb zext.h (RV32)
         (0x04, 4) => {
             if !rv64 && rs2 == 0 {
-                return finish(profile, Form::ZextH32, w, 4, ops2(gpr(rd), gpr(rs1)), 0);
+                return S::finish(profile, Form::ZextH32, w, 4, || ops2(gpr(rd), gpr(rs1)), 0);
             }
             Form::Pack
         }
@@ -1467,11 +1658,11 @@ fn decode_op(
         (0x2f, 0) if !rv64 => Form::Sha512sig1h,
         _ => return Err(Error::Invalid),
     };
-    finish(profile, form, w, 4, ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
+    S::finish(profile, form, w, 4, || ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn decode_op32(
+fn decode_op32<S: Sink>(
     profile: Profile,
     w: u32,
     rd: u32,
@@ -1479,7 +1670,7 @@ fn decode_op32(
     rs1: u32,
     rs2: u32,
     f7: u32,
-) -> Result<Decoded> {
+) -> Result<S::Out> {
     let form = match (f7, f3) {
         (0x00, 0) => Form::Addw,
         (0x20, 0) => Form::Subw,
@@ -1494,7 +1685,7 @@ fn decode_op32(
         (0x04, 0) => Form::AddUw,
         (0x04, 4) => {
             if rs2 == 0 {
-                return finish(profile, Form::ZextH64, w, 4, ops2(gpr(rd), gpr(rs1)), 0);
+                return S::finish(profile, Form::ZextH64, w, 4, || ops2(gpr(rd), gpr(rs1)), 0);
             }
             Form::Packw
         }
@@ -1505,11 +1696,11 @@ fn decode_op32(
         (0x30, 5) => Form::Rorw,
         _ => return Err(Error::Invalid),
     };
-    finish(profile, form, w, 4, ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
+    S::finish(profile, form, w, 4, || ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn decode_op_fp(
+fn decode_op_fp<S: Sink>(
     profile: Profile,
     w: u32,
     rd: u32,
@@ -1518,7 +1709,7 @@ fn decode_op_fp(
     rs2: u32,
     f7: u32,
     rv64: bool,
-) -> Result<Decoded> {
+) -> Result<S::Out> {
     let fmt = f7 & 3;
     let f5 = f7 >> 2;
     match f5 {
@@ -1542,13 +1733,14 @@ fn decode_op_fp(
                 (0x03, 3) => Form::FdivQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(
+            let rm = rm_mod(f3)?;
+            S::finish(
                 profile,
                 form,
                 w,
                 4,
-                ops3(fpr(rd), fpr(rs1), fpr(rs2)),
-                rm_mod(f3)?,
+                || ops3(fpr(rd), fpr(rs1), fpr(rs2)),
+                rm,
             )
         }
         0x0b if rs2 == 0 => {
@@ -1558,7 +1750,8 @@ fn decode_op_fp(
                 2 => Form::FsqrtH,
                 _ => Form::FsqrtQ,
             };
-            finish(profile, form, w, 4, ops2(fpr(rd), fpr(rs1)), rm_mod(f3)?)
+            let rm = rm_mod(f3)?;
+            S::finish(profile, form, w, 4, || ops2(fpr(rd), fpr(rs1)), rm)
         }
         0x04 => {
             let form = match (f3, fmt) {
@@ -1576,7 +1769,7 @@ fn decode_op_fp(
                 (2, 3) => Form::FsgnjxQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
+            S::finish(profile, form, w, 4, || ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
         0x05 => {
             let form = match (f3, fmt) {
@@ -1598,7 +1791,7 @@ fn decode_op_fp(
                 (3, 3) => Form::FmaxmQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
+            S::finish(profile, form, w, 4, || ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
         0x08 => {
             let form = match (fmt, rs2) {
@@ -1625,7 +1818,8 @@ fn decode_op_fp(
                 (3, 5) => Form::FroundnxQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops2(fpr(rd), fpr(rs1)), rm_mod(f3)?)
+            let rm = rm_mod(f3)?;
+            S::finish(profile, form, w, 4, || ops2(fpr(rd), fpr(rs1)), rm)
         }
         0x14 => {
             let form = match (f3, fmt) {
@@ -1651,27 +1845,27 @@ fn decode_op_fp(
                 (5, 3) => Form::FltqQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops3(gpr(rd), fpr(rs1), fpr(rs2)), 0)
+            S::finish(profile, form, w, 4, || ops3(gpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
         0x16 => {
             if f3 != 0 {
                 return Err(Error::Invalid);
             }
             match (fmt, rv64) {
-                (1, false) => finish(
+                (1, false) => S::finish(
                     profile,
                     Form::FmvpDX,
                     w,
                     4,
-                    ops3(fpr(rd), gpr(rs1), gpr(rs2)),
+                    || ops3(fpr(rd), gpr(rs1), gpr(rs2)),
                     0,
                 ),
-                (3, true) => finish(
+                (3, true) => S::finish(
                     profile,
                     Form::FmvpQX,
                     w,
                     4,
-                    ops3(fpr(rd), gpr(rs1), gpr(rs2)),
+                    || ops3(fpr(rd), gpr(rs1), gpr(rs2)),
                     0,
                 ),
                 _ => Err(Error::Invalid),
@@ -1679,13 +1873,14 @@ fn decode_op_fp(
         }
         0x18 => {
             if fmt == 1 && rs2 == 8 && f3 == 1 {
-                return finish(
+                let rm = rm_mod(1)?;
+                return S::finish(
                     profile,
                     Form::FcvtmodWD,
                     w,
                     4,
-                    ops2(gpr(rd), fpr(rs1)),
-                    rm_mod(1)?,
+                    || ops2(gpr(rd), fpr(rs1)),
+                    rm,
                 );
             }
             let form = match (fmt, rs2) {
@@ -1707,7 +1902,8 @@ fn decode_op_fp(
                 (3, 3) if rv64 => Form::FcvtLuQ,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops2(gpr(rd), fpr(rs1)), rm_mod(f3)?)
+            let rm = rm_mod(f3)?;
+            S::finish(profile, form, w, 4, || ops2(gpr(rd), fpr(rs1)), rm)
         }
         0x1a => {
             let form = match (fmt, rs2) {
@@ -1729,54 +1925,63 @@ fn decode_op_fp(
                 (3, 3) if rv64 => Form::FcvtQLu,
                 _ => return Err(Error::Invalid),
             };
-            finish(profile, form, w, 4, ops2(fpr(rd), gpr(rs1)), rm_mod(f3)?)
+            let rm = rm_mod(f3)?;
+            S::finish(profile, form, w, 4, || ops2(fpr(rd), gpr(rs1)), rm)
         }
         0x1c => match (f3, fmt, rs2) {
-            (0, 0, 0) => finish(profile, Form::FmvXW, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (0, 1, 0) if rv64 => finish(profile, Form::FmvXD, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (0, 2, 0) => finish(profile, Form::FmvXH, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (0, 1, 1) if !rv64 => finish(profile, Form::FmvhXD, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (0, 3, 1) if rv64 => finish(profile, Form::FmvhXQ, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (1, 0, 0) => finish(profile, Form::FclassS, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (1, 1, 0) => finish(profile, Form::FclassD, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (1, 2, 0) => finish(profile, Form::FclassH, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
-            (1, 3, 0) => finish(profile, Form::FclassQ, w, 4, ops2(gpr(rd), fpr(rs1)), 0),
+            (0, 0, 0) => S::finish(profile, Form::FmvXW, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
+            (0, 1, 0) if rv64 => {
+                S::finish(profile, Form::FmvXD, w, 4, || ops2(gpr(rd), fpr(rs1)), 0)
+            }
+            (0, 2, 0) => S::finish(profile, Form::FmvXH, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
+            (0, 1, 1) if !rv64 => {
+                S::finish(profile, Form::FmvhXD, w, 4, || ops2(gpr(rd), fpr(rs1)), 0)
+            }
+            (0, 3, 1) if rv64 => {
+                S::finish(profile, Form::FmvhXQ, w, 4, || ops2(gpr(rd), fpr(rs1)), 0)
+            }
+            (1, 0, 0) => S::finish(profile, Form::FclassS, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
+            (1, 1, 0) => S::finish(profile, Form::FclassD, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
+            (1, 2, 0) => S::finish(profile, Form::FclassH, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
+            (1, 3, 0) => S::finish(profile, Form::FclassQ, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
             _ => Err(Error::Invalid),
         },
         0x1e => match (f3, fmt, rs2) {
-            (0, 0, 0) => finish(profile, Form::FmvWX, w, 4, ops2(fpr(rd), gpr(rs1)), 0),
-            (0, 1, 0) if rv64 => finish(profile, Form::FmvDX, w, 4, ops2(fpr(rd), gpr(rs1)), 0),
-            (0, 2, 0) => finish(profile, Form::FmvHX, w, 4, ops2(fpr(rd), gpr(rs1)), 0),
-            (0, 0, 1) => finish(
+            (0, 0, 0) => S::finish(profile, Form::FmvWX, w, 4, || ops2(fpr(rd), gpr(rs1)), 0),
+            (0, 1, 0) if rv64 => {
+                S::finish(profile, Form::FmvDX, w, 4, || ops2(fpr(rd), gpr(rs1)), 0)
+            }
+            (0, 2, 0) => S::finish(profile, Form::FmvHX, w, 4, || ops2(fpr(rd), gpr(rs1)), 0),
+            (0, 0, 1) => S::finish(
                 profile,
                 Form::FliS,
                 w,
                 4,
-                ops2(fpr(rd), Operand::Index(rs1)),
+                || ops2(fpr(rd), Operand::Index(rs1)),
                 0,
             ),
-            (0, 1, 1) => finish(
+            (0, 1, 1) => S::finish(
                 profile,
                 Form::FliD,
                 w,
                 4,
-                ops2(fpr(rd), Operand::Index(rs1)),
+                || ops2(fpr(rd), Operand::Index(rs1)),
                 0,
             ),
-            (0, 2, 1) => finish(
+            (0, 2, 1) => S::finish(
                 profile,
                 Form::FliH,
                 w,
                 4,
-                ops2(fpr(rd), Operand::Index(rs1)),
+                || ops2(fpr(rd), Operand::Index(rs1)),
                 0,
             ),
-            (0, 3, 1) => finish(
+            (0, 3, 1) => S::finish(
                 profile,
                 Form::FliQ,
                 w,
                 4,
-                ops2(fpr(rd), Operand::Index(rs1)),
+                || ops2(fpr(rd), Operand::Index(rs1)),
                 0,
             ),
             _ => Err(Error::Invalid),
