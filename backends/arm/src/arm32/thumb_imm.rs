@@ -188,6 +188,37 @@ fn payload(w: u32) -> u32 {
     (w & 255) | (w >> 4 & 0x700) | (w >> 15 & 0x800)
 }
 
+pub(super) fn recognize(p: Profile, w: u32) -> Result<u32> {
+    let n = w >> 16 & 15;
+    let d = w >> 8 & 15;
+    let modified = w & 0x0200_0000 == 0;
+    let mut code = w & 0xfbf0_8000;
+    if modified {
+        if d == 15 {
+            code |= 0xf00;
+        }
+        if n == 15 {
+            code |= 0xf0000;
+        }
+    } else if n == 15 && matches!(code, 0xf200_0000 | 0xf2a0_0000) {
+        code = Adr.code();
+    }
+    let (op, _) = lookup(code).ok_or(Error::Invalid)?;
+    let bits = payload(w);
+    if d == 15 && !op.test() {
+        return Err(Error::Invalid);
+    }
+    if p.options & M_PROFILE != 0 {
+        let sp_base = matches!(op, Add | Adds | Addw | Sub | Subs | Subw | Cmp | Cmn) && n == 13;
+        if !sp_base && (d == 13 || n == 13 && !op.unary())
+            || modified && matches!(bits, 0x100 | 0x200 | 0x300)
+        {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(code)
+}
+
 pub(crate) fn decode(i: &mut Instruction<'_>, w: u32, pc: u32) -> Result<()> {
     let n = w >> 16 & 15;
     let d = w >> 8 & 15;

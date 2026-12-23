@@ -71,7 +71,8 @@ pub(super) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt
         o.operand(usize::from(!repeat));
         reg(o, if repeat { rt } else { rm }, false)?;
         o.separator(false)?;
-        o.tag(
+        out::text(
+            o,
             Role::Decorator,
             ["lsl", "lsr", "asr", "ror"][shift as usize],
         )?;
@@ -80,7 +81,7 @@ pub(super) fn render(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Option<Fmt
         match if repeat { second } else { third } {
             Imm(n) => {
                 o.write_char('#')?;
-                o.unsigned(n)
+                out::unsigned(o, n)
             }
             Reg(r) => reg(o, r, false),
             _ => Err(core::fmt::Error),
@@ -107,8 +108,8 @@ pub(super) fn literal(i: &Instruction<'_>, target: u64, o: &mut Printer<'_, '_>)
         i.bytes.len() == 4 && vfp::transfer::negative_zero(i)
     };
     if offset == 0 && negative_zero {
-        o.tag(Role::Operator, "-")?;
+        out::text(o, Role::Operator, "-")?;
     }
-    o.signed(Role::Displacement, offset.into(), false)?;
+    out::signed(o, Role::Displacement, offset.into(), false)?;
     o.write_char(']')
 }

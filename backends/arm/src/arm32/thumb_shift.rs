@@ -129,6 +129,41 @@ fn lookup(code: u32) -> Option<(Op, &'static str)> {
     Some(FORMS[index])
 }
 
+pub(super) fn recognize(p: Profile, w: u32) -> Result<u32> {
+    let n = w >> 16 & 15;
+    let d = w >> 8 & 15;
+    let m = w & 15;
+    let code =
+        (w & 0xfff0_8000) | if d == 15 { 0xf00 } else { 0 } | if n == 15 { 0xf0000 } else { 0 };
+    if m == 15 {
+        return Err(Error::Invalid);
+    }
+    let Some((op, _)) = lookup(code) else {
+        return Err(match w >> 21 & 15 {
+            5..=7 | 9 | 12 | 15 => Error::Unsupported,
+            _ => Error::Invalid,
+        });
+    };
+    let kind = w >> 4 & 3;
+    let amount = w >> 10 & 28 | w >> 6 & 3;
+    if p.options & M_PROFILE != 0 {
+        let bad_sp = if op == Mov && kind == 0 && amount == 0 {
+            d == 13 && m == 13
+        } else if m == 13 {
+            true
+        } else if n == 13 {
+            !matches!(op, Add | Adds | Sub | Subs | Cmn | Cmp)
+                || d == 13 && (kind != 0 || amount > 3)
+        } else {
+            d == 13
+        };
+        if bad_sp {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(code)
+}
+
 pub(crate) fn decode(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let n = w >> 16 & 15;
     let d = w >> 8 & 15;
