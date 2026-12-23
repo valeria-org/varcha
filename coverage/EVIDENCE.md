@@ -81,6 +81,36 @@ Still to run. The first two need software this host lacks, `g++-aarch64-linux-gn
 - A run on a glibc older than 2.43. The libraries require 2.34, but no older runtime was tested.
 - The Windows SDK and wheel, on the Windows machine.
 
+### Varcha 0.2.0 (ABI 10, all 10 targets) packages on rustbox — 23 December 2026
+
+Packaging scripts and docs were updated from the frozen 0.1 two-backend preview to **Varcha 0.2.0 / ABI 10 / all 10 active targets (`1..=10`)**: `bindings/python/build_wheel.py` (added all 9 newer `.py` modules for 19 binding files, updated ABI 10 docstring and summary), `tools/package_source.py` (removed obsolete disabled-backend exclusions, expanded tracked suffix/filename allowlist, preserved `RUSTUP_TOOLCHAIN` and `CARGO_INCREMENTAL=0` in `/tmp` verification), `tools/package_windows.py` (added `RUSTFLAGS=""` default and `CARGO_INCREMENTAL=0`), `tools/check_batches.py` (expanded from `{X86, ARM}` to all 10 targets with exact `MAX_EVIDENCE` bounds from `crates/disasm/src/diagnostic.rs`), `cmake/SDK.md` (10 targets, 100 presets, 890 parity rows, 2,560 profile bits, ABI 10 `634`/`244`/`1,799`) and `cmake/LINUX.md`.
+
+Verified on `rustbox` (Ubuntu 26.04 x86-64, Linux 7.0, glibc 2.43, `rustc 1.100.1 (20ddd0171 2026-11-25)`, GCC/G++ 15.2.0, `aarch64-linux-gnu-gcc`/`g++` 15.2.0 with `libstdc++-15-dev-arm64-cross`, CMake 4.2.3, Ninja 1.13.2, QEMU 10.2.1, Python 3.14.4 plus uv CPython 3.11.16 and 3.12.14) with `RUSTUP_TOOLCHAIN=1.100.1 CARGO_INCREMENTAL=0 taskset -c 8-19`:
+
+| Command | Result |
+|---|---|
+| `python3 -I -B tools/package_source.py` | Pass. Packed 2,233 active files (`3,252` local markdown links). Verified offline with empty `CARGO_HOME`: `coverage.py`, `check_rust_abi.py` (`634` functions, `244` records, `1,799` fields; rejected 8 mutations), `cargo fmt --check`, `cargo check --workspace --all-targets --all-features`, 9 integration test suites (`51` passed, `1` ignored), `tour` example, `parity` (`2` passed), `README.md` doctests (`7` passed) and `cargo build --release -p varcha-c` |
+| `python3 -B tools/package_linux.py` | Pass. `check_package_docs.py --bindings` matched 2 SDK headers and 19 Python binding files (`16` SDK links, `9` wheel links). `shared_c` (`2.41` s) and `static_cpp` (`1.25` s) passed. Isolated venv wheel install (`pip --no-index --no-deps`): ABI `10`, `625` Python tests (`4.800` s), `check_native_abi.py` (`634`/`244`/`1,799`), and `check_batches.py` across all 10 targets (`119` profiles, `57,994` rounds, `99,196` instructions, `242,864` renderings, `9,961` symbolic references, `31,502` x86 field rows, failure diagnostics on every target: X86 `1,830`, ARM `3,990`, MIPS `2,928`, POWER `1,456`, EVM `638`, LUA `1,118`, CPYTHON `988`, WASM `1,894`, CIL `1,726`, RISCV `806`) |
+| `python3 -I -B tools/package_linux.py --check dist/linux` | Pass. Re-verified copied artifacts: `shared_c` (`1.94` s), `static_cpp` (`1.29` s), `625` Python tests (`6.784` s), ABI `10`, and `check_batches.py` |
+| `python3 -I -B tools/check_wheel.py` (Python 3.14.4, 3.11.16, 3.12.14) | Pass on all three interpreters: unpacked site-free wheel passed `625` tests (`6.548` s / `7.872` s / `7.397` s), `check_native_abi.py` (`634`/`244`/`1,799`) and `check_batches.py` |
+| `python3 -B tools/package_linux.py --cross-gnu` | Pass. Cross-built AArch64 SDK and wheel; `shared_c` (`23.62` s) and **`static_cpp` (`13.25` s)** both compiled with `aarch64-linux-gnu-gcc`/`g++` 15.2.0 and passed under `qemu-aarch64 10.2.1` |
+| `python3 -I -B tools/check_linux_packages.py` | Pass. Both `x86_64` and `aarch64` rejected all `21` negative controls |
+
+| Artifact | Bytes | SHA-256 |
+|---|---|---|
+| `varcha-0.2.0-source.zip` | 9,749,275 | `dd5314e71410d9d6183ff21c0c615fbbc51ac62a645893cc55dd57c3e17386ac` |
+| `dist/linux/varcha-0.2.0-x64-linux-gnu.zip` | 14,675,289 | `df87036c6960e04df91c85e8002ba2694b478eca4820b187d34d71655fb2e6ec` |
+| `dist/linux/varcha-0.2.0-py3-none-linux_x86_64.whl` | 3,283,600 | `400b0105a2a946c00b367a8f3eaecd61345bc1a988161fc9cd1d0e9b8f017852` |
+| `dist/linux-arm64/varcha-0.2.0-arm64-linux-gnu.zip` | 14,271,956 | `db7377103092bcfdf3b7320b97d6da3a5c0f2c6f1cfe421235620645c0dde0c3` |
+| `dist/linux-arm64/varcha-0.2.0-py3-none-linux_aarch64.whl` | 3,239,921 | `ef81d794f5f2b55ac37fc2bb5d07a193c346ff9da03fea9ec7effdb1cddd403e` |
+
+Both `libvarcha.so` binaries depend only on `libc.so.6` and `libgcc_s.so.1` (plus `ld-linux-x86-64.so.2` on x86-64) with newest required glibc symbol version `2.34`. `readelf -p .comment` confirms `rustc version 1.100.1 (20ddd0171 2026-11-25)` and `GCC 15.2.0` (plus `clang version 23.1.0git` in the AArch64 artifact). Static archives contain `478` ELF64 relocatable objects (`x86_64`) and `577` (`aarch64`). Copies of the built artifacts and logs are kept locally in `target/e3-dist-0.2.0/`.
+
+Still requiring another host:
+- Native Windows x64 MSVC run of `python tools/package_windows.py`.
+- Native AArch64 Python runtime test of `dist/linux-arm64` (`python3 -I tools/package_linux.py --check dist/linux-arm64`).
+- Testing on a glibc older than 2.43 (minimum required symbol version is 2.34).
+
 ## Release work recorded by the earlier run
 
 1. **Inventory and correctness.** Pin an independent form inventory for each promised profile and fill in valid, invalid, unavailable and incomplete cases. Preserve reviewed ID mappings across releases. Broaden differential checks, including independent assembly and invalid inputs. Resolve known differences explicitly.

@@ -58,6 +58,8 @@ def main():
     env = os.environ.copy()
     for key in ["VARCHA_LIBRARY", "PYTHONPATH", "CARGO_TARGET_DIR"]:
         env.pop(key, None)
+    env.setdefault("RUSTFLAGS", "")
+    env["CARGO_INCREMENTAL"] = "0"
 
     def run(*cmd, cwd=ROOT):
         print("+", *cmd, flush=True)

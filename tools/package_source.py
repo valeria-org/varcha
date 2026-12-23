@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,57 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
 
-# Active sources only. Disabled backend code stays in the checkout for later
-# work. No input file is rewritten while making a release.
-ARM_INACTIVE = frozenset("""
-    arm32 branch32 cde control32 coprocessor loops mcp media mstate mve
-    neon predication r_profile status structure thumb16 transfer vfp
-""".split())
-ARM_ARCHIVE_DOCS = frozenset("""
-    WIP32 ALIASES32 CDE LOOPS MAINLINE MCP MSTATE MVE_REDUCE MVE_UNARY MVE
-    PREDICATION R_PROFILE STATUS32 THUMB_MEM THUMB_WIDE THUMB16
-""".split())
-LEGACY_TOOLS = frozenset("""
-    a32_aliases cil_operators cil containers evm jit_debug lua_debug
-    mainline micromips mips mono_jit mono mve python thumb16 wasm_operators wasm_scalar
-""".split())
-
-
+# Active sources only. No input file is rewritten while making a release.
 def active_source(name):
     parts = name.split("/")
     if "wip" in parts:
         return False
-    if parts[0] == "backends":
-        if parts[1] not in {"x86", "arm"}:
-            return False
-        if parts[1] == "arm":
-            if parts[2] == "src" and parts[3].removesuffix(".rs") in ARM_INACTIVE:
-                return False
-            if parts[2].removesuffix(".md") in ARM_ARCHIVE_DOCS:
-                return False
-            if name in {"backends/arm/src/print/alias32.rs",
-                        "backends/arm/src/atomic/aarch32.rs",
-                        "backends/arm/tests/common/arm_mc.rs"}:
-                return False
-            if parts[2] == "tests" and parts[3] in {"mve_inventory", "fixtures"}:
-                return False
-    if parts[0] == "coverage":
-        return parts[1] in {"arm.psv", "x86.psv", "x86-9600kf.csv",
-                            "x86-9600kf.md", "x86-ultra7-265.csv", "x86-ultra7-265.md",
-                            "x86-profiles.md", "x86-processors.csv",
-                            "native-presets.csv", "PRESETS.md", "README.md", "EVIDENCE.md"}
-    if name.startswith("benchmarks/evm/") or name.startswith("tools/cil_reference/"):
-        return False
-    if name.startswith("tools/check_") and Path(name).stem[6:] in LEGACY_TOOLS:
-        return False
     if name.startswith("bindings/c/include/"):
         return name == "bindings/c/include/varcha.h"
-    if name.startswith("bindings/c/src/"):
-        return parts[3].removesuffix(".rs") not in {"arm_media", "mips16", "power",
-                                                    "evm", "python", "vm"}
-    if name.startswith("crates/disasm/src/layout/"):
-        return parts[4] not in {"arm_predication.rs", "evm_control.rs", "power_branch.rs",
-                                "vm_bounds.rs"}
     return True
 
 
@@ -80,9 +37,10 @@ def sources():
                 or set(Path(name).parts) & {".git", "target", "dist", "__pycache__", ".venv"}
                 or path.suffix.lower() not in {
                     ".rs", ".toml", ".lock", ".md", ".cpp", ".h", ".hpp", ".c", ".cmake",
-                    ".csv", ".psv", ".py", ".typed"}
+                    ".csv", ".psv", ".py", ".typed", ".txt", ".sh", ".cs", ".csproj",
+                    ".repro", ".patch"}
                 and name != "benchmarks/arm/native/capstone.def"
-                and path.name not in {".gitignore", "CMakeLists.txt", "LICENSE", "NOTICE"}):
+                and path.name not in {".gitignore", "CMakeLists.txt", "LICENSE", "NOTICE", "Makefile"}):
             raise ValueError(f"Review unexpected source archive member {name}")
         yield name, path
 
@@ -92,7 +50,13 @@ def verify(archive, tmp):
         source.extractall(tmp)
     root = tmp / "varcha"
     env = dict(os.environ, CARGO_HOME=str(tmp / "empty-cargo-home"),
-               CARGO_TARGET_DIR=str(tmp / "build"), CARGO_NET_OFFLINE="true")
+               CARGO_TARGET_DIR=str(tmp / "build"), CARGO_NET_OFFLINE="true",
+               CARGO_INCREMENTAL="0")
+    if "RUSTUP_TOOLCHAIN" not in env and shutil.which("rustup"):
+        active = subprocess.run(["rustup", "show", "active-toolchain"], cwd=ROOT,
+                                capture_output=True, text=True)
+        if active.returncode == 0 and active.stdout.split():
+            env["RUSTUP_TOOLCHAIN"] = active.stdout.split()[0]
     subprocess.run([sys.executable, "-I", "-B", "tools/coverage.py"], cwd=root, env=env,
                    stdout=subprocess.DEVNULL, check=True)
     subprocess.run([sys.executable, "-I", "-B", "tools/check_rust_abi.py"], cwd=root, env=env, check=True)

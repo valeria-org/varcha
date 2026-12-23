@@ -19,6 +19,20 @@ START_IP = (1 << 64) - 4
 LIMITS = (0, 1, 2, 17, 1_000_000_000)
 
 
+MAX_EVIDENCE = {
+    Target.X86: 15,
+    Target.ARM: 4,
+    Target.MIPS: 4,
+    Target.POWER: 8,
+    Target.EVM: 33,
+    Target.LUA: 8,
+    Target.CPYTHON: 28,
+    Target.WASM: 32,
+    Target.CIL: 32,
+    Target.RISCV: 4,
+}
+
+
 def samples(rng, target):
     if target == Target.X86:
         yield bytes.fromhex("f00f0d08 660f1f840000000000 f4 0f0b")
@@ -160,7 +174,7 @@ def compare(profile, data, final, diagnostic_counts):
             if (detail.status, at.position, detail.needed, at.ip) != status[1:]:
                 raise AssertionError(("diagnostic failure", detail, status))
             evidence = detail.evidence
-            max_len = 15 if profile.target == Target.X86 else 4
+            max_len = MAX_EVIDENCE[profile.target]
             if len(evidence) > max_len or not data.startswith(evidence, at.position):
                 raise AssertionError(("diagnostic evidence", detail, data.hex()))
             for stream in (full, compact, fields):
@@ -225,7 +239,7 @@ def main():
     profiles = rounds = instructions = renderings = labels = x86_fields = 0
     seen = set()
     diagnostic_counts = dict.fromkeys(Target, 0)
-    assert set(Target) == {Target.X86, Target.ARM}
+    assert set(Target) == set(MAX_EVIDENCE)
     for target in Target:
         # Exercise default discovery even when it duplicates a named preset.
         models = [cpu.profile for cpu in x86_processors().values()] if target == Target.X86 else []
