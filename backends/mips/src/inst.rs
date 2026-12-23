@@ -6,8 +6,9 @@
 //! form ID, flow, availability, and operand count.
 
 use crate::{
-    MODIFIERS_MASK, check, check_profile, decode, detach_instruction, pack_profile_slot,
-    pack_slot_desc, unpack_profile, unpack_state, validate_slot_desc,
+    MODIFIERS_MASK, MipsHead, check, check_ip_checked, check_profile, decode, decode_checked,
+    detach_instruction, pack_profile_slot, pack_slot_desc, unpack_profile, unpack_state,
+    validate_slot_desc,
 };
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
@@ -33,6 +34,24 @@ const _: () = assert!(core::mem::size_of::<Inst>() == 32);
 const FLAG_AVAIL: u32 = 1 << 3;
 const FLAG_LEN4: u32 = 1 << 4;
 const FLAG_OPS_SHIFT: u32 = 5;
+
+#[inline]
+pub(crate) fn from_head(profile: Profile, ip: u64, slot_desc: u8, head: &MipsHead) -> Inst {
+    debug_assert!(head.len == 2 || head.len == 4);
+    debug_assert!(head.op_count <= 5);
+    let flags = u32::from(head.flow as u8)
+        | if head.available { FLAG_AVAIL } else { 0 }
+        | if head.len == 4 { FLAG_LEN4 } else { 0 }
+        | (u32::from(head.op_count) << FLAG_OPS_SHIFT);
+    Inst {
+        ip,
+        modifiers: head.modifiers,
+        wire: head.wire,
+        code: head.code,
+        profile_slot: pack_profile_slot(profile, slot_desc),
+        flags,
+    }
+}
 
 #[inline]
 pub(crate) fn from_decoded(
@@ -134,7 +153,7 @@ impl Inst {
     /// Expand this owned record into a detached [`Instruction`] with empty `bytes`.
     pub fn to_instruction(self) -> Instruction<'static> {
         let len = self.len();
-        let (dec, _) = decode(
+        let (dec, _) = decode_checked(
             self.profile(),
             &self.wire[..len],
             self.ip,
@@ -190,12 +209,12 @@ impl Inst {
         }
         let profile = unpack_profile(profile_slot & 0x0007_ffff);
         check_profile(profile)?;
-        check(profile, ip)?;
+        check_ip_checked(profile, ip)?;
         let slot_desc = ((profile_slot >> 19) & 0x1f) as u8;
         validate_slot_desc(profile, slot_desc).map_err(|_| Error::Invalid)?;
         let state = unpack_state(profile, ip, slot_desc);
         let (dec, _) =
-            decode(profile, &wire[..len], ip, state, true).map_err(|_| Error::Invalid)?;
+            decode_checked(profile, &wire[..len], ip, state, true).map_err(|_| Error::Invalid)?;
         if dec.bytes.len() != len
             || dec.code != code
             || dec.flow != flow
@@ -336,7 +355,22 @@ pub fn format_inst(
     syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    crate::format(&inst.to_instruction(), syntax, out)
+    let profile = inst.profile();
+    let len = inst.len();
+    if syntax == Syntax::Default && profile.options & (crate::MICROMIPS | crate::MIPS16) == 0 {
+        let w = if profile.options & crate::BIG_ENDIAN != 0 {
+            u32::from_be_bytes(inst.wire)
+        } else {
+            u32::from_le_bytes(inst.wire)
+        };
+        let mut buf = crate::StackBuf::new();
+        if crate::format_standard_fast(profile, inst.ip, w, &mut buf) {
+            return out.write_str(buf.as_str());
+        }
+    }
+    let (dec, _) = decode_checked(profile, &inst.wire[..len], inst.ip, inst.state(), true)
+        .expect("validated MIPS Inst");
+    crate::format(&dec, syntax, out)
 }
 
 /// Encode an owned [`Inst`] into `out` at its stored address, returning bytes written (`2` or `4`).

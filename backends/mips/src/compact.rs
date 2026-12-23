@@ -5,7 +5,8 @@
 //! view while preserving exact delay-slot [`State`] transitions.
 
 use crate::{
-    check_profile, decode, pack_profile_slot, pack_slot_desc, unpack_profile, unpack_state,
+    check_profile, decode_checked, pack_profile_slot, pack_slot_desc, recognize_checked,
+    unpack_profile, unpack_state,
 };
 use varcha_core::{Flow, Instruction, Operand, Profile, Result, State, Summary};
 
@@ -68,8 +69,19 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (inst, next) = decode(self.profile, bytes, ip, state, final_input)?;
-        Ok((Summary::from_instruction(&inst, position), next))
+        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
+        Ok((
+            Summary {
+                position,
+                ip,
+                len: usize::from(head.len),
+                advance: u64::from(head.len),
+                code: head.code,
+                flow: head.flow,
+                available: head.available,
+            },
+            next,
+        ))
     }
 
     /// Decode one instruction into a borrowed 32-byte [`CompactInstruction`].
@@ -84,13 +96,13 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (inst, next) = decode(self.profile, bytes, ip, state, final_input)?;
-        let slot_desc = pack_slot_desc(self.profile, inst.modifiers)?;
+        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
+        let slot_desc = pack_slot_desc(self.profile, head.modifiers)?;
         let view = CompactInstruction {
-            bytes: inst.bytes,
+            bytes: &bytes[..usize::from(head.len)],
             ip,
-            meta: pack_meta(self.profile, slot_desc, inst.flow, inst.available),
-            code: inst.code,
+            meta: pack_meta(self.profile, slot_desc, head.flow, head.available),
+            code: head.code,
         };
         Ok((view, next))
     }
@@ -105,10 +117,10 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(crate::Inst, State)> {
-        let (inst, next) = decode(self.profile, bytes, ip, state, final_input)?;
-        let slot_desc = pack_slot_desc(self.profile, inst.modifiers)?;
+        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
+        let slot_desc = pack_slot_desc(self.profile, head.modifiers)?;
         Ok((
-            crate::inst::from_decoded(self.profile, ip, slot_desc, &inst),
+            crate::inst::from_head(self.profile, ip, slot_desc, &head),
             next,
         ))
     }
@@ -239,7 +251,7 @@ impl<'a> CompactInstruction<'a> {
 
     /// Expand this compact view into a full [`Instruction`] matching [`crate::decode`].
     pub fn expand(&self) -> Instruction<'a> {
-        decode(self.profile(), self.bytes, self.ip, self.state(), true)
+        decode_checked(self.profile(), self.bytes, self.ip, self.state(), true)
             .expect("validated compact MIPS instruction")
             .0
     }
