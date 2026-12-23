@@ -7,27 +7,28 @@
 use crate::{
     check_profile, decode_checked, decode_inst_subisa,
     fast::{
-        CFG_ALT_FR, CFG_BE, CFG_SUBISA, HF_DYNAMIC, RF_DELAYED, RF_LIKELY, cold_ip_err, cold_short,
-        fast_cfg_of, flat_lookup, flat_lookup_head, ip_bad_mask_of, recognize_std_ext,
-        recognize_std_ext_compact, restricted_follower_fast, slot_a_base_of, slot_check,
-        slot_desc_from_state, unavail_mask_u16, unpack_err,
+        CFG_ALT_FR, CFG_BE, CFG_R6, CFG_SUBISA, CFG_WIDE, HF_DYNAMIC, RF_DELAYED, RF_LIKELY,
+        cold_ip_err, cold_short, fast_cfg_of, flat_lookup, flat_lookup_head, ip_bad_mask_of,
+        recognize_std_ext, recognize_std_ext_compact, restricted_follower_fast, slot_a_base_of,
+        slot_check, slot_desc_from_state, unavail_mask_u16, unpack_err,
     },
-    pack_profile_slot, read_subisa, scan_subisa, unpack_profile, unpack_state,
+    pack_profile_slot, scan_subisa, unpack_profile, unpack_state,
 };
 use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Summary};
 
 /// Reusable compact decoder for a validated MIPS [`Profile`].
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
+    options: u64,
     ip_bad_mask: u64,
     slot_a_base: u64,
+    mode: u32,
     base_meta: u32,
     unavail_mask: u16,
     fast_cfg: u8,
 }
 
-const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 64);
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// Borrowed 32-byte view of one decoded 2-byte or 4-byte MIPS instruction.
 ///
@@ -47,13 +48,7 @@ const _: () = assert!(core::mem::size_of::<CompactInstruction<'_>>() == 32);
 
 const FLOW_SHIFT: u32 = 24;
 const AVAIL_BIT: u32 = 1 << 27;
-
-#[inline(always)]
-pub(crate) fn pack_meta(profile: &Profile, slot_desc: u8, flow: Flow, available: bool) -> u32 {
-    pack_profile_slot(profile, slot_desc)
-        | (u32::from(flow as u8) << FLOW_SHIFT)
-        | if available { AVAIL_BIT } else { 0 }
-}
+const READ_ERR_BIT: u32 = 1 << 31;
 
 #[inline(always)]
 const fn flow_from_bits(bits: u8) -> Flow {
@@ -82,29 +77,217 @@ fn next_slot_state(slot_a_base: u64, ip: u64, rf: u8) -> State {
     }
 }
 
+#[cold]
 #[inline(never)]
-fn read_non_le(
+fn pack_read_err(e: Error) -> (u64, u64) {
+    let (tag, payload): (u32, usize) = match e {
+        Error::NeedMore(n) => (0, n),
+        Error::Truncated => (1, 0),
+        Error::Invalid => (2, 0),
+        Error::Unsupported => (3, 0),
+        Error::Profile => (4, 0),
+        Error::Operand => (5, 0),
+        Error::Range => (6, 0),
+        Error::Capacity(n) => (7, n),
+        Error::Scratch(n) => (8, n),
+        Error::Context => (9, 0),
+        Error::Unbound => (10, 0),
+        Error::Overlap => (11, 0),
+        Error::Alignment => (12, 0),
+        Error::Overflow => (13, 0),
+    };
+    (u64::from(READ_ERR_BIT | tag) | ((payload as u64) << 32), 0)
+}
+
+#[cold]
+#[inline(never)]
+fn unpack_read_err(raw: u64) -> Error {
+    let tag = (raw as u32) & 0x0f;
+    let payload = (raw >> 32) as usize;
+    match tag {
+        0 => Error::NeedMore(payload),
+        1 => Error::Truncated,
+        2 => Error::Invalid,
+        3 => Error::Unsupported,
+        4 => Error::Profile,
+        5 => Error::Operand,
+        6 => Error::Range,
+        7 => Error::Capacity(payload),
+        8 => Error::Scratch(payload),
+        9 => Error::Context,
+        10 => Error::Unbound,
+        11 => Error::Overlap,
+        12 => Error::Alignment,
+        _ => Error::Overflow,
+    }
+}
+
+#[inline(never)]
+fn read_subisa_slow(
     dec: &CompactDecoder,
     bytes: &[u8],
     ip: u64,
     state: State,
     final_input: bool,
-    out_next: &mut State,
-) -> Result<u64> {
-    if dec.fast_cfg & CFG_SUBISA != 0 {
-        let (v, next) = read_subisa(&dec.profile, bytes, ip, state, final_input)?;
-        *out_next = next;
-        let len4 = u32::from(v.len() == 4);
-        let meta = pack_meta(&dec.profile, v.slot_desc(), v.flow(), v.is_available());
-        return Ok(u64::from(meta | (len4 << 28)) | (u64::from(v.code()) << 32));
-    }
-    let (v, next) = if dec.fast_cfg & CFG_ALT_FR != 0 {
-        read_std_alt_fr(dec, bytes, ip, state, final_input)?
+) -> (u64, u64) {
+    let p = dec.profile();
+    let res = if dec.options & crate::MICROMIPS != 0 {
+        crate::micro::decode(p, bytes, ip, state, final_input)
     } else {
-        read_std_inner::<true>(dec, bytes, ip, state, final_input)?
+        crate::mips16::decode(p, bytes, ip, state, final_input)
     };
-    *out_next = next;
-    Ok(u64::from(v.meta | (1 << 28)) | (u64::from(v.code) << 32))
+    match res {
+        Ok((inst, next)) => {
+            debug_assert!((next.a == 0 && next.b == 0) || (next.a != 0 && next.b == ip));
+            let slot_desc = crate::slot_desc_from_mods(inst.modifiers);
+            let len4 = u32::from(inst.bytes.len() == 4);
+            let avail = if inst.available { AVAIL_BIT } else { 0 };
+            let meta = dec.base_meta
+                | (u32::from(slot_desc) << 19)
+                | (u32::from(inst.flow as u8) << FLOW_SHIFT)
+                | avail
+                | (len4 << 28);
+            (u64::from(meta) | (u64::from(inst.code) << 32), next.a)
+        }
+        Err(e) => pack_read_err(e),
+    }
+}
+
+#[inline(always)]
+fn micro32_compact_fast(dec: &CompactDecoder, w: u32) -> Option<u64> {
+    let op = w >> 26;
+    let r6 = dec.fast_cfg & CFG_R6 != 0;
+    let wide = dec.fast_cfg & CFG_WIDE != 0;
+    let base4 = dec.base_meta | AVAIL_BIT | (1 << 28);
+    match op {
+        0 => {
+            let k = w & 0x7ff;
+            match k {
+                0x00 | 0x40 | 0x80 | 0xc0 | 0x10 | 0x50 | 0x90 | 0xd0 | 0x110 | 0x150 | 0x190
+                | 0x1d0 | 0x250 | 0x290 | 0x2d0 | 0x310 | 0x350 | 0x390 => {
+                    Some(u64::from(base4) | (u64::from(k) << 32))
+                }
+                0x18 | 0x58 | 0x98 | 0xd8 | 0x118 | 0x158 | 0x198 | 0x1d8 | 0x140 | 0x180 if r6 => {
+                    Some(u64::from(base4) | (u64::from(k) << 32))
+                }
+                0x18 | 0x58 | 0x118 | 0x210 if !r6 => Some(u64::from(base4) | (u64::from(k) << 32)),
+                _ if matches!(k & 63, 12 | 44) => {
+                    let insert = (k & 63) == 12;
+                    let sa = (w >> 11) & 31;
+                    let lsb = k >> 6;
+                    if (insert && sa < lsb) || (!insert && sa + lsb >= 32) {
+                        None
+                    } else {
+                        Some(u64::from(base4) | (u64::from(k & 63) << 32))
+                    }
+                }
+                _ => {
+                    let low = w & 0xffff;
+                    if matches!(low, 0x2b3c | 0x3b3c | 0x7b3c | 0x4b3c | 0x5b3c) {
+                        Some(u64::from(base4) | (u64::from(low) << 32))
+                    } else {
+                        None
+                    }
+                }
+            }
+        }
+        4 => {
+            let code = if r6 && ((w >> 16) & 31) == 0 {
+                (w & 0xfc00_0000) | 1
+            } else {
+                w & 0xfc00_0000
+            };
+            Some(u64::from(base4) | (u64::from(code) << 32))
+        }
+        5..=7 | 12..=15 | 20 | 28 | 36 | 44 | 52 | 62 | 63 => {
+            Some(u64::from(base4) | (u64::from(w & 0xfc00_0000) << 32))
+        }
+        23 | 54 | 55 if wide => Some(u64::from(base4) | (u64::from(w & 0xfc00_0000) << 32)),
+        21 | 38 | 39 | 46 | 47 if dec.fast_cfg & CFG_ALT_FR == 0 => {
+            let (fixed_code, std_w) = crate::micro::cop1::project_nonbranch(dec.profile(), w)?;
+            let (e, _) = flat_lookup(dec.fast_cfg, std_w);
+            let flags = (e >> 32) as u32;
+            if (flags as i32) >= 0 && (std_w & (e as u32)) == 0 {
+                let flow = flags & 7;
+                let avail = u32::from((flags & u32::from(dec.unavail_mask)) == 0);
+                let meta = dec.base_meta | (flow << FLOW_SHIFT) | (avail << 27) | (1 << 28);
+                Some(u64::from(meta) | (u64::from(fixed_code) << 32))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+#[inline(never)]
+fn read_subisa_packed(
+    dec: &CompactDecoder,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> (u64, u64) {
+    if (ip & dec.ip_bad_mask) != 0 {
+        return pack_read_err(cold_ip_err(&dec.profile(), ip));
+    }
+    if (state.a | state.b) == 0
+        && let Some(c2) = bytes.first_chunk::<2>()
+    {
+        let first = if dec.fast_cfg & CFG_BE != 0 {
+            u16::from_be_bytes(*c2)
+        } else {
+            u16::from_le_bytes(*c2)
+        };
+        if dec.options & crate::MICROMIPS != 0 {
+            if crate::micro::length(first) == 2 {
+                if let Some(head) = crate::micro16_head(first) {
+                    let meta =
+                        dec.base_meta | (u32::from(head.flow as u8) << FLOW_SHIFT) | AVAIL_BIT;
+                    return (u64::from(meta) | (u64::from(head.code) << 32), 0);
+                }
+            } else if let Some(c4) = bytes.first_chunk::<4>() {
+                let second = if dec.fast_cfg & CFG_BE != 0 {
+                    u16::from_be_bytes([c4[2], c4[3]])
+                } else {
+                    u16::from_le_bytes([c4[2], c4[3]])
+                };
+                let w = (u32::from(first) << 16) | u32::from(second);
+                if let Some(raw) = micro32_compact_fast(dec, w) {
+                    return (raw, 0);
+                }
+            }
+        } else if let Some((code, flow, _)) = crate::mips16_head(first) {
+            let meta = dec.base_meta | (u32::from(flow as u8) << FLOW_SHIFT) | AVAIL_BIT;
+            return (u64::from(meta) | (u64::from(code) << 32), 0);
+        }
+    }
+    read_subisa_slow(dec, bytes, ip, state, final_input)
+}
+
+#[inline(never)]
+fn read_std_non_le(
+    dec: &CompactDecoder,
+    bytes: &[u8],
+    ip: u64,
+    state: State,
+    final_input: bool,
+) -> (u64, u64) {
+    let res = if dec.fast_cfg & CFG_ALT_FR != 0 {
+        read_std_alt_fr(dec, bytes, ip, state, final_input)
+    } else {
+        read_std_inner::<true>(dec, bytes, ip, state, final_input)
+    };
+    match res {
+        Ok((v, next)) => {
+            debug_assert!((next.a == 0 && next.b == 0) || (next.a != 0 && next.b == ip));
+            (
+                u64::from(v.meta | (1 << 28)) | (u64::from(v.code) << 32),
+                next.a,
+            )
+        }
+        Err(e) => pack_read_err(e),
+    }
 }
 
 #[inline(never)]
@@ -116,7 +299,7 @@ fn read_std_alt_fr<'a>(
     final_input: bool,
 ) -> Result<(CompactInstruction<'a>, State)> {
     if (ip & dec.ip_bad_mask) != 0 {
-        return Err(cold_ip_err(&dec.profile, ip));
+        return Err(cold_ip_err(&dec.profile(), ip));
     }
     let (slot_bad, slot_bits) = slot_check(dec.fast_cfg, dec.slot_a_base, ip, state);
     if slot_bad {
@@ -130,7 +313,7 @@ fn read_std_alt_fr<'a>(
     } else {
         u32::from_le_bytes(*chunk4)
     };
-    let packed = recognize_std_ext_compact(&dec.profile, dec.fast_cfg, w);
+    let packed = recognize_std_ext_compact(&dec.profile(), dec.fast_cfg, w);
     if (packed as i64) < 0 {
         return Err(unpack_err(packed));
     }
@@ -164,7 +347,7 @@ fn scan_non_le(
     final_input: bool,
 ) -> Result<(Summary, State)> {
     if dec.fast_cfg & CFG_SUBISA != 0 {
-        return scan_subisa(&dec.profile, bytes, ip, state, position, final_input);
+        return scan_subisa(&dec.profile(), bytes, ip, state, position, final_input);
     }
     scan_std_inner::<true>(dec, bytes, ip, state, position, final_input)
 }
@@ -180,7 +363,7 @@ fn decode_inst_non_le(
     out_next: &mut State,
 ) -> Result<()> {
     let (inst, next) = if dec.fast_cfg & CFG_SUBISA != 0 {
-        decode_inst_subisa(&dec.profile, bytes, ip, state, final_input)?
+        decode_inst_subisa(&dec.profile(), bytes, ip, state, final_input)?
     } else if dec.fast_cfg & CFG_ALT_FR != 0 {
         decode_inst_alt_fr(dec, bytes, ip, state, final_input)?
     } else {
@@ -200,7 +383,7 @@ fn decode_inst_alt_fr(
     final_input: bool,
 ) -> Result<(crate::Inst, State)> {
     if (ip & dec.ip_bad_mask) != 0 {
-        return Err(cold_ip_err(&dec.profile, ip));
+        return Err(cold_ip_err(&dec.profile(), ip));
     }
     let (slot_bad, slot_bits) = slot_check(dec.fast_cfg, dec.slot_a_base, ip, state);
     if slot_bad {
@@ -214,7 +397,7 @@ fn decode_inst_alt_fr(
     } else {
         u32::from_le_bytes(*chunk4)
     };
-    let mut head = recognize_std_ext(&dec.profile, dec.fast_cfg, w)?;
+    let mut head = recognize_std_ext(&dec.profile(), dec.fast_cfg, w)?;
     let in_slot = slot_bits != 0;
     let rf = (if head.modifiers & crate::DELAYED != 0 {
         RF_DELAYED
@@ -250,7 +433,7 @@ fn decode_inst_alt_fr(
     let next = next_slot_state(dec.slot_a_base, ip, rf);
     let slot_desc = slot_desc_from_state(in_slot, state);
     Ok((
-        crate::inst::from_head(&dec.profile, ip, slot_desc, &head),
+        crate::inst::from_head(&dec.profile(), ip, slot_desc, &head),
         next,
     ))
 }
@@ -264,7 +447,7 @@ fn read_std_inner<'a, const BE: bool>(
     final_input: bool,
 ) -> Result<(CompactInstruction<'a>, State)> {
     if (ip & dec.ip_bad_mask) != 0 {
-        return Err(cold_ip_err(&dec.profile, ip));
+        return Err(cold_ip_err(&dec.profile(), ip));
     }
     let (slot_bad, slot_bits) = slot_check(dec.fast_cfg, dec.slot_a_base, ip, state);
     if slot_bad {
@@ -309,7 +492,7 @@ fn read_std_inner<'a, const BE: bool>(
             next,
         ));
     }
-    let packed = recognize_std_ext_compact(&dec.profile, dec.fast_cfg, w);
+    let packed = recognize_std_ext_compact(&dec.profile(), dec.fast_cfg, w);
     if (packed as i64) < 0 {
         return Err(unpack_err(packed));
     }
@@ -343,7 +526,7 @@ fn scan_std_inner<const BE: bool>(
     final_input: bool,
 ) -> Result<(Summary, State)> {
     if (ip & dec.ip_bad_mask) != 0 {
-        return Err(cold_ip_err(&dec.profile, ip));
+        return Err(cold_ip_err(&dec.profile(), ip));
     }
     let (slot_bad, slot_bits) = slot_check(dec.fast_cfg, dec.slot_a_base, ip, state);
     if slot_bad {
@@ -390,7 +573,7 @@ fn scan_std_inner<const BE: bool>(
             next,
         ));
     }
-    let packed = recognize_std_ext_compact(&dec.profile, dec.fast_cfg, w);
+    let packed = recognize_std_ext_compact(&dec.profile(), dec.fast_cfg, w);
     if (packed as i64) < 0 {
         return Err(unpack_err(packed));
     }
@@ -425,7 +608,7 @@ fn decode_inst_std_inner<const BE: bool>(
     final_input: bool,
 ) -> Result<(crate::Inst, State)> {
     if (ip & dec.ip_bad_mask) != 0 {
-        return Err(cold_ip_err(&dec.profile, ip));
+        return Err(cold_ip_err(&dec.profile(), ip));
     }
     let (slot_bad, slot_bits) = slot_check(dec.fast_cfg, dec.slot_a_base, ip, state);
     if slot_bad {
@@ -471,7 +654,7 @@ fn decode_inst_std_inner<const BE: bool>(
             next,
         ));
     }
-    let mut head = recognize_std_ext(&dec.profile, dec.fast_cfg, w)?;
+    let mut head = recognize_std_ext(&dec.profile(), dec.fast_cfg, w)?;
     let in_slot = slot_bits != 0;
     let rf = (if head.modifiers & crate::DELAYED != 0 {
         RF_DELAYED
@@ -507,29 +690,9 @@ fn decode_inst_std_inner<const BE: bool>(
     let next = next_slot_state(dec.slot_a_base, ip, rf);
     let slot_desc = slot_desc_from_state(in_slot, state);
     Ok((
-        crate::inst::from_head(&dec.profile, ip, slot_desc, &head),
+        crate::inst::from_head(&dec.profile(), ip, slot_desc, &head),
         next,
     ))
-}
-
-impl CompactInstruction<'_> {
-    #[inline(always)]
-    pub(crate) fn from_parts<'a>(
-        bytes: &'a [u8],
-        ip: u64,
-        profile: &Profile,
-        slot_desc: u8,
-        flow: Flow,
-        available: bool,
-        code: u32,
-    ) -> CompactInstruction<'a> {
-        CompactInstruction {
-            bytes,
-            ip,
-            meta: pack_meta(profile, slot_desc, flow, available),
-            code,
-        }
-    }
 }
 
 impl CompactDecoder {
@@ -539,19 +702,20 @@ impl CompactDecoder {
         check_profile(profile)?;
         let fast_cfg = fast_cfg_of(&profile);
         Ok(Self {
+            options: profile.options,
             ip_bad_mask: ip_bad_mask_of(&profile),
             slot_a_base: slot_a_base_of(&profile),
+            mode: profile.mode,
             base_meta: pack_profile_slot(&profile, 0),
             unavail_mask: unavail_mask_u16(&profile, fast_cfg),
             fast_cfg,
-            profile,
         })
     }
 
     /// Return the profile configured on this decoder.
-    #[inline]
+    #[inline(always)]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        Profile::new(varcha_core::Target::Mips, self.mode).with_options(self.options)
     }
 
     /// Scan one instruction without returning a full [`Instruction`] record.
@@ -588,11 +752,21 @@ impl CompactDecoder {
         if self.fast_cfg & (CFG_SUBISA | CFG_BE | CFG_ALT_FR) == 0 {
             return read_std_inner::<false>(self, bytes, ip, state, final_input);
         }
-        let mut next = State::default();
-        let raw = read_non_le(self, bytes, ip, state, final_input, &mut next)?;
+        let (raw, next_a) = if self.fast_cfg & CFG_SUBISA != 0 {
+            read_subisa_packed(self, bytes, ip, state, final_input)
+        } else {
+            read_std_non_le(self, bytes, ip, state, final_input)
+        };
+        if (raw as i32) < 0 {
+            return Err(unpack_read_err(raw));
+        }
         let len = if raw & (1 << 28) != 0 { 4 } else { 2 };
         let meta = (raw as u32) & !(1 << 28);
         let code = (raw >> 32) as u32;
+        let next = State {
+            a: next_a,
+            b: if next_a != 0 { ip } else { 0 },
+        };
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],

@@ -223,6 +223,15 @@ fn extension(low: u32) -> Result<(Layout, u32)> {
     Ok((Unary, op))
 }
 
+#[inline]
+pub(crate) fn project_nonbranch(p: Profile, w: u32) -> Option<(u32, u32)> {
+    let (layout, op) = selector(p, w).ok()?;
+    if matches!(layout, LegacyBranch | CompactBranch) {
+        return None;
+    }
+    Some((layout.fixed(w), op | layout.operands(w, op)))
+}
+
 // The semantic COP1/COP1X operation is shared with the standard
 // decoder. This projection needs no source bytes or variable operands.
 pub(crate) fn standard_key(p: Profile, code: u32) -> Option<u32> {

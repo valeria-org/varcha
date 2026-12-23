@@ -63,7 +63,7 @@ pub struct CompactDecoder {
     rv64: bool,
 }
 
-const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 64);
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// Borrowed 32-byte view of one decoded 16-bit or 32-bit RISC-V instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

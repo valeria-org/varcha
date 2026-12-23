@@ -56,13 +56,14 @@ const fn unpack_flow(meta: u32) -> Flow {
 /// Reusable compact decoder for a validated Power [`Profile`].
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
     ip_bad_mask: u64,
+    options: u64,
+    mode: u32,
     base_meta: u32,
     base_inst_meta: u32,
 }
 
-const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 64);
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// Borrowed 32-byte view of one decoded Power instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,22 +111,23 @@ impl CompactDecoder {
         let base_meta = pack_meta_base(&profile);
         let base_inst_meta = crate::inst::base_meta(&profile);
         Ok(Self {
-            profile,
             ip_bad_mask,
+            options: profile.options,
+            mode: profile.mode,
             base_meta,
             base_inst_meta,
         })
     }
 
     /// Return the profile configured on this decoder.
-    #[inline]
+    #[inline(always)]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        Profile::new(Target::Power, self.mode).with_options(self.options)
     }
 
     #[inline(always)]
     fn read_word_classic(&self, bytes: &[u8; 4]) -> u32 {
-        if (self.profile.options & opt::LITTLE_ENDIAN) != 0 {
+        if (self.options & opt::LITTLE_ENDIAN) != 0 {
             u32::from_le_bytes(*bytes)
         } else {
             u32::from_be_bytes(*bytes)
@@ -142,8 +144,9 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (w0, w1, len) = fetch_words_checked(&self.profile, bytes, ip, state, final_input)?;
-        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
+        let p = self.profile();
+        let (w0, w1, len) = fetch_words_checked(&p, bytes, ip, state, final_input)?;
+        let head = recognize_words(&p, ip, w0, w1, len)?;
         Ok((
             Summary {
                 position,
@@ -167,8 +170,9 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (w0, w1, len) = fetch_words_checked(&self.profile, bytes, ip, state, final_input)?;
-        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
+        let p = self.profile();
+        let (w0, w1, len) = fetch_words_checked(&p, bytes, ip, state, final_input)?;
+        let head = recognize_words(&p, ip, w0, w1, len)?;
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],
@@ -183,10 +187,10 @@ impl CompactDecoder {
     #[cold]
     #[inline(never)]
     fn decode_inst_vle(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (w0, w1, len) =
-            fetch_words_checked(&self.profile, bytes, ip, State::default(), final_input)?;
-        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
-        Ok(crate::inst::from_head(&self.profile, ip, w0, w1, len, head))
+        let p = self.profile();
+        let (w0, w1, len) = fetch_words_checked(&p, bytes, ip, State::default(), final_input)?;
+        let head = recognize_words(&p, ip, w0, w1, len)?;
+        Ok(crate::inst::from_head(&p, ip, w0, w1, len, head))
     }
 
     /// Scan one instruction without returning a full [`Instruction`] record.
@@ -199,7 +203,7 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        if (self.profile.options & opt::VLE) != 0 {
+        if (self.options & opt::VLE) != 0 {
             return self.scan_vle(bytes, ip, state, position, final_input);
         }
         if (ip & self.ip_bad_mask) != 0 {
@@ -213,7 +217,7 @@ impl CompactDecoder {
         };
         let w0 = self.read_word_classic(chunk4);
         if (w0 >> 26) != 1 {
-            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile(), w0))?;
             return Ok((
                 Summary {
                     position,
@@ -227,7 +231,7 @@ impl CompactDecoder {
                 state,
             ));
         }
-        if (self.profile.options & opt::POWER10) == 0 {
+        if (self.options & opt::POWER10) == 0 {
             return Err(Error::Unsupported);
         }
         if ip & 63 == 60 {
@@ -237,7 +241,7 @@ impl CompactDecoder {
             return Err(short_error(bytes.len(), 8, final_input));
         };
         let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
-        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile(), ip, w0, w1))?;
         Ok((
             Summary {
                 position,
@@ -261,7 +265,7 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        if (self.profile.options & opt::VLE) != 0 {
+        if (self.options & opt::VLE) != 0 {
             return self.read_vle(bytes, ip, state, final_input);
         }
         if (ip & self.ip_bad_mask) != 0 {
@@ -275,7 +279,7 @@ impl CompactDecoder {
         };
         let w0 = self.read_word_classic(chunk4);
         if (w0 >> 26) != 1 {
-            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile(), w0))?;
             return Ok((
                 CompactInstruction {
                     bytes: &chunk4[..],
@@ -286,7 +290,7 @@ impl CompactDecoder {
                 state,
             ));
         }
-        if (self.profile.options & opt::POWER10) == 0 {
+        if (self.options & opt::POWER10) == 0 {
             return Err(Error::Unsupported);
         }
         if ip & 63 == 60 {
@@ -296,7 +300,7 @@ impl CompactDecoder {
             return Err(short_error(bytes.len(), 8, final_input));
         };
         let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
-        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile(), ip, w0, w1))?;
         Ok((
             CompactInstruction {
                 bytes: &chunk8[..],
@@ -311,7 +315,7 @@ impl CompactDecoder {
     /// Decode one instruction directly into an owned 32-byte [`crate::Inst`].
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        if (self.profile.options & opt::VLE) != 0 {
+        if (self.options & opt::VLE) != 0 {
             return self.decode_inst_vle(bytes, ip, final_input);
         }
         if (ip & self.ip_bad_mask) != 0 {
@@ -322,7 +326,7 @@ impl CompactDecoder {
         };
         let w0 = self.read_word_classic(chunk4);
         if (w0 >> 26) != 1 {
-            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile, w0))?;
+            let head = unpack_packed_head(recognize_classic_4b_packed(&self.profile(), w0))?;
             return Ok(crate::inst::from_head_with_base(
                 self.base_inst_meta,
                 ip,
@@ -332,7 +336,7 @@ impl CompactDecoder {
                 head,
             ));
         }
-        if (self.profile.options & opt::POWER10) == 0 {
+        if (self.options & opt::POWER10) == 0 {
             return Err(Error::Unsupported);
         }
         if ip & 63 == 60 {
@@ -342,7 +346,7 @@ impl CompactDecoder {
             return Err(short_error(bytes.len(), 8, final_input));
         };
         let w1 = self.read_word_classic(&[chunk8[4], chunk8[5], chunk8[6], chunk8[7]]);
-        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile, ip, w0, w1))?;
+        let head = unpack_packed_head(recognize_prefixed_8b_packed(&self.profile(), ip, w0, w1))?;
         Ok(crate::inst::from_head_with_base(
             self.base_inst_meta,
             ip,

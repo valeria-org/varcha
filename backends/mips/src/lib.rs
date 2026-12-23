@@ -445,7 +445,7 @@ pub(crate) struct MipsHead {
 }
 
 #[inline]
-fn micro16_head(first: u16) -> Option<MipsHead> {
+pub(crate) fn micro16_head(first: u16) -> Option<MipsHead> {
     let op = u32::from(first >> 10);
     let (out_code, op_count) = match op {
         1 | 9 => ((op << 10 | u32::from(first & 1)) << 16, 3),
@@ -474,7 +474,7 @@ fn micro16_head(first: u16) -> Option<MipsHead> {
 }
 
 #[inline(always)]
-fn mips16_head(first: u16) -> Option<(u32, Flow, u8)> {
+pub(crate) fn mips16_head(first: u16) -> Option<(u32, Flow, u8)> {
     let op = first >> 11;
     match op {
         0 => Some((0, Flow::Next, 3)),
@@ -568,63 +568,6 @@ pub(crate) fn scan_subisa(
             flow: inst.flow,
             available: inst.available,
         },
-        next,
-    ))
-}
-
-#[inline(never)]
-pub(crate) fn read_subisa<'a>(
-    p: &Profile,
-    bytes: &'a [u8],
-    ip: u64,
-    s: State,
-    final_input: bool,
-) -> Result<(compact::CompactInstruction<'a>, State)> {
-    check_ip_checked(p, ip)?;
-    if s == State::default() && bytes.len() >= 2 {
-        let first = if p.options & BIG_ENDIAN != 0 {
-            u16::from_be_bytes([bytes[0], bytes[1]])
-        } else {
-            u16::from_le_bytes([bytes[0], bytes[1]])
-        };
-        if p.options & MICROMIPS != 0 {
-            if let Some(head) = micro16_head(first) {
-                return Ok((
-                    compact::CompactInstruction::from_parts(
-                        &bytes[..2],
-                        ip,
-                        p,
-                        0,
-                        head.flow,
-                        true,
-                        head.code,
-                    ),
-                    State::default(),
-                ));
-            }
-        } else if let Some((code, flow, _)) = mips16_head(first) {
-            return Ok((
-                compact::CompactInstruction::from_parts(&bytes[..2], ip, p, 0, flow, true, code),
-                State::default(),
-            ));
-        }
-    }
-    let (inst, next) = if p.options & MICROMIPS != 0 {
-        micro::decode(*p, bytes, ip, s, final_input)?
-    } else {
-        mips16::decode(*p, bytes, ip, s, final_input)?
-    };
-    let slot_desc = slot_desc_from_mods(inst.modifiers);
-    Ok((
-        compact::CompactInstruction::from_parts(
-            inst.bytes,
-            ip,
-            p,
-            slot_desc,
-            inst.flow,
-            inst.available,
-            inst.code,
-        ),
         next,
     ))
 }
