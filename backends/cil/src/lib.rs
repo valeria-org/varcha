@@ -80,222 +80,11 @@ pub fn name_for(p: Profile, code: u32) -> Option<&'static str> {
 }
 
 fn lookup(p: Profile, code: u32) -> Option<&'static str> {
+    if code < 0x100 {
+        let s = SINGLE_NAMES[code as usize];
+        return (!s.is_empty()).then_some(s);
+    }
     let (start, names): (u32, &[&str]) = match code {
-        0..=0x23 => (
-            0,
-            &[
-                "nop",
-                "break",
-                "ldarg.0",
-                "ldarg.1",
-                "ldarg.2",
-                "ldarg.3",
-                "ldloc.0",
-                "ldloc.1",
-                "ldloc.2",
-                "ldloc.3",
-                "stloc.0",
-                "stloc.1",
-                "stloc.2",
-                "stloc.3",
-                "ldarg.s",
-                "ldarga.s",
-                "starg.s",
-                "ldloc.s",
-                "ldloca.s",
-                "stloc.s",
-                "ldnull",
-                "ldc.i4.m1",
-                "ldc.i4.0",
-                "ldc.i4.1",
-                "ldc.i4.2",
-                "ldc.i4.3",
-                "ldc.i4.4",
-                "ldc.i4.5",
-                "ldc.i4.6",
-                "ldc.i4.7",
-                "ldc.i4.8",
-                "ldc.i4.s",
-                "ldc.i4",
-                "ldc.i8",
-                "ldc.r4",
-                "ldc.r8",
-            ],
-        ),
-        0x25..=0x76 => (
-            0x25,
-            &[
-                "dup",
-                "pop",
-                "jmp",
-                "call",
-                "calli",
-                "ret",
-                "br.s",
-                "brfalse.s",
-                "brtrue.s",
-                "beq.s",
-                "bge.s",
-                "bgt.s",
-                "ble.s",
-                "blt.s",
-                "bne.un.s",
-                "bge.un.s",
-                "bgt.un.s",
-                "ble.un.s",
-                "blt.un.s",
-                "br",
-                "brfalse",
-                "brtrue",
-                "beq",
-                "bge",
-                "bgt",
-                "ble",
-                "blt",
-                "bne.un",
-                "bge.un",
-                "bgt.un",
-                "ble.un",
-                "blt.un",
-                "switch",
-                "ldind.i1",
-                "ldind.u1",
-                "ldind.i2",
-                "ldind.u2",
-                "ldind.i4",
-                "ldind.u4",
-                "ldind.i8",
-                "ldind.i",
-                "ldind.r4",
-                "ldind.r8",
-                "ldind.ref",
-                "stind.ref",
-                "stind.i1",
-                "stind.i2",
-                "stind.i4",
-                "stind.i8",
-                "stind.r4",
-                "stind.r8",
-                "add",
-                "sub",
-                "mul",
-                "div",
-                "div.un",
-                "rem",
-                "rem.un",
-                "and",
-                "or",
-                "xor",
-                "shl",
-                "shr",
-                "shr.un",
-                "neg",
-                "not",
-                "conv.i1",
-                "conv.i2",
-                "conv.i4",
-                "conv.i8",
-                "conv.r4",
-                "conv.r8",
-                "conv.u4",
-                "conv.u8",
-                "callvirt",
-                "cpobj",
-                "ldobj",
-                "ldstr",
-                "newobj",
-                "castclass",
-                "isinst",
-                "conv.r.un",
-            ],
-        ),
-        0x79..=0xa5 => (
-            0x79,
-            &[
-                "unbox",
-                "throw",
-                "ldfld",
-                "ldflda",
-                "stfld",
-                "ldsfld",
-                "ldsflda",
-                "stsfld",
-                "stobj",
-                "conv.ovf.i1.un",
-                "conv.ovf.i2.un",
-                "conv.ovf.i4.un",
-                "conv.ovf.i8.un",
-                "conv.ovf.u1.un",
-                "conv.ovf.u2.un",
-                "conv.ovf.u4.un",
-                "conv.ovf.u8.un",
-                "conv.ovf.i.un",
-                "conv.ovf.u.un",
-                "box",
-                "newarr",
-                "ldlen",
-                "ldelema",
-                "ldelem.i1",
-                "ldelem.u1",
-                "ldelem.i2",
-                "ldelem.u2",
-                "ldelem.i4",
-                "ldelem.u4",
-                "ldelem.i8",
-                "ldelem.i",
-                "ldelem.r4",
-                "ldelem.r8",
-                "ldelem.ref",
-                "stelem.i",
-                "stelem.i1",
-                "stelem.i2",
-                "stelem.i4",
-                "stelem.i8",
-                "stelem.r4",
-                "stelem.r8",
-                "stelem.ref",
-                "ldelem",
-                "stelem",
-                "unbox.any",
-            ],
-        ),
-        0xb3..=0xba => (
-            0xb3,
-            &[
-                "conv.ovf.i1",
-                "conv.ovf.u1",
-                "conv.ovf.i2",
-                "conv.ovf.u2",
-                "conv.ovf.i4",
-                "conv.ovf.u4",
-                "conv.ovf.i8",
-                "conv.ovf.u8",
-            ],
-        ),
-        0xc2..=0xc3 => (0xc2, &["refanyval", "ckfinite"]),
-        0xc6 => return Some("mkrefany"),
-        0xd0..=0xe0 => (
-            0xd0,
-            &[
-                "ldtoken",
-                "conv.u2",
-                "conv.u1",
-                "conv.i",
-                "conv.ovf.i",
-                "conv.ovf.u",
-                "add.ovf",
-                "add.ovf.un",
-                "mul.ovf",
-                "mul.ovf.un",
-                "sub.ovf",
-                "sub.ovf.un",
-                "endfinally",
-                "leave",
-                "leave.s",
-                "stind.i",
-                "conv.u",
-            ],
-        ),
         0xfe00..=0xfe07 => (
             0xfe00,
             &[
@@ -336,6 +125,279 @@ fn lookup(p: Profile, code: u32) -> Option<&'static str> {
     };
     names.get((code - start) as usize).copied()
 }
+
+#[rustfmt::skip]
+const SINGLE_NAMES: [&str; 256] = [
+    // 0x00..=0x0f
+    "nop", "break", "ldarg.0", "ldarg.1", "ldarg.2", "ldarg.3", "ldloc.0", "ldloc.1",
+    "ldloc.2", "ldloc.3", "stloc.0", "stloc.1", "stloc.2", "stloc.3", "ldarg.s", "ldarga.s",
+    // 0x10..=0x1f
+    "starg.s", "ldloc.s", "ldloca.s", "stloc.s", "ldnull", "ldc.i4.m1", "ldc.i4.0", "ldc.i4.1",
+    "ldc.i4.2", "ldc.i4.3", "ldc.i4.4", "ldc.i4.5", "ldc.i4.6", "ldc.i4.7", "ldc.i4.8", "ldc.i4.s",
+    // 0x20..=0x2f
+    "ldc.i4", "ldc.i8", "ldc.r4", "ldc.r8", "", "dup", "pop", "jmp",
+    "call", "calli", "ret", "br.s", "brfalse.s", "brtrue.s", "beq.s", "bge.s",
+    // 0x30..=0x3f
+    "bgt.s", "ble.s", "blt.s", "bne.un.s", "bge.un.s", "bgt.un.s", "ble.un.s", "blt.un.s",
+    "br", "brfalse", "brtrue", "beq", "bge", "bgt", "ble", "blt",
+    // 0x40..=0x4f
+    "bne.un", "bge.un", "bgt.un", "ble.un", "blt.un", "switch", "ldind.i1", "ldind.u1",
+    "ldind.i2", "ldind.u2", "ldind.i4", "ldind.u4", "ldind.i8", "ldind.i", "ldind.r4", "ldind.r8",
+    // 0x50..=0x5f
+    "ldind.ref", "stind.ref", "stind.i1", "stind.i2", "stind.i4", "stind.i8", "stind.r4", "stind.r8",
+    "add", "sub", "mul", "div", "div.un", "rem", "rem.un", "and",
+    // 0x60..=0x6f
+    "or", "xor", "shl", "shr", "shr.un", "neg", "not", "conv.i1",
+    "conv.i2", "conv.i4", "conv.i8", "conv.r4", "conv.r8", "conv.u4", "conv.u8", "callvirt",
+    // 0x70..=0x7f
+    "cpobj", "ldobj", "ldstr", "newobj", "castclass", "isinst", "conv.r.un", "",
+    "", "unbox", "throw", "ldfld", "ldflda", "stfld", "ldsfld", "ldsflda",
+    // 0x80..=0x8f
+    "stsfld", "stobj", "conv.ovf.i1.un", "conv.ovf.i2.un", "conv.ovf.i4.un", "conv.ovf.i8.un", "conv.ovf.u1.un", "conv.ovf.u2.un",
+    "conv.ovf.u4.un", "conv.ovf.u8.un", "conv.ovf.i.un", "conv.ovf.u.un", "box", "newarr", "ldlen", "ldelema",
+    // 0x90..=0x9f
+    "ldelem.i1", "ldelem.u1", "ldelem.i2", "ldelem.u2", "ldelem.i4", "ldelem.u4", "ldelem.i8", "ldelem.i",
+    "ldelem.r4", "ldelem.r8", "ldelem.ref", "stelem.i", "stelem.i1", "stelem.i2", "stelem.i4", "stelem.i8",
+    // 0xa0..=0xaf
+    "stelem.r4", "stelem.r8", "stelem.ref", "ldelem", "stelem", "unbox.any", "", "",
+    "", "", "", "", "", "", "", "",
+    // 0xb0..=0xbf
+    "", "", "", "conv.ovf.i1", "conv.ovf.u1", "conv.ovf.i2", "conv.ovf.u2", "conv.ovf.i4",
+    "conv.ovf.u4", "conv.ovf.i8", "conv.ovf.u8", "", "", "", "", "",
+    // 0xc0..=0xcf
+    "", "", "refanyval", "ckfinite", "", "", "mkrefany", "",
+    "", "", "", "", "", "", "", "",
+    // 0xd0..=0xdf
+    "ldtoken", "conv.u2", "conv.u1", "conv.i", "conv.ovf.i", "conv.ovf.u", "add.ovf", "add.ovf.un",
+    "mul.ovf", "mul.ovf.un", "sub.ovf", "sub.ovf.un", "endfinally", "leave", "leave.s", "stind.i",
+    // 0xe0..=0xef
+    "conv.u", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+    // 0xf0..=0xff
+    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+];
+
+const SINGLE_WIDTH: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0x0e;
+    while i <= 0x13 {
+        t[i] = 1;
+        i += 1;
+    }
+    t[0x1f] = 1;
+    i = 0x2b;
+    while i <= 0x37 {
+        t[i] = 1;
+        i += 1;
+    }
+    t[0xde] = 1;
+    t[0x21] = 8;
+    t[0x23] = 8;
+    t[0x20] = 4;
+    t[0x22] = 4;
+    i = 0x27;
+    while i <= 0x29 {
+        t[i] = 4;
+        i += 1;
+    }
+    i = 0x38;
+    while i <= 0x45 {
+        t[i] = 4;
+        i += 1;
+    }
+    i = 0x6f;
+    while i <= 0x75 {
+        t[i] = 4;
+        i += 1;
+    }
+    t[0x79] = 4;
+    i = 0x7b;
+    while i <= 0x81 {
+        t[i] = 4;
+        i += 1;
+    }
+    t[0x8c] = 4;
+    t[0x8d] = 4;
+    t[0x8f] = 4;
+    i = 0xa3;
+    while i <= 0xa5 {
+        t[i] = 4;
+        i += 1;
+    }
+    t[0xc2] = 4;
+    t[0xc6] = 4;
+    t[0xd0] = 4;
+    t[0xdd] = 4;
+    t
+};
+
+const SINGLE_FLOW: [Flow; 256] = {
+    let mut t = [Flow::Next; 256];
+    t[0x2b] = Flow::Branch;
+    t[0x38] = Flow::Branch;
+    t[0xdd] = Flow::Branch;
+    t[0xde] = Flow::Branch;
+    let mut i = 0x2c;
+    while i <= 0x37 {
+        t[i] = Flow::Conditional;
+        i += 1;
+    }
+    i = 0x39;
+    while i <= 0x45 {
+        t[i] = Flow::Conditional;
+        i += 1;
+    }
+    t[0x27] = Flow::Indirect;
+    t[0x28] = Flow::Call;
+    t[0x29] = Flow::Call;
+    t[0x6f] = Flow::Call;
+    t[0x73] = Flow::Call;
+    t[0x2a] = Flow::Return;
+    t[0xdc] = Flow::Return;
+    t[0x7a] = Flow::Trap;
+    t
+};
+
+#[cfg(feature = "info")]
+const STACK_NONE: u8 = 0xff;
+
+#[cfg(feature = "info")]
+const SINGLE_STACK: [(u8, u8); 256] = {
+    let mut t = [(STACK_NONE, STACK_NONE); 256];
+    // (0, 0)
+    t[0x00] = (0, 0);
+    t[0x01] = (0, 0);
+    t[0x27] = (0, 0);
+    t[0x2b] = (0, 0);
+    t[0x38] = (0, 0);
+    t[0xdc] = (0, 0);
+    // (0, 1)
+    let mut i = 0x02;
+    while i <= 0x09 {
+        t[i] = (0, 1);
+        i += 1;
+    }
+    t[0x0e] = (0, 1);
+    t[0x0f] = (0, 1);
+    t[0x11] = (0, 1);
+    t[0x12] = (0, 1);
+    i = 0x14;
+    while i <= 0x23 {
+        t[i] = (0, 1);
+        i += 1;
+    }
+    t[0x72] = (0, 1);
+    t[0x7e] = (0, 1);
+    t[0x7f] = (0, 1);
+    t[0xd0] = (0, 1);
+    // (1, 0)
+    i = 0x0a;
+    while i <= 0x0d {
+        t[i] = (1, 0);
+        i += 1;
+    }
+    t[0x10] = (1, 0);
+    t[0x13] = (1, 0);
+    t[0x26] = (1, 0);
+    t[0x2c] = (1, 0);
+    t[0x2d] = (1, 0);
+    t[0x39] = (1, 0);
+    t[0x3a] = (1, 0);
+    t[0x45] = (1, 0);
+    t[0x7a] = (1, 0);
+    t[0x80] = (1, 0);
+    // (1, 2)
+    t[0x25] = (1, 2);
+    // (2, 0)
+    i = 0x2e;
+    while i <= 0x37 {
+        t[i] = (2, 0);
+        i += 1;
+    }
+    i = 0x3b;
+    while i <= 0x44 {
+        t[i] = (2, 0);
+        i += 1;
+    }
+    i = 0x51;
+    while i <= 0x57 {
+        t[i] = (2, 0);
+        i += 1;
+    }
+    t[0x70] = (2, 0);
+    t[0x7d] = (2, 0);
+    t[0x81] = (2, 0);
+    t[0xdf] = (2, 0);
+    // (1, 1)
+    i = 0x46;
+    while i <= 0x50 {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    i = 0x65;
+    while i <= 0x6e {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    t[0x71] = (1, 1);
+    i = 0x74;
+    while i <= 0x76 {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    t[0x79] = (1, 1);
+    t[0x7b] = (1, 1);
+    t[0x7c] = (1, 1);
+    i = 0x82;
+    while i <= 0x8e {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    t[0xa5] = (1, 1);
+    i = 0xb3;
+    while i <= 0xba {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    t[0xc2] = (1, 1);
+    t[0xc3] = (1, 1);
+    t[0xc6] = (1, 1);
+    i = 0xd1;
+    while i <= 0xd5 {
+        t[i] = (1, 1);
+        i += 1;
+    }
+    t[0xe0] = (1, 1);
+    // (2, 1)
+    i = 0x58;
+    while i <= 0x64 {
+        t[i] = (2, 1);
+        i += 1;
+    }
+    i = 0x8f;
+    while i <= 0x9a {
+        t[i] = (2, 1);
+        i += 1;
+    }
+    t[0xa3] = (2, 1);
+    i = 0xd6;
+    while i <= 0xdb {
+        t[i] = (2, 1);
+        i += 1;
+    }
+    // (3, 0)
+    i = 0x9b;
+    while i <= 0xa2 {
+        t[i] = (3, 0);
+        i += 1;
+    }
+    t[0xa4] = (3, 0);
+    // Variable pop, fixed push
+    t[0x2a] = (STACK_NONE, 0);
+    t[0xdd] = (STACK_NONE, 0);
+    t[0xde] = (STACK_NONE, 0);
+    t[0x73] = (STACK_NONE, 1);
+    t
+};
 /// Validate a CIL profile independently of any input bytes.
 pub fn check_profile(p: Profile) -> Result<()> {
     check(p)
@@ -357,30 +419,13 @@ fn check(p: Profile) -> Result<()> {
     }
 }
 fn width(p: Profile, code: u32) -> usize {
+    if code < 0x100 {
+        return usize::from(SINGLE_WIDTH[code as usize]);
+    }
     match code {
-        0x0e..=0x13 | 0x1f | 0x2b..=0x37 | 0xde | 0xfe12 | 0xfe19 => 1,
+        0xfe12 | 0xfe19 => 1,
         0xfe09..=0xfe0e => 2,
-        0x21 | 0x23 => 8,
-        0x20
-        | 0x22
-        | 0x27..=0x29
-        | 0x38..=0x45
-        | 0x6f..=0x75
-        | 0x79
-        | 0x7b..=0x81
-        | 0x8c
-        | 0x8d
-        | 0x8f
-        | 0xa3..=0xa5
-        | 0xc2
-        | 0xc6
-        | 0xd0
-        | 0xdd
-        | 0xfe06
-        | 0xfe07
-        | 0xfe15
-        | 0xfe16
-        | 0xfe1c => 4,
+        0xfe06 | 0xfe07 | 0xfe15 | 0xfe16 | 0xfe1c => 4,
         0xf000..=0xf0ff => mono::operator(p, code as u8).map_or(0, mono::Operator::width),
         _ => 0,
     }
@@ -393,18 +438,23 @@ fn header(p: Profile, b: &[u8], f: bool) -> Result<(u32, usize)> {
     if b[0] == 0xf0 && p.mode == 335 {
         return Err(Error::Unsupported);
     }
-    let (c, n) = if matches!(b[0], 0xf0 | 0xfe) {
+    let (c, n, w) = if matches!(b[0], 0xf0 | 0xfe) {
         require(b, 2, f)?;
-        ((b[0] as u32) << 8 | b[1] as u32, 2)
+        let c = (b[0] as u32) << 8 | b[1] as u32;
+        dialect(p, c)?;
+        let w = if b[0] == 0xf0 {
+            mono::operator(p, c as u8).ok_or(Error::Invalid)?.width()
+        } else {
+            lookup(p, c).ok_or(Error::Invalid)?;
+            width(p, c)
+        };
+        (c, 2, w)
     } else {
-        (b[0] as u32, 1)
-    };
-    dialect(p, c)?;
-    let w = if b[0] == 0xf0 {
-        mono::operator(p, c as u8).ok_or(Error::Invalid)?.width()
-    } else {
-        lookup(p, c).ok_or(Error::Invalid)?;
-        width(p, c)
+        let idx = b[0] as usize;
+        if SINGLE_NAMES[idx].is_empty() {
+            return Err(Error::Invalid);
+        }
+        (b[0] as u32, 1, usize::from(SINGLE_WIDTH[idx]))
     };
     let end = n + w;
     require(b, end, f)?;
@@ -501,16 +551,15 @@ pub(crate) const fn profile_from_tag(tag: u8) -> Profile {
     Profile::new(Target::Cil, mode).with_options(options)
 }
 pub(crate) fn flow_of(p: Profile, code: u32) -> Flow {
+    if code < 0x100 {
+        return SINGLE_FLOW[code as usize];
+    }
     if (0xf000..=0xf0ff).contains(&code) {
         return mono::operator(p, code as u8).map_or(Flow::Next, |d| d.flow);
     }
     match code {
-        0x2b | 0x38 | 0xdd | 0xde => Flow::Branch,
-        0x2c..=0x37 | 0x39..=0x45 => Flow::Conditional,
-        0x27 => Flow::Indirect,
-        0x28 | 0x29 | 0x6f | 0x73 => Flow::Call,
-        0x2a | 0xdc | 0xfe11 => Flow::Return,
-        0x7a | 0xfe1a => Flow::Trap,
+        0xfe11 => Flow::Return,
+        0xfe1a => Flow::Trap,
         _ => Flow::Next,
     }
 }
@@ -527,7 +576,9 @@ pub(crate) fn decode_raw(p: Profile, b: &[u8], f: bool) -> Result<(usize, usize,
             return Err(Error::Invalid);
         }
     };
-    check_prefixes(p, &b[..off], c)?;
+    if off != 0 {
+        check_prefixes(p, &b[..off], c)?;
+    }
     let mut len = off + n;
     let w = n - 1 - usize::from(c > 255);
     let mut v = [0; 8];
@@ -629,79 +680,38 @@ pub fn construct(p: Profile, code: u32, operand: Operand<'_>) -> Result<Instruct
     #[cfg(feature = "info")]
     {
         i.effects.reads = read_mask(&i);
-        let pair = match code {
-            0x00 | 1 | 0x27 | 0x2b | 0x38 | 0xdc | 0xfe1a => Some((0, 0)),
-            0x02..=0x09
-            | 0xe
-            | 0xf
-            | 0x11
-            | 0x12
-            | 0x14..=0x23
-            | 0x72
-            | 0x7e
-            | 0x7f
-            | 0xd0
-            | 0xfe00
-            | 0xfe06
-            | 0xfe09
-            | 0xfe0a
-            | 0xfe0c
-            | 0xfe0d
-            | 0xfe1c => Some((0, 1)),
-            0x0a..=0x0d
-            | 0x10
-            | 0x13
-            | 0x26
-            | 0x2c
-            | 0x2d
-            | 0x39
-            | 0x3a
-            | 0x45
-            | 0x7a
-            | 0x80
-            | 0xfe0b
-            | 0xfe0e
-            | 0xfe11
-            | 0xfe15 => Some((1, 0)),
-            0x25 => Some((1, 2)),
-            0x2e..=0x37 | 0x3b..=0x44 | 0x51..=0x57 | 0x70 | 0x7d | 0x81 | 0xdf => Some((2, 0)),
-            0x46..=0x50
-            | 0x65..=0x6e
-            | 0x71
-            | 0x74..=0x76
-            | 0x79
-            | 0x7b
-            | 0x7c
-            | 0x82..=0x8e
-            | 0xa5
-            | 0xb3..=0xba
-            | 0xc2
-            | 0xc3
-            | 0xc6
-            | 0xd1..=0xd5
-            | 0xe0
-            | 0xfe07
-            | 0xfe0f
-            | 0xfe1d => Some((1, 1)),
-            0x58..=0x64 | 0x8f..=0x9a | 0xa3 | 0xd6..=0xdb | 0xfe01..=0xfe05 => Some((2, 1)),
-            0x9b..=0xa2 | 0xa4 | 0xfe17 | 0xfe18 => Some((3, 0)),
-            _ if prefix(code) => Some((0, 0)),
-            _ => None,
-        };
-        if let Some((pop, push)) = pair {
-            i.effects.pop = Some(pop);
-            i.effects.push = Some(push)
-        } else {
-            // Return signatures and constructor arguments determine pop.
-            // Leave clears the entire evaluation stack at its source.
-            i.effects.push = match code {
-                0x2a | 0xdd | 0xde => Some(0),
-                0x73 => Some(1),
-                _ => None,
-            };
-        }
+        apply_stack_effects(&mut i, code);
     }
     Ok(i)
+}
+
+#[cfg(feature = "info")]
+#[inline]
+fn apply_stack_effects(i: &mut Instruction<'_>, code: u32) {
+    if code < 0x100 {
+        let (pop, push) = SINGLE_STACK[code as usize];
+        if pop != STACK_NONE {
+            i.effects.pop = Some(u16::from(pop));
+        }
+        if push != STACK_NONE {
+            i.effects.push = Some(u16::from(push));
+        }
+        return;
+    }
+    let pair = match code {
+        0xfe1a => Some((0, 0)),
+        0xfe00 | 0xfe06 | 0xfe09 | 0xfe0a | 0xfe0c | 0xfe0d | 0xfe1c => Some((0, 1)),
+        0xfe0b | 0xfe0e | 0xfe11 | 0xfe15 => Some((1, 0)),
+        0xfe07 | 0xfe0f | 0xfe1d => Some((1, 1)),
+        0xfe01..=0xfe05 => Some((2, 1)),
+        0xfe17 | 0xfe18 => Some((3, 0)),
+        _ if prefix(code) => Some((0, 0)),
+        _ => None,
+    };
+    if let Some((pop, push)) = pair {
+        i.effects.pop = Some(pop);
+        i.effects.push = Some(push);
+    }
 }
 /// Decode one CIL instruction from `b` at instruction address `ip`.
 ///
@@ -717,18 +727,48 @@ pub fn decode(
 ) -> Result<(Instruction<'_>, State)> {
     let (len, off, c, w, value) = decode_raw(p, b, f)?;
     let op = operand_of(b, ip, len, off, c, w, value);
-    let mut i = construct(p, c, op)?;
-    i.ip = ip;
-    i.profile = p;
-    i.bytes = &b[..len];
+    let mut i = if c < 0x100 {
+        let mut i = Instruction::new(p, ip, &b[..len], c, SINGLE_NAMES[c as usize]);
+        i.operands[0] = op;
+        i.flow = SINGLE_FLOW[c as usize];
+        #[cfg(feature = "info")]
+        {
+            let (pop, push) = SINGLE_STACK[c as usize];
+            if pop != STACK_NONE {
+                i.effects.pop = Some(u16::from(pop));
+            }
+            if push != STACK_NONE {
+                i.effects.push = Some(u16::from(push));
+            }
+        }
+        i
+    } else if (0xf000..=0xf0ff).contains(&c) {
+        let desc = mono::operator(p, c as u8).ok_or(Error::Invalid)?;
+        let mut i = Instruction::new(p, ip, &b[..len], c, desc.name);
+        i.operands[0] = op;
+        i.flow = desc.flow;
+        #[cfg(feature = "info")]
+        if let Some((pop, push)) = desc.stack {
+            i.effects.pop = Some(pop);
+            i.effects.push = Some(push);
+        }
+        i
+    } else {
+        let mut i = Instruction::new(p, ip, &b[..len], c, lookup(p, c).ok_or(Error::Invalid)?);
+        i.operands[0] = op;
+        i.flow = flow_of(p, c);
+        #[cfg(feature = "info")]
+        apply_stack_effects(&mut i, c);
+        i
+    };
     i.advance = len as u64;
     i.opcode_offset = off;
     if off != 0 {
         i.operands[usize::from(w != 0)] = Operand::Bytes(&b[..off]);
-        #[cfg(feature = "info")]
-        {
-            i.effects.reads = read_mask(&i);
-        }
+    }
+    #[cfg(feature = "info")]
+    {
+        i.effects.reads = read_mask(&i);
     }
     Ok((i, s))
 }
@@ -876,6 +916,154 @@ pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
     let _ = tokens(&rebuilt)?;
     Ok(rebuilt)
 }
+#[cfg(feature = "format")]
+pub(crate) struct StackBuf<'a, const N: usize> {
+    out: &'a mut dyn core::fmt::Write,
+    buf: [u8; N],
+    len: usize,
+}
+
+#[cfg(feature = "format")]
+impl<'a, const N: usize> StackBuf<'a, N> {
+    #[inline]
+    pub(crate) fn new(out: &'a mut dyn core::fmt::Write) -> Self {
+        Self {
+            out,
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn flush(&mut self) -> core::fmt::Result {
+        if self.len != 0 {
+            let s = core::str::from_utf8(&self.buf[..self.len]).map_err(|_| core::fmt::Error)?;
+            self.out.write_str(s)?;
+            self.len = 0;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn finish(mut self) -> core::fmt::Result {
+        self.flush()
+    }
+
+    #[inline]
+    pub(crate) fn push_bytes(&mut self, s: &[u8]) -> core::fmt::Result {
+        if self.len + s.len() <= N {
+            self.buf[self.len..self.len + s.len()].copy_from_slice(s);
+            self.len += s.len();
+            return Ok(());
+        }
+        self.flush()?;
+        if s.len() <= N {
+            self.buf[..s.len()].copy_from_slice(s);
+            self.len = s.len();
+            Ok(())
+        } else {
+            let text = core::str::from_utf8(s).map_err(|_| core::fmt::Error)?;
+            self.out.write_str(text)
+        }
+    }
+
+    #[inline]
+    pub(crate) fn push_str(&mut self, s: &str) -> core::fmt::Result {
+        self.push_bytes(s.as_bytes())
+    }
+
+    #[inline]
+    pub(crate) fn push_byte(&mut self, b: u8) -> core::fmt::Result {
+        if self.len == N {
+            self.flush()?;
+        }
+        self.buf[self.len] = b;
+        self.len += 1;
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn push_u64_dec(&mut self, mut v: u64) -> core::fmt::Result {
+        let mut tmp = [0u8; 20];
+        let mut i = 20;
+        loop {
+            i -= 1;
+            tmp[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        self.push_bytes(&tmp[i..])
+    }
+
+    #[inline]
+    pub(crate) fn push_i64_dec(&mut self, v: i64) -> core::fmt::Result {
+        if v < 0 {
+            self.push_byte(b'-')?;
+        }
+        self.push_u64_dec(v.unsigned_abs())
+    }
+
+    #[inline]
+    pub(crate) fn push_u64_hex(&mut self, mut v: u64) -> core::fmt::Result {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [0u8; 18];
+        let mut i = 18;
+        loop {
+            i -= 1;
+            tmp[i] = HEX[(v & 15) as usize];
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        i -= 2;
+        tmp[i] = b'0';
+        tmp[i + 1] = b'x';
+        self.push_bytes(&tmp[i..])
+    }
+
+    #[inline]
+    pub(crate) fn push_u32_hex8(&mut self, mut v: u32) -> core::fmt::Result {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [b'0'; 10];
+        tmp[1] = b'x';
+        let mut i = 10;
+        while i > 2 {
+            i -= 1;
+            tmp[i] = HEX[(v & 15) as usize];
+            v >>= 4;
+        }
+        self.push_bytes(&tmp)
+    }
+
+    #[inline]
+    pub(crate) fn push_il_addr(&mut self, mut v: u64) -> core::fmt::Result {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [b'0'; 19];
+        let mut i = 19;
+        while v != 0 || 19 - i < 4 {
+            i -= 1;
+            tmp[i] = HEX[(v & 15) as usize];
+            v >>= 4;
+        }
+        let start = i - 3;
+        tmp[start] = b'I';
+        tmp[start + 1] = b'L';
+        tmp[start + 2] = b'_';
+        self.push_bytes(&tmp[start..])
+    }
+}
+
+#[cfg(feature = "format")]
+impl<const N: usize> core::fmt::Write for StackBuf<'_, N> {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.push_str(s)
+    }
+}
+
 /// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
@@ -883,7 +1071,57 @@ pub fn format(
     syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
+    let mut buf = StackBuf::<192>::new(out);
+    let w = width(i.profile, i.code);
+    let slot = usize::from(w != 0);
+    if !matches!(i.operands[slot], Operand::Bytes(_)) {
+        let mnem = name_for(i.profile, i.code).ok_or(core::fmt::Error)?;
+        if w == 0 || matches!(i.operands[0], Operand::None) {
+            buf.push_str(mnem)?;
+            return buf.finish();
+        }
+        let fast = match i.operands[0] {
+            Operand::Index(v) if w == 4 => {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_u32_hex8(v)?;
+                true
+            }
+            Operand::Index(v) => {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_u64_dec(u64::from(v))?;
+                true
+            }
+            Operand::Imm(v) => {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_u64_hex(v)?;
+                true
+            }
+            Operand::Signed(v) => {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_i64_dec(v)?;
+                true
+            }
+            Operand::Target(t) => {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_il_addr(t)?;
+                true
+            }
+            _ => false,
+        };
+        if fast {
+            return buf.finish();
+        }
+    }
+    render(
+        i,
+        &mut varcha_core::printing::Printer::plain(&mut buf, syntax),
+    )?;
+    buf.finish()
 }
 
 /// Render `i` into a structured [`varcha_core::printing::Printer`].

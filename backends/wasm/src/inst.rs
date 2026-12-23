@@ -7,8 +7,9 @@
 //! bytes. Variable-length `br_table`, `try_table`, and typed `select` forms
 //! with other than one value type return [`Error::Unsupported`].
 use crate::{
-    MEMORY64, Read, atomic, check, decode, exception, gc, instruction, name, profile_from_tag,
-    profile_tag, reference, simd,
+    EXCEPTIONS, FUNCTION_REFERENCES, MEMORY64, MULTI_MEMORY, RELAXED_SIMD, Read, SINGLE_FLOW,
+    SINGLE_NAMES, atomic, block_type, check, decode, exception, gc, instruction, name,
+    profile_from_tag, profile_tag, reference, simd, supported_single,
 };
 #[cfg(feature = "info")]
 use varcha_core::Effects;
@@ -876,10 +877,274 @@ pub fn effects_inst(inst: &Inst) -> Effects {
     inst.expand().effects
 }
 
+pub(crate) fn decode_inst_checked(p: Profile, b: &[u8], ip: u64, f: bool) -> Result<Inst> {
+    let mut r = Read { b, pos: 0, last: f };
+    let op = r.byte()?;
+    if matches!(op, 0x0e | 0x1c | 0x1f | 0xfb | 0xfe)
+        || (matches!(op, 2..=4)
+            && matches!(b.get(r.pos), Some(0x63 | 0x64))
+            && p.options & (EXCEPTIONS | FUNCTION_REFERENCES) != 0)
+    {
+        let (i, _) = decode(p, b, ip, State::default(), f)?;
+        return Inst::from_instruction(&i);
+    }
+    let multi = p.options & MULTI_MEMORY != 0;
+    let mut payload = [0u8; 16];
+    let (code, avail, flow, kind, extra) = match op {
+        0xfc => {
+            let sub = r.index()?;
+            if sub > 17 {
+                return Err(Error::Unsupported);
+            }
+            let code = 0xfc00 + sub;
+            let (kind, extra) = match sub {
+                0x00..=0x07 => (KIND_NONE, 0),
+                0x09 | 0x0d | 0x0f..=0x11 => {
+                    payload[..4].copy_from_slice(&r.index()?.to_le_bytes());
+                    (KIND_INDEX, 0)
+                }
+                0x0b => {
+                    payload[..4].copy_from_slice(&r.reserved(multi)?.to_le_bytes());
+                    (KIND_INDEX, 0)
+                }
+                _ => {
+                    let x = r.reserved(code != 0xfc0a || multi)?;
+                    let y = r.reserved(code >= 0xfc0c || multi)?;
+                    payload[..4].copy_from_slice(&x.to_le_bytes());
+                    payload[4..8].copy_from_slice(&y.to_le_bytes());
+                    (KIND_INDEX2, 0)
+                }
+            };
+            (code, p.mode > 1, Flow::Next, kind, extra)
+        }
+        0xfd => {
+            let sub = r.index()?;
+            let code = simd::code(sub).ok_or(Error::Unsupported)?;
+            let desc = simd::operator(sub).ok_or(Error::Unsupported)?;
+            let (kind, extra) = match desc.shape {
+                simd::Shape::None => (KIND_NONE, 0),
+                simd::Shape::Lane(lanes) => {
+                    let v = r.byte()?;
+                    if v >= lanes {
+                        return Err(Error::Invalid);
+                    }
+                    payload[0] = v;
+                    (KIND_LANE, 0)
+                }
+                simd::Shape::Vector => {
+                    payload.copy_from_slice(r.take(16)?);
+                    (KIND_BYTES16, 0)
+                }
+                simd::Shape::Shuffle => {
+                    let lanes = r.take(16)?;
+                    if lanes.iter().any(|&v| v >= 32) {
+                        return Err(Error::Invalid);
+                    }
+                    payload.copy_from_slice(lanes);
+                    (KIND_BYTES16, 0)
+                }
+                simd::Shape::Memory { max_align, lanes } => {
+                    let (align, memory, offset) = r.memarg_raw(p, max_align)?;
+                    payload[0] = align;
+                    payload[1..5].copy_from_slice(&memory.to_le_bytes());
+                    payload[5..13].copy_from_slice(&offset.to_le_bytes());
+                    if let Some(n) = lanes {
+                        let v = r.byte()?;
+                        if v >= n {
+                            return Err(Error::Invalid);
+                        }
+                        payload[13] = v;
+                        (KIND_MEMARG_LANE, 0)
+                    } else {
+                        (KIND_MEMARG, 0)
+                    }
+                }
+            };
+            let avail = p.mode > 1 && (sub < 0x100 || p.options & RELAXED_SIMD != 0);
+            (code, avail, Flow::Next, kind, extra)
+        }
+        _ => {
+            if SINGLE_NAMES[op as usize].is_empty() {
+                return Err(Error::Unsupported);
+            }
+            let mut avail = supported_single(op, p);
+            let flow = SINGLE_FLOW[op as usize];
+            let (kind, extra) = match op {
+                2..=4 => {
+                    let t = r.leb(33, true)? as i64;
+                    if !block_type(t, p) || t < 0 && r.pos != 2 {
+                        return Err(Error::Invalid);
+                    }
+                    payload[..8].copy_from_slice(&t.to_le_bytes());
+                    (KIND_SIGNED, 0)
+                }
+                0xc | 0xd | 0xd5 | 0xd6 => {
+                    payload[..4].copy_from_slice(&r.index()?.to_le_bytes());
+                    (KIND_DEPTH, 0)
+                }
+                8 | 0x10 | 0x12 | 0x14 | 0x15 | 0x20..=0x26 | 0xd2 => {
+                    payload[..4].copy_from_slice(&r.index()?.to_le_bytes());
+                    (KIND_INDEX, 0)
+                }
+                0x11 | 0x13 => {
+                    let x = r.index()?;
+                    let y = r.reserved(op == 0x13 || p.mode > 1)?;
+                    payload[..4].copy_from_slice(&x.to_le_bytes());
+                    payload[4..8].copy_from_slice(&y.to_le_bytes());
+                    (KIND_INDEX2, 0)
+                }
+                0x28..=0x3e => {
+                    let (align, memory, offset) = r.memarg_raw(p, 63)?;
+                    payload[0] = align;
+                    payload[1..5].copy_from_slice(&memory.to_le_bytes());
+                    payload[5..13].copy_from_slice(&offset.to_le_bytes());
+                    (KIND_MEMARG, 0)
+                }
+                0x3f | 0x40 => {
+                    payload[..4].copy_from_slice(&r.reserved(multi)?.to_le_bytes());
+                    (KIND_INDEX, 0)
+                }
+                0x41 => {
+                    let v = r.leb(32, true)? as i64;
+                    payload[..8].copy_from_slice(&v.to_le_bytes());
+                    (KIND_SIGNED, 0)
+                }
+                0x42 => {
+                    let v = r.leb(64, true)? as i64;
+                    payload[..8].copy_from_slice(&v.to_le_bytes());
+                    (KIND_SIGNED, 0)
+                }
+                0x43 => {
+                    payload[..4].copy_from_slice(r.take(4)?);
+                    (KIND_IMM, 0)
+                }
+                0x44 => {
+                    payload[..8].copy_from_slice(r.take(8)?);
+                    (KIND_IMM, 0)
+                }
+                0xd0 => {
+                    let heap = reference::HeapType::read(&mut r)?;
+                    avail &= heap.enabled(p);
+                    let (is_idx, bytes) = pack_heap(heap);
+                    if is_idx != 0 {
+                        payload[..4].copy_from_slice(&bytes);
+                    } else {
+                        payload[0] = bytes[0];
+                    }
+                    (KIND_HEAP, is_idx)
+                }
+                _ => (KIND_NONE, 0),
+            };
+            (u32::from(op), avail, flow, kind, extra)
+        }
+    };
+    let len = if r.pos <= MAX_WIRE_LEN {
+        r.pos as u8
+    } else {
+        0
+    };
+    let meta = profile_tag(p) | (u16::from(avail) << 10) | ((flow as u16) << 11);
+    Ok(Inst {
+        ip,
+        payload,
+        code,
+        meta,
+        len,
+        aux: kind | (extra << 4),
+    })
+}
+
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    crate::format(&inst.expand(), Syntax::Default, out)
+    let mut buf = crate::StackBuf::<192>::new(out);
+    let kind = inst.aux & 0x0f;
+    let code = inst.code;
+    let mnem = name(code).ok_or(core::fmt::Error)?;
+    match kind {
+        KIND_NONE => buf.push_str(mnem)?,
+        KIND_DEPTH | KIND_INDEX => {
+            buf.push_str(mnem)?;
+            buf.push_byte(b' ')?;
+            buf.push_u64_dec(u64::from(read_u32(&inst.payload, 0)))?;
+        }
+        KIND_INDEX2 | KIND_FIXED => {
+            buf.push_str(mnem)?;
+            buf.push_byte(b' ')?;
+            buf.push_u64_dec(u64::from(read_u32(&inst.payload, 0)))?;
+            buf.push_byte(b' ')?;
+            buf.push_u64_dec(u64::from(read_u32(&inst.payload, 4)))?;
+        }
+        KIND_LANE => {
+            buf.push_str(mnem)?;
+            buf.push_byte(b' ')?;
+            buf.push_u64_dec(u64::from(inst.payload[0]))?;
+        }
+        KIND_IMM => {
+            buf.push_str(mnem)?;
+            buf.push_byte(b' ')?;
+            buf.push_u64_hex(read_u64(&inst.payload, 0))?;
+        }
+        KIND_SIGNED => {
+            let v = read_u64(&inst.payload, 0) as i64;
+            if matches!(code, 2..=4)
+                && inst.profile().options & FUNCTION_REFERENCES != 0
+                && matches!(v, -64..=-1)
+                && matches!(128 + v, 0x69..=0x74)
+            {
+                crate::render(
+                    &inst.expand(),
+                    &mut varcha_core::printing::Printer::plain(&mut buf, Syntax::Default),
+                )?;
+            } else {
+                buf.push_str(mnem)?;
+                buf.push_byte(b' ')?;
+                buf.push_i64_dec(v)?;
+            }
+        }
+        KIND_MEMARG | KIND_MEMARG_LANE => {
+            let align = inst.payload[0];
+            let memory = read_u32(&inst.payload, 1);
+            let offset = read_u64(&inst.payload, 5);
+            buf.push_str(mnem)?;
+            if code < 0x100 {
+                buf.push_byte(b' ')?;
+                buf.push_u64_hex(u64::from(align))?;
+                buf.push_byte(b' ')?;
+                buf.push_u64_dec(u64::from(memory))?;
+                buf.push_byte(b' ')?;
+                buf.push_u64_hex(offset)?;
+            } else {
+                buf.push_memarg(align, memory, offset)?;
+                if kind == KIND_MEMARG_LANE {
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(inst.payload[13]))?;
+                }
+            }
+        }
+        KIND_BYTES16 => {
+            buf.push_str(mnem)?;
+            if code == 0xfd0c {
+                buf.push_str(" i8x16")?;
+                for &b in &inst.payload {
+                    buf.push_byte(b' ')?;
+                    buf.push_u8_hex2(b)?;
+                }
+            } else {
+                for &b in &inst.payload {
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(b))?;
+                }
+            }
+        }
+        _ => {
+            crate::render(
+                &inst.expand(),
+                &mut varcha_core::printing::Printer::plain(&mut buf, Syntax::Default),
+            )?;
+        }
+    }
+    buf.finish()
 }
 
 /// Encode an owned [`Inst`] directly from its packed fields without source bytes.

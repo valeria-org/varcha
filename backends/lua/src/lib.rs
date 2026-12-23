@@ -646,14 +646,166 @@ pub fn checked<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
     Ok(result)
 }
 
+#[cfg(feature = "format")]
+pub(crate) struct StackBuf<'a, const N: usize> {
+    out: &'a mut dyn core::fmt::Write,
+    buf: [u8; N],
+    len: usize,
+}
+
+#[cfg(feature = "format")]
+impl<'a, const N: usize> StackBuf<'a, N> {
+    #[inline]
+    pub(crate) fn new(out: &'a mut dyn core::fmt::Write) -> Self {
+        Self {
+            out,
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn flush(&mut self) -> core::fmt::Result {
+        if self.len != 0 {
+            let s = core::str::from_utf8(&self.buf[..self.len]).map_err(|_| core::fmt::Error)?;
+            self.out.write_str(s)?;
+            self.len = 0;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn finish(mut self) -> core::fmt::Result {
+        self.flush()
+    }
+
+    #[inline]
+    pub(crate) fn push_bytes(&mut self, s: &[u8]) -> core::fmt::Result {
+        if self.len + s.len() <= N {
+            self.buf[self.len..self.len + s.len()].copy_from_slice(s);
+            self.len += s.len();
+            return Ok(());
+        }
+        self.flush()?;
+        if s.len() <= N {
+            self.buf[..s.len()].copy_from_slice(s);
+            self.len = s.len();
+            Ok(())
+        } else {
+            let text = core::str::from_utf8(s).map_err(|_| core::fmt::Error)?;
+            self.out.write_str(text)
+        }
+    }
+
+    #[inline]
+    pub(crate) fn push_str(&mut self, s: &str) -> core::fmt::Result {
+        self.push_bytes(s.as_bytes())
+    }
+
+    #[inline]
+    pub(crate) fn push_byte(&mut self, b: u8) -> core::fmt::Result {
+        if self.len == N {
+            self.flush()?;
+        }
+        self.buf[self.len] = b;
+        self.len += 1;
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn push_u64_dec(&mut self, mut v: u64) -> core::fmt::Result {
+        let mut tmp = [0u8; 20];
+        let mut i = 20;
+        loop {
+            i -= 1;
+            tmp[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        self.push_bytes(&tmp[i..])
+    }
+
+    #[inline]
+    pub(crate) fn push_i64_dec(&mut self, v: i64) -> core::fmt::Result {
+        if v < 0 {
+            self.push_byte(b'-')?;
+        }
+        self.push_u64_dec(v.unsigned_abs())
+    }
+
+    #[inline]
+    pub(crate) fn push_u64_hex(&mut self, mut v: u64) -> core::fmt::Result {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [0u8; 18];
+        let mut i = 18;
+        loop {
+            i -= 1;
+            tmp[i] = HEX[(v & 15) as usize];
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        i -= 2;
+        tmp[i] = b'0';
+        tmp[i + 1] = b'x';
+        self.push_bytes(&tmp[i..])
+    }
+}
+
 /// Format `i` as plain text according to `syntax`.
 #[cfg(feature = "format")]
 pub fn format(
     i: &Instruction<'_>,
-    syntax: Syntax,
+    _syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
+    let mut buf = StackBuf::<160>::new(out);
+    let f = forms::lookup(i.profile.mode, i.code & 255).ok_or(core::fmt::Error)?;
+    let mut fields = f.fields.iter().filter(|&&kind| kind != Kind::Unused);
+    buf.push_str(i.mnemonic)?;
+    for (slot, operand) in i.operands().iter().enumerate() {
+        buf.push_str(if slot == 0 { " " } else { ", " })?;
+        let kind = fields.next();
+        match operand {
+            Operand::Reg(r) => {
+                buf.push_byte(b'R')?;
+                buf.push_u64_dec(u64::from(*r))?;
+            }
+            Operand::Index(n) => {
+                let tag = match kind {
+                    Some(Kind::Upvalue | Kind::SetUpvalue) => b'U',
+                    Some(Kind::Prototype) => b'P',
+                    _ => b'K',
+                };
+                buf.push_byte(tag)?;
+                buf.push_u64_dec(u64::from(*n))?;
+            }
+            Operand::Imm(n) => buf.push_u64_dec(*n)?,
+            Operand::Signed(n) => buf.push_i64_dec(*n)?,
+            Operand::Target(t) => buf.push_u64_hex(*t)?,
+            Operand::Bytes(bindings) if i.profile.mode == 51 && i.code as u8 == 36 => {
+                if !bindings.len().is_multiple_of(4) {
+                    return Err(core::fmt::Error);
+                }
+                buf.push_byte(b'[')?;
+                for (n, binding) in bindings.as_chunks::<4>().0.iter().enumerate() {
+                    if n > 0 {
+                        buf.push_str(", ")?;
+                    }
+                    let capture = chunk::Capture::from_word(i.profile, binding)
+                        .map_err(|_| core::fmt::Error)?;
+                    buf.push_byte(if capture.in_stack { b'R' } else { b'U' })?;
+                    buf.push_u64_dec(u64::from(capture.index))?;
+                }
+                buf.push_byte(b']')?;
+            }
+            _ => return Err(core::fmt::Error),
+        }
+    }
+    buf.finish()
 }
 
 /// Render `i` into a structured [`varcha_core::printing::Printer`].

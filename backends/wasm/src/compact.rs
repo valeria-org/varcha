@@ -1,9 +1,9 @@
 //! Compact borrowed WebAssembly instruction views and streaming scanner.
 //!
 //! [`CompactDecoder`] validates opcodes, profiles, LEB128 bounds, alignments,
-//! and payloads via [`crate::decode`] without allocating or copying variable
-//! operands.
-use crate::{check, decode, name, profile_from_tag, profile_tag};
+//! and payloads via [`crate::scan_wire_checked`] without allocating or copying
+//! variable operands.
+use crate::{check, decode, name, profile_from_tag, profile_tag, scan_wire_checked};
 #[cfg(feature = "info")]
 use varcha_core::Effects;
 #[cfg(feature = "format")]
@@ -66,18 +66,18 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (i, next) = decode(self.profile, bytes, ip, state, final_input)?;
+        let (len, code, flow, available) = scan_wire_checked(self.profile, bytes, final_input)?;
         Ok((
             Summary {
                 position,
-                ip: i.ip,
-                len: i.bytes.len(),
-                advance: i.advance,
-                code: i.code,
-                flow: i.flow,
-                available: i.available,
+                ip,
+                len,
+                advance: len as u64,
+                code,
+                flow,
+                available,
             },
-            next,
+            state,
         ))
     }
 
@@ -90,17 +90,17 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (i, next) = decode(self.profile, bytes, ip, state, final_input)?;
+        let (len, code, flow, available) = scan_wire_checked(self.profile, bytes, final_input)?;
         Ok((
             CompactInstruction {
-                bytes: i.bytes,
-                ip: i.ip,
-                code: i.code,
+                bytes: &bytes[..len],
+                ip,
+                code,
                 tag: profile_tag(self.profile),
-                flow: i.flow,
-                available: i.available,
+                flow,
+                available,
             },
-            next,
+            state,
         ))
     }
 
@@ -110,8 +110,7 @@ impl CompactDecoder {
     /// and `select` with other than one value type.
     #[inline]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (i, _) = decode(self.profile, bytes, ip, State::default(), final_input)?;
-        crate::Inst::from_instruction(&i)
+        crate::inst::decode_inst_checked(self.profile, bytes, ip, final_input)
     }
 }
 
