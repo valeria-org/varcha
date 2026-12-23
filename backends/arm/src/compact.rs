@@ -204,9 +204,43 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(u64, Span<'a>, State)> {
+        if self.profile.mode == 32 {
+            if ip & 3 != 0 {
+                return Err(Error::Alignment);
+            }
+            if ip >> 32 != 0 {
+                return Err(Error::Range);
+            }
+            if state != State::default() {
+                return Err(Error::Context);
+            }
+            require(bytes, 4, final_input)?;
+            let b4 = bytes.first_chunk::<4>().expect("checked four-byte input");
+            let w = if self.profile.options & BIG_ENDIAN != 0 {
+                u32::from_be_bytes(*b4)
+            } else {
+                u32::from_le_bytes(*b4)
+            };
+            let (code, modifiers, flow, available, next) =
+                arm32::recognize_a32(&self.profile, ip, w)?;
+            return Ok((
+                modifiers,
+                Span::Legacy4 {
+                    bytes: b4,
+                    code,
+                    flow,
+                    it: 0,
+                    vpt_unavail: if available { 0 } else { UNAVAILABLE },
+                },
+                next,
+            ));
+        }
         let (source, w) = word_legacy_checked(&self.profile, bytes, ip, state, final_input)?;
-        let (code, modifiers, flow, available, next) =
-            arm32::recognize_legacy(&self.profile, ip, w, source.len(), state)?;
+        let (code, modifiers, flow, available, next) = if source.len() == 2 {
+            arm32::recognize_thumb16(&self.profile, ip, w, state)?
+        } else {
+            arm32::recognize_t32(&self.profile, ip, w, state)?
+        };
         debug_assert!(state.a <= 255 && state.b <= 31);
         let it = state.a as u8;
         let vpt_unavail = (state.b as u8) | if available { 0 } else { UNAVAILABLE };

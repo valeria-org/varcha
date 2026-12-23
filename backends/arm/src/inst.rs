@@ -165,14 +165,8 @@ impl Inst {
         }
     }
 
-    #[cold]
     #[inline(never)]
     fn from_legacy_view(v: &CompactInstruction<'_>) -> Self {
-        Self::from_legacy_view_hot(v)
-    }
-
-    #[inline(never)]
-    fn from_legacy_view_hot(v: &CompactInstruction<'_>) -> Self {
         let p = *v.profile();
         let state = v.state();
         Self {
@@ -634,20 +628,55 @@ impl CompactDecoder {
         Ok(Inst::from_a64(ip, u32::from_le_bytes(*source), h))
     }
 
-    #[cold]
     #[inline(never)]
     fn decode_inst_legacy(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        self.decode_inst_legacy_hot(bytes, ip, final_input)
-    }
-
-    #[inline(never)]
-    fn decode_inst_legacy_hot(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = self.profile();
+        if p.mode == 32 {
+            if ip & 3 != 0 {
+                return Err(Error::Alignment);
+            }
+            if ip >> 32 != 0 {
+                return Err(Error::Range);
+            }
+            require(bytes, 4, final_input)?;
+            let b4 = bytes.first_chunk::<4>().expect("checked four-byte input");
+            let w = if p.options & BIG_ENDIAN != 0 {
+                u32::from_be_bytes(*b4)
+            } else {
+                u32::from_le_bytes(*b4)
+            };
+            let (code, modifiers, flow, available, _next) = arm32::recognize_a32(&p, ip, w)?;
+            let tag = if p.extensions_1 == 0 && p.options & BIG_ENDIAN == 0 {
+                1
+            } else {
+                tag_of(p, 4)
+            };
+            return Ok(Inst {
+                ip,
+                modifiers,
+                word: w,
+                code,
+                kind: Kind::Extended,
+                flow,
+                available,
+                tag,
+                it: 0,
+                vpt: 0,
+            });
+        }
         let state = State::default();
         let (source, w) = word_legacy_checked(&p, bytes, ip, state, final_input)?;
         let len = source.len();
-        let (code, modifiers, flow, available, _next) =
-            arm32::recognize_legacy(&p, ip, w, len, state)?;
+        let (code, modifiers, flow, available, _next) = if len == 2 {
+            arm32::recognize_thumb16(&p, ip, w, state)?
+        } else {
+            arm32::recognize_t32(&p, ip, w, state)?
+        };
+        let tag = if p.extensions_1 == 0 && p.options & (BIG_ENDIAN | M_PROFILE) == 0 {
+            if len == 2 { 2 } else { 3 }
+        } else {
+            tag_of(p, len)
+        };
         Ok(Inst {
             ip,
             modifiers,
@@ -656,7 +685,7 @@ impl CompactDecoder {
             kind: Kind::Extended,
             flow,
             available,
-            tag: tag_of(p, len),
+            tag,
             it: 0,
             vpt: 0,
         })
