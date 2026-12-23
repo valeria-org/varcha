@@ -390,6 +390,156 @@ impl XorShift64 {
 }
 
 #[test]
+fn forms_psv_extra_profiles_and_delay_slots() {
+    let std_pre = FP64 | PAIRED_SINGLE | UFR | EVA | COP2 | LLB | XPA | TLBINV;
+    let std_r6 = R6 | FRE | EVA | COP2;
+    let variants = |domain: &str| -> Vec<Profile> {
+        match domain {
+            "mips32" => vec![
+                MIPS32,
+                MIPS32.with_options(NO_FPU),
+                MIPS32.with_options(FP32),
+                MIPS32.with_options(FP64),
+                MIPS32.with_options(FP64 | UFR),
+                MIPS32.with_options(std_pre | BIG_ENDIAN),
+                MIPS32.with_options(BIG_ENDIAN),
+            ],
+            "mips64" => vec![
+                MIPS64,
+                MIPS64.with_options(NO_FPU),
+                MIPS64.with_options(FP32),
+                MIPS64.with_options(BIG_ENDIAN),
+            ],
+            "mips32r6" => vec![
+                MIPS32.with_options(R6),
+                MIPS32.with_options(R6 | NO_FPU),
+                MIPS32.with_options(R6 | FP32),
+                MIPS32.with_options(R6 | XNP),
+                MIPS32.with_options(std_r6 | BIG_ENDIAN),
+            ],
+            "mips64r6" => vec![
+                MIPS64.with_options(R6),
+                MIPS64.with_options(R6 | NO_FPU),
+                MIPS64.with_options(R6 | FP32),
+                MIPS64.with_options(R6 | XNP),
+                MIPS64.with_options(R6 | BIG_ENDIAN),
+            ],
+            _ => Vec::new(),
+        }
+    };
+    let beq = 0x1043_0002u32;
+    let beql = 0x5043_0002u32;
+    for line in LOCK.lines().skip(1) {
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split('|');
+        let domain = parts.next().unwrap();
+        let _code = parts.next().unwrap();
+        let _mnemonic = parts.next().unwrap();
+        let hex = parts.next().unwrap();
+        let ps = variants(domain);
+        if ps.is_empty() {
+            continue;
+        }
+        let le_bytes = decode_hex(hex);
+        for p in ps {
+            let wire = if p.options & BIG_ENDIAN != 0 {
+                to_be_wire(p, &le_bytes)
+            } else {
+                le_bytes.clone()
+            };
+            let dec = CompactDecoder::new(p).unwrap();
+            assert_case(p, &dec, &wire, IP, State::default(), true);
+            let br_bytes = if p.options & BIG_ENDIAN != 0 {
+                beq.to_be_bytes()
+            } else {
+                beq.to_le_bytes()
+            };
+            if let Ok((_, slot_st)) = decode(p, &br_bytes, IP, State::default(), true) {
+                assert_case(p, &dec, &wire, IP + 4, slot_st, true);
+            }
+            if p.options & R6 == 0 {
+                let brl_bytes = if p.options & BIG_ENDIAN != 0 {
+                    beql.to_be_bytes()
+                } else {
+                    beql.to_le_bytes()
+                };
+                if let Ok((_, slot_st)) = decode(p, &brl_bytes, IP, State::default(), true) {
+                    assert_case(p, &dec, &wire, IP + 4, slot_st, true);
+                }
+            }
+        }
+    }
+    // Verify size invariants and empty-buffer NeedMore parity.
+    assert!(core::mem::size_of::<CompactDecoder>() <= 64);
+    assert_eq!(core::mem::size_of::<CompactInstruction<'_>>(), 32);
+    assert_eq!(core::mem::size_of::<Inst>(), 32);
+    let dec32 = CompactDecoder::new(MIPS32).unwrap();
+    assert_case(MIPS32, &dec32, &[], IP, State::default(), false);
+    assert_case(MIPS32, &dec32, &[], IP, State::default(), true);
+    assert_case(MIPS32, &dec32, &[0, 1, 2], IP, State::default(), false);
+    assert_case(MIPS32, &dec32, &[0, 1, 2], IP, State::default(), true);
+}
+
+#[test]
+fn cop1_and_special_exhaustive_sweep() {
+    let profiles = [
+        MIPS32,
+        MIPS32.with_options(FP64),
+        MIPS32.with_options(NO_FPU),
+        MIPS32.with_options(FP64 | PAIRED_SINGLE),
+        MIPS32.with_options(R6),
+        MIPS32.with_options(R6 | FP32),
+        MIPS64,
+        MIPS64.with_options(R6),
+    ];
+    let decoders: Vec<_> = profiles
+        .iter()
+        .map(|&p| (p, CompactDecoder::new(p).unwrap()))
+        .collect();
+    // Sweep COP1 formats 16, 17, 20, 21, 22 over all 64 funcs with even/odd FPRs and ft/c0 edge bits.
+    for fmt in [16u32, 17, 20, 21, 22] {
+        for f in 0u32..64 {
+            for pattern in [
+                0x0000_0000u32, // fd=0, fs=0, ft=0
+                0x0001_0840u32, // fd=1, fs=1, ft=1 (odd)
+                0x0002_0000u32, // ft=2 (movf/movt unsupported bit)
+                0x0004_00c0u32, // c0 nonzero + fcc odd
+                0x0005_0000u32, // ft=5 (movt with odd fcc)
+                0x0002_1080u32, // even fd/fs, ft=2
+            ] {
+                let w = (17u32 << 26) | (fmt << 21) | pattern | f;
+                let bytes = w.to_le_bytes();
+                for (p, dec) in &decoders {
+                    assert_case(*p, dec, &bytes, IP, State::default(), true);
+                }
+            }
+        }
+    }
+    // Sweep SPECIAL (op=0) over all 64 funcs with rs/rt/rd/sa edge masks.
+    for f in 0u32..64 {
+        for pattern in [
+            0x0000_0000u32,
+            0x0020_0000u32, // rs=1 (rotr)
+            0x0040_0040u32, // rs=2, sa=1 (rotrv)
+            0x0000_0080u32, // sa=2 (R6 mul/div)
+            0x0000_00c0u32, // sa=3 (R6 muh/mod)
+            0x0000_0140u32, // sa=5 (PAUSE)
+            0x0000_0400u32, // sa=16 (.hb)
+            0x03e0_0000u32, // rs=31 (jr $31)
+            0x0040_f800u32, // rs=2, rd=31 (jalr)
+        ] {
+            let w = pattern | f;
+            let bytes = w.to_le_bytes();
+            for (p, dec) in &decoders {
+                assert_case(*p, dec, &bytes, IP, State::default(), true);
+            }
+        }
+    }
+}
+
+#[test]
 fn prng_50k_words_across_profiles() {
     let profiles = [
         MIPS32,

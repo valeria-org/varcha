@@ -35,6 +35,39 @@ const FLAG_AVAIL: u32 = 1 << 3;
 const FLAG_LEN4: u32 = 1 << 4;
 const FLAG_OPS_SHIFT: u32 = 5;
 
+impl Inst {
+    #[inline(always)]
+    pub(crate) const fn from_raw(
+        ip: u64,
+        modifiers: u64,
+        wire: [u8; 4],
+        code: u32,
+        profile_slot: u32,
+        flags: u32,
+    ) -> Self {
+        Self {
+            ip,
+            modifiers,
+            wire,
+            code,
+            profile_slot,
+            flags,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) const fn zeroed_stub() -> Self {
+        Self {
+            ip: 0,
+            modifiers: 0,
+            wire: [0; 4],
+            code: 0,
+            profile_slot: 0,
+            flags: 0,
+        }
+    }
+}
+
 #[inline(always)]
 pub(crate) fn from_head(profile: &Profile, ip: u64, slot_desc: u8, head: &MipsHead) -> Inst {
     debug_assert!(head.len == 2 || head.len == 4);
@@ -348,29 +381,44 @@ pub fn effects_inst(inst: &Inst) -> Effects {
     inst.to_instruction().effects
 }
 
-/// Format an owned [`Inst`] using `syntax`.
+#[cold]
+#[inline(never)]
 #[cfg(feature = "format")]
-pub fn format_inst(
+fn format_inst_fallback(
     inst: &Inst,
     syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
     let profile = inst.profile();
     let len = inst.len();
-    if syntax == Syntax::Default && profile.options & (crate::MICROMIPS | crate::MIPS16) == 0 {
-        let w = if profile.options & crate::BIG_ENDIAN != 0 {
+    let (dec, _) = decode_checked(profile, &inst.wire[..len], inst.ip, inst.state(), true)
+        .expect("validated MIPS Inst");
+    crate::format(&dec, syntax, out)
+}
+
+/// Format an owned [`Inst`] using `syntax`.
+#[cfg(feature = "format")]
+#[inline]
+pub fn format_inst(
+    inst: &Inst,
+    syntax: Syntax,
+    out: &mut dyn core::fmt::Write,
+) -> core::fmt::Result {
+    let slot = inst.profile_slot;
+    if syntax == Syntax::Default && slot & crate::SUBISA_PACKED_MASK == 0 {
+        let w = if slot & 1 != 0 {
             u32::from_be_bytes(inst.wire)
         } else {
             u32::from_le_bytes(inst.wire)
         };
-        let mut buf = crate::StackBuf::new();
-        if crate::format_standard_fast(&profile, inst.ip, w, &mut buf) {
+        let r6 = slot & 2 != 0;
+        let wide = slot & (1 << 18) != 0;
+        let mut buf = crate::StdBuf::new();
+        if crate::format_standard_fast_raw(r6, wide, inst.ip, w, &mut buf) {
             return out.write_str(buf.as_str());
         }
     }
-    let (dec, _) = decode_checked(profile, &inst.wire[..len], inst.ip, inst.state(), true)
-        .expect("validated MIPS Inst");
-    crate::format(&dec, syntax, out)
+    format_inst_fallback(inst, syntax, out)
 }
 
 /// Encode an owned [`Inst`] into `out` at its stored address, returning bytes written (`2` or `4`).
