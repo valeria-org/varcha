@@ -2,7 +2,7 @@
 
 Record sizes, peak stack per call and code size per use case, for gate C7 in the [release ledger](../../STATUS.md).
 
-> **Current `rustbox` standing (ABI 10, 22 December 2026).** All 10 active targets (`1..=10`) are measured with zero heap allocations; freestanding links take **3,242,816 bytes** (`aarch64-unknown-none`) and **3,022,768 bytes** (`x86_64-unknown-none`). See [the latest `rustbox` section](#rustbox-after-promoting-mips-and-power-abi-10-22-december-2026) below. The peak-stack and code-size tables immediately following the record sizes are historical Windows x64 (`i5-9600KF`, 14 December 2026) snapshots.
+> **Current `rustbox` standing (ABI 10, 23 December 2026).** All 10 active targets (`1..=10`) are measured with zero heap allocations; freestanding links take **3,654,416 bytes** (`aarch64-unknown-none`) and **3,445,248 bytes** (`x86_64-unknown-none`). See [the latest `rustbox` section](#rustbox-after-the-multi-isa-and-vm-fast-path-round-23-december-2026) below. The peak-stack and code-size tables immediately following the record sizes are historical Windows x64 (`i5-9600KF`, 14 December 2026) snapshots.
 
 ```sh
 cargo run --release --offline --manifest-path benchmarks/footprint/Cargo.toml --features stack -- D:/binsnake/disassemblers/varcha/target/inputs
@@ -594,3 +594,7 @@ Measured after routing `x86::decode` through `CompactDecoder` + `Inst::into_anal
 | Both families, everything | 1,408,400 | 820,480 | 2,228,880 |
 
 Baseline probe: `.text` 246,931 bytes, read-only data 23,492 bytes.
+
+## rustbox, after the multi-ISA and VM fast-path round, 23 December 2026
+
+Measured after the multi-ISA and VM decode/format fast-path round across `arm` (A32/T32), `mips`, `power`, `riscv`, `wasm`, `cil` and `lua` (`rustc 1.100.1`, `CARGO_INCREMENTAL=0`, zero heap allocations; full log in `target/isa-vm-opt/footprint.txt`). Every record size is unchanged: `x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, **32 bytes each** for `mips`, `power`, `cil`, `evm`, `lua`, `cpython`, `wasm` and `riscv` (`Inst` and `CompactInstruction`), `NativeRecord` 56, `NativeView` 48, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104. Every measured peak stack frame is unchanged from the editable `x86::decode` round above: `arm::CompactDecoder::decode_inst` 872, `read` 840, `arm::Inst::to_instruction` 2,856, `arm::audit::audit` 1,664, `arm::decode` 2,328, `arm::encode` 2,392, `arm::format_inst` 3,496, `format_into (A64)` 3,256, `format_into (Fast/GAS/Intel)` 2,520, `x86::CompactDecoder::decode` 1,920, `decode_inst` 2,832, `summary` 1,952, `x86::Inst::mnemonic` 656, `x86::Inst::to_instruction` 1,040, `x86::InstFormatter::format_bytes` 2,840, `x86::analyze` 544, `x86::decode` 3,776, `x86::encode` 1,392, `x86::op_info_for` 6,960, `x86::CompactDecoder::scan_lengths` 5,288–6,752, `relocate_owned` 5,168, `relocate` 4,160–4,864. Freestanding links (`tools/fullcheck.sh r31-isa-vm-opt`, all ten active targets) take **3,654,416 bytes** for `aarch64-unknown-none` (+87,056 bytes vs `r30-x86-full-decode`'s 3,567,360) and **3,445,248 bytes** for `x86_64-unknown-none` (+76,528 bytes vs `r30-x86-full-decode`'s 3,368,720).

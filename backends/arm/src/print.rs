@@ -289,6 +289,11 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
 #[cold]
 #[inline(never)]
 fn format_inst_legacy(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
+    format_inst_legacy_hot(inst, profile, out)
+}
+
+#[inline(never)]
+fn format_inst_legacy_hot(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     check_profile(profile).map_err(|_| core::fmt::Error)?;
     let (bytes, len) = pack_word(profile, inst.word(), inst.len());
     let mut i = Instruction::new(profile, inst.ip(), &bytes[..len], 0, "");

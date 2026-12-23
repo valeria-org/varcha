@@ -27,12 +27,13 @@ pub struct Inst {
 
 const _: () = assert!(core::mem::size_of::<Inst>() == 32);
 
-pub(crate) const fn from_head(
-    profile: Profile,
+#[inline(always)]
+pub(crate) const fn from_head_code(
+    profile: &Profile,
     ip: u64,
     word: u32,
     len: usize,
-    form: Form,
+    code: u32,
     flow: Flow,
     available: bool,
 ) -> Inst {
@@ -41,7 +42,7 @@ pub(crate) const fn from_head(
         extensions: profile.extensions,
         word,
         options: profile.options as u32,
-        code: form as u32,
+        code,
         mode: profile.mode as u8,
         len: len as u8,
         flow,
@@ -49,13 +50,13 @@ pub(crate) const fn from_head(
     }
 }
 
-pub(crate) const fn from_decoded(profile: Profile, ip: u64, dec: Decoded) -> Inst {
-    from_head(
+pub(crate) const fn from_decoded(profile: &Profile, ip: u64, dec: Decoded) -> Inst {
+    from_head_code(
         profile,
         ip,
         dec.word,
         dec.len,
-        dec.form,
+        dec.form as u32,
         dec.flow,
         dec.available,
     )
@@ -74,7 +75,7 @@ impl Inst {
             if len != i.bytes.len() {
                 return Err(Error::Invalid);
             }
-            let dec = decode_word(i.profile, i.ip, word, len)?;
+            let dec = decode_word(&i.profile, i.ip, word, len)?;
             if dec.form as u32 != i.code
                 || dec.modifiers != i.modifiers
                 || dec.operands != i.operands
@@ -84,20 +85,20 @@ impl Inst {
             if i.profile.options & opt::STRICT != 0 && !dec.available {
                 return Err(Error::Profile);
             }
-            return Ok(from_decoded(i.profile, i.ip, dec));
+            return Ok(from_decoded(&i.profile, i.ip, dec));
         }
 
         #[cfg(feature = "encode")]
         {
             let (word, len) = crate::codec::encode_word(i, i.ip)?;
-            let dec = decode_word(i.profile, i.ip, word, len)?;
+            let dec = decode_word(&i.profile, i.ip, word, len)?;
             if dec.form as u32 != i.code {
                 return Err(Error::Operand);
             }
             if i.profile.options & opt::STRICT != 0 && !dec.available {
                 return Err(Error::Profile);
             }
-            let mut inst = from_decoded(i.profile, i.ip, dec);
+            let mut inst = from_decoded(&i.profile, i.ip, dec);
             inst.len = 0; // constructed/detached record has len() == 0
             Ok(inst)
         }
@@ -199,7 +200,7 @@ impl Inst {
 
     /// Return the modifier mask matching [`Instruction::modifiers`].
     pub fn modifiers(&self) -> u64 {
-        decode_word(self.profile(), self.ip, self.word, self.advance() as usize)
+        decode_word(&self.profile(), self.ip, self.word, self.advance() as usize)
             .map_or(0, |d| d.modifiers)
     }
 
@@ -221,7 +222,7 @@ impl Inst {
 
     /// Return the five-slot owned operand array.
     pub fn operands(&self) -> [Operand<'static>; 5] {
-        decode_word(self.profile(), self.ip, self.word, self.advance() as usize)
+        decode_word(&self.profile(), self.ip, self.word, self.advance() as usize)
             .map_or([Operand::None; 5], |d| d.operands)
     }
 
@@ -380,7 +381,7 @@ impl Inst {
         if mode == 32 && ip > u32::MAX as u64 {
             return None;
         }
-        let (form, flow, available) = recognize_word(profile, word, exact_len).ok()?;
+        let (form, flow, available) = recognize_word(&profile, word, exact_len).ok()?;
         if form as u32 != code || flow as u8 != flow_byte || available != (avail_byte == 1) {
             return None;
         }
@@ -407,8 +408,8 @@ impl Inst {
         } else {
             &[]
         };
-        let dec = decode_word(profile, self.ip, self.word, exact_len).unwrap_or_else(|_| {
-            decode_word(self.profile(), self.ip, self.word, exact_len).expect("validated Inst")
+        let dec = decode_word(&profile, self.ip, self.word, exact_len).unwrap_or_else(|_| {
+            decode_word(&self.profile(), self.ip, self.word, exact_len).expect("validated Inst")
         });
         populate(profile, self.ip, bytes, dec)
     }
@@ -422,7 +423,7 @@ impl Inst {
 /// Compute architectural side effects directly from an owned [`Inst`].
 #[cfg(feature = "info")]
 pub fn effects_inst(inst: &Inst) -> crate::Effect {
-    let dec = decode_word(inst.profile(), inst.ip, inst.word, inst.advance() as usize)
+    let dec = decode_word(&inst.profile(), inst.ip, inst.word, inst.advance() as usize)
         .expect("validated Inst");
     crate::info::compute_effect(dec.form, &dec.operands, dec.modifiers, dec.flow)
 }
@@ -436,11 +437,20 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
         return out.write_str(buf.as_str());
     }
     buf.clear();
-    crate::render(
-        &inst.expand(),
+    let full = inst.expand();
+    if crate::render(
+        &full,
         &mut varcha_core::printing::Printer::plain(&mut buf, Syntax::Default),
-    )?;
-    out.write_str(buf.as_str())
+    )
+    .is_ok()
+    {
+        out.write_str(buf.as_str())
+    } else {
+        crate::render(
+            &full,
+            &mut varcha_core::printing::Printer::plain(out, Syntax::Default),
+        )
+    }
 }
 
 /// Encode an owned [`Inst`] at address `ip` into `out`, returning the byte count written.

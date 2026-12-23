@@ -18,12 +18,12 @@ use core::fmt::{self, Write};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
 use varcha_core::{Instruction, Memory, Operand, Profile, Syntax};
 
-pub(crate) struct StackBuf([u8; 192], usize);
+pub(crate) struct StackBuf([u8; 64], usize);
 
 impl StackBuf {
     #[inline]
     pub(crate) const fn new() -> Self {
-        Self([0u8; 192], 0)
+        Self([0u8; 64], 0)
     }
 
     #[inline]
@@ -436,11 +436,11 @@ pub(crate) fn format_word(
             }
             Form::CJalr => buf.push_1(if no_alias { mn } else { alias_mn }, gpr[rd_full]),
             Form::CJ | Form::CJal => {
-                let tgt = target_addr(profile, ip, c_j_imm(w));
+                let tgt = target_addr(&profile, ip, c_j_imm(w));
                 buf.push_1_hex(if no_alias { mn } else { alias_mn }, tgt)
             }
             Form::CBeqz | Form::CBnez => {
-                let tgt = target_addr(profile, ip, c_b_imm(w));
+                let tgt = target_addr(&profile, ip, c_b_imm(w));
                 buf.push_2_hex(if no_alias { mn } else { alias_mn }, gpr[rs1_p], tgt)
             }
             Form::CLw | Form::CSw => {
@@ -599,7 +599,7 @@ pub(crate) fn format_word(
     match form {
         Form::Lui | Form::Auipc => buf.push_2_hex(mn, gpr[rd], (w >> 12) as u64),
         Form::Jal => {
-            let tgt = target_addr(profile, ip, imm_j(w));
+            let tgt = target_addr(&profile, ip, imm_j(w));
             if !no_alias && rd == 0 {
                 buf.push_1_hex("j", tgt)
             } else if !no_alias && rd == REG_RA as usize {
@@ -625,7 +625,7 @@ pub(crate) fn format_word(
             }
         }
         Form::Beq | Form::Bne | Form::Blt | Form::Bge | Form::Bltu | Form::Bgeu => {
-            let tgt = target_addr(profile, ip, imm_b(w));
+            let tgt = target_addr(&profile, ip, imm_b(w));
             if !no_alias {
                 match (form, rs1, rs2) {
                     (Form::Beq, _, 0) => return buf.push_2_hex("beqz", gpr[rs1], tgt),

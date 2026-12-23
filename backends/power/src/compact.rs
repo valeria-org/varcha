@@ -15,8 +15,8 @@ const FLOW_SHIFT: u32 = 8;
 const FLOW_MASK: u32 = 0b111;
 const FLAG_AVAILABLE: u32 = 1 << 11;
 
-#[inline]
-const fn pack_meta(profile: Profile, flow: Flow, available: bool) -> u32 {
+#[inline(always)]
+const fn pack_meta(profile: &Profile, flow: Flow, available: bool) -> u32 {
     let mut meta = (profile.options as u32 & OPT_MASK) << OPT_SHIFT;
     if profile.mode == 64 {
         meta |= FLAG_MODE64;
@@ -81,7 +81,7 @@ impl CompactDecoder {
     }
 
     /// Scan one instruction without returning a full [`Instruction`] record.
-    #[inline]
+    #[inline(always)]
     pub fn scan(
         &self,
         bytes: &[u8],
@@ -90,8 +90,8 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (w0, w1, len) = fetch_words_checked(self.profile, bytes, ip, state, final_input)?;
-        let head = recognize_words(self.profile, ip, w0, w1, len)?;
+        let (w0, w1, len) = fetch_words_checked(&self.profile, bytes, ip, state, final_input)?;
+        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
         Ok((
             Summary {
                 position,
@@ -107,7 +107,7 @@ impl CompactDecoder {
     }
 
     /// Decode one instruction into a borrowed 32-byte [`CompactInstruction`].
-    #[inline]
+    #[inline(always)]
     pub fn read<'a>(
         &self,
         bytes: &'a [u8],
@@ -115,26 +115,26 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (w0, w1, len) = fetch_words_checked(self.profile, bytes, ip, state, final_input)?;
-        let head = recognize_words(self.profile, ip, w0, w1, len)?;
+        let (w0, w1, len) = fetch_words_checked(&self.profile, bytes, ip, state, final_input)?;
+        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],
                 ip,
                 w0,
-                meta: pack_meta(self.profile, head.flow, head.available),
+                meta: pack_meta(&self.profile, head.flow, head.available),
             },
             state,
         ))
     }
 
     /// Decode one instruction directly into an owned 32-byte [`crate::Inst`].
-    #[inline]
+    #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
         let (w0, w1, len) =
-            fetch_words_checked(self.profile, bytes, ip, State::default(), final_input)?;
-        let head = recognize_words(self.profile, ip, w0, w1, len)?;
-        Ok(crate::inst::from_head(self.profile, ip, w0, w1, len, head))
+            fetch_words_checked(&self.profile, bytes, ip, State::default(), final_input)?;
+        let head = recognize_words(&self.profile, ip, w0, w1, len)?;
+        Ok(crate::inst::from_head(&self.profile, ip, w0, w1, len, head))
     }
 }
 
@@ -142,7 +142,7 @@ impl<'a> CompactInstruction<'a> {
     #[inline]
     fn w1(&self) -> u32 {
         if self.bytes.len() == 8 {
-            read_word(self.profile(), &self.bytes[4..])
+            read_word(&self.profile(), &self.bytes[4..])
         } else {
             0
         }
@@ -193,7 +193,7 @@ impl<'a> CompactInstruction<'a> {
     /// Return the form ID matching [`Instruction::code`].
     pub fn code(&self) -> u32 {
         recognize_words(
-            self.profile(),
+            &self.profile(),
             self.ip,
             self.w0,
             self.w1(),
@@ -247,9 +247,10 @@ impl<'a> CompactInstruction<'a> {
     pub fn inst(&self) -> crate::Inst {
         let w1 = self.w1();
         let len = self.bytes.len();
-        let head = recognize_words(self.profile(), self.ip, self.w0, w1, len)
+        let p = self.profile();
+        let head = recognize_words(&p, self.ip, self.w0, w1, len)
             .expect("validated compact Power instruction");
-        crate::inst::from_head(self.profile(), self.ip, self.w0, w1, len, head)
+        crate::inst::from_head(&p, self.ip, self.w0, w1, len, head)
     }
 
     /// Expand this compact view into a full [`Instruction`] matching [`crate::decode`].

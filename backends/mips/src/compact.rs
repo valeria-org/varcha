@@ -5,8 +5,9 @@
 //! view while preserving exact delay-slot [`State`] transitions.
 
 use crate::{
-    check_profile, decode_checked, pack_profile_slot, pack_slot_desc, recognize_checked,
-    unpack_profile, unpack_state,
+    MICROMIPS, MIPS16, check_profile, decode_checked, decode_inst_subisa, pack_profile_slot,
+    read_subisa, recognize_standard_checked, scan_subisa, slot_desc_from_mods, unpack_profile,
+    unpack_state,
 };
 use varcha_core::{Flow, Instruction, Operand, Profile, Result, State, Summary};
 
@@ -35,11 +36,31 @@ const _: () = assert!(core::mem::size_of::<CompactInstruction<'_>>() == 32);
 const FLOW_SHIFT: u32 = 24;
 const AVAIL_BIT: u32 = 1 << 27;
 
-#[inline]
-fn pack_meta(profile: Profile, slot_desc: u8, flow: Flow, available: bool) -> u32 {
+#[inline(always)]
+pub(crate) fn pack_meta(profile: &Profile, slot_desc: u8, flow: Flow, available: bool) -> u32 {
     pack_profile_slot(profile, slot_desc)
         | (u32::from(flow as u8) << FLOW_SHIFT)
         | if available { AVAIL_BIT } else { 0 }
+}
+
+impl CompactInstruction<'_> {
+    #[inline(always)]
+    pub(crate) fn from_parts<'a>(
+        bytes: &'a [u8],
+        ip: u64,
+        profile: &Profile,
+        slot_desc: u8,
+        flow: Flow,
+        available: bool,
+        code: u32,
+    ) -> CompactInstruction<'a> {
+        CompactInstruction {
+            bytes,
+            ip,
+            meta: pack_meta(profile, slot_desc, flow, available),
+            code,
+        }
+    }
 }
 
 impl CompactDecoder {
@@ -60,7 +81,7 @@ impl CompactDecoder {
     ///
     /// Matches [`crate::decode`] identically on all boundary checks, errors,
     /// and delay-slot [`State`] transitions.
-    #[inline]
+    #[inline(always)]
     pub fn scan(
         &self,
         bytes: &[u8],
@@ -69,7 +90,11 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
+        if self.profile.options & (MICROMIPS | MIPS16) != 0 {
+            return scan_subisa(&self.profile, bytes, ip, state, position, final_input);
+        }
+        let (head, next) =
+            recognize_standard_checked(&self.profile, bytes, ip, state, final_input)?;
         Ok((
             Summary {
                 position,
@@ -88,7 +113,7 @@ impl CompactDecoder {
     ///
     /// Matches [`crate::decode`] identically on all boundary checks, errors,
     /// and delay-slot [`State`] transitions.
-    #[inline]
+    #[inline(always)]
     pub fn read<'a>(
         &'a self,
         bytes: &'a [u8],
@@ -96,12 +121,16 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
-        let slot_desc = pack_slot_desc(self.profile, head.modifiers)?;
+        if self.profile.options & (MICROMIPS | MIPS16) != 0 {
+            return read_subisa(&self.profile, bytes, ip, state, final_input);
+        }
+        let (head, next) =
+            recognize_standard_checked(&self.profile, bytes, ip, state, final_input)?;
+        let slot_desc = slot_desc_from_mods(head.modifiers);
         let view = CompactInstruction {
             bytes: &bytes[..usize::from(head.len)],
             ip,
-            meta: pack_meta(self.profile, slot_desc, head.flow, head.available),
+            meta: pack_meta(&self.profile, slot_desc, head.flow, head.available),
             code: head.code,
         };
         Ok((view, next))
@@ -109,7 +138,7 @@ impl CompactDecoder {
 
     /// Decode one instruction with explicit incoming delay-slot `state` into
     /// an owned 32-byte [`crate::Inst`] and next [`State`].
-    #[inline]
+    #[inline(always)]
     pub fn decode_inst_state(
         &self,
         bytes: &[u8],
@@ -117,16 +146,20 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(crate::Inst, State)> {
-        let (head, next) = recognize_checked(self.profile, bytes, ip, state, final_input)?;
-        let slot_desc = pack_slot_desc(self.profile, head.modifiers)?;
+        if self.profile.options & (MICROMIPS | MIPS16) != 0 {
+            return decode_inst_subisa(&self.profile, bytes, ip, state, final_input);
+        }
+        let (head, next) =
+            recognize_standard_checked(&self.profile, bytes, ip, state, final_input)?;
+        let slot_desc = slot_desc_from_mods(head.modifiers);
         Ok((
-            crate::inst::from_head(self.profile, ip, slot_desc, &head),
+            crate::inst::from_head(&self.profile, ip, slot_desc, &head),
             next,
         ))
     }
 
     /// Decode one instruction from default state into an owned 32-byte [`crate::Inst`].
-    #[inline]
+    #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
         self.decode_inst_state(bytes, ip, State::default(), final_input)
             .map(|(inst, _)| inst)
@@ -246,7 +279,7 @@ impl<'a> CompactInstruction<'a> {
     /// Convert this view into an owned 32-byte [`crate::Inst`].
     pub fn inst(&self) -> crate::Inst {
         let full = self.expand();
-        crate::inst::from_decoded(self.profile(), self.ip, self.slot_desc(), &full)
+        crate::inst::from_decoded(&self.profile(), self.ip, self.slot_desc(), &full)
     }
 
     /// Expand this compact view into a full [`Instruction`] matching [`crate::decode`].

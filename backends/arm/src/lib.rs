@@ -577,8 +577,7 @@ fn word<'a>(
     };
     Ok((&bytes[..n], w))
 }
-#[cold]
-#[inline(never)]
+#[inline(always)]
 pub(crate) fn word_legacy_checked<'a>(
     p: &Profile,
     bytes: &'a [u8],

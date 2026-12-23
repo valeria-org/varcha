@@ -75,7 +75,7 @@ pub(crate) const fn imm_j(w: u32) -> i64 {
 }
 
 #[inline]
-pub(crate) const fn target_addr(profile: Profile, ip: u64, off: i64) -> u64 {
+pub(crate) const fn target_addr(profile: &Profile, ip: u64, off: i64) -> u64 {
     let addr = ip.wrapping_add_signed(off);
     if profile.mode == 32 {
         addr & 0xffff_ffff
@@ -116,56 +116,96 @@ const fn aqrl_mod(w: u32) -> u64 {
     m
 }
 
+const ERR_FLAG: u32 = 0x8000_0000;
+const ERR_INVALID: u32 = ERR_FLAG | 1;
+const ERR_PROFILE: u32 = ERR_FLAG | 3;
+
+#[inline(always)]
+pub(crate) const fn unpack_flow(packed: u32) -> Flow {
+    match (packed >> 16) & 0x7 {
+        0 => Flow::Next,
+        1 => Flow::Branch,
+        2 => Flow::Conditional,
+        3 => Flow::Call,
+        4 => Flow::Return,
+        5 => Flow::Indirect,
+        6 => Flow::Trap,
+        _ => Flow::Stop,
+    }
+}
+
+#[cold]
+pub(crate) const fn unpack_err(packed: u32) -> Error {
+    match packed & 0xf {
+        1 => Error::Invalid,
+        2 => Error::Unsupported,
+        3 => Error::Profile,
+        _ => Error::Invalid,
+    }
+}
+
 trait Sink {
-    type Out;
+    type Ret;
+
+    fn invalid() -> Self::Ret;
 
     fn finish(
-        profile: Profile,
+        profile: &Profile,
         form: Form,
         word: u32,
         len: usize,
         ops: impl FnOnce() -> [Operand<'static>; 5],
         modifiers: u64,
-    ) -> Result<Self::Out>;
+    ) -> Self::Ret;
 }
 
 struct HeadOnly;
 
 impl Sink for HeadOnly {
-    type Out = (Form, Flow, bool);
+    type Ret = u32;
+
+    #[inline(always)]
+    fn invalid() -> Self::Ret {
+        ERR_INVALID
+    }
 
     #[inline(always)]
     fn finish(
-        profile: Profile,
+        profile: &Profile,
         form: Form,
         word: u32,
         _len: usize,
         _ops: impl FnOnce() -> [Operand<'static>; 5],
         _modifiers: u64,
-    ) -> Result<Self::Out> {
-        let available = form.available_on(profile);
+    ) -> Self::Ret {
+        let available = form.available_on_ref(profile);
         if profile.options & opt::STRICT != 0 && !available {
-            return Err(Error::Profile);
+            return ERR_PROFILE;
         }
-        Ok((form, form.flow(word), available))
+        (form as u32) | ((form.flow(word) as u32) << 16) | ((available as u32) << 24)
     }
 }
 
 struct WithOperands;
 
 impl Sink for WithOperands {
-    type Out = Decoded;
+    type Ret = Result<Decoded>;
+
+    #[inline(always)]
+    fn invalid() -> Self::Ret {
+        Err(Error::Invalid)
+    }
 
     #[inline(always)]
     fn finish(
-        profile: Profile,
+        profile: &Profile,
         form: Form,
         word: u32,
         len: usize,
         ops: impl FnOnce() -> [Operand<'static>; 5],
         modifiers: u64,
-    ) -> Result<Self::Out> {
-        let available = form.available_on(profile);
+    ) -> Self::Ret {
+        let available = form.available_on_ref(profile);
         if profile.options & opt::STRICT != 0 && !available {
             return Err(Error::Profile);
         }
@@ -222,7 +262,7 @@ const fn ops4(
 
 /// Decode a single 16-bit or 32-bit RISC-V instruction word at `ip`.
 #[inline]
-pub(crate) fn decode_word(profile: Profile, ip: u64, word: u32, len: usize) -> Result<Decoded> {
+pub(crate) fn decode_word(profile: &Profile, ip: u64, word: u32, len: usize) -> Result<Decoded> {
     if len == 2 {
         decode_compressed::<WithOperands>(profile, ip, word as u16)
     } else {
@@ -230,14 +270,11 @@ pub(crate) fn decode_word(profile: Profile, ip: u64, word: u32, len: usize) -> R
     }
 }
 
-/// Validate a 16-bit or 32-bit RISC-V word and return `(form, flow, available)`
-/// without materializing operands, modifiers, or branch targets.
-#[inline]
-pub(crate) fn recognize_word(
-    profile: Profile,
-    word: u32,
-    len: usize,
-) -> Result<(Form, Flow, bool)> {
+/// Validate a 16-bit or 32-bit RISC-V word into a packed `u32` (zero SRET):
+/// bit 31 = error (`ERR_INVALID`/`ERR_UNSUPPORTED`/`ERR_PROFILE`), else
+/// `(form as u32) | ((flow as u32) << 16) | ((available as u32) << 24)`.
+#[inline(always)]
+pub(crate) fn recognize_word_packed(profile: &Profile, word: u32, len: usize) -> u32 {
     if len == 2 {
         decode_compressed::<HeadOnly>(profile, 0, word as u16)
     } else {
@@ -245,9 +282,25 @@ pub(crate) fn recognize_word(
     }
 }
 
-fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Out> {
+/// Validate a 16-bit or 32-bit RISC-V word and return `(form, flow, available)`
+/// without materializing operands, modifiers, or branch targets.
+#[inline(always)]
+pub(crate) fn recognize_word(
+    profile: &Profile,
+    word: u32,
+    len: usize,
+) -> Result<(Form, Flow, bool)> {
+    let packed = recognize_word_packed(profile, word, len);
+    if packed & ERR_FLAG != 0 {
+        return Err(unpack_err(packed));
+    }
+    let form = Form::from_code(packed & 0xffff).ok_or(Error::Invalid)?;
+    Ok((form, unpack_flow(packed), packed & (1 << 24) != 0))
+}
+
+fn decode_compressed<S: Sink>(profile: &Profile, ip: u64, h: u16) -> S::Ret {
     if h == 0 || h == 0xffff {
-        return Err(Error::Invalid);
+        return S::invalid();
     }
     let w = u32::from(h);
     let q = h & 3;
@@ -267,7 +320,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                 | (((w >> 5) & 1) << 3)
                 | (((w >> 6) & 1) << 2);
             if nzuimm == 0 {
-                return Err(Error::Invalid);
+                return S::invalid();
             }
             S::finish(
                 profile,
@@ -392,7 +445,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                     },
                     0,
                 ),
-                _ => Err(Error::Invalid),
+                _ => S::invalid(),
             }
         }
         (0, 5) => {
@@ -474,7 +527,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
         (1, 1) => {
             if rv64 {
                 if rd_full == 0 {
-                    return Err(Error::Invalid);
+                    return S::invalid();
                 }
                 S::finish(
                     profile,
@@ -518,7 +571,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                     | (((w >> 2) & 1) << 5)
                     | (((w >> 6) & 1) << 4);
                 if raw == 0 {
-                    return Err(Error::Invalid);
+                    return S::invalid();
                 }
                 S::finish(
                     profile,
@@ -537,7 +590,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
             } else {
                 let raw6 = (((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f);
                 if raw6 == 0 {
-                    return Err(Error::Invalid);
+                    return S::invalid();
                 }
                 S::finish(
                     profile,
@@ -558,7 +611,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                 0 | 1 => {
                     let shamt = (((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f);
                     if !rv64 && shamt >= 32 {
-                        return Err(Error::Invalid);
+                        return S::invalid();
                     }
                     let form = if op == 0 { Form::CSrli } else { Form::CSrai };
                     S::finish(
@@ -620,7 +673,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                         ),
                         (1, 0) => {
                             if !rv64 {
-                                return Err(Error::Invalid);
+                                return S::invalid();
                             }
                             S::finish(
                                 profile,
@@ -633,7 +686,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                         }
                         (1, 1) => {
                             if !rv64 {
-                                return Err(Error::Invalid);
+                                return S::invalid();
                             }
                             S::finish(
                                 profile,
@@ -660,11 +713,11 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                                 3 => Form::CSextH,
                                 4 if rv64 => Form::CZextW,
                                 5 => Form::CNot,
-                                _ => return Err(Error::Invalid),
+                                _ => return S::invalid(),
                             };
                             S::finish(profile, form, w, 2, || ops2(gpr(rs1_p), gpr(rs1_p)), 0)
                         }
-                        _ => Err(Error::Invalid),
+                        _ => S::invalid(),
                     }
                 }
             }
@@ -698,7 +751,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
         (2, 0) => {
             let shamt = (((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f);
             if !rv64 && shamt >= 32 {
-                return Err(Error::Invalid);
+                return S::invalid();
             }
             S::finish(
                 profile,
@@ -727,7 +780,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
         (2, 2) => {
             // c.lwsp rd, uimm(sp)
             if rd_full == 0 {
-                return Err(Error::Invalid);
+                return S::invalid();
             }
             S::finish(
                 profile,
@@ -745,7 +798,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
         (2, 3) => {
             if rv64 {
                 if rd_full == 0 {
-                    return Err(Error::Invalid);
+                    return S::invalid();
                 }
                 S::finish(
                     profile,
@@ -777,7 +830,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
         (2, 4) => {
             let b12 = (h >> 12) & 1;
             match (b12, rd_full, rs2_full) {
-                (0, 0, 0) => Err(Error::Invalid),
+                (0, 0, 0) => S::invalid(),
                 (0, rs1, 0) => S::finish(profile, Form::CJr, w, 2, || ops1(gpr(rs1)), 0),
                 (0, rd, rs2) => S::finish(profile, Form::CMv, w, 2, || ops2(gpr(rd), gpr(rs2)), 0),
                 (1, 0, 0) => S::finish(profile, Form::CEbreak, w, 2, ops0, 0),
@@ -790,7 +843,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                     || ops3(gpr(rd), gpr(rd), gpr(rs2)),
                     0,
                 ),
-                _ => Err(Error::Invalid),
+                _ => S::invalid(),
             }
         }
         (2, 5) => {
@@ -848,7 +901,7 @@ fn decode_compressed<S: Sink>(profile: Profile, ip: u64, h: u16) -> Result<S::Ou
                 )
             }
         }
-        _ => Err(Error::Invalid),
+        _ => S::invalid(),
     }
 }
 
@@ -875,7 +928,7 @@ pub(crate) const fn c_b_imm(w: u32) -> i64 {
     sext(raw, 9)
 }
 
-fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
+fn decode_32<S: Sink>(profile: &Profile, ip: u64, w: u32) -> S::Ret {
     let opcode = w & 0x7f;
     let rd = (w >> 7) & 0x1f;
     let f3 = (w >> 12) & 7;
@@ -931,7 +984,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 5 => Form::Bge,
                 6 => Form::Bltu,
                 7 => Form::Bgeu,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(
                 profile,
@@ -958,7 +1011,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 4 => (Form::Lbu, 8),
                 5 => (Form::Lhu, 16),
                 6 if rv64 => (Form::Lwu, 32),
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(
                 profile,
@@ -976,7 +1029,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 1 => (Form::Sh, 16),
                 2 => (Form::Sw, 32),
                 3 if rv64 => (Form::Sd, 64),
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(
                 profile,
@@ -994,7 +1047,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 2 => (Form::Flw, 32),
                 3 => (Form::Fld, 64),
                 4 => (Form::Flq, 128),
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(
                 profile,
@@ -1012,7 +1065,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 2 => (Form::Fsw, 32),
                 3 => (Form::Fsd, 64),
                 4 => (Form::Fsq, 128),
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(
                 profile,
@@ -1054,7 +1107,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 }
             }
             1 if w == 0x0000_100f => S::finish(profile, Form::FenceI, w, 4, ops0, 0),
-            _ => Err(Error::Invalid),
+            _ => S::invalid(),
         },
         // SYSTEM
         0x73 => match f3 {
@@ -1086,7 +1139,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                     || ops2(gpr(rs1), gpr(rs2)),
                     0,
                 ),
-                _ => Err(Error::Invalid),
+                _ => S::invalid(),
             },
             1..=3 => {
                 let form = match f3 {
@@ -1118,14 +1171,14 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                     0,
                 )
             }
-            _ => Err(Error::Invalid),
+            _ => S::invalid(),
         },
         // AMO
         0x2f => {
             let bits = match f3 {
                 2 => 32,
                 3 if rv64 => 64,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             let f5 = w >> 27;
             let form = match (f5, f3) {
@@ -1151,7 +1204,7 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 (0x14, 3) => Form::AmomaxD,
                 (0x18, 3) => Form::AmominuD,
                 (0x1c, 3) => Form::AmomaxuD,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             let m = aqrl_mod(w);
             if matches!(form, Form::LrW | Form::LrD) {
@@ -1188,9 +1241,11 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
                 (0x4f, 1) => Form::FnmaddD,
                 (0x4f, 2) => Form::FnmaddH,
                 (0x4f, 3) => Form::FnmaddQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(
                 profile,
                 form,
@@ -1202,13 +1257,13 @@ fn decode_32<S: Sink>(profile: Profile, ip: u64, w: u32) -> Result<S::Out> {
         }
         // OP-FP
         0x53 => decode_op_fp::<S>(profile, w, rd, f3, rs1, rs2, f7, rv64),
-        _ => Err(Error::Invalid),
+        _ => S::invalid(),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn decode_op_imm<S: Sink>(
-    profile: Profile,
+    profile: &Profile,
     w: u32,
     rd: u32,
     f3: u32,
@@ -1217,7 +1272,7 @@ fn decode_op_imm<S: Sink>(
     f7: u32,
     f6: u32,
     rv64: bool,
-) -> Result<S::Out> {
+) -> S::Ret {
     match f3 {
         0 => S::finish(
             profile,
@@ -1398,7 +1453,7 @@ fn decode_op_imm<S: Sink>(
                         || ops3(gpr(rd), gpr(rs1), Operand::Imm((rs2 & 0x0f) as u64)),
                         0,
                     ),
-                    _ => Err(Error::Invalid),
+                    _ => S::invalid(),
                 },
             }
         }
@@ -1453,17 +1508,17 @@ fn decode_op_imm<S: Sink>(
                     (0x04, 0x0f) if !rv64 => {
                         S::finish(profile, Form::Unzip, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    _ => Err(Error::Invalid),
+                    _ => S::invalid(),
                 },
             }
         }
-        _ => Err(Error::Invalid),
+        _ => S::invalid(),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn decode_op_imm32<S: Sink>(
-    profile: Profile,
+    profile: &Profile,
     w: u32,
     rd: u32,
     f3: u32,
@@ -1471,7 +1526,7 @@ fn decode_op_imm32<S: Sink>(
     rs2: u32,
     f7: u32,
     f6: u32,
-) -> Result<S::Out> {
+) -> S::Ret {
     match f3 {
         0 => S::finish(
             profile,
@@ -1514,7 +1569,7 @@ fn decode_op_imm32<S: Sink>(
                     (0x30, 2) => {
                         S::finish(profile, Form::Cpopw, w, 4, || ops2(gpr(rd), gpr(rs1)), 0)
                     }
-                    _ => Err(Error::Invalid),
+                    _ => S::invalid(),
                 }
             }
         }
@@ -1543,15 +1598,15 @@ fn decode_op_imm32<S: Sink>(
                 || ops3(gpr(rd), gpr(rs1), Operand::Imm(rs2 as u64)),
                 0,
             ),
-            _ => Err(Error::Invalid),
+            _ => S::invalid(),
         },
-        _ => Err(Error::Invalid),
+        _ => S::invalid(),
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn decode_op<S: Sink>(
-    profile: Profile,
+    profile: &Profile,
     w: u32,
     rd: u32,
     f3: u32,
@@ -1559,7 +1614,7 @@ fn decode_op<S: Sink>(
     rs2: u32,
     f7: u32,
     rv64: bool,
-) -> Result<S::Out> {
+) -> S::Ret {
     // Check 4-operand byte-select crypto forms first (bits [29:25], f3 == 0).
     if f3 == 0 {
         let crypto_form = match (f7 & 0x1f, rv64) {
@@ -1656,21 +1711,21 @@ fn decode_op<S: Sink>(
         (0x2b, 0) if !rv64 => Form::Sha512sig1l,
         (0x2e, 0) if !rv64 => Form::Sha512sig0h,
         (0x2f, 0) if !rv64 => Form::Sha512sig1h,
-        _ => return Err(Error::Invalid),
+        _ => return S::invalid(),
     };
     S::finish(profile, form, w, 4, || ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn decode_op32<S: Sink>(
-    profile: Profile,
+    profile: &Profile,
     w: u32,
     rd: u32,
     f3: u32,
     rs1: u32,
     rs2: u32,
     f7: u32,
-) -> Result<S::Out> {
+) -> S::Ret {
     let form = match (f7, f3) {
         (0x00, 0) => Form::Addw,
         (0x20, 0) => Form::Subw,
@@ -1694,14 +1749,14 @@ fn decode_op32<S: Sink>(
         (0x10, 6) => Form::Sh3addUw,
         (0x30, 1) => Form::Rolw,
         (0x30, 5) => Form::Rorw,
-        _ => return Err(Error::Invalid),
+        _ => return S::invalid(),
     };
     S::finish(profile, form, w, 4, || ops3(gpr(rd), gpr(rs1), gpr(rs2)), 0)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn decode_op_fp<S: Sink>(
-    profile: Profile,
+    profile: &Profile,
     w: u32,
     rd: u32,
     f3: u32,
@@ -1709,7 +1764,7 @@ fn decode_op_fp<S: Sink>(
     rs2: u32,
     f7: u32,
     rv64: bool,
-) -> Result<S::Out> {
+) -> S::Ret {
     let fmt = f7 & 3;
     let f5 = f7 >> 2;
     match f5 {
@@ -1731,9 +1786,11 @@ fn decode_op_fp<S: Sink>(
                 (0x03, 1) => Form::FdivD,
                 (0x03, 2) => Form::FdivH,
                 (0x03, 3) => Form::FdivQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(
                 profile,
                 form,
@@ -1750,7 +1807,9 @@ fn decode_op_fp<S: Sink>(
                 2 => Form::FsqrtH,
                 _ => Form::FsqrtQ,
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(profile, form, w, 4, || ops2(fpr(rd), fpr(rs1)), rm)
         }
         0x04 => {
@@ -1767,7 +1826,7 @@ fn decode_op_fp<S: Sink>(
                 (0, 3) => Form::FsgnjQ,
                 (1, 3) => Form::FsgnjnQ,
                 (2, 3) => Form::FsgnjxQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(profile, form, w, 4, || ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
@@ -1789,7 +1848,7 @@ fn decode_op_fp<S: Sink>(
                 (1, 3) => Form::FmaxQ,
                 (2, 3) => Form::FminmQ,
                 (3, 3) => Form::FmaxmQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(profile, form, w, 4, || ops3(fpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
@@ -1816,9 +1875,11 @@ fn decode_op_fp<S: Sink>(
                 (1, 5) => Form::FroundnxD,
                 (2, 5) => Form::FroundnxH,
                 (3, 5) => Form::FroundnxQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(profile, form, w, 4, || ops2(fpr(rd), fpr(rs1)), rm)
         }
         0x14 => {
@@ -1843,13 +1904,13 @@ fn decode_op_fp<S: Sink>(
                 (2, 3) => Form::FeqQ,
                 (4, 3) => Form::FleqQ,
                 (5, 3) => Form::FltqQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
             S::finish(profile, form, w, 4, || ops3(gpr(rd), fpr(rs1), fpr(rs2)), 0)
         }
         0x16 => {
             if f3 != 0 {
-                return Err(Error::Invalid);
+                return S::invalid();
             }
             match (fmt, rv64) {
                 (1, false) => S::finish(
@@ -1868,12 +1929,14 @@ fn decode_op_fp<S: Sink>(
                     || ops3(fpr(rd), gpr(rs1), gpr(rs2)),
                     0,
                 ),
-                _ => Err(Error::Invalid),
+                _ => S::invalid(),
             }
         }
         0x18 => {
             if fmt == 1 && rs2 == 8 && f3 == 1 {
-                let rm = rm_mod(1)?;
+                let Ok(rm) = rm_mod(1) else {
+                    return S::invalid();
+                };
                 return S::finish(
                     profile,
                     Form::FcvtmodWD,
@@ -1900,9 +1963,11 @@ fn decode_op_fp<S: Sink>(
                 (3, 1) => Form::FcvtWuQ,
                 (3, 2) if rv64 => Form::FcvtLQ,
                 (3, 3) if rv64 => Form::FcvtLuQ,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(profile, form, w, 4, || ops2(gpr(rd), fpr(rs1)), rm)
         }
         0x1a => {
@@ -1923,9 +1988,11 @@ fn decode_op_fp<S: Sink>(
                 (3, 1) => Form::FcvtQWu,
                 (3, 2) if rv64 => Form::FcvtQL,
                 (3, 3) if rv64 => Form::FcvtQLu,
-                _ => return Err(Error::Invalid),
+                _ => return S::invalid(),
             };
-            let rm = rm_mod(f3)?;
+            let Ok(rm) = rm_mod(f3) else {
+                return S::invalid();
+            };
             S::finish(profile, form, w, 4, || ops2(fpr(rd), gpr(rs1)), rm)
         }
         0x1c => match (f3, fmt, rs2) {
@@ -1944,7 +2011,7 @@ fn decode_op_fp<S: Sink>(
             (1, 1, 0) => S::finish(profile, Form::FclassD, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
             (1, 2, 0) => S::finish(profile, Form::FclassH, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
             (1, 3, 0) => S::finish(profile, Form::FclassQ, w, 4, || ops2(gpr(rd), fpr(rs1)), 0),
-            _ => Err(Error::Invalid),
+            _ => S::invalid(),
         },
         0x1e => match (f3, fmt, rs2) {
             (0, 0, 0) => S::finish(profile, Form::FmvWX, w, 4, || ops2(fpr(rd), gpr(rs1)), 0),
@@ -1984,9 +2051,9 @@ fn decode_op_fp<S: Sink>(
                 || ops2(fpr(rd), Operand::Index(rs1)),
                 0,
             ),
-            _ => Err(Error::Invalid),
+            _ => S::invalid(),
         },
-        _ => Err(Error::Invalid),
+        _ => S::invalid(),
     }
 }
 

@@ -1164,9 +1164,20 @@ pub fn format(
     syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    let mut buf = StackBuf::<192>::new(out);
+    let ops = i.operands();
+    if ops.is_empty() && i.code != 0x1f {
+        return out.write_str(i.mnemonic);
+    }
+    let mut buf = StackBuf::<128>::new(out);
+    if matches!(i.code, 0xfd15..=0xfd22)
+        && let [Operand::Imm(lane)] = ops
+    {
+        buf.push_str(i.mnemonic)?;
+        buf.push_byte(b' ')?;
+        buf.push_u64_dec(*lane)?;
+        return buf.finish();
+    }
     if i.code < 0x100 {
-        let ops = i.operands();
         let fast = match ops {
             [] => {
                 buf.push_str(i.mnemonic)?;

@@ -154,6 +154,21 @@ fn assert_case(
                     inst.mnemonic
                 );
 
+                let mut render_text = String::new();
+                render(
+                    inst,
+                    &mut varcha_core::printing::Printer::plain(
+                        &mut render_text,
+                        varcha_core::Syntax::Default,
+                    ),
+                )
+                .unwrap();
+                assert_eq!(
+                    ref_w.text, render_text,
+                    "format vs render mismatch for p={p:?} ip={ip:#x} bytes={bytes:02x?} mnemonic={}",
+                    inst.mnemonic
+                );
+
                 let mut fast_w = CountingWriter {
                     text: String::new(),
                     writes: 0,
@@ -341,6 +356,22 @@ fn micromips_all_16bit_halfwords_parity() {
             assert_case(p, &dec, &b, IP, State::default(), true);
         }
         // Check short input with final_input = false for a narrow opcode.
+        assert_case(p, &dec, &[0x00], IP, State::default(), false);
+        assert_case(p, &dec, &[0x00], IP, State::default(), true);
+    }
+}
+
+#[test]
+fn mips16_all_16bit_halfwords_parity() {
+    for p in [MIPS32.with_options(MIPS16), MIPS32E2, MIPS32E2_MT] {
+        let dec = CompactDecoder::new(p).unwrap();
+        for h in 0u16..=u16::MAX {
+            if mips16::length(h) != 2 {
+                continue;
+            }
+            let b = h.to_le_bytes();
+            assert_case(p, &dec, &b, IP, State::default(), true);
+        }
         assert_case(p, &dec, &[0x00], IP, State::default(), false);
         assert_case(p, &dec, &[0x00], IP, State::default(), true);
     }

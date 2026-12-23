@@ -47,7 +47,8 @@ pub(crate) enum ExtReq {
 }
 
 impl ExtReq {
-    pub(crate) const fn satisfied(self, profile: Profile) -> bool {
+    #[inline]
+    pub(crate) const fn satisfied(self, profile: &Profile) -> bool {
         let e = profile.extensions;
         match self {
             Self::I => true,
@@ -100,6 +101,7 @@ pub(crate) enum ModeReq {
 }
 
 impl ModeReq {
+    #[inline]
     pub(crate) const fn allows(self, mode: u32) -> bool {
         match self {
             Self::Any => mode == 32 || mode == 64,
@@ -133,6 +135,7 @@ macro_rules! define_forms {
             }
 
             /// Canonical mnemonic for this instruction form.
+            #[inline]
             pub const fn mnemonic(self) -> &'static str {
                 match self {
                     $( Self::$variant => $name, )*
@@ -140,6 +143,7 @@ macro_rules! define_forms {
             }
 
             /// Encoded byte length of this form (`2` or `4`).
+            #[inline]
             pub const fn len(self) -> usize {
                 match self {
                     $( Self::$variant => $len, )*
@@ -147,21 +151,25 @@ macro_rules! define_forms {
             }
 
             /// Always `false` because every RISC-V instruction is 2 or 4 bytes long.
+            #[inline]
             pub const fn is_empty(self) -> bool {
                 false
             }
 
             /// True when this form is a 16-bit compressed instruction.
+            #[inline]
             pub const fn is_compressed(self) -> bool {
                 self.len() == 2
             }
 
+            #[inline]
             pub(crate) const fn ext_req(self) -> ExtReq {
                 match self {
                     $( Self::$variant => ExtReq::$ext, )*
                 }
             }
 
+            #[inline]
             pub(crate) const fn mode_req(self) -> ModeReq {
                 match self {
                     $( Self::$variant => ModeReq::$mode, )*
@@ -169,7 +177,13 @@ macro_rules! define_forms {
             }
 
             /// Whether this form is available on `profile`.
+            #[inline]
             pub const fn available_on(self, profile: Profile) -> bool {
+                self.available_on_ref(&profile)
+            }
+
+            #[inline]
+            pub(crate) const fn available_on_ref(self, profile: &Profile) -> bool {
                 self.mode_req().allows(profile.mode) && self.ext_req().satisfied(profile)
             }
         }
@@ -642,6 +656,7 @@ define_forms! {
 
 impl Form {
     /// Structural control flow derived from the form and its raw instruction word.
+    #[inline]
     pub(crate) const fn flow(self, word: u32) -> Flow {
         match self {
             Self::Jal => {

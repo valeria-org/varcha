@@ -203,11 +203,36 @@ pub(crate) const SLOT_W16: u8 = 1 << 2;
 pub(crate) const SLOT_W32: u8 = 1 << 3;
 pub(crate) const SLOT_FROM16: u8 = 1 << 4;
 
-#[inline]
-pub(crate) const fn pack_profile_slot(p: Profile, slot_desc: u8) -> u32 {
+#[inline(always)]
+fn address_ref(p: &Profile, a: u64) -> u64 {
+    if p.mode == 32 { a as u32 as u64 } else { a }
+}
+
+#[inline(always)]
+pub(crate) const fn pack_profile_slot(p: &Profile, slot_desc: u8) -> u32 {
     let o = p.options;
     let opts = ((o & 0x0f) | ((o >> 5 & 0xff) << 4) | ((o >> 15 & 0x3f) << 12)) as u32;
     opts | (if p.mode == 64 { 1 << 18 } else { 0 }) | ((slot_desc as u32) << 19)
+}
+
+#[inline(always)]
+pub(crate) const fn slot_desc_from_mods(modifiers: u64) -> u8 {
+    if modifiers & SLOT == 0 {
+        return 0;
+    }
+    SLOT_IN
+        | if modifiers & ANNUL_ON_FALSE != 0 {
+            SLOT_ANNUL
+        } else {
+            0
+        }
+        | if modifiers & SLOT16 != 0 { SLOT_W16 } else { 0 }
+        | if modifiers & SLOT32 != 0 { SLOT_W32 } else { 0 }
+        | if modifiers & SLOT_FROM_16 != 0 {
+            SLOT_FROM16
+        } else {
+            0
+        }
 }
 
 #[inline]
@@ -353,8 +378,8 @@ pub fn check_profile(p: Profile) -> Result<()> {
     Ok(())
 }
 
-#[inline]
-pub(crate) fn check_ip_checked(p: Profile, ip: u64) -> Result<()> {
+#[inline(always)]
+pub(crate) fn check_ip_checked(p: &Profile, ip: u64) -> Result<()> {
     if ip
         & if p.options & (MIPS16 | MICROMIPS) != 0 {
             1
@@ -365,7 +390,7 @@ pub(crate) fn check_ip_checked(p: Profile, ip: u64) -> Result<()> {
     {
         return Err(Error::Alignment);
     }
-    if ip != address(p, ip) {
+    if ip != address_ref(p, ip) {
         return Err(Error::Range);
     }
     Ok(())
@@ -373,7 +398,7 @@ pub(crate) fn check_ip_checked(p: Profile, ip: u64) -> Result<()> {
 
 fn check(p: Profile, ip: u64) -> Result<()> {
     check_profile(p)?;
-    check_ip_checked(p, ip)
+    check_ip_checked(&p, ip)
 }
 fn slot(p: Profile, ip: u64, likely: bool) -> State {
     State {
@@ -443,8 +468,8 @@ fn restricted_follower_std(head: &MipsHead, w: u32) -> bool {
         || w == 0x0000_0140
 }
 
-#[inline]
-fn standard_head(p: Profile, w: u32, slot_mods: u64) -> Option<Result<MipsHead>> {
+#[inline(always)]
+fn standard_head(p: &Profile, w: u32, slot_mods: u64) -> Option<Result<MipsHead>> {
     let op = w >> 26;
     let code = op << 26;
     let rs = w >> 21 & 31;
@@ -807,39 +832,225 @@ fn micro16_head(first: u16) -> Option<MipsHead> {
     })
 }
 
-#[inline]
-pub(crate) fn recognize_checked(
-    p: Profile,
+#[inline(always)]
+fn mips16_head(first: u16) -> Option<(u32, Flow, u8)> {
+    let op = first >> 11;
+    match op {
+        0 => Some((0, Flow::Next, 3)),
+        1 => Some((0x0800, Flow::Next, 2)),
+        2 => Some((0x1000, Flow::Branch, 1)),
+        4 => Some((0x2000, Flow::Conditional, 2)),
+        5 => Some((0x2800, Flow::Conditional, 2)),
+        6 if first & 3 != 1 => Some((0x3000 | u32::from(first & 3), Flow::Next, 3)),
+        8 if first & 16 == 0 => Some((0x4000, Flow::Next, 3)),
+        9 => Some((0x4800, Flow::Next, 2)),
+        10 => Some((0x5000, Flow::Next, 2)),
+        11 => Some((0x5800, Flow::Next, 2)),
+        12 => match (first >> 8) & 7 {
+            0 => Some((0x6000, Flow::Conditional, 1)),
+            1 => Some((0x6100, Flow::Conditional, 1)),
+            2 => Some((0x6200, Flow::Next, 2)),
+            3 => Some((0x6300, Flow::Next, 2)),
+            5 => Some((0x6500, Flow::Next, 2)),
+            7 => Some((0x6700, Flow::Next, 2)),
+            _ => None,
+        },
+        13 => Some((0x6800, Flow::Next, 2)),
+        14 => Some((0x7000, Flow::Next, 2)),
+        16..=22 | 24..=27 => Some((u32::from(op) << 11, Flow::Next, 2)),
+        28 if matches!(first & 3, 1 | 3) => Some((0xe000 | u32::from(first & 3), Flow::Next, 3)),
+        29 if matches!(first & 31, 2..=4 | 6 | 7 | 10..=15) => {
+            Some((0xe800 | u32::from(first & 31), Flow::Next, 2))
+        }
+        _ => None,
+    }
+}
+
+#[inline(never)]
+pub(crate) fn scan_subisa(
+    p: &Profile,
+    bytes: &[u8],
+    ip: u64,
+    s: State,
+    position: usize,
+    final_input: bool,
+) -> Result<(varcha_core::Summary, State)> {
+    check_ip_checked(p, ip)?;
+    if s == State::default() && bytes.len() >= 2 {
+        let first = if p.options & BIG_ENDIAN != 0 {
+            u16::from_be_bytes([bytes[0], bytes[1]])
+        } else {
+            u16::from_le_bytes([bytes[0], bytes[1]])
+        };
+        if p.options & MICROMIPS != 0 {
+            if let Some(head) = micro16_head(first) {
+                return Ok((
+                    varcha_core::Summary {
+                        position,
+                        ip,
+                        len: 2,
+                        advance: 2,
+                        code: head.code,
+                        flow: head.flow,
+                        available: true,
+                    },
+                    State::default(),
+                ));
+            }
+        } else if let Some((code, flow, _)) = mips16_head(first) {
+            return Ok((
+                varcha_core::Summary {
+                    position,
+                    ip,
+                    len: 2,
+                    advance: 2,
+                    code,
+                    flow,
+                    available: true,
+                },
+                State::default(),
+            ));
+        }
+    }
+    let (inst, next) = if p.options & MICROMIPS != 0 {
+        micro::decode(*p, bytes, ip, s, final_input)?
+    } else {
+        mips16::decode(*p, bytes, ip, s, final_input)?
+    };
+    Ok((
+        varcha_core::Summary {
+            position,
+            ip,
+            len: inst.bytes.len(),
+            advance: inst.bytes.len() as u64,
+            code: inst.code,
+            flow: inst.flow,
+            available: inst.available,
+        },
+        next,
+    ))
+}
+
+#[inline(never)]
+pub(crate) fn read_subisa<'a>(
+    p: &Profile,
+    bytes: &'a [u8],
+    ip: u64,
+    s: State,
+    final_input: bool,
+) -> Result<(compact::CompactInstruction<'a>, State)> {
+    check_ip_checked(p, ip)?;
+    if s == State::default() && bytes.len() >= 2 {
+        let first = if p.options & BIG_ENDIAN != 0 {
+            u16::from_be_bytes([bytes[0], bytes[1]])
+        } else {
+            u16::from_le_bytes([bytes[0], bytes[1]])
+        };
+        if p.options & MICROMIPS != 0 {
+            if let Some(head) = micro16_head(first) {
+                return Ok((
+                    compact::CompactInstruction::from_parts(
+                        &bytes[..2],
+                        ip,
+                        p,
+                        0,
+                        head.flow,
+                        true,
+                        head.code,
+                    ),
+                    State::default(),
+                ));
+            }
+        } else if let Some((code, flow, _)) = mips16_head(first) {
+            return Ok((
+                compact::CompactInstruction::from_parts(&bytes[..2], ip, p, 0, flow, true, code),
+                State::default(),
+            ));
+        }
+    }
+    let (inst, next) = if p.options & MICROMIPS != 0 {
+        micro::decode(*p, bytes, ip, s, final_input)?
+    } else {
+        mips16::decode(*p, bytes, ip, s, final_input)?
+    };
+    let slot_desc = slot_desc_from_mods(inst.modifiers);
+    Ok((
+        compact::CompactInstruction::from_parts(
+            inst.bytes,
+            ip,
+            p,
+            slot_desc,
+            inst.flow,
+            inst.available,
+            inst.code,
+        ),
+        next,
+    ))
+}
+
+#[inline(never)]
+pub(crate) fn decode_inst_subisa(
+    p: &Profile,
+    bytes: &[u8],
+    ip: u64,
+    s: State,
+    final_input: bool,
+) -> Result<(inst::Inst, State)> {
+    check_ip_checked(p, ip)?;
+    if s == State::default() && bytes.len() >= 2 {
+        let first = if p.options & BIG_ENDIAN != 0 {
+            u16::from_be_bytes([bytes[0], bytes[1]])
+        } else {
+            u16::from_le_bytes([bytes[0], bytes[1]])
+        };
+        if p.options & MICROMIPS != 0 {
+            if let Some(mut head) = micro16_head(first) {
+                head.wire[0] = bytes[0];
+                head.wire[1] = bytes[1];
+                return Ok((inst::from_head(p, ip, 0, &head), State::default()));
+            }
+        } else if let Some((code, flow, op_count)) = mips16_head(first) {
+            let head = MipsHead {
+                len: 2,
+                wire: [bytes[0], bytes[1], 0, 0],
+                code,
+                modifiers: 0,
+                flow,
+                available: true,
+                op_count,
+            };
+            return Ok((inst::from_head(p, ip, 0, &head), State::default()));
+        }
+    }
+    let (decoded, next) = if p.options & MICROMIPS != 0 {
+        micro::decode(*p, bytes, ip, s, final_input)?
+    } else {
+        mips16::decode(*p, bytes, ip, s, final_input)?
+    };
+    let slot_desc = slot_desc_from_mods(decoded.modifiers);
+    Ok((inst::from_decoded(p, ip, slot_desc, &decoded), next))
+}
+
+#[inline(always)]
+pub(crate) fn recognize_standard_checked(
+    p: &Profile,
     bytes: &[u8],
     ip: u64,
     s: State,
     final_input: bool,
 ) -> Result<(MipsHead, State)> {
-    check_ip_checked(p, ip)?;
-    if p.options & MICROMIPS != 0 {
-        if s == State::default() && bytes.len() >= 2 {
-            let first = if p.options & BIG_ENDIAN != 0 {
-                u16::from_be_bytes([bytes[0], bytes[1]])
-            } else {
-                u16::from_le_bytes([bytes[0], bytes[1]])
-            };
-            if let Some(mut head) = micro16_head(first) {
-                head.wire[0] = bytes[0];
-                head.wire[1] = bytes[1];
-                return Ok((head, State::default()));
-            }
-        }
-        let (inst, next) = micro::decode(p, bytes, ip, s, final_input)?;
-        return Ok((head_from_instruction(&inst), next));
+    if ip & 3 != 0 {
+        return Err(Error::Alignment);
     }
-    if p.options & MIPS16 != 0 {
-        let (inst, next) = mips16::decode(p, bytes, ip, s, final_input)?;
-        return Ok((head_from_instruction(&inst), next));
+    if ip != address_ref(p, ip) {
+        return Err(Error::Range);
     }
     let in_slot = s != State::default();
     let slot_mods = if in_slot {
         let likely = s.a & 16 != 0;
-        if s != slot(p, address(p, ip.wrapping_sub(4)), likely) || likely && p.options & R6 != 0 {
+        if s != slot(*p, address_ref(p, ip.wrapping_sub(4)), likely)
+            || likely && p.options & R6 != 0
+        {
             return Err(Error::Context);
         }
         SLOT | if likely { ANNUL_ON_FALSE } else { 0 }
@@ -856,7 +1067,7 @@ pub(crate) fn recognize_checked(
     let head = match standard_head(p, w, slot_mods) {
         Some(res) => res?,
         None => {
-            let (inst, next) = decode_checked(p, bytes, ip, s, final_input)?;
+            let (inst, next) = decode_checked(*p, bytes, ip, s, final_input)?;
             return Ok((head_from_instruction(&inst), next));
         }
     };
@@ -864,7 +1075,7 @@ pub(crate) fn recognize_checked(
         return Err(Error::Context);
     }
     let following = if head.modifiers & DELAYED != 0 {
-        slot(p, ip, head.modifiers & LIKELY != 0)
+        slot(*p, ip, head.modifiers & LIKELY != 0)
     } else {
         State::default()
     };
@@ -879,7 +1090,7 @@ pub(crate) fn decode_checked(
     s: State,
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
-    check_ip_checked(p, ip)?;
+    check_ip_checked(&p, ip)?;
     if p.options & MICROMIPS != 0 {
         return micro::decode(p, bytes, ip, s, final_input);
     }
@@ -1324,7 +1535,7 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 pub use encoder::{addiu, beq};
 #[cfg(feature = "format")]
 pub(crate) struct StackBuf {
-    buf: [u8; 192],
+    buf: [u8; 64],
     len: usize,
 }
 
@@ -1333,7 +1544,7 @@ impl StackBuf {
     #[inline]
     pub(crate) fn new() -> Self {
         Self {
-            buf: [0u8; 192],
+            buf: [0u8; 64],
             len: 0,
         }
     }
@@ -1406,6 +1617,113 @@ impl StackBuf {
         self.buf[self.len..self.len + n].copy_from_slice(&tmp[pos..]);
         self.len += n;
     }
+
+    #[inline]
+    fn try_push_str(&mut self, s: &str) -> bool {
+        let Some(end) = self.len.checked_add(s.len()) else {
+            return false;
+        };
+        if end > self.buf.len() {
+            return false;
+        }
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+        true
+    }
+
+    #[inline]
+    fn try_push_byte(&mut self, b: u8) -> bool {
+        if self.len >= self.buf.len() {
+            return false;
+        }
+        self.buf[self.len] = b;
+        self.len += 1;
+        true
+    }
+
+    #[inline]
+    fn try_push_u64_dec(&mut self, mut v: u64) -> bool {
+        let mut tmp = [0u8; 20];
+        let mut pos = 20;
+        loop {
+            pos -= 1;
+            tmp[pos] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        let n = 20 - pos;
+        let Some(end) = self.len.checked_add(n) else {
+            return false;
+        };
+        if end > self.buf.len() {
+            return false;
+        }
+        self.buf[self.len..end].copy_from_slice(&tmp[pos..]);
+        self.len = end;
+        true
+    }
+
+    #[inline]
+    fn try_push_i64_dec(&mut self, v: i64) -> bool {
+        if v < 0 && !self.try_push_byte(b'-') {
+            return false;
+        }
+        self.try_push_u64_dec(v.unsigned_abs())
+    }
+
+    #[inline]
+    fn try_push_u64_hex(&mut self, mut v: u64) -> bool {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [0u8; 18];
+        let mut pos = 18;
+        loop {
+            pos -= 1;
+            tmp[pos] = HEX[(v & 15) as usize];
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        pos -= 2;
+        tmp[pos] = b'0';
+        tmp[pos + 1] = b'x';
+        let n = 18 - pos;
+        let Some(end) = self.len.checked_add(n) else {
+            return false;
+        };
+        if end > self.buf.len() {
+            return false;
+        }
+        self.buf[self.len..end].copy_from_slice(&tmp[pos..]);
+        self.len = end;
+        true
+    }
+
+    #[inline]
+    fn try_push_reg(&mut self, r: u16) -> bool {
+        const FPR_NAMES: [&str; 32] = [
+            "$f0", "$f1", "$f2", "$f3", "$f4", "$f5", "$f6", "$f7", "$f8", "$f9", "$f10", "$f11",
+            "$f12", "$f13", "$f14", "$f15", "$f16", "$f17", "$f18", "$f19", "$f20", "$f21", "$f22",
+            "$f23", "$f24", "$f25", "$f26", "$f27", "$f28", "$f29", "$f30", "$f31",
+        ];
+        const FCC_NAMES: [&str; 8] = [
+            "$fcc0", "$fcc1", "$fcc2", "$fcc3", "$fcc4", "$fcc5", "$fcc6", "$fcc7",
+        ];
+        const CC_NAMES: [&str; 8] = [
+            "$cc0", "$cc1", "$cc2", "$cc3", "$cc4", "$cc5", "$cc6", "$cc7",
+        ];
+        match r {
+            0..=31 => self.try_push_str(GPR_NAMES[r as usize]),
+            32..=127 => self.try_push_str(FPR_NAMES[(r & 31) as usize]),
+            128..=135 => self.try_push_str(FCC_NAMES[(r - 128) as usize]),
+            136..=167 => self.try_push_str(GPR_NAMES[(r - 136) as usize]),
+            168..=327 => self.try_push_str(GPR_NAMES[((r - 168) % 32) as usize]),
+            328..=335 => self.try_push_str(CC_NAMES[(r - 328) as usize]),
+            _ => self.try_push_byte(b'$') && self.try_push_u64_dec(u64::from(r)),
+        }
+    }
 }
 
 #[cfg(feature = "format")]
@@ -1431,15 +1749,15 @@ const GPR_NAMES: [&str; 32] = [
 
 #[cfg(feature = "format")]
 #[inline]
-pub(crate) fn format_standard_fast(p: Profile, ip: u64, w: u32, buf: &mut StackBuf) -> bool {
+pub(crate) fn format_standard_fast(p: &Profile, ip: u64, w: u32, buf: &mut StackBuf) -> bool {
     let op = w >> 26;
     let rs = w >> 21 & 31;
     let rt = w >> 16 & 31;
     let rd = w >> 11 & 31;
     let sa = w >> 6 & 31;
     let r6 = p.options & R6 != 0;
-    let next = address(p, ip.wrapping_add(4));
-    let rel = |bits: u32| address(p, next.wrapping_add_signed(sign(w, bits) * 4));
+    let next = address_ref(p, ip.wrapping_add(4));
+    let rel = |bits: u32| address_ref(p, next.wrapping_add_signed(sign(w, bits) * 4));
     let write_rr = |buf: &mut StackBuf, name: &str, a: u32, b: u32| {
         buf.push_str(name);
         buf.push_byte(b' ');
@@ -1753,6 +2071,63 @@ fn format_compact_fast(
     }
 }
 
+#[cfg(feature = "format")]
+fn format_decoded_fast(i: &Instruction<'_>, buf: &mut StackBuf) -> bool {
+    let compressed = i.profile.options & MIPS16 != 0;
+    if compressed
+        && (i.code == 0x6500
+            || matches!(i.code & 0xffff, 0x6400 | 0x6480)
+            || matches!(i.code, 0x0800 | 0xf000_0800))
+    {
+        return false;
+    }
+    let micro = i.profile.options & MICROMIPS != 0;
+    if micro
+        && matches!(
+            i.mnemonic,
+            "lwm16" | "swm16" | "lwm32" | "swm32" | "ldm" | "sdm"
+        )
+    {
+        return false;
+    }
+    if !buf.try_push_str(i.mnemonic) {
+        return false;
+    }
+    for (n, o) in i.operands().iter().enumerate() {
+        if !buf.try_push_str(if n == 0 { " " } else { ", " }) {
+            return false;
+        }
+        let ok = match o {
+            Reg(r) => buf.try_push_reg(*r),
+            Imm(v) => buf.try_push_u64_dec(*v),
+            Signed(v) => buf.try_push_i64_dec(*v),
+            To(t) => buf.try_push_u64_hex(*t),
+            Mem(m) => {
+                if let Some(t) = m.target {
+                    buf.try_push_u64_hex(t)
+                } else {
+                    let prefix_ok = if m.scale != 0 {
+                        buf.try_push_byte(b'$') && buf.try_push_u64_dec(u64::from(m.index))
+                    } else if i.modifiers & RESERVATION == 0 || n != 2 {
+                        buf.try_push_i64_dec(m.displacement)
+                    } else {
+                        true
+                    };
+                    prefix_ok
+                        && buf.try_push_str("($")
+                        && buf.try_push_u64_dec(u64::from(m.base))
+                        && buf.try_push_byte(b')')
+                }
+            }
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
 /// Format an instruction using `syntax` into `out`.
 #[cfg(feature = "format")]
 pub fn format(
@@ -1761,6 +2136,10 @@ pub fn format(
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
     let mut buf = StackBuf::new();
+    if syntax == varcha_core::Syntax::Default && format_decoded_fast(i, &mut buf) {
+        return out.write_str(buf.as_str());
+    }
+    buf.len = 0;
     if render(
         i,
         &mut varcha_core::printing::Printer::plain(&mut buf, syntax),

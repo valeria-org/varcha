@@ -239,23 +239,21 @@ pub(super) fn advance_vpt(s: u32) -> u32 {
         (s ^ (s << 1)) & 16 | (s << 1) & 15
     }
 }
-#[cold]
 #[inline(never)]
 fn recognize_fallback(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w: u32,
     state: State,
 ) -> Result<(u32, u64, Flow, bool, State)> {
-    let mut i = Instruction::new(p, ip, &[], 0, "");
+    let mut i = Instruction::new(*p, ip, &[], 0, "");
     let next = legacy(&mut i, w, state)?;
     Ok((i.code, i.modifiers, i.flow, i.available, next))
 }
 
-#[cold]
-#[inline(never)]
+#[inline(always)]
 pub(crate) fn recognize_legacy(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w: u32,
     len: usize,
@@ -270,13 +268,14 @@ pub(crate) fn recognize_legacy(
     }
 }
 
+#[inline(always)]
 fn recognize_thumb16(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w: u32,
     state: State,
 ) -> Result<(u32, u64, Flow, bool, State)> {
-    predication::validate_state(p, state)?;
+    predication::validate_state(*p, state)?;
     if state.b != 0 {
         return recognize_fallback(p, ip, w, state);
     }
@@ -409,8 +408,9 @@ fn recognize_thumb16(
     Ok((code, modifiers, flow, true, next))
 }
 
+#[inline(always)]
 fn recognize_a32(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w: u32,
     state: State,
@@ -526,22 +526,45 @@ fn recognize_a32(
             };
             Ok((uw & 0x0f00_0000, modifiers, flow, true, state))
         }
+        2 if uw & 0x0200_0000 == 0 => {
+            let special = uw & 0x0040_0000 != 0;
+            let base = uw >> 16 & 15;
+            let list = uw & 0xffff;
+            let wb = uw >> 21 & 1 != 0;
+            let load = uw >> 20 & 1 != 0;
+            let addr = uw >> 23 & 3;
+            if special
+                || base == 15
+                || list == 0
+                || list & 0x8000 != 0
+                || (wb && load && list & (1 << base) != 0)
+            {
+                return recognize_fallback(p, ip, w, state);
+            }
+            if wb {
+                modifiers |= WRITEBACK;
+            }
+            let stack = base == 13 && wb && ((load && addr == 1) || (!load && addr == 2));
+            let code = (uw & 0x0ff0_0000) | if stack { 0xd0000 } else { 0 };
+            Ok((code, modifiers, Flow::Next, true, state))
+        }
         _ => recognize_fallback(p, ip, w, state),
     }
 }
 
+#[inline(always)]
 fn recognize_t32(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w: u32,
     state: State,
 ) -> Result<(u32, u64, Flow, bool, State)> {
-    predication::validate_state(p, state)?;
-    if state != State::default() || thumb16::baseline(p) {
+    predication::validate_state(*p, state)?;
+    if state != State::default() || thumb16::baseline(*p) {
         return recognize_fallback(p, ip, w, state);
     }
     if thumb_imm::matches(w) {
-        let code = thumb_imm::recognize(p, w)?;
+        let code = thumb_imm::recognize(*p, w)?;
         return Ok((code, 0, Flow::Next, true, state));
     }
     if matches!(w & 0xf800_d000, 0xf000_9000 | 0xf000_d000) {
@@ -558,7 +581,7 @@ fn recognize_t32(
         if (p.options & M_PROFILE != 0 && w >> 20 == 0xea5) || w >> 20 == 0xeac {
             return recognize_fallback(p, ip, w, state);
         }
-        let code = thumb_shift::recognize(p, w)?;
+        let code = thumb_shift::recognize(*p, w)?;
         return Ok((code, 0, Flow::Next, true, state));
     }
     if w & 0xfe00_0000 == 0xf800_0000 {
@@ -615,7 +638,7 @@ fn recognize_t32(
             return recognize_fallback(p, ip, w, state);
         };
         let pc = (ip as u32).wrapping_add(4);
-        let available = thumb_mem::constraint(p, w, pc).is_none();
+        let available = thumb_mem::constraint(*p, w, pc).is_none();
         let mut flow = Flow::Next;
         if d == 15 && load && width == 32 {
             flow = if code == 0xf850_0b00 && base == 13 && (w & 255) == 4 {

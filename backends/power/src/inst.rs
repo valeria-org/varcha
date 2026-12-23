@@ -70,9 +70,9 @@ const fn unpack_flow(bits: u32) -> Flow {
     }
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn from_head(
-    profile: Profile,
+    profile: &Profile,
     ip: u64,
     w0: u32,
     w1: u32,
@@ -103,7 +103,7 @@ pub(crate) fn from_head(
 #[inline]
 pub(crate) fn from_decoded(dec: &Instruction<'_>, w0: u32, w1: u32, len: usize) -> Inst {
     from_head(
-        dec.profile,
+        &dec.profile,
         dec.ip,
         w0,
         w1,
@@ -239,7 +239,7 @@ impl Inst {
             }
             _ => {}
         }
-        let head = recognize_words(profile, ip, w0, w1, len).map_err(|_| Error::Invalid)?;
+        let head = recognize_words(&profile, ip, w0, w1, len).map_err(|_| Error::Invalid)?;
         let flow_bits = (meta >> FLOW_SHIFT) & FLOW_MASK;
         let available = meta & FLAG_AVAILABLE != 0;
         if head.code != code
@@ -388,7 +388,7 @@ pub fn effects_inst(inst: &Inst) -> Effects {
 
 #[cfg(feature = "format")]
 pub(crate) struct StackBuf {
-    bytes: [u8; 192],
+    bytes: [u8; 64],
     len: usize,
     pub(crate) overflow: bool,
 }
@@ -398,7 +398,7 @@ impl StackBuf {
     #[inline]
     pub(crate) const fn new() -> Self {
         Self {
-            bytes: [0u8; 192],
+            bytes: [0u8; 64],
             len: 0,
             overflow: false,
         }

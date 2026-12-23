@@ -346,4 +346,4 @@ The [Rust check](tests/jit_debug.rs) compares 144 complete rewritten dumps to co
 
 ## Benchmarks
 
-On `rustbox` (22 December 2026, P-core 3 `nice -20`), across Lua 5.1/5.4 and LuaJIT 2.1 word streams: `varcha-compact` runs in `2.24–2.68` ns/insn (`0.15–0.20×` `fLUA-decode`, `1,422–1,700` MB/s), `varcha-inst+print` runs in `104.80–112.43` ns/insn (`0.59–0.72×` on Lua 5.4 & LuaJIT, `1.08×` on Lua 5.1), and verified `lua54-chunk` runs at `97.21` vs `22.07` ns/insn. See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#lua-and-luajit-median-nsinsn).
+On `rustbox` (23 December 2026, P-core 3 `nice -20`), across Lua 5.1/5.4 and LuaJIT 2.1 word streams: `varcha-compact` runs in `1.73–1.96` ns/insn (**0.15–0.19×** `fLUA-decode`, `1,946–2,205` MB/s), `varcha-inst+print` runs in `45.04–46.72` ns/insn (**0.32–0.60×** `fLUA-decode+print` across all 4 dialects), and verified `lua54-chunk` runs at `49.59` vs `16.83` ns/insn (`2.95×`). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#lua-and-luajit-median-nsinsn).

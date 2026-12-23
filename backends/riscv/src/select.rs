@@ -28,7 +28,7 @@ fn build(
             0
         };
     let (word, len) = encode_word(&i, ip)?;
-    let dec = decode_word(profile, ip, word, len)?;
+    let dec = decode_word(&profile, ip, word, len)?;
     Ok(populate(profile, ip, &[], dec))
 }
 

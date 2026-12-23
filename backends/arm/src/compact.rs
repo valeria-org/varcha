@@ -196,7 +196,6 @@ impl CompactDecoder {
         Ok(Head::extended(i.code, i.modifiers, i.available).with_flow(i.flow))
     }
 
-    #[cold]
     #[inline(never)]
     fn legacy_span<'a>(
         &self,
@@ -207,7 +206,7 @@ impl CompactDecoder {
     ) -> Result<(u64, Span<'a>, State)> {
         let (source, w) = word_legacy_checked(&self.profile, bytes, ip, state, final_input)?;
         let (code, modifiers, flow, available, next) =
-            arm32::recognize_legacy(self.profile, ip, w, source.len(), state)?;
+            arm32::recognize_legacy(&self.profile, ip, w, source.len(), state)?;
         debug_assert!(state.a <= 255 && state.b <= 31);
         let it = state.a as u8;
         let vpt_unavail = (state.b as u8) | if available { 0 } else { UNAVAILABLE };
@@ -244,10 +243,22 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
+        self.scan_legacy_hot(bytes, ip, state, position, final_input)
+    }
+
+    #[inline(never)]
+    fn scan_legacy_hot(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
         let (source, w) = word_legacy_checked(&self.profile, bytes, ip, state, final_input)?;
         let len = source.len();
         let (code, _modifiers, flow, available, next) =
-            arm32::recognize_legacy(self.profile, ip, w, len, state)?;
+            arm32::recognize_legacy(&self.profile, ip, w, len, state)?;
         Ok((
             Summary {
                 position,

@@ -132,8 +132,12 @@ pub use inst::{Inst, effects_inst};
 #[cfg(feature = "asm")]
 pub use select::select;
 pub use vector::mma;
-fn address(p: Profile, a: u64) -> u64 {
+#[inline(always)]
+fn address_ref(p: &Profile, a: u64) -> u64 {
     if p.mode == 32 { a as u32 as u64 } else { a }
+}
+fn address(p: Profile, a: u64) -> u64 {
+    address_ref(&p, a)
 }
 /// Validate a Power profile independently of input bytes.
 ///
@@ -161,7 +165,7 @@ fn check(p: Profile, ip: u64) -> Result<()> {
     if ip & if p.options & VLE != 0 { 1 } else { 3 } != 0 {
         return Err(Error::Alignment);
     }
-    if ip != address(p, ip) {
+    if ip != address_ref(&p, ip) {
         return Err(Error::Range);
     }
     Ok(())
@@ -493,8 +497,8 @@ fn classic(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     }
     Ok(())
 }
-#[inline]
-pub(crate) fn read_word(p: Profile, bytes: &[u8]) -> u32 {
+#[inline(always)]
+pub(crate) fn read_word(p: &Profile, bytes: &[u8]) -> u32 {
     let arr = [bytes[0], bytes[1], bytes[2], bytes[3]];
     if p.options & LITTLE_ENDIAN != 0 {
         u32::from_le_bytes(arr)
@@ -512,8 +516,63 @@ pub(crate) struct PowerHead {
 
 const _: () = assert!(core::mem::size_of::<PowerHead>() == 8);
 
-fn head_from_decode(p: Profile, ip: u64, w0: u32, w1: u32, len: usize) -> Result<PowerHead> {
-    let dec = decode_words(p, ip, w0, w1, len, &[])?;
+#[inline(always)]
+const fn pack_head(head: PowerHead) -> u64 {
+    (head.code as u64)
+        | ((head.flow as u64) << 32)
+        | ((head.available as u64) << 40)
+        | ((head.op_count as u64) << 48)
+}
+
+#[inline(always)]
+const fn unpack_flow(bits: u32) -> Flow {
+    match bits {
+        0 => Flow::Next,
+        1 => Flow::Branch,
+        2 => Flow::Conditional,
+        3 => Flow::Call,
+        4 => Flow::Return,
+        5 => Flow::Indirect,
+        6 => Flow::Trap,
+        _ => Flow::Stop,
+    }
+}
+
+#[inline(always)]
+const fn pack_err(err: Error) -> u64 {
+    let tag = match err {
+        Error::Invalid => 1,
+        Error::Unsupported => 2,
+        Error::Profile => 3,
+        Error::Operand => 4,
+        Error::Range => 5,
+        Error::Context => 6,
+        Error::Alignment => 7,
+        Error::Overflow => 8,
+        Error::Truncated => 9,
+        _ => 1,
+    };
+    (1u64 << 63) | tag
+}
+
+#[cold]
+const fn unpack_err(packed: u64) -> Error {
+    match packed & 0xf {
+        1 => Error::Invalid,
+        2 => Error::Unsupported,
+        3 => Error::Profile,
+        4 => Error::Operand,
+        5 => Error::Range,
+        6 => Error::Context,
+        7 => Error::Alignment,
+        8 => Error::Overflow,
+        9 => Error::Truncated,
+        _ => Error::Invalid,
+    }
+}
+
+fn head_from_decode(p: &Profile, ip: u64, w0: u32, w1: u32, len: usize) -> Result<PowerHead> {
+    let dec = decode_words(*p, ip, w0, w1, len, &[])?;
     Ok(PowerHead {
         code: dec.code,
         flow: dec.flow,
@@ -522,8 +581,9 @@ fn head_from_decode(p: Profile, ip: u64, w0: u32, w1: u32, len: usize) -> Result
     })
 }
 
+#[inline(always)]
 pub(crate) fn fetch_words_checked(
-    p: Profile,
+    p: &Profile,
     bytes: &[u8],
     ip: u64,
     state: State,
@@ -532,7 +592,7 @@ pub(crate) fn fetch_words_checked(
     if ip & if p.options & VLE != 0 { 1 } else { 3 } != 0 {
         return Err(Error::Alignment);
     }
-    if ip != address(p, ip) {
+    if ip != address_ref(p, ip) {
         return Err(Error::Range);
     }
     if state != State::default() {
@@ -573,16 +633,39 @@ pub(crate) fn fetch_words(
     final_input: bool,
 ) -> Result<(u32, u32, usize)> {
     check_profile(p)?;
-    fetch_words_checked(p, bytes, ip, state, final_input)
+    fetch_words_checked(&p, bytes, ip, state, final_input)
 }
 
+#[inline(always)]
 pub(crate) fn recognize_words(
-    p: Profile,
+    p: &Profile,
     ip: u64,
     w0: u32,
     w1: u32,
     len: usize,
 ) -> Result<PowerHead> {
+    let packed = recognize_words_packed(p, ip, w0, w1, len);
+    if packed & (1u64 << 63) != 0 {
+        Err(unpack_err(packed))
+    } else {
+        Ok(PowerHead {
+            code: packed as u32,
+            flow: unpack_flow(((packed >> 32) & 0x7) as u32),
+            available: (packed >> 40) & 1 != 0,
+            op_count: ((packed >> 48) & 0xff) as u8,
+        })
+    }
+}
+
+pub(crate) fn recognize_words_packed(p: &Profile, ip: u64, w0: u32, w1: u32, len: usize) -> u64 {
+    match recognize_words_inner(p, ip, w0, w1, len) {
+        Ok(head) => pack_head(head),
+        Err(err) => pack_err(err),
+    }
+}
+
+#[inline(always)]
+fn recognize_words_inner(p: &Profile, ip: u64, w0: u32, w1: u32, len: usize) -> Result<PowerHead> {
     if p.options & VLE != 0 {
         return head_from_decode(p, ip, w0, w1, len);
     }
@@ -623,12 +706,12 @@ pub(crate) fn recognize_words(
         return head_from_decode(p, ip, w0, w1, len);
     }
     if let Some(sys) = system::lookup(w0) {
-        return system::recognize(p, w0, sys);
+        return system::recognize(*p, w0, sys);
     }
     if matches!(op, 4 | 6 | 31 | 57 | 59 | 60 | 61)
         && let Some(recipe) = vector::recipe(w0)
     {
-        return match vector::recognize(p, w0, recipe) {
+        return match vector::recognize(*p, w0, recipe) {
             Some(res) => res,
             None => head_from_decode(p, ip, w0, w1, len),
         };
@@ -636,7 +719,7 @@ pub(crate) fn recognize_words(
     if matches!(op, 4 | 7 | 8 | 12..=15 | 19 | 24..=31 | 46 | 47 | 56 | 62)
         && let Some(form) = integer::form(w0)
     {
-        return integer::recognize(p, w0, form);
+        return integer::recognize(*p, w0, form);
     }
     let wide = p.mode == 64;
     let t = (w0 >> 21) & 31;

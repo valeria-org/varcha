@@ -168,6 +168,11 @@ impl Inst {
     #[cold]
     #[inline(never)]
     fn from_legacy_view(v: &CompactInstruction<'_>) -> Self {
+        Self::from_legacy_view_hot(v)
+    }
+
+    #[inline(never)]
+    fn from_legacy_view_hot(v: &CompactInstruction<'_>) -> Self {
         let p = *v.profile();
         let state = v.state();
         Self {
@@ -632,12 +637,17 @@ impl CompactDecoder {
     #[cold]
     #[inline(never)]
     fn decode_inst_legacy(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
+        self.decode_inst_legacy_hot(bytes, ip, final_input)
+    }
+
+    #[inline(never)]
+    fn decode_inst_legacy_hot(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
         let p = self.profile();
         let state = State::default();
         let (source, w) = word_legacy_checked(&p, bytes, ip, state, final_input)?;
         let len = source.len();
         let (code, modifiers, flow, available, _next) =
-            arm32::recognize_legacy(p, ip, w, len, state)?;
+            arm32::recognize_legacy(&p, ip, w, len, state)?;
         Ok(Inst {
             ip,
             modifiers,

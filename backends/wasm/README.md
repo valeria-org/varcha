@@ -418,4 +418,4 @@ The second command checks the 67 atomic names, subopcodes, signatures and access
 
 ## Benchmarks
 
-On `rustbox` (22 December 2026, P-core 3 `nice -20`), across `wasm-mvp`, `wasm-simd` and `wasm-gc-eh`: `varcha-compact` runs in `39.08–56.19` ns/insn (`1.55–2.26×` `fWASM-decode`, `2.53–3.23×` `wasmparser-read`), `varcha-record+print` runs in `85.42–123.87` ns/insn, and zero-heap `validate` runs at `64.42` vs `7.47` ns/op (`wasmparser`). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#webassembly-median-nsinsn).
+On `rustbox` (23 December 2026, P-core 3 `nice -20`), across `wasm-mvp`, `wasm-simd` and `wasm-gc-eh`: `varcha-compact` runs in `6.17–7.13` ns/insn (**0.30–0.48×** `fWASM-decode`, **0.41–0.67×** `wasmparser-read`, `296–720` MB/s), `varcha-record+print` runs in `63.95–95.64` ns/insn, and zero-heap `validate` runs at `8.86` vs `5.68` ns/op (`wasmparser`, `1.56×`). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#webassembly-median-nsinsn).

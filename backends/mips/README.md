@@ -373,4 +373,4 @@ cargo test -p varcha-mips --all-features --test fp_inventory -- --include-ignore
 
 ## Benchmarks
 
-On `rustbox` (22 December 2026, P-core 3 `nice -20`), across `mips32r2-le`, `mips64r6-le`, `micromips32r6-le` and `mips16e2-le` with delay-slot state threaded: `varcha-compact` runs in `40.97–59.79` ns/insn and `varcha-record+print` runs in `167.50–205.94` ns/insn (`0.34–0.55×` Capstone 6 `iter`, `0.39–0.69×` LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-22-december-2026).
+On `rustbox` (23 December 2026, P-core 3 `nice -20`), across `mips32r2-le`, `mips64r6-le`, `micromips32r6-le` and `mips16e2-le` with delay-slot state threaded: `varcha-compact` runs in `16.02–31.21` ns/insn and `varcha-record+print` runs in `80.56–96.76` ns/insn (**0.23–0.39×** Capstone 6 `iter`, **0.28–0.36×** LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-23-december-2026).

@@ -1057,12 +1057,14 @@ pub(crate) fn decode_inst_checked(p: Profile, b: &[u8], ip: u64, f: bool) -> Res
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    let mut buf = crate::StackBuf::<192>::new(out);
     let kind = inst.aux & 0x0f;
     let code = inst.code;
     let mnem = name(code).ok_or(core::fmt::Error)?;
+    if kind == KIND_NONE {
+        return out.write_str(mnem);
+    }
+    let mut buf = crate::StackBuf::<128>::new(out);
     match kind {
-        KIND_NONE => buf.push_str(mnem)?,
         KIND_DEPTH | KIND_INDEX => {
             buf.push_str(mnem)?;
             buf.push_byte(b' ')?;

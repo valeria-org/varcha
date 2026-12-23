@@ -175,7 +175,7 @@ pub fn check_profile(profile: Profile) -> Result<()> {
 }
 
 #[inline]
-pub(crate) fn ip_align_mask(profile: Profile) -> u64 {
+pub(crate) fn ip_align_mask(profile: &Profile) -> u64 {
     let any_c = profile.extensions & (ext::C | ext::ZCA | ext::ZCF | ext::ZCD | ext::ZCB) != 0;
     if profile.options & opt::STRICT != 0 && !any_c {
         3
@@ -186,7 +186,7 @@ pub(crate) fn ip_align_mask(profile: Profile) -> u64 {
 
 #[inline(always)]
 pub(crate) fn fetch_word_checked(
-    profile: Profile,
+    profile: &Profile,
     bytes: &[u8],
     ip: u64,
     final_input: bool,
@@ -228,7 +228,7 @@ pub(crate) fn fetch_word(
     final_input: bool,
 ) -> Result<(u32, usize)> {
     check_profile(profile)?;
-    fetch_word_checked(profile, bytes, ip, final_input)
+    fetch_word_checked(&profile, bytes, ip, final_input)
 }
 
 /// Decode one 16-bit or 32-bit RISC-V instruction from `bytes` at `ip`.
@@ -246,7 +246,7 @@ pub fn decode(
     final_input: bool,
 ) -> Result<(Instruction<'_>, State)> {
     let (word, len) = fetch_word(profile, bytes, ip, final_input)?;
-    let dec = codec::decode_word(profile, ip, word, len)?;
+    let dec = codec::decode_word(&profile, ip, word, len)?;
     Ok((codec::populate(profile, ip, &bytes[..len], dec), state))
 }
 
@@ -257,7 +257,7 @@ pub fn encode(inst: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> 
     if inst.profile.mode == 32 && ip > u32::MAX as u64 {
         return Err(Error::Range);
     }
-    if ip & ip_align_mask(inst.profile) != 0 {
+    if ip & ip_align_mask(&inst.profile) != 0 {
         return Err(Error::Alignment);
     }
     // Verify round-trip decoding reproduces the same form, modifiers, and operands.
@@ -267,7 +267,7 @@ pub fn encode(inst: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> 
     } else {
         buf.copy_from_slice(&word.to_le_bytes());
     }
-    let check = codec::decode_word(inst.profile, ip, word, len)?;
+    let check = codec::decode_word(&inst.profile, ip, word, len)?;
     if check.form as u32 != inst.code || check.operands != inst.operands {
         return Err(Error::Operand);
     }
@@ -283,11 +283,11 @@ pub fn exact(inst: &Instruction<'_>) -> Result<Instruction<'static>> {
     if inst.profile.mode == 32 && inst.ip > u32::MAX as u64 {
         return Err(Error::Range);
     }
-    if inst.ip & ip_align_mask(inst.profile) != 0 {
+    if inst.ip & ip_align_mask(&inst.profile) != 0 {
         return Err(Error::Alignment);
     }
     let (word, len) = codec::encode_word(inst, inst.ip)?;
-    let dec = codec::decode_word(inst.profile, inst.ip, word, len)?;
+    let dec = codec::decode_word(&inst.profile, inst.ip, word, len)?;
     if dec.form as u32 != inst.code || dec.operands != inst.operands {
         return Err(Error::Operand);
     }

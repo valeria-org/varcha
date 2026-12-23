@@ -204,4 +204,4 @@ The [independent PEReader and OpCodes comparison](../../tools/cil_reference/READ
 
 ## Benchmarks
 
-On `rustbox` (22 December 2026, P-core 3 `nice -20`), across `cil-ecma`, `cil-mono` and 627,055-insn `.NET 10.0.16` `System.Private.CoreLib.dll`: `varcha-compact` runs in `15.21–21.54` ns/insn (`0.74–0.86×` `fNET`, `0.80–0.93×` `cildec` on ECMA-335 and CoreLib) and full PE parse + IL walk runs at `20.40` vs `17.97` ns/insn (`cildec`). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#cil-median-nsinsn-net-10016-systemprivatecorelibdll).
+On `rustbox` (23 December 2026, P-core 3 `nice -20`), across `cil-ecma`, `cil-mono` and 627,055-insn `.NET 10.0.16` `System.Private.CoreLib.dll`: `varcha-compact` runs in `8.21–15.93` ns/insn (**0.52–0.59×** `fNET`, **0.56–0.65×** `cildec` on ECMA-335 and CoreLib) and full PE parse + IL walk runs at `11.61` vs `13.79` ns/insn (**0.84×** `cildec`, `2,040.0` MB/s). See [benchmarks/vm/README.md](../../benchmarks/vm/README.md#cil-median-nsinsn-net-10016-systemprivatecorelibdll).

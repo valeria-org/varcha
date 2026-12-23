@@ -984,4 +984,4 @@ Run cargo test -p varcha-arm --features asm,format,info,relocate. Examples in te
 
 On `rustbox` (ABI 10, 22 December 2026, P-core 3 `nice -20`):
 - **A64 (Gate C5 Pass):** `compact` `2.80–28.09` ns (`0.502–0.875×` fARM64), `record` `2.80–28.01` ns (`0.489–0.861×` fARM64), `record+print` `23.48–83.51` ns (`0.532–0.830×` `farm+print`, `0.140–0.281×` LLVM 21, `0.06–0.20×` Capstone 6 `336.89–499.11` ns). See [benchmarks/arm/c5/README.md](../../benchmarks/arm/c5/README.md#current-standing-on-rustbox).
-- **A32 / T32:** `compact` `35.58–49.22` ns (`0.85–0.94×` `yaxpeax-arm` on Thumb, `2.52×` on A32), `record+print` `192.62–251.52` ns (`0.49–0.62×` Capstone 6 `iter`, `0.71–0.85×` LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-22-december-2026).
+- **A32 / T32:** `compact` `13.69–39.05` ns (**0.49–0.50×** `yaxpeax-arm` on Thumb, `1.26×` on A32), `record+print` `106.07–149.99` ns (**0.36–0.44×** Capstone 6 `iter`, **0.52–0.60×** LLVM 21). See [benchmarks/isa/README.md](../../benchmarks/isa/README.md#pinned-p-core-results-rustbox-23-december-2026).
