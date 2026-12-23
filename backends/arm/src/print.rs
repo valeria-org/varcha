@@ -4,6 +4,7 @@ use out::{Out, Piece};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
 mod alias32;
 mod aliases;
+mod fast32;
 mod layout;
 pub(crate) mod out;
 mod specialized;
@@ -286,15 +287,27 @@ pub fn format_inst(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     })
 }
 
-#[cold]
 #[inline(never)]
 fn format_inst_legacy(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
-    format_inst_legacy_hot(inst, profile, out)
+    let fast_profile = profile.extensions == 0
+        && profile.extensions_1 == 0
+        && profile.extensions_2 == 0
+        && profile.options & !(BIG_ENDIAN | NEON_EXT | CRC32 | FP16 | BF16 | JSCVT) == 0;
+    if !fast_profile {
+        check_profile(profile).map_err(|_| core::fmt::Error)?;
+    }
+    if inst.state() == State::default()
+        && profile.options & M_PROFILE == 0
+        && profile.extensions_1 == 0
+        && let Some(r) = fast32::try_format(inst, profile, out)
+    {
+        return r;
+    }
+    format_inst_legacy_slow(inst, profile, out)
 }
 
 #[inline(never)]
-fn format_inst_legacy_hot(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
-    check_profile(profile).map_err(|_| core::fmt::Error)?;
+fn format_inst_legacy_slow(inst: &Inst, profile: Profile, out: &mut dyn Write) -> Fmt {
     let (bytes, len) = pack_word(profile, inst.word(), inst.len());
     let mut i = Instruction::new(profile, inst.ip(), &bytes[..len], 0, "");
     if legacy(&mut i, inst.word(), inst.state()).is_err() {

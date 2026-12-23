@@ -258,9 +258,9 @@ pub(crate) fn recognize_legacy(
     w: u32,
     len: usize,
     state: State,
-) -> Result<(u32, u64, Flow, bool, State)> {
+) -> Result<Recognized> {
     if p.mode == 32 {
-        recognize_a32(p, ip, w, state)
+        recognize_a32(p, ip, w)
     } else if len == 2 {
         recognize_thumb16(p, ip, w, state)
     } else {
@@ -269,12 +269,7 @@ pub(crate) fn recognize_legacy(
 }
 
 #[inline(always)]
-fn recognize_thumb16(
-    p: &Profile,
-    ip: u64,
-    w: u32,
-    state: State,
-) -> Result<(u32, u64, Flow, bool, State)> {
+pub(crate) fn recognize_thumb16(p: &Profile, ip: u64, w: u32, state: State) -> Result<Recognized> {
     predication::validate_state(*p, state)?;
     if state.b != 0 {
         return recognize_fallback(p, ip, w, state);
@@ -372,6 +367,8 @@ fn recognize_thumb16(
             }
             w & 0xfe00
         }
+        0xbf00 | 0xbf10 | 0xbf20 | 0xbf30 | 0xbf40 => w,
+        0xbf50 if p.options & M_PROFILE == 0 => w,
         0xc000..=0xcfff => {
             let list = w & 255;
             let base = w >> 8 & 7;
@@ -408,29 +405,207 @@ fn recognize_thumb16(
     Ok((code, modifiers, flow, true, next))
 }
 
+type Recognized = (u32, u64, Flow, bool, State);
+
 #[inline(always)]
-fn recognize_a32(
-    p: &Profile,
-    ip: u64,
-    w: u32,
+fn recognize_vfp_common(
+    mode: u32,
+    ew: u32,
+    modifiers: u64,
     state: State,
-) -> Result<(u32, u64, Flow, bool, State)> {
+) -> Option<Result<Recognized>> {
+    let cp = ew >> 8 & 15;
+    if cp != 10 && cp != 11 {
+        return None;
+    }
+    let norm = |c: u32| {
+        if mode == 32 && c >> 28 == 14 {
+            c & 0x0fff_ffff
+        } else {
+            c
+        }
+    };
+    if ew >> 24 == 0xed && ew & 0x0020_0000 == 0 {
+        let load = ew & 0x0010_0000 != 0;
+        if mode == 16 && !load && (ew >> 16 & 15) == 15 {
+            return Some(Err(Error::Invalid));
+        }
+        return Some(Ok((
+            norm(0xed00_0000 | (ew & 0x0010_0f00)),
+            modifiers,
+            Flow::Next,
+            true,
+            state,
+        )));
+    }
+    if ew >> 24 == 0xee {
+        if ew & 16 == 0 {
+            let three = ew & !0x004f_f0af;
+            if matches!(
+                three & !0xf00,
+                0xee00_0000
+                    | 0xee00_0040
+                    | 0xee20_0000
+                    | 0xee20_0040
+                    | 0xee30_0000
+                    | 0xee30_0040
+                    | 0xee80_0000
+            ) {
+                return Some(Ok((norm(three), modifiers, Flow::Next, true, state)));
+            }
+            let base = ew & !0x0040_f02f;
+            let key = base & !0xf00;
+            if matches!(key, 0xeeb0_0040 | 0xeeb4_0040 | 0xeeb4_00c0) {
+                return Some(Ok((norm(base), modifiers, Flow::Next, true, state)));
+            }
+            if matches!(key, 0xeeb5_0040 | 0xeeb5_00c0) && ew & 0x2f == 0 {
+                return Some(Ok((norm(base), modifiers, Flow::Next, true, state)));
+            }
+        } else if cp == 10 {
+            let rt = ew >> 12 & 15;
+            if ew & 0x00ef_00ff == 0x00e1_0010 {
+                let load = ew & 0x0010_0000 != 0;
+                if rt == 15 && !load {
+                    return Some(Err(Error::Invalid));
+                }
+                return Some(Ok((
+                    norm(ew & 0xfff1_0fff),
+                    modifiers,
+                    Flow::Next,
+                    true,
+                    state,
+                )));
+            }
+            if ew & 0x00e0_007f == 0x10 {
+                if rt == 15 {
+                    return Some(Err(Error::Invalid));
+                }
+                return Some(Ok((
+                    norm(0xee00_0a10 | (ew & 0x0010_0000)),
+                    modifiers,
+                    Flow::Next,
+                    true,
+                    state,
+                )));
+            }
+        }
+    }
+    None
+}
+
+#[inline(always)]
+pub(crate) fn recognize_a32(p: &Profile, ip: u64, w: u32) -> Result<Recognized> {
     let cond = w >> 28;
+    let state = State::default();
     if cond == 15 {
+        if w & 0xffff_ff00 == 0xf57f_f000 {
+            if w == 0xf57f_f01f {
+                return Ok((w, 0, Flow::Next, true, state));
+            }
+            if matches!(w >> 4 & 15, 4..=6) {
+                return Ok((w & !15, 0, Flow::Next, true, state));
+            }
+        } else if w & 0xfe00_0000 == 0xfa00_0000 {
+            return Ok((0xfa00_0000, INTERWORK | LINK, Flow::Call, true, state));
+        }
         return recognize_fallback(p, ip, w, state);
     }
-    let mut modifiers = if cond < 14 { PRED | cond as u64 } else { 0 };
+    let mut modifiers = (PRED | u64::from(cond)).wrapping_mul(u64::from(cond < 14));
     let uw = w & 0x0fff_ffff;
-    match (uw >> 26) & 3 {
-        0 => {
-            if matches!(uw & 0x0ff0_0000, 0x0300_0000 | 0x0340_0000) {
-                if (uw >> 12 & 15) == 15 {
-                    return Err(Error::Invalid);
-                }
-                return Ok((uw & 0x0ff0_0000, modifiers, Flow::Next, true, state));
-            }
+    if uw & 0x0800_0000 == 0 {
+        if uw & 0x0400_0000 == 0 {
             let immediate = uw >> 25 & 1 != 0;
             if !immediate && uw & 16 != 0 {
+                if uw & 0x0fff_ffd0 == 0x012f_ff10 {
+                    let m = uw & 15;
+                    let link = uw & 32 != 0;
+                    if m == 15 && link {
+                        return Err(Error::Invalid);
+                    }
+                    modifiers |= INTERWORK | if link { LINK } else { 0 };
+                    let flow = if link {
+                        Flow::Call
+                    } else if m == 14 {
+                        Flow::Return
+                    } else {
+                        Flow::Indirect
+                    };
+                    return Ok((uw & !15, modifiers, flow, true, state));
+                }
+                if uw & 0x0fff_0ff0 == 0x016f_0f10 {
+                    if (uw >> 12 & 15) == 15 || (uw & 15) == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((0x016f_0f10, modifiers, Flow::Next, true, state));
+                }
+                if uw & 0x0f00_00f0 == 0x0000_0090 {
+                    let op = uw >> 20 & 15;
+                    if matches!(op, 5 | 7) {
+                        return Err(Error::Unsupported);
+                    }
+                    let n = uw >> 16 & 15;
+                    let d = uw >> 12 & 15;
+                    let s = uw >> 8 & 15;
+                    let m = uw & 15;
+                    if n == 15 || d == 15 || s == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    if op <= 1 && d != 0 || op >= 4 && op != 6 && n == d {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((uw & 0x0ff0_00f0, modifiers, Flow::Next, true, state));
+                }
+                if uw & 0x0e00_0090 == 0x0000_0090 && uw & 0x60 != 0 {
+                    let pre = uw >> 24 & 1 != 0;
+                    let add = uw >> 23 & 1 != 0;
+                    let indexed = uw >> 22 & 1 == 0;
+                    let wb = uw >> 21 & 1 != 0;
+                    let l = uw >> 20 & 1 != 0;
+                    let sh = uw >> 5 & 3;
+                    if !pre && wb {
+                        return recognize_fallback(p, ip, w, state);
+                    }
+                    let (pair, load) = match (sh, l) {
+                        (1, false) => (false, false),
+                        (1, true) => (false, true),
+                        (2, true) => (false, true),
+                        (3, true) => (false, true),
+                        (2, false) => (true, true),
+                        (3, false) => (true, false),
+                        _ => return Err(Error::Unsupported),
+                    };
+                    let n = uw >> 16 & 15;
+                    let d = uw >> 12 & 15;
+                    let m = uw & 15;
+                    if n == 15 && (wb || !pre || pair && (!load || indexed)) {
+                        return Err(Error::Unsupported);
+                    }
+                    if (!pre || wb) && (n == d || pair && n == d + 1)
+                        || pair && (d & 1 != 0 || d >= 14)
+                        || indexed
+                            && (m == 15
+                                || uw & 0xf00 != 0
+                                || pair && load && (m == d || m == d + 1))
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    if d == 15 {
+                        return Err(Error::Unsupported);
+                    }
+                    if !pre || wb {
+                        modifiers |= WRITEBACK;
+                        if !pre {
+                            modifiers |= POST_INDEX;
+                        }
+                    }
+                    if indexed {
+                        modifiers |= INDEXED;
+                        if !add {
+                            modifiers |= SUBTRACT_INDEX;
+                        }
+                    }
+                    return Ok((uw & 0x0f70_00f0, modifiers, Flow::Next, true, state));
+                }
                 return recognize_fallback(p, ip, w, state);
             }
             let op = uw >> 21 & 15;
@@ -439,7 +614,21 @@ fn recognize_a32(
             let n = uw >> 16 & 15;
             let test = (8..=11).contains(&op);
             let mov = matches!(op, 13 | 15);
-            if test && (!s || d != 0) || mov && n != 0 {
+            if test && !s {
+                if immediate {
+                    if matches!(uw & 0x0ff0_0000, 0x0300_0000 | 0x0340_0000) {
+                        if d == 15 {
+                            return Err(Error::Invalid);
+                        }
+                        return Ok((uw & 0x0ff0_0000, modifiers, Flow::Next, true, state));
+                    }
+                    if uw & 0x0fff_ff00 == 0x0320_f000 && (uw & 255) <= 5 {
+                        return Ok((uw, modifiers, Flow::Next, true, state));
+                    }
+                }
+                return recognize_fallback(p, ip, w, state);
+            }
+            if test && d != 0 || mov && n != 0 {
                 return recognize_fallback(p, ip, w, state);
             }
             if immediate && n == 15 && !s && matches!(op, 2 | 4) && d != 15 {
@@ -461,9 +650,45 @@ fn recognize_a32(
                 modifiers |= ((uw >> 8 & 15) as u64) << 24;
             }
             Ok((uw & 0x0ff0_0000, modifiers, flow, true, state))
-        }
-        1 => {
+        } else {
             if uw & 0x0200_0010 == 0x0200_0010 {
+                let d = uw >> 12 & 15;
+                let m = uw & 15;
+                if matches!(
+                    uw & 0x0fff_0ff0,
+                    0x06bf_0f30 | 0x06bf_0fb0 | 0x06ff_0f30 | 0x06ff_0fb0
+                ) {
+                    if d == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((uw & 0x0fff_0ff0, modifiers, Flow::Next, true, state));
+                }
+                if matches!(
+                    uw & 0x0fff_03f0,
+                    0x06af_0070 | 0x06bf_0070 | 0x06ef_0070 | 0x06ff_0070
+                ) {
+                    if d == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((uw & 0x0fff_03f0, modifiers, Flow::Next, true, state));
+                }
+                if matches!(uw & 0x0fe0_0070, 0x07a0_0050 | 0x07e0_0050) {
+                    let lsb = uw >> 7 & 31;
+                    let field = uw >> 16 & 31;
+                    if field + lsb >= 32 || d == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((uw & 0x0fe0_0070, modifiers, Flow::Next, true, state));
+                }
+                if uw & 0x0fe0_0070 == 0x07c0_0010 {
+                    let lsb = uw >> 7 & 31;
+                    let field = uw >> 16 & 31;
+                    if field < lsb || d == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    let code = if m == 15 { 0x07c0_001f } else { 0x07c0_0010 };
+                    return Ok((code, modifiers, Flow::Next, true, state));
+                }
                 return recognize_fallback(p, ip, w, state);
             }
             let pre = uw >> 24 & 1 != 0;
@@ -514,7 +739,8 @@ fn recognize_a32(
             }
             Ok((uw & 0x0f70_0000, modifiers, flow, true, state))
         }
-        2 if uw & 0x0200_0000 != 0 => {
+    } else if uw & 0x0400_0000 == 0 {
+        if uw & 0x0200_0000 != 0 {
             let link = uw >> 24 & 1 != 0;
             let flow = if link {
                 modifiers |= LINK;
@@ -525,8 +751,7 @@ fn recognize_a32(
                 Flow::Branch
             };
             Ok((uw & 0x0f00_0000, modifiers, flow, true, state))
-        }
-        2 if uw & 0x0200_0000 == 0 => {
+        } else {
             let special = uw & 0x0040_0000 != 0;
             let base = uw >> 16 & 15;
             let list = uw & 0xffff;
@@ -548,17 +773,19 @@ fn recognize_a32(
             let code = (uw & 0x0ff0_0000) | if stack { 0xd0000 } else { 0 };
             Ok((code, modifiers, Flow::Next, true, state))
         }
-        _ => recognize_fallback(p, ip, w, state),
+    } else {
+        if p.options & NO_FP == 0
+            && p.extensions_1 == 0
+            && let Some(res) = recognize_vfp_common(32, uw | 0xe000_0000, modifiers, state)
+        {
+            return res;
+        }
+        recognize_fallback(p, ip, w, state)
     }
 }
 
-#[inline(always)]
-fn recognize_t32(
-    p: &Profile,
-    ip: u64,
-    w: u32,
-    state: State,
-) -> Result<(u32, u64, Flow, bool, State)> {
+#[inline(never)]
+pub(crate) fn recognize_t32(p: &Profile, ip: u64, w: u32, state: State) -> Result<Recognized> {
     predication::validate_state(*p, state)?;
     if state != State::default() || thumb16::baseline(*p) {
         return recognize_fallback(p, ip, w, state);
@@ -635,7 +862,11 @@ fn recognize_t32(
             }
             key | w & 0xf00
         } else {
-            return recognize_fallback(p, ip, w, state);
+            if w & 0xfc0 != 0 {
+                return Err(Error::Invalid);
+            }
+            modifiers |= INDEXED;
+            key
         };
         let pc = (ip as u32).wrapping_add(4);
         let available = thumb_mem::constraint(*p, w, pc).is_none();
@@ -649,6 +880,125 @@ fn recognize_t32(
             modifiers |= INTERWORK;
         }
         return Ok((code, modifiers, flow, available, state));
+    }
+    if p.options & M_PROFILE == 0 {
+        if matches!(w & 0xffc0_0000, 0xe880_0000 | 0xe900_0000) {
+            let list = w & 0xffff;
+            let base = w >> 16 & 15;
+            let wb = w >> 21 & 1 != 0;
+            let load = w >> 20 & 1 != 0;
+            let addr = w >> 23 & 3;
+            if list.count_ones() < 2
+                || list & 0x2000 != 0
+                || list & 0xc000 == 0xc000
+                || base == 15
+                || wb && list & (1 << base) != 0
+                || !load && list & 0x8000 != 0
+            {
+                return Err(Error::Invalid);
+            }
+            let mut modifiers = if wb { WRITEBACK } else { 0 };
+            let stack = base == 13 && wb && ((load && addr == 1) || (!load && addr == 2));
+            let code = (w & 0x0ff0_0000) | 0xe000_0000 | if stack { 0xd0000 } else { 0 };
+            let mut flow = Flow::Next;
+            if load && list & 0x8000 != 0 {
+                flow = if stack { Flow::Return } else { Flow::Indirect };
+                modifiers |= INTERWORK;
+            }
+            return Ok((code, modifiers, flow, true, state));
+        }
+        if w & 0xfe40_0000 == 0xe840_0000 && w & 0x0120_0000 != 0 {
+            let base = w >> 16 & 15;
+            let wb = w & (1 << 21) != 0;
+            let load = w & (1 << 20) != 0;
+            let post = w & (1 << 24) == 0;
+            if base == 15 && !load {
+                return Err(Error::Invalid);
+            }
+            let pc = (ip as u32).wrapping_add(4);
+            let available = thumb_mem::constraint(*p, w, pc).is_none();
+            let modifiers = (if wb { WRITEBACK } else { 0 }) | (if post { POST_INDEX } else { 0 });
+            let code = (w & 0xff70_0000) | if base == 15 { 0xf0000 } else { 0 };
+            return Ok((code, modifiers, Flow::Next, available, state));
+        }
+        if w & 0xffff_ff00 == 0xf3bf_8f00 {
+            if w == 0xf3bf_8f2f {
+                return Ok((w, 0, Flow::Next, true, state));
+            }
+            if matches!(w >> 4 & 15, 4..=6) {
+                return Ok((w & !15, 0, Flow::Next, true, state));
+            }
+        }
+        match w >> 24 {
+            0xfb => {
+                let n = w >> 16 & 15;
+                let a = w >> 12 & 15;
+                let d = w >> 8 & 15;
+                let m = w & 15;
+                if w & 0xfff0_f0f0 == 0xfb00_f000 {
+                    if d == 15 || n == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((0xfb00_f000, 0, Flow::Next, true, state));
+                }
+                if matches!(w & 0xfff0_00f0, 0xfb00_0000 | 0xfb00_0010) {
+                    if d == 15 || n == 15 || m == 15 || a == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((w & 0xfff0_00f0, 0, Flow::Next, true, state));
+                }
+                if matches!(w & 0xfff0_00f0, 0xfba0_0000 | 0xfb80_0000) {
+                    if a == d || a == 15 || d == 15 || n == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((w & 0xfff0_00f0, 0, Flow::Next, true, state));
+                }
+            }
+            0xfa => {
+                if matches!(
+                    w & 0xfff0_f0f0,
+                    0xfab0_f080 | 0xfa90_f080 | 0xfa90_f090 | 0xfa90_f0a0 | 0xfa90_f0b0
+                ) {
+                    let n = w >> 16 & 15;
+                    let d = w >> 8 & 15;
+                    let m = w & 15;
+                    if n != m || d == 15 || m == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((w & 0xfff0_f0f0, 0, Flow::Next, true, state));
+                }
+            }
+            0xf3 => {
+                let d = w >> 8 & 15;
+                let n = w >> 16 & 15;
+                let lsb = (w >> 10 & 28) | (w >> 6 & 3);
+                let field = w & 31;
+                if matches!(w & 0xfff0_8020, 0xf3c0_0000 | 0xf340_0000) {
+                    if field + lsb >= 32 || d == 15 || n == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((w & 0xfff0_8020, 0, Flow::Next, true, state));
+                }
+                if w & 0xffff_8020 == 0xf36f_0000 {
+                    if field < lsb || d == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((0xf36f_0000, 0, Flow::Next, true, state));
+                }
+                if w & 0xfff0_8020 == 0xf360_0000 {
+                    if field < lsb || d == 15 {
+                        return Err(Error::Invalid);
+                    }
+                    return Ok((0xf360_0000, 0, Flow::Next, true, state));
+                }
+            }
+            0xed | 0xee if p.options & NO_FP == 0 && p.extensions_1 == 0 => {
+                if let Some(res) = recognize_vfp_common(16, w, 0, state) {
+                    return res;
+                }
+            }
+            _ => {}
+        }
     }
     recognize_fallback(p, ip, w, state)
 }

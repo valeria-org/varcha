@@ -230,7 +230,7 @@ pub(crate) fn digits<W: Write + ?Sized>(w: &mut W, n: u64) -> Fmt {
 }
 
 /// The decimal digits of numbers below 100.
-const SMALL: [[u8; 2]; 100] = {
+pub(super) const SMALL: [[u8; 2]; 100] = {
     let mut t = [[0; 2]; 100];
     let mut n = 0;
     while n < 100 {
