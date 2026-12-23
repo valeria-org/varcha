@@ -237,13 +237,100 @@ fn spec(code: u32, name: &'static str, fields: &'static [Field], kind: Kind) -> 
 const P8: u64 = POWER8 | POWER9 | POWER10;
 const P9: u64 = POWER9 | POWER10;
 
-pub(super) fn pair(i: &mut Instruction<'_>, w: u32, load: bool, indexed: bool) -> Result<()> {
+pub(super) fn pair_ok(w: u32, load: bool, indexed: bool) -> Result<()> {
     let t = w >> 21 & 31;
     if t & 1 != 0 || load && (t == w >> 16 & 31 || indexed && t == w >> 11 & 31) {
         return Err(Error::Invalid);
     }
+    Ok(())
+}
+
+pub(super) fn pair(i: &mut Instruction<'_>, w: u32, load: bool, indexed: bool) -> Result<()> {
+    pair_ok(w, load, indexed)?;
     i.modifiers |= GPR_PAIR;
     Ok(())
+}
+
+pub(super) fn recognize(p: Profile, w: u32, f: Form) -> Result<PowerHead> {
+    if (f.wide && p.mode != 64) || (f.level != 0 && p.options & f.level == 0) {
+        return Err(Error::Unsupported);
+    }
+    let mut fixed = w;
+    for field in f.fields {
+        fixed &= !field.mask();
+    }
+    if fixed != f.code {
+        return Err(Error::Invalid);
+    }
+    let t = w >> 21 & 31;
+    let a = w >> 16 & 31;
+    let b = w >> 11 & 31;
+    let mut available = true;
+    let mut op_count = f.fields.len() as u8;
+    match f.kind {
+        Atomic(op) => {
+            available = AtomicFunction::from_code(op, b as u8).is_some();
+        }
+        Storage {
+            load,
+            update,
+            reservation,
+        } => {
+            if update && (a == 0 || load && a == t) {
+                return Err(Error::Invalid);
+            }
+            if matches!(f.fields.get(1), Some(Indexed(128) | Displaced(128, _))) {
+                pair_ok(w, load, reservation)?;
+            }
+        }
+        String(load) | Multiple(load) => {
+            if p.options & LITTLE_ENDIAN != 0 {
+                return Err(Error::Unsupported);
+            }
+            if matches!(f.fields[1], Indexed(_)) {
+                if load && (a == t || b == t) {
+                    return Err(Error::Invalid);
+                }
+            } else {
+                let count = if matches!(f.kind, Multiple(_)) {
+                    (32 - t) * 4
+                } else if b == 0 {
+                    32
+                } else {
+                    b
+                };
+                if load && range(t, count.div_ceil(4)) & (1 << a) != 0 {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        FromTime => {
+            let tbr = (w >> 16 & 31) | (w >> 6 & 992);
+            if !matches!(tbr, 268 | 269) {
+                return Err(Error::Unsupported);
+            }
+        }
+        Compare => {
+            if t & 1 != 0 && p.mode != 64 {
+                return Err(Error::Unsupported);
+            }
+        }
+        Arithmetic(_) | Compute => {
+            available = !alu::reserved(f, w);
+        }
+        Sync => match (t, a) {
+            (0, 0) => op_count = 0,
+            (1 | 2 | 4 | 5, 0) | (1, 1) | (0, 2 | 3) => {}
+            _ => return Err(Error::Invalid),
+        },
+        _ => {}
+    }
+    Ok(PowerHead {
+        code: f.code,
+        flow: Flow::Next,
+        available,
+        op_count,
+    })
 }
 
 pub(super) fn decode(i: &mut Instruction<'_>, w: u32, f: Form) -> Result<()> {

@@ -239,6 +239,69 @@ pub(super) fn indexed(w: u32) -> bool {
     )
 }
 
+pub(super) fn recognize_storage(w: u32) -> Result<PowerHead> {
+    let index = w >> 26 == 31;
+    let op = Op(if index {
+        w & 0xfc00_07fe
+    } else {
+        w & 0xfc00_0000
+    });
+    let (pair, update) = match op {
+        LFS | LFD | STFS | STFD | LFSX | LFDX | STFSX | STFDX | LFIWAX | LFIWZX | STFIWX => {
+            (false, false)
+        }
+        LFSU | LFDU | STFSU | STFDU | LFSUX | LFDUX | STFSUX | STFDUX => (false, true),
+        LFDP | STFDP if w & 3 != 0 => return Err(Error::Unsupported),
+        LFDP | STFDP | LFDPX | STFDPX => (true, false),
+        _ => return Err(Error::Unsupported),
+    };
+    let base = (w >> 16) & 31;
+    if (update && base == 0) || (pair && (w >> 21) & 1 != 0) || (index && w & 1 != 0) {
+        return Err(Error::Invalid);
+    }
+    Ok(PowerHead {
+        code: op.0,
+        flow: Flow::Next,
+        available: true,
+        op_count: 2,
+    })
+}
+
+pub(super) fn recognize_compute(w: u32) -> Result<PowerHead> {
+    let op = operation(w);
+    let rc = w & 1 != 0;
+    let (form, _) = describe(op, rc)?;
+    let code = op.0 | u32::from(rc);
+    let reserved = match form {
+        Unary => 0x001f_07c0,
+        Binary => 0x0000_07c0,
+        Multiply => 0x0000_f800,
+        Ternary | ToFields => 0,
+        Compare => 0x0060_0000,
+        TestSqrt => 0x007f_0000,
+        From => 0x0000_f800,
+        FromImmediate(bits) => (31 >> bits) << (11 + bits),
+        ToCr => 0x0063_f800,
+        ToBit => 0x001f_f800,
+        ToField => 0x007e_0800,
+    };
+    if w & !code & reserved != 0 {
+        return Err(Error::Invalid);
+    }
+    let op_count = match form {
+        From | ToBit => 1,
+        Unary | TestSqrt | FromImmediate(_) | ToCr => 2,
+        Binary | Multiply | Compare | ToField => 3,
+        Ternary | ToFields => 4,
+    };
+    Ok(PowerHead {
+        code,
+        flow: Flow::Next,
+        available: true,
+        op_count,
+    })
+}
+
 pub(super) fn storage(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let index = w >> 26 == 31;
     let op = Op(if index {
