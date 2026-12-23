@@ -7,15 +7,237 @@
 //! [`varcha_core::printing::Options::no_aliases`] emits canonical mnemonics
 //! (including `c.*` forms) and architectural `xN`/`fN` register names.
 
+use crate::codec::{c_b_imm, c_j_imm, creg, imm_b, imm_i, imm_j, imm_s, sext, target_addr};
 use crate::forms::Form;
-use crate::regs::{csr_name, reg_name};
+use crate::regs::{FPR_ABI, FPR_RAW, GPR_ABI, GPR_RAW, csr_name, reg_name};
 use crate::{
     MOD_AQ, MOD_FENCE_FM_MASK, MOD_FENCE_FM_SHIFT, MOD_RL, MOD_RM_MASK, MOD_RM_PRESENT,
     MOD_RM_SHIFT, REG_RA, REG_SP, REG_X0, opt,
 };
 use core::fmt::{self, Write};
 use varcha_core::printing::{Printer, ReferenceKind, Role};
-use varcha_core::{Instruction, Memory, Operand, Syntax};
+use varcha_core::{Instruction, Memory, Operand, Profile, Syntax};
+
+pub(crate) struct StackBuf([u8; 192], usize);
+
+impl StackBuf {
+    #[inline]
+    pub(crate) const fn new() -> Self {
+        Self([0u8; 192], 0)
+    }
+
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.1 = 0;
+    }
+
+    #[inline]
+    pub(crate) fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.0[..self.1]).unwrap_or("")
+    }
+
+    #[inline]
+    fn push_byte(&mut self, b: u8) -> Option<()> {
+        if self.1 < self.0.len() {
+            self.0[self.1] = b;
+            self.1 += 1;
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn push_str(&mut self, s: &str) -> Option<()> {
+        let b = s.as_bytes();
+        let end = self.1.checked_add(b.len())?;
+        if end > self.0.len() {
+            return None;
+        }
+        self.0[self.1..end].copy_from_slice(b);
+        self.1 = end;
+        Some(())
+    }
+
+    #[inline]
+    fn push_u64(&mut self, mut v: u64) -> Option<()> {
+        if v < 10 {
+            return self.push_byte(b'0' + v as u8);
+        }
+        let mut tmp = [0u8; 20];
+        let mut i = tmp.len();
+        loop {
+            i -= 1;
+            tmp[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        let src = &tmp[i..];
+        let end = self.1.checked_add(src.len())?;
+        if end > self.0.len() {
+            return None;
+        }
+        self.0[self.1..end].copy_from_slice(src);
+        self.1 = end;
+        Some(())
+    }
+
+    #[inline]
+    fn push_i64(&mut self, v: i64) -> Option<()> {
+        if v < 0 {
+            self.push_byte(b'-')?;
+        }
+        self.push_u64(v.unsigned_abs())
+    }
+
+    #[inline]
+    fn push_hex(&mut self, mut v: u64) -> Option<()> {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut tmp = [0u8; 18];
+        let mut i = tmp.len();
+        loop {
+            i -= 1;
+            tmp[i] = HEX[(v & 0xf) as usize];
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        i -= 2;
+        tmp[i] = b'0';
+        tmp[i + 1] = b'x';
+        let src = &tmp[i..];
+        let end = self.1.checked_add(src.len())?;
+        if end > self.0.len() {
+            return None;
+        }
+        self.0[self.1..end].copy_from_slice(src);
+        self.1 = end;
+        Some(())
+    }
+
+    #[inline]
+    fn push_mem(&mut self, disp: i64, base: &str) -> Option<()> {
+        if disp != 0 {
+            self.push_i64(disp)?;
+        }
+        self.push_byte(b'(')?;
+        self.push_str(base)?;
+        self.push_byte(b')')
+    }
+
+    #[inline]
+    fn push_1(&mut self, mn: &str, a: &str) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)
+    }
+
+    #[inline]
+    fn push_1_hex(&mut self, mn: &str, a: u64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_hex(a)
+    }
+
+    #[inline]
+    fn push_2(&mut self, mn: &str, a: &str, b: &str) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)
+    }
+
+    #[inline]
+    fn push_2_i64(&mut self, mn: &str, a: &str, b: i64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_i64(b)
+    }
+
+    #[inline]
+    fn push_2_u64(&mut self, mn: &str, a: &str, b: u64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_u64(b)
+    }
+
+    #[inline]
+    fn push_2_hex(&mut self, mn: &str, a: &str, b: u64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_hex(b)
+    }
+
+    #[inline]
+    fn push_2_mem(&mut self, mn: &str, a: &str, disp: i64, base: &str) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_mem(disp, base)
+    }
+
+    #[inline]
+    fn push_3(&mut self, mn: &str, a: &str, b: &str, c: &str) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)?;
+        self.push_str(", ")?;
+        self.push_str(c)
+    }
+
+    #[inline]
+    fn push_3_i64(&mut self, mn: &str, a: &str, b: &str, c: i64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)?;
+        self.push_str(", ")?;
+        self.push_i64(c)
+    }
+
+    #[inline]
+    fn push_3_u64(&mut self, mn: &str, a: &str, b: &str, c: u64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)?;
+        self.push_str(", ")?;
+        self.push_u64(c)
+    }
+
+    #[inline]
+    fn push_3_hex(&mut self, mn: &str, a: &str, b: &str, c: u64) -> Option<()> {
+        self.push_str(mn)?;
+        self.push_byte(b' ')?;
+        self.push_str(a)?;
+        self.push_str(", ")?;
+        self.push_str(b)?;
+        self.push_str(", ")?;
+        self.push_hex(c)
+    }
+}
+
+impl Write for StackBuf {
+    #[inline]
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.push_str(s).ok_or(fmt::Error)
+    }
+}
 
 const RM_NAMES: [&str; 8] = ["rne", "rtz", "rdn", "rup", "rmm", "", "", "dyn"];
 
@@ -57,7 +279,521 @@ const FLI_NAMES: [&str; 32] = [
 
 /// Format `i` as plain text according to `syntax`.
 pub fn format(i: &Instruction<'_>, syntax: Syntax, out: &mut dyn Write) -> fmt::Result {
-    render(i, &mut Printer::plain(out, syntax))
+    let mut buf = StackBuf::new();
+    render(i, &mut Printer::plain(&mut buf, syntax))?;
+    out.write_str(buf.as_str())
+}
+
+/// Format common 16-bit and 32-bit RISC-V instructions directly from their raw
+/// word into `buf` without rebuilding an [`Instruction`] or operand array.
+/// Returns `None` for forms handled by the full [`render`] path (CSR, AMO, FP
+/// compute/rounding, fence, system, crypto, etc.).
+pub(crate) fn format_word(
+    profile: Profile,
+    ip: u64,
+    w: u32,
+    code: u32,
+    buf: &mut StackBuf,
+) -> Option<()> {
+    let form = Form::from_code(code)?;
+    let no_alias = profile.options & opt::NO_ALIASES != 0;
+    let gpr: &[&str; 32] = if no_alias { &GPR_RAW } else { &GPR_ABI };
+    let fpr: &[&str; 32] = if no_alias { &FPR_RAW } else { &FPR_ABI };
+
+    if form.is_compressed() {
+        let rd_p = creg((w >> 2) & 7) as usize;
+        let rs1_p = creg((w >> 7) & 7) as usize;
+        let rd_full = ((w >> 7) & 31) as usize;
+        let rs2_full = ((w >> 2) & 31) as usize;
+        let mn = form.mnemonic();
+        let alias_mn = &mn[2..];
+
+        return match form {
+            Form::CNop => buf.push_str(if no_alias { "c.nop" } else { "nop" }),
+            Form::CEbreak => buf.push_str(if no_alias { "c.ebreak" } else { "ebreak" }),
+            Form::CAddi => {
+                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                if no_alias {
+                    buf.push_2_i64(mn, gpr[rd_full], imm)
+                } else {
+                    buf.push_3_i64(alias_mn, gpr[rd_full], gpr[rd_full], imm)
+                }
+            }
+            Form::CAddiw => {
+                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                if no_alias {
+                    buf.push_2_i64(mn, gpr[rd_full], imm)
+                } else if imm == 0 {
+                    buf.push_2("sext.w", gpr[rd_full], gpr[rd_full])
+                } else {
+                    buf.push_3_i64(alias_mn, gpr[rd_full], gpr[rd_full], imm)
+                }
+            }
+            Form::CAddi16sp => {
+                let raw = (((w >> 12) & 1) << 9)
+                    | (((w >> 3) & 3) << 7)
+                    | (((w >> 5) & 1) << 6)
+                    | (((w >> 2) & 1) << 5)
+                    | (((w >> 6) & 1) << 4);
+                let imm = sext(raw, 10);
+                let sp = gpr[REG_SP as usize];
+                if no_alias {
+                    buf.push_2_i64(mn, sp, imm)
+                } else {
+                    buf.push_3_i64("addi", sp, sp, imm)
+                }
+            }
+            Form::CAddi4spn => {
+                let nzuimm = ((((w >> 7) & 0xf) << 6)
+                    | (((w >> 11) & 3) << 4)
+                    | (((w >> 5) & 1) << 3)
+                    | (((w >> 6) & 1) << 2)) as u64;
+                let sp = gpr[REG_SP as usize];
+                if no_alias {
+                    buf.push_3_u64(mn, gpr[rd_p], sp, nzuimm)
+                } else {
+                    buf.push_3_u64("addi", gpr[rd_p], sp, nzuimm)
+                }
+            }
+            Form::CLi => {
+                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                buf.push_2_i64(if no_alias { mn } else { alias_mn }, gpr[rd_full], imm)
+            }
+            Form::CLui => {
+                let raw6 = (((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f);
+                let imm20 = (sext(raw6, 6) as u64) & 0xfffff;
+                buf.push_2_hex(if no_alias { mn } else { alias_mn }, gpr[rd_full], imm20)
+            }
+            Form::CSlli => {
+                let shamt = ((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f)) as u64;
+                if no_alias {
+                    if shamt == 0 {
+                        buf.push_1("c.slli64", gpr[rd_full])
+                    } else {
+                        buf.push_2_u64(mn, gpr[rd_full], shamt)
+                    }
+                } else {
+                    buf.push_3_u64(alias_mn, gpr[rd_full], gpr[rd_full], shamt)
+                }
+            }
+            Form::CSrli | Form::CSrai => {
+                let shamt = ((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f)) as u64;
+                if no_alias {
+                    if shamt == 0 {
+                        let hint = if form == Form::CSrli {
+                            "c.srli64"
+                        } else {
+                            "c.srai64"
+                        };
+                        buf.push_1(hint, gpr[rs1_p])
+                    } else {
+                        buf.push_2_u64(mn, gpr[rs1_p], shamt)
+                    }
+                } else {
+                    buf.push_3_u64(alias_mn, gpr[rs1_p], gpr[rs1_p], shamt)
+                }
+            }
+            Form::CAndi => {
+                let imm = sext((((w >> 12) & 1) << 5) | ((w >> 2) & 0x1f), 6);
+                if no_alias {
+                    buf.push_2_i64(mn, gpr[rs1_p], imm)
+                } else {
+                    buf.push_3_i64(alias_mn, gpr[rs1_p], gpr[rs1_p], imm)
+                }
+            }
+            Form::CSub
+            | Form::CXor
+            | Form::COr
+            | Form::CAnd
+            | Form::CSubw
+            | Form::CAddw
+            | Form::CMul => {
+                let rs2_p = rd_p;
+                if no_alias {
+                    buf.push_2(mn, gpr[rs1_p], gpr[rs2_p])
+                } else {
+                    buf.push_3(alias_mn, gpr[rs1_p], gpr[rs1_p], gpr[rs2_p])
+                }
+            }
+            Form::CAdd => {
+                if no_alias {
+                    buf.push_2(mn, gpr[rd_full], gpr[rs2_full])
+                } else {
+                    buf.push_3(alias_mn, gpr[rd_full], gpr[rd_full], gpr[rs2_full])
+                }
+            }
+            Form::CMv => buf.push_2(
+                if no_alias { mn } else { alias_mn },
+                gpr[rd_full],
+                gpr[rs2_full],
+            ),
+            Form::CJr => {
+                if !no_alias && rd_full == REG_RA as usize {
+                    buf.push_str("ret")
+                } else {
+                    buf.push_1(if no_alias { mn } else { alias_mn }, gpr[rd_full])
+                }
+            }
+            Form::CJalr => buf.push_1(if no_alias { mn } else { alias_mn }, gpr[rd_full]),
+            Form::CJ | Form::CJal => {
+                let tgt = target_addr(profile, ip, c_j_imm(w));
+                buf.push_1_hex(if no_alias { mn } else { alias_mn }, tgt)
+            }
+            Form::CBeqz | Form::CBnez => {
+                let tgt = target_addr(profile, ip, c_b_imm(w));
+                buf.push_2_hex(if no_alias { mn } else { alias_mn }, gpr[rs1_p], tgt)
+            }
+            Form::CLw | Form::CSw => {
+                let uimm =
+                    ((((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    gpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CFlw | Form::CFsw => {
+                let uimm =
+                    ((((w >> 5) & 1) << 6) | (((w >> 10) & 7) << 3) | (((w >> 6) & 1) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    fpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CLd | Form::CSd => {
+                let uimm = ((((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    gpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CFld | Form::CFsd => {
+                let uimm = ((((w >> 5) & 3) << 6) | (((w >> 10) & 7) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    fpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CLwsp => {
+                let uimm =
+                    ((((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "lw" },
+                    gpr[rd_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CFlwsp => {
+                let uimm =
+                    ((((w >> 2) & 3) << 6) | (((w >> 12) & 1) << 5) | (((w >> 4) & 7) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "flw" },
+                    fpr[rd_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CLdsp => {
+                let uimm =
+                    ((((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "ld" },
+                    gpr[rd_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CFldsp => {
+                let uimm =
+                    ((((w >> 2) & 7) << 6) | (((w >> 12) & 1) << 5) | (((w >> 5) & 3) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "fld" },
+                    fpr[rd_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CSwsp => {
+                let uimm = ((((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "sw" },
+                    gpr[rs2_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CFswsp => {
+                let uimm = ((((w >> 7) & 3) << 6) | (((w >> 9) & 0xf) << 2)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "fsw" },
+                    fpr[rs2_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CSdsp => {
+                let uimm = ((((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "sd" },
+                    gpr[rs2_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CFsdsp => {
+                let uimm = ((((w >> 7) & 7) << 6) | (((w >> 10) & 7) << 3)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { "fsd" },
+                    fpr[rs2_full],
+                    uimm,
+                    gpr[REG_SP as usize],
+                )
+            }
+            Form::CLbu | Form::CSb => {
+                let uimm = (((w >> 6) & 1) | (((w >> 5) & 1) << 1)) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    gpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CLhu | Form::CLh | Form::CSh => {
+                let uimm = (((w >> 5) & 1) << 1) as i64;
+                buf.push_2_mem(
+                    if no_alias { mn } else { alias_mn },
+                    gpr[rd_p],
+                    uimm,
+                    gpr[rs1_p],
+                )
+            }
+            Form::CZextB
+            | Form::CSextB
+            | Form::CZextH
+            | Form::CSextH
+            | Form::CZextW
+            | Form::CNot => {
+                if no_alias {
+                    buf.push_1(mn, gpr[rs1_p])
+                } else {
+                    buf.push_2(alias_mn, gpr[rs1_p], gpr[rs1_p])
+                }
+            }
+            _ => None,
+        };
+    }
+
+    let rd = ((w >> 7) & 31) as usize;
+    let rs1 = ((w >> 15) & 31) as usize;
+    let rs2 = ((w >> 20) & 31) as usize;
+    let mn = form.mnemonic();
+
+    match form {
+        Form::Lui | Form::Auipc => buf.push_2_hex(mn, gpr[rd], (w >> 12) as u64),
+        Form::Jal => {
+            let tgt = target_addr(profile, ip, imm_j(w));
+            if !no_alias && rd == 0 {
+                buf.push_1_hex("j", tgt)
+            } else if !no_alias && rd == REG_RA as usize {
+                buf.push_1_hex("jal", tgt)
+            } else {
+                buf.push_2_hex("jal", gpr[rd], tgt)
+            }
+        }
+        Form::Jalr => {
+            let imm = imm_i(w);
+            if !no_alias && imm == 0 {
+                if rd == 0 && rs1 == REG_RA as usize {
+                    buf.push_str("ret")
+                } else if rd == 0 {
+                    buf.push_1("jr", gpr[rs1])
+                } else if rd == REG_RA as usize {
+                    buf.push_1("jalr", gpr[rs1])
+                } else {
+                    buf.push_3_i64("jalr", gpr[rd], gpr[rs1], 0)
+                }
+            } else {
+                buf.push_3_i64("jalr", gpr[rd], gpr[rs1], imm)
+            }
+        }
+        Form::Beq | Form::Bne | Form::Blt | Form::Bge | Form::Bltu | Form::Bgeu => {
+            let tgt = target_addr(profile, ip, imm_b(w));
+            if !no_alias {
+                match (form, rs1, rs2) {
+                    (Form::Beq, _, 0) => return buf.push_2_hex("beqz", gpr[rs1], tgt),
+                    (Form::Bne, _, 0) => return buf.push_2_hex("bnez", gpr[rs1], tgt),
+                    (Form::Bge, _, 0) => return buf.push_2_hex("bgez", gpr[rs1], tgt),
+                    (Form::Bge, 0, _) => return buf.push_2_hex("blez", gpr[rs2], tgt),
+                    (Form::Blt, _, 0) => return buf.push_2_hex("bltz", gpr[rs1], tgt),
+                    (Form::Blt, 0, _) => return buf.push_2_hex("bgtz", gpr[rs2], tgt),
+                    _ => {}
+                }
+            }
+            buf.push_3_hex(mn, gpr[rs1], gpr[rs2], tgt)
+        }
+        Form::Lb | Form::Lh | Form::Lw | Form::Ld | Form::Lbu | Form::Lhu | Form::Lwu => {
+            buf.push_2_mem(mn, gpr[rd], imm_i(w), gpr[rs1])
+        }
+        Form::Sb | Form::Sh | Form::Sw | Form::Sd => {
+            buf.push_2_mem(mn, gpr[rs2], imm_s(w), gpr[rs1])
+        }
+        Form::Flh | Form::Flw | Form::Fld | Form::Flq => {
+            buf.push_2_mem(mn, fpr[rd], imm_i(w), gpr[rs1])
+        }
+        Form::Fsh | Form::Fsw | Form::Fsd | Form::Fsq => {
+            buf.push_2_mem(mn, fpr[rs2], imm_s(w), gpr[rs1])
+        }
+        Form::Addi => {
+            let imm = imm_i(w);
+            if !no_alias {
+                if rd == 0 && rs1 == 0 && imm == 0 {
+                    return buf.push_str("nop");
+                }
+                if rs1 == 0 {
+                    return buf.push_2_i64("li", gpr[rd], imm);
+                }
+                if imm == 0 {
+                    return buf.push_2("mv", gpr[rd], gpr[rs1]);
+                }
+            }
+            buf.push_3_i64("addi", gpr[rd], gpr[rs1], imm)
+        }
+        Form::Addiw => {
+            let imm = imm_i(w);
+            if !no_alias && imm == 0 {
+                buf.push_2("sext.w", gpr[rd], gpr[rs1])
+            } else {
+                buf.push_3_i64("addiw", gpr[rd], gpr[rs1], imm)
+            }
+        }
+        Form::Sltiu => {
+            let imm = imm_i(w);
+            if !no_alias && imm == 1 {
+                buf.push_2("seqz", gpr[rd], gpr[rs1])
+            } else {
+                buf.push_3_i64("sltiu", gpr[rd], gpr[rs1], imm)
+            }
+        }
+        Form::Xori => {
+            let imm = imm_i(w);
+            if !no_alias && imm == -1 {
+                buf.push_2("not", gpr[rd], gpr[rs1])
+            } else {
+                buf.push_3_i64("xori", gpr[rd], gpr[rs1], imm)
+            }
+        }
+        Form::Slti | Form::Ori | Form::Andi => buf.push_3_i64(mn, gpr[rd], gpr[rs1], imm_i(w)),
+        Form::Slli
+        | Form::Srli
+        | Form::Srai
+        | Form::Rori
+        | Form::Bclri
+        | Form::Bexti
+        | Form::Binvi
+        | Form::Bseti
+        | Form::SlliUw => buf.push_3_u64(mn, gpr[rd], gpr[rs1], ((w >> 20) & 0x3f) as u64),
+        Form::Slliw | Form::Srliw | Form::Sraiw | Form::Roriw => {
+            buf.push_3_u64(mn, gpr[rd], gpr[rs1], rs2 as u64)
+        }
+        Form::Sub => {
+            if !no_alias && rs1 == 0 {
+                buf.push_2("neg", gpr[rd], gpr[rs2])
+            } else {
+                buf.push_3("sub", gpr[rd], gpr[rs1], gpr[rs2])
+            }
+        }
+        Form::Subw => {
+            if !no_alias && rs1 == 0 {
+                buf.push_2("negw", gpr[rd], gpr[rs2])
+            } else {
+                buf.push_3("subw", gpr[rd], gpr[rs1], gpr[rs2])
+            }
+        }
+        Form::Sltu => {
+            if !no_alias && rs1 == 0 {
+                buf.push_2("snez", gpr[rd], gpr[rs2])
+            } else {
+                buf.push_3("sltu", gpr[rd], gpr[rs1], gpr[rs2])
+            }
+        }
+        Form::Slt => {
+            if !no_alias && rs2 == 0 {
+                buf.push_2("sltz", gpr[rd], gpr[rs1])
+            } else if !no_alias && rs1 == 0 {
+                buf.push_2("sgtz", gpr[rd], gpr[rs2])
+            } else {
+                buf.push_3("slt", gpr[rd], gpr[rs1], gpr[rs2])
+            }
+        }
+        Form::Add
+        | Form::Sll
+        | Form::Xor
+        | Form::Srl
+        | Form::Sra
+        | Form::Or
+        | Form::And
+        | Form::Addw
+        | Form::Sllw
+        | Form::Srlw
+        | Form::Sraw
+        | Form::Mul
+        | Form::Mulh
+        | Form::Mulhsu
+        | Form::Mulhu
+        | Form::Div
+        | Form::Divu
+        | Form::Rem
+        | Form::Remu
+        | Form::Mulw
+        | Form::Divw
+        | Form::Divuw
+        | Form::Remw
+        | Form::Remuw
+        | Form::AddUw
+        | Form::Sh1add
+        | Form::Sh1addUw
+        | Form::Sh2add
+        | Form::Sh2addUw
+        | Form::Sh3add
+        | Form::Sh3addUw
+        | Form::Andn
+        | Form::Orn
+        | Form::Xnor
+        | Form::Max
+        | Form::Maxu
+        | Form::Min
+        | Form::Minu
+        | Form::Rol
+        | Form::Rolw
+        | Form::Ror
+        | Form::Rorw
+        | Form::Bclr
+        | Form::Bext
+        | Form::Binv
+        | Form::Bset => buf.push_3(mn, gpr[rd], gpr[rs1], gpr[rs2]),
+        Form::Clz
+        | Form::Clzw
+        | Form::Ctz
+        | Form::Ctzw
+        | Form::Cpop
+        | Form::Cpopw
+        | Form::SextB
+        | Form::SextH
+        | Form::ZextH32
+        | Form::ZextH64
+        | Form::OrcB
+        | Form::Rev8_32
+        | Form::Rev8_64 => buf.push_2(mn, gpr[rd], gpr[rs1]),
+        _ => None,
+    }
 }
 
 /// Render `i` into a structured [`Printer`].

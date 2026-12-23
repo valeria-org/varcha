@@ -184,18 +184,29 @@ pub(crate) fn ip_align_mask(profile: Profile) -> u64 {
     }
 }
 
-pub(crate) fn fetch_word(
+#[inline(always)]
+pub(crate) fn fetch_word_checked(
     profile: Profile,
     bytes: &[u8],
     ip: u64,
     final_input: bool,
 ) -> Result<(u32, usize)> {
-    check_profile(profile)?;
     if profile.mode == 32 && ip > u32::MAX as u64 {
         return Err(Error::Range);
     }
     if ip & ip_align_mask(profile) != 0 {
         return Err(Error::Alignment);
+    }
+    if bytes.len() >= 4 {
+        let lo = u16::from_le_bytes([bytes[0], bytes[1]]);
+        if lo & 3 != 3 {
+            return Ok((u32::from(lo), 2));
+        }
+        if lo & 0x1c == 0x1c {
+            return Err(Error::Unsupported);
+        }
+        let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        return Ok((word, 4));
     }
     require(bytes, 2, final_input)?;
     let lo = u16::from_le_bytes([bytes[0], bytes[1]]);
@@ -208,6 +219,16 @@ pub(crate) fn fetch_word(
     require(bytes, 4, final_input)?;
     let word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     Ok((word, 4))
+}
+
+pub(crate) fn fetch_word(
+    profile: Profile,
+    bytes: &[u8],
+    ip: u64,
+    final_input: bool,
+) -> Result<(u32, usize)> {
+    check_profile(profile)?;
+    fetch_word_checked(profile, bytes, ip, final_input)
 }
 
 /// Decode one 16-bit or 32-bit RISC-V instruction from `bytes` at `ip`.

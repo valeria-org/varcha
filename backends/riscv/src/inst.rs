@@ -4,7 +4,7 @@
 //! together with its address, profile configuration, form ID, flow, and
 //! availability flag without borrowing input bytes.
 
-use crate::codec::{Decoded, decode_word, populate};
+use crate::codec::{Decoded, decode_word, populate, recognize_word};
 use crate::forms::Form;
 use crate::{check_profile, ext, opt};
 #[cfg(feature = "format")]
@@ -27,18 +27,38 @@ pub struct Inst {
 
 const _: () = assert!(core::mem::size_of::<Inst>() == 32);
 
-pub(crate) const fn from_decoded(profile: Profile, ip: u64, dec: Decoded) -> Inst {
+pub(crate) const fn from_head(
+    profile: Profile,
+    ip: u64,
+    word: u32,
+    len: usize,
+    form: Form,
+    flow: Flow,
+    available: bool,
+) -> Inst {
     Inst {
         ip,
         extensions: profile.extensions,
-        word: dec.word,
+        word,
         options: profile.options as u32,
-        code: dec.form as u32,
+        code: form as u32,
         mode: profile.mode as u8,
-        len: dec.len as u8,
-        flow: dec.flow,
-        available: dec.available,
+        len: len as u8,
+        flow,
+        available,
     }
+}
+
+pub(crate) const fn from_decoded(profile: Profile, ip: u64, dec: Decoded) -> Inst {
+    from_head(
+        profile,
+        ip,
+        dec.word,
+        dec.len,
+        dec.form,
+        dec.flow,
+        dec.available,
+    )
 }
 
 impl Inst {
@@ -360,11 +380,8 @@ impl Inst {
         if mode == 32 && ip > u32::MAX as u64 {
             return None;
         }
-        let dec = decode_word(profile, ip, word, exact_len).ok()?;
-        if dec.form as u32 != code
-            || dec.flow as u8 != flow_byte
-            || dec.available != (avail_byte == 1)
-        {
+        let (form, flow, available) = recognize_word(profile, word, exact_len).ok()?;
+        if form as u32 != code || flow as u8 != flow_byte || available != (avail_byte == 1) {
             return None;
         }
         Some(Self {
@@ -375,8 +392,8 @@ impl Inst {
             code,
             mode,
             len,
-            flow: dec.flow,
-            available: dec.available,
+            flow,
+            available,
         })
     }
 
@@ -413,7 +430,17 @@ pub fn effects_inst(inst: &Inst) -> crate::Effect {
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    crate::format(&inst.expand(), Syntax::Default, out)
+    let mut buf = crate::format::StackBuf::new();
+    let p = inst.profile();
+    if crate::format::format_word(p, inst.ip, inst.word, inst.code, &mut buf).is_some() {
+        return out.write_str(buf.as_str());
+    }
+    buf.clear();
+    crate::render(
+        &inst.expand(),
+        &mut varcha_core::printing::Printer::plain(&mut buf, Syntax::Default),
+    )?;
+    out.write_str(buf.as_str())
 }
 
 /// Encode an owned [`Inst`] at address `ip` into `out`, returning the byte count written.
