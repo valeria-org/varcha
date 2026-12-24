@@ -74,6 +74,7 @@ unsafe fn c_mnemonic<C: CPackedInst>(inst: *const C, out: *mut Name, reject_empt
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn c_expand_imported<C: CPackedInst>(
     profile: Profile,
     inst: *const C,
@@ -115,6 +116,7 @@ unsafe fn c_expand_imported<C: CPackedInst>(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn c_expand_wire<C: CPackedInst>(
     profile: Profile,
     inst: *const C,
