@@ -1501,6 +1501,21 @@ def library_path() -> Path:
     raise _load_error(f"The Varcha package at {package} does not contain {LIBRARY}")
 
 
+def bind_signatures(dll: C.CDLL, specs, default_restype=I32, path: Path | None = None) -> None:
+    """Attach ctypes argtypes and restype for each (name, argtypes[, restype]) entry."""
+    for spec in specs:
+        if len(spec) == 2:
+            name, argtypes = spec
+            restype = default_restype
+        else:
+            name, argtypes, restype = spec
+        if path is not None and not hasattr(dll, name):
+            raise ImportError(f"Varcha library at {path} lacks the required {name} entry point")
+        entry = getattr(dll, name)
+        entry.argtypes = list(argtypes)
+        entry.restype = restype
+
+
 @lru_cache(maxsize=1)
 def lib() -> C.CDLL:
     path = library_path()
@@ -1522,733 +1537,398 @@ def lib() -> C.CDLL:
     if size != C.sizeof(Instruction):
         raise _load_error(f"Incompatible Varcha instruction layout at {path}. "
                           f"Expected {C.sizeof(Instruction)} bytes, got {size}")
-    dll.va_default.argtypes = [U16, P(Profile)]
-    dll.va_check_profile.argtypes = [Profile]
-    dll.va_check_profile.restype = I32
-    dll.va_render.argtypes = [P(Instruction), P(FormatOptions), Ptr, Size, P(Token), Size, P(RenderCounts)]
-    dll.va_render.restype = I32
-    dll.va_preset_at.argtypes = [U16, Size, P(Name), P(Profile)]
-    dll.va_preset_at.restype = I32
-    dll.va_option_at.argtypes = [U16, Size, P(Name), P(U64)]
-    dll.va_option_at.restype = I32
-    dll.va_extension_at.argtypes = [U16, Size, P(Name), P(U64)]
-    dll.va_extension_at.restype = I32
-    dll.va_extension_1_at.argtypes = [U16, Size, P(Name), P(U64)]
-    dll.va_extension_1_at.restype = I32
-    dll.va_extension_2_at.argtypes = [U16, Size, P(Name), P(U64)]
-    dll.va_extension_2_at.restype = I32
-    dll.va_x86_processor_at.argtypes = [Size, P(X86Processor)]
-    dll.va_x86_processor_at.restype = I32
-    dll.va_x86_processor_at_mode.argtypes = [Size, U32, P(X86Processor)]
-    dll.va_x86_processor_at_mode.restype = I32
-    dll.va_x86_usage.argtypes = [P(Instruction), P(X86UsageInfo), P(X86Use), Size, P(Size)]
-    dll.va_x86_usage.restype = I32
-    dll.va_x86_usage_with_stack.argtypes = [P(Instruction), U32, P(X86UsageInfo), P(X86Use), Size, P(Size)]
-    dll.va_x86_usage_with_stack.restype = I32
-    dll.va_x86_usage_with_repeat.argtypes = [
-        P(Instruction), U32, U64, P(X86UsageInfo), P(X86Use), Size, P(Size)]
-    dll.va_x86_usage_with_repeat.restype = I32
-    dll.va_x86_virtual_address.argtypes = [P(X86Use), U8, P(X86AddressValue), Size, P(U64)]
-    dll.va_x86_virtual_address.restype = I32
-    dll.va_x86_bit_string_use.argtypes = [P(Instruction), U64, P(X86Use), P(U8)]
-    dll.va_x86_bit_string_use.restype = I32
-    dll.va_x86_masked_memory_use.argtypes = [P(Instruction), U64, P(X86Use), P(U8), P(U64)]
-    dll.va_x86_masked_memory_use.restype = I32
-    dll.va_x86_mvex_masked_memory_use.argtypes = [
-        P(Instruction), U64, U32, U64, P(X86Use), P(U8), P(U64)]
-    dll.va_x86_mvex_masked_memory_use.restype = I32
-    dll.va_x86_cpuid.argtypes = [P(Instruction), P(X86CpuidTest), Size, P(Size)]
-    dll.va_x86_cpuid.restype = I32
-    dll.va_x86_cpuid_for.argtypes = [P(Instruction), U32, P(X86CpuidTest), Size, P(Size)]
-    dll.va_x86_cpuid_for.restype = I32
-    dll.va_x86_diagnose.argtypes = [P(Instruction), I32, P(X86Diagnostics)]
-    dll.va_x86_diagnose.restype = I32
-    dll.va_x86_diagnose_with.argtypes = [P(Instruction), I32, X86PrivilegeState, P(X86Diagnostics)]
-    dll.va_x86_diagnose_with.restype = I32
-    dll.va_x86_string_query.argtypes = [P(Instruction), U64, U32, P(X86StringInfo)]
-    dll.va_x86_string_query.restype = I32
-    dll.va_x86_st.argtypes = [U8, P(Operand)]
-    dll.va_x86_st.restype = I32
-    dll.va_x86_mm.argtypes = [U8, P(Operand)]
-    dll.va_x86_mm.restype = I32
-    dll.va_x86_tmm.argtypes = [U8, P(Operand)]
-    dll.va_x86_tmm.restype = I32
-    dll.va_x86_cr.argtypes = [U8, U16, P(Operand)]
-    dll.va_x86_cr.restype = I32
-    dll.va_x86_dr.argtypes = [U8, U16, P(Operand)]
-    dll.va_x86_dr.restype = I32
-    dll.va_x86_tr.argtypes = [U8, P(Operand)]
-    dll.va_x86_tr.restype = I32
-    dll.va_x86_bnd.argtypes = [U8, P(Operand)]
-    dll.va_x86_bnd.restype = I32
-    dll.va_x86_zmm.argtypes = [U8, P(Operand)]
-    dll.va_x86_zmm.restype = I32
-    dll.va_x86_opmask.argtypes = [U8, P(Operand)]
-    dll.va_x86_opmask.restype = I32
-    for func in (dll.va_x86_xmm, dll.va_x86_ymm):
-        func.argtypes = [U8, P(Operand)]
-        func.restype = I32
-    dll.va_x86_bsr0.argtypes = [P(Operand)]
-    dll.va_x86_bsr0.restype = I32
-    for fn in (dll.va_x86_push_flags, dll.va_x86_pop_flags):
-        fn.argtypes = [Profile, U8, P(Instruction)]
-        fn.restype = I32
-    dll.va_x86_retf.argtypes = [Profile, U8, P(U16), P(Instruction)]
-    dll.va_x86_retf.restype = I32
-    for fn in (dll.va_x86_mov_moffs, dll.va_x86_reserved_nop):
-        fn.argtypes = [Profile, U8, P(Operand), P(Operand), P(Instruction)]
-        fn.restype = I32
-    dll.va_x86_vector_lookup.argtypes = [Name, P(VectorCandidate), Size, P(Size), P(U16)]
-    dll.va_x86_vector_lookup.restype = I32
-    dll.va_x86_vector_candidates.argtypes = [P(VectorCandidate), Size, P(Size)]
-    dll.va_x86_vector_candidates.restype = I32
-    dll.va_x86_select_vector.argtypes = [Profile, Name, P(Operand), Size, VectorOptions, P(Instruction)]
-    dll.va_x86_select_vector.restype = I32
-    dll.va_x86_vector_options_query.argtypes = [P(Instruction), P(VectorOptions)]
-    dll.va_x86_vector_options_query.restype = I32
-    dll.va_x86_vector_at.argtypes = [Size, P(VectorInfo)]
-    dll.va_x86_vector_at.restype = I32
-    dll.va_x86_vector_query.argtypes = [P(Instruction), P(VectorInfo)]
-    dll.va_x86_vector_query.restype = I32
-    dll.va_x86_vector_make.argtypes = [Profile, U32, P(Operand), Size, EvexOptions, P(Instruction)]
-    dll.va_x86_vector_make.restype = I32
-    dll.va_x86_knc_at.argtypes = [Size, P(KncInfo)]
-    dll.va_x86_knc_at.restype = I32
-    dll.va_x86_knc_query.argtypes = [P(Instruction), P(KncInfo)]
-    dll.va_x86_knc_query.restype = I32
-    dll.va_x86_knc_make.argtypes = [Profile, U32, P(Operand), Size, MvexOptions, P(Instruction)]
-    dll.va_x86_knc_make.restype = I32
-    dll.va_x86_legacy38_implicit.argtypes = [P(Instruction), P(X86Legacy38Info)]
-    dll.va_x86_legacy38_implicit.restype = I32
-    dll.va_x86_d3now_query.argtypes = [P(Instruction), P(X86D3NowInfo)]
-    dll.va_x86_d3now_query.restype = I32
-    dll.va_x86_padlock_query.argtypes = [P(Instruction), P(X86PadLockInfo)]
-    dll.va_x86_padlock_query.restype = I32
-    dll.va_x86_padlock_query_for.argtypes = [P(Instruction), U32, P(X86PadLockInfo)]
-    dll.va_x86_padlock_query_for.restype = I32
-    dll.va_x86_padlock_features.argtypes = [U32, U32, P(U64), P(U64)]
-    dll.va_x86_padlock_features.restype = I32
-    dll.va_x86_details.argtypes = [P(Instruction), U32, I32, P(X86Detail)]
-    dll.va_x86_details.restype = I32
-    dll.va_x86_gpr.argtypes = [U8, U16, P(Operand)]
-    dll.va_x86_gpr.restype = I32
-    dll.va_x86_high8.argtypes = [U8, P(Operand)]
-    dll.va_x86_high8.restype = I32
-    dll.va_x86_segment.argtypes = [U8, P(Operand)]
-    dll.va_x86_segment.restype = I32
-    dll.va_x86_mnemonic_at.argtypes = [Size, P(Name)]
-    dll.va_x86_mnemonic_at.restype = I32
-    dll.va_x86_select.argtypes = [Profile, Name, P(Operand), Size, U32, P(Instruction)]
-    dll.va_x86_select.restype = I32
-    dll.va_x86_observe.argtypes = [P(Instruction), U32, I32, P(U32), P(U64), P(X86Observation)]
-    dll.va_x86_observe.restype = I32
-    dll.va_x86_observe_result.argtypes = [P(Instruction), U32, I32, P(U32), P(U64), P(U64),
-                                          P(X86ResultObservation)]
-    dll.va_x86_observe_result.restype = I32
-    dll.va_x86_observe_operand.argtypes = [P(Instruction), U32, I32, P(U32), P(U64), P(U64),
-                                           P(U64), P(X86OperandObservation)]
-    dll.va_x86_observe_operand.restype = I32
-    dll.va_x86_double_shift_overflow.argtypes = [P(Instruction), U32, U64, U64, P(U8)]
-    dll.va_x86_double_shift_overflow.restype = I32
-    dll.va_x86_double_shift_overflow_cl.argtypes = [P(Instruction), U32, U64, U64, U8, P(U8)]
-    dll.va_x86_double_shift_overflow_cl.restype = I32
-    dll.va_x87_stack.argtypes = [P(Instruction), P(U32)]
-    dll.va_x87_stack.restype = I32
-    dll.va_x87_condition.argtypes = [P(Instruction), P(X87Condition)]
-    dll.va_x87_condition.restype = I32
-    dll.va_x86_conditional.argtypes = [P(Instruction), U32, P(Conditional)]
-    dll.va_x86_conditional.restype = I32
-    dll.va_x86_conditional_move.argtypes = [P(Instruction), U32, P(Effects)]
-    dll.va_x86_conditional_move.restype = I32
-    dll.va_arm_vector_effects.argtypes = [P(Instruction), P(ArmVector)]
-    dll.va_arm_vector_effects.restype = I32
-    dll.va_arm_fp_register.argtypes = [U8, U8, P(Operand)]
-    dll.va_arm_fp_register.restype = I32
-    dll.va_arm_fp_identify.argtypes = [U16, P(ArmFpRef)]
-    dll.va_arm_fp_identify.restype = I32
-    dll.va_arm_fp_constant.argtypes = [U8, C.c_double, P(Operand)]
-    dll.va_arm_fp_constant.restype = I32
-    dll.va_arm_fp_assemble.argtypes = [Profile, U64, Name, I32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_fp_assemble.restype = I32
-    dll.va_arm_fp_query.argtypes = [P(Instruction), I32, P(ArmFpInfo)]
-    dll.va_arm_fp_query.restype = I32
-    dll.va_arm_saturation_query.argtypes = [P(Instruction), P(ArmSaturation)]
-    dll.va_arm_saturation_query.restype = I32
-    for make in (dll.va_arm_simd_make, dll.va_arm_crypto_make):
-        make.argtypes = [Profile, U64, U32, P(Operand), Size, P(Instruction)]
-        make.restype = I32
-    dll.va_arm_saturation_make.argtypes = [Profile, U64, U32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_saturation_make.restype = I32
-    dll.va_arm_fp_bf16_query.argtypes = [P(Instruction), P(ArmFpBf16)]
-    dll.va_arm_fp_bf16_query.restype = I32
-    dll.va_arm_fp_complex_query.argtypes = [P(Instruction), P(ArmFpComplex)]
-    dll.va_arm_fp_complex_query.restype = I32
-    dll.va_arm_fp_arithmetic_query.argtypes = [P(Instruction), P(ArmFpArithmetic)]
-    dll.va_arm_fp_arithmetic_query.restype = I32
-    dll.va_arm_fp_conversion_query.argtypes = [P(Instruction), P(ArmFpConversion)]
-    dll.va_arm_fp_conversion_query.restype = I32
-    dll.va_arm_fp_conversion_make.argtypes = [Profile, U64, U32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_fp_conversion_make.restype = I32
-    dll.va_arm_fp_controls_query.argtypes = [P(Instruction), I32, P(ArmFpControls)]
-    dll.va_arm_fp_controls_query.restype = I32
-    dll.va_arm_fp_status_query.argtypes = [P(Instruction), I32, P(ArmFpStatus)]
-    dll.va_arm_fp_status_query.restype = I32
-    dll.va_arm_mixed_at.argtypes = [Size, P(ArmMixedForm)]
-    dll.va_arm_mixed_at.restype = I32
-    dll.va_arm_mixed_from_code.argtypes = [U32, P(ArmMixedForm)]
-    dll.va_arm_mixed_from_code.restype = I32
-    dll.va_arm_mixed_extensions.argtypes = [U32, P(U64)]
-    dll.va_arm_mixed_extensions.restype = I32
-    dll.va_arm_mixed_select.argtypes = [U8, U8, U8, U8, P(ArmMixedForm)]
-    dll.va_arm_mixed_select.restype = I32
-    dll.va_arm_mixed_query.argtypes = [P(Instruction), P(ArmMixedForm)]
-    dll.va_arm_mixed_query.restype = I32
-    dll.va_arm_mixed_assemble.argtypes = [Profile, U64, U32, ArmMixedRegisters, P(Instruction)]
-    dll.va_arm_mixed_assemble.restype = I32
-    dll.va_arm_mixed_make.argtypes = [Profile, U64, U32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_mixed_make.restype = I32
-    dll.va_arm_sve_query.argtypes = [P(Instruction), U16, P(ArmSveInfo)]
-    dll.va_arm_sve_query.restype = I32
-    dll.va_arm_sve_query_ex.argtypes = [P(Instruction), U16, P(ArmSveInfoEx)]
-    dll.va_arm_sve_query_ex.restype = I32
-    dll.va_arm_sve_extra_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_extra_at.restype = I32
-    dll.va_arm_sve_unary_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_unary_at.restype = I32
-    dll.va_arm_sve_unary_select.argtypes = [Name, U16, U16, U8, P(U32)]
-    dll.va_arm_sve_unary_select.restype = I32
-    dll.va_arm_sve_arithmetic_info.argtypes = [U32, P(ArmSveArithmetic)]
-    dll.va_arm_sve_arithmetic_info.restype = I32
-    dll.va_arm_sve_arithmetic_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_arithmetic_at.restype = I32
-    dll.va_arm_sve_arithmetic_select.argtypes = [Name, U16, U8, P(U32)]
-    dll.va_arm_sve_arithmetic_select.restype = I32
-    dll.va_arm_sve_perm_info.argtypes = [U32, P(ArmSvePerm)]
-    dll.va_arm_sve_perm_info.restype = I32
-    dll.va_arm_sve_perm_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_perm_at.restype = I32
-    dll.va_arm_sve_perm_select.argtypes = [Name, U16, U8, P(U32)]
-    dll.va_arm_sve_perm_select.restype = I32
-    dll.va_arm_sve_transfer_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_transfer_at.restype = I32
-    dll.va_arm_sve_transfer_select.argtypes = [Name, ArmSveShape, P(U32)]
-    dll.va_arm_sve_transfer_select.restype = I32
-    dll.va_arm_sve_memory.argtypes = [U32, U16, U16, I64, P(Operand)]
-    dll.va_arm_sve_memory.restype = I32
-    dll.va_arm_sve_transfer_build.argtypes = [Profile, U64, U32, U8, U8, P(Operand), P(Instruction)]
-    dll.va_arm_sve_transfer_build.restype = I32
-    dll.va_arm_sve_intx_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_sve_intx_at.restype = I32
-    dll.va_arm_sve_intx_select.argtypes = [Name, U16, U16, U8, P(U32)]
-    dll.va_arm_sve_intx_select.restype = I32
-    dll.va_arm_sve_register.argtypes = [U8, U8, P(Operand)]
-    dll.va_arm_sve_register.restype = I32
-    dll.va_arm_sve_form.argtypes = [U8, U16, P(U32)]
-    dll.va_arm_sve_form.restype = I32
-    dll.va_arm_sve_make.argtypes = [Profile, U64, U32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_sve_make.restype = I32
-    dll.va_arm_sve_fp_at.argtypes = [Size, P(ArmSveFpForm)]
-    dll.va_arm_sve_fp_at.restype = I32
-    dll.va_arm_sve_fp_from_code.argtypes = [U32, P(ArmSveFpForm)]
-    dll.va_arm_sve_fp_from_code.restype = I32
-    dll.va_arm_sve_fp_query.argtypes = [P(Instruction), P(ArmSveFpForm)]
-    dll.va_arm_sve_fp_query.restype = I32
-    dll.va_arm_sve_fp_make.argtypes = [Profile, U64, U32, P(U64), Size, P(Instruction)]
-    dll.va_arm_sve_fp_make.restype = I32
-    dll.va_arm_hint_make.argtypes = [Profile, U64, U8, P(Instruction)]
-    dll.va_arm_hint_make.restype = I32
-    dll.va_arm_select.argtypes = [Profile, U64, Name, I32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_select.restype = I32
-    dll.va_arm_select_with.argtypes = [Profile, U64, Name, I32, P(Operand), Size, ArmAddressing,
-                                       P(Instruction)]
-    dll.va_arm_select_with.restype = I32
-    dll.va_arm_audit.argtypes = [P(Instruction), P(ArmEffectAudit)]
-    dll.va_arm_audit.restype = I32
-    for fn in (dll.va_arm_sve_fp_controls_query, dll.va_arm_sme_fp_controls_query):
-        fn.argtypes = [P(Instruction), P(ArmFpControls)]
-        fn.restype = I32
-    dll.va_arm_streaming_query.argtypes = [P(Instruction), P(U32)]
-    dll.va_arm_streaming_query.restype = I32
-    dll.va_x86_inst_pack.argtypes = [P(Instruction), P(X86Inst)]
-    dll.va_arm_inst_pack.argtypes = [P(Instruction), P(ArmInst)]
-    for fn in (dll.va_x86_shorten, dll.va_x86_promote):
-        fn.argtypes = [P(Instruction), P(Instruction)]
-    dll.va_x86_set_relative_ip_width.argtypes = [P(Instruction), U8, P(Instruction)]
-    dll.va_arm_crypto_at.argtypes = [Size, P(ArmCryptoForm)]
-    dll.va_arm_crypto_from_code.argtypes = [U32, P(ArmCryptoForm)]
-    dll.va_arm_integer_from_code.argtypes = [U32, P(ArmIntegerForm)]
-    dll.va_arm_branch64_from_code.argtypes = [U32, P(ArmBranch64Form)]
-    dll.va_arm_branch64_example.argtypes = [U32, P(Instruction)]
-    dll.va_arm_condition.argtypes = [P(Instruction), P(U32)]
-    dll.va_map_offset.argtypes = [P(Mapping), Size, Size, U64, U64, U64, P(U64)]
-    dll.va_stream_map_offset.argtypes = [Profile, Ptr, Size, U64, U64, P(Mapping), Size, Size, U64,
-                                         P(U64)]
-    dll.va_arm_hint_at.argtypes = [U8, P(ArmHint)]
-    dll.va_arm_hint_query.argtypes = [P(Instruction), P(ArmHint)]
-    dll.va_arm_amx_query.argtypes = [P(Instruction), P(U32)]
-    dll.va_arm_amx_make.argtypes = [Profile, U64, U32, I32, P(Instruction)]
-    for fn in (dll.va_arm_hint_at, dll.va_arm_hint_query, dll.va_arm_amx_query,
-               dll.va_arm_amx_make):
-        fn.restype = I32
-    for fn in (dll.va_x86_inst_pack, dll.va_arm_inst_pack, dll.va_x86_shorten, dll.va_x86_promote,
-               dll.va_x86_set_relative_ip_width, dll.va_arm_crypto_at, dll.va_arm_crypto_from_code,
-               dll.va_arm_integer_from_code, dll.va_arm_branch64_from_code,
-               dll.va_arm_branch64_example, dll.va_arm_condition, dll.va_map_offset,
-               dll.va_stream_map_offset):
-        fn.restype = I32
-    dll.va_arm_integer_at.argtypes = [Size, P(ArmIntegerForm)]
-    dll.va_arm_integer_at.restype = I32
-    dll.va_arm_integer_make.argtypes = [Profile, U64, U32, I32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_integer_make.restype = I32
-    dll.va_arm_branch64_at.argtypes = [Size, P(ArmBranch64Form)]
-    dll.va_arm_branch64_at.restype = I32
-    dll.va_arm_branch64_make.argtypes = dll.va_arm_integer_make.argtypes
-    dll.va_arm_branch64_make.restype = I32
-    dll.va_arm_compare_branch.argtypes = [Profile, U64, Name, U16, Operand, U64, P(Instruction)]
-    dll.va_arm_compare_branch.restype = I32
-    dll.va_arm_load_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_load_at.restype = I32
-    dll.va_arm_load_make.argtypes = dll.va_arm_sve_make.argtypes
-    dll.va_arm_load_make.restype = I32
-    dll.va_arm_ordered_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_ordered_at.restype = I32
-    dll.va_arm_ordered_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_ordered_make.restype = I32
-    dll.va_arm_ordered_query.argtypes = [P(Instruction), P(ArmOrderedInfo)]
-    dll.va_arm_ordered_query.restype = I32
-    dll.va_arm_atomic_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_atomic_at.restype = I32
-    dll.va_arm_atomic_select.argtypes = [U8, U8, U8, U8, P(U32)]
-    dll.va_arm_atomic_select.restype = I32
-    dll.va_arm_atomic_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_atomic_make.restype = I32
-    dll.va_arm_lsui_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_lsui_at.restype = I32
-    dll.va_arm_lsui_select.argtypes = [U8, U8, U8, U8, U8, P(U32)]
-    dll.va_arm_lsui_select.restype = I32
-    dll.va_arm_lsui_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_lsui_make.restype = I32
-    dll.va_arm_lsui_query.argtypes = [P(Instruction), P(ArmLsuiInfo)]
-    dll.va_arm_lsui_query.restype = I32
-    dll.va_arm_rcw_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_rcw_at.restype = I32
-    dll.va_arm_rcw_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_rcw_make.restype = I32
-    dll.va_arm_rcw_registers.argtypes = [Profile, U64, U32, U8, U8, U8, P(Instruction)]
-    dll.va_arm_rcw_registers.restype = I32
-    dll.va_arm_rcw_query.argtypes = [P(Instruction), P(ArmRcwInfo)]
-    dll.va_arm_rcw_query.restype = I32
-    dll.va_arm_fpatomic_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_fpatomic_at.restype = I32
-    dll.va_arm_fpatomic_select.argtypes = [U8, U8, U8, P(U32)]
-    dll.va_arm_fpatomic_select.restype = I32
-    dll.va_arm_fpatomic_registers.argtypes = [Profile, U64, U32, U8, I32, U8, P(Instruction)]
-    dll.va_arm_fpatomic_registers.restype = I32
-    dll.va_arm_fpatomic_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_fpatomic_make.restype = I32
-    dll.va_arm_fpatomic_query.argtypes = [P(Instruction), P(ArmFpAtomicInfo)]
-    dll.va_arm_fpatomic_query.restype = I32
-    dll.va_arm_mte_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_mte_at.restype = I32
-    dll.va_arm_mte_select.argtypes = [U8, U8, P(ArmMteForm)]
-    dll.va_arm_mte_select.restype = I32
-    dll.va_arm_mte_from_code.argtypes = [U32, P(ArmMteForm)]
-    dll.va_arm_mte_from_code.restype = I32
-    dll.va_arm_mte_memory.argtypes = [U32, U16, I64, P(Operand)]
-    dll.va_arm_mte_memory.restype = I32
-    dll.va_arm_mte_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_mte_make.restype = I32
-    dll.va_arm_mte_query.argtypes = [P(Instruction), P(ArmMteInfo)]
-    dll.va_arm_mte_query.restype = I32
-    dll.va_arm_mte_resolve.argtypes = [P(Instruction), U64, P(U8), P(ArmMteResolvedAddress)]
-    dll.va_arm_mte_resolve.restype = I32
-    dll.va_arm_movprfx_make.argtypes = [Profile, U64, ArmMovprfxKind, U8, U8, P(Instruction)]
-    dll.va_arm_movprfx_make.restype = I32
-    dll.va_arm_movprfx_prepend.argtypes = [ArmMovprfxKind, U8, P(Instruction), P(Instruction)]
-    dll.va_arm_movprfx_prepend.restype = I32
-    dll.va_arm_movprfx_query.argtypes = [P(Instruction), P(Instruction), P(ArmMovprfxInfo)]
-    dll.va_arm_movprfx_query.restype = I32
-    dll.va_arm_movprfx_encode_pair.argtypes = [P(Instruction), P(Instruction), Ptr, Size, P(Size)]
-    dll.va_arm_movprfx_encode_pair.restype = I32
-    dll.va_arm_mops_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_mops_at.restype = I32
-    dll.va_arm_mops_select.argtypes = [U8, U8, U8, U8, P(ArmMopsForm)]
-    dll.va_arm_mops_select.restype = I32
-    dll.va_arm_mops_named.argtypes = [Name, P(ArmMopsForm)]
-    dll.va_arm_mops_named.restype = I32
-    dll.va_arm_mops_from_code.argtypes = [U32, P(ArmMopsForm)]
-    dll.va_arm_mops_from_code.restype = I32
-    dll.va_arm_mops_query.argtypes = [P(Instruction), P(ArmMopsInfo)]
-    dll.va_arm_mops_query.restype = I32
-    dll.va_arm_mops_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_mops_make.restype = I32
-    dll.va_arm_mops_build.argtypes = [Profile, U64, U32, ArmMopsRegisters, P(Instruction)]
-    dll.va_arm_mops_build.restype = I32
-    dll.va_arm_mops_sequence.argtypes = dll.va_arm_mops_build.argtypes
-    dll.va_arm_mops_sequence.restype = I32
-    dll.va_arm_mops_decode_group.argtypes = [Profile, U64, Ptr, Size, U8, P(Instruction), P(Size)]
-    dll.va_arm_mops_decode_group.restype = I32
-    dll.va_arm_mops_check_group.argtypes = [P(Instruction), Size]
-    dll.va_arm_mops_check_group.restype = I32
-    dll.va_arm_mops_encode_group.argtypes = [P(Instruction), Size, U64, Ptr, Size, P(Size)]
-    dll.va_arm_mops_encode_group.restype = I32
-    dll.va_arm_mops_scan.argtypes = [P(Instruction), Size, U8, P(U64), P(U32)]
-    dll.va_arm_mops_scan.restype = I32
-    dll.va_arm_system_op_at.argtypes = [Size, P(ArmSystemOp)]
-    dll.va_arm_system_op_at.restype = I32
-    dll.va_arm_system_op_query.argtypes = [P(Instruction), P(ArmSystemOp)]
-    dll.va_arm_system_op_query.restype = I32
-    dll.va_arm_system_op_make.argtypes = [Profile, U64, U32, U8, P(Instruction)]
-    dll.va_arm_system_op_make.restype = I32
-    dll.va_arm_system64_at.argtypes = dll.va_arm_load_at.argtypes
-    dll.va_arm_system64_at.restype = I32
-    dll.va_arm_system64_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_system64_make.restype = I32
-    dll.va_arm_load_query.argtypes = [P(Instruction), P(ArmLoadInfo)]
-    dll.va_arm_load_query.restype = I32
-    dll.va_arm_load_address.argtypes = [P(Instruction), P(U64), P(U64), P(ArmResolvedAddress)]
-    dll.va_arm_load_address.restype = I32
-    dll.va_arm_pauth_at.argtypes = [Size, P(ArmPAuthForm)]
-    dll.va_arm_pauth_at.restype = I32
-    dll.va_arm_pauth_from_code.argtypes = [U32, P(ArmPAuthForm)]
-    dll.va_arm_pauth_from_code.restype = I32
-    dll.va_arm_pauth_named.argtypes = [Name, U8, P(ArmPAuthForm)]
-    dll.va_arm_pauth_named.restype = I32
-    dll.va_arm_pauth_hint_at.argtypes = [Size, P(ArmPAuthHint)]
-    dll.va_arm_pauth_hint_at.restype = I32
-    dll.va_arm_pauth_example.argtypes = [U32, P(Instruction)]
-    dll.va_arm_pauth_example.restype = I32
-    dll.va_arm_pauth_make.argtypes = dll.va_arm_load_make.argtypes
-    dll.va_arm_pauth_make.restype = I32
-    dll.va_arm_pauth_query.argtypes = [P(Instruction), P(ArmPAuthInfo)]
-    dll.va_arm_pauth_query.restype = I32
-    dll.va_arm_sme_make.argtypes = dll.va_arm_sve_make.argtypes
-    dll.va_arm_sme_make.restype = I32
-    dll.va_arm_sme_query.argtypes = [P(Instruction), U16, P(ArmSmeInfo)]
-    dll.va_arm_sme_query.restype = I32
-    dll.va_arm_sme_query_ex.argtypes = [P(Instruction), U16, P(ArmSmeInfoEx)]
-    dll.va_arm_sme_query_ex.restype = I32
-    dll.va_arm_sme_minimum_svl.argtypes = [P(Instruction), P(U16)]
-    dll.va_arm_sme_minimum_svl.restype = I32
-    dll.va_arm_sme_tile_at.argtypes = [Size, P(ArmSmeTileForm)]
-    dll.va_arm_sme_tile_at.restype = I32
-    dll.va_arm_sme_tile_from_code.argtypes = [U32, P(ArmSmeTileForm)]
-    dll.va_arm_sme_tile_from_code.restype = I32
-    dll.va_arm_sme_tile_query.argtypes = [P(Instruction), P(ArmSmeTileForm)]
-    dll.va_arm_sme_tile_query.restype = I32
-    dll.va_arm_sme_tile_select.argtypes = [Name, U16, U8, U8, U8, P(ArmSmeTileForm)]
-    dll.va_arm_sme_tile_select.restype = I32
-    dll.va_arm_sme_tile_example.argtypes = [U32, P(Instruction)]
-    dll.va_arm_sme_tile_example.restype = I32
-    dll.va_arm_sme_outer_at.argtypes = [Size, P(ArmSmeOuterForm)]
-    dll.va_arm_sme_outer_at.restype = I32
-    dll.va_arm_sme_outer_from_code.argtypes = [U32, P(ArmSmeOuterForm)]
-    dll.va_arm_sme_outer_from_code.restype = I32
-    dll.va_arm_sme_outer_query.argtypes = [P(Instruction), P(ArmSmeOuterForm)]
-    dll.va_arm_sme_outer_query.restype = I32
-    dll.va_arm_sme_outer_make.argtypes = [Profile, U64, U32, ArmSmeOuterArgs, P(Instruction)]
-    dll.va_arm_sme_outer_make.restype = I32
-    dll.va_arm_sme_array_at.argtypes = [Size, P(ArmSmeArrayForm)]
-    dll.va_arm_sme_array_at.restype = I32
-    dll.va_arm_sme_array_from_code.argtypes = [U32, P(ArmSmeArrayForm)]
-    dll.va_arm_sme_array_from_code.restype = I32
-    dll.va_arm_sme_array_query.argtypes = [P(Instruction), P(ArmSmeArrayForm)]
-    dll.va_arm_sme_array_query.restype = I32
-    dll.va_arm_sme_array_select.argtypes = [Name, U16, U16, U8, U8, P(ArmSmeArrayForm)]
-    dll.va_arm_sme_array_select.restype = I32
-    dll.va_arm_sme_transfer_at.argtypes = [Size, P(ArmSmeTransferForm)]
-    dll.va_arm_sme_transfer_at.restype = I32
-    dll.va_arm_sme_transfer_from_code.argtypes = [U32, P(ArmSmeTransferForm)]
-    dll.va_arm_sme_transfer_from_code.restype = I32
-    dll.va_arm_sme_transfer_query.argtypes = [P(Instruction), P(ArmSmeTransferForm)]
-    dll.va_arm_sme_transfer_query.restype = I32
-    dll.va_arm_sme_transfer_select.argtypes = [Name, U8, U8, U8, P(ArmSmeTransferForm)]
-    dll.va_arm_sme_transfer_select.restype = I32
-    dll.va_arm_sme_transfer_memory.argtypes = [U32, U16, U16, I64, P(Operand)]
-    dll.va_arm_sme_transfer_memory.restype = I32
-    dll.va_arm_sme_transfer_build.argtypes = [
-        Profile, U64, U32, U8, U8, P(Operand), P(Instruction)]
-    dll.va_arm_sme_transfer_build.restype = I32
-    dll.va_arm_sme_transition.argtypes = [P(Instruction), U8, P(ArmSmeChange)]
-    dll.va_arm_sme_transition.restype = I32
-    dll.va_arm_sme_tile.argtypes = [U8, P(Operand)]
-    dll.va_arm_sme_tile.restype = I32
-    dll.va_arm_scalar64_query.argtypes = [P(Instruction), I32, P(ArmScalar64Info)]
-    dll.va_arm_scalar64_query.restype = I32
-    dll.va_arm_condition_holds.argtypes = [U32, U32, P(U8)]
-    dll.va_arm_condition_holds.restype = I32
-    dll.va_arm_atomic_query.argtypes = [P(Instruction), P(ArmAtomicInfo)]
-    dll.va_arm_atomic_query.restype = I32
-    dll.va_arm_system_register.argtypes = [U16, U8, P(ArmSystem)]
-    dll.va_arm_system_register.restype = I32
-    dll.va_arm_system_pair_register.argtypes = [U16, P(ArmSystem)]
-    dll.va_arm_system_pair_register.restype = I32
-    dll.va_arm_system_register_named.argtypes = [Profile, U8, Name, P(ArmSystem)]
-    dll.va_arm_system_register_named.restype = I32
-    dll.va_arm_system_register_for.argtypes = [Profile, U16, U8, P(ArmSystem)]
-    dll.va_arm_system_register_for.restype = I32
-    dll.va_arm_amx_effects.argtypes = [P(Instruction), P(ArmAmx)]
-    dll.va_arm_amx_effects.restype = I32
-    dll.va_arm_amx_transfer.argtypes = [P(Instruction), U64, P(ArmAmxMemory)]
-    dll.va_arm_amx_transfer.restype = I32
-    dll.va_arm_system_id.argtypes = [U8, U8, U8, U8, U8, P(U16)]
-    dll.va_arm_system_id.restype = I32
-    dll.va_diagnose.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(Size), P(Size)]
-    dll.va_diagnose.restype = I32
-    dll.va_seek.argtypes = [Profile, Ptr, Size, U8, U64, Size, P(Cursor), P(Size), P(Size)]
-    dll.va_seek.restype = I32
-    dll.va_step.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(Instruction), P(Size)]
-    for fn, row in ((dll.va_scan, Summary), (dll.va_batch, Instruction),
-                    (dll.va_x86_scan_fields, X86FieldSummary), (dll.va_x86_decode, X86Inst),
-                    (dll.va_arm_decode, ArmInst), (dll.va_cil_decode, CilInst)):
-        fn.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(row), Size, Size, P(Size), P(Size)]
-        fn.restype = I32
-    dll.va_x86_scan_lengths.argtypes = [Profile, Ptr, Size, U8, P(Cursor), P(U8), Size, P(Size), P(Size)]
-    dll.va_x86_scan_lengths.restype = I32
-    dll.va_x86_inst_header.argtypes = [P(X86Inst), P(X86Header)]
-    dll.va_x86_inst_header.restype = I32
-    dll.va_x86_inst_operands.argtypes = [P(X86Inst), P(Operand), Size, P(Size)]
-    dll.va_x86_inst_operands.restype = I32
-    dll.va_x86_inst_mnemonic.argtypes = [P(X86Inst), P(Name)]
-    dll.va_x86_inst_mnemonic.restype = I32
-    dll.va_x86_inst_expand.argtypes = [Profile, P(X86Inst), Ptr, Size, P(Cursor), P(Instruction)]
-    dll.va_x86_inst_expand.restype = I32
-    dll.va_arm_inst_header.argtypes = [P(ArmInst), P(ArmHeader)]
-    dll.va_arm_inst_header.restype = I32
-    dll.va_arm_inst_operands.argtypes = [P(ArmInst), P(Operand), Size, P(Size)]
-    dll.va_arm_inst_operands.restype = I32
-    dll.va_arm_inst_mnemonic.argtypes = [P(ArmInst), P(Name)]
-    dll.va_arm_inst_mnemonic.restype = I32
-    dll.va_arm_inst_expand.argtypes = [Profile, P(ArmInst), Ptr, Size, P(Cursor), P(Instruction)]
-    dll.va_arm_inst_expand.restype = I32
-    dll.va_arm_inst_format.argtypes = [Profile, P(ArmInst), Ptr, Size, P(Size)]
-    dll.va_arm_inst_format.restype = I32
-    dll.va_cil_inst_header.argtypes = [P(CilInst), P(CilHeader)]
-    dll.va_cil_inst_header.restype = I32
-    dll.va_cil_inst_operands.argtypes = [P(CilInst), P(Operand), Size, P(Size)]
-    dll.va_cil_inst_operands.restype = I32
-    dll.va_cil_inst_mnemonic.argtypes = [P(CilInst), P(Name)]
-    dll.va_cil_inst_mnemonic.restype = I32
-    dll.va_cil_inst_expand.argtypes = [Profile, P(CilInst), Ptr, Size, P(Cursor), P(Instruction)]
-    dll.va_cil_inst_expand.restype = I32
-    dll.va_cil_inst_pack.argtypes = [P(Instruction), P(CilInst)]
-    dll.va_cil_inst_pack.restype = I32
-    dll.va_cil_inst_format.argtypes = [P(CilInst), Ptr, Size, P(Size)]
-    dll.va_cil_inst_format.restype = I32
-    dll.va_cil_inst_encode.argtypes = [P(CilInst), U64, Ptr, Size, P(Size)]
-    dll.va_cil_inst_encode.restype = I32
-    dll.va_x86_form_name.argtypes = [Profile, U32, U64, P(Name)]
-    dll.va_x86_forms.argtypes = [Profile, P(U32), Size, P(Size)]
-    dll.va_x86_op_info_from_code.argtypes = [Profile, U32, P(X86OpInfo)]
-    dll.va_x86_op_info_for.argtypes = [P(Instruction), P(X86OpInfo)]
-    for fn in (dll.va_x86_op_code_string, dll.va_x86_instruction_string):
-        fn.argtypes = [P(X86OpInfo), Ptr, Size, P(Size)]
-    dll.va_x86_op_cpuid.argtypes = [P(X86OpInfo), P(X86CpuidTest), Size, P(Size)]
-    dll.va_x86_representative.argtypes = [Profile, U32, U32, P(Instruction)]
-    for fn in (dll.va_x86_form_name, dll.va_x86_forms, dll.va_x86_op_info_from_code,
-               dll.va_x86_op_info_for, dll.va_x86_op_code_string, dll.va_x86_instruction_string,
-               dll.va_x86_op_cpuid, dll.va_x86_representative):
-        fn.restype = I32
-    dll.va_format.argtypes = [P(Instruction), U32, Ptr, Size, P(Size)]
-    dll.va_x86_format_defaults.argtypes = [U32, P(X86FormatOptions)]
-    dll.va_x86_format_defaults.restype = I32
-    dll.va_format_with.argtypes = [P(Instruction), P(X86FormatOptions), Ptr, Size, P(Size)]
-    dll.va_format_with.restype = I32
-    dll.va_x86_inst_format_with.argtypes = [
-        P(X86Inst), Ptr, Size, P(X86FormatOptions), Ptr, Size, P(Size)]
-    dll.va_x86_inst_format_with.restype = I32
-    dll.va_encode.argtypes = [P(Instruction), U64, Ptr, Size, P(Size)]
-    dll.va_exact.argtypes = [P(Instruction), P(Instruction)]
-    dll.va_exact.restype = I32
-    dll.va_check_item.argtypes = [Profile, P(Item)]
-    dll.va_check_item.restype = I32
-    dll.va_layout.argtypes = [P(Block), Size, P(Mapping), Size, Ptr, Size, P(Result)]
-    dll.va_layout_ex.argtypes = [*dll.va_layout.argtypes, P(LayoutOptions)]
-    dll.va_layout_ex.restype = I32
-    dll.va_a64_veneer_info.argtypes = [P(Instruction), U64, U32, P(A64Veneer)]
-    dll.va_a64_veneer_info.restype = I32
-    dll.va_layout_pairs.argtypes = [*dll.va_layout_ex.argtypes, P(PagePair), Size]
-    dll.va_layout_pairs.restype = I32
-    dll.va_relocate.argtypes = [P(CodeBlock), Size, P(Mapping), Size, Ptr, Size, P(Result),
-                                P(LayoutOptions), P(PagePair), Size]
-    dll.va_relocate.restype = I32
-    dll.va_x86_select_knc.argtypes = [Profile, Name, P(Operand), Size, MvexOptions, P(Instruction)]
-    dll.va_x86_select_knc.restype = I32
-    dll.va_x86_select_query.argtypes = [P(Instruction), P(Name), P(U32)]
-    dll.va_x86_select_query.restype = I32
-    dll.va_x86_operation.argtypes = [P(Instruction), U32, P(Name)]
-    dll.va_x86_operation.restype = I32
-    dll.va_x86_traits_query.argtypes = [P(Instruction), P(X86Traits)]
-    dll.va_x86_traits_query.restype = I32
-    dll.va_x86_relative_target_bits.argtypes = [P(Instruction), U8, P(U8)]
-    dll.va_x86_relative_target_bits.restype = I32
-    dll.va_x86_register_query.argtypes = [U16, P(X86Register)]
-    dll.va_x86_register_query.restype = I32
-    dll.va_x86_encode_fields.argtypes = [P(Instruction), U64, Ptr, Size, P(Size), P(X86FieldSummary)]
-    dll.va_x86_encode_fields.restype = I32
-    dll.va_x86_audit.argtypes = [P(Instruction), P(X86EffectAudit)]
-    dll.va_x86_audit.restype = I32
-    dll.va_x86_mxcsr_query.argtypes = [P(Instruction), P(X86Mxcsr)]
-    dll.va_x86_mxcsr_query.restype = I32
-    dll.va_x87_state_query.argtypes = [P(Instruction), P(X87State)]
-    dll.va_x87_state_query.restype = I32
-    dll.va_render_with.argtypes = [P(Instruction), P(FormatOptions), P(X86FormatOptions), Ptr, Size,
-                                   P(Token), Size, P(RenderCounts)]
-    dll.va_render_with.restype = I32
-    dll.va_arm_select_arranged.argtypes = [Profile, U64, Name, P(Operand), Size, P(ArmArrangement),
-                                           P(Instruction)]
-    dll.va_arm_select_arranged.restype = I32
-    dll.va_arm_arrangement_query.argtypes = [P(Instruction), P(ArmArrangement)]
-    dll.va_arm_arrangement_query.restype = I32
-    dll.va_arm_scalable_forms.argtypes = [P(Name), P(U32), Size, P(Size)]
-    dll.va_arm_scalable_forms.restype = I32
-    dll.va_arm_sme_accepts_length.argtypes = [P(Instruction), U16, P(U8)]
-    dll.va_arm_sme_accepts_length.restype = I32
-    dll.va_arm_sme_tile_index.argtypes = [U16, P(U8)]
-    dll.va_arm_sme_tile_index.restype = I32
-    dll.va_x86_inst_usage.argtypes = [Profile, P(X86Inst), U32, P(X86UsageInfo), P(X86Use), Size,
-                                      P(Size)]
-    dll.va_x86_inst_usage.restype = I32
-    dll.va_x86_generation_at.argtypes = [U32, P(X86GenerationInfo)]
-    dll.va_x86_generation_at.restype = I32
-    dll.va_x86_generation_query.argtypes = [P(Instruction), P(U32)]
-    dll.va_x86_generation_query.restype = I32
-    dll.va_x86_form_generation.argtypes = [Profile, U32, P(U32)]
-    dll.va_x86_form_generation.restype = I32
-    dll.va_x86_profile_generation.argtypes = [Profile, P(U32)]
-    dll.va_x86_profile_generation.restype = I32
-    dll.va_x86_generation_model_at.argtypes = [Size, U32, P(X86GenerationModel)]
-    dll.va_x86_generation_model_at.restype = I32
-    dll.va_x86_address_operand.argtypes = [P(Instruction), Size, P(X86Address)]
-    dll.va_x86_address_operand.restype = I32
-    dll.va_x86_set_address.argtypes = [P(Instruction), Size, U64, P(Instruction)]
-    dll.va_x86_set_address.restype = I32
-    dll.va_x86_address_span.argtypes = [P(Instruction), P(X86FieldSummary), Size, P(U8), P(U8)]
-    dll.va_x86_address_span.restype = I32
-    for fn in (dll.va_default, dll.va_step, dll.va_format, dll.va_encode, dll.va_layout):
-        fn.restype = I32
-    dll.va_arm_media_at.argtypes = [Size, P(ArmMediaForm)]
-    dll.va_arm_media_at.restype = I32
-    dll.va_arm_media_make.argtypes = [Profile, Cursor, U32, U8, P(Operand), Size, P(Instruction)]
-    dll.va_arm_media_make.restype = I32
-    dll.va_arm_vfp_make.argtypes = dll.va_arm_media_make.argtypes
-    dll.va_arm_vfp_make.restype = I32
-    dll.va_arm_vfp_at.argtypes = [U32, Size, P(Instruction)]
-    dll.va_arm_vfp_at.restype = I32
-    dll.va_arm_coprocessor_at.argtypes = dll.va_arm_vfp_at.argtypes
-    dll.va_arm_coprocessor_at.restype = I32
-    dll.va_arm_coprocessor_make.argtypes = dll.va_arm_media_make.argtypes
-    dll.va_arm_coprocessor_make.restype = I32
-    dll.va_arm_vfp_register.argtypes = [U8, U8, P(Operand)]
-    dll.va_arm_vfp_register.restype = I32
-    dll.va_arm_vfp_query.argtypes = [P(Instruction), P(ArmVfpInfo)]
-    dll.va_arm_vfp_query.restype = I32
-    dll.va_arm_neon_at.argtypes = dll.va_arm_vfp_at.argtypes
-    dll.va_arm_neon_at.restype = I32
-    dll.va_arm_neon_register.argtypes = dll.va_arm_vfp_register.argtypes
-    dll.va_arm_neon_register.restype = I32
-    dll.va_arm_neon_make.argtypes = [Profile, Cursor, U32, P(Operand), Size, P(Instruction)]
-    dll.va_arm_neon_make.restype = I32
-    dll.va_arm_mstate_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_mstate_at.restype = I32
-    dll.va_arm_mstate_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_mstate_make.restype = I32
-    dll.va_arm_mstate_query.argtypes = [P(Instruction), P(ArmMstateInfo)]
-    dll.va_arm_mstate_query.restype = I32
-    dll.va_arm_mve_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_mve_at.restype = I32
-    dll.va_arm_mve_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_mve_make.restype = I32
-    dll.va_arm_mve_query.argtypes = [P(Instruction), P(ArmMveInfo)]
-    dll.va_arm_mve_query.restype = I32
-    dll.va_arm_loop_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_loop_at.restype = I32
-    dll.va_arm_loop_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_loop_make.restype = I32
-    dll.va_arm_loop_query.argtypes = [P(Instruction), P(ArmLoopInfo)]
-    dll.va_arm_loop_query.restype = I32
-    dll.va_arm_thumb16_at.argtypes = [Profile, Size, P(Instruction)]
-    dll.va_arm_thumb16_at.restype = I32
-    dll.va_arm_thumb16_make.argtypes = dll.va_arm_vfp_make.argtypes
-    dll.va_arm_thumb16_make.restype = I32
-    dll.va_arm_branch32_make.argtypes = dll.va_arm_vfp_make.argtypes
-    dll.va_arm_branch32_make.restype = I32
-    dll.va_arm_predicate_query.argtypes = [P(Instruction), P(ArmPredicateInfo)]
-    dll.va_arm_predicate_query.restype = I32
-    dll.va_arm_predicate_with_state.argtypes = [P(Instruction), U64, U64, P(Instruction)]
-    dll.va_arm_predicate_with_state.restype = I32
-    dll.va_arm_predicate_encode_group.argtypes = [P(Instruction), Size, U64, Ptr, Size, P(Size)]
-    dll.va_arm_predicate_encode_group.restype = I32
-    dll.va_arm_cde_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_cde_at.restype = I32
-    dll.va_arm_cde_select.argtypes = [U8, U8, U8, P(U32)]
-    dll.va_arm_cde_select.restype = I32
-    dll.va_arm_cde_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_cde_make.restype = I32
-    dll.va_arm_cde_query.argtypes = [P(Instruction), P(ArmCdeInfo)]
-    dll.va_arm_cde_query.restype = I32
-    dll.va_arm_mcp_at.argtypes = [Size, P(Instruction)]
-    dll.va_arm_mcp_at.restype = I32
-    dll.va_arm_mcp_select.argtypes = [U8, U8, U8, U8, P(U32)]
-    dll.va_arm_mcp_select.restype = I32
-    dll.va_arm_mcp_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_mcp_make.restype = I32
-    dll.va_arm_mcp_query.argtypes = [P(Instruction), P(ArmMcpInfo)]
-    dll.va_arm_mcp_query.restype = I32
-    dll.va_arm_neon_query.argtypes = [P(Instruction), P(ArmNeonInfo)]
-    dll.va_arm_neon_query.restype = I32
-    dll.va_arm_structure_at.argtypes = dll.va_arm_neon_at.argtypes
-    dll.va_arm_structure_at.restype = I32
-    dll.va_arm_structure_select.argtypes = [U32, P(ArmStructureForm), P(U32)]
-    dll.va_arm_structure_select.restype = I32
-    dll.va_arm_structure_memory.argtypes = [U32, U8, I32, P(Operand)]
-    dll.va_arm_structure_memory.restype = I32
-    dll.va_arm_structure_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_structure_make.restype = I32
-    dll.va_arm_structure_query.argtypes = [P(Instruction), P(ArmStructureInfo)]
-    dll.va_arm_structure_query.restype = I32
-    dll.va_arm_thumb_imm_at.argtypes = [Size, P(ArmThumbImmForm)]
-    dll.va_arm_thumb_imm_at.restype = I32
-    dll.va_arm_thumb_imm_make.argtypes = dll.va_arm_neon_make.argtypes
-    dll.va_arm_thumb_imm_make.restype = I32
-    dll.va_arm_thumb_shift_at.argtypes = dll.va_arm_thumb_imm_at.argtypes
-    dll.va_arm_thumb_shift_at.restype = I32
-    dll.va_arm_thumb_shift_make.argtypes = dll.va_arm_thumb_imm_make.argtypes
-    dll.va_arm_thumb_shift_make.restype = I32
-    dll.va_arm_control32_at.argtypes = [Profile, Size, P(ArmControl32Form)]
-    dll.va_arm_control32_at.restype = I32
-    dll.va_arm_control32_named.argtypes = [Profile, Name, Size, P(ArmControl32Form)]
-    dll.va_arm_control32_named.restype = I32
-    dll.va_arm_control32_from_code.argtypes = [Profile, U32, P(ArmControl32Form)]
-    dll.va_arm_control32_from_code.restype = I32
-    dll.va_arm_control32_query.argtypes = [P(Instruction), P(ArmControl32Form)]
-    dll.va_arm_control32_query.restype = I32
-    dll.va_arm_r_barrier_query.argtypes = [P(Instruction), U8, U8, U8, P(ArmRBarrier)]
-    dll.va_arm_r_barrier_query.restype = I32
-    dll.va_arm_control32_make.argtypes = dll.va_arm_vfp_make.argtypes
-    dll.va_arm_control32_make.restype = I32
-    dll.va_arm_adr32.argtypes = [Profile, Cursor, U8, U8, U32, P(Instruction)]
-    dll.va_arm_adr32.restype = I32
-    dll.va_arm_prefetch_select.argtypes = [Profile, P(ArmPrefetchOp), P(U32)]
-    dll.va_arm_prefetch_select.restype = I32
-    dll.va_arm_prefetch_query.argtypes = [P(Instruction), P(ArmPrefetchInfo)]
-    dll.va_arm_prefetch_query.restype = I32
-    dll.va_arm_prefetch_make.argtypes = [Profile, Cursor, P(ArmPrefetchOp), P(Instruction)]
-    dll.va_arm_prefetch_make.restype = I32
-    dll.va_arm_thumb_mem_make.argtypes = [Profile, Cursor, P(ArmThumbMemOp), P(Instruction)]
-    dll.va_arm_thumb_mem_make.restype = I32
-    dll.va_arm_thumb_mem_query.argtypes = [P(Instruction), P(ArmThumbMemInfo)]
-    dll.va_arm_thumb_mem_query.restype = I32
-    dll.va_arm_status_at.argtypes = [Profile, Size, P(ArmStatusForm)]
-    dll.va_arm_status_at.restype = I32
-    dll.va_arm_status_make.argtypes = dll.va_arm_vfp_make.argtypes
-    dll.va_arm_status_make.restype = I32
-    dll.va_arm_status_query.argtypes = [P(Instruction), P(ArmStatusForm)]
-    dll.va_arm_status_query.restype = I32
-    dll.va_arm_transfer_query.argtypes = [P(Instruction), P(ArmTransferInfo)]
-    dll.va_arm_transfer_query.restype = I32
-    dll.va_arm_table_target.argtypes = [P(Instruction), U16, P(U32)]
-    dll.va_arm_table_target.restype = I32
+    feature_at = (U16, Size, P(Name), P(U64))
+    u8_op = (U8, P(Operand))
+    u8_u16_op = (U8, U16, P(Operand))
+    u8_u8_op = (U8, U8, P(Operand))
+    inst_at = (Size, P(Instruction))
+    mode_at = (U32, Size, P(Instruction))
+    inst_inst = (P(Instruction), P(Instruction))
+    inst_u32 = (P(Instruction), P(U32))
+    make_ip = (Profile, U64, U32, P(Operand), Size, P(Instruction))
+    make_ip_cond = (Profile, U64, U32, I32, P(Operand), Size, P(Instruction))
+    cursor_make = (Profile, Cursor, U32, P(Operand), Size, P(Instruction))
+    cursor_cond_make = (Profile, Cursor, U32, U8, P(Operand), Size, P(Instruction))
+    layout_args = (P(Block), Size, P(Mapping), Size, Ptr, Size, P(Result))
+    layout_ex_args = (*layout_args, P(LayoutOptions))
+    decode_args = lambda row: (Profile, Ptr, Size, U8, P(Cursor), P(row), Size, Size, P(Size), P(Size))
+    bind_signatures(dll, (
+        # Core, profile, formatting, layout
+        ("va_default", (U16, P(Profile))),
+        ("va_check_profile", (Profile,)),
+        ("va_render", (P(Instruction), P(FormatOptions), Ptr, Size, P(Token), Size, P(RenderCounts))),
+        ("va_render_with", (P(Instruction), P(FormatOptions), P(X86FormatOptions), Ptr, Size, P(Token), Size, P(RenderCounts))),
+        ("va_preset_at", (U16, Size, P(Name), P(Profile))),
+        ("va_option_at", feature_at),
+        ("va_extension_at", feature_at),
+        ("va_extension_1_at", feature_at),
+        ("va_extension_2_at", feature_at),
+        ("va_diagnose", (Profile, Ptr, Size, U8, P(Cursor), P(Size), P(Size))),
+        ("va_seek", (Profile, Ptr, Size, U8, U64, Size, P(Cursor), P(Size), P(Size))),
+        ("va_step", (Profile, Ptr, Size, U8, P(Cursor), P(Instruction), P(Size))),
+        ("va_scan", decode_args(Summary)),
+        ("va_batch", decode_args(Instruction)),
+        ("va_format", (P(Instruction), U32, Ptr, Size, P(Size))),
+        ("va_format_with", (P(Instruction), P(X86FormatOptions), Ptr, Size, P(Size))),
+        ("va_encode", (P(Instruction), U64, Ptr, Size, P(Size))),
+        ("va_exact", inst_inst),
+        ("va_check_item", (Profile, P(Item))),
+        ("va_layout", layout_args),
+        ("va_layout_ex", layout_ex_args),
+        ("va_layout_pairs", (*layout_ex_args, P(PagePair), Size)),
+        ("va_relocate", (P(CodeBlock), Size, P(Mapping), Size, Ptr, Size, P(Result), P(LayoutOptions), P(PagePair), Size)),
+        ("va_map_offset", (P(Mapping), Size, Size, U64, U64, U64, P(U64))),
+        ("va_stream_map_offset", (Profile, Ptr, Size, U64, U64, P(Mapping), Size, Size, U64, P(U64))),
+        # x86
+        ("va_x86_scan_fields", decode_args(X86FieldSummary)),
+        ("va_x86_scan_lengths", (Profile, Ptr, Size, U8, P(Cursor), P(U8), Size, P(Size), P(Size))),
+        ("va_x86_decode", decode_args(X86Inst)),
+        ("va_x86_inst_header", (P(X86Inst), P(X86Header))),
+        ("va_x86_inst_operands", (P(X86Inst), P(Operand), Size, P(Size))),
+        ("va_x86_inst_mnemonic", (P(X86Inst), P(Name))),
+        ("va_x86_inst_expand", (Profile, P(X86Inst), Ptr, Size, P(Cursor), P(Instruction))),
+        ("va_x86_inst_pack", (P(Instruction), P(X86Inst))),
+        ("va_x86_inst_format_with", (P(X86Inst), Ptr, Size, P(X86FormatOptions), Ptr, Size, P(Size))),
+        ("va_x86_inst_usage", (Profile, P(X86Inst), U32, P(X86UsageInfo), P(X86Use), Size, P(Size))),
+        ("va_x86_processor_at", (Size, P(X86Processor))),
+        ("va_x86_processor_at_mode", (Size, U32, P(X86Processor))),
+        ("va_x86_usage", (P(Instruction), P(X86UsageInfo), P(X86Use), Size, P(Size))),
+        ("va_x86_usage_with_stack", (P(Instruction), U32, P(X86UsageInfo), P(X86Use), Size, P(Size))),
+        ("va_x86_usage_with_repeat", (P(Instruction), U32, U64, P(X86UsageInfo), P(X86Use), Size, P(Size))),
+        ("va_x86_virtual_address", (P(X86Use), U8, P(X86AddressValue), Size, P(U64))),
+        ("va_x86_bit_string_use", (P(Instruction), U64, P(X86Use), P(U8))),
+        ("va_x86_masked_memory_use", (P(Instruction), U64, P(X86Use), P(U8), P(U64))),
+        ("va_x86_mvex_masked_memory_use", (P(Instruction), U64, U32, U64, P(X86Use), P(U8), P(U64))),
+        ("va_x86_cpuid", (P(Instruction), P(X86CpuidTest), Size, P(Size))),
+        ("va_x86_cpuid_for", (P(Instruction), U32, P(X86CpuidTest), Size, P(Size))),
+        ("va_x86_diagnose", (P(Instruction), I32, P(X86Diagnostics))),
+        ("va_x86_diagnose_with", (P(Instruction), I32, X86PrivilegeState, P(X86Diagnostics))),
+        ("va_x86_string_query", (P(Instruction), U64, U32, P(X86StringInfo))),
+        ("va_x86_st", u8_op),
+        ("va_x86_mm", u8_op),
+        ("va_x86_tmm", u8_op),
+        ("va_x86_tr", u8_op),
+        ("va_x86_bnd", u8_op),
+        ("va_x86_zmm", u8_op),
+        ("va_x86_opmask", u8_op),
+        ("va_x86_xmm", u8_op),
+        ("va_x86_ymm", u8_op),
+        ("va_x86_high8", u8_op),
+        ("va_x86_segment", u8_op),
+        ("va_x86_cr", u8_u16_op),
+        ("va_x86_dr", u8_u16_op),
+        ("va_x86_gpr", u8_u16_op),
+        ("va_x86_bsr0", (P(Operand),)),
+        ("va_x86_push_flags", (Profile, U8, P(Instruction))),
+        ("va_x86_pop_flags", (Profile, U8, P(Instruction))),
+        ("va_x86_retf", (Profile, U8, P(U16), P(Instruction))),
+        ("va_x86_mov_moffs", (Profile, U8, P(Operand), P(Operand), P(Instruction))),
+        ("va_x86_reserved_nop", (Profile, U8, P(Operand), P(Operand), P(Instruction))),
+        ("va_x86_vector_lookup", (Name, P(VectorCandidate), Size, P(Size), P(U16))),
+        ("va_x86_vector_candidates", (P(VectorCandidate), Size, P(Size))),
+        ("va_x86_select_vector", (Profile, Name, P(Operand), Size, VectorOptions, P(Instruction))),
+        ("va_x86_vector_options_query", (P(Instruction), P(VectorOptions))),
+        ("va_x86_vector_at", (Size, P(VectorInfo))),
+        ("va_x86_vector_query", (P(Instruction), P(VectorInfo))),
+        ("va_x86_vector_make", (Profile, U32, P(Operand), Size, EvexOptions, P(Instruction))),
+        ("va_x86_knc_at", (Size, P(KncInfo))),
+        ("va_x86_knc_query", (P(Instruction), P(KncInfo))),
+        ("va_x86_knc_make", (Profile, U32, P(Operand), Size, MvexOptions, P(Instruction))),
+        ("va_x86_legacy38_implicit", (P(Instruction), P(X86Legacy38Info))),
+        ("va_x86_d3now_query", (P(Instruction), P(X86D3NowInfo))),
+        ("va_x86_padlock_query", (P(Instruction), P(X86PadLockInfo))),
+        ("va_x86_padlock_query_for", (P(Instruction), U32, P(X86PadLockInfo))),
+        ("va_x86_padlock_features", (U32, U32, P(U64), P(U64))),
+        ("va_x86_details", (P(Instruction), U32, I32, P(X86Detail))),
+        ("va_x86_mnemonic_at", (Size, P(Name))),
+        ("va_x86_select", (Profile, Name, P(Operand), Size, U32, P(Instruction))),
+        ("va_x86_observe", (P(Instruction), U32, I32, P(U32), P(U64), P(X86Observation))),
+        ("va_x86_observe_result", (P(Instruction), U32, I32, P(U32), P(U64), P(U64), P(X86ResultObservation))),
+        ("va_x86_observe_operand", (P(Instruction), U32, I32, P(U32), P(U64), P(U64), P(U64), P(X86OperandObservation))),
+        ("va_x86_double_shift_overflow", (P(Instruction), U32, U64, U64, P(U8))),
+        ("va_x86_double_shift_overflow_cl", (P(Instruction), U32, U64, U64, U8, P(U8))),
+        ("va_x87_stack", inst_u32),
+        ("va_x87_condition", (P(Instruction), P(X87Condition))),
+        ("va_x86_conditional", (P(Instruction), U32, P(Conditional))),
+        ("va_x86_conditional_move", (P(Instruction), U32, P(Effects))),
+        ("va_x86_shorten", inst_inst),
+        ("va_x86_promote", inst_inst),
+        ("va_x86_set_relative_ip_width", (P(Instruction), U8, P(Instruction))),
+        ("va_x86_form_name", (Profile, U32, U64, P(Name))),
+        ("va_x86_forms", (Profile, P(U32), Size, P(Size))),
+        ("va_x86_op_info_from_code", (Profile, U32, P(X86OpInfo))),
+        ("va_x86_op_info_for", (P(Instruction), P(X86OpInfo))),
+        ("va_x86_op_code_string", (P(X86OpInfo), Ptr, Size, P(Size))),
+        ("va_x86_instruction_string", (P(X86OpInfo), Ptr, Size, P(Size))),
+        ("va_x86_op_cpuid", (P(X86OpInfo), P(X86CpuidTest), Size, P(Size))),
+        ("va_x86_representative", (Profile, U32, U32, P(Instruction))),
+        ("va_x86_format_defaults", (U32, P(X86FormatOptions))),
+        ("va_x86_select_knc", (Profile, Name, P(Operand), Size, MvexOptions, P(Instruction))),
+        ("va_x86_select_query", (P(Instruction), P(Name), P(U32))),
+        ("va_x86_operation", (P(Instruction), U32, P(Name))),
+        ("va_x86_traits_query", (P(Instruction), P(X86Traits))),
+        ("va_x86_relative_target_bits", (P(Instruction), U8, P(U8))),
+        ("va_x86_register_query", (U16, P(X86Register))),
+        ("va_x86_encode_fields", (P(Instruction), U64, Ptr, Size, P(Size), P(X86FieldSummary))),
+        ("va_x86_audit", (P(Instruction), P(X86EffectAudit))),
+        ("va_x86_mxcsr_query", (P(Instruction), P(X86Mxcsr))),
+        ("va_x87_state_query", (P(Instruction), P(X87State))),
+        ("va_x86_generation_at", (U32, P(X86GenerationInfo))),
+        ("va_x86_generation_query", inst_u32),
+        ("va_x86_form_generation", (Profile, U32, P(U32))),
+        ("va_x86_profile_generation", (Profile, P(U32))),
+        ("va_x86_generation_model_at", (Size, U32, P(X86GenerationModel))),
+        ("va_x86_address_operand", (P(Instruction), Size, P(X86Address))),
+        ("va_x86_set_address", (P(Instruction), Size, U64, P(Instruction))),
+        ("va_x86_address_span", (P(Instruction), P(X86FieldSummary), Size, P(U8), P(U8))),
+        # Arm (A64, SVE, SME, A32/T32)
+        ("va_arm_decode", decode_args(ArmInst)),
+        ("va_arm_inst_header", (P(ArmInst), P(ArmHeader))),
+        ("va_arm_inst_operands", (P(ArmInst), P(Operand), Size, P(Size))),
+        ("va_arm_inst_mnemonic", (P(ArmInst), P(Name))),
+        ("va_arm_inst_expand", (Profile, P(ArmInst), Ptr, Size, P(Cursor), P(Instruction))),
+        ("va_arm_inst_format", (Profile, P(ArmInst), Ptr, Size, P(Size))),
+        ("va_arm_inst_pack", (P(Instruction), P(ArmInst))),
+        ("va_a64_veneer_info", (P(Instruction), U64, U32, P(A64Veneer))),
+        ("va_arm_vector_effects", (P(Instruction), P(ArmVector))),
+        ("va_arm_fp_register", u8_u8_op),
+        ("va_arm_fp_identify", (U16, P(ArmFpRef))),
+        ("va_arm_fp_constant", (U8, C.c_double, P(Operand))),
+        ("va_arm_fp_assemble", (Profile, U64, Name, I32, P(Operand), Size, P(Instruction))),
+        ("va_arm_fp_query", (P(Instruction), I32, P(ArmFpInfo))),
+        ("va_arm_saturation_query", (P(Instruction), P(ArmSaturation))),
+        ("va_arm_simd_make", make_ip),
+        ("va_arm_crypto_make", make_ip),
+        ("va_arm_saturation_make", make_ip),
+        ("va_arm_fp_conversion_make", make_ip),
+        ("va_arm_mixed_make", make_ip),
+        ("va_arm_sve_make", make_ip),
+        ("va_arm_load_make", make_ip),
+        ("va_arm_ordered_make", make_ip),
+        ("va_arm_atomic_make", make_ip),
+        ("va_arm_lsui_make", make_ip),
+        ("va_arm_rcw_make", make_ip),
+        ("va_arm_fpatomic_make", make_ip),
+        ("va_arm_mte_make", make_ip),
+        ("va_arm_mops_make", make_ip),
+        ("va_arm_system64_make", make_ip),
+        ("va_arm_pauth_make", make_ip),
+        ("va_arm_sme_make", make_ip),
+        ("va_arm_fp_bf16_query", (P(Instruction), P(ArmFpBf16))),
+        ("va_arm_fp_complex_query", (P(Instruction), P(ArmFpComplex))),
+        ("va_arm_fp_arithmetic_query", (P(Instruction), P(ArmFpArithmetic))),
+        ("va_arm_fp_conversion_query", (P(Instruction), P(ArmFpConversion))),
+        ("va_arm_fp_controls_query", (P(Instruction), I32, P(ArmFpControls))),
+        ("va_arm_fp_status_query", (P(Instruction), I32, P(ArmFpStatus))),
+        ("va_arm_mixed_at", (Size, P(ArmMixedForm))),
+        ("va_arm_mixed_from_code", (U32, P(ArmMixedForm))),
+        ("va_arm_mixed_extensions", (U32, P(U64))),
+        ("va_arm_mixed_select", (U8, U8, U8, U8, P(ArmMixedForm))),
+        ("va_arm_mixed_query", (P(Instruction), P(ArmMixedForm))),
+        ("va_arm_mixed_assemble", (Profile, U64, U32, ArmMixedRegisters, P(Instruction))),
+        ("va_arm_sve_query", (P(Instruction), U16, P(ArmSveInfo))),
+        ("va_arm_sve_query_ex", (P(Instruction), U16, P(ArmSveInfoEx))),
+        ("va_arm_sve_extra_at", inst_at),
+        ("va_arm_sve_unary_at", inst_at),
+        ("va_arm_sve_arithmetic_at", inst_at),
+        ("va_arm_sve_perm_at", inst_at),
+        ("va_arm_sve_transfer_at", inst_at),
+        ("va_arm_sve_intx_at", inst_at),
+        ("va_arm_load_at", inst_at),
+        ("va_arm_ordered_at", inst_at),
+        ("va_arm_atomic_at", inst_at),
+        ("va_arm_lsui_at", inst_at),
+        ("va_arm_rcw_at", inst_at),
+        ("va_arm_fpatomic_at", inst_at),
+        ("va_arm_mte_at", inst_at),
+        ("va_arm_mops_at", inst_at),
+        ("va_arm_system64_at", inst_at),
+        ("va_arm_mstate_at", inst_at),
+        ("va_arm_mve_at", inst_at),
+        ("va_arm_loop_at", inst_at),
+        ("va_arm_cde_at", inst_at),
+        ("va_arm_mcp_at", inst_at),
+        ("va_arm_sve_unary_select", (Name, U16, U16, U8, P(U32))),
+        ("va_arm_sve_arithmetic_info", (U32, P(ArmSveArithmetic))),
+        ("va_arm_sve_arithmetic_select", (Name, U16, U8, P(U32))),
+        ("va_arm_sve_perm_info", (U32, P(ArmSvePerm))),
+        ("va_arm_sve_perm_select", (Name, U16, U8, P(U32))),
+        ("va_arm_sve_transfer_select", (Name, ArmSveShape, P(U32))),
+        ("va_arm_sve_memory", (U32, U16, U16, I64, P(Operand))),
+        ("va_arm_sve_transfer_build", (Profile, U64, U32, U8, U8, P(Operand), P(Instruction))),
+        ("va_arm_sve_intx_select", (Name, U16, U16, U8, P(U32))),
+        ("va_arm_sve_register", u8_u8_op),
+        ("va_arm_sve_form", (U8, U16, P(U32))),
+        ("va_arm_sve_fp_at", (Size, P(ArmSveFpForm))),
+        ("va_arm_sve_fp_from_code", (U32, P(ArmSveFpForm))),
+        ("va_arm_sve_fp_query", (P(Instruction), P(ArmSveFpForm))),
+        ("va_arm_sve_fp_make", (Profile, U64, U32, P(U64), Size, P(Instruction))),
+        ("va_arm_hint_make", (Profile, U64, U8, P(Instruction))),
+        ("va_arm_select", (Profile, U64, Name, I32, P(Operand), Size, P(Instruction))),
+        ("va_arm_select_with", (Profile, U64, Name, I32, P(Operand), Size, ArmAddressing, P(Instruction))),
+        ("va_arm_audit", (P(Instruction), P(ArmEffectAudit))),
+        ("va_arm_sve_fp_controls_query", (P(Instruction), P(ArmFpControls))),
+        ("va_arm_sme_fp_controls_query", (P(Instruction), P(ArmFpControls))),
+        ("va_arm_streaming_query", inst_u32),
+        ("va_arm_crypto_at", (Size, P(ArmCryptoForm))),
+        ("va_arm_crypto_from_code", (U32, P(ArmCryptoForm))),
+        ("va_arm_integer_from_code", (U32, P(ArmIntegerForm))),
+        ("va_arm_branch64_from_code", (U32, P(ArmBranch64Form))),
+        ("va_arm_branch64_example", (U32, P(Instruction))),
+        ("va_arm_condition", inst_u32),
+        ("va_arm_hint_at", (U8, P(ArmHint))),
+        ("va_arm_hint_query", (P(Instruction), P(ArmHint))),
+        ("va_arm_amx_query", inst_u32),
+        ("va_arm_amx_make", (Profile, U64, U32, I32, P(Instruction))),
+        ("va_arm_integer_at", (Size, P(ArmIntegerForm))),
+        ("va_arm_integer_make", make_ip_cond),
+        ("va_arm_branch64_make", make_ip_cond),
+        ("va_arm_branch64_at", (Size, P(ArmBranch64Form))),
+        ("va_arm_compare_branch", (Profile, U64, Name, U16, Operand, U64, P(Instruction))),
+        ("va_arm_ordered_query", (P(Instruction), P(ArmOrderedInfo))),
+        ("va_arm_atomic_select", (U8, U8, U8, U8, P(U32))),
+        ("va_arm_lsui_select", (U8, U8, U8, U8, U8, P(U32))),
+        ("va_arm_lsui_query", (P(Instruction), P(ArmLsuiInfo))),
+        ("va_arm_rcw_registers", (Profile, U64, U32, U8, U8, U8, P(Instruction))),
+        ("va_arm_rcw_query", (P(Instruction), P(ArmRcwInfo))),
+        ("va_arm_fpatomic_select", (U8, U8, U8, P(U32))),
+        ("va_arm_fpatomic_registers", (Profile, U64, U32, U8, I32, U8, P(Instruction))),
+        ("va_arm_fpatomic_query", (P(Instruction), P(ArmFpAtomicInfo))),
+        ("va_arm_mte_select", (U8, U8, P(ArmMteForm))),
+        ("va_arm_mte_from_code", (U32, P(ArmMteForm))),
+        ("va_arm_mte_memory", (U32, U16, I64, P(Operand))),
+        ("va_arm_mte_query", (P(Instruction), P(ArmMteInfo))),
+        ("va_arm_mte_resolve", (P(Instruction), U64, P(U8), P(ArmMteResolvedAddress))),
+        ("va_arm_movprfx_make", (Profile, U64, ArmMovprfxKind, U8, U8, P(Instruction))),
+        ("va_arm_movprfx_prepend", (ArmMovprfxKind, U8, P(Instruction), P(Instruction))),
+        ("va_arm_movprfx_query", (P(Instruction), P(Instruction), P(ArmMovprfxInfo))),
+        ("va_arm_movprfx_encode_pair", (P(Instruction), P(Instruction), Ptr, Size, P(Size))),
+        ("va_arm_mops_select", (U8, U8, U8, U8, P(ArmMopsForm))),
+        ("va_arm_mops_named", (Name, P(ArmMopsForm))),
+        ("va_arm_mops_from_code", (U32, P(ArmMopsForm))),
+        ("va_arm_mops_query", (P(Instruction), P(ArmMopsInfo))),
+        ("va_arm_mops_build", (Profile, U64, U32, ArmMopsRegisters, P(Instruction))),
+        ("va_arm_mops_sequence", (Profile, U64, U32, ArmMopsRegisters, P(Instruction))),
+        ("va_arm_mops_decode_group", (Profile, U64, Ptr, Size, U8, P(Instruction), P(Size))),
+        ("va_arm_mops_check_group", (P(Instruction), Size)),
+        ("va_arm_mops_encode_group", (P(Instruction), Size, U64, Ptr, Size, P(Size))),
+        ("va_arm_mops_scan", (P(Instruction), Size, U8, P(U64), P(U32))),
+        ("va_arm_system_op_at", (Size, P(ArmSystemOp))),
+        ("va_arm_system_op_query", (P(Instruction), P(ArmSystemOp))),
+        ("va_arm_system_op_make", (Profile, U64, U32, U8, P(Instruction))),
+        ("va_arm_load_query", (P(Instruction), P(ArmLoadInfo))),
+        ("va_arm_load_address", (P(Instruction), P(U64), P(U64), P(ArmResolvedAddress))),
+        ("va_arm_pauth_at", (Size, P(ArmPAuthForm))),
+        ("va_arm_pauth_from_code", (U32, P(ArmPAuthForm))),
+        ("va_arm_pauth_named", (Name, U8, P(ArmPAuthForm))),
+        ("va_arm_pauth_hint_at", (Size, P(ArmPAuthHint))),
+        ("va_arm_pauth_example", (U32, P(Instruction))),
+        ("va_arm_pauth_query", (P(Instruction), P(ArmPAuthInfo))),
+        ("va_arm_sme_query", (P(Instruction), U16, P(ArmSmeInfo))),
+        ("va_arm_sme_query_ex", (P(Instruction), U16, P(ArmSmeInfoEx))),
+        ("va_arm_sme_minimum_svl", (P(Instruction), P(U16))),
+        ("va_arm_sme_tile_at", (Size, P(ArmSmeTileForm))),
+        ("va_arm_sme_tile_from_code", (U32, P(ArmSmeTileForm))),
+        ("va_arm_sme_tile_query", (P(Instruction), P(ArmSmeTileForm))),
+        ("va_arm_sme_tile_select", (Name, U16, U8, U8, U8, P(ArmSmeTileForm))),
+        ("va_arm_sme_tile_example", (U32, P(Instruction))),
+        ("va_arm_sme_outer_at", (Size, P(ArmSmeOuterForm))),
+        ("va_arm_sme_outer_from_code", (U32, P(ArmSmeOuterForm))),
+        ("va_arm_sme_outer_query", (P(Instruction), P(ArmSmeOuterForm))),
+        ("va_arm_sme_outer_make", (Profile, U64, U32, ArmSmeOuterArgs, P(Instruction))),
+        ("va_arm_sme_array_at", (Size, P(ArmSmeArrayForm))),
+        ("va_arm_sme_array_from_code", (U32, P(ArmSmeArrayForm))),
+        ("va_arm_sme_array_query", (P(Instruction), P(ArmSmeArrayForm))),
+        ("va_arm_sme_array_select", (Name, U16, U16, U8, U8, P(ArmSmeArrayForm))),
+        ("va_arm_sme_transfer_at", (Size, P(ArmSmeTransferForm))),
+        ("va_arm_sme_transfer_from_code", (U32, P(ArmSmeTransferForm))),
+        ("va_arm_sme_transfer_query", (P(Instruction), P(ArmSmeTransferForm))),
+        ("va_arm_sme_transfer_select", (Name, U8, U8, U8, P(ArmSmeTransferForm))),
+        ("va_arm_sme_transfer_memory", (U32, U16, U16, I64, P(Operand))),
+        ("va_arm_sme_transfer_build", (Profile, U64, U32, U8, U8, P(Operand), P(Instruction))),
+        ("va_arm_sme_transition", (P(Instruction), U8, P(ArmSmeChange))),
+        ("va_arm_sme_tile", u8_op),
+        ("va_arm_scalar64_query", (P(Instruction), I32, P(ArmScalar64Info))),
+        ("va_arm_condition_holds", (U32, U32, P(U8))),
+        ("va_arm_atomic_query", (P(Instruction), P(ArmAtomicInfo))),
+        ("va_arm_system_register", (U16, U8, P(ArmSystem))),
+        ("va_arm_system_pair_register", (U16, P(ArmSystem))),
+        ("va_arm_system_register_named", (Profile, U8, Name, P(ArmSystem))),
+        ("va_arm_system_register_for", (Profile, U16, U8, P(ArmSystem))),
+        ("va_arm_amx_effects", (P(Instruction), P(ArmAmx))),
+        ("va_arm_amx_transfer", (P(Instruction), U64, P(ArmAmxMemory))),
+        ("va_arm_system_id", (U8, U8, U8, U8, U8, P(U16))),
+        ("va_arm_select_arranged", (Profile, U64, Name, P(Operand), Size, P(ArmArrangement), P(Instruction))),
+        ("va_arm_arrangement_query", (P(Instruction), P(ArmArrangement))),
+        ("va_arm_scalable_forms", (P(Name), P(U32), Size, P(Size))),
+        ("va_arm_sme_accepts_length", (P(Instruction), U16, P(U8))),
+        ("va_arm_sme_tile_index", (U16, P(U8))),
+        ("va_arm_media_at", (Size, P(ArmMediaForm))),
+        ("va_arm_media_make", cursor_cond_make),
+        ("va_arm_vfp_make", cursor_cond_make),
+        ("va_arm_coprocessor_make", cursor_cond_make),
+        ("va_arm_thumb16_make", cursor_cond_make),
+        ("va_arm_branch32_make", cursor_cond_make),
+        ("va_arm_control32_make", cursor_cond_make),
+        ("va_arm_status_make", cursor_cond_make),
+        ("va_arm_vfp_at", mode_at),
+        ("va_arm_coprocessor_at", mode_at),
+        ("va_arm_neon_at", mode_at),
+        ("va_arm_structure_at", mode_at),
+        ("va_arm_vfp_register", u8_u8_op),
+        ("va_arm_neon_register", u8_u8_op),
+        ("va_arm_vfp_query", (P(Instruction), P(ArmVfpInfo))),
+        ("va_arm_neon_make", cursor_make),
+        ("va_arm_mstate_make", cursor_make),
+        ("va_arm_mve_make", cursor_make),
+        ("va_arm_loop_make", cursor_make),
+        ("va_arm_cde_make", cursor_make),
+        ("va_arm_mcp_make", cursor_make),
+        ("va_arm_structure_make", cursor_make),
+        ("va_arm_thumb_imm_make", cursor_make),
+        ("va_arm_thumb_shift_make", cursor_make),
+        ("va_arm_mstate_query", (P(Instruction), P(ArmMstateInfo))),
+        ("va_arm_mve_query", (P(Instruction), P(ArmMveInfo))),
+        ("va_arm_loop_query", (P(Instruction), P(ArmLoopInfo))),
+        ("va_arm_thumb16_at", (Profile, Size, P(Instruction))),
+        ("va_arm_predicate_query", (P(Instruction), P(ArmPredicateInfo))),
+        ("va_arm_predicate_with_state", (P(Instruction), U64, U64, P(Instruction))),
+        ("va_arm_predicate_encode_group", (P(Instruction), Size, U64, Ptr, Size, P(Size))),
+        ("va_arm_cde_select", (U8, U8, U8, P(U32))),
+        ("va_arm_cde_query", (P(Instruction), P(ArmCdeInfo))),
+        ("va_arm_mcp_select", (U8, U8, U8, U8, P(U32))),
+        ("va_arm_mcp_query", (P(Instruction), P(ArmMcpInfo))),
+        ("va_arm_neon_query", (P(Instruction), P(ArmNeonInfo))),
+        ("va_arm_structure_select", (U32, P(ArmStructureForm), P(U32))),
+        ("va_arm_structure_memory", (U32, U8, I32, P(Operand))),
+        ("va_arm_structure_query", (P(Instruction), P(ArmStructureInfo))),
+        ("va_arm_thumb_imm_at", (Size, P(ArmThumbImmForm))),
+        ("va_arm_thumb_shift_at", (Size, P(ArmThumbImmForm))),
+        ("va_arm_control32_at", (Profile, Size, P(ArmControl32Form))),
+        ("va_arm_control32_named", (Profile, Name, Size, P(ArmControl32Form))),
+        ("va_arm_control32_from_code", (Profile, U32, P(ArmControl32Form))),
+        ("va_arm_control32_query", (P(Instruction), P(ArmControl32Form))),
+        ("va_arm_r_barrier_query", (P(Instruction), U8, U8, U8, P(ArmRBarrier))),
+        ("va_arm_adr32", (Profile, Cursor, U8, U8, U32, P(Instruction))),
+        ("va_arm_prefetch_select", (Profile, P(ArmPrefetchOp), P(U32))),
+        ("va_arm_prefetch_query", (P(Instruction), P(ArmPrefetchInfo))),
+        ("va_arm_prefetch_make", (Profile, Cursor, P(ArmPrefetchOp), P(Instruction))),
+        ("va_arm_thumb_mem_make", (Profile, Cursor, P(ArmThumbMemOp), P(Instruction))),
+        ("va_arm_thumb_mem_query", (P(Instruction), P(ArmThumbMemInfo))),
+        ("va_arm_status_at", (Profile, Size, P(ArmStatusForm))),
+        ("va_arm_status_query", (P(Instruction), P(ArmStatusForm))),
+        ("va_arm_transfer_query", (P(Instruction), P(ArmTransferInfo))),
+        ("va_arm_table_target", (P(Instruction), U16, P(U32))),
+        # CIL
+        ("va_cil_decode", decode_args(CilInst)),
+        ("va_cil_inst_header", (P(CilInst), P(CilHeader))),
+        ("va_cil_inst_operands", (P(CilInst), P(Operand), Size, P(Size))),
+        ("va_cil_inst_mnemonic", (P(CilInst), P(Name))),
+        ("va_cil_inst_expand", (Profile, P(CilInst), Ptr, Size, P(Cursor), P(Instruction))),
+        ("va_cil_inst_pack", (P(Instruction), P(CilInst))),
+        ("va_cil_inst_format", (P(CilInst), Ptr, Size, P(Size))),
+        ("va_cil_inst_encode", (P(CilInst), U64, Ptr, Size, P(Size))),
+    ))
     from ._vmabi import configure as configure_vm
     configure_vm(dll, path)
     return dll
