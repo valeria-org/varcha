@@ -1067,27 +1067,7 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 #[cfg(feature = "asm")]
 pub use encoder::{addiu, beq};
 #[cfg(feature = "format")]
-const SMALL_DEC: [[u8; 2]; 100] = {
-    let mut t = [[0u8; 2]; 100];
-    let mut i = 0;
-    while i < 100 {
-        t[i] = [b'0' + (i / 10) as u8, b'0' + (i % 10) as u8];
-        i += 1;
-    }
-    t
-};
-
-#[cfg(feature = "format")]
-const HEX_PAIRS: [[u8; 2]; 256] = {
-    const H: &[u8; 16] = b"0123456789abcdef";
-    let mut t = [[0u8; 2]; 256];
-    let mut i = 0;
-    while i < 256 {
-        t[i] = [H[i >> 4], H[i & 15]];
-        i += 1;
-    }
-    t
-};
+use varcha_core::printing::{DEC_PAIRS, HEX_PAIRS, StackBuf};
 
 #[cfg(feature = "format")]
 const GPR_NAMES: [&str; 32] = [
@@ -1122,7 +1102,7 @@ const GPR_PACKED: [[u8; 4]; 32] = {
         if i < 10 {
             t[i][1] = b'0' + i as u8;
         } else {
-            let p = SMALL_DEC[i];
+            let p = DEC_PAIRS[i];
             t[i][1] = p[0];
             t[i][2] = p[1];
         }
@@ -1141,7 +1121,7 @@ const FPR_PACKED: [[u8; 4]; 32] = {
         if i < 10 {
             t[i][2] = b'0' + i as u8;
         } else {
-            let p = SMALL_DEC[i];
+            let p = DEC_PAIRS[i];
             t[i][2] = p[0];
             t[i][3] = p[1];
         }
@@ -1284,7 +1264,7 @@ impl StdBuf {
             return;
         }
         if v < 100 {
-            let p = SMALL_DEC[v as usize];
+            let p = DEC_PAIRS[v as usize];
             self.buf[i] = p[0];
             self.buf[i + 1] = p[1];
             self.len = i + 2;
@@ -1299,14 +1279,14 @@ impl StdBuf {
         if v < 10_000 {
             let n = v as usize;
             let hi = n / 100;
-            let lo = SMALL_DEC[n - hi * 100];
+            let lo = DEC_PAIRS[n - hi * 100];
             if hi < 10 {
                 self.buf[i] = b'0' + hi as u8;
                 self.buf[i + 1] = lo[0];
                 self.buf[i + 2] = lo[1];
                 self.len = i + 3;
             } else {
-                let hp = SMALL_DEC[hi];
+                let hp = DEC_PAIRS[hi];
                 self.buf[i] = hp[0];
                 self.buf[i + 1] = hp[1];
                 self.buf[i + 2] = lo[0];
@@ -1320,8 +1300,8 @@ impl StdBuf {
             let hi = n / 10_000;
             let rem = n - hi * 10_000;
             let mid = rem / 100;
-            let lo = SMALL_DEC[rem - mid * 100];
-            let mp = SMALL_DEC[mid];
+            let lo = DEC_PAIRS[rem - mid * 100];
+            let mp = DEC_PAIRS[mid];
             if hi < 10 {
                 self.buf[i] = b'0' + hi as u8;
                 self.buf[i + 1] = mp[0];
@@ -1330,7 +1310,7 @@ impl StdBuf {
                 self.buf[i + 4] = lo[1];
                 self.len = i + 5;
             } else {
-                let hp = SMALL_DEC[hi];
+                let hp = DEC_PAIRS[hi];
                 self.buf[i] = hp[0];
                 self.buf[i + 1] = hp[1];
                 self.buf[i + 2] = mp[0];
@@ -1351,14 +1331,14 @@ impl StdBuf {
         let mut pos = 20;
         while v >= 100 {
             pos -= 2;
-            let p = SMALL_DEC[(v % 100) as usize];
+            let p = DEC_PAIRS[(v % 100) as usize];
             tmp[pos] = p[0];
             tmp[pos + 1] = p[1];
             v /= 100;
         }
         if v >= 10 {
             pos -= 2;
-            let p = SMALL_DEC[v as usize];
+            let p = DEC_PAIRS[v as usize];
             tmp[pos] = p[0];
             tmp[pos + 1] = p[1];
         } else {
@@ -1407,165 +1387,19 @@ impl StdBuf {
 }
 
 #[cfg(feature = "format")]
-pub(crate) struct StackBuf {
-    buf: [u8; 64],
-    len: usize,
-}
-
-#[cfg(feature = "format")]
-impl StackBuf {
-    #[inline]
-    pub(crate) fn new() -> Self {
-        Self {
-            buf: [0u8; 64],
-            len: 0,
+#[inline]
+fn push_mips_reg(buf: &mut StackBuf<'_, 64>, r: u16) -> core::fmt::Result {
+    match r {
+        0..=31 => buf.push_str(GPR_NAMES[r as usize]),
+        32..=127 => buf.push_str(FPR_NAMES[(r & 31) as usize]),
+        128..=135 => buf.push_str(FCC_NAMES[(r - 128) as usize]),
+        136..=167 => buf.push_str(GPR_NAMES[(r - 136) as usize]),
+        168..=327 => buf.push_str(GPR_NAMES[((r - 168) % 32) as usize]),
+        328..=335 => buf.push_str(CC_NAMES[(r - 328) as usize]),
+        _ => {
+            buf.push_byte(b'$')?;
+            buf.push_u64_dec(u64::from(r))
         }
-    }
-
-    #[inline]
-    pub(crate) fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).expect("valid UTF-8 in StackBuf")
-    }
-
-    #[inline]
-    fn try_push_str(&mut self, s: &str) -> bool {
-        let Some(end) = self.len.checked_add(s.len()) else {
-            return false;
-        };
-        if end > self.buf.len() {
-            return false;
-        }
-        self.buf[self.len..end].copy_from_slice(s.as_bytes());
-        self.len = end;
-        true
-    }
-
-    #[inline]
-    fn try_push_byte(&mut self, b: u8) -> bool {
-        if self.len >= self.buf.len() {
-            return false;
-        }
-        self.buf[self.len] = b;
-        self.len += 1;
-        true
-    }
-
-    #[inline]
-    fn try_push_u64_dec(&mut self, mut v: u64) -> bool {
-        if v < 10 {
-            return self.try_push_byte(b'0' + v as u8);
-        }
-        if v < 100 {
-            let Some(end) = self.len.checked_add(2) else {
-                return false;
-            };
-            if end > self.buf.len() {
-                return false;
-            }
-            let p = SMALL_DEC[v as usize];
-            self.buf[self.len] = p[0];
-            self.buf[self.len + 1] = p[1];
-            self.len = end;
-            return true;
-        }
-        let mut tmp = [0u8; 20];
-        let mut pos = 20;
-        while v >= 100 {
-            pos -= 2;
-            let p = SMALL_DEC[(v % 100) as usize];
-            tmp[pos] = p[0];
-            tmp[pos + 1] = p[1];
-            v /= 100;
-        }
-        if v >= 10 {
-            pos -= 2;
-            let p = SMALL_DEC[v as usize];
-            tmp[pos] = p[0];
-            tmp[pos + 1] = p[1];
-        } else {
-            pos -= 1;
-            tmp[pos] = b'0' + v as u8;
-        }
-        let n = 20 - pos;
-        let Some(end) = self.len.checked_add(n) else {
-            return false;
-        };
-        if end > self.buf.len() {
-            return false;
-        }
-        self.buf[self.len..end].copy_from_slice(&tmp[pos..]);
-        self.len = end;
-        true
-    }
-
-    #[inline]
-    fn try_push_i64_dec(&mut self, v: i64) -> bool {
-        if v < 0 && !self.try_push_byte(b'-') {
-            return false;
-        }
-        self.try_push_u64_dec(v.unsigned_abs())
-    }
-
-    #[inline]
-    fn try_push_u64_hex(&mut self, mut v: u64) -> bool {
-        let mut tmp = [0u8; 18];
-        let mut pos = 18;
-        while v >= 0x100 {
-            pos -= 2;
-            let p = HEX_PAIRS[(v & 0xff) as usize];
-            tmp[pos] = p[0];
-            tmp[pos + 1] = p[1];
-            v >>= 8;
-        }
-        if v >= 0x10 {
-            pos -= 2;
-            let p = HEX_PAIRS[v as usize];
-            tmp[pos] = p[0];
-            tmp[pos + 1] = p[1];
-        } else {
-            pos -= 1;
-            tmp[pos] = HEX_PAIRS[v as usize][1];
-        }
-        pos -= 2;
-        tmp[pos] = b'0';
-        tmp[pos + 1] = b'x';
-        let n = 18 - pos;
-        let Some(end) = self.len.checked_add(n) else {
-            return false;
-        };
-        if end > self.buf.len() {
-            return false;
-        }
-        self.buf[self.len..end].copy_from_slice(&tmp[pos..]);
-        self.len = end;
-        true
-    }
-
-    #[inline]
-    fn try_push_reg(&mut self, r: u16) -> bool {
-        match r {
-            0..=31 => self.try_push_str(GPR_NAMES[r as usize]),
-            32..=127 => self.try_push_str(FPR_NAMES[(r & 31) as usize]),
-            128..=135 => self.try_push_str(FCC_NAMES[(r - 128) as usize]),
-            136..=167 => self.try_push_str(GPR_NAMES[(r - 136) as usize]),
-            168..=327 => self.try_push_str(GPR_NAMES[((r - 168) % 32) as usize]),
-            328..=335 => self.try_push_str(CC_NAMES[(r - 328) as usize]),
-            _ => self.try_push_byte(b'$') && self.try_push_u64_dec(u64::from(r)),
-        }
-    }
-}
-
-#[cfg(feature = "format")]
-impl core::fmt::Write for StackBuf {
-    #[inline]
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.len.checked_add(s.len()).ok_or(core::fmt::Error)?;
-        if end > self.buf.len() {
-            return Err(core::fmt::Error);
-        }
-        self.buf[self.len..end].copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
     }
 }
 
@@ -2837,7 +2671,7 @@ fn format_compact_fast(op: u32, rs: u32, rt: u32, w: u32, wide: bool, ip: u64, b
 }
 
 #[cfg(feature = "format")]
-fn format_decoded_fast(i: &Instruction<'_>, buf: &mut StackBuf) -> bool {
+fn can_format_decoded_fast(i: &Instruction<'_>) -> bool {
     let compressed = i.profile.options & MIPS16 != 0;
     if compressed
         && (i.code == 0x6500
@@ -2855,42 +2689,40 @@ fn format_decoded_fast(i: &Instruction<'_>, buf: &mut StackBuf) -> bool {
     {
         return false;
     }
-    if !buf.try_push_str(i.mnemonic) {
-        return false;
-    }
+    i.operands()
+        .iter()
+        .all(|o| matches!(o, Reg(_) | Imm(_) | Signed(_) | To(_) | Mem(_)))
+}
+
+#[cfg(feature = "format")]
+fn format_decoded_fast(i: &Instruction<'_>, buf: &mut StackBuf<'_, 64>) -> core::fmt::Result {
+    buf.push_str(i.mnemonic)?;
     for (n, o) in i.operands().iter().enumerate() {
-        if !buf.try_push_str(if n == 0 { " " } else { ", " }) {
-            return false;
-        }
-        let ok = match o {
-            Reg(r) => buf.try_push_reg(*r),
-            Imm(v) => buf.try_push_u64_dec(*v),
-            Signed(v) => buf.try_push_i64_dec(*v),
-            To(t) => buf.try_push_u64_hex(*t),
+        buf.push_str(if n == 0 { " " } else { ", " })?;
+        match o {
+            Reg(r) => push_mips_reg(buf, *r)?,
+            Imm(v) => buf.push_u64_dec(*v)?,
+            Signed(v) => buf.push_i64_dec(*v)?,
+            To(t) => buf.push_u64_hex(*t)?,
             Mem(m) => {
                 if let Some(t) = m.target {
-                    buf.try_push_u64_hex(t)
+                    buf.push_u64_hex(t)?;
                 } else {
-                    let prefix_ok = if m.scale != 0 {
-                        buf.try_push_byte(b'$') && buf.try_push_u64_dec(u64::from(m.index))
+                    if m.scale != 0 {
+                        buf.push_byte(b'$')?;
+                        buf.push_u64_dec(u64::from(m.index))?;
                     } else if i.modifiers & RESERVATION == 0 || n != 2 {
-                        buf.try_push_i64_dec(m.displacement)
-                    } else {
-                        true
-                    };
-                    prefix_ok
-                        && buf.try_push_str("($")
-                        && buf.try_push_u64_dec(u64::from(m.base))
-                        && buf.try_push_byte(b')')
+                        buf.push_i64_dec(m.displacement)?;
+                    }
+                    buf.push_str("($")?;
+                    buf.push_u64_dec(u64::from(m.base))?;
+                    buf.push_byte(b')')?;
                 }
             }
-            _ => false,
-        };
-        if !ok {
-            return false;
+            _ => unreachable!("checked by can_format_decoded_fast"),
         }
     }
-    true
+    Ok(())
 }
 
 /// Format an instruction using `syntax` into `out`.
@@ -2900,21 +2732,16 @@ pub fn format(
     syntax: varcha_core::Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    let mut buf = StackBuf::new();
-    if syntax == varcha_core::Syntax::Default && format_decoded_fast(i, &mut buf) {
-        return out.write_str(buf.as_str());
+    let mut buf = StackBuf::<64>::new(out);
+    if syntax == varcha_core::Syntax::Default && can_format_decoded_fast(i) {
+        format_decoded_fast(i, &mut buf)?;
+        return buf.finish();
     }
-    buf.len = 0;
-    if render(
+    render(
         i,
         &mut varcha_core::printing::Printer::plain(&mut buf, syntax),
-    )
-    .is_ok()
-    {
-        out.write_str(buf.as_str())
-    } else {
-        render(i, &mut varcha_core::printing::Printer::plain(out, syntax))
-    }
+    )?;
+    buf.finish()
 }
 
 /// Render an instruction with semantic token roles into `out`.

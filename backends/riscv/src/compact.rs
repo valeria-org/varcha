@@ -263,6 +263,12 @@ impl<'a> CompactInstruction<'a> {
         self.bytes.is_empty()
     }
 
+    /// Return the logical address advance in bytes (`2` or `4`).
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
     /// Return the raw 16-bit (zero-extended) or 32-bit instruction word.
     #[inline]
     pub const fn word(&self) -> u32 {
@@ -353,5 +359,131 @@ impl<'a> CompactInstruction<'a> {
             unpack_flow(packed),
             packed & (1 << 24) != 0,
         )
+    }
+
+    /// Alias for [`Self::to_inst`].
+    #[inline]
+    pub fn inst(&self) -> crate::Inst {
+        self.to_inst()
+    }
+
+    /// Convert this borrowed view into its owned 32-byte [`crate::Inst`] record.
+    #[inline]
+    pub fn try_inst(&self) -> Result<crate::Inst> {
+        Ok(self.to_inst())
+    }
+}
+
+impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
+    type Record = crate::Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn bytes(&self) -> &'a [u8] {
+        self.bytes()
+    }
+
+    #[inline]
+    fn advance(&self) -> u64 {
+        self.advance()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn expand(&self) -> Instruction<'a> {
+        self.expand()
+    }
+
+    #[inline]
+    fn try_record(&self) -> Result<Self::Record> {
+        self.try_inst()
+    }
+}
+
+impl varcha_core::CompactBackend for CompactDecoder {
+    const TARGET: Target = Target::Riscv;
+    type View<'a>
+        = CompactInstruction<'a>
+    where
+        Self: 'a;
+    type Record = crate::Inst;
+
+    #[inline]
+    fn new(profile: Profile) -> Result<Self> {
+        Self::new(profile)
+    }
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline(always)]
+    fn read_view<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, ip, state, final_input)
+    }
+
+    #[inline]
+    fn scan_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        self.scan(bytes, ip, state, position, final_input)
+    }
+
+    #[inline(always)]
+    fn decode_record(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::Record, usize, u64, State)> {
+        let inst = self.decode_inst(bytes, ip, final_input)?;
+        let len = inst.len();
+        Ok((inst, len, len as u64, state))
     }
 }

@@ -361,6 +361,31 @@ impl Inst {
         self.to_instruction().operands
     }
 
+    /// Return explicit operand `index`, or [`Operand::None`] when out of range.
+    #[inline]
+    pub fn operand(&self, index: usize) -> Operand<'static> {
+        self.operands().get(index).copied().unwrap_or(Operand::None)
+    }
+
+    /// Expand this owned record under `profile`, attaching `source` bytes when
+    /// `profile` matches the stored profile and `source` matches [`Self::wire_bytes`].
+    pub fn to_instruction_with<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        let mut full = self.to_instruction();
+        let (wire, exact) = self.wire_bytes();
+        if profile == self.profile() && source.len() >= exact && source[..exact] == wire[..exact] {
+            full.bytes = &source[..exact];
+        } else {
+            full.profile = profile;
+        }
+        full
+    }
+
+    /// Compute ordinary instruction effects under the stored profile.
+    #[inline]
+    pub fn effects(&self) -> Effects {
+        effects_inst(self)
+    }
+
     /// Return the encoded wire bytes in a zero-padded buffer alongside their length (`2`, `4`, or `8`).
     pub const fn wire_bytes(self) -> ([u8; 8], usize) {
         let len = self.len();
@@ -399,6 +424,114 @@ impl Inst {
 /// Return the structural [`Effects`] record matching [`Instruction::effects`].
 pub fn effects_inst(inst: &Inst) -> Effects {
     inst.expand().effects
+}
+
+impl varcha_core::PackedRecord for Inst {
+    const TARGET: Target = Target::Power;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        (*self).ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        (*self).len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        (*self).next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        (*self).code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        (*self).modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        (*self).flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        (*self).is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        (*self).mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        (*self).operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        Inst::operand(self, index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        (*self).operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction_with(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<Effects> {
+        if profile != (*self).profile() {
+            return Err(Error::Profile);
+        }
+        Ok(effects_inst(self))
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if profile != (*self).profile() {
+            return Err(core::fmt::Error);
+        }
+        let _ = source;
+        format_inst(self, syntax, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl varcha_core::EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if profile != (*self).profile() || !self.is_available() {
+            return Err(Error::Profile);
+        }
+        if ip == (*self).ip() {
+            encode_inst(self, out)
+        } else {
+            crate::encode(&(*self).expand(), ip, out)
+        }
+    }
 }
 
 #[cfg(feature = "format")]
@@ -452,12 +585,7 @@ impl StackBuf {
 
     #[inline]
     fn push_u64(&mut self, mut n: u64) -> bool {
-        const DIGITS2: &[u8; 200] = b"\
-0001020304050607080910111213141516171819\
-2021222324252627282930313233343536373839\
-4041424344454647484950515253545556575859\
-6061626364656667686970717273747576777879\
-8081828384858687888990919293949596979899";
+        use varcha_core::printing::DEC_PAIRS;
         if n < 10 {
             return self.push_byte(b'0' + n as u8);
         }
@@ -470,29 +598,29 @@ impl StackBuf {
                 self.overflow = true;
                 return false;
             }
-            let idx = (n as usize) * 2;
-            self.bytes[self.len] = DIGITS2[idx];
-            self.bytes[self.len + 1] = DIGITS2[idx + 1];
+            let p = DEC_PAIRS[n as usize];
+            self.bytes[self.len] = p[0];
+            self.bytes[self.len + 1] = p[1];
             self.len = end;
             return true;
         }
         let mut tmp = [0u8; 20];
         let mut i = tmp.len();
         while n >= 100 {
-            let rem = ((n % 100) as usize) * 2;
+            let p = DEC_PAIRS[(n % 100) as usize];
             n /= 100;
             i -= 2;
-            tmp[i] = DIGITS2[rem];
-            tmp[i + 1] = DIGITS2[rem + 1];
+            tmp[i] = p[0];
+            tmp[i + 1] = p[1];
         }
         if n < 10 {
             i -= 1;
             tmp[i] = b'0' + n as u8;
         } else {
-            let rem = (n as usize) * 2;
+            let p = DEC_PAIRS[n as usize];
             i -= 2;
-            tmp[i] = DIGITS2[rem];
-            tmp[i + 1] = DIGITS2[rem + 1];
+            tmp[i] = p[0];
+            tmp[i + 1] = p[1];
         }
         let s = &tmp[i..];
         let Some(end) = self.len.checked_add(s.len()) else {
@@ -518,12 +646,12 @@ impl StackBuf {
 
     #[inline]
     fn push_hex(&mut self, mut n: u64) -> bool {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
+        use varcha_core::printing::HEX_LOWER;
         let mut tmp = [0u8; 18];
         let mut i = tmp.len();
         loop {
             i -= 1;
-            tmp[i] = HEX[(n & 15) as usize];
+            tmp[i] = HEX_LOWER[(n & 15) as usize];
             n >>= 4;
             if n == 0 {
                 break;
