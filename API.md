@@ -6,7 +6,7 @@ This page tracks gate E1 in the [release ledger](STATUS.md). It records the shap
 
 | Layer | Crate(s) | Contents |
 |---|---|---|
-| Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, generic `Instruction`, and the printing contract |
+| Shared types | `varcha-core` | `Target`, `Profile`, `State`, `Error`, `Flow`, `Operand`, `Memory`, `Effects`, `Summary`, `Syntax`, generic `Instruction`, cross-backend traits (`PackedRecord`, `EncodeRecord`, `CompactRecordView`, `CompactBackend`, `InstText`), and printing helpers (`StackBuf`, `SliceWriter`, `HEX_LOWER`, `DEC_PAIRS`, `HEX_PAIRS`) |
 | Backends (10) | `varcha-x86`, `varcha-arm`, `varcha-mips`, `varcha-power`, `varcha-evm`, `varcha-lua`, `varcha-cpython`, `varcha-wasm`, `varcha-cil`, `varcha-riscv` | Decoders, packed records and compact views, formatters, encoders, effects, and target queries |
 | Layout | `varcha-layout` | Statements, labels, mappings, and block layout shared across all 10 active targets |
 | Facade | `varcha` | Feature selection, runtime dispatch, streams, cursors, snapshots, layout, and relocation |
@@ -141,3 +141,12 @@ Promoted MIPS (`Target::Mips = 3`, `17` presets, `2,934` locked IDs) and Power (
 - **C ABI `10`:** **`634` functions, `244` records, `1,799` fields**, **`100` presets**, **`890` parity rows** (`consumers/examples/parity.psv`), **`2,560` profile bit positions** (`41` CSV columns / `40` feature-word columns in `consumers/examples/profile-bits.csv`), and **`783` `coverage.py` rows**.
 - **32-byte owned records & stateful MIPS decoding:** added `mips::Inst` (`va_mips_inst`, `va_mips_decode_state` threading delay-slot `State { a, b }`, `va_mips_select`, `va_mips_inst_*`) and `power::Inst` (`va_power_inst`, `va_power_decode`, `va_power_select`, `va_power_inst_*`), plus full standard/microMIPS/MIPS16/16e2/FP/FCSR/bank and Power integer/FP/vector/branch/ALU/extended/system/SPR/VLE/atomic/MMA bindings across C, C++17, and Python.
 - **Post-ABI-10 alignment (`b554689`):** `r28` merged remaining `wip/` C++17/Python wrappers and removed obsolete `wip/` directories; `NativeRecord::Power::encode` returns `Err(Error::Profile)` on `!available` (matching `varcha::encode`); `r30` routed `x86::decode` through `CompactDecoder` + `Inst::into_analyzed`; `r31`–`r32` tightened `CompactDecoder <= 40` B on `mips` (`40` B), `power` (`32` B), and `riscv` (`40` B).
+
+## Cross-backend traits and API parity, 24 December 2026
+
+Landed in `r33-api-generalization` (`493be2d`) as strictly additive `0.2.0` traits, parity helpers, and internal deduplication under unchanged **C ABI `10`**:
+
+- **Core traits (`varcha_core`, re-exported at `varcha::*`):** `PackedRecord`, unconditional `EncodeRecord` (implemented by all 10 backends under `feature = "encode"`, keeping `varcha-core`'s sole Cargo feature `format`), `CompactRecordView<'a>`, `CompactBackend`, and `#[cfg(feature = "format")] InstText<'a, R>`.
+- **Shared `#![no_std]` stack formatting (`varcha_core::printing`):** `StackBuf<'a, const N: usize>`, `SliceWriter<'a>`, `HEX_LOWER`, `DEC_PAIRS`, and `HEX_PAIRS`, shared across hardware and VM formatters (binary two-pass Lua debug `Writer<'a>` stays local so it builds without `feature = "format"`).
+- **Facade and backend parity:** all 10 root `<Target>Assembler` aliases (`X86Assembler`..`RiscvAssembler`) with `::mips::*` / `::power::*` module consistency; `NativeRecord::operands_ref(&self) -> [Operand<'_>; 5]` preserving inline `Operand::Bytes` (such as WebAssembly `v128.const`); `Inst::effects`, root `effects_inst`, and `CompactInstruction::{try_inst, to_inst, advance, opcode_offset}` parity helpers across backends; `power::exact` accepting empty `mnemonic` and normalizing `!decoded.available` to `Error::Profile`; and Python `CPythonInst` alias (`CPythonInst is CpythonInst`).
+- **Deduplication (`-2,339` net lines across facade and bindings, `+2,425/-4,764`):** declarative 10-target dispatch macros (`dispatch.rs`) in `crates/disasm`, generic C packed-record helpers in `bindings/c/src/records.rs` (`3,060` → `2,715` L, ABI `10` declarations unchanged), C++17 `detail::` helpers in `bindings/cpp/include/varcha.hpp` (`5,508` → `5,134` L), and Python `bind_signatures` + `_PackedInstMixin` / `_CompactInstMixin` (`_abi.py` `2,275` → `1,955` L).
