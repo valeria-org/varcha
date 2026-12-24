@@ -27,6 +27,18 @@ Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1 (20ddd0
 
 Module validation (`wasm-validate`, 64 funcs / 13,757 ops / 26,871 B): `varcha-validate` (zero-heap 64 KiB scratch) **8.86** ns/op (`210.2` MB/s) vs `wasmparser-validate` **5.68** ns/op (`328.2` MB/s, **1.56×**, down from `8.62×`!). `varcha-compact` now beats both `wasmparser-read` (**0.41–0.67×**) and `fWASM-decode` (**0.30–0.48×**) across all three streams (`296–720` MB/s; **0.164–0.216×** vs `7f19987`), and `wasm-simd varcha-inst` dropped **0.157×** (`86.28 → 13.26` ns in paired median).
 
+#### `r34` borrowed-view & GC/EH fast-path run (24 December 2026, busy host load `174.13 → 178.20`)
+
+Added direct `StackBuf::<128>` `CompactInstruction::format` covering core, `throw`, `try_table`, `0xfb` GC, and `0xfd` SIMD (`11` rounds, P-core 3 at `nice -20`, `rustc 1.100.1`, raw log `target/r34-logs/vm-r34.txt`; `varcha-compact+print` and `varcha-inst+print` verified byte-identical to `format(&expand())` during preflight):
+
+| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-inst` | `varcha-inst+print` | `wasmparser-read` | `fWASM-decode` | `fWASM-decode+print` | LLVM 21 `disasm` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `wasm-mvp` (945 insns) | **9.46** (`0.729×` wp) | **33.15** (`0.584×` fW, `0.449×` LLVM) | — | — | 12.97 | 29.37 | 56.79 | 73.88 |
+| `wasm-simd` (769 insns) | **8.98** (`0.625×` wp) | **34.02** (`0.477×` fW, `0.369×` LLVM) | 17.27 | **36.50** (`0.512×` fW) | 14.37 | 36.34 | 71.31 | 92.22 |
+| `wasm-gc-eh` (769 insns) | **10.22** (`0.456×` wp) | **36.74** (`0.456×` fW) | — | — | 22.40 | 41.73 | 80.59 | — |
+
+`fWASM` ran slower in this second `vm-r34` invocation than in the first (`43.62 / 57.76 / 66.34` ns); `varcha-compact+print` (`33.15–36.74` ns, down from `130.35` ns on `wasm-gc-eh`) beats those earlier `fWASM-decode+print` medians as well (**0.55–0.76×**).
+
 ### CIL (median ns/insn; `.NET 10.0.16 System.Private.CoreLib.dll`)
 
 | Stream | `varcha-compact` | `varcha-record` | `varcha-record+print` | `fNET-decode` | `fNET-decode+print` | `cildec-folded` |
@@ -36,6 +48,18 @@ Module validation (`wasm-validate`, 64 funcs / 13,757 ops / 26,871 B): `varcha-v
 | `cil-corelib` (627,055 insns) | **9.52** | 29.33 | 53.97 | 16.01 | 33.80 | 14.56 |
 
 Full PE parse + all 39,474 method bodies (`cil-pe-walk`, 15,577,896 B, 627,055 insns): `varcha-pe-walk` **11.61** ns/insn (`2,040.0` MB/s) beats `cildec-pe-walk` **13.79** ns/insn (`1,718.2` MB/s, **0.84×**; **0.740×** vs `7f19987`). On raw IL compact decoding, Varcha is **0.52–0.59×** `fNET` and **0.56–0.65×** `cildec` on ECMA-335 and full CoreLib (**0.691–0.705×** vs `7f19987`).
+
+#### `r34` Mono `F0` table & tagged `Inst` fast-path run (24 December 2026, `.NET 10.0.12`, busy host load `174.13 → 178.20`)
+
+Added `const` Mono `0xF0` lookup table (`MONO_FAST` / `OP_TABLE`), `1` B `cil::CompactDecoder`, direct `StackBuf::<64>` `CompactInstruction::format`, and tagged `pack_decoded` / `format_inst` (`39,469` accepted CoreLib bodies, `627,015` insns, `1,550,578` B, `0` skips/mismatches):
+
+| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-inst` | `varcha-inst+print` | `fNET-decode` | `fNET-decode+print` | `cildec-folded` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cil-ecma` (87 insns) | **7.66** (`0.375×` fNET, `0.401×` cildec) | **36.50** (`0.824×` fNET) | — | — | 20.44 | 44.29 | 19.09 |
+| `cil-mono` (34 insns) | **7.30** (`0.362×` fNET) | **26.97** (`0.643×` fNET) | **17.50** (`0.868×` fNET) | **41.04** (`0.978×` fNET) | 20.17 | 41.96 | — |
+| `cil-corelib` (627,015 insns) | **9.42** (`0.453×` fNET, `0.492×` cildec) | **29.06** (`0.667×` fNET) | — | — | 20.78 | 43.59 | 19.13 |
+
+Control streams in the same `r34` run showed no regression: `evm-osaka-grid` `varcha-compact` `3.15` vs `13.46` (`0.234×`), `varcha-inst+print` `84.08` vs `169.44` (`0.496×`) / Capstone `125.00` (`0.673×`); `lua54-words` `varcha-compact` `2.54` vs `13.44` (`0.189×`), `varcha-inst+print` `60.02` vs `186.99` (`0.321×`).
 
 ### Lua and LuaJIT (median ns/insn)
 
@@ -74,8 +98,8 @@ Binary: `benchmarks/vm/target/release/vm-bench`.
 | Target | Varcha modes | Reference engines |
 |---|---|---|
 | EVM | `varcha-compact` (32 B borrowed), `varcha-inst` (32 B owned `evm::Inst`), `varcha-inst+print` | `evm-disassembler = "=0.6.0"` (`disassemble_bytes`, `format_operations`), Capstone 6 (`CS_ARCH_EVM = 11`, `dlopen`, `iter` & `detail`) |
-| WebAssembly | `varcha-compact`, `varcha-inst` (fixed-shape streams), `varcha-record`, `varcha-record+print`, `varcha-validate` | `wasmparser = "=0.261.0"` (`OperatorsReader::read`, `VisitOperator`, `Validator::validate_all`), `fWASM = "=0.1.1"` (`decode`, `decode+print`), Capstone 6 (`CS_ARCH_WASM = 13`), LLVM-C 21 (`wasm32-unknown-linux-gnu`) |
-| CIL | `varcha-compact`, `varcha-record`, `varcha-record+print`, `varcha-pe-walk` | `fNET = "=0.1.0"` (`decode_prefixed`, `Display`), `cildec = "=0.1.0"` (`FoldedIter`, `PeImage` walk) |
+| WebAssembly | `varcha-compact`, `varcha-compact+print`, `varcha-inst`, `varcha-inst+print` (fixed-shape streams), `varcha-record`, `varcha-record+print`, `varcha-validate` | `wasmparser = "=0.261.0"` (`OperatorsReader::read`, `VisitOperator`, `Validator::validate_all`), `fWASM = "=0.1.1"` (`decode`, `decode+print`), Capstone 6 (`CS_ARCH_WASM = 13`), LLVM-C 21 (`wasm32-unknown-linux-gnu`) |
+| CIL | `varcha-compact`, `varcha-compact+print`, `varcha-inst`, `varcha-inst+print` (`switch`-free streams), `varcha-record`, `varcha-record+print`, `varcha-pe-walk` | `fNET = "=0.1.0"` (`decode_prefixed`, `Display`), `cildec = "=0.1.0"` (`FoldedIter`, `PeImage` walk) |
 | Lua / LuaJIT | `varcha-compact`, `varcha-inst`, `varcha-inst+print`, `varcha-chunk+compact` | `fLUA = "=0.1.0"` (`features = ["std"]`; `decode_into`, `FmtFormatter`, `Chunk::decode`) |
 | CPython | `varcha-compact`, `varcha-inst`, `varcha-inst+print`, `varcha-record`, `varcha-record+print`, `varcha-pyc-zeroheap` | Live CPython 3.11.16 & 3.12.14 via `python_bench.py` (`dis.get_instructions`, `dis._unpack_opargs`, Varcha Python `Decoder`, `ctypes va_cpython_decode` batch) |
 

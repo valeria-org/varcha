@@ -23,8 +23,8 @@ Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARG
 | **Power** | `yaxpeax-power 0.1.0` | `0.620–0.636×` | `record+print` `0.677–0.683×` (`0.15–0.17×` LLVM 21, `0.09–0.11×` Capstone 6) |
 | **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.404×` `riscv-decode`, `0.173–0.209×` `raki` | `record+print` `0.432–0.453×` `raki` (`0.11–0.12×` LLVM 21, `0.09–0.10×` Capstone 6) |
 | **EVM** | `evm-disassembler 0.6.0` | `0.17–0.23×` (`1,807–2,017` MB/s) | `inst+print` `0.48–0.49×` (`0.70–0.73×` Capstone 6) |
-| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1` | `0.41–0.67×` `wasmparser-read`, `0.30–0.48×` `fWASM` | Zero-heap `validate` `8.86` vs `5.68` ns/op |
-| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.56–0.65×` `cildec`, `0.52–0.59×` `fNET` (ECMA/CoreLib) | Full PE walk `11.61` vs `13.79` ns/insn (`0.84×` `cildec`) |
+| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.41–0.67×` `wasmparser-read`, `0.30–0.48×` `fWASM` | `compact+print` `0.456–0.584×` `fWASM` (`0.369–0.449×` LLVM 21, `r34`); `validate` `8.86` vs `5.68` ns/op |
+| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.362–0.453×` `fNET` (incl. `cil-mono` `r34`), `0.401–0.492×` `cildec` | `compact+print` `0.643–0.824×` `fNET` (`r34`); `cil-mono` `inst` `0.868×` / `inst+print` `0.978×`; PE walk `0.84×` `cildec` |
 | **Lua / LuaJIT** | `fLUA 0.1.0` | `0.15–0.19×` (`1,946–2,205` MB/s) | `inst+print` `0.32–0.60×` across all 4 dialects |
 | **CPython** (3.11/3.12) | Live CPython `dis` | Rust `15.51–16.79` ns/insn (`ctypes` `43.97–46.37` ns) | `24.9–26.6×` faster than `dis.get_instructions` via `ctypes` |
 
@@ -109,7 +109,7 @@ fn main() -> varcha::Result<()> {
 
 ### Selecting the compact decoder at runtime
 
-Use `NativeDecoder::new(profile)` when the target is chosen at runtime. `visit` dispatches once per chunk and yields a borrowed `NativeView` (`X86`, `Arm`, `Mips`, `Power`, `Cil`, `Evm`, `Lua`, `CPython`, `Wasm`, or `Riscv`). All 10 expose bytes, IP, form ID, modifiers, availability, flow, mnemonic, operands, and `snapshot(at)`.
+Use `NativeDecoder::new(profile)` when the target is chosen at runtime. `visit` dispatches once per chunk and yields a borrowed `NativeView` (`X86`, `Arm`, `Mips`, `Power`, `Cil`, `Evm`, `Lua`, `CPython`, `Wasm`, or `Riscv`). All 10 expose bytes, IP, form ID, modifiers, availability, flow, mnemonic, operands, `snapshot(at)`, and zero-alloc formatting via `CompactRecordView::format_view` / `ViewText` / `NativeView::{format_into, format}` / `NativeViewText`.
 
 ```rust
 use varcha::{CompactStream, NativeDecoder, Profile, Target, named_profile};
