@@ -79,6 +79,33 @@ pub enum NativeView<'a> {
 
 const _: () = assert!(core::mem::size_of::<NativeView<'_>>() <= 48);
 
+macro_rules! decoder_match {
+    ($self:expr, $d:ident => $body:expr) => {
+        match $self {
+            #[cfg(feature = "x86")]
+            Self::X86($d) => $body,
+            #[cfg(feature = "arm")]
+            Self::Arm($d) => $body,
+            #[cfg(feature = "mips")]
+            Self::Mips($d) => $body,
+            #[cfg(feature = "power")]
+            Self::Power($d) => $body,
+            #[cfg(feature = "cil")]
+            Self::Cil($d) => $body,
+            #[cfg(feature = "evm")]
+            Self::Evm($d) => $body,
+            #[cfg(feature = "lua")]
+            Self::Lua($d) => $body,
+            #[cfg(feature = "cpython")]
+            Self::CPython($d) => $body,
+            #[cfg(feature = "wasm")]
+            Self::Wasm($d) => $body,
+            #[cfg(feature = "riscv")]
+            Self::Riscv($d) => $body,
+        }
+    };
+}
+
 impl NativeDecoder {
     /// Validate the complete profile, even when no input is available.
     ///
@@ -87,55 +114,19 @@ impl NativeDecoder {
     /// Returns [`Error::Unsupported`] for a target that is not enabled and
     /// the backend's profile errors, such as [`Error::Profile`], otherwise.
     pub fn new(profile: Profile) -> Result<Self> {
-        match profile.target {
-            #[cfg(feature = "x86")]
-            Target::X86 => x86::CompactDecoder::new(profile).map(Self::X86),
-            #[cfg(feature = "arm")]
-            Target::Arm => arm::CompactDecoder::new(profile).map(Self::Arm),
-            #[cfg(feature = "mips")]
-            Target::Mips => mips::CompactDecoder::new(profile).map(Self::Mips),
-            #[cfg(feature = "power")]
-            Target::Power => power::CompactDecoder::new(profile).map(Self::Power),
-            #[cfg(feature = "cil")]
-            Target::Cil => cil::CompactDecoder::new(profile).map(Self::Cil),
-            #[cfg(feature = "evm")]
-            Target::Evm => evm::CompactDecoder::new(profile).map(Self::Evm),
-            #[cfg(feature = "lua")]
-            Target::Lua => lua::CompactDecoder::new(profile).map(Self::Lua),
-            #[cfg(feature = "cpython")]
-            Target::CPython => cpython::CompactDecoder::new(profile).map(Self::CPython),
-            #[cfg(feature = "wasm")]
-            Target::Wasm => wasm::CompactDecoder::new(profile).map(Self::Wasm),
-            #[cfg(feature = "riscv")]
-            Target::Riscv => riscv::CompactDecoder::new(profile).map(Self::Riscv),
-            _ => Err(Error::Unsupported),
+        macro_rules! arms {
+            ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+                target_match!(profile.target, {
+                    $(($var, $feat) => $mod::CompactDecoder::new(profile).map(Self::$var),)+
+                }, _ => Err(Error::Unsupported))
+            };
         }
+        each_target!(arms)
     }
 
     /// The validated profile.
     pub const fn profile(&self) -> Profile {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(d) => d.profile(),
-            #[cfg(feature = "arm")]
-            Self::Arm(d) => d.profile(),
-            #[cfg(feature = "mips")]
-            Self::Mips(d) => d.profile(),
-            #[cfg(feature = "power")]
-            Self::Power(d) => d.profile(),
-            #[cfg(feature = "cil")]
-            Self::Cil(d) => d.profile(),
-            #[cfg(feature = "evm")]
-            Self::Evm(d) => d.profile(),
-            #[cfg(feature = "lua")]
-            Self::Lua(d) => d.profile(),
-            #[cfg(feature = "cpython")]
-            Self::CPython(d) => d.profile(),
-            #[cfg(feature = "wasm")]
-            Self::Wasm(d) => d.profile(),
-            #[cfg(feature = "riscv")]
-            Self::Riscv(d) => d.profile(),
-        }
+        decoder_match!(self, d => d.profile())
     }
 
     /// Visit at most `limit` instructions. A failed callback, truncated
@@ -150,48 +141,19 @@ impl NativeDecoder {
         limit: usize,
         mut accept: impl FnMut(Checkpoint, NativeView<'a>) -> Result<()>,
     ) -> Result<usize> {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::X86(view))
-            }),
-            #[cfg(feature = "arm")]
-            Self::Arm(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Arm(view))
-            }),
-            #[cfg(feature = "mips")]
-            Self::Mips(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Mips(view))
-            }),
-            #[cfg(feature = "power")]
-            Self::Power(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Power(view))
-            }),
-            #[cfg(feature = "cil")]
-            Self::Cil(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Cil(view))
-            }),
-            #[cfg(feature = "evm")]
-            Self::Evm(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Evm(view))
-            }),
-            #[cfg(feature = "lua")]
-            Self::Lua(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Lua(view))
-            }),
-            #[cfg(feature = "cpython")]
-            Self::CPython(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::CPython(view))
-            }),
-            #[cfg(feature = "wasm")]
-            Self::Wasm(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Wasm(view))
-            }),
-            #[cfg(feature = "riscv")]
-            Self::Riscv(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
-                accept(at, NativeView::Riscv(view))
-            }),
+        macro_rules! visit_variant {
+            ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+                match self {
+                    $(
+                        #[cfg(feature = $feat)]
+                        Self::$var(d) => visit_compact(d, bytes, cursor, final_input, limit, |at, view| {
+                            accept(at, NativeView::$var(view))
+                        }),
+                    )+
+                }
+            };
         }
+        each_target!(visit_variant)
     }
 }
 
@@ -210,74 +172,24 @@ impl CompactReader for NativeDecoder {
         at: Checkpoint,
         final_input: bool,
     ) -> Result<(NativeView<'a>, State)> {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::X86(v), s)),
-            #[cfg(feature = "arm")]
-            Self::Arm(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Arm(v), s)),
-            #[cfg(feature = "mips")]
-            Self::Mips(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Mips(v), s)),
-            #[cfg(feature = "power")]
-            Self::Power(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Power(v), s)),
-            #[cfg(feature = "cil")]
-            Self::Cil(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Cil(v), s)),
-            #[cfg(feature = "evm")]
-            Self::Evm(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Evm(v), s)),
-            #[cfg(feature = "lua")]
-            Self::Lua(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Lua(v), s)),
-            #[cfg(feature = "cpython")]
-            Self::CPython(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::CPython(v), s)),
-            #[cfg(feature = "wasm")]
-            Self::Wasm(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Wasm(v), s)),
-            #[cfg(feature = "riscv")]
-            Self::Riscv(d) => d
-                .read_at(bytes, at, final_input)
-                .map(|(v, s)| (NativeView::Riscv(v), s)),
+        macro_rules! read_variant {
+            ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+                match self {
+                    $(
+                        #[cfg(feature = $feat)]
+                        Self::$var(d) => d
+                            .read_at(bytes, at, final_input)
+                            .map(|(v, s)| (NativeView::$var(v), s)),
+                    )+
+                }
+            };
         }
+        each_target!(read_variant)
     }
 
     #[inline]
     fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "arm")]
-            Self::Arm(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "mips")]
-            Self::Mips(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "power")]
-            Self::Power(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "cil")]
-            Self::Cil(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "evm")]
-            Self::Evm(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "lua")]
-            Self::Lua(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "cpython")]
-            Self::CPython(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "wasm")]
-            Self::Wasm(d) => d.scan_at(bytes, at, final_input),
-            #[cfg(feature = "riscv")]
-            Self::Riscv(d) => d.scan_at(bytes, at, final_input),
-        }
+        decoder_match!(self, d => d.scan_at(bytes, at, final_input))
     }
 }
 

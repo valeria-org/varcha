@@ -358,197 +358,51 @@ stateless_reader!(x86);
 #[cfg(feature = "evm")]
 stateless_reader!(evm);
 
-#[cfg(feature = "arm")]
-compact_view!(arm);
-#[cfg(feature = "arm")]
-impl CompactReader for arm::CompactDecoder {
-    type View<'a> = arm::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
+macro_rules! stateful_reader {
+    ($(($mod:ident, $feat:literal)),+ $(,)?) => {
+        $(
+            #[cfg(feature = $feat)]
+            compact_view!($mod);
+            #[cfg(feature = $feat)]
+            impl CompactReader for $mod::CompactDecoder {
+                type View<'a> = $mod::CompactInstruction<'a>;
+                #[inline]
+                fn profile(&self) -> Profile {
+                    self.profile()
+                }
+                #[inline]
+                fn read_at<'a>(
+                    &'a self,
+                    bytes: &'a [u8],
+                    at: Checkpoint,
+                    final_input: bool,
+                ) -> Result<(Self::View<'a>, State)> {
+                    self.read(bytes, at.ip, at.state, final_input)
+                }
+                #[inline]
+                fn scan_at(
+                    &self,
+                    bytes: &[u8],
+                    at: Checkpoint,
+                    final_input: bool,
+                ) -> Result<(Summary, State)> {
+                    self.scan(bytes, at.ip, at.state, at.position, final_input)
+                }
+            }
+        )+
+    };
 }
 
-#[cfg(feature = "cil")]
-compact_view!(cil);
-#[cfg(feature = "cil")]
-impl CompactReader for cil::CompactDecoder {
-    type View<'a> = cil::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "lua")]
-compact_view!(lua);
-#[cfg(feature = "lua")]
-impl CompactReader for lua::CompactDecoder {
-    type View<'a> = lua::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "cpython")]
-compact_view!(cpython);
-#[cfg(feature = "cpython")]
-impl CompactReader for cpython::CompactDecoder {
-    type View<'a> = cpython::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "wasm")]
-compact_view!(wasm);
-#[cfg(feature = "wasm")]
-impl CompactReader for wasm::CompactDecoder {
-    type View<'a> = wasm::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "mips")]
-compact_view!(mips);
-#[cfg(feature = "mips")]
-impl CompactReader for mips::CompactDecoder {
-    type View<'a> = mips::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "power")]
-compact_view!(power);
-#[cfg(feature = "power")]
-impl CompactReader for power::CompactDecoder {
-    type View<'a> = power::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
-
-#[cfg(feature = "riscv")]
-compact_view!(riscv);
-#[cfg(feature = "riscv")]
-impl CompactReader for riscv::CompactDecoder {
-    type View<'a> = riscv::CompactInstruction<'a>;
-    #[inline]
-    fn profile(&self) -> Profile {
-        self.profile()
-    }
-    #[inline]
-    fn read_at<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        at: Checkpoint,
-        final_input: bool,
-    ) -> Result<(Self::View<'a>, State)> {
-        self.read(bytes, at.ip, at.state, final_input)
-    }
-    #[inline]
-    fn scan_at(&self, bytes: &[u8], at: Checkpoint, final_input: bool) -> Result<(Summary, State)> {
-        self.scan(bytes, at.ip, at.state, at.position, final_input)
-    }
-}
+stateful_reader!(
+    (arm, "arm"),
+    (cil, "cil"),
+    (lua, "lua"),
+    (cpython, "cpython"),
+    (wasm, "wasm"),
+    (mips, "mips"),
+    (power, "power"),
+    (riscv, "riscv"),
+);
 
 #[cfg(any(
     feature = "x86",

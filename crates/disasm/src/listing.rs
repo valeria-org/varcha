@@ -42,106 +42,92 @@ impl fmt::Display for InstructionText<'_> {
     }
 }
 
-/// A display adapter for a packed [`x86::Inst`] without expanding it.
-/// Pass the encoded source bytes, or an empty slice for an edited record.
-#[cfg(feature = "x86")]
-pub struct X86InstText<'a>(pub &'a x86::Inst, pub &'a [u8], pub Syntax);
-#[cfg(feature = "x86")]
-impl fmt::Display for X86InstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        x86::format_inst(self.0, self.1, self.2, out)
-    }
+macro_rules! inst_text_adapter {
+    ($(#[$meta:meta])* $name:ident, $feat:literal, ($($field:ty),+ $(,)?), |$self:ident, $out:ident| $body:expr) => {
+        $(#[$meta])*
+        #[cfg(feature = $feat)]
+        pub struct $name<'a>($(pub $field),+);
+        #[cfg(feature = $feat)]
+        impl fmt::Display for $name<'_> {
+            fn fmt(&self, $out: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let $self = self;
+                $body
+            }
+        }
+    };
 }
 
-/// A display adapter for an owned [`arm::Inst`] without expanding it.
-#[cfg(feature = "arm")]
-pub struct ArmInstText<'a>(pub &'a arm::Inst, pub Profile);
-#[cfg(feature = "arm")]
-impl fmt::Display for ArmInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        arm::format_inst(self.0, self.1, out)
-    }
-}
-
-/// A display adapter for an owned [`cil::Inst`] without expanding it.
-#[cfg(feature = "cil")]
-pub struct CilInstText<'a>(pub &'a cil::Inst);
-#[cfg(feature = "cil")]
-impl fmt::Display for CilInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        cil::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`evm::Inst`] without expanding it.
-#[cfg(feature = "evm")]
-pub struct EvmInstText<'a>(pub &'a evm::Inst);
-#[cfg(feature = "evm")]
-impl fmt::Display for EvmInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        evm::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`lua::Inst`] without expanding it.
-#[cfg(feature = "lua")]
-pub struct LuaInstText<'a>(pub &'a lua::Inst);
-#[cfg(feature = "lua")]
-impl fmt::Display for LuaInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        lua::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`cpython::Inst`] without expanding it.
-#[cfg(feature = "cpython")]
-pub struct CPythonInstText<'a>(pub &'a cpython::Inst);
-#[cfg(feature = "cpython")]
-impl fmt::Display for CPythonInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        cpython::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`wasm::Inst`] without expanding it.
-#[cfg(feature = "wasm")]
-pub struct WasmInstText<'a>(pub &'a wasm::Inst);
-#[cfg(feature = "wasm")]
-impl fmt::Display for WasmInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        wasm::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`riscv::Inst`] without expanding it.
-#[cfg(feature = "riscv")]
-pub struct RiscvInstText<'a>(pub &'a riscv::Inst);
-#[cfg(feature = "riscv")]
-impl fmt::Display for RiscvInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        riscv::format_inst(self.0, out)
-    }
-}
-
-/// A display adapter for an owned [`mips::Inst`] without expanding it.
-#[cfg(feature = "mips")]
-pub struct MipsInstText<'a>(pub &'a mips::Inst, pub Syntax);
-#[cfg(feature = "mips")]
-impl fmt::Display for MipsInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        mips::format_inst(self.0, self.1, out)
-    }
-}
-
-/// A display adapter for an owned [`power::Inst`] without expanding it.
-#[cfg(feature = "power")]
-pub struct PowerInstText<'a>(pub &'a power::Inst, pub Syntax);
-#[cfg(feature = "power")]
-impl fmt::Display for PowerInstText<'_> {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        power::format_inst(self.0, self.1, out)
-    }
-}
+inst_text_adapter!(
+    /// A display adapter for a packed [`x86::Inst`] without expanding it.
+    /// Pass the encoded source bytes, or an empty slice for an edited record.
+    X86InstText,
+    "x86",
+    (&'a x86::Inst, &'a [u8], Syntax),
+    |s, out| x86::format_inst(s.0, s.1, s.2, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`arm::Inst`] without expanding it.
+    ArmInstText,
+    "arm",
+    (&'a arm::Inst, Profile),
+    |s, out| arm::format_inst(s.0, s.1, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`cil::Inst`] without expanding it.
+    CilInstText,
+    "cil",
+    (&'a cil::Inst,),
+    |s, out| cil::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`evm::Inst`] without expanding it.
+    EvmInstText,
+    "evm",
+    (&'a evm::Inst,),
+    |s, out| evm::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`lua::Inst`] without expanding it.
+    LuaInstText,
+    "lua",
+    (&'a lua::Inst,),
+    |s, out| lua::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`cpython::Inst`] without expanding it.
+    CPythonInstText,
+    "cpython",
+    (&'a cpython::Inst,),
+    |s, out| cpython::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`wasm::Inst`] without expanding it.
+    WasmInstText,
+    "wasm",
+    (&'a wasm::Inst,),
+    |s, out| wasm::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`riscv::Inst`] without expanding it.
+    RiscvInstText,
+    "riscv",
+    (&'a riscv::Inst,),
+    |s, out| riscv::format_inst(s.0, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`mips::Inst`] without expanding it.
+    MipsInstText,
+    "mips",
+    (&'a mips::Inst, Syntax),
+    |s, out| mips::format_inst(s.0, s.1, out)
+);
+inst_text_adapter!(
+    /// A display adapter for an owned [`power::Inst`] without expanding it.
+    PowerInstText,
+    "power",
+    (&'a power::Inst, Syntax),
+    |s, out| power::format_inst(s.0, s.1, out)
+);
 
 /// A display adapter for a [`NativeRecord`] without expanding it.
 #[cfg(any(
