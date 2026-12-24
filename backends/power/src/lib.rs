@@ -1688,11 +1688,14 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     debug_assert_eq!(len, flen);
     let decoded = decode_words(i.profile, i.ip, w0, w1, len, &[])?;
     if decoded.code != i.code
-        || decoded.mnemonic != i.mnemonic
+        || (!i.mnemonic.is_empty() && decoded.mnemonic != i.mnemonic)
         || decoded.operands != i.operands
         || decoded.modifiers != i.modifiers
     {
         return Err(Error::Operand);
+    }
+    if !decoded.available {
+        return Err(Error::Profile);
     }
     Ok(decoded)
 }

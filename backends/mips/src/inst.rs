@@ -369,10 +369,143 @@ impl Inst {
         self.to_instruction().operands
     }
 
+    /// Return explicit operand `index`, or [`Operand::None`] when out of range.
+    #[inline]
+    pub fn operand(&self, index: usize) -> Operand<'static> {
+        self.operands().get(index).copied().unwrap_or(Operand::None)
+    }
+
+    /// Expand this owned record under `profile`, attaching `source` bytes when
+    /// `profile` matches the stored profile and `source` matches [`Self::wire_bytes`].
+    pub fn to_instruction_with<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        let mut full = self.to_instruction();
+        let (wire, exact) = self.wire_bytes();
+        if profile == self.profile() && source.len() >= exact && source[..exact] == wire[..exact] {
+            full.bytes = &source[..exact];
+        } else {
+            full.profile = profile;
+        }
+        full
+    }
+
+    /// Compute ordinary instruction effects under the stored profile.
+    #[inline]
+    pub fn effects(&self) -> Effects {
+        effects_inst(self)
+    }
+
     /// Return the stored raw/encoded wire bytes (zero-padded beyond `len`) and length (`2` or `4`).
     #[inline]
     pub const fn wire_bytes(self) -> ([u8; 4], usize) {
         (self.wire, self.len())
+    }
+}
+
+impl varcha_core::PackedRecord for Inst {
+    const TARGET: varcha_core::Target = varcha_core::Target::Mips;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        (*self).ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        (*self).len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        (*self).next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        (*self).code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        (*self).modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        (*self).flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        (*self).is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        (*self).mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        (*self).operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        Inst::operand(self, index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        (*self).operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction_with(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<Effects> {
+        if profile != (*self).profile() {
+            return Err(Error::Profile);
+        }
+        Ok(effects_inst(self))
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if profile != (*self).profile() {
+            return Err(core::fmt::Error);
+        }
+        let _ = source;
+        format_inst(self, syntax, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl varcha_core::EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if profile != (*self).profile() || !self.is_available() {
+            return Err(Error::Profile);
+        }
+        if ip == (*self).ip() {
+            encode_inst(self, out)
+        } else {
+            crate::encode(&(*self).to_instruction(), ip, out)
+        }
     }
 }
 

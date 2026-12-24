@@ -1,6 +1,10 @@
 //! Exhaustive parity tests for zero-`Instruction` `CompactDecoder` fast paths
 //! (`scan`, `read`, `decode_inst_state`) and stack-buffered `format`/`format_inst`.
 
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
+use test_support::decode_hex;
 use varcha_core::{Profile, State, Summary};
 use varcha_mips::*;
 
@@ -22,14 +26,6 @@ fn domains() -> [(&'static str, Profile); 10] {
         ("mips16e", MIPS32.with_options(MIPS16)),
         ("mips16e2", MIPS32E2_MT),
     ]
-}
-
-fn decode_hex(text: &str) -> Vec<u8> {
-    assert!(text.len().is_multiple_of(2), "odd hex length: {text}");
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
 }
 
 fn to_be_wire(p: Profile, bytes: &[u8]) -> Vec<u8> {

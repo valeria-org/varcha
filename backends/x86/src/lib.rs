@@ -1272,3 +1272,18 @@ pub fn branch_bits(p: Profile, size: u8, mods: u64) -> u8 {
         size.saturating_mul(8)
     }
 }
+
+/// Ordinary effects of a packed x86 record under `profile`, leaving shift
+/// and rotate count `CL` unknown.
+///
+/// # Errors
+///
+/// Returns [`Error::Profile`] when `profile` is not an x86 profile matching
+/// `inst.mode()`.
+#[inline]
+pub fn effects_inst(inst: &Inst, profile: Profile) -> Result<Effects> {
+    if profile.target != Target::X86 || profile.mode != inst.mode() {
+        return Err(Error::Profile);
+    }
+    Ok(analyze_inst(inst, profile, None))
+}

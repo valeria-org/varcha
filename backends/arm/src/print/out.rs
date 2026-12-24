@@ -630,28 +630,23 @@ impl Out for Text<'_> {
 mod tests {
     use super::*;
 
-    struct Buf([u8; 24], usize);
-    impl Piece for Buf {}
-    impl Write for Buf {
-        fn write_str(&mut self, s: &str) -> Fmt {
-            self.0[self.1..self.1 + s.len()].copy_from_slice(s.as_bytes());
-            self.1 += s.len();
-            Ok(())
-        }
-    }
+    use varcha_core::printing::SliceWriter;
+    impl Piece for SliceWriter<'_> {}
 
     #[test]
     fn fp_text_follows_the_views() {
         for view in 0..15u16 {
             let (view, _) = crate::fp_register(192 + 32 * view).unwrap();
             for k in [0u8, 7, 9, 10, 31] {
-                let mut expected = Buf([0; 24], 0);
+                let mut exp_raw = [0u8; 24];
+                let mut expected = SliceWriter::new(&mut exp_raw);
                 expected.fp(view, k).unwrap();
-                let mut line = Buf([0; 24], 0);
+                let mut line_raw = [0u8; 24];
+                let mut line = SliceWriter::new(&mut line_raw);
                 let mut text = Text::new(&mut line);
                 text.fp(view, k).unwrap();
                 text.finish(Ok(())).unwrap();
-                assert_eq!(&line.0[..line.1], &expected.0[..expected.1], "{view:?}");
+                assert_eq!(line.as_str(), expected.as_str(), "{view:?}");
             }
         }
     }
@@ -674,15 +669,18 @@ mod tests {
             u64::MAX,
         ] {
             let mut buf = [0; 20];
-            let mut d = Buf([0; 24], 0);
+            let mut d_raw = [0u8; 24];
+            let mut d = SliceWriter::new(&mut d_raw);
             write!(d, "{n}").unwrap();
-            assert_eq!(decimal(n, &mut buf).as_bytes(), &d.0[..d.1]);
-            let mut s = Buf([0; 24], 0);
+            assert_eq!(decimal(n, &mut buf), d.as_str());
+            let mut s_raw = [0u8; 24];
+            let mut s = SliceWriter::new(&mut s_raw);
             digits(&mut s, n).unwrap();
-            assert_eq!(&s.0[..s.1], &d.0[..d.1]);
-            let mut h = Buf([0; 24], 0);
+            assert_eq!(s.as_str(), d.as_str());
+            let mut h_raw = [0u8; 24];
+            let mut h = SliceWriter::new(&mut h_raw);
             write!(h, "0x{n:x}").unwrap();
-            assert_eq!(hexadecimal(n, &mut buf).as_bytes(), &h.0[..h.1]);
+            assert_eq!(hexadecimal(n, &mut buf), h.as_str());
         }
     }
 }

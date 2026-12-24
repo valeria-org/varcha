@@ -340,6 +340,11 @@ impl<'a> CompactInstruction<'a> {
     pub const fn is_empty(&self) -> bool {
         false
     }
+    /// Logical address advance in bytes: two for narrow Thumb, four otherwise.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.len() as u64
+    }
     /// Form ID.
     #[inline]
     pub const fn code(&self) -> u32 {
@@ -602,6 +607,120 @@ impl<'a> CompactInstruction<'a> {
         }
         .expect("validated A64 extension");
         i
+    }
+}
+
+impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
+    type Record = Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        *self.profile()
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn bytes(&self) -> &'a [u8] {
+        self.bytes()
+    }
+
+    #[inline]
+    fn advance(&self) -> u64 {
+        self.advance()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn expand(&self) -> Instruction<'a> {
+        self.expand()
+    }
+
+    #[inline]
+    fn try_record(&self) -> Result<Self::Record> {
+        self.try_inst()
+    }
+}
+
+impl varcha_core::CompactBackend for CompactDecoder {
+    const TARGET: Target = Target::Arm;
+    type View<'a>
+        = CompactInstruction<'a>
+    where
+        Self: 'a;
+    type Record = Inst;
+
+    #[inline]
+    fn new(profile: Profile) -> Result<Self> {
+        Self::new(profile)
+    }
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline(always)]
+    fn read_view<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, ip, state, final_input)
+    }
+
+    #[inline]
+    fn scan_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        self.scan(bytes, ip, state, position, final_input)
+    }
+
+    #[inline(always)]
+    fn decode_record(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::Record, usize, u64, State)> {
+        let (view, next) = self.read(bytes, ip, state, final_input)?;
+        let len = view.len();
+        Ok((view.inst(), len, len as u64, next))
     }
 }
 

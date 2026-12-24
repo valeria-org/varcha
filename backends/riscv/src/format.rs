@@ -15,15 +15,8 @@ use crate::{
     MOD_RM_SHIFT, REG_RA, REG_SP, REG_X0, opt,
 };
 use core::fmt::{self, Write};
-use varcha_core::printing::{Printer, ReferenceKind, Role};
+use varcha_core::printing::{DEC_PAIRS, HEX_LOWER, Printer, ReferenceKind, Role};
 use varcha_core::{Instruction, Memory, Operand, Syntax};
-
-const DEC_PAIRS: &[u8; 200] = b"\
-0001020304050607080910111213141516171819\
-2021222324252627282930313233343536373839\
-4041424344454647484950515253545556575859\
-6061626364656667686970717273747576777879\
-8081828384858687888990919293949596979899";
 
 pub(crate) struct StackBuf([u8; 64], usize);
 
@@ -76,26 +69,26 @@ impl StackBuf {
             if end > self.0.len() {
                 return None;
             }
-            let r = (v as usize) * 2;
-            self.0[self.1] = DEC_PAIRS[r];
-            self.0[self.1 + 1] = DEC_PAIRS[r + 1];
+            let p = DEC_PAIRS[v as usize];
+            self.0[self.1] = p[0];
+            self.0[self.1 + 1] = p[1];
             self.1 = end;
             return Some(());
         }
         let mut tmp = [0u8; 20];
         let mut i = tmp.len();
         while v >= 100 {
-            let r = (v % 100) as usize * 2;
+            let p = DEC_PAIRS[(v % 100) as usize];
             v /= 100;
             i -= 2;
-            tmp[i] = DEC_PAIRS[r];
-            tmp[i + 1] = DEC_PAIRS[r + 1];
+            tmp[i] = p[0];
+            tmp[i + 1] = p[1];
         }
         if v >= 10 {
-            let r = (v as usize) * 2;
+            let p = DEC_PAIRS[v as usize];
             i -= 2;
-            tmp[i] = DEC_PAIRS[r];
-            tmp[i + 1] = DEC_PAIRS[r + 1];
+            tmp[i] = p[0];
+            tmp[i + 1] = p[1];
         } else {
             i -= 1;
             tmp[i] = b'0' + v as u8;
@@ -120,12 +113,11 @@ impl StackBuf {
 
     #[inline]
     fn push_hex(&mut self, mut v: u64) -> Option<()> {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut tmp = [0u8; 18];
         let mut i = tmp.len();
         loop {
             i -= 1;
-            tmp[i] = HEX[(v & 0xf) as usize];
+            tmp[i] = HEX_LOWER[(v & 0xf) as usize];
             v >>= 4;
             if v == 0 {
                 break;

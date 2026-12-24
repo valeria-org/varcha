@@ -325,6 +325,33 @@ impl CompactDecoder {
         Inst::from_instruction(i)
     }
 
+    /// Decode one borrowed compact view, matching [`CompactDecoder::decode`].
+    /// x86 carries no decoder state and returns `state` unchanged.
+    #[inline]
+    pub fn read<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(CompactInstruction<'a>, State)> {
+        Ok((self.decode(bytes, ip, final_input)?, state))
+    }
+
+    /// Scan one instruction summary, matching [`CompactDecoder::summary_at`].
+    /// x86 carries no decoder state and returns `state` unchanged.
+    #[inline]
+    pub fn scan(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        Ok((self.summary_at(bytes, ip, position, final_input)?, state))
+    }
+
     /// Recognize exactly one instruction. Truncation and structural
     /// diagnostics follow the same policy as `decode_fields`.
     #[inline(always)]
@@ -2153,6 +2180,12 @@ impl<'a> CompactInstruction<'a> {
         self.packed_inst()
     }
 
+    /// Convert this borrowed view into its owned packed record.
+    #[inline]
+    pub fn try_inst(&self) -> Result<Inst> {
+        self.inst()
+    }
+
     // The general record needs a large frame. Keep it out of the
     // one-pass caller.
     #[cold]
@@ -2173,6 +2206,12 @@ impl<'a> CompactInstruction<'a> {
             Plan::Packed(cache) => packed::unanalyzed(self, cache),
             Plan::Replay { .. } => self.replay(false).0,
         }
+    }
+
+    /// Logical address advance in bytes.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.bytes.len() as u64
     }
 
     /// Materialize an editable instruction and its ordinary flag effects.
@@ -2727,5 +2766,119 @@ fn extended_prefixes_preserve_error_order_and_summary() {
         check(&[0xf0, 0x01, 0x04, 0x25, 1, 2, 3, 4]);
         check(&[0xc5, 0xf8, 0x58, 0x44, 0x24, 0xf0]);
         check(&[0x62, 0xf1, 0x7c, 0xc0, 0x58, 0xc1]);
+    }
+}
+
+impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
+    type Record = Inst;
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        *self.profile
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn bytes(&self) -> &'a [u8] {
+        self.bytes()
+    }
+
+    #[inline]
+    fn advance(&self) -> u64 {
+        self.advance()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn expand(&self) -> Instruction<'a> {
+        self.expand()
+    }
+
+    #[inline]
+    fn try_record(&self) -> Result<Self::Record> {
+        self.try_inst()
+    }
+}
+
+impl varcha_core::CompactBackend for CompactDecoder {
+    const TARGET: Target = Target::X86;
+    type View<'a>
+        = CompactInstruction<'a>
+    where
+        Self: 'a;
+    type Record = Inst;
+
+    #[inline]
+    fn new(profile: Profile) -> Result<Self> {
+        Self::new(profile)
+    }
+
+    #[inline]
+    fn profile(&self) -> Profile {
+        self.profile()
+    }
+
+    #[inline(always)]
+    fn read_view<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::View<'a>, State)> {
+        self.read(bytes, ip, state, final_input)
+    }
+
+    #[inline]
+    fn scan_summary(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        position: usize,
+        final_input: bool,
+    ) -> Result<(Summary, State)> {
+        self.scan(bytes, ip, state, position, final_input)
+    }
+
+    #[inline(always)]
+    fn decode_record(
+        &self,
+        bytes: &[u8],
+        ip: u64,
+        state: State,
+        final_input: bool,
+    ) -> Result<(Self::Record, usize, u64, State)> {
+        let (mut len, mut next_ip) = (0, ip);
+        let inst = self.decode_inst_next(bytes, &mut len, &mut next_ip, final_input)?;
+        Ok((inst, len, len as u64, state))
     }
 }

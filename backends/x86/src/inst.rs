@@ -908,6 +908,13 @@ impl Inst {
         i
     }
 
+    /// Compute ordinary instruction effects under `profile`, leaving shift
+    /// and rotate count `CL` unknown.
+    #[inline]
+    pub fn effects(&self, profile: Profile) -> Result<varcha_core::Effects> {
+        crate::effects_inst(self, profile)
+    }
+
     /// Replace explicit operand `n`. The other operands keep their values.
     /// Returns `Operand` if the result cannot be packed.
     pub fn set_operand(&mut self, n: usize, value: Operand<'_>) -> Result<()> {
@@ -957,6 +964,103 @@ impl Inst {
     #[inline]
     pub fn set_modifiers(&mut self, modifiers: u64) {
         self.modifiers = modifiers;
+    }
+}
+
+impl varcha_core::PackedRecord for Inst {
+    const TARGET: varcha_core::Target = varcha_core::Target::X86;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        self.next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        self.operand(index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        self.operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<varcha_core::Effects> {
+        crate::effects_inst(self, profile)
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if profile.target != varcha_core::Target::X86 || profile.mode != self.mode() {
+            return Err(core::fmt::Error);
+        }
+        crate::format_inst(self, source, syntax, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl varcha_core::EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        crate::encode_inst(self, profile, ip, out)
     }
 }
 

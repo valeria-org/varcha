@@ -440,9 +440,119 @@ impl Inst {
         populate(profile, self.ip, bytes, dec)
     }
 
+    /// Compute ordinary instruction effects under the stored profile.
+    #[inline]
+    pub fn effects(&self) -> varcha_core::Effects {
+        self.expand().effects
+    }
+
     /// Alias for [`Self::to_instruction`] with an empty source slice.
     pub fn expand(&self) -> Instruction<'static> {
         self.to_instruction(self.profile(), &[])
+    }
+}
+
+impl varcha_core::PackedRecord for Inst {
+    const TARGET: Target = Target::Riscv;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        self.next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        self.operand(index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        self.operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<varcha_core::Effects> {
+        if profile != self.profile() {
+            return Err(Error::Profile);
+        }
+        Ok(self.effects())
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if syntax != Syntax::Default || profile != self.profile() {
+            return Err(core::fmt::Error);
+        }
+        let _ = source;
+        format_inst(self, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl varcha_core::EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if profile != self.profile() {
+            return Err(Error::Profile);
+        }
+        encode_inst(self, ip, out)
     }
 }
 
