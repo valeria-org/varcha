@@ -199,8 +199,8 @@ impl Inst {
 
     /// Alias for [`Self::to_instruction`].
     #[inline]
-    pub fn expand(self) -> Instruction<'static> {
-        self.to_instruction()
+    pub fn expand(&self) -> Instruction<'static> {
+        (*self).to_instruction()
     }
 
     /// Pack this record into four canonical `u64` words.
@@ -365,8 +365,8 @@ impl Inst {
     }
 
     /// Return the five-slot owned operand array.
-    pub fn operands(self) -> [Operand<'static>; 5] {
-        self.to_instruction().operands
+    pub fn operands(&self) -> [Operand<'static>; 5] {
+        (*self).to_instruction().operands
     }
 
     /// Return explicit operand `index`, or [`Operand::None`] when out of range.

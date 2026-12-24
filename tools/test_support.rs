@@ -104,3 +104,50 @@ pub fn check_or_append_lock<K: Ord + Debug>(
         missing.len()
     );
 }
+
+/// Parse a 4-column `u32|hex_form|label|mnemonic` lock file.
+pub fn parse_lock_u32_label(
+    text: &'static str,
+    header: &str,
+) -> BTreeMap<(u32, u32), (&'static str, &'static str)> {
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or_default();
+    assert_eq!(first, header, "unexpected header: {first}");
+    let mut out = BTreeMap::new();
+    for line in lines {
+        let cols: Vec<&str> = line.split('|').collect();
+        assert_eq!(cols.len(), 4, "bad row: {line}");
+        let scope: u32 = cols[0].parse().unwrap();
+        let form = u32::from_str_radix(cols[1], 16).unwrap();
+        assert!(
+            out.insert((scope, form), (cols[2], cols[3])).is_none(),
+            "duplicate lock row: {line}"
+        );
+    }
+    out
+}
+
+/// Append `missing` formatted PSV lines when `VARCHA_LOCK_APPEND` is set, else panic.
+pub fn append_or_panic_lines(path: &str, header: &str, missing: &[String], label: &str) {
+    if missing.is_empty() {
+        return;
+    }
+    if std::env::var_os("VARCHA_LOCK_APPEND").is_some() {
+        let mut text = if std::path::Path::new(path).exists() {
+            std::fs::read_to_string(path).unwrap()
+        } else {
+            format!("{header}\n")
+        };
+        for line in missing {
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(path, text).unwrap();
+        return;
+    }
+    panic!(
+        "{} {label} forms are not locked (first: {}); set VARCHA_LOCK_APPEND",
+        missing.len(),
+        missing[0]
+    );
+}

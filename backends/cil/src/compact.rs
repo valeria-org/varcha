@@ -6,7 +6,8 @@
 #[cfg(feature = "info")]
 use crate::read_mask;
 use crate::{
-    check, construct, decode_raw, flow_of, lookup, operand_of, profile_from_tag, profile_tag, width,
+    check, construct, decode_raw_tagged, name_for_tagged, operand_of, profile_from_tag,
+    profile_tag, width_tagged,
 };
 use varcha_core::{
     CompactBackend, CompactRecordView, Error, Flow, Instruction, Operand, Profile, Result, State,
@@ -14,10 +15,12 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated CIL [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
+    tag: u8,
 }
+
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// A borrowed 32-byte view of one decoded CIL or Mono instruction.
 ///
@@ -42,13 +45,15 @@ impl CompactDecoder {
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check(profile)?;
-        Ok(Self { profile })
+        Ok(Self {
+            tag: profile_tag(profile),
+        })
     }
 
     /// Return the profile configured on this decoder.
     #[inline]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        profile_from_tag(self.tag)
     }
 
     /// Scan one instruction without allocating or constructing an [`Instruction`].
@@ -63,7 +68,8 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (len, _off, code, _w, _value) = decode_raw(self.profile, bytes, final_input)?;
+        let (len, _off, code, _w, _value, flow) =
+            decode_raw_tagged(self.profile(), self.tag, bytes, final_input)?;
         Ok((
             Summary {
                 position,
@@ -71,7 +77,7 @@ impl CompactDecoder {
                 len,
                 advance: len as u64,
                 code,
-                flow: flow_of(self.profile, code),
+                flow,
                 available: true,
             },
             state,
@@ -87,15 +93,16 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (len, off, code, _w, _value) = decode_raw(self.profile, bytes, final_input)?;
+        let (len, off, code, _w, _value, flow) =
+            decode_raw_tagged(self.profile(), self.tag, bytes, final_input)?;
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],
                 ip,
                 code: code as u16,
                 opcode_offset: off as u8,
-                flow: flow_of(self.profile, code),
-                tag: profile_tag(self.profile),
+                flow,
+                tag: self.tag,
             },
             state,
         ))
@@ -106,11 +113,12 @@ impl CompactDecoder {
     /// Returns [`Error::Unsupported`] for `switch` (`0x45`).
     #[inline]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (len, off, code, w, value) = decode_raw(self.profile, bytes, final_input)?;
+        let p = self.profile();
+        let (len, off, code, w, value, flow) = decode_raw_tagged(p, self.tag, bytes, final_input)?;
         if code == 0x45 {
             return Err(Error::Unsupported);
         }
-        crate::inst::pack_decoded(self.profile, ip, &bytes[..off], len, code, w, value)
+        crate::inst::pack_decoded(self.tag, flow, ip, &bytes[..off], len, code, w, value)
     }
 }
 
@@ -178,16 +186,15 @@ impl<'a> CompactInstruction<'a> {
     /// Return the mnemonic for this instruction's profile and opcode.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
-        lookup(self.profile(), self.code()).unwrap_or("")
+        name_for_tagged(self.tag, self.code()).unwrap_or("")
     }
 
     /// Rebuild the five-slot operand array matching [`crate::decode`].
     pub fn operands(&self) -> [Operand<'a>; 5] {
-        let p = self.profile();
         let c = self.code();
         let off = self.opcode_offset as usize;
         let head_len = 1 + usize::from(c > 255);
-        let w = width(p, c);
+        let w = width_tagged(self.tag, c);
         let op_start = off + head_len;
         let mut v = [0u8; 8];
         v[..w].copy_from_slice(&self.bytes[op_start..op_start + w]);
@@ -233,6 +240,56 @@ impl<'a> CompactInstruction<'a> {
         i
     }
 
+    /// Format this compact view directly without constructing an [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if self.opcode_offset == 0 && self.code != 0x45 {
+            let c = self.code as u32;
+            let mnem = name_for_tagged(self.tag, c).ok_or(core::fmt::Error)?;
+            let w = width_tagged(self.tag, c);
+            if w == 0 {
+                return out.write_str(mnem);
+            }
+            let head_len = 1 + usize::from(c > 255);
+            let mut raw = [0u8; 8];
+            raw[..w].copy_from_slice(&self.bytes[head_len..head_len + w]);
+            let val = u64::from_le_bytes(raw);
+            let mut buf = crate::StackBuf::<64>::new(out);
+            buf.push_str(mnem)?;
+            buf.push_byte(b' ')?;
+            match c {
+                0x2b..=0x37 | 0xde => {
+                    let target = self
+                        .ip
+                        .wrapping_add(self.bytes.len() as u64)
+                        .wrapping_add_signed(val as i8 as i64);
+                    crate::push_il_addr(&mut buf, target)?;
+                }
+                0x38..=0x44 | 0xdd => {
+                    let target = self
+                        .ip
+                        .wrapping_add(self.bytes.len() as u64)
+                        .wrapping_add_signed(val as i32 as i64);
+                    crate::push_il_addr(&mut buf, target)?;
+                }
+                0x1f => buf.push_i64_dec(val as i8 as i64)?,
+                0x20 => buf.push_i64_dec(val as i32 as i64)?,
+                0x21 => buf.push_i64_dec(val as i64)?,
+                0x22 | 0x23 | 0xfe12 | 0xfe19 => buf.push_u64_hex(val)?,
+                0xf000..=0xf0ff if w == 1 => buf.push_u64_hex(val)?,
+                _ if w == 4 => buf.push_u32_hex8(val as u32)?,
+                _ => buf.push_u64_dec(val)?,
+            }
+            return buf.finish();
+        }
+        crate::format(&self.expand(), syntax, out)
+    }
+
     /// Pack this view into an owned 32-byte [`crate::Inst`].
     ///
     /// Returns [`Error::Unsupported`] for `switch` (`0x45`).
@@ -241,16 +298,16 @@ impl<'a> CompactInstruction<'a> {
         if c == 0x45 {
             return Err(Error::Unsupported);
         }
-        let p = self.profile();
         let off = self.opcode_offset as usize;
         let head_len = 1 + usize::from(c > 255);
-        let w = width(p, c);
+        let w = width_tagged(self.tag, c);
         let op_start = off + head_len;
         let mut v = [0u8; 8];
         v[..w].copy_from_slice(&self.bytes[op_start..op_start + w]);
         let value = u64::from_le_bytes(v);
         crate::inst::pack_decoded(
-            p,
+            self.tag,
+            self.flow,
             self.ip,
             &self.bytes[..off],
             self.bytes.len(),
@@ -317,6 +374,16 @@ impl<'a> CompactRecordView<'a> for CompactInstruction<'a> {
     #[inline]
     fn try_record(&self) -> Result<Self::Record> {
         self.try_inst()
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_view(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        self.format(syntax, out)
     }
 }
 

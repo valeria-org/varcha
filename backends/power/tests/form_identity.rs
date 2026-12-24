@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 use varcha_core::{Profile, State};
 use varcha_power::*;
 
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 const LOCK: &str = include_str!("../FORMS.psv");
 const HEADER: &str = "domain|code|mnemonic";
 
@@ -314,19 +317,9 @@ fn form_identity_lock() {
     }
 
     let missing: Vec<_> = discovered.difference(&lock).cloned().collect();
-    if !missing.is_empty() {
-        if std::env::var_os("VARCHA_LOCK_APPEND").is_some() {
-            let mut text = std::fs::read_to_string(path).unwrap();
-            for (domain, code, mnemonic) in &missing {
-                text.push_str(&format!("{domain}|0x{code:08x}|{mnemonic}\n"));
-            }
-            std::fs::write(path, text).unwrap();
-        } else {
-            let (d, c, m) = &missing[0];
-            panic!(
-                "{} forms are not locked (first: {d}|0x{c:08x}|{m}); set VARCHA_LOCK_APPEND=1",
-                missing.len()
-            );
-        }
-    }
+    let rows: Vec<String> = missing
+        .iter()
+        .map(|(domain, code, mnemonic)| format!("{domain}|0x{code:08x}|{mnemonic}"))
+        .collect();
+    test_support::append_or_panic_lines(path, HEADER, &rows, "power");
 }

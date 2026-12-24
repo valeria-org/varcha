@@ -84,46 +84,10 @@ fn lookup(p: Profile, code: u32) -> Option<&'static str> {
         let s = SINGLE_NAMES[code as usize];
         return (!s.is_empty()).then_some(s);
     }
-    let (start, names): (u32, &[&str]) = match code {
-        0xfe00..=0xfe07 => (
-            0xfe00,
-            &[
-                "arglist",
-                "ceq",
-                "cgt",
-                "cgt.un",
-                "clt",
-                "clt.un",
-                "ldftn",
-                "ldvirtftn",
-            ],
-        ),
-        0xfe09..=0xfe0f => (
-            0xfe09,
-            &[
-                "ldarg", "ldarga", "starg", "ldloc", "ldloca", "stloc", "localloc",
-            ],
-        ),
-        0xfe11..=0xfe1a => (
-            0xfe11,
-            &[
-                "endfilter",
-                "unaligned.",
-                "volatile.",
-                "tail.",
-                "initobj",
-                "constrained.",
-                "cpblk",
-                "initblk",
-                "no.",
-                "rethrow",
-            ],
-        ),
-        0xfe1c..=0xfe1e => (0xfe1c, &["sizeof", "refanytype", "readonly."]),
-        0xf000..=0xf0ff => return Some(mono::operator(p, code as u8)?.name),
-        _ => return None,
-    };
-    names.get((code - start) as usize).copied()
+    if (0xf000..=0xf0ff).contains(&code) {
+        return mono::operator(p, code as u8).map(|d| d.name);
+    }
+    name_for_tagged(0, code)
 }
 
 #[rustfmt::skip]
@@ -563,13 +527,131 @@ pub(crate) fn flow_of(p: Profile, code: u32) -> Flow {
         _ => Flow::Next,
     }
 }
-pub(crate) fn decode_raw(p: Profile, b: &[u8], f: bool) -> Result<(usize, usize, u32, usize, u64)> {
-    check(p)?;
+pub(crate) const fn name_for_tagged(tag: u8, code: u32) -> Option<&'static str> {
+    if code < 0x100 {
+        let s = SINGLE_NAMES[code as usize];
+        return if s.is_empty() { None } else { Some(s) };
+    }
+    if code >= 0xf000 && code <= 0xf0ff {
+        return match mono::fast_info(tag & 0x0f, code as u8) {
+            Some((_, _, name)) => Some(name),
+            None => None,
+        };
+    }
+    let idx = code as usize;
+    match code {
+        0xfe00..=0xfe07 => Some(
+            [
+                "arglist",
+                "ceq",
+                "cgt",
+                "cgt.un",
+                "clt",
+                "clt.un",
+                "ldftn",
+                "ldvirtftn",
+            ][idx - 0xfe00],
+        ),
+        0xfe09..=0xfe0f => Some(
+            [
+                "ldarg", "ldarga", "starg", "ldloc", "ldloca", "stloc", "localloc",
+            ][idx - 0xfe09],
+        ),
+        0xfe11..=0xfe1a => Some(
+            [
+                "endfilter",
+                "unaligned.",
+                "volatile.",
+                "tail.",
+                "initobj",
+                "constrained.",
+                "cpblk",
+                "initblk",
+                "no.",
+                "rethrow",
+            ][idx - 0xfe11],
+        ),
+        0xfe1c => Some("sizeof"),
+        0xfe1d => Some("refanytype"),
+        0xfe1e => Some("readonly."),
+        _ => None,
+    }
+}
+
+pub(crate) const fn width_tagged(tag: u8, code: u32) -> usize {
+    if code < 0x100 {
+        return SINGLE_WIDTH[code as usize] as usize;
+    }
+    match code {
+        0xfe12 | 0xfe19 => 1,
+        0xfe09..=0xfe0e => 2,
+        0xfe06 | 0xfe07 | 0xfe15 | 0xfe16 | 0xfe1c => 4,
+        0xf000..=0xf0ff => match mono::fast_info(tag & 0x0f, code as u8) {
+            Some((w, _, _)) => w,
+            None => 0,
+        },
+        _ => 0,
+    }
+}
+
+fn header_tagged(tag: u8, b: &[u8], f: bool) -> Result<(u32, usize, Flow)> {
+    require(b, 1, f)?;
+    let mode_idx = tag & 0x0f;
+    if b[0] == 0xf0 && mode_idx == 0 {
+        return Err(Error::Unsupported);
+    }
+    let (c, n, w, flow) = if matches!(b[0], 0xf0 | 0xfe) {
+        require(b, 2, f)?;
+        let c = (b[0] as u32) << 8 | b[1] as u32;
+        if b[0] == 0xf0 {
+            if mode_idx == 1 && b[1] > 0x20 {
+                return Err(Error::Unsupported);
+            }
+            let (w, flow, _) = mono::fast_info(mode_idx, b[1]).ok_or(Error::Invalid)?;
+            (c, 2, w, flow)
+        } else {
+            if name_for_tagged(tag, c).is_none() {
+                return Err(Error::Invalid);
+            }
+            let flow = match c {
+                0xfe11 => Flow::Return,
+                0xfe1a => Flow::Trap,
+                _ => Flow::Next,
+            };
+            (c, 2, width_tagged(tag, c), flow)
+        }
+    } else {
+        let idx = b[0] as usize;
+        if SINGLE_NAMES[idx].is_empty() {
+            return Err(Error::Invalid);
+        }
+        (
+            b[0] as u32,
+            1,
+            usize::from(SINGLE_WIDTH[idx]),
+            SINGLE_FLOW[idx],
+        )
+    };
+    let end = n + w;
+    require(b, end, f)?;
+    if (c == 0xfe12 && !matches!(b[n], 1 | 2 | 4)) || (c == 0xfe19 && b[n] & !7 != 0) {
+        return Err(Error::Invalid);
+    }
+    Ok((c, end, flow))
+}
+
+pub(crate) fn decode_raw_tagged(
+    p: Profile,
+    tag: u8,
+    b: &[u8],
+    f: bool,
+) -> Result<(usize, usize, u32, usize, u64, Flow)> {
+    let raw_prefixes = tag & 0x10 != 0;
     let mut off = 0;
-    let (c, n) = loop {
-        let (c, n) = header(p, &b[off..], f)?;
-        if !prefix(c) || p.options & RAW_PREFIXES != 0 {
-            break (c, n);
+    let (c, n, flow) = loop {
+        let (c, n, flow) = header_tagged(tag, &b[off..], f)?;
+        if !prefix(c) || raw_prefixes {
+            break (c, n, flow);
         }
         off += n;
         if off > 20 {
@@ -591,6 +673,12 @@ pub(crate) fn decode_raw(p: Profile, b: &[u8], f: bool) -> Result<(usize, usize,
             .ok_or(Error::Overflow)?;
         require(b, len, f)?;
     }
+    Ok((len, off, c, w, value, flow))
+}
+
+pub(crate) fn decode_raw(p: Profile, b: &[u8], f: bool) -> Result<(usize, usize, u32, usize, u64)> {
+    check(p)?;
+    let (len, off, c, w, value, _) = decode_raw_tagged(p, profile_tag(p), b, f)?;
     Ok((len, off, c, w, value))
 }
 pub(crate) fn operand_of<'a>(

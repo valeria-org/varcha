@@ -274,12 +274,17 @@ fn flow_of(c: u32) -> Flow {
     }
 }
 #[derive(Clone)]
-struct Read<'a> {
-    b: &'a [u8],
-    pos: usize,
-    last: bool,
+pub(crate) struct Read<'a> {
+    pub(crate) b: &'a [u8],
+    pub(crate) pos: usize,
+    pub(crate) last: bool,
 }
 impl<'a> Read<'a> {
+    #[cfg(feature = "format")]
+    #[inline]
+    pub(crate) fn new(b: &'a [u8], pos: usize, last: bool) -> Self {
+        Self { b, pos, last }
+    }
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).ok_or(Error::Overflow)?;
         require(self.b, end, self.last)?;
@@ -287,11 +292,11 @@ impl<'a> Read<'a> {
         self.pos = end;
         Ok(v)
     }
-    fn byte(&mut self) -> Result<u8> {
+    pub(crate) fn byte(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
     }
     #[inline]
-    fn leb(&mut self, bits: u32, signed: bool) -> Result<u64> {
+    pub(crate) fn leb(&mut self, bits: u32, signed: bool) -> Result<u64> {
         if let Some(&b) = self.b.get(self.pos)
             && b < 128
         {
@@ -323,7 +328,7 @@ impl<'a> Read<'a> {
         Err(Error::Invalid)
     }
     #[inline]
-    fn index(&mut self) -> Result<u32> {
+    pub(crate) fn index(&mut self) -> Result<u32> {
         Ok(self.leb(32, false)? as u32)
     }
     fn value(&mut self, p: Profile) -> Result<Ty> {
@@ -348,7 +353,7 @@ impl<'a> Read<'a> {
         Ok(0)
     }
     #[inline]
-    fn memarg_raw(&mut self, p: Profile, max_align: u8) -> Result<(u8, u32, u64)> {
+    pub(crate) fn memarg_raw(&mut self, p: Profile, max_align: u8) -> Result<(u8, u32, u64)> {
         let flags = self.index()?;
         if flags >= 128
             || flags >= 64 && p.options & MULTI_MEMORY == 0

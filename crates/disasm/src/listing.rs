@@ -42,6 +42,20 @@ impl fmt::Display for InstructionText<'_> {
     }
 }
 
+/// A display adapter for a borrowed [`NativeView`] without expanding it.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeViewText<'a>(pub &'a NativeView<'a>, pub Syntax);
+impl fmt::Display for NativeViewText<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut buf = [0u8; 128];
+        match self.0.format_into(self.1, &mut buf) {
+            Ok(text) => out.write_str(text),
+            Err(Error::Capacity(_)) => format(&self.0.expand(), self.1, out),
+            Err(_) => Err(fmt::Error),
+        }
+    }
+}
+
 macro_rules! inst_text_adapter {
     ($(#[$meta:meta])* $name:ident, $feat:literal, ($($field:ty),+ $(,)?), |$self:ident, $out:ident| $body:expr) => {
         $(#[$meta])*

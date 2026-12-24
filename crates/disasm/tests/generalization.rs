@@ -37,6 +37,30 @@ where
         .format_record(profile, &bytes[..len], Syntax::Default, &mut direct)
         .unwrap();
     assert_eq!(text, direct);
+    let view_text = alloc::format!("{}", ViewText::new(&view));
+    let mut expanded_text = alloc::string::String::new();
+    format(&view.expand(), Syntax::Default, &mut expanded_text).unwrap();
+    assert_eq!(view_text, expanded_text);
+    let native_dec = NativeDecoder::new(profile).unwrap();
+    let mut nv_at = Checkpoint {
+        ip: 0x1000,
+        ..Default::default()
+    };
+    let mut nv_text = alloc::string::String::new();
+    let mut nv_into = alloc::string::String::new();
+    native_dec
+        .visit(&bytes[..len], &mut nv_at, true, 1, |_, nv| {
+            nv_text = alloc::format!("{}", NativeViewText(&nv, Syntax::Default));
+            let mut buf = [0u8; 128];
+            nv_into =
+                alloc::string::String::from(nv.format_into(Syntax::Default, &mut buf).unwrap());
+            #[cfg(feature = "alloc")]
+            assert_eq!(nv.format(Syntax::Default).unwrap(), nv_into);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(nv_text, expanded_text);
+    assert_eq!(nv_into, expanded_text);
 
     let mut enc = [0u8; 33];
     let n = record.encode_record(profile, 0x1000, &mut enc).unwrap();
@@ -96,4 +120,23 @@ fn root_assembler_aliases_match_backend_modules() {
     same::<CPythonAssembler<'static, 'static>, cpython::Assembler<'static, 'static>>();
     same::<WasmAssembler<'static, 'static>, wasm::Assembler<'static, 'static>>();
     same::<RiscvAssembler<'static, 'static>, riscv::Assembler<'static, 'static>>();
+}
+
+#[test]
+fn x86_checked_and_bits_round_trip() {
+    let bytes = [0x48, 0x01, 0xd8];
+    let (mut inst, _) = x86::decode(x86::DEFAULT, &bytes, 0x1000, State::default(), true).unwrap();
+    let checked = x86::checked(&inst).unwrap();
+    assert_eq!(checked.code, inst.code);
+    assert_eq!(checked.ip, 0x1000);
+    inst.available = false;
+    assert_eq!(x86::checked(&inst), Err(Error::Profile));
+
+    let dec = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
+    let rec = dec.decode_inst(&bytes, 0x1000, true).unwrap();
+    let words = rec.to_bits();
+    assert_eq!(x86::Inst::from_bits(words), Some(rec));
+    let mut bad = words;
+    bad[5] |= 3u64 << (32 + 29);
+    assert_eq!(x86::Inst::from_bits(bad), None);
 }

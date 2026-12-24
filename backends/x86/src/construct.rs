@@ -219,6 +219,23 @@ pub fn exact(template: &Instruction<'_>, args: &[Operand<'_>]) -> Result<Instruc
         Ok(i)
     }
 }
+/// Validate an edited or detached instruction from its form ID, modifiers,
+/// availability, and explicit operands, returning an owned `'static` record.
+pub fn checked(i: &Instruction<'_>) -> Result<Instruction<'static>> {
+    crate::check_profile(i.profile)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
+    if i.operands[i.operands().len()..]
+        .iter()
+        .any(|o| *o != Operand::None)
+    {
+        return Err(Error::Operand);
+    }
+    let mut selected = from_code(i.profile, i.code, i.modifiers, i.operands())?;
+    selected.ip = i.ip;
+    Ok(selected)
+}
 /// Build an instruction without any backing bytes using a previously obtained form ID.
 /// The selected profile, modifiers and operands must describe the very same form.
 /// Operands can come directly from a borrowed decoder record. The result is independent.

@@ -451,10 +451,24 @@ fn bench_wasm_body(
     let mut pos = 0usize;
     let mut lens = Vec::new();
     let mut all_inst_ok = allow_inst;
+    let mut text_a = String::with_capacity(128);
+    let mut text_b = String::with_capacity(128);
     while pos < bytes.len() {
         let (v, _) = dec.read(&bytes[pos..], pos as u64, State::default(), true).unwrap();
-        if all_inst_ok && dec.decode_inst(&bytes[pos..], pos as u64, true).is_err() {
-            all_inst_ok = false;
+        text_a.clear();
+        text_b.clear();
+        v.format(Syntax::Default, &mut text_a).unwrap();
+        varcha_wasm::format(&v.expand(), Syntax::Default, &mut text_b).unwrap();
+        assert_eq!(text_a, text_b, "{name}: compact view format mismatch at {pos}");
+        if all_inst_ok {
+            match dec.decode_inst(&bytes[pos..], pos as u64, true) {
+                Ok(inst) => {
+                    text_a.clear();
+                    varcha_wasm::format_inst(&inst, &mut text_a).unwrap();
+                    assert_eq!(text_a, text_b, "{name}: inst format mismatch at {pos}");
+                }
+                Err(_) => all_inst_ok = false,
+            }
         }
         lens.push(v.len());
         pos += v.len();
@@ -519,6 +533,8 @@ fn bench_wasm_body(
 
     let reps = cfg.min_insns.div_ceil(insns);
     let mut text = String::with_capacity(128);
+    let mut text_c = String::with_capacity(128);
+    let mut text_i = String::with_capacity(128);
     let mut text_f = String::with_capacity(128);
     let mut llvm_buf = [0u8; 256];
     let _ = wp_features;
@@ -535,6 +551,26 @@ fn bench_wasm_body(
                         let (v, _) = dec.read(black_box(&bytes[p..]), p as u64, State::default(), true).unwrap();
                         p += v.len();
                         chk = chk.wrapping_add(u64::from(v.code()) + p as u64);
+                        n += 1;
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ),
+        (
+            "varcha-compact+print",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    let mut p = 0;
+                    while p < bytes.len() {
+                        let (v, _) = dec.read(black_box(&bytes[p..]), p as u64, State::default(), true).unwrap();
+                        text_c.clear();
+                        v.format(Syntax::Default, &mut text_c).unwrap();
+                        black_box(text_c.as_str());
+                        p += v.len();
+                        chk = chk.wrapping_add(text_c.len() as u64 + p as u64);
                         n += 1;
                     }
                 }
@@ -666,6 +702,26 @@ fn bench_wasm_body(
                 (n, black_box(chk))
             }),
         ));
+        jobs.push((
+            "varcha-inst+print",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    let mut p = 0;
+                    while p < bytes.len() {
+                        let inst = dec.decode_inst(black_box(&bytes[p..]), p as u64, true).unwrap();
+                        text_i.clear();
+                        varcha_wasm::format_inst(&inst, &mut text_i).unwrap();
+                        black_box(text_i.as_str());
+                        p += inst.len();
+                        chk = chk.wrapping_add(text_i.len() as u64 + p as u64);
+                        n += 1;
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ));
     }
     if cs_ok
         && let Some(cs) = cs_wasm
@@ -784,8 +840,36 @@ fn bench_cil_bodies(
     medians: &mut Vec<MedianRow>,
 ) {
     let dec = varcha_cil::CompactDecoder::new(profile).unwrap();
+    let mut all_inst_ok = true;
+    let mut text_a = String::with_capacity(128);
+    let mut text_b = String::with_capacity(128);
+    for body in bodies {
+        let mut p = 0;
+        while p < body.len() {
+            let (v, _) = dec.read(&body[p..], p as u64, State::default(), true).unwrap();
+            text_a.clear();
+            text_b.clear();
+            v.format(Syntax::Default, &mut text_a).unwrap();
+            varcha_cil::format(&v.expand(), Syntax::Default, &mut text_b).unwrap();
+            assert_eq!(text_a, text_b, "{name}: compact view format mismatch at {p}");
+            if all_inst_ok {
+                match dec.decode_inst(&body[p..], p as u64, true) {
+                    Ok(inst) => {
+                        text_a.clear();
+                        varcha_cil::format_inst(&inst, &mut text_a).unwrap();
+                        assert_eq!(text_a, text_b, "{name}: inst format mismatch at {p}");
+                    }
+                    Err(_) => all_inst_ok = false,
+                }
+            }
+            p += v.len();
+        }
+    }
+    println!("  {name}: varcha_inst={all_inst_ok} (view/inst format verified)");
     let reps = cfg.min_insns.div_ceil(insns).max(1);
     let mut text = String::with_capacity(128);
+    let mut text_c = String::with_capacity(128);
+    let mut text_i = String::with_capacity(128);
     let mut text_f = String::with_capacity(128);
     let mut jobs: Vec<(&str, Box<dyn FnMut() -> (usize, u64) + '_>)> = vec![
         (
@@ -800,6 +884,28 @@ fn bench_cil_bodies(
                             let (v, _) = dec.read(black_box(&body[p..]), p as u64, State::default(), true).unwrap();
                             p += v.len();
                             chk = chk.wrapping_add(u64::from(v.code()) + p as u64);
+                            n += 1;
+                        }
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ),
+        (
+            "varcha-compact+print",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    for body in bodies {
+                        let mut p = 0;
+                        while p < body.len() {
+                            let (v, _) = dec.read(black_box(&body[p..]), p as u64, State::default(), true).unwrap();
+                            text_c.clear();
+                            v.format(Syntax::Default, &mut text_c).unwrap();
+                            black_box(text_c.as_str());
+                            p += v.len();
+                            chk = chk.wrapping_add(text_c.len() as u64 + p as u64);
                             n += 1;
                         }
                     }
@@ -892,6 +998,50 @@ fn bench_cil_bodies(
             }),
         ),
     ];
+    if all_inst_ok {
+        jobs.push((
+            "varcha-inst",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    for body in bodies {
+                        let mut p = 0;
+                        while p < body.len() {
+                            let inst = dec.decode_inst(black_box(&body[p..]), p as u64, true).unwrap();
+                            black_box(&inst);
+                            p += inst.len();
+                            chk = chk.wrapping_add(u64::from(inst.code()) + p as u64);
+                            n += 1;
+                        }
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ));
+        jobs.push((
+            "varcha-inst+print",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    for body in bodies {
+                        let mut p = 0;
+                        while p < body.len() {
+                            let inst = dec.decode_inst(black_box(&body[p..]), p as u64, true).unwrap();
+                            text_i.clear();
+                            varcha_cil::format_inst(&inst, &mut text_i).unwrap();
+                            black_box(text_i.as_str());
+                            p += inst.len();
+                            chk = chk.wrapping_add(text_i.len() as u64 + p as u64);
+                            n += 1;
+                        }
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ));
+    }
     if with_cildec {
         jobs.push((
             "cildec-folded",

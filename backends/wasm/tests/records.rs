@@ -627,3 +627,83 @@ fn core_traits_preserve_v128_bytes() {
     #[cfg(not(any(feature = "encode", feature = "info")))]
     let _ = inst;
 }
+
+#[cfg(feature = "format")]
+#[test]
+fn view_format_matches_format_for_edge_and_variable_forms() {
+    let p = full();
+    let dec = CompactDecoder::new(p).unwrap();
+    let mut v128_const = vec![0xfd, 0x0c];
+    v128_const.extend(0x00u8..0x10);
+    let mut shuffle = vec![0xfd, 0x0d];
+    shuffle.extend((0u8..16).map(|i| i * 2));
+    let mut br_table_16 = vec![0x0e, 16];
+    br_table_16.extend(0u8..17);
+
+    let cases: &[&[u8]] = &[
+        &v128_const,
+        &shuffle,
+        &[0x0e, 0x00, 0x00],
+        &[0x0e, 0x02, 0x03, 0x04, 0x05],
+        &br_table_16,
+        &[0x1f, 0x40, 0x01, 0x00, 0x01, 0x02],
+        &[0x1f, 0x40, 0x00],
+        &[
+            0x1f, 0x40, 0x04, 0x00, 0x01, 0x02, 0x01, 0x03, 0x04, 0x02, 0x05, 0x03, 0x06,
+        ],
+        &[0x08, 0x07],
+        &[0x0a],
+        &[0xfb, 0x00, 0x02],
+        &[0xfb, 0x02, 0x03, 0x04],
+        &[0xfb, 0x08, 0x01, 0x05],
+        &[0xfb, 0x0f],
+        &[0xfb, 0x14, 0x00],
+        &[0xfb, 0x15, 0x6e],
+        &[0xfb, 0x16, 0x02],
+        &[0xfb, 0x17, 0x69],
+        &[0xfb, 0x18, 0x03, 0x01, 0x00, 0x6e],
+        &[0xfb, 0x19, 0x01, 0x02, 0x6d, 0x04],
+        &[0xfb, 0x1d],
+        &[0x1c, 0x00],
+        &[0x1c, 0x02, 0x7f, 0x7e],
+        &[0x02, 0x40],
+        &[0x02, 0x7f],
+        &[0x02, 0x69],
+        &[0x03, 0x63, 0x80, 0x00],
+        &[0x04, 0x64, 0x69],
+        &[0x28, 0x02, 0x10],
+        &[0x28, 0x42, 0x01, 0x10],
+        &[0xfd, 0x15, 0x07],
+        &[0xfd, 0x54, 0x00, 0x08, 0x03],
+        &[0xfd, 0x5c, 0x02, 0x04],
+        &[0xfd, 0x5d, 0x03, 0x08],
+        &[0xfd, 0x5d, 0x43, 0x01, 0x08],
+    ];
+    for wire in cases {
+        let (full_inst, _) = decode(p, wire, 0x100, State::default(), true).unwrap();
+        let (view, _) = dec.read(wire, 0x100, State::default(), true).unwrap();
+        let mut expected = String::new();
+        let mut actual = String::new();
+        format(&full_inst, varcha_core::Syntax::Default, &mut expected).unwrap();
+        view.format(varcha_core::Syntax::Default, &mut actual)
+            .unwrap();
+        assert_eq!(actual, expected, "wire={wire:02x?}");
+    }
+    // Also check MVP block empty / valtype formatting.
+    let mvp_dec = CompactDecoder::new(MVP).unwrap();
+    for wire in [
+        &[0x02u8, 0x40][..],
+        &[0x02, 0x7f],
+        &[0x03, 0x7e],
+        &[0x04, 0x7c],
+    ] {
+        let (full_inst, _) = decode(MVP, wire, 0x100, State::default(), true).unwrap();
+        let (view, _) = mvp_dec.read(wire, 0x100, State::default(), true).unwrap();
+        let mut expected = String::new();
+        let mut actual = String::new();
+        format(&full_inst, varcha_core::Syntax::Default, &mut expected).unwrap();
+        view.format(varcha_core::Syntax::Default, &mut actual)
+            .unwrap();
+        assert_eq!(actual, expected, "MVP wire={wire:02x?}");
+    }
+}

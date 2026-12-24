@@ -352,6 +352,38 @@ impl Inst {
         }
     }
 
+    /// Pack this record into six `u64` words for storage or FFI exchange.
+    #[inline]
+    pub const fn to_bits(&self) -> [u64; 6] {
+        [
+            self.ip,
+            self.disp,
+            self.imm,
+            self.modifiers,
+            self.regs,
+            self.code as u64 | ((self.meta as u64) << 32),
+        ]
+    }
+
+    /// Reconstruct a packed record from six `u64` words, rejecting invalid mode tags.
+    #[inline]
+    pub const fn from_bits(words: [u64; 6]) -> Option<Self> {
+        let code = words[5] as u32;
+        let meta = (words[5] >> 32) as u32;
+        if (meta >> MODE_SHIFT) > 2 {
+            return None;
+        }
+        Some(Self {
+            ip: words[0],
+            disp: words[1],
+            imm: words[2],
+            modifiers: words[3],
+            regs: words[4],
+            code,
+            meta,
+        })
+    }
+
     /// Mnemonic in lower case, reconstructed from the form.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {

@@ -95,6 +95,21 @@ fn assert_matches_decode(profile: Profile, bytes: &[u8], ip: u64, state: State, 
                     assert_eq!(compact.operands(), full.operands);
                     assert_eq!(compact.expand(), full);
 
+                    #[cfg(feature = "format")]
+                    {
+                        let mut expected_text = String::new();
+                        let mut view_text = String::new();
+                        varcha_cil::format(&full, varcha_core::Syntax::Default, &mut expected_text)
+                            .unwrap();
+                        compact
+                            .format(varcha_core::Syntax::Default, &mut view_text)
+                            .unwrap();
+                        assert_eq!(
+                            view_text, expected_text,
+                            "view format mismatch for {full:?}"
+                        );
+                    }
+
                     if full.code == 0x45 {
                         assert_eq!(compact.try_inst(), Err(Error::Unsupported));
                         assert_eq!(
@@ -1006,4 +1021,53 @@ fn core_traits_and_prefix_effects() {
     assert_eq!(inst.expand().effects, decoded.effects);
     assert!(inst.expand().bytes.is_empty());
     assert_eq!(PackedRecord::effects(&inst, DEFAULT), Ok(decoded.effects));
+}
+
+#[test]
+fn mono_f0_exhaustive_all_profiles_and_subopcodes() {
+    let ip = 0x4000;
+    let state = State { a: 1, b: 2 };
+    for profile in ALL_PROFILES {
+        let dec = CompactDecoder::new(profile).unwrap();
+        for sub in 0u8..=255 {
+            let bytes = [0xf0, sub, 0x11, 0x22, 0x33, 0x44];
+            let expected_op = mono::operator(profile, sub);
+            let expected_dec = decode(profile, &bytes, ip, state, true);
+            let got_read = dec.read(&bytes, ip, state, true);
+            let got_scan = dec.scan(&bytes, ip, state, 7, true);
+            let got_inst = dec.decode_inst(&bytes, ip, true);
+            match expected_op {
+                None => {
+                    let err = expected_dec.unwrap_err();
+                    assert_eq!(got_read.unwrap_err(), err, "{profile:?} sub={sub:#x}");
+                    assert_eq!(got_scan.unwrap_err(), err, "{profile:?} sub={sub:#x}");
+                    assert_eq!(got_inst.unwrap_err(), err, "{profile:?} sub={sub:#x}");
+                }
+                Some(op) => {
+                    let (full, _) = expected_dec.unwrap();
+                    let (view, _) = got_read.unwrap();
+                    let (sum, _) = got_scan.unwrap();
+                    let inst = got_inst.unwrap();
+                    assert_eq!(full.code, 0xf000 | u32::from(sub));
+                    assert_eq!(full.mnemonic, op.name);
+                    assert_eq!(full.flow, op.flow);
+                    assert_eq!(full.bytes.len(), 2 + op.width());
+                    assert_eq!(view.expand(), full);
+                    assert_eq!(sum, Summary::from_instruction(&full, 7));
+                    assert_eq!(inst.to_instruction(profile, full.bytes), full);
+                    #[cfg(feature = "format")]
+                    {
+                        let mut a = String::new();
+                        let mut b = String::new();
+                        let mut c = String::new();
+                        varcha_cil::format(&full, varcha_core::Syntax::Default, &mut a).unwrap();
+                        view.format(varcha_core::Syntax::Default, &mut b).unwrap();
+                        format_inst(&inst, &mut c).unwrap();
+                        assert_eq!(b, a, "view format mismatch {profile:?} sub={sub:#x}");
+                        assert_eq!(c, a, "inst format mismatch {profile:?} sub={sub:#x}");
+                    }
+                }
+            }
+        }
+    }
 }

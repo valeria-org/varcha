@@ -135,6 +135,10 @@ pub trait CompactRecordView<'a>: Sized {
 
     /// Convert this borrowed view into its owned [`PackedRecord`].
     fn try_record(&self) -> Result<Self::Record>;
+
+    /// Format this borrowed compact view directly into `out` without allocating.
+    #[cfg(feature = "format")]
+    fn format_view(&self, syntax: Syntax, out: &mut dyn core::fmt::Write) -> core::fmt::Result;
 }
 
 /// Target-neutral compact decoder implemented by every backend's `CompactDecoder`.
@@ -204,5 +208,27 @@ impl<R: PackedRecord> core::fmt::Display for InstText<'_, R> {
     #[inline]
     fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.0.format_record(self.1, self.2, self.3, out)
+    }
+}
+
+/// Generic [`core::fmt::Display`] adapter for any [`CompactRecordView`].
+#[cfg(feature = "format")]
+#[derive(Clone, Copy, Debug)]
+pub struct ViewText<'a, V>(pub &'a V, pub Syntax);
+
+#[cfg(feature = "format")]
+impl<'a, V> ViewText<'a, V> {
+    /// Format `view` with [`Syntax::Default`].
+    #[inline]
+    pub const fn new(view: &'a V) -> Self {
+        Self(view, Syntax::Default)
+    }
+}
+
+#[cfg(feature = "format")]
+impl<'a, V: CompactRecordView<'a>> core::fmt::Display for ViewText<'_, V> {
+    #[inline]
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.format_view(self.1, out)
     }
 }
