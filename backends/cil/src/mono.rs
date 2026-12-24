@@ -331,7 +331,7 @@ const fn op_meta(op: Operation) -> (usize, Flow, &'static str) {
     (width, flow, op.name())
 }
 
-const OP_TABLE: [(usize, Flow, &'static str); 43] = [
+const OP_TABLE: [(usize, Flow, &str); 43] = [
     op_meta(Func1),
     op_meta(Func2),
     op_meta(Proc2),
