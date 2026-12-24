@@ -11,7 +11,7 @@ from typing import Iterable, Mapping
 from . import _abi as abi
 from . import _vmabi as vm
 from ._engine import (Buffer, Cursor, Effects, Flow, Instruction, Operand, Profile, Status,
-                      Target, VarchaError, _freeze, _signed, _uint)
+                      Target, VarchaError, _CompactInstMixin, _freeze, _signed, _uint)
 from ._layout import Assembler
 
 UINT32_MAX = 0xFFFFFFFF
@@ -426,8 +426,12 @@ def python_analyze_stack(code: PythonCode, stacksize: int) -> PythonStackSummary
 
 
 @dataclass(frozen=True, slots=True)
-class CpythonInst:
+class CpythonInst(_CompactInstMixin):
     """Owned 32-byte CPython 3.11/3.12 instruction record."""
+
+    _c_inst_type = abi.CpythonInst
+    _c_header_type = abi.CpythonHeader
+    _c_prefix = "va_cpython_inst"
 
     ip: int
     advance: int
@@ -444,56 +448,11 @@ class CpythonInst:
 
     @classmethod
     def _copy(cls, row: abi.CpythonInst) -> CpythonInst:
-        h = abi.CpythonHeader()
-        vm.check(abi.lib().va_cpython_inst_header(row, h))
+        h = cls._read_header(row)
         return cls(h.cpython_ip, h.cpython_advance, h.cpython_modifiers, h.cpython_len,
                    h.cpython_opcode_offset, h.cpython_code, h.cpython_baseline,
                    Flow(h.cpython_flow), bool(h.cpython_available), h.cpython_operand_count,
                    h.cpython_cache_words, bytes(row))
-
-    def _native(self) -> abi.CpythonInst:
-        return abi.CpythonInst.from_buffer_copy(self._raw)
-
-    @classmethod
-    def pack(cls, view: Instruction) -> CpythonInst:
-        buffers = abi.Buffers()
-        out = abi.CpythonInst()
-        vm.check(abi.lib().va_cpython_inst_pack(view._raw(buffers), out))
-        return cls._copy(out)
-
-    @classmethod
-    def from_bits(cls, words: Iterable[int]) -> CpythonInst:
-        vals = tuple(_uint(w) for w in words)
-        if len(vals) != 4:
-            raise ValueError("expected 4 u64 words")
-        arr = (abi.U64 * 4)(*vals)
-        out = abi.CpythonInst()
-        vm.check(abi.lib().va_cpython_inst_from_bits(arr, out))
-        return cls._copy(out)
-
-    def to_bits(self) -> tuple[int, int, int, int]:
-        out = (abi.U64 * 4)()
-        vm.check(abi.lib().va_cpython_inst_to_bits(self._native(), out))
-        return (out[0], out[1], out[2], out[3])
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        vm.check(abi.lib().va_cpython_inst_operands(self._native(), rows, 5, count))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        vm.check(abi.lib().va_cpython_inst_mnemonic(self._native(), name))
-        return C.string_at(name.data, name.len).decode("utf-8")
-
-    @property
-    def effects(self) -> Effects:
-        out = abi.Effects()
-        vm.check(abi.lib().va_cpython_inst_effects(self._native(), out))
-        return Effects._copy(out)
 
     def cache_bytes(self) -> bytes:
         return vm.replacement(abi.lib().va_cpython_inst_cache_bytes, self._native())
@@ -516,21 +475,8 @@ class CpythonInst:
         vm.check(abi.lib().va_cpython_inst_target(self._native(), C.addressof(has_target), val))
         return val.value if has_target.value else None
 
-    def expand(self, profile: Profile, data: Buffer | None = None) -> Instruction:
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        addr = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        vm.check(abi.lib().va_cpython_inst_expand(profile._raw(), self._native(), addr, len(source), None, out))
-        c = out.origin
-        return Instruction._copy(out, profile, Cursor(c.ip, c.a, c.b, c.position))
 
-    def format(self) -> str:
-        return vm.replacement(abi.lib().va_cpython_inst_format, self._native()).decode("utf-8")
-
-    def encode(self, ip: int | None = None) -> bytes:
-        at = self.ip if ip is None else _uint(ip)
-        return vm.replacement(abi.lib().va_cpython_inst_encode, self._native(), at)
+CPythonInst = CpythonInst
 
 
 class CPythonAssembler(Assembler):

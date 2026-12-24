@@ -178,6 +178,76 @@ inline status feature_bit(decltype(&va_option_at) query, va_target target,
         }
     }
 }
+inline va_span span(const bytes &b) noexcept { return {b.data(), b.size()}; }
+inline va_name select_span(std::string_view s) noexcept {
+    return {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()};
+}
+template<class Write> inline status replacement(bytes &out, Write write) {
+    std::size_t needed = 0;
+    auto rc = write(nullptr, 0, &needed);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    bytes staged(needed);
+    if (needed) {
+        rc = write(staged.data(), staged.size(), &needed);
+        if (rc != VA_OK) return rc;
+        if (needed != staged.size()) return VA_CONTEXT;
+    }
+    out.swap(staged);
+    return VA_OK;
+}
+template<class Write> inline status format_string(std::string &text, Write write) {
+    std::size_t needed = 0;
+    auto rc = write(nullptr, 0, &needed);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::string staged(needed, '\0');
+    if (needed) {
+        rc = write(reinterpret_cast<std::uint8_t *>(staged.data()), staged.size(), &needed);
+        if (rc != VA_OK) return rc;
+        if (needed != staged.size()) return VA_CONTEXT;
+    }
+    text = std::move(staged);
+    return VA_OK;
+}
+template<class T, class Read> inline status read_vec(std::vector<T> &out, Read read) {
+    std::size_t n{};
+    auto rc = read(nullptr, 0, &n);
+    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
+    std::vector<T> staged(n);
+    if (n) rc = read(staged.data(), n, &n);
+    if (rc == VA_OK) out.swap(staged);
+    return rc;
+}
+template<class Inst, class Fn>
+inline std::size_t packed_operands(Fn fn, const Inst &inst, std::array<operand, 5> &out) noexcept {
+    std::size_t count = 0;
+    if (fn(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
+    return count;
+}
+template<class Inst, class Fn>
+inline std::string_view packed_mnemonic(Fn fn, const Inst &inst) noexcept {
+    va_name name{};
+    if (fn(&inst, &name) != VA_OK) return {};
+    return {reinterpret_cast<const char *>(name.data), name.len};
+}
+template<class Inst, class Fn>
+inline status packed_expand(Fn fn, const profile &p, const Inst &inst, va_instruction &out,
+                            const std::uint8_t *source, std::size_t len,
+                            const va_cursor *origin = nullptr) noexcept {
+    out.size = sizeof(out);
+    return fn(p, &inst, source, len, origin, &out);
+}
+template<class Inst, class Fn>
+inline status packed_format(Fn fn, const Inst &inst, std::string &text) {
+    return format_string(text, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return fn(&inst, dst, cap, n);
+    });
+}
+template<class Inst, class Fn>
+inline status packed_encode(Fn fn, const Inst &inst, std::uint64_t ip, bytes &out) {
+    return replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return fn(&inst, ip, dst, cap, n);
+    });
+}
 
 } // namespace detail
 inline status extension_bit(va_target target, std::string_view key, std::uint64_t &out) noexcept {
@@ -206,8 +276,7 @@ inline status arm_system_pair_register(std::uint16_t id, va_arm_system &out) noe
 }
 inline status arm_system_register_named(profile p, bool read, std::string_view name,
                                         va_arm_system &out) noexcept {
-    return va_arm_system_register_named(p,read,
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&out);
+    return va_arm_system_register_named(p, read, detail::select_span(name), &out);
 }
 inline status arm_system_register_for(profile p, std::uint16_t id, bool read,
                                       va_arm_system &out) noexcept {
@@ -886,6 +955,15 @@ public:
     }
 };
 
+namespace detail {
+template<class Call> inline status staged_inst(instruction &out, Call call) noexcept {
+    instruction staged;
+    auto rc = call(&staged.edit());
+    if (rc == VA_OK) out = std::move(staged);
+    return rc;
+}
+} // namespace detail
+
 // A snapshot of one probe. Only the first evidence_len bytes are significant.
 inline status instruction::render_impl(formatted &out, const format_options &options,
                                        const va_x86_format_options *x86) const {
@@ -1348,21 +1426,16 @@ inline status header(const arm_inst &inst, arm_header &out) noexcept {
 }
 // Returns the number of explicit operands written, up to five.
 inline std::size_t operands(const arm_inst &inst, std::array<operand, 5> &out) noexcept {
-    std::size_t count = 0;
-    if (va_arm_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-    return count;
+    return varcha::detail::packed_operands(va_arm_inst_operands, inst, out);
 }
 // Static text owned by the loaded library. Empty on failure.
 inline std::string_view mnemonic(const arm_inst &inst) noexcept {
-    va_name name{};
-    if (va_arm_inst_mnemonic(&inst, &name) != VA_OK) return {};
-    return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    return varcha::detail::packed_mnemonic(va_arm_inst_mnemonic, inst);
 }
 // Expand into the general record with effects. The result borrows source.
 inline status expand(const profile &p, const arm_inst &inst, va_instruction &out,
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-    out.size = sizeof(out);
-    return va_arm_inst_expand(p, &inst, source, len, nullptr, &out);
+    return varcha::detail::packed_expand(va_arm_inst_expand, p, inst, out, source, len);
 }
 // Format the record without expanding it. The text matches the listing
 // of the record that expand gives under the same profile.
@@ -1371,13 +1444,9 @@ inline status pack(const instruction &view, arm_inst &out) noexcept {
     return va_arm_inst_pack(&view.view(), &out);
 }
 inline status format(const profile &p, const arm_inst &inst, std::string &text) {
-    std::size_t n = 0;
-    auto code = va_arm_inst_format(p, &inst, nullptr, 0, &n);
-    if (code != VA_CAPACITY && code != VA_OK) return code;
-    std::string staged(n, '\0');
-    code = va_arm_inst_format(p, &inst, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
-    if (code == VA_OK) text = std::move(staged);
-    return code;
+    return varcha::detail::format_string(text, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return va_arm_inst_format(p, &inst, dst, cap, n);
+    });
 }
 namespace detail {
 inline constexpr operand value(std::uint8_t kind, std::uint64_t number) noexcept {
@@ -1389,11 +1458,9 @@ inline constexpr operand value(std::uint8_t kind, std::uint64_t number) noexcept
 inline status select_args(profile p, std::string_view mnemonic, const operand *args,
                           std::size_t count, instruction &out, std::int32_t condition,
                           std::uint64_t ip) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
-    instruction staged;
-    auto rc = va_arm_select(p, ip, name, condition, args, count, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_select(p, ip, varcha::detail::select_span(mnemonic), condition, args, count, dst);
+    });
 }
 } // namespace detail
 
@@ -1449,12 +1516,10 @@ inline constexpr va_arm_addressing index(va_arm_index_extend extend, bool shifte
 inline status select_with(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
                           va_arm_addressing addressing, instruction &out,
                           std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
-    instruction staged;
-    auto rc = va_arm_select_with(p, ip, name, condition, args.begin(), args.size(), addressing,
-                                 &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_select_with(p, ip, varcha::detail::select_span(mnemonic), condition,
+                                  args.begin(), args.size(), addressing, dst);
+    });
 }
 
 // Element arrangements for select_arranged. Start with elements or uniform
@@ -1522,22 +1587,16 @@ inline constexpr arrangement with_extend(arrangement a, va_arm_sve_extend extend
 inline status select_arranged(profile p, std::string_view mnemonic,
                               std::initializer_list<operand> args, const arrangement &shape,
                               instruction &out, std::uint64_t ip = 0) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
-    instruction staged;
-    auto rc = va_arm_select_arranged(p, ip, name, args.begin(), args.size(), &shape,
-                                     &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_select_arranged(p, ip, varcha::detail::select_span(mnemonic),
+                                      args.begin(), args.size(), &shape, dst);
+    });
 }
 namespace detail {
 inline status scalable_forms(const va_name *name, std::vector<std::uint32_t> &out) {
-    std::size_t n{};
-    auto rc = va_arm_scalable_forms(name, nullptr, 0, &n);
-    if (rc != VA_OK && rc != VA_CAPACITY) return rc;
-    std::vector<std::uint32_t> staged(n);
-    rc = va_arm_scalable_forms(name, staged.data(), staged.size(), &n);
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::read_vec(out, [&](std::uint32_t *dst, std::size_t cap, std::size_t *n) {
+        return va_arm_scalable_forms(name, dst, cap, n);
+    });
 }
 } // namespace detail
 // Every SVE and SME form ID, sorted by name and then ID.
@@ -1696,23 +1755,18 @@ inline status arm_hint_at(std::uint8_t selector, va_arm_hint &out) noexcept {
 // xt is an X register number, 31 for XZR. SET and CLR take no register.
 inline status arm_amx_make(profile p, va_arm_amx_op op, std::optional<std::uint8_t> xt,
                            instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_amx_make(p,ip,op,xt ? static_cast<std::int32_t>(*xt) : -1,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_amx_make(p, ip, op, xt ? static_cast<std::int32_t>(*xt) : -1, dst);
+    });
 }
 inline status arm_hint_make(profile p, std::uint8_t selector, instruction &out,
                             std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_hint_make(p,ip,selector,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_hint_make(p, ip, selector, dst);
+    });
 }
 inline status arm_mte_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_mte_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_mte_at(index, dst); });
 }
 inline status arm_mte_select(va_arm_mte_operation operation, va_arm_mte_address address,
                              va_arm_mte_form &out) noexcept {
@@ -1728,18 +1782,14 @@ inline status arm_mte_memory(std::uint32_t code, std::uint16_t base, std::int64_
 inline status arm_mte_make(profile p, std::uint32_t code,
                            std::initializer_list<operand> args, instruction &out,
                            std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_mte_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mte_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 using arm_mops_group = std::array<instruction,3>;
 
 inline status arm_mops_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_mops_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_mops_at(index, dst); });
 }
 inline status arm_mops_select(va_arm_mops_operation operation, va_arm_mops_stage stage,
                               va_arm_mops_access read, va_arm_mops_access write,
@@ -1747,24 +1797,22 @@ inline status arm_mops_select(va_arm_mops_operation operation, va_arm_mops_stage
     return va_arm_mops_select(operation,stage,read,write,&out);
 }
 inline status arm_mops_named(std::string_view name, va_arm_mops_form &out) noexcept {
-    return va_arm_mops_named({reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&out);
+    return va_arm_mops_named(detail::select_span(name), &out);
 }
 inline status arm_mops_from_code(std::uint32_t code, va_arm_mops_form &out) noexcept {
     return va_arm_mops_from_code(code,&out);
 }
 inline status arm_mops_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                             instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_mops_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mops_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mops_build(profile p, std::uint32_t code, va_arm_mops_registers regs,
                              instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_mops_build(p,ip,code,regs,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_mops_build(p, ip, code, regs, dst);
+    });
 }
 inline status arm_mops_sequence(profile p, std::uint32_t prologue, va_arm_mops_registers regs,
                                 arm_mops_group &out, std::uint64_t ip = 0) noexcept {
@@ -1797,53 +1845,40 @@ inline status arm_mops_decode_group(profile p, const bytes &input, arm_mops_grou
     return rc;
 }
 inline status arm_coprocessor_at(std::uint32_t mode, std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_coprocessor_at(mode,index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_coprocessor_at(mode, index, dst); });
 }
 inline status arm_coprocessor_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                   instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_coprocessor_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_coprocessor_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_vfp_at(std::uint32_t mode, std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_vfp_at(mode,index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_vfp_at(mode, index, dst); });
 }
 inline status arm_vfp_register(std::uint8_t bits, std::uint8_t index, operand &out) noexcept {
     return va_arm_vfp_register(bits,index,&out);
 }
 inline status arm_vfp_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                           instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_vfp_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_vfp_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_thumb16_at(profile p, std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_thumb16_at(p,index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_thumb16_at(p, index, dst); });
 }
 inline status arm_thumb16_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_thumb16_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_thumb16_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_branch32_make(profile p, std::uint32_t code, operand arg,
                                 instruction &out, std::uint8_t condition=14, va_cursor origin={}) noexcept {
-    instruction staged;
-    auto rc=va_arm_branch32_make(p,origin,code,condition,&arg,1,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_branch32_make(p, origin, code, condition, &arg, 1, dst);
+    });
 }
 inline status arm_predicate_encode_group(const std::vector<instruction> &group, std::uint64_t ip, bytes &out) {
     if (group.size()<2 || group.size()>5) return VA_CONTEXT;
@@ -1856,49 +1891,34 @@ inline status arm_predicate_encode_group(const std::vector<instruction> &group, 
     return rc;
 }
 inline status arm_loop_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_loop_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_loop_at(index, dst); });
 }
 inline status arm_loop_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                             instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_loop_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_loop_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mstate_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_mstate_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_mstate_at(index, dst); });
 }
 inline status arm_mstate_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                               instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_mstate_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mstate_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mve_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_mve_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_mve_at(index, dst); });
 }
 inline status arm_mve_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                            instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_mve_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mve_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_cde_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_cde_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_cde_at(index, dst); });
 }
 inline status arm_cde_select(std::uint8_t bank, std::uint8_t class_id, bool accumulate,
                              std::uint32_t &code) noexcept {
@@ -1906,16 +1926,12 @@ inline status arm_cde_select(std::uint8_t bank, std::uint8_t class_id, bool accu
 }
 inline status arm_cde_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                            instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_cde_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_cde_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mcp_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_mcp_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_mcp_at(index, dst); });
 }
 inline status arm_mcp_select(std::uint8_t kind, bool second, bool long_transfer,
                              std::uint8_t address, std::uint32_t &code) noexcept {
@@ -1923,32 +1939,24 @@ inline status arm_mcp_select(std::uint8_t kind, bool second, bool long_transfer,
 }
 inline status arm_mcp_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                            instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_mcp_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mcp_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_neon_at(std::uint32_t mode, std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_neon_at(mode,index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_neon_at(mode, index, dst); });
 }
 inline status arm_neon_register(std::uint8_t bits, std::uint8_t index, operand &out) noexcept {
     return va_arm_neon_register(bits,index,&out);
 }
 inline status arm_neon_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                             instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_neon_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_neon_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_structure_at(std::uint32_t mode, std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_structure_at(mode,index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_structure_at(mode, index, dst); });
 }
 inline status arm_structure_select(std::uint32_t mode, const va_arm_structure_form &form,
                                    std::uint32_t &code) noexcept {
@@ -1960,40 +1968,36 @@ inline status arm_structure_memory(std::uint32_t code, std::uint8_t base, operan
 }
 inline status arm_structure_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                  instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_structure_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_structure_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_status_at(profile p, std::size_t index, va_arm_status_form &out) noexcept {
     return va_arm_status_at(p,index,&out);
 }
 inline status arm_status_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                               instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_status_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_status_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_thumb_imm_at(std::size_t index, va_arm_thumb_imm_form &out) noexcept {
     return va_arm_thumb_imm_at(index,&out);
 }
 inline status arm_thumb_imm_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                  instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_thumb_imm_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_thumb_imm_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_thumb_shift_at(std::size_t index, va_arm_thumb_shift_form &out) noexcept {
     return va_arm_thumb_shift_at(index,&out);
 }
 inline status arm_thumb_shift_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                    instruction &out, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_thumb_shift_make(p,origin,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_thumb_shift_make(p, origin, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_control32_at(profile p, std::size_t index, va_arm_control32_form &out) noexcept {
     return va_arm_control32_at(p,index,&out);
@@ -2003,22 +2007,19 @@ inline status arm_control32_from_code(profile p, std::uint32_t code, va_arm_cont
 }
 inline status arm_control32_named(profile p, std::string_view name, std::size_t arity,
                                   va_arm_control32_form &out) noexcept {
-    const va_name key{reinterpret_cast<const std::uint8_t *>(name.data()),name.size()};
-    return va_arm_control32_named(p,key,arity,&out);
+    return va_arm_control32_named(p, detail::select_span(name), arity, &out);
 }
 inline status arm_control32_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                  instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_control32_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_control32_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_adr32(profile p, std::uint8_t rd, std::uint32_t target, instruction &out,
                         std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_adr32(p,origin,condition,rd,target,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_adr32(p, origin, condition, rd, target, dst);
+    });
 }
 inline va_arm_prefetch_op arm_prefetch_immediate(va_arm_prefetch_hint hint, std::uint8_t base,
                                                   std::int32_t displacement = 0) noexcept {
@@ -2050,27 +2051,24 @@ inline status arm_prefetch_select(profile p, const va_arm_prefetch_op &op, std::
 }
 inline status arm_prefetch_make(profile p, const va_arm_prefetch_op &op, instruction &out,
                                 va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_prefetch_make(p,origin,&op,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_prefetch_make(p, origin, &op, dst);
+    });
 }
 inline status arm_thumb_mem_make(profile p, const va_arm_thumb_mem_op &op, instruction &out,
                                  va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_thumb_mem_make(p,origin,&op,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_thumb_mem_make(p, origin, &op, dst);
+    });
 }
 inline status arm_media_at(std::size_t index, va_arm_media_form &out) noexcept {
     return va_arm_media_at(index,&out);
 }
 inline status arm_media_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                             instruction &out, std::uint8_t condition = 14, va_cursor origin = {}) noexcept {
-    instruction staged;
-    auto rc = va_arm_media_make(p,origin,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_media_make(p, origin, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mops_check_group(const arm_mops_group &group) noexcept {
     const va_instruction views[]={group[0].view(),group[1].view(),group[2].view()};
@@ -2119,38 +2117,27 @@ public:
     status finish() const noexcept { return code_ ? VA_CONTEXT : VA_OK; }
 };
 inline status arm_load_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_load_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_load_at(index, dst); });
 }
 inline status arm_load_make(profile p, std::uint32_t code,
                             std::initializer_list<operand> args, instruction &out,
                             std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_load_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_load_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_ordered_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_ordered_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_ordered_at(index, dst); });
 }
 inline status arm_ordered_make(profile p, std::uint32_t code,
                              std::initializer_list<operand> args, instruction &out,
                              std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_ordered_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_ordered_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_atomic_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_atomic_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_atomic_at(index, dst); });
 }
 inline status arm_atomic_select(std::uint8_t operation, std::uint8_t order,
                                 std::uint8_t element_bits, std::uint8_t elements,
@@ -2160,16 +2147,12 @@ inline status arm_atomic_select(std::uint8_t operation, std::uint8_t order,
 inline status arm_atomic_make(profile p, std::uint32_t code,
                               std::initializer_list<operand> args, instruction &out,
                               std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_atomic_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_atomic_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_lsui_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_lsui_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_lsui_at(index, dst); });
 }
 inline status arm_lsui_select(std::uint8_t operation, std::uint8_t order,
                               std::uint8_t element_bits, std::uint8_t elements,
@@ -2179,38 +2162,29 @@ inline status arm_lsui_select(std::uint8_t operation, std::uint8_t order,
 inline status arm_lsui_make(profile p, std::uint32_t code,
                             std::initializer_list<operand> args, instruction &out,
                             std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_lsui_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_lsui_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_rcw_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_rcw_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_rcw_at(index, dst); });
 }
 inline status arm_rcw_registers(profile p, std::uint32_t code, std::uint8_t first,
                                 std::uint8_t second, std::uint8_t base, instruction &out,
                                 std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_rcw_registers(p,ip,code,first,second,base,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_rcw_registers(p, ip, code, first, second, base, dst);
+    });
 }
 inline status arm_rcw_make(profile p, std::uint32_t code,
                            std::initializer_list<operand> args, instruction &out,
                            std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_rcw_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_rcw_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_fpatomic_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_fpatomic_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_fpatomic_at(index, dst); });
 }
 inline status arm_fpatomic_select(va_arm_fpatomic_operation operation,
                                   va_arm_fpatomic_precision precision,
@@ -2223,44 +2197,37 @@ inline status arm_fpatomic_registers(profile p, std::uint32_t code, unsigned sou
                                      std::optional<unsigned> destination, unsigned base,
                                      instruction &out, std::uint64_t ip = 0) noexcept {
     if (source>31 || base>31 || (destination && *destination>31)) return VA_OPERAND;
-    instruction staged;
-    auto rc = va_arm_fpatomic_registers(p,ip,code,static_cast<std::uint8_t>(source),
-        destination ? static_cast<std::int32_t>(*destination) : -1,
-        static_cast<std::uint8_t>(base),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_fpatomic_registers(p, ip, code, static_cast<std::uint8_t>(source),
+            destination ? static_cast<std::int32_t>(*destination) : -1,
+            static_cast<std::uint8_t>(base), dst);
+    });
 }
 inline status arm_fpatomic_make(profile p, std::uint32_t code,
                                 std::initializer_list<operand> args, instruction &out,
                                 std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_fpatomic_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_fpatomic_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_system_op_at(std::size_t index, va_arm_system_op &out) noexcept {
     return va_arm_system_op_at(index,&out);
 }
 inline status arm_system_op_make(profile p, std::uint32_t code, std::uint8_t rt, instruction &out,
                                  std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_system_op_make(p,ip,code,rt,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_system_op_make(p, ip, code, rt, dst);
+    });
 }
 inline status arm_system64_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_system64_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_system64_at(index, dst); });
 }
 inline status arm_system64_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
                                std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_system64_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_system64_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_branch64_at(std::size_t index, va_arm_branch64_form &out) noexcept {
     return va_arm_branch64_at(index,&out);
@@ -2269,27 +2236,21 @@ inline status arm_branch64_from_code(std::uint32_t code, va_arm_branch64_form &o
     return va_arm_branch64_from_code(code,&out);
 }
 inline status arm_branch64_example(std::uint32_t code, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_branch64_example(code,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_branch64_example(code, dst); });
 }
 inline status arm_branch64_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
                                std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_branch64_make(p,ip,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_branch64_make(p, ip, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_compare_branch(profile p, std::string_view name, std::uint16_t lhs,
                                  operand rhs, std::uint64_t target, instruction &out,
                                  std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    const va_name key{reinterpret_cast<const std::uint8_t *>(name.data()),name.size()};
-    auto rc = va_arm_compare_branch(p,ip,key,lhs,rhs,target,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_compare_branch(p, ip, detail::select_span(name), lhs, rhs, target, dst);
+    });
 }
 inline status arm_pauth_at(std::size_t index, va_arm_pauth_form &out) noexcept {
     return va_arm_pauth_at(index,&out);
@@ -2299,25 +2260,20 @@ inline status arm_pauth_from_code(std::uint32_t code, va_arm_pauth_form &out) no
 }
 inline status arm_pauth_named(std::string_view name, va_arm_pauth_form &out,
                              bool writeback = false) noexcept {
-    const va_name key{reinterpret_cast<const std::uint8_t *>(name.data()),name.size()};
-    return va_arm_pauth_named(key,static_cast<std::uint8_t>(writeback),&out);
+    return va_arm_pauth_named(detail::select_span(name), static_cast<std::uint8_t>(writeback), &out);
 }
 inline status arm_pauth_hint_at(std::size_t index, va_arm_pauth_hint &out) noexcept {
     return va_arm_pauth_hint_at(index,&out);
 }
 inline status arm_pauth_example(std::uint32_t code, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_pauth_example(code,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_pauth_example(code, dst); });
 }
 inline status arm_pauth_make(profile p, std::uint32_t code,
                             std::initializer_list<operand> args, instruction &out,
                             std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_pauth_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_pauth_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_condition_holds(std::uint32_t condition, std::uint32_t nzcv,
                                   bool &out) noexcept {
@@ -2342,10 +2298,9 @@ inline status arm_crypto_from_code(std::uint32_t code, va_arm_crypto_form &out) 
 inline status arm_integer_make(profile p, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out,
                                std::int32_t condition = -1, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_integer_make(p,ip,code,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_integer_make(p, ip, code, condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_fp_register(va_arm_fp_view view, std::uint8_t index, operand &out) noexcept {
     return va_arm_fp_register(static_cast<std::uint8_t>(view),index,&out);
@@ -2359,43 +2314,37 @@ inline status arm_fp_constant(va_arm_fp_view view, double value, operand &out) n
 inline status arm_fp_assemble(profile p, std::string_view name, std::initializer_list<operand> args,
                               instruction &out, std::int32_t condition = -1,
                               std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    const va_name key{reinterpret_cast<const std::uint8_t *>(name.data()),name.size()};
-    auto rc = va_arm_fp_assemble(p,ip,key,condition,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_fp_assemble(p, ip, detail::select_span(name), condition, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_simd_make(profile p, std::uint32_t code,
                             std::initializer_list<operand> args, instruction &out,
                             std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_simd_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_simd_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_crypto_make(profile p, std::uint32_t code,
                               std::initializer_list<operand> args, instruction &out,
                               std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_crypto_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_crypto_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_saturation_make(profile p, std::uint32_t code,
                                   std::initializer_list<operand> args, instruction &out,
                                   std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_saturation_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_saturation_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_fp_conversion_make(profile p, std::uint32_t code,
                                      std::initializer_list<operand> args, instruction &out,
                                      std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_fp_conversion_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_fp_conversion_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_mixed_at(std::size_t index, va_arm_mixed_form &out) noexcept {
     return va_arm_mixed_at(index,&out);
@@ -2428,17 +2377,15 @@ inline constexpr va_arm_mixed_registers arm_mixed_lookup(std::uint8_t d, std::ui
 }
 inline status arm_mixed_assemble(profile p, std::uint32_t code, va_arm_mixed_registers fields,
                                  instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_mixed_assemble(p,ip,code,fields,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_mixed_assemble(p, ip, code, fields, dst);
+    });
 }
 inline status arm_mixed_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                             instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_mixed_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_mixed_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_sme_tile_at(std::size_t index, va_arm_sme_tile_form &out) noexcept {
     return va_arm_sme_tile_at(index,&out);
@@ -2450,16 +2397,12 @@ inline status arm_sme_tile_select(std::string_view name, unsigned za_bits, unsig
                                   unsigned count, unsigned shape, va_arm_sme_tile_form &out) noexcept {
     if (za_bits > UINT16_MAX || orientation > UINT8_MAX ||
         count > UINT8_MAX || shape > UINT8_MAX) return VA_OPERAND;
-    return va_arm_sme_tile_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},
+    return va_arm_sme_tile_select(detail::select_span(name),
         static_cast<std::uint16_t>(za_bits),static_cast<std::uint8_t>(orientation),
         static_cast<std::uint8_t>(count),static_cast<std::uint8_t>(shape),&out);
 }
 inline status arm_sme_tile_example(std::uint32_t code, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sme_tile_example(code,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sme_tile_example(code, dst); });
 }
 inline status arm_sme_tile(std::uint8_t index, operand &out) noexcept {
     return va_arm_sme_tile(index,&out);
@@ -2486,10 +2429,9 @@ inline constexpr va_arm_sme_outer_args arm_sme_outer_sparse(
 }
 inline status arm_sme_outer_make(profile p, std::uint32_t code, va_arm_sme_outer_args args,
                                  instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_sme_outer_make(p,ip,code,args,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_arm_sme_outer_make(p, ip, code, args, dst);
+    });
 }
 inline status arm_sme_array_at(std::size_t index, va_arm_sme_array_form &out) noexcept {
     return va_arm_sme_array_at(index,&out);
@@ -2501,8 +2443,7 @@ inline status arm_sme_array_select(std::string_view name, unsigned za_bits, unsi
                                    unsigned vgx, unsigned shape, va_arm_sme_array_form &out) noexcept {
     if (za_bits > UINT16_MAX || source_bits > UINT16_MAX ||
         vgx > UINT8_MAX || shape > UINT8_MAX) return VA_OPERAND;
-    return va_arm_sme_array_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},
+    return va_arm_sme_array_select(detail::select_span(name),
         static_cast<std::uint16_t>(za_bits),static_cast<std::uint16_t>(source_bits),
         static_cast<std::uint8_t>(vgx),static_cast<std::uint8_t>(shape),&out);
 }
@@ -2515,8 +2456,7 @@ inline status arm_sme_transfer_from_code(std::uint32_t code, va_arm_sme_transfer
 inline status arm_sme_transfer_select(std::string_view name, unsigned count, unsigned stride,
                                       unsigned address, va_arm_sme_transfer_form &out) noexcept {
     if (count > UINT8_MAX || stride > UINT8_MAX || address > UINT8_MAX) return VA_OPERAND;
-    return va_arm_sme_transfer_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},
+    return va_arm_sme_transfer_select(detail::select_span(name),
         static_cast<std::uint8_t>(count),static_cast<std::uint8_t>(stride),
         static_cast<std::uint8_t>(address),&out);
 }
@@ -2530,78 +2470,57 @@ inline status arm_sme_transfer_build(profile p, std::uint32_t code, unsigned fir
                                      const operand &address, instruction &out,
                                      std::uint64_t ip = 0) noexcept {
     if (first > UINT8_MAX || pn > UINT8_MAX) return VA_OPERAND;
-    instruction staged;
-    auto rc = va_arm_sme_transfer_build(p,ip,code,static_cast<std::uint8_t>(first),
-                                        static_cast<std::uint8_t>(pn),&address,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_sme_transfer_build(p, ip, code, static_cast<std::uint8_t>(first),
+                                         static_cast<std::uint8_t>(pn), &address, dst);
+    });
 }
 inline status arm_sme_make(profile p, std::uint32_t code,
                            std::initializer_list<operand> args, instruction &out,
                            std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_sme_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_sme_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_sve_unary_select(std::string_view name, std::uint16_t dst, std::uint16_t src,
                                    va_arm_sve_policy policy, std::uint32_t &code) noexcept {
-    return va_arm_sve_unary_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},dst,src,
-        static_cast<std::uint8_t>(policy),&code);
+    return va_arm_sve_unary_select(detail::select_span(name), dst, src,
+        static_cast<std::uint8_t>(policy), &code);
 }
 inline status arm_sve_extra_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_extra_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_extra_at(index, dst); });
 }
 inline status arm_sve_unary_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_unary_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_unary_at(index, dst); });
 }
 inline status arm_sve_arithmetic_info(std::uint32_t code, va_arm_sve_arithmetic &out) noexcept {
     return va_arm_sve_arithmetic_info(code,&out);
 }
 inline status arm_sve_arithmetic_select(std::string_view name, std::uint16_t element_bits,
                                         va_arm_sve_arithmetic_shape shape, std::uint32_t &code) noexcept {
-    return va_arm_sve_arithmetic_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},element_bits,
-        static_cast<std::uint8_t>(shape),&code);
+    return va_arm_sve_arithmetic_select(detail::select_span(name), element_bits,
+        static_cast<std::uint8_t>(shape), &code);
 }
 inline status arm_sve_arithmetic_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_arithmetic_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_arithmetic_at(index, dst); });
 }
 inline status arm_sve_perm_info(std::uint32_t code, va_arm_sve_perm &out) noexcept {
     return va_arm_sve_perm_info(code,&out);
 }
 inline status arm_sve_perm_select(std::string_view name, std::uint16_t element_bits,
                                   va_arm_sve_perm_shape shape, std::uint32_t &code) noexcept {
-    return va_arm_sve_perm_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},element_bits,
-        static_cast<std::uint8_t>(shape),&code);
+    return va_arm_sve_perm_select(detail::select_span(name), element_bits,
+        static_cast<std::uint8_t>(shape), &code);
 }
 inline status arm_sve_perm_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_perm_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_perm_at(index, dst); });
 }
 inline status arm_sve_transfer_select(std::string_view name, va_arm_sve_shape shape,
                                       std::uint32_t &code) noexcept {
-    return va_arm_sve_transfer_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},shape,&code);
+    return va_arm_sve_transfer_select(detail::select_span(name), shape, &code);
 }
 inline status arm_sve_transfer_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_transfer_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_transfer_at(index, dst); });
 }
 inline status arm_sve_memory(std::uint32_t code, std::uint16_t base, std::uint16_t index,
                              std::int64_t displacement, operand &out) noexcept {
@@ -2610,22 +2529,17 @@ inline status arm_sve_memory(std::uint32_t code, std::uint16_t base, std::uint16
 inline status arm_sve_transfer_build(profile p, std::uint32_t code, std::uint8_t first,
                                     std::uint8_t pg, const operand &address, instruction &out,
                                     std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_transfer_build(p,ip,code,first,pg,&address,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_sve_transfer_build(p, ip, code, first, pg, &address, dst);
+    });
 }
 inline status arm_sve_intx_select(std::string_view name, std::uint16_t destination_bits,
                                   std::uint16_t source_bits, bool indexed,
                                   std::uint32_t &code) noexcept {
-    return va_arm_sve_intx_select({reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},
-                                  destination_bits,source_bits,indexed,&code);
+    return va_arm_sve_intx_select(detail::select_span(name), destination_bits, source_bits, indexed, &code);
 }
 inline status arm_sve_intx_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_intx_at(index,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_arm_sve_intx_at(index, dst); });
 }
 inline status arm_sve_fp_at(std::size_t index, va_arm_sve_fp_form &out) noexcept {
     return va_arm_sve_fp_at(index,&out);
@@ -2636,18 +2550,16 @@ inline status arm_sve_fp_from_code(std::uint32_t code, va_arm_sve_fp_form &out) 
 inline status arm_sve_fp_make(profile p, std::uint32_t code,
                              std::initializer_list<std::uint64_t> values, instruction &out,
                              std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_fp_make(p,ip,code,values.begin(),values.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_sve_fp_make(p, ip, code, values.begin(), values.size(), dst);
+    });
 }
 inline status arm_sve_make(profile p, std::uint32_t code,
                            std::initializer_list<operand> args, instruction &out,
                            std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_sve_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_arm_sve_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status arm_sve_make(profile p, va_arm_sve_kind kind, std::uint16_t element_bits,
                            std::initializer_list<operand> args, instruction &out,
@@ -2661,10 +2573,9 @@ using arm_movprfx_pair = std::array<instruction,2>;
 
 inline status arm_movprfx_make(profile p, va_arm_movprfx_kind kind, std::uint8_t dst,
                               std::uint8_t source, instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_arm_movprfx_make(p,ip,kind,dst,source,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *res) {
+        return va_arm_movprfx_make(p, ip, kind, dst, source, res);
+    });
 }
 inline status arm_movprfx_prepend(va_arm_movprfx_kind kind, std::uint8_t source,
                                   const instruction &consumer, arm_movprfx_pair &out) noexcept {
@@ -2697,22 +2608,17 @@ inline status header(const x86_inst &inst, x86_header &out) noexcept {
 }
 // Returns the number of explicit operands written, up to five.
 inline std::size_t operands(const x86_inst &inst, std::array<operand, 5> &out) noexcept {
-    std::size_t count = 0;
-    if (va_x86_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-    return count;
+    return varcha::detail::packed_operands(va_x86_inst_operands, inst, out);
 }
 // Static text owned by the loaded library. Empty on failure.
 inline std::string_view mnemonic(const x86_inst &inst) noexcept {
-    va_name name{};
-    if (va_x86_inst_mnemonic(&inst, &name) != VA_OK) return {};
-    return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+    return varcha::detail::packed_mnemonic(va_x86_inst_mnemonic, inst);
 }
 // Expand into the general record with effects. Pass the original bytes when
 // available. The result borrows them.
 inline status expand(const profile &p, const x86_inst &inst, va_instruction &out,
                      const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-    out.size = sizeof(out);
-    return va_x86_inst_expand(p, &inst, source, len, nullptr, &out);
+    return varcha::detail::packed_expand(va_x86_inst_expand, p, inst, out, source, len);
 }
 // Uses of a packed record, as instruction::x86_usage on its expansion.
 // Zero stack bits select the code width.
@@ -2744,14 +2650,9 @@ inline va_span text(std::string_view s) noexcept {
 // when available. The text matches the expanded record's listing.
 inline status format(const x86_inst &inst, std::string &text, const va_x86_format_options &options,
                      const std::uint8_t *source = nullptr, std::size_t len = 0) {
-    std::size_t n = 0;
-    auto code = va_x86_inst_format_with(&inst, source, len, &options, nullptr, 0, &n);
-    if (code != VA_CAPACITY && code != VA_OK) return code;
-    std::string staged(n, '\0');
-    code = va_x86_inst_format_with(&inst, source, len, &options,
-                                   reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
-    if (code == VA_OK) text = std::move(staged);
-    return code;
+    return varcha::detail::format_string(text, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return va_x86_inst_format_with(&inst, source, len, &options, dst, cap, n);
+    });
 }
 inline status format(const x86_inst &inst, std::string &text, va_syntax syntax = VA_DEFAULT,
                      const std::uint8_t *source = nullptr, std::size_t len = 0) {
@@ -2856,13 +2757,9 @@ inline std::string_view mnemonic(const op_info_record &info) noexcept {
 namespace detail {
 inline status notation(decltype(&va_x86_op_code_string) query, const op_info_record &info,
                        std::string &out) {
-    std::size_t n{};
-    auto rc = query(&info, nullptr, 0, &n);
-    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-    std::string staged(n, '\0');
-    rc = query(&info, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
-    if (rc == VA_OK) out.swap(staged);
-    return rc;
+    return varcha::detail::format_string(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
+        return query(&info, dst, cap, n);
+    });
 }
 } // namespace detail
 // "EVEX.512.66.0F38.W0 50 /r"
@@ -2874,21 +2771,16 @@ inline status instruction_string(const op_info_record &info, std::string &out) {
     return detail::notation(va_x86_instruction_string, info, out);
 }
 inline status op_cpuid(const op_info_record &info, std::vector<va_x86_cpuid_test> &out) {
-    std::size_t n{};
-    auto rc = va_x86_op_cpuid(&info, nullptr, 0, &n);
-    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-    std::vector<va_x86_cpuid_test> staged(n);
-    if (n) rc = va_x86_op_cpuid(&info, staged.data(), n, &n);
-    if (rc == VA_OK) out.swap(staged);
-    return rc;
+    return varcha::detail::read_vec(out, [&](va_x86_cpuid_test *dst, std::size_t cap, std::size_t *n) {
+        return va_x86_op_cpuid(&info, dst, cap, n);
+    });
 }
 // A checked representative whose profile enables every CPU feature.
 inline status representative(profile p, std::uint32_t code, va_x86_operand_shape shape,
                              instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_representative(p, code, shape, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_x86_representative(p, code, shape, dst);
+    });
 }
 // The name borrows static storage from the loaded library. Catalog order is build-local.
 inline status mnemonic_at(std::size_t index, std::string_view &out) noexcept {
@@ -2934,13 +2826,7 @@ inline status bsr0(operand &out) noexcept { return va_x86_bsr0(&out); }
 using vector_candidate = va_x86_vector_candidate;
 using vector_options = va_x86_vector_options;
 inline status vector_candidates(std::vector<vector_candidate> &out) {
-    std::size_t n{};
-    auto rc=va_x86_vector_candidates(nullptr,0,&n);
-    if (rc!=VA_CAPACITY && rc!=VA_OK) return rc;
-    std::vector<vector_candidate> staged(n);
-    rc=va_x86_vector_candidates(staged.data(),staged.size(),&n);
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return varcha::detail::read_vec(out, va_x86_vector_candidates);
 }
 inline status vector_lookup(std::string_view mnemonic, std::vector<vector_candidate> &out,
                             std::optional<std::uint8_t> &control) {
@@ -2963,11 +2849,10 @@ inline status vector_options_of(const instruction &view, vector_options &out) no
 }
 inline status select_vector(profile p,std::string_view mnemonic,std::initializer_list<operand> args,
                             instruction &out,vector_options options={}) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()),mnemonic.size()};
-    instruction staged;
-    auto rc=va_x86_select_vector(p,name,args.begin(),args.size(),options,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_x86_select_vector(p, varcha::detail::select_span(mnemonic),
+                                    args.begin(), args.size(), options, dst);
+    });
 }
 using vector_info = va_x86_vector_info;
 using evex_options = va_evex_options;
@@ -2979,10 +2864,9 @@ inline status vector_query(const instruction &view, vector_info &out) noexcept {
 }
 inline status vector_make(profile p, const vector_info &form,
                           std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_vector_make(p,form.code,args.begin(),args.size(),form.options,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_x86_vector_make(p, form.code, args.begin(), args.size(), form.options, dst);
+    });
 }
 using knc_info = va_x86_knc_info;
 using mvex_options = va_mvex_options;
@@ -2994,19 +2878,17 @@ inline status knc_query(const instruction &view, knc_info &out) noexcept {
 }
 inline status knc_make(profile p, const knc_info &form,
                        std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_knc_make(p,form.code,args.begin(),args.size(),form.options,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_x86_knc_make(p, form.code, args.begin(), args.size(), form.options, dst);
+    });
 }
 // Select a Knights Corner form by published name. The shortest form wins.
 inline status select_knc(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
                          instruction &out, mvex_options options = {}) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
-    instruction staged;
-    auto rc = va_x86_select_knc(p, name, args.begin(), args.size(), options, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_x86_select_knc(p, varcha::detail::select_span(mnemonic),
+                                 args.begin(), args.size(), options, dst);
+    });
 }
 inline status segment(std::uint8_t index, operand &out) noexcept {
     return va_x86_segment(index, &out);
@@ -3034,45 +2916,35 @@ inline operand target(std::uint64_t address) noexcept {
     return op;
 }
 inline status push_flags(profile p, std::uint8_t bits, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_push_flags(p, bits, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [=](va_instruction *res) { return va_x86_push_flags(p, bits, res); });
 }
 inline status pop_flags(profile p, std::uint8_t bits, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_pop_flags(p, bits, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [=](va_instruction *res) { return va_x86_pop_flags(p, bits, res); });
 }
 inline status retf(profile p, std::uint8_t bits, instruction &out,
                    std::optional<std::uint16_t> release = {}) noexcept {
-    instruction staged;
-    auto rc = va_x86_retf(p, bits, release ? &*release : nullptr, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *res) {
+        return va_x86_retf(p, bits, release ? &*release : nullptr, res);
+    });
 }
 inline status mov_moffs(profile p, const operand &dst, const operand &src,
                         std::uint8_t address_bits, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_mov_moffs(p, address_bits, &dst, &src, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *res) {
+        return va_x86_mov_moffs(p, address_bits, &dst, &src, res);
+    });
 }
 inline status reserved_nop(profile p, std::uint8_t byte, const operand &dst,
                            const operand &src, instruction &out) noexcept {
-    instruction staged;
-    auto rc = va_x86_reserved_nop(p, byte, &dst, &src, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *res) {
+        return va_x86_reserved_nop(p, byte, &dst, &src, res);
+    });
 }
 inline status select(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
                      instruction &out, std::uint32_t flags=0) noexcept {
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()), mnemonic.size()};
-    instruction staged;
-    auto rc = va_x86_select(p, name, args.begin(), args.size(), flags, &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return varcha::detail::staged_inst(out, [&](va_instruction *res) {
+        return va_x86_select(p, varcha::detail::select_span(mnemonic),
+                             args.begin(), args.size(), flags, res);
+    });
 }
 // The select name and flags that rebuild a scalar instruction, as Rust
 // Mnemonic::of and Modifiers::of. The name is static.
@@ -3150,82 +3022,42 @@ public:
 } // namespace x86
 
 
-namespace detail {
-inline va_span span(const bytes &b) noexcept { return {b.data(),b.size()}; }
-template<class Write> status replacement(bytes &out, Write write) {
-    std::size_t needed = 0;
-    auto rc = write(nullptr, 0, &needed);
-    if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-    bytes staged(needed);
-    if (needed) {
-        rc = write(staged.data(), staged.size(), &needed);
-        if (rc != VA_OK) return rc;
-        if (needed != staged.size()) return VA_CONTEXT;
-    }
-    out.swap(staged);
-    return VA_OK;
-}
-}
-
 struct cil {
     static status operators(profile p, std::vector<va_cil_operator> &out) {
-        std::size_t n{};
-        auto rc=va_cil_operators(p,nullptr,0,&n);
-        if (rc!=VA_CAPACITY && rc!=VA_OK) return rc;
-        std::vector<va_cil_operator> staged(n);
-        rc=va_cil_operators(p,staged.data(),n,&n);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_cil_operator *dst, std::size_t cap, std::size_t *n) {
+            return va_cil_operators(p, dst, cap, n);
+        });
     }
     static status select(profile p, std::string_view name, const std::vector<operand> &args,
                          instruction &out, std::uint64_t ip=0) {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()),name.size()};
         return instruction::cil_payload(nullptr,out,[&](auto storage,auto cap,auto n,auto result) {
-            return va_cil_select(p,key,ip,args.data(),args.size(),storage,cap,n,result);
+            return va_cil_select(p,detail::select_span(name),ip,args.data(),args.size(),storage,cap,n,result);
         });
     }
     static status mono_operator(profile p, std::uint8_t subopcode, va_cil_mono_info &out) noexcept {
         return va_cil_mono_operator(p,subopcode,&out);
     }
     static status simple(profile p, std::uint32_t code, instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_simple(p,code,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_simple(p, code, dst); });
     }
     static status constant(profile p, va_cil_constant_kind kind, std::uint64_t bits,
                            instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_constant(p,kind,bits,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_constant(p, kind, bits, dst); });
     }
     static status variable(profile p, va_cil_variable_kind kind, std::uint32_t slot,
                            instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_variable(p,kind,slot,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_variable(p, kind, slot, dst); });
     }
     static status branch(profile p, va_cil_branch_kind kind, va_cil_branch_width width,
                          std::uint64_t target, instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_branch(p,kind,width,target,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_branch(p, kind, width, target, dst); });
     }
     static status token(profile p, va_cil_reference_kind code, std::uint32_t token,
                         instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_reference(p,code,token,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_reference(p, code, token, dst); });
     }
     static status raw_prefix(profile p, va_cil_prefix prefix, instruction &out) noexcept {
-        instruction staged;
-        auto rc=va_cil_raw_prefix(p,prefix,&staged.value_);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) { return va_cil_raw_prefix(p, prefix, dst); });
     }
     static status switch_table(profile p, std::uint64_t ip,
                                const std::vector<std::uint64_t> &targets, instruction &out) {
@@ -3240,43 +3072,23 @@ struct cil {
         return va_cil_inst_header(&inst, &out);
     }
     static std::size_t operands(const cil_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_cil_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_cil_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const cil_inst &inst) noexcept {
-        va_name name{};
-        if (va_cil_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_cil_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const cil_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-        out.size = sizeof(out);
-        return va_cil_inst_expand(p, &inst, source, len, nullptr, &out);
+        return detail::packed_expand(va_cil_inst_expand, p, inst, out, source, len);
     }
     static status pack(const instruction &view, cil_inst &out) noexcept {
         return va_cil_inst_pack(&view.view(), &out);
     }
     static status format(const cil_inst &inst, std::string &text) {
-        std::size_t n = 0;
-        auto code = va_cil_inst_format(&inst, nullptr, 0, &n);
-        if (code != VA_CAPACITY && code != VA_OK) return code;
-        std::string staged(n, '\0');
-        code = va_cil_inst_format(&inst, reinterpret_cast<std::uint8_t *>(staged.data()), n, &n);
-        if (code == VA_OK) text = std::move(staged);
-        return code;
+        return detail::packed_format(va_cil_inst_format, inst, text);
     }
     static status encode(const cil_inst &inst, std::uint64_t ip, bytes &out) {
-        std::size_t n = 0;
-        auto code = va_cil_inst_encode(&inst, ip, nullptr, 0, &n);
-        if (code != VA_CAPACITY && code != VA_OK) return code;
-        bytes staged(n);
-        code = va_cil_inst_encode(&inst, ip, staged.data(), staged.size(), &n);
-        if (code == VA_OK) {
-            staged.resize(n);
-            out = std::move(staged);
-        }
-        return code;
+        return detail::packed_encode(va_cil_inst_encode, inst, ip, out);
     }
     class assembler : public varcha::detail::block_builder {
     public:
@@ -3359,13 +3171,9 @@ struct cil_method {
     bytes data;
 
     status token_sites(std::vector<va_cil_token_site> &out) const {
-        std::size_t n{};
-        auto rc=va_cil_method_token_sites(dialect,detail::span(data),nullptr,0,&n);
-        if (rc!=VA_CAPACITY && rc!=VA_OK) return rc;
-        std::vector<va_cil_token_site> staged(n);
-        if (n) rc=va_cil_method_token_sites(dialect,detail::span(data),staged.data(),n,&n);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_cil_token_site *dst, std::size_t cap, std::size_t *n) {
+            return va_cil_method_token_sites(dialect, detail::span(data), dst, cap, n);
+        });
     }
     status replace_tokens(const std::vector<std::uint32_t> &values, cil_method &out) const {
         auto rc=detail::replacement(out.data,[&](std::uint8_t *dst,std::size_t cap,std::size_t *len) {
@@ -3377,13 +3185,9 @@ struct cil_method {
     }
 
     status tokens(std::vector<va_cil_token> &out) const {
-        std::size_t n{};
-        auto rc=va_cil_method_tokens(dialect,detail::span(data),nullptr,0,&n);
-        if (rc!=VA_CAPACITY && rc!=VA_OK) return rc;
-        std::vector<va_cil_token> staged(n);
-        if (n) rc=va_cil_method_tokens(dialect,detail::span(data),staged.data(),n,&n);
-        if (rc==VA_OK) out=std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_cil_token *dst, std::size_t cap, std::size_t *n) {
+            return va_cil_method_tokens(dialect, detail::span(data), dst, cap, n);
+        });
     }
 
     status analyze_stack(const va_cil_signature &owner, cil_stack &out,
@@ -3538,18 +3342,15 @@ struct evm {
     }
     static status make(profile p, va_evm_kind kind, std::uint64_t value,
                        instruction &out, std::uint8_t width = 0) noexcept {
-        instruction staged;
-        auto rc = va_evm_make(p, static_cast<std::uint32_t>(kind), value, width, &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) {
+            return va_evm_make(p, static_cast<std::uint32_t>(kind), value, width, dst);
+        });
     }
     static status select(profile p, std::string_view name, const std::vector<operand> &args,
                          instruction &out, std::uint64_t ip = 0) noexcept {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-        instruction staged;
-        auto rc = va_evm_select(p, key, ip, args.data(), args.size(), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_evm_select(p, detail::select_span(name), ip, args.data(), args.size(), dst);
+        });
     }
     static status dependency(const instruction &view, std::uint8_t &kind) noexcept {
         return va_evm_dependency(&view.value_, &kind);
@@ -3589,13 +3390,9 @@ struct evm {
     }
     static status validate_jumps(profile p, const bytes &code,
                                  std::vector<va_evm_static_jump> &out) {
-        std::size_t n{};
-        auto rc = va_evm_validate_jumps(p, code.data(), code.size(), nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<va_evm_static_jump> staged(n);
-        if (n) rc = va_evm_validate_jumps(p, code.data(), code.size(), staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_evm_static_jump *dst, std::size_t cap, std::size_t *n) {
+            return va_evm_validate_jumps(p, code.data(), code.size(), dst, cap, n);
+        });
     }
     static status analyze_stack(profile p, const bytes &code,
                                 va_evm_stack_analysis &summary,
@@ -3643,19 +3440,14 @@ struct evm {
         return va_evm_inst_header(&inst, &out);
     }
     static std::size_t operands(const evm_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_evm_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_evm_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const evm_inst &inst) noexcept {
-        va_name name{};
-        if (va_evm_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_evm_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const evm_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-        out.size = sizeof(out);
-        return va_evm_inst_expand(p, &inst, source, len, nullptr, &out);
+        return detail::packed_expand(va_evm_inst_expand, p, inst, out, source, len);
     }
     static status pack(const instruction &view, evm_inst &out) noexcept {
         return va_evm_inst_pack(&view.view(), &out);
@@ -3670,17 +3462,10 @@ struct evm {
         return va_evm_inst_effects(&inst, &out);
     }
     static status format(const evm_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_evm_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_evm_inst_format, inst, text);
     }
     static status encode(const evm_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_evm_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_evm_inst_encode, inst, ip, out);
     }
     static status push_value(const evm_inst &inst, std::array<std::uint8_t, 32> &out) noexcept {
         return va_evm_inst_push_value(&inst, out.data());
@@ -3765,13 +3550,9 @@ struct lua {
     }
     static status word_lines(const bytes &source, std::size_t prototype,
                              std::vector<std::size_t> &out) {
-        std::size_t n{};
-        auto rc = va_lua_word_lines(detail::span(source), prototype, nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<std::size_t> staged(n);
-        if (n) rc = va_lua_word_lines(detail::span(source), prototype, staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](std::size_t *dst, std::size_t cap, std::size_t *n) {
+            return va_lua_word_lines(detail::span(source), prototype, dst, cap, n);
+        });
     }
     static status splice(const bytes &source, std::size_t prototype, std::size_t start,
                          std::size_t end, const bytes &repl, va_lua_debug policy, bytes &out) {
@@ -3800,11 +3581,9 @@ struct lua {
     }
     static status select(profile p, std::string_view name, const std::vector<operand> &args,
                          instruction &out) noexcept {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-        instruction staged;
-        auto rc = va_lua_select(p, key, args.data(), args.size(), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_lua_select(p, detail::select_span(name), args.data(), args.size(), dst);
+        });
     }
     static status verify(const bytes &source, std::size_t index) noexcept {
         return va_lua_verify(detail::span(source), index);
@@ -3813,19 +3592,14 @@ struct lua {
         return va_lua_inst_header(&inst, &out);
     }
     static std::size_t operands(const lua_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_lua_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_lua_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const lua_inst &inst) noexcept {
-        va_name name{};
-        if (va_lua_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_lua_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const lua_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-        out.size = sizeof(out);
-        return va_lua_inst_expand(p, &inst, source, len, nullptr, &out);
+        return detail::packed_expand(va_lua_inst_expand, p, inst, out, source, len);
     }
     static status pack(const instruction &view, lua_inst &out) noexcept {
         return va_lua_inst_pack(&view.view(), &out);
@@ -3840,17 +3614,10 @@ struct lua {
         return va_lua_inst_effects(&inst, &out);
     }
     static status format(const lua_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_lua_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_lua_inst_format, inst, text);
     }
     static status encode(const lua_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_lua_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_lua_inst_encode, inst, ip, out);
     }
     static status capture_bytes(const lua_inst &inst, bytes &out) {
         std::array<std::uint8_t, 16> tmp{};
@@ -3944,13 +3711,9 @@ struct jit {
     }
     static status debug_locals(const bytes &source, std::size_t prototype,
                                std::vector<va_jit_debug_local> &out) {
-        std::size_t n{};
-        auto rc = va_jit_debug_locals(detail::span(source), prototype, nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<va_jit_debug_local> staged(n);
-        if (n) rc = va_jit_debug_locals(detail::span(source), prototype, staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_jit_debug_local *dst, std::size_t cap, std::size_t *n) {
+            return va_jit_debug_locals(detail::span(source), prototype, dst, cap, n);
+        });
     }
     static status splice(const bytes &source, std::size_t prototype, std::size_t start,
                          std::size_t end, const bytes &repl, va_lua_debug policy, bytes &out) {
@@ -3997,45 +3760,39 @@ struct cpython {
     }
     static status make(profile p, std::uint32_t code, va_python_arg_kind kind,
                        std::uint64_t value, instruction &out) noexcept {
-        instruction staged;
-        auto rc = va_python_make(p, code, static_cast<std::uint32_t>(kind), value, &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) {
+            return va_python_make(p, code, static_cast<std::uint32_t>(kind), value, dst);
+        });
     }
     static status operand_spec(profile p, std::uint32_t code, va_python_operands &out) noexcept {
         return va_python_operand_spec(p, code, &out);
     }
     static status select(profile p, std::string_view name, const std::vector<operand> &args,
                          instruction &out) noexcept {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-        instruction staged;
-        auto rc = va_python_select(p, key, args.data(), args.size(), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_python_select(p, detail::select_span(name), args.data(), args.size(), dst);
+        });
     }
     static status canonical(const instruction &view, instruction &out) noexcept {
-        instruction staged;
-        auto rc = va_python_canonical(&view.value_, &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_python_canonical(&view.value_, dst);
+        });
     }
     static status compiler_window(profile p, std::uint32_t code, std::uint32_t oparg,
                                   va_python_window &out) noexcept {
         return va_python_compiler_window(p, code, oparg, &out);
     }
     static status compare(profile p, va_python_comparison predicate, instruction &out) noexcept {
-        instruction staged;
-        auto rc = va_python_compare(p, static_cast<std::uint32_t>(predicate), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) {
+            return va_python_compare(p, static_cast<std::uint32_t>(predicate), dst);
+        });
     }
     static status load_attr(profile p, std::uint32_t index, bool method,
                             va_python_receiver receiver, instruction &out) noexcept {
-        instruction staged;
-        auto rc = va_python_load_attr(p, index, method ? 1 : 0,
-                                      static_cast<std::uint32_t>(receiver), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [=](va_instruction *dst) {
+            return va_python_load_attr(p, index, method ? 1 : 0,
+                                       static_cast<std::uint32_t>(receiver), dst);
+        });
     }
     static status stack_io(profile p, std::uint32_t code, std::uint32_t oparg,
                            std::int32_t taken, va_python_stack &out) noexcept {
@@ -4103,13 +3860,9 @@ struct cpython {
         return va_python_pyc_header(detail::span(source), &out);
     }
     static status pyc_codes(const bytes &source, std::vector<va_python_code_object> &out) {
-        std::size_t n{};
-        auto rc = va_python_pyc_codes(detail::span(source), nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<va_python_code_object> staged(n);
-        if (n) rc = va_python_pyc_codes(detail::span(source), staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_python_code_object *dst, std::size_t cap, std::size_t *n) {
+            return va_python_pyc_codes(detail::span(source), dst, cap, n);
+        });
     }
     static status analyze_stack(const va_python_code &code, std::uint32_t stacksize,
                                 va_python_stack_summary &summary,
@@ -4131,19 +3884,14 @@ struct cpython {
         return va_cpython_inst_header(&inst, &out);
     }
     static std::size_t operands(const cpython_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_cpython_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_cpython_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const cpython_inst &inst) noexcept {
-        va_name name{};
-        if (va_cpython_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_cpython_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const cpython_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-        out.size = sizeof(out);
-        return va_cpython_inst_expand(p, &inst, source, len, nullptr, &out);
+        return detail::packed_expand(va_cpython_inst_expand, p, inst, out, source, len);
     }
     static status pack(const instruction &view, cpython_inst &out) noexcept {
         return va_cpython_inst_pack(&view.view(), &out);
@@ -4158,17 +3906,10 @@ struct cpython {
         return va_cpython_inst_effects(&inst, &out);
     }
     static status format(const cpython_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_cpython_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_cpython_inst_format, inst, text);
     }
     static status encode(const cpython_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_cpython_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_cpython_inst_encode, inst, ip, out);
     }
     static status cache_bytes(const cpython_inst &inst, bytes &out) {
         return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
@@ -4234,29 +3975,20 @@ struct wasm {
         return rc;
     }
     static status operators(profile p, std::vector<va_wasm_operator> &out) {
-        std::size_t n{};
-        auto rc = va_wasm_operators(p, nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<va_wasm_operator> staged(n);
-        if (n) rc = va_wasm_operators(p, staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_wasm_operator *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_operators(p, dst, cap, n);
+        });
     }
     static status select(profile p, std::string_view name, const std::vector<operand> &args,
                          instruction &out, std::int32_t code = -1) {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
         return instruction::cil_payload(nullptr, out, [&](auto storage, auto cap, auto n, auto result) {
-            return va_wasm_select(p, key, code, args.data(), args.size(), storage, cap, n, result);
+            return va_wasm_select(p, detail::select_span(name), code, args.data(), args.size(), storage, cap, n, result);
         });
     }
     static status depths(const instruction &view, std::vector<std::uint32_t> &out) {
-        std::size_t n{};
-        auto rc = va_wasm_depths(&view.value_, nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<std::uint32_t> staged(n);
-        if (n) rc = va_wasm_depths(&view.value_, staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](std::uint32_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_depths(&view.value_, dst, cap, n);
+        });
     }
     static status br_table(profile p, const std::vector<std::uint32_t> &arms,
                            std::uint32_t default_depth, instruction &out) {
@@ -4368,13 +4100,9 @@ struct wasm {
         return from_encoding(p,std::move(wire),out);
     }
     static status catches(const instruction &view, std::vector<va_wasm_catch> &out) {
-        std::size_t n{};
-        auto rc = va_wasm_catches(&view.value_, nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<va_wasm_catch> staged(n);
-        if (n) rc = va_wasm_catches(&view.value_, staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](va_wasm_catch *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_catches(&view.value_, dst, cap, n);
+        });
     }
     static status exception(profile p, std::uint32_t code, operand imm,
                             const std::vector<va_wasm_catch> &clauses, bytes &out) {
@@ -4383,13 +4111,9 @@ struct wasm {
         });
     }
     static status tag_types(profile p, const bytes &source, std::vector<std::uint32_t> &out) {
-        std::size_t n{};
-        auto rc = va_wasm_tag_types(p, detail::span(source), nullptr, 0, &n);
-        if (rc != VA_CAPACITY && rc != VA_OK) return rc;
-        std::vector<std::uint32_t> staged(n);
-        if (n) rc = va_wasm_tag_types(p, detail::span(source), staged.data(), n, &n);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::read_vec(out, [&](std::uint32_t *dst, std::size_t cap, std::size_t *n) {
+            return va_wasm_tag_types(p, detail::span(source), dst, cap, n);
+        });
     }
     static status replace_tags(profile p, const bytes &source,
                                const std::vector<std::uint32_t> &types, bytes &out,
@@ -4418,9 +4142,7 @@ struct wasm {
                                      storage.data(), storage.size(), &needed);
     }
     static std::string_view mnemonic(const wasm_inst &inst) noexcept {
-        va_name name{};
-        if (va_wasm_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_wasm_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const wasm_inst &inst, bytes &storage,
                          va_instruction &out, const std::uint8_t *source = nullptr,
@@ -4447,17 +4169,10 @@ struct wasm {
         return va_wasm_inst_effects(&inst, &out);
     }
     static status format(const wasm_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_wasm_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_wasm_inst_format, inst, text);
     }
     static status encode(const wasm_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_wasm_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_wasm_inst_encode, inst, ip, out);
     }
     class assembler : public varcha::detail::block_builder {
     public:
@@ -4479,11 +4194,9 @@ struct wasm {
 struct riscv {
     static status select(profile p, std::uint64_t ip, std::string_view name,
                          const std::vector<operand> &args, instruction &out) noexcept {
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-        instruction staged;
-        auto rc = va_riscv_select(p, ip, key, args.data(), args.size(), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_riscv_select(p, ip, detail::select_span(name), args.data(), args.size(), dst);
+        });
     }
     static status auipc_addi(profile p, std::uint64_t ip, std::uint16_t rd, std::uint64_t target,
                              instruction &out0, instruction &out1) noexcept {
@@ -4527,19 +4240,14 @@ struct riscv {
         return va_riscv_inst_fields(&inst, &out);
     }
     static std::size_t operands(const riscv_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_riscv_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_riscv_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const riscv_inst &inst) noexcept {
-        va_name name{};
-        if (va_riscv_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return std::string_view(reinterpret_cast<const char *>(name.data), name.len);
+        return detail::packed_mnemonic(va_riscv_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const riscv_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0) noexcept {
-        out.size = sizeof(out);
-        return va_riscv_inst_expand(p, &inst, source, len, nullptr, &out);
+        return detail::packed_expand(va_riscv_inst_expand, p, inst, out, source, len);
     }
     static status pack(const instruction &view, riscv_inst &out) noexcept {
         return va_riscv_inst_pack(&view.view(), &out);
@@ -4554,17 +4262,10 @@ struct riscv {
         return va_riscv_inst_effects(&inst, &out);
     }
     static status format(const riscv_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_riscv_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_riscv_inst_format, inst, text);
     }
     static status encode(const riscv_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_riscv_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_riscv_inst_encode, inst, ip, out);
     }
     class assembler : public varcha::detail::block_builder {
     public:
@@ -4593,32 +4294,28 @@ struct riscv {
 
 inline status mips_micro_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                               instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips_micro_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_mips_micro_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status mips_micro_multiple(profile p, std::uint32_t code, std::uint32_t mask,
                                   std::uint8_t base, std::int16_t displacement, instruction &out,
                                   std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips_micro_multiple(p,ip,code,mask,base,displacement,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_mips_micro_multiple(p, ip, code, mask, base, displacement, dst);
+    });
 }
 inline status mips_standard_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                                  instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips_standard_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_mips_standard_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status mips_pc_relative(profile p, std::uint32_t code, std::uint8_t rt, std::uint64_t target,
                                instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips_pc_relative(p,ip,code,rt,target,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_mips_pc_relative(p, ip, code, rt, target, dst);
+    });
 }
 inline status mips_bank_id(va_mips_bank bank, std::uint8_t index, std::uint16_t &out) noexcept {
     return va_mips_bank_id(static_cast<std::uint16_t>(bank),index,&out);
@@ -4637,45 +4334,35 @@ inline status mips16e2_form_at(std::size_t index, va_mips16e2_form_info &out) no
 }
 inline status mips16e2_example(profile p, std::uint32_t code, instruction &out,
                                std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16e2_example(p,ip,code,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_mips16e2_example(p, ip, code, dst); });
 }
 inline status mips16_make(profile p, std::uint32_t code, std::initializer_list<operand> args,
                           instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_mips16_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status mips16_branch(profile p, std::uint64_t target, va_mips16_test test, std::uint8_t reg,
                             bool extended, instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16_branch(p,ip,target,static_cast<std::uint8_t>(test),reg,extended,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_mips16_branch(p, ip, target, static_cast<std::uint8_t>(test), reg, extended, dst);
+    });
 }
 inline status mips16_jump(profile p, std::uint64_t target, bool exchange, instruction &out,
                           std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16_jump(p,ip,target,exchange,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_mips16_jump(p, ip, target, exchange, dst); });
 }
 inline status mips16_register_jump(profile p, std::uint8_t source, bool link, bool no_delay,
                                    instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16_register_jump(p,ip,source,link,no_delay,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_mips16_register_jump(p, ip, source, link, no_delay, dst);
+    });
 }
 inline status mips16_stack(profile p, va_mips16_frame frame, bool restore, bool extended,
                            instruction &out, std::uint64_t ip = 0) noexcept {
-    instruction staged;
-    auto rc = va_mips16_stack(p,ip,frame,restore,extended,&staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_mips16_stack(p, ip, frame, restore, extended, dst);
+    });
 }
 inline status mips16_with_slot(const instruction &jump, std::uint32_t code,
                                std::initializer_list<operand> args, instruction &out_jump,
@@ -4693,11 +4380,9 @@ inline status mips16_with_slot(const instruction &jump, std::uint32_t code,
 struct mips {
     static status select(profile p, std::uint64_t ip, std::string_view name,
                          const std::vector<operand> &args, instruction &out) noexcept {
-        instruction staged;
-        va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-        auto rc = va_mips_select(p, ip, key, args.data(), args.size(), &staged.value_);
-        if (rc == VA_OK) out = std::move(staged);
-        return rc;
+        return detail::staged_inst(out, [&](va_instruction *dst) {
+            return va_mips_select(p, ip, detail::select_span(name), args.data(), args.size(), dst);
+        });
     }
     static status decode_state(profile p, const bytes &data, bool last,
                                va_cursor &cursor, mips_inst &out, std::size_t &needed) noexcept {
@@ -4717,20 +4402,15 @@ struct mips {
         return va_mips_inst_operand_count(&inst, &out);
     }
     static std::size_t operands(const mips_inst &inst, std::array<operand, 5> &out) noexcept {
-        std::size_t count = 0;
-        if (va_mips_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-        return count;
+        return detail::packed_operands(va_mips_inst_operands, inst, out);
     }
     static std::string_view mnemonic(const mips_inst &inst) noexcept {
-        va_name name{};
-        if (va_mips_inst_mnemonic(&inst, &name) != VA_OK) return {};
-        return {reinterpret_cast<const char *>(name.data), name.len};
+        return detail::packed_mnemonic(va_mips_inst_mnemonic, inst);
     }
     static status expand(const profile &p, const mips_inst &inst, va_instruction &out,
                          const std::uint8_t *source = nullptr, std::size_t len = 0,
                          const va_cursor *origin = nullptr) noexcept {
-        out.size = sizeof(out);
-        return va_mips_inst_expand(p, &inst, source, len, origin, &out);
+        return detail::packed_expand(va_mips_inst_expand, p, inst, out, source, len, origin);
     }
     static status pack(const instruction &view, mips_inst &out) noexcept {
         return va_mips_inst_pack(&view.view(), &out);
@@ -4745,17 +4425,10 @@ struct mips {
         return va_mips_inst_effects(&inst, &out);
     }
     static status format(const mips_inst &inst, std::string &text) {
-        bytes buf;
-        auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_mips_inst_format(&inst, dst, cap, n);
-        });
-        if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-        return rc;
+        return detail::packed_format(va_mips_inst_format, inst, text);
     }
     static status encode(const mips_inst &inst, std::uint64_t ip, bytes &out) {
-        return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-            return va_mips_inst_encode(&inst, ip, dst, cap, n);
-        });
+        return detail::packed_encode(va_mips_inst_encode, inst, ip, out);
     }
     class assembler : public varcha::detail::block_builder {
     public:
@@ -4785,21 +4458,16 @@ namespace power {
 using masks = va_power_mma_masks;
 using spr = va_power_spr;
 inline status system_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_system_at(index,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_power_system_at(index, dst); });
 }
 inline status system_select(std::string_view name, std::uint32_t &code) noexcept {
-    return va_power_system_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+    return va_power_system_select(detail::select_span(name), &code);
 }
 inline status system_make(profile p, std::uint64_t ip, std::uint32_t code,
                           std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_system_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_system_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status spr_at(std::size_t index, spr &out) noexcept {
     return va_power_spr_at(index,&out);
@@ -4808,111 +4476,87 @@ inline status spr_query(std::uint16_t number, spr &out) noexcept {
     return va_power_spr_query(number,&out);
 }
 inline status spr_select(std::string_view name, bool write, spr &out) noexcept {
-    return va_power_spr_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},write,&out);
+    return va_power_spr_select(detail::select_span(name), write, &out);
 }
 inline status spr_make(profile p, std::uint64_t ip, std::uint16_t number, bool write,
                        std::uint8_t gpr, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_spr_make(p,ip,number,write,gpr,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_power_spr_make(p, ip, number, write, gpr, dst);
+    });
 }
 inline status classic_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_classic_at(index,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_power_classic_at(index, dst); });
 }
 inline status classic_select(std::string_view name, bool prefix_relative, std::uint32_t &code) noexcept {
-    return va_power_classic_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},prefix_relative,&code);
+    return va_power_classic_select(detail::select_span(name), prefix_relative, &code);
 }
 inline status classic_make(profile p, std::uint64_t ip, std::uint32_t code,
                            std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_classic_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_classic_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status extended_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_extended_at(index,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_power_extended_at(index, dst); });
 }
 inline status extended_select(std::string_view name, std::uint32_t &code) noexcept {
-    return va_power_extended_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+    return va_power_extended_select(detail::select_span(name), &code);
 }
 inline status extended_make(profile p, std::uint64_t ip, std::uint32_t code,
                             std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_extended_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_extended_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status alu_at(std::size_t index, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_alu_at(index,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) { return va_power_alu_at(index, dst); });
 }
 inline status alu_select(std::string_view name, std::uint32_t &code) noexcept {
-    return va_power_alu_select(
-        {reinterpret_cast<const std::uint8_t *>(name.data()),name.size()},&code);
+    return va_power_alu_select(detail::select_span(name), &code);
 }
 inline status alu_make(profile p, std::uint64_t ip, std::uint32_t code,
                        std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_alu_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_alu_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status vle_make(profile p, std::uint64_t ip, std::uint32_t code,
                        std::initializer_list<operand> args, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_vle_make(p,ip,code,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_vle_make(p, ip, code, args.begin(), args.size(), dst);
+    });
 }
 inline status vle_branch(profile p, std::uint64_t ip, std::uint64_t target, va_power_vle_width width,
                          va_power_vle_condition condition, std::uint8_t bi, bool link,
                          instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_vle_branch(p,ip,target,width,condition,bi,link,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_power_vle_branch(p, ip, target, width, condition, bi, link, dst);
+    });
 }
 inline status atomic(profile p, std::uint64_t ip, va_power_atomic_op op, std::uint8_t rt_rs,
                      std::uint8_t ra, va_power_atomic_function function, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_atomic(p,ip,op,rt_rs,ra,function,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_power_atomic(p, ip, op, rt_rs, ra, function, dst);
+    });
 }
 inline status move_acc(profile p, std::uint64_t ip, va_power_move op, std::uint8_t acc,
                        instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_power_move_acc(p,ip,op,acc,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_power_move_acc(p, ip, op, acc, dst);
+    });
 }
 inline status ger(profile p, std::uint64_t ip, va_power_ger_op op, std::uint8_t acc,
                   std::uint8_t xa, std::uint8_t xb, instruction &out,
                   const masks *mask=nullptr) noexcept {
-    instruction staged;
-    auto rc=va_power_ger(p,ip,op,acc,xa,xb,mask,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_power_ger(p, ip, op, acc, xa, xb, mask, dst);
+    });
 }
 inline status select(profile p, std::uint64_t ip, std::string_view name,
                      const std::vector<operand> &args, instruction &out) noexcept {
-    instruction staged;
-    va_name key{reinterpret_cast<const std::uint8_t *>(name.data()), name.size()};
-    auto rc = va_power_select(p, ip, key, args.data(), args.size(), &staged.edit());
-    if (rc == VA_OK) out = std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_power_select(p, ip, detail::select_span(name), args.data(), args.size(), dst);
+    });
 }
 inline status header(const power_inst &inst, power_header &out) noexcept {
     return va_power_inst_header(&inst, &out);
@@ -4927,20 +4571,15 @@ inline status operand_count(const power_inst &inst, std::size_t &out) noexcept {
     return va_power_inst_operand_count(&inst, &out);
 }
 inline std::size_t operands(const power_inst &inst, std::array<operand, 5> &out) noexcept {
-    std::size_t count = 0;
-    if (va_power_inst_operands(&inst, out.data(), out.size(), &count) != VA_OK) return 0;
-    return count;
+    return detail::packed_operands(va_power_inst_operands, inst, out);
 }
 inline std::string_view mnemonic(const power_inst &inst) noexcept {
-    va_name name{};
-    if (va_power_inst_mnemonic(&inst, &name) != VA_OK) return {};
-    return {reinterpret_cast<const char *>(name.data), name.len};
+    return detail::packed_mnemonic(va_power_inst_mnemonic, inst);
 }
 inline status expand(const profile &p, const power_inst &inst, va_instruction &out,
                      const std::uint8_t *source = nullptr, std::size_t len = 0,
                      const va_cursor *origin = nullptr) noexcept {
-    out.size = sizeof(out);
-    return va_power_inst_expand(p, &inst, source, len, origin, &out);
+    return detail::packed_expand(va_power_inst_expand, p, inst, out, source, len, origin);
 }
 inline status pack(const instruction &view, power_inst &out) noexcept {
     return va_power_inst_pack(&view.view(), &out);
@@ -4955,17 +4594,10 @@ inline status inst_effects(const power_inst &inst, va_effects &out) noexcept {
     return va_power_inst_effects(&inst, &out);
 }
 inline status format(const power_inst &inst, std::string &text) {
-    bytes buf;
-    auto rc = detail::replacement(buf, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-        return va_power_inst_format(&inst, dst, cap, n);
-    });
-    if (rc == VA_OK) text.assign(reinterpret_cast<const char *>(buf.data()), buf.size());
-    return rc;
+    return detail::packed_format(va_power_inst_format, inst, text);
 }
 inline status encode(const power_inst &inst, std::uint64_t ip, bytes &out) {
-    return detail::replacement(out, [&](std::uint8_t *dst, std::size_t cap, std::size_t *n) {
-        return va_power_inst_encode(&inst, ip, dst, cap, n);
-    });
+    return detail::packed_encode(va_power_inst_encode, inst, ip, out);
 }
 class assembler : public varcha::detail::block_builder {
 public:
@@ -5323,10 +4955,9 @@ inline status python_resolve_monitoring(profile p, const bytes &snapshot,
 }
 inline status python_make(profile p, std::uint32_t code, va_python_arg_kind kind,
                           std::uint64_t value, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_python_make(p,code,kind,value,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_python_make(p, code, kind, value, dst);
+    });
 }
 inline status python_operand_spec(profile p, std::uint32_t code, va_python_operands &out) noexcept {
     return va_python_operand_spec(p,code,&out);
@@ -5337,30 +4968,25 @@ inline status python_compiler_window(profile p, std::uint32_t code, std::uint32_
 }
 inline status python_select(profile p, std::string_view mnemonic, std::initializer_list<operand> args,
                             instruction &out) noexcept {
-    instruction staged;
-    va_name name{reinterpret_cast<const std::uint8_t *>(mnemonic.data()),mnemonic.size()};
-    auto rc=va_python_select(p,name,args.begin(),args.size(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_python_select(p, detail::select_span(mnemonic), args.begin(), args.size(), dst);
+    });
 }
 inline status python_canonical(const instruction &source,instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_python_canonical(&source.view(),&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [&](va_instruction *dst) {
+        return va_python_canonical(&source.view(), dst);
+    });
 }
 inline status python_compare(profile p, va_python_comparison predicate, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_python_compare(p,predicate,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_python_compare(p, predicate, dst);
+    });
 }
 inline status python_load_attr(profile p, std::uint32_t index, bool method,
                                va_python_receiver receiver, instruction &out) noexcept {
-    instruction staged;
-    auto rc=va_python_load_attr(p,index,method,receiver,&staged.edit());
-    if (rc==VA_OK) out=std::move(staged);
-    return rc;
+    return detail::staged_inst(out, [=](va_instruction *dst) {
+        return va_python_load_attr(p, index, method, receiver, dst);
+    });
 }
 inline status python_stack_io(profile p, std::uint32_t code, std::uint32_t oparg,
                               std::int32_t taken, va_python_stack &out) noexcept {
