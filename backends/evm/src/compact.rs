@@ -438,6 +438,23 @@ impl<'a> CompactRecordView<'a> for CompactInstruction<'a> {
     fn try_record(&self) -> Result<Self::Record> {
         self.try_inst()
     }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_view(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if syntax != varcha_core::Syntax::Default {
+            return Err(core::fmt::Error);
+        }
+        if let Ok(inst) = self.try_inst() {
+            crate::format_inst(&inst, out)
+        } else {
+            crate::format(&self.expand(), syntax, out)
+        }
+    }
 }
 
 impl CompactBackend for CompactDecoder {

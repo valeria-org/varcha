@@ -400,19 +400,7 @@ impl Instruction {
         if self.len == 0 && self.profile.target == e::Target::X86 as u16 {
             // A constructed instruction can name an unresolved target. Validate
             // all fields independently of the final placement before inspection.
-            let i = unsafe { self.import()? };
-            if !i.available {
-                return Err(e::Error::Profile);
-            }
-            if i.operands[i.operands().len()..]
-                .iter()
-                .any(|o| *o != e::Operand::None)
-            {
-                return Err(e::Error::Operand);
-            }
-            let mut selected = e::x86::from_code(i.profile, i.code, i.modifiers, i.operands())?;
-            selected.ip = i.ip;
-            return Ok(selected);
+            return e::x86::checked(&unsafe { self.import()? });
         }
         let state = e::State {
             a: self.origin.a,

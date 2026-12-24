@@ -119,4 +119,13 @@ fn x86_core_traits_and_parity() {
             Err(varcha_core::Error::Profile)
         );
     }
+
+    let words = rec.to_bits();
+    assert_eq!(varcha_x86::Inst::from_bits(words), Some(rec));
+    let mut bad_mode = words;
+    bad_mode[5] |= 3u64 << (32 + 29);
+    assert_eq!(varcha_x86::Inst::from_bits(bad_mode), None);
+    let mut high_bit = words;
+    high_bit[5] |= 1u64 << 63;
+    assert_eq!(varcha_x86::Inst::from_bits(high_bit), None);
 }

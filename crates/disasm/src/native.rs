@@ -347,6 +347,39 @@ impl<'a> NativeView<'a> {
     pub fn expand(&self) -> Instruction<'a> {
         project!(self, expand())
     }
+
+    /// Format this borrowed compact view directly into `storage` without allocating.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Capacity`] when `storage` is too small and
+    /// [`Error::Unsupported`] when the backend rejects `syntax`.
+    #[cfg(feature = "format")]
+    pub fn format_into<'b>(&self, syntax: Syntax, storage: &'b mut [u8]) -> Result<&'b str> {
+        let mut out = Buffer::new(storage);
+        project!(self, format_view(syntax, &mut out)).map_err(|_| Error::Unsupported)?;
+        out.finish()
+    }
+
+    /// Format this borrowed compact view into an owned `String`, staging
+    /// short lines on the stack first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unsupported`] when the backend rejects `syntax`.
+    #[cfg(all(feature = "format", feature = "alloc"))]
+    pub fn format(&self, syntax: Syntax) -> Result<alloc::string::String> {
+        let mut stack = [0u8; 128];
+        match self.format_into(syntax, &mut stack) {
+            Ok(text) => Ok(alloc::string::String::from(text)),
+            Err(Error::Capacity(_)) => {
+                let mut out = alloc::string::String::new();
+                crate::format(&self.expand(), syntax, &mut out).map_err(|_| Error::Unsupported)?;
+                Ok(out)
+            }
+            Err(err) => Err(err),
+        }
+    }
 }
 
 impl<'a> CompactView<'a> for NativeView<'a> {

@@ -667,6 +667,20 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
     fn try_record(&self) -> Result<Self::Record> {
         self.try_inst()
     }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_view(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if syntax != varcha_core::Syntax::Default {
+            return Err(core::fmt::Error);
+        }
+        let inst = self.try_inst().map_err(|_| core::fmt::Error)?;
+        crate::format_inst(&inst, *self.profile(), out)
+    }
 }
 
 impl varcha_core::CompactBackend for CompactDecoder {

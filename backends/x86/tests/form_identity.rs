@@ -68,23 +68,13 @@ fn name(p: Profile, code: u32) -> Option<&'static str> {
         .map(|i| i.mnemonic)
 }
 
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 type Lock = BTreeMap<(u32, u32), (&'static str, &'static str)>;
 
 fn locked() -> Lock {
-    let mut lines = LOCK.lines();
-    assert_eq!(lines.next(), Some(HEADER));
-    let mut out = BTreeMap::new();
-    for line in lines {
-        let f: Vec<&str> = line.split('|').collect();
-        assert_eq!(f.len(), 4, "{line}");
-        let mode = f[0].parse().unwrap();
-        let code = u32::from_str_radix(f[1], 16).unwrap();
-        assert!(
-            out.insert((mode, code), (f[2], f[3])).is_none(),
-            "duplicate {line}"
-        );
-    }
-    out
+    test_support::parse_lock_u32_label(LOCK, HEADER)
 }
 
 #[test]
@@ -116,21 +106,10 @@ fn every_form_is_locked() {
             }
         }
     }
-    if missing.is_empty() {
-        return;
-    }
-    if std::env::var_os("VARCHA_LOCK_APPEND").is_some() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv");
-        let mut text = std::fs::read_to_string(path).unwrap();
-        for (mode, code, dialect, mnemonic) in &missing {
-            text.push_str(&format!("{mode}|{code:08x}|{dialect}|{mnemonic}\n"));
-        }
-        std::fs::write(path, text).unwrap();
-        return;
-    }
-    let (mode, code, ..) = missing.first().unwrap();
-    panic!(
-        "{} forms are not locked, the first is {mode}-bit {code:08x}; set VARCHA_LOCK_APPEND",
-        missing.len()
-    );
+    let rows: Vec<String> = missing
+        .iter()
+        .map(|(mode, code, dialect, mnemonic)| format!("{mode}|{code:08x}|{dialect}|{mnemonic}"))
+        .collect();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv");
+    test_support::append_or_panic_lines(path, HEADER, &rows, "x86");
 }

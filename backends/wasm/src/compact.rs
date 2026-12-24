@@ -14,10 +14,12 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated WebAssembly [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
+    tag: u16,
 }
+
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// A borrowed 32-byte view of one decoded WebAssembly instruction.
 ///
@@ -48,13 +50,15 @@ impl CompactDecoder {
     #[inline]
     pub fn new(profile: Profile) -> Result<Self> {
         check(profile)?;
-        Ok(Self { profile })
+        Ok(Self {
+            tag: profile_tag(profile),
+        })
     }
 
     /// Return the profile configured on this decoder.
     #[inline]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        profile_from_tag(self.tag)
     }
 
     /// Scan one instruction without allocating or returning an [`Instruction`].
@@ -69,7 +73,7 @@ impl CompactDecoder {
         position: usize,
         final_input: bool,
     ) -> Result<(Summary, State)> {
-        let (len, code, flow, available) = scan_wire_checked(self.profile, bytes, final_input)?;
+        let (len, code, flow, available) = scan_wire_checked(self.profile(), bytes, final_input)?;
         Ok((
             Summary {
                 position,
@@ -93,13 +97,13 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        let (len, code, flow, available) = scan_wire_checked(self.profile, bytes, final_input)?;
+        let (len, code, flow, available) = scan_wire_checked(self.profile(), bytes, final_input)?;
         Ok((
             CompactInstruction {
                 bytes: &bytes[..len],
                 ip,
                 code,
-                tag: profile_tag(self.profile),
+                tag: self.tag,
                 flow,
                 available,
             },
@@ -113,7 +117,7 @@ impl CompactDecoder {
     /// and `select` with other than one value type.
     #[inline]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        crate::inst::decode_inst_checked(self.profile, bytes, ip, final_input)
+        crate::inst::decode_inst_checked(self.profile(), bytes, ip, final_input)
     }
 }
 
@@ -234,7 +238,161 @@ impl<'a> CompactInstruction<'a> {
 
     /// Format this compact view as text matching [`crate::format`].
     #[cfg(feature = "format")]
+    #[inline]
     pub fn format(&self, syntax: Syntax, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        let code = self.code;
+        let mnem = name(code).ok_or(core::fmt::Error)?;
+        if code < 0x100 && self.bytes.len() == 1 {
+            return out.write_str(mnem);
+        }
+        if (0xfc00..=0xfc07).contains(&code)
+            || (code >> 8 == 0xfd
+                && !matches!(
+                    code,
+                    0xfd00..=0xfd0d | 0xfd15..=0xfd22 | 0xfd54..=0xfd5d
+                ))
+        {
+            return out.write_str(mnem);
+        }
+        let mut buf = crate::StackBuf::<128>::new(out);
+        if code < 0x100 {
+            let mut r = crate::Read::new(self.bytes, 1, true);
+            match code {
+                0x02..=0x04 => {
+                    let b0 = *self.bytes.get(1).ok_or(core::fmt::Error)?;
+                    if !matches!(b0, 0x63 | 0x64) {
+                        let t = r.leb(33, true).map_err(|_| core::fmt::Error)? as i64;
+                        if !(self.profile().options & crate::FUNCTION_REFERENCES != 0
+                            && matches!(t, -64..=-1)
+                            && matches!(128 + t, 0x69..=0x74))
+                        {
+                            buf.push_str(mnem)?;
+                            buf.push_byte(b' ')?;
+                            buf.push_i64_dec(t)?;
+                            return buf.finish();
+                        }
+                    }
+                }
+                0x0c | 0x0d | 0x10 | 0x12 | 0x14 | 0x15 | 0x20..=0x26 | 0xd2 | 0xd5 | 0xd6 => {
+                    let v = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(v))?;
+                    return buf.finish();
+                }
+                0x3f | 0x40 => {
+                    let v = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(v))?;
+                    return buf.finish();
+                }
+                0x11 | 0x13 => {
+                    let x = r.index().map_err(|_| core::fmt::Error)?;
+                    let y = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(x))?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(y))?;
+                    return buf.finish();
+                }
+                0x0e => {
+                    let count = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    if count == 0 {
+                        buf.push_byte(b' ')?;
+                    } else {
+                        for _ in 0..count {
+                            let d = r.index().map_err(|_| core::fmt::Error)?;
+                            buf.push_byte(b' ')?;
+                            buf.push_u64_dec(u64::from(d))?;
+                        }
+                    }
+                    let def = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(def))?;
+                    return buf.finish();
+                }
+                0x28..=0x3e => {
+                    let (align, memory, offset) = r
+                        .memarg_raw(self.profile(), 63)
+                        .map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_hex(u64::from(align))?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(memory))?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_hex(offset)?;
+                    return buf.finish();
+                }
+                0x41 | 0x42 => {
+                    let bits = if code == 0x41 { 32 } else { 64 };
+                    let v = r.leb(bits, true).map_err(|_| core::fmt::Error)? as i64;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_i64_dec(v)?;
+                    return buf.finish();
+                }
+                0x43 | 0x44 => {
+                    let mut raw = [0u8; 8];
+                    let n = if code == 0x43 { 4 } else { 8 };
+                    let slice = self.bytes.get(1..1 + n).ok_or(core::fmt::Error)?;
+                    raw[..n].copy_from_slice(slice);
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_hex(u64::from_le_bytes(raw))?;
+                    return buf.finish();
+                }
+                _ => {}
+            }
+        } else if code >> 8 == 0xfd {
+            let mut r = crate::Read::new(self.bytes, 1, true);
+            let _sub = r.index().map_err(|_| core::fmt::Error)?;
+            match code {
+                0xfd0c => {
+                    let slice = self.bytes.get(r.pos..r.pos + 16).ok_or(core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_str(" i8x16")?;
+                    for &b in slice {
+                        buf.push_byte(b' ')?;
+                        crate::push_u8_hex2(&mut buf, b)?;
+                    }
+                    return buf.finish();
+                }
+                0xfd0d => {
+                    let slice = self.bytes.get(r.pos..r.pos + 16).ok_or(core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    for &b in slice {
+                        buf.push_byte(b' ')?;
+                        buf.push_u64_dec(u64::from(b))?;
+                    }
+                    return buf.finish();
+                }
+                0xfd15..=0xfd22 => {
+                    let lane = r.byte().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(lane))?;
+                    return buf.finish();
+                }
+                0xfd00..=0xfd0b | 0xfd54..=0xfd5d => {
+                    let (align, memory, offset) = r
+                        .memarg_raw(self.profile(), 4)
+                        .map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    crate::push_memarg(&mut buf, align, memory, offset)?;
+                    if matches!(code, 0xfd54..=0xfd5b) {
+                        let lane = r.byte().map_err(|_| core::fmt::Error)?;
+                        buf.push_byte(b' ')?;
+                        buf.push_u64_dec(u64::from(lane))?;
+                    }
+                    return buf.finish();
+                }
+                _ => {}
+            }
+        }
         crate::format(&self.expand(), syntax, out)
     }
 
@@ -303,6 +461,12 @@ impl<'a> CompactRecordView<'a> for CompactInstruction<'a> {
     #[inline]
     fn try_record(&self) -> Result<Self::Record> {
         self.try_inst()
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_view(&self, syntax: Syntax, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        self.format(syntax, out)
     }
 }
 

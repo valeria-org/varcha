@@ -281,9 +281,9 @@ impl NativeRecord {
             #[cfg(feature = "arm")]
             Self::Arm(i) => i.operands(),
             #[cfg(feature = "mips")]
-            Self::Mips(i) => mips::Inst::operands(*i),
+            Self::Mips(i) => mips::Inst::operands(i),
             #[cfg(feature = "power")]
-            Self::Power(i) => power::Inst::operands(*i),
+            Self::Power(i) => power::Inst::operands(i),
             #[cfg(feature = "cil")]
             Self::Cil(i) => i.operands(),
             #[cfg(feature = "evm")]

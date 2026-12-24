@@ -233,21 +233,177 @@ const ICALL: [Operation; 37] = [
 ];
 
 fn identity(p: Profile, sub: u8) -> Option<Operation> {
-    let n = usize::from(sub);
-    match p.with_options(0) {
-        MONO_JUL_2002 => JULY.get(n).copied(),
-        MONO_MAR_2004 => MARCH.get(n).copied(),
-        MONO_MAY_2004 => MAY.get(n).copied(),
-        MONO_JUN_2018 if sub > 0x1e => None,
-        MONO_SEP_2018 if sub > 0x1f => None,
-        MONO_612 if sub > 0x20 => None,
-        MONO if sub > 0x23 => None,
-        MONO_JUN_2018 | MONO_SEP_2018 if sub == 0x1b => Some(GetLastError),
-        MONO_JUN_2018 => ICALL.get(n).copied(),
-        MONO_SEP_2018 | MONO_612 | MONO | MONO_RUNTIME if !matches!(sub, 0x11 | 0x12) => {
-            ICALL.get(n).copied()
+    let mode_idx = match p.with_options(0) {
+        MONO_612 => 1,
+        MONO => 2,
+        MONO_RUNTIME => 3,
+        MONO_JUL_2002 => 4,
+        MONO_MAR_2004 => 5,
+        MONO_MAY_2004 => 6,
+        MONO_JUN_2018 => 7,
+        MONO_SEP_2018 => 8,
+        _ => return None,
+    };
+    identity_idx(mode_idx, sub)
+}
+
+const fn identity_idx(mode_idx: u8, sub: u8) -> Option<Operation> {
+    let n = sub as usize;
+    match mode_idx {
+        4 => {
+            if n < JULY.len() {
+                Some(JULY[n])
+            } else {
+                None
+            }
+        }
+        5 => {
+            if n < MARCH.len() {
+                Some(MARCH[n])
+            } else {
+                None
+            }
+        }
+        6 => {
+            if n < MAY.len() {
+                Some(MAY[n])
+            } else {
+                None
+            }
+        }
+        7 => {
+            if sub > 0x1e {
+                None
+            } else if sub == 0x1b {
+                Some(GetLastError)
+            } else {
+                Some(ICALL[n])
+            }
+        }
+        8 => {
+            if sub > 0x1f || sub == 0x11 || sub == 0x12 {
+                None
+            } else if sub == 0x1b {
+                Some(GetLastError)
+            } else {
+                Some(ICALL[n])
+            }
+        }
+        1 => {
+            if sub > 0x20 || sub == 0x11 || sub == 0x12 {
+                None
+            } else {
+                Some(ICALL[n])
+            }
+        }
+        2 => {
+            if sub > 0x23 || sub == 0x11 || sub == 0x12 {
+                None
+            } else {
+                Some(ICALL[n])
+            }
+        }
+        3 => {
+            if n < ICALL.len() && sub != 0x11 && sub != 0x12 {
+                Some(ICALL[n])
+            } else {
+                None
+            }
         }
         _ => None,
+    }
+}
+
+const fn op_meta(op: Operation) -> (usize, Flow, &'static str) {
+    let width = match op {
+        Func1 | Func2 | Proc2 | Proc3 => 1,
+        Icall | Ldptr | Newobj | Retobj | Ldnativeobj | Cisinst | Ccastclass | Classconst | Tls
+        | IcallAddr | MemoryBarrier | JitIcallAddr | CalliExtraArg | AtomicStoreI4
+        | Methodconst | PinvokeAddrCache | RemapOvfExc => 4,
+        _ => 0,
+    };
+    let flow = match op {
+        Icall | DynCall | CalliExtraArg => Flow::Call,
+        Retobj => Flow::Return,
+        Rethrow => Flow::Trap,
+        _ => Flow::Next,
+    };
+    (width, flow, op.name())
+}
+
+const OP_TABLE: [(usize, Flow, &'static str); 43] = [
+    op_meta(Func1),
+    op_meta(Func2),
+    op_meta(Proc2),
+    op_meta(Proc3),
+    op_meta(Free),
+    op_meta(Icall),
+    op_meta(Objaddr),
+    op_meta(Ldptr),
+    op_meta(Vtaddr),
+    op_meta(Newobj),
+    op_meta(Retobj),
+    op_meta(Ldnativeobj),
+    op_meta(Cisinst),
+    op_meta(Ccastclass),
+    op_meta(SaveLmf),
+    op_meta(RestoreLmf),
+    op_meta(Classconst),
+    op_meta(NotTaken),
+    op_meta(Tls),
+    op_meta(IcallAddr),
+    op_meta(DynCall),
+    op_meta(MemoryBarrier),
+    op_meta(JitAttach),
+    op_meta(JitDetach),
+    op_meta(JitIcallAddr),
+    op_meta(LdptrIntReqFlag),
+    op_meta(LdptrCardTable),
+    op_meta(LdptrNurseryStart),
+    op_meta(LdptrNurseryBits),
+    op_meta(CalliExtraArg),
+    op_meta(Lddomain),
+    op_meta(AtomicStoreI4),
+    op_meta(GetLastError),
+    op_meta(SaveLastError),
+    op_meta(GetRgctxArg),
+    op_meta(LdptrProfilerAllocationCount),
+    op_meta(LdDelegateMethodPtr),
+    op_meta(Rethrow),
+    op_meta(GetSp),
+    op_meta(Methodconst),
+    op_meta(PinvokeAddrCache),
+    op_meta(RemapOvfExc),
+    op_meta(LdvirtftnDelegate),
+];
+
+const MONO_FAST: [[u8; 37]; 9] = {
+    let mut table = [[0u8; 37]; 9];
+    let mut m = 0usize;
+    while m < 9 {
+        let mut s = 0usize;
+        while s < 37 {
+            if let Some(op) = identity_idx(m as u8, s as u8) {
+                table[m][s] = op as u8 + 1;
+            }
+            s += 1;
+        }
+        m += 1;
+    }
+    table
+};
+
+/// Single-lookup Mono `F0` metadata indexed by `profile_tag(p) & 0x0f` and subopcode.
+#[inline(always)]
+pub(crate) const fn fast_info(mode_idx: u8, sub: u8) -> Option<(usize, Flow, &'static str)> {
+    if mode_idx >= 9 || sub >= 37 {
+        return None;
+    }
+    let slot = MONO_FAST[mode_idx as usize][sub as usize];
+    if slot == 0 {
+        None
+    } else {
+        Some(OP_TABLE[(slot - 1) as usize])
     }
 }
 
