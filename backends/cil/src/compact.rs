@@ -6,10 +6,9 @@
 #[cfg(feature = "info")]
 use crate::read_mask;
 use crate::{
-    check, construct, decode_raw_tagged, lookup, operand_of, profile_from_tag, profile_tag, width,
+    check, construct, decode_raw_tagged, name_for_tagged, operand_of, profile_from_tag,
+    profile_tag, width_tagged,
 };
-#[cfg(feature = "format")]
-use crate::{name_for_tagged, width_tagged};
 use varcha_core::{
     CompactBackend, CompactRecordView, Error, Flow, Instruction, Operand, Profile, Result, State,
     Summary, Target,
@@ -115,11 +114,11 @@ impl CompactDecoder {
     #[inline]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
         let p = self.profile();
-        let (len, off, code, w, value, _flow) = decode_raw_tagged(p, self.tag, bytes, final_input)?;
+        let (len, off, code, w, value, flow) = decode_raw_tagged(p, self.tag, bytes, final_input)?;
         if code == 0x45 {
             return Err(Error::Unsupported);
         }
-        crate::inst::pack_decoded(p, ip, &bytes[..off], len, code, w, value)
+        crate::inst::pack_decoded(self.tag, flow, ip, &bytes[..off], len, code, w, value)
     }
 }
 
@@ -187,16 +186,15 @@ impl<'a> CompactInstruction<'a> {
     /// Return the mnemonic for this instruction's profile and opcode.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
-        lookup(self.profile(), self.code()).unwrap_or("")
+        name_for_tagged(self.tag, self.code()).unwrap_or("")
     }
 
     /// Rebuild the five-slot operand array matching [`crate::decode`].
     pub fn operands(&self) -> [Operand<'a>; 5] {
-        let p = self.profile();
         let c = self.code();
         let off = self.opcode_offset as usize;
         let head_len = 1 + usize::from(c > 255);
-        let w = width(p, c);
+        let w = width_tagged(self.tag, c);
         let op_start = off + head_len;
         let mut v = [0u8; 8];
         v[..w].copy_from_slice(&self.bytes[op_start..op_start + w]);
@@ -300,16 +298,16 @@ impl<'a> CompactInstruction<'a> {
         if c == 0x45 {
             return Err(Error::Unsupported);
         }
-        let p = self.profile();
         let off = self.opcode_offset as usize;
         let head_len = 1 + usize::from(c > 255);
-        let w = width(p, c);
+        let w = width_tagged(self.tag, c);
         let op_start = off + head_len;
         let mut v = [0u8; 8];
         v[..w].copy_from_slice(&self.bytes[op_start..op_start + w]);
         let value = u64::from_le_bytes(v);
         crate::inst::pack_decoded(
-            p,
+            self.tag,
+            self.flow,
             self.ip,
             &self.bytes[..off],
             self.bytes.len(),

@@ -95,8 +95,11 @@ fn pack_prefixes(mut pre: &[u8]) -> Result<(u32, u32)> {
     Ok((bits, constrained))
 }
 
+#[inline]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pack_decoded(
-    p: Profile,
+    tag: u8,
+    flow: Flow,
     ip: u64,
     pre: &[u8],
     len: usize,
@@ -104,7 +107,11 @@ pub(crate) fn pack_decoded(
     w: usize,
     value: u64,
 ) -> Result<Inst> {
-    let (mut prefixes, constrained) = pack_prefixes(pre)?;
+    let (mut prefixes, constrained) = if pre.is_empty() {
+        (0, 0)
+    } else {
+        pack_prefixes(pre)?
+    };
     let byte_len = u8::try_from(len).map_err(|_| Error::Overflow)?;
     prefixes |= u32::from(byte_len) << LEN_SHIFT;
     let (op_kind, operand) = match c {
@@ -134,8 +141,8 @@ pub(crate) fn pack_decoded(
         code: c as u16,
         len: byte_len,
         opcode_offset: pre.len() as u8,
-        flow: flow_of(p, c),
-        tag: profile_tag(p),
+        flow,
+        tag,
         op_kind,
         available: true,
     })
@@ -467,7 +474,7 @@ impl Inst {
     /// Return the mnemonic for this instruction's profile and opcode.
     #[inline]
     pub fn mnemonic(&self) -> &'static str {
-        lookup(self.profile(), self.code()).unwrap_or("")
+        crate::name_for_tagged(self.tag, self.code()).unwrap_or("")
     }
 
     /// Return operand slot `n` without borrowing source bytes.
@@ -603,37 +610,42 @@ pub fn effects_inst(inst: &Inst) -> Effects {
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
 pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    let mut buf = crate::StackBuf::<192>::new(out);
-    let align = ((inst.prefixes >> ALIGN_SHIFT) & 7) as u8;
-    let checks = ((inst.prefixes >> NO_SHIFT) & 7) as u8;
-    for idx in 0..6 {
-        match (inst.prefixes >> (idx * 3)) & 7 {
-            PRE_UNALIGNED => {
-                buf.push_str("unaligned. ")?;
-                buf.push_u64_hex(u64::from(align))?;
-                buf.push_byte(b' ')?;
+    let c = inst.code();
+    let mnem = crate::name_for_tagged(inst.tag, c).ok_or(core::fmt::Error)?;
+    let has_pre = (inst.prefixes & 0x3_ffff) != 0;
+    if !has_pre && inst.op_kind == OP_NONE {
+        return out.write_str(mnem);
+    }
+    let mut buf = crate::StackBuf::<128>::new(out);
+    if has_pre {
+        let align = ((inst.prefixes >> ALIGN_SHIFT) & 7) as u8;
+        let checks = ((inst.prefixes >> NO_SHIFT) & 7) as u8;
+        for idx in 0..6 {
+            match (inst.prefixes >> (idx * 3)) & 7 {
+                PRE_UNALIGNED => {
+                    buf.push_str("unaligned. ")?;
+                    buf.push_u64_hex(u64::from(align))?;
+                    buf.push_byte(b' ')?;
+                }
+                PRE_VOLATILE => buf.push_str("volatile. ")?,
+                PRE_TAIL => buf.push_str("tail. ")?,
+                PRE_CONSTRAINED => {
+                    buf.push_str("constrained. ")?;
+                    buf.push_u32_hex8(inst.constrained)?;
+                    buf.push_byte(b' ')?;
+                }
+                PRE_NO => {
+                    buf.push_str("no. ")?;
+                    buf.push_u64_hex(u64::from(checks))?;
+                    buf.push_byte(b' ')?;
+                }
+                PRE_READONLY => buf.push_str("readonly. ")?,
+                _ => break,
             }
-            PRE_VOLATILE => buf.push_str("volatile. ")?,
-            PRE_TAIL => buf.push_str("tail. ")?,
-            PRE_CONSTRAINED => {
-                buf.push_str("constrained. ")?;
-                buf.push_u32_hex8(inst.constrained)?;
-                buf.push_byte(b' ')?;
-            }
-            PRE_NO => {
-                buf.push_str("no. ")?;
-                buf.push_u64_hex(u64::from(checks))?;
-                buf.push_byte(b' ')?;
-            }
-            PRE_READONLY => buf.push_str("readonly. ")?,
-            _ => break,
         }
     }
-    let p = inst.profile();
-    let c = inst.code();
-    let mnem = lookup(p, c).ok_or(core::fmt::Error)?;
     buf.push_str(mnem)?;
-    let w = width(p, c);
+    let w = crate::width_tagged(inst.tag, c);
     if w != 0 && inst.op_kind != OP_NONE {
         buf.push_byte(b' ')?;
         match inst.op_kind {

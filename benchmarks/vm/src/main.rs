@@ -533,6 +533,8 @@ fn bench_wasm_body(
 
     let reps = cfg.min_insns.div_ceil(insns);
     let mut text = String::with_capacity(128);
+    let mut text_c = String::with_capacity(128);
+    let mut text_i = String::with_capacity(128);
     let mut text_f = String::with_capacity(128);
     let mut llvm_buf = [0u8; 256];
     let _ = wp_features;
@@ -564,11 +566,11 @@ fn bench_wasm_body(
                     let mut p = 0;
                     while p < bytes.len() {
                         let (v, _) = dec.read(black_box(&bytes[p..]), p as u64, State::default(), true).unwrap();
-                        text.clear();
-                        v.format(Syntax::Default, &mut text).unwrap();
-                        black_box(text.as_str());
+                        text_c.clear();
+                        v.format(Syntax::Default, &mut text_c).unwrap();
+                        black_box(text_c.as_str());
                         p += v.len();
-                        chk = chk.wrapping_add(text.len() as u64 + p as u64);
+                        chk = chk.wrapping_add(text_c.len() as u64 + p as u64);
                         n += 1;
                     }
                 }
@@ -709,11 +711,11 @@ fn bench_wasm_body(
                     let mut p = 0;
                     while p < bytes.len() {
                         let inst = dec.decode_inst(black_box(&bytes[p..]), p as u64, true).unwrap();
-                        text.clear();
-                        varcha_wasm::format_inst(&inst, &mut text).unwrap();
-                        black_box(text.as_str());
+                        text_i.clear();
+                        varcha_wasm::format_inst(&inst, &mut text_i).unwrap();
+                        black_box(text_i.as_str());
                         p += inst.len();
-                        chk = chk.wrapping_add(text.len() as u64 + p as u64);
+                        chk = chk.wrapping_add(text_i.len() as u64 + p as u64);
                         n += 1;
                     }
                 }
@@ -866,6 +868,8 @@ fn bench_cil_bodies(
     println!("  {name}: varcha_inst={all_inst_ok} (view/inst format verified)");
     let reps = cfg.min_insns.div_ceil(insns).max(1);
     let mut text = String::with_capacity(128);
+    let mut text_c = String::with_capacity(128);
+    let mut text_i = String::with_capacity(128);
     let mut text_f = String::with_capacity(128);
     let mut jobs: Vec<(&str, Box<dyn FnMut() -> (usize, u64) + '_>)> = vec![
         (
@@ -897,11 +901,11 @@ fn bench_cil_bodies(
                         let mut p = 0;
                         while p < body.len() {
                             let (v, _) = dec.read(black_box(&body[p..]), p as u64, State::default(), true).unwrap();
-                            text.clear();
-                            v.format(Syntax::Default, &mut text).unwrap();
-                            black_box(text.as_str());
+                            text_c.clear();
+                            v.format(Syntax::Default, &mut text_c).unwrap();
+                            black_box(text_c.as_str());
                             p += v.len();
-                            chk = chk.wrapping_add(text.len() as u64 + p as u64);
+                            chk = chk.wrapping_add(text_c.len() as u64 + p as u64);
                             n += 1;
                         }
                     }
@@ -1025,11 +1029,11 @@ fn bench_cil_bodies(
                         let mut p = 0;
                         while p < body.len() {
                             let inst = dec.decode_inst(black_box(&body[p..]), p as u64, true).unwrap();
-                            text.clear();
-                            varcha_cil::format_inst(&inst, &mut text).unwrap();
-                            black_box(text.as_str());
+                            text_i.clear();
+                            varcha_cil::format_inst(&inst, &mut text_i).unwrap();
+                            black_box(text_i.as_str());
                             p += inst.len();
-                            chk = chk.wrapping_add(text.len() as u64 + p as u64);
+                            chk = chk.wrapping_add(text_i.len() as u64 + p as u64);
                             n += 1;
                         }
                     }

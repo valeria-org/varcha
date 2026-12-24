@@ -121,6 +121,32 @@ impl CompactDecoder {
     }
 }
 
+#[cfg(feature = "format")]
+#[inline]
+fn push_reftype<const N: usize>(
+    buf: &mut crate::StackBuf<'_, N>,
+    nullable: bool,
+    ht: crate::reference::HeapType,
+) -> core::fmt::Result {
+    buf.push_str(if nullable { "(ref null " } else { "(ref " })?;
+    match ht {
+        crate::reference::HeapType::Any => buf.push_str("any")?,
+        crate::reference::HeapType::Eq => buf.push_str("eq")?,
+        crate::reference::HeapType::I31 => buf.push_str("i31")?,
+        crate::reference::HeapType::Struct => buf.push_str("struct")?,
+        crate::reference::HeapType::Array => buf.push_str("array")?,
+        crate::reference::HeapType::None => buf.push_str("none")?,
+        crate::reference::HeapType::Func => buf.push_str("func")?,
+        crate::reference::HeapType::NoFunc => buf.push_str("nofunc")?,
+        crate::reference::HeapType::Extern => buf.push_str("extern")?,
+        crate::reference::HeapType::NoExtern => buf.push_str("noextern")?,
+        crate::reference::HeapType::Exn => buf.push_str("exn")?,
+        crate::reference::HeapType::NoExn => buf.push_str("noexn")?,
+        crate::reference::HeapType::Type(idx) => buf.push_u64_dec(u64::from(idx))?,
+    }
+    buf.push_byte(b')')
+}
+
 impl<'a> CompactInstruction<'a> {
     /// Return the profile used to decode this instruction.
     #[inline]
@@ -246,6 +272,7 @@ impl<'a> CompactInstruction<'a> {
             return out.write_str(mnem);
         }
         if (0xfc00..=0xfc07).contains(&code)
+            || matches!(code, 0xfb0f | 0xfb1a..=0xfb1e)
             || (code >> 8 == 0xfd
                 && !matches!(
                     code,
@@ -273,12 +300,67 @@ impl<'a> CompactInstruction<'a> {
                         }
                     }
                 }
-                0x0c | 0x0d | 0x10 | 0x12 | 0x14 | 0x15 | 0x20..=0x26 | 0xd2 | 0xd5 | 0xd6 => {
+                0x08
+                | 0x0c
+                | 0x0d
+                | 0x10
+                | 0x12
+                | 0x14
+                | 0x15
+                | 0x20..=0x26
+                | 0xd2
+                | 0xd5
+                | 0xd6 => {
                     let v = r.index().map_err(|_| core::fmt::Error)?;
                     buf.push_str(mnem)?;
                     buf.push_byte(b' ')?;
                     buf.push_u64_dec(u64::from(v))?;
                     return buf.finish();
+                }
+                0x1f => {
+                    let b0 = *self.bytes.get(1).ok_or(core::fmt::Error)?;
+                    if !matches!(b0, 0x63 | 0x64) {
+                        let t = r.leb(33, true).map_err(|_| core::fmt::Error)? as i64;
+                        if !(self.profile().options & crate::FUNCTION_REFERENCES != 0
+                            && matches!(t, -64..=-1)
+                            && matches!(128 + t, 0x69..=0x74))
+                        {
+                            buf.push_str(mnem)?;
+                            buf.push_byte(b' ')?;
+                            buf.push_i64_dec(t)?;
+                            let count = r.index().map_err(|_| core::fmt::Error)?;
+                            for _ in 0..count {
+                                let kind = r.byte().map_err(|_| core::fmt::Error)?;
+                                match kind {
+                                    0 | 1 => {
+                                        let tag = r.index().map_err(|_| core::fmt::Error)?;
+                                        let depth = r.index().map_err(|_| core::fmt::Error)?;
+                                        buf.push_str(if kind == 0 {
+                                            " (catch "
+                                        } else {
+                                            " (catch_ref "
+                                        })?;
+                                        buf.push_u64_dec(u64::from(tag))?;
+                                        buf.push_byte(b' ')?;
+                                        buf.push_u64_dec(u64::from(depth))?;
+                                        buf.push_byte(b')')?;
+                                    }
+                                    2 | 3 => {
+                                        let depth = r.index().map_err(|_| core::fmt::Error)?;
+                                        buf.push_str(if kind == 2 {
+                                            " (catch_all "
+                                        } else {
+                                            " (catch_all_ref "
+                                        })?;
+                                        buf.push_u64_dec(u64::from(depth))?;
+                                        buf.push_byte(b')')?;
+                                    }
+                                    _ => return Err(core::fmt::Error),
+                                }
+                            }
+                            return buf.finish();
+                        }
+                    }
                 }
                 0x3f | 0x40 => {
                     let v = r.index().map_err(|_| core::fmt::Error)?;
@@ -388,6 +470,53 @@ impl<'a> CompactInstruction<'a> {
                         buf.push_byte(b' ')?;
                         buf.push_u64_dec(u64::from(lane))?;
                     }
+                    return buf.finish();
+                }
+                _ => {}
+            }
+        } else if code >> 8 == 0xfb {
+            let mut r = crate::Read::new(self.bytes, 1, true);
+            let _sub = r.index().map_err(|_| core::fmt::Error)?;
+            match code {
+                0xfb00 | 0xfb01 | 0xfb06 | 0xfb07 | 0xfb0b..=0xfb0e | 0xfb10 => {
+                    let v = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(v))?;
+                    return buf.finish();
+                }
+                0xfb02..=0xfb05 | 0xfb08..=0xfb0a | 0xfb11..=0xfb13 => {
+                    let a = r.index().map_err(|_| core::fmt::Error)?;
+                    let b = r.index().map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(a))?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(b))?;
+                    return buf.finish();
+                }
+                0xfb14..=0xfb17 => {
+                    let ht =
+                        crate::reference::HeapType::read(&mut r).map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    push_reftype(&mut buf, code & 1 != 0, ht)?;
+                    return buf.finish();
+                }
+                0xfb18 | 0xfb19 => {
+                    let flags = r.byte().map_err(|_| core::fmt::Error)?;
+                    let depth = r.index().map_err(|_| core::fmt::Error)?;
+                    let from =
+                        crate::reference::HeapType::read(&mut r).map_err(|_| core::fmt::Error)?;
+                    let to =
+                        crate::reference::HeapType::read(&mut r).map_err(|_| core::fmt::Error)?;
+                    buf.push_str(mnem)?;
+                    buf.push_byte(b' ')?;
+                    buf.push_u64_dec(u64::from(depth))?;
+                    buf.push_byte(b' ')?;
+                    push_reftype(&mut buf, flags & 1 != 0, from)?;
+                    buf.push_byte(b' ')?;
+                    push_reftype(&mut buf, flags & 2 != 0, to)?;
                     return buf.finish();
                 }
                 _ => {}
