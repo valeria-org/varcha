@@ -333,3 +333,66 @@ fn empty_input_at_odd_ip_reports_truncated_or_need_more() {
         );
     }
 }
+
+#[test]
+fn core_traits_round_trip() {
+    use varcha_core::{CompactBackend, CompactRecordView, PackedRecord, Target};
+
+    fn check<B: CompactBackend>(
+        profile: Profile,
+        wrong: Profile,
+        bytes: &[u8],
+        ip: u64,
+    ) -> B::Record {
+        let dec = B::new(profile).unwrap();
+        assert_eq!(B::TARGET, Target::CPython);
+        let (view, _) = dec.read_view(bytes, ip, State::default(), true).unwrap();
+        let (sum, _) = dec
+            .scan_summary(bytes, ip, State::default(), 0, true)
+            .unwrap();
+        assert_eq!(view.profile(), profile);
+        assert_eq!(view.advance(), sum.advance);
+        assert_eq!(view.bytes(), bytes);
+        assert_eq!(view.expand().code, view.code());
+        let (rec, len, adv, _) = dec
+            .decode_record(bytes, ip, State::default(), true)
+            .unwrap();
+        assert_eq!(rec, view.try_record().unwrap());
+        assert_eq!((len, adv), (bytes.len(), bytes.len() as u64));
+        assert_eq!(B::Record::TARGET, Target::CPython);
+        assert_eq!(rec.code(), sum.code);
+        assert_eq!(rec.next_ip(), ip + adv);
+        assert_eq!(rec.effects(wrong), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let text = format!("{}", varcha_core::InstText::new(&rec, profile));
+            assert!(!text.is_empty());
+            let mut buf = String::new();
+            assert!(
+                rec.format_record(wrong, &[], varcha_core::Syntax::Default, &mut buf)
+                    .is_err()
+            );
+        }
+        rec
+    }
+
+    #[cfg(feature = "encode")]
+    fn check_encode<R: varcha_core::EncodeRecord>(
+        rec: &R,
+        profile: Profile,
+        wrong: Profile,
+        ip: u64,
+        bytes: &[u8],
+    ) {
+        let mut out = [0u8; 8];
+        assert_eq!(rec.encode_record(profile, ip, &mut out), Ok(bytes.len()));
+        assert_eq!(&out[..bytes.len()], bytes);
+        assert_eq!(rec.encode_record(wrong, ip, &mut out), Err(Error::Profile));
+    }
+
+    let inst = check::<CompactDecoder>(PY311, PY312, &[124, 3], 0x10);
+    #[cfg(feature = "encode")]
+    check_encode(&inst, PY311, PY312, 0x10, &[124, 3]);
+    #[cfg(not(feature = "encode"))]
+    let _ = inst;
+}

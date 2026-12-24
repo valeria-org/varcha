@@ -6,6 +6,9 @@
 //! function-reference, and GC operators under mode `2` (all option bits set).
 //! Rows are append-only: a published `(profile, form)` keeps its meaning and
 //! is never reused. Set `VARCHA_LOCK_APPEND=1` to append missing forms.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::collections::BTreeMap;
 use varcha_core::{Operand, Profile, State};
 use varcha_wasm::{Argument as A, *};
@@ -15,41 +18,6 @@ const HEADER: &str = "profile|form|bytes|mnemonic";
 
 fn full() -> Profile {
     DEFAULT.with_options(opt::MASK)
-}
-
-fn decode_hex(text: &str) -> Vec<u8> {
-    assert!(text.len().is_multiple_of(2), "odd hex length: {text}");
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
-
-fn encode_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-fn parse_lock(text: &'static str) -> BTreeMap<(u32, u32), (Vec<u8>, &'static str)> {
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or_default();
-    assert_eq!(first, HEADER, "unexpected header: {first}");
-    let mut out = BTreeMap::new();
-    for line in lines {
-        let cols: Vec<&str> = line.split('|').collect();
-        assert_eq!(cols.len(), 4, "bad row: {line}");
-        let mode: u32 = cols[0].parse().unwrap();
-        let form = u32::from_str_radix(cols[1], 16).unwrap();
-        let bytes = decode_hex(cols[2]);
-        assert!(
-            out.insert((mode, form), (bytes, cols[3])).is_none(),
-            "duplicate lock row: {line}"
-        );
-    }
-    out
 }
 
 fn witness_bytes(op: Operator) -> Vec<u8> {
@@ -152,7 +120,7 @@ fn expected_forms() -> BTreeMap<(u32, u32), (Vec<u8>, &'static str)> {
 
 #[test]
 fn locked_forms_keep_their_meaning() {
-    let lock = parse_lock(LOCK);
+    let lock = test_support::parse_lock_u32(LOCK, HEADER);
     assert!(
         lock.len() >= 566,
         "expected >= 566 locked forms, got {}",
@@ -187,30 +155,18 @@ fn locked_forms_keep_their_meaning() {
 
 #[test]
 fn every_operator_form_is_locked() {
-    let lock = parse_lock(LOCK);
+    let lock = test_support::parse_lock_u32(LOCK, HEADER);
     let expected = expected_forms();
-    let missing: Vec<_> = expected
-        .iter()
-        .filter(|(k, _)| !lock.contains_key(*k))
-        .collect();
-    if missing.is_empty() {
-        return;
-    }
-    if std::env::var_os("VARCHA_LOCK_APPEND").is_some() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv");
-        let mut text = std::fs::read_to_string(path).unwrap();
-        for ((mode, form), (bytes, mnemonic)) in missing {
-            text.push_str(&format!(
-                "{mode}|{form:04x}|{}|{mnemonic}\n",
-                encode_hex(bytes)
-            ));
-        }
-        std::fs::write(path, text).unwrap();
-        return;
-    }
-    let ((mode, form), _) = missing[0];
-    panic!(
-        "{} operator forms are not locked, the first is mode {mode} {form:04x}; set VARCHA_LOCK_APPEND",
-        missing.len()
+    test_support::check_or_append_lock(
+        &lock,
+        &expected,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv"),
+        "operator",
+        |&(mode, form), bytes, mnemonic| {
+            format!(
+                "{mode}|{form:04x}|{}|{mnemonic}",
+                test_support::encode_hex(bytes)
+            )
+        },
     );
 }

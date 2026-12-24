@@ -1,5 +1,8 @@
 //! Tests for `CompactDecoder`, `CompactInstruction`, `Inst`, `format_inst`,
 //! `encode_inst`, and `cil::exact`.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use varcha_cil::*;
 use varcha_core::{Error, Operand, Profile, State, Summary, Target};
 
@@ -24,13 +27,6 @@ const OPTION_SETS: [u64; 4] = [
     RAW_PREFIXES | STATIC_VIRTUAL,
 ];
 
-fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
-
 fn is_prefix(code: u32) -> bool {
     matches!(code, 0xfe12..=0xfe14 | 0xfe16 | 0xfe19 | 0xfe1e)
 }
@@ -45,7 +41,7 @@ fn parse_forms() -> Vec<(u32, u32, Vec<u8>, &'static str)> {
             (
                 cols[0].parse().unwrap(),
                 u32::from_str_radix(cols[1], 16).unwrap(),
-                decode_hex(cols[2]),
+                test_support::decode_hex(cols[2]),
                 cols[3],
             )
         })
@@ -941,4 +937,73 @@ fn to_bits_from_bits_prefix_boundaries_and_forged_words() {
             }
         }
     }
+}
+
+#[test]
+fn core_traits_and_prefix_effects() {
+    use varcha_core::{CompactBackend, CompactRecordView, PackedRecord};
+
+    fn check<B: CompactBackend>(
+        profile: Profile,
+        wrong: Profile,
+        bytes: &[u8],
+        ip: u64,
+    ) -> B::Record {
+        let dec = B::new(profile).unwrap();
+        assert_eq!(B::TARGET, Target::Cil);
+        let (view, _) = dec.read_view(bytes, ip, State::default(), true).unwrap();
+        let (sum, _) = dec
+            .scan_summary(bytes, ip, State::default(), 0, true)
+            .unwrap();
+        assert_eq!(view.profile(), profile);
+        assert_eq!(view.advance(), sum.advance);
+        assert_eq!(view.bytes(), bytes);
+        assert_eq!(view.expand().code, view.code());
+        let (rec, len, adv, _) = dec
+            .decode_record(bytes, ip, State::default(), true)
+            .unwrap();
+        assert_eq!(rec, view.try_record().unwrap());
+        assert_eq!((len, adv), (bytes.len(), bytes.len() as u64));
+        assert_eq!(B::Record::TARGET, Target::Cil);
+        assert_eq!(rec.code(), sum.code);
+        assert_eq!(rec.next_ip(), ip + adv);
+        assert_eq!(rec.effects(wrong), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let text = format!("{}", varcha_core::InstText::new(&rec, profile));
+            assert!(!text.is_empty());
+            let mut buf = String::new();
+            assert!(
+                rec.format_record(wrong, &[], varcha_core::Syntax::Default, &mut buf)
+                    .is_err()
+            );
+        }
+        rec
+    }
+
+    #[cfg(feature = "encode")]
+    fn check_encode<R: varcha_core::EncodeRecord>(
+        rec: &R,
+        profile: Profile,
+        wrong: Profile,
+        ip: u64,
+        bytes: &[u8],
+    ) {
+        let mut out = [0u8; 32];
+        assert_eq!(rec.encode_record(profile, ip, &mut out), Ok(bytes.len()));
+        assert_eq!(&out[..bytes.len()], bytes);
+        assert_eq!(rec.encode_record(wrong, ip, &mut out), Err(Error::Profile));
+    }
+
+    // volatile. ldind.i4
+    let bytes = [0xfe, 0x13, 0x4a];
+    let inst = check::<CompactDecoder>(DEFAULT, MONO, &bytes, 0x10);
+    #[cfg(feature = "encode")]
+    check_encode(&inst, DEFAULT, MONO, 0x10, &bytes);
+    let (decoded, _) = decode(DEFAULT, &bytes, 0x10, State::default(), true).unwrap();
+    assert_eq!(inst.effects(), decoded.effects);
+    assert_eq!(inst.effects(), effects_inst(&inst));
+    assert_eq!(inst.expand().effects, decoded.effects);
+    assert!(inst.expand().bytes.is_empty());
+    assert_eq!(PackedRecord::effects(&inst, DEFAULT), Ok(decoded.effects));
 }

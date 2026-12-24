@@ -9,7 +9,13 @@ use crate::{
     DEFAULT, RAW_PREFIXES, check, check_prefixes, construct, dialect, encode_scalar, flow_of,
     header, lookup, metadata, prefix, profile_from_tag, profile_tag, width,
 };
-use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result};
+#[cfg(feature = "encode")]
+use varcha_core::EncodeRecord;
+#[cfg(feature = "format")]
+use varcha_core::Syntax;
+use varcha_core::{
+    Effects, Error, Flow, Instruction, Operand, PackedRecord, Profile, Result, Target,
+};
 
 const OP_NONE: u8 = 0;
 const OP_SIGNED: u8 = 1;
@@ -568,6 +574,30 @@ impl Inst {
         }
         i
     }
+
+    /// Return ordinary instruction effects under this record's stored profile.
+    #[inline]
+    pub fn effects(&self) -> Effects {
+        effects_inst(self)
+    }
+
+    /// Expand this owned record into an [`Instruction`] with empty replay bytes.
+    ///
+    /// Preserves [`Instruction::effects`] (including prefix reads) even though
+    /// prefix bytes cannot be borrowed with `'static` lifetime.
+    pub fn expand(&self) -> Instruction<'static> {
+        let mut full = self.to_instruction(self.profile(), &[]);
+        full.effects = self.effects();
+        full.bytes = &[];
+        full
+    }
+}
+
+/// Return ordinary instruction effects for an owned [`Inst`] under its stored profile.
+pub fn effects_inst(inst: &Inst) -> Effects {
+    let mut pre = [0u8; 20];
+    let n = inst.prefix_bytes(&mut pre);
+    inst.to_instruction(inst.profile(), &pre[..n]).effects
 }
 
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
@@ -611,7 +641,7 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
             OP_INDEX => buf.push_u64_dec(u64::from(inst.operand as u32))?,
             OP_IMM => buf.push_u64_hex(inst.operand)?,
             OP_SIGNED => buf.push_i64_dec(inst.operand as i64)?,
-            OP_TARGET => buf.push_il_addr(inst.operand)?,
+            OP_TARGET => crate::push_il_addr(&mut buf, inst.operand)?,
             _ => return Err(core::fmt::Error),
         }
     }
@@ -637,4 +667,107 @@ pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
         expanded.operands[usize::from(width(p, c) != 0)] = Operand::Bytes(&pre[..n]);
     }
     crate::encode(&expanded, ip, out)
+}
+
+impl PackedRecord for Inst {
+    const TARGET: Target = Target::Cil;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        self.next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        self.operand(index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        self.operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<Effects> {
+        if profile != self.profile() {
+            return Err(Error::Profile);
+        }
+        Ok(self.effects())
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        _source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if profile != self.profile() || syntax != Syntax::Default {
+            return Err(core::fmt::Error);
+        }
+        format_inst(self, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if profile != self.profile() || !self.is_available() {
+            return Err(Error::Profile);
+        }
+        encode_inst(self, ip, out)
+    }
 }
