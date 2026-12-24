@@ -1,6 +1,9 @@
 //! Tests for `opt`, `check_profile`, `exact`, `CompactDecoder`,
 //! `CompactInstruction`, `Inst`, `effects_inst`, `format_inst`, and
 //! `encode_inst`.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use varcha_core::{Error, Flow, Operand, Profile, State, Summary, Target};
 use varcha_wasm::*;
 
@@ -8,13 +11,6 @@ const LOCK: &str = include_str!("../FORMS.psv");
 
 fn full() -> Profile {
     DEFAULT.with_options(opt::MASK)
-}
-
-fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
 }
 
 fn parse_forms() -> Vec<(u32, u32, Vec<u8>, &'static str)> {
@@ -27,7 +23,7 @@ fn parse_forms() -> Vec<(u32, u32, Vec<u8>, &'static str)> {
             (
                 cols[0].parse().unwrap(),
                 u32::from_str_radix(cols[1], 16).unwrap(),
-                decode_hex(cols[2]),
+                test_support::decode_hex(cols[2]),
                 cols[3],
             )
         })
@@ -553,4 +549,81 @@ fn unavailable_mode2_immediate_packs_with_available_false() {
     assert_eq!(Inst::from_instruction(&decoded).unwrap(), inst);
     assert!(!inst.expand().available);
     assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
+}
+
+#[test]
+fn core_traits_preserve_v128_bytes() {
+    use varcha_core::{CompactBackend, CompactRecordView, PackedRecord};
+
+    fn check<B: CompactBackend>(
+        profile: Profile,
+        wrong: Profile,
+        bytes: &[u8],
+        ip: u64,
+        expected_payload: &[u8],
+    ) -> B::Record {
+        let dec = B::new(profile).unwrap();
+        assert_eq!(B::TARGET, Target::Wasm);
+        let (view, _) = dec.read_view(bytes, ip, State::default(), true).unwrap();
+        let (sum, _) = dec
+            .scan_summary(bytes, ip, State::default(), 0, true)
+            .unwrap();
+        assert_eq!(view.profile(), profile);
+        assert_eq!(view.advance(), sum.advance);
+        assert_eq!(view.bytes(), bytes);
+        assert_eq!(view.expand().code, view.code());
+        let (rec, len, adv, _) = dec
+            .decode_record(bytes, ip, State::default(), true)
+            .unwrap();
+        assert_eq!(rec, view.try_record().unwrap());
+        assert_eq!((len, adv), (bytes.len(), bytes.len() as u64));
+        assert_eq!(B::Record::TARGET, Target::Wasm);
+        assert_eq!(rec.code(), sum.code);
+        assert_eq!(rec.next_ip(), ip + adv);
+        assert_eq!(rec.operands()[0], Operand::Bytes(expected_payload));
+        assert_eq!(rec.operand(0), Operand::Bytes(expected_payload));
+        assert_eq!(rec.operand(5), Operand::None);
+        assert_eq!(rec.effects(wrong), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let text = format!("{}", varcha_core::InstText::new(&rec, profile));
+            assert!(text.starts_with("v128.const"));
+            let mut buf = String::new();
+            assert!(
+                rec.format_record(wrong, &[], varcha_core::Syntax::Default, &mut buf)
+                    .is_err()
+            );
+        }
+        rec
+    }
+
+    #[cfg(feature = "encode")]
+    fn check_encode<R: varcha_core::EncodeRecord>(
+        rec: &R,
+        profile: Profile,
+        wrong: Profile,
+        ip: u64,
+        bytes: &[u8],
+    ) {
+        let mut out = [0u8; 32];
+        assert_eq!(rec.encode_record(profile, ip, &mut out), Ok(bytes.len()));
+        assert_eq!(&out[..bytes.len()], bytes);
+        assert_eq!(rec.encode_record(wrong, ip, &mut out), Err(Error::Profile));
+    }
+
+    let payload = [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    let mut bytes = [0u8; 18];
+    bytes[0] = 0xfd;
+    bytes[1] = 0x0c;
+    bytes[2..].copy_from_slice(&payload);
+    let inst = check::<CompactDecoder>(full(), MVP, &bytes, 0x40, &payload);
+    #[cfg(feature = "encode")]
+    check_encode(&inst, full(), MVP, 0x40, &bytes);
+    #[cfg(feature = "info")]
+    {
+        assert_eq!(inst.effects(), effects_inst(&inst));
+        assert_eq!(PackedRecord::effects(&inst, full()), Ok(inst.effects()));
+    }
+    #[cfg(not(any(feature = "encode", feature = "info")))]
+    let _ = inst;
 }

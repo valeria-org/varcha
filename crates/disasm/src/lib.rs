@@ -162,16 +162,28 @@ mod block_asm;
     )
 ))]
 pub use block_asm::Builder as BlockAssembler;
+#[macro_use]
+mod dispatch;
+#[cfg(all(feature = "arm", feature = "asm"))]
+pub use arm_asm::Assembler as ArmAssembler;
 #[cfg(all(feature = "cil", feature = "asm"))]
 mod cil_asm;
+#[cfg(all(feature = "cil", feature = "asm"))]
+pub use cil_asm::Assembler as CilAssembler;
 #[cfg(all(feature = "cpython", feature = "asm"))]
 mod cpython_asm;
+#[cfg(all(feature = "cpython", feature = "asm"))]
+pub use cpython_asm::Assembler as CPythonAssembler;
 #[cfg(all(feature = "evm", feature = "asm"))]
 mod evm_asm;
+#[cfg(all(feature = "evm", feature = "asm"))]
+pub use evm_asm::Assembler as EvmAssembler;
 #[cfg(feature = "format")]
 mod listing;
 #[cfg(all(feature = "lua", feature = "asm"))]
 mod lua_asm;
+#[cfg(all(feature = "lua", feature = "asm"))]
+pub use lua_asm::Assembler as LuaAssembler;
 #[cfg(all(feature = "mips", feature = "asm"))]
 mod mips_asm;
 #[cfg(all(feature = "mips", feature = "asm"))]
@@ -182,8 +194,14 @@ mod power_asm;
 pub use power_asm::Assembler as PowerAssembler;
 #[cfg(all(feature = "riscv", feature = "asm"))]
 mod riscv_asm;
+#[cfg(all(feature = "riscv", feature = "asm"))]
+pub use riscv_asm::Assembler as RiscvAssembler;
 #[cfg(all(feature = "wasm", feature = "asm"))]
 mod wasm_asm;
+#[cfg(all(feature = "wasm", feature = "asm"))]
+pub use wasm_asm::Assembler as WasmAssembler;
+#[cfg(all(feature = "x86", feature = "asm"))]
+pub use x86_asm::Assembler as X86Assembler;
 #[cfg(feature = "arm")]
 pub mod arm {
     //! A64 operations and profile-specific assembly over the common layout engine.
@@ -226,14 +244,14 @@ pub mod mips {
     //! MIPS32/64, microMIPS, and MIPS16e/MIPS16e2 instructions, compact records, and block assembly.
     #[cfg(feature = "asm")]
     pub use crate::mips_asm::*;
-    pub use ::varcha_mips::*;
+    pub use ::mips::*;
 }
 #[cfg(feature = "power")]
 pub mod power {
     //! Classic Power/PowerPC, POWER8–10, VMX/VSX/MMA, VLE instructions, compact records, and block assembly.
     #[cfg(feature = "asm")]
     pub use crate::power_asm::*;
-    pub use ::varcha_power::*;
+    pub use ::power::*;
 }
 #[cfg(feature = "riscv")]
 pub mod riscv {
@@ -349,30 +367,14 @@ pub type Step = for<'a> fn(Profile, &'a [u8], u64, State, bool) -> Result<(Instr
 ///
 /// Returns [`Error::Unsupported`] when the target's feature is not enabled.
 pub fn backend(target: Target) -> Result<(Profile, Step)> {
-    #[allow(unreachable_patterns)]
-    match target {
-        #[cfg(feature = "x86")]
-        Target::X86 => Ok((x86::DEFAULT, x86::decode)),
-        #[cfg(feature = "arm")]
-        Target::Arm => Ok((arm::DEFAULT, arm::decode)),
-        #[cfg(feature = "mips")]
-        Target::Mips => Ok((mips::DEFAULT, mips::decode)),
-        #[cfg(feature = "power")]
-        Target::Power => Ok((power::DEFAULT, power::decode)),
-        #[cfg(feature = "evm")]
-        Target::Evm => Ok((evm::DEFAULT, evm::decode)),
-        #[cfg(feature = "lua")]
-        Target::Lua => Ok((lua::DEFAULT, lua::decode)),
-        #[cfg(feature = "cpython")]
-        Target::CPython => Ok((cpython::DEFAULT, cpython::decode)),
-        #[cfg(feature = "wasm")]
-        Target::Wasm => Ok((wasm::DEFAULT, wasm::decode)),
-        #[cfg(feature = "cil")]
-        Target::Cil => Ok((cil::DEFAULT, cil::decode)),
-        #[cfg(feature = "riscv")]
-        Target::Riscv => Ok((riscv::DEFAULT, riscv::decode)),
-        _ => Err(Error::Unsupported),
+    macro_rules! arms {
+        ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+            target_match!(target, {
+                $(($var, $feat) => Ok(($mod::DEFAULT, $mod::decode)),)+
+            }, _ => Err(Error::Unsupported))
+        };
     }
+    each_target!(arms)
 }
 /// The default profile of `target`, such as `x86::DEFAULT` or `arm::DEFAULT`.
 ///
@@ -386,19 +388,22 @@ pub fn default_profile(target: Target) -> Result<Profile> {
 /// The backend validates mode and instruction-specific restrictions.
 #[inline]
 pub fn check_extensions(p: Profile) -> Result<()> {
-    let (mask, mask_hi, mask_2) = match p.target {
-        #[cfg(feature = "x86")]
-        Target::X86 => (
+    let (mask, mask_hi, mask_2): (u64, u64, u64) = target_match!(p.target, {
+        (X86, "x86") => (
             x86::EXTENSION_MASK,
             x86::EXTENSION_1_MASK,
             x86::EXTENSION_2_MASK,
         ),
-        #[cfg(feature = "arm")]
-        Target::Arm => (arm::ext::MASK, arm::EXTENSIONS_1, 0),
-        #[cfg(feature = "riscv")]
-        Target::Riscv => (riscv::ext::MASK, 0, 0),
-        _ => (0, 0, 0),
-    };
+        (Arm, "arm") => (arm::ext::MASK, arm::EXTENSIONS_1, 0),
+        (Riscv, "riscv") => (riscv::ext::MASK, 0, 0),
+        (Mips, "mips") => (0, 0, 0),
+        (Power, "power") => (0, 0, 0),
+        (Cil, "cil") => (0, 0, 0),
+        (Evm, "evm") => (0, 0, 0),
+        (Lua, "lua") => (0, 0, 0),
+        (CPython, "cpython") => (0, 0, 0),
+        (Wasm, "wasm") => (0, 0, 0),
+    }, _ => (0, 0, 0));
     if p.extensions & !mask != 0 || p.extensions_1 & !mask_hi != 0 || p.extensions_2 & !mask_2 != 0
     {
         Err(Error::Profile)
@@ -410,32 +415,17 @@ pub fn check_extensions(p: Profile) -> Result<()> {
 /// This checks target support, mode and incompatible feature combinations.
 /// Use [check_extensions] for just the known extension bits.
 pub fn check_profile(p: Profile) -> Result<()> {
-    match p.target {
-        #[cfg(feature = "x86")]
-        Target::X86 => x86::check_profile(p),
-        #[cfg(feature = "arm")]
-        Target::Arm => arm::check_profile(p),
-        #[cfg(feature = "mips")]
-        Target::Mips => mips::check_profile(p),
-        #[cfg(feature = "power")]
-        Target::Power => power::check_profile(p),
-        #[cfg(feature = "cil")]
-        Target::Cil => cil::check_profile(p),
-        #[cfg(feature = "evm")]
-        Target::Evm => evm::check_profile(p),
-        #[cfg(feature = "lua")]
-        Target::Lua => lua::check_profile(p),
-        #[cfg(feature = "cpython")]
-        Target::CPython => cpython::check_profile(p),
-        #[cfg(feature = "wasm")]
-        Target::Wasm => wasm::check_profile(p),
-        #[cfg(feature = "riscv")]
-        Target::Riscv => riscv::check_profile(p),
-        _ => {
-            backend(p.target)?;
-            check_extensions(p)
-        }
+    macro_rules! arms {
+        ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+            target_match!(p.target, {
+                $(($var, $feat) => $mod::check_profile(p),)+
+            }, _ => {
+                backend(p.target)?;
+                check_extensions(p)
+            })
+        };
     }
+    each_target!(arms)
 }
 
 fn reader(p: Profile) -> Result<Step> {
@@ -784,66 +774,19 @@ pub fn visit_summaries(
 ) -> Result<usize> {
     // Profiles invalid at construction still go through the ordinary
     // stream API, which preserves input and profile error precedence.
-    #[cfg(feature = "x86")]
-    if p.target == Target::X86
-        && let Ok(d) = x86::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+    macro_rules! try_all {
+        ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+            $(
+                #[cfg(feature = $feat)]
+                if p.target == Target::$var
+                    && let Ok(d) = $mod::CompactDecoder::new(p)
+                {
+                    return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
+                }
+            )+
+        };
     }
-    #[cfg(feature = "arm")]
-    if p.target == Target::Arm
-        && let Ok(d) = arm::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "mips")]
-    if p.target == Target::Mips
-        && let Ok(d) = mips::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "power")]
-    if p.target == Target::Power
-        && let Ok(d) = power::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "cil")]
-    if p.target == Target::Cil
-        && let Ok(d) = cil::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "evm")]
-    if p.target == Target::Evm
-        && let Ok(d) = evm::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "lua")]
-    if p.target == Target::Lua
-        && let Ok(d) = lua::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "cpython")]
-    if p.target == Target::CPython
-        && let Ok(d) = cpython::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "wasm")]
-    if p.target == Target::Wasm
-        && let Ok(d) = wasm::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
-    #[cfg(feature = "riscv")]
-    if p.target == Target::Riscv
-        && let Ok(d) = riscv::CompactDecoder::new(p)
-    {
-        return compact::summaries(&d, bytes, cursor, final_input, limit, accept);
-    }
+    each_target!(try_all);
     visit(p, bytes, cursor, final_input, limit, |i| {
         accept(i.summary())
     })
@@ -870,102 +813,33 @@ pub fn checkpoint_at(
         if position > input.len() {
             return Err(Error::Range);
         }
-        match (profile.target, &mut at, final_input) {
-            #[cfg(feature = "x86")]
-            (Target::X86, cursor, last) => compact::seek(
-                &x86::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "arm")]
-            (Target::Arm, cursor, last) => compact::seek(
-                &arm::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "mips")]
-            (Target::Mips, cursor, last) => compact::seek(
-                &mips::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "power")]
-            (Target::Power, cursor, last) => compact::seek(
-                &power::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "cil")]
-            (Target::Cil, cursor, last) => compact::seek(
-                &cil::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "evm")]
-            (Target::Evm, cursor, last) => compact::seek(
-                &evm::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "lua")]
-            (Target::Lua, cursor, last) => compact::seek(
-                &lua::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "cpython")]
-            (Target::CPython, cursor, last) => compact::seek(
-                &cpython::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "wasm")]
-            (Target::Wasm, cursor, last) => compact::seek(
-                &wasm::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            #[cfg(feature = "riscv")]
-            (Target::Riscv, cursor, last) => compact::seek(
-                &riscv::CompactDecoder::new(profile)?,
-                input,
-                cursor,
-                position,
-                last,
-            ),
-            _ => {
-                let next = reader(profile)?;
-                let mask = ip_mask(profile);
-                while at.position < position {
-                    let bytes = &input[at.position..];
-                    let (_, after) =
-                        decode_at(next, profile, mask, bytes, at, final_input, |_, _| ())?;
-                    if after.position > position {
-                        return Err(Error::Alignment);
+        macro_rules! seek_all {
+            ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+                target_match!(profile.target, {
+                    $(($var, $feat) => compact::seek(
+                        &$mod::CompactDecoder::new(profile)?,
+                        input,
+                        &mut at,
+                        position,
+                        final_input,
+                    ),)+
+                }, _ => {
+                    let next = reader(profile)?;
+                    let mask = ip_mask(profile);
+                    while at.position < position {
+                        let bytes = &input[at.position..];
+                        let (_, after) =
+                            decode_at(next, profile, mask, bytes, at, final_input, |_, _| ())?;
+                        if after.position > position {
+                            return Err(Error::Alignment);
+                        }
+                        at = after;
                     }
-                    at = after;
-                }
-                Ok(())
-            }
+                    Ok(())
+                })
+            };
         }
+        each_target!(seek_all)
     })();
     result.map(|()| at).map_err(|error| Fault { at, error })
 }
@@ -1207,29 +1081,14 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if !i.available {
         return Err(Error::Profile);
     }
-    match i.profile.target {
-        #[cfg(feature = "x86")]
-        Target::X86 => x86::encode(i, ip, out),
-        #[cfg(feature = "arm")]
-        Target::Arm => arm::encode(i, ip, out),
-        #[cfg(feature = "power")]
-        Target::Power => power::encode(i, ip, out),
-        #[cfg(feature = "mips")]
-        Target::Mips => mips::encode(i, ip, out),
-        #[cfg(feature = "evm")]
-        Target::Evm => evm::encode(i, ip, out),
-        #[cfg(feature = "lua")]
-        Target::Lua => lua::encode(i, ip, out),
-        #[cfg(feature = "wasm")]
-        Target::Wasm => wasm::encode(i, ip, out),
-        #[cfg(feature = "cil")]
-        Target::Cil => cil::encode(i, ip, out),
-        #[cfg(feature = "cpython")]
-        Target::CPython => cpython::encode(i, ip, out),
-        #[cfg(feature = "riscv")]
-        Target::Riscv => riscv::encode(i, ip, out),
-        _ => Err(Error::Unsupported),
+    macro_rules! arms {
+        ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+            target_match!(i.profile.target, {
+                $(($var, $feat) => $mod::encode(i, ip, out),)+
+            }, _ => Err(Error::Unsupported))
+        };
     }
+    each_target!(arms)
 }
 
 /// Write `i` in the `syntax` dialect with default options. Equivalent to
@@ -1256,29 +1115,14 @@ pub fn format(
 #[allow(unused_variables, unreachable_patterns)]
 pub fn render(i: &Instruction<'_>, out: &mut printing::Printer<'_, '_>) -> core::fmt::Result {
     check_extensions(i.profile).map_err(|_| core::fmt::Error)?;
-    match i.profile.target {
-        #[cfg(feature = "x86")]
-        Target::X86 => x86::render(i, out),
-        #[cfg(feature = "arm")]
-        Target::Arm => arm::render(i, out),
-        #[cfg(feature = "power")]
-        Target::Power => power::render(i, out),
-        #[cfg(feature = "mips")]
-        Target::Mips => mips::render(i, out),
-        #[cfg(feature = "evm")]
-        Target::Evm => evm::render(i, out),
-        #[cfg(feature = "lua")]
-        Target::Lua => lua::render(i, out),
-        #[cfg(feature = "wasm")]
-        Target::Wasm => wasm::render(i, out),
-        #[cfg(feature = "cil")]
-        Target::Cil => cil::render(i, out),
-        #[cfg(feature = "cpython")]
-        Target::CPython => cpython::render(i, out),
-        #[cfg(feature = "riscv")]
-        Target::Riscv => riscv::render(i, out),
-        _ => Err(core::fmt::Error),
+    macro_rules! arms {
+        ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+            target_match!(i.profile.target, {
+                $(($var, $feat) => $mod::render(i, out),)+
+            }, _ => Err(core::fmt::Error))
+        };
     }
+    each_target!(arms)
 }
 /// Format `i` into `out` and return the text.
 ///

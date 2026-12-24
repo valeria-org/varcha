@@ -1230,35 +1230,26 @@ fn render32(i: &Instruction<'_>, o: &mut Printer<'_, '_>) -> Fmt {
 mod tests {
     use super::*;
 
-    struct Buf([u8; 32], usize);
-    impl Write for Buf {
-        fn write_str(&mut self, s: &str) -> Fmt {
-            let end = self.1 + s.len();
-            self.0
-                .get_mut(self.1..end)
-                .ok_or(core::fmt::Error)?
-                .copy_from_slice(s.as_bytes());
-            self.1 = end;
-            Ok(())
-        }
-    }
+    use varcha_core::printing::SliceWriter;
 
     // The plain line's register table spells every ID as the printer does.
     #[test]
     fn register_names_follow_the_printer() {
         for id in 0..800u16 {
-            let mut spelled = Buf([0; 32], 0);
+            let mut spelled_raw = [0u8; 32];
+            let mut spelled = SliceWriter::new(&mut spelled_raw);
             let r = reg(
                 &mut Printer::plain(&mut spelled, varcha_core::Syntax::Default),
                 id,
                 true,
             );
-            let mut plain = Buf([0; 32], 0);
+            let mut plain_raw = [0u8; 32];
+            let mut plain = SliceWriter::new(&mut plain_raw);
             let mut text = out::Text::new(&mut plain);
             let rt = reg(&mut text, id, true);
             let rt = text.finish(rt);
             assert_eq!(rt, r, "{id}");
-            assert_eq!(&plain.0[..plain.1], &spelled.0[..spelled.1], "{id}");
+            assert_eq!(plain.as_str(), spelled.as_str(), "{id}");
         }
     }
 
@@ -1278,22 +1269,21 @@ mod tests {
             (288, "d0"),
             (319, "d31"),
         ] {
-            let mut spelled = Buf([0; 32], 0);
+            let mut spelled_raw = [0u8; 32];
+            let mut spelled = SliceWriter::new(&mut spelled_raw);
             let r = reg(
                 &mut Printer::plain(&mut spelled, varcha_core::Syntax::Default),
                 id,
                 false,
             );
             assert!(r.is_ok(), "{id}");
-            assert_eq!(
-                core::str::from_utf8(&spelled.0[..spelled.1]).unwrap(),
-                expected,
-                "{id}"
-            );
+            assert_eq!(spelled.as_str(), expected, "{id}");
         }
         for n in 0..16u16 {
-            let mut b = Buf([0; 32], 0);
-            let mut exp = Buf([0; 32], 0);
+            let mut b_raw = [0u8; 32];
+            let mut exp_raw = [0u8; 32];
+            let mut b = SliceWriter::new(&mut b_raw);
+            let mut exp = SliceWriter::new(&mut exp_raw);
             reg(
                 &mut Printer::plain(&mut b, varcha_core::Syntax::Default),
                 160 + n,
@@ -1301,11 +1291,13 @@ mod tests {
             )
             .unwrap();
             write!(&mut exp, "q{n}").unwrap();
-            assert_eq!(&b.0[..b.1], &exp.0[..exp.1]);
+            assert_eq!(b.as_str(), exp.as_str());
         }
         for n in 0..32u16 {
-            let mut bs = Buf([0; 32], 0);
-            let mut es = Buf([0; 32], 0);
+            let mut bs_raw = [0u8; 32];
+            let mut es_raw = [0u8; 32];
+            let mut bs = SliceWriter::new(&mut bs_raw);
+            let mut es = SliceWriter::new(&mut es_raw);
             reg(
                 &mut Printer::plain(&mut bs, varcha_core::Syntax::Default),
                 256 + n,
@@ -1313,9 +1305,11 @@ mod tests {
             )
             .unwrap();
             write!(&mut es, "s{n}").unwrap();
-            assert_eq!(&bs.0[..bs.1], &es.0[..es.1]);
-            let mut bd = Buf([0; 32], 0);
-            let mut ed = Buf([0; 32], 0);
+            assert_eq!(bs.as_str(), es.as_str());
+            let mut bd_raw = [0u8; 32];
+            let mut ed_raw = [0u8; 32];
+            let mut bd = SliceWriter::new(&mut bd_raw);
+            let mut ed = SliceWriter::new(&mut ed_raw);
             reg(
                 &mut Printer::plain(&mut bd, varcha_core::Syntax::Default),
                 288 + n,
@@ -1323,7 +1317,7 @@ mod tests {
             )
             .unwrap();
             write!(&mut ed, "d{n}").unwrap();
-            assert_eq!(&bd.0[..bd.1], &ed.0[..ed.1]);
+            assert_eq!(bd.as_str(), ed.as_str());
         }
     }
 }

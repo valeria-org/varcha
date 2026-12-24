@@ -1,5 +1,5 @@
 #![cfg(all(feature = "mips", feature = "layout", feature = "asm"))]
-use mips::mips16::{self, e2};
+use varcha::mips::mips16::{self, e2};
 use varcha::*;
 
 #[test]

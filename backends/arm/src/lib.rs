@@ -21,7 +21,7 @@ pub mod audit;
 mod compact;
 pub use compact::{CompactDecoder, CompactInstruction};
 mod inst;
-pub use inst::Inst;
+pub use inst::{Inst, effects_inst};
 pub mod atomic;
 pub mod branch32;
 pub mod branch64;

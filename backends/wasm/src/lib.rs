@@ -1023,138 +1023,31 @@ pub fn from_encoding(p: Profile, wire: &[u8]) -> Result<Instruction<'_>> {
     checked(&i)
 }
 #[cfg(feature = "format")]
-pub(crate) struct StackBuf<'a, const N: usize> {
-    out: &'a mut dyn core::fmt::Write,
-    buf: [u8; N],
-    len: usize,
+use varcha_core::printing::StackBuf;
+
+#[cfg(feature = "format")]
+#[inline]
+pub(crate) fn push_u8_hex2<const N: usize>(buf: &mut StackBuf<'_, N>, v: u8) -> core::fmt::Result {
+    let p = varcha_core::printing::HEX_PAIRS[v as usize];
+    buf.push_bytes(&[b'0', b'x', p[0], p[1]])
 }
 
 #[cfg(feature = "format")]
-impl<'a, const N: usize> StackBuf<'a, N> {
-    #[inline]
-    pub(crate) fn new(out: &'a mut dyn core::fmt::Write) -> Self {
-        Self {
-            out,
-            buf: [0; N],
-            len: 0,
-        }
+#[inline]
+pub(crate) fn push_memarg<const N: usize>(
+    buf: &mut StackBuf<'_, N>,
+    align: u8,
+    memory: u32,
+    offset: u64,
+) -> core::fmt::Result {
+    if memory != 0 {
+        buf.push_byte(b' ')?;
+        buf.push_u64_dec(u64::from(memory))?;
     }
-
-    #[inline]
-    fn flush(&mut self) -> core::fmt::Result {
-        if self.len != 0 {
-            let s = core::str::from_utf8(&self.buf[..self.len]).map_err(|_| core::fmt::Error)?;
-            self.out.write_str(s)?;
-            self.len = 0;
-        }
-        Ok(())
-    }
-
-    #[inline]
-    pub(crate) fn finish(mut self) -> core::fmt::Result {
-        self.flush()
-    }
-
-    #[inline]
-    pub(crate) fn push_bytes(&mut self, s: &[u8]) -> core::fmt::Result {
-        if self.len + s.len() <= N {
-            self.buf[self.len..self.len + s.len()].copy_from_slice(s);
-            self.len += s.len();
-            return Ok(());
-        }
-        self.flush()?;
-        if s.len() <= N {
-            self.buf[..s.len()].copy_from_slice(s);
-            self.len = s.len();
-            Ok(())
-        } else {
-            let text = core::str::from_utf8(s).map_err(|_| core::fmt::Error)?;
-            self.out.write_str(text)
-        }
-    }
-
-    #[inline]
-    pub(crate) fn push_str(&mut self, s: &str) -> core::fmt::Result {
-        self.push_bytes(s.as_bytes())
-    }
-
-    #[inline]
-    pub(crate) fn push_byte(&mut self, b: u8) -> core::fmt::Result {
-        if self.len == N {
-            self.flush()?;
-        }
-        self.buf[self.len] = b;
-        self.len += 1;
-        Ok(())
-    }
-
-    #[inline]
-    pub(crate) fn push_u64_dec(&mut self, mut v: u64) -> core::fmt::Result {
-        let mut tmp = [0u8; 20];
-        let mut i = 20;
-        loop {
-            i -= 1;
-            tmp[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        self.push_bytes(&tmp[i..])
-    }
-
-    #[inline]
-    pub(crate) fn push_i64_dec(&mut self, v: i64) -> core::fmt::Result {
-        if v < 0 {
-            self.push_byte(b'-')?;
-        }
-        self.push_u64_dec(v.unsigned_abs())
-    }
-
-    #[inline]
-    pub(crate) fn push_u64_hex(&mut self, mut v: u64) -> core::fmt::Result {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut tmp = [0u8; 18];
-        let mut i = 18;
-        loop {
-            i -= 1;
-            tmp[i] = HEX[(v & 15) as usize];
-            v >>= 4;
-            if v == 0 {
-                break;
-            }
-        }
-        i -= 2;
-        tmp[i] = b'0';
-        tmp[i + 1] = b'x';
-        self.push_bytes(&tmp[i..])
-    }
-
-    #[inline]
-    pub(crate) fn push_u8_hex2(&mut self, v: u8) -> core::fmt::Result {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        self.push_bytes(&[b'0', b'x', HEX[(v >> 4) as usize], HEX[(v & 15) as usize]])
-    }
-
-    #[inline]
-    pub(crate) fn push_memarg(&mut self, align: u8, memory: u32, offset: u64) -> core::fmt::Result {
-        if memory != 0 {
-            self.push_byte(b' ')?;
-            self.push_u64_dec(u64::from(memory))?;
-        }
-        self.push_str(" offset=")?;
-        self.push_u64_dec(offset)?;
-        self.push_str(" align=")?;
-        self.push_u64_dec(1u64 << align)
-    }
-}
-
-#[cfg(feature = "format")]
-impl<const N: usize> core::fmt::Write for StackBuf<'_, N> {
-    #[inline]
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.push_str(s)
-    }
+    buf.push_str(" offset=")?;
+    buf.push_u64_dec(offset)?;
+    buf.push_str(" align=")?;
+    buf.push_u64_dec(1u64 << align)
 }
 
 /// Format `i` as plain text according to `syntax`.

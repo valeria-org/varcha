@@ -310,3 +310,78 @@ fn encode_inst_rejects_unavailable_and_unassigned_with_profile() {
         );
     }
 }
+
+#[test]
+fn core_traits_round_trip() {
+    use varcha_core::{CompactBackend, CompactRecordView, PackedRecord, Syntax, Target};
+
+    fn check_view<B: CompactBackend>(
+        profile: Profile,
+        wrong: Profile,
+        bytes: &[u8],
+        ip: u64,
+    ) -> (B::Record, usize, u64) {
+        let dec = B::new(profile).unwrap();
+        assert_eq!(B::TARGET, Target::Evm);
+        assert_eq!(dec.profile(), profile);
+        let (view, _) = dec.read_view(bytes, ip, State::default(), true).unwrap();
+        let (sum, _) = dec
+            .scan_summary(bytes, ip, State::default(), 0, true)
+            .unwrap();
+        assert_eq!(view.ip(), ip);
+        assert_eq!(view.len(), bytes.len());
+        assert_eq!(view.advance(), sum.advance);
+        assert_eq!(view.code(), sum.code);
+        assert_eq!(view.flow(), sum.flow);
+        assert_eq!(view.is_available(), sum.available);
+        assert_eq!(view.bytes(), bytes);
+        assert!(!view.mnemonic().is_empty());
+        assert_eq!(view.expand().code, view.code());
+        let from_view = view.try_record().unwrap();
+        let (rec, len, adv, _) = dec
+            .decode_record(bytes, ip, State::default(), true)
+            .unwrap();
+        assert_eq!(rec, from_view);
+        assert_eq!(len, bytes.len());
+        assert_eq!(adv, sum.advance);
+        assert_eq!(B::Record::TARGET, Target::Evm);
+        assert_eq!(rec.next_ip(), ip.wrapping_add(adv));
+        assert_eq!(rec.operand(9), Operand::None);
+        assert_eq!(rec.effects(wrong), Err(Error::Profile));
+        #[cfg(feature = "format")]
+        {
+            let text = format!("{}", varcha_core::InstText::new(&rec, profile));
+            assert!(!text.is_empty());
+            let mut buf = String::new();
+            assert!(
+                rec.format_record(wrong, &[], Syntax::Default, &mut buf)
+                    .is_err()
+            );
+        }
+        #[cfg(not(feature = "format"))]
+        let _ = Syntax::Default;
+        (rec, len, adv)
+    }
+
+    #[cfg(feature = "encode")]
+    fn check_encode<R: varcha_core::EncodeRecord>(
+        rec: &R,
+        profile: Profile,
+        wrong: Profile,
+        ip: u64,
+        expected: &[u8],
+    ) {
+        let mut out = [0u8; 40];
+        assert_eq!(rec.encode_record(profile, ip, &mut out), Ok(expected.len()));
+        assert_eq!(&out[..expected.len()], expected);
+        assert_eq!(rec.encode_record(wrong, ip, &mut out), Err(Error::Profile));
+    }
+
+    let p = varcha_evm::Fork::Shanghai.profile();
+    let wrong = varcha_evm::Fork::Frontier.profile();
+    let (rec, len, adv) = check_view::<CompactDecoder>(p, wrong, &[0x61, 0xaa], 0x10);
+    assert_eq!((len, adv), (2, 3));
+    assert_eq!(PackedRecord::effects(&rec, p), Ok(rec.effects()));
+    #[cfg(feature = "encode")]
+    check_encode(&rec, p, wrong, 0x10, &[0x61, 0xaa, 0x00]);
+}

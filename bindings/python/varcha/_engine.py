@@ -5552,13 +5552,146 @@ class X86FieldSummary(Summary):
             *span(self.immediate2))
 
 
+class _PackedInstMixin:
+    """Shared ctypes helpers for owned packed instruction records."""
+
+    __slots__ = ()
+
+    @classmethod
+    def _fn(cls, suffix: str):
+        return getattr(abi.lib(), f"{cls._c_prefix}_{suffix}")
+
+    @classmethod
+    def _read_header(cls, row):
+        h = cls._c_header_type()
+        status = cls._fn("header")(row, h)
+        if status:
+            raise VarchaError(Status(status))
+        return h
+
+    def _native(self):
+        return self._c_inst_type.from_buffer_copy(self._raw)
+
+    @property
+    def operands(self) -> tuple[Operand, ...]:
+        rows = (abi.Operand * 5)()
+        count = abi.Size()
+        status = self._fn("operands")(self._native(), rows, 5, count)
+        if status:
+            raise VarchaError(Status(status))
+        return tuple(Operand._copy(rows[k]) for k in range(count.value))
+
+    @property
+    def mnemonic(self) -> str:
+        name = abi.Name()
+        status = self._fn("mnemonic")(self._native(), name)
+        if status:
+            raise VarchaError(Status(status))
+        return C.string_at(name.data, name.len).decode("utf-8")
+
+    def _expand_with_profile(self, p: Profile, data: Buffer | None = None) -> Instruction:
+        owner = abi.Buffers()
+        source = b"" if data is None else _freeze(data)
+        address = owner.address(source, 0) if source else None
+        out = abi.Instruction(size=C.sizeof(abi.Instruction))
+        status = self._fn("expand")(p._raw(), self._native(), address, len(source), None, out)
+        if status:
+            raise VarchaError(Status(status))
+        c = out.origin
+        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+
+    def _format_plain(self) -> str:
+        native = self._native()
+        fn = self._fn("format")
+        needed = abi.Size()
+        out = C.create_string_buffer(96)
+        status = fn(native, out, len(out), needed)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(needed.value)
+            status = fn(native, out, len(out), needed)
+        if status:
+            raise VarchaError(Status(status), needed=needed.value)
+        return out.raw[:needed.value].decode("utf-8")
+
+    def _encode_bytes(self, ip: int | None = None) -> bytes:
+        at = self.ip if ip is None else _uint(ip)
+        native = self._native()
+        fn = self._fn("encode")
+        written = abi.Size()
+        out = C.create_string_buffer(32)
+        status = fn(native, at, out, len(out), written)
+        if status == Status.CAPACITY:
+            out = C.create_string_buffer(written.value)
+            status = fn(native, at, out, len(out), written)
+        if status:
+            raise VarchaError(Status(status))
+        return out.raw[:written.value]
+
+
+class _CompactInstMixin(_PackedInstMixin):
+    """Shared methods for owned 32-byte records with pack, bit-serialization and effects."""
+
+    __slots__ = ()
+    _c_effects_type = abi.Effects
+    _effects_cls = Effects
+
+    @classmethod
+    def pack(cls, view: Instruction):
+        buffers = abi.Buffers()
+        out = cls._c_inst_type()
+        status = cls._fn("pack")(view._raw(buffers), out)
+        if status:
+            raise VarchaError(Status(status))
+        return cls._copy(out)
+
+    @classmethod
+    def from_bits(cls, words: Iterable[int]):
+        vals = tuple(_uint(w) for w in words)
+        if len(vals) != 4:
+            raise ValueError("expected 4 u64 words")
+        arr = (abi.U64 * 4)(*vals)
+        out = cls._c_inst_type()
+        status = cls._fn("from_bits")(arr, out)
+        if status:
+            raise VarchaError(Status(status))
+        return cls._copy(out)
+
+    def to_bits(self) -> tuple[int, int, int, int]:
+        out = (abi.U64 * 4)()
+        status = self._fn("to_bits")(self._native(), out)
+        if status:
+            raise VarchaError(Status(status))
+        return (out[0], out[1], out[2], out[3])
+
+    @property
+    def effects(self):
+        out = self._c_effects_type()
+        status = self._fn("effects")(self._native(), out)
+        if status:
+            raise VarchaError(Status(status))
+        return self._effects_cls._copy(out)
+
+    def expand(self, profile: Profile, data: Buffer | None = None) -> Instruction:
+        return self._expand_with_profile(profile, data)
+
+    def format(self) -> str:
+        return self._format_plain()
+
+    def encode(self, ip: int | None = None) -> bytes:
+        return self._encode_bytes(ip)
+
+
 @dataclass(frozen=True, slots=True)
-class ArmInst:
+class ArmInst(_PackedInstMixin):
     """Owned Arm record (A64, A32, T32 and Thumb-16) holding the instruction word.
 
     Header fields are read once. Operands, the mnemonic and the expanded
     instruction with effects are computed on request.
     """
+
+    _c_inst_type = abi.ArmInst
+    _c_header_type = abi.ArmHeader
+    _c_prefix = "va_arm_inst"
 
     ip: int
     word: int
@@ -5575,45 +5708,13 @@ class ArmInst:
 
     @classmethod
     def _copy(cls, row: abi.ArmInst) -> ArmInst:
-        h = abi.ArmHeader()
-        status = abi.lib().va_arm_inst_header(row, h)
-        if status:
-            raise VarchaError(Status(status))
+        h = cls._read_header(row)
         return cls(h.ip, h.word, h.code, h.modifiers, Flow(h.flow), bool(h.available),
                    h.operand_count, bytes(row))
 
-    def _native(self) -> abi.ArmInst:
-        return abi.ArmInst.from_buffer_copy(self._raw)
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        status = abi.lib().va_arm_inst_operands(self._native(), rows, 5, count)
-        if status:
-            raise VarchaError(Status(status))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        status = abi.lib().va_arm_inst_mnemonic(self._native(), name)
-        if status:
-            raise VarchaError(Status(status))
-        return C.string_at(name.data, name.len).decode()
-
     def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
         """The general instruction with effects. Pass the original word when available."""
-        p = _profile(profile)
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        address = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        status = abi.lib().va_arm_inst_expand(p._raw(), self._native(), address, len(source), None, out)
-        if status:
-            raise VarchaError(Status(status))
-        c = out.origin
-        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+        return self._expand_with_profile(_profile(profile), data)
 
     def format(self, profile: Target | Profile) -> str:
         """List the record without expanding it. The text equals that of
@@ -5633,8 +5734,12 @@ class ArmInst:
 
 
 @dataclass(frozen=True, slots=True)
-class CilInst:
+class CilInst(_PackedInstMixin):
     """Owned 32-byte CIL record for any non-switch ECMA-335 or Mono instruction."""
+
+    _c_inst_type = abi.CilInst
+    _c_header_type = abi.CilHeader
+    _c_prefix = "va_cil_inst"
 
     ip: int
     advance: int
@@ -5648,83 +5753,34 @@ class CilInst:
 
     @classmethod
     def _copy(cls, row: abi.CilInst) -> CilInst:
-        h = abi.CilHeader()
-        status = abi.lib().va_cil_inst_header(row, h)
-        if status:
-            raise VarchaError(Status(status))
+        h = cls._read_header(row)
         return cls(h.ip, h.advance, h.len, h.opcode_offset, h.code, Flow(h.flow),
                    bool(h.available), h.operand_count, bytes(row))
 
-    def _native(self) -> abi.CilInst:
-        return abi.CilInst.from_buffer_copy(self._raw)
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        status = abi.lib().va_cil_inst_operands(self._native(), rows, 5, count)
-        if status:
-            raise VarchaError(Status(status))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        status = abi.lib().va_cil_inst_mnemonic(self._native(), name)
-        if status:
-            raise VarchaError(Status(status))
-        return C.string_at(name.data, name.len).decode()
-
     def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
         """Expand into the general instruction record. Pass original bytes when available."""
-        p = _profile(profile)
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        address = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        status = abi.lib().va_cil_inst_expand(p._raw(), self._native(), address, len(source), None, out)
-        if status:
-            raise VarchaError(Status(status))
-        c = out.origin
-        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+        return self._expand_with_profile(_profile(profile), data)
 
     def format(self) -> str:
         """Format directly from the packed fields without source bytes."""
-        native = self._native()
-        fn = abi.lib().va_cil_inst_format
-        needed = abi.Size()
-        out = C.create_string_buffer(96)
-        status = fn(native, out, len(out), needed)
-        if status == Status.CAPACITY:
-            out = C.create_string_buffer(needed.value)
-            status = fn(native, out, len(out), needed)
-        if status:
-            raise VarchaError(Status(status), needed=needed.value)
-        return out.raw[:needed.value].decode("utf-8")
+        return self._format_plain()
 
     def encode(self, ip: int | None = None) -> bytes:
         """Encode the owned record at ``ip`` (defaulting to its stored IP)."""
-        at = self.ip if ip is None else _uint(ip)
-        native = self._native()
-        fn = abi.lib().va_cil_inst_encode
-        written = abi.Size()
-        out = C.create_string_buffer(32)
-        status = fn(native, at, out, len(out), written)
-        if status == Status.CAPACITY:
-            out = C.create_string_buffer(written.value)
-            status = fn(native, at, out, len(out), written)
-        if status:
-            raise VarchaError(Status(status))
-        return out.raw[:written.value]
+        return self._encode_bytes(ip)
 
 
 @dataclass(frozen=True, slots=True)
-class X86Inst:
+class X86Inst(_PackedInstMixin):
     """Packed x86 record with every explicit operand. It retains no input.
 
     Header fields are read once. Operands, the mnemonic and the expanded
     instruction with effects are computed on request.
     """
+
+    _c_inst_type = abi.X86Inst
+    _c_header_type = abi.X86Header
+    _c_prefix = "va_x86_inst"
 
     ip: int
     len: int
@@ -5739,32 +5795,9 @@ class X86Inst:
 
     @classmethod
     def _copy(cls, row: abi.X86Inst) -> X86Inst:
-        h = abi.X86Header()
-        status = abi.lib().va_x86_inst_header(row, h)
-        if status:
-            raise VarchaError(Status(status))
+        h = cls._read_header(row)
         return cls(h.ip, h.len, h.code, h.modifiers, Flow(h.flow), bool(h.available), h.mode,
                    h.opcode_offset, h.operand_count, bytes(row))
-
-    def _native(self) -> abi.X86Inst:
-        return abi.X86Inst.from_buffer_copy(self._raw)
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        status = abi.lib().va_x86_inst_operands(self._native(), rows, 5, count)
-        if status:
-            raise VarchaError(Status(status))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        status = abi.lib().va_x86_inst_mnemonic(self._native(), name)
-        if status:
-            raise VarchaError(Status(status))
-        return C.string_at(name.data, name.len).decode()
 
     def format(self, options: X86FormatOptions | Syntax = Syntax.DEFAULT,
                data: Buffer | None = None) -> str:
@@ -5791,16 +5824,7 @@ class X86Inst:
 
     def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
         """The general instruction with effects. Pass the original bytes when available."""
-        p = _profile(profile)
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        address = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        status = abi.lib().va_x86_inst_expand(p._raw(), self._native(), address, len(source), None, out)
-        if status:
-            raise VarchaError(Status(status))
-        c = out.origin
-        return Instruction._copy(out, p, Cursor(c.ip, c.a, c.b, c.position))
+        return self._expand_with_profile(_profile(profile), data)
 
     def usage(self, profile: Target | Profile, *, stack_bits: int | None = None) -> X86Usage:
         """Uses of the record, as Instruction.x86_usage on its expansion, without

@@ -1,5 +1,7 @@
 #![cfg(feature = "format")]
-use std::collections::BTreeMap;
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::fmt::{self, Write};
 use varcha_core::printing::Printer;
 use varcha_core::{Profile, State, Syntax, Target};
@@ -30,24 +32,8 @@ impl Write for CountWriter {
     }
 }
 
-fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
-
-fn parse_lock() -> BTreeMap<(u32, u32), (Vec<u8>, &'static str)> {
-    let mut lines = LOCK.lines();
-    assert_eq!(lines.next().unwrap(), "profile|form|bytes|mnemonic");
-    let mut out = BTreeMap::new();
-    for line in lines {
-        let cols: Vec<&str> = line.split('|').collect();
-        let mode: u32 = cols[0].parse().unwrap();
-        let form = u32::from_str_radix(cols[1], 16).unwrap();
-        out.insert((mode, form), (decode_hex(cols[2]), cols[3]));
-    }
-    out
+fn parse_lock() -> std::collections::BTreeMap<(u32, u32), (Vec<u8>, &'static str)> {
+    test_support::parse_lock_u32(LOCK, "profile|form|bytes|mnemonic")
 }
 
 fn extra_code(mode: u32) -> Option<u32> {

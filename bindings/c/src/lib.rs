@@ -345,23 +345,6 @@ impl From<e::Effects> for Effects {
         }
     }
 }
-fn power_exact(i: &e::Instruction<'_>) -> e::Result<e::Instruction<'static>> {
-    e::power::check_profile(i.profile)?;
-    if !i.available {
-        return Err(e::Error::Profile);
-    }
-    if i.opcode_offset != 0 {
-        return Err(e::Error::Operand);
-    }
-    let mut raw = [0u8; 8];
-    let n = e::power::encode(i, i.ip, &mut raw)?;
-    let (rebuilt, _) = e::power::decode(i.profile, &raw[..n], i.ip, e::State::default(), true)?;
-    if rebuilt.code != i.code || rebuilt.operands != i.operands || rebuilt.modifiers != i.modifiers
-    {
-        return Err(e::Error::Operand);
-    }
-    e::power::exact(&rebuilt)
-}
 impl Instruction {
     unsafe fn original(&self) -> e::Result<e::Instruction<'_>> {
         let i = unsafe { self.printable()? };
@@ -392,7 +375,7 @@ impl Instruction {
             return unsafe { mips16::standard::checked(self) };
         }
         if self.len == 0 && self.profile.target == e::Target::Power as u16 {
-            return power_exact(&unsafe { self.import()? });
+            return e::power::exact(&unsafe { self.import()? });
         }
         if self.len == 0 && self.profile.target == e::Target::CPython as u16 {
             return e::cpython::checked(&unsafe { self.import()? });
@@ -1233,7 +1216,7 @@ pub unsafe extern "C" fn va_exact(view: *const Instruction, out: *mut Instructio
                     e::mips::standard_from_code(i.profile, i.ip, i.code, i.operands())?
                 }
             }
-            e::Target::Power => power_exact(&i)?,
+            e::Target::Power => e::power::exact(&i)?,
             e::Target::Evm => e::evm::exact(&i)?,
             e::Target::Lua => e::lua::exact(&i)?,
             e::Target::CPython => e::cpython::exact(&i)?,

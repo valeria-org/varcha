@@ -1,8 +1,358 @@
-//! Packed x86 records across the C boundary. The library owns the layout.
-//! C callers copy and store the opaque value and read it through the
+//! Packed target records across the C boundary. The library owns the layout.
+//! C callers copy and store the opaque values and read them through the
 //! accessors below, so the packing can change between library builds.
 use super::*;
+use e::PackedRecord;
 use std::mem::{align_of, transmute};
+
+trait CPackedInst: Copy {
+    type Record: e::PackedRecord + Copy;
+    const TARGET: e::Target;
+
+    fn unpack(&self) -> e::Result<Self::Record>;
+    fn wrap(record: Self::Record) -> Self;
+}
+
+trait CBitPackedInst: CPackedInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record>;
+    fn to_words(record: &Self::Record) -> [u64; 4];
+}
+
+fn visit_packed<C, D>(
+    p: e::Profile,
+    bytes: &[u8],
+    at: &mut e::Checkpoint,
+    last: bool,
+    limit: usize,
+    mut emit: impl FnMut(C),
+) -> e::Result<usize>
+where
+    C: CPackedInst,
+    D: e::CompactBackend<Record = C::Record> + e::RecordReader<Record = C::Record>,
+{
+    if p.target != C::TARGET {
+        return Err(e::Error::Unsupported);
+    }
+    let reader = D::new(p)?;
+    e::visit_records(&reader, bytes, at, last, limit, |_, i| {
+        emit(C::wrap(i));
+        Ok(())
+    })
+}
+
+unsafe fn c_operands<C: CPackedInst>(
+    inst: *const C,
+    out: *mut Operand,
+    capacity: usize,
+    count: *mut usize,
+) -> i32 {
+    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*inst).unpack()?;
+        let n = i.operand_count();
+        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
+            out.add(k).write(Operand::from(o));
+        }
+        count.write(n);
+        Ok(if n > capacity { 8 } else { 0 })
+    })
+}
+
+unsafe fn c_mnemonic<C: CPackedInst>(inst: *const C, out: *mut Name, reject_empty: bool) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let name = (*inst).unpack()?.mnemonic();
+        if reject_empty && name.is_empty() {
+            return Err(e::Error::Invalid);
+        }
+        out.write(Name::from(name));
+        Ok(0)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn c_expand_imported<C: CPackedInst>(
+    profile: Profile,
+    inst: *const C,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+    check_prof: fn(e::Profile) -> e::Result<()>,
+    matches_prof: fn(e::Profile, &C::Record) -> bool,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        check_prof(p)?;
+        let i = (*inst).unpack()?;
+        if !matches_prof(p, &i) {
+            return Err(e::Error::Profile);
+        }
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < i.len() {
+            return Err(e::Error::Truncated);
+        }
+        let full = i.to_instruction(p, source);
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                ..Cursor::default()
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn c_expand_wire<C: CPackedInst>(
+    profile: Profile,
+    inst: *const C,
+    bytes: *const u8,
+    len: usize,
+    origin: *const Cursor,
+    out: *mut Instruction,
+    check_prof: fn(e::Profile) -> e::Result<()>,
+    matches_prof: fn(e::Profile, &C::Record) -> bool,
+    expand_fn: fn(&C::Record) -> e::Instruction<'static>,
+    origin_state: fn(&C::Record) -> e::State,
+) -> i32 {
+    if inst.is_null()
+        || out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (len != 0 && bytes.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let p: e::Profile = profile.try_into()?;
+        check_prof(p)?;
+        let i = (*inst).unpack()?;
+        if !matches_prof(p, &i) {
+            return Err(e::Error::Profile);
+        }
+        let source = input(bytes, len)?;
+        if !source.is_empty() && source.len() < i.len() {
+            return Err(e::Error::Truncated);
+        }
+        let mut full = expand_fn(&i);
+        if !source.is_empty() {
+            full.bytes = &source[..i.len()];
+        }
+        let state = origin_state(&i);
+        let at = if origin.is_null() {
+            Cursor {
+                ip: i.ip(),
+                a: state.a,
+                b: state.b,
+                position: 0,
+            }
+        } else {
+            origin.read()
+        };
+        out.write(Instruction::export(full, at)?);
+        Ok(0)
+    })
+}
+
+unsafe fn c_pack_import<C: CPackedInst>(view: *const Instruction, out: *mut C) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).import()?;
+        if i.profile.target != C::TARGET {
+            return Err(e::Error::Unsupported);
+        }
+        out.write(C::wrap(C::Record::from_instruction(&i)?));
+        Ok(0)
+    })
+}
+
+unsafe fn c_pack_original<C: CPackedInst>(view: *const Instruction, out: *mut C) -> i32 {
+    if view.is_null()
+        || out.is_null()
+        || unsafe { (*view).size } as usize != size_of::<Instruction>()
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        let i = (*view).original()?;
+        if i.profile.target != C::TARGET {
+            return Err(e::Error::Unsupported);
+        }
+        out.write(C::wrap(C::Record::from_instruction(&i)?));
+        Ok(0)
+    })
+}
+
+unsafe fn c_to_bits<C: CBitPackedInst>(inst: *const C, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let words = C::to_words(&(*inst).unpack()?);
+        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
+        Ok(0)
+    })
+}
+
+unsafe fn c_from_bits<C: CBitPackedInst>(words: *const u64, out: *mut C) -> i32 {
+    if words.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        let raw = slice::from_raw_parts(words, 4);
+        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
+        let inst = C::from_words(arr)?;
+        out.write(C::wrap(inst));
+        Ok(0)
+    })
+}
+
+unsafe fn c_effects<C: CPackedInst, Out>(
+    inst: *const C,
+    out: *mut Out,
+    convert: impl FnOnce(&C::Record) -> Out,
+) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write(convert(&(*inst).unpack()?));
+        Ok(0)
+    })
+}
+
+unsafe fn c_format<C: CPackedInst>(
+    inst: *const C,
+    out: *mut u8,
+    cap: usize,
+    needed: *mut usize,
+    fmt_fn: impl Fn(&C::Record, &mut dyn core::fmt::Write) -> core::fmt::Result,
+) -> i32 {
+    if inst.is_null() || needed.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        needed.write(0);
+        let i = (*inst).unpack()?;
+        staged_output::<128>(out, cap, needed, |dst| {
+            let mut sink = e::Buffer::new(dst);
+            fmt_fn(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
+            sink.finish().map(str::len)
+        })
+    })
+}
+
+unsafe fn c_encode<C: CPackedInst, const N: usize>(
+    inst: *const C,
+    out: *mut u8,
+    cap: usize,
+    written: *mut usize,
+    enc_fn: impl Fn(&C::Record, &mut [u8]) -> e::Result<usize>,
+) -> i32 {
+    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
+        return 15;
+    }
+    guard(|| unsafe {
+        written.write(0);
+        let i = (*inst).unpack()?;
+        staged_output::<N>(out, cap, written, |dst| enc_fn(&i, dst))
+    })
+}
+
+unsafe fn c_select(
+    profile: Profile,
+    ip: u64,
+    mnemonic: Name,
+    operands: *const Operand,
+    count: usize,
+    out: *mut Instruction,
+    select_fn: impl FnOnce(
+        e::Profile,
+        u64,
+        &str,
+        &[e::Operand<'_>],
+    ) -> e::Result<e::Instruction<'static>>,
+) -> i32 {
+    if out.is_null()
+        || unsafe { (*out).size } as usize != size_of::<Instruction>()
+        || (mnemonic.len != 0 && mnemonic.data.is_null())
+        || (count != 0 && operands.is_null())
+    {
+        return 15;
+    }
+    guard(|| unsafe {
+        if count > 5 {
+            return Err(e::Error::Operand);
+        }
+        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
+            .map_err(|_| e::Error::Operand)?;
+        let mut args = [e::Operand::None; 5];
+        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
+            *slot = op.import()?;
+        }
+        let i = select_fn(profile.try_into()?, ip, name, &args[..count])?;
+        out.write(Instruction::export(
+            i,
+            Cursor {
+                ip,
+                ..Cursor::default()
+            },
+        )?);
+        Ok(0)
+    })
+}
+
+unsafe fn c_inst_profile<C: CPackedInst>(
+    inst: *const C,
+    out: *mut Profile,
+    profile_of: fn(&C::Record) -> e::Profile,
+) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write(profile_of(&(*inst).unpack()?).into());
+        Ok(0)
+    })
+}
+
+unsafe fn c_inst_next_ip<C: CPackedInst>(inst: *const C, out: *mut u64) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).unpack()?.next_ip());
+        Ok(0)
+    })
+}
+
+unsafe fn c_inst_operand_count<C: CPackedInst>(inst: *const C, out: *mut usize) -> i32 {
+    if inst.is_null() || out.is_null() {
+        return 15;
+    }
+    guard(|| unsafe {
+        out.write((*inst).unpack()?.operand_count());
+        Ok(0)
+    })
+}
 
 /// Opaque packed x86 record. See `va_x86_inst` in the header.
 #[derive(Clone, Copy)]
@@ -26,6 +376,18 @@ impl X86Inst {
     pub(super) fn get(&self) -> e::x86::Inst {
         // SAFETY: as above. The packed record accepts any bit pattern.
         unsafe { transmute::<Self, e::x86::Inst>(*self) }
+    }
+}
+
+impl CPackedInst for X86Inst {
+    type Record = e::x86::Inst;
+    const TARGET: e::Target = e::Target::X86;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        Ok(self.get())
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self::new(record)
     }
 }
 
@@ -139,34 +501,13 @@ pub unsafe extern "C" fn va_x86_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get();
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 /// Static mnemonic text, valid while the library stays loaded.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_x86_inst_mnemonic(inst: *const X86Inst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get().mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 /// Expand into the general record with effects. `bytes` supplies the
@@ -246,6 +587,20 @@ impl ArmInst {
     }
 }
 
+impl CPackedInst for ArmInst {
+    type Record = e::arm::Inst;
+    const TARGET: e::Target = e::Target::Arm;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            bits: record.to_bits(),
+        }
+    }
+}
+
 /// Header fields of an Arm record.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -268,16 +623,9 @@ impl BatchRecord for ArmInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Arm {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::arm::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self { bits: i.to_bits() });
-            Ok(())
-        })
+        visit_packed::<Self, e::arm::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -334,35 +682,13 @@ pub unsafe extern "C" fn va_arm_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let ops = i.operands();
-        let n = i.operand_count();
-        for (k, o) in ops.into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 /// Static mnemonic text, valid while the library stays loaded.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_inst_mnemonic(inst: *const ArmInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 /// Expand into the general record including effects. `bytes` supplies the
@@ -377,57 +703,25 @@ pub unsafe extern "C" fn va_arm_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::arm::check_profile,
+            |p, i| p.mode == i.mode(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::arm::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p.mode != i.mode() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 /// Pack the current fields of a general Arm record into an owned 32-byte
 /// record. Ordinary effects are rebuilt on expansion.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_arm_inst_pack(view: *const Instruction, out: *mut ArmInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Arm {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(ArmInst {
-            bits: e::arm::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 /// Opaque 32-byte CIL record. See `va_cil_inst` in the header. The words come
@@ -441,6 +735,20 @@ pub struct CilInst {
 impl CilInst {
     pub(super) fn get(&self) -> e::Result<e::cil::Inst> {
         e::cil::Inst::from_bits(self.words).ok_or(e::Error::Invalid)
+    }
+}
+
+impl CPackedInst for CilInst {
+    type Record = e::cil::Inst;
+    const TARGET: e::Target = e::Target::Cil;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            words: record.to_bits(),
+        }
     }
 }
 
@@ -467,16 +775,9 @@ impl BatchRecord for CilInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Cil {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::cil::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self { words: i.to_bits() });
-            Ok(())
-        })
+        visit_packed::<Self, e::cil::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -534,35 +835,13 @@ pub unsafe extern "C" fn va_cil_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let ops = i.operands();
-        let n = i.operand_count();
-        for (k, o) in ops.into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 /// Static mnemonic text of an owned CIL record, valid while the library stays loaded.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cil_inst_mnemonic(inst: *const CilInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 /// Expand an owned CIL record into the general record. `bytes` supplies the
@@ -576,56 +855,24 @@ pub unsafe extern "C" fn va_cil_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::check_profile,
+            |p, i| p == i.profile(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 /// Pack a non-switch general CIL record into an owned 32-byte record.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cil_inst_pack(view: *const Instruction, out: *mut CilInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Cil {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(CilInst {
-            words: e::cil::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 /// Encode an owned CIL record at address `ip`.
@@ -667,6 +914,29 @@ impl EvmInst {
     }
 }
 
+impl CPackedInst for EvmInst {
+    type Record = e::evm::Inst;
+    const TARGET: e::Target = e::Target::Evm;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            evm_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for EvmInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::evm::Inst::from_bits(words).ok_or(e::Error::Invalid)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
+    }
+}
+
 /// Header fields of an owned EVM record.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -692,18 +962,9 @@ impl BatchRecord for EvmInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Evm {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::evm::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                evm_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::evm::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -759,29 +1020,12 @@ pub unsafe extern "C" fn va_evm_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_evm_inst_mnemonic(inst: *const EvmInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(Name::from((*inst).get()?.mnemonic()));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, false) }
 }
 
 #[unsafe(no_mangle)]
@@ -793,94 +1037,38 @@ pub unsafe extern "C" fn va_evm_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::evm::check_profile,
+            |p, i| p == i.profile(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::evm::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_evm_inst_pack(view: *const Instruction, out: *mut EvmInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Evm {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(EvmInst {
-            evm_words: e::evm::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_evm_inst_to_bits(inst: *const EvmInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_evm_inst_from_bits(words: *const u64, out: *mut EvmInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::evm::Inst::from_bits(arr).ok_or(e::Error::Invalid)?;
-        out.write(EvmInst {
-            evm_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_evm_inst_effects(inst: *const EvmInst, out: *mut Effects) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::evm::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::evm::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -890,18 +1078,7 @@ pub unsafe extern "C" fn va_evm_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::evm::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
-        })
-    })
+    unsafe { c_format(inst, out, cap, needed, e::evm::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -912,14 +1089,11 @@ pub unsafe extern "C" fn va_evm_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
+    unsafe {
+        c_encode::<_, 33>(inst, out, cap, written, |i, dst| {
+            e::evm::encode_inst(i, ip, dst)
+        })
     }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<33>(out, cap, written, |dst| e::evm::encode_inst(&i, ip, dst))
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -958,6 +1132,29 @@ impl LuaInst {
     }
 }
 
+impl CPackedInst for LuaInst {
+    type Record = e::lua::Inst;
+    const TARGET: e::Target = e::Target::Lua;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            lua_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for LuaInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::lua::Inst::from_bits(words).ok_or(e::Error::Invalid)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
+    }
+}
+
 /// Header fields of an owned Lua/LuaJIT record.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -983,18 +1180,9 @@ impl BatchRecord for LuaInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Lua {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::lua::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                lua_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::lua::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -1057,33 +1245,12 @@ pub unsafe extern "C" fn va_lua_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_lua_inst_mnemonic(inst: *const LuaInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -1095,94 +1262,38 @@ pub unsafe extern "C" fn va_lua_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::lua::check_profile,
+            |p, i| p == i.profile(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::lua::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_lua_inst_pack(view: *const Instruction, out: *mut LuaInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Lua {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(LuaInst {
-            lua_words: e::lua::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_lua_inst_to_bits(inst: *const LuaInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_lua_inst_from_bits(words: *const u64, out: *mut LuaInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::lua::Inst::from_bits(arr).ok_or(e::Error::Invalid)?;
-        out.write(LuaInst {
-            lua_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_lua_inst_effects(inst: *const LuaInst, out: *mut Effects) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::lua::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::lua::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -1192,18 +1303,7 @@ pub unsafe extern "C" fn va_lua_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::lua::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
-        })
-    })
+    unsafe { c_format(inst, out, cap, needed, e::lua::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -1214,14 +1314,11 @@ pub unsafe extern "C" fn va_lua_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
+    unsafe {
+        c_encode::<_, 24>(inst, out, cap, written, |i, dst| {
+            e::lua::encode_inst(i, ip, dst)
+        })
     }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<24>(out, cap, written, |dst| e::lua::encode_inst(&i, ip, dst))
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -1272,6 +1369,29 @@ impl CpythonInst {
     }
 }
 
+impl CPackedInst for CpythonInst {
+    type Record = e::cpython::Inst;
+    const TARGET: e::Target = e::Target::CPython;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            cpython_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for CpythonInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::cpython::Inst::from_bits(words).ok_or(e::Error::Invalid)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
+    }
+}
+
 /// Header fields of an owned CPython record.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -1298,18 +1418,9 @@ impl BatchRecord for CpythonInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::CPython {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::cpython::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                cpython_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::cpython::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -1369,33 +1480,12 @@ pub unsafe extern "C" fn va_cpython_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cpython_inst_mnemonic(inst: *const CpythonInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -1407,35 +1497,18 @@ pub unsafe extern "C" fn va_cpython_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::cpython::check_profile,
+            |p, i| p == i.profile(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::cpython::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -1443,34 +1516,12 @@ pub unsafe extern "C" fn va_cpython_inst_pack(
     view: *const Instruction,
     out: *mut CpythonInst,
 ) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::CPython {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(CpythonInst {
-            cpython_words: e::cpython::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_cpython_inst_to_bits(inst: *const CpythonInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -1478,18 +1529,7 @@ pub unsafe extern "C" fn va_cpython_inst_from_bits(
     words: *const u64,
     out: *mut CpythonInst,
 ) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::cpython::Inst::from_bits(arr).ok_or(e::Error::Invalid)?;
-        out.write(CpythonInst {
-            cpython_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -1497,13 +1537,7 @@ pub unsafe extern "C" fn va_cpython_inst_effects(
     inst: *const CpythonInst,
     out: *mut Effects,
 ) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::cpython::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::cpython::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -1513,18 +1547,7 @@ pub unsafe extern "C" fn va_cpython_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::cpython::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
-        })
-    })
+    unsafe { c_format(inst, out, cap, needed, e::cpython::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -1535,16 +1558,11 @@ pub unsafe extern "C" fn va_cpython_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<32>(out, cap, written, |dst| {
-            e::cpython::encode_inst(&i, ip, dst)
+    unsafe {
+        c_encode::<_, 32>(inst, out, cap, written, |i, dst| {
+            e::cpython::encode_inst(i, ip, dst)
         })
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1636,6 +1654,29 @@ impl WasmInst {
     }
 }
 
+impl CPackedInst for WasmInst {
+    type Record = e::wasm::Inst;
+    const TARGET: e::Target = e::Target::Wasm;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            wasm_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for WasmInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::wasm::Inst::from_bits(words).ok_or(e::Error::Invalid)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
+    }
+}
+
 /// Header fields of an owned WebAssembly record.
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -1660,18 +1701,9 @@ impl BatchRecord for WasmInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Wasm {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::wasm::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                wasm_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::wasm::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -1771,17 +1803,7 @@ pub unsafe extern "C" fn va_wasm_inst_operands(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_wasm_inst_mnemonic(inst: *const WasmInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -1856,61 +1878,22 @@ pub unsafe extern "C" fn va_wasm_inst_expand(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_wasm_inst_pack(view: *const Instruction, out: *mut WasmInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Wasm {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(WasmInst {
-            wasm_words: e::wasm::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_wasm_inst_to_bits(inst: *const WasmInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_wasm_inst_from_bits(words: *const u64, out: *mut WasmInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::wasm::Inst::from_bits(arr).ok_or(e::Error::Invalid)?;
-        out.write(WasmInst {
-            wasm_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_wasm_inst_effects(inst: *const WasmInst, out: *mut Effects) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::wasm::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::wasm::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -1920,18 +1903,7 @@ pub unsafe extern "C" fn va_wasm_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::wasm::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
-        })
-    })
+    unsafe { c_format(inst, out, cap, needed, e::wasm::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -1942,14 +1914,11 @@ pub unsafe extern "C" fn va_wasm_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
+    unsafe {
+        c_encode::<_, 32>(inst, out, cap, written, |i, dst| {
+            e::wasm::encode_inst(i, ip, dst)
+        })
     }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<32>(out, cap, written, |dst| e::wasm::encode_inst(&i, ip, dst))
-    })
 }
 
 /// Owned 32-byte RISC-V record.
@@ -1962,6 +1931,29 @@ pub struct RiscvInst {
 impl RiscvInst {
     pub(super) fn get(&self) -> e::Result<e::riscv::Inst> {
         e::riscv::Inst::from_bits(self.riscv_words).ok_or(e::Error::Invalid)
+    }
+}
+
+impl CPackedInst for RiscvInst {
+    type Record = e::riscv::Inst;
+    const TARGET: e::Target = e::Target::Riscv;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            riscv_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for RiscvInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::riscv::Inst::from_bits(words).ok_or(e::Error::Invalid)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
     }
 }
 
@@ -2010,18 +2002,9 @@ impl BatchRecord for RiscvInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Riscv {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::riscv::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                riscv_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::riscv::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -2116,33 +2099,12 @@ pub unsafe extern "C" fn va_riscv_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_riscv_inst_mnemonic(inst: *const RiscvInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -2154,83 +2116,33 @@ pub unsafe extern "C" fn va_riscv_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
+    unsafe {
+        c_expand_imported(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::riscv::check_profile,
+            |p, i| p == i.profile(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::riscv::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let full = i.to_instruction(p, source);
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_riscv_inst_pack(view: *const Instruction, out: *mut RiscvInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).import()?;
-        if i.profile.target != e::Target::Riscv {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(RiscvInst {
-            riscv_words: e::riscv::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_import(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_riscv_inst_to_bits(inst: *const RiscvInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_riscv_inst_from_bits(words: *const u64, out: *mut RiscvInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::riscv::Inst::from_bits(arr).ok_or(e::Error::Invalid)?;
-        out.write(RiscvInst {
-            riscv_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -2238,13 +2150,7 @@ pub unsafe extern "C" fn va_riscv_inst_effects(
     inst: *const RiscvInst,
     out: *mut riscv::RiscvEffect,
 ) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::riscv::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::riscv::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -2254,18 +2160,7 @@ pub unsafe extern "C" fn va_riscv_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::riscv::format_inst(&i, &mut sink).map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
-        })
-    })
+    unsafe { c_format(inst, out, cap, needed, e::riscv::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -2276,14 +2171,11 @@ pub unsafe extern "C" fn va_riscv_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
+    unsafe {
+        c_encode::<_, 4>(inst, out, cap, written, |i, dst| {
+            e::riscv::encode_inst(i, ip, dst)
+        })
     }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<4>(out, cap, written, |dst| e::riscv::encode_inst(&i, ip, dst))
-    })
 }
 
 /// Owned 32-byte MIPS record (standard MIPS32/64, microMIPS, MIPS16e/MIPS16e2).
@@ -2296,6 +2188,29 @@ pub struct MipsInst {
 impl MipsInst {
     pub(super) fn get(&self) -> e::Result<e::mips::Inst> {
         e::mips::Inst::from_bits(self.mips_words)
+    }
+}
+
+impl CPackedInst for MipsInst {
+    type Record = e::mips::Inst;
+    const TARGET: e::Target = e::Target::Mips;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            mips_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for MipsInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::mips::Inst::from_bits(words)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
     }
 }
 
@@ -2325,18 +2240,9 @@ impl BatchRecord for MipsInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Mips {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::mips::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                mips_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::mips::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -2349,33 +2255,7 @@ pub unsafe extern "C" fn va_mips_select(
     count: usize,
     out: *mut Instruction,
 ) -> i32 {
-    if out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-        || (mnemonic.len != 0 && mnemonic.data.is_null())
-        || (count != 0 && operands.is_null())
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        if count > 5 {
-            return Err(e::Error::Operand);
-        }
-        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
-            .map_err(|_| e::Error::Operand)?;
-        let mut args = [e::Operand::None; 5];
-        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
-            *slot = op.import()?;
-        }
-        let i = e::mips::select(profile.try_into()?, ip, name, &args[..count])?;
-        out.write(Instruction::export(
-            i,
-            Cursor {
-                ip,
-                ..Cursor::default()
-            },
-        )?);
-        Ok(0)
-    })
+    unsafe { c_select(profile, ip, mnemonic, operands, count, out, e::mips::select) }
 }
 
 #[unsafe(no_mangle)]
@@ -2476,35 +2356,17 @@ pub unsafe extern "C" fn va_mips_inst_header(inst: *const MipsInst, out: *mut Mi
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_profile(inst: *const MipsInst, out: *mut Profile) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.profile().into());
-        Ok(0)
-    })
+    unsafe { c_inst_profile(inst, out, |i| i.profile()) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_next_ip(inst: *const MipsInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.next_ip());
-        Ok(0)
-    })
+    unsafe { c_inst_next_ip(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_operand_count(inst: *const MipsInst, out: *mut usize) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.operand_count());
-        Ok(0)
-    })
+    unsafe { c_inst_operand_count(inst, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -2514,33 +2376,12 @@ pub unsafe extern "C" fn va_mips_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_mnemonic(inst: *const MipsInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -2552,101 +2393,40 @@ pub unsafe extern "C" fn va_mips_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-        || (len != 0 && bytes.is_null())
-    {
-        return 15;
+    unsafe {
+        c_expand_wire(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::mips::check_profile,
+            |p, i| p == i.profile(),
+            |i| e::mips::Inst::to_instruction(*i),
+            |i| i.state(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::mips::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let mut full = i.to_instruction();
-        if !source.is_empty() {
-            full.bytes = &source[..i.len()];
-        }
-        let state = i.state();
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                a: state.a,
-                b: state.b,
-                position: 0,
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_pack(view: *const Instruction, out: *mut MipsInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).original()?;
-        if i.profile.target != e::Target::Mips {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(MipsInst {
-            mips_words: e::mips::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_original(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_to_bits(inst: *const MipsInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_from_bits(words: *const u64, out: *mut MipsInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::mips::Inst::from_bits(arr)?;
-        out.write(MipsInst {
-            mips_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_mips_inst_effects(inst: *const MipsInst, out: *mut Effects) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::mips::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::mips::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -2656,19 +2436,11 @@ pub unsafe extern "C" fn va_mips_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::mips::format_inst(&i, e::Syntax::Default, &mut sink)
-                .map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
+    unsafe {
+        c_format(inst, out, cap, needed, |i, sink| {
+            e::mips::format_inst(i, e::Syntax::Default, sink)
         })
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -2679,23 +2451,18 @@ pub unsafe extern "C" fn va_mips_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<4>(out, cap, written, |dst| {
+    unsafe {
+        c_encode::<_, 4>(inst, out, cap, written, |i, dst| {
             if ip == i.ip() {
-                e::mips::encode_inst(&i, dst)
+                e::mips::encode_inst(i, dst)
             } else {
                 if !i.is_available() {
                     return Err(e::Error::Profile);
                 }
-                e::mips::encode(&i.to_instruction(), ip, dst)
+                e::mips::encode(&e::mips::Inst::to_instruction(*i), ip, dst)
             }
         })
-    })
+    }
 }
 
 /// Owned 32-byte Power record (VLE, classic, and POWER10 prefixed).
@@ -2708,6 +2475,29 @@ pub struct PowerInst {
 impl PowerInst {
     pub(super) fn get(&self) -> e::Result<e::power::Inst> {
         e::power::Inst::from_bits(self.power_words)
+    }
+}
+
+impl CPackedInst for PowerInst {
+    type Record = e::power::Inst;
+    const TARGET: e::Target = e::Target::Power;
+
+    fn unpack(&self) -> e::Result<Self::Record> {
+        self.get()
+    }
+    fn wrap(record: Self::Record) -> Self {
+        Self {
+            power_words: record.to_bits(),
+        }
+    }
+}
+
+impl CBitPackedInst for PowerInst {
+    fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
+        e::power::Inst::from_bits(words)
+    }
+    fn to_words(record: &Self::Record) -> [u64; 4] {
+        record.to_bits()
     }
 }
 
@@ -2736,18 +2526,9 @@ impl BatchRecord for PowerInst {
         at: &mut e::Checkpoint,
         last: bool,
         limit: usize,
-        mut emit: impl FnMut(Self),
+        emit: impl FnMut(Self),
     ) -> e::Result<usize> {
-        if p.target != e::Target::Power {
-            return Err(e::Error::Unsupported);
-        }
-        let reader = e::power::CompactDecoder::new(p)?;
-        e::visit_records(&reader, bytes, at, last, limit, |_, i| {
-            emit(Self {
-                power_words: i.to_bits(),
-            });
-            Ok(())
-        })
+        visit_packed::<Self, e::power::CompactDecoder>(p, bytes, at, last, limit, emit)
     }
 }
 
@@ -2760,33 +2541,17 @@ pub unsafe extern "C" fn va_power_select(
     count: usize,
     out: *mut Instruction,
 ) -> i32 {
-    if out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-        || (mnemonic.len != 0 && mnemonic.data.is_null())
-        || (count != 0 && operands.is_null())
-    {
-        return 15;
+    unsafe {
+        c_select(
+            profile,
+            ip,
+            mnemonic,
+            operands,
+            count,
+            out,
+            e::power::select,
+        )
     }
-    guard(|| unsafe {
-        if count > 5 {
-            return Err(e::Error::Operand);
-        }
-        let name = std::str::from_utf8(input(mnemonic.data, mnemonic.len)?)
-            .map_err(|_| e::Error::Operand)?;
-        let mut args = [e::Operand::None; 5];
-        for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
-            *slot = op.import()?;
-        }
-        let i = e::power::select(profile.try_into()?, ip, name, &args[..count])?;
-        out.write(Instruction::export(
-            i,
-            Cursor {
-                ip,
-                ..Cursor::default()
-            },
-        )?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -2840,24 +2605,12 @@ pub unsafe extern "C" fn va_power_inst_header(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_profile(inst: *const PowerInst, out: *mut Profile) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.profile().into());
-        Ok(0)
-    })
+    unsafe { c_inst_profile(inst, out, |i| i.profile()) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_next_ip(inst: *const PowerInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.next_ip());
-        Ok(0)
-    })
+    unsafe { c_inst_next_ip(inst, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -2865,13 +2618,7 @@ pub unsafe extern "C" fn va_power_inst_operand_count(
     inst: *const PowerInst,
     out: *mut usize,
 ) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write((*inst).get()?.operand_count());
-        Ok(0)
-    })
+    unsafe { c_inst_operand_count(inst, out) }
 }
 
 #[unsafe(no_mangle)]
@@ -2881,33 +2628,12 @@ pub unsafe extern "C" fn va_power_inst_operands(
     capacity: usize,
     count: *mut usize,
 ) -> i32 {
-    if inst.is_null() || count.is_null() || (capacity != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*inst).get()?;
-        let n = i.operand_count();
-        for (k, o) in i.operands().into_iter().take(n.min(capacity)).enumerate() {
-            out.add(k).write(Operand::from(o));
-        }
-        count.write(n);
-        Ok(if n > capacity { 8 } else { 0 })
-    })
+    unsafe { c_operands(inst, out, capacity, count) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_mnemonic(inst: *const PowerInst, out: *mut Name) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let name = (*inst).get()?.mnemonic();
-        if name.is_empty() {
-            return Err(e::Error::Invalid);
-        }
-        out.write(Name::from(name));
-        Ok(0)
-    })
+    unsafe { c_mnemonic(inst, out, true) }
 }
 
 #[unsafe(no_mangle)]
@@ -2919,98 +2645,40 @@ pub unsafe extern "C" fn va_power_inst_expand(
     origin: *const Cursor,
     out: *mut Instruction,
 ) -> i32 {
-    if inst.is_null()
-        || out.is_null()
-        || unsafe { (*out).size } as usize != size_of::<Instruction>()
-        || (len != 0 && bytes.is_null())
-    {
-        return 15;
+    unsafe {
+        c_expand_wire(
+            profile,
+            inst,
+            bytes,
+            len,
+            origin,
+            out,
+            e::power::check_profile,
+            |p, i| p == i.profile(),
+            |i| i.expand(),
+            |_| e::State::default(),
+        )
     }
-    guard(|| unsafe {
-        let p: e::Profile = profile.try_into()?;
-        e::power::check_profile(p)?;
-        let i = (*inst).get()?;
-        if p != i.profile() {
-            return Err(e::Error::Profile);
-        }
-        let source = input(bytes, len)?;
-        if !source.is_empty() && source.len() < i.len() {
-            return Err(e::Error::Truncated);
-        }
-        let mut full = i.expand();
-        if !source.is_empty() {
-            full.bytes = &source[..i.len()];
-        }
-        let at = if origin.is_null() {
-            Cursor {
-                ip: i.ip(),
-                ..Cursor::default()
-            }
-        } else {
-            origin.read()
-        };
-        out.write(Instruction::export(full, at)?);
-        Ok(0)
-    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_pack(view: *const Instruction, out: *mut PowerInst) -> i32 {
-    if view.is_null()
-        || out.is_null()
-        || unsafe { (*view).size } as usize != size_of::<Instruction>()
-    {
-        return 15;
-    }
-    guard(|| unsafe {
-        let i = (*view).original()?;
-        if i.profile.target != e::Target::Power {
-            return Err(e::Error::Unsupported);
-        }
-        out.write(PowerInst {
-            power_words: e::power::Inst::from_instruction(&i)?.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_pack_original(view, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_to_bits(inst: *const PowerInst, out: *mut u64) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let words = (*inst).get()?.to_bits();
-        ptr::copy_nonoverlapping(words.as_ptr(), out, 4);
-        Ok(0)
-    })
+    unsafe { c_to_bits(inst, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_from_bits(words: *const u64, out: *mut PowerInst) -> i32 {
-    if words.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        let raw = slice::from_raw_parts(words, 4);
-        let arr: [u64; 4] = raw.try_into().map_err(|_| e::Error::Invalid)?;
-        let inst = e::power::Inst::from_bits(arr)?;
-        out.write(PowerInst {
-            power_words: inst.to_bits(),
-        });
-        Ok(0)
-    })
+    unsafe { c_from_bits(words, out) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn va_power_inst_effects(inst: *const PowerInst, out: *mut Effects) -> i32 {
-    if inst.is_null() || out.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        out.write(e::power::effects_inst(&(*inst).get()?).into());
-        Ok(0)
-    })
+    unsafe { c_effects(inst, out, |i| e::power::effects_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -3020,19 +2688,11 @@ pub unsafe extern "C" fn va_power_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    if inst.is_null() || needed.is_null() {
-        return 15;
-    }
-    guard(|| unsafe {
-        needed.write(0);
-        let i = (*inst).get()?;
-        staged_output::<128>(out, cap, needed, |dst| {
-            let mut sink = e::Buffer::new(dst);
-            e::power::format_inst(&i, e::Syntax::Default, &mut sink)
-                .map_err(|_| e::Error::Unsupported)?;
-            sink.finish().map(str::len)
+    unsafe {
+        c_format(inst, out, cap, needed, |i, sink| {
+            e::power::format_inst(i, e::Syntax::Default, sink)
         })
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -3043,18 +2703,13 @@ pub unsafe extern "C" fn va_power_inst_encode(
     cap: usize,
     written: *mut usize,
 ) -> i32 {
-    if inst.is_null() || written.is_null() || (cap != 0 && out.is_null()) {
-        return 15;
-    }
-    guard(|| unsafe {
-        written.write(0);
-        let i = (*inst).get()?;
-        staged_output::<8>(out, cap, written, |dst| {
+    unsafe {
+        c_encode::<_, 8>(inst, out, cap, written, |i, dst| {
             if ip == i.ip() {
-                e::power::encode_inst(&i, dst)
+                e::power::encode_inst(i, dst)
             } else {
                 e::power::encode(&i.expand(), ip, dst)
             }
         })
-    })
+    }
 }

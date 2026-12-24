@@ -30,6 +30,15 @@ mod riscv_branch;
 #[rustfmt::skip]
 mod vm_bounds;
 pub use records::*;
+#[cfg(feature = "riscv")]
+pub(crate) fn riscv_reference_operand(i: &Instruction<'_>, operand: usize) -> bool {
+    (i.code == riscv::Form::Auipc as u32 && operand == 1)
+        || (matches!(
+            riscv::Form::from_code(i.code),
+            Some(riscv::Form::Addi | riscv::Form::Jalr)
+        ) && operand == 2)
+}
+
 struct Driver<'a> {
     _blocks: &'a [Block<'a>],
     pairs: &'a [PagePair],
@@ -284,13 +293,7 @@ impl varcha_layout::Engine for Driver<'_> {
             #[cfg(feature = "x86")]
             Target::X86 => x86::set_address(i, operand, address),
             #[cfg(feature = "riscv")]
-            Target::Riscv
-                if (i.code == riscv::Form::Auipc as u32 && operand == 1)
-                    || (matches!(
-                        riscv::Form::from_code(i.code),
-                        Some(riscv::Form::Addi | riscv::Form::Jalr)
-                    ) && operand == 2) =>
-            {
+            Target::Riscv if riscv_reference_operand(i, operand) => {
                 i.operands[operand] = Operand::Target(address);
                 Ok(())
             }

@@ -1,5 +1,5 @@
 //! Label allocation, caller-owned or growing storage and block placement
-//! shared by the two typed assemblers.
+//! shared by all ten typed assemblers.
 use crate::{
     Block, Error, Failure, Label, Mapping, Memory, Operand, Options, Outcome, Profile, Statement,
     assemble_with, check_profile,
@@ -11,8 +11,8 @@ enum Storage<'buf, 'data> {
     Owned(alloc::vec::Vec<Statement<'data>>),
 }
 
-/// Common storage for the typed assemblers. Use the `arm::Assembler` and
-/// `x86::Assembler` aliases to select an instruction family. The constant
+/// Common storage for all ten typed assemblers. Use the `<target>::Assembler`
+/// or `<Target>Assembler` aliases to select an instruction family. The constant
 /// is the numeric target ID. Construction requires a matching, enabled profile.
 /// All emission errors carry the originating statement.
 /// An unsuccessful emission neither advances the builder nor changes the
@@ -176,13 +176,7 @@ impl<'buf, 'data, const ISA: u16> Builder<'buf, 'data, ISA> {
             #[cfg(feature = "x86")]
             crate::Target::X86 => crate::x86::address_operand(i, operand).is_some(),
             #[cfg(feature = "riscv")]
-            crate::Target::Riscv => {
-                (i.code == crate::riscv::Form::Auipc as u32 && operand == 1)
-                    || (matches!(
-                        crate::riscv::Form::from_code(i.code),
-                        Some(crate::riscv::Form::Addi | crate::riscv::Form::Jalr)
-                    ) && operand == 2)
-            }
+            crate::Target::Riscv => crate::layout::riscv_reference_operand(i, operand),
             _ => false,
         };
         if absolute

@@ -1,5 +1,8 @@
 //! Differential verification for compact fetch/recognize and fast formatting.
 
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
 use varcha_core::{Profile, State, Target};
@@ -9,12 +12,7 @@ use varcha_riscv::{format, format_inst};
 
 const LOCK: &str = include_str!("../FORMS.psv");
 
-fn decode_hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
+use test_support::decode_hex;
 
 fn check_one(decoder: &CompactDecoder, bytes: &[u8], ip: u64, final_input: bool) {
     let profile = decoder.profile();

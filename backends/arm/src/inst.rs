@@ -259,6 +259,11 @@ impl Inst {
     pub const fn ip(&self) -> u64 {
         self.ip
     }
+    /// Offset of the opcode byte within the encoding (always `0` for Arm).
+    #[inline]
+    pub const fn opcode_offset(&self) -> u8 {
+        0
+    }
     /// Encoded length in bytes: two for narrow Thumb, four otherwise.
     #[inline]
     pub const fn len(&self) -> usize {
@@ -545,11 +550,128 @@ impl Inst {
         }
     }
 
+    /// Compute ordinary instruction effects under `profile`.
+    #[inline]
+    pub fn effects(&self, profile: Profile) -> Result<varcha_core::Effects> {
+        effects_inst(self, profile)
+    }
+
     /// Set the address. PC-relative operands keep their absolute targets,
     /// so their encoded offsets change when re-encoded.
     #[inline]
     pub fn set_ip(&mut self, ip: u64) {
         self.ip = ip;
+    }
+}
+
+/// Compute ordinary effects of an owned Arm record under `profile`.
+#[inline]
+pub fn effects_inst(inst: &Inst, profile: Profile) -> Result<varcha_core::Effects> {
+    check_profile(profile)?;
+    if profile.mode != inst.mode() {
+        return Err(Error::Profile);
+    }
+    Ok(inst.to_instruction(profile, &[]).effects)
+}
+
+impl varcha_core::PackedRecord for Inst {
+    const TARGET: Target = Target::Arm;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        self.next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        self.operand(index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        self.operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<varcha_core::Effects> {
+        effects_inst(self, profile)
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        source: &[u8],
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if syntax != varcha_core::Syntax::Default
+            || check_profile(profile).is_err()
+            || profile.mode != self.mode()
+        {
+            return Err(core::fmt::Error);
+        }
+        let _ = source;
+        crate::format_inst(self, profile, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl varcha_core::EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        crate::encode_inst(self, profile, ip, out)
     }
 }
 
@@ -609,10 +731,25 @@ fn detach(o: Operand<'_>) -> Operand<'static> {
 }
 
 impl CompactInstruction<'_> {
+    /// Offset of the opcode byte within the encoding (always `0` for Arm).
+    #[inline]
+    pub const fn opcode_offset(&self) -> u8 {
+        0
+    }
     /// The owned record for this view.
     #[inline]
     pub fn inst(&self) -> Inst {
         Inst::from_view(self)
+    }
+    /// Alias for [`Self::inst`].
+    #[inline]
+    pub fn to_inst(&self) -> Inst {
+        self.inst()
+    }
+    /// Convert this borrowed view into its owned [`Inst`] record.
+    #[inline]
+    pub fn try_inst(&self) -> Result<Inst> {
+        Ok(self.inst())
     }
 }
 
@@ -745,13 +882,23 @@ mod tests {
             assert_eq!(Inst::from_instruction(&expanded).unwrap(), inst);
             #[cfg(feature = "format")]
             {
-                let mut a = alloc_free_buf();
-                let mut b = alloc_free_buf();
+                let mut a_raw = [0u8; 64];
+                let mut b_raw = [0u8; 64];
+                let mut a = varcha_core::printing::SliceWriter::new(&mut a_raw);
+                let mut b = varcha_core::printing::SliceWriter::new(&mut b_raw);
                 format_inst(&inst, p, &mut a).unwrap();
                 format(&expanded, varcha_core::Syntax::Default, &mut b).unwrap();
                 assert_eq!(a.as_str(), "add r0, r1, #1");
                 assert_eq!(a.as_str(), b.as_str());
-                assert!(format_inst(&inst, A64, &mut alloc_free_buf()).is_err());
+                let mut err_raw = [0u8; 64];
+                assert!(
+                    format_inst(
+                        &inst,
+                        A64,
+                        &mut varcha_core::printing::SliceWriter::new(&mut err_raw)
+                    )
+                    .is_err()
+                );
             }
             #[cfg(feature = "encode")]
             {
@@ -802,7 +949,8 @@ mod tests {
             assert_eq!(Inst::from_instruction(&expanded).unwrap(), slot);
             #[cfg(feature = "format")]
             {
-                let mut text = alloc_free_buf();
+                let mut raw = [0u8; 64];
+                let mut text = varcha_core::printing::SliceWriter::new(&mut raw);
                 format_inst(&slot, p, &mut text).unwrap();
                 assert_eq!(text.as_str(), "movne r0, #1");
             }
@@ -847,8 +995,10 @@ mod tests {
             assert_eq!(Inst::from_instruction(&expanded).unwrap(), inst);
             #[cfg(feature = "format")]
             {
-                let mut a = alloc_free_buf();
-                let mut b = alloc_free_buf();
+                let mut a_raw = [0u8; 64];
+                let mut b_raw = [0u8; 64];
+                let mut a = varcha_core::printing::SliceWriter::new(&mut a_raw);
+                let mut b = varcha_core::printing::SliceWriter::new(&mut b_raw);
                 format_inst(&inst, p, &mut a).unwrap();
                 format(&expanded, varcha_core::Syntax::Default, &mut b).unwrap();
                 assert_eq!(a.as_str(), b.as_str());
@@ -919,7 +1069,8 @@ mod tests {
         );
         #[cfg(feature = "format")]
         {
-            let mut text = alloc_free_buf();
+            let mut raw = [0u8; 64];
+            let mut text = varcha_core::printing::SliceWriter::new(&mut raw);
             format_inst(&a64_inst, A64, &mut text).unwrap();
             assert_eq!(text.as_str(), "add x0, x1, #1");
         }
@@ -948,7 +1099,8 @@ mod tests {
         );
         #[cfg(feature = "format")]
         {
-            let mut text = alloc_free_buf();
+            let mut raw = [0u8; 64];
+            let mut text = varcha_core::printing::SliceWriter::new(&mut raw);
             format_inst(&a32_inst, A32, &mut text).unwrap();
             assert_eq!(text.as_str(), "add r0, r1, #1");
         }
@@ -998,15 +1150,19 @@ mod tests {
         );
         #[cfg(feature = "format")]
         {
-            let mut a = alloc_free_buf();
-            let mut b = alloc_free_buf();
+            let mut a_raw = [0u8; 64];
+            let mut b_raw = [0u8; 64];
+            let mut a = varcha_core::printing::SliceWriter::new(&mut a_raw);
+            let mut b = varcha_core::printing::SliceWriter::new(&mut b_raw);
             format_inst(&narrow, THUMB, &mut a).unwrap();
             format(&narrow_exp, varcha_core::Syntax::Default, &mut b).unwrap();
             assert_eq!(a.as_str(), "movne r0, #1");
             assert_eq!(a.as_str(), b.as_str());
 
-            let mut c = alloc_free_buf();
-            let mut d_buf = alloc_free_buf();
+            let mut c_raw = [0u8; 64];
+            let mut d_raw = [0u8; 64];
+            let mut c = varcha_core::printing::SliceWriter::new(&mut c_raw);
+            let mut d_buf = varcha_core::printing::SliceWriter::new(&mut d_raw);
             format_inst(&wide, THUMB, &mut c).unwrap();
             format(&wide_exp, varcha_core::Syntax::Default, &mut d_buf).unwrap();
             assert_eq!(c.as_str(), d_buf.as_str());
@@ -1022,34 +1178,6 @@ mod tests {
                 encode_inst(&wide, A32, 0x3004, &mut out),
                 Err(Error::Profile)
             );
-        }
-    }
-
-    #[cfg(feature = "format")]
-    fn alloc_free_buf() -> Buf {
-        Buf([0; 64], 0)
-    }
-
-    #[cfg(feature = "format")]
-    struct Buf([u8; 64], usize);
-
-    #[cfg(feature = "format")]
-    impl Buf {
-        fn as_str(&self) -> &str {
-            core::str::from_utf8(&self.0[..self.1]).unwrap()
-        }
-    }
-
-    #[cfg(feature = "format")]
-    impl core::fmt::Write for Buf {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            let end = self.1 + s.len();
-            self.0
-                .get_mut(self.1..end)
-                .ok_or(core::fmt::Error)?
-                .copy_from_slice(s.as_bytes());
-            self.1 = end;
-            Ok(())
         }
     }
 
@@ -1127,9 +1255,11 @@ mod tests {
         ] {
             let (full, _) = decode(profile, &raw, ip, State::default(), true).unwrap();
             let rec = Inst::from_instruction(&full).unwrap();
-            let mut full_text = alloc_free_buf();
+            let mut full_raw = [0u8; 64];
+            let mut full_text = varcha_core::printing::SliceWriter::new(&mut full_raw);
             format(&full, varcha_core::Syntax::Default, &mut full_text).unwrap();
-            let mut inst_text = alloc_free_buf();
+            let mut inst_raw = [0u8; 64];
+            let mut inst_text = varcha_core::printing::SliceWriter::new(&mut inst_raw);
             format_inst(&rec, profile, &mut inst_text).unwrap();
             assert_eq!(full_text.as_str(), expected);
             assert_eq!(inst_text.as_str(), expected);

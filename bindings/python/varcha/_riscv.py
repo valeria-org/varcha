@@ -7,7 +7,8 @@ from typing import Iterable
 
 from . import _abi as abi
 from . import _vmabi as vm
-from ._engine import (Buffer, Cursor, Flow, Instruction, Operand, Profile, Target, _freeze, _uint)
+from ._engine import (Buffer, Cursor, Flow, Instruction, Operand, Profile, Target,
+                      _CompactInstMixin, _freeze, _uint)
 from ._layout import Assembler, Label
 
 
@@ -115,8 +116,14 @@ def riscv_effects(inst: Instruction) -> RiscvEffect:
 
 
 @dataclass(frozen=True, slots=True)
-class RiscvInst:
+class RiscvInst(_CompactInstMixin):
     """Owned 32-byte RISC-V instruction record."""
+
+    _c_inst_type = abi.RiscvInst
+    _c_header_type = abi.RiscvHeader
+    _c_prefix = "va_riscv_inst"
+    _c_effects_type = abi.RiscvEffect
+    _effects_cls = RiscvEffect
 
     ip: int
     advance: int
@@ -132,77 +139,16 @@ class RiscvInst:
 
     @classmethod
     def _copy(cls, row: abi.RiscvInst) -> RiscvInst:
-        h = abi.RiscvHeader()
-        vm.check(abi.lib().va_riscv_inst_header(row, h))
+        h = cls._read_header(row)
         return cls(h.riscv_ip, h.riscv_advance, h.riscv_modifiers, h.riscv_len, h.riscv_code,
                    h.riscv_word, Flow(h.riscv_flow), bool(h.riscv_available),
                    bool(h.riscv_compressed), h.riscv_operand_count, bytes(row))
-
-    def _native(self) -> abi.RiscvInst:
-        return abi.RiscvInst.from_buffer_copy(self._raw)
-
-    @classmethod
-    def pack(cls, view: Instruction) -> RiscvInst:
-        buffers = abi.Buffers()
-        out = abi.RiscvInst()
-        vm.check(abi.lib().va_riscv_inst_pack(view._raw(buffers), out))
-        return cls._copy(out)
-
-    @classmethod
-    def from_bits(cls, words: Iterable[int]) -> RiscvInst:
-        vals = tuple(_uint(w) for w in words)
-        if len(vals) != 4:
-            raise ValueError("expected 4 u64 words")
-        arr = (abi.U64 * 4)(*vals)
-        out = abi.RiscvInst()
-        vm.check(abi.lib().va_riscv_inst_from_bits(arr, out))
-        return cls._copy(out)
-
-    def to_bits(self) -> tuple[int, int, int, int]:
-        out = (abi.U64 * 4)()
-        vm.check(abi.lib().va_riscv_inst_to_bits(self._native(), out))
-        return (out[0], out[1], out[2], out[3])
 
     @property
     def fields(self) -> RiscvFields:
         out = abi.RiscvFields()
         vm.check(abi.lib().va_riscv_inst_fields(self._native(), out))
         return RiscvFields._copy(out)
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        vm.check(abi.lib().va_riscv_inst_operands(self._native(), rows, 5, count))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        vm.check(abi.lib().va_riscv_inst_mnemonic(self._native(), name))
-        return C.string_at(name.data, name.len).decode("utf-8")
-
-    @property
-    def effects(self) -> RiscvEffect:
-        out = abi.RiscvEffect()
-        vm.check(abi.lib().va_riscv_inst_effects(self._native(), out))
-        return RiscvEffect._copy(out)
-
-    def expand(self, profile: Profile, data: Buffer | None = None) -> Instruction:
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        addr = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        vm.check(abi.lib().va_riscv_inst_expand(profile._raw(), self._native(), addr, len(source), None, out))
-        c = out.origin
-        return Instruction._copy(out, profile, Cursor(c.ip, c.a, c.b, c.position))
-
-    def format(self) -> str:
-        return vm.replacement(abi.lib().va_riscv_inst_format, self._native()).decode("utf-8")
-
-    def encode(self, ip: int | None = None) -> bytes:
-        at = self.ip if ip is None else _uint(ip)
-        return vm.replacement(abi.lib().va_riscv_inst_encode, self._native(), at)
 
 
 class RiscvAssembler(Assembler):

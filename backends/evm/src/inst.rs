@@ -9,9 +9,13 @@
 use crate::{
     AUTO_WIDTH, Fork, JUMP_TARGET, Opcode, address_width, compact, fork, opcode, push_width,
 };
+#[cfg(feature = "encode")]
+use varcha_core::EncodeRecord;
 #[cfg(feature = "format")]
 use varcha_core::Syntax;
-use varcha_core::{Effects, Error, Flow, Instruction, Operand, Profile, Result};
+use varcha_core::{
+    Effects, Error, Flow, Instruction, Operand, PackedRecord, Profile, Result, Target,
+};
 
 const OP_NONE: u8 = 0;
 const OP_BYTES: u8 = 1;
@@ -761,9 +765,118 @@ impl Inst {
         i
     }
 
+    /// Return the stack effects for this instruction on its active fork.
+    #[inline]
+    pub fn effects(&self) -> Effects {
+        effects_inst(self)
+    }
+
     /// Convenience alias for [`Self::to_instruction`] using [`Self::profile`].
     pub fn expand<'a>(&self, source: &'a [u8]) -> Instruction<'a> {
         self.to_instruction(self.profile(), source)
+    }
+}
+
+impl PackedRecord for Inst {
+    const TARGET: Target = Target::Evm;
+
+    #[inline]
+    fn from_instruction(inst: &Instruction<'_>) -> Result<Self> {
+        Self::from_instruction(inst)
+    }
+
+    #[inline]
+    fn ip(&self) -> u64 {
+        self.ip()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    #[inline]
+    fn next_ip(&self) -> u64 {
+        self.next_ip()
+    }
+
+    #[inline]
+    fn code(&self) -> u32 {
+        self.code()
+    }
+
+    #[inline]
+    fn modifiers(&self) -> u64 {
+        self.modifiers()
+    }
+
+    #[inline]
+    fn flow(&self) -> Flow {
+        self.flow()
+    }
+
+    #[inline]
+    fn is_available(&self) -> bool {
+        self.is_available()
+    }
+
+    #[inline]
+    fn mnemonic(&self) -> &'static str {
+        self.mnemonic()
+    }
+
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operand_count()
+    }
+
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'_> {
+        self.operand(index)
+    }
+
+    #[inline]
+    fn operands(&self) -> [Operand<'_>; 5] {
+        self.operands()
+    }
+
+    #[inline]
+    fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        self.to_instruction(profile, source)
+    }
+
+    #[inline]
+    fn effects(&self, profile: Profile) -> Result<Effects> {
+        if profile != self.profile() {
+            return Err(Error::Profile);
+        }
+        Ok(self.effects())
+    }
+
+    #[cfg(feature = "format")]
+    #[inline]
+    fn format_record(
+        &self,
+        profile: Profile,
+        _source: &[u8],
+        syntax: Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        if profile != self.profile() || syntax != Syntax::Default {
+            return Err(core::fmt::Error);
+        }
+        format_inst(self, out)
+    }
+}
+
+#[cfg(feature = "encode")]
+impl EncodeRecord for Inst {
+    #[inline]
+    fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if profile != self.profile() || !self.is_available() {
+            return Err(Error::Profile);
+        }
+        encode_inst(self, ip, out)
     }
 }
 

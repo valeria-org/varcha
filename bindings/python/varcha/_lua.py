@@ -9,7 +9,7 @@ from typing import Iterable
 from . import _abi as abi
 from . import _vmabi as vm
 from ._engine import (Buffer, Cursor, Effects, Flow, Instruction, Operand, Profile, Status,
-                      Target, VarchaError, _freeze, _uint)
+                      Target, VarchaError, _CompactInstMixin, _freeze, _uint)
 from ._layout import Assembler
 
 SIZE_MAX = (1 << (8 * C.sizeof(abi.Size))) - 1
@@ -488,8 +488,12 @@ def jit_verify(source: Buffer, prototype: int = SIZE_MAX) -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class LuaInst:
+class LuaInst(_CompactInstMixin):
     """Owned 32-byte Lua 5.1-5.4 or LuaJIT v2 record."""
+
+    _c_inst_type = abi.LuaInst
+    _c_header_type = abi.LuaHeader
+    _c_prefix = "va_lua_inst"
 
     ip: int
     advance: int
@@ -505,55 +509,10 @@ class LuaInst:
 
     @classmethod
     def _copy(cls, row: abi.LuaInst) -> LuaInst:
-        h = abi.LuaHeader()
-        vm.check(abi.lib().va_lua_inst_header(row, h))
+        h = cls._read_header(row)
         return cls(h.lua_ip, h.lua_advance, h.lua_modifiers, h.lua_len, h.lua_code, h.lua_opcode,
                    Flow(h.lua_flow), bool(h.lua_available), h.lua_operand_count,
                    h.lua_extra_words, bytes(row))
-
-    def _native(self) -> abi.LuaInst:
-        return abi.LuaInst.from_buffer_copy(self._raw)
-
-    @classmethod
-    def pack(cls, view: Instruction) -> LuaInst:
-        buffers = abi.Buffers()
-        out = abi.LuaInst()
-        vm.check(abi.lib().va_lua_inst_pack(view._raw(buffers), out))
-        return cls._copy(out)
-
-    @classmethod
-    def from_bits(cls, words: Iterable[int]) -> LuaInst:
-        vals = tuple(_uint(w) for w in words)
-        if len(vals) != 4:
-            raise ValueError("expected 4 u64 words")
-        arr = (abi.U64 * 4)(*vals)
-        out = abi.LuaInst()
-        vm.check(abi.lib().va_lua_inst_from_bits(arr, out))
-        return cls._copy(out)
-
-    def to_bits(self) -> tuple[int, int, int, int]:
-        out = (abi.U64 * 4)()
-        vm.check(abi.lib().va_lua_inst_to_bits(self._native(), out))
-        return (out[0], out[1], out[2], out[3])
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        vm.check(abi.lib().va_lua_inst_operands(self._native(), rows, 5, count))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        vm.check(abi.lib().va_lua_inst_mnemonic(self._native(), name))
-        return C.string_at(name.data, name.len).decode("utf-8")
-
-    @property
-    def effects(self) -> Effects:
-        out = abi.Effects()
-        vm.check(abi.lib().va_lua_inst_effects(self._native(), out))
-        return Effects._copy(out)
 
     def capture_bytes(self) -> bytes:
         out = (abi.U8 * 16)()
@@ -566,22 +525,6 @@ class LuaInst:
         word = abi.U32()
         vm.check(abi.lib().va_lua_inst_companion_word(self._native(), C.addressof(has_word), word))
         return word.value if has_word.value else None
-
-    def expand(self, profile: Profile, data: Buffer | None = None) -> Instruction:
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        addr = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        vm.check(abi.lib().va_lua_inst_expand(profile._raw(), self._native(), addr, len(source), None, out))
-        c = out.origin
-        return Instruction._copy(out, profile, Cursor(c.ip, c.a, c.b, c.position))
-
-    def format(self) -> str:
-        return vm.replacement(abi.lib().va_lua_inst_format, self._native()).decode("utf-8")
-
-    def encode(self, ip: int | None = None) -> bytes:
-        at = self.ip if ip is None else _uint(ip)
-        return vm.replacement(abi.lib().va_lua_inst_encode, self._native(), at)
 
 
 class LuaAssembler(Assembler):

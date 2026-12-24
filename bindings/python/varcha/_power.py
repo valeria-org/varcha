@@ -11,7 +11,7 @@ from . import _vmabi as vm
 from ._abi import U32
 from ._engine import (
     Buffer, Cursor, Flow, Instruction, Operand, Profile, Status, Target, VarchaError,
-    _freeze, _instruction_examples, _uint,
+    _CompactInstMixin, _freeze, _instruction_examples, _uint,
 )
 from ._layout import Assembler, Label
 
@@ -601,8 +601,12 @@ def power_select(profile: Profile, mnemonic: str, *args: Operand, ip: int = 0) -
 
 
 @dataclass(frozen=True, slots=True)
-class PowerInst:
+class PowerInst(_CompactInstMixin):
     """Owned 32-byte Power instruction record."""
+
+    _c_inst_type = abi.PowerInst
+    _c_header_type = abi.PowerHeader
+    _c_prefix = "va_power_inst"
 
     ip: int
     advance: int
@@ -618,16 +622,12 @@ class PowerInst:
 
     @classmethod
     def _copy(cls, row: abi.PowerInst) -> PowerInst:
-        h = abi.PowerHeader()
-        vm.check(abi.lib().va_power_inst_header(row, h))
+        h = cls._read_header(row)
         return cls(
             h.power_ip, h.power_advance, h.power_next_ip, h.power_modifiers, h.power_len,
             h.power_code, Flow(h.power_flow), bool(h.power_available), h.power_operand_count,
             bytes(h.power_wire[:h.power_len]), bytes(row),
         )
-
-    def _native(self) -> abi.PowerInst:
-        return abi.PowerInst.from_buffer_copy(self._raw)
 
     @property
     def profile(self) -> Profile:
@@ -635,64 +635,6 @@ class PowerInst:
         vm.check(abi.lib().va_power_inst_profile(self._native(), out))
         return Profile(Target(out.target), out.mode, out.options, out.extensions,
                        out.extensions_1, out.extensions_2)
-
-    @classmethod
-    def pack(cls, view: Instruction) -> PowerInst:
-        buffers = abi.Buffers()
-        out = abi.PowerInst()
-        vm.check(abi.lib().va_power_inst_pack(view._raw(buffers), out))
-        return cls._copy(out)
-
-    @classmethod
-    def from_bits(cls, words: Iterable[int]) -> PowerInst:
-        vals = tuple(_uint(w) for w in words)
-        if len(vals) != 4:
-            raise ValueError("expected 4 u64 words")
-        arr = (abi.U64 * 4)(*vals)
-        out = abi.PowerInst()
-        vm.check(abi.lib().va_power_inst_from_bits(arr, out))
-        return cls._copy(out)
-
-    def to_bits(self) -> tuple[int, int, int, int]:
-        out = (abi.U64 * 4)()
-        vm.check(abi.lib().va_power_inst_to_bits(self._native(), out))
-        return (out[0], out[1], out[2], out[3])
-
-    @property
-    def operands(self) -> tuple[Operand, ...]:
-        rows = (abi.Operand * 5)()
-        count = abi.Size()
-        vm.check(abi.lib().va_power_inst_operands(self._native(), rows, 5, count))
-        return tuple(Operand._copy(rows[k]) for k in range(count.value))
-
-    @property
-    def mnemonic(self) -> str:
-        name = abi.Name()
-        vm.check(abi.lib().va_power_inst_mnemonic(self._native(), name))
-        return C.string_at(name.data, name.len).decode("utf-8")
-
-    @property
-    def effects(self):
-        from ._engine import Effects
-        out = abi.Effects()
-        vm.check(abi.lib().va_power_inst_effects(self._native(), out))
-        return Effects._copy(out)
-
-    def expand(self, profile: Profile, data: Buffer | None = None) -> Instruction:
-        owner = abi.Buffers()
-        source = b"" if data is None else _freeze(data)
-        addr = owner.address(source, 0) if source else None
-        out = abi.Instruction(size=C.sizeof(abi.Instruction))
-        vm.check(abi.lib().va_power_inst_expand(profile._raw(), self._native(), addr, len(source), None, out))
-        c = out.origin
-        return Instruction._copy(out, profile, Cursor(c.ip, c.a, c.b, c.position))
-
-    def format(self) -> str:
-        return vm.replacement(abi.lib().va_power_inst_format, self._native()).decode("utf-8")
-
-    def encode(self, ip: int | None = None) -> bytes:
-        at = self.ip if ip is None else _uint(ip)
-        return vm.replacement(abi.lib().va_power_inst_encode, self._native(), at)
 
 
 class PowerAssembler(Assembler):

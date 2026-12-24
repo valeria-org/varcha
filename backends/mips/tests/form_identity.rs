@@ -5,7 +5,11 @@
 //! MIPS16e/MIPS16e2/MT with a representative wire-byte witness. Set
 //! `VARCHA_LOCK_APPEND=1` to append newly discovered forms.
 
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::collections::BTreeMap;
+use test_support::decode_hex;
 use varcha_core::{Profile, State};
 use varcha_mips::*;
 
@@ -28,22 +32,6 @@ fn domains() -> [(&'static str, Profile); 10] {
         ("mips16e", MIPS32.with_options(MIPS16)),
         ("mips16e2", MIPS32E2_MT),
     ]
-}
-
-fn encode_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-fn decode_hex(text: &str) -> Vec<u8> {
-    assert!(text.len().is_multiple_of(2), "odd hex length: {text}");
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
 }
 
 fn record(
@@ -458,7 +446,7 @@ fn form_identity_lock() {
             for ((domain, code, mnemonic), bytes) in merged {
                 text.push_str(&format!(
                     "{domain}|{code}|{mnemonic}|{}\n",
-                    encode_hex(&bytes)
+                    test_support::encode_hex(&bytes)
                 ));
             }
             let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv");
