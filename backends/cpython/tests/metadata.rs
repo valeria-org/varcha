@@ -1,3 +1,6 @@
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use varcha_core::{Error, Result};
 use varcha_cpython::metadata::*;
 
@@ -262,15 +265,7 @@ else:
     assert list(new.co_positions()) == [p for p in c.co_positions() for _ in range(2)]
 "#;
     fn unhex(s: &str) -> Vec<u8> {
-        if s == "-" {
-            return vec![];
-        }
-        s.as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|p| u8::from_str_radix(std::str::from_utf8(p).unwrap(), 16).unwrap())
-            .collect()
+        test_support::decode_hex_or_dash(s)
     }
     fn hex(bytes: &[u8]) -> String {
         use std::fmt::Write;

@@ -28,6 +28,19 @@ pub trait PackedRecord: Copy + Eq + core::fmt::Debug {
         self.len() == 0
     }
 
+    /// Logical address advance in bytes (may exceed [`len`](Self::len) on
+    /// truncated EVM `PUSH` immediates).
+    #[inline]
+    fn advance(&self) -> u64 {
+        self.len() as u64
+    }
+
+    /// Byte offset of the primary opcode from the start of the instruction.
+    #[inline]
+    fn opcode_offset(&self) -> usize {
+        0
+    }
+
     /// Address immediately following the instruction under its mode rules.
     fn next_ip(&self) -> u64;
 
@@ -129,6 +142,30 @@ pub trait CompactRecordView<'a>: Sized {
 
     /// Form mnemonic.
     fn mnemonic(&self) -> &'static str;
+
+    /// Byte offset of the primary opcode from the start of the instruction.
+    #[inline]
+    fn opcode_offset(&self) -> usize {
+        0
+    }
+
+    /// Explicit operand slots padded with [`Operand::None`].
+    fn operands(&self) -> [Operand<'a>; 5];
+
+    /// Number of explicit operands populated by this view.
+    #[inline]
+    fn operand_count(&self) -> usize {
+        self.operands()
+            .iter()
+            .position(|o| matches!(o, Operand::None))
+            .unwrap_or(5)
+    }
+
+    /// Explicit operand at `index`, or [`Operand::None`] when out of range.
+    #[inline]
+    fn operand(&self, index: usize) -> Operand<'a> {
+        self.operands().get(index).copied().unwrap_or(Operand::None)
+    }
 
     /// Expand this view into a general [`Instruction`] borrowing the input bytes.
     fn expand(&self) -> Instruction<'a>;

@@ -5,8 +5,8 @@
 //! a full [`Instruction`] record.
 
 use crate::codec::{
-    decode_word, finish_entry_avail, pack_head_ctx, populate, recognize_32_ctx, recognize_32_entry,
-    recognize_compressed_ctx, recognize_compressed_entry, recognize_word, recognize_word_packed,
+    decode_word, entry_flow, finish_entry_avail, pack_head_ctx, populate, recognize_32_ctx,
+    recognize_32_entry, recognize_compressed_ctx, recognize_compressed_entry,
     recognize_word_packed_ctx, unpack_err, unpack_flow,
 };
 use crate::forms::{Form, satisfied_ext_mask};
@@ -17,6 +17,11 @@ const FLAG_RV64: u32 = 1 << 28;
 const FLAG_STRICT: u32 = 1 << 29;
 const FLAG_NO_ALIASES: u32 = 1 << 30;
 const FLAG_AVAILABLE: u32 = 1 << 31;
+
+const _: () = assert!(
+    ((FLAG_STRICT >> 29) as u64) == opt::STRICT
+        && ((FLAG_NO_ALIASES >> 29) as u64) == opt::NO_ALIASES
+);
 
 #[inline(always)]
 pub(crate) const fn pack_flags(profile: &Profile, available: bool) -> u32 {
@@ -275,22 +280,37 @@ impl<'a> CompactInstruction<'a> {
         self.word
     }
 
+    #[inline(always)]
+    fn entry(&self) -> u32 {
+        let rv64 = (self.flags & FLAG_RV64) != 0;
+        if self.bytes.len() == 2 {
+            recognize_compressed_entry(rv64, self.word as u16)
+        } else {
+            recognize_32_entry(rv64, self.word)
+        }
+    }
+
     /// Return the form ID matching [`Instruction::code`].
+    #[inline]
     pub fn code(&self) -> u32 {
-        self.form().map_or(0, |f| f as u32)
+        self.entry() & 0xffff
     }
 
     /// Return the canonical [`Form`].
+    #[inline]
     fn form(&self) -> Option<Form> {
-        recognize_word(&self.profile(), self.word, self.bytes.len())
-            .ok()
-            .map(|(f, _, _)| f)
+        Form::from_code(self.code())
     }
 
     /// Return the structural control-flow class.
+    #[inline]
     pub fn flow(&self) -> Flow {
-        recognize_word(&self.profile(), self.word, self.bytes.len())
-            .map_or(Flow::Next, |(_, f, _)| f)
+        let e = self.entry();
+        if e == 0 {
+            Flow::Next
+        } else {
+            entry_flow(e, self.word)
+        }
     }
 
     /// Return whether this instruction is available under its profile.
@@ -323,15 +343,20 @@ impl<'a> CompactInstruction<'a> {
     }
 
     /// Return the [`Summary`] matching [`CompactDecoder::scan`] at `position`.
+    #[inline]
     pub fn summary(&self, position: usize) -> Summary {
-        let head = recognize_word(&self.profile(), self.word, self.bytes.len()).ok();
+        let e = self.entry();
         Summary {
             position,
             ip: self.ip,
             len: self.bytes.len(),
             advance: self.bytes.len() as u64,
-            code: head.map_or(0, |(f, _, _)| f as u32),
-            flow: head.map_or(Flow::Next, |(_, fl, _)| fl),
+            code: e & 0xffff,
+            flow: if e == 0 {
+                Flow::Next
+            } else {
+                entry_flow(e, self.word)
+            },
             available: self.is_available(),
         }
     }
@@ -345,19 +370,27 @@ impl<'a> CompactInstruction<'a> {
     }
 
     /// Convert this view into an owned 32-byte [`crate::Inst`].
+    #[inline]
     pub fn to_inst(&self) -> crate::Inst {
-        let p = self.profile();
-        let len = self.bytes.len();
-        let packed = recognize_word_packed(&p, self.word, len);
-        debug_assert!(packed & 0x8000_0000 == 0);
-        crate::inst::from_head_code(
-            &p,
+        let e = self.entry();
+        debug_assert!(e != 0);
+        let mode = if (self.flags & FLAG_RV64) != 0 {
+            64
+        } else {
+            32
+        };
+        let extensions = (self.flags & (ext::MASK as u32)) as u64;
+        let options = (self.flags >> 29) & 3;
+        crate::inst::from_fields(
             self.ip,
+            extensions,
             self.word,
-            len,
-            packed & 0xffff,
-            unpack_flow(packed),
-            packed & (1 << 24) != 0,
+            options,
+            e & 0xffff,
+            mode,
+            self.bytes.len() as u8,
+            entry_flow(e, self.word),
+            self.is_available(),
         )
     }
 
@@ -434,6 +467,11 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
     }
 
     #[inline]
+    fn operands(&self) -> [varcha_core::Operand<'a>; 5] {
+        self.operands()
+    }
+
+    #[inline]
     fn expand(&self) -> Instruction<'a> {
         self.expand()
     }
@@ -453,7 +491,32 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
         if syntax != varcha_core::Syntax::Default {
             return Err(core::fmt::Error);
         }
-        crate::format_inst(&self.to_inst(), out)
+        let mode = if (self.flags & FLAG_RV64) != 0 {
+            64
+        } else {
+            32
+        };
+        let options = (self.flags >> 29) & 3;
+        let code = self.entry() & 0xffff;
+        let mut buf = crate::format::StackBuf::new();
+        if crate::format::format_word(mode, options, self.ip, self.word, code, &mut buf).is_some() {
+            return out.write_str(buf.as_str());
+        }
+        buf.clear();
+        let full = self.expand();
+        if crate::render(
+            &full,
+            &mut varcha_core::printing::Printer::plain(&mut buf, varcha_core::Syntax::Default),
+        )
+        .is_ok()
+        {
+            out.write_str(buf.as_str())
+        } else {
+            crate::render(
+                &full,
+                &mut varcha_core::printing::Printer::plain(out, varcha_core::Syntax::Default),
+            )
+        }
     }
 }
 

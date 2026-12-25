@@ -1,5 +1,8 @@
 //! Independent tests read the selected interpreter's own opcode and dis views.
 //! Only reads compiled fixtures. No rewritten bytecode is executed.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::process::Command;
 use varcha_core::{Operand, State};
 use varcha_cpython::*;
@@ -82,13 +85,7 @@ for code,names in [(173,opcode._intrinsic_1_descs),(174,opcode._intrinsic_2_desc
 }
 
 fn unhex(data: &str) -> Vec<u8> {
-    if data == "-" {
-        return vec![];
-    }
-    (0..data.len())
-        .step_by(2)
-        .map(|p| u8::from_str_radix(&data[p..p + 2], 16).unwrap())
-        .collect()
+    test_support::decode_hex_or_dash(data)
 }
 
 #[test]

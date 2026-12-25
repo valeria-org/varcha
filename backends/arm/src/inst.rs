@@ -274,6 +274,11 @@ impl Inst {
     pub const fn is_empty(&self) -> bool {
         false
     }
+    /// Logical address advance in bytes (`2` for narrow Thumb, `4` otherwise).
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.len() as u64
+    }
     /// The canonical instruction word, or zero-extended 16-bit halfword for narrow Thumb.
     #[inline]
     pub const fn word(&self) -> u32 {

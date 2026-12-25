@@ -101,6 +101,7 @@ fn parse_cli() -> Result<Cli, String> {
 #[derive(Clone, Copy)]
 enum JobKind {
     VarchaCompact,
+    VarchaCompactPrint,
     VarchaRecord,
     VarchaRecordPrint,
     YaxpeaxArmDecode,
@@ -121,6 +122,7 @@ impl JobKind {
     fn label(self) -> &'static str {
         match self {
             JobKind::VarchaCompact => "varcha-compact",
+            JobKind::VarchaCompactPrint => "varcha-compact+print",
             JobKind::VarchaRecord => "varcha-record",
             JobKind::VarchaRecordPrint => "varcha-record+print",
             JobKind::YaxpeaxArmDecode => "yaxpeax-arm-decode",
@@ -148,7 +150,8 @@ impl JobKind {
             | JobKind::RakiDecode
             | JobKind::RiscvDecode => "decode",
             JobKind::CapstoneDetail => "decode+detail+fmt",
-            JobKind::VarchaRecordPrint
+            JobKind::VarchaCompactPrint
+            | JobKind::VarchaRecordPrint
             | JobKind::YaxpeaxArmPrint
             | JobKind::YaxpeaxMipsPrint
             | JobKind::YaxpeaxPowerPrint
@@ -163,6 +166,7 @@ fn jobs_for_stream(s: &Stream) -> Vec<JobKind> {
     let mut jobs = vec![
         JobKind::VarchaCompact,
         JobKind::VarchaRecord,
+        JobKind::VarchaCompactPrint,
         JobKind::VarchaRecordPrint,
     ];
     if s.spec.arm_ref.is_some() {
@@ -244,6 +248,7 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
     let mut offsets = Vec::with_capacity(s.insns);
     let mut lengths = Vec::with_capacity(s.insns);
     let mut text = String::with_capacity(128);
+    let mut view_text = String::with_capacity(128);
     let mut llvm_buf = [0u8; 256];
 
     // 1. Varcha compact + record + format_inst
@@ -268,6 +273,15 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                     .map_err(|_| format!("{} varcha format @{at:#x}", s.spec.name))?;
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
+                }
+                view_text.clear();
+                v.format(Syntax::Default, &mut view_text)
+                    .map_err(|_| format!("{} varcha view format @{at:#x}", s.spec.name))?;
+                if view_text != text {
+                    return Err(format!(
+                        "{} varcha view!=record format @{at:#x}: {view_text:?} vs {text:?}",
+                        s.spec.name
+                    ));
                 }
                 offsets.push(at);
                 lengths.push(v.len());
@@ -295,6 +309,15 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
                 }
+                view_text.clear();
+                v.format(Syntax::Default, &mut view_text)
+                    .map_err(|_| format!("{} varcha view format @{at:#x}", s.spec.name))?;
+                if view_text != text {
+                    return Err(format!(
+                        "{} varcha view!=record format @{at:#x}: {view_text:?} vs {text:?}",
+                        s.spec.name
+                    ));
+                }
                 offsets.push(at);
                 lengths.push(v.len());
                 at += v.len();
@@ -321,6 +344,15 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
                 }
+                view_text.clear();
+                v.format(Syntax::Default, &mut view_text)
+                    .map_err(|_| format!("{} varcha view format @{at:#x}", s.spec.name))?;
+                if view_text != text {
+                    return Err(format!(
+                        "{} varcha view!=record format @{at:#x}: {view_text:?} vs {text:?}",
+                        s.spec.name
+                    ));
+                }
                 offsets.push(at);
                 lengths.push(v.len());
                 at += v.len();
@@ -346,6 +378,15 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                     .map_err(|_| format!("{} varcha format @{at:#x}", s.spec.name))?;
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
+                }
+                view_text.clear();
+                v.format(Syntax::Default, &mut view_text)
+                    .map_err(|_| format!("{} varcha view format @{at:#x}", s.spec.name))?;
+                if view_text != text {
+                    return Err(format!(
+                        "{} varcha view!=record format @{at:#x}: {view_text:?} vs {text:?}",
+                        s.spec.name
+                    ));
                 }
                 offsets.push(at);
                 lengths.push(v.len());
@@ -553,6 +594,76 @@ fn run_job(
                         // Use O(1) metadata fields; `CompactInstruction::code()` re-decodes on RISC-V.
                         sum = sum.wrapping_add(at as u64 ^ u64::from(v.word()));
                         black_box(&v);
+                    }
+                }
+            }
+        },
+        JobKind::VarchaCompactPrint => match s.spec.isa {
+            IsaKind::Arm => {
+                let d = varcha_arm::CompactDecoder::new(s.spec.profile).unwrap();
+                for _ in 0..passes {
+                    let (mut at, mut state) = (0usize, State::default());
+                    while at < b.len() {
+                        let (v, next) = d
+                            .read(&b[at..], BASE_IP + at as u64, state, true)
+                            .unwrap();
+                        text.clear();
+                        v.format(Syntax::Default, text).unwrap();
+                        let len = v.len();
+                        at += len;
+                        state = next;
+                        sum = fold_text(sum, text, len);
+                    }
+                }
+            }
+            IsaKind::Mips => {
+                let d = varcha_mips::CompactDecoder::new(s.spec.profile).unwrap();
+                for _ in 0..passes {
+                    let (mut at, mut state) = (0usize, State::default());
+                    while at < b.len() {
+                        let (v, next) = d
+                            .read(&b[at..], BASE_IP + at as u64, state, true)
+                            .unwrap();
+                        text.clear();
+                        v.format(Syntax::Default, text).unwrap();
+                        let len = v.len();
+                        at += len;
+                        state = next;
+                        sum = fold_text(sum, text, len);
+                    }
+                }
+            }
+            IsaKind::Power => {
+                let d = varcha_power::CompactDecoder::new(s.spec.profile).unwrap();
+                for _ in 0..passes {
+                    let (mut at, mut state) = (0usize, State::default());
+                    while at < b.len() {
+                        let (v, next) = d
+                            .read(&b[at..], BASE_IP + at as u64, state, true)
+                            .unwrap();
+                        text.clear();
+                        v.format(Syntax::Default, text).unwrap();
+                        let len = v.len();
+                        at += len;
+                        state = next;
+                        sum = fold_text(sum, text, len);
+                    }
+                }
+            }
+            IsaKind::Riscv => {
+                let d = varcha_riscv::CompactDecoder::new(s.spec.profile).unwrap();
+                for _ in 0..passes {
+                    let (mut at, mut state) = (0usize, State::default());
+                    while at < b.len() {
+                        let (v, next) = d
+                            .read(&b[at..], BASE_IP + at as u64, state, true)
+                            .unwrap();
+                        text.clear();
+                        v.format(Syntax::Default, text).unwrap();
+                        let len = v.len();
+                        at += len;
+                        state = next;
+                        sum = fold_text(sum, text, len);
                     }
                 }
             }

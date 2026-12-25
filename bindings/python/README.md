@@ -2,7 +2,7 @@
 
 Python 3.10+ wraps the native C library via `ctypes` with zero Rust toolchain or third-party Python dependencies. All **10 active targets (`1..=10`)** are exposed: `Target.X86`, `Target.ARM` (A64, A32, T32/Thumb-16/MVE), `Target.MIPS`, `Target.POWER`, `Target.EVM`, `Target.LUA`, `Target.CPYTHON`, `Target.WASM`, `Target.CIL`, and `Target.RISCV`.
 
-This guide targets **[ABI 10](../README.md)** (`634` functions, `244` records, `1,799` fields, `100` presets, `625` Python tests). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–9; on first native use the loader checks `abi_version()`, `instruction_size()`, and every required export (raising `ImportError` listing any mismatch).
+This guide targets **[ABI 10](../README.md)** (`634` functions, `244` records, `1,799` fields, `100` presets, `628` Python tests). Reinstall the matching wheel and update any `VARCHA_LIBRARY` override when upgrading from ABI 1–9; on first native use the loader checks `abi_version()`, `instruction_size()`, and every required export (raising `ImportError` listing any mismatch).
 
 Verify an isolated wheel with:
 
@@ -247,6 +247,8 @@ PUC Lua (`5.1–5.4`): `LuaInst`, `LuaProto`, `LuaAssembler`, `lua_{read,capture
 ### Inspect a CIL stack
 
 `CilInst`, `CilAssembler`, `CilPeImage`, `CilMethod`, `CilMethodInfo`, `Decoder.decode_cil()`, `Instruction.cil_pack()`, `cil_{mono_operator,simple,constant,variable,branch,token,raw_prefix,switch,operators,select,parse_local_signature}`, `CilMethod.analyze_stack(..., locals=...)`, and `CilPeImage.verify_method(..., strict=...)`. See [backends/cil/README.md](../../backends/cil/README.md).
+
+Across all 10 targets, packed records share `Cls.pack(inst)`, `Instruction.pack()` / `Instruction.<target>_pack()`, and `Decoder.decode_records(limit)`; the 9 targets whose `format()` needs no profile argument (all except `ArmInst`) also implement `str(rec)`.
 
 ## Build and test offline
 

@@ -336,6 +336,16 @@ impl<'a> CompactRecordView<'a> for CompactInstruction<'a> {
     }
 
     #[inline]
+    fn opcode_offset(&self) -> usize {
+        self.opcode_offset()
+    }
+
+    #[inline]
+    fn operands(&self) -> [varcha_core::Operand<'a>; 5] {
+        self.operands()
+    }
+
+    #[inline]
     fn expand(&self) -> Instruction<'a> {
         self.expand()
     }

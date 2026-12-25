@@ -317,6 +317,11 @@ impl Inst {
     pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// Logical address advance in bytes.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.len() as u64
+    }
     /// Offset of the opcode byte within the encoding.
     #[inline]
     pub const fn opcode_offset(&self) -> usize {
@@ -1015,6 +1020,11 @@ impl varcha_core::PackedRecord for Inst {
     #[inline]
     fn len(&self) -> usize {
         self.len()
+    }
+
+    #[inline]
+    fn opcode_offset(&self) -> usize {
+        self.opcode_offset()
     }
 
     #[inline]

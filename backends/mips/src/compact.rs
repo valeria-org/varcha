@@ -992,6 +992,11 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
     }
 
     #[inline]
+    fn operands(&self) -> [varcha_core::Operand<'a>; 5] {
+        self.operands()
+    }
+
+    #[inline]
     fn expand(&self) -> Instruction<'a> {
         self.expand()
     }
@@ -1008,7 +1013,25 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
         syntax: varcha_core::Syntax,
         out: &mut dyn core::fmt::Write,
     ) -> core::fmt::Result {
-        crate::format_inst(&self.inst(), syntax, out)
+        let slot = self.meta & 0x0007_ffff;
+        if syntax == varcha_core::Syntax::Default
+            && slot & crate::SUBISA_PACKED_MASK == 0
+            && self.bytes.len() == 4
+        {
+            let raw = [self.bytes[0], self.bytes[1], self.bytes[2], self.bytes[3]];
+            let w = if slot & 1 != 0 {
+                u32::from_be_bytes(raw)
+            } else {
+                u32::from_le_bytes(raw)
+            };
+            let r6 = slot & 2 != 0;
+            let wide = slot & (1 << 18) != 0;
+            let mut buf = crate::StdBuf::new();
+            if crate::format_standard_fast_raw(r6, wide, self.ip, w, &mut buf) {
+                return out.write_str(buf.as_str());
+            }
+        }
+        crate::format(&self.expand(), syntax, out)
     }
 }
 
