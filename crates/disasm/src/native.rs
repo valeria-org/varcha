@@ -309,9 +309,40 @@ impl<'a> NativeView<'a> {
     pub fn mnemonic(&self) -> &'static str {
         project!(self, mnemonic())
     }
-    /// Explicit operand slots, padded with [`Operand::None`].
+    /// Logical address advance in bytes (may exceed [`len`](Self::len) on
+    /// truncated EVM `PUSH` immediates).
+    #[inline]
+    pub fn advance(&self) -> u64 {
+        project!(self, advance())
+    }
+    /// Explicit operand slots padded with [`Operand::None`].
     pub fn operands(&self) -> [Operand<'a>; 5] {
         project!(self, operands())
+    }
+    /// Number of explicit operands populated by this view.
+    pub fn operand_count(&self) -> usize {
+        use varcha_core::CompactRecordView;
+        project!(self, operand_count())
+    }
+    /// Explicit operand at `n`, or [`Operand::None`] past the last one.
+    pub fn operand(&self, n: usize) -> Operand<'a> {
+        use varcha_core::CompactRecordView;
+        project!(self, operand(n))
+    }
+    /// Convert this borrowed view into its owned [`NativeRecord`].
+    pub fn try_record(&self) -> Result<NativeRecord> {
+        macro_rules! to_rec {
+            ($(($var:ident, $mod:ident, $feat:literal)),+ $(,)?) => {
+                match self {
+                    $(
+                        #[cfg(feature = $feat)]
+                        Self::$var(v) => varcha_core::CompactRecordView::try_record(v)
+                            .map(NativeRecord::$var),
+                    )+
+                }
+            };
+        }
+        each_target!(to_rec)
     }
     /// The [`Summary`] of this view, found at `position` in the input.
     #[inline]
@@ -348,6 +379,13 @@ impl<'a> NativeView<'a> {
         project!(self, expand())
     }
 
+    /// Format this borrowed compact view directly into `out` without allocating
+    /// or expanding to a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    pub fn format_to(&self, syntax: Syntax, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+        project!(self, format_view(syntax, out))
+    }
+
     /// Format this borrowed compact view directly into `storage` without allocating.
     ///
     /// # Errors
@@ -357,7 +395,8 @@ impl<'a> NativeView<'a> {
     #[cfg(feature = "format")]
     pub fn format_into<'b>(&self, syntax: Syntax, storage: &'b mut [u8]) -> Result<&'b str> {
         let mut out = Buffer::new(storage);
-        project!(self, format_view(syntax, &mut out)).map_err(|_| Error::Unsupported)?;
+        self.format_to(syntax, &mut out)
+            .map_err(|_| Error::Unsupported)?;
         out.finish()
     }
 
@@ -374,7 +413,8 @@ impl<'a> NativeView<'a> {
             Ok(text) => Ok(alloc::string::String::from(text)),
             Err(Error::Capacity(_)) => {
                 let mut out = alloc::string::String::new();
-                crate::format(&self.expand(), syntax, &mut out).map_err(|_| Error::Unsupported)?;
+                self.format_to(syntax, &mut out)
+                    .map_err(|_| Error::Unsupported)?;
                 Ok(out)
             }
             Err(err) => Err(err),

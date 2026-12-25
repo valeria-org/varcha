@@ -1137,6 +1137,18 @@ pub(crate) fn finish_entry_avail(head_ctx: u64, entry: u32) -> Result<u32> {
     Ok(avail << 31)
 }
 
+/// Extract the [`Flow`] for a non-zero recognizer `entry` and instruction `word`.
+#[inline(always)]
+pub(crate) fn entry_flow(entry: u32, word: u32) -> Flow {
+    let ftag = (entry >> 16) & 0xff;
+    let raw = if ftag < 8 {
+        ftag
+    } else {
+        dynamic_flow(ftag, word)
+    };
+    unpack_flow(raw << 16)
+}
+
 /// Validate a packed entry against `head_ctx` and materialize `(form | flow << 16 | avail << 24)`.
 #[inline(always)]
 pub(crate) fn finish_entry_packed(head_ctx: u64, entry: u32, word: u32) -> u32 {

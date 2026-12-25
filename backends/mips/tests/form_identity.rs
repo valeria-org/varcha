@@ -355,6 +355,7 @@ fn sweep_mips16(found: &mut BTreeMap<(String, u32, String), Vec<u8>>, domain: &s
     if p.options & MIPS16E2 != 0 {
         for &form in mips16::e2::Form::ALL {
             if let Ok(inst) = form.example(p, IP) {
+                let _ = &inst;
                 #[cfg(feature = "encode")]
                 {
                     let mut out = [0u8; 4];

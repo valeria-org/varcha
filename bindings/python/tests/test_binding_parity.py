@@ -121,5 +121,33 @@ class MapOffsetTests(unittest.TestCase):
         self.assertEqual(moved.map_stream_offset(0, p16, wrap, 0xFFFF, 0x100, 2), 2)
 
 
+class TenTargetPackedParityTests(unittest.TestCase):
+    def test_pack_decode_records_and_str_across_all_ten_targets(self):
+        cases = [
+            (v.Target.X86, "x86", v.X86Inst, v.Profile.default(v.Target.X86), bytes.fromhex("90"), True),
+            (v.Target.ARM, "arm", v.ArmInst, v.Profile.default(v.Target.ARM), bytes.fromhex("1f2003d5"), False),
+            (v.Target.MIPS, "mips", v.MipsInst, v.Profile.default(v.Target.MIPS), bytes.fromhex("00000000"), True),
+            (v.Target.POWER, "power", v.PowerInst, v.Profile.default(v.Target.POWER), v.power_select(v.Profile.default(v.Target.POWER), "nop").encode(0x1000), True),
+            (v.Target.EVM, "evm", v.EvmInst, v.Profile.default(v.Target.EVM), bytes.fromhex("00"), True),
+            (v.Target.LUA, "lua", v.LuaInst, v.Profile.default(v.Target.LUA), bytes.fromhex("00000000"), True),
+            (v.Target.CPYTHON, "cpython", v.CPythonInst, v.Profile.named(v.Target.CPYTHON, "cpython312"), bytes([0x97, 0x00]), True),
+            (v.Target.WASM, "wasm", v.WasmInst, v.Profile.default(v.Target.WASM), bytes.fromhex("01"), True),
+            (v.Target.CIL, "cil", v.CilInst, v.Profile.default(v.Target.CIL), bytes.fromhex("00"), True),
+            (v.Target.RISCV, "riscv", v.RiscvInst, v.Profile.default(v.Target.RISCV), bytes.fromhex("13000000"), True),
+        ]
+        for target, tag, cls, profile, raw, has_plain_str in cases:
+            with self.subTest(target=target.name):
+                recs = v.Decoder(profile, raw, 0x1000).decode_records()
+                self.assertEqual(len(recs), 1)
+                self.assertIsInstance(recs[0], cls)
+                inst = v.decode(profile, raw, 0x1000)
+                self.assertEqual(cls.pack(inst), recs[0])
+                self.assertEqual(getattr(inst, f"{tag}_pack")(), recs[0])
+                self.assertEqual(inst.pack(), recs[0])
+                if has_plain_str:
+                    self.assertEqual(str(recs[0]), recs[0].format())
+                    self.assertEqual(str(recs[0]), str(inst))
+
+
 if __name__ == "__main__":
     unittest.main()

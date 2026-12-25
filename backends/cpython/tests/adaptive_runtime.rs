@@ -1,5 +1,8 @@
 //! Pinned dis and opcode references. The only live bytecode is inspected
 //! from already-loaded frozen importlib functions. No fixture is called.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::process::Command;
 use varcha_core::{Operand, Profile, State};
 use varcha_cpython::*;
@@ -79,13 +82,7 @@ for name in ('_get_module_lock', '_init_module_attrs', '_load_unlocked',
 "#;
 
 fn unhex(data: &str) -> Vec<u8> {
-    if data == "-" {
-        return Vec::new();
-    }
-    (0..data.len())
-        .step_by(2)
-        .map(|p| u8::from_str_radix(&data[p..p + 2], 16).unwrap())
-        .collect()
+    test_support::decode_hex_or_dash(data)
 }
 
 fn step(profile: Profile, data: &[u8], pos: usize, fields: &[&str]) -> usize {

@@ -25,9 +25,14 @@ where
         .unwrap();
     assert_eq!(len, view.len());
     assert_eq!(record, view.try_record().unwrap());
+    assert_eq!(record.advance(), view.advance());
+    assert_eq!(record.opcode_offset(), view.opcode_offset());
     let _ = state;
 
     let full = record.to_instruction(profile, &bytes[..len]);
+    assert_eq!(view.operands(), full.operands);
+    assert_eq!(view.operand(0), view.operands()[0]);
+    assert!(view.operand_count() <= 5);
     let repacked = B::Record::from_instruction(&full).unwrap();
     assert_eq!(repacked.code(), record.code());
     assert_eq!(record.effects(profile).unwrap(), full.effects);
@@ -51,6 +56,14 @@ where
     let mut nv_into = alloc::string::String::new();
     native_dec
         .visit(&bytes[..len], &mut nv_at, true, 1, |_, nv| {
+            assert_eq!(nv.advance(), view.advance());
+            assert_eq!(nv.opcode_offset(), view.opcode_offset());
+            assert_eq!(nv.operand_count(), view.operand_count());
+            assert_eq!(nv.operand(0), view.operand(0));
+            let nr = nv.try_record().unwrap();
+            assert_eq!(nr.code(), record.code());
+            assert_eq!(nr.advance(), record.advance());
+            assert_eq!(nr.opcode_offset(), record.opcode_offset());
             nv_text = alloc::format!("{}", NativeViewText(&nv, Syntax::Default));
             let mut buf = [0u8; 128];
             nv_into =
@@ -181,4 +194,82 @@ fn inherent_compact_view_parity_and_lua_decoder_size() {
     check_inherent!(wasm_dec, &[0x01]);
     let rv_dec = riscv::CompactDecoder::new(riscv::RV64).unwrap();
     check_inherent!(rv_dec, &[0x13, 0x00, 0x00, 0x00]);
+}
+
+#[test]
+fn truncated_evm_advance_prefix_offsets_and_long_native_view_format() {
+    // Truncated EVM PUSH4: 2 bytes available, logical advance 5.
+    let evm_bytes = [0x63u8, 0xaa];
+    let evm_dec = evm::CompactDecoder::new(evm::DEFAULT).unwrap();
+    let (evm_view, _) = evm_dec
+        .read_view(&evm_bytes, 0x100, State::default(), true)
+        .unwrap();
+    let evm_rec = evm_view.try_record().unwrap();
+    assert_eq!((evm_view.len(), evm_view.advance()), (2, 5));
+    assert_eq!(
+        (PackedRecord::len(&evm_rec), PackedRecord::advance(&evm_rec)),
+        (2, 5)
+    );
+    let evm_native = NativeDecoder::new(evm::DEFAULT).unwrap();
+    let mut at = Checkpoint {
+        ip: 0x100,
+        ..Default::default()
+    };
+    evm_native
+        .visit(&evm_bytes, &mut at, true, 1, |_, nv| {
+            assert_eq!((nv.len(), nv.advance()), (2, 5));
+            let nr = nv.try_record().unwrap();
+            assert_eq!((nr.len(), nr.advance()), (2, 5));
+            Ok(())
+        })
+        .unwrap();
+
+    // Prefixed x86, CIL, and CPython instructions preserve opcode_offset() > 0.
+    let prefixed: &[(Profile, &[u8])] = &[
+        (x86::DEFAULT, &[0xf0, 0x48, 0x01, 0xd8]),
+        (
+            cil::DEFAULT,
+            &[0xfe, 0x16, 1, 0, 0, 0x1b, 0x6f, 1, 0, 0, 0x0a],
+        ),
+        (cpython::PY311, &[144, 1, 100, 2]),
+    ];
+    for &(profile, raw) in prefixed {
+        let (full, _) = step(profile, raw, 0x1000, State::default(), true).unwrap();
+        assert!(full.opcode_offset > 0, "{profile:?} {raw:02x?}");
+        let nd = NativeDecoder::new(profile).unwrap();
+        let mut at = Checkpoint {
+            ip: 0x1000,
+            ..Default::default()
+        };
+        nd.visit(raw, &mut at, true, 1, |_, nv| {
+            assert_eq!(nv.opcode_offset(), full.opcode_offset);
+            let nr = nv.try_record().unwrap();
+            assert_eq!(nr.opcode_offset(), full.opcode_offset);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    // Long (>128 B) WebAssembly br_table formats identically without expand().
+    let mut br = alloc::vec![0x0eu8, 60];
+    br.extend(core::iter::repeat_n(0u8, 61));
+    let wasm_native = NativeDecoder::new(wasm::DEFAULT).unwrap();
+    let mut at = Checkpoint::default();
+    wasm_native
+        .visit(&br, &mut at, true, 1, |_, nv| {
+            let mut ref_text = alloc::string::String::new();
+            format(&nv.expand(), Syntax::Default, &mut ref_text).unwrap();
+            assert!(ref_text.len() > 128, "len={}", ref_text.len());
+            let mut direct = alloc::string::String::new();
+            nv.format_to(Syntax::Default, &mut direct).unwrap();
+            assert_eq!(direct, ref_text);
+            assert_eq!(
+                alloc::format!("{}", NativeViewText(&nv, Syntax::Default)),
+                ref_text
+            );
+            #[cfg(feature = "alloc")]
+            assert_eq!(nv.format(Syntax::Default).unwrap(), ref_text);
+            Ok(())
+        })
+        .unwrap();
 }

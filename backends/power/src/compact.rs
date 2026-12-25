@@ -559,6 +559,11 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
     }
 
     #[inline]
+    fn operands(&self) -> [varcha_core::Operand<'a>; 5] {
+        self.operands()
+    }
+
+    #[inline]
     fn expand(&self) -> Instruction<'a> {
         self.expand()
     }

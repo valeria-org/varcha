@@ -41,9 +41,9 @@ class PackedParityTests(unittest.TestCase):
                     self.assertEqual(rec.encode(), code)
                 else:
                     self.assertFalse(hasattr(inst_cls, "encode"))
+                self.assertEqual(inst_cls.pack(expanded), rec)
                 if is_compact:
                     self.assertTrue(issubclass(inst_cls, _CompactInstMixin))
-                    self.assertEqual(inst_cls.pack(expanded), rec)
                     bits = rec.to_bits()
                     self.assertEqual(len(bits), 4)
                     self.assertEqual(inst_cls.from_bits(bits), rec)
@@ -51,7 +51,6 @@ class PackedParityTests(unittest.TestCase):
                 else:
                     self.assertFalse(hasattr(inst_cls, "to_bits"))
                     self.assertFalse(hasattr(inst_cls, "from_bits"))
-                    self.assertFalse(hasattr(inst_cls, "pack"))
 
 
 if __name__ == "__main__":

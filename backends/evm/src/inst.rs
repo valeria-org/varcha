@@ -796,6 +796,11 @@ impl PackedRecord for Inst {
     }
 
     #[inline]
+    fn advance(&self) -> u64 {
+        self.advance()
+    }
+
+    #[inline]
     fn next_ip(&self) -> u64 {
         self.next_ip()
     }

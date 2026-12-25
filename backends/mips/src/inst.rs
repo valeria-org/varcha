@@ -308,6 +308,12 @@ impl Inst {
         self.len() as u64
     }
 
+    /// Byte offset of the primary opcode within the encoding (always `0` for MIPS).
+    #[inline]
+    pub const fn opcode_offset(&self) -> usize {
+        0
+    }
+
     /// Return the next sequential address, masked to 32 bits on MIPS32.
     #[inline]
     pub fn next_ip(self) -> u64 {
@@ -417,6 +423,11 @@ impl varcha_core::PackedRecord for Inst {
     #[inline]
     fn len(&self) -> usize {
         (*self).len()
+    }
+
+    #[inline]
+    fn advance(&self) -> u64 {
+        (*self).advance()
     }
 
     #[inline]

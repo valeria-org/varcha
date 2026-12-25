@@ -242,6 +242,15 @@ impl NativeRecord {
     pub fn len(&self) -> usize {
         record_match!(self, i => i.len())
     }
+    /// Logical address advance in bytes (may exceed [`len`](Self::len) on
+    /// truncated EVM `PUSH` immediates).
+    pub fn advance(&self) -> u64 {
+        record_match!(self, i => PackedRecord::advance(i))
+    }
+    /// Byte offset of the primary opcode from the start of the instruction.
+    pub fn opcode_offset(&self) -> usize {
+        record_match!(self, i => PackedRecord::opcode_offset(i))
+    }
     /// Whether [`len`](Self::len) is zero.
     pub fn is_empty(&self) -> bool {
         self.len() == 0

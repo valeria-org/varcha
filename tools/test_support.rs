@@ -18,6 +18,37 @@ pub fn decode_hex_spaced(text: &str) -> Vec<u8> {
     decode_hex(&clean)
 }
 
+/// Decode a hexadecimal string, returning an empty vector for `"-"`.
+pub fn decode_hex_or_dash(text: &str) -> Vec<u8> {
+    if text == "-" {
+        Vec::new()
+    } else {
+        decode_hex(text)
+    }
+}
+
+/// Parse a `hex_form|hex_word|mnemonic` table with at least three columns.
+pub fn parse_hex_word_rows(
+    text: &'static str,
+    header_prefix: &str,
+) -> BTreeMap<u32, (u32, &'static str)> {
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or_default();
+    assert!(first.starts_with(header_prefix), "{first}");
+    let mut out = BTreeMap::new();
+    for line in lines {
+        let cols: Vec<&str> = line.split('|').collect();
+        assert!(cols.len() >= 3, "{line}");
+        let form = u32::from_str_radix(cols[0], 16).unwrap();
+        let word = u32::from_str_radix(cols[1], 16).unwrap();
+        assert!(
+            out.insert(form, (word, cols[2])).is_none(),
+            "duplicate {line}"
+        );
+    }
+    out
+}
+
 /// Format bytes as lowercase hexadecimal.
 pub fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

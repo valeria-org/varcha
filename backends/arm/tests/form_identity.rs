@@ -7,6 +7,9 @@
 //! every form of the effects ledger, which its own sweep keeps complete, to
 //! be locked. Set VARCHA_LOCK_APPEND to append missing forms to the end of
 //! the file.
+#[path = "../../../tools/test_support.rs"]
+mod test_support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use varcha_arm::*;
 use varcha_core::{Profile, State};
@@ -22,18 +25,7 @@ const FULL: Profile = A64
 
 /// Form, word and mnemonic from the first three columns of each row.
 fn rows(text: &'static str, header: &str) -> BTreeMap<u32, (u32, &'static str)> {
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or_default();
-    assert!(first.starts_with(header), "{first}");
-    let mut out = BTreeMap::new();
-    for line in lines {
-        let f: Vec<&str> = line.split('|').collect();
-        assert!(f.len() >= 3, "{line}");
-        let form = u32::from_str_radix(f[0], 16).unwrap();
-        let word = u32::from_str_radix(f[1], 16).unwrap();
-        assert!(out.insert(form, (word, f[2])).is_none(), "duplicate {line}");
-    }
-    out
+    test_support::parse_hex_word_rows(text, header)
 }
 
 #[test]

@@ -4183,30 +4183,75 @@ class Instruction:
 
     def x86_pack(self) -> X86Inst:
         """Pack the current fields into a 48-byte record. Effects are not kept."""
-        buffers = abi.Buffers()
-        out = abi.X86Inst()
-        status = abi.lib().va_x86_inst_pack(self._raw(buffers), out)
-        if status:
-            raise VarchaError(Status(status))
-        return X86Inst._copy(out)
+        return X86Inst.pack(self)
 
     def arm_pack(self) -> ArmInst:
         """Pack the current Arm fields into a 32-byte record. Effects are rebuilt on expand."""
-        buffers = abi.Buffers()
-        out = abi.ArmInst()
-        status = abi.lib().va_arm_inst_pack(self._raw(buffers), out)
-        if status:
-            raise VarchaError(Status(status))
-        return ArmInst._copy(out)
+        return ArmInst.pack(self)
 
     def cil_pack(self) -> CilInst:
         """Pack a non-switch CIL instruction into a 32-byte owned record."""
-        buffers = abi.Buffers()
-        out = abi.CilInst()
-        status = abi.lib().va_cil_inst_pack(self._raw(buffers), out)
-        if status:
-            raise VarchaError(Status(status))
-        return CilInst._copy(out)
+        return CilInst.pack(self)
+
+    def mips_pack(self) -> MipsInst:
+        """Pack a MIPS instruction into a 32-byte owned record."""
+        from ._mips import MipsInst as _Cls
+        return _Cls.pack(self)
+
+    def power_pack(self) -> PowerInst:
+        """Pack a Power instruction into a 32-byte owned record."""
+        from ._power import PowerInst as _Cls
+        return _Cls.pack(self)
+
+    def evm_pack(self) -> EvmInst:
+        """Pack an EVM instruction into a 32-byte owned record."""
+        from ._evm import EvmInst as _Cls
+        return _Cls.pack(self)
+
+    def lua_pack(self) -> LuaInst:
+        """Pack a Lua/LuaJIT instruction into a 32-byte owned record."""
+        from ._lua import LuaInst as _Cls
+        return _Cls.pack(self)
+
+    def cpython_pack(self) -> CpythonInst:
+        """Pack a CPython instruction into a 32-byte owned record."""
+        from ._cpython import CpythonInst as _Cls
+        return _Cls.pack(self)
+
+    def wasm_pack(self) -> WasmInst:
+        """Pack a WebAssembly instruction into a 32-byte owned record."""
+        from ._wasm import WasmInst as _Cls
+        return _Cls.pack(self)
+
+    def riscv_pack(self) -> RiscvInst:
+        """Pack a RISC-V instruction into a 32-byte owned record."""
+        from ._riscv import RiscvInst as _Cls
+        return _Cls.pack(self)
+
+    def pack(self):
+        """Pack this instruction into its target's owned compact record."""
+        target = self.profile.target
+        if target == Target.X86:
+            return self.x86_pack()
+        if target == Target.ARM:
+            return self.arm_pack()
+        if target == Target.MIPS:
+            return self.mips_pack()
+        if target == Target.POWER:
+            return self.power_pack()
+        if target == Target.EVM:
+            return self.evm_pack()
+        if target == Target.LUA:
+            return self.lua_pack()
+        if target == Target.CPYTHON:
+            return self.cpython_pack()
+        if target == Target.WASM:
+            return self.wasm_pack()
+        if target == Target.CIL:
+            return self.cil_pack()
+        if target == Target.RISCV:
+            return self.riscv_pack()
+        raise VarchaError(Status.UNSUPPORTED)
 
     def arm_hint(self) -> ArmHint | None:
         """The HINT selector and spelling of an A64 hint instruction, or None."""
@@ -5627,22 +5672,23 @@ class _PackedInstMixin:
             raise VarchaError(Status(status))
         return out.raw[:written.value]
 
-
-class _CompactInstMixin(_PackedInstMixin):
-    """Shared methods for owned 32-byte records with pack, bit-serialization and effects."""
-
-    __slots__ = ()
-    _c_effects_type = abi.Effects
-    _effects_cls = Effects
-
     @classmethod
     def pack(cls, view: Instruction):
+        """Pack a general instruction record into this target's owned record."""
         buffers = abi.Buffers()
         out = cls._c_inst_type()
         status = cls._fn("pack")(view._raw(buffers), out)
         if status:
             raise VarchaError(Status(status))
         return cls._copy(out)
+
+
+class _CompactInstMixin(_PackedInstMixin):
+    """Shared methods for owned 32-byte records with bit-serialization and effects."""
+
+    __slots__ = ()
+    _c_effects_type = abi.Effects
+    _effects_cls = Effects
 
     @classmethod
     def from_bits(cls, words: Iterable[int]):
@@ -5679,6 +5725,9 @@ class _CompactInstMixin(_PackedInstMixin):
 
     def encode(self, ip: int | None = None) -> bytes:
         return self._encode_bytes(ip)
+
+    def __str__(self) -> str:
+        return self.format()
 
 
 @dataclass(frozen=True, slots=True)
@@ -5769,6 +5818,9 @@ class CilInst(_PackedInstMixin):
         """Encode the owned record at ``ip`` (defaulting to its stored IP)."""
         return self._encode_bytes(ip)
 
+    def __str__(self) -> str:
+        return self.format()
+
 
 @dataclass(frozen=True, slots=True)
 class X86Inst(_PackedInstMixin):
@@ -5821,6 +5873,9 @@ class X86Inst(_PackedInstMixin):
         if status:
             raise VarchaError(Status(status), needed=needed.value)
         return out.raw[:needed.value].decode("utf-8")
+
+    def __str__(self) -> str:
+        return self.format()
 
     def expand(self, profile: Target | Profile, data: Buffer | None = None) -> Instruction:
         """The general instruction with effects. Pass the original bytes when available."""
@@ -7063,6 +7118,31 @@ class Decoder(Iterator[Instruction]):
         """Advance as in scan(), returning owned 32-byte Power records. Requires Power."""
         return self._batch(limit, "power")
 
+    def decode_records(self, limit: int = 256) -> tuple[object, ...]:
+        """Advance as in scan(), returning owned compact records for this decoder's target."""
+        target = self.profile.target
+        if target == Target.X86:
+            return self.decode_x86(limit)
+        if target == Target.ARM:
+            return self.decode_arm(limit)
+        if target == Target.MIPS:
+            return self.decode_mips(limit)
+        if target == Target.POWER:
+            return self.decode_power(limit)
+        if target == Target.EVM:
+            return self.decode_evm(limit)
+        if target == Target.LUA:
+            return self.decode_lua(limit)
+        if target == Target.CPYTHON:
+            return self.decode_cpython(limit)
+        if target == Target.WASM:
+            return self.decode_wasm(limit)
+        if target == Target.CIL:
+            return self.decode_cil(limit)
+        if target == Target.RISCV:
+            return self.decode_riscv(limit)
+        raise VarchaError(Status.UNSUPPORTED)
+
     @overload
     def _batch(self, limit: int, projection: Literal["batch"]) -> tuple[Instruction, ...]: ...
 
@@ -7080,6 +7160,27 @@ class Decoder(Iterator[Instruction]):
 
     @overload
     def _batch(self, limit: int, projection: Literal["cil"]) -> tuple[CilInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["evm"]) -> tuple[EvmInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["lua"]) -> tuple[LuaInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["cpython"]) -> tuple[CpythonInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["wasm"]) -> tuple[WasmInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["riscv"]) -> tuple[RiscvInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["mips"]) -> tuple[MipsInst, ...]: ...
+
+    @overload
+    def _batch(self, limit: int, projection: Literal["power"]) -> tuple[PowerInst, ...]: ...
 
     def _batch(self, limit: int, projection: str) -> tuple[Instruction | Summary, ...]:
         remaining = len(self._data) - self.position
