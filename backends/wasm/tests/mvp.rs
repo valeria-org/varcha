@@ -260,6 +260,42 @@ fn typed_control_and_index_spaces() {
 }
 
 #[test]
+fn diagnostic_offsets_preserved_after_fast_path() {
+    let check_diag = |bytes: &[u8], expected_err: Error, rel_expr_off: usize| {
+        let parsed = varcha_wasm::module::Module::parse(bytes, MVP).unwrap();
+        let body = parsed.body(0).unwrap();
+        let expr_start = body.offset + (body.bytes.len() - body.expression.len());
+        let mut scratch = vec![0u8; parsed.validation_scratch(0).unwrap().max(256)];
+        let diag = parsed.validate(&mut scratch).unwrap_err();
+        assert_eq!(diag.error, expected_err, "bytes={bytes:02x?} diag={diag:?}");
+        assert_eq!(diag.section, 10);
+        assert_eq!(diag.function, Some(0));
+        assert!(!diag.replacement);
+        assert_eq!(diag.offset, expr_start + rel_expr_off, "diag={diag:?}");
+    };
+    // Mid-body type mismatch: i32.const 1, i64.const 2, i32.add (at offset 4), end
+    check_diag(
+        &simple(&[0x41, 1, 0x42, 2, 0x6a, END], &[I32], false),
+        Error::Operand,
+        4,
+    );
+    // Out-of-range local.get 3 (at offset 2)
+    check_diag(
+        &simple(&[0x41, 0, 0x20, 3, END], &[I32], false),
+        Error::Range,
+        2,
+    );
+    // Unclosed block reports Truncated at end of expression
+    check_diag(&simple(&[0x02, 0x40, END], &[], false), Error::Truncated, 3);
+    // Trailing op after function end reports Context at trailing byte offset 3
+    check_diag(
+        &simple(&[0x41, 0, END, 0x01, END], &[I32], false),
+        Error::Context,
+        3,
+    );
+}
+
+#[test]
 fn post_mvp_and_immutable_global_restrictions() {
     for bytes in [
         module(&[(1, &[1, 0x60, 0, 2, I32, I64])]),

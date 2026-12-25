@@ -1,5 +1,5 @@
 //! Instruction boundaries, captures and references in the enclosing frame.
-use super::frame::{Tags, abc, check_span};
+use super::frame::{Tags, Tags54, abc, check_span, check_span_54};
 use super::{ChildCursor, Dialect, Error, Profile, Prototype, Result, unpack};
 use crate::{Kind, decode, metamethod_companion};
 use varcha_core::{Instruction, Operand, State};
@@ -265,6 +265,190 @@ impl<'a> Prototype<'a> {
     }
 
     fn check_code_with_cuts(&self, code: &[u8], cuts: &[usize]) -> Result<()> {
+        if self.format.dialect == Dialect::Lua54 && cuts.is_empty() {
+            return self.check_code_lua54(code);
+        }
+        self.check_code_generic(code, cuts)
+    }
+
+    #[inline]
+    fn check_target_54(&self, code: &[u8], offset: usize, be: bool) -> Result<()> {
+        if offset & 3 != 0 {
+            return Err(Error::Alignment);
+        }
+        let bytes = code.get(offset..offset + 4).ok_or(Error::Range)?;
+        let raw = [bytes[0], bytes[1], bytes[2], bytes[3]];
+        let word = if be {
+            u32::from_be_bytes(raw)
+        } else {
+            u32::from_le_bytes(raw)
+        };
+        let op = (word & 0x7f) as u8;
+        if op == 82 {
+            return Err(Error::Context);
+        }
+        if op >= 83 {
+            return Err(Error::Invalid);
+        }
+        let b = (word >> 16) & 255;
+        if (b == 0 && matches!(op, 68..=70 | 78)) || matches!(op, 46..=48 | 77) {
+            return Err(Error::Context);
+        }
+        Ok(())
+    }
+
+    fn check_code_lua54(&self, code: &[u8]) -> Result<()> {
+        if code.is_empty() || code.len() & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        let be = self.format.profile.options & super::BIG_ENDIAN != 0;
+        let stack = u32::from(self.stack_size);
+        let n_consts = self.constant_count as u64;
+        let n_upvals = self.upvalue_count as u64;
+        let n_protos = self.child_count as u64;
+        let mut offset = 0usize;
+        let mut expected = None;
+        let mut open = false;
+        let mut last_op = 255u8;
+        let mut tags = Tags54::new();
+        while offset < code.len() {
+            let b4 = &code[offset..offset + 4];
+            let raw = [b4[0], b4[1], b4[2], b4[3]];
+            let word = if be {
+                u32::from_be_bytes(raw)
+            } else {
+                u32::from_le_bytes(raw)
+            };
+            let op = (word & 0x7f) as u8;
+            if op == 82 {
+                return Err(Error::Context);
+            }
+            let form = crate::forms::V54.get(op as usize).ok_or(Error::Invalid)?;
+            let extra_const = op == 4;
+            let extra_ax = op == 19 || (op == 78 && word & 0x8000 != 0);
+            let step = if extra_const || extra_ax {
+                let p4 = code.get(offset + 4..offset + 8).ok_or(Error::Truncated)?;
+                let praw = [p4[0], p4[1], p4[2], p4[3]];
+                let payload = if be {
+                    u32::from_be_bytes(praw)
+                } else {
+                    u32::from_le_bytes(praw)
+                };
+                if (payload & 0x7f) != 82 {
+                    return Err(Error::Invalid);
+                }
+                if extra_const && u64::from(payload >> 7) >= n_consts {
+                    return Err(Error::Range);
+                }
+                8
+            } else {
+                4
+            };
+            let a = (word >> 7) & 255;
+            let b = (word >> 16) & 255;
+            let c = word >> 24;
+            let consumes = b == 0 && matches!(op, 68..=70 | 78);
+            let produces = match op {
+                69 => true,
+                68 | 80 => c == 0,
+                _ => false,
+            };
+            if consumes != open {
+                return Err(Error::Context);
+            }
+            open = produces;
+            let fields = crate::layout(Dialect::Lua54, form.shape);
+            let mut slot = 0usize;
+            for (field, kind) in fields.into_iter().zip(form.fields) {
+                if kind == Kind::Unused {
+                    continue;
+                }
+                let val = (word >> field.0) & field.mask();
+                match kind {
+                    Kind::Destination | Kind::Register | Kind::InOut => {
+                        let empty_ret = op == 70 && slot == 0 && b == 1;
+                        if val >= stack && !(empty_ret && val == stack) {
+                            return Err(Error::Range);
+                        }
+                    }
+                    Kind::Rk => {
+                        if word & 0x8000 != 0 {
+                            if u64::from(val) >= n_consts {
+                                return Err(Error::Range);
+                            }
+                        } else if val >= stack {
+                            return Err(Error::Range);
+                        }
+                    }
+                    Kind::Constant => {
+                        if u64::from(val) >= n_consts {
+                            return Err(Error::Range);
+                        }
+                    }
+                    Kind::Upvalue | Kind::SetUpvalue => {
+                        if u64::from(val) >= n_upvals {
+                            return Err(Error::Range);
+                        }
+                    }
+                    Kind::Prototype => {
+                        if u64::from(val) >= n_protos {
+                            return Err(Error::Range);
+                        }
+                    }
+                    Kind::Relative | Kind::Forward | Kind::Backward | Kind::SkipLoop => {
+                        let delta = match kind {
+                            Kind::Relative => i64::from(val) - i64::from(field.mask() / 2),
+                            Kind::Forward => i64::from(val),
+                            Kind::Backward => -i64::from(val),
+                            _ => i64::from(val) + 1,
+                        };
+                        let dest_ip = (offset as u64).wrapping_add_signed(4 + delta * 4);
+                        let dest = usize::try_from(dest_ip).map_err(|_| Error::Range)?;
+                        self.check_target_54(code, dest, be)?;
+                    }
+                    _ => {}
+                }
+                slot += 1;
+            }
+            check_span_54(op, a, b, c, stack)?;
+            tags.check_key_54(self, op, word)?;
+            if expected.is_some_and(|required| op != required) || (op == 80 && !self.vararg) {
+                return Err(Error::Context);
+            }
+            if matches!(op, 73..=77) {
+                self.check_loop(code, offset)?;
+            }
+            if (matches!(op, 46..=48) && expected != Some(op))
+                || (op == 81) != (self.vararg && offset == 0)
+                || (op == 81 && a != u32::from(self.parameters))
+            {
+                return Err(Error::Context);
+            }
+            match op {
+                6 => {
+                    self.check_target_54(code, offset + 8, be)?;
+                }
+                21..=45 => self.check_arithmetic_54(code, offset, word, be, &mut tags)?,
+                _ => {}
+            }
+            expected = match op {
+                57..=67 => Some(56),
+                76 => Some(77),
+                21 | 32 | 33 => Some(47),
+                22..=31 => Some(48),
+                34..=45 => Some(46),
+                _ => None,
+            };
+            offset += step;
+            last_op = op;
+        }
+        if expected.is_some() || open || !matches!(last_op, 56 | 70..=72) {
+            return Err(Error::Context);
+        }
+        Ok(())
+    }
+
+    fn check_code_generic(&self, code: &[u8], cuts: &[usize]) -> Result<()> {
         if code.is_empty() || code.len() & 3 != 0 {
             return Err(Error::Invalid);
         }
@@ -456,5 +640,143 @@ impl<'a> Prototype<'a> {
         }
         self.check_code_with_cuts(out, &[range.start, after])?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::chunk::Chunk;
+
+    #[test]
+    fn check_code_lua54_matches_generic_across_opcodes_and_mutations() {
+        extern crate alloc;
+        use alloc::vec;
+        use alloc::vec::Vec;
+        for big in [false, true] {
+            let word = if big {
+                u32::to_be_bytes
+            } else {
+                u32::to_le_bytes
+            };
+            let mut file = Vec::from(*b"\x1bLua\x54\x00\x19\x93\r\n\x1a\n\x04\x08\x08");
+            if big {
+                file.extend(0x5678i64.to_be_bytes());
+                file.extend(370.5f64.to_be_bytes());
+            } else {
+                file.extend(0x5678i64.to_le_bytes());
+                file.extend(370.5f64.to_le_bytes());
+            }
+            // root_captures=1, source=None, lines 0..0, params=0, vararg=1, stack=8, 2 words (VARARGPREP 0; RETURN0)
+            file.extend([1, 0x80, 0x80, 0x80, 0, 1, 8, 0x82]);
+            file.extend(word(81));
+            file.extend(word(71));
+            // 4 constants: nil, int 7, short string "ab", float 1.5
+            file.extend([0x84, 0, 3]);
+            file.extend(if big {
+                7i64.to_be_bytes()
+            } else {
+                7i64.to_le_bytes()
+            });
+            file.extend([4, 0x83, b'a', b'b', 19]);
+            file.extend(if big {
+                1.5f64.to_be_bytes()
+            } else {
+                1.5f64.to_le_bytes()
+            });
+            // 1 upvalue (in_stack=1, idx=0, kind=0), 0 children, empty debug
+            file.extend([0x81, 1, 0, 0, 0x80, 0x80, 0x80, 0x80, 0x80]);
+            let chunk = Chunk::parse(&file).unwrap();
+            let p = chunk.prototype(0).unwrap();
+
+            let check_eq = |code: &[u8]| {
+                assert_eq!(
+                    p.check_code_lua54(code),
+                    p.check_code_generic(code, &[]),
+                    "big={big} code={code:02x?}"
+                );
+            };
+            // Empty and unaligned
+            check_eq(&[]);
+            check_eq(&[0, 1, 2]);
+            // Every single opcode 0..=85 followed by RETURN0 (and with VARARGPREP prefix)
+            for op in 0u32..=85 {
+                let mut c = vec![];
+                c.extend(word(81));
+                c.extend(word(op));
+                c.extend(word(71));
+                check_eq(&c);
+                // Direct start without VARARGPREP
+                check_eq(&[word(op), word(71)].concat());
+                // Companion words / truncated companion
+                for extra in [82u32, 0, 82 | (9 << 7)] {
+                    let mut c2 = vec![];
+                    c2.extend(word(81));
+                    c2.extend(word(op | (1 << 15)));
+                    c2.extend(word(extra));
+                    c2.extend(word(71));
+                    check_eq(&c2);
+                }
+            }
+            // Specific edge cases: LOADKX, NEWTABLE, SETLIST, RETURN empty, CONCAT, LFALSESKIP, SELF, JMP, arithmetic
+            let cases: &[&[u32]] = &[
+                &[81, 4, 82 | (2 << 7), 71],
+                &[81, 4, 82 | (4 << 7), 71],
+                &[81, 4, 0, 71],
+                &[81, 4],
+                &[81, 19, 82, 71],
+                &[81, 19, 71],
+                &[81, 78 | (1 << 15) | (1 << 16), 82, 71],
+                &[81, 78 | (1 << 15) | (1 << 16), 0, 71],
+                &[81, 70 | (8 << 7) | (1 << 16)],
+                &[81, 70 | (9 << 7) | (1 << 16)],
+                &[81, 53 | (1 << 16), 71],
+                &[81, 53 | (2 << 16), 71],
+                &[81, 53 | (7 << 7) | (2 << 16), 71],
+                &[81, 6, 71, 71],
+                &[81, 6, 82, 71],
+                &[81, 20 | (1 << 15) | (2 << 24), 71],
+                &[81, 20 | (1 << 15) | (1 << 24), 71],
+                &[81, 56 | (0xff_ffff << 7), 71],
+                &[81, 56 | ((0xff_ffff + 1) << 7), 71],
+                &[81, 56 | ((0xff_ffff - 1) << 7), 71],
+                &[
+                    81,
+                    21 | (1 << 7) | (128 << 24),
+                    47 | (128 << 16) | (6 << 24),
+                    71,
+                ],
+                &[
+                    81,
+                    22 | (1 << 7) | (1 << 24),
+                    48 | (1 << 16) | (7 << 24),
+                    71,
+                ],
+                &[
+                    81,
+                    22 | (1 << 7) | (2 << 24),
+                    48 | (2 << 16) | (7 << 24),
+                    71,
+                ],
+                &[
+                    81,
+                    34 | (1 << 7) | (1 << 24),
+                    46 | (1 << 16) | (6 << 24),
+                    71,
+                ],
+                &[81, 80 | (2 << 24), 71],
+                &[81, 80, 68 | (1 << 16), 71],
+                &[81, 80, 68, 71],
+                &[81, 68, 71],
+                &[81, 71, 46],
+                &[81, 1],
+            ];
+            for words in cases {
+                let mut bytes = Vec::with_capacity(words.len() * 4);
+                for &w in *words {
+                    bytes.extend(word(w));
+                }
+                check_eq(&bytes);
+            }
+        }
     }
 }

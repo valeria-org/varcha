@@ -424,6 +424,96 @@ impl<'a> Reader<'a> {
         Ok(None)
     }
 
+    fn visit_prototypes(
+        &mut self,
+        count: &mut usize,
+        parent: Option<&Prototype<'a>>,
+        depth: usize,
+        f: &mut impl FnMut(Prototype<'a>) -> Result<()>,
+    ) -> Result<()> {
+        if depth >= MAX_DEPTH {
+            return Err(Error::Range);
+        }
+        let index = *count;
+        *count = count.checked_add(1).ok_or(Error::Overflow)?;
+        let d = self.format.dialect;
+        let source = if d == Dialect::Lua52 {
+            None
+        } else {
+            self.string()?.or_else(|| parent.and_then(|p| p.source))
+        };
+        let first_line = self.count()?;
+        let last_line = self.count()?;
+        let upvalue_count = if d == Dialect::Lua51 {
+            usize::from(self.byte()?)
+        } else {
+            0
+        };
+        let parameters = self.byte()?;
+        let vararg = self.byte()?;
+        let stack_size = self.byte()?;
+        #[cfg(feature = "encode")]
+        let count_at = self.pos;
+        let words = self.count()?;
+        let code_offset = self.pos;
+        let code = self.take(words.checked_mul(4).ok_or(Error::Overflow)?)?;
+        let constant_count = self.count()?;
+        let constants_at = self.pos;
+        for _ in 0..constant_count {
+            self.constant()?;
+        }
+        let constants = &self.bytes[constants_at..self.pos];
+        let mut p = Prototype {
+            index,
+            parent: parent.map(|p| p.index),
+            source,
+            first_line,
+            last_line,
+            parameters,
+            vararg: vararg != 0,
+            stack_size,
+            code_offset,
+            code,
+            constant_count,
+            child_count: 0,
+            upvalue_count,
+            upvalues: &[],
+            local_count: 0,
+            named_upvalues: 0,
+            format: self.format,
+            file: self.bytes,
+            children_at: 0,
+            depth,
+            constants,
+            lines: &[],
+            absolute: &[],
+            locals: &[],
+            names: &[],
+            #[cfg(feature = "encode")]
+            count_at,
+            #[cfg(feature = "encode")]
+            debug_start: 0,
+            #[cfg(feature = "encode")]
+            debug_end: 0,
+        };
+        let stride = if d == Dialect::Lua54 { 3 } else { 2 };
+        if matches!(d, Dialect::Lua53 | Dialect::Lua54) {
+            p.upvalue_count = self.count()?;
+            p.upvalues = self.take(p.upvalue_count * stride)?;
+        }
+        p.child_count = self.count()?;
+        p.children_at = self.pos;
+        for _ in 0..p.child_count {
+            self.visit_prototypes(count, Some(&p), depth + 1, f)?;
+        }
+        if d == Dialect::Lua52 {
+            p.upvalue_count = self.count()?;
+            p.upvalues = self.take(p.upvalue_count * stride)?;
+        }
+        self.debug(&mut p)?;
+        f(p)
+    }
+
     fn debug(&mut self, p: &mut Prototype<'a>) -> Result<()> {
         // In Lua 5.2 the source is serialized with debug info, after the children.
         if self.format.dialect == Dialect::Lua52 {
@@ -533,6 +623,7 @@ impl<'a> Reader<'a> {
         tree: &mut Tree<'a>,
         parent: Option<&Prototype<'a>>,
         depth: usize,
+        visit: &mut impl FnMut(Prototype<'a>) -> Result<()>,
     ) -> Result<usize> {
         if depth >= MAX_DEPTH {
             return Err(Error::Range);
@@ -619,7 +710,7 @@ impl<'a> Reader<'a> {
         p.children_at = self.pos;
         let mut required = 0;
         for _ in 0..p.child_count {
-            required = required.max(self.prototype(tree, Some(&p), depth + 1)?);
+            required = required.max(self.prototype(tree, Some(&p), depth + 1, visit)?);
         }
         if d == Dialect::Lua52 {
             needed = self.captures(&mut p, parent)?;
@@ -630,8 +721,8 @@ impl<'a> Reader<'a> {
         self.debug(&mut p)?;
         if tree.selected.is_none() {
             p.check_code(code)?;
-        }
-        if tree.selected == Some(index) {
+            visit(p)?;
+        } else if tree.selected == Some(index) {
             tree.found = Some(p);
         }
         Ok(needed)
@@ -655,7 +746,11 @@ struct ChildCursor {
     preorder: usize,
 }
 
-fn scan(bytes: &[u8], selected: Option<usize>) -> Result<Tree<'_>> {
+fn scan<'a>(
+    bytes: &'a [u8],
+    selected: Option<usize>,
+    visit: &mut impl FnMut(Prototype<'a>) -> Result<()>,
+) -> Result<Tree<'a>> {
     let mut r = Reader::header(bytes)?;
     let mut tree = Tree {
         profile: r.format.profile,
@@ -668,7 +763,7 @@ fn scan(bytes: &[u8], selected: Option<usize>) -> Result<Tree<'_>> {
         selected,
         found: None,
     };
-    r.prototype(&mut tree, None, 0)?;
+    r.prototype(&mut tree, None, 0, visit)?;
     if r.pos != bytes.len() {
         return Err(Error::Invalid);
     }
@@ -688,7 +783,21 @@ fn scan_selected(bytes: &[u8], target: usize) -> Result<Prototype<'_>> {
 impl<'a> Chunk<'a> {
     /// Parse one complete binary chunk. Trailing bytes are rejected.
     pub fn parse(bytes: &'a [u8]) -> Result<Self> {
-        let tree = scan(bytes, None)?;
+        Self::parse_and_visit(bytes, |_| Ok(()))
+    }
+
+    /// Parse and validate one complete binary chunk while visiting each
+    /// validated [`Prototype`] in postorder (`Prototype::index` carries its
+    /// zero-based preorder index) in a single pass.
+    ///
+    /// Every prototype passes full structural and `check_code` verification
+    /// before `f` is called; returning `Err` from `f` aborts immediately, and
+    /// trailing bytes after the root prototype still fail with `Error::Invalid`.
+    pub fn parse_and_visit(
+        bytes: &'a [u8],
+        mut f: impl FnMut(Prototype<'a>) -> Result<()>,
+    ) -> Result<Self> {
+        let tree = scan(bytes, None, &mut f)?;
         Ok(Self {
             bytes,
             profile: tree.profile,
@@ -711,6 +820,21 @@ impl<'a> Chunk<'a> {
             return Err(Error::Range);
         }
         scan_selected(self.bytes, index)
+    }
+
+    /// Visit every prototype in the chunk in a single pass without rescanning
+    /// from the chunk root.
+    ///
+    /// Each [`Prototype`] is yielded with its debug metadata populated once its
+    /// nested child subtree has been read (postorder; [`Prototype::index`]
+    /// carries its zero-based preorder index).
+    pub fn visit_prototypes(&self, mut f: impl FnMut(Prototype<'a>) -> Result<()>) -> Result<()> {
+        let mut r = Reader::header(self.bytes)?;
+        if matches!(r.format.dialect, Dialect::Lua53 | Dialect::Lua54) {
+            r.byte()?;
+        }
+        let mut count = 0usize;
+        r.visit_prototypes(&mut count, None, 0, &mut f)
     }
 }
 
@@ -827,7 +951,7 @@ impl<'a> Prototype<'a> {
         };
         for _ in cursor.next..=n {
             tree.selected = Some(tree.count);
-            reader.prototype(&mut tree, Some(self), self.depth + 1)?;
+            reader.prototype(&mut tree, Some(self), self.depth + 1, &mut |_| Ok(()))?;
         }
         cursor.next = n + 1;
         cursor.file_offset = reader.pos;

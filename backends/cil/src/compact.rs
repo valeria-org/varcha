@@ -147,6 +147,12 @@ impl<'a> CompactInstruction<'a> {
         self.bytes.len()
     }
 
+    /// Return the logical address advance in bytes.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
     /// Return whether the encoded slice is empty (always `false` for decoded records).
     #[inline]
     pub const fn is_empty(&self) -> bool {

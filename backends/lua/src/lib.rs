@@ -123,6 +123,18 @@ pub(crate) const fn profile_tag(p: Profile, d: Dialect) -> u8 {
     tag
 }
 
+#[inline]
+pub(crate) const fn profile_from_dialect_tag(d: Dialect, tag: u8) -> Profile {
+    let mut options = 0u64;
+    if tag & TAG_BIG_ENDIAN != 0 {
+        options |= BIG_ENDIAN;
+    }
+    if tag & TAG_RAW_WORDS != 0 {
+        options |= RAW_WORDS;
+    }
+    d.profile().with_options(options)
+}
+
 pub(crate) const fn profile_from_tag(tag: u8) -> Option<Profile> {
     let Some(d) = dialect_from_tag(tag) else {
         return None;
@@ -224,16 +236,20 @@ fn pack(p: Profile, w: u32) -> [u8; 4] {
 #[derive(Clone, Copy)]
 pub(crate) struct Field(u32, u32);
 impl Field {
+    #[inline]
     pub(crate) fn mask(self) -> u32 {
         (1 << self.1) - 1
     }
+    #[inline]
     fn get(self, w: u32) -> u32 {
         (w >> self.0) & self.mask()
     }
+    #[inline]
     fn bias(self) -> i64 {
         (self.mask() / 2) as i64
     }
 }
+#[inline]
 pub(crate) fn layout(d: Dialect, shape: Shape) -> [Field; 4] {
     let bits = d.opcode_bits();
     let a = Field(bits, 8);

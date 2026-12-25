@@ -22,13 +22,13 @@ Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARG
 | **MIPS** | `yaxpeax-mips 0.1.0` | `0.724×` (delay-slot `State` threaded) | `record+print` `0.533×` (`0.09–0.29×` LLVM 21, `0.07–0.39×` Capstone 6) |
 | **Power** | `yaxpeax-power 0.1.0` | `0.620–0.636×` | `record+print` `0.677–0.683×` (`0.15–0.17×` LLVM 21, `0.09–0.11×` Capstone 6) |
 | **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.404×` `riscv-decode`, `0.173–0.209×` `raki` | `record+print` `0.432–0.453×` `raki` (`0.11–0.12×` LLVM 21, `0.09–0.10×` Capstone 6) |
-| **EVM** | `evm-disassembler 0.6.0` | `0.17–0.23×` (`1,807–2,017` MB/s) | `inst+print` `0.48–0.49×` (`0.70–0.73×` Capstone 6) |
-| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.41–0.67×` `wasmparser-read`, `0.30–0.48×` `fWASM` | `compact+print` `0.456–0.584×` `fWASM` (`0.369–0.449×` LLVM 21, `r34`); `validate` `8.86` vs `5.68` ns/op |
-| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.362–0.453×` `fNET` (incl. `cil-mono` `r34`), `0.401–0.492×` `cildec` | `compact+print` `0.643–0.824×` `fNET` (`r34`); `cil-mono` `inst` `0.868×` / `inst+print` `0.978×`; PE walk `0.84×` `cildec` |
-| **Lua / LuaJIT** | `fLUA 0.1.0` | `0.15–0.19×` (`1,946–2,205` MB/s) | `inst+print` `0.32–0.60×` across all 4 dialects |
-| **CPython** (3.11/3.12) | Live CPython `dis` | Rust `15.51–16.79` ns/insn (`ctypes` `43.97–46.37` ns) | `24.9–26.6×` faster than `dis.get_instructions` via `ctypes` |
+| **EVM** | `evm-disassembler 0.6.0` | `0.17–0.22×` (`1,529.6–1,664.3` MB/s) | `inst+print` `0.49–0.50×` (`0.72–0.74×` Capstone 6) |
+| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.39–0.66×` `wasmparser-read`, `0.26–0.38×` `fWASM` | `compact+print` `0.50–0.65×` `fWASM` (`0.37–0.42×` LLVM 21); `validate` `0.95×` `wasmparser` |
+| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.35–0.43×` `fNET` (incl. `cil-mono`), `0.42–0.49×` `cildec` | `compact+print` `0.72–0.89×` `fNET`; `cil-mono` `inst` `0.84×` / `inst+print` `0.93×`; PE walk `0.67×` `cildec` |
+| **Lua / LuaJIT** | `fLUA 0.1.0` | `0.15–0.17×` (`1,589.7–1,871.1` MB/s) | `compact+print` `0.34–0.68×` / `inst+print` `0.33–0.60×`; verified `lua54-chunk` `0.75×` `fLUA-chunk` |
+| **CPython** (3.11/3.12) | Live CPython `dis` | Rust `15.51–16.79` ns/insn quiet (`ctypes` `43.97–46.37` ns) | `24.9–26.6×` faster than `dis.get_instructions` via `ctypes` |
 
-Speed comes from two-tier `32–48` B compact views and packed `Inst` records (deferring mnemonics and effects), pre-validated `<= 40` B compact decoders, `const`-derived dispatch/head tables, register-pair returns with cold outlining and fixed-width short-window copies, direct `64–128` B stack-buffered formatters, and parallel x86 length-scan chains built with `CARGO_INCREMENTAL=0` — see [Why Varcha runs faster](benchmarks/README.md#why-varcha-runs-faster).
+Speed comes from two-tier `32–48` B compact views and packed `Inst` records (deferring mnemonics and effects), pre-validated `<= 40` B compact decoders across all 10 targets (`1` B `cil`, `2` B `wasm`, `4` B `evm`, `8` B `lua`, `32` B `power`, `40` B others), `const`-derived dispatch/head tables, register-pair returns with cold outlining and fixed-width short-window copies, direct `64–128` B stack-buffered formatters, and parallel x86 length-scan chains built with `CARGO_INCREMENTAL=0` — see [Why Varcha runs faster](benchmarks/README.md#why-varcha-runs-faster).
 
 ## Start with Rust
 

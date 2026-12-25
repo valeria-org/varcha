@@ -15,6 +15,8 @@ pub struct CompactDecoder {
     version: Fork,
 }
 
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
+
 /// A borrowed instruction with a physical span and a separate VM increment.
 /// The fork fits in the same word as the four cached instruction fields.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

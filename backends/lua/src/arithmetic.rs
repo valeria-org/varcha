@@ -103,6 +103,40 @@ fn check(profile: Profile) -> Result<()> {
 const K: u32 = 1 << 15;
 
 impl Arithmetic {
+    #[inline]
+    pub(crate) fn check_words_54(fast: u32, slow: u32) -> Result<()> {
+        if !matches!(fast & 127, 21..=45) {
+            return Err(Error::Operand);
+        }
+        let operation = Operation::from_event((slow >> 24) as u8).ok_or(Error::Context)?;
+        let register = Register((slow >> 7) as u8);
+        let b = (slow >> 16) as u8;
+        let argument = match slow & 127 {
+            46 => Register(b),
+            47 => Immediate(i16::from(b) - 127),
+            48 => Constant(b),
+            _ => return Err(Error::Context),
+        };
+        // MMBIN always has two registers and ignores k.
+        let flip = slow & 127 != 46 && slow & K != 0;
+        let (left, right) = if flip {
+            (argument, register)
+        } else {
+            (register, argument)
+        };
+        let pair = Self {
+            operation,
+            destination: (fast >> 7) as u8,
+            left,
+            right,
+        };
+        let slow = if slow & 127 == 46 { slow & !K } else { slow };
+        if pair.words().map_err(|_| Error::Context)? != [fast & !K, slow] {
+            return Err(Error::Context);
+        }
+        Ok(())
+    }
+
     /// Read one complete pair. Validate the operand relationship and event
     /// without requiring a constant pool. Prototype::check_code also checks
     /// constant kinds and frame bounds.

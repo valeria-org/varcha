@@ -285,6 +285,7 @@ impl<'a> Read<'a> {
     pub(crate) fn new(b: &'a [u8], pos: usize, last: bool) -> Self {
         Self { b, pos, last }
     }
+    #[inline]
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).ok_or(Error::Overflow)?;
         require(self.b, end, self.last)?;
@@ -292,12 +293,14 @@ impl<'a> Read<'a> {
         self.pos = end;
         Ok(v)
     }
+    #[inline]
     pub(crate) fn byte(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
     }
     #[inline]
     pub(crate) fn leb(&mut self, bits: u32, signed: bool) -> Result<u64> {
-        if let Some(&b) = self.b.get(self.pos)
+        if bits >= 7
+            && let Some(&b) = self.b.get(self.pos)
             && b < 128
         {
             self.pos += 1;
@@ -307,6 +310,10 @@ impl<'a> Read<'a> {
                 Ok(u64::from(b))
             };
         }
+        self.leb_slow(bits, signed)
+    }
+    #[cold]
+    fn leb_slow(&mut self, bits: u32, signed: bool) -> Result<u64> {
         let mut value = 0u64;
         for shift in (0..bits).step_by(7) {
             let byte = self.byte()?;
@@ -343,6 +350,7 @@ impl<'a> Read<'a> {
             Err(Error::Invalid)
         }
     }
+    #[inline]
     fn reserved(&mut self, allow: bool) -> Result<u32> {
         if allow {
             return self.index();
@@ -379,6 +387,7 @@ impl<'a> Read<'a> {
         Ok(())
     }
 }
+#[inline]
 fn value_type(v: u8, p: Profile) -> bool {
     matches!(v, 0x7c..=0x7f)
         || p.mode > 1 && matches!(v, 0x70 | 0x6f | 0x7b)
@@ -386,6 +395,7 @@ fn value_type(v: u8, p: Profile) -> bool {
         || p.options & GC != 0 && matches!(v, 0x6a..=0x6e | 0x71)
         || p.options & EXCEPTIONS != 0 && matches!(v, exception::EXNREF | exception::NULLEXNREF)
 }
+#[inline]
 fn block_type(v: i64, p: Profile) -> bool {
     if v >= 0 {
         return p.mode > 1 && v <= u32::MAX as i64;

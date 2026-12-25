@@ -13,12 +13,13 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated Lua or LuaJIT [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
     dialect: Dialect,
     tag: u8,
 }
+
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
 
 /// A borrowed 32-byte view of one decoded PUC Lua or LuaJIT instruction.
 ///
@@ -46,7 +47,6 @@ impl CompactDecoder {
         check_profile(profile)?;
         let dialect = crate::dialect(profile)?;
         Ok(Self {
-            profile,
             dialect,
             tag: profile_tag(profile, dialect),
         })
@@ -55,7 +55,7 @@ impl CompactDecoder {
     /// Return the profile configured on this decoder.
     #[inline]
     pub const fn profile(&self) -> Profile {
-        self.profile
+        crate::profile_from_dialect_tag(self.dialect, self.tag)
     }
 
     #[inline]
@@ -65,11 +65,12 @@ impl CompactDecoder {
         final_input: bool,
     ) -> Result<(&'a [u8], u8, u32, &'static crate::Form, Extra)> {
         require(bytes, 4, final_input)?;
-        let word = unpack(self.profile, bytes);
+        let p = self.profile();
+        let word = unpack(p, bytes);
         let mask = (1u32 << self.dialect.opcode_bits()) - 1;
         let op = (word & mask) as u8;
         let form = self.dialect.form(op).ok_or(Error::Invalid)?;
-        let extra = if self.profile.options & RAW_WORDS == 0 {
+        let extra = if p.options & RAW_WORDS == 0 {
             if self.dialect.extra_code() == Some(op) {
                 return Err(Error::Context);
             }
@@ -80,7 +81,7 @@ impl CompactDecoder {
         let size = if extra == Extra::None { 4 } else { 8 };
         require(bytes, size, final_input)?;
         if extra != Extra::None && extra != Extra::Raw {
-            let payload = unpack(self.profile, &bytes[4..]);
+            let payload = unpack(p, &bytes[4..]);
             if Some((payload & mask) as u8) != self.dialect.extra_code() {
                 return Err(Error::Invalid);
             }
@@ -154,7 +155,7 @@ impl CompactDecoder {
         state: State,
         final_input: bool,
     ) -> Result<(CompactInstruction<'a>, State)> {
-        if self.dialect != Dialect::Lua51 || self.profile.options & RAW_WORDS != 0 {
+        if self.dialect != Dialect::Lua51 || self.profile().options & RAW_WORDS != 0 {
             return Err(Error::Profile);
         }
         if captures > 255 {
@@ -168,8 +169,9 @@ impl CompactDecoder {
         require(bytes, total, final_input)?;
         let group = &bytes[..total];
         if captures != 0 {
+            let p = self.profile();
             for binding in group[4..].as_chunks::<4>().0 {
-                crate::chunk::Capture::from_word(self.profile, binding)?;
+                crate::chunk::Capture::from_word(p, binding)?;
             }
         }
         let _ = slice;
@@ -195,7 +197,7 @@ impl CompactDecoder {
         let payload = if extra == Extra::None {
             0
         } else {
-            unpack(self.profile, &slice[4..])
+            unpack(self.profile(), &slice[4..])
         };
         crate::inst::pack_decoded(
             self.dialect,
@@ -242,6 +244,12 @@ impl<'a> CompactInstruction<'a> {
     #[inline]
     pub const fn len(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// Return the logical address advance in bytes.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.bytes.len() as u64
     }
 
     /// Return whether the encoded slice is empty (always `false` for decoded records).
@@ -391,6 +399,17 @@ impl<'a> CompactInstruction<'a> {
             self.bytes.len(),
             op,
         )
+    }
+
+    /// Format this compact view without constructing a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        <Self as CompactRecordView<'_>>::format_view(self, syntax, out)
     }
 }
 

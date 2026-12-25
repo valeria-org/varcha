@@ -8,6 +8,7 @@ where
     B::Record: EncodeRecord,
 {
     let decoder = B::new(profile).unwrap();
+    assert!(core::mem::size_of::<B>() <= 40);
     assert_eq!(decoder.profile(), profile);
     let (view, state) = decoder
         .read_view(bytes, 0x1000, State::default(), true)
@@ -139,4 +140,45 @@ fn x86_checked_and_bits_round_trip() {
     let mut bad = words;
     bad[5] |= 3u64 << (32 + 29);
     assert_eq!(x86::Inst::from_bits(bad), None);
+}
+
+#[test]
+fn inherent_compact_view_parity_and_lua_decoder_size() {
+    fn assert_copy<T: Copy>() {}
+    assert_copy::<lua::CompactDecoder>();
+    assert!(core::mem::size_of::<lua::CompactDecoder>() <= 8);
+
+    macro_rules! check_inherent {
+        ($dec:expr, $bytes:expr) => {{
+            let (view, _) = $dec.read($bytes, 0x1000, State::default(), true).unwrap();
+            assert_eq!(view.advance(), view.len() as u64);
+            let _ = view.opcode_offset();
+            let mut a = alloc::string::String::new();
+            let mut b = alloc::string::String::new();
+            view.format(Syntax::Default, &mut a).unwrap();
+            format(&view.expand(), Syntax::Default, &mut b).unwrap();
+            assert_eq!(a, b);
+        }};
+    }
+
+    let x86_dec = x86::CompactDecoder::new(x86::DEFAULT).unwrap();
+    check_inherent!(x86_dec, &[0x90]);
+    let arm_dec = arm::CompactDecoder::new(arm::A64).unwrap();
+    check_inherent!(arm_dec, &[0x1f, 0x20, 0x03, 0xd5]);
+    let mips_dec = mips::CompactDecoder::new(mips::MIPS32).unwrap();
+    check_inherent!(mips_dec, &[0x00, 0x00, 0x00, 0x00]);
+    let power_dec = power::CompactDecoder::new(power::PPC64).unwrap();
+    check_inherent!(power_dec, &[0x60, 0x00, 0x00, 0x00]);
+    let cil_dec = cil::CompactDecoder::new(cil::DEFAULT).unwrap();
+    check_inherent!(cil_dec, &[0x00]);
+    let evm_dec = evm::CompactDecoder::new(evm::DEFAULT).unwrap();
+    check_inherent!(evm_dec, &[0x00]);
+    let lua_dec = lua::CompactDecoder::new(lua::DEFAULT).unwrap();
+    check_inherent!(lua_dec, &[0x00, 0x00, 0x00, 0x00]);
+    let py_dec = cpython::CompactDecoder::new(cpython::PY311).unwrap();
+    check_inherent!(py_dec, &[9, 0]);
+    let wasm_dec = wasm::CompactDecoder::new(wasm::DEFAULT).unwrap();
+    check_inherent!(wasm_dec, &[0x01]);
+    let rv_dec = riscv::CompactDecoder::new(riscv::RV64).unwrap();
+    check_inherent!(rv_dec, &[0x13, 0x00, 0x00, 0x00]);
 }

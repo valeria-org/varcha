@@ -2,7 +2,7 @@
 
 Record sizes, peak stack per call and code size per use case, for gate C7 in the [release ledger](../../STATUS.md).
 
-> **Current `rustbox` standing (ABI 10, 23 December 2026).** All 10 active targets (`1..=10`) are measured with zero heap allocations; freestanding links take **3,754,472 bytes** (`aarch64-unknown-none`) and **3,575,808 bytes** (`x86_64-unknown-none`). See [the latest `rustbox` section](#rustbox-after-beating-yaxpeax-across-arm32-mips-power-and-risc-v-23-december-2026) below. The peak-stack and code-size tables immediately following the record sizes are historical Windows x64 (`i5-9600KF`, 14 December 2026) snapshots.
+> **Current `rustbox` standing (ABI 10, 25 December 2026).** All 10 active targets (`1..=10`) are measured with zero heap allocations; freestanding links take **3,767,376 bytes** (`aarch64-unknown-none`) and **3,581,824 bytes** (`x86_64-unknown-none`). See [the latest `rustbox` section](#rustbox-after-wasm-validate-lua-chunk-and-compactdecoder-parity-25-december-2026) below. The peak-stack and code-size tables immediately following the record sizes are historical Windows x64 (`i5-9600KF`, 14 December 2026) snapshots.
 
 ```sh
 cargo run --release --offline --manifest-path benchmarks/footprint/Cargo.toml --features stack -- D:/binsnake/disassemblers/varcha/target/inputs
@@ -22,6 +22,17 @@ The gate asks for at most 48 bytes for x86 and 40 for A64, with 32–40 as the a
 | `mips`, `power`, `cil`, `evm`, `lua`, `cpython`, `wasm`, `riscv` (`Inst` and `CompactInstruction`) | 32 each |
 | `NativeRecord` | 56 |
 | `NativeView` | 48 |
+| `NativeDecoder` | 48 |
+| `x86::CompactDecoder` | 40 |
+| `arm::CompactDecoder` | 40 |
+| `mips::CompactDecoder` | 40 |
+| `power::CompactDecoder` | 32 |
+| `cil::CompactDecoder` | 1 |
+| `evm::CompactDecoder` | 4 |
+| `lua::CompactDecoder` | 8 |
+| `cpython::CompactDecoder` | 40 |
+| `wasm::CompactDecoder` | 2 |
+| `riscv::CompactDecoder` | 40 |
 | `Summary` | 40 |
 | `Snapshot` | 88 |
 | `Instruction` | 304 |
@@ -602,3 +613,7 @@ Measured after the multi-ISA and VM decode/format fast-path round across `arm` (
 ## rustbox, after beating yaxpeax across Arm32, MIPS, Power and RISC-V, 23 December 2026
 
 Measured after merging the four table-driven recognizer and direct stack-buffered formatter branches (`owner/yaxpeax-arm32` `6d744a2`, `owner/yaxpeax-mips` `5136474`, `owner/yaxpeax-power` `d2f7b68`, `owner/fast-riscv` `3a1550d`), adding the `(u64, u64)` register-pair `read_subisa_packed` + `micro32_compact_fast` path in MIPS, and shrinking `mips::CompactDecoder` (`64 -> 40` bytes) and `power::CompactDecoder` (`56 -> 32` bytes) so `NativeDecoder` stays `48` bytes (`rustc 1.100.1`, `CARGO_INCREMENTAL=0`, zero heap allocations; full log in `target/yax-round/footprint.txt`). Every record size and every measured peak stack frame is unchanged from `r31-isa-vm-opt` above (`x86::Inst` 48 bytes, `x86::CompactInstruction` 48, `arm::Inst` 32, `arm::CompactInstruction` 40, **32 bytes each** for the other eight targets, `NativeDecoder` 48, `NativeView` 48, `NativeRecord` 56, `Summary` 40, `Snapshot` 88, `Instruction` 304, `Operand` 32, `Effects` 32, `Statement` 320, `Mapping` 104). Static assertions keep `CompactDecoder <= 40` bytes across `mips` (`40`), `power` (`32`), `riscv` (`40`) and `arm` (`40`). Freestanding links (`tools/fullcheck.sh r32-beat-yaxpeax`, all ten active targets) take **3,754,472 bytes** for `aarch64-unknown-none` (+100,056 bytes vs `r31-isa-vm-opt`'s 3,654,416) and **3,575,808 bytes** for `x86_64-unknown-none` (+130,560 bytes vs `r31-isa-vm-opt`'s 3,445,248).
+
+## rustbox, after Wasm validate, Lua chunk and `CompactDecoder` parity, 25 December 2026
+
+Measured at `r35-validate-chunk-and-decoder-parity` (`f20a9aa`, `rustc 1.100.1`, `CARGO_INCREMENTAL=0`, zero heap allocations; full log in `target/r35-logs/footprint.txt`). Every backend's `CompactDecoder` is now static-asserted `<= 40` bytes and reported directly by `varcha-footprint`: `cil::CompactDecoder` `1` B, `wasm::CompactDecoder` `2` B, `evm::CompactDecoder` `4` B, `lua::CompactDecoder` `8` B (shrunk from `48` B via `(Dialect, tag: u8)`), `power::CompactDecoder` `32` B, and `x86`/`arm`/`mips`/`cpython`/`riscv::CompactDecoder` `40` B each. All instruction/shared record sizes (`x86::Inst` `48`, `x86::CompactInstruction` `48`, `arm::Inst` `32`, `arm::CompactInstruction` `40`, 8 other targets `32` each, `NativeDecoder` `48`, `NativeView` `48`, `NativeRecord` `56`, `Summary` `40`, `Snapshot` `88`, `Instruction` `304`, `Operand` `32`, `Effects` `32`, `Statement` `320`, `Mapping` `104`) and every measured peak stack frame (`arm::CompactDecoder::decode_inst` `872`, `read` `840`, `arm::Inst::to_instruction` `2,856`, `arm::audit::audit` `1,664`, `arm::decode` `2,328`, `arm::encode` `2,392`, `arm::format_inst` `3,496`, `format_into (A64)` `3,256`, `format_into (Fast/GAS/Intel)` `2,520`, `x86::CompactDecoder::decode` `1,920`, `decode_inst` `2,832`, `summary` `1,952`, `x86::Inst::mnemonic` `656`, `x86::Inst::to_instruction` `1,040`, `x86::InstFormatter::format_bytes` `2,840`, `x86::analyze` `544`, `x86::decode` `3,776`, `x86::encode` `1,392`, `x86::op_info_for` `6,960`, `scan_lengths` `5,288–6,752` / tail `5,288–5,384`, `relocate_owned` `5,168`, `relocate` `4,160–4,864`) are unchanged from `r32-beat-yaxpeax`. Freestanding links (`tools/fullcheck.sh r35-validate-chunk-and-decoder-parity`, all ten active targets) take **3,767,376 bytes** for `aarch64-unknown-none` (+288 B vs `r34`'s `3,767,088`, +12,904 B vs `r32`) and **3,581,824 bytes** for `x86_64-unknown-none` (−616 B vs `r34`'s `3,582,440`, +6,016 B vs `r32`).
