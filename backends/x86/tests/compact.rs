@@ -17,7 +17,7 @@ fn compare(decoder: &CompactDecoder, stream: &[u8], ip: u64, last: bool) {
     );
     match (full, compact) {
         (Ok((i, fields)), Ok(c)) => {
-            assert_eq!(c.profile(), &i.profile);
+            assert_eq!(c.profile(), i.profile);
             assert!(core::ptr::eq(c.bytes(), i.bytes));
             assert_eq!(c.ip(), ip);
             assert_eq!(c.len(), i.bytes.len());
@@ -50,9 +50,14 @@ fn record_budget_and_validated_profile() {
         core::mem::size_of::<CompactDecoder>(),
         core::mem::size_of::<Profile>()
     );
-    for bad in [Profile::new(Target::X86, 8), Profile::new(Target::Arm, 64)] {
-        assert_eq!(CompactDecoder::new(bad).unwrap_err(), Error::Profile);
-    }
+    assert_eq!(
+        CompactDecoder::new(Profile::new(Target::X86, 8)).unwrap_err(),
+        Error::Profile
+    );
+    assert_eq!(
+        CompactDecoder::new(Profile::new(Target::Arm, 64)).unwrap_err(),
+        Error::Unsupported
+    );
 }
 
 #[test]

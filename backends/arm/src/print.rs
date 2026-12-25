@@ -340,7 +340,7 @@ fn listing_expanded(v: &CompactInstruction<'_>, o: &mut out::Text<'_>) -> Fmt {
     use a64::base::{Head, Kind};
     let w = v.a64_word();
     let kind = v.kind();
-    let mut i = Instruction::new(*v.profile(), v.ip(), v.bytes(), 0, "");
+    let mut i = Instruction::new(v.profile(), v.ip(), v.bytes(), 0, "");
     if matches!(kind, Kind::Extended) {
         a64::extended(&mut i, w).map_err(|_| core::fmt::Error)?;
         return body(&i, o);

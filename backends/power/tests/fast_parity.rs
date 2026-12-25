@@ -55,12 +55,12 @@ fn check_parity(dec: &CompactDecoder, ip: u64, raw: &[u8]) {
             assert_eq!(c.flow(), f.flow);
             assert_eq!(c.is_available(), f.available);
             assert_eq!(c.summary(3), s);
-            assert_eq!(c.inst(), i);
+            assert_eq!(c.to_inst(), i);
             assert_eq!(c.expand(), *f);
             assert_eq!(Inst::from_instruction(f).unwrap(), i);
             assert_eq!(i.code(), f.code);
             assert_eq!(i.flow(), f.flow);
-            assert_eq!(i.available(), f.available);
+            assert_eq!(i.is_available(), f.available);
             assert_eq!(i.operand_count(), f.operands().len());
             assert_eq!(i.len(), f.bytes.len());
             assert_eq!(i.expand().bytes, &[]);
@@ -70,7 +70,7 @@ fn check_parity(dec: &CompactDecoder, ip: u64, raw: &[u8]) {
                 let mut b = String::new();
                 let mut r = String::new();
                 format(f, Syntax::Default, &mut a).unwrap();
-                format_inst(&i, Syntax::Default, &mut b).unwrap();
+                format_inst(&i, &mut b).unwrap();
                 render(f, &mut Printer::plain(&mut r, Syntax::Default)).unwrap();
                 assert_eq!(b, a, "format_inst vs format {p:?} {raw:02x?}");
                 assert_eq!(a, r, "format vs render {p:?} {raw:02x?}");

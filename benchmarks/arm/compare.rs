@@ -71,7 +71,7 @@ fn compare(counts: &mut Counts, p: Profile, b: &[u8], ip: u64, s: State, last: b
             assert_eq!(v.bytes().as_ptr(), b.as_ptr());
             assert_eq!(v.len(), i.bytes.len());
             assert!(!v.is_empty());
-            assert_eq!(v.profile(), &p);
+            assert_eq!(v.profile(), p);
             assert_eq!(v.summary(position), expected.unwrap().0);
             assert_eq!(v.ip(), i.ip);
             assert_eq!(v.code(), i.code);

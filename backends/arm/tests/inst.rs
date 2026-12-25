@@ -29,7 +29,7 @@ fn records_match_views() {
         let ip = 0x1000 + 4 * k as u64;
         let (v, _) = d.read(&bytes, ip, State::default(), true).unwrap();
         let r = d.decode_inst(&bytes, ip, true).unwrap();
-        assert_eq!(r, v.inst());
+        assert_eq!(r, v.to_inst());
         assert_eq!(
             (r.word(), r.ip(), r.len(), r.next_ip()),
             (*w, ip, 4, ip + 4)

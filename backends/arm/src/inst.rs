@@ -167,7 +167,7 @@ impl Inst {
 
     #[inline(never)]
     fn from_legacy_view(v: &CompactInstruction<'_>) -> Self {
-        let p = *v.profile();
+        let p = v.profile();
         let state = v.state();
         Self {
             ip: v.ip(),
@@ -572,10 +572,10 @@ impl Inst {
 /// Compute ordinary effects of an owned Arm record under `profile`.
 #[inline]
 pub fn effects_inst(inst: &Inst, profile: Profile) -> Result<varcha_core::Effects> {
-    check_profile(profile)?;
-    if profile.mode != inst.mode() {
+    if profile.target != Target::Arm || profile.mode != inst.mode() {
         return Err(Error::Profile);
     }
+    check_profile(profile)?;
     Ok(inst.to_instruction(profile, &[]).effects)
 }
 
@@ -741,20 +741,15 @@ impl CompactInstruction<'_> {
     pub const fn opcode_offset(&self) -> u8 {
         0
     }
-    /// The owned record for this view.
-    #[inline]
-    pub fn inst(&self) -> Inst {
-        Inst::from_view(self)
-    }
-    /// Alias for [`Self::inst`].
+    /// Convert this borrowed view into its owned [`Inst`] record.
     #[inline]
     pub fn to_inst(&self) -> Inst {
-        self.inst()
+        Inst::from_view(self)
     }
     /// Convert this borrowed view into its owned [`Inst`] record.
     #[inline]
     pub fn try_inst(&self) -> Result<Inst> {
-        Ok(self.inst())
+        Ok(self.to_inst())
     }
 }
 
@@ -998,7 +993,7 @@ mod tests {
             };
             let d = CompactDecoder::new(p).unwrap();
             let (it_v, st) = d.read(&pair, 0x1000, State::default(), true).unwrap();
-            let it_inst = it_v.inst();
+            let it_inst = it_v.to_inst();
             assert_eq!(it_inst.len(), 2);
             assert_eq!(it_inst.next_ip(), 0x1002);
             assert_eq!(it_inst.state(), State::default());
@@ -1006,7 +1001,7 @@ mod tests {
 
             let (slot_v, after) = d.read(&pair[2..], 0x1002, st, true).unwrap();
             assert_eq!(after, State::default());
-            let slot = slot_v.inst();
+            let slot = slot_v.to_inst();
             assert_eq!(slot.len(), 2);
             assert_eq!(slot.state(), State { a: 0x18, b: 0 });
             assert_eq!(slot.word(), 0x2001);
@@ -1051,7 +1046,7 @@ mod tests {
             let d = CompactDecoder::new(p).unwrap();
             let (v, after) = d.read(&raw, 0x2004, vpt, true).unwrap();
             assert_eq!(after, State::default());
-            let inst = v.inst();
+            let inst = v.to_inst();
             assert_eq!(inst.len(), 4);
             assert_eq!(inst.state(), vpt);
             assert_eq!(inst.word(), 0xef22_0844);
@@ -1186,13 +1181,13 @@ mod tests {
         t32_seq[6..8].copy_from_slice(&0x0001u16.to_le_bytes());
         let d = CompactDecoder::new(THUMB).unwrap();
         let (it_v, st1) = d.read(&t32_seq, 0x3000, State::default(), true).unwrap();
-        let it_inst = it_v.inst();
+        let it_inst = it_v.to_inst();
         assert_eq!(it_inst.mode(), 16);
         assert_eq!(it_inst.len(), 2);
         assert_eq!(Inst::from_bits(it_inst.to_bits()), Some(it_inst));
 
         let (narrow_v, st2) = d.read(&t32_seq[2..], 0x3002, st1, true).unwrap();
-        let narrow = narrow_v.inst();
+        let narrow = narrow_v.to_inst();
         assert_eq!(narrow.mode(), 16);
         assert_eq!(narrow.len(), 2);
         assert_eq!(narrow.state(), st1);
@@ -1205,7 +1200,7 @@ mod tests {
 
         let (wide_v, st3) = d.read(&t32_seq[4..], 0x3004, st2, true).unwrap();
         assert_eq!(st3, State::default());
-        let wide = wide_v.inst();
+        let wide = wide_v.to_inst();
         assert_eq!(wide.mode(), 16);
         assert_eq!(wide.len(), 4);
         assert_eq!(wide.state(), st2);
@@ -1351,22 +1346,22 @@ mod tests {
             assert_eq!(
                 d.decode_inst(&[], ip, false),
                 d.read(&[], ip, State::default(), false)
-                    .map(|(v, _)| v.inst())
+                    .map(|(v, _)| v.to_inst())
             );
             assert_eq!(
                 d.decode_inst(&[], ip, true),
                 d.read(&[], ip, State::default(), true)
-                    .map(|(v, _)| v.inst())
+                    .map(|(v, _)| v.to_inst())
             );
             assert_eq!(
                 d.decode_inst(&[0, 0, 0, 0], ip | 1, true),
                 d.read(&[0, 0, 0, 0], ip | 1, State::default(), true)
-                    .map(|(v, _)| v.inst())
+                    .map(|(v, _)| v.to_inst())
             );
             assert_eq!(
                 d.decode_inst(&[0, 0, 0, 0], 1 << 32, true),
                 d.read(&[0, 0, 0, 0], 1 << 32, State::default(), true)
-                    .map(|(v, _)| v.inst())
+                    .map(|(v, _)| v.to_inst())
             );
         }
         let text = include_str!("../FORMS32.psv");
@@ -1424,7 +1419,7 @@ mod tests {
                 let a = d.decode_inst(&raw[..len], 0x2000, true);
                 let b = d
                     .read(&raw[..len], 0x2000, State::default(), true)
-                    .map(|(v, _)| v.inst());
+                    .map(|(v, _)| v.to_inst());
                 assert_eq!(a, b, "mode={mode} prof={prof} word={word_hex}");
                 checked += 1;
             }

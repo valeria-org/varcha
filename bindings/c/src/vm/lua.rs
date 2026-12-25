@@ -490,7 +490,7 @@ pub unsafe extern "C" fn va_lua_select(
         for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
             *slot = op.import()?;
         }
-        let i = e::lua::select(profile.try_into()?, name, &args[..count])?;
+        let i = e::lua::select(profile.try_into()?, 0, name, &args[..count])?;
         out.write(Instruction::export(i, Cursor::default())?);
         Ok(0)
     })

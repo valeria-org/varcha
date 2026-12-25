@@ -6,7 +6,7 @@ use a64::base::{self, Head, Kind};
 use varcha_core::Summary;
 
 /// A reusable Arm reader for A64, A32, T32 and 16-bit Thumb.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     pub(crate) profile: Profile,
 }
@@ -312,9 +312,9 @@ impl CompactDecoder {
 
 impl<'a> CompactInstruction<'a> {
     /// The decoder's profile.
-    #[inline]
-    pub const fn profile(&self) -> &'a Profile {
-        self.profile
+    #[inline(always)]
+    pub const fn profile(&self) -> Profile {
+        *self.profile
     }
     /// Address of the instruction.
     #[inline]
@@ -628,7 +628,7 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
 
     #[inline]
     fn profile(&self) -> Profile {
-        *self.profile()
+        self.profile()
     }
 
     #[inline]
@@ -697,7 +697,7 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
             return Err(core::fmt::Error);
         }
         let inst = self.try_inst().map_err(|_| core::fmt::Error)?;
-        crate::format_inst(&inst, *self.profile(), out)
+        crate::format_inst(&inst, self.profile(), out)
     }
 }
 
@@ -752,7 +752,7 @@ impl varcha_core::CompactBackend for CompactDecoder {
     ) -> Result<(Self::Record, usize, u64, State)> {
         let (view, next) = self.read(bytes, ip, state, final_input)?;
         let len = view.len();
-        Ok((view.inst(), len, len as u64, next))
+        Ok((view.to_inst(), len, len as u64, next))
     }
 }
 

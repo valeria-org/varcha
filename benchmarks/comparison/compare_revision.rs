@@ -439,7 +439,7 @@ impl Site<'_> {
         let row =
             row.unwrap_or_else(|e| panic!("compact {self:?} n={n} last={last} {profile:?} {e:?}"));
         assert_eq!(
-            *row.profile(),
+            row.profile(),
             expected.profile,
             "profile {self:?} {profile:?}"
         );

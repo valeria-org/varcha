@@ -198,8 +198,10 @@ pub fn check_profile(profile: Profile) -> Result<()> {
 }
 
 fn dialect(p: Profile) -> Result<Dialect> {
-    if p.target != Target::Lua
-        || p.extensions != 0
+    if p.target != Target::Lua {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions != 0
         || p.extensions_1 != 0
         || p.extensions_2 != 0
         || p.options & !opt::MASK != 0
@@ -496,6 +498,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         return Err(Error::Invalid);
     }
     let f = d.form(op).ok_or(Error::Invalid)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
     let mut word = u32::from(op);
     let mut used = Field(0, d.opcode_bits()).mask();
     let mut slot = 0;
@@ -603,6 +608,7 @@ pub fn assemble<'a>(
 #[cfg(feature = "asm")]
 pub fn select<'a>(
     profile: Profile,
+    ip: u64,
     mnemonic: &str,
     operands: &[Operand<'a>],
 ) -> Result<Instruction<'a>> {
@@ -614,7 +620,9 @@ pub fn select<'a>(
                 .is_some_and(|form| form.name.eq_ignore_ascii_case(mnemonic))
         })
         .ok_or(Error::Unsupported)?;
-    assemble(profile, opcode, operands)
+    let mut i = assemble(profile, opcode, operands)?;
+    i.ip = ip;
+    Ok(i)
 }
 
 /// Validate `i` against its effective profile, opcode, operands, modifiers,

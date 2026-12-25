@@ -77,9 +77,9 @@ fn power_core_traits_and_parity() {
         PackedRecord::effects(&rec, other_p),
         Err(varcha_core::Error::Profile)
     );
-    let with_bytes = rec.to_instruction_with(PPC64, &addi);
+    let with_bytes = rec.to_instruction(PPC64, &addi);
     assert_eq!(with_bytes.bytes, &addi);
-    let detached = rec.to_instruction_with(other_p, &addi);
+    let detached = rec.to_instruction(other_p, &addi);
     assert_eq!(detached.profile, other_p);
     assert!(detached.bytes.is_empty());
 
@@ -122,15 +122,15 @@ fn power_core_traits_and_parity() {
         blank.mnemonic = "";
         assert_eq!(varcha_power::exact(&blank).unwrap().mnemonic, "addi");
 
-        // Unavailable record: encode_inst keeps Error::Invalid, EncodeRecord returns Error::Profile.
+        // Unavailable record: both encode_inst and EncodeRecord return Error::Profile.
         let p9 = PPC64.with_options(varcha_power::POWER9);
         let p9_dec = CompactDecoder::new(p9).unwrap();
         let reserved = (31u32 << 26 | 3 << 21 | 1 << 16 | 31 << 11 | 582 << 1).to_be_bytes();
         let unavail_rec = p9_dec.decode_inst(&reserved, 0x1000, true).unwrap();
         assert!(!unavail_rec.is_available());
         assert_eq!(
-            varcha_power::encode_inst(&unavail_rec, &mut out),
-            Err(varcha_core::Error::Invalid)
+            varcha_power::encode_inst(&unavail_rec, 0x1000, &mut out),
+            Err(varcha_core::Error::Profile)
         );
         assert_eq!(
             encode_via_trait(&unavail_rec, p9, 0x1000, &mut out),

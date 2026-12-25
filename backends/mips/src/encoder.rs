@@ -203,6 +203,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if check.code != i.code || check.operands != i.operands || check.modifiers != i.modifiers {
         return Err(Error::Operand);
     }
+    if !check.available || !i.available {
+        return Err(Error::Profile);
+    }
     varcha_core::emit(out, &bytes[..len])
 }
 /// Retarget a branch while keeping its original slot and annulment policy.

@@ -65,9 +65,9 @@ fn select_covers_all_409_dialect_opcode_pairs() {
             };
             for order in [0, BIG_ENDIAN] {
                 let raw_profile = d.profile().with_options(order | RAW_WORDS);
-                let via_select = select(raw_profile, form.name, &raw_args).unwrap();
+                let via_select = select(raw_profile, 0, form.name, &raw_args).unwrap();
                 let via_lower =
-                    select(raw_profile, &form.name.to_ascii_lowercase(), &raw_args).unwrap();
+                    select(raw_profile, 0, &form.name.to_ascii_lowercase(), &raw_args).unwrap();
                 let via_assemble = assemble(raw_profile, op, &raw_args).unwrap();
                 assert_eq!(via_select, via_assemble);
                 assert_eq!(via_lower, via_assemble);
@@ -85,9 +85,9 @@ fn select_covers_all_409_dialect_opcode_pairs() {
 
                 let grouped = d.profile().with_options(order);
                 if extra {
-                    assert_eq!(select(grouped, form.name, &args), Err(Error::Context));
+                    assert_eq!(select(grouped, 0, form.name, &args), Err(Error::Context));
                 } else {
-                    let g = select(grouped, form.name, &args).unwrap();
+                    let g = select(grouped, 0, form.name, &args).unwrap();
                     let ga = assemble(grouped, op, &args).unwrap();
                     assert_eq!(g, ga);
                     let m = encode(&g, 0, &mut buf).unwrap();
@@ -106,6 +106,7 @@ fn select_dialect_separation_errors_and_lua51_closure() {
     assert_eq!(
         select(
             Dialect::Jit21.profile(),
+            0,
             "BNOT",
             &[Operand::Reg(0), Operand::Reg(1)]
         ),
@@ -114,6 +115,7 @@ fn select_dialect_separation_errors_and_lua51_closure() {
     assert_eq!(
         select(
             Dialect::Jit21BitOps.profile(),
+            0,
             "BNOT",
             &[Operand::Reg(0), Operand::Reg(1)]
         )
@@ -122,35 +124,46 @@ fn select_dialect_separation_errors_and_lua51_closure() {
         Dialect::Jit21BitOps.form_id(89)
     );
     assert_eq!(
-        select(Dialect::Jit21.profile(), "FUNCF", &[Operand::Reg(2)])
+        select(Dialect::Jit21.profile(), 0, "FUNCF", &[Operand::Reg(2)])
             .unwrap()
             .code,
         Dialect::Jit21.form_id(89)
     );
     assert_eq!(
-        select(Dialect::Jit21BitOps.profile(), "FUNCF", &[Operand::Reg(2)])
-            .unwrap()
-            .code,
+        select(
+            Dialect::Jit21BitOps.profile(),
+            0,
+            "FUNCF",
+            &[Operand::Reg(2)]
+        )
+        .unwrap()
+        .code,
         Dialect::Jit21BitOps.form_id(96)
     );
     assert_eq!(
-        select(DEFAULT, "GETGLOBAL", &[Operand::Reg(0), Operand::Index(0)]),
+        select(
+            DEFAULT,
+            0,
+            "GETGLOBAL",
+            &[Operand::Reg(0), Operand::Index(0)]
+        ),
         Err(Error::Unsupported)
     );
     assert_eq!(
         select(
             Dialect::Lua51.profile(),
+            0,
             "MMBIN",
             &[Operand::Reg(0), Operand::Reg(1), Operand::Imm(6)]
         ),
         Err(Error::Unsupported)
     );
     assert_eq!(
-        select(Profile::new(Target::Riscv, 54), "MOVE", &[]),
+        select(Profile::new(Target::Riscv, 54), 0, "MOVE", &[]),
         Err(Error::Unsupported)
     );
     assert_eq!(
-        select(DEFAULT.with_options(1 << 4), "MOVE", &[]),
+        select(DEFAULT.with_options(1 << 4), 0, "MOVE", &[]),
         Err(Error::Profile)
     );
 
@@ -158,6 +171,7 @@ fn select_dialect_separation_errors_and_lua51_closure() {
     let p51 = Dialect::Lua51.profile();
     let cl = select(
         p51,
+        0,
         "CLOSURE",
         &[Operand::Reg(0), Operand::Index(0), Operand::Bytes(&caps)],
     )
@@ -169,6 +183,7 @@ fn select_dialect_separation_errors_and_lua51_closure() {
     assert_eq!(
         select(
             p51.with_options(RAW_WORDS),
+            0,
             "CLOSURE",
             &[Operand::Reg(0), Operand::Index(0), Operand::Bytes(&caps)],
         ),

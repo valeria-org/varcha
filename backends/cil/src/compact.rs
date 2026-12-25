@@ -15,7 +15,7 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated CIL [`Profile`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     tag: u8,
 }

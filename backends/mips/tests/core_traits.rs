@@ -76,10 +76,10 @@ fn mips_core_traits_and_parity() {
         PackedRecord::effects(&rec, Profile::new(Target::Mips, 64)),
         Err(varcha_core::Error::Profile)
     );
-    let with_bytes = rec.to_instruction_with(MIPS32, &addiu);
+    let with_bytes = rec.to_instruction(MIPS32, &addiu);
     assert_eq!(with_bytes.bytes, &addiu);
     let other_p = Profile::new(Target::Mips, 64);
-    let detached = rec.to_instruction_with(other_p, &addiu);
+    let detached = rec.to_instruction(other_p, &addiu);
     assert_eq!(detached.profile, other_p);
     assert!(detached.bytes.is_empty());
 

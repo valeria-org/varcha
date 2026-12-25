@@ -57,7 +57,7 @@ pub(crate) const fn unpack_profile(flags: u32) -> Profile {
 }
 
 /// Reusable compact decoder for a validated RISC-V [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     head_ctx: u64,
     ip_bad_mask: u64,
@@ -392,12 +392,6 @@ impl<'a> CompactInstruction<'a> {
             entry_flow(e, self.word),
             self.is_available(),
         )
-    }
-
-    /// Alias for [`Self::to_inst`].
-    #[inline]
-    pub fn inst(&self) -> crate::Inst {
-        self.to_inst()
     }
 
     /// Convert this borrowed view into its owned 32-byte [`crate::Inst`] record.

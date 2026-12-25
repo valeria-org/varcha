@@ -131,7 +131,7 @@ class ControlAndAddressing(unittest.TestCase):
         self.rejected(v.Status.UNSUPPORTED, v.arm_control32_named, self.m, "eret")
         self.rejected(v.Status.UNSUPPORTED, v.arm_control32_from_code, self.t, one.code)
         self.rejected(v.Status.PROFILE, v.arm_control32_forms, v.Profile(v.Target.ARM, 64))
-        self.rejected(v.Status.PROFILE, v.arm_control32_forms, v.Profile(v.Target.X86, 32))
+        self.rejected(v.Status.UNSUPPORTED, v.arm_control32_forms, v.Profile(v.Target.X86, 32))
         self.rejected(v.Status.PROFILE, v.arm_control32_forms, replace(self.a, options=1 << 63))
         self.rejected(v.Status.OPERAND, one.make, self.a, O.target(1))
         self.rejected(v.Status.OPERAND, one.make, self.a, O.imm(1), condition=15)

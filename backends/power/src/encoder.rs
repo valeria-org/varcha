@@ -156,6 +156,9 @@ pub(super) fn classic(i: &Instruction<'_>, ip: u64) -> Result<u32> {
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let p = i.profile;
     check(p, ip)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
     let pack = |v: u32| {
         if p.options & LITTLE_ENDIAN == 0 {
             v.to_be_bytes()
@@ -183,6 +186,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     let check = decode(p, &raw[..len], ip, State::default(), true)?.0;
     if check.code != i.code || check.operands != i.operands || check.modifiers != i.modifiers {
         return Err(Error::Operand);
+    }
+    if !check.available {
+        return Err(Error::Profile);
     }
     varcha_core::emit(out, &raw[..len])
 }

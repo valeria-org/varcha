@@ -105,6 +105,16 @@ fn branch(
         .assemble(p, ip, args, cc)
 }
 
+/// Select an Arm instruction by ASCII mnemonic name with no explicit condition code override.
+pub fn select_named(
+    p: Profile,
+    ip: u64,
+    name: &str,
+    args: &[Operand<'_>],
+) -> Result<Instruction<'static>> {
+    select(p, ip, name, args, None)
+}
+
 /// Select a checked A64 instruction by case-insensitive ASCII mnemonic.
 /// Use the canonical operands for the chosen family. FP operands use
 /// the same views and constants as [simd::scalar::assemble]. Scalable counts

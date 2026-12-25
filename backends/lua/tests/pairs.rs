@@ -249,7 +249,7 @@ fn fragments_can_end_at_context_dependent_boundaries() {
     assert_eq!(check_stream(p, &stream[..6], 0, &[]), Err(Error::Truncated));
     assert_eq!(
         check_stream(Profile::new(Target::X86, 54), &[], 0, &[]),
-        Err(Error::Profile)
+        Err(Error::Unsupported)
     );
     let mut i = first(p, &stream);
     assert_eq!(check(Lua53.profile(), None, Some(&i)), Err(Error::Profile));

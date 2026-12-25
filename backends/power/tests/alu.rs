@@ -149,7 +149,7 @@ fn reserved_operands_and_bits() {
         assert_eq!(info(&i), Option::None);
         assert_eq!((i.effects.reads, i.effects.writes), (0, 0));
         #[cfg(feature = "encode")]
-        assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+        assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
     }
     for w in [
         0x7d34_0d91u32,

@@ -70,7 +70,7 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
 
     /// Append a baseline instruction selected by mnemonic and operands.
     pub fn select(&mut self, mnemonic: &str, args: &[Operand<'_>]) -> Outcome<()> {
-        self.emit_static(cpython::select(self.profile, mnemonic, args))
+        self.emit_static(cpython::select(self.profile, 0, mnemonic, args))
     }
 
     /// Append any jump opcode bound to `label`, computing `EXTENDED_ARG` prefixes at layout time.

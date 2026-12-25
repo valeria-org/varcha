@@ -13,7 +13,7 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated Lua or LuaJIT [`Profile`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     dialect: Dialect,
     tag: u8,

@@ -80,7 +80,10 @@ class TestAppleArm(unittest.TestCase):
             3, 4, 15, 5, 0, read=False, profile=self.p).name, "amx_ctx_el1")
         self.assertIsNone(m1.arm_amx_effects())
         self.assertIsNone(m1.arm_amx_transfer(0))
-        for bad in (Profile.default(Target.X86), Profile(Target.ARM, 32),
+        with self.assertRaises(VarchaError) as err:
+            ArmSystemRegister.from_id(reg_id, profile=Profile.default(Target.X86))
+        self.assertEqual(err.exception.status, Status.UNSUPPORTED)
+        for bad in (Profile(Target.ARM, 32),
                     Profile(Target.ARM, 64, 1 << 1),
                     Profile(Target.ARM, 64, extensions=1 << 63)):
             with self.assertRaises(VarchaError) as err:

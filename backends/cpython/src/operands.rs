@@ -152,6 +152,7 @@ pub fn canonical(i: &Instruction<'_>) -> Result<Instruction<'static>> {
 #[cfg(feature = "asm")]
 pub fn select(
     profile: Profile,
+    ip: u64,
     mnemonic: &str,
     operands: &[Operand<'_>],
 ) -> Result<Instruction<'static>> {
@@ -163,7 +164,7 @@ pub fn select(
     if operands.len() > 3 || operands.contains(&Operand::None) {
         return Err(Error::Operand);
     }
-    let mut i = Instruction::new(profile, 0, &[], code.into(), name);
+    let mut i = Instruction::new(profile, ip, &[], code.into(), name);
     i.operands[..operands.len()].copy_from_slice(operands);
     if profile == PY312
         && code == 107

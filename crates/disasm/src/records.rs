@@ -385,7 +385,7 @@ impl NativeRecord {
     }
     /// Ordinary effects of the record under `profile`. For x86 this leaves
     /// shift/rotate count `CL` unknown; call [`x86_effects`] to supply it.
-    /// For RISC-V's structured architectural effect record, call `riscv_effects`.
+    /// For RISC-V's structured architectural effect record, call `riscv::effect_inst`.
     pub fn effects(&self, profile: Profile) -> Result<Effects> {
         record_match!(self, i => PackedRecord::effects(i, profile))
     }
@@ -464,8 +464,7 @@ impl NativeRecord {
     }
     /// Encode the record directly at `ip` under `profile`, returning the byte
     /// length written. Unavailable records return [`Error::Profile`], matching
-    /// [`crate::encode`] (whereas `varcha_power::encode` and
-    /// `varcha_power::encode_inst` return [`Error::Invalid`] directly).
+    /// [`crate::encode`] and each backend's `encode` / `encode_inst`.
     #[cfg(feature = "encode")]
     pub fn encode(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
         record_match!(self, i => EncodeRecord::encode_record(i, profile, ip, out))
@@ -535,10 +534,10 @@ pub fn x86_effects(profile: Profile, record: &x86::Inst, cl: Option<u8>) -> Resu
 /// Ordinary effects of an owned Arm record under `profile`.
 #[cfg(feature = "arm")]
 pub fn arm_effects(profile: Profile, record: &arm::Inst) -> Result<Effects> {
-    arm::check_profile(profile)?;
-    if profile.mode != record.mode() {
+    if profile.target != Target::Arm || profile.mode != record.mode() {
         return Err(Error::Profile);
     }
+    arm::check_profile(profile)?;
     Ok(record.to_instruction(profile, &[]).effects)
 }
 
@@ -579,14 +578,15 @@ pub fn cpython_effects(record: &cpython::Inst) -> Effects {
 }
 
 /// Stack and operand effects of an owned WebAssembly record under its stored profile.
-#[cfg(all(feature = "wasm", feature = "info"))]
+#[cfg(feature = "wasm")]
 pub fn wasm_effects(record: &wasm::Inst) -> Effects {
     wasm::effects_inst(record)
 }
 
-/// Architectural side effects of an owned RISC-V record under its stored profile.
-#[cfg(all(feature = "riscv", feature = "info"))]
-pub fn riscv_effects(record: &riscv::Inst) -> riscv::Effect {
+/// Ordinary effects of an owned RISC-V record under its stored profile.
+/// For RISC-V's structured architectural effect record, call `riscv::effect_inst`.
+#[cfg(feature = "riscv")]
+pub fn riscv_effects(record: &riscv::Inst) -> Effects {
     riscv::effects_inst(record)
 }
 

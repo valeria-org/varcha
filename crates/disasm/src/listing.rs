@@ -128,15 +128,15 @@ inst_text_adapter!(
     /// A display adapter for an owned [`mips::Inst`] without expanding it.
     MipsInstText,
     "mips",
-    (&'a mips::Inst, Syntax),
-    |s, out| mips::format_inst(s.0, s.1, out)
+    (&'a mips::Inst,),
+    |s, out| mips::format_inst(s.0, out)
 );
 inst_text_adapter!(
     /// A display adapter for an owned [`power::Inst`] without expanding it.
     PowerInstText,
     "power",
-    (&'a power::Inst, Syntax),
-    |s, out| power::format_inst(s.0, s.1, out)
+    (&'a power::Inst,),
+    |s, out| power::format_inst(s.0, out)
 );
 
 /// A display adapter for a [`NativeRecord`] without expanding it.

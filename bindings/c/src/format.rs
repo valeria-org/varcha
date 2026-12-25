@@ -351,9 +351,9 @@ pub unsafe extern "C" fn va_arm_inst_format(
     guard(|| unsafe {
         needed.write(0);
         let p: e::Profile = profile.try_into()?;
-        e::arm::check_profile(p)?;
+        e::check_profile(p)?;
         let i = (*inst).get()?;
-        if p.mode != i.mode() {
+        if p.target != e::Target::Arm || p.mode != i.mode() {
             return Err(e::Error::Profile);
         }
         staged_output::<128>(out, cap, needed, |dst| {

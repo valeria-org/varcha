@@ -13,7 +13,7 @@ pub use a64::float::{FpView, fp_immediate, fp_register};
 #[cfg(feature = "asm")]
 pub use select::{
     Addressing, Arrangement, ScalableIndex, ScalableIndexStorage, select, select_arranged,
-    select_with,
+    select_named, select_with,
 };
 pub mod apple;
 mod arm32;
@@ -430,8 +430,10 @@ fn invalid_legacy_profile(p: Profile) -> bool {
 /// Validate mode and option combinations independent of a byte address.
 #[inline]
 pub fn check_profile(p: Profile) -> Result<()> {
-    if p.target != Target::Arm
-        || p.extensions & !ext::MASK != 0
+    if p.target != Target::Arm {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions & !ext::MASK != 0
         || p.mode != 64 && p.extensions != 0
         || p.extensions_2 != 0
         || match p.mode {
@@ -728,9 +730,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if check.code != i.code || check.modifiers != i.modifiers || check.operands != i.operands {
         return Err(Error::Operand);
     }
-    // Resolve A64 SIMD requirements with the same selectors that validated
-    // this word. Public callers can change both the profile and available.
-    if (!check.available || !i.available) && simd::Op::of(&check).is_some() {
+    // Resolve availability with the same selectors that validated this word.
+    // Public callers can change both the profile and available.
+    if !check.available || !i.available {
         return Err(Error::Profile);
     }
     varcha_core::emit(out, &b[..len])
@@ -741,10 +743,10 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
 /// reach just like [`encode`].
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
-    validate(profile, ip)?;
-    if profile.mode != inst.mode() {
+    if profile.target != Target::Arm || profile.mode != inst.mode() {
         return Err(Error::Profile);
     }
+    validate(profile, ip)?;
     let (bytes, len) = pack_word(profile, inst.word(), inst.len());
     encode(&inst.to_instruction(profile, &bytes[..len]), ip, out)
 }
@@ -810,7 +812,7 @@ fn encode_thumb_group(group: &[Instruction<'_>], ip: u64, out: &mut [u8]) -> Res
 /// Validate an Arm instruction's current form and operands and return an
 /// independent, editable value. Discard its original bytes and recompute
 /// derived metadata. Retain the original for byte-exact replay.
-#[cfg(feature = "asm")]
+#[cfg(feature = "encode")]
 pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     validate(i.profile, i.ip)?;
     if !i.available {

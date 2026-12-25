@@ -814,7 +814,6 @@ impl Inst {
     }
 
     /// Compute the stack and operand effects of this owned record.
-    #[cfg(feature = "info")]
     #[inline]
     pub fn effects(&self) -> Effects {
         effects_inst(self)
@@ -881,7 +880,6 @@ impl Inst {
 }
 
 /// Compute the stack and operand effects of an owned [`Inst`].
-#[cfg(feature = "info")]
 pub fn effects_inst(inst: &Inst) -> Effects {
     inst.expand().effects
 }

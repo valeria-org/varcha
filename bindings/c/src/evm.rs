@@ -235,7 +235,7 @@ pub unsafe extern "C" fn va_evm_select(
         for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
             *slot = op.import()?;
         }
-        let i = evm::select(profile.try_into()?, name, ip, &args[..count])?;
+        let i = evm::select(profile.try_into()?, ip, name, &args[..count])?;
         out.write(Instruction::export(
             i,
             Cursor {

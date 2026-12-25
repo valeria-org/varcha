@@ -92,14 +92,13 @@ pub fn check_profile(profile: Profile) -> Result<()> {
     fork(profile).map(|_| ())
 }
 
-/// Extract the validated [`Fork`] from an EVM profile, returning [`Error::Profile`] otherwise.
+/// Extract the validated [`Fork`] from an EVM profile, returning
+/// [`Error::Unsupported`] for another target and [`Error::Profile`] otherwise.
 pub fn fork(p: Profile) -> Result<Fork> {
-    if p.target != Target::Evm
-        || p.extensions != 0
-        || p.extensions_1 != 0
-        || p.extensions_2 != 0
-        || p.options != 0
-    {
+    if p.target != Target::Evm {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions != 0 || p.extensions_1 != 0 || p.extensions_2 != 0 || p.options != 0 {
         return Err(Error::Profile);
     }
     FORKS.get(p.mode as usize).copied().ok_or(Error::Profile)
@@ -419,6 +418,9 @@ pub fn push_value(i: &Instruction<'_>) -> Result<[u8; 32]> {
 #[cfg(feature = "encode")]
 pub fn encode(i: &Instruction<'_>, _ip: u64, out: &mut [u8]) -> Result<usize> {
     let version = fork(i.profile)?;
+    if !i.available {
+        return Err(Error::Profile);
+    }
     if i.modifiers & AUTO_WIDTH != 0 {
         let width = resolved_width(i)?;
         let value = push_value(i)?;
@@ -436,7 +438,7 @@ pub fn encode(i: &Instruction<'_>, _ip: u64, out: &mut [u8]) -> Result<usize> {
     let byte = u8::try_from(i.code).map_err(|_| Error::Invalid)?;
     let info = opcode(byte, version).ok_or(Error::Invalid)?;
     if version < info.introduced {
-        return Err(Error::Unsupported);
+        return Err(Error::Profile);
     }
     let mut tmp = [0; 33];
     tmp[0] = byte;
@@ -501,8 +503,8 @@ pub fn simple(version: Fork, byte: u8) -> Result<Instruction<'static>> {
 #[cfg(feature = "asm")]
 pub fn select<'a>(
     profile: Profile,
-    mnemonic: &str,
     ip: u64,
+    mnemonic: &str,
     operands: &[Operand<'a>],
 ) -> Result<Instruction<'a>> {
     let version = fork(profile)?;

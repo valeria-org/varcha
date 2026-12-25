@@ -88,7 +88,7 @@ fn no_silent_alias_or_truncation() {
     assert_eq!(select(A64, 2, "nop", &[], None), Err(Error::Alignment));
     assert_eq!(
         select(Profile::new(Arch::X86, 64), 0, "nop", &[], None),
-        Err(Error::Profile)
+        Err(Error::Unsupported)
     );
     let hinted = select(A64.with_options(HBC), 0, "bc", &[Target(4)], Some(3)).unwrap();
     assert_eq!(condition(&hinted), Some(3));

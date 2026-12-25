@@ -80,7 +80,7 @@ class CodeAsmParity(unittest.TestCase):
         self.assertEqual(v.x86_retf(16, 65535, profile=p16).encode(), b"\xca\xff\xff")
         self.assert_status(v.Status.PROFILE, v.x86_push_flags, 32)
         self.assert_status(v.Status.PROFILE, v.x86_pop_flags, 64, profile=p32)
-        self.assert_status(v.Status.PROFILE, v.x86_push_flags, 64, profile=v.Profile.default(v.Target.ARM))
+        self.assert_status(v.Status.UNSUPPORTED, v.x86_push_flags, 64, profile=v.Profile.default(v.Target.ARM))
         self.assert_status(v.Status.OPERAND, v.x86_pop_flags, 8)
         with self.assertRaises(OverflowError):
             v.x86_retf(64, 65536)

@@ -403,6 +403,7 @@ fn constrained_overlaps_and_should_be_one_bits() {
                 assert_eq!(encode(&i, 0, &mut out), Err(Error::Operand));
                 let mut repaired = i;
                 repaired.modifiers = 0;
+                repaired.available = true;
                 assert_eq!(encode(&repaired, 0, &mut out), Ok(4));
                 assert_eq!(out, canonical.to_le_bytes());
             }

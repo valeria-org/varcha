@@ -106,7 +106,7 @@ fn check_sample(p: Profile, ip: u64, bytes: &[u8]) {
     assert_eq!(compact.expand(), full);
 
     let inst = dec.decode_inst(bytes, ip, true).unwrap();
-    assert_eq!(compact.inst(), inst);
+    assert_eq!(compact.to_inst(), inst);
     assert_eq!(Inst::from_instruction(&full).unwrap(), inst);
     assert_eq!(inst.profile(), full.profile);
     assert_eq!(inst.ip(), full.ip);
@@ -118,7 +118,6 @@ fn check_sample(p: Profile, ip: u64, bytes: &[u8]) {
     assert_eq!(inst.mnemonic(), full.mnemonic);
     assert_eq!(inst.flow(), full.flow);
     assert_eq!(inst.modifiers(), full.modifiers);
-    assert_eq!(inst.available(), full.available);
     assert_eq!(inst.is_available(), full.available);
     assert_eq!(inst.operand_count(), full.operands().len());
     assert_eq!(inst.operands(), full.operands);
@@ -127,30 +126,30 @@ fn check_sample(p: Profile, ip: u64, bytes: &[u8]) {
     assert_eq!(wlen, bytes.len());
     assert_eq!(&wire[..wlen], bytes);
 
-    let expanded = inst.to_instruction();
+    let expanded = inst.to_instruction(full.profile, &[]);
     assert_eq!(expanded, inst.expand());
     assert_eq!(expanded, varcha_core::Instruction { bytes: &[], ..full });
     assert_eq!(effects_inst(&inst), full.effects);
 
     let bits = inst.to_bits();
-    assert_eq!(Inst::from_bits(bits), Ok(inst));
+    assert_eq!(Inst::from_bits(bits), Some(inst));
 
     #[cfg(feature = "format")]
     {
         let mut a = String::new();
         let mut b = String::new();
         format(&full, varcha_core::Syntax::Default, &mut a).unwrap();
-        format_inst(&inst, varcha_core::Syntax::Default, &mut b).unwrap();
+        format_inst(&inst, &mut b).unwrap();
         assert_eq!(a, b);
     }
     #[cfg(feature = "encode")]
     if full.available {
         let mut out = [0u8; 8];
-        let n = encode_inst(&inst, &mut out).unwrap();
+        let n = encode_inst(&inst, ip, &mut out).unwrap();
         assert_eq!(n, bytes.len());
         assert_eq!(&out[..n], bytes);
         assert_eq!(
-            encode_inst(&inst, &mut out[..n - 1]),
+            encode_inst(&inst, ip, &mut out[..n - 1]),
             Err(Error::Capacity(n))
         );
         let detached = Inst::from_instruction(&expanded).unwrap();
@@ -306,35 +305,35 @@ fn error_parity_and_corrupt_bits() {
     // 1. Nonzero reserved word
     let mut c = bits;
     c[3] = 1;
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 2. Bad canonical tag
     let mut c = bits;
     c[2] ^= 1 << 63;
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 3. Nonzero reserved meta bits (17..23)
     let mut c = bits;
     c[2] |= 1 << (32 + 17);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 4. Invalid length code (3)
     let mut c = bits;
     c[2] |= 0b11 << (32 + 8);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 5. Wrong flow bits
     let mut c = bits;
     c[2] ^= 1 << (32 + 10);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 6. Wrong availability bit
     let mut c = bits;
     c[2] ^= 1 << (32 + 13);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 7. Wrong operand count
     let mut c = bits;
     c[2] ^= 1 << (32 + 14);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 8. Prefixed instruction moved to byte 60 of 64-byte block
     let mut c = bits;
     c[0] = 60;
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 9. Nonzero w1 for 4-byte instruction
     let nop = CompactDecoder::new(PPC64)
         .unwrap()
@@ -342,7 +341,7 @@ fn error_parity_and_corrupt_bits() {
         .unwrap();
     let mut c = nop.to_bits();
     c[1] |= 1u64 << 32;
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 10. Noncanonical 16-bit VLE w0 with upper halfword bits set
     let se_blr = CompactDecoder::new(p_vle)
         .unwrap()
@@ -350,11 +349,11 @@ fn error_parity_and_corrupt_bits() {
         .unwrap();
     let mut c = se_blr.to_bits();
     c[1] |= 0x1_0000;
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 11. Invalid profile combination (VLE | LITTLE_ENDIAN)
     let mut c = se_blr.to_bits();
     c[2] |= LITTLE_ENDIAN << (32 + 1);
-    assert_eq!(Inst::from_bits(c), Err(Error::Invalid));
+    assert_eq!(Inst::from_bits(c), None);
     // 12. from_instruction rejects mutated code / opcode_offset / length
     let nop_bytes = 0x6000_0000u32.to_be_bytes();
     let mut full = decode(PPC64, &nop_bytes, 0, State::default(), true)
@@ -413,13 +412,13 @@ fn check_differential(dec: &CompactDecoder, ip: u64, bytes: &[u8]) {
             let owned = inst.unwrap_or_else(|e| {
                 panic!("decode_inst err {e:?} for {p:?} ip={ip:#x} bytes={bytes:02x?}")
             });
-            assert_eq!(owned, ci.inst());
+            assert_eq!(owned, ci.to_inst());
             assert_eq!(owned, Inst::from_instruction(fi).unwrap());
             assert_eq!(owned.code(), fi.code);
             assert_eq!(owned.flow(), fi.flow);
-            assert_eq!(owned.available(), fi.available);
+            assert_eq!(owned.is_available(), fi.available);
             assert_eq!(owned.operand_count(), fi.operands().len());
-            assert_eq!(Inst::from_bits(owned.to_bits()), Ok(owned));
+            assert_eq!(Inst::from_bits(owned.to_bits()), Some(owned));
 
             #[cfg(feature = "format")]
             {
@@ -432,7 +431,7 @@ fn check_differential(dec: &CompactDecoder, ip: u64, bytes: &[u8]) {
                     writes: 0,
                 };
                 let ra = format(fi, varcha_core::Syntax::Default, &mut a);
-                let rb = format_inst(&owned, varcha_core::Syntax::Default, &mut b);
+                let rb = format_inst(&owned, &mut b);
                 assert_eq!(ra, rb, "format result mismatch for {fi:?}");
                 if ra.is_ok() {
                     assert_eq!(

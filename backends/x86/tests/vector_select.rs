@@ -254,7 +254,7 @@ fn profile_gates_and_late_addresses() {
     );
     assert_eq!(
         select_vector(Profile::new(Target::Arm, 64), add, &y_args, auto),
-        Err(Error::Profile)
+        Err(Error::Unsupported)
     );
     assert_eq!(
         select_vector(KNIGHTS_CORNER, add, &y_args, auto),

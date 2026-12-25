@@ -93,7 +93,7 @@ pub unsafe extern "C" fn va_python_select(
             for (slot, op) in args.iter_mut().zip(input(operands, count)?) {
                 *slot = op.import()?;
             }
-            cp::select(p, name, &args[..count])
+            cp::select(p, 0, name, &args[..count])
         })
     }
 }

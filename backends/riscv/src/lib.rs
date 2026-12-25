@@ -31,13 +31,13 @@ pub use format::{format, render};
 pub use forms::{ALL_FORMS, Form};
 #[cfg(feature = "info")]
 pub use info::{Effect, effects};
-pub use inst::Inst;
 #[cfg(feature = "info")]
-pub use inst::effects_inst;
+pub use inst::effect_inst;
 #[cfg(feature = "encode")]
 pub use inst::encode_inst;
 #[cfg(feature = "format")]
 pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};
 pub use regs::*;
 #[cfg(feature = "asm")]
 pub use select::{auipc_addi, auipc_jalr, select};

@@ -446,6 +446,13 @@ impl Inst {
         self.expand().effects
     }
 
+    /// Compute detailed architectural side effects under the stored profile.
+    #[cfg(feature = "info")]
+    #[inline]
+    pub fn effect(&self) -> crate::Effect {
+        effect_inst(self)
+    }
+
     /// Alias for [`Self::to_instruction`] with an empty source slice.
     pub fn expand(&self) -> Instruction<'static> {
         self.to_instruction(self.profile(), &[])
@@ -561,9 +568,14 @@ impl varcha_core::EncodeRecord for Inst {
     }
 }
 
-/// Compute architectural side effects directly from an owned [`Inst`].
+/// Compute ordinary [`varcha_core::Effects`] from an owned [`Inst`].
+pub fn effects_inst(inst: &Inst) -> varcha_core::Effects {
+    inst.effects()
+}
+
+/// Compute detailed architectural side effects directly from an owned [`Inst`].
 #[cfg(feature = "info")]
-pub fn effects_inst(inst: &Inst) -> crate::Effect {
+pub fn effect_inst(inst: &Inst) -> crate::Effect {
     let dec = decode_word(&inst.profile(), inst.ip, inst.word, inst.advance() as usize)
         .expect("validated Inst");
     crate::info::compute_effect(dec.form, &dec.operands, dec.modifiers, dec.flow)

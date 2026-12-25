@@ -93,7 +93,7 @@ class CilBuilders(unittest.TestCase):
     def test_checked_selectors_and_placement(self):
         for op in (0x02, 0x1f, 0xfe16, 0x45):
             self.assert_status(Status.OPERAND, cil_simple, op)
-        self.assert_status(Status.PROFILE, cil_simple, 0, Profile(Target.X86, 64))
+        self.assert_status(Status.UNSUPPORTED, cil_simple, 0, Profile(Target.X86, 64))
         self.assert_status(Status.RANGE, cil_constant, CilConstant.I4, 1 << 31)
         self.assert_status(Status.RANGE, cil_constant, CilConstant.R4, 1 << 32)
         self.assert_status(Status.RANGE, cil_variable, CilVariable.STARG, 65536)

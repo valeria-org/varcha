@@ -11,9 +11,9 @@ pub use branch::br_table;
 pub use branch::branch_depths;
 #[cfg(feature = "relocate")]
 pub use branch::{label_depths, with_depths, with_labels};
-#[cfg(feature = "asm")]
-pub use operators::select;
 pub use operators::{Argument, Operator, operator, operators};
+#[cfg(feature = "asm")]
+pub use operators::{select, select_code};
 pub mod exception;
 pub mod gc;
 pub mod module;
@@ -1285,10 +1285,8 @@ pub fn render(
 mod compact;
 mod inst;
 pub use compact::{CompactDecoder, CompactInstruction};
-pub use inst::Inst;
-#[cfg(feature = "info")]
-pub use inst::effects_inst;
 #[cfg(feature = "encode")]
 pub use inst::encode_inst;
 #[cfg(feature = "format")]
 pub use inst::format_inst;
+pub use inst::{Inst, effects_inst};

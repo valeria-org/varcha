@@ -367,8 +367,10 @@ pub fn check_profile(p: Profile) -> Result<()> {
     check(p)
 }
 fn check(p: Profile) -> Result<()> {
-    if p.target == Target::Cil
-        && p.extensions == 0
+    if p.target != Target::Cil {
+        return Err(Error::Unsupported);
+    }
+    if p.extensions == 0
         && p.extensions_1 == 0
         && p.extensions_2 == 0
         && matches!(
@@ -912,6 +914,9 @@ pub fn encode_mapped(
     {
         return Err(Error::Invalid);
     }
+    if !i.available {
+        return Err(Error::Profile);
+    }
     let w = width(i.profile, c);
     let prefix_slot = usize::from(w != 0);
     let pre = metadata::prefixes(i)?;
@@ -1206,6 +1211,19 @@ pub use inst::encode_inst;
 #[cfg(feature = "format")]
 pub use inst::format_inst;
 pub use inst::{Inst, effects_inst};
+
+/// Select a standalone non-`switch` CIL instruction by ASCII mnemonic name.
+///
+/// For `switch`, use [`asm::select`] with caller-owned table storage.
+#[cfg(feature = "asm")]
+pub fn select(
+    p: Profile,
+    ip: u64,
+    mnemonic: &str,
+    args: &[Operand<'_>],
+) -> Result<Instruction<'static>> {
+    asm::select_static(p, ip, mnemonic, args)
+}
 
 #[cfg(test)]
 mod opt_tests {

@@ -54,7 +54,7 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         operands: &[Operand<'data>],
         code: Option<u32>,
     ) -> Outcome<()> {
-        self.emit_checked(wasm::select(self.profile, mnemonic, operands, code))
+        self.emit_checked(wasm::select_code(self.profile, 0, mnemonic, operands, code))
     }
 
     /// Append an instruction built from a complete encoded template slice.

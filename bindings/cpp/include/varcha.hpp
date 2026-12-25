@@ -1633,7 +1633,7 @@ class assembler : public varcha::detail::block_builder {
 public:
     explicit assembler(profile p) noexcept : block_builder(p) {
         valid_ = check_profile(p);
-        if (valid_ == VA_OK && p.target != VA_ARM) valid_ = VA_PROFILE;
+        if (valid_ == VA_OK && p.target != VA_ARM) valid_ = VA_UNSUPPORTED;
     }
     // Append an A32 or wide T32 relative branch targeting label.
     status branch32(std::uint32_t code, std::uint32_t label, std::uint8_t condition = 14) {

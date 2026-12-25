@@ -187,6 +187,9 @@ pub fn usage_with_repeat(
 }
 
 fn prologue(i: &Instruction<'_>, stack_bits: u32) -> Result<()> {
+    if i.profile.target != Target::X86 {
+        return Err(Error::Profile);
+    }
     check(i.profile)?;
     if !matches!((i.profile.mode, stack_bits), (16 | 32, 16 | 32) | (64, 64)) {
         return Err(Error::Profile);

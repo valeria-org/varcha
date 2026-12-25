@@ -49,7 +49,7 @@ fn check(s: &Stream, cx: &Ctx<'_>) {
         assert_eq!((v.len(), next), (4, State::default()), "{}", ctx());
         // The owned record agrees with the view it came from.
         let inst = d.decode_inst(src, ip, true).unwrap();
-        assert_eq!(inst, v.inst(), "{}", ctx());
+        assert_eq!(inst, v.to_inst(), "{}", ctx());
         assert_eq!(
             (
                 inst.ip(),

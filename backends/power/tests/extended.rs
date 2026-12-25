@@ -179,7 +179,7 @@ fn malformed_and_reserved() {
         assert!(extended::info(&i).is_none());
         assert_eq!(i.effects.reads | i.effects.writes, 0);
         #[cfg(feature = "encode")]
-        assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+        assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
     }
     for (p, word) in [
         (PPC32, 0x0823_fff9u32),
@@ -324,7 +324,7 @@ fn prefixed_nop() {
                 assert_eq!(encode(&i, 64, &mut out), Ok(8));
                 assert_eq!(out, raw);
             } else {
-                assert_eq!(encode(&i, 64, &mut out), Err(Error::Invalid));
+                assert_eq!(encode(&i, 64, &mut out), Err(Error::Profile));
                 assert_eq!(out, [0xcc; 8]);
             }
         }

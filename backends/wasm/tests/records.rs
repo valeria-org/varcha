@@ -395,7 +395,7 @@ fn inline_simd_and_fixed_edge_payloads() {
     // Detached/constructed record computes canonical advance().
     #[cfg(feature = "asm")]
     {
-        let built = select(p, "i32.const", &[Operand::Signed(-129)], None).unwrap();
+        let built = select(p, 0, "i32.const", &[Operand::Signed(-129)]).unwrap();
         let inst = Inst::from_instruction(&built).unwrap();
         assert!(inst.is_empty());
         assert_eq!(inst.len(), 0);

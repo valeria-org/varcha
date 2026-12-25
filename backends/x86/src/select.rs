@@ -1343,6 +1343,21 @@ fn evex_form(p: Profile, i: Instruction<'static>) -> Result<Instruction<'static>
     Ok(j)
 }
 
+/// Select a legal scalar form by ASCII mnemonic name and default modifiers,
+/// placing the returned instruction at `ip`.
+pub fn select_named(
+    p: Profile,
+    ip: u64,
+    mnemonic: &str,
+    args: &[Operand<'_>],
+) -> Result<Instruction<'static>> {
+    check_profile(p)?;
+    let op = Mnemonic::named(mnemonic)?;
+    let mut i = select(p, op, args, Modifiers::NONE)?;
+    i.ip = ip;
+    Ok(i)
+}
+
 /// Select a legal scalar form before a final IP or branch destination is known.
 /// Direct transfers take an absolute `Operand::Target`. The layout layer may
 /// widen a short branch. Use `from_code` to request an exact form instead.

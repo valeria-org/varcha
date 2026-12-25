@@ -67,7 +67,7 @@ fn riscv_core_traits_and_parity() {
 
     let dec = CompactDecoder::new(RV64).unwrap();
     let (view, _) = dec.read(&addi, 0x1000, State::default(), true).unwrap();
-    let rec = view.inst();
+    let rec = view.to_inst();
     assert_eq!(rec, view.try_inst().unwrap());
     assert_eq!(rec.effects(), rec.expand().effects);
     let other_p = Profile::new(Target::Riscv, 32);
@@ -75,11 +75,12 @@ fn riscv_core_traits_and_parity() {
         PackedRecord::effects(&rec, other_p),
         Err(varcha_core::Error::Profile)
     );
+    assert_eq!(varcha_riscv::effects_inst(&rec), rec.effects());
 
     #[cfg(feature = "info")]
     {
-        let eff: varcha_riscv::Effect = varcha_riscv::effects_inst(&rec);
-        let _ = eff;
+        let eff: varcha_riscv::Effect = varcha_riscv::effect_inst(&rec);
+        assert_eq!(eff, rec.effect());
     }
 
     #[cfg(feature = "format")]

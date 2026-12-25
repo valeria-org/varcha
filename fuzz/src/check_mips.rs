@@ -4,8 +4,8 @@ use crate::llvm::{Assembled, Assembler, Disasm, Llvm, label_symbol};
 use crate::sink::{Finding, Sink, hex};
 use varcha::printing::{Options, Printer, Reference, ReferenceKind, Symbol};
 use varcha::{
-    Checkpoint, Error, Instruction, NativeDecoder, NativeRecord, NativeView, Profile,
-    State, Summary, Syntax, Target, mips,
+    Checkpoint, Error, Instruction, NativeDecoder, NativeRecord, NativeView, Profile, State,
+    Summary, Syntax, Target, mips,
 };
 
 pub struct MipsAsmItem {
@@ -38,7 +38,8 @@ pub fn build_profiles() -> Vec<MipsProfile> {
     let extras: &[(&str, Profile)] = &[
         (
             "mips32r2-ext-le",
-            mips::MIPS32.with_options(mips::COP2 | mips::EVA | mips::LLB | mips::XPA | mips::TLBINV),
+            mips::MIPS32
+                .with_options(mips::COP2 | mips::EVA | mips::LLB | mips::XPA | mips::TLBINV),
         ),
         (
             "mips32r2-ext-be",
@@ -68,7 +69,8 @@ pub fn build_profiles() -> Vec<MipsProfile> {
         ),
         (
             "micromips32-ext-le",
-            mips::MIPS32.with_options(mips::MICROMIPS | mips::COP2 | mips::EVA | mips::LLB | mips::XPA),
+            mips::MIPS32
+                .with_options(mips::MICROMIPS | mips::COP2 | mips::EVA | mips::LLB | mips::XPA),
         ),
         (
             "micromips32r6-ext-be",
@@ -238,7 +240,12 @@ pub fn check_case(
                 s.fail(
                     "api.mips-advance",
                     format!("{label}:{}", i.mnemonic),
-                    format!("bytes {} len={} adv={}", hex(bytes), i.bytes.len(), i.advance),
+                    format!(
+                        "bytes {} len={} adv={}",
+                        hex(bytes),
+                        i.bytes.len(),
+                        i.advance
+                    ),
                 );
             }
         }
@@ -276,8 +283,13 @@ pub fn check_case(
             } else {
                 0x0000_0140u32.to_le_bytes()
             };
-            if let Ok((pause, _)) = varcha::step(p, &pause_bytes, p.next_ip(ip, i.advance), State::default(), true)
-                && mips::check_fallthrough(i, &pause) != Err(Error::Context)
+            if let Ok((pause, _)) = varcha::step(
+                p,
+                &pause_bytes,
+                p.next_ip(ip, i.advance),
+                State::default(),
+                true,
+            ) && mips::check_fallthrough(i, &pause) != Err(Error::Context)
             {
                 s.fail(
                     "api.mips-fallthrough-pause",
@@ -285,8 +297,13 @@ pub fn check_case(
                     format!("bytes {} ip {ip:#x}", hex(bytes)),
                 );
             }
-            if let Ok((nop, _)) = varcha::step(p, &[0, 0, 0, 0], p.next_ip(ip, i.advance), State::default(), true)
-                && p.options & mips::MICROMIPS == 0
+            if let Ok((nop, _)) = varcha::step(
+                p,
+                &[0, 0, 0, 0],
+                p.next_ip(ip, i.advance),
+                State::default(),
+                true,
+            ) && p.options & mips::MICROMIPS == 0
                 && mips::check_fallthrough(i, &nop).is_err()
             {
                 s.fail(
@@ -329,12 +346,20 @@ fn check_error_boundaries(label: &str, p: Profile, bytes: &[u8], ip: u64, s: &mu
             s.fail("api.mips-empty-step", label, format!("ip {bad_align:#x}"));
         }
         if mips::decode(p, bytes, bad_align, State::default(), true) != Err(Error::Alignment) {
-            s.fail("api.mips-align", label, format!("ip {bad_align:#x} (empty)"));
+            s.fail(
+                "api.mips-align",
+                label,
+                format!("ip {bad_align:#x} (empty)"),
+            );
         }
         if p.mode == 32 {
             let bad_range = (ip & !3) | (1u64 << 32);
             if mips::decode(p, bytes, bad_range, State::default(), true) != Err(Error::Range) {
-                s.fail("api.mips-range", label, format!("ip {bad_range:#x} (empty)"));
+                s.fail(
+                    "api.mips-range",
+                    label,
+                    format!("ip {bad_range:#x} (empty)"),
+                );
             }
         }
         if mips::decode(p, bytes, ip, bad_state, true) != Err(Error::Context) {
@@ -411,7 +436,11 @@ fn check_delay_follower(
         s.fail(
             "api.mips-nested-slot",
             format!("{label}:{}+{}", branch.mnemonic, follower.mnemonic),
-            format!("branch {} follower {}", hex(branch.bytes), hex(follower.bytes)),
+            format!(
+                "branch {} follower {}",
+                hex(branch.bytes),
+                hex(follower.bytes)
+            ),
         );
     }
     if follower.modifiers & mips::SLOT == 0 {
@@ -436,7 +465,10 @@ fn check_delay_follower(
         s.fail(
             "api.mips-delay-slot-meta",
             format!("{label}:{}+{}", branch.mnemonic, follower.mnemonic),
-            format!("ds={ds:?} branch_ip={:#x} mods={:#x}", branch.ip, branch.modifiers),
+            format!(
+                "ds={ds:?} branch_ip={:#x} mods={:#x}",
+                branch.ip, branch.modifiers
+            ),
         );
     }
     check_exact_and_encode(label, p, follower, in_state, s);
@@ -454,7 +486,13 @@ fn check_delay_follower(
         }
         match varcha::step(p, &pair_buf[..n], branch.ip, State::default(), true) {
             Ok((b2, st2)) => {
-                match varcha::step(p, &pair_buf[b2.bytes.len()..n], p.next_ip(branch.ip, b2.advance), st2, true) {
+                match varcha::step(
+                    p,
+                    &pair_buf[b2.bytes.len()..n],
+                    p.next_ip(branch.ip, b2.advance),
+                    st2,
+                    true,
+                ) {
                     Ok((f2, st3))
                         if st3 == State::default()
                             && check::semantic_difference(branch, &b2).is_none()
@@ -536,7 +574,10 @@ fn check_compact_and_native(
         s.fail(
             "api.summary",
             format!("{label}:scan"),
-            format!("bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}", hex(bytes)),
+            format!(
+                "bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}",
+                hex(bytes)
+            ),
         );
     }
 
@@ -552,7 +593,7 @@ fn check_compact_and_native(
             }
             check_inst(label, p, i, inst, s);
             if let Ok((v, _)) = &view
-                && v.inst() != *inst
+                && v.to_inst() != *inst
             {
                 s.fail(
                     "api.compact-inst",
@@ -685,7 +726,7 @@ fn check_compact_and_native(
 
 fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s: &mut Sink) {
     let bits = inst.to_bits();
-    if mips::Inst::from_bits(bits) != Ok(*inst) {
+    if mips::Inst::from_bits(bits) != Some(*inst) {
         s.fail(
             "api.mips-inst-bits",
             format!("{label}:{}", i.mnemonic),
@@ -695,34 +736,34 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s
     // Forged / noncanonical bit rejections.
     let mut bad = bits;
     bad[3] |= 1 << 31; // profile_slot >> 24 != 0
-    if mips::Inst::from_bits(bad).is_ok() {
+    if mips::Inst::from_bits(bad).is_some() {
         s.fail("api.mips-inst-forged-prof", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[3] |= 1u64 << 40; // flags >> 8 != 0
-    if mips::Inst::from_bits(bad).is_ok() {
+    if mips::Inst::from_bits(bad).is_some() {
         s.fail("api.mips-inst-forged-flags", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[1] |= 1u64 << 63; // modifiers reserved bit
-    if mips::Inst::from_bits(bad).is_ok() {
+    if mips::Inst::from_bits(bad).is_some() {
         s.fail("api.mips-inst-forged-mods", label, format!("bits={bad:?}"));
     }
     if inst.len() == 2 {
         let mut bad = bits;
         bad[2] |= 0x00ff_0000; // nonzero wire[2] on 2-byte inst
-        if mips::Inst::from_bits(bad).is_ok() {
+        if mips::Inst::from_bits(bad).is_some() {
             s.fail("api.mips-inst-forged-pad", label, format!("bits={bad:?}"));
         }
     }
     let mut bad = bits;
     bad[2] ^= 1u64 << 32; // corrupt code
-    if mips::Inst::from_bits(bad).is_ok() {
+    if mips::Inst::from_bits(bad).is_some() {
         s.fail("api.mips-inst-forged-code", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[3] ^= 1u64 << 35; // flip available flag
-    if mips::Inst::from_bits(bad).is_ok() {
+    if mips::Inst::from_bits(bad).is_some() {
         s.fail("api.mips-inst-forged-avail", label, format!("bits={bad:?}"));
     }
 
@@ -731,22 +772,34 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s
         other => s.fail(
             "api.mips-inst-from-instruction",
             format!("{label}:{}", i.mnemonic),
-            format!("bytes {} ip {:#x} {other:?} vs {inst:?}", hex(i.bytes), i.ip),
+            format!(
+                "bytes {} ip {:#x} {other:?} vs {inst:?}",
+                hex(i.bytes),
+                i.ip
+            ),
         ),
     }
     // Stale mnemonic / opcode_offset must be rejected by from_instruction.
     let mut stale = *i;
     stale.mnemonic = "invalid_stale_mnemonic";
     if mips::Inst::from_instruction(&stale).is_ok() {
-        s.fail("api.mips-inst-stale-mnem", label, format!("bytes {}", hex(i.bytes)));
+        s.fail(
+            "api.mips-inst-stale-mnem",
+            label,
+            format!("bytes {}", hex(i.bytes)),
+        );
     }
     let mut bad_off = *i;
     bad_off.opcode_offset = 1;
     if mips::Inst::from_instruction(&bad_off).is_ok() {
-        s.fail("api.mips-inst-bad-off", label, format!("bytes {}", hex(i.bytes)));
+        s.fail(
+            "api.mips-inst-bad-off",
+            label,
+            format!("bytes {}", hex(i.bytes)),
+        );
     }
 
-    let expanded = inst.to_instruction();
+    let expanded = inst.expand();
     let mut expected_empty = *i;
     expected_empty.bytes = &[];
     if inst.len() != i.bytes.len()
@@ -786,7 +839,11 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s
         s.fail(
             "api.mips-inst-synth-mismatch",
             format!("{label}:{}", i.mnemonic),
-            format!("bytes {} ip {:#x} {synth:?} vs {inst:?}", hex(i.bytes), i.ip),
+            format!(
+                "bytes {} ip {:#x} {synth:?} vs {inst:?}",
+                hex(i.bytes),
+                i.ip
+            ),
         );
     }
 
@@ -799,7 +856,7 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s
     }
     for syntax in [Syntax::Default, Syntax::Gas, Syntax::Intel] {
         let mut txt = String::new();
-        let fi = mips::format_inst(inst, syntax, &mut txt);
+        let fi = mips::format_inst(inst, &mut txt);
         let fo = varcha::format_owned(i, syntax);
         match (fi, fo) {
             (Ok(()), Ok(exp)) if txt == exp => {}
@@ -816,7 +873,7 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &mips::Inst, s
     }
     let mut b1 = [0u8; 8];
     let mut b2 = [0u8; 8];
-    let e1 = mips::encode_inst(inst, &mut b1);
+    let e1 = mips::encode_inst(inst, i.ip, &mut b1);
     let e2 = varcha::encode(i, i.ip, &mut b2);
     if !i.available {
         if e1 != Err(Error::Profile) {
@@ -988,19 +1045,26 @@ fn mips_listing(i: &Instruction<'_>, index: usize) -> Result<String, String> {
     // microMIPS ADDIUPC takes a signed byte offset; AUIPC/ALUIPC take a signed 16-bit upper immediate.
     if i.profile.options & mips::MICROMIPS != 0
         && i.mnemonic == "addiupc"
-        && let (varcha::Operand::Reg(r), varcha::Operand::Target(t)) = (i.operands[0], i.operands[1])
+        && let (varcha::Operand::Reg(r), varcha::Operand::Target(t)) =
+            (i.operands[0], i.operands[1])
     {
-        return Ok(format!("addiupc ${r}, {}", t.wrapping_sub(ip) as u32 as i32));
+        return Ok(format!(
+            "addiupc ${r}, {}",
+            t.wrapping_sub(ip) as u32 as i32
+        ));
     }
     if matches!(i.mnemonic, "auipc" | "aluipc")
-        && let (varcha::Operand::Reg(r), varcha::Operand::Target(t)) = (i.operands[0], i.operands[1])
+        && let (varcha::Operand::Reg(r), varcha::Operand::Target(t)) =
+            (i.operands[0], i.operands[1])
     {
         let hi = (t.wrapping_sub(ip) as i64 >> 16) as i16;
         return Ok(format!("{} ${r}, {hi}", i.mnemonic));
     }
     // J / JAL / JALX take region-absolute addresses rather than PC-relative offsets.
-    let pseudo_direct = (i.profile.options & mips::MICROMIPS == 0 && matches!(i.code >> 26, 2 | 3 | 29))
-        || (i.profile.options & mips::MICROMIPS != 0 && matches!(i.mnemonic, "j" | "jal" | "jals" | "jalx"));
+    let pseudo_direct = (i.profile.options & mips::MICROMIPS == 0
+        && matches!(i.code >> 26, 2 | 3 | 29))
+        || (i.profile.options & mips::MICROMIPS != 0
+            && matches!(i.mnemonic, "j" | "jal" | "jals" | "jalx"));
     let mut resolve = |r: Reference| match r.kind {
         ReferenceKind::Target if !pseudo_direct => Some(Symbol {
             name: label.as_str(),
@@ -1042,7 +1106,9 @@ pub fn flush_asm(ctx: &mut MipsCtx, assembler: &mut Assembler, sink: &mut Sink) 
     for (pidx, batch) in by_prof {
         let mp = &ctx.profiles[pidx];
         let Some(kind) = mp.llvm_kind else { continue };
-        let Some(disasm) = ctx.llvms[pidx].as_ref() else { continue };
+        let Some(disasm) = ctx.llvms[pidx].as_ref() else {
+            continue;
+        };
         let mut preamble: Vec<String> = vec![
             ".set noreorder".into(),
             ".set noat".into(),
@@ -1073,8 +1139,13 @@ pub fn flush_asm(ctx: &mut MipsCtx, assembler: &mut Assembler, sink: &mut Sink) 
                 }
             }
         }
-        let results =
-            assembler.assemble_target(kind.triple(), kind.cpu(), kind.features(), &preamble, &lines);
+        let results = assembler.assemble_target(
+            kind.triple(),
+            kind.cpu(),
+            kind.features(),
+            &preamble,
+            &lines,
+        );
         let mut rejected: Vec<(usize, String, String)> = Vec::new();
         for (k, (it, res)) in batch.iter().zip(results).enumerate() {
             let Some(orig) = &originals[k] else { continue };
@@ -1116,8 +1187,7 @@ pub fn flush_asm(ctx: &mut MipsCtx, assembler: &mut Assembler, sink: &mut Sink) 
                         sink.count("asm.mips.rejected.llvm-micromips-r6-pc-s1-fixup");
                     } else if orig == "wait 0" {
                         sink.count("asm.mips.rejected.llvm-wait-zero-operand");
-                    } else if mnem == "break"
-                        && msg.contains("expected 10-bit unsigned immediate")
+                    } else if mnem == "break" && msg.contains("expected 10-bit unsigned immediate")
                     {
                         sink.count("asm.mips.rejected.llvm-break-20bit-code");
                     } else if mp.profile.options & mips::R6 == 0
@@ -1125,10 +1195,8 @@ pub fn flush_asm(ctx: &mut MipsCtx, assembler: &mut Assembler, sink: &mut Sink) 
                         && msg.contains("pseudo-instruction requires $at")
                     {
                         sink.count("asm.mips.rejected.llvm-div-two-op-macro");
-                    } else if matches!(
-                        mnem,
-                        "llwp" | "scwp" | "lldp" | "scdp" | "llwpe" | "scwpe"
-                    ) {
+                    } else if matches!(mnem, "llwp" | "scwp" | "lldp" | "scdp" | "llwpe" | "scwpe")
+                    {
                         sink.count("asm.mips.rejected.llvm-lacks-paired-reservation");
                     } else {
                         rejected.push((k, orig.clone(), msg));

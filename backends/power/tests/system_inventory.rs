@@ -129,7 +129,7 @@ fn run(profile: Profile) -> Vec<([u8; 4], String)> {
                     "mfspr" | "mtspr" | "dcbf" | "wait" | "slbia"
                 ));
                 assert!(system::info(&i).is_none());
-                assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+                assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
                 assert_eq!(op.assemble(profile, 0, i.operands()), Err(Error::Invalid));
                 counts[1] += 1;
                 continue;

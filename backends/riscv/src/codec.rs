@@ -2974,7 +2974,7 @@ pub(crate) fn encode_word(inst: &Instruction<'_>, ip: u64) -> Result<(u32, usize
     if !form.mode_req().allows(p.mode) {
         return Err(Error::Profile);
     }
-    if p.options & opt::STRICT != 0 && !form.available_on(p) {
+    if !inst.available || !form.available_on(p) {
         return Err(Error::Profile);
     }
     let m = inst.modifiers;

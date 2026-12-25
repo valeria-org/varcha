@@ -226,7 +226,7 @@ fn check_roundtrip_pair(p: Profile, ip0: u64, b0: &[u8], b1: &[u8]) {
     assert_eq!(v0.mnemonic(), full0.mnemonic);
     assert_eq!(v0.operands(), full0.operands);
     assert_eq!(v0.expand(), full0);
-    assert_eq!(v0.inst(), i0);
+    assert_eq!(v0.to_inst(), i0);
 
     // Check follower inside delay slot.
     let ip1 = p.next_ip(ip0, b0.len() as u64);
@@ -241,7 +241,7 @@ fn check_roundtrip_pair(p: Profile, ip0: u64, b0: &[u8], b1: &[u8]) {
     assert_eq!(v1.summary(3 + b0.len()), sum1);
     assert_eq!(v1.state(), s1);
     assert_eq!(v1.expand(), full1);
-    assert_eq!(v1.inst(), i1);
+    assert_eq!(v1.to_inst(), i1);
 
     // Check owned Inst round-trip, to_bits/from_bits, effects_inst, format_inst, encode_inst.
     for (full, inst, st) in [(full0, i0, State::default()), (full1, i1, s1)] {
@@ -257,39 +257,38 @@ fn check_roundtrip_pair(p: Profile, ip0: u64, b0: &[u8], b1: &[u8]) {
         assert_eq!(inst.mnemonic(), full.mnemonic);
         assert_eq!(inst.flow(), full.flow);
         assert_eq!(inst.modifiers(), full.modifiers);
-        assert_eq!(inst.available(), full.available);
         assert_eq!(inst.is_available(), full.available);
         assert_eq!(inst.operand_count(), full.operands().len());
         assert_eq!(inst.operands(), full.operands);
         let (wire, wlen) = inst.wire_bytes();
         assert_eq!(&wire[..wlen], full.bytes);
         assert!(wire[wlen..].iter().all(|&b| b == 0));
-        assert_eq_inst_fields(&inst.to_instruction(), &full);
+        assert_eq_inst_fields(&inst.to_instruction(p, full.bytes), &full);
         assert_eq_inst_fields(&inst.expand(), &full);
         assert_eq!(effects_inst(&inst), full.effects);
 
         let bits = inst.to_bits();
-        assert_eq!(Inst::from_bits(bits), Ok(inst));
+        assert_eq!(Inst::from_bits(bits), Some(inst));
         assert_eq!(
             Inst::from_bits([bits[0], bits[1] | (1 << 63), bits[2], bits[3]]),
-            Err(Error::Invalid)
+            None
         );
         assert_eq!(
             Inst::from_bits([bits[0], bits[1], bits[2], bits[3] | (1u64 << 31)]),
-            Err(Error::Invalid)
+            None
         );
         assert_eq!(
             Inst::from_bits([bits[0], bits[1], bits[2], bits[3] | (1u64 << 63)]),
-            Err(Error::Invalid)
+            None
         );
         assert_eq!(
             Inst::from_bits([bits[0], bits[1], bits[2] ^ (1u64 << 32), bits[3]]),
-            Err(Error::Invalid)
+            None
         );
         if wlen == 2 {
             assert_eq!(
                 Inst::from_bits([bits[0], bits[1], bits[2] | (1 << 16), bits[3]]),
-                Err(Error::Invalid)
+                None
             );
         }
 
@@ -298,14 +297,14 @@ fn check_roundtrip_pair(p: Profile, ip0: u64, b0: &[u8], b1: &[u8]) {
             let mut a = String::new();
             let mut b = String::new();
             format(&full, varcha_core::Syntax::Default, &mut a).unwrap();
-            format_inst(&inst, varcha_core::Syntax::Default, &mut b).unwrap();
+            format_inst(&inst, &mut b).unwrap();
             assert_eq!(a, b);
         }
         #[cfg(feature = "encode")]
         {
             let mut out = [0u8; 4];
             if inst.is_available() && inst.modifiers() & (UNPREDICTABLE | PAIR_UNPREDICTABLE) == 0 {
-                assert_eq!(encode_inst(&inst, &mut out), Ok(wlen));
+                assert_eq!(encode_inst(&inst, inst.ip(), &mut out), Ok(wlen));
                 assert_eq!(&out[..wlen], full.bytes);
             }
         }
@@ -358,7 +357,7 @@ fn delay_slot_roundtrips_all_domains() {
             ..Default::default()
         })
     );
-    assert_eq!(v.inst().operands()[1], v.expand().operands[1]);
+    assert_eq!(v.to_inst().operands()[1], v.expand().operands[1]);
 }
 
 #[test]
@@ -391,9 +390,12 @@ fn inst_from_synthetic_and_unavailable_records() {
     assert!(!unavail.available);
     let packed = Inst::from_instruction(&unavail).unwrap();
     assert!(!packed.is_available());
-    assert_eq!(Inst::from_bits(packed.to_bits()), Ok(packed));
+    assert_eq!(Inst::from_bits(packed.to_bits()), Some(packed));
     #[cfg(feature = "encode")]
-    assert_eq!(encode_inst(&packed, &mut [0u8; 4]), Err(Error::Profile));
+    assert_eq!(
+        encode_inst(&packed, packed.ip(), &mut [0u8; 4]),
+        Err(Error::Profile)
+    );
 
     // Reject inconsistent slot modifiers without SLOT.
     let mut bad = unavail;

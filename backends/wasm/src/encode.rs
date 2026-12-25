@@ -62,7 +62,7 @@ pub fn encode(i: &Instruction<'_>, _: u64, out: &mut [u8]) -> Result<usize> {
     if name(c).is_none() || i.modifiers != 0 {
         return Err(Error::Invalid);
     }
-    if !supported(c, p) {
+    if !i.available || !supported(c, p) {
         return Err(Error::Profile);
     }
     let mut h = Head {
