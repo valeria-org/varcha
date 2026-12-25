@@ -4,82 +4,62 @@ Standalone benchmark suite comparing Varcha's five VM/bytecode backends
 (`varcha-evm`, `varcha-wasm`, `varcha-cil`, `varcha-lua`, `varcha-cpython`)
 against external reference engines and live CPython interpreters.
 
-## Pinned P-Core Results (rustbox, 23 December 2026)
+## Pinned P-Core Results (rustbox, 25 December 2026)
 
-Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `CARGO_INCREMENTAL=0`), pinned to P-core 3 at `nice -20` (~1.82–2.20 GHz idle; host loads: `vm-bench` `1.33 1.14 4.00`, `py311` `1.22 1.12 3.92`, `py312` `1.20 1.12 3.91`), `11` rotating rounds, after the `r31-isa-vm-opt` fast-path polish (`0` regressions `>1.05×` across 3 alternating paired runs against `7f19987`; raw logs in `target/isa-vm-opt/logs2/`). Raw data: [samples.csv](samples.csv), [medians.csv](medians.csv), [python-311.csv](python-311.csv), [python-311_medians.csv](python-311_medians.csv), [python-312.csv](python-312.csv), [python-312_medians.csv](python-312_medians.csv).
+Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `CARGO_INCREMENTAL=0`), pinned to P-core 3 at `nice -20` (`2.38` GHz; host load `18.40 19.78 21.63` before → `18.36 19.75 21.61` after), `11` rotating rounds, at `r35-validate-chunk-and-decoder-parity` (`f20a9aa`, raw log `target/r35-logs/vm-r35.txt`). Live CPython interpreter runs (`python-311*`, `python-312*`) remain from the quiet 23 December 2026 measurement (`load 1.20–1.22`). Raw data: [samples.csv](samples.csv), [medians.csv](medians.csv), [python-311.csv](python-311.csv), [python-311_medians.csv](python-311_medians.csv), [python-312.csv](python-312.csv), [python-312_medians.csv](python-312_medians.csv).
 
 ### EVM (median ns/insn)
 
 | Stream | `varcha-compact` | `varcha-inst` | `varcha-inst+print` | `evm-disassembler` | `evm-disassembler+fmt` | Capstone 6 `iter` | Capstone 6 `detail` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `evm-contract` (147 insns) | **2.43** | **5.22** | **74.22** | 14.56 | 150.64 | 101.65 | 102.33 |
-| `evm-osaka-grid` (147 insns) | **2.42** | **4.26** | **64.00** | 10.65 | 132.29 | 91.77 | 92.28 |
+| `evm-contract` (147 insns) | **2.94** | **6.34** | **91.18** | 17.57 | 181.83 | 122.67 | 123.65 |
+| `evm-osaka-grid` (147 insns) | **2.86** | **5.23** | **78.04** | 13.05 | 159.66 | 108.91 | 109.43 |
 
-`varcha-compact` reaches `1,807–2,017` MB/s (**0.17–0.23×** `evm-disassembler`); `varcha-inst+print` is **0.48–0.49×** `evm-disassembler+fmt` and **0.70–0.73×** Capstone 6 `iter`.
+`varcha-compact` reaches `1,529.6–1,664.3` MB/s (**0.17–0.22×** `evm-disassembler`); `varcha-inst+print` is **0.49–0.50×** `evm-disassembler+fmt` and **0.72–0.74×** Capstone 6 `iter`.
 
 ### WebAssembly (median ns/insn)
 
-| Stream | `varcha-compact` | `varcha-record` | `varcha-record+print` | `wasmparser-read` | `wasmparser-visit` | `fWASM-decode` | `fWASM-decode+print` | LLVM 21 `disasm` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `wasm-mvp` (945 insns) | **6.66** | 44.95 | 63.95 | 9.96 | 1.88 | 13.86 | 33.65 | 57.34 |
-| `wasm-simd` (769 insns, `varcha-inst`: **13.20**) | **6.17** | 45.39 | 94.49 | 11.11 | 3.55 | 19.21 | 43.97 | 72.06 |
-| `wasm-gc-eh` (769 insns) | **7.13** | 56.94 | 95.64 | 17.25 | 5.40 | 23.64 | 50.27 | — |
+| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-record` | `varcha-record+print` | `wasmparser-read` | `wasmparser-visit` | `fWASM-decode` | `fWASM-decode+print` | LLVM 21 `disasm` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `wasm-mvp` (945 insns) | **7.85** | **28.44** | 56.30 | 76.31 | 11.82 | 2.35 | 20.68 | 43.59 | 67.84 |
+| `wasm-simd` (769 insns, `varcha-inst`: **16.13**, `inst+print`: **32.58**) | **8.39** | **31.88** | 57.80 | 118.48 | 12.95 | 4.31 | 28.78 | 58.30 | 85.28 |
+| `wasm-gc-eh` (769 insns) | **7.84** | **30.90** | 68.11 | 111.54 | 19.90 | 6.32 | 30.56 | 61.50 | — |
 
-Module validation (`wasm-validate`, 64 funcs / 13,757 ops / 26,871 B): `varcha-validate` (zero-heap 64 KiB scratch) **8.86** ns/op (`210.2` MB/s) vs `wasmparser-validate` **5.68** ns/op (`328.2` MB/s, **1.56×**, down from `8.62×`!). `varcha-compact` now beats both `wasmparser-read` (**0.41–0.67×**) and `fWASM-decode` (**0.30–0.48×**) across all three streams (`296–720` MB/s; **0.164–0.216×** vs `7f19987`), and `wasm-simd varcha-inst` dropped **0.157×** (`86.28 → 13.26` ns in paired median).
+Module validation (`wasm-validate`, 64 funcs / 13,757 ops / 26,871 B): `varcha-validate` (zero-heap 64 KiB scratch, exact `Diagnostic` offsets) **6.37** ns/op (`292.4` MB/s) beats `wasmparser-validate` **6.71** ns/op (`277.6` MB/s, **0.95×**, down from `1.56×` in `r31` and `8.62×` earlier) via cached top control frames, `const` memory/numeric tables, `divq`-free 1-byte MVP stack ops, and split `Read::leb`/`leb_slow`. `varcha-compact` beats both `wasmparser-read` (**0.39–0.66×**) and `fWASM-decode` (**0.26–0.38×**) across all three streams (`251.1–529.8` MB/s); `varcha-compact+print` beats `fWASM-decode+print` (**0.50–0.65×**) and LLVM 21 (**0.37–0.42×**).
 
-#### `r34` borrowed-view & GC/EH fast-path run (24 December 2026, busy host load `174.13 → 178.20`)
+*(Prior busy-host `r34` run, 24 December 2026, load `174.13 → 178.20`, raw log `target/r34-logs/vm-r34.txt`: `wasm-mvp` `compact` `9.46` / `compact+print` `33.15`, `wasm-simd` `8.98` / `34.02`, `wasm-gc-eh` `10.22` / `36.74` ns/insn.)*
 
-Added direct `StackBuf::<128>` `CompactInstruction::format` covering core, `throw`, `try_table`, `0xfb` GC, and `0xfd` SIMD (`11` rounds, P-core 3 at `nice -20`, `rustc 1.100.1`, raw log `target/r34-logs/vm-r34.txt`; `varcha-compact+print` and `varcha-inst+print` verified byte-identical to `format(&expand())` during preflight):
+### CIL (median ns/insn; `.NET 10.0.12 System.Private.CoreLib.dll`)
 
-| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-inst` | `varcha-inst+print` | `wasmparser-read` | `fWASM-decode` | `fWASM-decode+print` | LLVM 21 `disasm` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `wasm-mvp` (945 insns) | **9.46** (`0.729×` wp) | **33.15** (`0.584×` fW, `0.449×` LLVM) | — | — | 12.97 | 29.37 | 56.79 | 73.88 |
-| `wasm-simd` (769 insns) | **8.98** (`0.625×` wp) | **34.02** (`0.477×` fW, `0.369×` LLVM) | 17.27 | **36.50** (`0.512×` fW) | 14.37 | 36.34 | 71.31 | 92.22 |
-| `wasm-gc-eh` (769 insns) | **10.22** (`0.456×` wp) | **36.74** (`0.456×` fW) | — | — | 22.40 | 41.73 | 80.59 | — |
-
-`fWASM` ran slower in this second `vm-r34` invocation than in the first (`43.62 / 57.76 / 66.34` ns); `varcha-compact+print` (`33.15–36.74` ns, down from `130.35` ns on `wasm-gc-eh`) beats those earlier `fWASM-decode+print` medians as well (**0.55–0.76×**).
-
-### CIL (median ns/insn; `.NET 10.0.16 System.Private.CoreLib.dll`)
-
-| Stream | `varcha-compact` | `varcha-record` | `varcha-record+print` | `fNET-decode` | `fNET-decode+print` | `cildec-folded` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cil-ecma` (87 insns) | **8.21** | 27.09 | 57.19 | 15.80 | 34.41 | 14.55 |
-| `cil-mono` (34 insns) | 15.93 | 30.34 | 59.76 | 15.78 | 32.17 | — |
-| `cil-corelib` (627,055 insns) | **9.52** | 29.33 | 53.97 | 16.01 | 33.80 | 14.56 |
-
-Full PE parse + all 39,474 method bodies (`cil-pe-walk`, 15,577,896 B, 627,055 insns): `varcha-pe-walk` **11.61** ns/insn (`2,040.0` MB/s) beats `cildec-pe-walk` **13.79** ns/insn (`1,718.2` MB/s, **0.84×**; **0.740×** vs `7f19987`). On raw IL compact decoding, Varcha is **0.52–0.59×** `fNET` and **0.56–0.65×** `cildec` on ECMA-335 and full CoreLib (**0.691–0.705×** vs `7f19987`).
-
-#### `r34` Mono `F0` table & tagged `Inst` fast-path run (24 December 2026, `.NET 10.0.12`, busy host load `174.13 → 178.20`)
-
-Added `const` Mono `0xF0` lookup table (`MONO_FAST` / `OP_TABLE`), `1` B `cil::CompactDecoder`, direct `StackBuf::<64>` `CompactInstruction::format`, and tagged `pack_decoded` / `format_inst` (`39,469` accepted CoreLib bodies, `627,015` insns, `1,550,578` B, `0` skips/mismatches):
-
-| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-inst` | `varcha-inst+print` | `fNET-decode` | `fNET-decode+print` | `cildec-folded` |
+| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-record` | `varcha-record+print` | `fNET-decode` | `fNET-decode+print` | `cildec-folded` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cil-ecma` (87 insns) | **7.66** (`0.375×` fNET, `0.401×` cildec) | **36.50** (`0.824×` fNET) | — | — | 20.44 | 44.29 | 19.09 |
-| `cil-mono` (34 insns) | **7.30** (`0.362×` fNET) | **26.97** (`0.643×` fNET) | **17.50** (`0.868×` fNET) | **41.04** (`0.978×` fNET) | 20.17 | 41.96 | — |
-| `cil-corelib` (627,015 insns) | **9.42** (`0.453×` fNET, `0.492×` cildec) | **29.06** (`0.667×` fNET) | — | — | 20.78 | 43.59 | 19.13 |
+| `cil-ecma` (87 insns) | **6.93** | **35.48** | 32.13 | 66.57 | 18.84 | 40.02 | 16.63 |
+| `cil-mono` (34 insns, `varcha-inst`: **16.07**, `inst+print`: **36.41**) | **6.62** | **28.13** | 34.26 | 66.46 | 19.18 | 39.28 | — |
+| `cil-corelib` (627,015 insns) | **8.23** | **28.85** | 33.28 | 61.08 | 19.28 | 39.10 | 16.72 |
 
-Control streams in the same `r34` run showed no regression: `evm-osaka-grid` `varcha-compact` `3.15` vs `13.46` (`0.234×`), `varcha-inst+print` `84.08` vs `169.44` (`0.496×`) / Capstone `125.00` (`0.673×`); `lua54-words` `varcha-compact` `2.54` vs `13.44` (`0.189×`), `varcha-inst+print` `60.02` vs `186.99` (`0.321×`).
+Full PE parse + all `39,469` accepted method bodies (`cil-pe-walk`, `15,576,872` B, `627,015` insns, `0` skips/mismatches): `varcha-pe-walk` **10.71** ns/insn (`2,211.8` MB/s) beats `cildec-pe-walk` **15.92** ns/insn (`1,488.6` MB/s, **0.67×**). `varcha-compact` beats `fNET-decode` (**0.35–0.43×**, incl. `cil-mono` via `const` `MONO_FAST`/`OP_TABLE` and `1` B `cil::CompactDecoder`) and `cildec-folded` (**0.42–0.49×**); `varcha-compact+print` beats `fNET-decode+print` (**0.72–0.89×**), and `cil-mono` `varcha-inst`/`inst+print` beat `fNET` (**0.84×** / **0.93×**).
+
+*(Prior busy-host `r34` run, 24 December 2026, load `174.13 → 178.20`: `cil-ecma` `7.66` / `36.50`, `cil-mono` `7.30` / `26.97`, `cil-corelib` `9.42` / `29.06` ns/insn.)*
 
 ### Lua and LuaJIT (median ns/insn)
 
-| Stream | `varcha-compact` | `varcha-inst` | `varcha-inst+print` | `fLUA-decode` | `fLUA-decode+print` |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `lua54-words` (83 insns) | **1.96** | 10.97 | **46.72** | 10.44 | 145.35 |
-| `lua51-words` (38 insns) | **1.92** | 11.01 | **45.04** | 11.35 | 74.98 |
-| `luajit21-words` (97 insns) | **1.73** | 11.00 | **45.32** | 11.18 | 114.91 |
-| `luajit21-bitops-words` (97 insns) | **1.80** | 10.99 | **46.04** | 11.13 | 114.52 |
+| Stream | `varcha-compact` | `varcha-compact+print` | `varcha-inst` | `varcha-inst+print` | `fLUA-decode` | `fLUA-decode+print` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lua54-words` (83 insns) | **2.12** | **57.98** | 12.95 | **55.44** | 12.17 | 168.09 |
+| `lua51-words` (38 insns) | **2.40** | **63.89** | 13.64 | **56.42** | 14.57 | 93.56 |
+| `luajit21-words` (97 insns) | **2.21** | **63.62** | 14.25 | **58.61** | 14.38 | 146.67 |
+| `luajit21-bitops-words` (97 insns) | **2.04** | **58.62** | 12.98 | **55.01** | 13.18 | 134.19 |
 
-`varcha-compact` reaches `1,946–2,205` MB/s (**0.15–0.19×** `fLUA-decode`); `varcha-inst+print` now beats `fLUA-decode+print` across **all 4 dialects** (**0.32×** Lua 5.4, **0.60×** Lua 5.1, **0.39–0.40×** LuaJIT; **0.550–0.570×** vs `7f19987`). On `lua54-chunk` (41 prototypes, 5,298 insns, 28,992 B), `varcha-chunk+compact` dropped to **49.59** ns/insn (`105.2` MB/s, **0.638×** vs `7f19987`) vs `fLUA-chunk` **16.83** ns/insn (`310.2` MB/s, **2.95×**, down from `4.40×`), reflecting Varcha's full `check_code` structural verification and per-index root re-scan.
+`varcha-compact` reaches `1,589.7–1,871.1` MB/s (**0.15–0.17×** `fLUA-decode`); both `varcha-compact+print` (**0.34–0.68×**) and `varcha-inst+print` (**0.33–0.60×**) beat `fLUA-decode+print` across **all 4 dialects**. On `lua54-chunk` (41 prototypes, 5,298 insns, 28,992 B), `varcha-chunk+compact` **14.63** ns/insn (`356.8` MB/s) now beats `fLUA-chunk` **19.52** ns/insn (`267.3` MB/s, **0.75×**, down from `2.95×` in `r31` and `4.40×` earlier) while keeping **100% full structural `check_code` verification** via single-pass `Chunk::parse_and_visit`, word-level `check_code_lua54`, and the 257-byte `Tags54` cache.
 
 ### CPython 3.11.16 & 3.12.14 (12 stdlib modules, median ns/logical insn)
 
-| Version (code objs / logical insns) | `dis.get_instructions` | `dis._unpack_opargs` | `varcha.Decoder` (Python) | `ctypes va_cpython_decode` | Rust `varcha-compact` | Rust `varcha-inst` | Rust `varcha-inst+print` | Rust `varcha-pyc-zeroheap` (ns/code obj) |
+| Version (code objs / logical insns) | `dis.get_instructions` (23 Dec) | `dis._unpack_opargs` (23 Dec) | `varcha.Decoder` (Python, 23 Dec) | `ctypes va_cpython_decode` (23 Dec) | Rust `varcha-compact` (25 Dec) | Rust `varcha-inst` (25 Dec) | Rust `varcha-inst+print` (25 Dec) | Rust `varcha-pyc-zeroheap` (ns/code obj, 25 Dec) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3.11.16 (1,370 / 66,905) | 1,094.21 | 161.34 | 6,795.93 | **43.97** (**24.88×** vs `dis`) | **16.79** (`262.0` MB/s) | 32.17 | 98.31 | 728.15 (`868.2` MB/s) |
-| 3.12.14 (1,277 / 62,128) | 1,234.80 | 243.83 | 6,505.02 | **46.37** (**26.63×** vs `dis`) | **15.51** (`291.3` MB/s) | 31.43 | 99.55 | 753.67 (`813.6` MB/s) |
+| 3.11.16 (1,370 / 66,905) | 1,094.21 | 161.34 | 6,795.93 | **43.97** (**24.88×** vs `dis`) | **21.83** (`201.5` MB/s) | 41.89 | 128.62 | 845.47 (`747.8` MB/s) |
+| 3.12.14 (1,277 / 62,128) | 1,234.80 | 243.83 | 6,505.02 | **46.37** (**26.63×** vs `dis`) | **20.29** (`222.7` MB/s) | 40.99 | 130.42 | 997.52 (`614.7` MB/s) |
 
-The `ctypes` batch call `va_cpython_decode` is **24.9–26.6×** faster than `dis.get_instructions` and **3.7–5.3×** faster than `dis._unpack_opargs`, while native Rust `varcha-compact` is **~65–80×** faster than `dis.get_instructions`. Per-instruction Python `varcha.Decoder` iteration carries high ctypes/wrapper allocation overhead (`6.5–6.8 µs/insn`); callers decoding large CPython corpora from Python should prefer the batch API.
+The `ctypes` batch call `va_cpython_decode` is **24.9–26.6×** faster than `dis.get_instructions` and **3.7–5.3×** faster than `dis._unpack_opargs`, while native Rust `varcha-compact` measured `15.51–16.79` ns/insn (`262.0–291.3` MB/s) at quiet load `1.33` and `20.29–21.83` ns/insn (`201.5–222.7` MB/s) at load `18.40` (**~50–61×** faster than `dis.get_instructions` even under moderate load). Per-instruction Python `varcha.Decoder` iteration carries high ctypes/wrapper allocation overhead (`6.5–6.8 µs/insn`); callers decoding large CPython corpora from Python should prefer the batch API.
 
 ## Workspace & Build
 
@@ -186,11 +166,11 @@ checksums asserted constant across rounds.
 - **`lua54-chunk`**: valid nested multi-prototype Lua 5.4 binary chunk
   (41 prototypes, 5,298 instructions, 28,992 bytes) with constants, locals,
   upvalues, and delta line info (no `EXTRAARG` companions):
-  `varcha_lua::chunk::Chunk::parse` + `prototype(idx)` + `CompactDecoder` walk
-  vs `fLUA::Chunk::decode`. Note that `varcha_lua::chunk::Chunk::parse`
-  additionally executes full structural verification (`check_code`) and
-  `prototype(idx)` re-scans from the chunk root on each index lookup, whereas
-  `fLUA::Chunk::decode` decodes in one pass without structural verification.
+  `varcha_lua::chunk::Chunk::parse_and_visit` + `CompactDecoder` walk vs
+  `fLUA::Chunk::decode`. Note that `Chunk::parse_and_visit` additionally
+  executes full structural verification (`check_code`) on every prototype in
+  one pass, whereas `fLUA::Chunk::decode` decodes without structural
+  verification.
 - **`cpython-311`, `cpython-312` (+ `-pyc`)**: generated from 12 stdlib modules
   (`typing`, `argparse`, `dataclasses`, `json`, `ast`, `inspect`, `decimal`,
   `email`, `urllib.parse`, `zipfile`, `tarfile`, `unittest`) compiled from
