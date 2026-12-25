@@ -80,6 +80,59 @@ pub(crate) const fn base_meta(profile: &Profile) -> u32 {
 }
 
 #[inline(always)]
+pub(crate) const fn from_packed_classic_4b(
+    base_inst_meta: u32,
+    ip: u64,
+    w0: u32,
+    packed: u64,
+) -> Inst {
+    let code = packed as u32;
+    let flow_bits = ((packed >> 32) as u32) & FLOW_MASK;
+    let avail_bit = ((packed >> 40) as u32) & 1;
+    let ops_bits = ((packed >> 48) as u32) & OPCOUNT_MASK;
+    let meta = (base_inst_meta & !(LEN_MASK << LEN_SHIFT))
+        | (1 << LEN_SHIFT)
+        | (flow_bits << FLOW_SHIFT)
+        | (avail_bit << 13)
+        | (ops_bits << OPCOUNT_SHIFT);
+    Inst {
+        ip,
+        w0,
+        w1: 0,
+        code,
+        meta,
+        reserved: 0,
+    }
+}
+
+#[inline(always)]
+pub(crate) const fn from_packed_prefixed_8b(
+    base_inst_meta: u32,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+    packed: u64,
+) -> Inst {
+    let code = packed as u32;
+    let flow_bits = ((packed >> 32) as u32) & FLOW_MASK;
+    let avail_bit = ((packed >> 40) as u32) & 1;
+    let ops_bits = ((packed >> 48) as u32) & OPCOUNT_MASK;
+    let meta = (base_inst_meta & !(LEN_MASK << LEN_SHIFT))
+        | (2 << LEN_SHIFT)
+        | (flow_bits << FLOW_SHIFT)
+        | (avail_bit << 13)
+        | (ops_bits << OPCOUNT_SHIFT);
+    Inst {
+        ip,
+        w0,
+        w1,
+        code,
+        meta,
+        reserved: 0,
+    }
+}
+
+#[inline(always)]
 pub(crate) fn from_head_with_base(
     base_meta: u32,
     ip: u64,
@@ -1524,7 +1577,16 @@ fn format_fp_fast(
 }
 
 #[cfg(feature = "format")]
-fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
+#[inline(never)]
+fn format_inst_fast(ip: u64, w0: u32, w1: u32, code: u32, meta: u32, buf: &mut StackBuf) -> bool {
+    let inst = Inst {
+        ip,
+        w0,
+        w1,
+        code,
+        meta,
+        reserved: 0,
+    };
     let w = inst.w0;
     let len = inst.len();
     if len == 8 {
@@ -1938,20 +2000,32 @@ fn format_inst_fast(inst: &Inst, buf: &mut StackBuf) -> bool {
     }
 }
 
+#[cfg(feature = "format")]
+#[cold]
+#[inline(never)]
+fn format_inst_fallback(
+    inst: &Inst,
+    syntax: Syntax,
+    out: &mut dyn core::fmt::Write,
+) -> core::fmt::Result {
+    crate::format(&inst.expand(), syntax, out)
+}
+
 /// Format an [`Inst`] into `out` using `syntax`.
 #[cfg(feature = "format")]
+#[inline]
 pub fn format_inst(
     inst: &Inst,
     syntax: Syntax,
     out: &mut dyn core::fmt::Write,
 ) -> core::fmt::Result {
-    if syntax == Syntax::Default && (inst.profile().options & opt::VLE) == 0 {
+    if syntax == Syntax::Default && (inst.meta & ((opt::VLE as u32) << OPT_SHIFT)) == 0 {
         let mut buf = StackBuf::new();
-        if format_inst_fast(inst, &mut buf) {
+        if format_inst_fast(inst.ip, inst.w0, inst.w1, inst.code, inst.meta, &mut buf) {
             return out.write_str(buf.as_str());
         }
     }
-    crate::format(&inst.expand(), syntax, out)
+    format_inst_fallback(inst, syntax, out)
 }
 
 /// Encode an [`Inst`] at its stored address into `out`, returning the byte count written.
@@ -2114,7 +2188,7 @@ mod fast_path_tests {
             let inst = d_scalar.decode_inst(&b, 0x1000, true).unwrap();
             let mut buf = StackBuf::new();
             assert!(
-                format_inst_fast(&inst, &mut buf),
+                format_inst_fast(inst.ip, inst.w0, inst.w1, inst.code, inst.meta, &mut buf),
                 "scalar missed fast format: 0x{w:08x} ({})",
                 full.mnemonic
             );
@@ -2133,7 +2207,7 @@ mod fast_path_tests {
             let inst = d_vsx.decode_inst(&b, 0x1000, true).unwrap();
             let mut buf = StackBuf::new();
             assert!(
-                format_inst_fast(&inst, &mut buf),
+                format_inst_fast(inst.ip, inst.w0, inst.w1, inst.code, inst.meta, &mut buf),
                 "vsx missed fast format: 0x{w:08x} ({})",
                 full.mnemonic
             );
@@ -2159,7 +2233,7 @@ mod fast_path_tests {
             let inst = d_p10.decode_inst(&b, 0x1000, true).unwrap();
             let mut buf = StackBuf::new();
             assert!(
-                format_inst_fast(&inst, &mut buf),
+                format_inst_fast(inst.ip, inst.w0, inst.w1, inst.code, inst.meta, &mut buf),
                 "p10 4b missed fast format: 0x{w:08x} ({})",
                 full.mnemonic
             );
@@ -2177,7 +2251,7 @@ mod fast_path_tests {
             let inst = d_p10.decode_inst(&b, 0x1000, true).unwrap();
             let mut buf = StackBuf::new();
             assert!(
-                format_inst_fast(&inst, &mut buf),
+                format_inst_fast(inst.ip, inst.w0, inst.w1, inst.code, inst.meta, &mut buf),
                 "p10 8b missed fast format: (0x{pfx:08x}, 0x{sfx:08x}) ({})",
                 full.mnemonic
             );

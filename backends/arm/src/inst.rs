@@ -763,74 +763,136 @@ impl CompactDecoder {
     /// Errors match `read`.
     #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        if self.profile().mode != 64 {
-            return self.decode_inst_legacy(bytes, ip, final_input);
+        if self.profile.mode != 64 {
+            let (meta, wc) = self.decode_inst_legacy_packed(bytes, ip, final_input);
+            if (meta as i64) < 0 {
+                return Err(unpack_legacy_err(meta, wc));
+            }
+            return Ok(Inst {
+                ip,
+                modifiers: meta & ((1u64 << 50) - 1),
+                word: wc as u32,
+                code: (wc >> 32) as u32,
+                kind: Kind::Extended,
+                flow: FLOWS[((meta >> 50) & 7) as usize],
+                available: (meta & (1u64 << 53)) != 0,
+                tag: ((meta >> 54) & 0xff) as u8,
+                it: 0,
+                vpt: 0,
+            });
         }
         let (source, h) = self.recognize(bytes, ip, State::default(), final_input)?;
         Ok(Inst::from_a64(ip, u32::from_le_bytes(*source), h))
     }
 
     #[inline(never)]
-    fn decode_inst_legacy(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<Inst> {
-        let p = self.profile();
+    fn decode_inst_legacy_packed(&self, bytes: &[u8], ip: u64, final_input: bool) -> (u64, u64) {
+        let p = &self.profile;
         if p.mode == 32 {
             if ip & 3 != 0 {
-                return Err(Error::Alignment);
+                return pack_legacy_err(Error::Alignment);
             }
             if ip >> 32 != 0 {
-                return Err(Error::Range);
+                return pack_legacy_err(Error::Range);
             }
-            require(bytes, 4, final_input)?;
+            if let Err(e) = require(bytes, 4, final_input) {
+                return pack_legacy_err(e);
+            }
             let b4 = bytes.first_chunk::<4>().expect("checked four-byte input");
             let w = if p.options & BIG_ENDIAN != 0 {
                 u32::from_be_bytes(*b4)
             } else {
                 u32::from_le_bytes(*b4)
             };
-            let (code, modifiers, flow, available, _next) = arm32::recognize_a32(&p, ip, w)?;
+            let (code, modifiers, flow, available, _next) = match arm32::recognize_a32(p, ip, w) {
+                Ok(r) => r,
+                Err(e) => return pack_legacy_err(e),
+            };
             let tag = if p.extensions_1 == 0 && p.options & BIG_ENDIAN == 0 {
                 1
             } else {
-                tag_of(p, 4)
+                tag_of(*p, 4)
             };
-            return Ok(Inst {
-                ip,
-                modifiers,
-                word: w,
-                code,
-                kind: Kind::Extended,
-                flow,
-                available,
-                tag,
-                it: 0,
-                vpt: 0,
-            });
+            debug_assert!(modifiers >> 50 == 0);
+            return (
+                modifiers
+                    | ((flow as u64) << 50)
+                    | ((available as u64) << 53)
+                    | ((tag as u64) << 54),
+                u64::from(w) | (u64::from(code) << 32),
+            );
         }
         let state = State::default();
-        let (source, w) = word_legacy_checked(&p, bytes, ip, state, final_input)?;
+        let (source, w) = match word_legacy_checked(p, bytes, ip, state, final_input) {
+            Ok(r) => r,
+            Err(e) => return pack_legacy_err(e),
+        };
         let len = source.len();
-        let (code, modifiers, flow, available, _next) = if len == 2 {
-            arm32::recognize_thumb16(&p, ip, w, state)?
+        let rec = if len == 2 {
+            arm32::recognize_thumb16(p, ip, w, state)
         } else {
-            arm32::recognize_t32(&p, ip, w, state)?
+            arm32::recognize_t32(p, ip, w, state)
+        };
+        let (code, modifiers, flow, available, _next) = match rec {
+            Ok(r) => r,
+            Err(e) => return pack_legacy_err(e),
         };
         let tag = if p.extensions_1 == 0 && p.options & (BIG_ENDIAN | M_PROFILE) == 0 {
             if len == 2 { 2 } else { 3 }
         } else {
-            tag_of(p, len)
+            tag_of(*p, len)
         };
-        Ok(Inst {
-            ip,
-            modifiers,
-            word: w,
-            code,
-            kind: Kind::Extended,
-            flow,
-            available,
-            tag,
-            it: 0,
-            vpt: 0,
-        })
+        debug_assert!(modifiers >> 50 == 0);
+        (
+            modifiers | ((flow as u64) << 50) | ((available as u64) << 53) | ((tag as u64) << 54),
+            u64::from(w) | (u64::from(code) << 32),
+        )
+    }
+}
+
+const LEGACY_ERR_BIT: u64 = 1 << 63;
+
+#[cold]
+#[inline(never)]
+fn pack_legacy_err(e: Error) -> (u64, u64) {
+    let (tag, payload): (u64, usize) = match e {
+        Error::NeedMore(n) => (0, n),
+        Error::Truncated => (1, 0),
+        Error::Invalid => (2, 0),
+        Error::Unsupported => (3, 0),
+        Error::Profile => (4, 0),
+        Error::Operand => (5, 0),
+        Error::Range => (6, 0),
+        Error::Capacity(n) => (7, n),
+        Error::Scratch(n) => (8, n),
+        Error::Context => (9, 0),
+        Error::Unbound => (10, 0),
+        Error::Overlap => (11, 0),
+        Error::Alignment => (12, 0),
+        Error::Overflow => (13, 0),
+    };
+    (LEGACY_ERR_BIT | tag, payload as u64)
+}
+
+#[cold]
+#[inline(never)]
+fn unpack_legacy_err(meta: u64, payload: u64) -> Error {
+    let n = payload as usize;
+    match meta & 0x0f {
+        0 => Error::NeedMore(n),
+        1 => Error::Truncated,
+        2 => Error::Invalid,
+        3 => Error::Unsupported,
+        4 => Error::Profile,
+        5 => Error::Operand,
+        6 => Error::Range,
+        7 => Error::Capacity(n),
+        8 => Error::Scratch(n),
+        9 => Error::Context,
+        10 => Error::Unbound,
+        11 => Error::Overlap,
+        12 => Error::Alignment,
+        _ => Error::Overflow,
     }
 }
 
@@ -1269,5 +1331,107 @@ mod tests {
             assert_eq!(full_text.as_str(), expected);
             assert_eq!(inst_text.as_str(), expected);
         }
+    }
+
+    #[test]
+    fn decode_inst_legacy_packed_matches_read_and_errors() {
+        let profiles = [
+            A32,
+            A32.with_options(BIG_ENDIAN),
+            A32_R,
+            THUMB,
+            THUMB.with_options(BIG_ENDIAN),
+            THUMB_R,
+            THUMB.with_options(M_PROFILE | MVE),
+        ];
+        for p in profiles {
+            let d = CompactDecoder::new(p).unwrap();
+            let ip = 0x1000u64;
+            // Error cases
+            assert_eq!(
+                d.decode_inst(&[], ip, false),
+                d.read(&[], ip, State::default(), false)
+                    .map(|(v, _)| v.inst())
+            );
+            assert_eq!(
+                d.decode_inst(&[], ip, true),
+                d.read(&[], ip, State::default(), true)
+                    .map(|(v, _)| v.inst())
+            );
+            assert_eq!(
+                d.decode_inst(&[0, 0, 0, 0], ip | 1, true),
+                d.read(&[0, 0, 0, 0], ip | 1, State::default(), true)
+                    .map(|(v, _)| v.inst())
+            );
+            assert_eq!(
+                d.decode_inst(&[0, 0, 0, 0], 1 << 32, true),
+                d.read(&[0, 0, 0, 0], 1 << 32, State::default(), true)
+                    .map(|(v, _)| v.inst())
+            );
+        }
+        let text = include_str!("../FORMS32.psv");
+        let mut checked = 0usize;
+        for line in text.lines().skip(1) {
+            let mut parts = line.split('|');
+            let (Some(mode), Some(prof), Some(_form), Some(word_hex)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let Ok(word) = u32::from_str_radix(word_hex, 16) else {
+                continue;
+            };
+            let profiles: &[Profile] = match (mode, prof) {
+                ("32", "a") => &[A32, A32.with_options(BIG_ENDIAN)],
+                ("32", "r") => &[A32_R],
+                ("16", "a") => &[THUMB, THUMB.with_options(BIG_ENDIAN)],
+                ("16", "r") => &[THUMB_R],
+                ("16", "m") => &[THUMB.with_options(M_PROFILE | MVE | DSP | M_FP | M_FP64 | FP16)],
+                _ => continue,
+            };
+            for &p in profiles {
+                let is_t16 =
+                    mode == "16" && word <= 0xffff && !matches!(word >> 11, 0b11101..=0b11111);
+                let mut raw = [0u8; 4];
+                let len = if is_t16 {
+                    let h = word as u16;
+                    raw[..2].copy_from_slice(&if p.options & BIG_ENDIAN != 0 {
+                        h.to_be_bytes()
+                    } else {
+                        h.to_le_bytes()
+                    });
+                    2
+                } else if mode == "16" {
+                    let h1 = (word >> 16) as u16;
+                    let h2 = word as u16;
+                    if p.options & BIG_ENDIAN != 0 {
+                        raw[..2].copy_from_slice(&h1.to_be_bytes());
+                        raw[2..4].copy_from_slice(&h2.to_be_bytes());
+                    } else {
+                        raw[..2].copy_from_slice(&h1.to_le_bytes());
+                        raw[2..4].copy_from_slice(&h2.to_le_bytes());
+                    }
+                    4
+                } else {
+                    raw = if p.options & BIG_ENDIAN != 0 {
+                        word.to_be_bytes()
+                    } else {
+                        word.to_le_bytes()
+                    };
+                    4
+                };
+                let d = CompactDecoder::new(p).unwrap();
+                let a = d.decode_inst(&raw[..len], 0x2000, true);
+                let b = d
+                    .read(&raw[..len], 0x2000, State::default(), true)
+                    .map(|(v, _)| v.inst());
+                assert_eq!(a, b, "mode={mode} prof={prof} word={word_hex}");
+                checked += 1;
+            }
+        }
+        assert!(
+            checked > 1000,
+            "expected >1000 FORMS32 checks, got {checked}"
+        );
     }
 }

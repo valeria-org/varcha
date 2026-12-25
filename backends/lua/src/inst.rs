@@ -68,21 +68,18 @@ fn target_of(tail: [u32; MAX_INLINE_CAPTURES]) -> u64 {
     u64::from(tail[0]) | (u64::from(tail[1]) << 32)
 }
 
+#[inline(never)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn pack_decoded(
+fn pack_target_decoded(
     d: Dialect,
     tag: u8,
     ip: u64,
     word: u32,
     form: &Form,
-    extra: Extra,
-    payload: u32,
     byte_len: usize,
-    _op: u8,
 ) -> Result<Inst> {
     let mut primary = word;
     let mut tail = [0u32; MAX_INLINE_CAPTURES];
-    let mut extra_words = 0u8;
     if let Some(mask) = target_field_mask(d, form) {
         let mut target = 0u64;
         for (field, kind) in layout(d, form.shape).into_iter().zip(form.fields) {
@@ -97,9 +94,6 @@ pub(crate) fn pack_decoded(
         primary &= !mask;
         tail[0] = target as u32;
         tail[1] = (target >> 32) as u32;
-    } else if extra != Extra::None {
-        tail[0] = payload;
-        extra_words = 1;
     }
     let len = u8::try_from(byte_len).map_err(|_| Error::Overflow)?;
     Ok(Inst {
@@ -109,7 +103,38 @@ pub(crate) fn pack_decoded(
         tag: tag | TAG_AVAILABLE,
         flow: flow_of(d, form, word),
         len,
-        extra_words,
+        extra_words: 0,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub(crate) fn pack_decoded(
+    d: Dialect,
+    tag: u8,
+    ip: u64,
+    word: u32,
+    form: &Form,
+    extra: Extra,
+    payload: u32,
+    byte_len: usize,
+    _op: u8,
+) -> Result<Inst> {
+    if form_has_target(form) {
+        return pack_target_decoded(d, tag, ip, word, form, byte_len);
+    }
+    if byte_len > u8::MAX as usize {
+        return Err(Error::Overflow);
+    }
+    let has_extra = extra != Extra::None;
+    Ok(Inst {
+        ip,
+        primary: word,
+        tail: [if has_extra { payload } else { 0 }, 0, 0, 0],
+        tag: tag | TAG_AVAILABLE,
+        flow: flow_of(d, form, word),
+        len: byte_len as u8,
+        extra_words: u8::from(has_extra),
     })
 }
 
@@ -869,4 +894,56 @@ pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
     let captures = (cap_len != 0).then_some(&cap_buf[..cap_len]);
     let expanded = reconstruct(inst, inst.profile(), &[], captures);
     crate::encode(&expanded, ip, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CompactDecoder;
+
+    #[test]
+    fn decode_inst_matches_from_instruction_across_forms_psv() {
+        let text = include_str!("../FORMS.psv");
+        let mut checked = 0usize;
+        for line in text.lines().skip(1) {
+            let mut parts = line.split('|');
+            let (Some(mode_s), Some(_id_s), Some(hex), Some(_name)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let mode: u32 = mode_s.parse().unwrap();
+            let raw_le: [u8; 8] = parse_hex_8(hex);
+            let len = hex.len() / 2;
+            let raw = &raw_le[..len];
+            for opts in [0u64, RAW_WORDS, BIG_ENDIAN, RAW_WORDS | BIG_ENDIAN] {
+                let p = Profile::new(Target::Lua, mode).with_options(opts);
+                let mut bytes = [0u8; 8];
+                if opts & BIG_ENDIAN != 0 {
+                    for chunk in 0..len / 4 {
+                        let b = &raw[chunk * 4..chunk * 4 + 4];
+                        bytes[chunk * 4..chunk * 4 + 4].copy_from_slice(&[b[3], b[2], b[1], b[0]]);
+                    }
+                } else {
+                    bytes[..len].copy_from_slice(raw);
+                }
+                let dec = CompactDecoder::new(p).unwrap();
+                let a = dec.decode_inst(&bytes[..len], 0x100, true);
+                let b = crate::decode(p, &bytes[..len], 0x100, varcha_core::State::default(), true)
+                    .and_then(|(i, _)| Inst::from_instruction(&i));
+                assert_eq!(a, b, "mode={mode} opts={opts:#x} hex={hex}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 409 * 4);
+    }
+
+    fn parse_hex_8(hex: &str) -> [u8; 8] {
+        let mut out = [0u8; 8];
+        for (i, pair) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            let s = core::str::from_utf8(pair).unwrap();
+            out[i] = u8::from_str_radix(s, 16).unwrap();
+        }
+        out
+    }
 }

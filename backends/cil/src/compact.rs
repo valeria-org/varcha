@@ -111,7 +111,7 @@ impl CompactDecoder {
     /// Decode one non-`switch` instruction directly into an owned 32-byte [`crate::Inst`].
     ///
     /// Returns [`Error::Unsupported`] for `switch` (`0x45`).
-    #[inline]
+    #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
         let p = self.profile();
         let (len, off, code, w, value, flow) = decode_raw_tagged(p, self.tag, bytes, final_input)?;

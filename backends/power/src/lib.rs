@@ -554,7 +554,7 @@ const fn pack_err(err: Error) -> u64 {
 
 #[cold]
 #[inline(never)]
-const fn unpack_err(packed: u64) -> Error {
+pub(crate) const fn unpack_err(packed: u64) -> Error {
     match packed & 0xf {
         1 => Error::Invalid,
         2 => Error::Unsupported,
@@ -585,8 +585,9 @@ pub(crate) fn unpack_packed_head(packed: u64) -> Result<PowerHead> {
 
 #[cold]
 #[inline(never)]
-fn head_from_decode_packed(p: &Profile, ip: u64, w0: u32, w1: u32, len: usize) -> u64 {
-    match decode_words(*p, ip, w0, w1, len, &[]) {
+fn head_from_decode_packed(mode: u32, options: u64, ip: u64, w0: u32, w1: u32, len: usize) -> u64 {
+    let p = Profile::new(Target::Power, mode).with_options(options);
+    match decode_words(p, ip, w0, w1, len, &[]) {
         Ok(dec) => ok_head(
             dec.code,
             dec.flow,
@@ -666,12 +667,12 @@ pub(crate) fn recognize_words(
 #[inline(always)]
 pub(crate) fn recognize_words_packed(p: &Profile, ip: u64, w0: u32, w1: u32, len: usize) -> u64 {
     if p.options & VLE != 0 {
-        return head_from_decode_packed(p, ip, w0, w1, len);
+        return head_from_decode_packed(p.mode, p.options, ip, w0, w1, len);
     }
     if len == 8 {
-        recognize_prefixed_8b_packed(p, ip, w0, w1)
+        recognize_prefixed_8b_mode_opts(p.mode, p.options, ip, w0, w1)
     } else {
-        recognize_classic_4b_packed(p, w0)
+        recognize_classic_4b_mode_opts(p.mode, p.options, w0)
     }
 }
 
@@ -709,9 +710,15 @@ const fn pnop_suffix_allowed(w: u32) -> bool {
 }
 
 #[inline(always)]
-pub(crate) fn recognize_prefixed_8b_packed(p: &Profile, ip: u64, w0: u32, w1: u32) -> u64 {
+pub(crate) fn recognize_prefixed_8b_mode_opts(
+    mode: u32,
+    opts: u64,
+    ip: u64,
+    w0: u32,
+    w1: u32,
+) -> u64 {
     if w0 == 0x0700_0000 {
-        return if p.options & POWER10 == 0 {
+        return if opts & POWER10 == 0 {
             pack_err(Error::Unsupported)
         } else {
             ok_head(0x0700_0000, Flow::Next, pnop_suffix_allowed(w1), 1)
@@ -726,7 +733,7 @@ pub(crate) fn recognize_prefixed_8b_packed(p: &Profile, ip: u64, w0: u32, w1: u3
             }
             match op {
                 42 | 43 | 46 | 47 | 50 | 51 | 54 | 55 | 58 | 62 => {
-                    if p.options & POWER10 == 0 {
+                    if opts & POWER10 == 0 {
                         return pack_err(Error::Unsupported);
                     }
                     if (w0 & 0xffec_0000) != 0x0400_0000 {
@@ -769,15 +776,14 @@ pub(crate) fn recognize_prefixed_8b_packed(p: &Profile, ip: u64, w0: u32, w1: u3
                 if op == 14 { 3 } else { 2 },
             )
         }
-        _ => head_from_decode_packed(p, ip, w0, w1, 8),
+        _ => head_from_decode_packed(mode, opts, ip, w0, w1, 8),
     }
 }
 
 #[inline(always)]
-fn recognize_op31_packed(p: &Profile, w0: u32) -> u64 {
+fn recognize_op31_packed(mode: u32, opts: u64, w0: u32) -> u64 {
     let xo = (w0 >> 1) & 1023;
-    let wide = p.mode == 64;
-    let opts = p.options;
+    let wide = mode == 64;
     let t = (w0 >> 21) & 31;
     let a = (w0 >> 16) & 31;
     let rc = w0 & 1;
@@ -1200,19 +1206,18 @@ fn recognize_op31_packed(p: &Profile, w0: u32) -> u64 {
                 ok_head(X | (435 << 1), Flow::Next, true, 3)
             }
         }
-        _ => head_from_decode_packed(p, 0, w0, 0, 4),
+        _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
     }
 }
 
 #[inline(always)]
-fn recognize_op4_packed(p: &Profile, w0: u32) -> u64 {
+fn recognize_op4_packed(mode: u32, opts: u64, w0: u32) -> u64 {
     let k = w0 & 2047;
     let k6 = k & 63;
-    let opts = p.options;
     const BASE: u32 = 4 << 26;
     match k6 {
         48 | 49 | 51 => {
-            return if p.mode != 64 || !vec_has_p9(opts) {
+            return if mode != 64 || !vec_has_p9(opts) {
                 pack_err(Error::Unsupported)
             } else {
                 ok_head(BASE | k6, Flow::Next, true, 4)
@@ -1308,14 +1313,13 @@ fn recognize_op4_packed(p: &Profile, w0: u32) -> u64 {
                 ok_head(BASE | k, Flow::Next, true, 3)
             }
         }
-        _ => head_from_decode_packed(p, 0, w0, 0, 4),
+        _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
     }
 }
 
 #[inline(always)]
-fn recognize_op60_packed(p: &Profile, w0: u32) -> u64 {
+fn recognize_op60_packed(mode: u32, opts: u64, w0: u32) -> u64 {
     let k = w0 & 2047;
-    let opts = p.options;
     const BASE: u32 = 60 << 26;
     if k & 0x30 == 0x30 {
         return if !vec_has_vsx(opts) {
@@ -1352,7 +1356,7 @@ fn recognize_op60_packed(p: &Profile, w0: u32) -> u64 {
             | 0x380 | 0x3c0 | 0x500 | 0x540 | 0x580 | 0x600 | 0x640 | 0x680 | 0x700 | 0x740
             | 0x780 | 0x090 | 0x190 | 0x410 | 0x450 | 0x490 | 0x4d0 | 0x510 => vec_has_vsx(opts),
             0x000 | 0x040 | 0x080 | 0x0c0 | 0x550 | 0x590 | 0x5d0 => vec_has_p8(opts),
-            _ => return head_from_decode_packed(p, 0, w0, 0, 4),
+            _ => return head_from_decode_packed(mode, opts, 0, w0, 0, 4),
         };
         return if !ok {
             pack_err(Error::Unsupported)
@@ -1378,16 +1382,16 @@ fn recognize_op60_packed(p: &Profile, w0: u32) -> u64 {
             ok_head(BASE | 0x2d0, Flow::Next, true, 2)
         };
     }
-    head_from_decode_packed(p, 0, w0, 0, 4)
+    head_from_decode_packed(mode, opts, 0, w0, 0, 4)
 }
 
 #[inline(always)]
-fn recognize_fp_packed(p: &Profile, op: u32, w0: u32) -> u64 {
+fn recognize_fp_packed(mode: u32, opts: u64, op: u32, w0: u32) -> u64 {
     let xo = (w0 >> 1) & 1023;
     let xo5 = xo & 31;
     let rc = w0 & 1;
     if matches!(xo5, 2 | 3) || (op == 63 && matches!(xo5, 4 | 5)) {
-        return head_from_decode_packed(p, 0, w0, 0, 4);
+        return head_from_decode_packed(mode, opts, 0, w0, 0, 4);
     }
     match xo5 {
         18 | 20 | 21 => {
@@ -1430,7 +1434,7 @@ fn recognize_fp_packed(p: &Profile, op: u32, w0: u32) -> u64 {
                     ok_head((63 << 26) | (xo << 1) | rc, Flow::Next, true, 2)
                 }
             }
-            _ => head_from_decode_packed(p, 0, w0, 0, 4),
+            _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
         },
         _ => match xo {
             846 | 974 => {
@@ -1440,15 +1444,15 @@ fn recognize_fp_packed(p: &Profile, op: u32, w0: u32) -> u64 {
                     ok_head((59 << 26) | (xo << 1) | rc, Flow::Next, true, 2)
                 }
             }
-            _ => head_from_decode_packed(p, 0, w0, 0, 4),
+            _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
         },
     }
 }
 
 #[inline(always)]
-pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
+pub(crate) fn recognize_classic_4b_mode_opts(mode: u32, opts: u64, w0: u32) -> u64 {
     let op = w0 >> 26;
-    let wide = p.mode == 64;
+    let wide = mode == 64;
     let t = (w0 >> 21) & 31;
     let a = (w0 >> 16) & 31;
     match op {
@@ -1487,7 +1491,7 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
                 return ok_head(0x4c00_012c, Flow::Next, true, 0);
             }
             if w0 & 62 == 4 {
-                return if !vec_has_p9(p.options) {
+                return if !vec_has_p9(opts) {
                     pack_err(Error::Unsupported)
                 } else {
                     ok_head(0x4c00_0004, Flow::Next, true, 2)
@@ -1502,14 +1506,14 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
                     };
                 }
                 0x4c00_00a4 | 0x4c00_0264 => {
-                    return if !vec_has_p9(p.options) {
+                    return if !vec_has_p9(opts) {
                         pack_err(Error::Unsupported)
                     } else {
                         ok_head(w0, Flow::Return, true, 0)
                     };
                 }
                 0x4c00_02e4 => {
-                    return if !vec_has_p9(p.options) {
+                    return if !vec_has_p9(opts) {
                         pack_err(Error::Unsupported)
                     } else {
                         ok_head(w0, Flow::Stop, true, 0)
@@ -1533,7 +1537,7 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
                         ok_head((19 << 26) | (xo << 1), Flow::Next, true, 3)
                     }
                 }
-                _ => head_from_decode_packed(p, 0, w0, 0, 4),
+                _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
             }
         }
         30 => {
@@ -1547,7 +1551,7 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
                 pack_err(Error::Unsupported)
             }
         }
-        31 => recognize_op31_packed(p, w0),
+        31 => recognize_op31_packed(mode, opts, w0),
         32..=45 => {
             let load = op & 4 == 0;
             let update = op & 1 != 0;
@@ -1607,13 +1611,13 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
         }
         57 | 61 => {
             if w0 & 2 != 0 {
-                if !vec_has_p9(p.options) {
+                if !vec_has_p9(opts) {
                     pack_err(Error::Unsupported)
                 } else {
                     ok_head((op << 26) | (w0 & 3), Flow::Next, true, 2)
                 }
             } else if op == 61 && (w0 & 3) == 1 {
-                if !vec_has_p9(p.options) {
+                if !vec_has_p9(opts) {
                     pack_err(Error::Unsupported)
                 } else {
                     ok_head((61 << 26) | (w0 & 7), Flow::Next, true, 2)
@@ -1626,10 +1630,10 @@ pub(crate) fn recognize_classic_4b_packed(p: &Profile, w0: u32) -> u64 {
                 ok_head(op << 26, Flow::Next, true, 2)
             }
         }
-        4 => recognize_op4_packed(p, w0),
-        59 | 63 => recognize_fp_packed(p, op, w0),
-        60 => recognize_op60_packed(p, w0),
-        _ => head_from_decode_packed(p, 0, w0, 0, 4),
+        4 => recognize_op4_packed(mode, opts, w0),
+        59 | 63 => recognize_fp_packed(mode, opts, op, w0),
+        60 => recognize_op60_packed(mode, opts, w0),
+        _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),
     }
 }
 pub(crate) fn decode_words<'a>(
@@ -1699,6 +1703,8 @@ pub fn exact(i: &Instruction<'_>) -> Result<Instruction<'static>> {
     }
     Ok(decoded)
 }
+mod fast;
+pub(crate) use fast::{classic_unavail_mask, recognize_classic_4b_fast};
 #[cfg(feature = "encode")]
 mod encoder;
 #[cfg(feature = "encode")]

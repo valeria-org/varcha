@@ -56,15 +56,13 @@ impl Inst {
     }
 
     #[inline(always)]
-    pub(crate) const fn zeroed_stub() -> Self {
-        Self {
-            ip: 0,
-            modifiers: 0,
-            wire: [0; 4],
-            code: 0,
-            profile_slot: 0,
-            flags: 0,
-        }
+    pub(crate) const fn raw_slot_bits(&self) -> u32 {
+        self.profile_slot & 0x00f8_0000
+    }
+
+    #[inline(always)]
+    pub(crate) const fn raw_flags(&self) -> u32 {
+        self.flags
     }
 }
 
