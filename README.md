@@ -18,10 +18,10 @@ Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARG
 | --- | --- | --- | --- |
 | **x86** (16/32/64) | `iced`, `yaxpeax-x86`, Zydis 5.0.0 | `0.725–0.897×` `iced` (`scan_lengths` `0.30–0.716×`) | `format-fast-bytes` `0.403–0.542×`; `encode-inst` `0.827–0.841×` (`0.17–0.29×` Zydis); `relocate-bytes` `0.648–0.772×` |
 | **Arm A64** | `fARM64`, LLVM 21, Capstone 6 | `0.48–0.88×` `fARM64` (`r32` max `0.872×`) | `record+print` `0.47–0.86×` `farm+print` (`r32` max `0.822×`, `0.12–0.28×` LLVM, `0.06–0.20×` Capstone 6) |
-| **Arm A32 / T32** | `yaxpeax-arm 0.5.0` | `0.354–0.821×` | `record+print` `0.427–0.675×` (`0.15–0.53×` LLVM 21, `0.10–0.41×` Capstone 6) |
-| **MIPS** | `yaxpeax-mips 0.1.0` | `0.724×` (delay-slot `State` threaded) | `record+print` `0.533×` (`0.09–0.29×` LLVM 21, `0.07–0.39×` Capstone 6) |
-| **Power** | `yaxpeax-power 0.1.0` | `0.620–0.636×` | `record+print` `0.677–0.683×` (`0.15–0.17×` LLVM 21, `0.09–0.11×` Capstone 6) |
-| **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.404×` `riscv-decode`, `0.173–0.209×` `raki` | `record+print` `0.432–0.453×` `raki` (`0.11–0.12×` LLVM 21, `0.09–0.10×` Capstone 6) |
+| **Arm A32 / T32** | `yaxpeax-arm 0.5.0` | `0.345–0.788×` | `compact+print` `0.538–0.885×` / `record+print` `0.420–0.685×` (`0.15–0.53×` LLVM 21, `0.10–0.41×` Capstone 6) |
+| **MIPS** | `yaxpeax-mips 0.1.0` | `0.669×` (delay-slot `State` threaded) | `compact+print` `0.540×` / `record+print` `0.512×` (`0.09–0.24×` LLVM 21, `0.07–0.35×` Capstone 6) |
+| **Power** | `yaxpeax-power 0.1.0` | `0.619–0.621×` | `compact+print` `0.669–0.670×` / `record+print` `0.683–0.684×` (`0.15–0.17×` LLVM 21, `0.09–0.11×` Capstone 6) |
+| **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.382×` `riscv-decode`, `0.168–0.214×` `raki` | `compact+print` `0.453–0.481×` / `record+print` `0.434–0.464×` `raki` (`0.11–0.12×` LLVM 21, `0.09–0.10×` Capstone 6) |
 | **EVM** | `evm-disassembler 0.6.0` | `0.17–0.22×` (`1,529.6–1,664.3` MB/s) | `inst+print` `0.49–0.50×` (`0.72–0.74×` Capstone 6) |
 | **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.39–0.66×` `wasmparser-read`, `0.26–0.38×` `fWASM` | `compact+print` `0.50–0.65×` `fWASM` (`0.37–0.42×` LLVM 21); `validate` `0.95×` `wasmparser` |
 | **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.35–0.43×` `fNET` (incl. `cil-mono`), `0.42–0.49×` `cildec` | `compact+print` `0.72–0.89×` `fNET`; `cil-mono` `inst` `0.84×` / `inst+print` `0.93×`; PE walk `0.67×` `cildec` |
