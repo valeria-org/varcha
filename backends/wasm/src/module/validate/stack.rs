@@ -27,6 +27,7 @@ pub(super) fn constant(
     buf: &mut [u8],
     at: &mut Diagnostic,
 ) -> Result<()> {
+    let frame_pos = buf.len();
     let mut machine = Stack {
         ctx,
         function: Signature {
@@ -38,6 +39,8 @@ pub(super) fn constant(
         item_width: 8,
         top: 0,
         depth: 0,
+        frame_pos,
+        cur: Control::EMPTY,
         initialized: &mut [],
         assigned: 0,
     };
@@ -45,6 +48,7 @@ pub(super) fn constant(
         &Locals {
             params: Types::EMPTY,
             groups: &[],
+            group_count: 0,
             stride: 12,
         },
         expression,
@@ -116,28 +120,57 @@ pub(super) fn bound(
 struct Locals<'a> {
     params: Types<'a>,
     groups: &'a [u8],
+    group_count: usize,
     stride: usize,
 }
 
 impl Locals<'_> {
+    #[inline]
     fn get(&self, n: u32) -> Result<Ty> {
-        if let Some(ty) = self.params.get(n as usize) {
+        if let Types::Plain(b) = self.params {
+            if let Some(&ty) = b.get(n as usize) {
+                return Ok(Ty::from(ty));
+            }
+        } else if let Some(ty) = self.params.get(n as usize) {
             return Ok(ty);
         }
         let n = n - self.params.len() as u32;
+        if self.group_count == 0 {
+            return Err(Error::Range);
+        }
+        if self.group_count == 1 {
+            let limit = u32::from_le_bytes([
+                self.groups[0],
+                self.groups[1],
+                self.groups[2],
+                self.groups[3],
+            ]);
+            if n < limit {
+                return Ok(if self.stride == 5 {
+                    Ty::from(self.groups[4])
+                } else {
+                    types::load(&self.groups[4..self.stride])
+                });
+            }
+            return Err(Error::Range);
+        }
         // A group holds an exclusive local index followed by the value type.
         // Parameter types stay borrowed, and repeated declarations never expand.
-        let (mut lo, mut hi) = (0, self.groups.len() / self.stride);
+        let (mut lo, mut hi) = (0, self.group_count);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let limit =
-                u32::from_le_bytes(self.groups[mid * self.stride..][..4].try_into().unwrap());
+            let off = mid * self.stride;
+            let limit = u32::from_le_bytes(self.groups[off..][..4].try_into().unwrap());
             if n < limit { hi = mid } else { lo = mid + 1 }
         }
         let group = self.groups[lo * self.stride..]
             .get(..self.stride)
             .ok_or(Error::Range)?;
-        Ok(types::load(&group[4..]))
+        Ok(if self.stride == 5 {
+            Ty::from(group[4])
+        } else {
+            types::load(&group[4..])
+        })
     }
 }
 
@@ -173,6 +206,7 @@ pub(super) fn check_function(
     let locals = Locals {
         params: sig.params,
         groups: locals,
+        group_count: groups,
         stride,
     };
     at.replacement = replacement.is_some();
@@ -197,6 +231,7 @@ pub(super) fn check_function(
         return Err(Error::Scratch(used));
     }
     let (initialized, stack) = stack.split_at_mut(tracker);
+    let frame_pos = stack.len();
     let mut machine = Stack {
         ctx,
         function: sig,
@@ -205,6 +240,8 @@ pub(super) fn check_function(
         buf: stack,
         top: 0,
         depth: 0,
+        frame_pos,
+        cur: Control::EMPTY,
         initialized: initialized.as_chunks_mut::<8>().0,
         assigned: 0,
     };
@@ -221,6 +258,8 @@ struct Stack<'a, 'b> {
     item_width: usize,
     top: usize,
     depth: usize,
+    frame_pos: usize,
+    cur: Control,
     initialized: &'b mut [[u8; 8]],
     assigned: usize,
 }
@@ -234,9 +273,21 @@ struct Control {
     dead: bool,
 }
 
+impl Control {
+    const EMPTY: Self = Self {
+        kind: 0,
+        inline: 0,
+        index: 0,
+        height: 0,
+        dead: false,
+    };
+}
+
 impl<'a> Stack<'a, '_> {
+    #[cold]
     fn reserve(&self, extra: usize) -> Result<()> {
-        let need = (self.top + self.depth * self.width)
+        let used_frames = self.buf.len() - self.frame_pos;
+        let need = (self.top + used_frames)
             .checked_add(extra)
             .ok_or(Error::Overflow)?;
         if need > self.buf.len() {
@@ -245,11 +296,34 @@ impl<'a> Stack<'a, '_> {
         Ok(())
     }
 
+    #[inline]
+    fn decode_frame(&self, pos: usize) -> Control {
+        let b = &self.buf[pos..pos + self.width];
+        let index = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
+        let height = if self.width == SMALL {
+            index as usize
+        } else {
+            let mut height = [0; size_of::<usize>()];
+            height.copy_from_slice(&b[6..]);
+            usize::from_le_bytes(height)
+        };
+        Control {
+            kind: b[0] & !DEAD,
+            inline: b[1],
+            index,
+            height,
+            dead: b[0] & DEAD != 0,
+        }
+    }
+
+    #[inline]
     fn enter(&mut self, kind: u8, inline: u8, index: u32) -> Result<()> {
-        self.reserve(self.width)?;
+        if self.frame_pos - self.top < self.width {
+            self.reserve(self.width)?;
+        }
         self.depth += 1;
-        let pos = self.buf.len() - self.depth * self.width;
-        let b = &mut self.buf[pos..pos + self.width];
+        self.frame_pos -= self.width;
+        let b = &mut self.buf[self.frame_pos..self.frame_pos + self.width];
         b[0] = kind;
         b[1] = inline;
         if self.width == SMALL {
@@ -262,32 +336,28 @@ impl<'a> Stack<'a, '_> {
             b[2..6].copy_from_slice(&index.to_le_bytes());
             b[6..].copy_from_slice(&self.top.to_le_bytes());
         }
+        self.cur = Control {
+            kind,
+            inline,
+            index,
+            height: self.top,
+            dead: false,
+        };
         Ok(())
     }
 
+    #[inline]
     fn frame(&self, level: u32) -> Result<Control> {
+        if level == 0 && self.depth > 0 {
+            return Ok(self.cur);
+        }
         if level as usize >= self.depth {
             return Err(Error::Range);
         }
-        let pos = self.buf.len() - (self.depth - level as usize) * self.width;
-        let b = &self.buf[pos..pos + self.width];
-        let index = u32::from_le_bytes([b[2], b[3], b[4], b[5]]);
-        let height = if self.width == SMALL {
-            index as usize
-        } else {
-            let mut height = [0; size_of::<usize>()];
-            height.copy_from_slice(&b[6..]);
-            usize::from_le_bytes(height)
-        };
-        Ok(Control {
-            kind: b[0] & !DEAD,
-            inline: b[1],
-            index,
-            height,
-            dead: b[0] & DEAD != 0,
-        })
+        Ok(self.decode_frame(self.frame_pos + (level as usize) * self.width))
     }
 
+    #[inline]
     fn signature(&self, f: Control) -> Result<Signature<'a>> {
         if f.kind == FUNCTION {
             return Ok(self.function);
@@ -309,6 +379,7 @@ impl<'a> Stack<'a, '_> {
         })
     }
 
+    #[inline]
     fn label(&self, level: u32) -> Result<Types<'a>> {
         let f = self.frame(level)?;
         let ty = self.signature(f)?;
@@ -319,25 +390,50 @@ impl<'a> Stack<'a, '_> {
         })
     }
 
+    #[inline]
     fn unreachable(&mut self) -> Result<()> {
-        self.top = self.frame(0)?.height;
-        self.buf[self.buf.len() - self.depth * self.width] |= DEAD;
+        if self.depth == 0 {
+            return Err(Error::Range);
+        }
+        self.top = self.cur.height;
+        self.cur.dead = true;
+        self.buf[self.frame_pos] |= DEAD;
         Ok(())
     }
 
+    #[inline]
     fn push(&mut self, ty: Ty) -> Result<()> {
-        self.reserve(self.item_width)?;
+        if self.item_width == 1 {
+            if self.top >= self.frame_pos {
+                self.reserve(1)?;
+            }
+            self.buf[self.top] = ty as u8;
+            self.top += 1;
+            return Ok(());
+        }
+        if self.frame_pos - self.top < self.item_width {
+            self.reserve(self.item_width)?;
+        }
         types::store(&mut self.buf[self.top..][..self.item_width], ty);
         self.top += self.item_width;
         Ok(())
     }
 
+    #[inline]
     fn push_types(&mut self, list: Types<'_>) -> Result<()> {
-        let n = list
-            .len()
-            .checked_mul(self.item_width)
-            .ok_or(Error::Overflow)?;
-        self.reserve(n)?;
+        if list.is_empty() {
+            return Ok(());
+        }
+        let n = if self.item_width == 1 {
+            list.len()
+        } else {
+            list.len()
+                .checked_mul(self.item_width)
+                .ok_or(Error::Overflow)?
+        };
+        if self.frame_pos - self.top < n {
+            self.reserve(n)?;
+        }
         let dst = &mut self.buf[self.top..][..n];
         if let (Types::Plain(values), 1) = (list, self.item_width) {
             dst.copy_from_slice(values);
@@ -350,14 +446,40 @@ impl<'a> Stack<'a, '_> {
         Ok(())
     }
 
+    #[inline]
     fn pop(&mut self, ty: Ty) -> Result<Ty> {
-        let f = self.frame(0)?;
-        if self.top == f.height {
-            return if f.dead { Ok(ty) } else { Err(Error::Operand) };
+        if self.depth == 0 {
+            return Err(Error::Range);
+        }
+        if self.item_width == 1 {
+            if self.top == self.cur.height {
+                return if self.cur.dead {
+                    Ok(ty)
+                } else {
+                    Err(Error::Operand)
+                };
+            }
+            self.top -= 1;
+            let actual = Ty::from(self.buf[self.top]);
+            if actual == ty || actual == UNKNOWN {
+                return Ok(ty);
+            }
+            return if ty == UNKNOWN || self.ctx.subtype(actual, ty) {
+                Ok(actual)
+            } else {
+                Err(Error::Operand)
+            };
+        }
+        if self.top == self.cur.height {
+            return if self.cur.dead {
+                Ok(ty)
+            } else {
+                Err(Error::Operand)
+            };
         }
         self.top -= self.item_width;
         let actual = types::load(&self.buf[self.top..][..self.item_width]);
-        if actual == UNKNOWN {
+        if actual == ty || actual == UNKNOWN {
             Ok(ty)
         } else if ty == UNKNOWN || self.ctx.subtype(actual, ty) {
             Ok(actual)
@@ -366,12 +488,36 @@ impl<'a> Stack<'a, '_> {
         }
     }
 
+    #[inline]
     fn pop_types(&mut self, list: Types<'_>) -> Result<()> {
         if list.is_empty() {
             return Ok(());
         }
-        let f = self.frame(0)?;
-        let available = (self.top - f.height) / self.item_width;
+        if self.depth == 0 {
+            return Err(Error::Range);
+        }
+        let f = self.cur;
+        if let (Types::Plain(expected), 1) = (list, self.item_width)
+            && !f.dead
+            && self.top - f.height >= expected.len()
+        {
+            let start = self.top - expected.len();
+            for (&actual, &exp) in self.buf[start..self.top].iter().zip(expected.iter()) {
+                if actual != exp
+                    && actual != 0
+                    && !self.ctx.subtype(Ty::from(actual), Ty::from(exp))
+                {
+                    return Err(Error::Operand);
+                }
+            }
+            self.top = start;
+            return Ok(());
+        }
+        let available = if self.item_width == 1 {
+            self.top - f.height
+        } else {
+            (self.top - f.height) >> 3
+        };
         if available < list.len() && !f.dead {
             return Err(Error::Operand);
         }
@@ -401,8 +547,12 @@ impl<'a> Stack<'a, '_> {
         Ok(())
     }
 
+    #[inline]
     fn leave(&mut self, is_else: bool) -> Result<()> {
-        let f = self.frame(0)?;
+        if self.depth == 0 {
+            return Err(Error::Range);
+        }
+        let f = self.cur;
         let sig = self.signature(f)?;
         // An omitted else is an empty arm with the same input and output types.
         if is_else && f.kind != IF
@@ -420,6 +570,10 @@ impl<'a> Stack<'a, '_> {
             self.assigned -= 1;
         }
         self.depth -= 1;
+        self.frame_pos += self.width;
+        if self.depth > 0 {
+            self.cur = self.decode_frame(self.frame_pos);
+        }
         if is_else {
             self.enter(ELSE, f.inline, f.index)?;
             self.push_types(sig.params)
@@ -430,220 +584,261 @@ impl<'a> Stack<'a, '_> {
         }
     }
 
-    fn check(&mut self, locals: &Locals<'_>, mut bytes: &[u8], at: &mut Diagnostic) -> Result<()> {
+    fn check(&mut self, locals: &Locals<'_>, bytes: &[u8], at: &mut Diagnostic) -> Result<()> {
         self.enter(FUNCTION, EMPTY, 0)?;
         let ctx = self.ctx;
         let p = ctx.profile;
         let multi = p.options & MULTI_MEMORY != 0;
-        while !bytes.is_empty() {
-            if self.depth == 0 {
-                return Err(Error::Context);
+        let mut r = Read {
+            b: bytes,
+            pos: 0,
+            last: true,
+        };
+        let base_offset = at.offset;
+        while r.pos < r.b.len() {
+            let op_pos = r.pos;
+            if let Err(e) = self.step_op(&mut r, locals, p, multi, base_offset, op_pos) {
+                at.offset = base_offset + op_pos;
+                return Err(e);
             }
-            let mut r = Read {
-                b: bytes,
-                pos: 0,
-                last: true,
-            };
-            let op = r.byte()?;
-            match op {
-                0x00 => self.unreachable()?,
-                0x01 => {}
-                0x02..=0x04
-                    if !(matches!(bytes.get(1), Some(0x63 | 0x64))
-                        && p.options & (EXCEPTIONS | FUNCTION_REFERENCES) != 0) =>
-                {
-                    let t = r.leb(33, true)? as i64;
-                    if !block_type(t, p) || t < 0 && r.pos != 2 {
-                        return Err(Error::Invalid);
-                    }
-                    if op == 0x04 {
-                        self.pop(I32)?;
-                    }
-                    if t < 0 {
-                        self.enter(op, (128 + t) as u8, 0)?;
-                    } else {
-                        let sig = ctx.signature(t as u32)?;
-                        self.pop_types(sig.params)?;
-                        self.enter(op, 0, t as u32)?;
-                        self.push_types(sig.params)?;
-                    }
-                }
-                0x05 => self.leave(true)?,
-                0x0b => self.leave(false)?,
-                0x0c => {
-                    let ty = self.label(r.index()?)?;
-                    self.pop_types(ty)?;
-                    self.unreachable()?;
-                }
-                0x0d => {
-                    let ty = self.label(r.index()?)?;
-                    self.pop(I32)?;
-                    self.pop_types(ty)?;
-                    self.push_types(ty)?;
-                }
-                0x0e => {
-                    let count = r.index()?;
-                    let start = r.pos;
-                    for _ in 0..count {
-                        r.index()?;
-                    }
-                    let v = &bytes[start..r.pos];
-                    let default = r.index()?;
-                    let ty = self.label(default)?;
-                    self.pop(I32)?;
-                    for d in depths(v) {
-                        let target = self.label(d?)?;
-                        if target.len() != ty.len() || p == MVP && !ctx.fits_types(target, ty) {
-                            return Err(Error::Operand);
-                        }
-                        let saved = self.top;
-                        self.pop_types(target)?;
-                        self.top = saved;
-                    }
-                    self.pop_types(ty)?;
-                    self.unreachable()?;
-                }
-                0x0f => {
-                    self.pop_types(self.function.results)?;
-                    self.unreachable()?;
-                }
-                0x10 => {
-                    let target = ctx.function(r.index()?)?;
-                    self.pop_types(target.params)?;
-                    self.push_types(target.results)?;
-                }
-                0x11 => {
-                    let index = r.index()?;
-                    let table = r.reserved(p.mode > 1)?;
-                    let (addr, ty) = ctx.table(table)?;
-                    if !ctx.subtype(ty, FUNCREF) {
-                        return Err(Error::Operand);
-                    }
-                    self.pop(addr)?;
-                    let target = ctx.signature(index)?;
-                    self.pop_types(target.params)?;
-                    self.push_types(target.results)?;
-                }
-                0x1a => {
-                    self.pop(UNKNOWN)?;
-                }
-                0x1b => {
-                    self.pop(I32)?;
-                    let ty = self.pop(UNKNOWN)?;
-                    let ty = self.pop(ty)?;
-                    if reference(ty) {
-                        return Err(Error::Operand);
-                    }
-                    self.push(ty)?;
-                }
-                0x20..=0x22 => {
-                    let n = r.index()?;
-                    let ty = locals.get(n)?;
-                    if op != 0x20 {
-                        self.pop(ty)?;
-                    }
-                    if needs_init(ty) && n as usize >= locals.params.len() {
-                        if op == 0x20 {
-                            if !self.initialized[..self.assigned]
-                                .iter()
-                                .any(|row| row[..4] == n.to_le_bytes())
-                            {
-                                return Err(Error::Context);
-                            }
-                        } else {
-                            let slot = self
-                                .initialized
-                                .get_mut(self.assigned)
-                                .ok_or(Error::Overflow)?;
-                            slot[..4].copy_from_slice(&n.to_le_bytes());
-                            slot[4..].copy_from_slice(&(self.depth as u32).to_le_bytes());
-                            self.assigned += 1;
-                        }
-                    }
-                    if op != 0x21 {
-                        self.push(ty)?;
-                    }
-                }
-                0x23 => {
-                    let ty = ctx.global(r.index()?)?;
-                    self.push(ty & !MUTABLE)?;
-                }
-                0x24 => {
-                    let ty = ctx.global(r.index()?)?;
-                    if ty & MUTABLE == 0 {
-                        return Err(Error::Context);
-                    }
-                    self.pop(ty & !MUTABLE)?;
-                }
-                0x28..=0x3e => {
-                    let (alignment, memory, offset) = r.memarg_raw(p, 63)?;
-                    let addr = ctx.memory(memory)?;
-                    if addr == I32 && offset > u64::from(u32::MAX) {
-                        return Err(Error::Range);
-                    }
-                    let (ty, max) = memory_type(u32::from(op));
-                    if alignment > max {
-                        return Err(Error::Invalid);
-                    }
-                    if op >= 0x36 {
-                        self.pop(ty)?;
-                    }
-                    self.pop(addr)?;
-                    if op < 0x36 {
-                        self.push(ty)?;
-                    }
-                }
-                0x3f => {
-                    let addr = ctx.memory(r.reserved(multi)?)?;
-                    self.push(addr)?;
-                }
-                0x40 => {
-                    let addr = ctx.memory(r.reserved(multi)?)?;
-                    self.pop(addr)?;
-                    self.push(addr)?;
-                }
-                0x41 => {
-                    r.leb(32, true)?;
-                    self.push(I32)?;
-                }
-                0x42 => {
-                    r.leb(64, true)?;
-                    self.push(I64)?;
-                }
-                0x43 => {
-                    r.take(4)?;
-                    self.push(F32)?;
-                }
-                0x44 => {
-                    r.take(8)?;
-                    self.push(F64)?;
-                }
-                0x45..=0xc4 => {
-                    if !supported_single(op, p) {
-                        return Err(Error::Profile);
-                    }
-                    let (input, count, output) = numeric(u32::from(op));
-                    for _ in 0..count {
-                        self.pop(input)?;
-                    }
-                    self.push(output)?;
-                }
-                _ => {
-                    let i = decode(p, bytes, at.offset as u64, State::default(), true)?.0;
-                    if !i.available {
-                        return Err(Error::Profile);
-                    }
-                    self.apply(locals, &i)?;
-                    bytes = &bytes[i.bytes.len()..];
-                    at.offset += i.bytes.len();
-                    continue;
-                }
-            };
-            bytes = &bytes[r.pos..];
-            at.offset += r.pos;
         }
+        at.offset = base_offset + r.pos;
         if self.depth != 0 {
             return Err(Error::Truncated);
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn step_op(
+        &mut self,
+        r: &mut Read<'_>,
+        locals: &Locals<'_>,
+        p: Profile,
+        multi: bool,
+        base_offset: usize,
+        op_pos: usize,
+    ) -> Result<()> {
+        if self.depth == 0 {
+            return Err(Error::Context);
+        }
+        let ctx = self.ctx;
+        let op = r.byte()?;
+        match op {
+            0x00 => self.unreachable()?,
+            0x01 => {}
+            0x02..=0x04
+                if !(matches!(r.b.get(op_pos + 1), Some(0x63 | 0x64))
+                    && p.options & (EXCEPTIONS | FUNCTION_REFERENCES) != 0) =>
+            {
+                let t = r.leb(33, true)? as i64;
+                if !block_type(t, p) || t < 0 && r.pos - op_pos != 2 {
+                    return Err(Error::Invalid);
+                }
+                if op == 0x04 {
+                    self.pop(I32)?;
+                }
+                if t < 0 {
+                    self.enter(op, (128 + t) as u8, 0)?;
+                } else {
+                    let sig = ctx.signature(t as u32)?;
+                    self.pop_types(sig.params)?;
+                    self.enter(op, 0, t as u32)?;
+                    self.push_types(sig.params)?;
+                }
+            }
+            0x05 => self.leave(true)?,
+            0x0b => self.leave(false)?,
+            0x0c => {
+                let ty = self.label(r.index()?)?;
+                self.pop_types(ty)?;
+                self.unreachable()?;
+            }
+            0x0d => {
+                let ty = self.label(r.index()?)?;
+                self.pop(I32)?;
+                self.pop_types(ty)?;
+                self.push_types(ty)?;
+            }
+            0x0e => {
+                let count = r.index()?;
+                let start = r.pos;
+                for _ in 0..count {
+                    r.index()?;
+                }
+                let v = &r.b[start..r.pos];
+                let default = r.index()?;
+                let ty = self.label(default)?;
+                self.pop(I32)?;
+                for d in depths(v) {
+                    let target = self.label(d?)?;
+                    if target.len() != ty.len() || p == MVP && !ctx.fits_types(target, ty) {
+                        return Err(Error::Operand);
+                    }
+                    let saved = self.top;
+                    self.pop_types(target)?;
+                    self.top = saved;
+                }
+                self.pop_types(ty)?;
+                self.unreachable()?;
+            }
+            0x0f => {
+                self.pop_types(self.function.results)?;
+                self.unreachable()?;
+            }
+            0x10 => {
+                let target = ctx.function(r.index()?)?;
+                self.pop_types(target.params)?;
+                self.push_types(target.results)?;
+            }
+            0x11 => {
+                let index = r.index()?;
+                let table = r.reserved(p.mode > 1)?;
+                let (addr, ty) = ctx.table(table)?;
+                if !ctx.subtype(ty, FUNCREF) {
+                    return Err(Error::Operand);
+                }
+                self.pop(addr)?;
+                let target = ctx.signature(index)?;
+                self.pop_types(target.params)?;
+                self.push_types(target.results)?;
+            }
+            0x1a => {
+                self.pop(UNKNOWN)?;
+            }
+            0x1b => {
+                self.pop(I32)?;
+                let ty = self.pop(UNKNOWN)?;
+                let ty = self.pop(ty)?;
+                if reference(ty) {
+                    return Err(Error::Operand);
+                }
+                self.push(ty)?;
+            }
+            0x20..=0x22 => {
+                let n = r.index()?;
+                let ty = locals.get(n)?;
+                if op != 0x20 {
+                    self.pop(ty)?;
+                }
+                if needs_init(ty) && n as usize >= locals.params.len() {
+                    if op == 0x20 {
+                        if !self.initialized[..self.assigned]
+                            .iter()
+                            .any(|row| row[..4] == n.to_le_bytes())
+                        {
+                            return Err(Error::Context);
+                        }
+                    } else {
+                        let slot = self
+                            .initialized
+                            .get_mut(self.assigned)
+                            .ok_or(Error::Overflow)?;
+                        slot[..4].copy_from_slice(&n.to_le_bytes());
+                        slot[4..].copy_from_slice(&(self.depth as u32).to_le_bytes());
+                        self.assigned += 1;
+                    }
+                }
+                if op != 0x21 {
+                    self.push(ty)?;
+                }
+            }
+            0x23 => {
+                let ty = ctx.global(r.index()?)?;
+                self.push(ty & !MUTABLE)?;
+            }
+            0x24 => {
+                let ty = ctx.global(r.index()?)?;
+                if ty & MUTABLE == 0 {
+                    return Err(Error::Context);
+                }
+                self.pop(ty & !MUTABLE)?;
+            }
+            0x28..=0x3e => {
+                let (alignment, memory, offset) = r.memarg_raw(p, 63)?;
+                let addr = ctx.memory(memory)?;
+                if addr == I32 && offset > u64::from(u32::MAX) {
+                    return Err(Error::Range);
+                }
+                let (ty, max) = MEMORY_TABLE[(op - 0x28) as usize];
+                if alignment > max {
+                    return Err(Error::Invalid);
+                }
+                if op >= 0x36 {
+                    self.pop(Ty::from(ty))?;
+                }
+                self.pop(addr)?;
+                if op < 0x36 {
+                    self.push(Ty::from(ty))?;
+                }
+            }
+            0x3f => {
+                let addr = ctx.memory(r.reserved(multi)?)?;
+                self.push(addr)?;
+            }
+            0x40 => {
+                let addr = ctx.memory(r.reserved(multi)?)?;
+                self.pop(addr)?;
+                self.push(addr)?;
+            }
+            0x41 => {
+                r.leb(32, true)?;
+                self.push(I32)?;
+            }
+            0x42 => {
+                r.leb(64, true)?;
+                self.push(I64)?;
+            }
+            0x43 => {
+                r.take(4)?;
+                self.push(F32)?;
+            }
+            0x44 => {
+                r.take(8)?;
+                self.push(F64)?;
+            }
+            0x45..=0xc4 => {
+                if !supported_single(op, p) {
+                    return Err(Error::Profile);
+                }
+                let (inp, cnt, out_ty) = NUMERIC_TABLE[(op - 0x45) as usize];
+                if self.item_width == 1 && !self.cur.dead {
+                    if cnt == 2 && self.top - self.cur.height >= 2 {
+                        let a = self.buf[self.top - 1];
+                        let b = self.buf[self.top - 2];
+                        if (a == inp || a == 0) && (b == inp || b == 0) {
+                            self.buf[self.top - 2] = out_ty;
+                            self.top -= 1;
+                            return Ok(());
+                        }
+                    } else if cnt == 1 && self.top - self.cur.height >= 1 {
+                        let a = self.buf[self.top - 1];
+                        if a == inp || a == 0 {
+                            self.buf[self.top - 1] = out_ty;
+                            return Ok(());
+                        }
+                    }
+                }
+                for _ in 0..cnt {
+                    self.pop(Ty::from(inp))?;
+                }
+                self.push(Ty::from(out_ty))?;
+            }
+            _ => {
+                let i = decode(
+                    p,
+                    &r.b[op_pos..],
+                    (base_offset + op_pos) as u64,
+                    State::default(),
+                    true,
+                )?
+                .0;
+                if !i.available {
+                    return Err(Error::Profile);
+                }
+                self.apply(locals, &i)?;
+                r.pos = op_pos + i.bytes.len();
+            }
         }
         Ok(())
     }
@@ -994,7 +1189,7 @@ fn copy_length(destination: Ty, source: Ty) -> Ty {
     }
 }
 
-pub(crate) fn memory_type(op: u32) -> (Ty, u8) {
+pub(crate) const fn memory_type(op: u32) -> (Ty, u8) {
     match op {
         0x28 | 0x36 => (I32, 2),
         0x29 | 0x37 => (I64, 3),
@@ -1009,7 +1204,18 @@ pub(crate) fn memory_type(op: u32) -> (Ty, u8) {
     }
 }
 
-fn numeric(op: u32) -> (Ty, u8, Ty) {
+const MEMORY_TABLE: [(u8, u8); 23] = {
+    let mut table = [(0u8, 0u8); 23];
+    let mut i = 0;
+    while i < 23 {
+        let (ty, max) = memory_type(0x28 + i as u32);
+        table[i] = (ty as u8, max);
+        i += 1;
+    }
+    table
+};
+
+const fn numeric(op: u32) -> (Ty, u8, Ty) {
     match op {
         0x45 | 0x67..=0x69 => (I32, 1, I32),
         0x46..=0x4f | 0x6a..=0x78 => (I32, 2, I32),
@@ -1043,3 +1249,14 @@ fn numeric(op: u32) -> (Ty, u8, Ty) {
         _ => unreachable!(),
     }
 }
+
+const NUMERIC_TABLE: [(u8, u8, u8); 128] = {
+    let mut table = [(0u8, 0u8, 0u8); 128];
+    let mut i = 0;
+    while i < 128 {
+        let (inp, cnt, out) = numeric(0x45 + i as u32);
+        table[i] = (inp as u8, cnt, out as u8);
+        i += 1;
+    }
+    table
+};

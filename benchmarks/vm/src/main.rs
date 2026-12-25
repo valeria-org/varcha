@@ -1166,7 +1166,21 @@ fn bench_lua_words(
     );
     let reps = cfg.min_insns.div_ceil(insns);
     let mut text = String::with_capacity(96);
+    let mut text_c = String::with_capacity(96);
     let mut text_f = String::with_capacity(96);
+    {
+        let mut a = String::with_capacity(96);
+        let mut b = String::with_capacity(96);
+        for p in (0..bytes.len()).step_by(4) {
+            let (v, _) = dec.read(&bytes[p..], p as u64, State::default(), true).unwrap();
+            let inst = dec.decode_inst(&bytes[p..], p as u64, true).unwrap();
+            a.clear();
+            b.clear();
+            v.format(Syntax::Default, &mut a).unwrap();
+            varcha_lua::format_inst(&inst, &mut b).unwrap();
+            assert_eq!(a, b, "{}: compact view format mismatch at {p}", stream.name);
+        }
+    }
     let jobs: Vec<(&str, Box<dyn FnMut() -> (usize, u64) + '_>)> = vec![
         (
             "varcha-compact",
@@ -1177,6 +1191,24 @@ fn bench_lua_words(
                     for p in (0..bytes.len()).step_by(4) {
                         let (v, _) = dec.read(black_box(&bytes[p..]), p as u64, State::default(), true).unwrap();
                         chk = chk.wrapping_add(u64::from(v.code()) + p as u64);
+                        n += 1;
+                    }
+                }
+                (n, black_box(chk))
+            }),
+        ),
+        (
+            "varcha-compact+print",
+            Box::new(|| {
+                let mut n = 0usize;
+                let mut chk = 0u64;
+                for _ in 0..reps {
+                    for p in (0..bytes.len()).step_by(4) {
+                        let (v, _) = dec.read(black_box(&bytes[p..]), p as u64, State::default(), true).unwrap();
+                        text_c.clear();
+                        v.format(Syntax::Default, &mut text_c).unwrap();
+                        black_box(text_c.as_str());
+                        chk = chk.wrapping_add(text_c.len() as u64 + p as u64);
                         n += 1;
                     }
                 }
@@ -1270,15 +1302,54 @@ fn bench_lua54_chunk(
     let dec = varcha_lua::CompactDecoder::new(varcha_lua::Dialect::Lua54.profile()).unwrap();
     let vc = varcha_lua::chunk::Chunk::parse(chunk_bytes).unwrap();
     let mut vn = 0usize;
+    let mut vchk = 0u64;
     for idx in 0..vc.prototype_count() {
         let p = vc.prototype(idx).unwrap();
         let mut off = 0usize;
         while off < p.code.len() {
             let (v, _) = dec.read(&p.code[off..], off as u64, State::default(), true).unwrap();
             off += v.len();
+            vchk = vchk.wrapping_add(u64::from(v.code()) + off as u64);
             vn += 1;
         }
     }
+    let mut vis_protos = 0usize;
+    let mut vis_insns = 0usize;
+    let mut vis_chk = 0u64;
+    vc.visit_prototypes(|p| {
+        vis_protos += 1;
+        let mut off = 0usize;
+        while off < p.code.len() {
+            let (v, _) = dec.read(&p.code[off..], off as u64, State::default(), true).unwrap();
+            off += v.len();
+            vis_chk = vis_chk.wrapping_add(u64::from(v.code()) + off as u64);
+            vis_insns += 1;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(vis_protos, vc.prototype_count());
+    assert_eq!(vis_insns, vn);
+    assert_eq!(vis_chk, vchk);
+    let mut pv_protos = 0usize;
+    let mut pv_insns = 0usize;
+    let mut pv_chk = 0u64;
+    let pvc = varcha_lua::chunk::Chunk::parse_and_visit(chunk_bytes, |p| {
+        pv_protos += 1;
+        let mut off = 0usize;
+        while off < p.code.len() {
+            let (v, _) = dec.read(&p.code[off..], off as u64, State::default(), true).unwrap();
+            off += v.len();
+            pv_chk = pv_chk.wrapping_add(u64::from(v.code()) + off as u64);
+            pv_insns += 1;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(pv_protos, vc.prototype_count());
+    assert_eq!(pvc.prototype_count(), vc.prototype_count());
+    assert_eq!(pv_insns, vn);
+    assert_eq!(pv_chk, vchk);
     let fc = fLUA::Chunk::decode(chunk_bytes).unwrap();
     let fn_insns: usize = fc.prototypes().iter().map(|p| p.instructions().len()).sum();
     assert_eq!(vn, expected_insns);
@@ -1296,9 +1367,7 @@ fn bench_lua54_chunk(
                 let mut n = 0usize;
                 let mut chk = 0u64;
                 for _ in 0..reps {
-                    let c = varcha_lua::chunk::Chunk::parse(black_box(chunk_bytes)).unwrap();
-                    for idx in 0..c.prototype_count() {
-                        let proto = c.prototype(idx).unwrap();
+                    varcha_lua::chunk::Chunk::parse_and_visit(black_box(chunk_bytes), |proto| {
                         let mut off = 0;
                         while off < proto.code.len() {
                             let (v, _) = dec.read(&proto.code[off..], off as u64, State::default(), true).unwrap();
@@ -1306,7 +1375,9 @@ fn bench_lua54_chunk(
                             chk = chk.wrapping_add(u64::from(v.code()) + off as u64);
                             n += 1;
                         }
-                    }
+                        Ok(())
+                    })
+                    .unwrap();
                 }
                 (n, black_box(chk))
             }),

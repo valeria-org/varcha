@@ -27,10 +27,20 @@ pub(super) fn store(dst: &mut [u8], ty: Ty) {
 }
 
 pub(super) fn item(src: &[u8], n: usize, w: usize) -> Result<Ty> {
-    if n >= src.len() / w {
-        return Err(Error::Range);
+    if w == 1 {
+        if n >= src.len() {
+            return Err(Error::Range);
+        }
+        Ok(Ty::from(src[n]))
+    } else {
+        let count = src.len() >> 3;
+        if n >= count {
+            return Err(Error::Range);
+        }
+        Ok(Ty::from_le_bytes(
+            src[n << 3..(n << 3) + 8].try_into().unwrap(),
+        ))
     }
-    Ok(load(&src[n * w..][..w]))
 }
 
 #[derive(Clone, Copy)]

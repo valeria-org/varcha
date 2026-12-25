@@ -15,6 +15,8 @@ pub struct CompactDecoder {
     profile: Profile,
 }
 
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
+
 /// A borrowed 32-byte view of one decoded CPython 3.11 or 3.12 instruction.
 ///
 /// Handles `EXTENDED_ARG` / `EXTENDED_ARG_QUICK` prefix runs, inline `CACHE`
@@ -136,6 +138,12 @@ impl<'a> CompactInstruction<'a> {
     #[inline]
     pub const fn len(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// Return the logical address advance in bytes.
+    #[inline]
+    pub const fn advance(&self) -> u64 {
+        self.bytes.len() as u64
     }
 
     /// Return whether the encoded slice is empty (always `false` for decoded records).
@@ -265,6 +273,17 @@ impl<'a> CompactInstruction<'a> {
     pub fn try_inst(&self) -> Result<crate::Inst> {
         let parsed = self.parsed();
         crate::inst::pack_parsed(self.profile(), self.ip, self.bytes, &parsed)
+    }
+
+    /// Format this compact view without constructing a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        <Self as CompactRecordView<'_>>::format_view(self, syntax, out)
     }
 }
 

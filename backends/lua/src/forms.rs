@@ -186,7 +186,7 @@ const V53:[Form;47]=[
     CALL,TAILCALL,RETURN,FORLOOP,FORPREP,TFORCALL,TFORLOOP,SETLIST,CLOSURE,VARARG,EXTRAARG,
 ];
 #[rustfmt::skip]
-const V54:[Form;83]=[
+pub(crate) const V54:[Form;83]=[
     MOVE,wide("LOADI",D,S),wide("LOADF",D,S),LOADK,LOADKX,abc("LOADFALSE",D,N,N),
     abc("LFALSESKIP",D,N,N).branch(),abc("LOADTRUE",D,N,N),LOADNIL,GETUPVAL,SETUPVAL,
     abc("GETTABUP",D,U,K),abc("GETTABLE",D,R,R),abc("GETI",D,R,I),abc("GETFIELD",D,R,K),

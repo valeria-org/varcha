@@ -11,6 +11,8 @@ pub struct CompactDecoder {
     profile: Profile,
 }
 
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
+
 /// Encoded word view plus compact metadata. Every variant fits in 16 bytes so
 /// [`CompactInstruction`] stays within 40 bytes in safe Rust.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -344,6 +346,17 @@ impl<'a> CompactInstruction<'a> {
     #[inline]
     pub const fn advance(&self) -> u64 {
         self.len() as u64
+    }
+
+    /// Format this compact view without constructing a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        <Self as varcha_core::CompactRecordView<'_>>::format_view(self, syntax, out)
     }
     /// Form ID.
     #[inline]

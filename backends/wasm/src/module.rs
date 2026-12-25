@@ -195,7 +195,13 @@ impl<'a> Module<'a> {
         let mut total = 0u32;
         for _ in 0..count {
             total = total.checked_add(locals.index()?).ok_or(Error::Overflow)?;
-            locals.value(self.profile)?;
+            if self.profile == MVP {
+                if !matches!(locals.byte()?, 0x7c..=0x7f) {
+                    return Err(Error::Invalid);
+                }
+            } else {
+                locals.value(self.profile)?;
+            }
         }
         if locals.pos == len || blob.last() != Some(&11) {
             return Err(Error::Truncated);

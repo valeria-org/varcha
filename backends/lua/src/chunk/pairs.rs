@@ -2,7 +2,7 @@
 
 use super::{
     Dialect, Error, Prototype, Result,
-    frame::{Tag, Tags},
+    frame::{Tag, Tags, Tags54},
 };
 use crate::arithmetic::Arithmetic;
 
@@ -76,6 +76,34 @@ impl Prototype<'_> {
         let op = word & 127;
         if (22..=31).contains(&op) {
             let kind = tags.get(self, (word >> 24) as usize)?;
+            // ADDK through IDIVK require a number, BANDK through BXORK an integer.
+            if !(kind == Tag::Integer || op < 29 && kind == Tag::Float) {
+                return Err(Error::Context);
+            }
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub(super) fn check_arithmetic_54(
+        &self,
+        code: &[u8],
+        offset: usize,
+        fast: u32,
+        be: bool,
+        tags: &mut Tags54,
+    ) -> Result<()> {
+        let slow_bytes = code.get(offset + 4..offset + 8).ok_or(Error::Truncated)?;
+        let raw = [slow_bytes[0], slow_bytes[1], slow_bytes[2], slow_bytes[3]];
+        let slow = if be {
+            u32::from_be_bytes(raw)
+        } else {
+            u32::from_le_bytes(raw)
+        };
+        Arithmetic::check_words_54(fast, slow)?;
+        let op = fast & 127;
+        if (22..=31).contains(&op) {
+            let kind = tags.get(self, (fast >> 24) as usize)?;
             // ADDK through IDIVK require a number, BANDK through BXORK an integer.
             if !(kind == Tag::Integer || op < 29 && kind == Tag::Float) {
                 return Err(Error::Context);

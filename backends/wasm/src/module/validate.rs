@@ -573,7 +573,12 @@ impl<'a> Context<'a> {
     }
     fn global(&self, index: u32) -> Result<Ty> {
         let w = types::width(self.profile);
-        let pos = (self.globals.len() / w)
+        let count = if w == 1 {
+            self.globals.len()
+        } else {
+            self.globals.len() >> 3
+        };
+        let pos = count
             .checked_sub(index as usize)
             .and_then(|n| n.checked_sub(1))
             .ok_or(Error::Range)?;

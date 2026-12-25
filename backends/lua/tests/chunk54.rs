@@ -745,3 +745,55 @@ fn field_keys_54_distinguish_strings_and_values() {
         assert_eq!(check(3), Ok(())); // LOADK true
     }
 }
+
+#[test]
+fn visit_prototypes_matches_indexed_lookup() {
+    for big in [false, true] {
+        let bytes = sample(big);
+        let chunk = Chunk::parse(&bytes).unwrap();
+        let mut visited = std::collections::BTreeMap::new();
+        chunk
+            .visit_prototypes(|p| {
+                visited.insert(
+                    p.index,
+                    (p.parent, p.code_offset, p.code, p.child_count, p.stack_size),
+                );
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(visited.len(), chunk.prototype_count());
+        for idx in 0..chunk.prototype_count() {
+            let p = chunk.prototype(idx).unwrap();
+            assert_eq!(
+                visited.get(&idx).copied(),
+                Some((p.parent, p.code_offset, p.code, p.child_count, p.stack_size))
+            );
+        }
+        // Early stop error propagates.
+        let stop = chunk.visit_prototypes(|_| Err(Error::Context));
+        assert_eq!(stop, Err(Error::Context));
+
+        // Single-pass parse_and_visit matches visit_prototypes and prototype(idx).
+        let mut parsed_visited = std::collections::BTreeMap::new();
+        let pv = varcha_lua::chunk::Chunk::parse_and_visit(&bytes, |p| {
+            parsed_visited.insert(
+                p.index,
+                (p.parent, p.code_offset, p.code, p.child_count, p.stack_size),
+            );
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(pv.prototype_count(), chunk.prototype_count());
+        assert_eq!(parsed_visited, visited);
+        assert_eq!(
+            varcha_lua::chunk::Chunk::parse_and_visit(&bytes, |_| Err(Error::Context)).unwrap_err(),
+            Error::Context
+        );
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert_eq!(
+            varcha_lua::chunk::Chunk::parse_and_visit(&trailing, |_| Ok(())).unwrap_err(),
+            Error::Invalid
+        );
+    }
+}

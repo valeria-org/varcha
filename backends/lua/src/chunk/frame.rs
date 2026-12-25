@@ -55,6 +55,31 @@ pub(super) fn check_span(d: Dialect, name: &str, word: u32, stack: u8) -> Result
     }
 }
 
+#[inline]
+pub(super) fn check_span_54(op: u8, a: u32, b: u32, c: u32, stack: u32) -> Result<()> {
+    let end = match op {
+        8 | 78 => a + b + 1, // LOADNIL | SETLIST
+        20 => a + 2,         // SELF
+        53 => {
+            // CONCAT
+            if b < 2 {
+                return Err(Error::Range);
+            }
+            a + b
+        }
+        68 => a + b.max(c.saturating_sub(1)), // CALL
+        69 => a + b,                          // TAILCALL
+        70 => a + b.saturating_sub(1),        // RETURN
+        80 => a + c.saturating_sub(1),        // VARARG
+        _ => return Ok(()),
+    };
+    if end > stack {
+        Err(Error::Range)
+    } else {
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Tag {
     Other,
@@ -135,6 +160,54 @@ impl Tags {
         // SELF's RK register alternative requires a runtime string.
         let Operand::Index(k) = i.operands[slot] else {
             return Ok(());
+        };
+        match self.get(p, k as usize)? {
+            Tag::ShortString => Ok(()),
+            Tag::LongString if !short => Ok(()),
+            _ => Err(Error::Context),
+        }
+    }
+}
+
+pub(super) struct Tags54 {
+    loaded: bool,
+    entries: [Tag; 256],
+}
+impl Tags54 {
+    #[inline]
+    pub fn new() -> Self {
+        Self {
+            loaded: false,
+            entries: [Tag::Other; 256],
+        }
+    }
+    #[inline]
+    pub fn get(&mut self, p: &Prototype<'_>, index: usize) -> Result<Tag> {
+        if index >= p.constant_count || index >= 256 {
+            return Err(Error::Range);
+        }
+        if !self.loaded {
+            self.load(p)?;
+        }
+        Ok(self.entries[index])
+    }
+    #[cold]
+    fn load(&mut self, p: &Prototype<'_>) -> Result<()> {
+        let mut reader = Reader::new(p.constants, p.format);
+        let limit = p.constant_count.min(256);
+        for entry in &mut self.entries[..limit] {
+            *entry = Tag::of(reader.constant()?);
+        }
+        self.loaded = true;
+        Ok(())
+    }
+    #[inline]
+    pub fn check_key_54(&mut self, p: &Prototype<'_>, op: u8, word: u32) -> Result<()> {
+        let (k, short) = match op {
+            11 | 14 => (word >> 24, true),
+            15 | 18 => ((word >> 16) & 255, true),
+            20 if word & 0x8000 != 0 => (word >> 24, false),
+            _ => return Ok(()),
         };
         match self.get(p, k as usize)? {
             Tag::ShortString => Ok(()),

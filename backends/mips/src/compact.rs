@@ -930,6 +930,17 @@ impl<'a> CompactInstruction<'a> {
             .expect("validated compact MIPS instruction")
             .0
     }
+
+    /// Format this compact view without constructing a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        <Self as varcha_core::CompactRecordView<'_>>::format_view(self, syntax, out)
+    }
 }
 
 impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {

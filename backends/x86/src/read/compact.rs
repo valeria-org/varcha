@@ -11,6 +11,8 @@ pub struct CompactDecoder {
     profile: Profile,
 }
 
+const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);
+
 /// A self-contained view over one instruction, borrowing its source and
 /// decoder. Use `expand` for the editable representation and flag analysis.
 /// Keeping the view is cheap. For repeated edits or repeated operand reads,
@@ -2212,6 +2214,17 @@ impl<'a> CompactInstruction<'a> {
     #[inline]
     pub const fn advance(&self) -> u64 {
         self.bytes.len() as u64
+    }
+
+    /// Format this compact view without constructing a `304`-byte [`Instruction`].
+    #[cfg(feature = "format")]
+    #[inline]
+    pub fn format(
+        &self,
+        syntax: varcha_core::Syntax,
+        out: &mut dyn core::fmt::Write,
+    ) -> core::fmt::Result {
+        <Self as varcha_core::CompactRecordView<'_>>::format_view(self, syntax, out)
     }
 
     /// Materialize an editable instruction and its ordinary flag effects.
