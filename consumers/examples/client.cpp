@@ -1174,7 +1174,7 @@ int main(int argc, char **argv) {
         a.append(item::emit(add))!=VA_PROFILE || a.size()!=5) return 34;
     if (defaults(VA_ARM,other)) return 35;
     x86::assembler invalid(other);
-    if (invalid.profile_status()!=VA_PROFILE || invalid.assemble(0,made)!=VA_PROFILE) return 36;
+    if (invalid.profile_status()!=VA_UNSUPPORTED || invalid.assemble(0,made)!=VA_UNSUPPORTED) return 36;
     {
         static_assert(arm::w(31).value==31 && arm::x(31).value==63 &&
                       arm::sp().value==64 && arm::wsp().value==65);
@@ -1182,8 +1182,8 @@ int main(int argc, char **argv) {
         arm::assembler wrong(p);
         instruction selected;
         bytes encoded;
-        if (code.profile_status() || wrong.profile_status()!=VA_PROFILE ||
-            wrong.bind(1)!=VA_PROFILE || wrong.size() ||
+        if (code.profile_status() || wrong.profile_status()!=VA_UNSUPPORTED ||
+            wrong.bind(1)!=VA_UNSUPPORTED || wrong.size() ||
             arm::select(other,"B",{arm::target(0x1014)},selected,1,0x1000) ||
             selected.view().origin.ip!=0x1000 || selected.view().len!=0 ||
             arm::select(other,"ret",{arm::x(256)},selected)!=VA_OPERAND ||

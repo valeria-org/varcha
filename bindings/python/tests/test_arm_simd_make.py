@@ -139,6 +139,6 @@ class SimdAssembly(unittest.TestCase):
             with self.assertRaises(OverflowError):
                 fn(self.base, 1 << 32)
             self.rejected(v.Status.OPERAND, fn, self.base, 0x4e284800, *([reg(1)] * 6))
-            self.rejected(v.Status.PROFILE, fn, v.Profile.default(v.Target.X86), 0x4e284800)
+            self.rejected(v.Status.UNSUPPORTED, fn, v.Profile.default(v.Target.X86), 0x4e284800)
             with patch("varcha._abi.lib", return_value=object()):
                 self.rejected(v.Status.UNSUPPORTED, fn, self.base, 0x4e284800)

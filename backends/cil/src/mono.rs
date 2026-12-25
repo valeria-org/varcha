@@ -414,6 +414,9 @@ pub fn operator(profile: Profile, sub: u8) -> Option<Operator> {
 
 /// As [operator], distinguishing invalid profiles from unassigned F0 slots.
 pub fn checked_operator(profile: Profile, sub: u8) -> Result<Operator> {
+    if profile.target != crate::Target::Cil {
+        return Err(Error::Profile);
+    }
     crate::check(profile)?;
     let op = identity(profile, sub).ok_or(Error::Unsupported)?;
     let kind = match op {
