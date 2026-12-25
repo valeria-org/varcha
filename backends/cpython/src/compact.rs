@@ -10,7 +10,7 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated CPython [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     profile: Profile,
 }

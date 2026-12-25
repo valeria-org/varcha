@@ -129,7 +129,7 @@ fn assert_case(
             assert_eq!(owned.code(), inst.code);
             assert_eq!(owned.flow(), inst.flow);
             assert_eq!(owned.modifiers(), inst.modifiers);
-            assert_eq!(owned.available(), inst.available);
+            assert_eq!(owned.is_available(), inst.available);
             assert_eq!(owned.operand_count(), inst.operands().len());
             assert_eq!(owned.state(), state);
             let (wire, wlen) = owned.wire_bytes();
@@ -171,7 +171,7 @@ fn assert_case(
                     text: String::new(),
                     writes: 0,
                 };
-                format_inst(&owned, varcha_core::Syntax::Default, &mut fast_w).unwrap();
+                format_inst(&owned, &mut fast_w).unwrap();
                 if fast_w.text.len() <= 64 {
                     assert_eq!(
                         fast_w.writes, 1,
@@ -184,13 +184,6 @@ fn assert_case(
                     "format_inst mismatch for p={p:?} ip={ip:#x} bytes={bytes:02x?} mnemonic={}",
                     inst.mnemonic
                 );
-
-                // Non-default syntax falls back cleanly and matches format().
-                let mut intel_ref = String::new();
-                let mut intel_got = String::new();
-                format(inst, varcha_core::Syntax::Intel, &mut intel_ref).unwrap();
-                format_inst(&owned, varcha_core::Syntax::Intel, &mut intel_got).unwrap();
-                assert_eq!(intel_got, intel_ref);
             }
         }
     }

@@ -172,7 +172,7 @@ fn supported_words_rebuild() {
                         assert!(integer::atomic_info(&i).is_none());
                     }
                     assert_eq!(i.bytes, &bytes[..4]);
-                    assert_eq!(encode(&i, 0, &mut out), Err(Error::Invalid));
+                    assert_eq!(encode(&i, 0, &mut out), Err(Error::Profile));
                     continue;
                 }
                 let n = encode(&i, 0, &mut out).unwrap_or_else(|e| panic!("{i:?} {e:?}"));

@@ -274,10 +274,6 @@ impl<'a> CompactInstruction<'a> {
         self.op.flow
     }
     /// Return whether the opcode is available on this instruction's fork.
-    pub const fn available(&self) -> bool {
-        self.op.available
-    }
-    /// Alias for [`Self::available`].
     pub const fn is_available(&self) -> bool {
         self.op.available
     }

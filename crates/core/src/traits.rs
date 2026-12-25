@@ -179,7 +179,7 @@ pub trait CompactRecordView<'a>: Sized {
 }
 
 /// Target-neutral compact decoder implemented by every backend's `CompactDecoder`.
-pub trait CompactBackend: Sized {
+pub trait CompactBackend: Copy + Eq + core::fmt::Debug {
     /// Target architecture decoded by this backend.
     const TARGET: Target;
 

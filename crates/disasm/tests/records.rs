@@ -45,7 +45,7 @@ fn matches_compact_streams_at_every_split() {
             let (ra, got) = records(&d, &STREAM[..split], &mut a, last);
             let mut expected = Vec::new();
             let rb = visit_compact(&d, &STREAM[..split], &mut b, last, usize::MAX, |c, v| {
-                expected.push((c, v.inst().unwrap()));
+                expected.push((c, v.try_inst().unwrap()));
                 Ok(())
             });
             assert_eq!(ra, rb, "split {split} last {last}");
@@ -161,7 +161,7 @@ fn a64_records_match_compact_streams_at_every_split() {
             });
             let mut expected = Vec::new();
             let rb = visit_compact(&d, &bytes[..split], &mut b, last, usize::MAX, |c, v| {
-                expected.push((c, v.inst()));
+                expected.push((c, v.to_inst()));
                 Ok(())
             });
             assert_eq!(
@@ -230,7 +230,7 @@ fn mips_records_preserve_delay_slot_state_and_match_compact_streams() {
             });
             let mut expected = Vec::new();
             let rb = visit_compact(&d, &bytes[..split], &mut b, last, usize::MAX, |c, v| {
-                expected.push((c, v.inst()));
+                expected.push((c, v.to_inst()));
                 Ok(())
             });
             assert_eq!(
@@ -339,15 +339,15 @@ fn power_records_reject_nondefault_state_and_match_compact_streams() {
     .unwrap();
     assert_eq!(count, 3);
 
-    // Unavailable Power records return Error::Profile through NativeRecord::encode,
-    // matching varcha::encode (while power::encode returns Error::Invalid directly).
+    // Unavailable Power records return Error::Profile everywhere, including
+    // direct power::encode, NativeRecord::encode, and varcha::encode.
     #[cfg(feature = "encode")]
     {
         let full_p = power::PPC64.with_options(power::VMX | power::VSX | power::POWER10);
         let unavail = 0x7c64_2b54u32.to_be_bytes();
         let (full, _) = power::decode(full_p, &unavail, 0, State::default(), true).unwrap();
         assert!(!full.available);
-        assert_eq!(power::encode(&full, 0, &mut []), Err(Error::Invalid));
+        assert_eq!(power::encode(&full, 0, &mut []), Err(Error::Profile));
         assert_eq!(encode(&full, 0, &mut []), Err(Error::Profile));
         let rec = NativeRecord::Power(power::Inst::from_instruction(&full).unwrap());
         assert_eq!(rec.encode(full_p, 0, &mut []), Err(Error::Profile));

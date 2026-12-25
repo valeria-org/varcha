@@ -35,11 +35,11 @@ fn main() {
         let Ok((v, _)) = d.read(word, ip, State::default(), true) else {
             continue;
         };
-        if only.is_some_and(|k| v.inst().to_bits()[3] & 0xff != k) {
+        if only.is_some_and(|k| v.to_inst().to_bits()[3] & 0xff != k) {
             continue;
         }
         let key = if by_kind {
-            format!("kind {}", v.inst().to_bits()[3] & 0xff)
+            format!("kind {}", v.to_inst().to_bits()[3] & 0xff)
         } else {
             v.mnemonic().to_string()
         };
@@ -62,7 +62,7 @@ fn main() {
                     }
                     "inst" => {
                         text.clear();
-                        format_inst(&v.inst(), FULL, &mut text).unwrap();
+                        format_inst(&v.to_inst(), FULL, &mut text).unwrap();
                         black_box(&text);
                     }
                     _ => {

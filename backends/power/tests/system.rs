@@ -95,7 +95,7 @@ fn special_register_selector_and_direction() {
                 assert!(system::info(&i).is_none());
                 assert_eq!(i.effects, Default::default());
                 #[cfg(feature = "encode")]
-                assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+                assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
             }
         }
     }

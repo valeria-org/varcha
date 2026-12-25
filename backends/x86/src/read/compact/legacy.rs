@@ -824,7 +824,7 @@ fn x87_heads_match_the_general_reader() {
                                 assert_eq!(view.operands(), i.operands, "{p:?} {bytes:02x?}");
                                 assert_eq!(view.fields(), f, "{p:?} {bytes:02x?}");
                                 assert_eq!(view.expand_fields(), (i, f), "{p:?} {bytes:02x?}");
-                                assert_eq!(view.inst(), Inst::from_instruction(&i));
+                                assert_eq!(view.try_inst(), Inst::from_instruction(&i));
                             }
                             let head = if op == 0x9b {
                                 Ok(super::super::apart(&p, &bytes).map(|h| h.code))

@@ -182,7 +182,7 @@ impl Inst {
     }
 
     /// Expand this owned record into a detached [`Instruction`] with empty `bytes`.
-    pub fn to_instruction(self) -> Instruction<'static> {
+    pub fn expand(&self) -> Instruction<'static> {
         let len = self.len();
         let (dec, _) = decode_checked(
             self.profile(),
@@ -195,15 +195,9 @@ impl Inst {
         detach_instruction(&dec).expect("MIPS operands never borrow bytes")
     }
 
-    /// Alias for [`Self::to_instruction`].
-    #[inline]
-    pub fn expand(&self) -> Instruction<'static> {
-        (*self).to_instruction()
-    }
-
     /// Pack this record into four canonical `u64` words.
     #[inline]
-    pub const fn to_bits(self) -> [u64; 4] {
+    pub const fn to_bits(&self) -> [u64; 4] {
         [
             self.ip,
             self.modifiers,
@@ -217,7 +211,7 @@ impl Inst {
     /// Rejects noncanonical reserved bits, invalid profiles or addresses,
     /// invalid delay-slot descriptors, nonzero padding bytes for 2-byte
     /// encodings, and any mismatch against decoding the stored wire bytes.
-    pub fn from_bits(words: [u64; 4]) -> Result<Self> {
+    pub fn from_bits(words: [u64; 4]) -> Option<Self> {
         let ip = words[0];
         let modifiers = words[1];
         let wire = (words[2] as u32).to_le_bytes();
@@ -226,26 +220,25 @@ impl Inst {
         let flags = (words[3] >> 32) as u32;
 
         if profile_slot >> 24 != 0 || flags >> 8 != 0 || modifiers & !MODIFIERS_MASK != 0 {
-            return Err(Error::Invalid);
+            return None;
         }
-        let flow = decode_flow((flags & 7) as u8)?;
+        let flow = decode_flow((flags & 7) as u8).ok()?;
         let available = flags & FLAG_AVAIL != 0;
         let len = if flags & FLAG_LEN4 != 0 { 4 } else { 2 };
         let op_count = (flags >> FLAG_OPS_SHIFT) & 7;
         if op_count > 5 {
-            return Err(Error::Invalid);
+            return None;
         }
         if len == 2 && (wire[2] != 0 || wire[3] != 0) {
-            return Err(Error::Invalid);
+            return None;
         }
         let profile = unpack_profile(profile_slot & 0x0007_ffff);
-        check_profile(profile)?;
-        check_ip_checked(&profile, ip)?;
+        check_profile(profile).ok()?;
+        check_ip_checked(&profile, ip).ok()?;
         let slot_desc = ((profile_slot >> 19) & 0x1f) as u8;
-        validate_slot_desc(profile, slot_desc).map_err(|_| Error::Invalid)?;
+        validate_slot_desc(profile, slot_desc).ok()?;
         let state = unpack_state(profile, ip, slot_desc);
-        let (dec, _) =
-            decode_checked(profile, &wire[..len], ip, state, true).map_err(|_| Error::Invalid)?;
+        let (dec, _) = decode_checked(profile, &wire[..len], ip, state, true).ok()?;
         if dec.bytes.len() != len
             || dec.code != code
             || dec.flow != flow
@@ -253,9 +246,9 @@ impl Inst {
             || dec.modifiers != modifiers
             || dec.operands().len() as u32 != op_count
         {
-            return Err(Error::Invalid);
+            return None;
         }
-        Ok(Self {
+        Some(Self {
             ip,
             modifiers,
             wire,
@@ -267,42 +260,42 @@ impl Inst {
 
     /// Return the profile stored in this record.
     #[inline]
-    pub const fn profile(self) -> Profile {
+    pub const fn profile(&self) -> Profile {
         unpack_profile(self.profile_slot & 0x0007_ffff)
     }
 
     #[inline]
-    const fn slot_desc(self) -> u8 {
+    const fn slot_desc(&self) -> u8 {
         ((self.profile_slot >> 19) & 0x1f) as u8
     }
 
     /// Return the exact incoming delay-slot [`State`] active before this instruction.
     #[inline]
-    pub fn state(self) -> State {
+    pub fn state(&self) -> State {
         unpack_state(self.profile(), self.ip, self.slot_desc())
     }
 
     /// Return the instruction address.
     #[inline]
-    pub const fn ip(self) -> u64 {
+    pub const fn ip(&self) -> u64 {
         self.ip
     }
 
     /// Return the encoded byte length (`2` or `4`).
     #[inline]
-    pub const fn len(self) -> usize {
+    pub const fn len(&self) -> usize {
         if self.flags & FLAG_LEN4 != 0 { 4 } else { 2 }
     }
 
     /// Return whether [`Self::len`] is zero (always `false` for valid MIPS records).
     #[inline]
-    pub const fn is_empty(self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Return the distance in bytes to the next sequential instruction (`2` or `4`).
     #[inline]
-    pub const fn advance(self) -> u64 {
+    pub const fn advance(&self) -> u64 {
         self.len() as u64
     }
 
@@ -314,24 +307,24 @@ impl Inst {
 
     /// Return the next sequential address, masked to 32 bits on MIPS32.
     #[inline]
-    pub fn next_ip(self) -> u64 {
+    pub fn next_ip(&self) -> u64 {
         self.profile().next_ip(self.ip, self.advance())
     }
 
     /// Return the form ID matching [`Instruction::code`].
     #[inline]
-    pub const fn code(self) -> u32 {
+    pub const fn code(&self) -> u32 {
         self.code
     }
 
     /// Return the canonical mnemonic.
-    pub fn mnemonic(self) -> &'static str {
-        self.to_instruction().mnemonic
+    pub fn mnemonic(&self) -> &'static str {
+        self.expand().mnemonic
     }
 
     /// Return the structural control-flow class.
     #[inline]
-    pub const fn flow(self) -> Flow {
+    pub const fn flow(&self) -> Flow {
         match self.flags & 7 {
             0 => Flow::Next,
             1 => Flow::Branch,
@@ -346,31 +339,25 @@ impl Inst {
 
     /// Return the modifier bitmask matching [`Instruction::modifiers`].
     #[inline]
-    pub const fn modifiers(self) -> u64 {
+    pub const fn modifiers(&self) -> u64 {
         self.modifiers
     }
 
     /// Return whether this instruction is available under its profile.
     #[inline]
-    pub const fn available(self) -> bool {
+    pub const fn is_available(&self) -> bool {
         self.flags & FLAG_AVAIL != 0
-    }
-
-    /// Return whether this instruction is available under its profile.
-    #[inline]
-    pub const fn is_available(self) -> bool {
-        self.available()
     }
 
     /// Return the explicit operand count (`0..=5`).
     #[inline]
-    pub const fn operand_count(self) -> usize {
+    pub const fn operand_count(&self) -> usize {
         ((self.flags >> FLAG_OPS_SHIFT) & 7) as usize
     }
 
     /// Return the five-slot owned operand array.
     pub fn operands(&self) -> [Operand<'static>; 5] {
-        (*self).to_instruction().operands
+        self.expand().operands
     }
 
     /// Return explicit operand `index`, or [`Operand::None`] when out of range.
@@ -381,8 +368,8 @@ impl Inst {
 
     /// Expand this owned record under `profile`, attaching `source` bytes when
     /// `profile` matches the stored profile and `source` matches [`Self::wire_bytes`].
-    pub fn to_instruction_with<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        let mut full = self.to_instruction();
+    pub fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
+        let mut full = self.expand();
         let (wire, exact) = self.wire_bytes();
         if profile == self.profile() && source.len() >= exact && source[..exact] == wire[..exact] {
             full.bytes = &source[..exact];
@@ -400,7 +387,7 @@ impl Inst {
 
     /// Return the stored raw/encoded wire bytes (zero-padded beyond `len`) and length (`2` or `4`).
     #[inline]
-    pub const fn wire_bytes(self) -> ([u8; 4], usize) {
+    pub const fn wire_bytes(&self) -> ([u8; 4], usize) {
         (self.wire, self.len())
     }
 }
@@ -415,52 +402,52 @@ impl varcha_core::PackedRecord for Inst {
 
     #[inline]
     fn ip(&self) -> u64 {
-        (*self).ip()
+        self.ip()
     }
 
     #[inline]
     fn len(&self) -> usize {
-        (*self).len()
+        self.len()
     }
 
     #[inline]
     fn advance(&self) -> u64 {
-        (*self).advance()
+        self.advance()
     }
 
     #[inline]
     fn next_ip(&self) -> u64 {
-        (*self).next_ip()
+        self.next_ip()
     }
 
     #[inline]
     fn code(&self) -> u32 {
-        (*self).code()
+        self.code()
     }
 
     #[inline]
     fn modifiers(&self) -> u64 {
-        (*self).modifiers()
+        self.modifiers()
     }
 
     #[inline]
     fn flow(&self) -> Flow {
-        (*self).flow()
+        self.flow()
     }
 
     #[inline]
     fn is_available(&self) -> bool {
-        (*self).is_available()
+        self.is_available()
     }
 
     #[inline]
     fn mnemonic(&self) -> &'static str {
-        (*self).mnemonic()
+        self.mnemonic()
     }
 
     #[inline]
     fn operand_count(&self) -> usize {
-        (*self).operand_count()
+        self.operand_count()
     }
 
     #[inline]
@@ -470,17 +457,17 @@ impl varcha_core::PackedRecord for Inst {
 
     #[inline]
     fn operands(&self) -> [Operand<'_>; 5] {
-        (*self).operands()
+        self.operands()
     }
 
     #[inline]
     fn to_instruction<'a>(&self, profile: Profile, source: &'a [u8]) -> Instruction<'a> {
-        self.to_instruction_with(profile, source)
+        Inst::to_instruction(self, profile, source)
     }
 
     #[inline]
     fn effects(&self, profile: Profile) -> Result<Effects> {
-        if profile != (*self).profile() {
+        if profile != self.profile() {
             return Err(Error::Profile);
         }
         Ok(effects_inst(self))
@@ -495,11 +482,11 @@ impl varcha_core::PackedRecord for Inst {
         syntax: Syntax,
         out: &mut dyn core::fmt::Write,
     ) -> core::fmt::Result {
-        if profile != (*self).profile() {
+        if profile != self.profile() {
             return Err(core::fmt::Error);
         }
-        let _ = source;
-        format_inst(self, syntax, out)
+        let _ = (source, syntax);
+        format_inst(self, out)
     }
 }
 
@@ -507,47 +494,35 @@ impl varcha_core::PackedRecord for Inst {
 impl varcha_core::EncodeRecord for Inst {
     #[inline]
     fn encode_record(&self, profile: Profile, ip: u64, out: &mut [u8]) -> Result<usize> {
-        if profile != (*self).profile() || !self.is_available() {
+        if profile != self.profile() || !self.is_available() {
             return Err(Error::Profile);
         }
-        if ip == (*self).ip() {
-            encode_inst(self, out)
-        } else {
-            crate::encode(&(*self).to_instruction(), ip, out)
-        }
+        encode_inst(self, ip, out)
     }
 }
 
 /// Compute [`Effects`] directly from an owned [`Inst`].
 pub fn effects_inst(inst: &Inst) -> Effects {
-    inst.to_instruction().effects
+    inst.expand().effects
 }
 
 #[cold]
 #[inline(never)]
 #[cfg(feature = "format")]
-fn format_inst_fallback(
-    inst: &Inst,
-    syntax: Syntax,
-    out: &mut dyn core::fmt::Write,
-) -> core::fmt::Result {
+fn format_inst_fallback(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     let profile = inst.profile();
     let len = inst.len();
     let (dec, _) = decode_checked(profile, &inst.wire[..len], inst.ip, inst.state(), true)
         .expect("validated MIPS Inst");
-    crate::format(&dec, syntax, out)
+    crate::format(&dec, Syntax::Default, out)
 }
 
-/// Format an owned [`Inst`] using `syntax`.
+/// Format an owned [`Inst`] using the target's default syntax.
 #[cfg(feature = "format")]
 #[inline]
-pub fn format_inst(
-    inst: &Inst,
-    syntax: Syntax,
-    out: &mut dyn core::fmt::Write,
-) -> core::fmt::Result {
+pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     let slot = inst.profile_slot;
-    if syntax == Syntax::Default && slot & crate::SUBISA_PACKED_MASK == 0 {
+    if slot & crate::SUBISA_PACKED_MASK == 0 {
         let w = if slot & 1 != 0 {
             u32::from_be_bytes(inst.wire)
         } else {
@@ -560,14 +535,14 @@ pub fn format_inst(
             return out.write_str(buf.as_str());
         }
     }
-    format_inst_fallback(inst, syntax, out)
+    format_inst_fallback(inst, out)
 }
 
-/// Encode an owned [`Inst`] into `out` at its stored address, returning bytes written (`2` or `4`).
+/// Encode an owned [`Inst`] into `out` at `ip`, returning bytes written (`2` or `4`).
 #[cfg(feature = "encode")]
-pub fn encode_inst(inst: &Inst, out: &mut [u8]) -> Result<usize> {
+pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
     if !inst.is_available() {
         return Err(Error::Profile);
     }
-    crate::encode(&inst.to_instruction(), inst.ip, out)
+    crate::encode(&inst.expand(), ip, out)
 }

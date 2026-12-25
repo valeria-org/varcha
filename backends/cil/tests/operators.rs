@@ -58,12 +58,12 @@ fn catalog_and_exact_forms() {
             let mut payload = [0xcc; 8];
             if op.prefix {
                 assert_eq!(
-                    asm::select(p, op.mnemonic, 33, &args, &mut []),
+                    asm::select(p, 33, op.mnemonic, &args, &mut []),
                     Err(Error::Profile)
                 );
             }
             let p = p.with_options(RAW_PREFIXES);
-            let i = asm::select(p, op.mnemonic, 33, &args, &mut payload).unwrap();
+            let i = asm::select(p, 33, op.mnemonic, &args, &mut payload).unwrap();
             assert!(i.bytes.is_empty());
             assert_eq!((i.ip, i.code), (33, op.code));
             assert_eq!(i.effects.reads, u8::from(op.width != 0));
@@ -81,7 +81,7 @@ fn catalog_and_exact_forms() {
                 assert_eq!(asm::with_tokens(&src, &[0], &mut []), Err(Error::Invalid));
             }
             assert_eq!(
-                asm::select(p, op.mnemonic, 0, &[Operand::Reg(0)], &mut []),
+                asm::select(p, 0, op.mnemonic, &[Operand::Reg(0)], &mut []),
                 Err(Error::Operand)
             );
         }
@@ -99,52 +99,52 @@ fn no_implicit_compaction_or_target() {
         ("br", Target(17), &[0x38, 0xf9, 0xff, 0xff, 0xff]),
     ] {
         let mut bytes = [0; 5];
-        let i = asm::select(DEFAULT, text, 19, &[op], &mut []).unwrap();
+        let i = asm::select(DEFAULT, 19, text, &[op], &mut []).unwrap();
         assert_eq!(encode(&i, 19, &mut bytes), Ok(wire.len()));
         assert_eq!(&bytes[..wire.len()], wire);
     }
     assert_eq!(
-        asm::select(DEFAULT, "br.s", 0, &[], &mut []),
+        asm::select(DEFAULT, 0, "br.s", &[], &mut []),
         Err(Error::Operand)
     );
     assert_eq!(
-        asm::select(DEFAULT, "br.s", 0, &[Signed(1)], &mut []),
+        asm::select(DEFAULT, 0, "br.s", &[Signed(1)], &mut []),
         Err(Error::Operand)
     );
     assert_eq!(
-        asm::select(DEFAULT, "ldarg.s", 0, &[Index(256)], &mut []),
+        asm::select(DEFAULT, 0, "ldarg.s", &[Index(256)], &mut []),
         Err(Error::Range)
     );
     assert_eq!(
-        asm::select(DEFAULT, "ldc.i4.1", 0, &[Signed(1)], &mut []),
+        asm::select(DEFAULT, 0, "ldc.i4.1", &[Signed(1)], &mut []),
         Err(Error::Operand)
     );
     assert_eq!(
-        asm::select(DEFAULT, "call", 0, &[Index(0x04000001)], &mut []),
+        asm::select(DEFAULT, 0, "call", &[Index(0x04000001)], &mut []),
         Err(Error::Invalid)
     );
     assert_eq!(
-        asm::select(MONO, "mono_func2", 0, &[Imm(1)], &mut []),
+        asm::select(MONO, 0, "mono_func2", &[Imm(1)], &mut []),
         Err(Error::Unsupported)
     );
     assert_eq!(
-        asm::select(MONO_MAY_2004, "mono_func2", 0, &[Imm(256)], &mut []),
+        asm::select(MONO_MAY_2004, 0, "mono_func2", &[Imm(256)], &mut []),
         Err(Error::Range)
     );
     let mut b = [91; 256];
     let mut args = [Target(0); 64];
     args[63] = Target(1 << 32);
     assert_eq!(
-        asm::select(DEFAULT, "switch", 0, &args, &mut b),
+        asm::select(DEFAULT, 0, "switch", &args, &mut b),
         Err(Error::Range)
     );
     args[63] = Target(300);
     assert_eq!(
-        asm::select(DEFAULT, "switch", 0, &args, &mut b[..255]),
+        asm::select(DEFAULT, 0, "switch", &args, &mut b[..255]),
         Err(Error::Capacity(256))
     );
     assert_eq!(b, [91; 256]);
-    let table = asm::select(DEFAULT, "switch", u64::MAX - 4, &args, &mut b).unwrap();
+    let table = asm::select(DEFAULT, u64::MAX - 4, "switch", &args, &mut b).unwrap();
     assert_eq!(table.advance, 261);
     assert!(
         switch_targets(&table)

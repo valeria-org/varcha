@@ -711,8 +711,8 @@ pub unsafe extern "C" fn va_arm_inst_expand(
             len,
             origin,
             out,
-            e::arm::check_profile,
-            |p, i| p.mode == i.mode(),
+            e::check_profile,
+            |p, i| p.target == e::Target::Arm && p.mode == i.mode(),
         )
     }
 }
@@ -2150,7 +2150,7 @@ pub unsafe extern "C" fn va_riscv_inst_effects(
     inst: *const RiscvInst,
     out: *mut riscv::RiscvEffect,
 ) -> i32 {
-    unsafe { c_effects(inst, out, |i| e::riscv::effects_inst(i).into()) }
+    unsafe { c_effects(inst, out, |i| e::riscv::effect_inst(i).into()) }
 }
 
 #[unsafe(no_mangle)]
@@ -2187,7 +2187,7 @@ pub struct MipsInst {
 
 impl MipsInst {
     pub(super) fn get(&self) -> e::Result<e::mips::Inst> {
-        e::mips::Inst::from_bits(self.mips_words)
+        e::mips::Inst::from_bits(self.mips_words).ok_or(e::Error::Invalid)
     }
 }
 
@@ -2207,7 +2207,7 @@ impl CPackedInst for MipsInst {
 
 impl CBitPackedInst for MipsInst {
     fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
-        e::mips::Inst::from_bits(words)
+        e::mips::Inst::from_bits(words).ok_or(e::Error::Invalid)
     }
     fn to_words(record: &Self::Record) -> [u64; 4] {
         record.to_bits()
@@ -2403,7 +2403,7 @@ pub unsafe extern "C" fn va_mips_inst_expand(
             out,
             e::mips::check_profile,
             |p, i| p == i.profile(),
-            |i| e::mips::Inst::to_instruction(*i),
+            |i| i.expand(),
             |i| i.state(),
         )
     }
@@ -2436,11 +2436,7 @@ pub unsafe extern "C" fn va_mips_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    unsafe {
-        c_format(inst, out, cap, needed, |i, sink| {
-            e::mips::format_inst(i, e::Syntax::Default, sink)
-        })
-    }
+    unsafe { c_format(inst, out, cap, needed, e::mips::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -2453,14 +2449,7 @@ pub unsafe extern "C" fn va_mips_inst_encode(
 ) -> i32 {
     unsafe {
         c_encode::<_, 4>(inst, out, cap, written, |i, dst| {
-            if ip == i.ip() {
-                e::mips::encode_inst(i, dst)
-            } else {
-                if !i.is_available() {
-                    return Err(e::Error::Profile);
-                }
-                e::mips::encode(&e::mips::Inst::to_instruction(*i), ip, dst)
-            }
+            e::mips::encode_inst(i, ip, dst)
         })
     }
 }
@@ -2474,7 +2463,7 @@ pub struct PowerInst {
 
 impl PowerInst {
     pub(super) fn get(&self) -> e::Result<e::power::Inst> {
-        e::power::Inst::from_bits(self.power_words)
+        e::power::Inst::from_bits(self.power_words).ok_or(e::Error::Invalid)
     }
 }
 
@@ -2494,7 +2483,7 @@ impl CPackedInst for PowerInst {
 
 impl CBitPackedInst for PowerInst {
     fn from_words(words: [u64; 4]) -> e::Result<Self::Record> {
-        e::power::Inst::from_bits(words)
+        e::power::Inst::from_bits(words).ok_or(e::Error::Invalid)
     }
     fn to_words(record: &Self::Record) -> [u64; 4] {
         record.to_bits()
@@ -2688,11 +2677,7 @@ pub unsafe extern "C" fn va_power_inst_format(
     cap: usize,
     needed: *mut usize,
 ) -> i32 {
-    unsafe {
-        c_format(inst, out, cap, needed, |i, sink| {
-            e::power::format_inst(i, e::Syntax::Default, sink)
-        })
-    }
+    unsafe { c_format(inst, out, cap, needed, e::power::format_inst) }
 }
 
 #[unsafe(no_mangle)]
@@ -2705,11 +2690,7 @@ pub unsafe extern "C" fn va_power_inst_encode(
 ) -> i32 {
     unsafe {
         c_encode::<_, 8>(inst, out, cap, written, |i, dst| {
-            if ip == i.ip() {
-                e::power::encode_inst(i, dst)
-            } else {
-                e::power::encode(&i.expand(), ip, dst)
-            }
+            e::power::encode_inst(i, ip, dst)
         })
     }
 }

@@ -44,7 +44,7 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
 
     /// Append an instruction selected by case-insensitive ASCII mnemonic and operands.
     pub fn select(&mut self, mnemonic: &str, operands: &[Operand<'data>]) -> Outcome<()> {
-        self.emit_checked(lua::select(self.profile, mnemonic, operands))
+        self.emit_checked(lua::select(self.profile, 0, mnemonic, operands))
     }
 
     /// Append an unconditional `JMP` targeting `label` using the active dialect's

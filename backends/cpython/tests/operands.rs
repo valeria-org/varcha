@@ -92,7 +92,7 @@ fn windows_use_full_counts_and_preserve_earlier_transport() {
 #[test]
 fn typed_selection_rejects_bad_domains_keeps_numeric_path() {
     use varcha_core::Operand::*;
-    let bad = |p, name, ops: &[_], why| assert_eq!(select(p, name, ops).unwrap_err(), why);
+    let bad = |p, name, ops: &[_], why| assert_eq!(select(p, 0, name, ops).unwrap_err(), why);
     bad(PY311, "CACHE", &[], Error::Invalid);
     bad(PY312, "EXTENDED_ARG", &[Imm(1)], Error::Invalid);
     bad(PY312_ADAPTIVE, "LOAD_GLOBAL", &[], Error::Context);
@@ -118,7 +118,7 @@ fn typed_selection_rejects_bad_domains_keeps_numeric_path() {
     bad(PY312, "COMPARE_OP", &[Imm(6)], Error::Operand);
     bad(PY312, "CALL_INTRINSIC_1", &[Imm(0)], Error::Operand);
     bad(PY312, "CALL_INTRINSIC_2", &[Imm(5)], Error::Operand);
-    let mut op = select(PY312, "CoMpArE_oP", &[Imm(5)]).unwrap();
+    let mut op = select(PY312, 0, "CoMpArE_oP", &[Imm(5)]).unwrap();
     assert_eq!(op.operands(), &[Imm(5), Imm(12)]);
     op.operands[1] = Imm(0);
     assert_eq!(canonical(&op).unwrap_err(), Error::Operand);
@@ -126,7 +126,7 @@ fn typed_selection_rejects_bad_domains_keeps_numeric_path() {
     assert_eq!(encode(&op, 0, &mut output), Ok(4));
     assert_eq!(output, [107, 80, 0, 0]);
     assert_eq!(
-        select(PY312, "load_super_attr", &[Index(256), Imm(1), Imm(1)])
+        select(PY312, 0, "load_super_attr", &[Index(256), Imm(1), Imm(1)])
             .unwrap()
             .opcode_offset,
         2

@@ -43,7 +43,11 @@ impl RiscvCtx {
                 all_profile(rv64, riscv::opt::STRICT),
             ),
             (
-                if rv64 { "rv64-strict-noalias" } else { "rv32-strict-noalias" },
+                if rv64 {
+                    "rv64-strict-noalias"
+                } else {
+                    "rv32-strict-noalias"
+                },
                 all_profile(rv64, riscv::opt::STRICT | riscv::opt::NO_ALIASES),
             ),
             (
@@ -181,7 +185,12 @@ fn check_one(
                 s.fail(
                     "api.riscv-advance",
                     format!("{label}:{}", i.mnemonic),
-                    format!("bytes {} len={} adv={}", hex(bytes), i.bytes.len(), i.advance),
+                    format!(
+                        "bytes {} len={} adv={}",
+                        hex(bytes),
+                        i.bytes.len(),
+                        i.advance
+                    ),
                 );
             }
         }
@@ -291,7 +300,10 @@ fn check_compact_and_native(
         s.fail(
             "api.summary",
             format!("{label}:scan"),
-            format!("bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}", hex(bytes)),
+            format!(
+                "bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}",
+                hex(bytes)
+            ),
         );
     }
 
@@ -389,7 +401,11 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &riscv::Inst, 
         other => s.fail(
             "api.riscv-inst-from-instruction",
             format!("{label}:{}", i.mnemonic),
-            format!("bytes {} ip {:#x} {other:?} vs {inst:?}", hex(i.bytes), i.ip),
+            format!(
+                "bytes {} ip {:#x} {other:?} vs {inst:?}",
+                hex(i.bytes),
+                i.ip
+            ),
         ),
     }
     let expanded = inst.to_instruction(p, i.bytes);
@@ -417,7 +433,20 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &riscv::Inst, 
             ),
         );
     }
-    let eff1 = varcha::riscv_effects(inst);
+    let eff_core = varcha::riscv_effects(inst);
+    if eff_core != i.effects {
+        s.fail(
+            "api.riscv-effects-core",
+            format!("{label}:{}", i.mnemonic),
+            format!(
+                "bytes {} ip {:#x} {eff_core:?} vs {:?}",
+                hex(i.bytes),
+                i.ip,
+                i.effects
+            ),
+        );
+    }
+    let eff1 = riscv::effect_inst(inst);
     let eff2 = riscv::effects(i);
     if Ok(eff1) != eff2 {
         s.fail(

@@ -6,7 +6,7 @@ use forms::plain::{Layout, recipe};
 use varcha_core::Summary;
 
 /// A reusable x86 decoder with a validated, immutable processor profile.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     profile: Profile,
 }
@@ -314,7 +314,7 @@ impl CompactDecoder {
                 return Ok(i);
             }
         } else if let Some(view) = index::legacy::floating(p, bytes, ip) {
-            return view.inst();
+            return view.try_inst();
         }
         self.general_inst(bytes, ip, final_input)
     }
@@ -1975,8 +1975,9 @@ fn initial_fields(prefixes: u8, offset: u8) -> Fields {
 
 impl<'a> CompactInstruction<'a> {
     /// The profile of the decoder that read this instruction.
-    pub const fn profile(&self) -> &'a Profile {
-        self.profile
+    #[inline(always)]
+    pub const fn profile(&self) -> Profile {
+        *self.profile
     }
     /// Form ID.
     pub const fn code(&self) -> u32 {
@@ -2158,7 +2159,7 @@ impl<'a> CompactInstruction<'a> {
     /// computed. Returns `Operand` only for a record the packed form cannot
     /// represent.
     #[inline(always)]
-    pub fn inst(&self) -> Result<Inst> {
+    pub fn try_inst(&self) -> Result<Inst> {
         if let Plan::Plain {
             layout,
             offset,
@@ -2180,12 +2181,6 @@ impl<'a> CompactInstruction<'a> {
             return Ok(packed::view_inst(self, cache));
         }
         self.packed_inst()
-    }
-
-    /// Convert this borrowed view into its owned packed record.
-    #[inline]
-    pub fn try_inst(&self) -> Result<Inst> {
-        self.inst()
     }
 
     // The general record needs a large frame. Keep it out of the
@@ -2526,7 +2521,7 @@ fn other_full_rest<'a>(
         }
     } else if let Some(view) = index::legacy::floating(p, bytes, ip) {
         return Ok(view
-            .inst()
+            .try_inst()
             .expect("validated x87 record")
             .into_analyzed(*p, bytes));
     }
@@ -2857,7 +2852,7 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
         syntax: varcha_core::Syntax,
         out: &mut dyn core::fmt::Write,
     ) -> core::fmt::Result {
-        if let Ok(inst) = self.inst() {
+        if let Ok(inst) = self.try_inst() {
             crate::format_inst(&inst, self.bytes(), syntax, out)
         } else {
             crate::format(&self.expand(), syntax, out)

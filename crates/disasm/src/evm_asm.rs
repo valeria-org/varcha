@@ -171,6 +171,6 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
 
     /// Append an instruction selected by case-insensitive mnemonic and operands.
     pub fn select(&mut self, mnemonic: &str, ip: u64, operands: &[Operand<'data>]) -> Outcome<()> {
-        self.emit_checked(evm::select(self.profile, mnemonic, ip, operands))
+        self.emit_checked(evm::select(self.profile, ip, mnemonic, operands))
     }
 }

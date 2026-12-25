@@ -460,14 +460,8 @@ impl Inst {
 
     /// Return whether the opcode is available on its fork profile.
     #[inline]
-    pub const fn available(&self) -> bool {
-        self.flags & AVAIL_BIT != 0
-    }
-
-    /// Alias for [`Self::available`], matching [`crate::CompactInstruction::is_available`].
-    #[inline]
     pub const fn is_available(&self) -> bool {
-        self.available()
+        self.flags & AVAIL_BIT != 0
     }
 
     /// Return the EVM fork this record was decoded or constructed under.
@@ -553,7 +547,7 @@ impl Inst {
         if push_width(u32::from(self.byte)).is_none() {
             return Err(Error::Operand);
         }
-        if !self.available() {
+        if !self.is_available() {
             return Err(Error::Unsupported);
         }
         let mut out = [0u8; 32];
@@ -750,7 +744,7 @@ impl Inst {
             self.mnemonic(),
         );
         i.advance = u64::from(self.advance);
-        i.available = self.available();
+        i.available = self.is_available();
         i.flow = self.flow;
         i.modifiers = self.modifiers();
         i.effects = effects_inst(self);
@@ -888,7 +882,7 @@ impl EncodeRecord for Inst {
 /// Return the stack effects of an owned [`Inst`], matching [`crate::CompactInstruction::effects`].
 #[inline]
 pub fn effects_inst(inst: &Inst) -> Effects {
-    compact::effects_of(inst.byte, inst.available())
+    compact::effects_of(inst.byte, inst.is_available())
 }
 
 /// Format an owned [`Inst`] directly from its packed fields without source bytes.
@@ -913,7 +907,7 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
 /// `out` is too small.
 #[cfg(feature = "encode")]
 pub fn encode_inst(inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
-    if !inst.available() {
+    if !inst.is_available() {
         return Err(Error::Profile);
     }
     let mut val = [0u8; 32];

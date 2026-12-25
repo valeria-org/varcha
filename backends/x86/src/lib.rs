@@ -258,7 +258,7 @@ pub use rtm::{is_xbegin, relative_target_bits};
 #[cfg(feature = "encode")]
 pub use segments::segment_stack;
 #[cfg(feature = "asm")]
-pub use select::{Mnemonic, Modifiers, mnemonics, select};
+pub use select::{Mnemonic, Modifiers, mnemonics, select, select_named};
 #[cfg(feature = "encode")]
 pub use simd3a::Simd3a;
 #[cfg(feature = "encode")]
@@ -832,8 +832,10 @@ const APX_BITS: u64 = NF | NDD | REX2 | EVEX;
 /// Validate the mode and the complete feature profile without reading an instruction.
 #[inline]
 pub fn check_profile(p: Profile) -> Result<()> {
-    if p.target != Target::X86
-        || !matches!(p.mode, 16 | 32 | 64)
+    if p.target != Target::X86 {
+        return Err(Error::Unsupported);
+    }
+    if !matches!(p.mode, 16 | 32 | 64)
         || p.extensions & !EXTENSION_MASK != 0
         || p.extensions_2 & !EXTENSION_2_MASK != 0
         || p.extensions_2 & EARLY_16 != 0 && p.mode != 16

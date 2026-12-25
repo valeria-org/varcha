@@ -49,7 +49,7 @@ fn compact_parity_and_scan_read() {
     assert_eq!(view.code(), 0x62);
     assert_eq!(view.opcode_offset(), 0);
     assert_eq!(view.flow(), Flow::Next);
-    assert!(view.available());
+    assert!(view.is_available());
     assert!(view.is_available());
     assert_eq!(view.mnemonic(), "PUSH3");
     assert_eq!(view.modifiers(), 0);
@@ -119,7 +119,7 @@ fn inst_round_trip_all_forks_and_opcodes() {
             assert_eq!(inst.opcode_offset(), 0);
             assert_eq!(inst.modifiers(), 0);
             assert_eq!(inst.flow(), full.flow);
-            assert_eq!(inst.available(), full.available);
+            assert_eq!(inst.is_available(), full.available);
             assert_eq!(inst.mnemonic(), full.mnemonic);
             assert_eq!(effects_inst(&inst), full.effects);
             assert_eq!(inst.to_instruction(p, wire), full);
@@ -250,7 +250,7 @@ fn from_bits_rejects_corrupted_words() {
 
     // Unavailable opcode must stay unavailable with Flow::Trap.
     let hole = dec.decode_inst(&[0xef], 0, true).unwrap();
-    assert!(!hole.available());
+    assert!(!hole.is_available());
     assert_eq!(hole.flow(), Flow::Trap);
     assert_eq!(Inst::from_bits(hole.to_bits()), Some(hole));
     let mut bad_hole = hole.to_bits();
@@ -303,7 +303,7 @@ fn encode_inst_rejects_unavailable_and_unassigned_with_profile() {
     let mut out = [0u8; 4];
     for bytes in [&[0x5du8][..], &[0xefu8][..]] {
         let inst = dec.decode_inst(bytes, 0, true).unwrap();
-        assert!(!inst.available());
+        assert!(!inst.is_available());
         assert_eq!(
             varcha_evm::encode_inst(&inst, 0, &mut out),
             Err(Error::Profile)

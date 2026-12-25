@@ -13,7 +13,6 @@ fn compact_contract() {
     assert_eq!(valid.summary(empty, 0, true), Err(Error::Truncated));
     for profile in [
         Profile::new(Target::Evm, FORKS.len() as u32),
-        Profile::new(Target::X86, 0),
         DEFAULT.with_extensions(1),
         DEFAULT.with_extensions_1(1),
         DEFAULT.with_extensions_2(1),
@@ -34,6 +33,20 @@ fn compact_contract() {
             Err(Error::Profile)
         );
     }
+    let foreign = Profile::new(Target::X86, 0);
+    assert_eq!(CompactDecoder::new(foreign), Err(Error::Unsupported));
+    assert_eq!(
+        decode(foreign, empty, 0, State::default(), true),
+        Err(Error::Truncated)
+    );
+    assert_eq!(
+        decode(foreign, &[0x7f], 0, State::default(), false),
+        Err(Error::NeedMore(32))
+    );
+    assert_eq!(
+        decode(foreign, &[0x7f], 0, State::default(), true),
+        Err(Error::Unsupported)
+    );
 }
 
 #[test]

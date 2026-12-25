@@ -319,9 +319,9 @@ pub use records::lua_effects;
 pub use records::mips_effects;
 #[cfg(feature = "power")]
 pub use records::power_effects;
-#[cfg(all(feature = "riscv", feature = "info"))]
+#[cfg(feature = "riscv")]
 pub use records::riscv_effects;
-#[cfg(all(feature = "wasm", feature = "info"))]
+#[cfg(feature = "wasm")]
 pub use records::wasm_effects;
 #[cfg(feature = "x86")]
 pub use records::x86_effects;
@@ -1070,11 +1070,7 @@ impl<'a> Iterator for Decoder<'a> {
 /// [`Error::Capacity`] with the exact length when `out` is too short,
 /// [`Error::Range`] for a displacement that does not fit,
 /// [`Error::Alignment`] for a misaligned target and [`Error::Operand`] for
-/// operands the form does not accept. Note that `varcha_power::encode` and
-/// `varcha_power::encode_inst` return [`Error::Invalid`] directly on
-/// structurally retained unavailable forms, while [`encode`] and
-/// [`NativeRecord::encode`] check availability first and return
-/// [`Error::Profile`].
+/// operands the form does not accept.
 #[cfg(feature = "encode")]
 #[allow(unused_variables, unreachable_patterns)]
 pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
@@ -1089,6 +1085,68 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
         };
     }
     each_target!(arms)
+}
+
+/// Validate `i`, refresh derived fields, and detach its source `bytes` span,
+/// dispatching on `i.profile.target`.
+///
+/// For x86 this calls [`x86::checked`]; for every other target it calls that
+/// backend's `exact`.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] for a target that is not enabled,
+/// [`Error::Profile`] for an invalid profile or unavailable instruction, and
+/// the backend's validation errors otherwise.
+#[cfg(feature = "encode")]
+#[allow(unused_variables, unreachable_patterns)]
+pub fn exact<'a>(i: &Instruction<'a>) -> Result<Instruction<'a>> {
+    target_match!(i.profile.target, {
+        (X86, "x86") => x86::checked(i),
+        (Arm, "arm") => arm::exact(i),
+        (Mips, "mips") => mips::exact(i),
+        (Power, "power") => power::exact(i),
+        (Cil, "cil") => cil::exact(i),
+        (Evm, "evm") => evm::exact(i),
+        (Lua, "lua") => lua::exact(i),
+        (CPython, "cpython") => cpython::exact(i),
+        (Wasm, "wasm") => wasm::exact(i),
+        (Riscv, "riscv") => riscv::exact(i),
+    }, _ => Err(Error::Unsupported))
+}
+
+/// Select an instruction by mnemonic name and operands on `profile` at `ip`,
+/// dispatching on `profile.target`.
+///
+/// For x86 and Arm this calls `x86::select_named` and `arm::select_named`
+/// (with default modifiers and no condition-code override); for every other
+/// target it calls that backend's `select`.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] for a disabled target or unknown mnemonic,
+/// [`Error::Profile`] for an invalid profile on that target, and the
+/// backend's selection errors otherwise.
+#[cfg(feature = "asm")]
+#[allow(unused_variables, unreachable_patterns)]
+pub fn select<'a>(
+    profile: Profile,
+    ip: u64,
+    mnemonic: &str,
+    operands: &[Operand<'a>],
+) -> Result<Instruction<'a>> {
+    target_match!(profile.target, {
+        (X86, "x86") => x86::select_named(profile, ip, mnemonic, operands),
+        (Arm, "arm") => arm::select_named(profile, ip, mnemonic, operands),
+        (Mips, "mips") => mips::select(profile, ip, mnemonic, operands),
+        (Power, "power") => power::select(profile, ip, mnemonic, operands),
+        (Cil, "cil") => cil::select(profile, ip, mnemonic, operands),
+        (Evm, "evm") => evm::select(profile, ip, mnemonic, operands),
+        (Lua, "lua") => lua::select(profile, ip, mnemonic, operands),
+        (CPython, "cpython") => cpython::select(profile, ip, mnemonic, operands),
+        (Wasm, "wasm") => wasm::select(profile, ip, mnemonic, operands),
+        (Riscv, "riscv") => riscv::select(profile, ip, mnemonic, operands),
+    }, _ => Err(Error::Unsupported))
 }
 
 /// Write `i` in the `syntax` dialect with default options. Equivalent to

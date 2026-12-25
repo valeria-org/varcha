@@ -4,7 +4,7 @@ use super::*;
 /// A checked decoder selected at runtime. Use [NativeDecoder::visit] to
 /// select the backend once per chunk, or pass this to a [CompactStream]
 /// to interleave views, scans and snapshots.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NativeDecoder {
     /// The x86 compact decoder.
@@ -225,28 +225,7 @@ macro_rules! project {
 impl<'a> NativeView<'a> {
     /// The decoder's profile.
     pub const fn profile(&self) -> Profile {
-        match self {
-            #[cfg(feature = "x86")]
-            Self::X86(v) => *v.profile(),
-            #[cfg(feature = "arm")]
-            Self::Arm(v) => *v.profile(),
-            #[cfg(feature = "mips")]
-            Self::Mips(v) => v.profile(),
-            #[cfg(feature = "power")]
-            Self::Power(v) => v.profile(),
-            #[cfg(feature = "cil")]
-            Self::Cil(v) => v.profile(),
-            #[cfg(feature = "evm")]
-            Self::Evm(v) => v.profile(),
-            #[cfg(feature = "lua")]
-            Self::Lua(v) => v.profile(),
-            #[cfg(feature = "cpython")]
-            Self::CPython(v) => v.profile(),
-            #[cfg(feature = "wasm")]
-            Self::Wasm(v) => v.profile(),
-            #[cfg(feature = "riscv")]
-            Self::Riscv(v) => v.profile(),
-        }
+        project!(self, profile())
     }
     /// The encoded bytes, borrowed from the input.
     pub const fn bytes(&self) -> &'a [u8] {

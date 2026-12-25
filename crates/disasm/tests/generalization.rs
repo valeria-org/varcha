@@ -273,3 +273,176 @@ fn truncated_evm_advance_prefix_offsets_and_long_native_view_format() {
         })
         .unwrap();
 }
+
+#[test]
+fn normalized_api_contracts_across_all_ten_backends() {
+    fn assert_dec<T: Copy + Eq + core::fmt::Debug>() {}
+    assert_dec::<NativeDecoder>();
+    assert_dec::<x86::CompactDecoder>();
+    assert_dec::<arm::CompactDecoder>();
+    assert_dec::<mips::CompactDecoder>();
+    assert_dec::<power::CompactDecoder>();
+    assert_dec::<cil::CompactDecoder>();
+    assert_dec::<evm::CompactDecoder>();
+    assert_dec::<lua::CompactDecoder>();
+    assert_dec::<cpython::CompactDecoder>();
+    assert_dec::<wasm::CompactDecoder>();
+    assert_dec::<riscv::CompactDecoder>();
+
+    let bad_mode = |t: Target| Profile::new(t, 255);
+    assert_eq!(x86::check_profile(arm::A64), Err(Error::Unsupported));
+    assert_eq!(
+        x86::check_profile(bad_mode(Target::X86)),
+        Err(Error::Profile)
+    );
+    assert_eq!(arm::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        arm::check_profile(bad_mode(Target::Arm)),
+        Err(Error::Profile)
+    );
+    assert_eq!(mips::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        mips::check_profile(bad_mode(Target::Mips)),
+        Err(Error::Profile)
+    );
+    assert_eq!(power::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        power::check_profile(bad_mode(Target::Power)),
+        Err(Error::Profile)
+    );
+    assert_eq!(cil::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        cil::check_profile(bad_mode(Target::Cil)),
+        Err(Error::Profile)
+    );
+    assert_eq!(evm::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        evm::check_profile(bad_mode(Target::Evm)),
+        Err(Error::Profile)
+    );
+    assert_eq!(lua::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        lua::check_profile(bad_mode(Target::Lua)),
+        Err(Error::Profile)
+    );
+    assert_eq!(
+        cpython::check_profile(x86::DEFAULT),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(
+        cpython::check_profile(bad_mode(Target::CPython)),
+        Err(Error::Profile)
+    );
+    assert_eq!(wasm::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        wasm::check_profile(bad_mode(Target::Wasm)),
+        Err(Error::Profile)
+    );
+    assert_eq!(riscv::check_profile(x86::DEFAULT), Err(Error::Unsupported));
+    assert_eq!(
+        riscv::check_profile(bad_mode(Target::Riscv)),
+        Err(Error::Profile)
+    );
+
+    macro_rules! check_norm {
+        ($mod:ident, $profile:expr, $bytes:expr, $mnem:expr, $ops:expr) => {{
+            let d = $mod::CompactDecoder::new($profile).unwrap();
+            assert_eq!(d, d.clone());
+            let (v, _) = d.read($bytes, 0x1000, State::default(), true).unwrap();
+            let p: Profile = v.profile();
+            assert_eq!(p, $profile);
+            let rec = v.try_inst().unwrap();
+            assert_eq!($mod::Inst::from_bits(rec.to_bits()), Some(rec));
+
+            let mut full = v.expand();
+            let ex = exact(&full).unwrap();
+            assert_eq!(ex.bytes, &[]);
+            assert_eq!(ex.code, full.code);
+            let mut out = [0u8; 32];
+            let n = $mod::encode(&full, 0x1000, &mut out).unwrap();
+            assert_eq!(&out[..n], $bytes);
+            full.available = false;
+            assert_eq!($mod::encode(&full, 0x1000, &mut out), Err(Error::Profile));
+
+            let sel = select($profile, 0x1000, $mnem, $ops).unwrap();
+            let n2 = encode(&sel, 0x1000, &mut out).unwrap();
+            assert_eq!(&out[..n2], $bytes);
+            rec
+        }};
+    }
+
+    let x_rec = check_norm!(x86, x86::DEFAULT, &[0x90], "nop", &[]);
+    let a_rec = check_norm!(arm, arm::A64, &[0x1f, 0x20, 0x03, 0xd5], "nop", &[]);
+    let m_rec = check_norm!(mips, mips::MIPS32, &[0x00, 0x00, 0x00, 0x00], "nop", &[]);
+    let p_rec = check_norm!(power, power::PPC64, &[0x60, 0x00, 0x00, 0x00], "nop", &[]);
+    let c_rec = check_norm!(cil, cil::DEFAULT, &[0x00], "nop", &[]);
+    let e_rec = check_norm!(evm, evm::DEFAULT, &[0x00], "stop", &[]);
+    let l_rec = check_norm!(
+        lua,
+        lua::DEFAULT,
+        &[0x00, 0x00, 0x00, 0x00],
+        "MOVE",
+        &[Operand::Reg(0), Operand::Reg(0)]
+    );
+    let py_rec = check_norm!(cpython, cpython::PY311, &[9, 0], "NOP", &[]);
+    let w_rec = check_norm!(wasm, wasm::DEFAULT, &[0x01], "nop", &[]);
+    let r_rec = check_norm!(riscv, riscv::RV64I, &[0x13, 0x00, 0x00, 0x00], "nop", &[]);
+
+    // Infallible hardware views also expose to_inst().
+    assert_eq!(
+        arm::CompactDecoder::new(arm::A64)
+            .unwrap()
+            .read(&[0x1f, 0x20, 0x03, 0xd5], 0x1000, State::default(), true)
+            .unwrap()
+            .0
+            .to_inst(),
+        a_rec
+    );
+    assert_eq!(
+        mips::CompactDecoder::new(mips::MIPS32)
+            .unwrap()
+            .read(&[0x00, 0x00, 0x00, 0x00], 0x1000, State::default(), true)
+            .unwrap()
+            .0
+            .to_inst(),
+        m_rec
+    );
+    assert_eq!(
+        power::CompactDecoder::new(power::PPC64)
+            .unwrap()
+            .read(&[0x60, 0x00, 0x00, 0x00], 0x1000, State::default(), true)
+            .unwrap()
+            .0
+            .to_inst(),
+        p_rec
+    );
+    assert_eq!(
+        riscv::CompactDecoder::new(riscv::RV64I)
+            .unwrap()
+            .read(&[0x13, 0x00, 0x00, 0x00], 0x1000, State::default(), true)
+            .unwrap()
+            .0
+            .to_inst(),
+        r_rec
+    );
+
+    // Uniform Effects queries and 1-arg MIPS/Power InstText display adapters.
+    let _: Effects = x86_effects(x86::DEFAULT, &x_rec, None).unwrap();
+    let _: Effects = arm_effects(arm::A64, &a_rec).unwrap();
+    let _: Effects = mips_effects(&m_rec);
+    let _: Effects = power_effects(&p_rec);
+    let _: Effects = cil_effects(&c_rec);
+    let _: Effects = evm_effects(&e_rec);
+    let _: Effects = lua_effects(&l_rec);
+    let _: Effects = cpython_effects(&py_rec);
+    let _: Effects = wasm_effects(&w_rec);
+    let _: Effects = riscv_effects(&r_rec);
+    let mut m_txt = alloc::string::String::new();
+    mips::format_inst(&m_rec, &mut m_txt).unwrap();
+    assert_eq!(alloc::format!("{}", MipsInstText(&m_rec)), m_txt);
+    assert_eq!(m_txt, "sll $0, $0, 0");
+    let mut p_txt = alloc::string::String::new();
+    power::format_inst(&p_rec, &mut p_txt).unwrap();
+    assert_eq!(alloc::format!("{}", PowerInstText(&p_rec)), p_txt);
+    assert!(!p_txt.is_empty());
+}

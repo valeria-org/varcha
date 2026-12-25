@@ -679,6 +679,9 @@ pub fn encode(i: &Instruction<'_>, ip: u64, out: &mut [u8]) -> Result<usize> {
     if logical_name(i.profile, code).is_err() {
         return Err(Error::Invalid);
     }
+    if !i.available {
+        return Err(Error::Profile);
+    }
     let (arg, n) = arguments(i, Some(ip), code)?;
     let size = (n + 1 + cache_words_for(i.profile, code)) * 2;
     ip.checked_add(size as u64).ok_or(Error::Overflow)?;

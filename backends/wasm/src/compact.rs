@@ -14,7 +14,7 @@ use varcha_core::{
 };
 
 /// A reusable compact reader for one validated WebAssembly [`Profile`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     tag: u16,
 }

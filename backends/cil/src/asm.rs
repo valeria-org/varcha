@@ -591,8 +591,8 @@ fn build_switch(
 /// four bytes per arm. Direct branch range is checked at placement.
 pub fn select<'a>(
     p: Profile,
-    mnemonic: &str,
     ip: u64,
+    mnemonic: &str,
     args: &[Operand<'_>],
     storage: &'a mut [u8],
 ) -> Result<Instruction<'a>> {
@@ -630,6 +630,78 @@ pub fn select<'a>(
     let mut i = construct(p, op.code, value)?;
     i.ip = ip;
     checked(&i)
+}
+
+/// Select a standalone non-`switch` CIL instruction without caller table storage.
+///
+/// For `switch`, returns [`Error::Capacity`] with the required table byte length
+/// (`args.len() * 4`) when all arguments are targets; use [`select`] with storage.
+pub(crate) fn select_static(
+    p: Profile,
+    ip: u64,
+    mnemonic: &str,
+    args: &[Operand<'_>],
+) -> Result<Instruction<'static>> {
+    use crate::Argument as A;
+    let op = crate::named(p, mnemonic)?;
+    if !op.standalone {
+        return Err(Error::Profile);
+    }
+    let value = match (op.argument, args) {
+        (A::Switch, _) => {
+            for arg in args {
+                if !matches!(arg, Operand::Target(_)) {
+                    return Err(Error::Operand);
+                }
+            }
+            let bytes = args.len().checked_mul(4).ok_or(Error::Overflow)?;
+            return Err(Error::Capacity(bytes));
+        }
+        (A::None, []) => Operand::None,
+        (A::Variable | A::RuntimeIndex, [Operand::Index(n)]) => Operand::Index(*n),
+        (A::Token, [Operand::Index(n)]) => {
+            Token::new(op.token.ok_or(Error::Invalid)?, *n)?;
+            Operand::Index(*n)
+        }
+        (A::Checks, [Operand::Imm(0)]) => return Err(Error::Range),
+        (A::Alignment | A::Checks | A::Conversion | A::FloatBits, [Operand::Imm(n)]) => {
+            Operand::Imm(*n)
+        }
+        (A::Signed, [Operand::Signed(n)]) => Operand::Signed(*n),
+        (A::Target, [Operand::Target(n)]) => Operand::Target(*n),
+        _ => return Err(Error::Operand),
+    };
+    let mut i = construct(p, op.code, value)?;
+    i.ip = ip;
+    let out = checked(&i)?;
+    Ok(Instruction {
+        bytes: &[],
+        operands: match out.operands {
+            [Operand::Bytes(_), ..] => return Err(Error::Operand),
+            [a, b, c, d, e] => [
+                static_op(a)?,
+                static_op(b)?,
+                static_op(c)?,
+                static_op(d)?,
+                static_op(e)?,
+            ],
+        },
+        ..out
+    })
+}
+
+fn static_op(o: Operand<'_>) -> Result<Operand<'static>> {
+    Ok(match o {
+        Operand::None => Operand::None,
+        Operand::Reg(r) => Operand::Reg(r),
+        Operand::Imm(v) => Operand::Imm(v),
+        Operand::Signed(v) => Operand::Signed(v),
+        Operand::Target(t) => Operand::Target(t),
+        Operand::Mem(m) => Operand::Mem(m),
+        Operand::Index(x) => Operand::Index(x),
+        Operand::Depth(d) => Operand::Depth(d),
+        Operand::Bytes(_) => return Err(Error::Operand),
+    })
 }
 
 /// Validate current operands and refresh derived fields without changing

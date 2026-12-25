@@ -99,7 +99,7 @@ fn check_one(
                 assert_eq!(v.operands(), full.operands);
                 assert_eq!(v.expand(), full);
             }
-            let inst = v.inst();
+            let inst = v.to_inst();
             assert_eq!(Inst::from_bits(inst.to_bits()), Some(inst));
             if state == State::default() {
                 let di = d.decode_inst(bytes, ip, final_input).unwrap_or_else(|e| {
@@ -107,7 +107,7 @@ fn check_one(
                 });
                 assert_eq!(
                     di, inst,
-                    "decode_inst != read().inst() p={p:?} bytes={bytes:02x?}"
+                    "decode_inst != read().to_inst() p={p:?} bytes={bytes:02x?}"
                 );
                 if check_format {
                     assert_eq!(di.to_instruction(p, bytes), full);

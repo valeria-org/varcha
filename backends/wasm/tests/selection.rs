@@ -52,8 +52,8 @@ fn assigned_forms_and_checked_selection() {
     for op in operators(full()).unwrap() {
         let operands = example(op);
         assert_eq!(operator(full(), op.code).unwrap(), op);
-        let i = select(full(), op.mnemonic, &operands, Some(op.code)).unwrap();
-        let inferred = select(full(), op.mnemonic, &operands, None);
+        let i = select_code(full(), 0, op.mnemonic, &operands, Some(op.code)).unwrap();
+        let inferred = select(full(), 0, op.mnemonic, &operands);
         if matches!(op.mnemonic, "ref.test" | "ref.cast") {
             assert_eq!(inferred, Err(Error::Context));
         } else {
@@ -87,14 +87,14 @@ fn assigned_forms_and_checked_selection() {
         let mut bad = operands;
         bad.push(Operand::None);
         assert_eq!(
-            select(full(), op.mnemonic, &bad, Some(op.code)),
+            select_code(full(), 0, op.mnemonic, &bad, Some(op.code)),
             Err(Error::Operand)
         );
         for n in 0..op.arguments.len() {
             let mut corrupted = i.operands().to_vec();
             corrupted[n] = Operand::Reg(0);
             assert!(
-                select(full(), op.mnemonic, &corrupted, Some(op.code)).is_err(),
+                select_code(full(), 0, op.mnemonic, &corrupted, Some(op.code)).is_err(),
                 "{op:?}"
             );
         }
@@ -106,47 +106,47 @@ fn no_fallback_for_unavailable_or_malformed_arguments() {
     use Operand::*;
     assert_eq!(operator(MVP, 0xfb1f), Err(Error::Unsupported));
     assert_eq!(operator(DEFAULT.with_options(GC), 1), Err(Error::Profile));
-    assert_eq!(select(MVP, "", &[], Option::None), Err(Error::Unsupported));
+    assert_eq!(select(MVP, 0, "", &[]), Err(Error::Unsupported));
     assert_eq!(
-        select(DEFAULT, "select", &[], Some(0x1c)),
+        select_code(DEFAULT, 0, "select", &[], Some(0x1c)),
         Err(Error::Operand)
     );
     assert_eq!(
-        select(MVP, "select", &[Bytes(&[0x7f])], Option::None),
+        select(MVP, 0, "select", &[Bytes(&[0x7f])]),
         Err(Error::Profile)
     );
     assert_eq!(
-        select(DEFAULT, "select", &[Bytes(&[0x7f, 0x7e])], Option::None),
+        select(DEFAULT, 0, "select", &[Bytes(&[0x7f, 0x7e])]),
         Err(Error::Operand)
     );
     assert_eq!(
-        select(DEFAULT, "select", &[Bytes(&[])], Option::None),
+        select(DEFAULT, 0, "select", &[Bytes(&[])]),
         Err(Error::Operand)
     );
     assert_eq!(
-        select(DEFAULT, "ref.null", &[Index(0)], Option::None),
+        select(DEFAULT, 0, "ref.null", &[Index(0)]),
         Err(Error::Profile)
     );
     assert_eq!(
-        select(MVP, "i32.load", &[Imm(3), Index(0), Imm(0)], Option::None),
+        select(MVP, 0, "i32.load", &[Imm(3), Index(0), Imm(0)]),
         Err(Error::Alignment)
     );
     assert_eq!(
-        select(MVP, "i32.const", &[Signed(1 << 32)], Option::None),
+        select(MVP, 0, "i32.const", &[Signed(1 << 32)]),
         Err(Error::Range)
     );
     assert_eq!(
-        select(MVP, "f32.const", &[Imm(1 << 32)], Option::None),
+        select(MVP, 0, "f32.const", &[Imm(1 << 32)]),
         Err(Error::Range)
     );
     assert_eq!(
-        select(MVP, "i64.const", &[Signed(0)], Some(0x41)),
+        select_code(MVP, 0, "i64.const", &[Signed(0)], Some(0x41)),
         Err(Error::Operand)
     );
     // Keep structural inspection available even when typed assembly rejects a witness.
     for wire in [&[0x28, 3, 0][..], &[0x1c, 0], &[0x1c, 2, 127, 126]] {
         let i = decode(DEFAULT, wire, 0, State::default(), true).unwrap().0;
-        assert!(select(DEFAULT, i.mnemonic, i.operands(), Option::None).is_err());
+        assert!(select(DEFAULT, 0, i.mnemonic, i.operands()).is_err());
         assert_eq!(i.bytes, wire);
     }
 }
@@ -195,7 +195,7 @@ fn lexical_resolution_storage_and_depth_growth() {
         with_labels(&t, &[9, 8], &[8], &mut tmp, &mut []),
         Err(Error::Operand)
     );
-    let empty = select(MVP, "nop", &[], None).unwrap();
+    let empty = select(MVP, 0, "nop", &[]).unwrap();
     assert_eq!(
         with_labels(&empty, &[9], &[9], &mut tmp, &mut []),
         Err(Error::Operand)

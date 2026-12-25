@@ -67,7 +67,7 @@ fn cases(p: Profile) -> Vec<([u8; 4], String)> {
             assert_eq!(i.code, op.code());
             if !i.available {
                 assert!(matches!(i.mnemonic, "darn" | "addex"));
-                assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+                assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
                 invalid += 1;
                 continue;
             }

@@ -183,7 +183,12 @@ pub fn check_case(
                 s.fail(
                     "api.power-advance",
                     format!("{label}:{}", i.mnemonic),
-                    format!("bytes {} len={} adv={}", hex(bytes), i.bytes.len(), i.advance),
+                    format!(
+                        "bytes {} len={} adv={}",
+                        hex(bytes),
+                        i.bytes.len(),
+                        i.advance
+                    ),
                 );
             }
             // Prefixed 8-byte instruction must never decode starting at byte 60 of a 64-byte block.
@@ -191,7 +196,10 @@ pub fn check_case(
                 s.fail(
                     "api.power-prefix-boundary",
                     format!("{label}:{}", i.mnemonic),
-                    format!("bytes {} ip {ip:#x} decoded across 64-byte boundary", hex(bytes)),
+                    format!(
+                        "bytes {} ip {ip:#x} decoded across 64-byte boundary",
+                        hex(bytes)
+                    ),
                 );
             }
         }
@@ -261,16 +269,28 @@ fn check_error_boundaries(label: &str, p: Profile, bytes: &[u8], ip: u64, s: &mu
             s.fail("api.power-empty-step", label, format!("ip {bad_align:#x}"));
         }
         if power::decode(p, bytes, bad_align, bad_state, true) != Err(Error::Alignment) {
-            s.fail("api.power-align-precedence", label, format!("ip {bad_align:#x} (empty)"));
+            s.fail(
+                "api.power-align-precedence",
+                label,
+                format!("ip {bad_align:#x} (empty)"),
+            );
         }
         if p.mode == 32 {
             let bad_range = (ip & !3) | (1u64 << 32);
             if power::decode(p, bytes, bad_range, bad_state, true) != Err(Error::Range) {
-                s.fail("api.power-range-precedence", label, format!("ip {bad_range:#x} (empty)"));
+                s.fail(
+                    "api.power-range-precedence",
+                    label,
+                    format!("ip {bad_range:#x} (empty)"),
+                );
             }
         }
         if power::decode(p, bytes, ip, bad_state, true) != Err(Error::Context) {
-            s.fail("api.power-nondefault-state", label, format!("ip {ip:#x} (empty)"));
+            s.fail(
+                "api.power-nondefault-state",
+                label,
+                format!("ip {ip:#x} (empty)"),
+            );
         }
         return;
     }
@@ -305,7 +325,11 @@ fn check_error_boundaries(label: &str, p: Profile, bytes: &[u8], ip: u64, s: &mu
         state: bad_state,
     };
     let r = varcha::visit(p, bytes, &mut cursor, true, 4, |_| Ok(()));
-    if r != Err(Error::Context) || cursor.position != 0 || cursor.ip != ip || cursor.state != bad_state {
+    if r != Err(Error::Context)
+        || cursor.position != 0
+        || cursor.ip != ip
+        || cursor.state != bad_state
+    {
         s.fail(
             "api.power-visit-context-advance",
             label,
@@ -386,7 +410,10 @@ fn check_compact_and_native(
         s.fail(
             "api.summary",
             format!("{label}:scan"),
-            format!("bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}", hex(bytes)),
+            format!(
+                "bytes {} ip {ip:#x} {scan:?} vs {expect_scan:?}",
+                hex(bytes)
+            ),
         );
     }
 
@@ -395,7 +422,7 @@ fn check_compact_and_native(
         (Ok((i, _)), Ok(inst)) => {
             check_inst(label, p, i, inst, s);
             if let Ok((v, _)) = &view
-                && v.inst() != *inst
+                && v.to_inst() != *inst
             {
                 s.fail(
                     "api.compact-inst",
@@ -511,7 +538,7 @@ fn check_compact_and_native(
 
 fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, s: &mut Sink) {
     let bits = inst.to_bits();
-    if power::Inst::from_bits(bits) != Ok(*inst) {
+    if power::Inst::from_bits(bits) != Some(*inst) {
         s.fail(
             "api.power-inst-bits",
             format!("{label}:{}", i.mnemonic),
@@ -521,35 +548,39 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
     // Forged / noncanonical bit rejections.
     let mut bad = bits;
     bad[3] = 1; // reserved != 0
-    if power::Inst::from_bits(bad).is_ok() {
+    if power::Inst::from_bits(bad).is_some() {
         s.fail("api.power-inst-forged-rsvd", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[2] ^= 1u64 << 56; // corrupt CANONICAL_TAG
-    if power::Inst::from_bits(bad).is_ok() {
+    if power::Inst::from_bits(bad).is_some() {
         s.fail("api.power-inst-forged-tag", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[2] |= 1u64 << 50; // META_RESERVED_MASK
-    if power::Inst::from_bits(bad).is_ok() {
+    if power::Inst::from_bits(bad).is_some() {
         s.fail("api.power-inst-forged-meta", label, format!("bits={bad:?}"));
     }
     if inst.len() <= 4 {
         let mut bad = bits;
         bad[1] |= 1u64 << 32; // nonzero w1 when len <= 4
-        if power::Inst::from_bits(bad).is_ok() {
+        if power::Inst::from_bits(bad).is_some() {
             s.fail("api.power-inst-forged-w1", label, format!("bits={bad:?}"));
         }
     }
     let mut bad = bits;
     bad[2] ^= 1; // corrupt code
-    if power::Inst::from_bits(bad).is_ok() {
+    if power::Inst::from_bits(bad).is_some() {
         s.fail("api.power-inst-forged-code", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
     bad[2] ^= 1u64 << (32 + 13); // flip available flag
-    if power::Inst::from_bits(bad).is_ok() {
-        s.fail("api.power-inst-forged-avail", label, format!("bits={bad:?}"));
+    if power::Inst::from_bits(bad).is_some() {
+        s.fail(
+            "api.power-inst-forged-avail",
+            label,
+            format!("bits={bad:?}"),
+        );
     }
 
     match power::Inst::from_instruction(i) {
@@ -557,21 +588,33 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
         other => s.fail(
             "api.power-inst-from-instruction",
             format!("{label}:{}", i.mnemonic),
-            format!("bytes {} ip {:#x} {other:?} vs {inst:?}", hex(i.bytes), i.ip),
+            format!(
+                "bytes {} ip {:#x} {other:?} vs {inst:?}",
+                hex(i.bytes),
+                i.ip
+            ),
         ),
     }
     let mut stale = *i;
     stale.mnemonic = "invalid_stale_mnemonic";
     if power::Inst::from_instruction(&stale).is_ok() {
-        s.fail("api.power-inst-stale-mnem", label, format!("bytes {}", hex(i.bytes)));
+        s.fail(
+            "api.power-inst-stale-mnem",
+            label,
+            format!("bytes {}", hex(i.bytes)),
+        );
     }
     let mut bad_off = *i;
     bad_off.opcode_offset = 1;
     if power::Inst::from_instruction(&bad_off).is_ok() {
-        s.fail("api.power-inst-bad-off", label, format!("bytes {}", hex(i.bytes)));
+        s.fail(
+            "api.power-inst-bad-off",
+            label,
+            format!("bytes {}", hex(i.bytes)),
+        );
     }
 
-    let expanded = inst.to_instruction();
+    let expanded = inst.expand();
     let mut expected_empty = *i;
     expected_empty.bytes = &[];
     if inst.len() != i.bytes.len()
@@ -607,14 +650,18 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
             && x.len() == 4
             && inst.len() == 4
             && (x.to_bits()[1] as u32 & 0xfc00_f800) == (inst.to_bits()[1] as u32 & 0xfc00_f800)
-            && x.to_instruction() == expanded;
+            && x.expand() == expanded;
         if is_vle_sci8 {
             s.count("power.inst-synth-sci8-canonicalized");
         } else {
             s.fail(
                 "api.power-inst-synth-mismatch",
                 format!("{label}:{}", i.mnemonic),
-                format!("bytes {} ip {:#x} {synth:?} vs {inst:?}", hex(i.bytes), i.ip),
+                format!(
+                    "bytes {} ip {:#x} {synth:?} vs {inst:?}",
+                    hex(i.bytes),
+                    i.ip
+                ),
             );
         }
     }
@@ -628,7 +675,7 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
     }
     for syntax in [Syntax::Default, Syntax::Gas, Syntax::Intel] {
         let mut txt = String::new();
-        let fi = power::format_inst(inst, syntax, &mut txt);
+        let fi = power::format_inst(inst, &mut txt);
         let fo = varcha::format_owned(i, syntax);
         match (fi, fo) {
             (Ok(()), Ok(exp)) if txt == exp => {}
@@ -647,10 +694,7 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
     let mut b2 = [0u8; 8];
     let mut b3 = [0u8; 8];
     let mut b4 = [0u8; 8];
-    let e1 = power::encode_inst(inst, &mut b1);
-    // `power::encode` / `power::encode_inst` return `Error::Invalid` on unavailable
-    // forms (tested across backends/power/tests/*), while facade `varcha::encode`
-    // and `NativeRecord::encode` check `!available` first and return `Error::Profile`.
+    let e1 = power::encode_inst(inst, i.ip, &mut b1);
     let e2 = power::encode(i, i.ip, &mut b2);
     let e3 = varcha::encode(i, i.ip, &mut b3);
     let e4 = NativeRecord::Power(*inst).encode(p, i.ip, &mut b4);
@@ -664,11 +708,18 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
         ),
     }
     if !i.available {
-        if e3 != Err(Error::Profile) || e4 != Err(Error::Profile) {
+        if e1 != Err(Error::Profile)
+            || e2 != Err(Error::Profile)
+            || e3 != Err(Error::Profile)
+            || e4 != Err(Error::Profile)
+        {
             s.fail(
                 "api.power-facade-encode-unavail",
                 format!("{label}:{}", i.mnemonic),
-                format!("bytes {} encode={e3:?} record={e4:?}", hex(i.bytes)),
+                format!(
+                    "bytes {} inst={e1:?} enc={e2:?} facade={e3:?} record={e4:?}",
+                    hex(i.bytes)
+                ),
             );
         }
     } else if e3 != e2
@@ -909,7 +960,9 @@ pub fn flush_asm(ctx: &mut PowerCtx, assembler: &mut Assembler, sink: &mut Sink)
     for (pidx, batch) in by_prof {
         let pp = &ctx.profiles[pidx];
         let Some(kind) = pp.llvm_kind else { continue };
-        let Some(disasm) = ctx.llvms[pidx].as_ref() else { continue };
+        let Some(disasm) = ctx.llvms[pidx].as_ref() else {
+            continue;
+        };
         let mut lines = Vec::with_capacity(batch.len());
         let mut originals = Vec::with_capacity(batch.len());
         for (k, it) in batch.iter().enumerate() {
@@ -932,8 +985,13 @@ pub fn flush_asm(ctx: &mut PowerCtx, assembler: &mut Assembler, sink: &mut Sink)
                 }
             }
         }
-        let results =
-            assembler.assemble_target(kind.triple(), kind.cpu(), kind.features(), &preamble, &lines);
+        let results = assembler.assemble_target(
+            kind.triple(),
+            kind.cpu(),
+            kind.features(),
+            &preamble,
+            &lines,
+        );
         let mut rejected: Vec<(usize, String, String)> = Vec::new();
         for (k, (it, res)) in batch.iter().zip(results).enumerate() {
             let Some(orig) = &originals[k] else { continue };

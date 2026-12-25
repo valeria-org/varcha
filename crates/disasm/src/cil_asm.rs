@@ -265,7 +265,7 @@ impl<'buf, 'data> Assembler<'buf, 'data> {
         args: &[Operand<'_>],
         storage: &'data mut [u8],
     ) -> Outcome<()> {
-        self.emit_built(asm::select(self.profile, mnemonic, ip, args, storage))
+        self.emit_built(asm::select(self.profile, ip, mnemonic, args, storage))
     }
 
     /// Append a Mono-private `F0` instruction by semantic [`mono::Operation`].

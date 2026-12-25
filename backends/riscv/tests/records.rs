@@ -162,7 +162,7 @@ fn effects_and_flow_checks() {
         assert_eq!(eff.gpr_read, 1 << REG_SP);
         assert_eq!(eff.gpr_write, 1 << REG_A0);
         assert_eq!(eff.flow, Flow::Next);
-        assert_eq!(effects_inst(&Inst::from_instruction(&i).unwrap()), eff);
+        assert_eq!(effect_inst(&Inst::from_instruction(&i).unwrap()), eff);
 
         // jalr zero, ra, 0 (ret)
         let ret = 0x0000_8067u32.to_le_bytes();

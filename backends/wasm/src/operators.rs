@@ -194,12 +194,24 @@ pub fn operator(p: Profile, code: u32) -> Result<Operator> {
     describe(p, code).ok_or(Error::Unsupported)
 }
 
-/// Select a fresh, checked instruction. The optional code pins the exact
-/// identity. Untyped/typed select are distinguished by arity. ref.test and
-/// ref.cast require an explicit ID to distinguish nullability.
+/// Select a fresh, checked instruction placed at `ip`.
 #[cfg(feature = "asm")]
 pub fn select<'a>(
     p: Profile,
+    ip: u64,
+    mnemonic: &str,
+    operands: &[Operand<'a>],
+) -> Result<Instruction<'a>> {
+    select_code(p, ip, mnemonic, operands, None)
+}
+
+/// Select a fresh, checked instruction placed at `ip`. The optional code pins
+/// the exact identity. Untyped/typed select are distinguished by arity.
+/// ref.test and ref.cast require an explicit ID to distinguish nullability.
+#[cfg(feature = "asm")]
+pub fn select_code<'a>(
+    p: Profile,
+    ip: u64,
     mnemonic: &str,
     operands: &[Operand<'a>],
     code: Option<u32>,
@@ -234,7 +246,9 @@ pub fn select<'a>(
     if op.arguments.len() != operands.len() || operands.contains(&Operand::None) {
         return Err(Error::Operand);
     }
-    let i = checked(&instruction(p, op.code, operands)?)?;
+    let mut raw = instruction(p, op.code, operands)?;
+    raw.ip = ip;
+    let i = checked(&raw)?;
     // The structural decoder also accepts these syntactically valid but
     // ill-typed encodings. Neither constraint needs an enclosing module.
     match (op.code, operands) {

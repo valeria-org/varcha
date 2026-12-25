@@ -304,7 +304,7 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                     return Err(format!("{} varcha compact!=record @{at:#x}", s.spec.name));
                 }
                 text.clear();
-                varcha_mips::format_inst(&inst, Syntax::Default, &mut text)
+                varcha_mips::format_inst(&inst, &mut text)
                     .map_err(|_| format!("{} varcha format @{at:#x}", s.spec.name))?;
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
@@ -339,7 +339,7 @@ fn preflight(s: &Stream, cx: &StreamCtx) -> Result<(), String> {
                     return Err(format!("{} varcha compact!=record @{at:#x}", s.spec.name));
                 }
                 text.clear();
-                varcha_power::format_inst(&inst, Syntax::Default, &mut text)
+                varcha_power::format_inst(&inst, &mut text)
                     .map_err(|_| format!("{} varcha format @{at:#x}", s.spec.name))?;
                 if text.is_empty() {
                     return Err(format!("{} varcha empty format @{at:#x}", s.spec.name));
@@ -745,7 +745,7 @@ fn run_job(
                             .decode_inst_state(&b[at..], BASE_IP + at as u64, state, true)
                             .unwrap();
                         text.clear();
-                        varcha_mips::format_inst(&i, Syntax::Default, text).unwrap();
+                        varcha_mips::format_inst(&i, text).unwrap();
                         let len = i.len();
                         at += len;
                         state = next;
@@ -760,7 +760,7 @@ fn run_job(
                     while at < b.len() {
                         let i = d.decode_inst(&b[at..], BASE_IP + at as u64, true).unwrap();
                         text.clear();
-                        varcha_power::format_inst(&i, Syntax::Default, text).unwrap();
+                        varcha_power::format_inst(&i, text).unwrap();
                         let len = i.len();
                         at += len;
                         sum = fold_text(sum, text, len);

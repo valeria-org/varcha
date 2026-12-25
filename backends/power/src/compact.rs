@@ -55,7 +55,7 @@ const fn unpack_flow(meta: u32) -> Flow {
 }
 
 /// Reusable compact decoder for a validated Power [`Profile`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactDecoder {
     ip_bad_mask: u64,
     options: u64,
@@ -503,7 +503,7 @@ impl<'a> CompactInstruction<'a> {
     }
 
     /// Convert this view into an owned 32-byte [`crate::Inst`].
-    pub fn inst(&self) -> crate::Inst {
+    pub fn to_inst(&self) -> crate::Inst {
         let w1 = self.w1();
         let len = self.bytes.len();
         let p = self.profile();
@@ -512,16 +512,10 @@ impl<'a> CompactInstruction<'a> {
         crate::inst::from_head(&p, self.ip, self.w0, w1, len, head)
     }
 
-    /// Alias for [`Self::inst`].
-    #[inline]
-    pub fn to_inst(&self) -> crate::Inst {
-        self.inst()
-    }
-
     /// Convert this borrowed view into its owned 32-byte [`crate::Inst`] record.
     #[inline]
     pub fn try_inst(&self) -> Result<crate::Inst> {
-        Ok(self.inst())
+        Ok(self.to_inst())
     }
 
     /// Expand this compact view into a full [`Instruction`] matching [`crate::decode`].
@@ -616,10 +610,10 @@ impl<'a> varcha_core::CompactRecordView<'a> for CompactInstruction<'a> {
     #[inline]
     fn format_view(
         &self,
-        syntax: varcha_core::Syntax,
+        _syntax: varcha_core::Syntax,
         out: &mut dyn core::fmt::Write,
     ) -> core::fmt::Result {
-        crate::format_inst(&self.inst(), syntax, out)
+        crate::format_inst(&self.to_inst(), out)
     }
 }
 

@@ -98,14 +98,14 @@ pub unsafe extern "C" fn va_cil_select(
             ip,
             ..Cursor::default()
         };
-        match asm::select(p, mnemonic, ip, args, &mut []) {
+        match asm::select(p, ip, mnemonic, args, &mut []) {
             Ok(i) => out.write(Instruction::export(i, origin)?),
             Err(e::Error::Capacity(n)) => {
                 needed.write(n);
                 if n > cap {
                     return Ok(8);
                 }
-                let i = asm::select(p, mnemonic, ip, args, output(storage, n)?)?;
+                let i = asm::select(p, ip, mnemonic, args, output(storage, n)?)?;
                 out.write(Instruction::export(i, origin)?);
             }
             Err(err) => return Err(err),

@@ -753,6 +753,9 @@ impl InstEncoder {
     }
     #[inline(never)]
     fn expanded(&self, inst: &Inst, ip: u64, out: &mut [u8]) -> Result<usize> {
+        if self.profile.target != Target::X86 || self.profile.mode != inst.mode() {
+            return Err(Error::Profile);
+        }
         encode(&inst.to_instruction(self.profile, &[]), ip, out)
     }
 }

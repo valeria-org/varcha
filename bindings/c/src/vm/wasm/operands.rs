@@ -86,8 +86,9 @@ pub unsafe extern "C" fn va_wasm_select(
         for (op, arg) in args.iter_mut().zip(input(operands, count)?) {
             *op = arg.import()?;
         }
-        let i = wasm::select(
+        let i = wasm::select_code(
             p.try_into()?,
+            0,
             mnemonic,
             &args[..count],
             u32::try_from(code).ok(),

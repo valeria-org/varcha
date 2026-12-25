@@ -106,7 +106,7 @@ fn cases(p: Profile) -> Vec<([u8; 4], String)> {
                     "sc" | "pnop" | "xsrqpi" | "xsrqpix" | "xsrqpxp"
                 ));
                 assert_eq!(extended::info(&i), None);
-                assert_eq!(encode(&i, 0, &mut []), Err(Error::Invalid));
+                assert_eq!(encode(&i, 0, &mut []), Err(Error::Profile));
                 reserved += 1;
                 continue;
             }

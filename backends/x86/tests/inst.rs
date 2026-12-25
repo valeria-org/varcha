@@ -30,7 +30,7 @@ fn compare(decoder: &CompactDecoder, stream: &[u8], ip: u64, last: bool) -> bool
             });
             assert_eq!(inst.memory(), memory, "{stream:02x?}");
             let view = decoder.decode(stream, ip, last).unwrap();
-            assert_eq!(view.inst(), Ok(inst));
+            assert_eq!(view.try_inst(), Ok(inst));
             true
         }
         (Err(a), Err(b)) => {

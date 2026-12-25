@@ -539,6 +539,9 @@ pub(super) fn encode(i: &Instruction<'_>, ip: u64, b: &mut Bytes) -> Option<()> 
 /// [`encode`] for a packed record under a profile that [`serves`] accepts.
 #[inline(never)]
 pub(super) fn encode_inst(i: &Inst, p: &Profile, ip: u64, b: &mut Bytes) -> Option<()> {
+    if i.mode() != p.mode {
+        return None;
+    }
     encode_with(i, p, ip, b)
 }
 
@@ -1261,6 +1264,11 @@ mod tests {
                         for cap in [15, 0] {
                             let (mut a, mut b) = ([0xccu8; 15], [0xccu8; 15]);
                             let x = super::super::encode_inst(&inst, profile, ip, &mut a[..cap]);
+                            if profile.mode != inst.mode() {
+                                assert_eq!(x, Err(Error::Profile), "{inst:?} {profile:?}");
+                                assert_eq!(a, [0xccu8; 15], "{inst:?} {profile:?}");
+                                continue;
+                            }
                             let expanded = inst.to_instruction(profile, &[]);
                             let y = super::super::encode(&expanded, ip, &mut b[..cap]);
                             assert_eq!(x, y, "{inst:?} {profile:?}");
