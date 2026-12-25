@@ -3466,6 +3466,40 @@ int main(int argc, char **argv) {
                 power::format(prows[0], text) || text.empty() || power::encode(prows[0], 0, enc) ||
                 enc != pb || power::select(pp, 0, "nop", {}, sel) || power::pack(sel, ppacked)) return 804;
         }
+        /* Overloaded decode_records / varcha::pack parity across all 10 targets. */
+        {
+            auto check_overloads = [](profile prof, const bytes &code, auto &recs, auto &packed) -> bool {
+                decoder d(prof, code, 0x1000);
+                if (d.decode_records(recs, 4) || recs.empty()) return false;
+                instruction inst;
+                return !decoder(prof, code, 0x1000).next(inst) && !varcha::pack(inst, packed) && !inst.pack(packed);
+            };
+            profile px{}, pa{}, pm{}, pp{}, pc{}, pe{}, pl{}, py{}, pw{}, pr{};
+            if (defaults(VA_X86, px) || defaults(VA_ARM, pa) || named_profile(VA_MIPS, "mips32r2", pm) ||
+                named_profile(VA_POWER, "power10", pp) || defaults(VA_CIL, pc) || defaults(VA_EVM, pe) ||
+                defaults(VA_LUA, pl) || named_profile(VA_CPYTHON, "cpython312", py) ||
+                defaults(VA_WASM, pw) || named_profile(VA_RISCV, "rv64gc", pr)) return 810;
+            std::vector<x86_inst> rx; x86_inst px_rec{};
+            std::vector<arm_inst> ra; arm_inst pa_rec{};
+            std::vector<mips_inst> rm; mips_inst pm_rec{};
+            std::vector<power_inst> rp; power_inst pp_rec{};
+            std::vector<cil_inst> rc; cil_inst pc_rec{};
+            std::vector<evm_inst> re; evm_inst pe_rec{};
+            std::vector<lua_inst> rl; lua_inst pl_rec{};
+            std::vector<cpython_inst> ry; cpython_inst py_rec{};
+            std::vector<wasm_inst> rw; wasm_inst pw_rec{};
+            std::vector<riscv_inst> rr; riscv_inst pr_rec{};
+            if (!check_overloads(px, {0x90}, rx, px_rec) ||
+                !check_overloads(pa, {0x1f, 0x20, 0x03, 0xd5}, ra, pa_rec) ||
+                !check_overloads(pm, {0x00, 0x00, 0x00, 0x00}, rm, pm_rec) ||
+                !check_overloads(pp, {0x60, 0x00, 0x00, 0x00}, rp, pp_rec) ||
+                !check_overloads(pc, {0x00}, rc, pc_rec) ||
+                !check_overloads(pe, {0x00}, re, pe_rec) ||
+                !check_overloads(pl, {0x00, 0x00, 0x00, 0x00}, rl, pl_rec) ||
+                !check_overloads(py, {0x09, 0x00}, ry, py_rec) ||
+                !check_overloads(pw, {0x01}, rw, pw_rec) ||
+                !check_overloads(pr, {0x13, 0x00, 0x00, 0x00}, rr, pr_rec)) return 811;
+        }
     }
     std::cout << "Varcha C++17 passed\n";
 }

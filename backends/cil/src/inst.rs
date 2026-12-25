@@ -60,6 +60,8 @@ pub struct Inst {
 
 const _: () = assert!(core::mem::size_of::<Inst>() == 32);
 
+#[cold]
+#[inline(never)]
 fn pack_prefixes(mut pre: &[u8]) -> Result<(u32, u32)> {
     let mut bits = 0u32;
     let mut constrained = 0u32;
@@ -95,7 +97,7 @@ fn pack_prefixes(mut pre: &[u8]) -> Result<(u32, u32)> {
     Ok((bits, constrained))
 }
 
-#[inline]
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pack_decoded(
     tag: u8,
@@ -607,43 +609,41 @@ pub fn effects_inst(inst: &Inst) -> Effects {
     inst.to_instruction(inst.profile(), &pre[..n]).effects
 }
 
-/// Format an owned [`Inst`] directly from its packed fields without source bytes.
 #[cfg(feature = "format")]
-pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-    let c = inst.code();
-    let mnem = crate::name_for_tagged(inst.tag, c).ok_or(core::fmt::Error)?;
-    let has_pre = (inst.prefixes & 0x3_ffff) != 0;
-    if !has_pre && inst.op_kind == OP_NONE {
-        return out.write_str(mnem);
-    }
+#[cold]
+#[inline(never)]
+fn format_inst_prefixed(
+    inst: &Inst,
+    mnem: &str,
+    out: &mut dyn core::fmt::Write,
+) -> core::fmt::Result {
     let mut buf = crate::StackBuf::<128>::new(out);
-    if has_pre {
-        let align = ((inst.prefixes >> ALIGN_SHIFT) & 7) as u8;
-        let checks = ((inst.prefixes >> NO_SHIFT) & 7) as u8;
-        for idx in 0..6 {
-            match (inst.prefixes >> (idx * 3)) & 7 {
-                PRE_UNALIGNED => {
-                    buf.push_str("unaligned. ")?;
-                    buf.push_u64_hex(u64::from(align))?;
-                    buf.push_byte(b' ')?;
-                }
-                PRE_VOLATILE => buf.push_str("volatile. ")?,
-                PRE_TAIL => buf.push_str("tail. ")?,
-                PRE_CONSTRAINED => {
-                    buf.push_str("constrained. ")?;
-                    buf.push_u32_hex8(inst.constrained)?;
-                    buf.push_byte(b' ')?;
-                }
-                PRE_NO => {
-                    buf.push_str("no. ")?;
-                    buf.push_u64_hex(u64::from(checks))?;
-                    buf.push_byte(b' ')?;
-                }
-                PRE_READONLY => buf.push_str("readonly. ")?,
-                _ => break,
+    let align = ((inst.prefixes >> ALIGN_SHIFT) & 7) as u8;
+    let checks = ((inst.prefixes >> NO_SHIFT) & 7) as u8;
+    for idx in 0..6 {
+        match (inst.prefixes >> (idx * 3)) & 7 {
+            PRE_UNALIGNED => {
+                buf.push_str("unaligned. ")?;
+                buf.push_u64_hex(u64::from(align))?;
+                buf.push_byte(b' ')?;
             }
+            PRE_VOLATILE => buf.push_str("volatile. ")?,
+            PRE_TAIL => buf.push_str("tail. ")?,
+            PRE_CONSTRAINED => {
+                buf.push_str("constrained. ")?;
+                buf.push_u32_hex8(inst.constrained)?;
+                buf.push_byte(b' ')?;
+            }
+            PRE_NO => {
+                buf.push_str("no. ")?;
+                buf.push_u64_hex(u64::from(checks))?;
+                buf.push_byte(b' ')?;
+            }
+            PRE_READONLY => buf.push_str("readonly. ")?,
+            _ => break,
         }
     }
+    let c = inst.code();
     buf.push_str(mnem)?;
     let w = crate::width_tagged(inst.tag, c);
     if w != 0 && inst.op_kind != OP_NONE {
@@ -656,6 +656,37 @@ pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Re
             OP_TARGET => crate::push_il_addr(&mut buf, inst.operand)?,
             _ => return Err(core::fmt::Error),
         }
+    }
+    buf.finish()
+}
+
+/// Format an owned [`Inst`] directly from its packed fields without source bytes.
+#[cfg(feature = "format")]
+#[inline]
+pub fn format_inst(inst: &Inst, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
+    let c = inst.code();
+    let mnem = crate::name_for_tagged(inst.tag, c).ok_or(core::fmt::Error)?;
+    let has_pre = (inst.prefixes & 0x3_ffff) != 0;
+    if has_pre {
+        return format_inst_prefixed(inst, mnem, out);
+    }
+    if inst.op_kind == OP_NONE {
+        return out.write_str(mnem);
+    }
+    let w = crate::width_tagged(inst.tag, c);
+    if w == 0 {
+        return out.write_str(mnem);
+    }
+    let mut buf = crate::StackBuf::<64>::new(out);
+    buf.push_str(mnem)?;
+    buf.push_byte(b' ')?;
+    match inst.op_kind {
+        OP_INDEX if w == 4 => buf.push_u32_hex8(inst.operand as u32)?,
+        OP_INDEX => buf.push_u64_dec(u64::from(inst.operand as u32))?,
+        OP_IMM => buf.push_u64_hex(inst.operand)?,
+        OP_SIGNED => buf.push_i64_dec(inst.operand as i64)?,
+        OP_TARGET => crate::push_il_addr(&mut buf, inst.operand)?,
+        _ => return Err(core::fmt::Error),
     }
     buf.finish()
 }

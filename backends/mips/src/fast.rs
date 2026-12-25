@@ -4,10 +4,8 @@
 //! All lookup tables are computed in `const` blocks from explicit ISA rules:
 //! - [`PRIMARY_DISPATCH`]: 64 entries mapping `op = w >> 26` to fixed-shift masks + base
 //! - [`COP01_DISPATCH`]: 64 entries mapping `(op & 1, w >> 21 & 31)` for COP0 and COP1
-//! - [`FLAT_ZF`]: 4 × 1024 `u64` entries (`zero_mask: u32`, `flags: u32`)
+//! - [`FLAT_ZF`]: 4 × 1024 `u64` entries (`zero_mask: u32`, `flags: u32`, incl. `ops`/palette `mod_idx`/`dyn_kind`)
 //! - [`FLAT_CM`]: 4 × 1024 `u32` entries (`code_mask: u32`, loaded in parallel with `FLAT_ZF`)
-//! - [`FLAT_HEAD`]: 4 × 1024 `u32` entries (`op_count`, fixed `modifiers`, dynamic flag)
-//!   used only by `decode_inst_state` so `read`/`scan` never touch it.
 //!
 //! The 4 table slices correspond to the default `(r6, wide, fr1)` combinations:
 //! - 0: `MIPS32` (`r6=0, wide=0, fr1=0`) — odd-pair FPR checks baked into `zero_mask`
@@ -86,8 +84,12 @@ pub(crate) const fn slot_a_base_of(p: &Profile) -> u64 {
 // - bit  5:     F_COMPACT  (>> 3 == RF_COMPACT)
 // - bit  6:     F_CP0_RESTR (>> 3 == RF_CP0_RESTR)
 // - bit  7:     F_LIKELY_W17 (bc1*/bc2*: LIKELY iff w & 0x20000 != 0)
-// - bits 8..15: unavail mask bits
-// - bit  31:    F_SLOW (sign bit of both `e: i64` and `flags: i32`)
+// - bits 8..15:  unavail mask bits
+// - bits 15..18: op_count (0..=4)
+// - bits 18..23: mod_idx (0..19 into MOD_PALETTE)
+// - bits 23..25: dyn_kind (0=none, 1=LIKELY_W17, 2=RS31_UNPRED, 3=CLZ_PRE_R6)
+// - bit  30:     F_HEAD_SLOW (rare dynamic head: delegate decode_inst to slow)
+// - bit  31:     F_SLOW (sign bit of both `e: i64` and `flags: i32`)
 const F_DELAYED: u32 = 1 << 3;
 const F_LIKELY: u32 = 1 << 4;
 const F_COMPACT: u32 = 1 << 5;
@@ -100,13 +102,60 @@ const F_COP2_OPT: u32 = 1 << 11;
 const F_EVA_OPT: u32 = 1 << 12;
 const F_XPA_OPT: u32 = 1 << 13;
 const F_TLBINV_OPT: u32 = 1 << 14;
+const F_HEAD_SLOW: u32 = 1 << 30;
 const F_SLOW: u32 = 1 << 31;
 
-// `FLAT_HEAD` (`u32`) layout for `decode_inst_state`:
-// - bits 0..3:  op_count (0..=4)
-// - bits 3..24: fixed `modifiers` (bits 0..21 of `Instruction::modifiers`)
-// - bit  24:    HF_DYNAMIC (data-dependent modifier/op_count: delegate to slow)
-pub(crate) const HF_DYNAMIC: u32 = 1 << 24;
+const DYN_LIKELY_W17: u32 = 1 << 23;
+const DYN_RS31_UNPRED: u32 = 2 << 23;
+const DYN_CLZ_PRE_R6: u32 = 3 << 23;
+
+const MOD_PALETTE: [u32; 32] = [
+    0,
+    DELAYED as u32,
+    (DELAYED | LINK) as u32,
+    (DELAYED | LIKELY) as u32,
+    (DELAYED | LIKELY | LINK) as u32,
+    (DELAYED | LINK | EXCHANGE) as u32,
+    COMPACT as u32,
+    (COMPACT | LINK) as u32,
+    (COMPACT | FORBIDDEN_NEXT) as u32,
+    PARTIAL as u32,
+    CONDITIONAL_WRITE as u32,
+    RESERVATION as u32,
+    (RESERVATION | CONDITIONAL_WRITE) as u32,
+    READ_HI as u32,
+    WRITE_HI as u32,
+    READ_LO as u32,
+    WRITE_LO as u32,
+    (WRITE_HI | WRITE_LO) as u32,
+    (READ_HI | READ_LO | WRITE_HI | WRITE_LO) as u32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+];
+
+const fn mod_palette_idx(mods: u64) -> u32 {
+    assert!((mods >> 32) == 0);
+    let m = mods as u32;
+    let mut i = 0usize;
+    while i < 19 {
+        if MOD_PALETTE[i] == m {
+            return i as u32;
+        }
+        i += 1;
+    }
+    panic!("unlisted modifier combination in MOD_PALETTE")
+}
 
 // Flat-table odd-register masks (folded straight into `zero_mask` when `!fr1`).
 const ODD_FD: u32 = 1 << 6;
@@ -118,15 +167,61 @@ const fn pack_zf(zero: u32, flow: Flow, flags: u32) -> u64 {
     (zero as u64) | (((flow as u8 as u32) | flags) as u64) << 32
 }
 
-const fn pack_head(ops: u8, mods: u64, dynamic: bool) -> u32 {
-    (ops as u32) | ((mods as u32) << 3) | if dynamic { HF_DYNAMIC } else { 0 }
+#[inline(never)]
+fn apply_dyn_head(kind: u32, w: u32, mut mods: u64, mut ops: u32) -> (u64, u32) {
+    match kind {
+        1 => {
+            if (w >> 17) & 1 != 0 {
+                mods |= LIKELY;
+            }
+        }
+        2 => {
+            if ((w >> 21) & 31) == 31 {
+                mods |= UNPREDICTABLE;
+            }
+        }
+        _ => {
+            if (((w >> 11) ^ (w >> 16)) & 31) != 0 {
+                ops = 3;
+                mods |= UNPREDICTABLE;
+            }
+        }
+    }
+    (mods, ops)
+}
+
+#[inline(always)]
+pub(crate) fn unpack_zf_head(flags: u32, w: u32) -> (u64, u32) {
+    let ops = (flags >> 15) & 7;
+    let mods = u64::from(MOD_PALETTE[((flags >> 18) & 31) as usize]);
+    if (flags & (3 << 23)) == 0 {
+        return (mods, ops);
+    }
+    apply_dyn_head((flags >> 23) & 3, w, mods, ops)
+}
+
+#[allow(clippy::too_many_arguments)]
+const fn set_slot_dyn(
+    zf: &mut [u64; FLAT_LEN],
+    cm: &mut [u32; FLAT_LEN],
+    idx: usize,
+    zero: u32,
+    code_mask: u32,
+    flow: Flow,
+    flags: u32,
+    ops: u8,
+    mods: u64,
+    dyn_flags: u32,
+) {
+    let head_bits = ((ops as u32) << 15) | (mod_palette_idx(mods) << 18) | dyn_flags;
+    zf[idx] = pack_zf(zero, flow, flags | head_bits);
+    cm[idx] = code_mask;
 }
 
 #[allow(clippy::too_many_arguments)]
 const fn set_slot(
     zf: &mut [u64; FLAT_LEN],
     cm: &mut [u32; FLAT_LEN],
-    hd: &mut [u32; FLAT_LEN],
     idx: usize,
     zero: u32,
     code_mask: u32,
@@ -136,16 +231,24 @@ const fn set_slot(
     mods: u64,
     dynamic: bool,
 ) {
-    zf[idx] = pack_zf(zero, flow, flags);
-    cm[idx] = code_mask;
-    hd[idx] = pack_head(ops, mods, dynamic);
+    set_slot_dyn(
+        zf,
+        cm,
+        idx,
+        zero,
+        code_mask,
+        flow,
+        flags,
+        ops,
+        mods,
+        if dynamic { F_HEAD_SLOW } else { 0 },
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
 const fn set_fp_slot(
     zf: &mut [u64; FLAT_LEN],
     cm: &mut [u32; FLAT_LEN],
-    hd: &mut [u32; FLAT_LEN],
     fr1: bool,
     idx: usize,
     zero: u32,
@@ -163,7 +266,6 @@ const fn set_fp_slot(
     set_slot(
         zf,
         cm,
-        hd,
         idx,
         eff_zero,
         code_mask,
@@ -295,7 +397,6 @@ const fn is_r6_cmp_pred(func: usize) -> bool {
 const fn fill_cop1_fmt(
     zf: &mut [u64; FLAT_LEN],
     cm: &mut [u32; FLAT_LEN],
-    hd: &mut [u32; FLAT_LEN],
     base: usize,
     r6: bool,
     fr1: bool,
@@ -310,7 +411,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0,
@@ -333,7 +433,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0,
@@ -355,7 +454,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0x001f_0000,
@@ -378,7 +476,6 @@ const fn fill_cop1_fmt(
             set_fp_slot(
                 zf,
                 cm,
-                hd,
                 fr1,
                 base + func,
                 0x0000_00c0,
@@ -396,7 +493,6 @@ const fn fill_cop1_fmt(
             set_fp_slot(
                 zf,
                 cm,
-                hd,
                 fr1,
                 base + func,
                 0x001f_0000,
@@ -416,7 +512,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0,
@@ -431,7 +526,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0x001f_0000,
@@ -446,7 +540,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0x001f_0000,
@@ -461,7 +554,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0x0002_0000,
@@ -476,7 +568,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0,
@@ -491,7 +582,6 @@ const fn fill_cop1_fmt(
                 set_fp_slot(
                     zf,
                     cm,
-                    hd,
                     fr1,
                     base + func,
                     0,
@@ -508,18 +598,16 @@ const fn fill_cop1_fmt(
     }
 }
 
-const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN], [u32; FLAT_LEN]) {
+const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]) {
     let fr1 = r6 || wide;
     let mut zf = [pack_zf(0, Flow::Next, F_SLOW); FLAT_LEN];
     let mut cm = [0xfc00_0000u32; FLAT_LEN];
-    let mut hd = [HF_DYNAMIC; FLAT_LEN];
     let pm = 0xfc00_0000u32;
 
     // Primary ops (`B_PRIM + op`).
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 2,
         0,
         pm,
@@ -532,7 +620,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 3,
         0,
         pm,
@@ -545,7 +632,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 4,
         0,
         pm,
@@ -558,7 +644,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 5,
         0,
         pm,
@@ -572,7 +657,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 6,
             0x001f_0000,
             pm,
@@ -585,7 +669,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 7,
             0x001f_0000,
             pm,
@@ -598,7 +681,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 8,
             0,
             pm,
@@ -611,7 +693,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 15,
             0x03e0_0000,
             pm,
@@ -624,7 +705,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 20,
             0,
             pm,
@@ -637,7 +717,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 21,
             0,
             pm,
@@ -650,7 +729,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 22,
             0x001f_0000,
             pm,
@@ -663,7 +741,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 23,
             0x001f_0000,
             pm,
@@ -677,7 +754,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 24,
                 0,
                 pm,
@@ -690,7 +766,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 26,
                 0,
                 pm,
@@ -703,7 +778,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 27,
                 0,
                 pm,
@@ -716,7 +790,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 44,
                 0,
                 pm,
@@ -729,7 +802,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 45,
                 0,
                 pm,
@@ -742,7 +814,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 52,
                 0,
                 pm,
@@ -755,7 +826,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_PRIM + 60,
                 0,
                 pm,
@@ -769,7 +839,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 29,
             0,
             pm,
@@ -782,7 +851,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_DAUI,
             0,
             pm,
@@ -795,7 +863,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 34,
             0,
             pm,
@@ -808,7 +875,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 38,
             0,
             pm,
@@ -821,7 +887,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 42,
             0,
             pm,
@@ -834,7 +899,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 46,
             0,
             pm,
@@ -847,7 +911,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 47,
             0,
             pm,
@@ -860,7 +923,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 48,
             0,
             pm,
@@ -873,7 +935,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 50,
             0,
             pm,
@@ -886,7 +947,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 51,
             0,
             pm,
@@ -899,7 +959,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 54,
             0,
             pm,
@@ -912,7 +971,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_BEQZC,
             0,
             pm,
@@ -925,7 +983,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 56,
             0,
             pm,
@@ -938,7 +995,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 58,
             0,
             pm,
@@ -951,7 +1007,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 62,
             0,
             pm,
@@ -964,7 +1019,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_BNEZC,
             0,
             pm,
@@ -976,24 +1030,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         );
     } else {
         if wide {
-            set_slot(
-                &mut zf,
-                &mut cm,
-                &mut hd,
-                B_DAUI,
-                0,
-                pm,
-                Flow::Next,
-                0,
-                3,
-                0,
-                false,
-            );
+            set_slot(&mut zf, &mut cm, B_DAUI, 0, pm, Flow::Next, 0, 3, 0, false);
         }
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 50,
             0,
             pm,
@@ -1006,7 +1047,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_BEQZC,
             0,
             pm,
@@ -1019,7 +1059,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 58,
             0,
             pm,
@@ -1032,7 +1071,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_BNEZC,
             0,
             pm,
@@ -1048,7 +1086,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + alu,
             0,
             pm,
@@ -1064,7 +1101,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 25,
             0,
             pm,
@@ -1077,7 +1113,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 39,
             0,
             pm,
@@ -1090,7 +1125,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 55,
             0,
             pm,
@@ -1103,7 +1137,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + 63,
             0,
             pm,
@@ -1120,7 +1153,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_PRIM + ls[k],
             0,
             pm,
@@ -1135,7 +1167,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 49,
         0,
         pm,
@@ -1148,7 +1179,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_PRIM + 57,
         0,
         pm,
@@ -1162,7 +1192,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_PRIM + 53,
         0,
@@ -1175,7 +1204,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_PRIM + 61,
         0,
@@ -1190,7 +1218,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC,
         0x03e0_0000,
         0x03e0_003f,
@@ -1203,7 +1230,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 2,
         0x03c0_0000,
         0x03e0_003f,
@@ -1216,7 +1242,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 3,
         0x03e0_0000,
         0x03e0_003f,
@@ -1229,7 +1254,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 4,
         0x0000_07c0,
         0x0000_07ff,
@@ -1242,7 +1266,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 6,
         0x0000_0780,
         0x0000_07ff,
@@ -1255,7 +1278,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 7,
         0x0000_07c0,
         0x0000_07ff,
@@ -1269,7 +1291,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 1,
             0x0002_07c0,
             0x0001_0001,
@@ -1282,7 +1303,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 10,
             0x0000_07c0,
             0x3f,
@@ -1295,7 +1315,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 11,
             0x0000_07c0,
             0x3f,
@@ -1308,7 +1327,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 16,
             0x03ff_07c0,
             0x3f,
@@ -1321,7 +1339,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 17,
             0x001f_ffc0,
             0x3f,
@@ -1334,7 +1351,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 18,
             0x03ff_07c0,
             0x3f,
@@ -1347,7 +1363,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 19,
             0x001f_ffc0,
             0x3f,
@@ -1362,7 +1377,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC + f,
                 0x0000_ffc0,
                 0x3f,
@@ -1378,7 +1392,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 14,
             0,
             0x3f,
@@ -1391,7 +1404,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 53,
             0x0000_07c0,
             0x7ff,
@@ -1404,7 +1416,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 55,
             0x0000_07c0,
             0x7ff,
@@ -1417,7 +1428,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 5,
             0x0000_0700,
             0x73f,
@@ -1431,7 +1441,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC + 21,
                 0x0000_0700,
                 0x73f,
@@ -1447,7 +1456,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 20,
             0x0000_07c0,
             0x7ff,
@@ -1460,7 +1468,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 22,
             0x0000_0780,
             0x7ff,
@@ -1473,7 +1480,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 23,
             0x0000_07c0,
             0x7ff,
@@ -1488,7 +1494,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC + f,
                 0x0000_07c0,
                 0x3f,
@@ -1503,7 +1508,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 56,
             0x03e0_0000,
             0x03e0_003f,
@@ -1516,7 +1520,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 58,
             0x03c0_0000,
             0x03e0_003f,
@@ -1529,7 +1532,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 59,
             0x03e0_0000,
             0x03e0_003f,
@@ -1542,7 +1544,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 60,
             0x03e0_0000,
             0x03e0_003f,
@@ -1555,7 +1556,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 62,
             0x03c0_0000,
             0x03e0_003f,
@@ -1568,7 +1568,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + 63,
             0x03e0_0000,
             0x03e0_003f,
@@ -1582,7 +1581,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 12,
         0,
         0x3f,
@@ -1595,7 +1593,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 13,
         0,
         0x3f,
@@ -1608,7 +1605,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 15,
         0xffff_f800,
         0x3f,
@@ -1623,7 +1619,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + f,
             0x0000_07c0,
             0x3f,
@@ -1638,7 +1633,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 42,
         0x0000_07c0,
         0x3f,
@@ -1651,7 +1645,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC + 43,
         0x0000_07c0,
         0x3f,
@@ -1667,7 +1660,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC + tr[ti],
             0,
             0x3f,
@@ -1685,7 +1677,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_REGIMM,
         0,
         rm,
@@ -1698,7 +1689,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_REGIMM + 1,
         0,
         rm,
@@ -1712,7 +1702,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 2,
             0,
             rm,
@@ -1725,7 +1714,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 3,
             0,
             rm,
@@ -1741,7 +1729,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_REGIMM + rt_tr[rti],
                 0,
                 rm,
@@ -1754,10 +1741,9 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             rti += 1;
         }
         // bltzal..bgezall set UNPREDICTABLE when rs == 31.
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 16,
             0,
             rm,
@@ -1765,12 +1751,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED,
             2,
             DELAYED | LINK,
-            true,
+            DYN_RS31_UNPRED,
         );
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 17,
             0,
             rm,
@@ -1778,12 +1763,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED,
             2,
             DELAYED | LINK,
-            true,
+            DYN_RS31_UNPRED,
         );
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 18,
             0,
             rm,
@@ -1791,12 +1775,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED | F_LIKELY,
             2,
             DELAYED | LIKELY | LINK,
-            true,
+            DYN_RS31_UNPRED,
         );
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 19,
             0,
             rm,
@@ -1804,13 +1787,12 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED | F_LIKELY,
             2,
             DELAYED | LIKELY | LINK,
-            true,
+            DYN_RS31_UNPRED,
         );
     } else {
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 16,
             0x03e0_0000,
             rm,
@@ -1823,7 +1805,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 17,
             0x03e0_0000,
             rm,
@@ -1836,7 +1817,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_REGIMM + 23,
             0x03e0_0000,
             rm,
@@ -1850,7 +1830,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_REGIMM + 6,
                 0,
                 rm,
@@ -1863,7 +1842,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_REGIMM + 30,
                 0,
                 rm,
@@ -1878,7 +1856,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_REGIMM + 31,
         0,
         rm,
@@ -1894,7 +1871,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0,
         0x7f8,
         c0m,
@@ -1907,7 +1883,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0 + 2,
         0x7f8,
         c0m,
@@ -1920,7 +1895,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0 + 4,
         0x7f8,
         c0m,
@@ -1933,7 +1907,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0 + 6,
         0x7f8,
         c0m,
@@ -1947,7 +1920,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP0 + 1,
             0x7f8,
             c0m,
@@ -1960,7 +1932,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP0 + 5,
             0x7f8,
             c0m,
@@ -1974,7 +1945,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0 + 10,
         0x7ff,
         0xffe0_07ff,
@@ -1987,7 +1957,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0 + 14,
         0x7ff,
         0xffe0_07ff,
@@ -2003,7 +1972,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 1,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2016,7 +1984,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 2,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2029,7 +1996,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 3,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2042,7 +2008,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 4,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2055,7 +2020,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 6,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2068,7 +2032,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 8,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2081,7 +2044,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 24,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2094,7 +2056,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 31,
         0x01ff_ffc0,
         0xffff_ffff,
@@ -2107,7 +2068,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_COP0_CO + 32,
         0,
         0xfe00_003f,
@@ -2125,7 +2085,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_COP2 + g,
                 0,
                 c0m,
@@ -2139,10 +2098,9 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         g += 1;
     }
     if !r6 {
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 8,
             0,
             0xffe3_0000,
@@ -2150,13 +2108,12 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED | F_LIKELY_W17 | F_COP2_OPT,
             2,
             DELAYED,
-            true,
+            DYN_LIKELY_W17,
         );
     } else {
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 9,
             0,
             c0m,
@@ -2169,7 +2126,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 13,
             0,
             c0m,
@@ -2182,7 +2138,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 10,
             0,
             c0m,
@@ -2195,7 +2150,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 11,
             0,
             c0m,
@@ -2208,7 +2162,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 14,
             0,
             c0m,
@@ -2221,7 +2174,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + 15,
             0,
             c0m,
@@ -2237,7 +2189,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP2 + c2,
             0,
             0xfe00_0000,
@@ -2256,7 +2207,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X,
             0x0000_f800,
@@ -2269,7 +2219,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 1,
             0x0000_f800,
@@ -2282,7 +2231,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 5,
             0x0000_f800,
@@ -2295,7 +2243,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 8,
             0x0000_07c0,
@@ -2308,7 +2255,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 9,
             0x0000_07c0,
@@ -2321,7 +2267,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 13,
             0x0000_07c0,
@@ -2334,7 +2279,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1X + 15,
             0x0000_07c0,
@@ -2345,26 +2289,13 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             0,
         );
         let ps_x = F_NO_FPU | F_REQ_WIDE | F_PS_OPT;
-        set_fp_slot(
-            &mut zf,
-            &mut cm,
-            &mut hd,
-            fr1,
-            B_COP1X + 30,
-            0,
-            0,
-            xcm,
-            ps_x,
-            4,
-            0,
-        );
+        set_fp_slot(&mut zf, &mut cm, fr1, B_COP1X + 30, 0, 0, xcm, ps_x, 4, 0);
         let mut q = 0usize;
         while q < 4 {
             let bf = 32 + q * 8;
             set_fp_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 fr1,
                 B_COP1X + bf,
                 0,
@@ -2377,7 +2308,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_fp_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 fr1,
                 B_COP1X + bf + 1,
                 0,
@@ -2390,7 +2320,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_fp_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 fr1,
                 B_COP1X + bf + 6,
                 0,
@@ -2410,7 +2339,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2,
             0x0000_ffc0,
             s2m,
@@ -2423,7 +2351,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 1,
             0x0000_ffc0,
             s2m,
@@ -2436,7 +2363,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 2,
             0x0000_07c0,
             s2m,
@@ -2449,7 +2375,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 4,
             0x0000_ffc0,
             s2m,
@@ -2462,7 +2387,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 5,
             0x0000_ffc0,
             s2m,
@@ -2472,10 +2396,9 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             READ_HI | READ_LO | WRITE_HI | WRITE_LO,
             false,
         );
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 0x20,
             0x0000_07c0,
             s2m,
@@ -2483,12 +2406,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             0,
             2,
             0,
-            true,
+            DYN_CLZ_PRE_R6,
         );
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 0x21,
             0x0000_07c0,
             s2m,
@@ -2496,13 +2418,12 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             0,
             2,
             0,
-            true,
+            DYN_CLZ_PRE_R6,
         );
         if wide {
-            set_slot(
+            set_slot_dyn(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC2 + 0x24,
                 0x0000_07c0,
                 s2m,
@@ -2510,12 +2431,11 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
                 0,
                 2,
                 0,
-                true,
+                DYN_CLZ_PRE_R6,
             );
-            set_slot(
+            set_slot_dyn(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC2 + 0x25,
                 0x0000_07c0,
                 s2m,
@@ -2523,13 +2443,12 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
                 0,
                 2,
                 0,
-                true,
+                DYN_CLZ_PRE_R6,
             );
         }
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC2 + 63,
             0,
             0xfc00_003f,
@@ -2549,7 +2468,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + eva_m[i],
             0x40,
             s3m,
@@ -2564,7 +2482,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC3 + 0x1e,
         0x40,
         s3m,
@@ -2577,7 +2494,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC3 + 0x2e,
         0x40,
         s3m,
@@ -2591,7 +2507,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x19,
             0x40,
             s3m,
@@ -2604,7 +2519,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x1a,
             0x40,
             s3m,
@@ -2617,7 +2531,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x21,
             0x40,
             s3m,
@@ -2630,7 +2543,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x22,
             0x40,
             s3m,
@@ -2644,7 +2556,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x25,
             0x40,
             s3m,
@@ -2657,7 +2568,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x35,
             0x40,
             s3m,
@@ -2670,7 +2580,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x26,
             0x40,
             s3m,
@@ -2683,7 +2592,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_SPEC3 + 0x36,
             0x40,
             s3m,
@@ -2697,7 +2605,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC3 + 0x27,
                 0x40,
                 s3m,
@@ -2710,7 +2617,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 B_SPEC3 + 0x37,
                 0x40,
                 s3m,
@@ -2725,7 +2631,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         B_SPEC3 + 0x3b,
         0x03e0_0600 | if !r6 { 0x1c0 } else { 0 },
         0xfc00_003f,
@@ -2740,7 +2645,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_COP1_MISC,
         0x7ff,
@@ -2753,7 +2657,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_COP1_MISC + 4,
         0x7ff,
@@ -2767,7 +2670,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_COP1_MISC + 3,
         0x7ff,
@@ -2780,7 +2682,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     set_fp_slot(
         &mut zf,
         &mut cm,
-        &mut hd,
         fr1,
         B_COP1_MISC + 7,
         0x7ff,
@@ -2794,7 +2695,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_MISC + 1,
             0x7ff,
@@ -2807,7 +2707,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_MISC + 5,
             0x7ff,
@@ -2819,10 +2718,9 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         );
     }
     if !r6 {
-        set_slot(
+        set_slot_dyn(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP1_MISC + 8,
             0,
             0xffe3_0000,
@@ -2830,13 +2728,12 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             F_DELAYED | F_LIKELY_W17 | F_NO_FPU,
             2,
             DELAYED,
-            true,
+            DYN_LIKELY_W17,
         );
     } else {
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP1_MISC + 9,
             0,
             c0m,
@@ -2849,7 +2746,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             B_COP1_MISC + 13,
             0,
             c0m,
@@ -2862,48 +2758,21 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
     }
 
     // COP1 formats `.s`, `.d`, `.w`, `.l`.
-    fill_cop1_fmt(&mut zf, &mut cm, &mut hd, B_COP1_S, r6, fr1, 16);
-    fill_cop1_fmt(&mut zf, &mut cm, &mut hd, B_COP1_D, r6, fr1, 17);
-    fill_cop1_fmt(&mut zf, &mut cm, &mut hd, B_COP1_W, r6, fr1, 20);
-    fill_cop1_fmt(&mut zf, &mut cm, &mut hd, B_COP1_L, r6, fr1, 21);
+    fill_cop1_fmt(&mut zf, &mut cm, B_COP1_S, r6, fr1, 16);
+    fill_cop1_fmt(&mut zf, &mut cm, B_COP1_D, r6, fr1, 17);
+    fill_cop1_fmt(&mut zf, &mut cm, B_COP1_W, r6, fr1, 20);
+    fill_cop1_fmt(&mut zf, &mut cm, B_COP1_L, r6, fr1, 21);
 
     // COP1 paired-single (`B_COP1_PS + (w & 63)`, pre-R6 only).
     if !r6 {
         let ps_f = F_NO_FPU | F_REQ_WIDE | F_PS_OPT;
         let fm = 0xffe0_003fu32;
-        set_fp_slot(
-            &mut zf, &mut cm, &mut hd, fr1, B_COP1_PS, 0, 0, fm, ps_f, 3, 0,
-        );
-        set_fp_slot(
-            &mut zf,
-            &mut cm,
-            &mut hd,
-            fr1,
-            B_COP1_PS + 1,
-            0,
-            0,
-            fm,
-            ps_f,
-            3,
-            0,
-        );
+        set_fp_slot(&mut zf, &mut cm, fr1, B_COP1_PS, 0, 0, fm, ps_f, 3, 0);
+        set_fp_slot(&mut zf, &mut cm, fr1, B_COP1_PS + 1, 0, 0, fm, ps_f, 3, 0);
+        set_fp_slot(&mut zf, &mut cm, fr1, B_COP1_PS + 2, 0, 0, fm, ps_f, 3, 0);
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
-            fr1,
-            B_COP1_PS + 2,
-            0,
-            0,
-            fm,
-            ps_f,
-            3,
-            0,
-        );
-        set_fp_slot(
-            &mut zf,
-            &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 5,
             0x001f_0000,
@@ -2916,7 +2785,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 6,
             0x001f_0000,
@@ -2929,7 +2797,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 7,
             0x001f_0000,
@@ -2942,7 +2809,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 17,
             0x0006_0000,
@@ -2955,7 +2821,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 18,
             0,
@@ -2968,7 +2833,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 19,
             0,
@@ -2981,7 +2845,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 32,
             0x001f_0000,
@@ -2994,7 +2857,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         set_fp_slot(
             &mut zf,
             &mut cm,
-            &mut hd,
             fr1,
             B_COP1_PS + 40,
             0x001f_0000,
@@ -3006,19 +2868,7 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         );
         let mut p = 44;
         while p < 48 {
-            set_fp_slot(
-                &mut zf,
-                &mut cm,
-                &mut hd,
-                fr1,
-                B_COP1_PS + p,
-                0,
-                0,
-                fm,
-                ps_f,
-                3,
-                0,
-            );
+            set_fp_slot(&mut zf, &mut cm, fr1, B_COP1_PS + p, 0, 0, fm, ps_f, 3, 0);
             p += 1;
         }
         let mut c = 48;
@@ -3026,7 +2876,6 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
             set_fp_slot(
                 &mut zf,
                 &mut cm,
-                &mut hd,
                 fr1,
                 B_COP1_PS + c,
                 0x0000_01c0,
@@ -3040,10 +2889,10 @@ const fn build_tables(r6: bool, wide: bool) -> ([u64; FLAT_LEN], [u32; FLAT_LEN]
         }
     }
 
-    (zf, cm, hd)
+    (zf, cm)
 }
 
-static TABLES: [([u64; FLAT_LEN], [u32; FLAT_LEN], [u32; FLAT_LEN]); 4] = [
+static TABLES: [([u64; FLAT_LEN], [u32; FLAT_LEN]); 4] = [
     build_tables(false, false),
     build_tables(true, false),
     build_tables(false, true),
@@ -3124,16 +2973,9 @@ fn flat_index(w: u32) -> usize {
 }
 
 #[inline(always)]
-pub(crate) fn flat_lookup_head(fast_cfg: u8, w: u32) -> (u64, u32, u32) {
-    let idx = flat_index(w);
-    let (zf, cm, hd) = &TABLES[(fast_cfg & 3) as usize];
-    (zf[idx], cm[idx], hd[idx])
-}
-
-#[inline(always)]
 pub(crate) fn flat_lookup(fast_cfg: u8, w: u32) -> (u64, u32) {
     let idx = flat_index(w);
-    let (zf, cm, _) = &TABLES[(fast_cfg & 3) as usize];
+    let (zf, cm) = &TABLES[(fast_cfg & 3) as usize];
     (zf[idx], cm[idx])
 }
 
@@ -3208,6 +3050,45 @@ pub(crate) fn recognize_std_ext_compact(profile: &Profile, fast_cfg: u8, w: u32)
     }
 }
 
+#[cold]
+#[inline(never)]
+pub(crate) fn recognize_std_ext_inst_packed(profile: &Profile, fast_cfg: u8, w: u32) -> (u64, u64) {
+    match recognize_std_ext(profile, fast_cfg, w) {
+        Ok(head) => {
+            let rf = (if head.modifiers & DELAYED != 0 {
+                RF_DELAYED
+            } else {
+                0
+            }) | (if head.modifiers & LIKELY != 0 {
+                RF_LIKELY
+            } else {
+                0
+            }) | (if head.modifiers & COMPACT != 0 {
+                RF_COMPACT
+            } else {
+                0
+            }) | (if matches!(
+                head.code,
+                0x4200_0018 | 0x4200_0058 | 0x4200_001f | 0x4200_0020
+            ) {
+                RF_CP0_RESTR
+            } else {
+                0
+            });
+            let inst_flags = u32::from(head.flow as u8)
+                | (u32::from(head.available) << 3)
+                | (1 << 4)
+                | (u32::from(head.op_count) << 5);
+            (
+                u64::from(head.code) | (u64::from(inst_flags) << 32) | (u64::from(rf) << 40),
+                head.modifiers,
+            )
+        }
+        Err(Error::Invalid) => (ERR_BIT | 1, 0),
+        Err(_) => (ERR_BIT, 0),
+    }
+}
+
 #[cfg(test)]
 #[inline(always)]
 const fn flow_from_u8(bits: u8) -> Flow {
@@ -3223,8 +3104,8 @@ const fn flow_from_u8(bits: u8) -> Flow {
     }
 }
 
-/// Fast unified head recognition for `decode_inst_state`, reusing `FLAT_ZF`,
-/// `FLAT_CM`, and `FLAT_HEAD` with zero calls to `recognize_std_ext` for ~91% of forms.
+/// Fast unified head recognition for `decode_inst_state`, reusing `FLAT_ZF`
+/// and `FLAT_CM` with zero calls to `recognize_std_ext` for ~91% of forms.
 #[cfg(test)]
 #[inline(always)]
 pub(crate) fn recognize_std_head(
@@ -3234,29 +3115,25 @@ pub(crate) fn recognize_std_head(
     w: u32,
 ) -> Result<MipsHead> {
     let idx = flat_index(w);
-    let (zf, cm, hd) = &TABLES[(fast_cfg & 3) as usize];
+    let (zf, cm) = &TABLES[(fast_cfg & 3) as usize];
     let e = zf[idx];
     let mask = cm[idx];
-    let h = hd[idx];
     let flags = (e >> 32) as u32;
-    if (flags as i32) >= 0
-        && (h & HF_DYNAMIC == 0)
-        && (w & (e as u32)) == 0
-        && (fast_cfg & CFG_ALT_FR == 0)
-    {
+    if (flags & 0xc000_0000) == 0 && (w & (e as u32)) == 0 && (fast_cfg & CFG_ALT_FR == 0) {
         let wire = if fast_cfg & CFG_BE != 0 {
             w.to_be_bytes()
         } else {
             w.to_le_bytes()
         };
+        let (mods, ops) = unpack_zf_head(flags, w);
         return Ok(MipsHead {
             len: 4,
             wire,
             code: w & mask,
-            modifiers: ((h >> 3) & 0x1f_ffff) as u64,
+            modifiers: mods,
             flow: flow_from_u8((flags & 7) as u8),
             available: (flags & u32::from(unavail_mask)) == 0,
-            op_count: (h & 7) as u8,
+            op_count: ops as u8,
         });
     }
     recognize_std_ext(profile, fast_cfg, w)
@@ -4103,36 +3980,28 @@ fn recognize_special3(
 }
 
 /// Validate incoming delay-slot state for standard 32-bit MIPS encodings.
-#[inline(always)]
-pub(crate) fn slot_check(fast_cfg: u8, slot_a_base: u64, ip: u64, state: State) -> (bool, u32) {
-    let in_slot = (state.a | state.b) != 0;
+#[inline(never)]
+fn slot_check_nonzero(fast_cfg: u8, slot_a_base: u64, ip: u64, state: State) -> (bool, u32) {
     let likely = state.a & 16;
     let prev_ip = if fast_cfg & CFG_WIDE != 0 {
         ip.wrapping_sub(4)
     } else {
         ip.wrapping_sub(4) as u32 as u64
     };
-    let bad = in_slot
-        & (((state.a ^ (slot_a_base | likely))
-            | (state.b ^ prev_ip)
-            | u64::from((likely != 0) & (fast_cfg & CFG_R6 != 0)))
-            != 0);
-    let slot_bits = if in_slot {
-        (1u32 << 19) | ((likely as u32) << 16)
-    } else {
-        0
-    };
+    let bad = ((state.a ^ (slot_a_base | likely))
+        | (state.b ^ prev_ip)
+        | u64::from((likely != 0) & (fast_cfg & CFG_R6 != 0)))
+        != 0;
+    let slot_bits = (1u32 << 19) | ((likely as u32) << 16);
     (bad, slot_bits)
 }
 
-/// Compute delay-slot descriptor (0..=3) from incoming `state` when valid.
 #[inline(always)]
-pub(crate) fn slot_desc_from_state(in_slot: bool, state: State) -> u8 {
-    if in_slot {
-        crate::SLOT_IN | ((state.a & 16) >> 3) as u8
-    } else {
-        0
+pub(crate) fn slot_check(fast_cfg: u8, slot_a_base: u64, ip: u64, state: State) -> (bool, u32) {
+    if (state.a | state.b) == 0 {
+        return (false, 0);
     }
+    slot_check_nonzero(fast_cfg, slot_a_base, ip, state)
 }
 
 #[cfg(test)]
@@ -4172,7 +4041,7 @@ mod tests {
             let cfg = fast_cfg_of(p);
             if domain == "mips32" {
                 let idx = flat_index(w);
-                let (zf, _, _) = &TABLES[0];
+                let (zf, _) = &TABLES[0];
                 let e = zf[idx];
                 if ((e >> 32) as i32) >= 0 && (w & (e as u32)) == 0 {
                     fast_hits_32 += 1;
@@ -4206,5 +4075,65 @@ mod tests {
             fast_hits_32 >= 295,
             "expected >=295/309 flat hits on mips32, got {fast_hits_32}/309"
         );
+        // Check inline dynamic flags: rs=31 vs rs!=31 on bltzal..bgezall, bit 17 on bc1*/bc2*, rd==rt vs rd!=rt on clz/clo/dclz/dclo
+        let dyn_words = [
+            0x0410_0001u32, // bltzal $zero
+            0x07f0_0001,    // bltzal $ra
+            0x0411_0001,    // bgezal $zero
+            0x07f1_0001,    // bgezal $ra
+            0x0412_0001,    // bltzall $zero
+            0x07f2_0001,    // bltzall $ra
+            0x0413_0001,    // bgezall $zero
+            0x07f3_0001,    // bgezall $ra
+            0x4500_0001,    // bc1f
+            0x4501_0001,    // bc1t
+            0x4502_0001,    // bc1fl
+            0x4503_0001,    // bc1tl
+            0x4900_0001,    // bc2f
+            0x4901_0001,    // bc2t
+            0x4902_0001,    // bc2fl
+            0x4903_0001,    // bc2tl
+            0x7020_0820,    // clz rd==rt
+            0x7020_1020,    // clz rd!=rt
+            0x7020_0821,    // clo rd==rt
+            0x7020_1021,    // clo rd!=rt
+            0x7020_0824,    // dclz rd==rt
+            0x7020_1024,    // dclz rd!=rt
+            0x7020_0825,    // dclo rd==rt
+            0x7020_1025,    // dclo rd!=rt
+        ];
+        for (dom_idx, p) in [
+            (0usize, MIPS32.with_options(std_pre)),
+            (2, MIPS64.with_options(std_pre)),
+        ] {
+            let cfg = fast_cfg_of(&p);
+            let umask = unavail_mask_u16(&p, cfg);
+            for &w in &dyn_words {
+                if dom_idx == 0 && matches!(w & 0x7ff, 0x24 | 0x25) {
+                    continue;
+                }
+                let bytes = w.to_le_bytes();
+                let (want, want_next) =
+                    decode_checked(p, &bytes, 0x1000, State::default(), true).unwrap();
+                let head = recognize_std_head(&p, cfg, umask, w).unwrap();
+                assert_eq!(head.code, want.code, "w={w:#010x}");
+                assert_eq!(head.modifiers, want.modifiers, "w={w:#010x}");
+                assert_eq!(head.flow, want.flow, "w={w:#010x}");
+                assert_eq!(head.available, want.available, "w={w:#010x}");
+                assert_eq!(head.op_count as usize, want.operands().len(), "w={w:#010x}");
+                let (inst, got_next) = crate::CompactDecoder::new(p)
+                    .unwrap()
+                    .decode_inst_state(&bytes, 0x1000, State::default(), true)
+                    .unwrap();
+                assert_eq!(got_next, want_next, "next state w={w:#010x}");
+                assert_eq!(inst.code(), want.code, "inst.code w={w:#010x}");
+                assert_eq!(inst.modifiers(), want.modifiers, "inst.mods w={w:#010x}");
+                assert_eq!(
+                    inst.operand_count(),
+                    want.operands().len(),
+                    "inst.ops w={w:#010x}"
+                );
+            }
+        }
     }
 }

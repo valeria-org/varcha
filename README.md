@@ -17,16 +17,16 @@ Measured on `rustbox` (Intel Core Ultra 7 265, Linux 7.0, `rustc 1.100.1`, `CARG
 | Backend | Next fastest reference(s) | Decode ratio | Format / extra ratio |
 | --- | --- | --- | --- |
 | **x86** (16/32/64) | `iced`, `yaxpeax-x86`, Zydis 5.0.0 | `0.725–0.897×` `iced` (`scan_lengths` `0.30–0.716×`) | `format-fast-bytes` `0.403–0.542×`; `encode-inst` `0.827–0.841×` (`0.17–0.29×` Zydis); `relocate-bytes` `0.648–0.772×` |
-| **Arm A64** | `fARM64`, LLVM 21, Capstone 6 | `0.48–0.88×` `fARM64` (`r32` max `0.872×`) | `record+print` `0.47–0.86×` `farm+print` (`r32` max `0.822×`, `0.12–0.28×` LLVM, `0.06–0.20×` Capstone 6) |
-| **Arm A32 / T32** | `yaxpeax-arm 0.5.0` | `0.345–0.788×` | `compact+print` `0.538–0.885×` / `record+print` `0.420–0.685×` (`0.15–0.53×` LLVM 21, `0.10–0.41×` Capstone 6) |
-| **MIPS** | `yaxpeax-mips 0.1.0` | `0.669×` (delay-slot `State` threaded) | `compact+print` `0.540×` / `record+print` `0.512×` (`0.09–0.24×` LLVM 21, `0.07–0.35×` Capstone 6) |
-| **Power** | `yaxpeax-power 0.1.0` | `0.619–0.621×` | `compact+print` `0.669–0.670×` / `record+print` `0.683–0.684×` (`0.15–0.17×` LLVM 21, `0.09–0.11×` Capstone 6) |
-| **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.382×` `riscv-decode`, `0.168–0.214×` `raki` | `compact+print` `0.453–0.481×` / `record+print` `0.434–0.464×` `raki` (`0.11–0.12×` LLVM 21, `0.09–0.10×` Capstone 6) |
-| **EVM** | `evm-disassembler 0.6.0` | `0.17–0.22×` (`1,529.6–1,664.3` MB/s) | `inst+print` `0.49–0.50×` (`0.72–0.74×` Capstone 6) |
-| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.39–0.66×` `wasmparser-read`, `0.26–0.38×` `fWASM` | `compact+print` `0.50–0.65×` `fWASM` (`0.37–0.42×` LLVM 21); `validate` `0.95×` `wasmparser` |
-| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.35–0.43×` `fNET` (incl. `cil-mono`), `0.42–0.49×` `cildec` | `compact+print` `0.72–0.89×` `fNET`; `cil-mono` `inst` `0.84×` / `inst+print` `0.93×`; PE walk `0.67×` `cildec` |
-| **Lua / LuaJIT** | `fLUA 0.1.0` | `0.15–0.17×` (`1,589.7–1,871.1` MB/s) | `compact+print` `0.34–0.68×` / `inst+print` `0.33–0.60×`; verified `lua54-chunk` `0.75×` `fLUA-chunk` |
-| **CPython** (3.11/3.12) | Live CPython `dis` | Rust `15.51–16.79` ns/insn quiet (`ctypes` `43.97–46.37` ns) | `24.9–26.6×` faster than `dis.get_instructions` via `ctypes` |
+| **Arm A64** | `fARM64`, LLVM 21, Capstone 6 | `0.48–0.88×` `fARM64` (`r37` max `0.872×` / `record` `0.847×`) | `record+print` `0.503–0.816×` `farm+print` (`r37` max `0.816×`, `0.133–0.277×` LLVM, `0.06–0.20×` Capstone 6) |
+| **Arm A32 / T32** | `yaxpeax-arm 0.5.0` | `compact` `0.346–0.800×` / `record` `0.367–0.894×` | `compact+print` `0.542–0.864×` / `record+print` `0.392–0.573×` (`0.136–0.510×` LLVM 21, `0.093–0.394×` Capstone 6) |
+| **MIPS** | `yaxpeax-mips 0.1.0` | `compact` `0.680×` / `record` `0.816×` (`State` threaded) | `compact+print` `0.532×` / `record+print` `0.507×` (`0.089–0.288×` LLVM 21, `0.064–0.389×` Capstone 6) |
+| **Power** | `yaxpeax-power 0.1.0` | `compact` `0.593–0.613×` / `record` `0.813–0.875×` | `compact+print` `0.646–0.650×` / `record+print` `0.717–0.730×` (`0.148–0.189×` LLVM 21, `0.084–0.113×` Capstone 6) |
+| **RISC-V** | `riscv-decode 0.2.3`, `raki 1.3.2` | `0.401×` `riscv-decode`, `0.172–0.260×` `raki` | `compact+print` `0.432–0.463×` / `record+print` `0.433–0.453×` `raki` (`0.107–0.124×` LLVM 21, `0.091–0.101×` Capstone 6) |
+| **EVM** | `evm-disassembler 0.6.0` | `0.158–0.209×` (`1,552.8–1,743.6` MB/s) | `inst+print` `0.482–0.496×` (`0.718–0.735×` Capstone 6) |
+| **WebAssembly** | `wasmparser 0.261.0`, `fWASM 0.1.1`, LLVM 21 | `0.430–0.708×` `wasmparser-read`, `0.312–0.493×` `fWASM` | `compact+print` `0.529–0.721×` `fWASM` (`0.372–0.426×` LLVM 21); `validate` `0.959×` `wasmparser` |
+| **CIL** | `cildec 0.1.0`, `fNET 0.1.0` | `0.360–0.420×` `fNET` (incl. `cil-mono`), `0.391–0.502×` `cildec` | `compact+print` `0.581–0.807×` `fNET`; `cil-mono` `inst` `0.470×` / `inst+print` `0.612×`; PE walk `0.677×` `cildec` |
+| **Lua / LuaJIT** | `fLUA 0.1.0` | `compact` `0.153–0.175×` / `inst` `0.364–0.377×` (`1,552.3–1,727.1` MB/s) | `compact+print` `0.331–0.659×` / `inst+print` `0.274–0.551×`; verified `lua54-chunk` `0.578×` `fLUA-chunk` |
+| **CPython** (3.11/3.12) | Live CPython `dis` | Rust `17.04–17.36` ns/insn (`ctypes` `43.97–46.37` ns) | `64–71×` faster in Rust (`24.9–26.6×` via `ctypes`) than `dis.get_instructions` |
 
 Speed comes from two-tier `32–48` B compact views and packed `Inst` records (deferring mnemonics and effects), pre-validated `<= 40` B compact decoders across all 10 targets (`1` B `cil`, `2` B `wasm`, `4` B `evm`, `8` B `lua`, `32` B `power`, `40` B others), `const`-derived dispatch/head tables, register-pair returns with cold outlining and fixed-width short-window copies, direct `64–128` B stack-buffered formatters, and parallel x86 length-scan chains built with `CARGO_INCREMENTAL=0` — see [Why Varcha runs faster](benchmarks/README.md#why-varcha-runs-faster).
 
@@ -136,7 +136,7 @@ On failure, `CompactStream::batch` returns `(count, fault)` with only the comple
 
 ### Contracts
 
-Use `presets(target)` / `named_profile(target, name)` to select any of the **100 built-in presets** (including [`x86-16-early`](backends/x86/EARLY.md), `x86-knc`, `a64-atomics`, `a64-sve2`, `a64-sme2`, [`apple-m1-llvm`](backends/arm/A64-PROFILES.md#apple-m1-compiler-profile), and `apple-m1-max`), and `profile_options` / `profile_extensions` / `profile_extensions_1` / `profile_extensions_2` to inspect the four independent 64-bit `Profile` words. Validate custom profiles with `check_profile(profile)`. [ABI 10](bindings/README.md) keeps the `40` B profile and exposes **634 functions, 244 records, and 1,799 fields** across all 10 targets.
+Use `presets(target)` / `named_profile(target, name)` to select any of the **100 built-in presets** (including [`x86-16-early`](backends/x86/EARLY.md), `x86-knc`, `a64-atomics`, `a64-sve2`, `a64-sme2`, [`apple-m1-llvm`](backends/arm/A64-PROFILES.md#apple-m1-compiler-profile), and `apple-m1-max`), and `profile_options` / `profile_extensions` / `profile_extensions_1` / `profile_extensions_2` to inspect the four independent 64-bit `Profile` words. Validate custom profiles with `check_profile(profile)`. [ABI 10](bindings/README.md) keeps the `40` B profile and exposes **634 functions, 244 records, and 1,799 fields** across all 10 targets (with matching C++17 `decode_records`/`pack` and Python `decode_records`/`pack` packed-record helpers).
 
 - `Decoder` validates once; `try_decode` retains its position on failure; `seek` scans from the start ([seek measurements](benchmarks/seek/README.md)); `step` supports partial input with `State` and `NeedMore`.
 - `Decoded` supports `replay` (exact original span at original IP), `edit`, and allocator-free `snapshot` ([retention measurements](benchmarks/snapshots/README.md)). Re-decode after editing to refresh flow, effects, names, and field offsets.

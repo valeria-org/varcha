@@ -953,6 +953,16 @@ public:
         out.resize(n);
         return encode(ip, out.data(), n, n);
     }
+    status pack(x86_inst &out) const noexcept { return va_x86_inst_pack(&value_, &out); }
+    status pack(arm_inst &out) const noexcept { return va_arm_inst_pack(&value_, &out); }
+    status pack(mips_inst &out) const noexcept { return va_mips_inst_pack(&value_, &out); }
+    status pack(power_inst &out) const noexcept { return va_power_inst_pack(&value_, &out); }
+    status pack(cil_inst &out) const noexcept { return va_cil_inst_pack(&value_, &out); }
+    status pack(evm_inst &out) const noexcept { return va_evm_inst_pack(&value_, &out); }
+    status pack(lua_inst &out) const noexcept { return va_lua_inst_pack(&value_, &out); }
+    status pack(cpython_inst &out) const noexcept { return va_cpython_inst_pack(&value_, &out); }
+    status pack(wasm_inst &out) const noexcept { return va_wasm_inst_pack(&value_, &out); }
+    status pack(riscv_inst &out) const noexcept { return va_riscv_inst_pack(&value_, &out); }
 };
 
 namespace detail {
@@ -1177,6 +1187,16 @@ public:
     status decode_power(std::vector<power_inst> &out, std::size_t limit = 256) {
         return scan_into(out, profile_.target == VA_POWER ? limit : 0, va_power_decode);
     }
+    status decode_records(std::vector<x86_inst> &out, std::size_t limit = 256) { return decode_x86(out, limit); }
+    status decode_records(std::vector<arm_inst> &out, std::size_t limit = 256) { return decode_arm(out, limit); }
+    status decode_records(std::vector<mips_inst> &out, std::size_t limit = 256) { return decode_mips(out, limit); }
+    status decode_records(std::vector<power_inst> &out, std::size_t limit = 256) { return decode_power(out, limit); }
+    status decode_records(std::vector<cil_inst> &out, std::size_t limit = 256) { return decode_cil(out, limit); }
+    status decode_records(std::vector<evm_inst> &out, std::size_t limit = 256) { return decode_evm(out, limit); }
+    status decode_records(std::vector<lua_inst> &out, std::size_t limit = 256) { return decode_lua(out, limit); }
+    status decode_records(std::vector<cpython_inst> &out, std::size_t limit = 256) { return decode_cpython(out, limit); }
+    status decode_records(std::vector<wasm_inst> &out, std::size_t limit = 256) { return decode_wasm(out, limit); }
+    status decode_records(std::vector<riscv_inst> &out, std::size_t limit = 256) { return decode_riscv(out, limit); }
     class iterator {
         decoder *source_;
         instruction current_;
@@ -5130,5 +5150,15 @@ private:
         return {dialect,span(code),span(exceptions),span(locations),first_line};
     }
 };
+inline status pack(const instruction &view, x86_inst &out) noexcept { return va_x86_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, arm_inst &out) noexcept { return va_arm_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, mips_inst &out) noexcept { return va_mips_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, power_inst &out) noexcept { return va_power_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, cil_inst &out) noexcept { return va_cil_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, evm_inst &out) noexcept { return va_evm_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, lua_inst &out) noexcept { return va_lua_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, cpython_inst &out) noexcept { return va_cpython_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, wasm_inst &out) noexcept { return va_wasm_inst_pack(&view.view(), &out); }
+inline status pack(const instruction &view, riscv_inst &out) noexcept { return va_riscv_inst_pack(&view.view(), &out); }
 } // namespace varcha
 #endif

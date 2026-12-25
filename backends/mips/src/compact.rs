@@ -7,10 +7,10 @@
 use crate::{
     check_profile, decode_checked, decode_inst_subisa,
     fast::{
-        CFG_ALT_FR, CFG_BE, CFG_R6, CFG_SUBISA, CFG_WIDE, HF_DYNAMIC, RF_DELAYED, RF_LIKELY,
-        cold_ip_err, cold_short, fast_cfg_of, flat_lookup, flat_lookup_head, ip_bad_mask_of,
-        recognize_std_ext, recognize_std_ext_compact, restricted_follower_fast, slot_a_base_of,
-        slot_check, slot_desc_from_state, unavail_mask_u16, unpack_err,
+        CFG_ALT_FR, CFG_BE, CFG_R6, CFG_SUBISA, CFG_WIDE, RF_DELAYED, RF_LIKELY, cold_ip_err,
+        cold_short, fast_cfg_of, flat_lookup, ip_bad_mask_of, recognize_std_ext_compact,
+        recognize_std_ext_inst_packed, restricted_follower_fast, slot_a_base_of, slot_check,
+        unavail_mask_u16, unpack_err, unpack_zf_head,
     },
     pack_profile_slot, scan_subisa, unpack_profile, unpack_state,
 };
@@ -353,25 +353,33 @@ fn scan_non_le(
 }
 
 #[inline(never)]
-fn decode_inst_non_le(
+fn decode_inst_non_le_packed(
     dec: &CompactDecoder,
     bytes: &[u8],
     ip: u64,
     state: State,
     final_input: bool,
-    out_inst: &mut crate::Inst,
-    out_next: &mut State,
-) -> Result<()> {
-    let (inst, next) = if dec.fast_cfg & CFG_SUBISA != 0 {
-        decode_inst_subisa(&dec.profile(), bytes, ip, state, final_input)?
+    out_next_a: &mut u64,
+) -> (u64, u64) {
+    let res = if dec.fast_cfg & CFG_SUBISA != 0 {
+        decode_inst_subisa(&dec.profile(), bytes, ip, state, final_input)
     } else if dec.fast_cfg & CFG_ALT_FR != 0 {
-        decode_inst_alt_fr(dec, bytes, ip, state, final_input)?
+        decode_inst_alt_fr(dec, bytes, ip, state, final_input)
     } else {
-        decode_inst_std_inner::<true>(dec, bytes, ip, state, final_input)?
+        decode_inst_std_inner::<true>(dec, bytes, ip, state, final_input)
     };
-    *out_inst = inst;
-    *out_next = next;
-    Ok(())
+    match res {
+        Ok((inst, next)) => {
+            debug_assert!((next.a == 0 && next.b == 0) || (next.a != 0 && next.b == ip));
+            *out_next_a = next.a;
+            let slot_and_flags = inst.raw_slot_bits() | inst.raw_flags();
+            (
+                u64::from(slot_and_flags) | (u64::from(inst.code()) << 32),
+                inst.modifiers(),
+            )
+        }
+        Err(e) => pack_read_err(e),
+    }
 }
 
 #[inline(never)]
@@ -397,43 +405,27 @@ fn decode_inst_alt_fr(
     } else {
         u32::from_le_bytes(*chunk4)
     };
-    let mut head = recognize_std_ext(&dec.profile(), dec.fast_cfg, w)?;
-    let in_slot = slot_bits != 0;
-    let rf = (if head.modifiers & crate::DELAYED != 0 {
-        RF_DELAYED
-    } else {
-        0
-    }) | (if head.modifiers & crate::LIKELY != 0 {
-        RF_LIKELY
-    } else {
-        0
-    }) | (if head.modifiers & crate::COMPACT != 0 {
-        crate::fast::RF_COMPACT
-    } else {
-        0
-    }) | (if matches!(
-        head.code,
-        0x4200_0018 | 0x4200_0058 | 0x4200_001f | 0x4200_0020
-    ) {
-        crate::fast::RF_CP0_RESTR
-    } else {
-        0
-    });
-    if in_slot {
-        if restricted_follower_fast(w, rf) {
-            return Err(Error::Context);
-        }
-        head.modifiers |= crate::SLOT
-            | if state.a & 16 != 0 {
-                crate::ANNUL_ON_FALSE
-            } else {
-                0
-            };
+    let (meta_rf, base_mods) = recognize_std_ext_inst_packed(&dec.profile(), dec.fast_cfg, w);
+    if (meta_rf as i64) < 0 {
+        return Err(unpack_err(meta_rf));
+    }
+    let code = meta_rf as u32;
+    let inst_flags = (meta_rf >> 32) as u8 as u32;
+    let rf = ((meta_rf >> 40) & 15) as u8;
+    if slot_bits != 0 && restricted_follower_fast(w, rf) {
+        return Err(Error::Context);
     }
     let next = next_slot_state(dec.slot_a_base, ip, rf);
-    let slot_desc = slot_desc_from_state(in_slot, state);
+    let slot_mods = u64::from((slot_bits >> 19) & 3) << 2;
     Ok((
-        crate::inst::from_head(&dec.profile(), ip, slot_desc, &head),
+        crate::Inst::from_raw(
+            ip,
+            base_mods | slot_mods,
+            *chunk4,
+            code,
+            dec.base_meta | slot_bits,
+            inst_flags | (1 << 4),
+        ),
         next,
     ))
 }
@@ -622,75 +614,53 @@ fn decode_inst_std_inner<const BE: bool>(
     } else {
         u32::from_le_bytes(*chunk4)
     };
-    let (e, mask, h) = flat_lookup_head(dec.fast_cfg, w);
+    let (e, mask) = flat_lookup(dec.fast_cfg, w);
     let flags = (e >> 32) as u32;
-    if (flags as i32) >= 0 && (h & HF_DYNAMIC == 0) && (w & (e as u32)) == 0 {
+    let (code, base_mods, raw_flags, next) = if (flags & 0xc000_0000) == 0 && (w & (e as u32)) == 0
+    {
         let delayed = flags & 8 != 0;
         let restr = (flags & 0x68 != 0) || w == 0x0000_0140;
         if slot_bits != 0 && restr {
             return Err(Error::Context);
         }
         let next = if delayed {
+            let likely = (flags & 16) | (((flags >> 7) & (w >> 17) & 1) << 4);
             State {
-                a: dec.slot_a_base | u64::from(flags & 16),
+                a: dec.slot_a_base | u64::from(likely),
                 b: ip,
             }
         } else {
             State::default()
         };
         let avail = u32::from((flags & u32::from(dec.unavail_mask)) == 0);
-        let inst_flags = (flags & 7) | (avail << 3) | (1 << 4) | ((h & 7) << 5);
-        let slot_mods = u64::from((slot_bits >> 19) & 3) << 2;
-        let mods = u64::from((h >> 3) & 0x1f_ffff) | slot_mods;
-        return Ok((
-            crate::Inst::from_raw(
-                ip,
-                mods,
-                *chunk4,
-                w & mask,
-                dec.base_meta | slot_bits,
-                inst_flags,
-            ),
-            next,
-        ));
-    }
-    let mut head = recognize_std_ext(&dec.profile(), dec.fast_cfg, w)?;
-    let in_slot = slot_bits != 0;
-    let rf = (if head.modifiers & crate::DELAYED != 0 {
-        RF_DELAYED
+        let (base_mods, ops) = unpack_zf_head(flags, w);
+        let raw_flags = (flags & 7) | (avail << 3) | (ops << 5);
+        (w & mask, base_mods, raw_flags, next)
     } else {
-        0
-    }) | (if head.modifiers & crate::LIKELY != 0 {
-        RF_LIKELY
-    } else {
-        0
-    }) | (if head.modifiers & crate::COMPACT != 0 {
-        crate::fast::RF_COMPACT
-    } else {
-        0
-    }) | (if matches!(
-        head.code,
-        0x4200_0018 | 0x4200_0058 | 0x4200_001f | 0x4200_0020
-    ) {
-        crate::fast::RF_CP0_RESTR
-    } else {
-        0
-    });
-    if in_slot {
-        if restricted_follower_fast(w, rf) {
+        let (meta_rf, base_mods) = recognize_std_ext_inst_packed(&dec.profile(), dec.fast_cfg, w);
+        if (meta_rf as i64) < 0 {
+            return Err(unpack_err(meta_rf));
+        }
+        let code = meta_rf as u32;
+        let raw_flags = (meta_rf >> 32) as u8 as u32;
+        let rf = ((meta_rf >> 40) & 15) as u8;
+        if slot_bits != 0 && restricted_follower_fast(w, rf) {
             return Err(Error::Context);
         }
-        head.modifiers |= crate::SLOT
-            | if state.a & 16 != 0 {
-                crate::ANNUL_ON_FALSE
-            } else {
-                0
-            };
-    }
-    let next = next_slot_state(dec.slot_a_base, ip, rf);
-    let slot_desc = slot_desc_from_state(in_slot, state);
+        let next = next_slot_state(dec.slot_a_base, ip, rf);
+        (code, base_mods, raw_flags, next)
+    };
+    let inst_flags = (raw_flags & !0x10) | 0x10;
+    let slot_mods = u64::from((slot_bits >> 19) & 3) << 2;
     Ok((
-        crate::inst::from_head(&dec.profile(), ip, slot_desc, &head),
+        crate::Inst::from_raw(
+            ip,
+            base_mods | slot_mods,
+            *chunk4,
+            code,
+            dec.base_meta | slot_bits,
+            inst_flags,
+        ),
         next,
     ))
 }
@@ -791,10 +761,37 @@ impl CompactDecoder {
         if self.fast_cfg & (CFG_SUBISA | CFG_BE | CFG_ALT_FR) == 0 {
             return decode_inst_std_inner::<false>(self, bytes, ip, state, final_input);
         }
-        let mut inst = crate::Inst::zeroed_stub();
-        let mut next = State::default();
-        decode_inst_non_le(self, bytes, ip, state, final_input, &mut inst, &mut next)?;
-        Ok((inst, next))
+        let mut next_a = 0u64;
+        let (raw, modifiers) =
+            decode_inst_non_le_packed(self, bytes, ip, state, final_input, &mut next_a);
+        if (raw as i32) < 0 {
+            return Err(unpack_read_err(raw));
+        }
+        let slot_bits = (raw as u32) & 0x00f8_0000;
+        let inst_flags = (raw as u32) & 0xff;
+        let code = (raw >> 32) as u32;
+        let mut wire = [0u8; 4];
+        if inst_flags & 0x10 != 0 {
+            wire.copy_from_slice(&bytes[..4]);
+        } else {
+            wire[0] = bytes[0];
+            wire[1] = bytes[1];
+        }
+        let next = State {
+            a: next_a,
+            b: if next_a != 0 { ip } else { 0 },
+        };
+        Ok((
+            crate::Inst::from_raw(
+                ip,
+                modifiers,
+                wire,
+                code,
+                self.base_meta | slot_bits,
+                inst_flags,
+            ),
+            next,
+        ))
     }
 
     /// Decode one instruction from default state into an owned 32-byte [`crate::Inst`].

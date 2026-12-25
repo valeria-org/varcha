@@ -8,7 +8,7 @@ use varcha_core::Summary;
 /// A reusable Arm reader for A64, A32, T32 and 16-bit Thumb.
 #[derive(Clone, Debug)]
 pub struct CompactDecoder {
-    profile: Profile,
+    pub(crate) profile: Profile,
 }
 
 const _: () = assert!(core::mem::size_of::<CompactDecoder>() <= 40);

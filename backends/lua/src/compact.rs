@@ -58,7 +58,7 @@ impl CompactDecoder {
         crate::profile_from_dialect_tag(self.dialect, self.tag)
     }
 
-    #[inline]
+    #[inline(always)]
     fn decode_head<'a>(
         &self,
         bytes: &'a [u8],
@@ -92,7 +92,7 @@ impl CompactDecoder {
     /// Scan one instruction without allocating or constructing an [`Instruction`].
     ///
     /// Boundary, opcode, and companion-word checks match [`crate::decode`].
-    #[inline]
+    #[inline(always)]
     pub fn scan(
         &self,
         bytes: &[u8],
@@ -121,7 +121,7 @@ impl CompactDecoder {
     /// Matches [`crate::decode`] for standalone streams, including grouped
     /// companion words and `RAW_WORDS` mode. For Lua 5.1 `CLOSURE` with known
     /// capture count, use [`Self::read_closure`].
-    #[inline]
+    #[inline(always)]
     pub fn read<'a>(
         &self,
         bytes: &'a [u8],
@@ -191,14 +191,64 @@ impl CompactDecoder {
     ///
     /// Matches [`crate::decode`] for standalone streams and preserves unused
     /// modifier bits and companion payload words without borrowing `bytes`.
-    #[inline]
+    #[inline(always)]
     pub fn decode_inst(&self, bytes: &[u8], ip: u64, final_input: bool) -> Result<crate::Inst> {
-        let (slice, op, word, form, extra) = self.decode_head(bytes, final_input)?;
-        let payload = if extra == Extra::None {
-            0
-        } else {
-            unpack(self.profile(), &slice[4..])
+        let Some(c4) = bytes.first_chunk::<4>() else {
+            require(bytes, 4, final_input)?;
+            unreachable!()
         };
+        let be = self.tag & crate::TAG_BIG_ENDIAN != 0;
+        let word = if be {
+            u32::from_be_bytes(*c4)
+        } else {
+            u32::from_le_bytes(*c4)
+        };
+        let mask = (1u32 << self.dialect.opcode_bits()) - 1;
+        let op = (word & mask) as u8;
+        let form = self.dialect.form(op).ok_or(Error::Invalid)?;
+        if self.tag & crate::TAG_RAW_WORDS != 0 {
+            return crate::inst::pack_decoded(
+                self.dialect,
+                self.tag,
+                ip,
+                word,
+                form,
+                Extra::None,
+                0,
+                4,
+                op,
+            );
+        }
+        if self.dialect.extra_code() == Some(op) {
+            return Err(Error::Context);
+        }
+        let extra = companion(self.dialect, op, word);
+        if extra == Extra::None {
+            return crate::inst::pack_decoded(
+                self.dialect,
+                self.tag,
+                ip,
+                word,
+                form,
+                Extra::None,
+                0,
+                4,
+                op,
+            );
+        }
+        let Some(c8) = bytes.first_chunk::<8>() else {
+            require(bytes, 8, final_input)?;
+            unreachable!()
+        };
+        let b4 = [c8[4], c8[5], c8[6], c8[7]];
+        let payload = if be {
+            u32::from_be_bytes(b4)
+        } else {
+            u32::from_le_bytes(b4)
+        };
+        if extra != Extra::Raw && Some((payload & mask) as u8) != self.dialect.extra_code() {
+            return Err(Error::Invalid);
+        }
         crate::inst::pack_decoded(
             self.dialect,
             self.tag,
@@ -207,7 +257,7 @@ impl CompactDecoder {
             form,
             extra,
             payload,
-            slice.len(),
+            8,
             op,
         )
     }
@@ -345,60 +395,72 @@ impl<'a> CompactInstruction<'a> {
     ///
     /// Returns [`Error::Unsupported`] only for a grouped Lua 5.1 `CLOSURE` with
     /// more than four capture binding words.
+    #[inline(always)]
     pub fn try_inst(&self) -> Result<crate::Inst> {
-        let p = self.profile();
         let d = self.dialect();
         let op = self.code as u8;
         let form = d.form(op).ok_or(Error::Invalid)?;
-        let word = unpack(p, self.bytes);
-        let raw = p.options & RAW_WORDS != 0;
-        let extra = if raw {
-            Extra::None
+        let be = self.tag & crate::TAG_BIG_ENDIAN != 0;
+        let b0 = [self.bytes[0], self.bytes[1], self.bytes[2], self.bytes[3]];
+        let word = if be {
+            u32::from_be_bytes(b0)
         } else {
-            companion(d, op, word)
+            u32::from_le_bytes(b0)
         };
-        if d == Dialect::Lua51 && op == 36 && !raw && self.bytes.len() > 4 {
-            let bindings = &self.bytes[4..];
-            if !bindings.len().is_multiple_of(4) || bindings.len() > 255 * 4 {
-                return Err(Error::Operand);
-            }
-            for binding in bindings.as_chunks::<4>().0 {
-                crate::chunk::Capture::from_word(p, binding)?;
-            }
-            let count = bindings.len() / 4;
-            if count > crate::inst::MAX_INLINE_CAPTURES {
-                return Err(Error::Unsupported);
-            }
-            let mut tail = [0u32; crate::inst::MAX_INLINE_CAPTURES];
-            for (dst, src) in tail.iter_mut().zip(bindings.as_chunks::<4>().0) {
-                *dst = unpack(p, src);
-            }
-            return Ok(crate::inst::pack_closure(
+        let raw = self.tag & crate::TAG_RAW_WORDS != 0;
+        if !(d == Dialect::Lua51 && op == 36 && !raw && self.bytes.len() > 4) {
+            let extra = if raw {
+                Extra::None
+            } else {
+                companion(d, op, word)
+            };
+            let payload = if extra == Extra::None {
+                0
+            } else {
+                let b4 = [self.bytes[4], self.bytes[5], self.bytes[6], self.bytes[7]];
+                if be {
+                    u32::from_be_bytes(b4)
+                } else {
+                    u32::from_le_bytes(b4)
+                }
+            };
+            return crate::inst::pack_decoded(
+                d,
                 self.tag,
                 self.ip,
                 word,
                 form,
-                tail,
-                count as u8,
-                self.bytes.len() as u8,
-            ));
+                extra,
+                payload,
+                self.bytes.len(),
+                op,
+            );
         }
-        let payload = if extra == Extra::None {
-            0
-        } else {
-            unpack(p, &self.bytes[4..])
-        };
-        crate::inst::pack_decoded(
-            d,
+        let p = self.profile();
+        let bindings = &self.bytes[4..];
+        if !bindings.len().is_multiple_of(4) || bindings.len() > 255 * 4 {
+            return Err(Error::Operand);
+        }
+        for binding in bindings.as_chunks::<4>().0 {
+            crate::chunk::Capture::from_word(p, binding)?;
+        }
+        let count = bindings.len() / 4;
+        if count > crate::inst::MAX_INLINE_CAPTURES {
+            return Err(Error::Unsupported);
+        }
+        let mut tail = [0u32; crate::inst::MAX_INLINE_CAPTURES];
+        for (dst, src) in tail.iter_mut().zip(bindings.as_chunks::<4>().0) {
+            *dst = unpack(p, src);
+        }
+        Ok(crate::inst::pack_closure(
             self.tag,
             self.ip,
             word,
             form,
-            extra,
-            payload,
-            self.bytes.len(),
-            op,
-        )
+            tail,
+            count as u8,
+            self.bytes.len() as u8,
+        ))
     }
 
     /// Format this compact view without constructing a `304`-byte [`Instruction`].
