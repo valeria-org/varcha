@@ -2,8 +2,8 @@
 //! VMX/VSX/MMA, system/SPR aliases, and VLE.
 
 use crate::{
-    VLE, address, check, classic, decode_words, encode, extended, fetch_words, fp, integer, system,
-    vector, vle,
+    VLE, VMX128, address, check, classic, decode_words, encode, extended, fetch_words, fp, integer,
+    system, vector, vle, vmx128,
 };
 use Operand::{Imm, Mem, Reg, Signed, Target as To};
 use varcha_core::{Error, Instruction, Memory, Operand, Profile, Result, State};
@@ -95,6 +95,7 @@ fn is_known_classic(name: &str) -> bool {
         || system::Op::select(name).is_some()
         || spr_alias(name).is_some()
         || vector::select_code(name).is_some()
+        || vmx128::is_known_name(name)
 }
 
 fn is_known_vle(name: &str) -> bool {
@@ -607,6 +608,12 @@ pub fn select(
         return select_vle(profile, ip, name, operands);
     }
 
+    if profile.options & VMX128 != 0
+        && let Some(res) = vmx128::select_by_name(profile, ip, name, operands)
+    {
+        return res.and_then(finish);
+    }
+
     if let Some(res) = select_classic_alias(profile, ip, name, operands) {
         return res;
     }
@@ -673,7 +680,7 @@ pub fn select(
         ));
     }
 
-    if is_known_vle(name) {
+    if is_known_vle(name) || vmx128::is_known_name(name) {
         Err(Error::Profile)
     } else {
         Err(Error::Unsupported)

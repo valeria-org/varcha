@@ -443,6 +443,7 @@ pub fn presets(target: Target) -> &'static [(&'static str, Profile)] {
                 ("power9", power::PPC64.with_options(power::POWER9)),
                 ("power10", power::PPC64.with_options(power::POWER10)),
                 ("vle", power::PPC32.with_options(power::VLE)),
+                ("ppc64-vmx128", power::XENON),
             ];
             POWER
         }
@@ -727,6 +728,7 @@ pub fn profile_options(target: Target) -> &'static [(&'static str, u64)] {
             ("power9", power::POWER9),
             ("power10", power::POWER10),
             ("vle", power::VLE),
+            ("vmx128", power::VMX128),
         ],
         #[cfg(feature = "lua")]
         Target::Lua => &[

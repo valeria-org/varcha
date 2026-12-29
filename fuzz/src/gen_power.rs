@@ -225,7 +225,10 @@ fn classic_structured(rng: &mut Rng, p: Profile) -> Vec<u8> {
             let op = *rng.pick(&[48u32, 49, 50, 51, 52, 53, 54, 55, 59, 63]);
             (op << 26) | (rng.next_u32() & 0x03ff_ffff)
         }
-        // VMX / VSX / MMA (primary 4, 6, 57, 60, 61).
+        // VMX / VSX / MMA / VMX128 (primary 4, 5, 6, 57, 60, 61).
+        15..=18 if p.options & power::VMX128 != 0 => {
+            vmx128_word(rng, rt, ra, rb)
+        }
         15..=18 => {
             let op = *rng.pick(&[4u32, 6, 57, 60, 61]);
             (op << 26) | (rng.next_u32() & 0x03ff_ffff)
@@ -235,6 +238,82 @@ fn classic_structured(rng: &mut Rng, p: Profile) -> Vec<u8> {
     };
     push_word(&mut out, p, word);
     out
+}
+
+fn vmx128_word(rng: &mut Rng, rt: u32, ra: u32, rb: u32) -> u32 {
+    let vd = rng.below(128) as u32;
+    let va = rng.below(128) as u32;
+    let vb = rng.below(128) as u32;
+    let enc_d = ((vd & 0x1f) << 21) | ((vd & 0x60) >> 3);
+    let enc_a = ((va & 0x1f) << 16) | (va & 0x20) | ((va & 0x40) << 4);
+    let enc_b = ((vb & 0x1f) << 11) | ((vb & 0x60) >> 5);
+    match rng.below(10) {
+        // Primary 4: vsldoi128 and VX128_1 transfers.
+        0 => 0x1000_0010 | enc_d | enc_a | enc_b | ((rng.below(16) as u32) << 6),
+        1 => {
+            let sel = *rng.pick(&[
+                0x003u32, 0x043, 0x083, 0x183, 0x0c3, 0x1c3, 0x2c3, 0x3c3,
+                0x403, 0x443, 0x503, 0x543, 0x603, 0x643, 0x703, 0x743,
+            ]);
+            0x1000_0000 | sel | enc_d | (ra << 16) | (rb << 11)
+        }
+        // Primary 5: vperm128 and VX128 arithmetic / tied forms.
+        2 => 0x1400_0000 | enc_d | enc_a | enc_b | ((rng.below(8) as u32) << 6),
+        3..=4 => {
+            let sel = *rng.pick(&[
+                0x010u32, 0x050, 0x090, 0x0d0, 0x110, 0x150, 0x190, 0x1d0,
+                0x200, 0x210, 0x240, 0x250, 0x280, 0x290, 0x2c0, 0x2d0,
+                0x300, 0x310, 0x340, 0x350, 0x380, 0x390, 0x3c0, 0x3d0,
+            ]);
+            0x1400_0000 | sel | enc_d | enc_a | enc_b
+        }
+        // Primary 6: compares, shifts, permwi, conversions, rounding, unpack, D3D, splat.
+        5..=6 => {
+            let sel = *rng.pick(&[
+                0x000u32, 0x040, 0x050, 0x080, 0x0c0, 0x0d0, 0x100, 0x140, 0x150,
+                0x180, 0x1c0, 0x1d0, 0x200, 0x240, 0x280, 0x2c0, 0x300, 0x340,
+            ]);
+            0x1800_0000 | sel | enc_d | enc_a | enc_b
+        }
+        7 => match rng.below(5) {
+            0 => 0x1800_0210 | enc_d | enc_b | ((rng.below(32) as u32) << 16) | ((rng.below(8) as u32) << 6),
+            1 => {
+                let sel = *rng.pick(&[0x230u32, 0x270, 0x2b0, 0x2f0, 0x730, 0x7f0]);
+                0x1800_0000 | sel | enc_d | enc_b | ((rng.below(32) as u32) << 16)
+            }
+            2 => {
+                let sel = *rng.pick(&[
+                    0x330u32, 0x370, 0x380, 0x3b0, 0x3c0, 0x3f0,
+                    0x630, 0x670, 0x6b0, 0x6f0, 0x7a0, 0x7e0,
+                ]);
+                let va_mut = if rng.chance(1, 10) { rng.next_u32() & 0x001f_0000 } else { 0 };
+                0x1800_0000 | sel | enc_d | enc_b | va_mut
+            }
+            3 => {
+                let vb_mut = if rng.chance(1, 10) { rng.next_u32() & 0x0000_f803 } else { 0 };
+                0x1800_0770 | enc_d | ((rng.below(32) as u32) << 16) | vb_mut
+            }
+            _ => {
+                let sel = if rng.chance(1, 2) { 0x610u32 } else { 0x710u32 };
+                0x1800_0000 | sel | enc_d | enc_b | ((rng.below(32) as u32) << 16) | ((rng.below(4) as u32) << 6)
+            }
+        },
+        // Primary 31: lvlx..stvrxl and dcbz128.
+        8 => {
+            if rng.chance(1, 5) {
+                0x7c20_07ec | (ra << 16) | (rb << 11)
+            } else {
+                let xo = *rng.pick(&[519u32, 551, 647, 679, 775, 807, 903, 935]);
+                let rc = if rng.chance(1, 10) { 1 } else { 0 };
+                (31 << 26) | (rt << 21) | (ra << 16) | (rb << 11) | (xo << 1) | rc
+            }
+        }
+        // Arbitrary primary 4/5/6 mutation.
+        _ => {
+            let op = *rng.pick(&[4u32, 5, 6]);
+            (op << 26) | (rng.next_u32() & 0x03ff_ffff)
+        }
+    }
 }
 
 pub fn sequence(p: Profile, rng: &mut Rng, random_only: bool) -> Vec<u8> {

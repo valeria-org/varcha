@@ -11,7 +11,7 @@ fn sizes_and_opt_constants() {
     assert_eq!(opt::DEFAULT, 0);
     assert_eq!(
         opt::MASK,
-        LITTLE_ENDIAN | POWER10 | VLE | VMX | VSX | POWER8 | POWER9
+        LITTLE_ENDIAN | POWER10 | VLE | VMX | VSX | POWER8 | POWER9 | VMX128
     );
     assert_eq!(opt::LITTLE_ENDIAN, LITTLE_ENDIAN);
     assert_eq!(opt::POWER10, POWER10);
@@ -20,6 +20,7 @@ fn sizes_and_opt_constants() {
     assert_eq!(opt::VSX, VSX);
     assert_eq!(opt::POWER8, POWER8);
     assert_eq!(opt::POWER9, POWER9);
+    assert_eq!(opt::VMX128, VMX128);
 }
 
 #[test]
@@ -41,11 +42,16 @@ fn check_profile_contract() {
         PPC64.with_extensions(1),
         PPC64.with_extensions_1(1),
         PPC64.with_extensions_2(1),
-        PPC64.with_options(1 << 7),
+        PPC64.with_options(1 << 8),
         PPC64.with_options(1 << 63),
         PPC64.with_options(VLE),
         PPC32.with_options(VLE | LITTLE_ENDIAN),
         PPC32.with_options(VLE | VMX),
+        PPC32.with_options(VLE | VMX128),
+        PPC64.with_options(VMX128 | VSX),
+        PPC64.with_options(VMX128 | POWER8),
+        PPC64.with_options(VMX128 | POWER9),
+        PPC64.with_options(VMX128 | POWER10),
         PPC32.with_options(POWER8),
         PPC32.with_options(POWER9),
         PPC32.with_options(POWER10),
@@ -61,11 +67,15 @@ fn check_profile_contract() {
         PPC32,
         PPC32.with_options(LITTLE_ENDIAN),
         PPC32.with_options(VMX),
+        PPC32.with_options(VMX128),
+        PPC32.with_options(VMX128 | LITTLE_ENDIAN),
         PPC32.with_options(VSX),
         PPC32.with_options(VLE),
         PPC64,
         PPC64.with_options(LITTLE_ENDIAN),
         PPC64.with_options(VMX),
+        PPC64.with_options(VMX128),
+        PPC64.with_options(VMX128 | VMX),
         PPC64.with_options(VSX),
         PPC64.with_options(POWER8),
         PPC64.with_options(POWER9),
@@ -310,25 +320,25 @@ fn error_parity_and_corrupt_bits() {
     let mut c = bits;
     c[2] ^= 1 << 63;
     assert_eq!(Inst::from_bits(c), None);
-    // 3. Nonzero reserved meta bits (17..23)
+    // 3. Nonzero reserved meta bits (18..23)
     let mut c = bits;
-    c[2] |= 1 << (32 + 17);
+    c[2] |= 1 << (32 + 18);
     assert_eq!(Inst::from_bits(c), None);
     // 4. Invalid length code (3)
     let mut c = bits;
-    c[2] |= 0b11 << (32 + 8);
+    c[2] |= 0b11 << (32 + 9);
     assert_eq!(Inst::from_bits(c), None);
     // 5. Wrong flow bits
     let mut c = bits;
-    c[2] ^= 1 << (32 + 10);
+    c[2] ^= 1 << (32 + 11);
     assert_eq!(Inst::from_bits(c), None);
     // 6. Wrong availability bit
     let mut c = bits;
-    c[2] ^= 1 << (32 + 13);
+    c[2] ^= 1 << (32 + 14);
     assert_eq!(Inst::from_bits(c), None);
     // 7. Wrong operand count
     let mut c = bits;
-    c[2] ^= 1 << (32 + 14);
+    c[2] ^= 1 << (32 + 15);
     assert_eq!(Inst::from_bits(c), None);
     // 8. Prefixed instruction moved to byte 60 of 64-byte block
     let mut c = bits;
@@ -506,7 +516,7 @@ fn differential_locked_forms_and_prng() {
         let mnemonic = cols.next().unwrap();
         lock.insert((domain.to_owned(), code, mnemonic.to_owned()));
     }
-    assert_eq!(lock.len(), 1588);
+    assert_eq!(lock.len(), 1679);
 
     let mut seen = BTreeSet::new();
     let mut record = |domain: &str, p: Profile, ip: u64, w0: u32, w1: u32, len: usize| {
@@ -721,6 +731,10 @@ fn differential_locked_forms_and_prng() {
         }
     }
 
+    for op in vmx128::forms() {
+        record("vmx128", XENON, 0x1000, op.code(), 0, 4);
+    }
+
     // VLE (short 16-bit and long 32-bit).
     let p_vle = PPC32.with_options(VLE);
     let dec_vle = CompactDecoder::new(p_vle).unwrap();
@@ -917,5 +931,26 @@ fn differential_locked_forms_and_prng() {
             raw[4..].copy_from_slice(&w1.to_be_bytes());
         }
         check_differential(dec, ip, &raw);
+    }
+}
+
+#[test]
+fn vmx128_records_round_trip() {
+    for p in [XENON, PPC32.with_options(VMX128 | LITTLE_ENDIAN)] {
+        let dec = CompactDecoder::new(p).unwrap();
+        for w in [
+            0x1481_141du32, // vaddfp128 v100, v65, v34
+            0x1481_14ddu32, // vmaddfp128 v100, v65, v34, v100
+            0x1881_135du32, // vpermwi128 v100, v34, 161
+            0x1083_28cbu32, // lvx128 v68, r3, r5
+            0x7c23_2fecu32, // dcbz128 r3, r5
+        ] {
+            let raw = if p.options & LITTLE_ENDIAN != 0 {
+                w.to_le_bytes()
+            } else {
+                w.to_be_bytes()
+            };
+            check_differential(&dec, 0x1000, &raw);
+        }
     }
 }

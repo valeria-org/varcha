@@ -24,6 +24,7 @@ const REQ_VSX: u8 = 1 << 2;
 const REQ_P8: u8 = 1 << 3;
 const REQ_P9: u8 = 1 << 4;
 const REQ_P10: u8 = 1 << 5;
+const REQ_VMX128: u8 = 1 << 6;
 
 const BASE_OP31: usize = 0; // 1024 (xo = (w0 >> 1) & 1023)
 const BASE_OP59: usize = 1024; // 32 (xo5 = (w0 >> 1) & 31)
@@ -121,8 +122,8 @@ const fn zero_idx(mask: u32) -> u32 {
 // - bit  11:     rc_mask (1 bit: 0 or 1)
 // - bits 12..16: zero_idx (4 bits into ZERO_MASKS)
 // - bits 16..19: ops (3 bits)
-// - bits 19..25: req (6 bits: REQ_64..REQ_P10)
-// - bits 25..28: flow (3 bits: Flow as u32)
+// - bits 19..26: req (7 bits: REQ_64..REQ_VMX128)
+// - bits 26..29: flow (3 bits: Flow as u32)
 // - bit  31:     F_SLOW_U32
 const fn pack_entry_flow(
     zero_mask: u32,
@@ -138,7 +139,7 @@ const fn pack_entry_flow(
         | (zero_idx(zero_mask) << 12)
         | ((ops & 7) << 16)
         | ((req as u32) << 19)
-        | ((flow as u32 & 7) << 25)
+        | ((flow as u32 & 7) << 26)
 }
 
 const fn pack_entry(zero_mask: u32, code_low: u32, rc_mask: u32, ops: u32, req: u8) -> u32 {
@@ -277,6 +278,15 @@ const fn build_table() -> [u32; TABLE_LEN] {
         0,
         2,
         REQ_VMX,
+    );
+    set_list(
+        &mut t,
+        BASE_OP31,
+        &[519, 551, 647, 679, 775, 807, 903, 935],
+        1,
+        0,
+        2,
+        REQ_VMX128,
     );
     set_list(
         &mut t,
@@ -496,6 +506,11 @@ pub(crate) const fn classic_unavail_mask(mode: u32, options: u64) -> u8 {
         | (if !vec_has_p8(options) { REQ_P8 } else { 0 })
         | (if !vec_has_p9(options) { REQ_P9 } else { 0 })
         | (if options & POWER10 == 0 { REQ_P10 } else { 0 })
+        | (if options & crate::VMX128 == 0 {
+            REQ_VMX128
+        } else {
+            0
+        })
 }
 
 #[inline(never)]
@@ -528,12 +543,12 @@ pub(crate) fn recognize_classic_4b_fast(mode: u32, options: u64, unavail_mask: u
         let entry = CLASSIC_FAST[idx];
         if (entry as i32) >= 0 {
             let zidx = (entry >> 12) & 15;
-            let req = ((entry >> 19) & 0x3f) as u8;
+            let req = ((entry >> 19) & 0x7f) as u8;
             if (zidx == 0 || (w0 & ZERO_MASKS[zidx as usize]) == 0) && (req & unavail_mask) == 0 {
                 let code_low = entry & 0x7ff;
                 let rc_mask = (entry >> 11) & 1;
                 let code = (w0 & 0xfc00_0000) | code_low | (w0 & rc_mask);
-                let flow_bits = (entry >> 25) & 7;
+                let flow_bits = (entry >> 26) & 7;
                 let op_count = ((entry >> 16) & 7) as u8;
                 return ok_head_bits(code, flow_bits, true, op_count);
             }
@@ -554,12 +569,21 @@ pub(crate) fn recognize_classic_4b_fast(mode: u32, options: u64, unavail_mask: u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{POWER8, POWER9, VMX, VSX};
+    use crate::{POWER8, POWER9, VMX, VMX128, VSX};
 
     #[test]
     fn classic_fast_matches_reference_exhaustively() {
         let modes = [32u32, 64];
-        let opt_sets = [0u64, VMX, VSX, POWER8, POWER9, POWER10];
+        let opt_sets = [
+            0u64,
+            VMX,
+            VMX128,
+            VMX | VMX128,
+            VSX,
+            POWER8,
+            POWER9,
+            POWER10,
+        ];
         for &mode in &modes {
             for &opts in &opt_sets {
                 let umask = classic_unavail_mask(mode, opts);
@@ -616,10 +640,11 @@ mod tests {
                     }
                 }
                 for k in 0..2048u32 {
-                    for &vop in &[4u32, 60] {
+                    for &vop in &[4u32, 5, 6, 60] {
                         let vw = (vop << 26) | k;
                         let vdirty = vw | 0x001f_0000;
-                        for w in [vw, vdirty] {
+                        let vdirty2 = vw | 0x001f_f803;
+                        for w in [vw, vdirty, vdirty2] {
                             assert_eq!(
                                 recognize_classic_4b_fast(mode, opts, umask, w),
                                 recognize_classic_4b_mode_opts(mode, opts, w),
@@ -633,6 +658,8 @@ mod tests {
         // Check every 4-byte non-VLE Power FORMS.psv witness.
         let p = crate::PPC64.with_options(POWER10);
         let umask = classic_unavail_mask(p.mode, p.options);
+        let px = crate::XENON;
+        let xmask = classic_unavail_mask(px.mode, px.options);
         for line in include_str!("../FORMS.psv").lines().skip(1) {
             let mut parts = line.split('|');
             let (Some(domain), Some(_), Some(_), Some(hex)) =
@@ -644,9 +671,14 @@ mod tests {
                 continue;
             }
             let w = u32::from_str_radix(hex, 16).unwrap();
+            let (tp, tm) = if domain == "vmx128" {
+                (px, xmask)
+            } else {
+                (p, umask)
+            };
             assert_eq!(
-                recognize_classic_4b_fast(p.mode, p.options, umask, w),
-                recognize_classic_4b_mode_opts(p.mode, p.options, w),
+                recognize_classic_4b_fast(tp.mode, tp.options, tm, w),
+                recognize_classic_4b_mode_opts(tp.mode, tp.options, w),
                 "FORMS.psv domain={domain} hex={hex}"
             );
         }

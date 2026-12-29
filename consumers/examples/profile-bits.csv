@@ -6,7 +6,7 @@ bit,x86.options,x86.extensions,x86.extensions_1,x86.extensions_2,arm.options,arm
 4,avx,3dnow,smap,pop-cs,no-fp,sysinstr128,m-baseline,-,-,-,-,-,vsx,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,tail-call,-,-,-,-,q,-,-
 5,avx2,3dnowext,sgx1,early-segment,no-asimd,uao,r-profile,-,no-fpu,-,-,-,power8,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,exceptions,-,-,-,-,c,-,-
 6,avx512f,cyrix-3dnow,svm,early-jcc,fp16,pan,r-sp-only,-,micromips,-,-,-,power9,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,function-references,-,-,-,-,zicsr,-,-
-7,avx512vl,padlock-rng,skinit,early-ret,aes,ssbs,-,-,fp32,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,extended-const,-,-,-,-,zifencei,-,-
+7,avx512vl,padlock-rng,skinit,early-ret,aes,ssbs,-,-,fp32,-,-,-,vmx128,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,extended-const,-,-,-,-,zifencei,-,-
 8,avx512bw,padlock-ace,pku,early-mov-imm,pmull,dit,cdecp0,-,ufr,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,gc,-,-,-,-,zca,-,-
 9,avx512dq,padlock-phe,rdtscp,early-lock,sha1,nmi,cdecp1,-,fre,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,zcf,-,-
 10,no-x87,padlock-pmm,monitorx,early-push,sha256,ebep,cdecp2,-,paired-single,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,zcd,-,-

@@ -15,9 +15,9 @@ use varcha_core::{Error, Flow, Instruction, Operand, Profile, Result, State, Sum
 const FLAG_MODE64: u32 = 1 << 0;
 const OPT_SHIFT: u32 = 1;
 const OPT_MASK: u32 = opt::MASK as u32;
-const FLOW_SHIFT: u32 = 8;
+const FLOW_SHIFT: u32 = 9;
 const FLOW_MASK: u32 = 0b111;
-const FLAG_AVAILABLE: u32 = 1 << 11;
+const FLAG_AVAILABLE: u32 = 1 << 12;
 
 #[inline(always)]
 const fn pack_meta_base(profile: &Profile) -> u32 {
@@ -30,7 +30,9 @@ const fn pack_meta_base(profile: &Profile) -> u32 {
 
 #[inline(always)]
 const fn pack_meta_with_base(base_meta: u32, flow: Flow, available: bool) -> u32 {
-    base_meta | ((flow as u32 & FLOW_MASK) << FLOW_SHIFT) | ((available as u32) << 11)
+    base_meta
+        | ((flow as u32 & FLOW_MASK) << FLOW_SHIFT)
+        | if available { FLAG_AVAILABLE } else { 0 }
 }
 
 #[inline]
@@ -336,7 +338,9 @@ impl CompactDecoder {
                     bytes: &chunk4[..],
                     ip,
                     w0,
-                    meta: self.base_meta | (flow_bits << FLOW_SHIFT) | (avail_bit << 11),
+                    meta: self.base_meta
+                        | (flow_bits << FLOW_SHIFT)
+                        | if avail_bit != 0 { FLAG_AVAILABLE } else { 0 },
                 },
                 state,
             ));
@@ -362,7 +366,9 @@ impl CompactDecoder {
                 bytes: &chunk8[..],
                 ip,
                 w0,
-                meta: self.base_meta | (flow_bits << FLOW_SHIFT) | (avail_bit << 11),
+                meta: self.base_meta
+                    | (flow_bits << FLOW_SHIFT)
+                    | if avail_bit != 0 { FLAG_AVAILABLE } else { 0 },
             },
             state,
         ))

@@ -40,7 +40,7 @@ fn level(p: Profile) -> Option<Level> {
         P8
     } else if p.options & VSX != 0 {
         Vsx
-    } else if p.options & VMX != 0 {
+    } else if p.options & (VMX | VMX128) != 0 {
         Vmx
     } else {
         return None;
@@ -221,6 +221,9 @@ pub(super) fn recipe(w: u32) -> Option<Recipe> {
 }
 fn identified(i: &Instruction<'_>) -> Option<Recipe> {
     if i.profile.target != Target::Power || i.profile.options & VLE != 0 {
+        return None;
+    }
+    if i.profile.options & VMX128 != 0 && crate::vmx128::Op::of(i).is_some() {
         return None;
     }
     recipe(i.code).filter(|r| r.code == i.code && level(i.profile) >= Some(r.level))

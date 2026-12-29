@@ -1,0 +1,14 @@
+# varcha-fuzz reproducer. Replay: cargo run --release --frozen -- replay
+kind = case
+family = power
+mode = 32
+ip = 0x1000
+bytes = 182c95ff
+key = api.power-facade-encode
+signature = vle:e_addic
+generator = structured
+case_seed = 0xd571febae577a0a8
+campaign_seed = 0x1
+status = open
+evidence:
+  bytes 182c95ff encode=Ok(4) record=Ok(4) vs Ok(4)

@@ -26,6 +26,10 @@ pub const VSX: u64 = 16;
 pub const POWER8: u64 = 32;
 /// Power ISA 3.0 vector extensions, including POWER8.
 pub const POWER9: u64 = 64;
+/// Microsoft Xenon (Xbox 360) 128-register VMX128 vector and cache extensions.
+pub const VMX128: u64 = 128;
+/// 64-bit big-endian Xenon profile (`PPC64` with [`VMX128`]).
+pub const XENON: Profile = PPC64.with_options(VMX128);
 /// Branch-and-link instruction modifier.
 pub const LINK: u64 = 1;
 /// Absolute-address branch modifier.
@@ -84,6 +88,8 @@ pub const VR: u16 = 96;
 pub const VSR: u16 = 128;
 /// Eight 512-bit MMA accumulators. The associated VSRs are a separate view.
 pub const ACC: u16 = 192;
+/// Upper bank of Xenon VMX128 vector registers (`v32..v127` = `VR_HIGH..VR_HIGH + 96`).
+pub const VR_HIGH: u16 = 200;
 /// Condition Register field 0 mask (`CR0`, bits 0..3 in architectural numbering).
 pub const CR0: u32 = 0xf0000000;
 /// Condition Register field 1 mask (`CR1`, bits 4..7 in architectural numbering).
@@ -106,10 +112,12 @@ pub mod opt {
     pub const POWER8: u64 = super::POWER8;
     /// Enable Power ISA 3.0 vector extensions, implying POWER8.
     pub const POWER9: u64 = super::POWER9;
+    /// Enable Microsoft Xenon (Xbox 360) 128-register VMX128 vector and cache extensions.
+    pub const VMX128: u64 = super::VMX128;
     /// Option bits of [`crate::DEFAULT`]: none (big-endian classic).
     pub const DEFAULT: u64 = 0;
     /// Every accepted Power bit of [`varcha_core::Profile::options`].
-    pub const MASK: u64 = LITTLE_ENDIAN | POWER10 | VLE | VMX | VSX | POWER8 | POWER9;
+    pub const MASK: u64 = LITTLE_ENDIAN | POWER10 | VLE | VMX | VSX | POWER8 | POWER9 | VMX128;
 }
 pub mod classic;
 mod compact;
@@ -123,6 +131,7 @@ mod select;
 pub mod system;
 pub mod vector;
 pub mod vle;
+pub mod vmx128;
 pub use compact::{CompactDecoder, CompactInstruction};
 #[cfg(feature = "encode")]
 pub use inst::encode_inst;
@@ -155,6 +164,7 @@ pub fn check_profile(p: Profile) -> Result<()> {
         || p.options & !opt::MASK != 0
         || p.options & VLE != 0 && (p.mode != 32 || p.options != VLE)
         || p.options & (POWER8 | POWER9 | POWER10) != 0 && p.mode != 64
+        || p.options & VMX128 != 0 && p.options & (VLE | VSX | POWER8 | POWER9 | POWER10) != 0
     {
         return Err(Error::Profile);
     }
@@ -304,6 +314,12 @@ fn classic(i: &mut Instruction<'_>, w: u32) -> Result<()> {
     let op = w >> 26;
     if let Some(f) = extended::lookup(w) {
         return extended::decode(i, w, f);
+    }
+    if i.profile.options & VMX128 != 0
+        && matches!(op, 4 | 5 | 6 | 31)
+        && let Some(d) = vmx128::lookup_word(w)?
+    {
+        return vmx128::decode_desc(i, w, d);
     }
     if let Some(op) = system::lookup(w) {
         return system::decode(i, w, op);
@@ -678,7 +694,7 @@ pub(crate) fn recognize_words_packed(p: &Profile, ip: u64, w0: u32, w1: u32, len
 
 #[inline(always)]
 const fn vec_has_vmx(opts: u64) -> bool {
-    opts & (VMX | VSX | POWER8 | POWER9 | POWER10) != 0
+    opts & (VMX | VMX128 | VSX | POWER8 | POWER9 | POWER10) != 0
 }
 
 #[inline(always)]
@@ -782,6 +798,11 @@ pub(crate) fn recognize_prefixed_8b_mode_opts(
 
 #[inline(always)]
 fn recognize_op31_packed(mode: u32, opts: u64, w0: u32) -> u64 {
+    if opts & VMX128 != 0
+        && let Some(packed) = vmx128::recognize_packed(w0)
+    {
+        return packed;
+    }
     let xo = (w0 >> 1) & 1023;
     let wide = mode == 64;
     let t = (w0 >> 21) & 31;
@@ -1212,6 +1233,11 @@ fn recognize_op31_packed(mode: u32, opts: u64, w0: u32) -> u64 {
 
 #[inline(always)]
 fn recognize_op4_packed(mode: u32, opts: u64, w0: u32) -> u64 {
+    if opts & VMX128 != 0
+        && let Some(packed) = vmx128::recognize_packed(w0)
+    {
+        return packed;
+    }
     let k = w0 & 2047;
     let k6 = k & 63;
     const BASE: u32 = 4 << 26;
@@ -1631,6 +1657,13 @@ pub(crate) fn recognize_classic_4b_mode_opts(mode: u32, opts: u64, w0: u32) -> u
             }
         }
         4 => recognize_op4_packed(mode, opts, w0),
+        5 | 6 if opts & VMX128 != 0 => {
+            if let Some(packed) = vmx128::recognize_packed(w0) {
+                packed
+            } else {
+                pack_err(Error::Unsupported)
+            }
+        }
         59 | 63 => recognize_fp_packed(mode, opts, op, w0),
         60 => recognize_op60_packed(mode, opts, w0),
         _ => head_from_decode_packed(mode, opts, 0, w0, 0, 4),

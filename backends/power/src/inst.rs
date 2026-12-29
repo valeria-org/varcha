@@ -13,14 +13,14 @@ use varcha_core::{Effects, Error, Flow, Instruction, Operand, Profile, Result, S
 const FLAG_MODE64: u32 = 1 << 0;
 const OPT_SHIFT: u32 = 1;
 const OPT_MASK: u32 = opt::MASK as u32;
-const LEN_SHIFT: u32 = 8;
+const LEN_SHIFT: u32 = 9;
 const LEN_MASK: u32 = 0b11;
-const FLOW_SHIFT: u32 = 10;
+const FLOW_SHIFT: u32 = 11;
 const FLOW_MASK: u32 = 0b111;
-const FLAG_AVAILABLE: u32 = 1 << 13;
-const OPCOUNT_SHIFT: u32 = 14;
+const FLAG_AVAILABLE: u32 = 1 << 14;
+const OPCOUNT_SHIFT: u32 = 15;
 const OPCOUNT_MASK: u32 = 0b111;
-const META_RESERVED_MASK: u32 = 0x7f << 17;
+const META_RESERVED_MASK: u32 = 0x3f << 18;
 const TAG_SHIFT: u32 = 24;
 const CANONICAL_TAG: u32 = 0x50; // 'P'
 
@@ -93,7 +93,7 @@ pub(crate) const fn from_packed_classic_4b(
     let meta = (base_inst_meta & !(LEN_MASK << LEN_SHIFT))
         | (1 << LEN_SHIFT)
         | (flow_bits << FLOW_SHIFT)
-        | (avail_bit << 13)
+        | if avail_bit != 0 { FLAG_AVAILABLE } else { 0 }
         | (ops_bits << OPCOUNT_SHIFT);
     Inst {
         ip,
@@ -120,7 +120,7 @@ pub(crate) const fn from_packed_prefixed_8b(
     let meta = (base_inst_meta & !(LEN_MASK << LEN_SHIFT))
         | (2 << LEN_SHIFT)
         | (flow_bits << FLOW_SHIFT)
-        | (avail_bit << 13)
+        | if avail_bit != 0 { FLAG_AVAILABLE } else { 0 }
         | (ops_bits << OPCOUNT_SHIFT);
     Inst {
         ip,
@@ -144,7 +144,7 @@ pub(crate) fn from_head_with_base(
     let meta = base_meta
         | (encode_len_code(len) << LEN_SHIFT)
         | ((head.flow as u32 & FLOW_MASK) << FLOW_SHIFT)
-        | ((head.available as u32) << 13)
+        | if head.available { FLAG_AVAILABLE } else { 0 }
         | ((u32::from(head.op_count) & OPCOUNT_MASK) << OPCOUNT_SHIFT);
     Inst {
         ip,
@@ -1676,7 +1676,15 @@ fn format_inst_fast(ip: u64, w0: u32, w1: u32, code: u32, meta: u32, buf: &mut S
     let b = ((w >> 11) & 31) as usize;
     let s16 = crate::sign(u64::from(w), 16);
     match op {
-        4 => format_op4_fast(inst.code, w, t, a, b, buf),
+        4 => {
+            if (inst.meta & ((opt::VMX128 as u32) << OPT_SHIFT)) != 0
+                && ((w & 0x10) != 0 || (w & 0x33) == 0x03)
+            {
+                false
+            } else {
+                format_op4_fast(inst.code, w, t, a, b, buf)
+            }
+        }
         7 | 8 | 12 | 13 => {
             let name = match op {
                 7 => "mulli",

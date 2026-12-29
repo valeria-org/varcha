@@ -276,6 +276,9 @@ fn collect_all() -> BTreeSet<(String, u32, String)> {
     for opt in [VMX, VSX, POWER8, POWER9, POWER10] {
         sweep_vector_and_mma(&mut out, PPC64.with_options(opt));
     }
+    for op in vmx128::forms() {
+        insert_form(&mut out, "vmx128", op.code(), op.mnemonic());
+    }
     sweep_vle(&mut out);
     out
 }
@@ -290,6 +293,10 @@ fn form_identity_lock() {
     assert!(
         discovered.iter().filter(|(d, _, _)| d == "mma").count() == 61,
         "expected 61 MMA forms"
+    );
+    assert!(
+        discovered.iter().filter(|(d, _, _)| d == "vmx128").count() == 91,
+        "expected 91 VMX128 forms"
     );
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/FORMS.psv");
     let lock = if std::env::var_os("VARCHA_LOCK_APPEND").is_some()
