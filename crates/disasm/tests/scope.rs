@@ -16,7 +16,7 @@ fn active_presets() {
     assert_eq!(arm_presets.iter().filter(|(_, p)| p.mode == 16).count(), 8);
     assert_eq!(presets(Target::Cil).len(), 10);
     assert_eq!(presets(Target::Mips).len(), 17);
-    assert_eq!(presets(Target::Power).len(), 8);
+    assert_eq!(presets(Target::Power).len(), 9);
     assert_eq!(presets(Target::Evm).len(), 11);
     assert_eq!(presets(Target::Lua).len(), 6);
     assert_eq!(presets(Target::CPython).len(), 5);

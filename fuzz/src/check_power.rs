@@ -47,7 +47,7 @@ pub fn build_profiles() -> Vec<PowerProfile> {
 }
 
 fn llvm_for(p: Profile) -> Option<Llvm> {
-    if p.options & power::VLE != 0 {
+    if p.options & (power::VLE | power::VMX128) != 0 {
         return None;
     }
     let le = p.options & power::LITTLE_ENDIAN != 0;
@@ -574,7 +574,7 @@ fn check_inst(label: &str, p: Profile, i: &Instruction<'_>, inst: &power::Inst, 
         s.fail("api.power-inst-forged-code", label, format!("bits={bad:?}"));
     }
     let mut bad = bits;
-    bad[2] ^= 1u64 << (32 + 13); // flip available flag
+    bad[2] ^= 1u64 << (32 + 14); // flip available flag
     if power::Inst::from_bits(bad).is_some() {
         s.fail(
             "api.power-inst-forged-avail",

@@ -277,8 +277,8 @@ fn all_named_presets_match_shared_rows() {
             expected.insert((id, name));
         }
     }
-    assert_eq!(expected.len(), 100, "update the shared preset corpus");
-    assert_eq!(inputs.len(), 890);
+    assert_eq!(expected.len(), 101, "update the shared preset corpus");
+    assert_eq!(inputs.len(), 898);
     assert_eq!(seen, expected, "parity.psv must cover every named preset");
 }
 

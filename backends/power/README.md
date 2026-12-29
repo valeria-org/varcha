@@ -207,6 +207,40 @@ cargo test -p varcha-power --all-features --test mma_inventory -- --ignored --no
 cargo run -p varcha-power --example check_vector -- path/to/appendix.txt
 ```
 
+## Microsoft Xenon VMX128
+
+The opt-in `VMX128` option bit (`1 << 7`, preset `XENON` / `"ppc64-vmx128"`, option name `"vmx128"`) enables Microsoft's Xenon (Xbox 360) 128-register vector and cache extensions in both 32-bit and 64-bit modes and both byte orders. It stays disabled on every default IBM Power profile (`PPC32`, `PPC64`, `VMX`, `VSX`, `POWER8`–`POWER10`, and `VLE`).
+
+- **Compatibility:** enabling `VMX128` implies the 32-register `VMX` (AltiVec) facility so classic `v0..v31` AltiVec instructions coexist unchanged. Combining `VMX128` with `VLE`, `VSX`, `POWER8`, `POWER9`, or `POWER10` returns `Err(Error::Profile)` because five Xenon form IDs numerically match POWER8–10 operations (`vcmpeqfp128`/`lxvp`, `lvlx128`/`vabsdub`, `lvrx128`/`vabsduh`, `stvlxl128`/`vpopcntb`, `stvrxl128`/`vpopcnth`).
+- **Registers:** `v0..v31` reuse `VR..VR + 32` (`96..=127`). `v32..v127` use `VR_HIGH..VR_HIGH + 96` (`200..=295`). `vector::vr` stays limited to `0..32`; use `vmx128::vr(0..128)` and `vmx128::vr_index` for all 128 registers.
+- **Module API (`varcha_power::vmx128`):** exposes `Op`, `Encoding`, `Effects` (`u128` `vr_read`/`vr_written` masks covering both Xenon VMX128 and classic 32-register VMX instructions), `vr`, `vr_index`, `encoding`, `effects`, `forms` (`91` forms across primaries `4`, `5`, `6`, and `31`, taking `backends/power/FORMS.psv` from `1,588` to `1,679` locked entries), and `assemble`. `dcbz128` reports `gpr_read` through `integer::effects` and returns `None` from `vmx128::effects`. `select` also accepts 3-operand shorthand for the four tied instructions (`vmaddfp128`, `vmaddcfp128`, `vnmsubfp128`, `vsel128`) plus `vmr128`/`vnot128` aliases emitting `vor128`/`vnor128`.
+- **Cross-checked reference resolutions:** verified against `xenia-project/xenia`, `xenia-project/libxenon`, `hedge-dev/XenonRecomp`, `freeqaz/ghidra-xenon-extension`, and `EveryoneEverybody/Xenon360`:
+  1. `vupkhsh128` (`0x1800_07a0`) and `vupklsh128` (`0x1800_07e0`) use 2-operand `VA == 0` (`0xfc1f_07f0`), matching Xenia, XenonRecomp, Xenon360, and Ghidra (omitted by `libxenon`'s `VX128_MASK`).
+  2. `vcfpsxws128`, `vcfpuxws128`, `vcsxwfp128`, and `vcuxwfp128` take an unsigned 5-bit scale immediate `0..=31` (matching Xenia, XenonRecomp, and Xenon360 rather than `libxenon`'s signed `SIMM`).
+  3. `vspltisw128` (`0x1800_0770`) takes two operands (`vD, SIMM`, requiring `VB128 == 0`), matching standard AltiVec `vspltisw`, Xenia, XenonRecomp, and Xenon360.
+  4. `vrlw128` is on primary `6` (`0x1800_0050`) and `vsro128` is on primary `5` (`0x1400_03d0`), resolving typos in older `vmx128.txt` notes; `vnmsubfp128` uses `vD, vA, vB, vD` (matching `vmx128.txt`, `libxenon`, and `XenonRecomp` rather than Xenia XML's `disasm` attribute).
+
+```rust
+# #[cfg(all(feature = "asm", feature = "format"))]
+# fn run() -> varcha_core::Result<()> {
+use varcha_core::Syntax;
+use varcha_power::{XENON, format, select, vmx128};
+let i = select(
+    XENON,
+    0x1000,
+    "vmaddfp128",
+    &[vmx128::vr(100)?, vmx128::vr(65)?, vmx128::vr(34)?],
+)?;
+let mut text = String::new();
+format(&i, Syntax::Default, &mut text).unwrap();
+assert_eq!(text, "vmaddfp128 v100, v65, v34, v100");
+assert_eq!(vmx128::effects(&i).unwrap().vr_written, 1u128 << 100);
+# Ok(())
+# }
+# #[cfg(all(feature = "asm", feature = "format"))]
+# run().unwrap();
+```
+
 ## Variable-length encoding
 
 `PPC32.with_options(VLE)` reads a big-endian halfword at an even address. A leading hex digit of 1, 3, 5 or 7 requires a second halfword. This profile covers all 116 dedicated `se_` and `e_` entries in [NXP VLEPEM Rev. 0, Appendix B](https://www.nxp.com/docs/en/reference-manual/VLEPEM.pdf). Counting separate record and link forms gives 133 IDs. The 12 e200z7 volatile transfers plus [GNU's `se_rfgi` and `e_sc`](https://sourceware.org/pipermail/binutils-cvs/2017-April/045079.html) bring the total to 147 IDs, 64 short and 83 long. This assumes the optional forms are available. It does not imply support on every embedded core. Shared Book E instructions, SPE, privilege checks and exception-state simulation remain outside this profile.

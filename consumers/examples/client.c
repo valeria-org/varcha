@@ -4916,6 +4916,24 @@ int main(int argc, char **argv) {
         uint8_t addv[] = {16, 34, 24, 0};
         va_name entry = {0};
         CHECK(va_preset_at(VA_POWER, 2, &entry, &p) == VA_OK);
+        {
+            va_profile xp = {0};
+            va_cursor xc = {0};
+            va_instruction xi = {0};
+            va_power_inst xrec;
+            uint8_t vadd128[] = {0x14, 0x81, 0x14, 0x1d};
+            uint8_t xtext[64] = {0};
+            size_t xlen = 0, xout = 0;
+            uint8_t xenc[8] = {0};
+            xi.size = sizeof(xi);
+            CHECK(parity_profile(VA_POWER, "ppc64-vmx128", &xp) == VA_OK);
+            CHECK(va_step(xp, vadd128, 4, 1, &xc, &xi, &xlen) == VA_OK);
+            CHECK(va_format(&xi, VA_DEFAULT, xtext, sizeof(xtext), &xlen) == VA_OK &&
+                  !strcmp((const char *)xtext, "vaddfp128 v100, v65, v34"));
+            CHECK(va_power_inst_pack(&xi, &xrec) == VA_OK);
+            CHECK(va_power_inst_encode(&xrec, 0, xenc, sizeof(xenc), &xout) == VA_OK &&
+                  xout == 4 && !memcmp(xenc, vadd128, 4));
+        }
         va_cursor vector_cursor = {0};
         CHECK(va_step(p, addv, 4, 1, &vector_cursor, &i, &n) == VA_OK);
         CHECK(va_power_vector_effects(&i, &vector) == VA_OK && vector.vsr_written == (UINT64_C(1) << 33));

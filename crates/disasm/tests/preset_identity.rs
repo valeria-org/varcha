@@ -72,7 +72,7 @@ fn public_feature_names_match_the_sdk_ledger() {
         (Target::X86, 1, 207, 42),
         (Target::Arm, 5, 134, 91),
         (Target::Mips, 9, 18, 8),
-        (Target::Power, 13, 7, 1),
+        (Target::Power, 13, 8, 1),
         (Target::Cil, 17, 2, 1),
         (Target::Evm, 21, 0, 0),
         (Target::Lua, 25, 2, 2),

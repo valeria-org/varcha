@@ -182,3 +182,30 @@ class TestPower(unittest.TestCase):
         asm.instruction("nop")
         asm.bind(Label(1))
         self.assertEqual(asm.assemble(0x1000).data, raw)
+
+    def test_power_vmx128_opt_in(self):
+        self.assertEqual(profile_options(Target.POWER)["vmx128"], 128)
+        xenon = Profile.named(Target.POWER, "ppc64-vmx128")
+        base = Profile.named(Target.POWER, "ppc64")
+        self.assertEqual(
+            xenon,
+            replace(base, options=base.options | profile_options(Target.POWER)["vmx128"]),
+        )
+        # vaddfp128 v100, v65, v34
+        raw = bytes.fromhex("1481141d")
+        inst = decode(xenon, raw, 0x1000)
+        self.assertEqual(inst.format(), "vaddfp128 v100, v65, v34")
+        self.assertEqual(inst.encode(0x1000), raw)
+        recs = Decoder(xenon, raw, 0x1000).decode_power()
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0].format(), "vaddfp128 v100, v65, v34")
+        self.assertEqual(recs[0].encode(0x1000), raw)
+        self.assertEqual(PowerInst.from_bits(recs[0].to_bits()), recs[0])
+        sel = power_select(xenon, "vmaddfp128", Operand.reg(200 + 68), Operand.reg(200 + 33), Operand.reg(200 + 2))
+        self.assertEqual(sel.format(), "vmaddfp128 v100, v65, v34, v100")
+        self.assertEqual(sel.encode(0x1000).hex(), "148114dd")
+        with self.assertRaises(VarchaError):
+            decode(Profile.named(Target.POWER, "ppc64"), raw, 0x1000)
+        with self.assertRaises(VarchaError) as err:
+            power_select(Profile.named(Target.POWER, "ppc64"), "vaddfp128")
+        self.assertEqual(err.exception.status, Status.PROFILE)

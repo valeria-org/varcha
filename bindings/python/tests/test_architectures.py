@@ -21,7 +21,7 @@ class ArchitectureScope(unittest.TestCase):
         self.assertEqual(len(v.profile_extensions_1(v.Target.ARM)), 15)
         self.assertEqual(len(v.presets(v.Target.CIL)), 10)
         self.assertEqual(len(v.presets(v.Target.MIPS)), 17)
-        self.assertEqual(len(v.presets(v.Target.POWER)), 8)
+        self.assertEqual(len(v.presets(v.Target.POWER)), 9)
 
     def test_inactive_profiles_are_rejected(self):
         for reserved in (0, 11):

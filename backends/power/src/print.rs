@@ -115,10 +115,26 @@ pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> Fmt {
             ("slbmfev" | "slbmfee", _, _, Imm(0)) => (i.mnemonic, 3),
             ("tlbiel", _, Reg(0), Imm(0)) if i.operands[3..] == [Imm(0), Imm(0)] => ("tlbiel", 1),
             ("tlbie", _, _, Imm(0)) if i.operands[3..] == [Imm(0), Imm(0)] => ("tlbie", 3),
-            ("vor", Reg(d), Reg(s), Reg(t)) if s == t && d >= VR && s >= VR => ("vmr", 3),
-            ("vnor", Reg(d), Reg(s), Reg(t)) if s == t && d >= VR && s >= VR => ("vnot", 3),
-            ("xxlor", Reg(d), Reg(s), Reg(t)) if s == t && d >= VSR && s >= VSR => ("xxmr", 3),
-            ("xxlnor", Reg(d), Reg(s), Reg(t)) if s == t && d >= VSR && s >= VSR => ("xxlnot", 3),
+            ("vor", Reg(d), Reg(s), Reg(t))
+                if s == t && (VR..VR + 32).contains(&d) && (VR..VR + 32).contains(&s) =>
+            {
+                ("vmr", 3)
+            }
+            ("vnor", Reg(d), Reg(s), Reg(t))
+                if s == t && (VR..VR + 32).contains(&d) && (VR..VR + 32).contains(&s) =>
+            {
+                ("vnot", 3)
+            }
+            ("xxlor", Reg(d), Reg(s), Reg(t))
+                if s == t && (VSR..VSR + 64).contains(&d) && (VSR..VSR + 64).contains(&s) =>
+            {
+                ("xxmr", 3)
+            }
+            ("xxlnor", Reg(d), Reg(s), Reg(t))
+                if s == t && (VSR..VSR + 64).contains(&d) && (VSR..VSR + 64).contains(&s) =>
+            {
+                ("xxlnot", 3)
+            }
             ("bclr", Imm(20), Imm(0), Imm(0)) => ("blr", 0),
             ("bcctr", Imm(20), Imm(0), Imm(0)) => ("bctr", 0),
             ("bc", Imm(16), Imm(0), To(_)) => ("bdnz", 4),
@@ -165,6 +181,9 @@ pub fn render(i: &Instruction<'_>, out: &mut Printer<'_, '_>) -> Fmt {
             }
             Reg(r) if (VR..VR + 32).contains(r) => {
                 out.tag(Role::Register, format_args!("v{}", r - VR))?
+            }
+            Reg(r) if (VR_HIGH..VR_HIGH + 96).contains(r) => {
+                out.tag(Role::Register, format_args!("v{}", r - VR_HIGH + 32))?
             }
             Reg(r) if (VSR..VSR + 64).contains(r) => {
                 out.tag(Role::Register, format_args!("vs{}", r - VSR))?

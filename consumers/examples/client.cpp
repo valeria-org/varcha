@@ -3465,6 +3465,12 @@ int main(int argc, char **argv) {
                 ph.power_len != 4 || power::to_bits(prows[0], bits) || power::from_bits(bits, pround) ||
                 power::format(prows[0], text) || text.empty() || power::encode(prows[0], 0, enc) ||
                 enc != pb || power::select(pp, 0, "nop", {}, sel) || power::pack(sel, ppacked)) return 804;
+            profile xp{};
+            bytes xb{0x14, 0x81, 0x14, 0x1d};
+            std::vector<power_inst> xrows;
+            if (named_profile(VA_POWER, "ppc64-vmx128", xp) || decoder(xp, xb, 0x1000).decode_power(xrows, 2) ||
+                xrows.size() != 1 || power::format(xrows[0], text) || text != "vaddfp128 v100, v65, v34" ||
+                power::encode(xrows[0], 0x1000, enc) || enc != xb) return 805;
         }
         /* Overloaded decode_records / varcha::pack parity across all 10 targets. */
         {

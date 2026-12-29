@@ -108,6 +108,17 @@ fn example_bytes(p: Profile, domain: &str, code: u32) -> Option<(Vec<u8>, u64)> 
             };
             return Some((b, ip));
         }
+        "vmx128" => {
+            if p.options & VMX128 == 0 {
+                return None;
+            }
+            let b = if p.options & LITTLE_ENDIAN != 0 {
+                code.to_le_bytes()
+            } else {
+                code.to_be_bytes()
+            };
+            return Some((b.to_vec(), ip));
+        }
         "integer" | "fp" | "vector" | "mma" => {
             let mut raw = [0u8; 8];
             let le = p.options & LITTLE_ENDIAN != 0;
@@ -217,6 +228,8 @@ fn differential_all_locked_forms_be_and_le() {
         PPC64.with_options(POWER10),
         PPC64.with_options(POWER10 | LITTLE_ENDIAN),
         PPC32.with_options(VLE),
+        XENON,
+        PPC32.with_options(VMX128 | LITTLE_ENDIAN),
     ];
     let decoders: Vec<_> = profiles
         .iter()
@@ -244,7 +257,7 @@ fn differential_all_locked_forms_be_and_le() {
             }
         }
     }
-    assert_eq!(checked, 1588);
+    assert_eq!(checked, 1679);
 }
 
 #[test]

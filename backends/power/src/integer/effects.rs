@@ -21,7 +21,10 @@ pub fn effects(i: &Instruction<'_>) -> Option<Effects> {
     let vle = i.profile.options & VLE != 0;
     if i.profile.target != Target::Power
         || (!vle
-            && (vector::recipe(i.code).is_some()
+            && (i.profile.options & VMX128 != 0
+                && i.code != 0x7c20_07ec
+                && crate::vmx128::Op::of(i).is_some()
+                || vector::recipe(i.code).is_some()
                 || fp::effects(i).is_some()
                 || matches!(i.code >> 26, 59 | 63) && extended::lookup(i.code).is_some()))
     {

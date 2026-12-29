@@ -103,6 +103,9 @@ pub(super) fn classic(i: &Instruction<'_>, ip: u64) -> Result<u32> {
     if let Some(f) = extended::lookup(i.code) {
         return extended::word(i, f);
     }
+    if let Some(op) = vmx128::Op::of(i) {
+        return vmx128::encode(i, op);
+    }
     if let Some(op) = system::Op::of(i) {
         return system::word(i, op);
     }

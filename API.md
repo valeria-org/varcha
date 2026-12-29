@@ -101,7 +101,7 @@ Accepted ahead of the `0.1` freeze under the [14 December 2026 decisions](STATUS
 | x86 | `backends/x86/FORMS.psv` | `17,417` (`4,598` 16-bit, `4,597` 32-bit, `8,222` 64-bit) |
 | Arm | `backends/arm/FORMS.psv` + `FORMS32.psv` | `7,648` A64 + `7,866` A32/T32 |
 | MIPS | `backends/mips/FORMS.psv` | `2,934` |
-| Power | `backends/power/FORMS.psv` | `1,588` |
+| Power | `backends/power/FORMS.psv` | `1,679` |
 | EVM | `backends/evm/FORMS.psv` | `1,556` |
 | CPython | `backends/cpython/FORMS.psv` | `770` |
 | RISC-V | `backends/riscv/FORMS.psv` | `712` |
@@ -194,3 +194,11 @@ Landed in `r38-api-normalization` (`c9efdcf` + `9b31b8d`) while `publish = false
 - **Uniform `Inst`, `encode_inst`, `format_inst`, `*InstText`, and `effects_inst` (`3.5`):** `mips::Inst` and `power::Inst` methods take `&self`, return `Option<Self>` from `from_bits`, drop redundant `available()` (canonical `is_available()` also dropped redundant `available()` on `evm::Inst` and `evm::CompactInstruction`), and replace 0-arg `to_instruction(self)` / `to_instruction_with` with 2-arg `to_instruction(profile, source)` + 0-arg `expand(&self)`. All `8` profile-embedding backends expose `encode_inst(&Inst, ip: u64, &mut [u8]) -> Result<usize>`, `format_inst(&Inst, &mut dyn Write) -> fmt::Result`, 1-arg `<Target>InstText<'a>(&'a <target>::Inst)` (updated `MipsInstText`/`PowerInstText`), and unconditional `effects_inst(&Inst) -> Effects` / `varcha::<target>_effects(&<target>::Inst) -> Effects` (`riscv::effect_inst(&Inst) -> Effect` remains under `#[cfg(feature = "info")]`).
 - **Uniform `select` and facade `exact`/`select` (`3.6`):** standardized `select(profile, ip, mnemonic, operands)` across EVM, Lua, CPython, WebAssembly (`wasm::select_code` keeps `Option<u32>` code), and CIL (`cil::asm::select` takes `(p, ip, mnemonic, args, storage)` and root `cil::select` delegates to `asm::select_static`); added `x86::select_named` and `arm::select_named`; moved `arm::exact` to `#[cfg(feature = "encode")]`; and added target-neutral `varcha::exact<'a>(&Instruction<'a>) -> Result<Instruction<'a>>` (`encode`) and `varcha::select<'a>(profile, ip, mnemonic, operands) -> Result<Instruction<'a>>` (`asm`).
 - **Kept unchanged by design (`3.7`):** `varcha_core::Effects` (`32` B including `pop`/`push: Option<u16>`).
+
+## Microsoft Xenon VMX128 optional Power extension (`r39`), 29 December 2026
+
+Strictly additive `0.2.0` addition under unchanged **C ABI `10`** (`634` functions, `244` records, `1,799` fields; `bindings/c/include/varcha.h` untouched):
+
+- **Opt-in profile bit & preset:** added `varcha_power::VMX128` (`1 << 7`, `opt::VMX128`, option name `"vmx128"`), `varcha_power::XENON` (`PPC64.with_options(VMX128)`, preset `"ppc64-vmx128"` appended at index `8` of `Target::Power`), and `varcha_power::VR_HIGH: u16 = 200` (`v32..v127`). `check_profile` accepts `VMX128` in 32- and 64-bit modes (BE or LE, optionally with `VMX`) and rejects `VLE | VSX | POWER8 | POWER9 | POWER10`.
+- **Separate module & form lock:** added `varcha_power::vmx128` (`vr`, `vr_index`, `Encoding`, `Effects` with `u128` register masks, `Op`, `forms`, `encoding`, `effects`, `assemble`) covering all `91` Xenon vector and `dcbz128` forms (`backends/power/FORMS.psv` `1,588` → `1,679` append-only entries, `consumers/examples/parity.psv` `890` → `898` rows, `100` → `101` named presets, `783` → `784` coverage rows). Standard IBM Power `vector::Level`, `vector::Op`, `vector::vr(0..32)`, and `system::forms()` stay unchanged.
+- **Record & table packing:** shifted Power `Inst`/`CompactInstruction` `meta` flags up by 1 bit to accommodate the 8th option bit (`opt::MASK = 0xff`), and widened `fast.rs` `req` from `6` to `7` bits (`REQ_VMX128 = 1 << 6`) with zero overhead on non-`VMX128` streams.
